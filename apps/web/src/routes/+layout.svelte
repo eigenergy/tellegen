@@ -36,6 +36,7 @@
 	orgHref="https://github.com/eigenergy"
 	orgLabel="Eigenergy Group, University of Michigan"
 	menuLinks={[
+		{ label: 'Texas power and water', href: '/power-water/' },
 		{ label: "What's new", href: '/changelog/' },
 		{ label: 'Credits', href: '/credits/' },
 		{ label: 'Privacy', href: '/privacy/' }
