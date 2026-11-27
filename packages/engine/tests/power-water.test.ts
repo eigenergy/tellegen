@@ -21,7 +21,7 @@ const assets = new URL(
   "../../../apps/web/static/examples/power-water/",
   import.meta.url,
 );
-const grid = readFileSync(new URL("texas2000.m", assets));
+const grid = readFileSync(new URL("./fixtures/texas2000.m", import.meta.url));
 const waterInp = readFileSync(new URL("municipal.inp", assets), "utf8");
 const sites = [
   { id: "austin", bus: 6098, junction: "3" },
@@ -184,6 +184,64 @@ describe("Texas power-water benchmark", () => {
       expect(h.conditional).toBe(false);
     }
   }, 30_000);
+
+  it("replaces hourly bus loads in both OPFs and publishes price vectors keyed by external bus IDs", async () => {
+    const ir = JSON.parse(wasm.ingest_case(grid, "matpower"));
+    const bus = 6098;
+    const base = JSON.parse(ir.module_json)
+      .value.data.loads.filter(
+        (load: { bus: number; in_service: boolean }) =>
+          load.bus === bus && load.in_service,
+      )
+      .reduce((sum: number, load: { p: number }) => sum + load.p, 0);
+    const profile = Array.from({ length: 24 }, (_, hour) => [base + hour]);
+    const day = await createPowerWaterStudy({
+      grid: { moduleJson: ir.module_json, snapshotDemandMw: ir.load_mw },
+      background: { busIds: [bus], snapshotMw: [base], mw: profile },
+      waterInp,
+      sites,
+      pumpBuses,
+    });
+    const reference = new wasm.Study(ir.module_json, "dcopf");
+    try {
+      let count = 0;
+      const wet = await day.run(siting("austin", 50), {
+        onHour(row, ids) {
+          expect(row.hour).toBe(count++);
+          expect(row.baselinePrices[ids.indexOf(bus)]).toBe(row.baselineLmp);
+        },
+      });
+      expect(count).toBe(24);
+      const index = wet.busIds.indexOf(6353);
+      for (const hour of [0, 15, 23]) {
+        const h = wet.hours[hour];
+        expect(h.backgroundDemandMw).toBeCloseTo(ir.load_mw + hour, 4);
+        const deltas = new Map<number, number>([[bus, hour]]);
+        const otherBusPrice = () => {
+          const edits = [...deltas].map(([bus, p_mw]) => ({
+            kind: "add_load",
+            bus,
+            p_mw,
+          }));
+          return JSON.parse(
+            reference.replace_edits(JSON.stringify(edits), "[]"),
+          ).solution.lmp.find((r: { bus: number }) => r.bus === 6353).value;
+        };
+        expect(h.baselinePrices[index]).toBeCloseTo(otherBusPrice(), 5);
+        deltas.set(bus, hour + 62.5);
+        for (const [pump, pumpBus] of Object.entries(pumpBuses)) {
+          deltas.set(
+            pumpBus,
+            (h.scenario.pumpKwh[pump] - h.baseline.pumpKwh[pump]) / 1000,
+          );
+        }
+        expect(h.prices?.[index]).toBeCloseTo(otherBusPrice(), 5);
+      }
+    } finally {
+      day.free();
+      reference.free();
+    }
+  }, 60_000);
 
   it("rejects invalid assumptions and can run again after cancellation", async () => {
     await expect(session.run(siting("unknown", 50))).rejects.toThrow("site");

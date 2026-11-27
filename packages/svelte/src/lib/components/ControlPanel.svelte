@@ -23,7 +23,10 @@
 	import TopMovers from './TopMovers.svelte';
 
 	/** Optional host content rendered under a local case's stats. */
-	let { caseNote }: { caseNote?: Snippet<[LocalCase]> } = $props();
+	let {
+		caseNote,
+		hostedCaseActions
+	}: { caseNote?: Snippet<[LocalCase]>; hostedCaseActions?: Snippet<[string]> } = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -166,6 +169,7 @@
 				{/if}
 				<LocalCaseDetails note={caseNote} {lead} />
 			{/if}
+			{#if app.activeCaseId}{@render hostedCaseActions?.(app.activeCaseId)}{/if}
 			{#each app.hostedDistributionCases.filter((c) => c.distribution?.related_case_id === app.activeCaseId) as related (related.id)}
 				<button
 					class="reset mono"

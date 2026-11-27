@@ -7,8 +7,10 @@ import {
 export type { HydraulicHour } from "./power-water-hydraulics.js";
 
 export interface PowerWaterModel {
-  /** A balanced MATPOWER case, priced with its original costs and branch ratings. */
-  grid: Uint8Array;
+  /** MATPOWER input, or the same prepared PowerIO module used by the Tellegen case API. */
+  grid: Uint8Array | { moduleJson: string; snapshotDemandMw: number };
+  /** Hourly absolute bus withdrawals, in MW, replacing the corresponding snapshot loads. */
+  background?: { busIds: number[]; snapshotMw: number[]; mw: number[][] };
   /** A 24-hour, pressure-driven EPANET input in L/s with one storage tank. */
   waterInp: string;
   sites: ReadonlyArray<{ id: string; bus: number; junction: string }>;
@@ -26,6 +28,10 @@ export interface PowerWaterScenario {
 
 export interface PowerWaterHour {
   hour: number;
+  backgroundDemandMw: number;
+  /** Exact nodal prices in the order of PowerWaterResult.busIds. */
+  baselinePrices: Float64Array;
+  prices: Float64Array | null;
   baselineLmp: number;
   /** Null when the grid cannot serve this hour at the requested facility load. */
   lmp: number | null;
@@ -35,6 +41,7 @@ export interface PowerWaterHour {
 }
 
 export interface PowerWaterResult {
+  busIds: number[];
   facilityMw: number;
   coolingRequestM3h: number;
   hours: PowerWaterHour[];
@@ -46,6 +53,7 @@ export interface PowerWaterResult {
 
 interface RunOptions {
   signal?: AbortSignal;
+  onHour?: (row: PowerWaterHour, busIds: number[]) => void;
   onProgress?: (completedHours: number) => void;
 }
 
@@ -60,6 +68,47 @@ function priceAt(prices: Map<number, number>, bus: number): number {
   if (value === undefined || !Number.isFinite(value))
     throw new Error(`No nodal price for grid bus ${bus}.`);
   return value;
+}
+
+function electricDay(
+  profile: PowerWaterModel["background"],
+  snapshotMw: number,
+  buses: Map<number, number>,
+) {
+  if (!profile) {
+    const hour = { edits: {} as Record<string, number>, demand: snapshotMw };
+    return Array(24).fill(hour) as (typeof hour)[];
+  }
+  const { busIds, snapshotMw: base, mw } = profile;
+  if (
+    busIds.length !== base.length ||
+    new Set(busIds).size !== busIds.length ||
+    busIds.some((id) => !buses.has(id)) ||
+    !base.every(Number.isFinite) ||
+    mw.length !== 24
+  ) {
+    throw new Error(
+      "Hourly demand must cover 24 hours and identify distinct buses in this grid.",
+    );
+  }
+  return mw.map((row) => {
+    if (
+      row.length !== base.length ||
+      !row.every((v) => Number.isFinite(v) && v >= 0)
+    ) {
+      throw new Error(
+        "Every hourly bus withdrawal must be finite and nonnegative.",
+      );
+    }
+    const edits: Record<string, number> = {};
+    let demand = snapshotMw;
+    for (let i = 0; i < row.length; i++) {
+      const delta = row[i] - base[i];
+      if (delta !== 0) edits[busIds[i]] = delta;
+      demand += delta;
+    }
+    return { edits, demand };
+  });
 }
 
 /** Pair a hydraulic day with exact OPFs at the same electric background load.
@@ -83,20 +132,44 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
     if (!Object.hasOwn(baseline[0].minimumPressureM, junction))
       throw new Error(`Unknown hydraulic junction ${junction}.`);
   }
-  const grid = await ingestCase(input.grid, "matpower");
-  const study = await createStudy(grid.module_json, "dcopf", {
-    isolated: true,
-  });
-  let basePrices: Map<number, number>;
-  try {
-    basePrices = prices(
-      (await study.commit("power-water", {}, {}, null)).solution,
+  const grid =
+    input.grid instanceof Uint8Array
+      ? await ingestCase(input.grid, "matpower").then((g) => ({
+          moduleJson: g.module_json,
+          snapshotDemandMw: g.load_mw,
+        }))
+      : input.grid;
+  const study = await createStudy(grid.moduleJson, "dcopf", { isolated: true });
+  const initialized = await (async () => {
+    try {
+      const snapshot = prices(
+        (await study.commit("power-water", {}, {}, null)).solution,
+      );
+      for (const { bus } of sites.values()) priceAt(snapshot, bus);
+      for (const [, bus] of pumps) priceAt(snapshot, bus);
+      const busIds = [...snapshot.keys()];
+      const day = electricDay(
+        input.background,
+        grid.snapshotDemandMw,
+        snapshot,
+      );
+      return {
+        busIds,
+        day,
+        snapshot: Float64Array.from(busIds, (bus) => priceAt(snapshot, bus)),
+      };
+    } catch (error) {
+      study.free();
+      throw error;
+    }
+  })();
+  const { busIds, day } = initialized;
+  const baselines = new Map<(typeof day)[number], Float64Array>();
+  async function solve(edits: Record<string, number>) {
+    const nodal = prices(
+      (await study.commit("power-water", edits, {}, null)).solution,
     );
-    for (const { bus } of sites.values()) priceAt(basePrices, bus);
-    for (const [, bus] of pumps) priceAt(basePrices, bus);
-  } catch (error) {
-    study.free();
-    throw error;
+    return Float64Array.from(busIds, (bus) => priceAt(nodal, bus));
   }
 
   let closed = false;
@@ -127,48 +200,64 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
       coolingRequestM3h === 0
         ? baseline
         : simulate(site.junction, coolingRequestM3h);
-    const baselineLmp = priceAt(basePrices, site.bus);
+    const siteIndex = busIds.indexOf(site.bus);
     const hours: PowerWaterHour[] = [];
-    // Dry cooling and zero load often produce the identical OPF all day.
-    // Reuse only bit-identical absolute edit sets for this site and run.
-    const solved = new Map<string, number | null>([["{}", baselineLmp]]);
+    const solved = new Map<string, Float64Array | null>();
     for (const [hour, row] of water.entries()) {
       options.signal?.throwIfAborted();
       if (closed) throw new Error("The power-water study has been released.");
-      const edits: Record<string, number> = {};
-      if (facilityMw !== 0) edits[site.bus] = facilityMw;
+      const background = day[hour];
+      let base = baselines.get(background);
+      if (!base) {
+        base = Object.keys(background.edits).length
+          ? await solve(background.edits)
+          : initialized.snapshot;
+        baselines.set(background, base);
+      }
+      options.signal?.throwIfAborted();
+      const additional: Record<string, number> = {};
+      if (facilityMw !== 0) additional[site.bus] = facilityMw;
       for (const [pump, bus] of pumps) {
-        const deltaMw =
-          (row.pumpKwh[pump] - baseline[hour].pumpKwh[pump]) / 1000;
-        if (deltaMw !== 0) edits[bus] = (edits[bus] ?? 0) + deltaMw;
+        const delta = (row.pumpKwh[pump] - baseline[hour].pumpKwh[pump]) / 1000;
+        if (delta !== 0) additional[bus] = (additional[bus] ?? 0) + delta;
       }
-      const key = JSON.stringify(edits);
-      let lmp = solved.get(key);
-      if (lmp === undefined) {
-        // Cancelling a BrowserStudy.commit terminates its worker. Finish the
-        // in-flight hour and observe cancellation before publishing its result.
-        try {
-          const solvedHour = await study.commit("power-water", edits, {}, null);
-          lmp = priceAt(prices(solvedHour.solution), site.bus);
-        } catch (error) {
-          if (errorCode(error) !== "infeasible") throw error;
-          lmp = null;
+      const key = JSON.stringify([input.background ? hour : null, additional]);
+      let scenarioPrices = solved.get(key);
+      if (scenarioPrices === undefined) {
+        scenarioPrices = base;
+        if (Object.keys(additional).length) {
+          const edits = { ...background.edits };
+          for (const [bus, delta] of Object.entries(additional))
+            edits[bus] = (edits[bus] ?? 0) + delta;
+          try {
+            scenarioPrices = await solve(edits);
+          } catch (error) {
+            if (errorCode(error) !== "infeasible") throw error;
+            scenarioPrices = null;
+          }
         }
-        options.signal?.throwIfAborted();
-        solved.set(key, lmp);
+        solved.set(key, scenarioPrices);
       }
+      // Aborting a commit terminates its worker. Finish that solve, then withhold the obsolete row.
+      options.signal?.throwIfAborted();
       const shortfall = row.requestedCoolingM3 - row.deliveredCoolingM3;
-      hours.push({
+      const entry = {
         hour,
-        lmp,
-        baselineLmp,
+        backgroundDemandMw: background.demand,
+        baselinePrices: base.slice(),
+        prices: scenarioPrices?.slice() ?? null,
+        baselineLmp: base[siteIndex],
+        lmp: scenarioPrices?.[siteIndex] ?? null,
         baseline: structuredClone(baseline[hour]),
         scenario: structuredClone(row),
         conditional: shortfall > Math.max(1e-5, row.requestedCoolingM3 * 1e-6),
-      });
+      };
+      hours.push(entry);
+      options.onHour?.(entry, busIds.slice());
       options.onProgress?.(hour + 1);
     }
     return {
+      busIds: busIds.slice(),
       facilityMw,
       coolingRequestM3h,
       hours,

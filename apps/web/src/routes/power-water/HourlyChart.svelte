@@ -74,7 +74,7 @@
 		stroke-dasharray="2 3"
 	/>
 </svg>
-<div class="legend">
+<div class="series-legend">
 	{#each series as s (s.name)}
 		<span><i class={{ dashed: s.dashed }} style:border-color={s.color}></i>{s.name}</span>
 	{/each}
@@ -92,13 +92,13 @@
 		font: 11px var(--font-sans);
 		fill: var(--muted);
 	}
-	.legend {
+	.series-legend {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 17px;
 		margin: 0 0 0 4px;
 	}
-	.legend span {
+	.series-legend span {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;

@@ -1,19 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { createPowerWaterStudy, PowerWaterResult } from '@tellegen/engine/power-water';
+	import type { PowerWaterHour, PowerWaterResult } from '@tellegen/engine/power-water';
+	import { loadTexasWaterModel, sites, pumpBuses } from '#lib/studies/texas-power-water.js';
+	import GridMap from './GridMap.svelte';
+	import ImpactComparison from './ImpactComparison.svelte';
 	import HourlyChart from './HourlyChart.svelte';
 	import WaterSchematic from './WaterSchematic.svelte';
 
-	const sites = [
-		{ id: 'austin', name: 'Austin', bus: 6098, junction: '3' },
-		{ id: 'round-rock', name: 'Round Rock', bus: 6353, junction: '6' }
-	];
 	const modes = {
 		evaporative: { label: 'Evaporative', pue: 1.25, wue: 1.2 },
 		dry: { label: 'Dry', pue: 1.4, wue: 0 }
 	};
 	type Mode = keyof typeof modes;
-	type Session = Awaited<ReturnType<typeof createPowerWaterStudy>>;
+	type Model = Awaited<ReturnType<typeof loadTexasWaterModel>>;
+	type Session = Model['session'];
+	let network = $state.raw<Model['network'] | null>(null);
+	let partial = $state.raw<PowerWaterHour[]>([]);
+	let priceBusIds = $state.raw<readonly number[]>([]);
+	let map = $state<GridMap>();
+	let inspectedBus = $state<number | null>(null);
 	type Scenario = {
 		site: (typeof sites)[number];
 		mode: Mode;
@@ -53,9 +58,11 @@
 				mode !== displayed.mode ||
 				siteId !== displayed.site.id)
 	);
-	const selected = $derived(result?.hours[hour]);
+	const currentHour = $derived(
+		result || partial[hour] ? hour : (partial.findLast((h) => h !== undefined)?.hour ?? hour)
+	);
+	const selected = $derived(result?.hours[currentHour] ?? partial[currentHour]);
 	const selectedSite = $derived(displayed?.site ?? sites[0]);
-	const targetPressure = $derived(selected?.scenario.minimumPressureM[selectedSite.junction]);
 	const infeasibleHours = $derived(result?.hours.filter((h) => h.lmp === null) ?? []);
 	const conditionalHours = $derived(result?.hours.filter((h) => h.conditional) ?? []);
 	const missingCooling = $derived(
@@ -84,8 +91,26 @@
 			dashed: true
 		}
 	]);
+	let priceView = $state<'change' | 'levels'>('change');
+	const priceSeries = $derived(
+		priceView === 'levels'
+			? lmpLines
+			: [
+					{
+						name: 'Facility minus baseline',
+						color: 'var(--power)',
+						values: result?.hours.map((h) => (h.lmp === null ? null : h.lmp - h.baselineLmp)) ?? []
+					},
+					{
+						name: 'Zero change',
+						color: 'var(--reference)',
+						dashed: true,
+						values: result?.hours.map(() => 0) ?? []
+					}
+				]
+	);
 	const priceRange = $derived.by(() => {
-		const prices = lmpLines.flatMap((line) => line.values).filter((value) => value !== null);
+		const prices = priceSeries.flatMap((line) => line.values).filter((value) => value !== null);
 		return Math.max(...prices) - Math.min(...prices);
 	});
 	const waterLines = $derived([
@@ -188,25 +213,17 @@
 			{ label: 'Tank at day end', unit: 'm', a: result.baselineTankEndM, b: result.tankEndM }
 		];
 	});
-	async function asset(name: string, signal: AbortSignal) {
-		const response = await fetch('/examples/power-water/' + name, { signal });
-		if (!response.ok)
-			throw new Error('Could not load ' + name + ' (HTTP ' + response.status + ').');
-		return response;
-	}
 	async function openSession(signal: AbortSignal) {
-		const [api, grid, water] = await Promise.all([
-			import('@tellegen/engine/power-water'),
-			asset('texas2000.m', signal).then((r) => r.arrayBuffer()),
-			asset('municipal.inp', signal).then((r) => r.text())
-		]);
-		signal.throwIfAborted();
-		return api.createPowerWaterStudy({
-			grid: new Uint8Array(grid),
-			waterInp: water,
-			sites,
-			pumpBuses: { '1': 6061, '2': 6123, '5': 6132 }
+		const model = await loadTexasWaterModel(signal, (value) => {
+			network = value;
 		});
+		network = model.network;
+		return model.session;
+	}
+	function chooseSite(id: string) {
+		siteId = id;
+		inspectedBus = null;
+		run();
 	}
 	function run() {
 		activeRun?.abort();
@@ -218,6 +235,9 @@
 			return;
 		}
 		const settings: Scenario = { site, mode, itMw, pue, wue };
+		result = null;
+		partial = [];
+		displayed = settings;
 		runState = 'running';
 		completed = 0;
 		error = '';
@@ -239,6 +259,13 @@
 					},
 					{
 						signal,
+						onHour: (entry, ids) => {
+							if (signal.aborted) return;
+							priceBusIds = ids;
+							const rows = partial.slice();
+							rows[entry.hour] = entry;
+							partial = rows;
+						},
 						onProgress: (n) => {
 							if (!signal.aborted) completed = n;
 						}
@@ -246,6 +273,7 @@
 				);
 				if (!signal.aborted) {
 					result = next;
+					priceBusIds = next.busIds;
 					displayed = settings;
 					runState = 'solved';
 				}
@@ -288,27 +316,18 @@
 </svelte:head>
 
 <main class="study">
-	<nav aria-label="Study navigation">
-		<div class="wrap nav-inner">
-			<a class="brand" href="/"
-				><img src="/favicon.svg" alt="" width="25" height="25" /><strong>tellegen</strong></a
-			>
-			<span class="divider"></span><span class="nav-name">Power &amp; water</span>
-			<a class="to-map" href="/">Grid map <span aria-hidden="true">↗</span></a>
-		</div>
+	<nav>
+		<a class="brand" href="/?case=case7000"
+			><img src="/favicon.svg" alt="" width="24" height="24" /><b>tellegen</b></a
+		><span class="split">/</span><span>Texas7k</span><span class="split">/</span><b
+			>Power &amp; water</b
+		><a class="back" href="/?case=case7000">Open Texas7k grid ↗</a>
 	</nav>
-	<div class="wrap content">
+	<div class="content">
 		<header class="intro">
-			<div>
-				<h1>Texas data-center siting</h1>
-				<p>
-					Compare grid prices and water delivery when a data center connects to Austin or Round
-					Rock.
-				</p>
-			</div>
-			<div class="model-label"><b>24-hour simulation</b><span>ACTIVSg2000 × EPANET</span></div>
+			<h1>Data-center siting</h1>
+			<p>Synthetic Texas transmission grid <span>×</span> municipal water distribution</p>
 		</header>
-
 		<form
 			class="settings"
 			onsubmit={(e) => {
@@ -316,58 +335,43 @@
 				run();
 			}}
 		>
-			<div class="main-fields">
-				<label
-					>Site<select
-						value={siteId}
-						onchange={(e) => {
-							siteId = e.currentTarget.value;
-							run();
-						}}
-					>
-						{#each sites as site (site.id)}<option value={site.id}>{site.name}</option>{/each}
-					</select></label
+			<label
+				>Site<select value={siteId} onchange={(e) => chooseSite(e.currentTarget.value)}
+					>{#each sites as site (site.id)}<option value={site.id}>{site.name}</option
+						>{/each}</select
+				></label
+			>
+			<label
+				>Cooling system<select
+					value={mode}
+					onchange={(e) => chooseMode(e.currentTarget.value as Mode)}
+					><option value="evaporative">Evaporative</option><option value="dry">Dry</option></select
+				></label
+			>
+			<label class="it"
+				>IT load (MW)<input type="number" min="0" step="any" required bind:value={itMw} /></label
+			>
+			<div class="presets">
+				<button
+					type="button"
+					onclick={() => {
+						itMw = 50;
+						run();
+					}}>50 MW</button
+				><button
+					type="button"
+					class="stress"
+					aria-label="320 MW stress case"
+					onclick={() => {
+						itMw = 320;
+						run();
+					}}>320 MW stress</button
 				>
-				<label
-					>Cooling system<select
-						value={mode}
-						onchange={(e) => chooseMode(e.currentTarget.value as Mode)}
-					>
-						<option value="evaporative">Evaporative</option><option value="dry">Dry</option>
-					</select></label
-				>
-				<div class="load-field">
-					<label
-						>IT load (MW)<input
-							type="number"
-							min="0"
-							step="any"
-							required
-							bind:value={itMw}
-						/></label
-					>
-					<div class="presets" aria-label="IT load presets">
-						{#each [50, 320] as mw (mw)}
-							<button
-								type="button"
-								class={{ chosen: itMw === mw }}
-								title={mw === 320 ? 'Stress case' : 'Reference case'}
-								onclick={() => {
-									itMw = mw;
-									run();
-								}}>{mw} MW</button
-							>
-						{/each}
-					</div>
-				</div>
-				<button class="run" type="submit">Run simulation <span aria-hidden="true">→</span></button>
 			</div>
+			<button class="run" type="submit">Run simulation →</button>
 			<details class="assumptions">
-				<summary
-					>Cooling assumptions <span>{number(pue, 2)} PUE · {number(wue, 2)} L/kWh IT</span
-					></summary
-				>
-				<div class="assumption-inputs">
+				<summary>Cooling assumptions</summary>
+				<div>
 					<label>PUE<input bind:value={pue} type="number" min="1" step="any" required /></label>
 					<label
 						>Cooling water (L/kWh IT)<input
@@ -378,23 +382,48 @@
 							required
 						/></label
 					>
-					<p>
-						Facility MW equals IT MW × PUE. Cooling withdrawal is measured per kWh of IT energy. Run
-						the simulation to apply edits.
-					</p>
+					<p>Run the simulation to apply edits.</p>
 				</div>
 			</details>
 		</form>
 
-		<div class="run-status">
-			<span role="status" data-testid="solve-status"
+		<section class="timebar">
+			<div>
+				<label for="hour">July 15, 2020</label><strong
+					>{clock(currentHour)}–{clock(currentHour + 1)}</strong
+				>
+			</div>
+			<div class="scrub">
+				<button
+					type="button"
+					aria-label="Previous hour"
+					disabled={hour === 0}
+					onclick={() => hour--}>‹</button
+				>
+				<input
+					id="hour"
+					aria-label="Selected hour"
+					type="range"
+					min="0"
+					max="23"
+					step="1"
+					value={currentHour}
+					aria-valuetext={clock(currentHour)}
+					oninput={(e) => (hour = Number(e.currentTarget.value))}
+				/><button type="button" aria-label="Next hour" disabled={hour === 23} onclick={() => hour++}
+					>›</button
+				>
+			</div>
+			{#if selected}<span class="demand"
+					>{number(selected.backgroundDemandMw / 1000, 1)} GW grid demand</span
+				>{/if}
+			<span role="status" data-testid="solve-status" class="status"
 				><i
 					class={{
 						busy: runState === 'running' || runState === 'loading',
 						failed: runState === 'error'
 					}}
-				></i>
-				{runState === 'solved'
+				></i>{runState === 'solved'
 					? edited
 						? 'Inputs changed · Run simulation'
 						: infeasibleHours.length
@@ -403,147 +432,144 @@
 					: runState === 'error'
 						? 'Simulation incomplete'
 						: completed
-							? 'Solving hour ' + Math.min(completed + 1, 24) + ' of 24'
-							: 'Preparing simulation…'}</span
+							? 'Solving day · ' + completed + '/24'
+							: 'Preparing Texas7k…'}</span
 			>
-			{#if displayed}<span data-testid="active-scenario"
-					>{displayed.site.name} · {modes[displayed.mode].label} · {number(
-						displayed.itMw,
-						displayed.itMw % 1 ? 1 : 0
-					)} MW IT{runState !== 'solved' || edited ? ' (last result)' : ''}</span
-				>{/if}
-		</div>
+		</section>
 		{#if error}<p class="alert" role="alert">{error}</p>{/if}
+		<div class="geoview">
+			<GridMap
+				bind:this={map}
+				{network}
+				{sites}
+				siteId={selectedSite.id}
+				onSite={chooseSite}
+				{pumpBuses}
+				selectedBus={inspectedBus}
+				onBus={(id) => (inspectedBus = id)}
+				prices={selected?.prices}
+				baseline={selected?.baselinePrices}
+				busIds={priceBusIds}
+				hour={currentHour}
+			/>
+			<WaterSchematic
+				pressure={selected?.scenario.minimumPressureM ?? {}}
+				basePressure={selected?.baseline.minimumPressureM ?? {}}
+				selected={selectedSite.junction}
+				siteName={selectedSite.name}
+				siteBus={selectedSite.bus}
+				hour={currentHour}
+				{pumpBuses}
+				pumpKwh={selected?.scenario.pumpKwh ?? {}}
+				basePumpKwh={selected?.baseline.pumpKwh ?? {}}
+				onPump={(id) => map?.inspectBus(id)}
+			/>
+		</div>
+		<div class="result-head">
+			<h2>Placement impact <small>at {clock(currentHour)}</small></h2>
+			<span data-testid="active-scenario"
+				>{selectedSite.name} · {modes[displayed?.mode ?? mode].label} · {number(
+					displayed?.itMw ?? itMw,
+					0
+				)} MW IT</span
+			>
+		</div>
+		{#if selected}
+			<p class="reading">
+				At {clock(currentHour)}, the facility adds {number(
+					(displayed?.itMw ?? itMw) * (displayed?.pue ?? pue)
+				)} MW at bus {selectedSite.bus} and requests {number(selected.scenario.requestedCoolingM3)} m³/h
+				of cooling water at junction {selectedSite.junction}.{selected.conditional
+					? ' The full-load price assumes the cooling shortfall can be supplied.'
+					: ''}
+			</p>
+			<div class="impact-grid">
+				<ImpactComparison
+					title="Site LMP"
+					unit="$/MWh"
+					before={selected.baselineLmp}
+					after={selected.lmp}
+					kind="power"
+					testId="site-lmp"
+				/>
+				<ImpactComparison
+					title="Water requested"
+					unit="m³/h"
+					before={selected.baseline.municipalRequestedM3}
+					after={selected.scenario.municipalRequestedM3 + selected.scenario.requestedCoolingM3}
+					kind="water"
+				/>
+				<ImpactComparison
+					title="Site pressure"
+					unit="m"
+					before={selected.baseline.minimumPressureM[selectedSite.junction]}
+					after={selected.scenario.minimumPressureM[selectedSite.junction]}
+					kind="water"
+				/>
+			</div>
+		{:else if !error}<p class="pending">
+				Computing baseline and facility cases for the selected hour…
+			</p>{/if}
 		{#if result && selected}
-			{#if infeasibleHours.length}
-				<div class="alert" data-testid="grid-infeasible">
-					<strong>Grid dispatch infeasible</strong> · The grid cannot serve the requested facility
-					load within its operating limits for {infeasibleHours.length}
+			{#if infeasibleHours.length}<div class="alert" data-testid="grid-infeasible">
+					<b>Grid dispatch infeasible</b> · The grid cannot serve the requested load for {infeasibleHours.length}
 					{infeasibleHours.length === 1 ? 'hour' : 'hours'}. Those hours have no site LMP. Water
-					results assume the facility and pumps can draw their requested power.
-					{#if infeasibleHours.length < 24}<button
-							type="button"
-							onclick={() => (hour = infeasibleHours[0].hour)}
-							>Inspect first infeasible hour →</button
-						>{/if}
-				</div>
-			{/if}
-			{#if conditionalHours.length}
-				<div class="alert" data-testid="conditional-notice">
-					<strong>Cooling water shortfall</strong> · {number(missingCooling, 2)} m³ unmet over {conditionalHours.length}
-					{conditionalHours.length === 1 ? 'hour' : 'hours'}. Full-load LMPs for these hours are
-					conditional on additional cooling capacity.
-					<button type="button" onclick={() => (hour = conditionalHours[0].hour)}
-						>Inspect first shortfall →</button
-					>
-				</div>
-			{/if}
-			<section class="hour-panel" aria-label="Selected hour of day">
-				<div><label for="hour">Selected hour</label><b>{clock(hour)} – {clock(hour + 1)}</b></div>
-				<div class="hour-input">
-					<button
+					results assume power is available.<button
 						type="button"
-						aria-label="Previous hour"
-						disabled={hour === 0}
-						onclick={() => hour--}>‹</button
+						onclick={() => (hour = infeasibleHours[0].hour)}>Inspect first infeasible hour →</button
 					>
-					<input
-						id="hour"
-						type="range"
-						min="0"
-						max="23"
-						step="1"
-						bind:value={hour}
-						aria-valuetext={clock(hour)}
-					/>
-					<button type="button" aria-label="Next hour" disabled={hour === 23} onclick={() => hour++}
-						>›</button
+				</div>{/if}
+			{#if conditionalHours.length}<div class="alert" data-testid="conditional-notice">
+					<b>Cooling water shortfall</b> · {number(missingCooling, 2)} m³ unmet across {conditionalHours.length}
+					{conditionalHours.length === 1 ? 'hour' : 'hours'}. The full-load LMP is conditional on
+					additional cooling in those hours.<button
+						type="button"
+						onclick={() => (hour = conditionalHours[0].hour)}>Inspect first shortfall →</button
 					>
-				</div>
-			</section>
-
-			<div class="results">
-				<section class="panel charts" aria-label="Hourly impacts">
-					<div class="chart-block">
-						<div class="chart-header">
-							<div>
-								<p class="overline power">Power grid</p>
-								<h2>Site LMP</h2>
-							</div>
-							<div class="metric">
-								<strong data-testid="site-lmp"
-									>{selected.lmp === null ? '—' : number(selected.lmp, 3)}</strong
-								> <span>$/MWh</span>
+				</div>{/if}
+			<details class="daily" open>
+				<summary>Hourly price and water profiles</summary>
+				<div class="trends">
+					<section>
+						<div class="chart-heading">
+							<h3>
+								{priceView === 'change' ? 'Change in site LMP' : 'Site LMP'} <small>$/MWh</small>
+							</h3>
+							<div class="units-switch" aria-label="Price chart view">
+								<button
+									type="button"
+									aria-pressed={priceView === 'change'}
+									onclick={() => (priceView = 'change')}>Change</button
+								><button
+									type="button"
+									aria-pressed={priceView === 'levels'}
+									onclick={() => (priceView = 'levels')}>Absolute LMP</button
+								>
 							</div>
 						</div>
-						<p class="chart-comparison">
-							Baseline {number(selected.baselineLmp, 3)} ·
-							{#if selected.lmp === null}Grid dispatch infeasible
-							{:else}Change <b>{delta(selected.lmp - selected.baselineLmp, 3)} $/MWh</b
-								>{selected.conditional ? ' · Conditional full-load price' : ''}{/if}
-						</p>
 						<HourlyChart
-							series={lmpLines}
-							{hour}
-							label="Hourly site LMP with and without the facility, in dollars per MWh"
+							series={priceSeries}
+							hour={currentHour}
+							label={priceView === 'change'
+								? 'Hourly signed change in site price with zero reference'
+								: 'Hourly site prices with and without the data center'}
 							precision={priceRange < 1 ? 3 : 1}
 						/>
-					</div>
-					<div class="chart-block">
-						<div class="chart-header">
-							<div>
-								<p class="overline water">Water distribution</p>
-								<h2>Total water demand</h2>
-							</div>
-							<div class="metric water">
-								<strong>{number(waterRequested[hour], 1)}</strong> <span>m³/h</span>
-							</div>
-						</div>
-						<p class="chart-comparison">
-							Baseline {number(baseWater[hour])} · Change
-							<b>{delta(waterRequested[hour] - baseWater[hour])} m³/h</b>
-							· Delivered {number(waterDelivered[hour])}
-						</p>
+					</section>
+					<section>
+						<h3>Water requested and delivered <small>m³/h</small></h3>
 						<HourlyChart
 							series={waterLines}
-							{hour}
-							label="Hourly municipal and cooling water requested and delivered, in cubic meters per hour"
+							hour={currentHour}
+							label="Hourly water requested and delivered"
 							precision={0}
 						/>
-					</div>
-				</section>
-				<section class="panel network" aria-label="Municipal water schematic">
-					<p class="overline water">Hydraulic network</p>
-					<h2>Pressure by junction</h2>
-					<p class="note">
-						Lowest pressure in the selected hour. The ring marks the data-center connection.
-					</p>
-					<WaterSchematic
-						pressure={selected.scenario.minimumPressureM}
-						selected={selectedSite.junction}
-						{hour}
-					/>
-					<div class="connection">
-						<span
-							><b>{selectedSite.name}</b><small
-								>Bus {selectedSite.bus} · Junction {selectedSite.junction}</small
-							></span
-						><span
-							><b>{targetPressure !== undefined ? number(targetPressure) : '—'} m</b><small
-								>Site minimum</small
-							></span
-						>
-					</div>
-					<p class="footnote">
-						Service connections are hypothetical. The schematic represents the LANL benchmark in
-						model space.
-					</p>
-				</section>
-			</div>
-
+					</section>
+				</div>
+			</details>
 			<div class="tables">
 				<section class="panel detail">
-					<h2>At {clock(hour)}</h2>
+					<h2>At {clock(currentHour)}</h2>
 					<table>
 						<thead
 							><tr><th>Quantity</th><th>Baseline</th><th>With site</th><th>Change</th></tr></thead
@@ -574,651 +600,540 @@
 			</div>
 		{/if}
 		<details class="sources">
-			<summary>Models, assumptions and sources</summary>
+			<summary>Model inputs and sources</summary>
 			<p>
-				The Texas grid uses the fixed synthetic ACTIVSg2000 dispatch case. Each hour adds facility
-				demand and the change in pumping power to the baseline snapshot. The locational marginal
-				price (LMP) is the modeled cost of serving one more MWh at the site, computed by DC optimal
-				power flow. <a
-					href="https://electricgrids.engr.tamu.edu/electric-grid-test-cases/activsg2000/"
-					>Texas A&amp;M case</a
-				>
+				Each hourly comparison uses the same July 15, 2020 background demand and fixed generator
+				costs and availability. DC optimal power flow returns the marginal cost of serving the next
+				MWh at each Texas7k bus. The facility adds IT load × PUE and the change in pumping demand.
 			</p>
 			<p>
-				The synthetic municipal system has two reservoirs, one tank and three electrically driven
-				pumps. EPANET computes pressure-dependent delivery with a 20 m target. Local tank-level
-				controls govern pump operation. Water figures cover direct cooling and municipal demand. <a
-					href="https://lanl-ansi.github.io/PowerWaterModels.jl/stable/examples/">LANL benchmark</a
-				>
-				· <a href="https://github.com/epanet-js/epanet-js-toolkit">EPANET toolkit</a>
+				Water demand includes municipal customers and direct cooling. EPANET models
+				pressure-dependent delivery, tank storage and pump controls. Full delivery requires 20 m of
+				pressure head. Site and pump connections are hypothetical.
 			</p>
 			<p>
-				PUE and cooling intensity are editable illustrative inputs. The pumping and storage approach
-				draws on studies of operational coupling. <a
-					href="https://www.energy.gov/cmei/femp/cooling-water-efficiency-opportunities-federal-data-centers"
-					>U.S. DOE cooling definitions</a
+				<a href="/examples/power-water/README.md">Case data and attribution</a> ·
+				<a href="https://electricgrids.engr.tamu.edu/texas7k/">Texas A&amp;M grid</a>
+				· <a href="https://github.com/AI4OPT/pglearn-Texas7k">PGLearn load profiles</a> ·
+				<a href="https://lanl-ansi.github.io/PowerWaterModels.jl/stable/examples/">LANL benchmark</a
 				>
 				· <a href="https://arxiv.org/abs/2207.04943">Stuhlmacher and Mathieu</a> ·
 				<a href="https://link.springer.com/article/10.1007/s40518-024-00249-2">Gu and Sioshansi</a>
-			</p>
-			<p>
-				<a href="/examples/power-water/README.md">Benchmark files, assumptions and attribution</a>
 			</p>
 		</details>
 	</div>
 </main>
 
 <style>
+	.reading {
+		font-size: 12px;
+		margin: 0 1px 7px;
+		color: #485c54;
+	}
+	.chart-heading,
+	.units-switch {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+	}
+	.units-switch {
+		gap: 0;
+		border: 1px solid #b4c2bb;
+		border-radius: 3px;
+		overflow: hidden;
+	}
+	.units-switch button {
+		background: white;
+		color: #425952;
+		border: 0;
+		font: inherit;
+		font-size: 10px;
+		padding: 3px 5px;
+		cursor: pointer;
+	}
+	.units-switch button[aria-pressed='true'] {
+		background: #355749;
+		color: white;
+	}
+
 	.study {
-		--fore: #172b35;
-		--muted: #50616b;
-		--quiet: #62747d;
-		--line: #c8d1d2;
-		--gridline: #dce3e3;
-		--surface: #fff;
-		--ground: #f1f4f2;
-		--power: #2f4eb0;
-		--water: #126a64;
-		--request: #233f42;
-		--reference: #65717e;
-		--diagram-bg: #f3f8f6;
-		--pipe: #76a6a0;
-		--water-fill: #d8eeea;
-		--warn: #94421e;
-		--warn-fill: #fff0ce;
-		--selected-hour: #e7edfa;
-		--cursor: #8493a4;
+		--fore: #1b3336;
+		--muted: #526663;
+		--gridline: #d6dfd9;
+		--selected-hour: #e8eee5;
+		--cursor: #7b8d85;
+		--water: #167565;
+		--request: #274747;
+		--reference: #62706f;
+		--power: #a24c2d;
 		min-height: 100dvh;
-		background: var(--ground);
+		background: #eff2ef;
 		color: var(--fore);
 		font-family: var(--font-sans);
 		font-variant-numeric: tabular-nums;
 	}
-	.wrap {
-		width: min(1300px, calc(100% - 64px));
-		margin: 0 auto;
-	}
 	nav {
-		background: #18313c;
-		color: #f3faf8;
-	}
-	.nav-inner {
-		height: 51px;
+		height: 42px;
+		background: #18323a;
+		color: #e9f2ee;
 		display: flex;
 		align-items: center;
-		gap: 15px;
+		gap: 12px;
+		padding: 0 max(16px, calc((100vw - 1540px) / 2));
+		font-size: 13px;
 	}
 	.brand {
 		display: flex;
+		gap: 6px;
 		align-items: center;
-		gap: 8px;
-		color: inherit;
+		font-size: 20px;
+		letter-spacing: -0.055em;
 		text-decoration: none;
-		font-size: 21px;
-		letter-spacing: -0.07em;
+		color: #fff;
 	}
-	.divider {
-		height: 18px;
-		width: 1px;
-		background: #657e87;
+	.split {
+		opacity: 0.4;
 	}
-	.nav-name {
-		font-size: 13px;
-		color: #d5e7e7;
-		letter-spacing: 0.02em;
-	}
-	.to-map {
+	.back {
 		margin-left: auto;
-		color: #dbe8e7;
-		font-size: 13px;
+		color: #d4e7e0;
 		text-decoration: none;
-	}
-	.to-map span {
-		display: inline-block;
-		margin-left: 5px;
+		font-size: 12px;
 	}
 	.content {
-		padding-bottom: 38px;
+		max-width: 1572px;
+		margin: auto;
+		padding: 0 16px 30px;
 	}
 	.intro {
 		display: flex;
-		justify-content: space-between;
-		align-items: end;
-		gap: 24px;
-		padding: 31px 0 22px;
+		align-items: baseline;
+		gap: 13px;
+		padding: 14px 1px 9px;
 	}
 	h1,
 	h2,
+	h3,
 	p {
 		margin: 0;
 	}
 	h1 {
-		font-size: clamp(30px, 3.5vw, 49px);
-		line-height: 1.08;
-		letter-spacing: -0.052em;
-		font-weight: 580;
-	}
-	.intro p {
-		margin-top: 8px;
-		color: var(--muted);
-		font-size: 16px;
-		line-height: 1.45;
-	}
-	.model-label {
-		border-left: 2px solid var(--water);
-		padding-left: 11px;
-		display: grid;
-		gap: 2px;
-		flex-shrink: 0;
-		margin-bottom: 2px;
-	}
-	.model-label b {
-		font-size: 13px;
 		font-weight: 600;
+		font-size: clamp(23px, 2.25vw, 32px);
+		line-height: 1.15;
+		letter-spacing: -0.05em;
 	}
-	.model-label span {
-		font-size: 12px;
+	.intro p,
+	.result-head > span {
 		color: var(--muted);
+		font-size: 12px;
 	}
-	.settings,
-	.panel,
-	.hour-panel {
-		border: 1px solid var(--line);
-		border-radius: 8px;
-		background: var(--surface);
+	.intro span {
+		padding: 0 4px;
+		color: #71867b;
 	}
 	.settings {
-		overflow: hidden;
-	}
-	.main-fields {
-		padding: 15px 19px 13px;
-		display: grid;
-		grid-template-columns: 1fr 1fr minmax(245px, 1.45fr) auto;
-		align-items: end;
-		gap: 16px;
-	}
-	label,
-	.hour-panel label {
 		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--muted);
+		flex-wrap: wrap;
+		align-items: end;
+		gap: 6px 12px;
+		padding: 8px 12px;
+		border: 1px solid #c5cfca;
+		background: #fff;
+		border-radius: 6px;
 	}
-	input,
-	button,
-	select {
-		font-family: inherit;
-		color: var(--fore);
-		font-variant-numeric: tabular-nums;
+	label {
+		display: grid;
+		gap: 2px;
+		font-size: 10.5px;
+		color: #425951;
+		font-weight: 550;
 	}
-	input:not([type='range']),
-	select {
-		font-size: 15px;
+	.settings select,
+	.settings input,
+	.settings button {
+		height: 29px;
 		min-width: 0;
-		width: 100%;
-		padding: 7px 9px;
-		height: 35px;
-		border-radius: 4px;
-		border: 1px solid #aebbbc;
-		background: white;
+		border: 1px solid #acbdb6;
+		border-radius: 3px;
+		color: #1b3434;
+		background: #fff;
+		padding: 3px 7px;
+		font: inherit;
+		font-size: 13px;
 	}
+	.settings select {
+		min-width: 118px;
+	}
+	.it input {
+		width: 78px;
+	}
+	.settings button,
 	select,
-	button,
 	summary {
 		cursor: pointer;
-	}
-	:global(.study :focus-visible) {
-		outline: 3px solid #436cad;
-		outline-offset: 2px;
-	}
-	.load-field {
-		display: flex;
-		align-items: end;
-		gap: 7px;
-	}
-	.load-field label {
-		flex: 1;
-		white-space: nowrap;
-		min-width: 75px;
 	}
 	.presets {
 		display: flex;
 		gap: 4px;
 	}
-	.presets button,
-	.hour-input button {
-		border: 1px solid var(--line);
-		border-radius: 4px;
-		background: var(--surface);
-		font-size: 12px;
-		white-space: nowrap;
-		height: 35px;
-		padding: 0 9px;
+	.presets button {
+		background: #f4f7f3;
+		font-size: 11px;
 	}
-	.presets .chosen {
-		border-color: var(--water);
-		background: #e9f4ef;
-		color: #0e534b;
+	.presets .stress {
+		font-weight: 650;
+		color: #784423;
+		background: #fcf1df;
+		border-color: #cbad85;
 	}
-	.run {
-		height: 35px;
-		padding: 0 15px;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		background: var(--fore);
-		color: #fff;
-		border: 1px solid var(--fore);
-		border-radius: 4px;
-		font-size: 14px;
+	.settings .run {
+		color: white;
+		background: #24463f;
+		border-color: #24463f;
 		font-weight: 550;
-	}
-	.run:hover {
-		background: #294753;
-	}
-	.run span {
-		font-size: 18px;
+		padding-inline: 12px;
 	}
 	.assumptions {
-		border-top: 1px solid var(--gridline);
-		background: #f8faf8;
-		padding: 7px 19px;
+		margin-left: auto;
+		position: relative;
+		align-self: center;
 	}
 	summary {
-		width: fit-content;
-		color: var(--fore);
-		font-weight: 500;
-		font-size: 13px;
-	}
-	.assumptions summary span {
-		color: var(--muted);
-		margin-left: 9px;
-		font-weight: 400;
-	}
-	.assumption-inputs {
-		display: grid;
-		align-items: end;
-		gap: 16px;
-		grid-template-columns: minmax(100px, 140px) minmax(135px, 180px) 1fr;
-		padding: 12px 0 4px;
-	}
-	.assumption-inputs p,
-	.sources p {
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--muted);
-	}
-	.run-status {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		min-height: 39px;
 		font-size: 12px;
+		font-weight: 550;
+		color: #2a4841;
+	}
+	.assumptions > div {
+		position: absolute;
+		z-index: 5;
+		right: 0;
+		top: 24px;
+		width: min(275px, 82vw);
+		background: #fff;
+		padding: 12px;
+		border: 1px solid #b8c4be;
+		border-radius: 5px;
+		box-shadow: 0 3px 12px #1b373624;
+		display: grid;
+		gap: 8px;
+	}
+	.assumptions p,
+	.sources p,
+	.pending {
+		font-size: 12px;
+		line-height: 1.45;
 		color: var(--muted);
 	}
-	.run-status [role='status'] {
-		display: inline-flex;
-		align-items: center;
-		gap: 7px;
-		font-weight: 550;
-		color: var(--fore);
-	}
-	.run-status i {
-		width: 7px;
-		height: 7px;
-		background: #38735b;
-		border-radius: 50%;
-	}
-	.run-status i.busy {
-		background: #b8952e;
-	}
-	.run-status i.failed {
-		background: var(--warn);
-	}
-	.alert {
-		background: var(--warn-fill);
-		border: 1px solid #dbbb95;
-		border-left: 4px solid var(--warn);
-		border-radius: 4px;
-		padding: 9px 13px;
-		color: #703419;
-		font-size: 14px;
-		margin-bottom: 12px;
-	}
-	.alert button {
-		margin-left: 4px;
-		background: transparent;
-		border: 0;
-		padding: 2px 0;
-		color: inherit;
-		font: inherit;
-		text-decoration: underline;
-		text-underline-offset: 3px;
-	}
-	.hour-panel {
-		display: grid;
-		grid-template-columns: auto 1fr;
-		align-items: center;
-		gap: 24px;
-		padding: 10px 15px;
-		margin-bottom: 12px;
-	}
-	.hour-panel > div:first-child {
+	.timebar {
 		display: flex;
 		gap: 12px;
+		align-items: center;
+		padding: 8px 2px;
+	}
+	.timebar > div:first-child {
+		display: flex;
 		align-items: baseline;
+		gap: 6px;
 	}
-	.hour-panel b {
-		font-size: 15px;
-		font-weight: 560;
+	.timebar strong {
+		font-size: 13px;
 	}
-	.hour-input {
+	.timebar label {
+		font-size: 11px;
+	}
+	.scrub {
 		display: flex;
-		gap: 12px;
 		align-items: center;
+		gap: 5px;
+		flex: 1;
+		max-width: 460px;
 	}
-	.hour-input input {
-		width: 100%;
-		height: 19px;
-		accent-color: var(--water);
-		margin: 0;
+	.scrub button {
 		cursor: pointer;
+		background: white;
+		border: 1px solid #c4cfca;
+		border-radius: 3px;
+		color: #2a4942;
+		width: 22px;
+		height: 21px;
+		line-height: 15px;
+		font-size: 18px;
 	}
-	.hour-input button {
-		height: 25px;
-		width: 27px;
-		padding: 0;
-		font-size: 19px;
-		line-height: 1;
+	.scrub input {
+		accent-color: #346d5e;
+		width: 100%;
+		min-width: 30px;
+		height: 16px;
 	}
-	.hour-input button:disabled {
-		opacity: 0.35;
-		cursor: default;
+	.status,
+	.demand {
+		font-size: 11px;
+		color: #51665e;
 	}
-	.results,
-	.tables {
+	.status {
+		margin-left: auto;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.status i {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: #4c7b5a;
+	}
+	.status .busy {
+		background: #af8537;
+	}
+	.status .failed {
+		background: #a95532;
+	}
+	.geoview {
 		display: grid;
-		grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-		gap: 12px;
+		grid-template-columns: minmax(0, 2.15fr) minmax(300px, 1fr);
+		gap: 9px;
+		align-items: stretch;
 	}
-	.tables {
-		margin-top: 12px;
-	}
-	.panel {
-		min-width: 0;
-	}
-	.chart-block,
-	.network,
-	.detail {
-		padding: 17px 20px;
-	}
-	.chart-block + .chart-block {
-		border-top: 1px solid var(--gridline);
+	.result-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		padding: 12px 1px 6px;
+		gap: 8px;
 	}
 	h2 {
-		font-size: 21px;
-		font-weight: 560;
-		line-height: 1.2;
-		letter-spacing: -0.032em;
+		font-size: 18px;
+		font-weight: 590;
+		letter-spacing: -0.035em;
 	}
-	.overline {
-		font-size: 10.5px;
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
-		font-weight: 650;
-		margin-bottom: 3px;
-	}
-	.power {
-		color: var(--power);
-	}
-	.water {
-		color: var(--water);
-	}
-	.chart-header {
-		display: flex;
-		align-items: end;
-		justify-content: space-between;
-		gap: 10px;
-	}
-	.metric {
-		color: var(--power);
-		font-size: 13px;
-		white-space: nowrap;
-	}
-	.metric.water {
-		color: var(--water);
-	}
-	.metric strong {
-		font-size: clamp(24px, 2.45vw, 35px);
-		font-weight: 540;
-		letter-spacing: -0.055em;
-		line-height: 1;
-	}
-	.metric span {
+	h2 small,
+	h3 small {
+		font-size: 11px;
 		color: var(--muted);
+		font-weight: 400;
+		letter-spacing: 0;
 	}
-	.chart-comparison,
-	.note,
-	.footnote {
-		font-size: 12px;
-		line-height: 1.5;
-		color: var(--muted);
-	}
-	.chart-comparison {
-		margin-top: 7px;
-	}
-	.chart-comparison b {
-		color: var(--fore);
-		font-weight: 550;
-	}
-	.network .note {
-		margin: 7px 0 13px;
-	}
-	.connection {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		border-top: 1px solid var(--gridline);
-		padding: 14px 0 9px;
-	}
-	.connection span {
+	.impact-grid {
 		display: grid;
-		gap: 3px;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 9px;
 	}
-	.connection span:last-child {
-		text-align: right;
+	.alert {
+		font-size: 13px;
+		line-height: 1.4;
+		padding: 8px 11px;
+		color: #713b22;
+		background: #fff1d8;
+		border: 1px solid #dcbd94;
+		border-left: 3px solid #a4542a;
+		border-radius: 4px;
+		margin: 6px 0;
 	}
-	.connection b {
-		font-size: 17px;
+	.alert button {
+		color: inherit;
+		background: none;
+		border: none;
+		padding: 0 4px;
+		cursor: pointer;
+		text-decoration: underline;
+		font: inherit;
+	}
+	.daily,
+	.sources {
+		margin-top: 12px;
+	}
+	.daily summary,
+	.sources summary {
+		padding: 6px 0;
+	}
+	.trends,
+	.tables {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 9px;
+		margin-top: 5px;
+	}
+	.trends section,
+	.detail {
+		border: 1px solid #c5cfca;
+		background: #fff;
+		border-radius: 5px;
+		padding: 10px 13px;
+	}
+	h3 {
 		font-weight: 550;
+		font-size: 14px;
 	}
-	.connection small,
-	.footnote {
-		font-size: 12px;
-		color: var(--muted);
+	.tables {
+		margin-top: 10px;
 	}
 	.detail h2 {
-		margin-bottom: 12px;
-		font-size: 19px;
+		margin-bottom: 8px;
 	}
 	table {
 		width: 100%;
+		font-size: 12px;
 		border-collapse: collapse;
-		font-size: 13px;
-		line-height: 1.35;
+	}
+	th,
+	td {
+		text-align: right;
+		padding: 4px 3px;
 	}
 	th {
-		text-align: right;
 		font-weight: 500;
-	}
-	tbody th {
-		font-weight: 400;
 	}
 	th:first-child {
 		text-align: left;
 	}
-	th small {
-		color: var(--muted);
-		font-size: 11px;
-		font-weight: 400;
-	}
-	td {
-		text-align: right;
-	}
-	th,
-	td {
-		padding: 6px 2px 6px 4px;
-	}
 	thead th {
-		color: var(--quiet);
-		font-size: 11px;
-		padding-top: 0;
+		font-size: 10px;
+		color: var(--muted);
 	}
 	tbody tr {
 		border-top: 1px solid var(--gridline);
 	}
+	tbody small {
+		font-size: 10px;
+		color: var(--muted);
+	}
 	.sources {
-		margin-top: 20px;
-		border-top: 1px solid var(--line);
-		padding: 14px 0 0;
+		border-top: 1px solid #becac2;
 	}
 	.sources p {
 		max-width: 850px;
-		margin-top: 8px;
+		margin-top: 5px;
 	}
 	.sources a {
-		color: var(--water);
-		text-underline-offset: 2px;
+		color: #245d4e;
+	}
+	.pending {
+		padding: 8px;
+	}
+	:global(.study :focus-visible) {
+		outline: 3px solid #3869ad;
+		outline-offset: 2px;
 	}
 	@media (min-width: 1500px) {
-		.intro {
-			padding-top: 40px;
-			padding-bottom: 29px;
-		}
-		.chart-block,
-		.network,
-		.detail {
-			padding: 20px 24px;
+		.geoview {
+			grid-template-columns: minmax(0, 2.3fr) minmax(360px, 1fr);
 		}
 	}
-	@media (max-width: 1000px) {
-		.wrap {
-			width: calc(100% - 36px);
+	@media (max-width: 980px) {
+		.content {
+			padding-inline: 10px;
 		}
-		.main-fields {
-			gap: 10px;
-			grid-template-columns: 1fr 1fr 1.65fr auto;
+		.geoview {
+			grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
 		}
-		.run {
-			padding: 0 11px;
-			gap: 6px;
-		}
-		.results,
-		.tables {
-			grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-		}
-		.chart-block,
-		.network,
-		.detail {
-			padding: 14px;
-		}
-		.presets button {
-			padding: 0 6px;
-		}
-	}
-	@media (max-width: 760px) {
-		.intro {
-			padding: 22px 0 16px;
-		}
-		.intro p {
-			font-size: 14px;
-		}
-		.model-label {
-			display: none;
-		}
-		.main-fields {
-			grid-template-columns: 1fr 1fr;
-			gap: 9px 12px;
-		}
-		.load-field {
-			grid-column: 1;
-		}
-		.run {
-			align-self: end;
-			justify-self: end;
-		}
-		.results,
-		.tables {
-			grid-template-columns: 1fr;
-		}
-		.assumption-inputs {
-			grid-template-columns: 1fr 1fr;
-		}
-		.assumption-inputs p {
-			grid-column: 1 / -1;
-		}
-		.hour-panel {
-			gap: 10px;
-		}
-	}
-	@media (max-width: 480px) {
-		.wrap {
-			width: calc(100% - 24px);
-		}
-		.main-fields {
-			padding: 12px;
-		}
-		.load-field {
-			gap: 4px;
-		}
-		.load-field label {
-			min-width: 52px;
-		}
-		.presets button {
-			height: 33px;
-			padding: 0 4px;
-			font-size: 11px;
-		}
-		.run {
-			font-size: 13px;
+		.settings {
+			gap: 5px 8px;
 		}
 		.assumptions {
-			padding: 7px 12px;
-		}
-		.assumptions summary span {
-			font-size: 11px;
-			margin-left: 3px;
-		}
-		.run-status {
-			font-size: 11px;
-		}
-		.hour-panel {
-			grid-template-columns: 1fr;
-			gap: 4px;
-		}
-		.hour-panel > div:first-child {
-			justify-content: space-between;
-		}
-		.chart-block,
-		.network,
-		.detail {
-			padding: 13px;
-		}
-		.chart-comparison {
-			font-size: 11px;
-		}
-		.tables table {
-			font-size: 12px;
+			margin-left: 0;
 		}
 		.intro {
-			padding-top: 18px;
+			padding-block: 10px 6px;
 		}
-		.metric strong {
-			font-size: 25px;
+	}
+	@media (max-width: 770px) {
+		.geoview,
+		.tables,
+		.trends {
+			grid-template-columns: 1fr;
+		}
+		.intro p {
+			display: none;
+		}
+		.impact-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.status,
+		.demand {
+			font-size: 10px;
+		}
+		.settings select {
+			min-width: 96px;
+		}
+		.timebar {
+			flex-wrap: wrap;
+			gap: 4px 9px;
+		}
+		.scrub {
+			min-width: 100px;
+		}
+		.assumptions > div {
+			right: unset;
+			left: 0;
+		}
+	}
+	@media (max-width: 550px) {
+		nav {
+			padding-inline: 10px;
+			gap: 7px;
+			font-size: 11px;
+		}
+		.brand {
+			font-size: 17px;
+		}
+		.back {
+			font-size: 10px;
+		}
+		.content {
+			padding-inline: 7px;
+		}
+		.settings {
+			padding: 7px;
+			gap: 4px 6px;
+		}
+		.settings select,
+		.settings input,
+		.settings button {
+			height: 25px;
+			font-size: 12px;
+		}
+		.it input {
+			width: 58px;
+		}
+		.settings .run {
+			padding-inline: 6px;
+		}
+		.presets button {
+			font-size: 11px;
+		}
+		.assumptions summary {
+			font-size: 11px;
+		}
+		.assumptions > div {
+			right: 0;
+			left: unset;
+		}
+		.demand {
+			display: none;
+		}
+		.timebar > div:first-child {
+			display: grid;
+			gap: 0;
+		}
+		.timebar label {
+			font-size: 10px;
+		}
+		.result-head {
+			align-items: start;
+		}
+		.result-head > span {
+			font-size: 10px;
+		}
+		.impact-grid {
+			grid-template-columns: 1fr;
+		}
+		.intro {
+			padding-block: 7px 5px;
+		}
+		.status {
+			max-width: 104px;
 		}
 	}
 </style>

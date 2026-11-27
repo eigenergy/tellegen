@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import NotificationCenter from './components/NotificationCenter.svelte';
 	import CommandPalette from './components/CommandPalette.svelte';
 	import AppHeader from './components/AppHeader.svelte';
@@ -17,6 +17,7 @@
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 
+	let { hostedCaseActions }: { hostedCaseActions?: Snippet<[string]> } = $props();
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
@@ -177,7 +178,7 @@
 	<PanelHost />
 	<NotificationCenter />
 	<CommandPalette />
-	<ControlPanel />
+	<ControlPanel {hostedCaseActions} />
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
