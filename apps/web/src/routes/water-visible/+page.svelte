@@ -59,6 +59,9 @@
 			: null
 	);
 	const active = $derived(summaries?.[selection]);
+	const partialComparison = $derived(
+		summaries && Object.values(summaries).some((s) => s.dispatchCostUsd === null)
+	);
 	const headline = $derived.by(() => {
 		const alternatives = comparison;
 		if (!alternatives || !summaries)
@@ -146,7 +149,6 @@
 			values: options.map((o) => read(summaries![o]))
 		});
 		const baseCost = baselines.cost;
-		const hasUnavailable = options.some((o) => summaries![o].dispatchCostUsd === null);
 		return [
 			row('Municipal water for cooling', 'm³', (s) => cubic(s.municipalM3)),
 			row(region.sourceLabel + ' for cooling', 'm³', (s) => cubic(s.dedicatedM3)),
@@ -165,7 +167,7 @@
 							: 'Did not converge'
 					: usd(s.dispatchCostUsd - baseCost, 2)
 			),
-			...(hasUnavailable
+			...(partialComparison
 				? [
 						row('Dispatch infeasible', 'hours', (s) => amount(s.infeasibleHours)),
 						row('Grid solver did not converge', 'hours', (s) => amount(s.nonconvergedHours))
@@ -405,8 +407,8 @@
 				<i class={[{ busy: !comparison && !failure, error: failure }]}></i>{failure
 					? 'Model unavailable'
 					: comparison
-						? availablePrices < 24
-							? '24 water hours · ' + availablePrices + '/24 grid prices'
+						? partialComparison
+							? '24 water hours · ' + availablePrices + '/24 grid prices for this option'
 							: '24 hours solved'
 						: loadingText}
 			</span>
