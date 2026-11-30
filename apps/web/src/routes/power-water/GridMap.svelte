@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		indexGeometry,
 		northing,
@@ -14,6 +14,9 @@
 	} from './cartography';
 	let {
 		network,
+		regionId,
+		gridLabel,
+		contextFile,
 		sites,
 		siteId,
 		onSite,
@@ -26,6 +29,9 @@
 		hour
 	}: {
 		network: GridGeometry | null;
+		regionId: string;
+		gridLabel: string;
+		contextFile: string;
 		sites: ReadonlyArray<SiteConnection>;
 		siteId: string;
 		onSite: (id: string) => void;
@@ -42,12 +48,15 @@
 	let canvas = $state<HTMLCanvasElement>(),
 		width = $state(800),
 		height = $state(420);
-	let camera = $state({ ...statewide }),
+	const isTexas = $derived(regionId === 'texas');
+	const regionExtent = $derived(isTexas ? statewide : { x: 54.14, y: northing(24.3), zoom: 1 });
+	let camera = $state(untrack(() => ({ ...regionExtent }))),
 		search = $state(''),
 		searchError = $state('');
 	const grid = $derived(network ? indexGeometry(network) : null);
 	const lookup = $derived(new Map(busIds.map((id, i) => [id, i])));
-	const factor = $derived(Math.min((width - 22) / 13.9, (height - 27) / 13.1) * camera.zoom);
+	const span = $derived(isTexas ? [13.9, 13.1] : [4.95, 3.95]);
+	const factor = $derived(Math.min((width - 22) / span[0], (height - 27) / span[1]) * camera.zoom);
 	const px = (x: number) => width / 2 + (x - camera.x) * factor;
 	const py = (y: number) => height / 2 - (y - camera.y) * factor;
 	const inspected = $derived(
@@ -82,7 +91,7 @@
 	const pumpIds = $derived(new Set(Object.values(pumpBuses)));
 	onMount(() => {
 		const ctl = new AbortController();
-		fetch('/examples/power-water/texas-context.json', { signal: ctl.signal })
+		fetch('/examples/power-water/' + contextFile, { signal: ctl.signal })
 			.then(async (r) => {
 				if (!r.ok) throw Error('Map boundaries unavailable');
 				layer = await r.json();
@@ -117,7 +126,10 @@
 					path(r, true);
 					ctx.closePath();
 				}
-				ctx.fillStyle = f.name === 'Texas' ? '#f3f1e6' : '#e5e8dc';
+				ctx.fillStyle =
+					f.name === 'Texas' || /United Arab Emirates|Abu Dhabi/i.test(f.name)
+						? '#f3f1e6'
+						: '#e5e8dc';
 				ctx.fill();
 				ctx.strokeStyle = '#a2af9d';
 				ctx.lineWidth = 1;
@@ -146,19 +158,24 @@
 			ctx.fillText(s, x, y);
 		};
 		if (camera.zoom < 2.8) {
-			for (const [s, x, y] of [
-				['NEW MEXICO', -105.6, 34.5],
-				['OKLAHOMA', -98.1, 35.3],
-				['LOUISIANA', -92.2, 31.45],
-				['MEXICO', -103.6, 28.6],
-				['Gulf of Mexico', -95.1, 27.3]
-			] as const)
+			for (const [s, x, y] of isTexas
+				? ([
+						['NEW MEXICO', -105.6, 34.5],
+						['OKLAHOMA', -98.1, 35.3],
+						['LOUISIANA', -92.2, 31.45],
+						['MEXICO', -103.6, 28.6],
+						['Gulf of Mexico', -95.1, 27.3]
+					] as const)
+				: ([
+						['Arabian Gulf', 53.85, 24.9],
+						['UNITED ARAB EMIRATES', 54.7, 23.75]
+					] as const))
 				label(s, px(x), py(northing(y)), 11, '#76867c', '500');
 		}
 		if (grid) {
 			ctx.beginPath();
 			for (const r of grid.paths) path(r, false);
-			ctx.lineWidth = camera.zoom < 3 ? 0.55 : 0.95;
+			ctx.lineWidth = isTexas ? (camera.zoom < 3 ? 0.55 : 0.95) : 2;
 			ctx.strokeStyle = camera.zoom < 3 ? '#657b806e' : '#5c727e9c';
 			ctx.stroke();
 			for (const b of grid.buses) {
@@ -170,7 +187,7 @@
 					i === undefined || !baseline || !prices || scale === 0
 						? '#829194'
 						: priceColor(prices[i] - baseline[i], scale);
-				const r = camera.zoom < 2 ? 1.05 : camera.zoom < 7 ? 1.7 : 2.45;
+				const r = !isTexas ? 4 : camera.zoom < 2 ? 1.05 : camera.zoom < 7 ? 1.7 : 2.45;
 				ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
 			}
 			if (camera.zoom >= 4)
@@ -187,7 +204,7 @@
 					}
 				}
 		}
-		for (const [s, lon, lat] of towns) {
+		for (const [s, lon, lat] of isTexas ? towns : []) {
 			if (camera.zoom < 1.5 && ['Abilene', 'Waco', 'Beaumont', 'Laredo'].includes(s)) continue;
 			const x = px(lon),
 				y = py(northing(lat));
@@ -314,19 +331,19 @@
 	}
 </script>
 
-<div class="map-shell">
+<div class="map-shell" data-testid="network-map">
 	<div class="cartography" bind:clientWidth={width} bind:clientHeight={height}>
 		<canvas
 			bind:this={canvas}
 			{@attach interaction}
-			aria-label="Texas7k geographic transmission map. Inspect a bus with its ID below."
+			aria-label={gridLabel + ' geographic transmission map. Inspect a bus with its ID below.'}
 		></canvas>
 		<div class="map-title">
-			<strong>Texas7k</strong>
+			<strong>{gridLabel}</strong>
 			<small
-				>{grid ? grid.buses.length.toLocaleString() : '6,717'} buses · {network
+				>{grid ? grid.buses.length.toLocaleString() : '—'} buses · {network
 					? network.branches.length.toLocaleString()
-					: '9,140'} branches</small
+					: '—'} branches</small
 			>
 		</div>
 		<div class="nav">
@@ -339,7 +356,11 @@
 			{#if site.x >= 2 && site.x <= width - 2 && site.y >= 2 && site.y <= height - 2}
 				<button
 					type="button"
-					class={['pin', site.id === 'austin' ? 'south' : 'north', { active: site.id === siteId }]}
+					class={[
+						'pin',
+						site.id === sites[0]?.id ? 'south' : 'north',
+						{ active: site.id === siteId }
+					]}
 					style:left={site.x + 'px'}
 					style:top={site.y + 'px'}
 					aria-label={'Place data center at ' + site.name}
@@ -352,10 +373,10 @@
 			{/if}
 		{/each}
 		<div class="extent">
-			<button type="button" onclick={() => (camera = { ...statewide })}>Statewide</button><button
-				type="button"
-				disabled={!grid}
-				onclick={focusSite}>Austin region</button
+			<button type="button" onclick={() => (camera = { ...regionExtent })}
+				>{isTexas ? 'Statewide' : 'UAE grid'}</button
+			><button type="button" disabled={!grid} onclick={focusSite}
+				>{isTexas ? 'Austin region' : 'Abu Dhabi city area'}</button
 			>
 		</div>
 		<a class="credit" href="https://www.naturalearthdata.com/">Natural Earth</a>

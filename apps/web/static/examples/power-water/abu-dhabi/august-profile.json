@@ -1,0 +1,6 @@
+{
+  "source": "EWEC Statistical Report 2024, printed page 19, Abu Dhabi System Electricity Demand Profiles 2024, August Average (solid teal)",
+  "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+  "method": "Read the 24 knots of the published vector curve against its 3000 and 20000 MW axis lines, then round to the nearest 10 MW. Source labels 01H to 24H correspond here to the 24 hour-ending intervals. Divide by the maximum and apply to each synthetic UAE bus's snapshot demand.",
+  "mw": [14500,14050,13720,13460,13260,13160,13050,13090,13480,14070,14700,15170,15370,15450,15610,15770,15830,15720,15380,15040,15110,14970,14730,14730]
+}

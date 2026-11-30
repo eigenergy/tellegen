@@ -31,6 +31,11 @@ export interface HydraulicHour {
   pumpKwh: Record<string, number>;
   tankStartM: number;
   tankEndM: number;
+  tankStartM3: number;
+  tankEndM3: number;
+  minimumCustomerPressureM: number | null;
+  /** Total forward flow from reservoirs into the network; excludes returns. */
+  reservoirProductionM3: number;
   reservoirSupplyM3: number;
   storageChangeM3: number;
 }
@@ -45,6 +50,10 @@ function emptyHour(): HydraulicHour {
     pumpKwh: {},
     tankStartM: 0,
     tankEndM: 0,
+    tankStartM3: 0,
+    tankEndM3: 0,
+    minimumCustomerPressureM: null,
+    reservoirProductionM3: 0,
     reservoirSupplyM3: 0,
     storageChangeM3: 0,
   };
@@ -106,10 +115,12 @@ function integrateDay(p: Project, site: string, coolingLps: number) {
           p.getNodeValue(tank, NodeProperty.Elevation);
         if (hour > 0) {
           hours[hour - 1].tankEndM = level;
+          hours[hour - 1].tankEndM3 = volume;
           hours[hour - 1].storageChangeM3 = volume - startVolume;
         }
         if (time === DAY) break;
         hours[hour].tankStartM = level;
+        hours[hour].tankStartM3 = volume;
         startVolume = volume;
       }
 
@@ -130,12 +141,17 @@ function integrateDay(p: Project, site: string, coolingLps: number) {
         const served =
           requested > 0 ? Math.max(0, Math.min(1, delivered / requested)) : 0;
         coolingDelivered += siteRequest * served;
+        if (requested - siteRequest > 1e-8) {
+          row.minimumCustomerPressureM = Math.min(
+            row.minimumCustomerPressureM ?? Infinity,
+            pressure,
+          );
+        }
         municipalRequested += requested - siteRequest;
         municipalDelivered += (requested - siteRequest) * served;
       }
-      const supplyLps = reservoirs.reduce(
-        (sum, r) => sum - p.getNodeValue(r.index, NodeProperty.Demand),
-        0,
+      const reservoirFlows = reservoirs.map(
+        (r) => -p.getNodeValue(r.index, NodeProperty.Demand),
       );
       const pumpKw = pumps.map(({ index }) =>
         p.getLinkValue(index, LinkProperty.Energy),
@@ -152,7 +168,10 @@ function integrateDay(p: Project, site: string, coolingLps: number) {
       row.deliveredCoolingM3 += coolingDelivered * volumeFactor;
       row.municipalRequestedM3 += municipalRequested * volumeFactor;
       row.municipalDeliveredM3 += municipalDelivered * volumeFactor;
-      row.reservoirSupplyM3 += supplyLps * volumeFactor;
+      for (const flow of reservoirFlows) {
+        row.reservoirSupplyM3 += flow * volumeFactor;
+        row.reservoirProductionM3 += Math.max(0, flow) * volumeFactor;
+      }
       pumps.forEach(({ id }, i) => {
         row.pumpKwh[id] = (row.pumpKwh[id] ?? 0) + (pumpKw[i] * seconds) / HOUR;
       });

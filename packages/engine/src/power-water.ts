@@ -14,6 +14,8 @@ export interface PowerWaterModel {
   /** A 24-hour, pressure-driven EPANET input in L/s with one storage tank. */
   waterInp: string;
   sites: ReadonlyArray<{ id: string; bus: number; junction: string }>;
+  /** Incremental electricity for treatment of water leaving municipal reservoirs. */
+  municipalProduction?: { bus: number; kwhPerM3: number };
   /** EPANET pump ID to external MATPOWER bus ID. */
   pumpBuses: Readonly<Record<string, number>>;
 }
@@ -24,6 +26,8 @@ export interface PowerWaterScenario {
   pue: number;
   /** Direct cooling water requested per kWh of IT energy. */
   wueLitersPerKwh: number;
+  /** Separate product-water connection delivering directly to facility cooling. */
+  dedicatedSupply?: { bus: number; capacityM3Day: number; kwhPerM3: number };
 }
 
 export interface PowerWaterHour {
@@ -32,6 +36,12 @@ export interface PowerWaterHour {
   /** Exact nodal prices in the order of PowerWaterResult.busIds. */
   baselinePrices: Float64Array;
   prices: Float64Array | null;
+  dedicatedM3: number;
+  supplyKwh: number;
+  municipalProductionDeltaKwh: number;
+  baselineCostUsd: number;
+  /** Hourly total grid production cost at full facility load. */
+  costUsd: number | null;
   baselineLmp: number;
   /** Null when the grid cannot serve this hour at the requested facility load. */
   lmp: number | null;
@@ -68,6 +78,30 @@ function priceAt(prices: Map<number, number>, bus: number): number {
   if (value === undefined || !Number.isFinite(value))
     throw new Error(`No nodal price for grid bus ${bus}.`);
   return value;
+}
+
+interface Dispatch {
+  prices: Float64Array;
+  costUsd: number;
+}
+
+function dispatch(
+  solution: Solution,
+  nodal: Map<number, number>,
+  busIds: number[],
+): Dispatch {
+  if (
+    solution.objective_kind !== "cost" ||
+    solution.objective === null ||
+    !Number.isFinite(solution.objective)
+  )
+    throw new Error(
+      "The grid must provide a finite generation-cost objective for DC OPF.",
+    );
+  return {
+    prices: Float64Array.from(busIds, (bus) => priceAt(nodal, bus)),
+    costUsd: solution.objective,
+  };
 }
 
 function electricDay(
@@ -139,12 +173,21 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
           snapshotDemandMw: g.load_mw,
         }))
       : input.grid;
+  const production = input.municipalProduction;
+  if (
+    production &&
+    !(Number.isFinite(production.kwhPerM3) && production.kwhPerM3 >= 0)
+  )
+    throw new Error(
+      "Municipal treatment energy must be finite and nonnegative.",
+    );
   const study = await createStudy(grid.moduleJson, "dcopf", { isolated: true });
   const initialized = await (async () => {
     try {
-      const snapshot = prices(
-        (await study.commit("power-water", {}, {}, null)).solution,
-      );
+      const solution = (await study.commit("power-water", {}, {}, null))
+        .solution;
+      const snapshot = prices(solution);
+      if (production) priceAt(snapshot, production.bus);
       for (const { bus } of sites.values()) priceAt(snapshot, bus);
       for (const [, bus] of pumps) priceAt(snapshot, bus);
       const busIds = [...snapshot.keys()];
@@ -156,7 +199,7 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
       return {
         busIds,
         day,
-        snapshot: Float64Array.from(busIds, (bus) => priceAt(snapshot, bus)),
+        snapshot: dispatch(solution, snapshot, busIds),
       };
     } catch (error) {
       study.free();
@@ -164,12 +207,11 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
     }
   })();
   const { busIds, day } = initialized;
-  const baselines = new Map<(typeof day)[number], Float64Array>();
+  const baselines = new Map<(typeof day)[number], Dispatch>();
   async function solve(edits: Record<string, number>) {
-    const nodal = prices(
-      (await study.commit("power-water", edits, {}, null)).solution,
-    );
-    return Float64Array.from(busIds, (bus) => priceAt(nodal, bus));
+    const solution = (await study.commit("power-water", edits, {}, null))
+      .solution;
+    return dispatch(solution, prices(solution), busIds);
   }
 
   let closed = false;
@@ -196,13 +238,30 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
         "Use nonnegative IT load and water intensity, and PUE of at least one.",
       );
     }
+    const supply = scenario.dedicatedSupply;
+    if (
+      supply &&
+      (!busIds.includes(supply.bus) ||
+        ![supply.capacityM3Day, supply.kwhPerM3].every(
+          (v) => Number.isFinite(v) && v >= 0,
+        ))
+    )
+      throw new Error(
+        "Dedicated supply needs a grid bus and nonnegative capacity and energy use.",
+      );
+    const dedicatedM3 = Math.min(
+      coolingRequestM3h,
+      (supply?.capacityM3Day ?? 0) / 24,
+    );
+    const supplyKwh = dedicatedM3 * (supply?.kwhPerM3 ?? 0);
+    const municipalCoolingM3h = coolingRequestM3h - dedicatedM3;
     const water =
-      coolingRequestM3h === 0
+      municipalCoolingM3h === 0
         ? baseline
-        : simulate(site.junction, coolingRequestM3h);
+        : simulate(site.junction, municipalCoolingM3h);
     const siteIndex = busIds.indexOf(site.bus);
     const hours: PowerWaterHour[] = [];
-    const solved = new Map<string, Float64Array | null>();
+    const solved = new Map<string, Dispatch | null>();
     for (const [hour, row] of water.entries()) {
       options.signal?.throwIfAborted();
       if (closed) throw new Error("The power-water study has been released.");
@@ -221,22 +280,32 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
         const delta = (row.pumpKwh[pump] - baseline[hour].pumpKwh[pump]) / 1000;
         if (delta !== 0) additional[bus] = (additional[bus] ?? 0) + delta;
       }
+      const municipalProductionDeltaKwh =
+        (row.reservoirProductionM3 - baseline[hour].reservoirProductionM3) *
+        (production?.kwhPerM3 ?? 0);
+      if (production && municipalProductionDeltaKwh !== 0)
+        additional[production.bus] =
+          (additional[production.bus] ?? 0) +
+          municipalProductionDeltaKwh / 1000;
+      if (supply && supplyKwh !== 0)
+        additional[supply.bus] =
+          (additional[supply.bus] ?? 0) + supplyKwh / 1000;
       const key = JSON.stringify([input.background ? hour : null, additional]);
-      let scenarioPrices = solved.get(key);
-      if (scenarioPrices === undefined) {
-        scenarioPrices = base;
+      let scenarioDispatch = solved.get(key);
+      if (scenarioDispatch === undefined) {
+        scenarioDispatch = base;
         if (Object.keys(additional).length) {
           const edits = { ...background.edits };
           for (const [bus, delta] of Object.entries(additional))
             edits[bus] = (edits[bus] ?? 0) + delta;
           try {
-            scenarioPrices = await solve(edits);
+            scenarioDispatch = await solve(edits);
           } catch (error) {
             if (errorCode(error) !== "infeasible") throw error;
-            scenarioPrices = null;
+            scenarioDispatch = null;
           }
         }
-        solved.set(key, scenarioPrices);
+        solved.set(key, scenarioDispatch);
       }
       // Aborting a commit terminates its worker. Finish that solve, then withhold the obsolete row.
       options.signal?.throwIfAborted();
@@ -244,10 +313,15 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
       const entry = {
         hour,
         backgroundDemandMw: background.demand,
-        baselinePrices: base.slice(),
-        prices: scenarioPrices?.slice() ?? null,
-        baselineLmp: base[siteIndex],
-        lmp: scenarioPrices?.[siteIndex] ?? null,
+        dedicatedM3,
+        supplyKwh,
+        municipalProductionDeltaKwh,
+        baselineCostUsd: base.costUsd,
+        costUsd: scenarioDispatch?.costUsd ?? null,
+        baselinePrices: base.prices.slice(),
+        prices: scenarioDispatch?.prices.slice() ?? null,
+        baselineLmp: base.prices[siteIndex],
+        lmp: scenarioDispatch?.prices[siteIndex] ?? null,
         baseline: structuredClone(baseline[hour]),
         scenario: structuredClone(row),
         conditional: shortfall > Math.max(1e-5, row.requestedCoolingM3 * 1e-6),

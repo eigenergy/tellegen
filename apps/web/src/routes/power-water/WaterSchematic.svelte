@@ -6,6 +6,7 @@
 		selected,
 		siteName,
 		siteBus,
+		sites,
 		hour,
 		pumpBuses,
 		pumpKwh,
@@ -17,6 +18,7 @@
 		selected: string;
 		siteName: string;
 		siteBus: number;
+		sites: ReadonlyArray<{ name: string; junction: string }>;
 		hour: number;
 		pumpBuses: Readonly<Record<string, number>>;
 		pumpKwh: Record<string, number>;
@@ -69,7 +71,7 @@
 	}
 </script>
 
-<section class="hydraulic">
+<section class="hydraulic" data-testid="water-schematic">
 	<header>
 		<div>
 			<small>Water distribution</small>
@@ -151,8 +153,10 @@
 				>
 			</g>
 		{/each}
-		<text x="292" y="37" class="city">Round Rock</text><text x="211" y="198" class="city"
-			>Austin</text
+		<text x="292" y="37" class="city">{sites.find((s) => s.junction === '6')?.name}</text><text
+			x="211"
+			y="198"
+			class="city">{sites.find((s) => s.junction === '3')?.name}</text
 		>
 	</svg>
 	<div class="water-legend">
