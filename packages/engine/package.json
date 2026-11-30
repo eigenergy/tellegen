@@ -56,7 +56,11 @@
       "default": "./dist/validators.js"
     },
     "./wasm": "./dist/wasm-pkg/tellegen_bg.wasm",
-    "./places": "./dist/data/populated_places.json"
+    "./places": "./dist/data/populated_places.json",
+    "./power-water": {
+      "types": "./dist/power-water.d.ts",
+      "default": "./dist/power-water.js"
+    }
   },
   "scripts": {
     "types": "node scripts/generate-types.mjs",
@@ -75,5 +79,8 @@
     "fake-indexeddb": "^6.2.8",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
+  },
+  "dependencies": {
+    "epanet-js": "0.9.0"
   }
 }
