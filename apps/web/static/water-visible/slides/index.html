@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<meta name="theme-color" content="#073f3d" />
+		<title>Water Made Visible | Abu Dhabi workshop</title>
+		<link rel="icon" href="/favicon.svg" />
+		<link rel="stylesheet" href="slides.css" />
+		<script src="slides.js" type="module"></script>
+	</head>
+	<body>
+		<main aria-label="Abu Dhabi workshop presentation">
+			<section id="opening" aria-labelledby="cover-title" class="slide cover">
+				<div class="cover-copy">
+					<span class="place">Abu Dhabi</span>
+					<h1 id="cover-title">Water Made<br />Visible</h1>
+					<p>An open-source platform for visualizing energy and water burdens</p>
+				</div>
+				<figure class="locator">
+					<img src="emirates.svg" alt="Abu Dhabi on the coast of the United Arab Emirates" />
+				</figure>
+			</section>
+			<section id="cooling" aria-labelledby="cooling-title" class="slide" hidden>
+				<header>
+					<h2 id="cooling-title">One computing load, three cooling choices</h2>
+					<p>50 MW of IT in Abu Dhabi City, over one modeled day</p>
+				</header>
+				<div class="exhibit">
+					<div class="bar-row header-row">
+						<span>Cooling system</span><span>Cooling water by source, m³/day</span
+						><span>Facility power</span>
+					</div>
+					<div class="bar-row">
+						<b>Evaporative</b>
+						<div>
+							<span class="bar"><i class="potable full"></i></span><span>1,440 municipal</span>
+						</div>
+						<strong>62.5 MW</strong>
+					</div>
+					<div class="bar-row">
+						<b>Dry</b>
+						<div><span class="bar empty"></span><span>0 direct cooling water</span></div>
+						<strong>70 MW</strong>
+					</div>
+					<div class="bar-row">
+						<b>Dedicated desalination</b>
+						<div>
+							<span class="bar"
+								><i class="potable partial"></i><i class="dedicated remaining"></i></span
+							><span>840 municipal + 600 dedicated</span>
+						</div>
+						<strong>62.5 MW</strong>
+					</div>
+				</div>
+				<p class="qualifier">
+					The grid also supplies pumping and water production. Dedicated desalination uses an
+					additional 2.4 MWh per day at the assumed intensity.
+				</p>
+			</section>
+			<section id="coupling" aria-labelledby="coupling-title" class="slide" hidden>
+				<header>
+					<h2 id="coupling-title">Cooling connects two networks</h2>
+					<p>A site’s electric load and its water withdrawal enter the same hourly comparison.</p>
+				</header>
+				<div class="coupling">
+					<article>
+						<span class="term">Facility</span>
+						<h3>50 MW of IT</h3>
+						<p>Cooling determines facility power and requested water.</p>
+					</article>
+					<article>
+						<span class="term">Water</span>
+						<h3>Pressure &amp; storage</h3>
+						<p>EPANET calculates delivery to customers and cooling, tank levels and pump energy.</p>
+					</article>
+					<article>
+						<span class="term">Electricity</span>
+						<h3>Dispatch &amp; prices</h3>
+						<p>Tellegen adds facility and treatment loads plus the change in pumping demand.</p>
+					</article>
+				</div>
+				<p class="qualifier">
+					The UAE electric model uses OpenStreetMap geography and inferred engineering parameters.
+					The municipal hydraulic network and service connections are illustrative.
+				</p>
+			</section>
+			<section id="hourly" aria-labelledby="price-title" class="slide" hidden>
+				<header>
+					<h2 id="price-title">The price effect changes with the hour</h2>
+					<p>
+						Abu Dhabi City, 50 MW IT, evaporative cooling. Both dispatch runs use the same
+						background demand.
+					</p>
+				</header>
+				<figure class="price-figure">
+					<figcaption>Change in modeled site price ($/MWh)</figcaption>
+					<svg
+						id="price-plot"
+						viewBox="0 0 920 222"
+						role="img"
+						aria-label="Hourly change in site price"
+					></svg>
+				</figure>
+				<p class="qualifier">
+					Prices depend on inferred grid limits and costs. The workshop day peaks at 7,915 MW, half
+					the published EWEC August-average peak.
+				</p>
+			</section>
+			<section id="discussion" aria-labelledby="discussion-title" class="slide closing" hidden>
+				<header><h2 id="discussion-title">Which burden should guide a siting decision?</h2></header>
+				<blockquote>
+					How much additional electricity would you accept to spare the municipal network 1,440 m³
+					of cooling water per day?
+				</blockquote>
+				<p>
+					Switch to dry cooling, move the facility to Musaffah, then inspect the same hour. Compare
+					customer service and the local price at the requested IT load.
+				</p>
+				<a class="launch" href="/water-visible/"
+					>Open the live comparison <span aria-hidden="true">↗</span></a
+				>
+			</section>
+		</main>
+		<aside id="notes" hidden aria-label="Presenter notes">
+			<h3>Presenter notes</h3>
+			<p></p>
+			<a href="/examples/water-visible/README.md">Model and sources</a>
+		</aside>
+		<footer>
+			<span class="deckname">Tellegen <span>/</span> Water Made Visible</span>
+			<nav aria-label="Presentation controls">
+				<a href="/water-visible/">Demo</a
+				><button id="notes-button" aria-expanded="false" aria-controls="notes">Notes</button
+				><button id="prev" aria-label="Previous slide">←</button
+				><output aria-live="polite">1 / 5</output
+				><button id="next" aria-label="Next slide">→</button
+				><button id="full" aria-label="Toggle full screen">Full screen</button>
+			</nav>
+		</footer>
+	</body>
+</html>
