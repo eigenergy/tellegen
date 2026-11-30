@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { errorCode } from '@tellegen/engine';
 	import {
 		regions,
 		defaultSettings,
@@ -37,7 +38,7 @@
 	let comparison = $state.raw<Comparison | null>(null);
 	let loadingText = $state('Loading 24 hourly cases…');
 	let failure = $state('');
-	const baselineInfeasible = $derived(/infeasible|no feasible dispatch/i.test(failure));
+	let baselineFailure = $state<'infeasible' | 'nonconvergence' | undefined>();
 	let hour = $state(0);
 	let showDetails = $state(false);
 	let drill = $state<HTMLElement>();
@@ -64,6 +65,7 @@
 			return 'Compare public water use and grid cost for the same computing load.';
 		const coolingOptions = ['wet', 'dry'] as const;
 		const gridLimited = coolingOptions.filter((o) => summaries[o].infeasibleHours > 0);
+		const unresolved = coolingOptions.filter((o) => summaries[o].nonconvergedHours > 0);
 		const waterLimited = coolingOptions.filter((o) =>
 			alternatives[o].hours.some((h) => h.conditional)
 		);
@@ -76,6 +78,8 @@
 					(gridLimited.length === 2 ? 'either cooling system' : names(gridLimited)) +
 					' at full load all day'
 			);
+		if (unresolved.length)
+			limits.push('the grid solver did not converge in some hours with ' + names(unresolved));
 		if (waterLimited.length) limits.push('water supply falls short for ' + names(waterLimited));
 		if (limits.length) return 'In ' + site.name + ', ' + limits.join(' and ') + '.';
 
@@ -114,7 +118,13 @@
 		};
 	});
 	const condition = $derived(result?.hours.filter((h) => h.conditional) ?? []);
-	const failed = $derived(result?.hours.filter((h) => h.lmp === null) ?? []);
+	const infeasible = $derived(
+		result?.hours.filter((h) => h.lmp === null && h.dispatchFailure !== 'nonconvergence') ?? []
+	);
+	const nonconverged = $derived(
+		result?.hours.filter((h) => h.lmp === null && h.dispatchFailure === 'nonconvergence') ?? []
+	);
+	const availablePrices = $derived(result?.hours.filter((h) => h.lmp !== null).length ?? 0);
 	const economics = $derived(
 		comparison
 			? [
@@ -136,6 +146,7 @@
 			values: options.map((o) => read(summaries![o]))
 		});
 		const baseCost = baselines.cost;
+		const hasUnavailable = options.some((o) => summaries![o].dispatchCostUsd === null);
 		return [
 			row('Municipal water for cooling', 'm³', (s) => cubic(s.municipalM3)),
 			row(region.sourceLabel + ' for cooling', 'm³', (s) => cubic(s.dedicatedM3)),
@@ -146,8 +157,20 @@
 			row('Facility electricity', 'MWh', (s) => amount(s.facilityMwh, 1)),
 			row('Dedicated supply electricity', 'kWh', (s) => amount(s.supplyKwh, 1)),
 			row('Extra grid dispatch cost¹', 'USD', (s) =>
-				s.dispatchCostUsd === null ? 'Infeasible' : usd(s.dispatchCostUsd - baseCost, 2)
-			)
+				s.dispatchCostUsd === null
+					? s.infeasibleHours && s.nonconvergedHours
+						? 'Unavailable'
+						: s.infeasibleHours
+							? 'Infeasible'
+							: 'Did not converge'
+					: usd(s.dispatchCostUsd - baseCost, 2)
+			),
+			...(hasUnavailable
+				? [
+						row('Dispatch infeasible', 'hours', (s) => amount(s.infeasibleHours)),
+						row('Grid solver did not converge', 'hours', (s) => amount(s.nonconvergedHours))
+					]
+				: [])
 		];
 	});
 	const optionNote = (o: Option) =>
@@ -161,6 +184,7 @@
 		const signal = (controller = new AbortController()).signal;
 		comparison = null;
 		failure = '';
+		baselineFailure = undefined;
 		loadingText = 'Loading 24 hourly cases…';
 		try {
 			const entry = await loadComparison(regionId, siteId, { ...settings }, signal, (text) => {
@@ -168,7 +192,17 @@
 			});
 			if (!signal.aborted) comparison = entry;
 		} catch (e) {
-			if (!signal.aborted) failure = e instanceof Error ? e.message : String(e);
+			if (!signal.aborted) {
+				failure = e instanceof Error ? e.message : String(e);
+				const code = errorCode(e);
+				if (
+					code === 'not_converged' ||
+					/nonconvergen|did not converge|failed to converge|not_converged/i.test(failure)
+				)
+					baselineFailure = 'nonconvergence';
+				else if (code === 'infeasible' || /infeasible|no feasible dispatch/i.test(failure))
+					baselineFailure = 'infeasible';
+			}
 		}
 	}
 	function changeSite(id: string) {
@@ -371,8 +405,8 @@
 				<i class={[{ busy: !comparison && !failure, error: failure }]}></i>{failure
 					? 'Model unavailable'
 					: comparison
-						? failed.length
-							? '24 hours evaluated'
+						? availablePrices < 24
+							? '24 water hours · ' + availablePrices + '/24 grid prices'
 							: '24 hours solved'
 						: loadingText}
 			</span>
@@ -410,24 +444,32 @@
 		{#if failure}<div
 				class="alert"
 				role="alert"
-				data-testid={baselineInfeasible ? 'baseline-infeasible' : 'study-error'}
+				data-testid={baselineFailure ? 'baseline-' + baselineFailure : 'study-error'}
 			>
 				<strong>
-					{baselineInfeasible ? 'Baseline grid dispatch infeasible' : 'Comparison unavailable'}
+					{baselineFailure === 'infeasible'
+						? 'Baseline grid dispatch infeasible'
+						: baselineFailure === 'nonconvergence'
+							? 'Baseline grid solver did not converge'
+							: 'Comparison unavailable'}
 				</strong>
-				{#if baselineInfeasible}<p>
+				{#if baselineFailure === 'nonconvergence'}<p>
+						The solver could not establish the baseline dispatch. Its electricity price and
+						energy-cost break-even are unavailable.
+					</p>{:else if baselineFailure === 'infeasible'}<p>
 						The grid cannot serve the background load before the data center is added. There is no
 						baseline electricity price or energy-cost break-even for this run.
 					</p>{/if}
 				<p>{failure}</p>
 				<button type="button" onclick={run}>Retry comparison</button>
 			</div>
-			{#if baselineInfeasible}<section class="fallback-map">
+			{#if baselineFailure}<section class="fallback-map">
 					<h2>UAE transmission geography</h2>
 					<GridMap
 						{siteId}
 						onSite={changeSite}
 						prices={null}
+						dispatchFailure={baselineFailure}
 						baseline={undefined}
 						busIds={[]}
 						{hour}
@@ -498,8 +540,11 @@
 					</span>
 					<span><b>{amount(result.facilityMw, 1)} MW</b> facility demand</span>
 					<span>
-						{#if electricity.lmp === null}<b>Dispatch infeasible</b> · no site LMP{:else}Modeled
-							site LMP <b>
+						{#if electricity.lmp === null}<b>
+								{electricity.dispatchFailure === 'nonconvergence'
+									? 'Grid solver did not converge'
+									: 'Dispatch infeasible'}
+							</b> · no site LMP{:else}Modeled site LMP <b>
 								{usd(electricity.baselineLmp, 3)} → {usd(electricity.lmp, 3)}
 							</b>
 							<span class="price-delta">
@@ -509,22 +554,35 @@
 					<PriceSparkline hours={result.hours} {hour} />
 					<span class="power-link">Inspect hourly networks ↓</span>
 				</button>{/if}
-			{#if failed.length}<div class="alert" data-testid="grid-infeasible">
+			{#if infeasible.length}<div class="alert" data-testid="grid-infeasible">
 					<div>
 						<strong>
-							Grid dispatch infeasible in {failed.length}
-							{failed.length === 1 ? 'hour' : 'hours'}.
+							Grid dispatch infeasible in {infeasible.length}
+							{infeasible.length === 1 ? 'hour' : 'hours'}.
 						</strong> Full IT load has no feasible price in those hours. Water delivery assumes electricity
 						is available.
 					</div>
-					<button type="button" onclick={() => openNetworks(failed[0].hour)}>
-						View {timeLabel(failed[0].hour)} ↓
+					<button type="button" onclick={() => openNetworks(infeasible[0].hour)}>
+						View {timeLabel(infeasible[0].hour)} ↓
+					</button>
+				</div>{/if}
+			{#if nonconverged.length}<div class="alert" data-testid="grid-nonconvergence">
+					<div>
+						<strong>
+							The grid solver did not converge in {nonconverged.length}
+							{nonconverged.length === 1 ? 'hour' : 'hours'}.
+						</strong>
+						The model returns water results for those hours. Grid prices and dispatch costs are unavailable,
+						and electrical feasibility is undetermined.
+					</div>
+					<button type="button" onclick={() => openNetworks(nonconverged[0].hour)}>
+						View {timeLabel(nonconverged[0].hour)} ↓
 					</button>
 				</div>{/if}
 			{#if condition.length}<div class="alert" data-testid="conditional-notice">
 					<div>
-						<strong>{cubic(active.unmetCoolingM3)} m³ of cooling water unmet.</strong> The full-load
-						LMP is conditional during {condition.length}
+						<strong>{cubic(active.unmetCoolingM3)} m³ of cooling water unmet.</strong> Available
+						full-load LMPs are conditional during {condition.length}
 						{condition.length === 1 ? 'hour' : 'hours'}.
 					</div>
 					<button type="button" onclick={() => openNetworks(condition[0].hour)}>

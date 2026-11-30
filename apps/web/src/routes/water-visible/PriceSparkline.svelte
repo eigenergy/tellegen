@@ -43,7 +43,7 @@
 		<strong>24 h price change</strong><small>
 			{valid.length
 				? signed(minimum) + ' to ' + signed(maximum) + ' $/MWh'
-				: 'No feasible hourly prices'}
+				: 'No hourly prices available'}
 		</small>
 	</span>
 </span>

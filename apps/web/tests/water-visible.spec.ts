@@ -50,6 +50,20 @@ test('the UAE workshop couples both networks without a case API or external asse
 	expect(errors).toEqual([]);
 });
 
+test('an edited IT load solves in the browser and keeps the daily water comparison', async ({
+	page
+}) => {
+	await page.goto('/water-visible/');
+	await expect(page.getByTestId('comparison-headline')).toContainText('1,440');
+	await page.locator('summary').filter({ hasText: 'Model assumptions' }).click();
+	await page.getByRole('spinbutton', { name: /IT load/ }).fill('40');
+	await page.getByRole('button', { name: 'Apply assumptions' }).click();
+	await expect(page.getByTestId('active-scenario')).toContainText('40 MW IT', { timeout: 60_000 });
+	await expect(page.getByTestId('option-wet')).toContainText('1,152');
+	await expect(page.getByTestId('option-dry')).toContainText('0 m³');
+	await expect(page.getByTestId('study-error')).toHaveCount(0);
+});
+
 test('the five-slide deck animates its exhibits, supports keyboard and returns to the live workshop', async ({
 	page
 }) => {

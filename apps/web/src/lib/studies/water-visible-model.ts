@@ -119,7 +119,8 @@ export function summarize(result: PowerWaterResult) {
 		last = rows[rows.length - 1].scenario;
 	const sum = (get: (h: PowerWaterResult['hours'][number]) => number) =>
 		rows.reduce((s, h) => s + get(h), 0);
-	const infeasibleHours = rows.filter((h) => h.costUsd === null).length;
+	const unavailableHours = rows.filter((h) => h.costUsd === null).length;
+	const nonconvergedHours = rows.filter((h) => h.dispatchFailure === 'nonconvergence').length;
 	return {
 		municipalM3: sum((h) => h.scenario.deliveredCoolingM3),
 		dedicatedM3: sum((h) => h.dedicatedM3),
@@ -137,10 +138,11 @@ export function summarize(result: PowerWaterResult) {
 		tankEndM: last.tankEndM,
 		tankStartM3: first.tankStartM3,
 		tankEndM3: last.tankEndM3,
-		dispatchCostUsd: infeasibleHours ? null : sum((h) => h.costUsd!),
+		dispatchCostUsd: unavailableHours ? null : sum((h) => h.costUsd!),
 		facilityMwh: result.facilityMw * rows.length,
 		supplyKwh: sum((h) => h.supplyKwh),
-		infeasibleHours
+		infeasibleHours: unavailableHours - nonconvergedHours,
+		nonconvergedHours
 	};
 }
 interface BreakEven {
@@ -159,7 +161,9 @@ export function breakEven(reference: PowerWaterResult, other: PowerWaterResult):
 			? null
 			: alt.dispatchCostUsd - base.dispatchCostUsd;
 	let reason = '';
-	if (costDeltaUsd === null) reason = 'Full facility load cannot be dispatched in every hour.';
+	if (base.nonconvergedHours || alt.nonconvergedHours)
+		reason = 'The grid solver did not converge in every hour, so the daily cost is unknown.';
+	else if (costDeltaUsd === null) reason = 'Full facility load cannot be dispatched in every hour.';
 	else if (reference.hours.some((h) => h.conditional) || other.hours.some((h) => h.conditional))
 		reason = 'The modeled water supply cannot support full cooling in every hour.';
 	else if (avoidedM3 <= 1e-6) reason = 'No municipal cooling water is displaced.';

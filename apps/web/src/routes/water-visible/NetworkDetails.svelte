@@ -250,7 +250,13 @@
 	{#if selected.lmp === null || selected.conditional}
 		<p class="warn">
 			{selected.lmp === null
-				? 'Grid dispatch infeasible at ' + timeLabel(hour) + '. No site or bus price is available.'
+				? selected.dispatchFailure === 'nonconvergence'
+					? 'The grid solver did not converge at ' +
+						timeLabel(hour) +
+						'. Hydraulic results are available. Site and bus prices are unavailable.'
+					: 'Grid dispatch infeasible at ' +
+						timeLabel(hour) +
+						'. No site or bus price is available.'
 				: 'The full-load LMP is conditional on meeting the cooling-water shortfall.'}
 		</p>
 	{/if}
@@ -260,6 +266,7 @@
 			{siteId}
 			{onSite}
 			prices={selected.prices}
+			dispatchFailure={selected.dispatchFailure}
 			baseline={selected.baselinePrices}
 			busIds={result.busIds}
 			{hour}

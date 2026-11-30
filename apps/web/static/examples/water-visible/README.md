@@ -18,6 +18,8 @@ EPANET integrates pressure-dependent delivery at hydraulic substeps. One tank, t
 
 The electricity-only break-even divides the change in daily system dispatch cost versus conventional cooling by the decrease in municipal water actually delivered to cooling. Capital, retail tariffs, non-electric costs, disposal of brine, source-water abstraction, upstream generator cooling and the terminal value of stored water lie outside this calculation. The dashboard reports customer shortfall and ending tank storage separately.
 
+For custom assumptions, an hourly grid solve can stop without establishing either an optimum or infeasibility. The workshop keeps that hour’s hydraulic balance and leaves its scenario price and dispatch cost unavailable. A daily cost comparison requires a price-bearing dispatch for every hour of both alternatives.
+
 ## Downloads and licences
 
 - [Original OpenStreetMap response](osm.json.gz), [geographic network](network.json.gz), [original MapToGrid module](maptogrid-export.json.gz) and [workshop operating module](module.json.gz). The OSM-derived databases are © OpenStreetMap contributors, licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). OpenStreetMap data and MapToGrid's estimated engineering parameters have different provenance.

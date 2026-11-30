@@ -43,8 +43,10 @@ export interface PowerWaterHour {
   /** Hourly total grid production cost at full facility load. */
   costUsd: number | null;
   baselineLmp: number;
-  /** Null when the grid cannot serve this hour at the requested facility load. */
+  /** Null when no scenario price is available at the requested facility load. */
   lmp: number | null;
+  /** Why the scenario has no price. Older saved studies only recorded proven infeasibility. */
+  dispatchFailure?: "infeasible" | "nonconvergence";
   baseline: HydraulicHour;
   scenario: HydraulicHour;
   conditional: boolean;
@@ -261,7 +263,10 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
         : simulate(site.junction, municipalCoolingM3h);
     const siteIndex = busIds.indexOf(site.bus);
     const hours: PowerWaterHour[] = [];
-    const solved = new Map<string, Dispatch | null>();
+    const solved = new Map<
+      string,
+      Dispatch | NonNullable<PowerWaterHour["dispatchFailure"]>
+    >();
     for (const [hour, row] of water.entries()) {
       options.signal?.throwIfAborted();
       if (closed) throw new Error("The power-water study has been released.");
@@ -291,22 +296,25 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
         additional[supply.bus] =
           (additional[supply.bus] ?? 0) + supplyKwh / 1000;
       const key = JSON.stringify([input.background ? hour : null, additional]);
-      let scenarioDispatch = solved.get(key);
-      if (scenarioDispatch === undefined) {
-        scenarioDispatch = base;
+      let outcome = solved.get(key);
+      if (outcome === undefined) {
+        outcome = base;
         if (Object.keys(additional).length) {
           const edits = { ...background.edits };
           for (const [bus, delta] of Object.entries(additional))
             edits[bus] = (edits[bus] ?? 0) + delta;
           try {
-            scenarioDispatch = await solve(edits);
+            outcome = await solve(edits);
           } catch (error) {
-            if (errorCode(error) !== "infeasible") throw error;
-            scenarioDispatch = null;
+            const code = errorCode(error);
+            if (code === "infeasible") outcome = "infeasible";
+            else if (code === "not_converged") outcome = "nonconvergence";
+            else throw error;
           }
         }
-        solved.set(key, scenarioDispatch);
+        solved.set(key, outcome);
       }
+      const scenarioDispatch = typeof outcome === "string" ? null : outcome;
       // Aborting a commit terminates its worker. Finish that solve, then withhold the obsolete row.
       options.signal?.throwIfAborted();
       const shortfall = row.requestedCoolingM3 - row.deliveredCoolingM3;
@@ -322,6 +330,7 @@ export async function createPowerWaterStudy(input: PowerWaterModel) {
         prices: scenarioDispatch?.prices.slice() ?? null,
         baselineLmp: base.prices[siteIndex],
         lmp: scenarioDispatch?.prices[siteIndex] ?? null,
+        ...(typeof outcome === "string" ? { dispatchFailure: outcome } : {}),
         baseline: structuredClone(baseline[hour]),
         scenario: structuredClone(row),
         conditional: shortfall > Math.max(1e-5, row.requestedCoolingM3 * 1e-6),

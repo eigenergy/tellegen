@@ -180,6 +180,52 @@ test('Edited supply saturates at facility demand, zero load recovers baseline, a
 	}
 });
 
+test('Custom cooling loads keep their hydraulic day when a scenario price is unavailable', async () => {
+	const region = 'abu-dhabi';
+	const site = 'abu-dhabi-city';
+	const model = makeModel(
+		region,
+		JSON.parse(unpack('network.json.gz')),
+		unpack('module.json.gz'),
+		plain('municipal.inp'),
+		JSON.parse(plain('august-profile.json'))
+	);
+	const study = await createPowerWaterStudy(model);
+	try {
+		for (const option of ['wet', 'dry', 'supply']) {
+			const r = await study.run(
+				scenarioFor(option, region, site, { ...defaultSettings(region), itMw: 40 })
+			);
+			assert.equal(r.hours.length, 24);
+			assert.ok(r.hours.some((h) => Number.isFinite(h.lmp)));
+			close(
+				r.hours.reduce((v, h) => v + h.dedicatedM3 + h.scenario.requestedCoolingM3, 0),
+				option === 'dry' ? 0 : 1152
+			);
+			for (const h of r.hours) {
+				assert.equal(h.dispatchFailure === undefined, h.lmp !== null);
+				assert.equal(h.prices === null, h.lmp === null);
+			}
+		}
+	} finally {
+		study.free();
+	}
+	const reference = fixture(site, 50).wet;
+	const partial = {
+		...reference,
+		hours: reference.hours.map((h, i) =>
+			i === 2
+				? { ...h, dispatchFailure: 'nonconvergence', lmp: null, costUsd: null, prices: null }
+				: h
+		)
+	};
+	assert.equal(summarize(partial).nonconvergedHours, 1);
+	assert.equal(summarize(partial).infeasibleHours, 0);
+	assert.equal(summarize(partial).dispatchCostUsd, null);
+	assert.match(breakEven(reference, partial).reason, /did not converge/);
+	assert.equal(summarize(fixture(site, 320).wet).infeasibleHours, 24);
+});
+
 test('OpenStreetMap provenance, operating-day topology and slide values match the packaged model', () => {
 	const generated = JSON.parse(unpack('generation.json.gz'));
 	const { report, request, workshop } = generated;

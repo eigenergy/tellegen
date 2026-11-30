@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import type { PowerWaterHour } from '@tellegen/engine/power-water';
 	import { loadNetwork, regions } from '#lib/studies/water-visible.js';
 	import {
 		indexGeometry,
@@ -14,6 +15,7 @@
 		siteId,
 		onSite,
 		prices,
+		dispatchFailure,
 		baseline,
 		busIds,
 		hour
@@ -21,6 +23,7 @@
 		siteId: string;
 		onSite: (id: string) => void;
 		prices: Float64Array | null | undefined;
+		dispatchFailure?: PowerWaterHour['dispatchFailure'];
 		baseline: Float64Array | undefined;
 		busIds: readonly number[];
 		hour: number;
@@ -383,7 +386,11 @@
 			</div>
 			<small>0 at center</small>
 		{:else}<span>
-				{prices === null ? 'Grid infeasible · no site or bus LMP available' : 'Awaiting prices'}
+				{prices === null
+					? dispatchFailure === 'nonconvergence'
+						? 'Grid solver did not converge · no modeled price for this hour'
+						: 'Grid infeasible · no site or bus LMP available'
+					: 'Awaiting prices'}
 			</span>{/if}
 		<span class="line-key">Transmission branch</span>
 		{#if movement}<span class="counts" data-testid="grid-changes">
@@ -412,7 +419,9 @@
 			>
 				<b>Model bus {inspected.id}</b>
 				{#if !baseline && prices === null}<span>
-						Baseline dispatch infeasible
+						{dispatchFailure === 'nonconvergence'
+							? 'Baseline solver did not converge'
+							: 'Baseline dispatch infeasible'}
 					</span>{:else}{before !== undefined ? before.toFixed(3) : '—'} → {after !== undefined
 						? after.toFixed(3)
 						: '—'}
