@@ -131,6 +131,21 @@
 	let innerWidth = $state(0);
 	let innerHeight = $state(0);
 	let cardSize = $state({ width: 0, height: 0 });
+	/** Whether the card and ring glide when they move. The card is first laid out
+	 * hidden, before it has a size, at a place that can be off screen; gliding from
+	 * there would show it off screen. So it appears in place, and glides only between
+	 * steps, a frame after it has its real size. A resize, such as a phone turning,
+	 * jumps too. */
+	let glide = $state(false);
+	$effect(() => {
+		if (!tour.active || cardSize.height === 0) {
+			glide = false;
+			return;
+		}
+		if (glide) return;
+		const frame = requestAnimationFrame(() => (glide = true));
+		return () => cancelAnimationFrame(frame);
+	});
 	const PAD = 6;
 	function padded(r: DOMRect): TourRect {
 		const top = Math.max(r.top - PAD, 2);
@@ -197,7 +212,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} bind:innerWidth bind:innerHeight />
+<svelte:window {onkeydown} onresize={() => (glide = false)} bind:innerWidth bind:innerHeight />
 
 <div class="sr-only" aria-live="polite">{announcement}</div>
 {#if tour.step}
@@ -206,7 +221,7 @@
 	<div class="tour">
 		{#if rect && place.side !== 'over'}
 			<div
-				class="spot"
+				class={['spot', { glide }]}
 				aria-hidden="true"
 				style:top="{rect.top}px"
 				style:left="{rect.left}px"
@@ -217,7 +232,7 @@
 			<div class="dim" aria-hidden="true"></div>
 		{/if}
 		<div
-			class="card"
+			class={['card', { glide }]}
 			role="dialog"
 			aria-modal="false"
 			aria-labelledby="{uid}-title"
@@ -264,9 +279,6 @@
 		box-shadow:
 			0 0 0 2px rgb(var(--accent-rgb) / 0.75),
 			0 0 0 9999px var(--tour-dim);
-		transition-property: top, left, width, height;
-		transition-duration: var(--dur-slow);
-		transition-timing-function: var(--ease-in-out);
 		animation: fade-in var(--dur-med) var(--ease-out);
 	}
 	.dim {
@@ -286,10 +298,17 @@
 		box-shadow: var(--elev-menu);
 		color: var(--text-primary);
 		pointer-events: auto;
+		animation: rise-in var(--dur-med) var(--ease-out);
+	}
+	.spot.glide {
+		transition-property: top, left, width, height;
+		transition-duration: var(--dur-slow);
+		transition-timing-function: var(--ease-in-out);
+	}
+	.card.glide {
 		transition-property: top, left;
 		transition-duration: var(--dur-slow);
 		transition-timing-function: var(--ease-in-out);
-		animation: rise-in var(--dur-med) var(--ease-out);
 	}
 	.card:focus {
 		outline: none;
