@@ -93,3 +93,10 @@ source, dependency, schema and actual WASM hashes. Keep it with the operator
 inputs. The hosted bundle retains its existing six-file source lock, license,
 attribution, options and immutable checksums. Run
 `python3 scripts/datasets/test_prepare_texas7k.py` for the source rejection tests.
+
+## UAE synthetic trunk water network
+
+`uae-water.mjs` builds the synthetic UAE water network from
+`uae-water-source.json` and the elevation cache `uae-water-elevation.json`;
+`--check` solves it and writes its report. See
+[docs/src/uae-water-network.md](../../docs/src/uae-water-network.md).

@@ -44,6 +44,11 @@ required-features = ["schema"]
 name = "water_bench"
 required-features = ["pounce"]
 
+# The synthetic UAE network's check report (scripts/datasets/uae-water.mjs).
+[[example]]
+name = "uae_water_check"
+required-features = ["pounce"]
+
 # Tests that solve NC or NCD throughout; the other test files mark their
 # NC and NCD tests ignored without the feature.
 [[test]]

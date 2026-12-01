@@ -1,0 +1,420 @@
+{
+	"label": "Synthetic trunk network, not the operators' model",
+	"about": "A synthetic trunk water transmission network for the United Arab Emirates, built from public descriptions by scripts/datasets/uae-water.mjs. Every figure below is either quoted from a fetched source or marked as an assumption. It is not TRANSCO's, DEWA's, SEWA's or Etihad Water and Electricity's model.",
+	"power": {
+		"note": "The rebuilt UAE grid case (PR #490, branch uae/1-data). Plants give the water sources; buses give the substations that supply pumps and plants.",
+		"plants": {
+			"git": "143ec22cf69b254ca5b9644f1b0192d0ff7b2956:apps/web/static/examples/uae/plants.json",
+			"sha256": "87e6b7839423db842d6619e5ffbf9ece4a7c036a525b29a3e89a9990c8b997b2"
+		},
+		"module": {
+			"git": "143ec22cf69b254ca5b9644f1b0192d0ff7b2956:apps/web/static/examples/uae/module.json.gz",
+			"sha256": "f5d34857460f220c34dd03f8a6566a6599c7a6dc73f2f989ce9ef091d315be3e"
+		},
+		"day": {
+			"git": "143ec22cf69b254ca5b9644f1b0192d0ff7b2956:scripts/datasets/uae-source.json",
+			"sha256": "fab4dc1627429bb0d35be5cbdd47eaf17df1d5ec835838bc12b4acb248836b28",
+			"note": "The power case's representative day (its demand.peak_mw and day.demand.mw), for the pumps' share of system electricity."
+		},
+		"connection": {
+			"reach_km": 3,
+			"rule": "A pump or plant takes its electricity from the highest-voltage bus within 3 km, the nearest on a tie; with no bus that close, from the nearest bus. This is the rule the power case uses for its stations. The power case holds the 220 and 400 kV network only, so the distance is recorded."
+		}
+	},
+	"sources": {
+		"ewec-2025": {
+			"url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf",
+			"title": "EWEC Statistical Report 2025",
+			"sha256": "ba66649f66b51c086de009f942a4828c0011df2c553c23a423baa22403f6d464",
+			"quotes": {
+				"peak-forecast": {
+					"page": 91,
+					"text": "Water Peak Demand Forecast Gross (million m3/day) 2025-2033 ... 2026: Abu Dhabi 2.15; Al Ain 0.88; Al Dhafra 0.42; Forecast System Peak for Abu Dhabi Emirate 3.43 ... EWEC Supplies to the Northern Emirates, 2026: Total Etihad WE 0.14; Total SEWA 0.09"
+				},
+				"network-2026": {
+					"page": 52,
+					"text": "Water System Network (Summer 2026): Fujairah Complex F1 591,000 m3/day; F2 591,000 m3/day; Mirfa 1 239,000 m3/day; Mirfa 2 546,000 m3/day; Shuweihat Complex S2 455,000 m3/day; Taweelah Complex A1 382,000 m3/day; B 727,000 m3/day; Taweelah RO 909,000 m3/day; Umm Al Nar 429,000 m3/day"
+				},
+				"supply-by-region": {
+					"page": 60,
+					"text": "Annual Water Supply by Region (million m3) 2005-2025 ... 2025: Abu Dhabi 706; Al Ain 276; Al Dhafra 134; System 1,116; Exports to NE 74; Global 1,190"
+				},
+				"production-by-region": {
+					"page": 56,
+					"text": "Annual Water Production by Region (million m3/day) 2014-2025 ... 2025: Fujairah IWPP(s) Exports to Abu Dhabi 0.54; Exports to Al Ain 0.74; Fujairah IWPP(s) Production 0.82; Global Production 3.32"
+				},
+				"capacity": {
+					"page": 83,
+					"text": "Desalination Capacity by Technology (Gross million m3/day) 2026 (Available Capacity at Peak)"
+				}
+			}
+		},
+		"doe-2023": {
+			"url": "https://www.doe.gov.ae/-/media/Project/DOE/Department-Of-Energy/Media-Center-Publications/technical-reporten.pdf",
+			"title": "Department of Energy, Abu Dhabi: 2023 Annual Technical Report",
+			"sha256": "4d0a8d9db701dbc32f6d62b7e7c5fa81112cd319ff13caca86d4562e9b9b7ccb",
+			"quotes": {
+				"transmission": {
+					"page": 25,
+					"text": "In 2023, the 3,529 km water transmission network carried a total inlet quantity of 1,159.58 MCM (255,071 MIG) ... A peak of 3.55 MCMD ( 781.09 MIGD) of desalinated water was dispatched via mains pipelines on 31st of August 2023. These pipelines range in size from 150 to 1,600 mm in diameter and are made predominantly of cement-lined ductile iron (DI) and Carbon Steel (CS)."
+				},
+				"assets": {
+					"page": 25,
+					"text": "Table 2 Water transmission system assets: Pipeline length 3,529 km; Pumping Stations 48; Capacity 15.63 MCMD 3,439 (MIGD); Reservoirs 120; 2.88 MCM (633 MIG)"
+				},
+				"regional-supply": {
+					"page": 36,
+					"text": "In 2023, the average daily water supplied by TRANSCO to Abu Dhabi was 2.15 MCMD (473 MIGD) and to Al Ain was 0.74 MCMD (163 MIGD), based on weekly averages"
+				}
+			}
+		},
+		"dewa-2025": {
+			"url": "https://mediaoffice.ae/en/news/2026/february/10-02/dubai-electricity-and-water-authority-pjsc-announces-record-annual-revenue",
+			"title": "Dubai Media Office, 10 February 2026: DEWA announces record annual revenue",
+			"quotes": {
+				"peak": {
+					"text": "The daily peak desalinated water demand reached 487 MIG, compared to 455 MIG for the previous year."
+				},
+				"annual": {
+					"text": "The system desalinated water demand in 2025 grew by 6.62% compared to the previous year, reaching a record of 161.505 Billion Imperial Gallons (BIG)."
+				}
+			}
+		},
+		"dewa-2024-integrated": {
+			"url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf",
+			"title": "DEWA Integrated Report 2024 (as quoted in the power case's uae-source.json)",
+			"quotes": {
+				"capacity": {
+					"page": 8,
+					"text": "total installed capacity grew to 17,179 MW of electricity and 495 MIGD of desalinated water"
+				}
+			}
+		},
+		"meed-2010-shuweihat": {
+			"url": "https://www.meed.com/abu-dhabi-awards-water-transmission-deals-worth-aed1-1bn/",
+			"title": "MEED, 25 January 2010: Abu Dhabi awards water transmission deals worth AED1.1bn",
+			"quotes": {
+				"capacity": {
+					"text": "The project will increase the capacity of the system from 100 million gallons a day (g/d) to 180 million g/d to facilitate water transmission from the Shuweihat 2 independent water and power project"
+				},
+				"stations": {
+					"text": "The contract covers the construction of four 30 million-g/d pumping stations at Shuweihat and two 30 million-g/d pumping stations at Mirfa."
+				}
+			}
+		},
+		"abb-shuweihat": {
+			"url": "https://new.abb.com/water/references/shuweihat-water-transmission-scheme-phase-2-abu-dhabi",
+			"title": "ABB: Shuweihat Water Transmission Scheme Phase 2, Abu Dhabi",
+			"quotes": {
+				"system": {
+					"text": "The system presently consists of Shuweihat, Mirfa and Mussafah pumping stations, plus a parallel double pipeline 1600mm dia, 250kms in length, with a transfer capacity of 100 million gallons of water per day"
+				}
+			}
+		},
+		"meed-2002-shuweihat": {
+			"url": "https://www.meed.com/marubeni-clinches-shuweihat-contract/",
+			"title": "MEED, 12 July 2002: Marubeni clinches Shuweihat contract",
+			"quotes": {
+				"pipeline": {
+					"text": "Packages A and B call for the supply and installation of 250 kilometres of ductile iron pipeline with capacity of 100 million gallons a day (g/d)."
+				},
+				"tanks": {
+					"text": "Packages C and D are for the construction of pumping stations and water storage tanks at Mirfa and Mussafah"
+				},
+				"sila": {
+					"text": "For package E, the supply and installation of 110 kilometres of pipeline from Shuweihat to Sila, bids were submitted by local contractors in late June."
+				}
+			}
+		},
+		"meed-2004-al-ain": {
+			"url": "https://www.meed.com/adwea-tenders-major-water-project/",
+			"title": "MEED, 29 October 2004: ADWEA tenders major water project",
+			"quotes": {
+				"shubaishi": {
+					"text": "The first lot calls for the construction of five pumping stations at Shubaishi with a 3,060-cubic-metre-an-hour pumping capacity and associated works. The package also includes construction of a 70-kilometre-long, 1.6-metre-diameter water pipeline linking Shubaishi with Al-Ain South West."
+				},
+				"um-ghafa": {
+					"text": "The second lot will see construction of a pumping station with the same specifications at Al-Ain South West. A 50-kilometre-long, 1.6-metre-diameter water pipeline to connect Al-Ain South West with Um Ghafa is also included in the lot along with the construction of a 50 million-gallon reservoir at Um Ghafa and a 10 million-gallon reservoir at Al-Ain South West."
+				},
+				"mussafah-shubaishi": {
+					"text": "The bid deadline for the contract to build the transmission network between Mussafah and Shubaishi has been extended to 7 November. About seven companies have been invited to submit joint financial and technical bids for the construction of a 56-kilometre-long water pipeline with a diameter of 1.6 metres and associated works."
+				},
+				"wathba": {
+					"text": "Nine companies have submitted bids to build the 28-kilometre-long, 1.2-metre-diameter pipeline between Mussafah and Wadba: an award is due in early November."
+				}
+			}
+		},
+		"meed-2008-fujairah": {
+			"url": "https://www.meed.com/abu-dhabi-awards-610m-pipeline-deal/",
+			"title": "MEED, 18 April 2008: Abu Dhabi awards $610m pipeline deal",
+			"quotes": {
+				"pipeline": {
+					"text": "A consortium of Paris-based Technip and Dubai-based Dodsal has won the $610m contract to build a 131-kilometre-long pipeline from Fujairah to Al-Ain. The engineering, procurement and construction contract covers the installation of a 64-inch steel pipeline from the Fujairah F2 independent water and power project, which is being built, to a water storage facility at Al-Hayer, close to Al-Ain."
+				},
+				"terrain": {
+					"text": "The pipeline will pass through 55 kilometres of mountainous terrain, 71 wadis and 15 roads."
+				},
+				"stations": {
+					"text": "The scope of works also covers five main pumping stations with a flow rate of 5,000 cubic metres an hour, five water booster stations with a flow rate of 6,000 cubic metres an hour, six valve stations, 10 tap-off stations and a cooling water system."
+				}
+			}
+		},
+		"meed-2008-wahda": {
+			"url": "https://www.meed.com/abu-dhabi-launches-next-phase-of-1bn-fujairah-pipeline/",
+			"title": "MEED, 29 August 2008: Abu Dhabi launches next phase of $1bn Fujairah pipeline",
+			"quotes": {
+				"wahda": {
+					"text": "The contract covers the construction of a pipeline between Al-Ain, on the border with Oman, and Al-Wahda, outside Abu Dhabi. The project is split into two packages, one covers the engineering, procurement and construction of a 130-kilometre steel pipeline with a 64-inch diameter, and the other covers the construction of two pumping stations."
+				}
+			}
+		},
+		"wwd-2001-fujairah": {
+			"url": "https://www.wwdmag.com/technip-and-al-jaber-energy-services-awarded-fujairah-water-pipeline-united-arab-emirates",
+			"title": "WWD, 24 August 2001: Technip and Al Jaber Energy Services awarded Fujairah water pipeline",
+			"quotes": {
+				"pipeline": {
+					"text": "The transmission package involves the construction of a 185-kilometer water transmission pipeline from the Emirate of Fujairah, to the inland city of Al Ain in the Emirate of Abu Dhabi, a 16- kilometre pipeline link to the city of Al Dhaid in the Emirate of Sharjah, pumping stations, water storage tanks, and associated facilities."
+				}
+			}
+		},
+		"wam-2018-liwa": {
+			"url": "https://www.wam.ae/en/article/hszr6h3w-liwa-water-reserve-significant-milestone-for",
+			"title": "WAM, 27 January 2018: Liwa water reserve significant milestone",
+			"quotes": {
+				"pipeline": {
+					"text": "The 160-kilometre pipeline from the strategic water reserve site to the Madinat Zayed distribution network in Abu Dhabi city consists of approximately 9,000 sections of welded pipes some of which measure 1.2 metres in diameter, and are up to 18 metres long."
+				},
+				"volume": {
+					"text": "The reserve now holds more than 26 million m3 of water (equivalent to 5.6 billion imperial gallons) that can bolster drinking water supply when needed."
+				},
+				"fallback": {
+					"text": "the project has been completed at an estimated cost of AED1.61 billion to deliver a fallback pumping capacity of 100 million gallons of water / day to the emirate if required."
+				},
+				"feed": {
+					"text": "The wells are fed by one of UAE's longest water pipeline networks which runs the water from Shuweihat desalination plant at a rate of 7 million imperial gallons (approx. 32,000 m3) / day over 27 months."
+				}
+			}
+		},
+		"wam-2022-interconnection": {
+			"url": "https://www.wam.ae/en/article/hszreivi-dewa-transco-increase-uae’s-water-security-with",
+			"title": "WAM, 11 April 2022: DEWA, TRANSCO to increase UAE's water security with three water-interconnection projects",
+			"quotes": {
+				"interconnections": {
+					"text": "Dubai Electricity and Water Authority (DEWA) and Abu Dhabi Transmission and Despatch Company (TRANSCO), a subsidiary of Abu Dhabi National Energy Company (TAQA Group), will install three interconnections that can transfer 117 MIGD to different areas in Abu Dhabi and Dubai"
+				},
+				"taweelah-ro": {
+					"text": "We also completed 23 projects worth AED 3.3 billion, which included integrating with our network the first potable water from the Taweelah Reverse Osmosis plant, one of the largest in the world."
+				}
+			}
+		},
+		"scad-2024": {
+			"url": "https://scad.gov.ae/w/abu-dhabi-population-in-2024-grows-7-5-to-reach-4-14m",
+			"title": "Statistics Centre Abu Dhabi, 30 June 2025: Abu Dhabi population in 2024",
+			"quotes": {
+				"regions": {
+					"text": "The Abu Dhabi Region is the most populated, with about 2.8 million people, making up 68 per cent of the emirate's total population. ... The Al Ain Region is the second-most populous region with nearly 1 million people ... Al Dhafra Region is home to 325,735 people"
+				}
+			}
+		},
+		"dubai-2025-population": {
+			"url": "https://www.zawya.com/en/press-release/government-news/dubai-digital-dubais-population-tops-4.580mln-by-the-end-of-2025-recording-7.5-growth-415335",
+			"title": "Zawya, Dubai Digital press release: Dubai's population tops 4.580 million by the end of 2025",
+			"quotes": {
+				"population": {
+					"text": "the emirate's population reached 4.580 million by the end of 2025"
+				}
+			}
+		},
+		"wntrace": {
+			"url": "https://github.com/frederikgeth/water-network-tracing/blob/8beca47dca5eebf2091333320ce40c2b8f390865/cities/townsville/city.toml",
+			"title": "water-network-tracing (wntrace), MIT, at 8beca47: Townsville city.toml roughness table",
+			"quotes": {
+				"roughness": {
+					"text": "[roughness] # Hazen-Williams C: [new C, loss per year of age, floor] ... DICL = [130, 0.2, 110] MSCL = [130, 0.2, 110]"
+				}
+			}
+		}
+	},
+	"elevation": {
+		"dataset": "SRTM 90 m (CGIAR-CSI v4.1) through the OpenTopoData public API",
+		"url": "https://api.opentopodata.org/v1/srtm90m",
+		"sampling": "The API's bilinear interpolation at each point. Nodes are sampled at their positions; mains every 2 km along their drawn routes, to report where ground rises above the design hydraulic grade.",
+		"cache": "scripts/datasets/uae-water-elevation.json"
+	},
+	"openstreetmap": {
+		"note": "Positions of places and of mapped water works, pumping stations and covered reservoirs, by OpenStreetMap ID. Places were looked up with Nominatim and water features with the Overpass API on 2026-12-01 (timestamp_osm_base 2026-12-01T19:15:06Z). The position of a mapped feature that the public record does not name is used only where noted, as an assumption.",
+		"licence": "ODbL-1.0",
+		"attribution": "© OpenStreetMap contributors"
+	},
+	"demand": {
+		"day": "A summer peak day in 2026.",
+		"regions": [
+			{ "id": "abu-dhabi", "label": "Abu Dhabi region", "operator": "EWEC", "m3_day": 2150000, "source": "ewec-2025", "quote": "peak-forecast" },
+			{ "id": "al-ain", "label": "Al Ain region", "operator": "EWEC", "m3_day": 880000, "source": "ewec-2025", "quote": "peak-forecast" },
+			{ "id": "al-dhafra", "label": "Al Dhafra region", "operator": "EWEC", "m3_day": 420000, "source": "ewec-2025", "quote": "peak-forecast" },
+			{ "id": "etihadwe", "label": "EWEC supply to Etihad Water and Electricity", "operator": "EWEC", "m3_day": 140000, "source": "ewec-2025", "quote": "peak-forecast" },
+			{ "id": "sewa", "label": "EWEC supply to SEWA (Sharjah)", "operator": "EWEC", "m3_day": 90000, "source": "ewec-2025", "quote": "peak-forecast" },
+			{ "id": "dubai", "label": "Dubai (DEWA)", "operator": "DEWA", "m3_day": 2213946, "source": "dewa-2025", "quote": "peak", "note": "487 million imperial gallons at 4,546.09 m3 per million imperial gallons. A 2025 figure: DEWA's 2026 peak is not yet published." }
+		],
+		"tolerance": 0.005,
+		"capacity_checks": [
+			{ "label": "EWEC plants in service in summer 2026", "operator": "EWEC", "m3_day": 4869000, "tolerance": 0.02, "source": "ewec-2025", "quote": "network-2026", "note": "The sum of the nine plants listed with a commercial operation date up to 2026 (Shuweihat S4, 2027, is left out). The power case takes each plant's capacity from the 2026 capacity table (page 83), which rounds to 0.01 million m3/day." },
+			{ "label": "DEWA desalination capacity", "operator": "DEWA", "m3_day": 2250315, "tolerance": 0.01, "source": "dewa-2024-integrated", "quote": "capacity", "note": "495 million imperial gallons a day." }
+		],
+		"pattern": {
+			"assumption": "Assumption: one hourly pattern for every delivery point, low at night with morning and evening peaks, normalised to a mean of 1 so that the day's volume equals the region's peak-day figure. No public hourly profile of UAE water demand was found. Tanks at each delivery point absorb the swing, so transmission flows stay near their daily mean.",
+			"values": [0.78, 0.72, 0.68, 0.66, 0.7, 0.85, 1.05, 1.18, 1.2, 1.15, 1.1, 1.08, 1.06, 1.05, 1.05, 1.08, 1.12, 1.18, 1.22, 1.2, 1.12, 1.02, 0.92, 0.83]
+		},
+		"zones_assumption": "Assumption: how a region's demand divides between its delivery points. No public split was found. The split is chosen so that, with every EWEC plant at about 75 % of its capacity, each storage tank's inflow over the day equals its outflow. The region totals are sourced; the split is not."
+	},
+	"dispatch": {
+		"assumption": "Assumption: EWEC's plants run at about 75 % of capacity each (the region total over the capacity total), and Jebel Ali at the DEWA peak. The plan of flows on each main follows from that and from the split of demand; it is not EWEC's or DEWA's dispatch."
+	},
+	"design": {
+		"velocity_m_s": 1.5,
+		"velocity_note": "Assumption: a main whose diameter is not published is sized for 1.5 m/s at its design flow, in standard sizes up to 2,000 mm, laid in parallel when one pipe is not enough.",
+		"diameters_mm": [300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000],
+		"roughness": {
+			"rule": "Hazen-Williams C = max(floor, C_new - loss per year x age), the rule of wntrace's roughness.py, with its cement-lined ductile iron and mild steel entry [130, 0.2, 110]. The DoE says the mains are predominantly cement-lined ductile iron and carbon steel.",
+			"c_new": 130,
+			"loss_per_year": 0.2,
+			"floor": 110,
+			"ref_year": 2026,
+			"unknown_year": 2011,
+			"unknown_note": "Assumption: a main whose year is not published is 15 years old."
+		},
+		"route_factor": 1.15,
+		"route_note": "Assumption: a main whose route is not public is drawn straight between named waypoints, and its length is the drawn length times 1.15 for the bends of a real route. Where a length is published, the drawn legs are scaled to it.",
+		"source_level_m": 5,
+		"source_note": "Assumption: each plant is a fixed-head source at its product water level, 5 m above ground.",
+		"tank": {
+			"depth_m": 6,
+			"min_level_m": 0.3,
+			"initial_fraction": 0.5,
+			"storage_days": 0.811,
+			"note": "Assumption: tanks are ground reservoirs 6 m deep, starting half full. A tank whose volume is not published holds 0.811 days of its daily throughput: TRANSCO's 2.88 million m3 of reservoirs over its 3.55 million m3 August 2023 peak (doe-2023). Station tanks where mains break on a mountain pass hold 0.1 days."
+		},
+		"break_tank_days": 0.1,
+		"min_inlet_pressure_m": 5,
+		"min_pump_head_m": 20,
+		"max_pressure_m": 160,
+		"max_stage_head_m": 150,
+		"pressure_note": "Assumption: junction pressures between 0 and 160 m (a 16 bar pipe class). Delivery points are tank outlets to distribution, so their pressure is the tank level, a few metres; distribution pumping is not modelled.",
+		"pump_rule": "Each pump has a single-point curve (EPANET's one-point power curve, as wntrace uses) at its main's design flow and the head that carries that flow from its station to the next one: the downstream head at the starting tank levels, plus Hazen-Williams friction, minus the upstream head, with intermediate stations arriving at 5 m pressure. A main that runs downhill with head to spare has no pump; its excess head is taken by a minor loss (a throttling valve) so it carries its design flow. A pump needs at least 20 m of head, so that its flow does not swing with the tank levels; a throttle takes any excess. A rise of more than 150 m is split between stations of equal head, their ground taken from the DEM, except over the Masafi pass, where they sit on a straight grade because the DEM along a straight route meets ridges the real line avoids.",
+		"efficiency_percent": 75,
+		"efficiency_note": "Assumption: EPANET's default 75 % wire-to-water pump efficiency."
+	},
+	"places": {
+		"dhannah": { "name": "Al Dhannah (Ruwais)", "lon": 52.6282, "lat": 24.1698, "osm": "node/12455279025" },
+		"sila": { "name": "Al Sila", "lon": 51.7305, "lat": 24.101, "osm": "node/9976399347" },
+		"mirfa-station": { "name": "Mirfa pumping station", "lon": 53.45436, "lat": 24.11385, "assumed": "Placed 1 km from the Mirfa plant; the station's position is not public (meed-2002-shuweihat says pumping stations and storage tanks are at Mirfa)." },
+		"madinat-zayed": { "name": "Madinat Zayed", "lon": 53.7047, "lat": 23.652, "osm": "way/331764681" },
+		"liwa-reserve": { "name": "Liwa strategic water reserve", "lon": 53.7805, "lat": 23.1389, "osm": "way/310134938", "assumed": "The reserve's well field is in Liwa; its position is not public, so it is placed at Mezaira'a." },
+		"mussafah": { "name": "Mussafah", "lon": 54.4961, "lat": 24.3652, "osm": "way/873221077" },
+		"wathba": { "name": "Al Wathba", "lon": 54.6617, "lat": 24.2817, "osm": "way/873221075" },
+		"shubaishi": { "name": "Shubaishi pumping station", "lon": 55.025, "lat": 24.276, "assumed": "Shubaishi is not found in OpenStreetMap; placed 56 km from Mussafah on the straight line to Al Ain South West, the published length of that pipeline." },
+		"al-ain-sw": { "name": "Al Ain South West", "lon": 55.65, "lat": 24.17, "assumed": "Not found in OpenStreetMap; placed south west of Al Ain city, 70 km on from Shubaishi." },
+		"um-ghafa": { "name": "Um Ghafa", "lon": 55.8968, "lat": 24.091, "osm": "way/483502035" },
+		"al-hayer": { "name": "Al Hayer", "lon": 55.7732, "lat": 24.5876, "osm": "way/806891631" },
+		"al-ain": { "name": "Al Ain", "lon": 55.7452, "lat": 24.2249, "osm": "node/82799640" },
+		"dhaid-reservoir": { "name": "Al Dhaid reservoir", "lon": 55.926, "lat": 25.2699, "osm": "way/173672242", "assumed": "An unnamed covered reservoir mapped near Al Dhaid, taken to be the end of the Dhaid link (wwd-2001-fujairah)." },
+		"masafi": { "name": "Masafi", "lon": 56.165, "lat": 25.305, "osm": "node/8128209865" },
+		"qidfa-station": { "name": "Qidfa pumping station", "lon": 56.362, "lat": 25.307, "assumed": "Placed between the F1 and F2 plants at Qidfa; the station's position is not public." },
+		"fujairah": { "name": "Fujairah city", "lon": 56.3355, "lat": 25.1245, "osm": "way/872858707" },
+		"taweelah-station": { "name": "Taweelah pumping station", "lon": 54.692, "lat": 24.756, "assumed": "Placed beside the Taweelah plants; the station's position is not public." },
+		"rahba": { "name": "Al Rahba", "lon": 54.6996, "lat": 24.5806, "osm": "way/1030905746", "assumed": "An unnamed pumping station mapped at Al Rahba, taken as the station between Taweelah and Abu Dhabi." },
+		"shamkha": { "name": "Al Shamkha", "lon": 54.6766, "lat": 24.4629, "osm": "way/1033467732", "assumed": "An unnamed pumping station mapped near Al Shamkha, used as a waypoint." },
+		"abu-dhabi-island": { "name": "Abu Dhabi island", "lon": 54.3813, "lat": 24.4609, "osm": "way/69021497", "assumed": "An unnamed covered reservoir mapped on Abu Dhabi island, taken as the island's storage." },
+		"jebel-ali-reservoirs": { "name": "Jebel Ali reservoirs", "lon": 55.125, "lat": 25.034, "osm": "way/507777475", "assumed": "Covered reservoirs mapped beside the Jebel Ali plant, taken as its storage." },
+		"najma": { "name": "Najma pumping station (DEWA)", "lon": 55.2534, "lat": 25.1289, "osm": "way/1079115835" },
+		"downtown-dubai": { "name": "Downtown Dubai", "lon": 55.2782, "lat": 25.1948, "osm": "way/1012139061" },
+		"dubai-east": { "name": "DEWA pumping station, Nad Al Sheba", "lon": 55.3851, "lat": 25.1104, "osm": "way/1117312701", "assumed": "A DEWA pumping station mapped without a name, taken as the station for Dubai's east." }
+	},
+	"tanks": [
+		{ "id": "T-MIRFA", "place": "mirfa-station", "operator": "TRANSCO" },
+		{ "id": "T-DHANNAH", "place": "dhannah", "operator": "TRANSCO" },
+		{ "id": "T-SILA", "place": "sila", "operator": "TRANSCO" },
+		{ "id": "T-MADINAT-ZAYED", "place": "madinat-zayed", "operator": "TRANSCO" },
+		{ "id": "T-MUSSAFAH", "place": "mussafah", "operator": "TRANSCO" },
+		{ "id": "T-WATHBA", "place": "wathba", "operator": "TRANSCO" },
+		{ "id": "T-AL-AIN-SW", "place": "al-ain-sw", "operator": "TRANSCO", "volume_m3": 45461, "source": "meed-2004-al-ain", "quote": "um-ghafa", "note": "10 million imperial gallons." },
+		{ "id": "T-UM-GHAFA", "place": "um-ghafa", "operator": "TRANSCO", "volume_m3": 227305, "source": "meed-2004-al-ain", "quote": "um-ghafa", "note": "50 million imperial gallons." },
+		{ "id": "T-TAWEELAH", "place": "taweelah-station", "operator": "TRANSCO" },
+		{ "id": "T-RAHBA", "place": "rahba", "operator": "TRANSCO" },
+		{ "id": "T-ABU-DHABI-ISLAND", "place": "abu-dhabi-island", "operator": "TRANSCO" },
+		{ "id": "T-QIDFA", "place": "qidfa-station", "operator": "TRANSCO" },
+		{ "id": "T-FUJAIRAH", "place": "fujairah", "operator": "Etihad WE" },
+		{ "id": "T-MASAFI", "place": "masafi", "operator": "TRANSCO", "break": true },
+		{ "id": "T-DHAID", "place": "dhaid-reservoir", "operator": "TRANSCO" },
+		{ "id": "T-AL-HAYER", "place": "al-hayer", "operator": "TRANSCO", "source": "meed-2008-fujairah", "quote": "pipeline", "note": "The F2 line ends at a water storage facility at Al-Hayer; its volume is not published." },
+		{ "id": "T-AL-AIN", "place": "al-ain", "operator": "TRANSCO" },
+		{ "id": "T-JEBEL-ALI", "place": "jebel-ali-reservoirs", "operator": "DEWA" },
+		{ "id": "T-NAJMA", "place": "najma", "operator": "DEWA" },
+		{ "id": "T-DOWNTOWN", "place": "downtown-dubai", "operator": "DEWA" },
+		{ "id": "T-DUBAI-EAST", "place": "dubai-east", "operator": "DEWA" }
+	],
+	"zones": [
+		{ "id": "D-DHANNAH", "tank": "T-DHANNAH", "region": "al-dhafra", "m3_day": 150000, "name": "Al Dhannah and Ruwais" },
+		{ "id": "D-SILA", "tank": "T-SILA", "region": "al-dhafra", "m3_day": 60000, "name": "Al Sila and the far west" },
+		{ "id": "D-MADINAT-ZAYED", "tank": "T-MADINAT-ZAYED", "region": "al-dhafra", "m3_day": 210000, "name": "Madinat Zayed, Liwa and Ghayathi" },
+		{ "id": "D-MUSSAFAH", "tank": "T-MUSSAFAH", "region": "abu-dhabi", "m3_day": 450000, "name": "Mussafah and Mohamed Bin Zayed City" },
+		{ "id": "D-WATHBA", "tank": "T-WATHBA", "region": "abu-dhabi", "m3_day": 350000, "name": "Al Wathba, Al Shamkha and Khalifa City" },
+		{ "id": "D-RAHBA", "tank": "T-RAHBA", "region": "abu-dhabi", "m3_day": 350000, "name": "Al Rahba, Al Samha and Al Shahama" },
+		{ "id": "D-ABU-DHABI-ISLAND", "tank": "T-ABU-DHABI-ISLAND", "region": "abu-dhabi", "m3_day": 1000000, "name": "Abu Dhabi island" },
+		{ "id": "D-UM-GHAFA", "tank": "T-UM-GHAFA", "region": "al-ain", "m3_day": 300000, "name": "Al Ain south and Um Ghafa" },
+		{ "id": "D-AL-HAYER", "tank": "T-AL-HAYER", "region": "al-ain", "m3_day": 100000, "name": "Al Hayer and Al Ain north" },
+		{ "id": "D-AL-AIN", "tank": "T-AL-AIN", "region": "al-ain", "m3_day": 480000, "name": "Al Ain city" },
+		{ "id": "D-FUJAIRAH", "tank": "T-FUJAIRAH", "region": "etihadwe", "m3_day": 140000, "name": "Etihad WE offtake, Fujairah", "assumed": "Where EWEC's supply to Etihad WE is delivered is not public; placed at Fujairah city." },
+		{ "id": "D-DHAID", "tank": "T-DHAID", "region": "sewa", "m3_day": 90000, "name": "SEWA offtake, Al Dhaid", "assumed": "Where EWEC's supply to SEWA is delivered is not public; placed at the Dhaid link of the Fujairah line." },
+		{ "id": "D-JEBEL-ALI", "tank": "T-JEBEL-ALI", "region": "dubai", "m3_day": 330000, "name": "Jebel Ali and Dubai South" },
+		{ "id": "D-NAJMA", "tank": "T-NAJMA", "region": "dubai", "m3_day": 665000, "name": "Dubai Marina, Al Barsha and Al Quoz" },
+		{ "id": "D-DOWNTOWN", "tank": "T-DOWNTOWN", "region": "dubai", "m3_day": 665000, "name": "Downtown, Bur Dubai and Deira" },
+		{ "id": "D-DUBAI-EAST", "tank": "T-DUBAI-EAST", "region": "dubai", "m3_day": 553946, "name": "Mirdif, Al Warqa and Al Qusais" }
+	],
+	"mains": [
+		{ "id": "M-SHUWEIHAT-DHANNAH", "from": "shuweihat-s2", "to": "T-DHANNAH", "m3_day": 150000, "assumed": "A main from Shuweihat to Al Dhannah; not described publicly." },
+		{ "id": "M-SHUWEIHAT-SILA", "from": "shuweihat-s2", "to": "T-SILA", "m3_day": 60000, "length_km": 110, "source": "meed-2002-shuweihat", "quote": "sila", "note": "Diameter not published." },
+		{ "id": "M-SHUWEIHAT-MIRFA", "from": "shuweihat-s2", "to": "T-MIRFA", "m3_day": 135000, "pipes": 2, "diameter_mm": 1600, "line": "shuweihat", "year": 2004, "source": "abb-shuweihat", "quote": "system", "note": "Ductile iron (meed-2002-shuweihat). The year is assumed from the 2002 award." },
+		{ "id": "M-MIRFA-1", "from": "mirfa", "to": "T-MIRFA", "m3_day": 180000, "assumed": "Plant to station link." },
+		{ "id": "M-MIRFA-2", "from": "mirfa-2", "to": "T-MIRFA", "m3_day": 412000, "assumed": "Plant to station link." },
+		{ "id": "M-MIRFA-MADINAT-ZAYED", "from": "T-MIRFA", "to": "T-MADINAT-ZAYED", "m3_day": 210000, "assumed": "How Madinat Zayed is supplied is not public; a main from Mirfa is assumed." },
+		{ "id": "M-MIRFA-MUSSAFAH", "from": "T-MIRFA", "to": "T-MUSSAFAH", "m3_day": 517000, "pipes": 2, "diameter_mm": 1600, "line": "shuweihat", "year": 2004, "source": "abb-shuweihat", "quote": "system" },
+		{ "id": "M-LIWA-MADINAT-ZAYED", "from": "liwa-reserve", "to": "T-MADINAT-ZAYED", "m3_day": 0, "closed": true, "diameter_mm": 1200, "length_km": 160, "year": 2018, "source": "wam-2018-liwa", "quote": "pipeline", "note": "Recovery from the reserve, closed in normal operation and drawn without its pumps, which are not described. The reserve is a fixed head with no limit on its volume." },
+		{ "id": "M-UMM-AL-NAR-MUSSAFAH", "from": "umm-al-nar", "to": "T-MUSSAFAH", "m3_day": 322000, "assumed": "A main from Umm Al Nar to Mussafah, 8 km away; not described publicly." },
+		{ "id": "M-MUSSAFAH-WATHBA", "from": "T-MUSSAFAH", "to": "T-WATHBA", "m3_day": 89000, "diameter_mm": 1200, "length_km": 28, "year": 2006, "source": "meed-2004-al-ain", "quote": "wathba", "note": "MEED's Wadba is taken to be Al Wathba. The year is assumed from the 2004 tender." },
+		{ "id": "M-MUSSAFAH-AL-AIN-SW", "from": "T-MUSSAFAH", "to": "T-AL-AIN-SW", "m3_day": 300000, "diameter_mm": 1600, "year": 2006, "stations": [{ "place": "shubaishi", "name": "Shubaishi", "source": "meed-2004-al-ain", "quote": "shubaishi" }], "legs_km": [56, 70], "source": "meed-2004-al-ain", "quote": "mussafah-shubaishi", "note": "Mussafah to Shubaishi 56 km and Shubaishi to Al Ain South West 70 km, both 1.6 m." },
+		{ "id": "M-AL-AIN-SW-UM-GHAFA", "from": "T-AL-AIN-SW", "to": "T-UM-GHAFA", "m3_day": 300000, "diameter_mm": 1600, "length_km": 50, "year": 2006, "source": "meed-2004-al-ain", "quote": "um-ghafa" },
+		{ "id": "M-TAWEELAH-A1", "from": "taweelah-a1", "to": "T-TAWEELAH", "m3_day": 292000, "assumed": "Plant to station link." },
+		{ "id": "M-TAWEELAH-B", "from": "taweelah-b", "to": "T-TAWEELAH", "m3_day": 554000, "assumed": "Plant to station link." },
+		{ "id": "M-TAWEELAH-RO", "from": "taweelah-ro", "to": "T-TAWEELAH", "m3_day": 677000, "assumed": "Plant to station link." },
+		{ "id": "M-TAWEELAH-RAHBA", "from": "T-TAWEELAH", "to": "T-RAHBA", "m3_day": 1523000, "source": "wam-2022-interconnection", "quote": "taweelah-ro", "assumed": "Taweelah's water reaches TRANSCO's network (the source); the route, size and the station at Al Rahba are assumed." },
+		{ "id": "M-RAHBA-ABU-DHABI-ISLAND", "from": "T-RAHBA", "to": "T-ABU-DHABI-ISLAND", "m3_day": 1000000, "assumed": "A main from Al Rahba to Abu Dhabi island; not described publicly." },
+		{ "id": "M-RAHBA-WATHBA", "from": "T-RAHBA", "to": "T-WATHBA", "m3_day": 173000, "via": ["shamkha"], "assumed": "A main from Al Rahba to Al Wathba past the mapped station at Al Shamkha; not described publicly." },
+		{ "id": "M-FUJAIRAH-F1", "from": "fujairah-f1", "to": "T-QIDFA", "m3_day": 449000, "assumed": "Plant to station link." },
+		{ "id": "M-FUJAIRAH-F2", "from": "fujairah-f2", "to": "T-QIDFA", "m3_day": 449000, "assumed": "Plant to station link." },
+		{ "id": "M-QIDFA-FUJAIRAH", "from": "T-QIDFA", "to": "T-FUJAIRAH", "m3_day": 140000, "assumed": "A main from Qidfa to Fujairah city for Etihad WE; not described publicly." },
+		{ "id": "M-QIDFA-MASAFI", "from": "T-QIDFA", "to": "T-MASAFI", "m3_day": 758000, "pipes": 2, "diameter_mm": 1626, "line": "fujairah-f2", "grade_stations": true, "year": 2011, "source": "meed-2008-fujairah", "quote": "pipeline", "note": "The F1 line (wwd-2001-fujairah) and the F2 line (64-inch steel) both cross the mountains; they are drawn together over the Masafi pass, a route that is assumed. The F1 line's diameter is not published and is taken to be the same. The climb is split into stations of equal head on a straight grade; the published line has five main pumping stations and five boosters (meed-2008-fujairah, stations)." },
+		{ "id": "M-MASAFI-DHAID", "from": "T-MASAFI", "to": "T-DHAID", "m3_day": 449000, "line": "fujairah-f1", "source": "wwd-2001-fujairah", "quote": "pipeline", "note": "The F1 line to Al Ain with its Dhaid link; drawn through Dhaid. Diameter not published." },
+		{ "id": "M-DHAID-AL-AIN", "from": "T-DHAID", "to": "T-AL-AIN", "m3_day": 359000, "line": "fujairah-f1", "source": "wwd-2001-fujairah", "quote": "pipeline" },
+		{ "id": "M-MASAFI-AL-HAYER", "from": "T-MASAFI", "to": "T-AL-HAYER", "m3_day": 309000, "diameter_mm": 1626, "line": "fujairah-f2", "year": 2011, "source": "meed-2008-fujairah", "quote": "pipeline" },
+		{ "id": "M-AL-HAYER-AL-AIN", "from": "T-AL-HAYER", "to": "T-AL-AIN", "m3_day": 121000, "assumed": "A main from the Al Hayer storage to Al Ain city; not described publicly." },
+		{ "id": "M-AL-HAYER-WATHBA", "from": "T-AL-HAYER", "to": "T-WATHBA", "m3_day": 88000, "diameter_mm": 1626, "length_km": 130, "year": 2011, "stations": [], "source": "meed-2008-wahda", "quote": "wahda", "note": "MEED's Al-Wahda, outside Abu Dhabi, is not located in the public record; the line is taken to start at Al Hayer and end at Al Wathba. The year is assumed." },
+		{ "id": "M-JEBEL-ALI", "from": "jebel-ali", "to": "T-JEBEL-ALI", "m3_day": 2213946, "assumed": "Plant to station link." },
+		{ "id": "M-JEBEL-ALI-NAJMA", "from": "T-JEBEL-ALI", "to": "T-NAJMA", "m3_day": 665000, "assumed": "DEWA's mains are not described publicly; one main per delivery area is assumed." },
+		{ "id": "M-JEBEL-ALI-DOWNTOWN", "from": "T-JEBEL-ALI", "to": "T-DOWNTOWN", "m3_day": 665000, "via": ["najma"], "assumed": "DEWA's mains are not described publicly; one main per delivery area is assumed." },
+		{ "id": "M-JEBEL-ALI-DUBAI-EAST", "from": "T-JEBEL-ALI", "to": "T-DUBAI-EAST", "m3_day": 553946, "assumed": "DEWA's mains are not described publicly; one main per delivery area is assumed." },
+		{ "id": "M-DEWA-TRANSCO", "from": "T-JEBEL-ALI", "to": "T-RAHBA", "m3_day": 0, "closed": true, "design_m3_day": 177298, "source": "wam-2022-interconnection", "quote": "interconnections", "assumed": "One of the three DEWA and TRANSCO interconnections, closed in normal operation. Their locations are not public; this one is drawn between Jebel Ali and Al Rahba and sized for a third of 117 million imperial gallons a day." }
+	],
+	"lines": {
+		"shuweihat": { "label": "Shuweihat to Mirfa to Mussafah", "length_km": 250, "source": "abb-shuweihat", "quote": "system", "scale": true },
+		"fujairah-f2": { "label": "Fujairah F2 to Al Hayer", "length_km": 131, "source": "meed-2008-fujairah", "quote": "pipeline", "scale": true },
+		"fujairah-f1": { "label": "Fujairah to Al Ain (with the Dhaid link)", "length_km": 201, "source": "wwd-2001-fujairah", "quote": "pipeline", "scale": false, "note": "185 km to Al Ain plus the 16 km Dhaid link. The model's path shares the Qidfa to Masafi leg with the F2 line and runs through Dhaid, so its length is compared, not scaled." }
+	},
+	"left_out": [
+		{ "item": "SEWA's own plants (Layyah, Hamriyah) and Sharjah's demand beyond EWEC's supply", "reason": "They are not in the power case's plant list, so their electricity is not modelled; only EWEC's supply to SEWA is in the network." },
+		{ "item": "Etihad Water and Electricity's own plants and network (Naqa'a and its transmission network) and the northern emirates' demand beyond EWEC's supply", "reason": "Not in the power case's plant list; only EWEC's supply to Etihad WE is in the network." },
+		{ "item": "The feed from Shuweihat to the Liwa reserve", "reason": "7 million imperial gallons a day while the reserve was filled (wam-2018-liwa); the reserve is full, so only its recovery main is modelled, closed." },
+		{ "item": "Distribution networks", "reason": "The model stops at the transmission tanks; TRANSCO alone has 3,529 km of mains (doe-2023), which the model reduces to tens of mains." },
+		{ "item": "The other two DEWA and TRANSCO interconnections, and the DEWA and Etihad WE link at Masfout", "reason": "Their locations and sizes are not public." }
+	]
+}
