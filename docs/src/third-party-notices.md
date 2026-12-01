@@ -22,7 +22,9 @@ runtime dependencies include `powerio`, `clarabel`, `faer`, `num-complex`,
 
 The web app dependencies are resolved by npm. Direct dependencies include
 SvelteKit, Svelte, Vite, TypeScript, deck.gl, MapLibre GL JS, Prettier,
-`@fontsource-variable/ibm-plex-sans`, and `@fontsource/ibm-plex-sans-condensed`.
+`@fontsource-variable/ibm-plex-sans`, `@fontsource/ibm-plex-sans-condensed`, and
+KaTeX (MIT), whose stylesheet and fonts `@tellegen/svelte` bundles for the
+Learn more panel.
 
 The repository does not modify or vendor those dependency sources. License and
 notice files from dependencies are distributed through their normal package

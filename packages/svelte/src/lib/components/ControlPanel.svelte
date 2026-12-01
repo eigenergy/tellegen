@@ -10,6 +10,7 @@
 	import DemandSlider from './DemandSlider.svelte';
 	import DisplayControls from './DisplayControls.svelte';
 	import FormulationSelector from './FormulationSelector.svelte';
+	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import LocalCaseDetails from './LocalCaseDetails.svelte';
 	import MulticonductorDetails from './MulticonductorDetails.svelte';
 	import NetworkStats from './NetworkStats.svelte';
@@ -237,6 +238,7 @@
 
 				{#if ctrl.activeSolvable}
 					<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
+					<div class="learn"><LearnMoreButton /></div>
 				{/if}
 				<!-- The steady-state solve keeps its Details in both modes, so the panel does not jump. -->
 				<SolveCard embedded />
@@ -283,6 +285,12 @@
 	}
 	.compact-key {
 		margin-top: 12px;
+	}
+	.learn {
+		margin-top: 8px;
+	}
+	.learn:not(:has(> *)) {
+		display: none;
 	}
 	.compact-key:not(:has(> *)) {
 		display: none;

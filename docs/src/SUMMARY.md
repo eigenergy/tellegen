@@ -9,6 +9,7 @@
 - [Multiconductor power flow](multiconductor-pf.md)
 - [Calculation settings](settings.md)
 - [Sensitivities](sensitivity-interface.md)
+- [Learn more notes](learn-more.md)
 - [Saved studies](studies.md)
 - [Network diagrams and layout](transmission-diagrams.md)
 - [Generate a grid](synthetic-generation.md)

@@ -53,3 +53,6 @@ export { default as ModeSwitch } from './components/dynamics/ModeSwitch.svelte';
 export { default as DistributionResults } from './components/DistributionResults.svelte';
 
 export { default as EngineeringDrawing } from './components/EngineeringDrawing.svelte';
+
+export { default as LearnMore } from './components/learn/LearnMore.svelte';
+export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';
