@@ -28,6 +28,16 @@ export { getPanelLayout } from './panels.svelte.js';
 export { getCommandRegistry, commandTitle, commandHint } from './commands.svelte.js';
 export type { Command } from './commands.svelte.js';
 export { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
+export { default as Tour } from './components/Tour.svelte';
+export {
+	TOURS_OFF_KEY,
+	TourState,
+	findTarget,
+	placeCard,
+	shouldAutoStart,
+	tourKey
+} from './tour.svelte.js';
+export type { TourOutcome, TourPlacement, TourStep, TourStorage } from './tour.svelte.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
 export { default as TellegenProvider } from './TellegenProvider.svelte';
 export { default as TellegenShell } from './TellegenShell.svelte';

@@ -88,6 +88,7 @@
 {#if buses.length > 0}
 	<div
 		class="bus-lookup"
+		data-tour="bus-lookup"
 		class:inline
 		title="Press / to focus bus lookup"
 		onfocusout={(e) => {

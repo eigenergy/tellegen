@@ -11,7 +11,8 @@
 		getCommandRegistry,
 		getController,
 		getPanelLayout,
-		getUiConfig
+		getUiConfig,
+		Tour
 	} from '@tellegen/svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
@@ -21,6 +22,7 @@
 	import { Scenario } from './scenario.svelte.js';
 	import type { DataCenter } from './datacenter.js';
 	import { markerAtlas, type MarkerName } from './markers.js';
+	import { UAE_TOUR } from '../tours.js';
 
 	/** `story` presents the model as slides over the live map. */
 	let { story = false }: { story?: boolean } = $props();
@@ -440,6 +442,7 @@
 			</div>
 		{/if}
 	</MapActionBar>
+	<Tour id="uae-water" steps={UAE_TOUR} ready={caseId !== null} />
 {/if}
 
 <style>

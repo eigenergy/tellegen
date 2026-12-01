@@ -295,6 +295,60 @@ onDestroy(
 Both return an unregister function. Registering the same `id` again replaces
 the earlier command, and `title` and `hint` may be functions when the label
 depends on state.
+A command with `menu: true` is also listed in the header's **Menu**, below
+**Reset layout**.
+
+<a id="frontend-package-first-visit-tour"></a>
+
+#### First-visit tour
+
+`Tour` points at a few controls in turn, each with a short title and one
+sentence, and dims the rest of the page lightly. It starts by itself on a
+visitor's first visit, once `ready` is true and one of its controls is on
+screen, and never again in that browser after they finish or skip it. **Skip**,
+Escape or **Done** end it; the arrow keys move between steps. A **Show tour**
+command in the palette and in the header's Menu replays it.
+
+```svelte
+<script lang="ts">
+	import { Tour, getController, type TourStep } from '@tellegen/svelte';
+
+	const ctrl = getController();
+	const steps: TourStep[] = [
+		{
+			target: '[data-tour="case-menu"]',
+			title: 'Choose a grid',
+			body: 'Pick a power grid to study.'
+		},
+		{
+			// On a phone the Commands button lives in the Menu.
+			target: ['[data-tour="commands"]', '[data-tour="app-menu"]'],
+			title: 'Find anything',
+			body: 'Search every command, case and panel here.'
+		}
+	];
+</script>
+
+<Tour id="workspace" {steps} ready={!!ctrl.activeSolvable?.network} />
+```
+
+- `target` is a CSS selector, or a list of them tried in order; the first
+  control on screen wins. A step whose control is not on screen, such as one a
+  phone's sheet hides, is left out. A step with no `target` shows its card in
+  the middle of the screen.
+- `placement` (`top`, `bottom`, `left` or `right`) is the side the card prefers;
+  it moves to another side when that one has no room, and onto the control
+  itself when the control fills the screen.
+- `autoStart={false}` keeps the tour for **Show tour** only; `command={null}`
+  drops the command; `delay` is how long the page settles before it starts.
+
+The shell marks its main controls for tours with `data-tour`: `case-menu`,
+`commands`, `app-menu`, `map`, `bus-lookup` and `calculation`.
+
+The browser keeps how each tour ended under `tellegen.tour.<id>` in
+`localStorage`. Setting `tellegen.tours` to `off` stops every tour from
+starting by itself, which is how the repository's browser tests keep it out of
+the way. Without storage, a tour starts by itself at most once per page load.
 
 A command with a `shortcut`, a single key such as `'D'`, also runs when that
 key is pressed anywhere on the page, except while a text field has focus, a

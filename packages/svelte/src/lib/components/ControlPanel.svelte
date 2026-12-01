@@ -236,7 +236,7 @@
 				{/if}
 
 				{#if ctrl.activeSolvable}
-					<div class="calculation"><FormulationSelector /></div>
+					<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
 				{/if}
 				<!-- The steady-state solve keeps its Details in both modes, so the panel does not jump. -->
 				<SolveCard embedded />

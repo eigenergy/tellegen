@@ -149,6 +149,7 @@
 	--z-notice: 42; /* a layout message above the panels */
 	--z-header: 45;
 	--z-menu: 50; /* header menus */
+	--z-tour: 60; /* the first-visit tour, under toasts and the palette */
 	--z-toast: 65;
 	--z-modal: 70; /* command palette */
 	--z-grain: 9999;

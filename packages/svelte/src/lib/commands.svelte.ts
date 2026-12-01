@@ -15,6 +15,8 @@ export interface Command {
 	 * `D`, shown beside it in the palette. Ignored while a text field has focus,
 	 * a modifier is held, or the palette is open. */
 	shortcut?: string;
+	/** Also list the command in the header's app menu, under Settings. */
+	menu?: boolean;
 	run: () => void;
 }
 

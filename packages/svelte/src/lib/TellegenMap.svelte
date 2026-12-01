@@ -1988,6 +1988,7 @@
 		<div class="map-stage">
 			<div
 				class="map"
+				data-tour="map"
 				class:zen={app.zen}
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
