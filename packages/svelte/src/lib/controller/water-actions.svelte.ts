@@ -486,7 +486,8 @@ export class WaterActions {
 		const bound = form.bound
 			? waterScheduleBound(url, c.text, problem, { signal: abort.signal }).then(
 					(b) => b.lower_bound,
-					(e: unknown) => ({ error: errorText(e) })
+					// Stopped (a newer run replaced it) is not a failure: no bound.
+					(e: unknown) => (abort.signal.aborted ? null : { error: errorText(e) })
 				)
 			: null;
 		try {
@@ -560,6 +561,14 @@ export class WaterActions {
 	/** Stop `c`'s running simulation or schedule. */
 	stop = (c: WaterCase) => {
 		this.#runs.get(c.id)?.abort();
+	};
+
+	/** A stop for the run of `c` registered now (none if none is): it stops
+	 * that run only, never one started after it. A run registers when its
+	 * action is called, before the action's first await. */
+	stopper = (c: WaterCase): (() => void) => {
+		const run = this.#runs.get(c.id);
+		return () => run?.abort();
 	};
 
 	/** Show step `index` of `c`'s run; moving off the newest step stops the

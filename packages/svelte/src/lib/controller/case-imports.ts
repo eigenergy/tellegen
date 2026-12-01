@@ -353,8 +353,13 @@ export class CaseImportActions {
 
 		if (dyrFiles.length > 0) await this.attachDynamics(dyrFiles, localsBefore);
 
+		// Geographic files dropped with a `.inp` belong to it: if it did not
+		// open, they go nowhere else.
+		const droppedWater = rest.some((f) => isWaterFileName(f.name));
 		const water = this.host.app.activeWater;
-		if (parsedCaseCount === 0 && water && !this.host.app.studyView && geoLayers.length > 0) {
+		if (droppedWater && parsedCaseCount === 0) {
+			// The water file's own error (or the experimental note) stands.
+		} else if (parsedCaseCount === 0 && water && !this.host.app.studyView && geoLayers.length > 0) {
 			// Geographic files dropped onto a water case place its nodes and links.
 			await this.deps.applyWaterGeo(water, geoLayers);
 			if (displays.length)

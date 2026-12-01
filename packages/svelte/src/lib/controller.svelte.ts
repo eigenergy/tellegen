@@ -393,6 +393,7 @@ export class Controller {
 		this.mcTransport = options.mcTransport ?? browserWasmTransport;
 		this.acOpfWasmUrl = options.acOpfWasmUrl ?? null;
 		this.waterWasmUrl = options.waterWasmUrl ?? null;
+		app.waterConfigured = this.waterWasmUrl !== null;
 	}
 
 	// ===== helpers =====
@@ -1983,6 +1984,11 @@ export class Controller {
 			mc.selectedBusId = null;
 			mc.selectedEdgeId = null;
 		}
+		const wc = this.app.activeWater;
+		if (wc) {
+			wc.selectedNodeId = null;
+			wc.selectedLinkId = null;
+		}
 		this.app.selectedBus = null;
 		this.app.selectedBranch = null;
 		this.app.previewDeltaMw = null;
@@ -2552,7 +2558,7 @@ export class Controller {
 	/** The unified map click-to-place: a pending multiconductor case takes the
 	 * click first, otherwise a pending local case does. */
 	placeCase = (lon: number, lat: number) => {
-		if (this.app.placingWaterId) this.water.place(lon, lat);
+		if (this.app.placingWaterId && this.app.waterEnabled) this.water.place(lon, lat);
 		else if (this.app.placingMultiId) this.placeMultiCase(lon, lat);
 		else this.placeLocalCase(lon, lat);
 	};
