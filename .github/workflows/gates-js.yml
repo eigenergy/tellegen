@@ -120,7 +120,10 @@ jobs:
           name: js-build
           path: /tmp
       - run: tar --zstd -xf /tmp/js-build.tar.zst
+      # The build job made the water reactor; its tests must not skip.
       - run: npm run check:engine
+        env:
+          TELLEGEN_WATER_ASSET_REQUIRED: "1"
       - run: npm run test:import
       # check:svelte builds WebMCP. Reuse that fresh output for test:svelte
       # and check:web. test-ci-scope.py checks these steps against the root
@@ -133,8 +136,6 @@ jobs:
       - run: npm --workspace tellegen-frontend run check
       - run: npm run test:webmcp-docs
       - run: npm run test:learn-math
-      # The engine's water API, against the reactor the build job made.
-      - run: npm --workspace @tellegen/engine exec -- vitest run src/water.test.ts tests/water.wasm.test.ts
       - run: npm run test:svelte-packed
       # The README presents both examples as working integrations; build them
       # against the workspace packages so a public API change cannot break

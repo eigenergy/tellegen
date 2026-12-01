@@ -164,6 +164,10 @@ pub unsafe extern "C" fn tellegen_water_call(
     args_len: usize,
     with_progress: u32,
 ) -> *mut u8 {
+    // `wasm32-wasip1` aborts on panic, so in the shipped module a panic
+    // traps (its message goes to stderr, which the host reports with the
+    // trap) and the arm below only runs in native builds and tests. The
+    // host gives every call a fresh instance either way.
     match catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: forwarded from this function's caller contract.
         let op = unsafe { input(op_ptr, op_len, "operation") }?;
@@ -174,7 +178,7 @@ pub unsafe extern "C" fn tellegen_water_call(
     })) {
         Ok(Ok(result)) => to_payload(&format!("{{\"ok\":{result}}}")),
         Ok(Err(error)) => error_payload(error),
-        Err(_) => error_payload("the water solve panicked; the worker must be replaced"),
+        Err(_) => error_payload("the water solve panicked"),
     }
 }
 

@@ -29,6 +29,9 @@ export interface WaterInstance {
   call(op: string, args: unknown, onProgress?: WaterProgressListener): unknown;
 }
 
+/** Characters of stderr kept to explain a trap. */
+const STDERR_TAIL = 2000;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -36,9 +39,14 @@ const decoder = new TextDecoder();
 export async function instantiateWater(
   module: WebAssembly.Module,
 ): Promise<WaterInstance> {
-  const wasi = createAcOpfWasi((text) =>
-    console.debug("[water]", text.trimEnd()),
-  );
+  // The reactor's stderr: a Rust panic or a failed allocation prints its
+  // message there before the module traps (`wasm32-wasip1` aborts on
+  // panic), so a trap is reported with the tail of what it printed.
+  let stderr = "";
+  const wasi = createAcOpfWasi((text) => {
+    console.debug("[water]", text.trimEnd());
+    stderr = (stderr + text).slice(-STDERR_TAIL);
+  }, "water");
   let exports: WaterExports | null = null;
   let listener: WaterProgressListener | undefined;
   const tellegen_water = {
@@ -94,6 +102,7 @@ export async function instantiateWater(
       const opInput = copy(op);
       const argsInput = copy(JSON.stringify(args));
       listener = onProgress;
+      stderr = "";
       try {
         const payload = read(
           bound.tellegen_water_call(
@@ -104,10 +113,23 @@ export async function instantiateWater(
         ) as { ok?: unknown; error?: unknown };
         if (typeof payload?.error === "string") throw new Error(payload.error);
         return payload.ok;
+      } catch (error) {
+        if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+        const said = stderr.trim();
+        throw new Error(
+          `water solve trapped (${error.message})${said ? `: ${said}` : ""}`,
+          { cause: error },
+        );
       } finally {
         listener = undefined;
-        bound.tellegen_water_dealloc(...opInput);
-        bound.tellegen_water_dealloc(...argsInput);
+        // After a trap the instance is spent (each call has its own), and
+        // freeing into it must not hide the trap's error.
+        try {
+          bound.tellegen_water_dealloc(...opInput);
+          bound.tellegen_water_dealloc(...argsInput);
+        } catch {
+          // The instance is discarded with the call.
+        }
       }
     },
   };
