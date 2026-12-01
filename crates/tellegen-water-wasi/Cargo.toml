@@ -10,6 +10,12 @@ description = "Experimental WASI reactor running tellegen-water (EPANET simulati
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# NC and NCD (simulation fallback and pump schedules) on POUNCE, EPL-2.0: off
+# by default like tellegen-acopf-wasi's `acopf`; `npm run wasm:water` builds
+# with it.
+pounce = ["tellegen-water/pounce"]
+
 [dependencies]
 serde_json = { workspace = true }
 tellegen-water = { path = "../tellegen-water" }
