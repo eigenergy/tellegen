@@ -116,6 +116,10 @@ export const TELLEGEN_ERROR_CODES = {
     when: "Dynamic simulation is turned off in Settings.",
     next: "Ask the person to turn Dynamics on in Settings.",
   },
+  WATER_OFF: {
+    when: "Water networks are turned off (Experimental features in Settings), or this build has no water engine.",
+    next: "Ask the person to turn on Experimental features in Settings.",
+  },
   DYNAMICS_ATTACHED: {
     when: "The case already has dynamic data and the import would replace it.",
     next: "Ask the person, then call `import_case` with `replace_dynamics: true`.",

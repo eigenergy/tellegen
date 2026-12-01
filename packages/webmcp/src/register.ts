@@ -3,6 +3,7 @@ import {
   createTellegenPlanningTools,
   createTellegenStudyTools,
   createTellegenTools,
+  WATER_TOOL_NAMES,
   DEFAULT_OUTPUT_BUDGET,
   DEFAULT_TOOL_TIMEOUT_MS,
   type CreateTellegenToolsOptions,
@@ -160,14 +161,21 @@ export async function registerTellegenWebMcp(
   const dynamicsTools = gateDynamics
     ? general.filter((tool) => tool.name === "simulate_dynamics")
     : [];
+  // Water networks are gated the same way, by their adapter's `available`.
+  const waterTools = adapter.water
+    ? general.filter((tool) => WATER_TOOL_NAMES.includes(tool.name))
+    : [];
   const tools = [
-    ...general.filter((tool) => !dynamicsTools.includes(tool)),
+    ...general.filter(
+      (tool) => !dynamicsTools.includes(tool) && !waterTools.includes(tool),
+    ),
     ...(adapter.studies
       ? createTellegenStudyTools(adapter.studies, toolOptions)
       : []),
   ];
   let dynamicNames: () => string[] = () => [];
   let dynamicsNames: () => string[] = () => [];
+  let waterNames: () => string[] = () => [];
   let unsubscribe: () => void = () => {};
   let unsubscribeDynamics: () => void = () => {};
   let registrationError: Error | null = null;
@@ -178,6 +186,7 @@ export async function registerTellegenWebMcp(
   const allNames = () => [
     ...tools.map((tool) => tool.name),
     ...dynamicsNames(),
+    ...waterNames(),
     ...dynamicNames(),
   ];
   if (options.debugTool) {
@@ -222,6 +231,32 @@ export async function registerTellegenWebMcp(
           void sync().catch(reportRegistrationError);
         }) ?? (() => {});
       lifecycle.signal.addEventListener("abort", () => unsubscribeDynamics(), {
+        once: true,
+      });
+    }
+    const water = adapter.water;
+    if (water && waterTools.length > 0) {
+      const waterGroup = new DynamicGroup(
+        modelContext,
+        waterTools,
+        lifecycle.signal,
+        exposedTo,
+      );
+      waterNames = () => waterGroup.names();
+      let tail: Promise<void> = Promise.resolve();
+      const sync = () => {
+        tail = tail
+          .catch(() => undefined)
+          .then(() => waterGroup.sync(water.available()))
+          .then(() => options.onToolsChange?.(allNames()));
+        return tail;
+      };
+      await sync().catch(reportRegistrationError);
+      const unsubscribeWater =
+        water.onAvailabilityChange?.(() => {
+          void sync().catch(reportRegistrationError);
+        }) ?? (() => {});
+      lifecycle.signal.addEventListener("abort", () => unsubscribeWater(), {
         once: true,
       });
     }
