@@ -1,8 +1,21 @@
 <script lang="ts">
-	import { LearnMoreButton, MISSING, PanelFrame, getAppState } from '@tellegen/svelte';
+	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
+	import AnimatedNumber from './AnimatedNumber.svelte';
 	import Attribution from './Attribution.svelte';
-	import { COOLING, breakEven } from './datacenter.js';
-	import { costPerM3, waterMw, type SitedPlant } from './plants.js';
+	import CoolingChoices from './CoolingChoices.svelte';
+	import LoadSlider from './LoadSlider.svelte';
+	import { ASSUMPTIONS } from './assumptions.js';
+	import {
+		breakEven,
+		costPerMw,
+		dayPrices,
+		footprint,
+		type DataCenter,
+		type Footprint
+	} from './datacenter.js';
+	import { decimals, money, mw, whole } from './numbers.js';
+	import { placeName } from './places.js';
+	import type { SitedPlant } from './plants.js';
 	import type { Scenario } from './scenario.svelte.js';
 
 	let {
@@ -12,7 +25,7 @@
 		onselect
 	}: {
 		plants: readonly SitedPlant[];
-		/** The local case the plants sit on; results show while it is the active case. */
+		/** The local case the plants sit on. */
 		caseId: string | null;
 		scenario: Scenario;
 		onselect: (plant: SitedPlant) => void;
@@ -21,19 +34,40 @@
 	const app = getAppState();
 	let open = $state(true);
 
-	const active = $derived(caseId !== null && app.activeLocal?.id === caseId);
-	const prices = $derived.by(() => {
-		const byBus = new Map<number, number>();
-		if (active) for (const p of app.activeLocal?.solution?.prices ?? []) byBus.set(p.bus, p.value);
-		return byBus;
-	});
-	const capacity = $derived(plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0));
-	const plantsMw = $derived(
-		plants.reduce((sum, p) => sum + waterMw(p.capacity_m3_day ?? 0, p.kwh_per_m3), 0)
+	const busById = $derived(
+		new Map(
+			(caseId ? app.localCases.find((c) => c.id === caseId)?.network?.buses : [])?.map((b) => [
+				b.id,
+				b
+			]) ?? []
+		)
 	);
+	const where = (bus: number) => {
+		const b = busById.get(bus);
+		return (b && placeName(b.lon, b.lat)) ?? null;
+	};
+
+	const center = $derived(scenario.selected);
+	const outcomes = $derived(scenario.current());
+	const outcome = $derived(outcomes.find((o) => o.cooling === center?.cooling));
+	const cost = $derived(outcome?.costPerDay ?? (outcome?.unserved ? null : outcome?.previous));
+	const solving = $derived(
+		scenario.comparing && outcome !== undefined && outcome.costPerDay === null && !outcome.unserved
+	);
+	const several = $derived(scenario.centers.length > 1);
+	/** Every placed data center on its chosen cooling, for the totals. */
+	const all = $derived(
+		scenario.valid
+			? scenario.centers.map((c) =>
+					footprint(c.cooling, c.bus, c.itMw, scenario.assumptions, plants)
+				)
+			: []
+	);
+	const sum = (pick: (f: Footprint) => number) => all.reduce((s, f) => s + pick(f), 0);
+
 	const threshold = $derived.by(() => {
-		const evaporative = scenario.current().find((o) => o.cooling === 'evaporative');
-		const dry = scenario.current().find((o) => o.cooling === 'dry');
+		const evaporative = outcomes.find((o) => o.cooling === 'evaporative');
+		const dry = outcomes.find((o) => o.cooling === 'dry');
 		if (evaporative?.costPerDay == null || dry?.costPerDay == null) return null;
 		return breakEven(
 			{ costPerDay: evaporative.costPerDay, publicWaterM3Day: evaporative.publicWaterM3Day },
@@ -41,191 +75,296 @@
 		);
 	});
 
-	const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-	const fixed = (digits: number) =>
-		new Intl.NumberFormat('en-US', {
-			minimumFractionDigits: digits,
-			maximumFractionDigits: digits
-		});
-	const two = fixed(2);
-	const three = fixed(3);
-	const show = (value: number | null | undefined, format: Intl.NumberFormat) =>
-		value == null || !Number.isFinite(value) ? MISSING : format.format(value);
+	// One more MW of computing at the selected data center, at the day's prices.
+	const perMw = $derived(
+		center && scenario.valid
+			? footprint(center.cooling, center.bus, 1, scenario.assumptions, plants)
+			: null
+	);
+	const pricesComplete = $derived(
+		scenario.prices.length > 0 && scenario.prices.every((p) => p !== null)
+	);
+	const marginal = $derived(
+		perMw && pricesComplete ? costPerMw(perMw.deltas, scenario.prices) : null
+	);
+	const average = $derived(pricesComplete ? dayPrices(scenario.prices) : null);
+	const here = $derived(center ? average?.get(center.bus) : undefined);
+	/** The lowest price on the grid, at the nearest of the substations that share it. */
+	const lowest = $derived.by(() => {
+		if (!average || !center) return null;
+		const min = Math.min(...average.values());
+		const site = busById.get(center.bus);
+		let best: { bus: number; price: number; d: number } | null = null;
+		for (const [bus, price] of average) {
+			if (price > min + 0.005) continue;
+			const b = busById.get(bus);
+			const d = b && site ? Math.hypot(b.lon - site.lon, b.lat - site.lat) : Infinity;
+			if (!best || d < best.d) best = { bus, price, d };
+		}
+		return best;
+	});
+
+	const TECHNOLOGY: Record<SitedPlant['technology'], string> = {
+		'reverse osmosis': 'Reverse osmosis',
+		thermal: 'Thermal',
+		'thermal and reverse osmosis': 'Both'
+	};
+	const planPrices = $derived(average ?? new Map<number, number>());
+	const name = (c: DataCenter) => where(c.bus) ?? `Substation ${c.bus}`;
 </script>
 
-<PanelFrame id="water" title="Water" side="right" order={5} width={420} tab bind:open>
+<PanelFrame id="water" title="Water" side="right" order={5} width={440} tab bind:open>
 	<div class="water">
-		<div class="settings-list">
-			<h3>Data centers</h3>
-			{#each scenario.centers as center (center.id)}
-				<div class="setting center" aria-current={center.id === scenario.selectedId || undefined}>
-					<button
-						type="button"
-						class="pick"
-						aria-pressed={center.id === scenario.selectedId}
-						onclick={() => (scenario.selectedId = center.id)}
-					>
-						Data center {center.id}
-					</button>
-					<span class="site">
-						<span class="value">Substation {center.bus}</span>
-						<button
-							type="button"
-							class="reset"
-							aria-label={`Remove data center ${center.id}`}
-							onclick={() => scenario.remove(center.id)}
-						>
-							Remove
-						</button>
-					</span>
+		{#if !caseId}
+			<p class="empty" role="status">Loading the UAE grid</p>
+		{:else if center}
+			<header class="site">
+				{#if several}
+					<div class="centers" role="group" aria-label="Data centers">
+						{#each scenario.centers as c (c.id)}
+							<span class="chip" class:current={c.id === scenario.selectedId}>
+								<button
+									type="button"
+									class="pick"
+									aria-pressed={c.id === scenario.selectedId}
+									aria-label="Data center {c.id}"
+									onclick={() => (scenario.selectedId = c.id)}
+								>
+									<b>{c.id}</b>
+									{name(c)}
+								</button>
+								<button
+									type="button"
+									class="remove"
+									aria-label="Remove data center {c.id}"
+									onclick={() => scenario.remove(c.id)}
+								>
+									<svg viewBox="0 0 12 12" aria-hidden="true">
+										<path d="M3 3l6 6M9 3l-6 6" />
+									</svg>
+								</button>
+							</span>
+						{/each}
+					</div>
+				{:else}
+					<p class="title">
+						<span class="lead">Data center {center.id}</span>
+						<span class="where">{name(center)}, substation {center.bus}</span>
+					</p>
+				{/if}
+				<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
+			</header>
+
+			<CoolingChoices {outcomes} bind:value={center.cooling} />
+
+			<dl class="results" data-tour="results">
+				<div>
+					<dt>Electricity added</dt>
+					<dd>
+						<span class="big">
+							{#if outcome}
+								<AnimatedNumber value={outcome.siteMw + outcome.plantMw} format={mw} />
+							{:else}—{/if}<small>MW</small>
+						</span>
+						{#if outcome}
+							<span class="split">
+								<span>{mw(outcome.facilityMw)} at the site</span>
+								{#if outcome.siteMw + outcome.plantMw > outcome.facilityMw}
+									<span>{mw(outcome.siteMw + outcome.plantMw - outcome.facilityMw)} for water</span>
+								{/if}
+							</span>
+						{/if}
+					</dd>
 				</div>
-			{:else}
-				<div class="setting">
-					<span>Placed</span>
-					<span class="value">None</span>
+				<div>
+					<dt>Water a day</dt>
+					<dd>
+						<span class="big">
+							{#if outcome}
+								<AnimatedNumber
+									value={outcome.publicWaterM3Day + outcome.ownWaterM3Day}
+									format={whole}
+								/>
+							{:else}—{/if}<small>m³</small>
+						</span>
+						{#if outcome}
+							<span class="split">
+								{#if outcome.publicWaterM3Day > 0}
+									<span>All public supply</span>
+								{:else if outcome.ownWaterM3Day > 0}
+									<span>Made at the site</span>
+								{:else}
+									<span>None</span>
+								{/if}
+							</span>
+						{/if}
+					</dd>
 				</div>
-			{/each}
-			{#if scenario.selected}
-				<div class="setting">
-					<label for="water-it">Computing load</label>
-					<span class="with-unit">
-						<input
-							id="water-it"
-							type="number"
-							min="0"
-							step="10"
-							bind:value={scenario.selected.itMw}
-						/>
-						MW
-					</span>
+				<div>
+					<dt>Cost a day</dt>
+					<dd>
+						<span class="big" class:solving>
+							{#if outcome?.unserved}
+								Not served
+							{:else if cost != null}
+								<AnimatedNumber value={cost} format={(n) => money(n)} />
+							{:else}
+								<span class="placeholder"></span>
+							{/if}
+						</span>
+						<span class="split">
+							{#if solving}
+								<span class="progress" role="status">
+									<span class="meter" style:--done={(outcome?.hours ?? 0) / 24}></span>
+									{outcome?.hours ?? 0} of 24 hours
+								</span>
+							{:else}
+								<span>Grid, over the day</span>
+							{/if}
+						</span>
+					</dd>
 				</div>
+			</dl>
+
+			{#if several}
+				<dl class="totals" aria-label="All data centers">
+					<dt>All {scenario.centers.length} data centers</dt>
+					<dd>{mw(sum((f) => f.siteMw + f.plantMw))} MW</dd>
+					<dd>{whole(sum((f) => f.publicWaterM3Day + f.ownWaterM3Day))} m³/day</dd>
+					<dd>{money(scenario.totalCostPerDay)}/day</dd>
+				</dl>
 			{/if}
-		</div>
 
-		<table aria-label="Cooling" data-tour="cooling-choices">
-			<thead>
-				<tr>
-					<th scope="col">Cooling</th>
-					<th scope="col">Public water m³/day</th>
-					<th scope="col">Power MW</th>
-					<th scope="col">Cost $/day</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each COOLING as option (option.id)}
-					{@const outcome = scenario.current().find((o) => o.cooling === option.id)}
-					<tr
-						aria-current={scenario.selected?.cooling === option.id ? 'true' : undefined}
-						onclick={() => {
-							if (scenario.selected) scenario.selected.cooling = option.id;
-						}}
-					>
-						<th scope="row"><button type="button">{option.label}</button></th>
-						<td>{show(outcome?.publicWaterM3Day, whole)}</td>
-						<td>{show(outcome ? outcome.siteMw + outcome.plantMw : null, whole)}</td>
-						<td>
-							{outcome && outcome.costPerDay === null
-								? 'Does not solve'
-								: show(outcome?.costPerDay, whole)}
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-		<div class="settings-list">
-			<div class="setting">
-				<span>Air cooling pays above</span>
-				<span class="value">{show(threshold, two)} $/m³</span>
+			<LoadSlider id="water-load" bind:value={center.itMw} />
+
+			<section aria-label="Each way of cooling">
+				<p class="line">
+					<span>Air cooling is cheaper when water costs more than</span>
+					<b>{threshold == null ? '—' : `$${decimals(threshold, 2)}/m³`}</b>
+				</p>
+			</section>
+
+			<section aria-labelledby="water-more">
+				<div class="head">
+					<h3 id="water-more">One more MW of computing here</h3>
+					<LearnMoreButton />
+				</div>
+				<dl class="figures">
+					<div>
+						<dt>Electricity cost</dt>
+						<dd>{marginal == null ? '—' : `$${decimals(marginal, 2)}`}<small>/MWh</small></dd>
+					</div>
+					<div>
+						<dt>Water</dt>
+						<dd>
+							{perMw ? whole(perMw.publicWaterM3Day + perMw.ownWaterM3Day) : '—'}<small>
+								m³/day
+							</small>
+						</dd>
+					</div>
+					<div>
+						<dt>Price here</dt>
+						<dd>{here == null ? '—' : `$${decimals(here, 2)}`}<small>/MWh</small></dd>
+					</div>
+				</dl>
+				{#if lowest && here != null}
+					<p class="line">
+						{#if lowest.price >= here - 0.005}
+							<span>Lowest price on the grid</span>
+							<b>Here</b>
+						{:else}
+							<span>Lowest price on the grid</span>
+							<b>${decimals(lowest.price, 2)}/MWh</b>
+						{/if}
+					</p>
+					{#if lowest.price < here - 0.005}
+						<p class="line">
+							<span>
+								{where(lowest.bus) ? `${where(lowest.bus)}, substation` : 'Substation'}
+								{lowest.bus}
+							</span>
+							<button
+								type="button"
+								class="link"
+								onclick={() => {
+									if (center) center.bus = lowest.bus;
+								}}
+							>
+								Move there
+							</button>
+						</p>
+					{/if}
+				{/if}
+			</section>
+		{:else}
+			<div class="empty">
+				<p>No data center placed</p>
+				<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
 			</div>
-			<LearnMoreButton />
+		{/if}
 
-			<h3>Water plants</h3>
-			<div class="setting">
-				<span>Water capacity</span>
-				<span class="value">{show(capacity || null, whole)} m³/day</span>
-			</div>
-			<div class="setting">
-				<span>Electricity for water</span>
-				<span class="value">{show(capacity ? plantsMw : null, whole)} MW</span>
-			</div>
-		</div>
-
-		<table aria-label="Water plants">
-			<thead>
-				<tr>
-					<th scope="col">Plant</th>
-					<th scope="col">m³/day</th>
-					<th scope="col">$/MWh</th>
-					<th scope="col">$/m³</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each plants as plant (plant.id)}
-					{@const price = plant.bus === null ? undefined : prices.get(plant.bus)}
-					<tr
-						aria-current={active && plant.bus !== null && app.selectedBus === plant.bus
-							? 'true'
-							: undefined}
-						onclick={() => onselect(plant)}
-					>
-						<th scope="row"><button type="button">{plant.name}</button></th>
-						<td>{show(plant.capacity_m3_day, whole)}</td>
-						<td>{show(price, two)}</td>
-						<td>{show(price == null ? null : costPerM3(price, plant.kwh_per_m3), three)}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-
-		<div class="settings-list">
+		<div class="settings-list more">
+			<details>
+				<summary>Water plants</summary>
+				<table aria-label="Water plants">
+					<thead>
+						<tr>
+							<th scope="col">Plant</th>
+							<th scope="col">Technology</th>
+							<th scope="col" class="num">m³/day</th>
+							<th scope="col" class="num">kWh/m³</th>
+							<th scope="col" class="num">$/m³</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each plants as plant (plant.id)}
+							{@const price = plant.bus === null ? undefined : planPrices.get(plant.bus)}
+							<tr
+								aria-current={plant.bus !== null && app.selectedBus === plant.bus
+									? 'true'
+									: undefined}
+								onclick={() => onselect(plant)}
+							>
+								<th scope="row"><button type="button">{plant.name}</button></th>
+								<td>{TECHNOLOGY[plant.technology]}</td>
+								<td class="num">{whole(plant.capacity_m3_day)}</td>
+								<td class="num">{decimals(plant.kwh_per_m3, 1)}</td>
+								<td class="num">
+									{price == null ? '—' : decimals((price * plant.kwh_per_m3) / 1000, 3)}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</details>
 			<details>
 				<summary>Assumptions</summary>
-				<div class="setting">
-					<label for="water-kwh">Own desalination per m³</label>
-					<span class="with-unit">
-						<input
-							id="water-kwh"
-							type="number"
-							min="0"
-							step="0.1"
-							bind:value={scenario.assumptions.kwhPerM3}
-						/>
-						kWh
-					</span>
-				</div>
-				<div class="setting">
-					<label for="water-wue">Cooling water per site kWh</label>
-					<span class="with-unit">
-						<input
-							id="water-wue"
-							type="number"
-							min="0"
-							step="0.1"
-							bind:value={scenario.assumptions.litresPerKwh}
-						/>
-						L
-					</span>
-				</div>
-				<div class="setting">
-					<label for="water-pue-e">Evaporative power ratio</label>
-					<input
-						id="water-pue-e"
-						type="number"
-						min="1"
-						step="0.05"
-						bind:value={scenario.assumptions.pueEvaporative}
-					/>
-				</div>
-				<div class="setting">
-					<label for="water-pue-d">Dry power ratio</label>
-					<input
-						id="water-pue-d"
-						type="number"
-						min="1"
-						step="0.05"
-						bind:value={scenario.assumptions.pueDry}
-					/>
-				</div>
+				{#each ASSUMPTIONS as a (a.label)}
+					<div class="setting assumption">
+						<span class="label">
+							{a.label}
+							{#if a.source}
+								<a href={a.source} target="_blank" rel="noopener">Source</a>
+							{:else}
+								<span class="tag">Assumption</span>
+							{/if}
+						</span>
+						{#if a.key}
+							<span class="with-unit">
+								<input
+									type="number"
+									min="0"
+									step={a.step}
+									aria-label={a.label}
+									bind:value={scenario.assumptions[a.key]}
+								/>
+								{a.unit}
+							</span>
+						{:else}
+							<span class="value">{a.value}</span>
+						{/if}
+					</div>
+				{/each}
 			</details>
 		</div>
 		<Attribution />
@@ -234,88 +373,335 @@
 
 <style>
 	.water {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-xl);
 		padding: 12px 16px 16px;
 		font-size: var(--fs-body);
 	}
-	.site {
-		display: flex;
-		align-items: center;
-		gap: var(--space-sm);
-	}
-	.center[aria-current='true'] {
-		padding-left: var(--space-sm);
-		box-shadow: inset 2px 0 0 var(--accent);
-	}
-	.pick {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: inherit;
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
-	.center[aria-current='true'] .pick {
-		font-weight: 600;
-	}
-	/* The panel's reset button, without the gap above it, so it fits its row. */
-	.center .reset {
-		margin-top: 0;
-	}
-	table {
-		width: 100%;
-		margin: var(--space-lg) 0 var(--space-2xs);
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-	thead th {
-		padding: 0 0 var(--space-2xs) var(--space-sm);
+	h3 {
+		margin: 0 0 var(--space-sm);
 		font-size: var(--fs-label);
 		font-weight: 600;
 		color: var(--text-secondary);
-		text-align: right;
 	}
-	thead th:first-child {
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		margin-bottom: var(--space-sm);
+	}
+	.head h3 {
+		margin: 0;
+	}
+	small {
+		margin-left: 3px;
+		font-size: var(--fs-label);
+		font-weight: 400;
+		color: var(--text-secondary);
+	}
+
+	.site {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		margin-bottom: calc(-1 * var(--space-xs));
+	}
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-sm);
+		margin: 0;
+		min-width: 0;
+	}
+	.lead {
+		font-size: var(--fs-title);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+	.where {
+		color: var(--text-secondary);
+	}
+	.centers {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-xs);
+		min-width: 0;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--surface-control);
+	}
+	.chip.current {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+	}
+	.chip button {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 32px;
+		border: 0;
+		background: none;
+		color: var(--text-primary);
+		font: inherit;
+		cursor: pointer;
+	}
+	.pick {
+		padding: 0 4px 0 12px;
+	}
+	.pick b {
+		font-weight: 700;
+	}
+	.chip.current .pick {
+		font-weight: 600;
+	}
+	.remove {
+		padding: 0 10px 0 4px;
+		color: var(--text-secondary);
+	}
+	.remove svg {
+		width: 12px;
+		height: 12px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+	}
+	.remove:hover {
+		color: var(--text-primary);
+	}
+	.reset-all,
+	.link {
+		flex: none;
+		min-height: 32px;
+		padding: 0 12px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: var(--surface-control);
+		color: var(--text-primary);
+		font: inherit;
+		cursor: pointer;
+	}
+	.reset-all:hover,
+	.link:hover {
+		border-color: var(--border-strong);
+	}
+	.link {
+		min-height: 28px;
+		padding: 0 10px;
+		color: var(--text-accent);
+	}
+
+	.results {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--space-lg);
+		margin: 0;
+		padding: var(--space-lg) 0;
+		border-top: 1px solid var(--line);
+		border-bottom: 1px solid var(--line);
+	}
+	.results dt {
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
+	}
+	.results dd {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin: 2px 0 0;
+	}
+	.big {
+		font-size: 23px;
+		line-height: 1.15;
+		font-weight: 600;
+		color: var(--text-primary);
+		white-space: nowrap;
+		letter-spacing: -0.01em;
+		transition: opacity var(--dur-med) var(--ease-out);
+	}
+	.big small {
+		letter-spacing: 0;
+	}
+	.big.solving {
+		opacity: 0.5;
+	}
+	.split {
+		display: flex;
+		flex-direction: column;
+		font-size: var(--fs-label);
+		line-height: var(--lh-snug);
+		color: var(--text-secondary);
+	}
+	.placeholder {
+		display: inline-block;
+		width: 4em;
+		height: 0.8em;
+		border-radius: 4px;
+		background: var(--surface-hover);
+	}
+	.progress {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		white-space: nowrap;
+	}
+	.meter {
+		position: relative;
+		width: 28px;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--line);
+		overflow: hidden;
+	}
+	.meter::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		width: calc(var(--done) * 100%);
+		background: var(--accent);
+		transition: width var(--dur-fast) linear;
+	}
+
+	.totals {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px var(--space-lg);
+		margin: calc(-1 * var(--space-sm)) 0 0;
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+	.totals dt {
+		flex-basis: 100%;
+		font-weight: 600;
+	}
+	.totals dd {
+		margin: 0;
+		color: var(--text-primary);
+	}
+
+	.line {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		margin: var(--space-sm) 0 0;
+		color: var(--text-secondary);
+	}
+	.line b {
+		color: var(--text-primary);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.figures {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--space-lg);
+		margin: 0;
+	}
+	.figures dt {
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
+	}
+	.figures dd {
+		margin: 2px 0 0;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--text-primary);
+		white-space: nowrap;
+	}
+
+	.empty {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		color: var(--text-secondary);
+	}
+	.empty p {
+		margin: 0;
+	}
+
+	.more {
+		margin-top: calc(-1 * var(--space-sm));
+	}
+	.more details:first-child {
+		border-top: 1px solid var(--line);
+	}
+	.assumption {
+		gap: var(--space-lg);
+		padding: 6px 0;
+	}
+	.assumption .label {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1px;
+		min-width: 0;
+		color: var(--text-primary);
+	}
+	.assumption a,
+	.tag {
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
+	}
+	.assumption a {
+		color: var(--text-accent);
+	}
+	.assumption .value {
+		max-width: 50%;
+	}
+
+	table {
+		width: 100%;
+		margin: 0 0 var(--space-sm);
+		border-collapse: collapse;
+		font-size: var(--fs-label);
+		font-variant-numeric: tabular-nums;
+	}
+	thead th {
+		padding: 0 0 4px var(--space-xs);
+		font-weight: 600;
+		color: var(--text-secondary);
 		text-align: left;
+	}
+	thead th:first-child,
+	tbody th {
+		padding-left: 0;
+	}
+	.num {
+		text-align: right;
 	}
 	tbody tr {
 		border-top: 1px solid var(--line);
 		cursor: pointer;
-	}
-	tbody tr:last-child {
-		border-bottom: 1px solid var(--line);
 	}
 	tbody tr:hover {
 		background: var(--surface-hover);
 	}
 	tbody tr[aria-current='true'] {
 		background: var(--accent-soft);
-		box-shadow: inset 2px 0 0 var(--accent);
 	}
 	tbody th,
 	td {
 		height: 34px;
-		padding: 0 0 0 var(--space-sm);
-	}
-	thead th:first-child,
-	tbody th {
-		padding-left: 0;
-	}
-	tbody tr[aria-current='true'] th {
-		padding-left: var(--space-sm);
-	}
-	tbody th {
-		text-align: left;
-		font-weight: 500;
-	}
-	td {
-		text-align: right;
+		padding: 0 0 0 var(--space-xs);
+		font-weight: 400;
 		color: var(--text-secondary);
 		white-space: nowrap;
 	}
-	td:last-child {
+	tbody th {
+		padding-left: 0;
 		color: var(--text-primary);
-		font-weight: 600;
+		text-align: left;
 	}
 	tbody button {
 		padding: 0;
@@ -323,15 +709,20 @@
 		background: none;
 		color: inherit;
 		font: inherit;
-		font-family: var(--font-condensed);
 		text-align: left;
 		cursor: pointer;
 	}
-	button:focus-visible {
+	button:focus-visible,
+	a:focus-visible {
 		outline: 2px solid var(--focus-ring);
 		outline-offset: 2px;
 	}
 	@media (pointer: coarse) {
+		.reset-all,
+		.chip button,
+		.link {
+			min-height: 44px;
+		}
 		tbody th,
 		td {
 			height: 44px;

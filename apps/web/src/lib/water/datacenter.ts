@@ -2,10 +2,11 @@ import { waterMw, type SitedPlant } from './plants.js';
 
 export type Cooling = 'evaporative' | 'dry' | 'desalination';
 
+/** The cooling choices in the order they are shown, from no water to the most public water. */
 export const COOLING: readonly { id: Cooling; label: string }[] = [
-	{ id: 'evaporative', label: 'Evaporative, public water' },
-	{ id: 'dry', label: 'Air' },
-	{ id: 'desalination', label: 'Evaporative, own water' }
+	{ id: 'dry', label: 'Air cooled' },
+	{ id: 'evaporative', label: 'Public water' },
+	{ id: 'desalination', label: 'Own desalination' }
 ];
 
 /** The page's opening state: one data center at a 400 kV substation on Abu Dhabi island,

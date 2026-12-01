@@ -17,6 +17,8 @@ type Props = TextLayerProps<MapLabel> & {
 	data: MapLabel[];
 	/** Pixels at each edge of the map that panels cover; a label reaching into them is left out. */
 	covered?: { left: number; right: number; top: number; bottom: number };
+	/** Marks no label may cover: a point and half the size of its square, in pixels. */
+	obstacles?: { lon: number; lat: number; half: number }[];
 };
 
 /** Text labels that never overlap: on every view change the labels are laid out
@@ -42,7 +44,10 @@ export class UnclutteredTextLayer extends CompositeLayer<Props> {
 			viewport.width - covered.right,
 			viewport.height - covered.bottom
 		];
-		const boxes: [number, number, number, number][] = [];
+		const boxes: [number, number, number, number][] = (this.props.obstacles ?? []).map((o) => {
+			const [x, y] = viewport.project([o.lon, o.lat]);
+			return [x - o.half, y - o.half, x + o.half, y + o.half];
+		});
 		const shown: MapLabel[] = [];
 		for (const label of [...data].sort((a, b) => b.priority - a.priority)) {
 			const [x, y] = viewport.project([label.lon, label.lat]);

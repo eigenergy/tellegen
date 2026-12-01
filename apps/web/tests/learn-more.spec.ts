@@ -5,12 +5,7 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 	await page.goto('/water-visible/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	// Wait for the case to solve, as a visitor would before reaching for the control.
-	await expect(
-		water
-			.getByRole('row', { name: /Umm Al Nar/ })
-			.getByRole('cell')
-			.last()
-	).toHaveText(/^\d+\.\d{3}$/);
+	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/);
 	await water.locator('[data-tour="learn-more"]').click();
 
 	const learn = page.getByRole('complementary', { name: 'Learn more', exact: true });

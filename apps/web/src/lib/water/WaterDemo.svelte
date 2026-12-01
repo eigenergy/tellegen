@@ -92,6 +92,8 @@
 			if (!local.network) return;
 			plants = sitePlants(list, local.network);
 			scenario.attach(local, plants, day);
+			// The page opens with one data center placed, so the numbers are there at once.
+			if (!story && scenario.centers.length === 0) scenario.reset();
 			caseId = local.id;
 			deck = layers;
 			labelLayer = extra;
@@ -381,11 +383,17 @@
 						lat,
 						text: `Data center ${center.id}`,
 						dx: 0,
-						dy: 36,
+						dy: 42,
 						priority: 1000,
 						color: ink
 					}))
 				],
+				// A data center's own marker stays clear of every label.
+				obstacles: placed.map(({ center, lon, lat }) => ({
+					lon,
+					lat,
+					half: center.id === selectedId ? 23 : 20
+				})),
 				// Smaller on a phone, where the whole country is a few hundred pixels across.
 				getSize: compact ? 12 : 15,
 				fontFamily: 'IBM Plex Sans Variable, IBM Plex Sans, sans-serif',
@@ -399,7 +407,10 @@
 	});
 </script>
 
-<TellegenShell extraLayers={layers} />
+<TellegenShell
+	extraLayers={layers}
+	networkPanel={story ? {} : { open: false, followSelection: false }}
+/>
 {#if story}
 	<Story {plants} {scenario} ready={caseId !== null} />
 {:else}
