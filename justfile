@@ -57,6 +57,14 @@ mc-opf-test:
     cargo test -p tellegen-cli --features ots --locked
     cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema --locked -- -D warnings
 
+# CI gate: the experimental water solvers. NC and NCD need the `pounce`
+# feature (EPL-2.0, off by default); release mode because the benchmarks solve
+# them on networks of a few hundred links.
+water-test:
+    cargo clippy -p tellegen-water --all-targets -- -D warnings
+    cargo clippy -p tellegen-water --all-targets --features schema,pounce -- -D warnings
+    cargo test --release -p tellegen-water --features pounce --locked
+
 # CI gate: the RMS dynamic simulation, both feature levels (neither is a
 # default feature, so `test` skips it). The 20 s WECC 240 validation runs
 # against PowerSimulationsDynamics.jl are ignored in the debug profile.
@@ -248,4 +256,4 @@ changeset-status:
 # ---- aggregate ----
 
 # Everything CI enforces locally, in order (gates-rust.yml, then gates-js.yml).
-ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit
+ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test water-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit

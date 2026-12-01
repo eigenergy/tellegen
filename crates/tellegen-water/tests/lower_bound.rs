@@ -68,6 +68,10 @@ fn bracket(label: &str, bound: f64, best: f64) -> f64 {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn the_bound_brackets_the_least_power() {
     let snap = pumped();
     let bound = pump_energy_lower_bound(&snap, &problem(1.2), WaterFlowOptions::default()).unwrap();
@@ -94,6 +98,10 @@ fn an_unreachable_floor_is_certified_infeasible() {
 
 /// The feature tour: a PRV, a check valve, a tank, and an emitter.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn the_bound_covers_the_feature_tour() {
     let net = read_inp(&fixture("feature_tour.inp")).unwrap().network;
     let snap = HydraulicSnapshot::build(&net, 0, ResistanceOptions::default()).unwrap();
@@ -173,6 +181,10 @@ fn schedule_problem(prices: EnergyPrices, recover: bool) -> PumpScheduleProblem 
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn the_bound_brackets_pump_schedules() {
     let net = read_inp(NETWORK).unwrap().network;
     for (label, prices, recover) in [

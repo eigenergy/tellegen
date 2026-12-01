@@ -10,6 +10,11 @@ publish = false
 [features]
 # JSON Schema of the records the browser engine exchanges.
 schema = ["dep:schemars", "powerio-water/schema"]
+# NC and NCD on POUNCE (EPL-2.0), off by default like the engine's `acopf`,
+# so a default build of the workspace links no POUNCE (scripts/epl-guard.sh).
+# Without it the GGA and content model solve as usual and an NC or NCD solve
+# returns an error naming this feature.
+pounce = ["dep:pounce-rs"]
 
 [dependencies]
 clarabel = "0.11.1"
@@ -19,7 +24,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # NC and NCD: NLP with complementarity pairs (`solve_mpcc`), at the
 # workspace POUNCE pin.
-pounce-rs = { workspace = true }
+pounce-rs = { workspace = true, optional = true }
 # The PowerIO water model, and coordinate systems (`powerio_core::crs`): see
 # the workspace manifest.
 powerio-water = { workspace = true }
@@ -29,6 +34,40 @@ powerio-core = { workspace = true }
 # `powerio_water::test_data_dir()`: EPANET's and WaterModels.jl's networks,
 # shipped in the PowerIO package with their licences.
 powerio-water = { workspace = true, features = ["test-data"] }
+
+[[example]]
+name = "water_bench"
+required-features = ["pounce"]
+
+# Tests that solve NC or NCD throughout; the other test files mark their
+# NC and NCD tests ignored without the feature.
+[[test]]
+name = "benchmarks"
+required-features = ["pounce"]
+
+[[test]]
+name = "control_valves"
+required-features = ["pounce"]
+
+[[test]]
+name = "nonconvex"
+required-features = ["pounce"]
+
+[[test]]
+name = "pump_efficiency"
+required-features = ["pounce"]
+
+[[test]]
+name = "pump_energy"
+required-features = ["pounce"]
+
+[[test]]
+name = "pump_schedule"
+required-features = ["pounce"]
+
+[[test]]
+name = "watermodels"
+required-features = ["pounce"]
 
 [lints]
 workspace = true
