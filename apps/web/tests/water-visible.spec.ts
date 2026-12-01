@@ -18,11 +18,11 @@ async function placeNearSelectedBus(page: Page) {
 	const box = (await cue.boundingBox())!;
 	await page.keyboard.press('d');
 	await expect(
-		page.getByRole('status').filter({ hasText: 'a bus to place a data center' })
+		page.getByRole('status').filter({ hasText: 'a substation to place a data center' })
 	).toBeVisible();
 	await page.mouse.click(box.x + box.width / 2 + 12, box.y + box.height / 2 + 6);
 	await expect(
-		page.getByRole('status').filter({ hasText: 'a bus to place a data center' })
+		page.getByRole('status').filter({ hasText: 'a substation to place a data center' })
 	).toBeHidden();
 }
 

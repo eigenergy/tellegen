@@ -1,18 +1,12 @@
 /** The demo's map markers drawn once into a canvas for deck.gl's IconLayer: a data
  * center badge, the same badge selected, and a water plant square, filled when the
- * plant is on the grid and dashed and empty when it is not. Drawn at twice the size
+ * plant is on the grid and dashed and empty when it is not, and the tie from a plant
+ * to its bus, eight times as long as it is thick. Drawn at twice the size
  * they show, so they stay sharp on a high-density screen. */
 
-export type MarkerName = 'center' | 'center-selected' | 'plant' | 'plant-off';
+export type MarkerName = 'center' | 'center-selected' | 'plant' | 'plant-off' | 'tie';
 
 const SCALE = 2;
-/** Each marker's box in design pixels and its column in the atlas. */
-const BOXES: Record<MarkerName, { x: number; size: number }> = {
-	center: { x: 0, size: 64 },
-	'center-selected': { x: 64, size: 64 },
-	plant: { x: 128, size: 32 },
-	'plant-off': { x: 160, size: 32 }
-};
 
 export interface MarkerColors {
 	/** The badge fill and the racks drawn on it. */
@@ -27,7 +21,7 @@ export interface MarkerColors {
 
 export function markerAtlas(colors: MarkerColors) {
 	const canvas = document.createElement('canvas');
-	canvas.width = 192 * SCALE;
+	canvas.width = 224 * SCALE;
 	canvas.height = 64 * SCALE;
 	const ctx = canvas.getContext('2d');
 	if (ctx) {
@@ -74,22 +68,27 @@ export function markerAtlas(colors: MarkerColors) {
 		ctx.setLineDash([5, 3]);
 		ctx.strokeStyle = colors.water;
 		ctx.stroke();
+		ctx.setLineDash([]);
+		ctx.fillStyle = colors.water;
+		ctx.fillRect(192, 0, 32, 4);
 	}
-	const mapping = Object.fromEntries(
-		Object.entries(BOXES).map(([name, { x, size }]) => [
-			name,
-			{
-				x: x * SCALE,
-				y: 0,
-				width: size * SCALE,
-				height: size * SCALE,
-				anchorY: (size * SCALE) / 2,
-				mask: false
-			}
-		])
-	) as Record<
-		MarkerName,
-		{ x: number; y: number; width: number; height: number; anchorY: number; mask: boolean }
-	>;
+	// Each marker's box in the atlas, in design pixels, anchored at its middle; the tie
+	// is anchored at its end on the bus.
+	const icon = (x: number, width: number, height: number, anchorX = width / 2) => ({
+		x: x * SCALE,
+		y: 0,
+		width: width * SCALE,
+		height: height * SCALE,
+		anchorX: anchorX * SCALE,
+		anchorY: (height * SCALE) / 2,
+		mask: false
+	});
+	const mapping: Record<MarkerName, ReturnType<typeof icon>> = {
+		center: icon(0, 64, 64),
+		'center-selected': icon(64, 64, 64),
+		plant: icon(128, 32, 32),
+		'plant-off': icon(160, 32, 32),
+		tie: icon(192, 32, 4, 0)
+	};
 	return { canvas, mapping };
 }

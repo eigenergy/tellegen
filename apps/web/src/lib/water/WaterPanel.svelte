@@ -68,7 +68,7 @@
 						Data center {center.id}
 					</button>
 					<span class="site">
-						<span class="value">Bus {center.bus}</span>
+						<span class="value">Substation {center.bus}</span>
 						<button
 							type="button"
 							class="reset"
@@ -102,7 +102,7 @@
 			{/if}
 		</div>
 
-		<table aria-label="Cooling">
+		<table aria-label="Cooling" data-tour="cooling-choices">
 			<thead>
 				<tr>
 					<th scope="col">Cooling</th>
@@ -256,6 +256,10 @@
 	}
 	.center[aria-current='true'] .pick {
 		font-weight: 600;
+	}
+	/* The panel's reset button, without the gap above it, so it fits its row. */
+	.center .reset {
+		margin-top: 0;
 	}
 	table {
 		width: 100%;
