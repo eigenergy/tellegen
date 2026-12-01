@@ -55,6 +55,15 @@
 		phaseLabel,
 		wiresLabel
 	} from './multiconductor.js';
+	import { NO_FLOW, type PlacedWaterLink, type PlacedWaterNode } from './water.svelte.js';
+	import {
+		WATER_NODE_FILL,
+		waterLinkColor,
+		waterLinkTooltip,
+		waterNodeTooltip,
+		waterShown
+	} from './water-style.js';
+	import type { WaterLink, WaterNode } from '@tellegen/engine';
 	import {
 		TRANSFORMER_ICON,
 		transformerIconAtlas,
@@ -70,6 +79,7 @@
 	import { solveResponseToSolution } from '@tellegen/engine';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
 	import TransmissionCanvas from './components/TransmissionCanvas.svelte';
+	import WaterCanvas from './components/WaterCanvas.svelte';
 
 	const DEFAULT_CAMERA: CameraSnapshot = { center: [-85, 36], zoom: 4.5, bearing: 0, pitch: 0 };
 
@@ -197,6 +207,10 @@
 	/** A multiconductor case shown as a schematic replaces both the map and the diagram canvas. */
 	const schematicCase = $derived(
 		!app.studyView && app.activeMulti?.graph && app.activeMulti.schematic ? app.activeMulti : null
+	);
+	/** A water case shown as its diagram, likewise replacing the map. */
+	const waterDiagramCase = $derived(
+		!app.studyView && app.activeWater?.diagram ? app.activeWater : null
 	);
 	/** A balanced case shown as a single-line diagram, likewise replacing the map. */
 	const txCase = $derived(ctrl.singleLineShown);
@@ -592,7 +606,8 @@
 			layerId?.startsWith('branches-') ||
 			layerId?.startsWith('local-branches-') ||
 			layerId?.startsWith('multi-buses-') ||
-			layerId?.startsWith('multi-edges-')
+			layerId?.startsWith('multi-edges-') ||
+			layerId?.startsWith('water-')
 		);
 	}
 
@@ -932,6 +947,14 @@
 			return {
 				html: `<div class="tt"><b>${esc(e.kind)} ${esc(e.from)}&#8201;&ndash;&#8201;${esc(e.to)}</b><br>${wiresLabel(e.n_phases, e.conductors.length > e.n_phases)}${state}</div>`
 			};
+		}
+		if (layerId?.startsWith('water-links-')) {
+			const c = app.waterCases.find((w) => layerId.endsWith(w.id));
+			return { html: waterLinkTooltip(c ?? null, object as WaterLink) };
+		}
+		if (layerId?.startsWith('water-nodes-')) {
+			const c = app.waterCases.find((w) => layerId.endsWith(w.id));
+			return { html: waterNodeTooltip(c ?? null, object as WaterNode) };
 		}
 		if (layerId?.startsWith('multi-buses-')) {
 			const b = object as PlacedMultiBus;
@@ -1667,6 +1690,87 @@
 				})
 			);
 		}
+		// Water networks (experimental): links styled by kind, nodes by kind.
+		// Turning Experimental off hides open water cases with the rest.
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			const view = c.view;
+			if (!view) continue;
+			const active = c.id === app.activeWaterId;
+			// The shown instant of a simulation colours the nodes by pressure and
+			// sizes the links by flow; links without flow fade.
+			const shown = waterShown(c);
+			const selectedNode = active ? c.selectedNodeId : null;
+			const selectedLink = active ? c.selectedLinkId : null;
+			layers.push(
+				new PathLayer<PlacedWaterLink>({
+					id: `water-links-${c.id}`,
+					visible: showBranches,
+					data: view.links,
+					getPath: (l) => unwrapLongitudePath(l.path),
+					wrapLongitude: true,
+					getColor: (l) =>
+						l.id === selectedLink
+							? [39, 71, 184, 255]
+							: waterLinkColor(l.kind, shown ? Math.abs(shown.flow(l.id)) < NO_FLOW : l.closed),
+					getWidth: (l) =>
+						(shown ? 1.5 + 5 * shown.flowShare(l.id) : l.kind === 'pipe' ? 2 : 4) +
+						(l.kind === 'pipe' ? 0 : 1.5) +
+						(l.id === selectedLink ? 2 : 0),
+					widthUnits: 'pixels',
+					widthMinPixels: 1.2,
+					capRounded: true,
+					jointRounded: true,
+					miterLimit: 2,
+					pickable: true,
+					autoHighlight: true,
+					highlightColor: palette.highlight,
+					onClick: (info: PickingInfo) => {
+						const l = info.object as PlacedWaterLink | undefined;
+						if (!l) return false;
+						ctrl.water.selectLink(c.id, l.id);
+						return true;
+					},
+					updateTriggers: {
+						getColor: [selectedLink, shown?.key],
+						getWidth: [selectedLink, shown?.key]
+					}
+				}),
+				new ScatterplotLayer<PlacedWaterNode>({
+					id: `water-nodes-${c.id}`,
+					visible: multiBusesVisible,
+					data: view.nodes,
+					getPosition: (n) => [n.lon, n.lat],
+					// Junctions grow with results so their pressure colour reads.
+					getRadius: (n) => (n.kind === 'junction' ? (shown ? 4.5 : 3) : 7),
+					radiusUnits: 'pixels',
+					radiusMinPixels: 2.5,
+					getFillColor: (n) =>
+						shown && n.kind === 'junction'
+							? shown.pressureColor(n.id, n.elevation)
+							: (WATER_NODE_FILL[n.kind] ?? WATER_NODE_FILL.junction!),
+					stroked: true,
+					billboard: true,
+					getLineColor: (n) => (n.id === selectedNode ? palette.selected : palette.outlineStrong),
+					getLineWidth: (n) => (n.id === selectedNode ? 2.5 : 1),
+					lineWidthUnits: 'pixels',
+					pickable: true,
+					autoHighlight: true,
+					highlightColor: palette.highlightSoft,
+					onClick: (info: PickingInfo) => {
+						const n = info.object as PlacedWaterNode | undefined;
+						if (!n) return false;
+						ctrl.water.selectNode(c.id, n.id);
+						return true;
+					},
+					updateTriggers: {
+						getRadius: [!!shown],
+						getFillColor: [shown?.key],
+						getLineColor: [selectedNode, theme],
+						getLineWidth: [selectedNode]
+					}
+				})
+			);
+		}
 		return layers;
 	});
 
@@ -1742,13 +1846,25 @@
 			if (target !== 'all' && c.id !== target) continue;
 			if (c.view) fold(c.view.buses);
 		}
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			if (target !== 'all' && c.id !== target) continue;
+			if (c.view) fold(c.view.nodes);
+		}
 		return foldMapBounds(points);
 	}
 
 	$effect(() => {
 		const seq = app.cameraSeq;
 		const snapshot = app.cameraRequest;
-		if (diagramNetwork || schematicCase || txCase || !map || !snapshot || seq === handledCameraSeq)
+		if (
+			diagramNetwork ||
+			schematicCase ||
+			txCase ||
+			waterDiagramCase ||
+			!map ||
+			!snapshot ||
+			seq === handledCameraSeq
+		)
 			return;
 		handledCameraSeq = seq;
 		handledFrameSeq = app.frameSeq;
@@ -1761,7 +1877,15 @@
 	// until its cue exists; anything unframeable settles immediately.
 	$effect(() => {
 		const seq = app.frameSeq;
-		if (diagramNetwork || schematicCase || txCase || !map || seq === handledFrameSeq) return;
+		if (
+			diagramNetwork ||
+			schematicCase ||
+			txCase ||
+			waterDiagramCase ||
+			!map ||
+			seq === handledFrameSeq
+		)
+			return;
 		const m = map;
 		const target = app.frameTarget;
 		const settle = () => app.settleFrame();
@@ -1832,7 +1956,11 @@
 	});
 </script>
 
-{#if schematicCase}
+{#if waterDiagramCase}
+	{#key waterDiagramCase.id}
+		<WaterCanvas c={waterDiagramCase} {theme} onclose={() => (waterDiagramCase.diagram = false)} />
+	{/key}
+{:else if schematicCase}
 	<!-- One canvas per graph: its layouts, camera and geometry belong to that graph, so another
 	     case, or the same case with coordinates attached, starts afresh. -->
 	{#key schematicCase.graph}

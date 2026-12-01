@@ -43,6 +43,7 @@ import {
 } from './controller/case-settings.js';
 import { DistributionResultsActions } from './controller/distribution-results.js';
 import { DistributionSolveActions, releaseMcInput } from './controller/distribution-solve.js';
+import { WaterActions } from './controller/water-actions.svelte.js';
 import { limitWords } from './diagram/verdict.js';
 import {
 	displayMetaFor,
@@ -134,6 +135,9 @@ export interface ControllerOptions {
 	 * `false`, `load()` only marks the shell loaded and frames the map. */
 	loadDefaultCases?: boolean;
 	acOpfWasmUrl?: string;
+	/** The experimental water engine asset (`npm run wasm:water`); like the
+	 * AC OPF asset it is never inferred or bundled. */
+	waterWasmUrl?: string;
 	mcTransport?: Pick<EngineTransport, 'solveMcModule' | 'applyMcGeo'> &
 		Partial<
 			Pick<
@@ -250,6 +254,7 @@ export class Controller {
 	serverComputeOff = false;
 	/** The optional EPL-bearing WASI asset is never inferred or bundled. */
 	private readonly acOpfWasmUrl: string | null;
+	private readonly waterWasmUrl: string | null;
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
 	private readonly acOpfProbeAbort = new AbortController();
@@ -387,6 +392,7 @@ export class Controller {
 		this.loadDefaultCases = options.loadDefaultCases ?? true;
 		this.mcTransport = options.mcTransport ?? browserWasmTransport;
 		this.acOpfWasmUrl = options.acOpfWasmUrl ?? null;
+		this.waterWasmUrl = options.waterWasmUrl ?? null;
 	}
 
 	// ===== helpers =====
@@ -631,6 +637,7 @@ export class Controller {
 	dispose() {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.water.dispose();
 		this.collectionImport.close();
 		this.hostedLoadAbort?.abort();
 		this.hostedLoadAbort = null;
@@ -1112,6 +1119,7 @@ export class Controller {
 	private leaveMulti() {
 		this.app.activeMultiId = null;
 		this.app.placingMultiId = null;
+		this.water.leave();
 	}
 
 	activateCase = async (id: string) => {
@@ -2152,7 +2160,9 @@ export class Controller {
 		logImport: (...args) => this.logImport(...args),
 		logPlacement: (...args) => this.logPlacement(...args),
 		openCollection: (...args) => this.openCollection(...args),
-		openFailed: (...args) => this.openFailed(...args)
+		openFailed: (...args) => this.openFailed(...args),
+		ingestWaterFile: (file, layers) => this.water.ingest(file, layers),
+		applyWaterGeo: (c, layers) => this.water.applyGeo(c, layers)
 	});
 	ingestFiles = this.caseImports.ingestFiles;
 	ingestFolder = this.caseImports.ingestFolder;
@@ -2178,6 +2188,24 @@ export class Controller {
 		});
 	}
 	private readonly distributionSolve = this.createDistributionSolve();
+
+	/** Experimental water networks (behind the experimental setting). */
+	readonly water: WaterActions = this.createWaterActions();
+	private createWaterActions() {
+		const controller = this;
+		return new WaterActions(this, {
+			get disposed() {
+				return controller.disposed;
+			},
+			get wasmUrl() {
+				return controller.waterWasmUrl;
+			},
+			hydrateFallback: (t) => this.hydrateFallback(t),
+			logImport: (...args) => this.logImport(...args),
+			openFailed: (...args) => this.openFailed(...args),
+			leaveMulti: () => this.leaveMulti()
+		});
+	}
 	private addMultiCase = this.distributionSolve.addMultiCase;
 	useWrittenEquipmentSettings = this.distributionSolve.useWrittenEquipmentSettings;
 	solveMultiCase = this.distributionSolve.solveMultiCase;
@@ -2381,6 +2409,7 @@ export class Controller {
 	/** Make a multiconductor case active, framing it when it is placed. */
 	activateMulti = (c: MulticonductorCase) => {
 		this.hostedLoadAbort?.abort();
+		this.water.leave();
 		this.app.studyView = null;
 		this.clearSelection();
 		this.app.activeCaseId = null;
@@ -2395,6 +2424,7 @@ export class Controller {
 	 * conductors expand. Selecting is viewing detail only — no solve. */
 	selectMultiBus = (caseId: string, busId: string) => {
 		this.hostedLoadAbort?.abort();
+		this.water.leave();
 		const c = this.app.multiCases.find((mc) => mc.id === caseId);
 		if (!c) return;
 		this.app.activeCaseId = null;
@@ -2409,6 +2439,7 @@ export class Controller {
 	 * the panel. Mutually exclusive with the bus selection. */
 	selectMultiEdge = (caseId: string, edgeId: string) => {
 		this.hostedLoadAbort?.abort();
+		this.water.leave();
 		const c = this.app.multiCases.find((mc) => mc.id === caseId);
 		if (!c) return;
 		this.app.activeCaseId = null;
@@ -2427,6 +2458,7 @@ export class Controller {
 		if (!c?.graph) return;
 		c.view = placeMultiView(c.graph, { lon, lat });
 		c.syntheticCenter = { lon, lat };
+		this.water.leave();
 		this.app.placingMultiId = null;
 		this.app.activeMultiId = c.id;
 		this.app.requestFrame(c.id);
@@ -2434,6 +2466,7 @@ export class Controller {
 
 	/** Re-enter placement for a multiconductor case, to move its layout. */
 	moveMultiCase = (c: MulticonductorCase) => {
+		this.water.leave();
 		this.app.activeCaseId = null;
 		this.app.activeLocalId = null;
 		this.app.activeMultiId = c.id;
@@ -2519,7 +2552,8 @@ export class Controller {
 	/** The unified map click-to-place: a pending multiconductor case takes the
 	 * click first, otherwise a pending local case does. */
 	placeCase = (lon: number, lat: number) => {
-		if (this.app.placingMultiId) this.placeMultiCase(lon, lat);
+		if (this.app.placingWaterId) this.water.place(lon, lat);
+		else if (this.app.placingMultiId) this.placeMultiCase(lon, lat);
 		else this.placeLocalCase(lon, lat);
 	};
 

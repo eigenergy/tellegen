@@ -396,6 +396,30 @@
 							{/if}
 						</li>
 					{/each}
+					{#each app.waterEnabled ? app.waterCases : [] as c (c.id)}
+						<li
+							class={['case-chip', 'local', { active: app.activeWaterId === c.id }]}
+							data-testid="water-case-chip"
+						>
+							<button
+								class="case-activate"
+								aria-current={app.activeWaterId === c.id ? 'true' : undefined}
+								onclick={() => pick(() => ctrl.water.activate(c))}
+							>
+								<span class="cname">{splitName(c.label)[0]}</span>
+								<span class="cregion">Water</span>
+							</button>
+							<button
+								class="case-remove"
+								aria-label="Remove {c.label}"
+								title="Remove {c.label}"
+								onclick={(e) => ctrl.water.remove(c, e)}
+								><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
+									><path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" /></svg
+								></button
+							>
+						</li>
+					{/each}
 				</ul>
 			</nav>
 			<div class="case-actions">
@@ -495,7 +519,7 @@
 	</div>
 	<input
 		type="file"
-		accept={`${ctrl.collectionsAvailable ? '.zip,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
+		accept={`${ctrl.collectionsAvailable ? '.zip,' : ''}${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
 		multiple
 		hidden
 		bind:this={fileInput}

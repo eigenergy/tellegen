@@ -4,7 +4,7 @@
 	const app = getAppState();
 </script>
 
-{#if app.placingId}
+{#if app.placingId && !app.activeWater?.diagram}
 	<div class="placement-cue">Click to place</div>
 {/if}
 
