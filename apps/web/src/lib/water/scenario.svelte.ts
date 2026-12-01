@@ -23,9 +23,9 @@ export class Scenario {
 	site = $state<number | null>(null);
 	itMw = $state(100);
 	cooling = $state<Cooling>('evaporative');
-	// Sources and their status are in examples/uae/provenance.json under `water`: the
-	// reverse osmosis figure is the World Nuclear Association's; the other three are
-	// editable assumptions no fetched source confirms.
+	// Sources are in scripts/datasets/uae-source.json under `water.cooling`: water per site
+	// kWh is Berkeley Lab's 2016 figure and reverse osmosis the World Nuclear Association's;
+	// the two power ratios are editable assumptions no fetched source confirms.
 	assumptions = $state<Assumptions>({
 		pueEvaporative: 1.25,
 		pueDry: 1.4,

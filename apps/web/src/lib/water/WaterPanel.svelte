@@ -168,7 +168,7 @@
 					</span>
 				</div>
 				<div class="setting">
-					<label for="water-wue">Cooling water per kWh</label>
+					<label for="water-wue">Cooling water per site kWh</label>
 					<span class="with-unit">
 						<input
 							id="water-wue"

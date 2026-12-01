@@ -13,7 +13,7 @@ export interface Assumptions {
 	pueEvaporative: number;
 	/** Facility power over IT power with dry cooling. */
 	pueDry: number;
-	/** Cooling water evaporated per kWh of IT energy, litres. */
+	/** Cooling water evaporated per kWh the site uses, litres. */
 	litresPerKwh: number;
 	/** Electricity for the site's own reverse osmosis unit to make a cubic meter, kWh. */
 	kwhPerM3: number;
@@ -47,11 +47,11 @@ export function footprint(
 	a: Assumptions,
 	plants: readonly SitedPlant[]
 ): Footprint {
-	// MW of IT is 1,000 kWh each hour; litres per kWh over 1,000 is m³ per kWh.
-	const waterM3Day = cooling === 'dry' ? 0 : itMw * a.litresPerKwh * 24;
+	const facilityMw = itMw * (cooling === 'dry' ? a.pueDry : a.pueEvaporative);
+	// MW for a day is 24,000 kWh; litres per kWh over 1,000 is m³ per kWh.
+	const waterM3Day = cooling === 'dry' ? 0 : facilityMw * a.litresPerKwh * 24;
 	const own = cooling === 'desalination';
 	const ownMw = own ? waterMw(waterM3Day, a.kwhPerM3) : 0;
-	const facilityMw = itMw * (cooling === 'dry' ? a.pueDry : a.pueEvaporative);
 	const deltas: Record<number, number> = {};
 	add(deltas, site, facilityMw + ownMw);
 	let plantMw = 0;

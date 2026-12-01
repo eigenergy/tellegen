@@ -1,7 +1,7 @@
 {
 	"script": "scripts/datasets/uae.mjs",
-	"script_sha256": "955fa55c3b0927709c1c5042bd017e18415440c1b2074b29188b0049f3e367c8",
-	"source_sha256": "20dcc80c1437c15bbfe37ed5fe01b6bafe1ec04e7b109b97e17c6935aa0135f7",
+	"script_sha256": "9f320141be38696cf09f8085ead0d404c16528cfb7910326d6a7e1ff9ed72439",
+	"source_sha256": "aaef703f90d2cae92ea3eded520f5e4add2618e8e10974f1bc1b55f9e6cb85ea",
 	"input": {
 		"git": "a29fc9e3:apps/web/static/examples/uae/module.json.gz",
 		"sha256": "db7661efa3683c0698706d512ae5cce2d343290db59277a17ac057f68ac56441",
@@ -28,7 +28,7 @@
 		"licence": "ODbL-1.0",
 		"attribution": "© OpenStreetMap contributors"
 	},
-	"output_sha256": "a293b32b6e35600d3e0e6c6a4ad04ef92c2b2b23198dc0db686fe70b86199d3f",
+	"output_sha256": "c42bccbcf21222e9cd654557d0309169485d27376257063b232d16ab74a0a0cd",
 	"before": {
 		"generators": 53,
 		"capacity_mw": { "solar": 15935, "thermal": 65547.8, "other": 41.2, "nuclear": 5600 },
@@ -36,23 +36,15 @@
 		"base_frequency": 60
 	},
 	"after": {
-		"generators": 43,
-		"capacity_mw": { "nuclear": 5560, "thermal": 40667, "solar": 6498, "wind": 110 },
-		"demand_mw": 24979,
+		"generators": 42,
+		"capacity_mw": { "nuclear": 5560, "thermal": 40691, "solar": 6498, "wind": 110 },
+		"demand_mw": 28658,
 		"base_frequency": 50
 	},
 	"connection": "A station connects at the highest-voltage bus within 3 km of its OpenStreetMap outline centre, the nearest on a tie; with no bus that close, at the nearest bus. The model holds the 220 and 400 kV network only. Sharjah's plants connect through a 132 kV network that is not in the model; they connect at the nearest bus, up to 13 km away, and the distance is recorded.",
 	"rescaled_branches": 119,
 	"stations": [
 		{ "id": "barakah", "bus": 137, "kv": 400, "km": 0.37, "mw": 5560, "technology": "nuclear" },
-		{
-			"id": "shuweihat-s1",
-			"bus": 56,
-			"kv": 400,
-			"km": 0.68,
-			"mw": 1615,
-			"technology": "gas combined cycle"
-		},
 		{
 			"id": "shuweihat-s2",
 			"bus": 56,
@@ -139,7 +131,7 @@
 			"bus": 221,
 			"kv": 400,
 			"km": 0.21,
-			"mw": 818,
+			"mw": 2457,
 			"technology": "gas combined cycle"
 		},
 		{ "id": "shams-1", "bus": 53, "kv": 400, "km": 1.84, "mw": 109, "technology": "solar thermal" },
@@ -166,7 +158,7 @@
 			"bus": 14,
 			"kv": 400,
 			"km": 0.31,
-			"mw": 9523,
+			"mw": 9547,
 			"technology": "gas, units not published"
 		},
 		{
@@ -174,7 +166,7 @@
 			"bus": 230,
 			"kv": 400,
 			"km": 0.14,
-			"mw": 1996,
+			"mw": 1972,
 			"technology": "gas, units not published"
 		},
 		{ "id": "hassyan", "bus": 150, "kv": 400, "km": 1.85, "mw": 2400, "technology": "gas steam" },
@@ -225,7 +217,7 @@
 			"bus": 138,
 			"kv": 400,
 			"km": 0.23,
-			"mw": 2961,
+			"mw": 2974,
 			"technology": "gas combined cycle"
 		},
 		{
@@ -233,7 +225,7 @@
 			"bus": 29,
 			"kv": 400,
 			"km": 4.33,
-			"mw": 3513,
+			"mw": 3500,
 			"technology": "gas combined cycle"
 		},
 		{
@@ -250,7 +242,7 @@
 			"kv": 400,
 			"km": 9.95,
 			"mw": 1800,
-			"technology": "gas, units not published"
+			"technology": "gas combined cycle"
 		},
 		{
 			"id": "layyah",
@@ -278,51 +270,54 @@
 		}
 	],
 	"left_out": [
+		"Shuweihat S1: EWEC lists no capacity for it in 2026 (power) and 0.00 water; it returns under a new contract in 2027.",
 		"Taweelah A2: No longer listed by EWEC: its 2022 to 2025 capacity entries are blank.",
 		"Madinat Zayed and Al Ain: No longer listed by EWEC: their entries are blank from 2021.",
 		"Warsan waste to energy, 200 MW: Listed by DEWA but not mapped in the OpenStreetMap snapshot, so it has no location.",
-		"Etihad Water and Electricity and smaller Sharjah plants: Ajman, Al Zawra, Al Nakheel: No capacity is published or tagged in OpenStreetMap for them.",
 		"ADNOC and industrial plants: Habshan, Asab, Ruwais, Zirku, Shaybah: Serve oil and gas sites; not in the EWEC or DEWA capacity lists.",
 		"District cooling plants (JLT, DIFC, Centralized Plant) and other untagged power=plant areas: Not power stations; the export gave several of them 1,205 MW each.",
-		"Al Zawra water plant (Ajman): Etihad Water and Electricity publishes no capacity for it in any source found, and it is 8.4 km from the nearest 220 or 400 kV bus, so the demo used to drop it without saying so. It is now left out of plants.json on purpose."
+		"Al Zawra water plant (Ajman): Decommissioned in 2023 (see the Etihad Water and Electricity entry), and 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
+		"Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel): Out of service since 2021; the Ajman plant was decommissioned in 2023. The northern emirates are supplied over the national grid."
 	],
 	"assumptions": [
 		"Assumption. Their ratings are MapToGrid's estimates, sized for the export's generators, which included a retired Al Ain plant and 1,205 MW placeholders. With the published fleet, 120 to 243 MW of demand in Al Ain cannot be served behind a 143 MVA added transformer and a 471 MW added link. Doubling the ratings of added equipment is the smallest uniform rule tried that serves every hour; 1.0 and 500 MVA transformers alone did not.",
-		"SEWA's own peak demand was not found in any source that could be fetched. Demand in Sharjah is in the model only through its population share of the EWEC and DEWA total.",
+		"Assumption: the national August day has the same shape, and the same ratio of average-day peak to monthly peak, as EWEC's.",
 		"Every solar station, PV or solar thermal, follows this curve. Published capacities are taken as kW of PV. Trackers would give a flatter curve; the phase 4 trough and tower plants have storage and in fact run after sunset, which the model does not include.",
 		"No public price of gas to UAE power plants was found. 5 $/MMBtu is an assumption; costs scale with it, but the order of dispatch does not.",
 		"Assumption: Jebel Ali and Al Aweer mix steam, gas turbine and combined cycle units whose split is not published; they take the midpoint of the combined cycle and steam heat rates.",
 		"Assumption: 10 $/MWh for fuel and variable cost; it only places Barakah first in the order of dispatch.",
-		"litres_per_kwh = 1.8: No fetched source gives cooling water per kWh of computing for evaporative cooling in a hot climate. Kept as an editable assumption.",
 		"power_ratio_evaporative = 1.25: Kept as an editable assumption; no fetched source.",
 		"power_ratio_air = 1.4: Kept as an editable assumption; no fetched source."
 	],
 	"details": "scripts/datasets/uae-source.json (its sha256 is source_sha256) holds every figure with its URL and the quoted text.",
 	"sources": [
+		"https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38",
+		"https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+		"https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
 		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
-		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=21",
-		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=32",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=25",
 		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=77",
-		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
-		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=29",
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8",
 		"https://github.com/eigenergy/maptogrid",
+		"https://guest.meed.com/?p=16807",
 		"https://maptogrid.com/overpass/api/interpreter",
 		"https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
+		"https://mediaoffice.ae/en/news/2022/October/16-10/DEWAs-Jebel-Ali-Power-Plant",
 		"https://mediaoffice.ae/en/news/2026/february/10-02/dubai-electricity-and-water-authority-pjsc-announces-record-annual-revenue",
 		"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.14&lon=54.52&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
 		"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.75&lon=55.38&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
 		"https://sewa.gov.ae/blog/sharjah-ruler-inaugurates-the-new-expansion-of-al-layyah-power-and-water-desalination-plant",
+		"https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity",
 		"https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination",
+		"https://www.ega.ae/en/about-us/operations/al-taweelah",
+		"https://www.ega.ae/en/about-us/operations/jebel-ali",
 		"https://www.eia.gov/electricity/annual/html/epa_08_02.html",
+		"https://www.ge.com/news/press-releases/sewa-shipco-ge-vernova-announce-commercial-operations-of-hamriyah-ipp-meas-most",
 		"https://www.mediaoffice.ae/en/news/2026/january/12-01/dewa-makes-significant-progress-in-clean-energy-transition",
 		"https://www.openstreetmap.org/way/101476355",
-		"https://www.openstreetmap.org/way/155312475",
 		"https://www.openstreetmap.org/way/47621573",
-		"https://www.openstreetmap.org/way/820425913",
 		"https://www.openstreetmap.org/way/895288005"
 	]
 }

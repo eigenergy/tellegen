@@ -7,8 +7,8 @@ export interface Plant {
 	site: string;
 	lon: number;
 	lat: number;
-	/** OpenStreetMap element, as `way/<id>`. */
-	osm: string;
+	/** OpenStreetMap element, as `way/<id>`; null for a plant the snapshot does not map. */
+	osm: string | null;
 	/** Published water capacity; null where no source states one. */
 	capacity_m3_day: number | null;
 	technology: 'reverse osmosis' | 'thermal' | 'thermal and reverse osmosis';

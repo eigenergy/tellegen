@@ -326,7 +326,7 @@ await json(resolve(out, "provenance.json"), {
   left_out: source.left_out.map((l) => `${l.name}: ${l.reason}`),
   assumptions: [
     source.network.reason,
-    source.demand.not_covered,
+    source.demand.assumption,
     source.day.solar.source.assumptions,
     source.costs.sources.gas_price.assumption,
     source.costs.sources["gas, units not published"],
@@ -360,11 +360,11 @@ async function check(json) {
   console.log("\nCapacity by operator, MW, against published figures");
   for (const row of source.checks.capacity) {
     const model = source.stations
-      .filter((s) => s.operator === row.operator)
+      .filter((s) => row.operator == null || s.operator === row.operator)
       .reduce((sum, s) => sum + s.mw, 0);
-    if (row.mw == null) {
+    if (row.tolerance == null) {
       console.log(
-        `  ${row.label.padEnd(26)} model ${model.toFixed(0).padStart(6)}  no published total`,
+        `  ${row.label.padEnd(26)} model ${model.toFixed(0).padStart(6)}  ${row.mw == null ? "no published total" : `published ${row.mw}  ${((100 * (model - row.mw)) / row.mw).toFixed(1)}%, no tolerance set`}`,
       );
       continue;
     }

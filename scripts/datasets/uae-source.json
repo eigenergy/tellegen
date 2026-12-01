@@ -52,23 +52,8 @@
       "technology": "nuclear",
       "mw": 5560,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: BNPP Nuclear 5,560"
-      },
-      "operator": "EWEC"
-    },
-    {
-      "id": "shuweihat-s1",
-      "name": "Shuweihat S1",
-      "osm": "way/301647035",
-      "lon": 52.56808,
-      "lat": 24.16584,
-      "energy_source": "thermal",
-      "technology": "gas combined cycle",
-      "mw": 1615,
-      "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Shuweihat 1 CCGT 1,615"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): BNPP Nuclear 5,560"
       },
       "operator": "EWEC"
     },
@@ -82,8 +67,8 @@
       "technology": "gas combined cycle",
       "mw": 1627,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Shuweihat 2 CCGT 1,627"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shuweihat 2 CCGT 1,627"
       },
       "operator": "EWEC"
     },
@@ -97,8 +82,8 @@
       "technology": "gas combined cycle",
       "mw": 1647,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Shuweihat 3 CCGT 1,647"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shuweihat 3 CCGT 1,647"
       },
       "operator": "EWEC"
     },
@@ -112,8 +97,8 @@
       "technology": "gas combined cycle",
       "mw": 1318,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: New Mirfa SCGT 384, CCGT 1,318"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): New Mirfa SCGT 384, CCGT 1,318"
       },
       "operator": "EWEC"
     },
@@ -127,8 +112,8 @@
       "technology": "gas turbine",
       "mw": 384,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: New Mirfa SCGT 384, CCGT 1,318"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): New Mirfa SCGT 384, CCGT 1,318"
       },
       "operator": "EWEC"
     },
@@ -142,8 +127,8 @@
       "technology": "gas combined cycle",
       "mw": 1670,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Umm Al Nar CCGT 1,670"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Umm Al Nar CCGT 1,670"
       },
       "operator": "EWEC"
     },
@@ -157,8 +142,8 @@
       "technology": "gas combined cycle",
       "mw": 1671,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Taweelah A1 CCGT 1,671"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah A1 CCGT 1,671"
       },
       "operator": "EWEC"
     },
@@ -172,8 +157,8 @@
       "technology": "gas steam",
       "mw": 825,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Taweelah Initial B ST 825"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah Initial B ST 825"
       },
       "operator": "EWEC"
     },
@@ -187,8 +172,8 @@
       "technology": "gas combined cycle",
       "mw": 358,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Taweelah B Extension CCGT 358"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah B Extension CCGT 358"
       },
       "operator": "EWEC"
     },
@@ -202,8 +187,8 @@
       "technology": "gas combined cycle",
       "mw": 1037,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Taweelah New B Extension CCGT 1,037"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah New B Extension CCGT 1,037"
       },
       "operator": "EWEC"
     },
@@ -217,8 +202,8 @@
       "technology": "gas combined cycle",
       "mw": 893,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Fujairah F1 CCGT 893"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F1 CCGT 893"
       },
       "operator": "EWEC"
     },
@@ -232,8 +217,8 @@
       "technology": "gas combined cycle",
       "mw": 2114,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Fujairah F2 CCGT 2,114"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F2 CCGT 2,114"
       },
       "operator": "EWEC"
     },
@@ -245,10 +230,10 @@
       "lat": 25.30842,
       "energy_source": "thermal",
       "technology": "gas combined cycle",
-      "mw": 818,
+      "mw": 2457,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Fujairah F3 CCGT 818"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F3 CCGT 2,457"
       },
       "operator": "EWEC"
     },
@@ -262,8 +247,8 @@
       "technology": "solar thermal",
       "mw": 109,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Shams 1 CSP 109"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shams 1 CSP 109"
       },
       "operator": "EWEC"
     },
@@ -277,8 +262,8 @@
       "technology": "solar PV",
       "mw": 935,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Noor Abu Dhabi Solar 935"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Noor Abu Dhabi Solar 935"
       },
       "operator": "EWEC"
     },
@@ -292,8 +277,8 @@
       "technology": "solar PV",
       "mw": 1584,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Al Dhafra PV Solar 1,584"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Al Dhafra PV Solar 1,584"
       },
       "operator": "EWEC"
     },
@@ -307,8 +292,8 @@
       "technology": "solar PV",
       "mw": 10,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Masdar PV Solar 10"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Masdar PV Solar 10"
       },
       "operator": "EWEC"
     },
@@ -322,8 +307,8 @@
       "technology": "wind",
       "mw": 110,
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Generation Capacity by Technology (Gross MW) 2023-2025, 2025 column: Masdar Wind 110"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Masdar Wind 110"
       },
       "operator": "EWEC"
     },
@@ -335,10 +320,10 @@
       "lat": 25.05636,
       "energy_source": "thermal",
       "technology": "gas, units not published",
-      "mw": 9523,
+      "mw": 9547,
       "source": {
-        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
-        "quote": "DEWA's System Installed Capacity: Jebel Ali & Al Aweer 11,519 (Al Aweer's 1,996 MW from OpenStreetMap subtracted; see notes)"
+        "url": "https://mediaoffice.ae/en/news/2022/October/16-10/DEWAs-Jebel-Ali-Power-Plant",
+        "quote": "The Complex has a power generation capacity of 9,547MW (October 2022)"
       },
       "operator": "DEWA"
     },
@@ -350,10 +335,10 @@
       "lat": 25.14947,
       "energy_source": "thermal",
       "technology": "gas, units not published",
-      "mw": 1996,
+      "mw": 1972,
       "source": {
-        "url": "https://www.openstreetmap.org/way/155312475",
-        "quote": "plant:output:electricity=1995.86 MW (OpenStreetMap tag; DEWA publishes Jebel Ali and Al Aweer only as one total)"
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
+        "quote": "Jebel Ali & Al Aweer 11,519 (end of 2024), less Jebel Ali's 9,547 MW from October 2022. The two figures are from different years, so Al Aweer's 1,972 MW is approximate."
       },
       "operator": "DEWA"
     },
@@ -590,10 +575,10 @@
       "lat": 25.02515,
       "energy_source": "thermal",
       "technology": "gas combined cycle",
-      "mw": 2961,
+      "mw": 2974,
       "source": {
-        "url": "https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
-        "quote": "The assets, located in Jebel Ali and Al Taweelah, total 6,474 megawatts of power generation capacity, predominantly combined cycle gas turbines technology. (Split between the two sites in proportion to their OpenStreetMap tags, 2,950 and 3,500 MW.)"
+        "url": "https://www.ega.ae/en/about-us/operations/jebel-ali",
+        "quote": "2,974 megawatt power generation capacity"
       },
       "operator": "EGA"
     },
@@ -605,10 +590,10 @@
       "lat": 24.79896,
       "energy_source": "thermal",
       "technology": "gas combined cycle",
-      "mw": 3513,
+      "mw": 3500,
       "source": {
-        "url": "https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
-        "quote": "The assets, located in Jebel Ali and Al Taweelah, total 6,474 megawatts of power generation capacity, predominantly combined cycle gas turbines technology. (Split between the two sites in proportion to their OpenStreetMap tags, 2,950 and 3,500 MW.)"
+        "url": "https://www.ega.ae/en/about-us/operations/al-taweelah",
+        "quote": "3,500 megawatts power generation capacity"
       },
       "operator": "EGA"
     },
@@ -634,11 +619,11 @@
       "lon": 55.47983,
       "lat": 25.45964,
       "energy_source": "thermal",
-      "technology": "gas, units not published",
+      "technology": "gas combined cycle",
       "mw": 1800,
       "source": {
-        "url": "https://www.openstreetmap.org/way/820425913",
-        "quote": "three power=generator nodes tagged 600 MW each (OpenStreetMap tag in the 2026-11-09 snapshot; SEWA does not publish this station's capacity in any source found)"
+        "url": "https://www.ge.com/news/press-releases/sewa-shipco-ge-vernova-announce-commercial-operations-of-hamriyah-ipp-meas-most",
+        "quote": "the three GE Vernova 9HA.01 turbines are expected to help SEWA generate an additional 1.8 gigawatts (GW) of power"
       },
       "operator": "SEWA"
     },
@@ -690,6 +675,12 @@
   ],
   "left_out": [
     {
+      "name": "Shuweihat S1",
+      "osm": "way/301647035",
+      "reason": "EWEC lists no capacity for it in 2026 (power) and 0.00 water; it returns under a new contract in 2027.",
+      "source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78"
+    },
+    {
       "name": "Taweelah A2",
       "osm": "way/895288009",
       "reason": "No longer listed by EWEC: its 2022 to 2025 capacity entries are blank.",
@@ -707,10 +698,6 @@
       "source": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146"
     },
     {
-      "name": "Etihad Water and Electricity and smaller Sharjah plants: Ajman, Al Zawra, Al Nakheel",
-      "reason": "No capacity is published or tagged in OpenStreetMap for them."
-    },
-    {
       "name": "ADNOC and industrial plants: Habshan, Asab, Ruwais, Zirku, Shaybah",
       "reason": "Serve oil and gas sites; not in the EWEC or DEWA capacity lists."
     },
@@ -721,27 +708,34 @@
     {
       "name": "Al Zawra water plant (Ajman)",
       "osm": "way/167823078",
-      "reason": "Etihad Water and Electricity publishes no capacity for it in any source found, and it is 8.4 km from the nearest 220 or 400 kV bus, so the demo used to drop it without saying so. It is now left out of plants.json on purpose."
+      "reason": "Decommissioned in 2023 (see the Etihad Water and Electricity entry), and 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
+      "source": "https://guest.meed.com/?p=16807"
+    },
+    {
+      "name": "Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel)",
+      "reason": "Out of service since 2021; the Ajman plant was decommissioned in 2023. The northern emirates are supplied over the national grid.",
+      "source": "https://guest.meed.com/?p=16807",
+      "quote": "the utility's two power plants in Ajman and Ras Al-Khaimah have been out of service since 2021, and the Ajman plant was decommissioned in 2023"
     }
   ],
   "demand": {
-    "peak_mw": 24979,
-    "method": "The representative day is EWEC's August average day (peak hour 15,830 MW, which includes EWEC's exports to the northern emirates). It is scaled by (EWEC 2024 global peak + DEWA 2024 peak) / EWEC 2024 global peak = (18,623 + 10,763) / 18,623 to cover Dubai, giving a peak hour of 24,978 MW. Demand at each bus keeps the export's population-based share.",
+    "peak_mw": 28658,
+    "method": "The representative day is EWEC's August average day, whose peak hour (15,830 MW) is 85.0% of EWEC's August 2024 monthly peak (18,623 MW). The same share of the UAE's August 2026 national peak (33,714 MW) gives the day's peak hour, 28,658 MW. Demand at each bus keeps the export's population-based share.",
     "sources": [
       {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=21",
-        "quote": "Annual Peak Demand (Gross MW) 1999-2024: 2024 System 14,105, Global 18,623"
+        "url": "https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity",
+        "quote": "On 4 August 2026, national peak demand set a new record of 33,714 megawatts"
       },
       {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=32",
-        "quote": "* Global includes exports to Northern Emirates"
+        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+        "quote": "Abu Dhabi System Electricity Demand Profiles 2024, August Average"
       },
       {
-        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=29",
-        "quote": "Peak demand for electricity reached 10,763 MW (3.4% higher than previous year)"
+        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=25",
+        "quote": "Monthly Peak Demand (Gross MW) 2024, Global, August: 18,623"
       }
     ],
-    "not_covered": "SEWA's own peak demand was not found in any source that could be fetched. Demand in Sharjah is in the model only through its population share of the EWEC and DEWA total."
+    "assumption": "Assumption: the national August day has the same shape, and the same ratio of average-day peak to monthly peak, as EWEC's."
   },
   "day": {
     "demand": {
@@ -820,12 +814,12 @@
   "checks": {
     "capacity": [
       {
-        "label": "EWEC system, 2025",
+        "label": "EWEC system, 2026",
         "operator": "EWEC",
-        "mw": 24285,
+        "mw": 24309,
         "tolerance": 0.01,
-        "source": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
-        "quote": "Total ... 24,285 (2025)"
+        "source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Total ... 24,309"
       },
       {
         "label": "DEWA, end of 2025",
@@ -833,8 +827,8 @@
         "mw": 17979,
         "tolerance": 0.02,
         "source": "https://mediaoffice.ae/en/news/2026/february/10-02/dubai-electricity-and-water-authority-pjsc-announces-record-annual-revenue",
-        "quote": "system installed generation capacity grew by 4.66% to 17,979 MW",
-        "note": "Warsan waste to energy (200 MW) is left out, so the model is 1.1% under."
+        "quote": "grew by 4.66% to 17,979 MW",
+        "note": "Warsan waste to energy (200 MW) is left out."
       },
       {
         "label": "EGA captive plants",
@@ -850,7 +844,16 @@
         "mw": null,
         "tolerance": null,
         "source": null,
-        "note": "No published total; capacities are OpenStreetMap tags and one SEWA release, and are not verified against the operator."
+        "note": "No published total."
+      },
+      {
+        "label": "UAE, 2026",
+        "operator": null,
+        "mw": 48300,
+        "tolerance": null,
+        "source": "https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity",
+        "quote": "Total installed capacity across the seven emirates stands at approximately 48.3 gigawatts (GW) in 2026",
+        "note": "Not used as a tolerance: the page does not say whether captive plants such as EGA's are included."
       }
     ]
   },
@@ -866,14 +869,15 @@
       "note": "Electricity only. The heat thermal plants use comes from the power plant they sit beside and is not counted. A plant's figure is the average over its technologies, weighted by capacity."
     },
     "capacity_source": {
-      "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-      "quote": "Desalination Capacity by Technology (Gross million m3/day) 2022-2025, 2025 column"
+      "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+      "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026 (Available Capacity at Peak)"
     },
     "cooling": {
       "litres_per_kwh": {
         "value": 1.8,
-        "status": "not verified",
-        "note": "No fetched source gives cooling water per kWh of computing for evaporative cooling in a hot climate. Kept as an editable assumption."
+        "source": "https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38",
+        "quote": "on-site water consumption is estimated at 1.8 liters (0.46 gallons) per kWh of total data center site energy use",
+        "note": "Per kWh of site energy, so the demo multiplies by the evaporative power ratio. A United States average from 2016, not a Gulf figure."
       },
       "power_ratio_evaporative": {
         "value": 1.25,
@@ -894,21 +898,6 @@
   },
   "plants": [
     {
-      "id": "shuweihat-s1",
-      "name": "Shuweihat S1",
-      "site": "Shuweihat",
-      "lon": 52.56808,
-      "lat": 24.16584,
-      "osm": "way/301647035",
-      "m3_day": {
-        "MSF": 460000
-      },
-      "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Shuweihat 1: MSF 0.46"
-      }
-    },
-    {
       "id": "shuweihat-s2",
       "name": "Shuweihat S2",
       "site": "Shuweihat",
@@ -919,8 +908,8 @@
         "MSF": 460000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Shuweihat 2: MSF 0.46"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Shuweihat 2: MSF 0.46"
       }
     },
     {
@@ -935,8 +924,24 @@
         "reverse osmosis": 140000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: New Mirfa: MED 0.10, RO 0.14"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: New Mirfa: MED 0.10, RO 0.14"
+      }
+    },
+    {
+      "id": "mirfa-2",
+      "name": "Mirfa 2",
+      "site": "Mirfa",
+      "lon": 53.44436,
+      "lat": 24.11885,
+      "osm": null,
+      "m3_day": {
+        "reverse osmosis": 550000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: M2RO: RO 0.55",
+        "note": "Not in the OpenStreetMap snapshot; placed at the Mirfa plant, whose site it shares by name. Its exact position is not verified."
       }
     },
     {
@@ -951,8 +956,8 @@
         "MED": 30000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Umm Al Nar: MSF 0.40, MED 0.03"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Umm Al Nar: MSF 0.40, MED 0.03"
       }
     },
     {
@@ -967,8 +972,8 @@
         "MED": 240000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Taweelah A1: MSF 0.15, MED 0.24 (total printed 0.38)"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Taweelah A1: MSF 0.15, MED 0.24 (total printed 0.38)"
       }
     },
     {
@@ -982,8 +987,8 @@
         "MSF": 740000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: TAPCO Total: MSF 0.74"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: TAPCO Total: MSF 0.74"
       }
     },
     {
@@ -997,8 +1002,8 @@
         "reverse osmosis": 910000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Taweelah RO: RO 0.91"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Taweelah RO: RO 0.91"
       }
     },
     {
@@ -1030,8 +1035,8 @@
         "reverse osmosis": 310000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Fujairah 1: MSF 0.29, RO 0.31"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Fujairah 1: MSF 0.29, RO 0.31"
       }
     },
     {
@@ -1046,8 +1051,8 @@
         "reverse osmosis": 140000
       },
       "source": {
-        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
-        "quote": "Desalination Capacity by Technology (Gross million m3/day), 2025: Fujairah 2: MED 0.46, RO 0.14"
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Fujairah 2: MED 0.46, RO 0.14"
       }
     }
   ],
