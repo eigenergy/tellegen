@@ -11,6 +11,7 @@ members = [
   "crates/tellegen-cli",
   "crates/tellegen-py",
   "crates/benchmarks",
+  "crates/tellegen-water",
 ]
 default-members = ["crates/tellegen"]
 resolver = "2"
@@ -53,6 +54,12 @@ powerio-prob = "0.12.5"
 # `DcOpfInstance`, so the solver formulates over PowerIO's one assembly
 # instead of re-deriving it from the network.
 powerio-matrix = "0.12.5"
+# Water networks (tellegen-water). PowerIO has not released `powerio-water`
+# or the `powerio_core::crs` module yet: until it does, `[patch.crates-io]`
+# below pins every PowerIO crate to the pull request commit that adds them
+# (eigenergy/powerio#974), and these move to the release that ships them.
+powerio-water = "0.12.5"
+powerio-core = "0.12.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = { version = "1", features = ["derive"] }
@@ -92,3 +99,14 @@ opt-level = 3
 inherits = "release"
 opt-level = 3
 lto = "thin"
+
+[patch.crates-io]
+powerio = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-core = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-dist = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-matrix = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-prob = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-synth = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-tnd = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-tx = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
+powerio-water = { git = "https://github.com/eigenergy/powerio.git", rev = "07a7777ac23b5a62e98b556840d5b273f905358e" }
