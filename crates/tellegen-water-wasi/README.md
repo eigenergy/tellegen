@@ -8,8 +8,9 @@ the AC OPF asset). The browser engine loads it in a dedicated water worker
 include it.
 
 Build or test the reactor with
-`cargo build -p tellegen-water-wasi --profile release-water --target wasm32-wasip1`
-or `cargo test -p tellegen-water-wasi`.
+`cargo build -p tellegen-water-wasi --features pounce --profile release-water --target wasm32-wasip1`
+or `cargo test -p tellegen-water-wasi --features pounce`. Without the `pounce`
+feature it links no POUNCE, and NC, NCD and pump schedules return an error.
 
 It is a WASI reactor rather than a wasm-bindgen module because POUNCE reads
 the standard library clock, which `wasm32-unknown-unknown` does not provide;
