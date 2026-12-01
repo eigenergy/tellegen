@@ -9,6 +9,7 @@
 	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
 	import Analytics from '#lib/analytics/Analytics.svelte';
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
+	import { PUBLIC_TELLEGEN_WATER_WASM_URL } from '$app/env/public';
 	import { PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/public';
 	import { page } from '$app/state';
 
@@ -44,6 +45,7 @@
 	distributionResultsPanel="studies"
 	dynamicsExample={true}
 	acOpfWasmUrl={PUBLIC_TELLEGEN_ACOPF_WASM_URL}
+	waterWasmUrl={PUBLIC_TELLEGEN_WATER_WASM_URL}
 	cartoApiKey={PUBLIC_CARTO_BASEMAP_KEY}
 >
 	{@render children()}
