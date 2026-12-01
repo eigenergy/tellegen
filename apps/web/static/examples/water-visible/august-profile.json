@@ -1,9 +1,0 @@
-{
-	"source": "EWEC Statistical Report 2024, printed page 19, Abu Dhabi System Electricity Demand Profiles 2024, August Average (solid teal)",
-	"url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
-	"method": "Read the 24 knots of the EWEC August-average vector curve against its 3,000 and 20,000 MW axis lines and round to the nearest 10 MW. The source labels 01H–24H denote hour-ending intervals. The workshop applies half each hourly value to the mapped UAE study footprint using the model’s spatial demand shares. The resulting 7,915 MW peak is an illustrative scenario.",
-	"mw": [
-		14500, 14050, 13720, 13460, 13260, 13160, 13050, 13090, 13480, 14070, 14700, 15170, 15370,
-		15450, 15610, 15770, 15830, 15720, 15380, 15040, 15110, 14970, 14730, 14730
-	]
-}
