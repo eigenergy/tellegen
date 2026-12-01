@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Layer } from '@deck.gl/core';
 	import {
 		TellegenShell,
@@ -13,6 +13,7 @@
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import WaterPanel from '#lib/water/WaterPanel.svelte';
 	import { loadModule, loadPlants, sitePlants, type SitedPlant } from '#lib/water/plants.js';
+	import { Scenario } from '#lib/water/scenario.svelte.js';
 
 	const NAME = 'UAE';
 	// Water marks: a cyan the price ramp, the selection cobalt and the line-limit colors do not use.
@@ -25,7 +26,7 @@
 
 	let plants = $state.raw<SitedPlant[]>([]);
 	let caseId = $state<string | null>(null);
-	let kwhPerM3 = $state(3.1);
+	const scenario = new Scenario(app, ctrl);
 	let deck = $state.raw<typeof import('@deck.gl/layers') | null>(null);
 
 	onMount(async () => {
@@ -40,12 +41,25 @@
 				}));
 			if (!local.network) return;
 			plants = sitePlants(list, local.network);
+			scenario.attach(local, plants);
 			caseId = local.id;
 			deck = layers;
 			layout.show('water');
 		} catch (error) {
 			app.reportError(error);
 		}
+	});
+
+	onDestroy(() => void scenario.free());
+
+	// The chosen cooling goes on the map; all three are solved beside it.
+	$effect(() => {
+		void [scenario.site, scenario.itMw, scenario.cooling, JSON.stringify(scenario.assumptions)];
+		if (caseId) untrack(() => scenario.apply());
+	});
+	$effect(() => {
+		void [scenario.site, scenario.itMw, JSON.stringify(scenario.assumptions)];
+		if (caseId) untrack(() => void scenario.compare());
 	});
 
 	function select(plant: SitedPlant) {
@@ -55,6 +69,9 @@
 	}
 
 	const dark = $derived(config.theme === 'dark');
+	const site = $derived(
+		app.activeLocal?.network?.buses.find((bus) => bus.id === scenario.site) ?? null
+	);
 	const layers = $derived.by((): Layer[] => {
 		if (!deck || !caseId || app.activeLocal?.id !== caseId) return [];
 		const color = [...(dark ? WATER.dark : WATER.light)] as [number, number, number];
@@ -76,6 +93,18 @@
 					return true;
 				},
 				updateTriggers: { getLineColor: dark }
+			}),
+			new deck.ScatterplotLayer<{ lon: number; lat: number }>({
+				id: 'data-center',
+				data: site ? [site] : [],
+				getPosition: (b) => [b.lon, b.lat],
+				getRadius: 11,
+				radiusUnits: 'pixels',
+				getFillColor: dark ? [230, 234, 240] : [24, 32, 43],
+				stroked: true,
+				getLineColor: color,
+				lineWidthUnits: 'pixels',
+				getLineWidth: 4
 			})
 		];
 	});
@@ -83,12 +112,12 @@
 
 <SeoHead
 	path="/water-visible/"
-	title="UAE water and power · tellegen"
-	description="The UAE grid with its water plants and the electricity price at each."
-	socialDescription="The UAE grid with its water plants and the electricity price at each."
+	title="UAE water and power in tellegen"
+	description="Place a data center on the UAE grid and compare what each way of cooling it asks of power and water."
+	socialDescription="Place a data center on the UAE grid and compare what each way of cooling it asks of power and water."
 />
 
 <UsageObserver />
 <TellegenShell extraLayers={layers} />
 <StudyWorkspace />
-<WaterPanel {plants} {caseId} bind:kwhPerM3 onselect={select} />
+<WaterPanel {plants} {caseId} {scenario} onselect={select} />

@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { MISSING, PanelFrame, getAppState } from '@tellegen/svelte';
+	import { COOLING, breakEven } from './datacenter.js';
 	import { costPerM3, waterMw, type SitedPlant } from './plants.js';
+	import type { Scenario } from './scenario.svelte.js';
 
 	let {
 		plants,
 		caseId,
-		kwhPerM3 = $bindable(),
+		scenario,
 		onselect
 	}: {
 		plants: readonly SitedPlant[];
-		/** The local case the plants sit on; prices show while it is the active case. */
+		/** The local case the plants sit on; results show while it is the active case. */
 		caseId: string | null;
-		kwhPerM3: number;
+		scenario: Scenario;
 		onselect: (plant: SitedPlant) => void;
 	} = $props();
 
@@ -25,6 +27,16 @@
 		return byBus;
 	});
 	const capacity = $derived(plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0));
+	const kwh = $derived(scenario.assumptions.kwhPerM3);
+	const threshold = $derived.by(() => {
+		const evaporative = scenario.outcomes.find((o) => o.cooling === 'evaporative');
+		const dry = scenario.outcomes.find((o) => o.cooling === 'dry');
+		if (evaporative?.costPerHour == null || dry?.costPerHour == null) return null;
+		return breakEven(
+			{ costPerHour: evaporative.costPerHour, publicWaterM3Day: evaporative.publicWaterM3Day },
+			{ costPerHour: dry.costPerHour, publicWaterM3Day: dry.publicWaterM3Day }
+		);
+	});
 
 	const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 	const fixed = (digits: number) =>
@@ -38,27 +50,80 @@
 		value == null || !Number.isFinite(value) ? MISSING : format.format(value);
 </script>
 
-<PanelFrame id="water" title="Water" side="right" order={5} width={400} bind:open>
+<PanelFrame id="water" title="Water" side="right" order={5} width={420} bind:open>
 	<div class="water">
 		<div class="settings-list">
+			<h3>Data center</h3>
+			<div class="setting">
+				<span>Site</span>
+				<span class="site">
+					<span class="value">{scenario.site === null ? 'None' : `Bus ${scenario.site}`}</span>
+					{#if active && app.selectedBus !== null && app.selectedBus !== scenario.site}
+						<button type="button" class="reset" onclick={() => (scenario.site = app.selectedBus)}>
+							Place at bus {app.selectedBus}
+						</button>
+					{:else if scenario.site !== null}
+						<button type="button" class="reset" onclick={() => (scenario.site = null)}>
+							Remove
+						</button>
+					{/if}
+				</span>
+			</div>
+			<div class="setting">
+				<label for="water-it">Computing load</label>
+				<span class="with-unit">
+					<input id="water-it" type="number" min="0" step="10" bind:value={scenario.itMw} />
+					MW
+				</span>
+			</div>
+		</div>
+
+		<table aria-label="Cooling">
+			<thead>
+				<tr>
+					<th scope="col">Cooling</th>
+					<th scope="col">Public water m³/day</th>
+					<th scope="col">Power MW</th>
+					<th scope="col">Cost $/h</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each COOLING as option (option.id)}
+					{@const outcome = scenario.outcomes.find((o) => o.cooling === option.id)}
+					<tr
+						aria-current={scenario.cooling === option.id ? 'true' : undefined}
+						onclick={() => (scenario.cooling = option.id)}
+					>
+						<th scope="row"><button type="button">{option.label}</button></th>
+						<td>{show(outcome?.publicWaterM3Day, whole)}</td>
+						<td>{show(outcome ? outcome.siteMw + outcome.plantMw : null, whole)}</td>
+						<td>
+							{outcome && outcome.costPerHour === null
+								? 'Does not solve'
+								: show(outcome?.costPerHour, whole)}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		<div class="settings-list">
+			<div class="setting">
+				<span>Dry cooling pays above</span>
+				<span class="value">{show(threshold, two)} $/m³</span>
+			</div>
+
+			<h3>Water plants</h3>
 			<div class="setting">
 				<span>Water capacity</span>
 				<span class="value">{show(capacity || null, whole)} m³/day</span>
 			</div>
 			<div class="setting">
 				<span>Electricity for water</span>
-				<span class="value">{show(capacity ? waterMw(capacity, kwhPerM3) : null, whole)} MW</span>
-			</div>
-			<div class="setting">
-				<label for="water-kwh">Electricity per m³</label>
-				<span class="with-unit">
-					<input id="water-kwh" type="number" min="0" max="30" step="0.1" bind:value={kwhPerM3} />
-					kWh
-				</span>
+				<span class="value">{show(capacity ? waterMw(capacity, kwh) : null, whole)} MW</span>
 			</div>
 		</div>
 
-		<table>
+		<table aria-label="Water plants">
 			<thead>
 				<tr>
 					<th scope="col">Plant</th>
@@ -77,11 +142,63 @@
 						<th scope="row"><button type="button">{plant.name}</button></th>
 						<td>{show(plant.capacity_m3_day, whole)}</td>
 						<td>{show(price, two)}</td>
-						<td>{show(price == null ? null : costPerM3(price, kwhPerM3), three)}</td>
+						<td>{show(price == null ? null : costPerM3(price, kwh), three)}</td>
 					</tr>
 				{/each}
 			</tbody>
 		</table>
+
+		<div class="settings-list">
+			<details>
+				<summary>Assumptions</summary>
+				<div class="setting">
+					<label for="water-kwh">Electricity per m³</label>
+					<span class="with-unit">
+						<input
+							id="water-kwh"
+							type="number"
+							min="0"
+							step="0.1"
+							bind:value={scenario.assumptions.kwhPerM3}
+						/>
+						kWh
+					</span>
+				</div>
+				<div class="setting">
+					<label for="water-wue">Cooling water per kWh</label>
+					<span class="with-unit">
+						<input
+							id="water-wue"
+							type="number"
+							min="0"
+							step="0.1"
+							bind:value={scenario.assumptions.litresPerKwh}
+						/>
+						L
+					</span>
+				</div>
+				<div class="setting">
+					<label for="water-pue-e">Evaporative power ratio</label>
+					<input
+						id="water-pue-e"
+						type="number"
+						min="1"
+						step="0.05"
+						bind:value={scenario.assumptions.pueEvaporative}
+					/>
+				</div>
+				<div class="setting">
+					<label for="water-pue-d">Dry power ratio</label>
+					<input
+						id="water-pue-d"
+						type="number"
+						min="1"
+						step="0.05"
+						bind:value={scenario.assumptions.pueDry}
+					/>
+				</div>
+			</details>
+		</div>
 	</div>
 </PanelFrame>
 
@@ -90,9 +207,14 @@
 		padding: 12px 16px 16px;
 		font-size: var(--fs-body);
 	}
+	.site {
+		display: flex;
+		align-items: center;
+		gap: var(--space-sm);
+	}
 	table {
 		width: 100%;
-		margin-top: var(--space-lg);
+		margin: var(--space-lg) 0 var(--space-2xs);
 		border-collapse: collapse;
 		font-variant-numeric: tabular-nums;
 	}
@@ -109,6 +231,9 @@
 	tbody tr {
 		border-top: 1px solid var(--line);
 		cursor: pointer;
+	}
+	tbody tr:last-child {
+		border-bottom: 1px solid var(--line);
 	}
 	tbody tr:hover {
 		background: var(--surface-hover);
@@ -142,7 +267,7 @@
 		color: var(--text-primary);
 		font-weight: 600;
 	}
-	button {
+	tbody button {
 		padding: 0;
 		border: 0;
 		background: none;
