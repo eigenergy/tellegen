@@ -23,8 +23,19 @@
 	import SolveCard from './SolveCard.svelte';
 	import TopMovers from './TopMovers.svelte';
 
-	/** Optional host content rendered under a local case's stats. */
-	let { caseNote }: { caseNote?: Snippet<[LocalCase]> } = $props();
+	let {
+		caseNote,
+		initiallyOpen = true,
+		followSelection = true
+	}: {
+		/** Optional host content rendered under a local case's stats. */
+		caseNote?: Snippet<[LocalCase]>;
+		/** Open when it first mounts. */
+		initiallyOpen?: boolean;
+		/** Open and bring the panel forward when a bus or branch is selected. Off, a
+		 * selection updates the panel without opening it. */
+		followSelection?: boolean;
+	} = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -40,7 +51,7 @@
 	);
 
 	const layout = getPanelLayout();
-	let open = $state(true);
+	let open = $state(untrack(() => initiallyOpen));
 	let bodyEl = $state.raw<HTMLElement>();
 
 	/** A selection whose readout has resolved (or is resolving). */
@@ -91,7 +102,7 @@
 
 	$effect(() => {
 		const selection = app.selectedBus ?? app.selectedBranch;
-		if (selection !== null)
+		if (selection !== null && followSelection)
 			untrack(() => {
 				open = true;
 				// A selection's readout is in this panel: bring it to the front of its

@@ -38,6 +38,7 @@ export {
 	tourKey
 } from './tour.svelte.js';
 export type { TourOutcome, TourPlacement, TourStep, TourStorage } from './tour.svelte.js';
+export { sliderKeyValue, thumbAlignedPos } from './slider.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
 export { default as LearnMore } from './components/learn/LearnMore.svelte';
 export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';

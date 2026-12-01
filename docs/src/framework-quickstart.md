@@ -234,6 +234,18 @@ persistent layout and render the shell on the page:
 <TellegenShell />
 ```
 
+The Network panel opens with the shell and comes forward whenever a bus or
+branch is selected. A page that leads with its own panel can start it closed
+and keep it closed on selection; the panel still updates, and opens from its
+tab:
+
+```svelte
+<TellegenShell networkPanel={{ open: false, followSelection: false }} />
+```
+
+`ControlPanel`, mounted in a custom shell, takes the same two settings as
+`initiallyOpen` and `followSelection`.
+
 The provider owns the controller and its cases. Unmounting it disposes the
 controller, which frees every case's browser Study and multiconductor session
 in the engine worker, so a provider that should keep its cases across pages

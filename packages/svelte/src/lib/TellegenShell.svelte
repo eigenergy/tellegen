@@ -18,8 +18,17 @@
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
 
-	/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
-	let { extraLayers = [] }: { extraLayers?: Layer[] } = $props();
+	let {
+		extraLayers = [],
+		networkPanel = {}
+	}: {
+		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
+		extraLayers?: Layer[];
+		/** How the Network panel behaves: `open` (default true) when the shell mounts,
+		 * and `followSelection` (default true) to open it and bring it forward when a
+		 * bus or branch is selected. */
+		networkPanel?: { open?: boolean; followSelection?: boolean };
+	} = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -187,7 +196,10 @@
 	<PanelHost />
 	<NotificationCenter />
 	<CommandPalette />
-	<ControlPanel />
+	<ControlPanel
+		initiallyOpen={networkPanel.open ?? true}
+		followSelection={networkPanel.followSelection ?? true}
+	/>
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
