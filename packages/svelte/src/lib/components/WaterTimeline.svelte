@@ -77,10 +77,17 @@
 		playing = false;
 		cancelAnimationFrame(frame);
 	}
+	// Primitives, so a progress flush (a new run object, same run) does not
+	// count as a new run.
+	const caseId = $derived(c?.id);
+	const runKind = $derived(run?.kind);
+	const runStatus = $derived(run?.status);
 	$effect(() => {
-		// A different case or a new run stops playback.
-		void c?.id;
-		void run?.status;
+		// A different case, or another run or a run's new status, stops
+		// playback.
+		void caseId;
+		void runKind;
+		void runStatus;
 		return pause;
 	});
 

@@ -787,14 +787,23 @@ export class AppState {
 		return this.waterCases.find((c) => c.id === this.activeWaterId) ?? null;
 	}
 
-	/** Water networks share the experimental setting with dynamics. */
+	/** The host supplied the water engine (the controller sets it). */
+	waterConfigured = $state(false);
+
+	/** Water networks share the experimental setting with dynamics, and need
+	 * a host that supplies the water engine. */
 	get waterEnabled(): boolean {
-		return this.preferences.experimental;
+		return this.waterConfigured && this.preferences.experimental;
 	}
 
-	/** Whether any case is awaiting a click-to-place on the map. */
+	/** Whether any case is awaiting a click-to-place on the map. A hidden
+	 * water case (Experimental off) is not. */
 	get placingId(): string | null {
-		return this.placingLocalId ?? this.placingMultiId ?? this.placingWaterId;
+		return (
+			this.placingLocalId ??
+			this.placingMultiId ??
+			(this.waterEnabled ? this.placingWaterId : null)
+		);
 	}
 
 	addLocal(c: LocalCase) {
@@ -916,8 +925,9 @@ export class AppState {
 			else this.requestFrame('all');
 			return { kind: 'none' };
 		}
-		// A water case is likewise viewing only.
-		const nextWater = this.waterCases[0] ?? null;
+		// A water case is likewise viewing only; a hidden one (Experimental
+		// off) is not activated.
+		const nextWater = this.waterEnabled ? (this.waterCases[0] ?? null) : null;
 		this.activeWaterId = nextWater?.id ?? null;
 		this.placingWaterId = nextWater && !nextWater.placed ? nextWater.id : null;
 		if (nextWater?.placed) this.requestFrame(nextWater.id);

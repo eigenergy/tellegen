@@ -38,6 +38,7 @@ export async function forceLayoutAsync(
 	opts: ForceLayoutOptions = {},
 	iterations = 300
 ): Promise<[number, number][]> {
+	opts.signal?.throwIfAborted();
 	if (typeof Worker === 'undefined') return forceLayoutSliced(seed, edges, opts, iterations);
 	let worker: Worker;
 	try {
@@ -45,7 +46,6 @@ export async function forceLayoutAsync(
 	} catch {
 		return forceLayoutSliced(seed, edges, opts, iterations);
 	}
-	opts.signal?.throwIfAborted();
 	const flatSeed = new Float64Array(seed.length * 2);
 	seed.forEach(([x, y], i) => {
 		flatSeed[2 * i] = x;

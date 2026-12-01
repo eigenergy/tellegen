@@ -23,8 +23,6 @@
 	];
 	let crsInput = $state(rememberedCrs() ?? '');
 	let crsError = $state<string | null>(null);
-	let crsBusy = $state(false);
-	let geoBusy = $state(false);
 	// Counts in one pass per network, not per render: the panel re-renders at
 	// every instant of a run.
 	const summary = $derived.by(() => {
@@ -59,6 +57,22 @@
 	const app = getAppState();
 	const ctrl = getController();
 
+	/** The conversion running, and for which case: switching cases mid-way
+	 * leaves the other case's panel alone. */
+	let busy = $state<{ id: string; what: 'crs' | 'geo' } | null>(null);
+	const crsBusy = $derived(busy?.what === 'crs' && busy.id === app.activeWater?.id);
+	const geoBusy = $derived(busy?.what === 'geo' && busy.id === app.activeWater?.id);
+	/** Run a conversion of `c`; its error shows only if `c` is still shown. */
+	async function convert(c: WaterCase, what: 'crs' | 'geo', work: () => Promise<string | null>) {
+		busy = { id: c.id, what };
+		try {
+			const error = await work();
+			if (app.activeWater === c) crsError = error;
+		} finally {
+			if (busy?.id === c.id) busy = null;
+		}
+	}
+
 	const hours = (s: number) =>
 		`${(s / 3600).toLocaleString('en-US', { maximumFractionDigits: 2 })} h`;
 	/** The bound and how far above it the cost is, relative to the cost. A
@@ -87,8 +101,14 @@
 	function spark(points: { t: number; v: number }[], duration: number, now: number) {
 		const w = 240;
 		const h = 44;
-		const lo = Math.min(...points.map((p) => p.v));
-		const hi = Math.max(...points.map((p) => p.v));
+		// A loop: spreading a long run's points into Math.min overflows the
+		// call stack.
+		let lo = Infinity;
+		let hi = -Infinity;
+		for (const p of points) {
+			if (p.v < lo) lo = p.v;
+			if (p.v > hi) hi = p.v;
+		}
 		const span = hi - lo || 1;
 		const x = (t: number) => (w * t) / Math.max(duration, 1);
 		const y = (v: number) => h - 3 - ((h - 6) * (v - lo)) / span;
@@ -183,11 +203,7 @@
 			<button
 				class="reset"
 				disabled={geoBusy}
-				onclick={async () => {
-					geoBusy = true;
-					crsError = await ctrl.water.removeGeo(c);
-					geoBusy = false;
-				}}
+				onclick={() => convert(c, 'geo', () => ctrl.water.removeGeo(c))}
 			>
 				Remove
 			</button>
@@ -200,11 +216,10 @@
 	{#if c.coordsKind === 'planar' || n.crs}
 		<form
 			class="crs"
-			onsubmit={async (e) => {
+			onsubmit={(e) => {
 				e.preventDefault();
-				crsBusy = true;
-				crsError = await ctrl.water.setCrs(c, crsInput.trim() || null);
-				crsBusy = false;
+				const code = crsInput.trim() || null;
+				void convert(c, 'crs', () => ctrl.water.setCrs(c, code));
 			}}
 		>
 			<label for="water-crs">Coordinate system (EPSG)</label>
@@ -225,11 +240,7 @@
 						class="reset"
 						type="button"
 						disabled={crsBusy}
-						onclick={async () => {
-							crsBusy = true;
-							crsError = await ctrl.water.setCrs(c, null);
-							crsBusy = false;
-						}}
+						onclick={() => convert(c, 'crs', () => ctrl.water.setCrs(c, null))}
 					>
 						Clear
 					</button>
@@ -289,9 +300,16 @@
 		{#if c.simulation?.status === 'running'}
 			{@const sim = c.simulation}
 			{@const reached = sim.steps.at(-1)?.time ?? 0}
-			<p class="dim" aria-live="polite">
+			<!-- The line updates at every flush; the live region only at each
+			     tenth of the horizon, so a screen reader is not flooded. -->
+			<p class="dim">
 				Simulated {durationLabel(reached)} of {durationLabel(sim.duration)}
 				({sim.steps.length} instants){sim.detail ? ` · ${sim.detail}` : ''}
+			</p>
+			<p class="sr-only" aria-live="polite">
+				Simulating, {sim.duration > 0
+					? Math.floor((10 * reached) / sim.duration) * 10
+					: 0}% of the horizon done
 			</p>
 			<button class="reset" onclick={() => ctrl.water.stop(c)}>Stop</button>
 		{:else}
@@ -340,7 +358,11 @@
 		<div class="section run">
 			<h3>Pump schedule</h3>
 			{#if sch?.status === 'running'}
-				<p class="dim" aria-live="polite">Optimising{sch.detail ? `: ${sch.detail}` : '…'}</p>
+				<p class="dim">Optimising{sch.detail ? `: ${sch.detail}` : '…'}</p>
+				<!-- Phases only: iterations would flood a screen reader. -->
+				<p class="sr-only" aria-live="polite">
+					Optimising{sch.detail && !sch.detail.startsWith('Iteration') ? `: ${sch.detail}` : ''}
+				</p>
 				<button class="reset" onclick={() => ctrl.water.stop(c)}>Stop</button>
 			{:else}
 				{#if sch?.status === 'done' && sch.schedule}

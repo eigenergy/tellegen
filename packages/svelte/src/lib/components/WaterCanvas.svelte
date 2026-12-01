@@ -58,6 +58,7 @@
 	let geometry = $state.raw<WaterDiagram | null>(null);
 	/** Layout progress (0 to 1) while a schematic is laid out. */
 	let layingOut = $state<number | null>(null);
+	let layoutError = $state<string | null>(null);
 	$effect(() => {
 		const network = c.network;
 		const which = layout;
@@ -76,8 +77,15 @@
 				if (abort.signal.aborted) return;
 				geometry = g;
 				layingOut = null;
+				layoutError = null;
 			},
-			() => {}
+			(e: unknown) => {
+				// A cancelled layout is replaced by the next; a failed one says so
+				// and keeps the previous diagram.
+				if (abort.signal.aborted) return;
+				layingOut = null;
+				layoutError = e instanceof Error ? e.message : String(e);
+			}
 		);
 		return () => abort.abort();
 	});
@@ -409,18 +417,63 @@
 		}
 	});
 
+	/** Screen pixels an arrow key pans, and zoom levels a +/- key steps. */
+	const PAN_PX = 60;
+	const ZOOM_STEP = 0.5;
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'f' || e.key === 'F') setCamera(fit());
-		else if (e.key === 'Escape') onclose();
+		const scale = 2 ** camera.zoom;
+		const [x, y] = camera.target;
+		const pan = (dx: number, dy: number) =>
+			setCamera({ ...camera, target: [x + dx / scale, y + dy / scale, 0] });
+		const zoom = (dz: number) =>
+			setCamera({
+				...camera,
+				zoom: Math.min(
+					maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1]),
+					Math.max(MIN_ZOOM, camera.zoom + dz)
+				)
+			});
+		switch (e.key) {
+			case 'f':
+			case 'F':
+				setCamera(fit());
+				break;
+			case 'Escape':
+				onclose();
+				break;
+			case 'ArrowLeft':
+				pan(-PAN_PX, 0);
+				break;
+			case 'ArrowRight':
+				pan(PAN_PX, 0);
+				break;
+			case 'ArrowUp':
+				pan(0, -PAN_PX);
+				break;
+			case 'ArrowDown':
+				pan(0, PAN_PX);
+				break;
+			case '+':
+			case '=':
+				zoom(ZOOM_STEP);
+				break;
+			case '-':
+			case '_':
+				zoom(-ZOOM_STEP);
+				break;
+			default:
+				return;
+		}
+		e.preventDefault();
 	}
 </script>
 
 <div class="water-stage" bind:clientWidth={width} bind:clientHeight={height}>
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas pans and zooms by keyboard; elements are also listed in the panel.) -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas pans with the arrow keys, zooms with + and -, fits with F, and closes with Escape.) -->
 	<div
 		class="canvas"
 		role="application"
-		aria-label="Water network diagram"
+		aria-label="Water network diagram: arrow keys pan, plus and minus zoom, F fits, Escape closes"
 		tabindex="0"
 		{onkeydown}
 	>
@@ -448,7 +501,11 @@
 		<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
 		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{#if layingOut !== null}<span class="note" role="status">
-				Laying out the schematic… {Math.round(100 * layingOut)}%
+				<!-- Tenths: a status region read out at every percent floods. -->
+				Laying out the schematic… {Math.floor(10 * layingOut) * 10}%
+			</span>{/if}
+		{#if layoutError}<span class="note" role="alert">
+				The schematic layout failed: {layoutError}
 			</span>{/if}
 		{#if geometry?.unplaced}<span class="note" role="status">
 				No position: {geometry.unplaced}

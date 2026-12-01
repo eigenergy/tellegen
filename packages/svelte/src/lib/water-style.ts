@@ -78,6 +78,19 @@ export const PRESSURE_STOPS: RGBA[] = [
 	[24, 70, 150, 245]
 ];
 
+/** A number per run's steps array, so two runs with as many steps (a
+ * stopped simulation and a schedule, say) give different style keys. */
+const runIds = new WeakMap<object, number>();
+let nextRunId = 0;
+function runId(steps: object): number {
+	let id = runIds.get(steps);
+	if (id === undefined) {
+		id = nextRunId++;
+		runIds.set(steps, id);
+	}
+	return id;
+}
+
 /** Lookups into a water case's shown instant, or null without one. */
 export function waterShown(c: WaterCase) {
 	const step = c.step;
@@ -93,7 +106,8 @@ export function waterShown(c: WaterCase) {
 		return i === undefined ? null : (step.heads[i] ?? null);
 	};
 	return {
-		key: `${c.run?.steps.length}:${c.stepIndex}`,
+		// The run, its length (the scale grows with it), and the instant.
+		key: `${c.run ? runId(c.run.steps) : -1}:${c.run?.steps.length}:${c.stepIndex}`,
 		flow,
 		head,
 		flowShare: (id: string) => (scale.maxFlow > 0 ? Math.abs(flow(id)) / scale.maxFlow : 0),
