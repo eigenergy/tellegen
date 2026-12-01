@@ -8,3 +8,5 @@ test-results/
 tests/fixtures/mc-pf-browser/LICENSE.md
 static/examples/four-wire.LICENSE.md
 tests/fixtures/four-wire-limits.LICENSE.md
+# Written by scripts/datasets/uae-land.py, on one line.
+static/examples/uae/land.geojson

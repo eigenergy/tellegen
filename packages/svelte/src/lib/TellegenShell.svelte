@@ -17,13 +17,18 @@
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
+	import type { BasemapStyle, MapTheme } from './basemap.js';
 
 	let {
 		extraLayers = [],
-		networkPanel = {}
+		networkPanel = {},
+		offlineBasemap
 	}: {
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
+		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
+		 * when the basemap cannot be loaded or is slow to arrive. */
+		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
 		/** How the Network panel behaves: `open` (default true) when the shell mounts,
 		 * and `followSelection` (default true) to open it and bring it forward when a
 		 * bus or branch is selected. */
@@ -34,6 +39,7 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	const offline = $derived(offlineBasemap?.(config.theme));
 
 	let dragDepth = 0;
 	/** Height kept free above the dock for the map's control row (the zoom
@@ -190,6 +196,7 @@
 		dynamicsLayers={dyn.mapLayers}
 		dynamicsTooltip={dyn.tooltip}
 		{extraLayers}
+		offlineBasemap={offline}
 	/>
 
 	<AppHeader />

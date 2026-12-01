@@ -11,6 +11,7 @@ export {
 	defaultBasemap,
 	isOpenFreeMapStyle,
 	openFreeMapEdits,
+	plainBasemap,
 	resolveBasemap
 } from './basemap.js';
 export type {

@@ -100,7 +100,9 @@
 		declutterMarkers = true,
 		onMapReady,
 		onBasemapFallback,
-		onBasemapError
+		onBasemapError,
+		offlineBasemap,
+		basemapTimeoutMs = 8000
 	}: {
 		onbusclick: (caseId: string, busId: number) => void;
 		onlocalbusclick: (caseId: string, busId: number) => void;
@@ -176,6 +178,15 @@
 		/** No basemap can be shown; the network layers still draw. The reason's
 		 * `from` names the provider that failed last, and `to` is `null`. */
 		onBasemapError?: (reason: BasemapFallbackReason) => void;
+		/** A basemap that loads from the page's own host, such as `plainBasemap`
+		 * returns: shown when no other basemap can be shown, and when no basemap
+		 * style has loaded `basemapTimeoutMs` after the map was made (a slow or
+		 * blocked network). Without it, the network layers draw on a plain
+		 * background. */
+		offlineBasemap?: BasemapStyle;
+		/** How long to wait for a basemap style before `offlineBasemap` takes its
+		 * place, ms. Default 8000. */
+		basemapTimeoutMs?: number;
 	} = $props();
 
 	const app = getAppState();
@@ -1086,6 +1097,7 @@
 			primaryProvider: basemapPrimaryProvider,
 			fallbackProvider: basemapFallbackProvider
 		};
+		const offline = offlineBasemap;
 		const compactAttribution = attribution === 'compact';
 		const camera = untrack(() => initialCamera);
 		const restoreCamera = hadMap;
@@ -1120,9 +1132,31 @@
 					);
 				};
 				m.on('style.load', applyStyleExtras);
+				// With no basemap to show, or none yet after the timeout, the offline one
+				// takes its place, once.
+				let styleArrived = false;
+				let offlineShown = false;
+				const showOffline = () => {
+					if (!offline || offlineShown || cancelled) return;
+					offlineShown = true;
+					m.setStyle(offline, { diff: false });
+				};
+				const onStyleArrived = () => (styleArrived = true);
+				m.once('style.load', onStyleArrived);
+				const offlineTimer = offline
+					? setTimeout(
+							() => {
+								if (!styleArrived) showOffline();
+							},
+							untrack(() => basemapTimeoutMs)
+						)
+					: null;
 				const detachFallback = attachBasemapFallback(m, spec, {
 					onFallback: (reason) => onBasemapFallback?.(reason),
-					onFailure: (reason) => onBasemapError?.(reason)
+					onFailure: (reason) => {
+						onBasemapError?.(reason);
+						if (reason.kind !== 'webgl') showOffline();
+					}
 				});
 				const o = buildOverlay(MapLibreOverlay);
 				m.addControl(o);
@@ -1247,6 +1281,8 @@
 					m.off('zoomend', readZoom);
 					if (zoomTimer !== null) clearTimeout(zoomTimer);
 					m.off('style.load', applyStyleExtras);
+					m.off('style.load', onStyleArrived);
+					if (offlineTimer !== null) clearTimeout(offlineTimer);
 					detachFallback();
 					detachReady?.();
 					app.settleFrame();

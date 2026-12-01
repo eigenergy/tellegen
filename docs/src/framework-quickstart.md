@@ -595,6 +595,20 @@ besides its click callbacks:
   still draw. `reason.from` names the provider that failed last, and
   `reason.to` is `null`.
 
+A basemap that needs no other host can stand in when neither style loads, or
+when none has arrived after `basemapTimeoutMs` (default 8000) on a slow
+network. `plainBasemap(theme, land)` draws sea and, from a GeoJSON file the
+host serves, land:
+
+```svelte
+<TellegenMap
+	offlineBasemap={plainBasemap(theme, new URL('/land.geojson', location.href).href)}
+	...
+/>
+```
+
+`TellegenShell` takes `offlineBasemap` as a function of the theme.
+
 The switch to the fallback replaces the whole MapLibre style, so sources and
 layers the host added to the map are gone after it. The network,
 `extraLayers` and `projection` carry over. A host that adds its own sources

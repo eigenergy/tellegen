@@ -14,7 +14,9 @@
 		getPanelLayout,
 		getUiConfig,
 		lineLoadingKey,
-		Tour
+		plainBasemap,
+		Tour,
+		type MapTheme
 	} from '@tellegen/svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
@@ -79,6 +81,8 @@
 		app.preferences.update({ busSizing: 'uniform', ...(story ? { zen: true } : {}) }, false);
 		// Buses are colored by demand, so the load a data center adds shows on the map.
 		app.displayMode = 'demand';
+		// The UAE from the first frame, not the map's default view while the case loads.
+		app.requestCamera({ center: [54.2, 24.4], zoom: 6.4, bearing: 0, pitch: 0 });
 		try {
 			const [list, day, layers, extra] = await Promise.all([
 				loadPlants(),
@@ -189,6 +193,15 @@
 	});
 
 	const dark = $derived(config.theme === 'dark');
+	/** Sea and the land around the UAE, served from this site: the map still reads when a
+	 * venue's network blocks or slows the basemap hosts. */
+	const offlineBasemap = (theme: MapTheme) =>
+		plainBasemap(
+			theme,
+			typeof location === 'undefined'
+				? undefined
+				: new URL('/examples/uae/land.geojson', location.href).href
+		);
 	const busById = $derived(
 		new Map((app.activeLocal?.network?.buses ?? []).map((bus) => [bus.id, bus]))
 	);
@@ -422,6 +435,7 @@
 
 <TellegenShell
 	extraLayers={layers}
+	{offlineBasemap}
 	networkPanel={story ? {} : { open: false, followSelection: false }}
 />
 {#if story}

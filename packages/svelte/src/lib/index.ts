@@ -87,6 +87,7 @@ export {
 	defaultBasemap,
 	isOpenFreeMapStyle,
 	openFreeMapEdits,
+	plainBasemap,
 	resolveBasemap
 } from './basemap.js';
 export { MAP_PALETTE } from './colors.js';
