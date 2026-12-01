@@ -89,7 +89,7 @@
 			list.push({ key: 'plant', curve: CURVES.plant, kind: 'power', share: share(waterMw, maxMw) });
 			list.push({ key: 'water', curve: CURVES.water, kind: 'water', share: water });
 		}
-		if (cooling === 'desalination')
+		if (cooling === 'desalination' || cooling === 'recycled')
 			list.push({ key: 'unit', curve: CURVES.unit, kind: 'water', share: water });
 		return list.filter((f) => f.share > 0);
 	});
@@ -172,6 +172,16 @@
 			<rect class="node" x="-13" y="-13" width="26" height="26" rx="5" />
 			<path class="glyph" d="M0 -7 C3.5 -3 6 0 6 2.5 A6 6 0 0 1 -6 2.5 C-6 0 -3.5 -3 0 -7 Z" />
 			{#if labels}<text x="-22" y="4" text-anchor="end">{name('Own desalination')}</text>{/if}
+		</g>
+	{:else if cooling === 'recycled'}
+		<!-- Treated wastewater, delivered to the site: two arrows in a loop. -->
+		<g transform="translate({UNIT[0]} {UNIT[1]})">
+			<rect class="node" x="-13" y="-13" width="26" height="26" rx="5" />
+			<path
+				class="glyph"
+				d="M-6 -1 A6 6 0 0 1 4.5 -4 M4.5 -4 L5 -8 M4.5 -4 L0.8 -5.2 M6 1 A6 6 0 0 1 -4.5 4 M-4.5 4 L-5 8 M-4.5 4 L-0.8 5.2"
+			/>
+			{#if labels}<text x="-22" y="4" text-anchor="end">{name('Recycled water')}</text>{/if}
 		</g>
 	{/if}
 </svg>

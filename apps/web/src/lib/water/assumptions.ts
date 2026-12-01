@@ -17,6 +17,9 @@ export interface AssumptionRow {
 const LBNL = 'https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38';
 const WNA =
 	'https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination';
+const AGEDI = 'https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63';
+const EMPOWER =
+	'https://feeds.dfm.ae/documents/2025/Mar/20/d98a79a2-428a-4269-a2d1-5433ab3b8d2a/EMPOWER%20PR%20E%2020.03.2.pdf';
 const EIA = 'https://www.eia.gov/electricity/annual/html/epa_08_02.html';
 const UAE_PEAK =
 	'https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity';
@@ -53,6 +56,23 @@ export const ASSUMPTIONS: readonly AssumptionRow[] = [
 		unit: 'kWh/m³',
 		step: 0.1,
 		source: WNA
+	},
+	{
+		label: 'Recycled water electricity, treating and delivering it',
+		key: 'kwhPerM3Recycled',
+		unit: 'kWh/m³',
+		step: 0.1,
+		source: AGEDI
+	},
+	{
+		label: 'Recycled water electricity drawn at',
+		value: 'The data center’s substation',
+		source: null
+	},
+	{
+		label: 'Recycled water in UAE district cooling',
+		value: '8.3% of Empower’s cooling water in 2024',
+		source: EMPOWER
 	},
 	{
 		label: 'Public plant electricity, reverse osmosis and MSF',

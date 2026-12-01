@@ -46,7 +46,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 	await expect(water.getByText('Data center 1')).toBeVisible();
 	await expect(water).toContainText('Abu Dhabi, substation 96');
 	const choices = water.getByRole('group', { name: 'Cooling' });
-	await expect(choices.getByRole('radio')).toHaveCount(3);
+	await expect(choices.getByRole('radio')).toHaveCount(4);
 	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
 
 	// The brief's hand check: 100 MW of computing at 1.25 is 125 MW at the site, and

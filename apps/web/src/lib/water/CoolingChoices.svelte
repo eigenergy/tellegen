@@ -19,7 +19,7 @@
 	/** Electricity to make the cooling water: at the public plants or the site's own unit. */
 	const waterMw = (o: Outcome) => o.plantMw + (o.siteMw - o.facilityMw);
 	const maxMw = $derived(Math.max(0, ...outcomes.map((o) => o.siteMw + o.plantMw)));
-	const maxM3 = $derived(Math.max(0, ...outcomes.map((o) => o.publicWaterM3Day + o.ownWaterM3Day)));
+	const maxM3 = $derived(Math.max(0, ...outcomes.map((o) => o.waterM3Day)));
 </script>
 
 <fieldset class="choices" data-tour="cooling-choices">
@@ -28,7 +28,7 @@
 		{@const o = outcomes.find((x) => x.cooling === option.id)}
 		{@const cost = o?.costPerDay ?? null}
 		{@const shown = cost ?? (o?.unserved ? null : (o?.previous ?? null))}
-		{@const water = o ? o.publicWaterM3Day + o.ownWaterM3Day : 0}
+		{@const water = o ? o.waterM3Day : 0}
 		<label class="tile" class:checked={value === option.id}>
 			<input type="radio" {name} value={option.id} bind:group={value} />
 			<span class="art">
@@ -63,12 +63,11 @@
 </fieldset>
 
 <style>
-	/* Each tile spans three rows of the group, so names and figures line up across tiles. */
+	/* Two by two: each tile has its diagram on the left, its name and figures beside it. */
 	.choices {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-		grid-template-rows: auto auto auto;
-		gap: 0 var(--space-sm);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-sm);
 		margin: 0;
 		padding: 0;
 		border: 0;
@@ -86,10 +85,11 @@
 	.tile {
 		position: relative;
 		display: grid;
-		grid-row: span 3;
-		grid-template-rows: subgrid;
-		row-gap: 2px;
-		align-content: start;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-rows: auto 1fr;
+		grid-template-areas: 'art name' 'art figures';
+		gap: 2px var(--space-sm);
+		align-items: start;
 		min-width: 0;
 		min-height: 44px;
 		padding: var(--space-sm) var(--space-sm) var(--space-sm);
@@ -142,16 +142,20 @@
 		outline-offset: 2px;
 	}
 	.art {
+		grid-area: art;
+		align-self: center;
 		display: block;
 		aspect-ratio: 220 / 160;
-		margin: 0 2px 4px;
 	}
 	.name {
+		grid-area: name;
+		padding-right: 20px;
 		font-weight: 600;
 		line-height: var(--lh-tight);
 		color: var(--text-primary);
 	}
 	.figures {
+		grid-area: figures;
 		display: flex;
 		flex-direction: column;
 		gap: 1px;

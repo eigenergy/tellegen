@@ -158,7 +158,10 @@
 						<span class="where">{name(center)}, substation {center.bus}</span>
 					</p>
 				{/if}
-				<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
+				<span class="actions">
+					<LearnMoreButton />
+					<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
+				</span>
 			</header>
 
 			<CoolingChoices {outcomes} bind:value={center.cooling} />
@@ -187,10 +190,7 @@
 					<dd>
 						<span class="big">
 							{#if outcome}
-								<AnimatedNumber
-									value={outcome.publicWaterM3Day + outcome.ownWaterM3Day}
-									format={whole}
-								/>
+								<AnimatedNumber value={outcome.waterM3Day} format={whole} />
 							{:else}—{/if}<small>m³</small>
 						</span>
 						{#if outcome}
@@ -199,6 +199,8 @@
 									<span>All public supply</span>
 								{:else if outcome.ownWaterM3Day > 0}
 									<span>Made at the site</span>
+								{:else if outcome.recycledWaterM3Day > 0}
+									<span>Treated wastewater</span>
 								{:else}
 									<span>None</span>
 								{/if}
@@ -236,7 +238,7 @@
 				<dl class="totals" aria-label="All data centers">
 					<dt>All {scenario.centers.length} data centers</dt>
 					<dd>{mw(sum((f) => f.siteMw + f.plantMw))} MW</dd>
-					<dd>{whole(sum((f) => f.publicWaterM3Day + f.ownWaterM3Day))} m³/day</dd>
+					<dd>{whole(sum((f) => f.waterM3Day))} m³/day</dd>
 					<dd>{money(scenario.totalCostPerDay)}/day</dd>
 				</dl>
 			{/if}
@@ -253,10 +255,7 @@
 			</section>
 
 			<section aria-labelledby="water-more">
-				<div class="head">
-					<h3 id="water-more">One more MW of computing here</h3>
-					<LearnMoreButton />
-				</div>
+				<h3 id="water-more">One more MW of computing here</h3>
 				<dl class="figures">
 					<div>
 						<dt>Electricity cost</dt>
@@ -265,9 +264,7 @@
 					<div>
 						<dt>Water</dt>
 						<dd>
-							{perMw ? whole(perMw.publicWaterM3Day + perMw.ownWaterM3Day) : '—'}<small>
-								m³/day
-							</small>
+							{perMw ? whole(perMw.waterM3Day) : '—'}<small> m³/day </small>
 						</dd>
 					</div>
 					<div>
@@ -398,15 +395,11 @@
 		font-weight: 600;
 		color: var(--text-secondary);
 	}
-	.head {
+	.actions {
 		display: flex;
+		flex: none;
 		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-sm);
-		margin-bottom: var(--space-sm);
-	}
-	.head h3 {
-		margin: 0;
+		gap: var(--space-xs);
 	}
 	small {
 		margin-left: 3px;
@@ -424,9 +417,8 @@
 	}
 	.title {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0 var(--space-sm);
+		flex-direction: column;
+		gap: 0;
 		margin: 0;
 		min-width: 0;
 	}
@@ -729,6 +721,18 @@
 	a:focus-visible {
 		outline: 2px solid var(--focus-ring);
 		outline-offset: 2px;
+	}
+	/* On a phone the sheet's first screen holds the tiles and the three results. */
+	@media (max-width: 600px) {
+		.water {
+			gap: var(--space-lg);
+		}
+		.results {
+			padding: var(--space-sm) 0;
+		}
+		.big {
+			font-size: 21px;
+		}
 	}
 	@media (pointer: coarse) {
 		.reset-all,

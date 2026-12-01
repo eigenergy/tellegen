@@ -1,12 +1,13 @@
 import { waterMw, type SitedPlant } from './plants.js';
 
-export type Cooling = 'evaporative' | 'dry' | 'desalination';
+export type Cooling = 'evaporative' | 'dry' | 'desalination' | 'recycled';
 
 /** The cooling choices in the order they are shown, from no water to the most public water. */
 export const COOLING: readonly { id: Cooling; label: string }[] = [
 	{ id: 'dry', label: 'Air cooled' },
 	{ id: 'evaporative', label: 'Public water' },
-	{ id: 'desalination', label: 'Own desalination' }
+	{ id: 'desalination', label: 'Own desalination' },
+	{ id: 'recycled', label: 'Recycled water' }
 ];
 
 /** The page's opening state: one data center at a 400 kV substation on Abu Dhabi island,
@@ -17,7 +18,8 @@ export const DEFAULT_ASSUMPTIONS: Readonly<Assumptions> = {
 	pueEvaporative: 1.25,
 	pueDry: 1.4,
 	litresPerKwh: 1.8,
-	kwhPerM3: 3.5
+	kwhPerM3: 3.5,
+	kwhPerM3Recycled: 1.5
 };
 
 export interface Assumptions {
@@ -29,6 +31,8 @@ export interface Assumptions {
 	litresPerKwh: number;
 	/** Electricity for the site's own reverse osmosis unit to make a cubic meter, kWh. */
 	kwhPerM3: number;
+	/** Electricity to treat a cubic meter of wastewater for reuse and deliver it, kWh. */
+	kwhPerM3Recycled: number;
 }
 
 /** One data center placed on the grid. */
@@ -48,8 +52,12 @@ export interface Footprint {
 	publicWaterM3Day: number;
 	/** Cooling water the site makes for itself, m³/day. */
 	ownWaterM3Day: number;
+	/** Treated wastewater used for cooling, m³/day. */
+	recycledWaterM3Day: number;
+	/** All the cooling water, m³/day. */
+	waterM3Day: number;
 	/** Electricity drawn at the site, MW: computing and cooling, and the site's own
-	 * desalination when it has one. */
+	 * desalination or recycled water when it uses them. */
 	siteMw: number;
 	/** Electricity for computing and cooling alone, MW. */
 	facilityMw: number;
@@ -64,7 +72,9 @@ const add = (deltas: Record<number, number>, bus: number, mw: number) => {
 };
 
 /** The footprint of `itMw` of computing at `site`. Public cooling water comes from the
- * listed plants in proportion to their capacity, each at its own electricity per m³. */
+ * listed plants in proportion to their capacity, each at its own electricity per m³. The
+ * treatment plants recycled water comes from are not in the grid model, so the electricity
+ * to treat and deliver it is drawn at the site's substation. */
 export function footprint(
 	cooling: Cooling,
 	site: number,
@@ -76,7 +86,12 @@ export function footprint(
 	// MW for a day is 24,000 kWh; litres per kWh over 1,000 is m³ per kWh.
 	const waterM3Day = cooling === 'dry' ? 0 : facilityMw * a.litresPerKwh * 24;
 	const own = cooling === 'desalination';
-	const ownMw = own ? waterMw(waterM3Day, a.kwhPerM3) : 0;
+	const recycled = cooling === 'recycled';
+	const ownMw = own
+		? waterMw(waterM3Day, a.kwhPerM3)
+		: recycled
+			? waterMw(waterM3Day, a.kwhPerM3Recycled)
+			: 0;
 	const deltas: Record<number, number> = {};
 	add(deltas, site, facilityMw + ownMw);
 	let plantMw = 0;
@@ -94,6 +109,8 @@ export function footprint(
 		cooling,
 		publicWaterM3Day: cooling === 'evaporative' ? waterM3Day : 0,
 		ownWaterM3Day: own ? waterM3Day : 0,
+		recycledWaterM3Day: recycled ? waterM3Day : 0,
+		waterM3Day,
 		siteMw: facilityMw + ownMw,
 		facilityMw,
 		plantMw,

@@ -44,9 +44,9 @@ const dataCenter: LearnSection[] = [
 	},
 	{
 		heading: 'Where the demand lands',
-		text: 'Its own desalination runs at its substation with intensity {eown}. Public water comes from the plants on the grid, each making its capacity share {phi} at its own intensity {ek}.',
+		text: 'Its own desalination runs at its substation with intensity {eown}. Recycled water takes {erec} to treat and deliver; the treatment plants are not in the grid model, so that electricity is drawn at the data center’s substation too. Public water comes from the plants on the grid, each making its capacity share {phi} at its own intensity {ek}.',
 		equations: [
-			String.raw`\sym{Dd}{\Delta d_s} = \sym{Efac}{E_{\mathrm{fac}}} + \sym{own}{\mathbf{1}_{\mathrm{own}}}\,\sym{EW}{E_W}(\sym{eown}{e_{\mathrm{own}}})`,
+			String.raw`\sym{Dd}{\Delta d_s} = \sym{Efac}{E_{\mathrm{fac}}} + \sym{own}{\mathbf{1}_{\mathrm{own}}}\,\sym{EW}{E_W}(\sym{eown}{e_{\mathrm{own}}}) + \sym{rec}{\mathbf{1}_{\mathrm{rec}}}\,\sym{EW}{E_W}(\sym{erec}{e_{\mathrm{rec}}})`,
 			String.raw`\sym{Dd}{\Delta d_k} = \sym{public}{\mathbf{1}_{\mathrm{public}}}\,\sym{EW}{E_W}(\sym{ek}{e_k})\,\sym{phi}{\phi_k}, \qquad \sym{phi}{\phi_k} = \frac{\sym{Q}{Q_k}}{\sum_m \sym{Q}{Q_m}}`
 		]
 	},
@@ -77,9 +77,9 @@ const results: LearnSection[] = [
 	},
 	{
 		heading: 'One more MW of computing',
-		text: 'While the same limits bind, each added MW costs the price {lambda} at every substation its demand lands on, in every hour. The water and the local price follow from the same shares.',
+		text: 'While the same limits bind, each added MW costs the price {lambda} at every substation its demand lands on, in every hour. The water and the local price follow from the same shares. The Water panel shows the first divided by 24, as a cost per MWh, and the second; the change in the local price is not shown yet.',
 		equations: [
-			String.raw`\begin{aligned} \sym{dCdP}{\frac{\partial \Delta C}{\partial P}} &= \sum_{\sym{t}{t}} \sum_i \sym{lambda}{\lambda_i(t)}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}} \\ &= \sym{r}{r} \sum_{\sym{t}{t}} \Bigl[\sym{lambda}{\lambda_s(t)}\bigl(1 + \sym{own}{\mathbf{1}_{\mathrm{own}}}\tfrac{\sym{w}{w}\,\sym{eown}{e_{\mathrm{own}}}}{1000}\bigr) \\ &\qquad + \sym{public}{\mathbf{1}_{\mathrm{public}}}\tfrac{\sym{w}{w}}{1000} \sum_k \sym{phi}{\phi_k}\,\sym{ek}{e_k}\,\sym{lambda}{\lambda_k(t)}\Bigr] \end{aligned}`,
+			String.raw`\begin{aligned} \sym{dCdP}{\frac{\partial \Delta C}{\partial P}} &= \sum_{\sym{t}{t}} \sum_i \sym{lambda}{\lambda_i(t)}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}} \\ &= \sym{r}{r} \sum_{\sym{t}{t}} \Bigl[\sym{lambda}{\lambda_s(t)}\bigl(1 + \tfrac{\sym{w}{w}}{1000}(\sym{own}{\mathbf{1}_{\mathrm{own}}}\sym{eown}{e_{\mathrm{own}}} + \sym{rec}{\mathbf{1}_{\mathrm{rec}}}\sym{erec}{e_{\mathrm{rec}}})\bigr) \\ &\qquad + \sym{public}{\mathbf{1}_{\mathrm{public}}}\tfrac{\sym{w}{w}}{1000} \sum_k \sym{phi}{\phi_k}\,\sym{ek}{e_k}\,\sym{lambda}{\lambda_k(t)}\Bigr] \end{aligned}`,
 			String.raw`\sym{dWdP}{\frac{\partial W}{\partial P}} = 24\,\sym{w}{w}\,\sym{r}{r}, \qquad \sym{dlambdadP}{\frac{\partial \lambda_s(t)}{\partial P}} = \sum_i \frac{\partial \sym{lambda}{\lambda_s(t)}}{\partial \sym{d}{d_i}}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}}`
 		]
 	}
@@ -110,7 +110,7 @@ const note: LearnNoteSource = {
 			id: 'c',
 			tex: 'c',
 			meaning:
-				'Cooling choice: air, evaporative with public water, or evaporative with its own desalination'
+				'Cooling choice: air, or evaporative with public water, its own desalination or recycled water'
 		},
 		{
 			id: 'r',
@@ -144,6 +144,12 @@ const note: LearnNoteSource = {
 			unit: 'kWh/m³'
 		},
 		{
+			id: 'erec',
+			tex: String.raw`e_{\mathrm{rec}}`,
+			meaning: 'Electricity to treat one cubic metre of wastewater for reuse and deliver it',
+			unit: 'kWh/m³'
+		},
+		{
 			id: 'ek',
 			tex: 'e_k',
 			meaning: 'Electricity for water plant k to make one cubic metre, by its technology',
@@ -160,6 +166,11 @@ const note: LearnNoteSource = {
 			id: 'own',
 			tex: String.raw`\mathbf{1}_{\mathrm{own}}`,
 			meaning: '1 when the data center makes its own water, otherwise 0'
+		},
+		{
+			id: 'rec',
+			tex: String.raw`\mathbf{1}_{\mathrm{rec}}`,
+			meaning: '1 when it cools with recycled water, otherwise 0'
 		},
 		{
 			id: 'public',

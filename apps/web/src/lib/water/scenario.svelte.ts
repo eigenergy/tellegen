@@ -130,7 +130,8 @@ export class Scenario {
 			a.pueEvaporative,
 			a.pueDry,
 			a.litresPerKwh,
-			a.kwhPerM3
+			a.kwhPerM3,
+			a.kwhPerM3Recycled
 		].every((n) => Number.isFinite(n) && n >= 0);
 	}
 

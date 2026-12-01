@@ -893,6 +893,17 @@
         "value": 3.5,
         "source": "https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination",
         "note": "A site's own reverse osmosis unit, at the World Nuclear Association figure for recent plants."
+      },
+      "recycled_kwh_per_m3": {
+        "value": 1.5,
+        "source": "https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63",
+        "quote": "Reuse 1.5 Electricity use associated with treatment and distribution of waste water treated to a non-potable standard for outdoor use.",
+        "note": "AGEDI, National Water-Energy Nexus under Climate Change (Stockholm Environment Institute and NCAR), Annex B, table of energy intensities for key water-sector activities, from the World Business Council for Sustainable Development. Treatment and distribution, kWh per m3. The treatment plants are not in the grid model, so the demo draws this electricity at the data center's substation."
+      },
+      "recycled_cooling_use": {
+        "source": "https://feeds.dfm.ae/documents/2025/Mar/20/d98a79a2-428a-4269-a2d1-5433ab3b8d2a/EMPOWER%20PR%20E%2020.03.2.pdf",
+        "quote": "In 2024, 8.3% of the total water used in Empower's district cooling operations came from recycled sources, primarily treated sewage effluent (TSE), reducing strain on freshwater reserves while maintaining cooling efficiency.",
+        "note": "Empower press release on the Dubai Financial Market, 20 March 2025: recycled water is used for cooling in the UAE."
       }
     }
   },

@@ -88,6 +88,16 @@ test('the page opens on a 400 kV substation in Abu Dhabi with public water cooli
 	assert.deepEqual({ ...scenario.assumptions }, DEFAULT_ASSUMPTIONS);
 });
 
+test('recycled water uses the same water, none of it public, at 1.5 kWh/m³ drawn at the site', () => {
+	const f = footprint('recycled', 96, 100, DEFAULT_ASSUMPTIONS, plants);
+	assert.equal(f.publicWaterM3Day, 0);
+	assert.ok(Math.abs(f.recycledWaterM3Day - 5400) < 1e-9);
+	assert.equal(f.plantMw, 0);
+	// 5,400 m³ a day at 1.5 kWh/m³ is 8,100 kWh a day, 0.3375 MW on average.
+	assert.ok(Math.abs(f.siteMw - 125 - 0.3375) < 1e-9);
+	assert.deepEqual(Object.keys(f.deltas), ['96']);
+});
+
 test('the hand check: 100 MW of computing cooled by evaporation', () => {
 	const f = footprint('evaporative', 96, 100, DEFAULT_ASSUMPTIONS, plants);
 	assert.equal(f.facilityMw, 125);
@@ -159,13 +169,15 @@ test(
 			[96, 'evaporative', 113716],
 			[96, 'dry', 126571],
 			[96, 'desalination', 113722],
+			[96, 'recycled', null],
 			[140, 'evaporative', 134416]
 		];
 		for (const [bus, cooling, published] of cases) {
 			const at = (mw) => footprint(cooling, bus, mw, DEFAULT_ASSUMPTIONS, plants).deltas;
 			const now = solveDay(at(100));
 			// The cost per day the panel shows, as the brief's script figures give it.
-			assert.ok(Math.abs(now.cost - published) < 1, `${cooling} at ${bus}: ${now.cost}`);
+			if (published !== null)
+				assert.ok(Math.abs(now.cost - published) < 1, `${cooling} at ${bus}: ${now.cost}`);
 			const perMw = costPerMw(at(1), now.prices);
 			const resolved = (solveDay(at(101)).cost - now.cost) / 24;
 			assert.ok(

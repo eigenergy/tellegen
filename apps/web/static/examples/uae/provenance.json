@@ -1,7 +1,7 @@
 {
 	"script": "scripts/datasets/uae.mjs",
 	"script_sha256": "8f992048cf6f52f530a41fe7318cc3f398bf42a1730c8705b21346e20374d865",
-	"source_sha256": "fab4dc1627429bb0d35be5cbdd47eaf17df1d5ec835838bc12b4acb248836b28",
+	"source_sha256": "d8ff852949abe4c11a97191a31992e707e2bceb1bde8741ae6666b9feb3a54f2",
 	"input": {
 		"git": "a29fc9e3:apps/web/static/examples/uae/module.json.gz",
 		"sha256": "db7661efa3683c0698706d512ae5cce2d343290db59277a17ac057f68ac56441",
@@ -425,8 +425,10 @@
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8",
+		"https://feeds.dfm.ae/documents/2025/Mar/20/d98a79a2-428a-4269-a2d1-5433ab3b8d2a/EMPOWER%20PR%20E%2020.03.2.pdf",
 		"https://github.com/eigenergy/maptogrid",
 		"https://guest.meed.com/?p=16807",
+		"https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63",
 		"https://maptogrid.com/overpass/api/interpreter",
 		"https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
 		"https://mediaoffice.ae/en/news/2022/October/16-10/DEWAs-Jebel-Ali-Power-Plant",

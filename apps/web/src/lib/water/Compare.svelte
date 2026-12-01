@@ -20,7 +20,7 @@
 			key: 'water',
 			label: 'Water',
 			unit: 'm³/day',
-			value: (o: Outcome) => o.publicWaterM3Day + o.ownWaterM3Day,
+			value: (o: Outcome) => o.waterM3Day,
 			text: whole
 		},
 		{
