@@ -199,3 +199,51 @@ fn a_layer_matching_nothing_is_an_error() {
         .unwrap_err()
         .contains("no water network elements matched"));
 }
+
+/// A `[COORDINATES]` comment naming the system converts the coordinates
+/// without the caller naming it; a system the caller names wins, and one
+/// the reader cannot convert is reported and leaves them as they are.
+#[test]
+fn the_file_can_name_its_coordinate_system() {
+    let with = |comment: &str| {
+        let text = NETWORK.replacen("[COORDINATES]", &format!("[COORDINATES]\n;{comment}"), 1);
+        move |crs: Option<&str>| {
+            let mut args = json!({ "text": text });
+            if let Some(c) = crs {
+                args["crs"] = json!(c);
+            }
+            call("parse", &args.to_string(), None)
+                .map(|s| serde_json::from_str::<Value>(&s).unwrap())
+                .unwrap()
+        }
+    };
+    let r_x = |v: &Value| {
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "R")
+            .unwrap()["x"]
+            .as_f64()
+            .unwrap()
+    };
+
+    let named = with("EPSG:7855 GDA2020 / MGA zone 55");
+    let v = named(None);
+    assert_eq!(v["crs"]["code"], "EPSG:7855");
+    assert_eq!(v["crs"]["source"], "file");
+    assert!((r_x(&v) - 146.8).abs() < 1e-8);
+
+    let v = named(Some("EPSG:7856"));
+    assert_eq!(v["crs"]["code"], "EPSG:7856");
+    assert_eq!(v["crs"]["source"], "caller");
+
+    let v = with("EPSG:2056")(None);
+    assert!(v["crs"].is_null());
+    assert_eq!(r_x(&v), 478_982.897_5);
+    assert!(v["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["message"].as_str().unwrap().contains("EPSG:2056")));
+}
