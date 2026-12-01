@@ -4,9 +4,11 @@ import { mockDataRoutes } from './fixtures/backend-case.js';
 test('Learn more explains the UAE model and links each symbol to its meaning', async ({ page }) => {
 	await page.goto('/water-visible/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
-	// Wait for the case to solve, as a visitor would before reaching for the control.
-	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/);
-	await water.locator('[data-tour="learn-more"]').click();
+	// The control shows once the case is open. The panel keeps solving a day of the grid
+	// for each cooling choice meanwhile; the note does not wait for it.
+	const control = water.locator('[data-tour="learn-more"]');
+	await expect(control).toBeVisible();
+	await control.click();
 
 	const learn = page.getByRole('complementary', { name: 'Learn more', exact: true });
 	await expect(
