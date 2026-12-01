@@ -304,8 +304,24 @@ fn water_costs_shift_supply_between_sources() {
         assert!((b.water_cost - mu * b2).abs() < 1e-9 * b.cost);
         assert!((b.cost - b.energy_kwh - b.water_cost).abs() < 1e-9 * b.cost);
         assert!(b2 < a2 - 1.0, "{b2} vs {a2}");
-        assert!(b.cost <= a.energy_kwh + mu * a2 + 1e-9);
-        assert!(a.energy_kwh <= b.energy_kwh + 1e-9);
+        // Each schedule is a local optimum of its own objective and the
+        // other is feasible for it, so neither can beat it there by more
+        // than the solves resolve. The free problem's optimum is a flat set
+        // (with constant efficiency the energy does not depend on how the two
+        // identical pumps split the flow), so the two energies agree only to
+        // that accuracy, and on x86-64 the free one has come out the larger
+        // by 7e-10 relative. `run` accepts head residuals up to 1e-7 m, which
+        // on lifts of 41 m and more (the tank floor) moves each energy by 2.4e-9
+        // relative; RESOLVED covers two such errors with room to spare and is
+        // seven orders below the 10 kWh water cost the test turns on.
+        const RESOLVED: f64 = 1e-8;
+        assert!(b.cost <= (a.energy_kwh + mu * a2) * (1.0 + RESOLVED));
+        assert!(
+            a.energy_kwh <= b.energy_kwh * (1.0 + RESOLVED),
+            "{f:?}: {} vs {} kWh",
+            a.energy_kwh,
+            b.energy_kwh
+        );
     }
 }
 
