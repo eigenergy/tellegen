@@ -1097,8 +1097,10 @@ export function validateQueryWater(input: unknown): QueryWaterInput {
 export function validateSimulateWater(input: unknown): SimulateWaterInput {
   const value = object(input, "input");
   exactKeys(value, ["case_id", "method"], "input");
-  const method = value.method ?? "auto";
+  // Omitted: the run uses the method chosen in the app's panel.
+  const method = value.method;
   if (
+    method !== undefined &&
     method !== "auto" &&
     method !== "gga" &&
     method !== "content" &&
