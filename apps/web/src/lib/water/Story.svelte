@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { getAppState } from '@tellegen/svelte';
+	import Attribution from './Attribution.svelte';
 	import type { Cooling } from './datacenter.js';
 	import type { SitedPlant } from './plants.js';
 	import type { Scenario } from './scenario.svelte.js';
@@ -167,6 +168,7 @@
 	{/key}
 
 	<nav aria-label="Slides">
+		<Attribution />
 		<button type="button" onclick={() => go(-1)} disabled={index === 0} aria-label="Previous">
 			←
 		</button>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { MISSING, PanelFrame, getAppState } from '@tellegen/svelte';
+	import Attribution from './Attribution.svelte';
 	import { COOLING, breakEven } from './datacenter.js';
 	import { costPerM3, waterMw, type SitedPlant } from './plants.js';
 	import type { Scenario } from './scenario.svelte.js';
@@ -27,14 +28,16 @@
 		return byBus;
 	});
 	const capacity = $derived(plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0));
-	const kwh = $derived(scenario.assumptions.kwhPerM3);
+	const plantsMw = $derived(
+		plants.reduce((sum, p) => sum + waterMw(p.capacity_m3_day ?? 0, p.kwh_per_m3), 0)
+	);
 	const threshold = $derived.by(() => {
 		const evaporative = scenario.outcomes.find((o) => o.cooling === 'evaporative');
 		const dry = scenario.outcomes.find((o) => o.cooling === 'dry');
-		if (evaporative?.costPerHour == null || dry?.costPerHour == null) return null;
+		if (evaporative?.costPerDay == null || dry?.costPerDay == null) return null;
 		return breakEven(
-			{ costPerHour: evaporative.costPerHour, publicWaterM3Day: evaporative.publicWaterM3Day },
-			{ costPerHour: dry.costPerHour, publicWaterM3Day: dry.publicWaterM3Day }
+			{ costPerDay: evaporative.costPerDay, publicWaterM3Day: evaporative.publicWaterM3Day },
+			{ costPerDay: dry.costPerDay, publicWaterM3Day: dry.publicWaterM3Day }
 		);
 	});
 
@@ -84,7 +87,7 @@
 					<th scope="col">Cooling</th>
 					<th scope="col">Public water m³/day</th>
 					<th scope="col">Power MW</th>
-					<th scope="col">Cost $/h</th>
+					<th scope="col">Cost $/day</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -98,9 +101,9 @@
 						<td>{show(outcome?.publicWaterM3Day, whole)}</td>
 						<td>{show(outcome ? outcome.siteMw + outcome.plantMw : null, whole)}</td>
 						<td>
-							{outcome && outcome.costPerHour === null
+							{outcome && outcome.costPerDay === null
 								? 'Does not solve'
-								: show(outcome?.costPerHour, whole)}
+								: show(outcome?.costPerDay, whole)}
 						</td>
 					</tr>
 				{/each}
@@ -119,7 +122,7 @@
 			</div>
 			<div class="setting">
 				<span>Electricity for water</span>
-				<span class="value">{show(capacity ? waterMw(capacity, kwh) : null, whole)} MW</span>
+				<span class="value">{show(capacity ? plantsMw : null, whole)} MW</span>
 			</div>
 		</div>
 
@@ -142,7 +145,7 @@
 						<th scope="row"><button type="button">{plant.name}</button></th>
 						<td>{show(plant.capacity_m3_day, whole)}</td>
 						<td>{show(price, two)}</td>
-						<td>{show(price == null ? null : costPerM3(price, kwh), three)}</td>
+						<td>{show(price == null ? null : costPerM3(price, plant.kwh_per_m3), three)}</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -152,7 +155,7 @@
 			<details>
 				<summary>Assumptions</summary>
 				<div class="setting">
-					<label for="water-kwh">Electricity per m³</label>
+					<label for="water-kwh">Own desalination per m³</label>
 					<span class="with-unit">
 						<input
 							id="water-kwh"
@@ -199,6 +202,7 @@
 				</div>
 			</details>
 		</div>
+		<Attribution />
 	</div>
 </PanelFrame>
 

@@ -1,4 +1,4 @@
-import type { SitedPlant } from './plants.js';
+import { waterMw, type SitedPlant } from './plants.js';
 
 export type Cooling = 'evaporative' | 'dry' | 'desalination';
 
@@ -15,7 +15,7 @@ export interface Assumptions {
 	pueDry: number;
 	/** Cooling water evaporated per kWh of IT energy, litres. */
 	litresPerKwh: number;
-	/** Electricity to desalinate a cubic meter, kWh. */
+	/** Electricity for the site's own reverse osmosis unit to make a cubic meter, kWh. */
 	kwhPerM3: number;
 }
 
@@ -39,7 +39,7 @@ const add = (deltas: Record<number, number>, bus: number, mw: number) => {
 };
 
 /** The footprint of `itMw` of computing at `site`. Public cooling water comes from the
- * listed plants in proportion to their capacity. */
+ * listed plants in proportion to their capacity, each at its own electricity per m³. */
 export function footprint(
 	cooling: Cooling,
 	site: number,
@@ -49,22 +49,27 @@ export function footprint(
 ): Footprint {
 	// MW of IT is 1,000 kWh each hour; litres per kWh over 1,000 is m³ per kWh.
 	const waterM3Day = cooling === 'dry' ? 0 : itMw * a.litresPerKwh * 24;
-	const waterMw = (waterM3Day * a.kwhPerM3) / 24 / 1000;
 	const own = cooling === 'desalination';
+	const ownMw = own ? waterMw(waterM3Day, a.kwhPerM3) : 0;
 	const facilityMw = itMw * (cooling === 'dry' ? a.pueDry : a.pueEvaporative);
 	const deltas: Record<number, number> = {};
-	add(deltas, site, facilityMw + (own ? waterMw : 0));
+	add(deltas, site, facilityMw + ownMw);
+	let plantMw = 0;
 	if (cooling === 'evaporative') {
 		const capacity = plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
-		for (const p of plants)
-			if (capacity > 0) add(deltas, p.bus, (waterMw * (p.capacity_m3_day ?? 0)) / capacity);
+		for (const p of plants) {
+			if (capacity <= 0 || !p.capacity_m3_day) continue;
+			const mw = waterMw((waterM3Day * p.capacity_m3_day) / capacity, p.kwh_per_m3);
+			add(deltas, p.bus, mw);
+			plantMw += mw;
+		}
 	}
 	return {
 		cooling,
 		publicWaterM3Day: cooling === 'evaporative' ? waterM3Day : 0,
 		ownWaterM3Day: own ? waterM3Day : 0,
-		siteMw: facilityMw + (own ? waterMw : 0),
-		plantMw: cooling === 'evaporative' ? waterMw : 0,
+		siteMw: facilityMw + ownMw,
+		plantMw,
 		deltas
 	};
 }
@@ -72,10 +77,10 @@ export function footprint(
 /** The water price, $/m³, above which `saving` (which uses less public water and costs
  * more to run) is the cheaper choice. Null when it saves no water or costs no more. */
 export function breakEven(
-	base: { costPerHour: number; publicWaterM3Day: number },
-	saving: { costPerHour: number; publicWaterM3Day: number }
+	base: { costPerDay: number; publicWaterM3Day: number },
+	saving: { costPerDay: number; publicWaterM3Day: number }
 ): number | null {
 	const water = base.publicWaterM3Day - saving.publicWaterM3Day;
-	const cost = (saving.costPerHour - base.costPerHour) * 24;
+	const cost = saving.costPerDay - base.costPerDay;
 	return water > 0 && cost > 0 ? cost / water : null;
 }

@@ -11,6 +11,7 @@
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
 	import WaterPanel from './WaterPanel.svelte';
+	import { loadDay } from './day.js';
 	import { loadModule, loadPlants, sitePlants, type SitedPlant } from './plants.js';
 	import { Scenario } from './scenario.svelte.js';
 
@@ -42,7 +43,11 @@
 		// the marks to read here, not the largest generators.
 		app.preferences.update({ busSizing: 'uniform', ...(story ? { zen: true } : {}) }, false);
 		try {
-			const [list, layers] = await Promise.all([loadPlants(), import('@deck.gl/layers')]);
+			const [list, day, layers] = await Promise.all([
+				loadPlants(),
+				loadDay(),
+				import('@deck.gl/layers')
+			]);
 			const local =
 				app.localCases.find((c) => c.label === NAME) ??
 				(await ctrl.openBalancedModule({
@@ -52,7 +57,7 @@
 				}));
 			if (!local.network) return;
 			plants = sitePlants(list, local.network);
-			scenario.attach(local, plants);
+			scenario.attach(local, plants, day);
 			caseId = local.id;
 			deck = layers;
 			if (!story) layout.show('water');

@@ -7,12 +7,14 @@ import {
 	type Cooling,
 	type Footprint
 } from './datacenter.js';
+import { hourModule, type Day } from './day.js';
 import type { SitedPlant } from './plants.js';
 
-/** One cooling choice solved on the grid. `costPerHour` is the dispatch cost above the
- * grid without the data center; null when the grid cannot serve it. */
+/** One cooling choice solved on the grid for each hour of the day. `costPerDay` is the
+ * dispatch cost above the grid without the data center, summed over the 24 hours; null when
+ * the grid cannot serve it in some hour. */
 export interface Outcome extends Footprint {
-	costPerHour: number | null;
+	costPerDay: number | null;
 }
 
 /** A data center placed on the active case: its site, size and cooling, the three
@@ -21,19 +23,23 @@ export class Scenario {
 	site = $state<number | null>(null);
 	itMw = $state(100);
 	cooling = $state<Cooling>('evaporative');
+	// Sources and their status are in examples/uae/provenance.json under `water`: the
+	// reverse osmosis figure is the World Nuclear Association's; the other three are
+	// editable assumptions no fetched source confirms.
 	assumptions = $state<Assumptions>({
 		pueEvaporative: 1.25,
 		pueDry: 1.4,
 		litresPerKwh: 1.8,
-		kwhPerM3: 3.1
+		kwhPerM3: 3.5
 	});
 	outcomes = $state.raw<Outcome[]>([]);
 	comparing = $state(false);
 
 	#local: LocalCase | null = null;
 	#plants: readonly SitedPlant[] = [];
-	#study: Promise<BrowserStudy> | null = null;
-	#baseCost: number | null = null;
+	#day: Day | null = null;
+	/** One study per hour of the day, each with its base dispatch cost. */
+	#hours: Promise<{ study: BrowserStudy; baseCost: number }[]> | null = null;
 	#applied: Record<number, number> = {};
 	#seq = 0;
 
@@ -42,9 +48,10 @@ export class Scenario {
 		private ctrl: Controller
 	) {}
 
-	attach(local: LocalCase, plants: readonly SitedPlant[]) {
+	attach(local: LocalCase, plants: readonly SitedPlant[], day: Day) {
 		this.#local = local;
 		this.#plants = plants;
+		this.#day = day;
 	}
 
 	get valid() {
@@ -76,31 +83,47 @@ export class Scenario {
 		this.ctrl.runSolve(c, this.ctrl.selectionTarget);
 	}
 
-	/** Solve the three cooling choices on a study of their own. */
+	/** The 24 hourly studies: each hour's demand and solar on the case's network. */
+	async #studies(moduleJson: string, day: Day) {
+		const hours = [];
+		for (let hour = 0; hour < day.demand.length; hour++) {
+			const study = await createStudy(hourModule(moduleJson, day, hour), 'dcopf');
+			const { solution } = await study.commit(String(hour), {}, {}, null);
+			hours.push({ study, baseCost: solution.objective ?? 0 });
+		}
+		return hours;
+	}
+
+	/** Solve the three cooling choices in every hour of the day. */
 	async compare() {
 		const c = this.#local;
+		const day = this.#day;
 		const seq = ++this.#seq;
 		const options = this.footprints();
-		if (!c?.studyInputJson || options.length === 0) {
+		if (!c?.studyInputJson || !day || options.length === 0) {
 			this.outcomes = [];
 			return;
 		}
 		this.comparing = true;
 		try {
-			this.#study ??= createStudy(c.studyInputJson, 'dcopf', { isolated: true });
-			const study = await this.#study;
-			this.#baseCost ??= (await study.commit(c.id, {}, {}, null)).solution.objective ?? 0;
+			this.#hours ??= this.#studies(c.studyInputJson, day);
+			const hours = await this.#hours;
 			const solved: Outcome[] = [];
 			for (const option of options) {
-				if (seq !== this.#seq) return;
-				let costPerHour: number | null = null;
-				try {
-					const { solution } = await study.commit(c.id, option.deltas, {}, null);
-					if (solution.objective != null) costPerHour = solution.objective - this.#baseCost;
-				} catch {
-					// The grid cannot serve this choice; the row says so.
+				let costPerDay: number | null = 0;
+				for (const [hour, { study, baseCost }] of hours.entries()) {
+					if (seq !== this.#seq) return;
+					try {
+						const { solution } = await study.commit(String(hour), option.deltas, {}, null);
+						if (solution.objective == null) throw new Error('No dispatch cost');
+						costPerDay += solution.objective - baseCost;
+					} catch {
+						// The grid cannot serve this choice in this hour; the row says so.
+						costPerDay = null;
+						break;
+					}
 				}
-				solved.push({ ...option, costPerHour });
+				solved.push({ ...option, costPerDay });
 			}
 			if (seq === this.#seq) this.outcomes = solved;
 		} catch (error) {
@@ -112,7 +135,8 @@ export class Scenario {
 
 	async free() {
 		this.#seq++;
-		(await this.#study?.catch(() => null))?.free();
-		this.#study = null;
+		const hours = this.#hours;
+		this.#hours = null;
+		for (const { study } of (await hours?.catch(() => null)) ?? []) study.free();
 	}
 }

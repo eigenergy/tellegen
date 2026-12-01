@@ -11,7 +11,10 @@ export interface Plant {
 	osm: string;
 	/** Published water capacity; null where no source states one. */
 	capacity_m3_day: number | null;
-	technology: string | null;
+	technology: 'reverse osmosis' | 'thermal' | 'thermal and reverse osmosis';
+	/** Electricity to make a cubic meter with this plant's technology, kWh. */
+	kwh_per_m3: number;
+	/** Where the capacity and technology are published. */
 	source: string | null;
 }
 

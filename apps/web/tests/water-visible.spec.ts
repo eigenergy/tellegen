@@ -16,15 +16,12 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 	const plant = water.getByRole('row', { name: /Umm Al Nar/ });
 	const cost = plant.getByRole('cell').last();
 	await expect(cost).toHaveText(/^\d+\.\d{3}$/);
-	const before = Number(await cost.textContent());
 
-	// Doubling the electricity per cubic meter doubles the cost of one.
+	// The cost of a cubic meter uses the plant's own electricity per m³, not the site assumption.
 	await water.getByText('Assumptions').click();
-	const kwh = water.getByRole('spinbutton', { name: 'Electricity per m³' });
-	const base = Number(await kwh.inputValue());
-	await kwh.fill(String(2 * base));
-	await expect.poll(async () => Number(await cost.textContent())).toBeCloseTo(2 * before, 2);
-	await kwh.fill(String(base));
+	await expect(water.getByRole('spinbutton', { name: 'Own desalination per m³' })).toHaveValue(
+		'3.5'
+	);
 
 	// A plant selects its bus, so the Network panel prices it and a data center can go there.
 	await plant.click();
@@ -39,6 +36,8 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 		Number(((await cells(name).nth(column).textContent()) ?? '').replace(/,/g, ''));
 	await expect(cells('Air').last()).toHaveText(/^[\d,]+$/);
 
+	// Costs are summed over the 24 hours of the day.
+	await expect(cooling.getByRole('columnheader', { name: 'Cost $/day' })).toBeVisible();
 	// Evaporative cooling takes public water; dry cooling takes none and more power.
 	expect(await number('Evaporative, public', 0)).toBeGreaterThan(0);
 	expect(await number('Air', 0)).toBe(0);
@@ -61,6 +60,7 @@ test('the slides drive the live grid', async ({ page }) => {
 	).toBeVisible();
 	// The case loads behind the title; the map slides need it.
 	await expect(page.getByRole('button', { name: 'UAE Local' })).toBeVisible();
+	await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible();
 
 	await page.keyboard.press('ArrowRight');
 	await expect(slides.getByRole('status')).toHaveText('2 / 5');
