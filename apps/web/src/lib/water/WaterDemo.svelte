@@ -118,19 +118,27 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
-	// Every data center's chosen cooling goes on the map.
+	// Every data center's chosen cooling goes on the map, and the selected one's choices are
+	// solved over the day with the others in place. A change of cooling or selection starts
+	// at once (its hours are usually solved already); a load or assumption being typed or
+	// dragged waits until it pauses, and the work for a value passed over is dropped.
+	let settled = '';
 	$effect(() => {
-		void [JSON.stringify(scenario.centers), JSON.stringify(scenario.assumptions)];
-		if (caseId) untrack(() => scenario.apply());
-	});
-	// The selected one's three choices are solved beside it, with the others in place.
-	$effect(() => {
-		void [
-			scenario.selectedId,
-			JSON.stringify(scenario.centers),
-			JSON.stringify(scenario.assumptions)
-		];
-		if (caseId) untrack(() => void scenario.compare());
+		const sizes = JSON.stringify([scenario.centers.map((c) => c.itMw), scenario.assumptions]);
+		const sites = scenario.centers.map((c) => `${c.id}@${c.bus}`).join();
+		void [scenario.selectedId, scenario.centers.map((c) => c.cooling).join()];
+		if (!caseId) return;
+		const run = () => {
+			settled = sites + sizes;
+			scenario.apply();
+			void scenario.compare();
+		};
+		// Only a changed size or assumption waits: placing, removing and choosing run at once.
+		const previous = untrack(() => settled);
+		if (previous === sites + sizes || !previous.startsWith(sites + '[')) return untrack(run);
+		untrack(() => scenario.wait());
+		const timer = setTimeout(run, 180);
+		return () => clearTimeout(timer);
 	});
 
 	function select(plant: SitedPlant) {

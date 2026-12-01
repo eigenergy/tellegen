@@ -8,6 +8,17 @@ export const COOLING: readonly { id: Cooling; label: string }[] = [
 	{ id: 'desalination', label: 'Evaporative, own water' }
 ];
 
+/** The page's opening state: one data center at a 400 kV substation on Abu Dhabi island,
+ * cooled with public water. */
+export const DEFAULT_CENTER = { bus: 96, itMw: 100, cooling: 'evaporative' } as const;
+
+export const DEFAULT_ASSUMPTIONS: Readonly<Assumptions> = {
+	pueEvaporative: 1.25,
+	pueDry: 1.4,
+	litresPerKwh: 1.8,
+	kwhPerM3: 3.5
+};
+
 export interface Assumptions {
 	/** Facility power over IT power with evaporative cooling. */
 	pueEvaporative: number;
@@ -36,8 +47,11 @@ export interface Footprint {
 	publicWaterM3Day: number;
 	/** Cooling water the site makes for itself, m³/day. */
 	ownWaterM3Day: number;
-	/** Electricity drawn at the site, MW. */
+	/** Electricity drawn at the site, MW: computing and cooling, and the site's own
+	 * desalination when it has one. */
 	siteMw: number;
+	/** Electricity for computing and cooling alone, MW. */
+	facilityMw: number;
 	/** Electricity drawn at the public water plants to make the cooling water, MW. */
 	plantMw: number;
 	/** Added demand by bus, MW. */
@@ -80,6 +94,7 @@ export function footprint(
 		publicWaterM3Day: cooling === 'evaporative' ? waterM3Day : 0,
 		ownWaterM3Day: own ? waterM3Day : 0,
 		siteMw: facilityMw + ownMw,
+		facilityMw,
 		plantMw,
 		deltas
 	};
@@ -111,4 +126,35 @@ export function centersDeltas(
 	plants: readonly SitedPlant[]
 ): Record<number, number> {
 	return sumDeltas(centers.map((c) => footprint(c.cooling, c.bus, c.itMw, a, plants).deltas));
+}
+
+/** Average price at each bus over the hours that solved, $/MWh. */
+export function dayPrices(
+	hours: readonly (ReadonlyMap<number, number> | null)[]
+): Map<number, number> {
+	const sum = new Map<number, number>();
+	const solved = hours.filter((h) => h !== null);
+	for (const prices of solved)
+		for (const [bus, price] of prices) sum.set(bus, (sum.get(bus) ?? 0) + price / solved.length);
+	return sum;
+}
+
+/** What one more MW of computing costs, $/MWh: in each hour, the price at every bus times
+ * the demand one MW adds there (`perMw`, MW by bus), averaged over the day. Null when an
+ * hour has no prices. */
+export function costPerMw(
+	perMw: Record<number, number>,
+	hours: readonly (ReadonlyMap<number, number> | null)[]
+): number | null {
+	if (hours.length === 0) return null;
+	let total = 0;
+	for (const prices of hours) {
+		if (!prices) return null;
+		for (const [bus, mw] of Object.entries(perMw)) {
+			const price = prices.get(+bus);
+			if (price === undefined) return null;
+			total += price * mw;
+		}
+	}
+	return total / hours.length;
 }

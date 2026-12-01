@@ -32,8 +32,8 @@
 		plants.reduce((sum, p) => sum + waterMw(p.capacity_m3_day ?? 0, p.kwh_per_m3), 0)
 	);
 	const threshold = $derived.by(() => {
-		const evaporative = scenario.outcomes.find((o) => o.cooling === 'evaporative');
-		const dry = scenario.outcomes.find((o) => o.cooling === 'dry');
+		const evaporative = scenario.current().find((o) => o.cooling === 'evaporative');
+		const dry = scenario.current().find((o) => o.cooling === 'dry');
 		if (evaporative?.costPerDay == null || dry?.costPerDay == null) return null;
 		return breakEven(
 			{ costPerDay: evaporative.costPerDay, publicWaterM3Day: evaporative.publicWaterM3Day },
@@ -113,7 +113,7 @@
 			</thead>
 			<tbody>
 				{#each COOLING as option (option.id)}
-					{@const outcome = scenario.outcomes.find((o) => o.cooling === option.id)}
+					{@const outcome = scenario.current().find((o) => o.cooling === option.id)}
 					<tr
 						aria-current={scenario.selected?.cooling === option.id ? 'true' : undefined}
 						onclick={() => {

@@ -69,3 +69,16 @@ export function hourTotals(moduleJson: string, day: Day, hour: number): HourTota
 			.reduce((sum, g) => sum + capacity(g) * day.solar[hour], 0)
 	};
 }
+
+/** Demand and available solar in every hour of the day, MW, reading the case once. */
+export function dayTotals(moduleJson: string, day: Day): HourTotals[] {
+	const { loads, generators } = (JSON.parse(moduleJson) as Module).value.data;
+	const demand = loads.filter((l) => l.in_service !== false).reduce((sum, l) => sum + l.p, 0);
+	const solar = generators
+		.filter((g) => g.energy_source === 'solar')
+		.reduce((sum, g) => sum + capacity(g), 0);
+	return day.demand.map((share, hour) => ({
+		demandMw: demand * share,
+		solarMw: solar * day.solar[hour]
+	}));
+}
