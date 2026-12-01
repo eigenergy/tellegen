@@ -46,6 +46,7 @@ import {
 import { capacityPlanFirstOrderError, capacityPlanPredictedPhiDelta } from './webmcp-metrics.js';
 import { CASE_EXPORT_FORMATS, PIO_MODULE_EXPORT } from './export-formats.js';
 import { atLimit, lineName } from './format.js';
+import { createWaterWebMcpAdapter } from './webmcp-water.js';
 export type {
 	WebMcpStudyHost,
 	WebMcpPlanningHost,
@@ -2212,6 +2213,9 @@ export function createTellegenWebMcpAdapter(
 			},
 			selectCase: (input, signal) => enqueue(() => selectCase(ctrl, input, signal))
 		},
+		// Water networks are experimental too: their tools register only while
+		// the setting is on and the build has a water engine.
+		water: createWaterWebMcpAdapter(ctrl, enqueue),
 		// Dynamics is experimental: simulate_dynamics is registered only while
 		// the user has it on in Settings.
 		dynamicsAvailable: () => ctrl.app.dynamicsEnabled,

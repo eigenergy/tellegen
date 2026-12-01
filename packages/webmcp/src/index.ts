@@ -5,6 +5,7 @@ export {
   createTellegenPlanningTools,
   createTellegenStudyTools,
   createTellegenTools,
+  WATER_TOOL_NAMES,
   type CreateTellegenToolsOptions,
 } from "./tools.js";
 export { ERROR_CODES, responseSchema, schemaErrors } from "./output.js";
@@ -55,6 +56,13 @@ export type {
   SimulateDynamicsEvent,
   TellegenCaseAdapter,
   TellegenFileAdapter,
+  TellegenWaterAdapter,
+  InspectWaterInput,
+  QueryWaterInput,
+  SimulateWaterInput,
+  ScheduleWaterInput,
+  SelectWaterInput,
+  WaterRunKind,
   RatingEdit,
   RegisterToolOptions,
   RegistrationHandle,
