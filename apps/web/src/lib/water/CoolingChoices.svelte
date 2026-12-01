@@ -63,7 +63,7 @@
 </fieldset>
 
 <style>
-	/* Two by two: each tile has its diagram on the left, its name and figures beside it. */
+	/* Two by two: each tile leads with its diagram at full width, its name and figures under it. */
 	.choices {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -85,14 +85,12 @@
 	.tile {
 		position: relative;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		grid-template-rows: auto 1fr;
-		grid-template-areas: 'art name' 'art figures';
-		gap: 2px var(--space-sm);
-		align-items: start;
+		grid-template-areas: 'art' 'name' 'figures';
+		gap: 2px;
+		align-content: start;
 		min-width: 0;
 		min-height: 44px;
-		padding: var(--space-sm) var(--space-sm) var(--space-sm);
+		padding: var(--space-sm);
 		border: 1px solid var(--line);
 		border-radius: 8px;
 		background: var(--surface-control);
@@ -102,6 +100,14 @@
 			box-shadow var(--dur-fast) var(--ease-out),
 			background-color var(--dur-fast) var(--ease-out);
 	}
+	@media (max-width: 600px) {
+		.tile {
+			padding: 6px var(--space-sm);
+		}
+		.tile .art {
+			margin-bottom: 0;
+		}
+	}
 	.tile:hover {
 		border-color: var(--border-strong);
 	}
@@ -110,12 +116,10 @@
 		background: var(--accent-soft);
 		box-shadow: inset 0 0 0 1px var(--accent);
 	}
-	/* A tick in the corner, so the choice does not rest on colour alone. */
-	.tile.checked::after {
+	/* A tick after the name, so the choice does not rest on colour alone. */
+	.tile.checked .name::after {
 		content: '';
-		position: absolute;
-		top: 6px;
-		right: 6px;
+		flex: none;
 		width: 16px;
 		height: 16px;
 		border-radius: 50%;
@@ -124,7 +128,7 @@
 				center / 16px no-repeat,
 			var(--accent);
 	}
-	:global([data-theme='dark']) .tile.checked::after {
+	:global([data-theme='dark']) .tile.checked .name::after {
 		background:
 			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-4.9' fill='none' stroke='%2311161d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
 				center / 16px no-repeat,
@@ -143,13 +147,17 @@
 	}
 	.art {
 		grid-area: art;
-		align-self: center;
 		display: block;
-		aspect-ratio: 220 / 160;
+		aspect-ratio: 240 / 128;
+		margin-bottom: 4px;
 	}
 	.name {
 		grid-area: name;
-		padding-right: 20px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 4px;
+		white-space: nowrap;
 		font-weight: 600;
 		line-height: var(--lh-tight);
 		color: var(--text-primary);
@@ -157,8 +165,8 @@
 	.figures {
 		grid-area: figures;
 		display: flex;
-		flex-direction: column;
-		gap: 1px;
+		flex-wrap: wrap;
+		gap: 0 var(--space-sm);
 		font-size: var(--fs-label);
 		line-height: var(--lh-snug);
 		color: var(--text-secondary);

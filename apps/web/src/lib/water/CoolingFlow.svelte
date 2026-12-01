@@ -3,20 +3,26 @@
 	/** A cubic Bézier from the first point to the last. */
 	type Curve = readonly [Point, Point, Point, Point];
 
-	const GRID: Point = [26, 26];
-	const PLANT: Point = [26, 118];
-	const SITE: Point = [190, 72];
-	const UNIT: Point = [190, 140];
-	const R = 22;
-	const R_SITE = 28;
+	/** The drawing is 240 by 128: grid top left, public water plant bottom left, data center
+	 * right, its own desalination unit right under it, and a recycled water works bottom
+	 * centre. */
+	const W = 240;
+	const H = 128;
+	const GRID: Point = [25, 25];
+	const PLANT: Point = [25, 103];
+	const SITE: Point = [206, 50];
+	const UNIT: Point = [206, 111];
+	const WORKS: Point = [118, 108];
+	const R = 21;
+	const R_SITE = 27;
 
 	const line = (a: Point, b: Point): Curve => [a, a, b, b];
 	const CURVES = {
 		/** Grid to data center. */
 		site: [
 			[GRID[0] + R, GRID[1]],
-			[112, GRID[1]],
-			[128, SITE[1]],
+			[118, GRID[1]],
+			[134, SITE[1]],
 			[SITE[0] - R_SITE, SITE[1]]
 		],
 		/** Grid down to the water plant. */
@@ -24,12 +30,19 @@
 		/** Water plant to data center. */
 		water: [
 			[PLANT[0] + R, PLANT[1]],
-			[112, PLANT[1]],
-			[128, SITE[1]],
+			[118, PLANT[1]],
+			[134, SITE[1]],
 			[SITE[0] - R_SITE, SITE[1]]
 		],
 		/** The site's own unit up to the data center. */
-		unit: line([UNIT[0], UNIT[1] - 13], [UNIT[0], SITE[1] + R_SITE])
+		unit: line([UNIT[0], UNIT[1] - 12], [UNIT[0], SITE[1] + R_SITE]),
+		/** The recycled water works across to the data center. */
+		works: [
+			[WORKS[0] + 24, WORKS[1]],
+			[168, WORKS[1]],
+			[184, 92],
+			[SITE[0] - 17, SITE[1] + 21]
+		]
 	} satisfies Record<string, Curve>;
 
 	const d = ([a, b, c, e]: Curve) => `M${a} C${b} ${c} ${e}`;
@@ -89,12 +102,14 @@
 			list.push({ key: 'plant', curve: CURVES.plant, kind: 'power', share: share(waterMw, maxMw) });
 			list.push({ key: 'water', curve: CURVES.water, kind: 'water', share: water });
 		}
-		if (cooling === 'desalination' || cooling === 'recycled')
+		if (cooling === 'desalination')
 			list.push({ key: 'unit', curve: CURVES.unit, kind: 'water', share: water });
+		if (cooling === 'recycled')
+			list.push({ key: 'works', curve: CURVES.works, kind: 'water', share: water });
 		return list.filter((f) => f.share > 0);
 	});
-	const stroke = (f: Flow) => 2 + 6 * f.share;
-	const radius = (f: Flow) => 3.5 + 3 * f.share;
+	const stroke = (f: Flow) => 2.5 + 6.5 * f.share;
+	const radius = (f: Flow) => 3.5 + 3.5 * f.share;
 	const dots = (f: Flow) => Math.max(1, Math.round(5 * f.share ** 2));
 	/** Seconds for a dot to cross: a larger flow moves faster. */
 	const duration = (f: Flow) => +(3.4 - 1.4 * f.share).toFixed(1);
@@ -103,7 +118,7 @@
 </script>
 
 <svg
-	viewBox={labels ? '-30 -40 284 220' : '0 0 220 160'}
+	viewBox={labels ? `-34 -34 ${W + 50} ${H + 58}` : `0 0 ${W} ${H}`}
 	class="flow"
 	class:labels
 	aria-hidden="true"
@@ -140,7 +155,7 @@
 		<circle class="node" r={R} />
 		<path
 			class="glyph"
-			transform="scale(1.25)"
+			transform="scale(1.4)"
 			d="M-6 9 L0 -9 L6 9 M-8 -3 H8 M-6 2 H6 M-3 9 L3 -1 M3 9 L-3 -1"
 		/>
 		{#if labels}<text y={R + 18}>{name('Grid')}</text>{/if}
@@ -150,7 +165,7 @@
 		<circle class="node" r={R} />
 		<path
 			class="glyph"
-			transform="scale(1.25)"
+			transform="scale(1.4)"
 			d="M0 -9 C5 -3 8 1 8 4 A8 8 0 0 1 -8 4 C-8 1 -5 -3 0 -9 Z"
 		/>
 		{#if labels}<text y={R + 18}>{name('Water plant')}</text>{/if}
@@ -158,7 +173,7 @@
 	<!-- Data center: racks. -->
 	<g transform="translate({SITE[0]} {SITE[1]})">
 		<circle class="node site" r={R_SITE} />
-		<g transform="scale(1.3)">
+		<g transform="scale(1.4)">
 			<path class="glyph" d="M-9 -10 H9 V10 H-9 Z M-9 -3.5 H9 M-9 3.5 H9" />
 			<circle class="led" cx="5" cy="-6.7" r="1.2" />
 			<circle class="led" cx="5" cy="0" r="1.2" />
@@ -169,19 +184,21 @@
 	{#if cooling === 'desalination'}
 		<!-- The site's own desalination unit. -->
 		<g transform="translate({UNIT[0]} {UNIT[1]})">
-			<rect class="node" x="-13" y="-13" width="26" height="26" rx="5" />
+			<rect class="node unit" x="-12" y="-12" width="24" height="24" rx="4" />
 			<path class="glyph" d="M0 -7 C3.5 -3 6 0 6 2.5 A6 6 0 0 1 -6 2.5 C-6 0 -3.5 -3 0 -7 Z" />
 			{#if labels}<text x="-22" y="4" text-anchor="end">{name('Own desalination')}</text>{/if}
 		</g>
 	{:else if cooling === 'recycled'}
-		<!-- Treated wastewater, delivered to the site: two arrows in a loop. -->
-		<g transform="translate({UNIT[0]} {UNIT[1]})">
-			<rect class="node" x="-13" y="-13" width="26" height="26" rx="5" />
+		<!-- A wastewater works away from the site, its treated water piped across: a wide
+		     tank with two arrows turning in a loop. -->
+		<g transform="translate({WORKS[0]} {WORKS[1]})">
+			<rect class="node works" x="-24" y="-14" width="48" height="28" rx="14" />
 			<path
 				class="glyph"
+				transform="scale(1.15)"
 				d="M-6 -1 A6 6 0 0 1 4.5 -4 M4.5 -4 L5 -8 M4.5 -4 L0.8 -5.2 M6 1 A6 6 0 0 1 -4.5 4 M-4.5 4 L-5 8 M-4.5 4 L-0.8 5.2"
 			/>
-			{#if labels}<text x="-22" y="4" text-anchor="end">{name('Recycled water')}</text>{/if}
+			{#if labels}<text y="32">{name('Recycled water')}</text>{/if}
 		</g>
 	{/if}
 </svg>
@@ -225,6 +242,12 @@
 	}
 	.site {
 		stroke: var(--text-primary);
+		stroke-width: 2;
+	}
+	/* The site's own unit and the recycled water works hold water: outlined in its blue. */
+	.unit,
+	.works {
+		stroke: var(--water);
 		stroke-width: 2;
 	}
 	.glyph {

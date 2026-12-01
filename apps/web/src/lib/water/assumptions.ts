@@ -69,6 +69,7 @@ export const ASSUMPTIONS: readonly AssumptionRow[] = [
 		value: 'The data center’s substation',
 		source: null
 	},
+	{ label: 'Recycled water available at the site', value: 'Not modelled', source: null },
 	{
 		label: 'Recycled water in UAE district cooling',
 		value: '8.3% of Empower’s cooling water in 2024',
