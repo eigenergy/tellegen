@@ -114,12 +114,13 @@ jobs:
           name: js-build
           path: /tmp
       - run: tar --zstd -xf /tmp/js-build.tar.zst
+      # The build job made the water reactor; its tests must not skip.
       - run: npm run check:engine
+        env:
+          TELLEGEN_WATER_ASSET_REQUIRED: "1"
       - run: npm run test:import
       - run: npm run check:svelte
       - run: npm run test:svelte
-      # The engine's water API, against the reactor the build job made.
-      - run: npm --workspace @tellegen/engine exec -- vitest run src/water.test.ts tests/water.wasm.test.ts
       - run: npm run check:web
       - run: npm run test:svelte-packed
       # The README presents both examples as working integrations; build them

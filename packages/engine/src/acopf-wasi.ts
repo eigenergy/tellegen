@@ -1,14 +1,18 @@
-/** Minimal WASI Preview 1 host for the compute-only AC OPF reactor. */
+/** Minimal WASI Preview 1 host for the compute-only reactors (AC OPF, and
+ * the experimental water reactor). `label` names the reactor in errors. */
 
 const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
 const ERRNO_NOSYS = 52;
 
-export function createAcOpfWasi(onOutput: (text: string) => void) {
+export function createAcOpfWasi(
+  onOutput: (text: string) => void,
+  label = "AC OPF",
+) {
   let memory: WebAssembly.Memory | null = null;
   const decoder = new TextDecoder();
   const view = () => {
-    if (!memory) throw new Error("AC OPF WASI memory is not bound");
+    if (!memory) throw new Error(`${label} WASI memory is not bound`);
     return new DataView(memory.buffer);
   };
 
@@ -67,7 +71,7 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
     },
     args_get: () => ERRNO_SUCCESS,
     proc_exit(code: number): never {
-      throw new Error(`AC OPF wasm called proc_exit(${code})`);
+      throw new Error(`${label} wasm called proc_exit(${code})`);
     },
     sched_yield: () => ERRNO_SUCCESS,
     fd_close: () => ERRNO_BADF,
@@ -87,7 +91,7 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
     bind(instance: WebAssembly.Instance) {
       memory = instance.exports.memory as WebAssembly.Memory;
       if (!(memory instanceof WebAssembly.Memory)) {
-        throw new Error("AC OPF wasm did not export memory");
+        throw new Error(`${label} wasm did not export memory`);
       }
       const initialize = instance.exports._initialize;
       if (typeof initialize === "function") initialize();

@@ -6,12 +6,12 @@
  * reactor it runs in a dedicated worker kept between calls, so only the
  * first call pays for the fetch and the compile; there is deliberately no
  * main-thread fallback. Callers pass the asset's URL, which the host app
- * configures (`PUBLIC_TELLEGEN_WATER_WASM_URL`).
+ * configures.
  *
- * Nothing limits a call's running time. Every call streams progress to
- * `onProgress` (phases, POUNCE iterations, simulation instants), and
- * aborting `signal` terminates the worker at once; the next call starts a
- * fresh one. The asset contains EPL-2.0 POUNCE code; unlike the AC OPF
+ * Nothing limits a call's running time or its input's size. Every call
+ * streams progress to `onProgress` (phases, POUNCE iterations, simulation
+ * instants), and aborting `signal` terminates the worker at once; the next
+ * call starts a fresh one. The asset contains EPL-2.0 POUNCE code; unlike the AC OPF
  * asset, its distribution is not yet approved.
  *
  * The records are generated from `tellegen-water`'s Rust types
@@ -19,7 +19,6 @@
  * names below keep the engine's own spellings for them. */
 
 import { errorText } from "./errors.js";
-import { assertEngineInputLength } from "./input-limit.js";
 import type {
   WaterWorkerRequest,
   WaterWorkerResponse,
@@ -249,7 +248,6 @@ async function call<T>(
   args: { text: string } & Record<string, unknown>,
   opts: WaterRunOptions = {},
 ): Promise<T> {
-  assertEngineInputLength(args.text.length);
   return (await workerCall({ type: "call", wasmUrl, op, args }, opts)) as T;
 }
 

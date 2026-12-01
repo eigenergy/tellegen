@@ -1,6 +1,7 @@
 /** The water reactor itself (`npm run wasm:water`), run on the calling thread
  * through the same instantiation the water worker uses. Skipped when the
- * asset is not built. */
+ * asset is not built, unless `TELLEGEN_WATER_ASSET_REQUIRED` is set (the JS
+ * gate, which builds it): then a missing asset fails. */
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { instantiateWater } from "../src/water-wasi.js";
@@ -61,7 +62,9 @@ Pattern Timestep   1:00
 [END]
 `;
 
-describe.skipIf(!existsSync(asset))("water reactor", () => {
+describe.skipIf(
+  !existsSync(asset) && !process.env.TELLEGEN_WATER_ASSET_REQUIRED,
+)("water reactor", () => {
   const water = async () =>
     instantiateWater(await WebAssembly.compile(readFileSync(asset)));
 
