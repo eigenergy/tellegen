@@ -1058,7 +1058,7 @@
   ],
   "network": {
     "added_equipment_rating_scale": 2,
-    "applies_to": "Branches MapToGrid added rather than mapped: links across gaps in OpenStreetMap (source interconnect) and transformers it placed (source synthetic, is_transformer). Mapped OpenStreetMap lines, and the parallel circuits MapToGrid added beside them, keep their ratings.",
-    "reason": "Assumption. Their ratings are MapToGrid's estimates, sized for the export's generators, which included a retired Al Ain plant and 1,205 MW placeholders. With the published fleet, 120 to 243 MW of demand in Al Ain cannot be served behind a 143 MVA added transformer and a 471 MW added link. Doubling the ratings of added equipment is the smallest uniform rule tried that serves every hour; 1.0 and 500 MVA transformers alone did not."
+    "applies_to": "Links and transformers MapToGrid added to bridge gaps in the map: tellegen_synth source interconnect, and source synthetic with is_transformer. Mapped OpenStreetMap lines, and the parallel circuits MapToGrid added beside them, keep their ratings.",
+    "reason": "Links and transformers that MapToGrid added to bridge gaps in the map have no mapped rating. Their generated ratings are doubled so that only mapped lines limit flows. With the generated ratings, 196 to 575 MW in Al Ain and inland Al Dhafra cannot be served."
   }
 }
