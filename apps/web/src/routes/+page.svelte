@@ -4,6 +4,7 @@
 	import SeoHead from '#lib/components/SeoHead.svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import { WORKSPACE_TOUR } from '#lib/tours.js';
+	import WaterExampleLink from '#lib/components/WaterExampleLink.svelte';
 
 	const ctrl = getController();
 </script>
@@ -20,3 +21,4 @@
 <StudyWorkspace />
 <Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />
 <LearnMore />
+<WaterExampleLink />
