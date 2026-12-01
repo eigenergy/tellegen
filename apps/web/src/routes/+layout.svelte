@@ -32,7 +32,7 @@
 <Analytics />
 <TellegenProvider
 	apiBase="/api"
-	loadDefaultCases={page.route.id !== '/water-visible'}
+	loadDefaultCases={!page.route.id?.startsWith('/water-visible')}
 	showFooter={true}
 	orgHref="https://github.com/eigenergy"
 	orgLabel="Eigenergy Group, University of Michigan"

@@ -52,3 +52,33 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 	await cooling.getByRole('row', { name: /Dry/ }).click();
 	await expect(cooling.getByRole('row', { name: /Dry/ })).toHaveAttribute('aria-current', 'true');
 });
+
+test('the slides drive the live grid', async ({ page }) => {
+	await page.goto('/water-visible/slides/');
+	const slides = page.getByRole('navigation', { name: 'Slides' });
+	await expect(
+		page.getByRole('heading', { name: 'The water and energy footprint of a data center' })
+	).toBeVisible();
+	// The case loads behind the title; the map slides need it.
+	await expect(page.getByRole('button', { name: 'UAE Local' })).toBeVisible();
+
+	await page.keyboard.press('ArrowRight');
+	await expect(slides.getByRole('status')).toHaveText('2 / 5');
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByRole('heading', { level: 2 })).toContainText(
+		'desalinated at these plants'
+	);
+
+	// Placing the data center edits the case the map shows.
+	await page.keyboard.press('ArrowRight');
+	await expect(
+		page.getByRole('heading', { name: 'A data center cooled by evaporation' })
+	).toBeVisible();
+	await expect(slides.getByRole('status')).toHaveText('4 / 5');
+	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
+
+	await page.keyboard.press('End');
+	await expect(slides.getByRole('status')).toHaveText('5 / 5');
+	await expect(page.getByRole('link', { name: 'tellegen.dev/water-visible' })).toBeVisible();
+	await expect(slides.getByRole('button', { name: 'Next' })).toBeDisabled();
+});
