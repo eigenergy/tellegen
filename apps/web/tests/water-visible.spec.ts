@@ -37,20 +37,20 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 		cooling.getByRole('row', { name: new RegExp(name) }).getByRole('cell');
 	const number = async (name: string, column: number) =>
 		Number(((await cells(name).nth(column).textContent()) ?? '').replace(/,/g, ''));
-	await expect(cells('Dry').last()).toHaveText(/^[\d,]+$/);
+	await expect(cells('Air').last()).toHaveText(/^[\d,]+$/);
 
 	// Evaporative cooling takes public water; dry cooling takes none and more power.
-	expect(await number('Evaporative', 0)).toBeGreaterThan(0);
-	expect(await number('Dry', 0)).toBe(0);
-	expect(await number('Dry', 1)).toBeGreaterThan(await number('Evaporative', 1));
-	await expect(water.getByText('Dry cooling pays above').locator('..')).toContainText(
+	expect(await number('Evaporative, public', 0)).toBeGreaterThan(0);
+	expect(await number('Air', 0)).toBe(0);
+	expect(await number('Air', 1)).toBeGreaterThan(await number('Evaporative, public', 1));
+	await expect(water.getByText('Air cooling pays above').locator('..')).toContainText(
 		/\d+\.\d{2} \$\/m³/
 	);
 
 	// The chosen cooling is on the grid the map shows.
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
-	await cooling.getByRole('row', { name: /Dry/ }).click();
-	await expect(cooling.getByRole('row', { name: /Dry/ })).toHaveAttribute('aria-current', 'true');
+	await cooling.getByRole('row', { name: /^Air/ }).click();
+	await expect(cooling.getByRole('row', { name: /^Air/ })).toHaveAttribute('aria-current', 'true');
 });
 
 test('the slides drive the live grid', async ({ page }) => {
@@ -72,7 +72,7 @@ test('the slides drive the live grid', async ({ page }) => {
 	// Placing the data center edits the case the map shows.
 	await page.keyboard.press('ArrowRight');
 	await expect(
-		page.getByRole('heading', { name: 'A data center cooled by evaporation' })
+		page.getByRole('heading', { name: 'A data center cooled by evaporating public water' })
 	).toBeVisible();
 	await expect(slides.getByRole('status')).toHaveText('4 / 5');
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();

@@ -63,6 +63,18 @@
 
 	onDestroy(() => void scenario.free());
 
+	// In the slides, water moves along the supply lines and the data center pulses.
+	let clock = $state(0);
+	$effect(() => {
+		if (!story || scenario.site === null) return;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		let frame = requestAnimationFrame(function tick(now) {
+			clock = now / 1000;
+			frame = requestAnimationFrame(tick);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
+
 	// The chosen cooling goes on the map; all three are solved beside it.
 	$effect(() => {
 		void [scenario.site, scenario.itMw, scenario.cooling, JSON.stringify(scenario.assumptions)];
@@ -128,6 +140,36 @@
 				getWidth: (p) => 1.5 + 0.004 * Math.sqrt(p.capacity_m3_day ?? 0),
 				getHeight: 0.35,
 				updateTriggers: { getTargetPosition: scenario.site, getSourceColor: dark }
+			}),
+			new deck.ScatterplotLayer<{ plant: SitedPlant; phase: number }>({
+				id: 'water-flow',
+				data: story
+					? supplied.flatMap((plant) => [0, 1 / 3, 2 / 3].map((phase) => ({ plant, phase })))
+					: [],
+				getPosition: ({ plant, phase }) => {
+					const along = (clock / 3 + phase) % 1;
+					return [
+						plant.lon + (site!.lon - plant.lon) * along,
+						plant.lat + (site!.lat - plant.lat) * along
+					];
+				},
+				getRadius: 5,
+				radiusUnits: 'pixels',
+				getFillColor: dark ? [255, 255, 255] : water,
+				updateTriggers: { getPosition: clock }
+			}),
+			new deck.ScatterplotLayer<{ lon: number; lat: number }>({
+				id: 'data-center-pulse',
+				data: story && site ? [site] : [],
+				getPosition: (b) => [b.lon, b.lat],
+				getRadius: 14 + 22 * ((clock / 2) % 1),
+				radiusUnits: 'pixels',
+				filled: false,
+				stroked: true,
+				getLineColor: [...ink, Math.round(200 * (1 - ((clock / 2) % 1)))],
+				lineWidthUnits: 'pixels',
+				getLineWidth: 2,
+				updateTriggers: { getRadius: clock, getLineColor: clock }
 			}),
 			new deck.ScatterplotLayer<SitedPlant>({
 				id: 'water-plants',

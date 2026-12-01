@@ -3,9 +3,9 @@ import type { SitedPlant } from './plants.js';
 export type Cooling = 'evaporative' | 'dry' | 'desalination';
 
 export const COOLING: readonly { id: Cooling; label: string }[] = [
-	{ id: 'evaporative', label: 'Evaporative' },
-	{ id: 'dry', label: 'Dry' },
-	{ id: 'desalination', label: 'Own desalination' }
+	{ id: 'evaporative', label: 'Evaporative, public water' },
+	{ id: 'dry', label: 'Air' },
+	{ id: 'desalination', label: 'Evaporative, own water' }
 ];
 
 export interface Assumptions {

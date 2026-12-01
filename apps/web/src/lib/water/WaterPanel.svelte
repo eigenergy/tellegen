@@ -108,7 +108,7 @@
 		</table>
 		<div class="settings-list">
 			<div class="setting">
-				<span>Dry cooling pays above</span>
+				<span>Air cooling pays above</span>
 				<span class="value">{show(threshold, two)} $/m³</span>
 			</div>
 

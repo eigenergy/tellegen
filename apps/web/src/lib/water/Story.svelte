@@ -37,9 +37,9 @@
 			kind: 'map',
 			view: 'city',
 			cooling: 'evaporative',
-			caption: 'A data center cooled by evaporation',
+			caption: 'A data center cooled by evaporating public water',
 			detail:
-				'It draws power at its site. The water it evaporates is made at the plants on the blue lines, and they draw power to make it.'
+				'The water is made at the plants on the blue lines, which draw power to make it. The data center draws power at its site.'
 		},
 		{
 			slide: 4,
@@ -54,8 +54,9 @@
 			kind: 'map',
 			view: 'city',
 			cooling: 'desalination',
-			caption: 'The same data center with its own desalination unit',
-			detail: 'It makes its cooling water on site and leaves the public plants alone.'
+			caption: 'The same data center evaporating water it desalinates itself',
+			detail:
+				'It uses the same water, made by a unit at the site. The public plants are left alone.'
 		},
 		{ slide: 5, kind: 'worth' }
 	];
@@ -121,15 +122,20 @@
 				<h2>We can see electricity. We cannot yet see water.</h2>
 				<div class="pair">
 					<p>People reached</p>
-					<div class="bar power" style:width="92%">Electricity, 92%</div>
-					<div class="bar water" style:width="74%">Safely managed drinking water, 74%</div>
+					<div class="row"><span class="bar power" style:width="64%"></span>Electricity, 92%</div>
+					<div class="row">
+						<span class="bar water" style:width="51.5%"></span>Safely managed drinking water, 74%
+					</div>
 				</div>
 				<div class="pair">
 					<p>Invested in 2025</p>
-					<div class="bar power" style:width="92%">Clean energy, $2.2 trillion</div>
-					<div class="bar water" style:width="17%">Water utilities, $401 billion</div>
+					<div class="row">
+						<span class="bar power" style:width="64%"></span>Clean energy, $2.2 trillion
+					</div>
+					<div class="row">
+						<span class="bar water" style:width="11.7%"></span>Water utilities, $401 billion
+					</div>
 				</div>
-				<p class="source">Figures from the Majlis concept note</p>
 			</section>
 		{:else if step.kind === 'worth'}
 			<section class="card">
@@ -241,8 +247,7 @@
 		font-size: clamp(22px, min(2.3vw, 4.02vh), 42px);
 		font-weight: 500;
 	}
-	.where,
-	.source {
+	.where {
 		margin: 0.2em 0 0;
 		font-size: clamp(16px, min(1.6vw, 2.8vh), 30px);
 		color: var(--text-secondary);
@@ -255,15 +260,43 @@
 		font-size: clamp(16px, min(1.6vw, 2.8vh), 30px);
 		color: var(--text-secondary);
 	}
-	.bar {
-		box-sizing: border-box;
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 0.6em;
 		margin-top: 8px;
-		padding: 0.35em 0.6em;
-		border-radius: var(--radius-panel);
 		font-size: clamp(15px, min(1.6vw, 2.8vh), 30px);
 		font-weight: 600;
 		white-space: nowrap;
-		color: #0f141a;
+	}
+	@keyframes grow {
+		from {
+			scale: 0 1;
+		}
+	}
+	.bar {
+		flex: none;
+		height: 1.7em;
+		border-radius: var(--radius-panel);
+		transform-origin: left;
+		animation: grow 0.9s 0.5s both cubic-bezier(0.2, 0.7, 0.2, 1);
+	}
+	.pair:nth-child(3) .bar {
+		animation-delay: 1s;
+	}
+	.sum > * {
+		animation: rise 0.6s both;
+	}
+	.sum > :nth-child(1) {
+		animation-delay: 0.4s;
+	}
+	.sum > :nth-child(2),
+	.sum > :nth-child(3) {
+		animation-delay: 0.9s;
+	}
+	.sum > :nth-child(4),
+	.sum > :nth-child(5) {
+		animation-delay: 1.4s;
 	}
 	.bar.power,
 	.term.power {
@@ -367,6 +400,8 @@
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.card > *,
+		.sum > *,
+		.bar,
 		.plate {
 			animation: none;
 		}
