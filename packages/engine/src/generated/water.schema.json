@@ -1,0 +1,1764 @@
+{
+  "$defs": {
+    "DarcyFriction": {
+      "description": "How a fixed resistance is derived where EPANET's own depends on flow.",
+      "oneOf": [
+        {
+          "const": "FullyTurbulent",
+          "description": "The fully rough (von Kármán) limit, independent of flow.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Swamee-Jain at the Reynolds number of this velocity, in m/s.",
+          "properties": {
+            "ReferenceVelocity": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ReferenceVelocity"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EfficiencyModel": {
+      "description": "Where pump efficiencies come from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One wire-to-water efficiency for every pump, in `(0, 1]`.",
+          "properties": {
+            "Constant": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "Constant"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Network",
+          "description": "Each pump's efficiency from the network's `[ENERGY]` section: its\nefficiency curve, else the global efficiency (EPANET's default 75 %).",
+          "type": "string"
+        }
+      ]
+    },
+    "EnergyBound": {
+      "description": "A lower bound from the relaxation.",
+      "properties": {
+        "iterations": {
+          "description": "Interior point iterations, over every attempt.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lower_bound": {
+          "description": "No operating point of the problem has a smaller objective: W for\n[`pump_energy_lower_bound`], cost for [`pump_schedule_lower_bound`].",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "The Clarabel tolerance the bound solved at: the one asked for, or a\nlooser one (at most 1e-6) after Clarabel stalled. The bound is the\nsmaller of the primal and dual objectives at that tolerance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower_bound",
+        "iterations",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "EnergyPrices": {
+      "description": "The energy prices of a schedule.",
+      "oneOf": [
+        {
+          "const": "Unit",
+          "description": "One per kWh in every period: the cost is the energy in kWh.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One price per kWh for each period, for every pump.",
+          "properties": {
+            "PerPeriod": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "PerPeriod"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Network",
+          "description": "Each pump's price from the network's `[ENERGY]` section at each\nperiod's start (its price, else the global one, on its pattern).",
+          "type": "string"
+        }
+      ]
+    },
+    "GeoReport": {
+      "description": "What a join matched, for the import log.",
+      "properties": {
+        "crs_adopted": {
+          "description": "The layer's coordinate system, adopted for the file's own\ncoordinates because none was named.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matched_links": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "matched_nodes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unlocated_nodes": {
+          "description": "Nodes left without a position (their links are not drawn).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unmatched_features": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "matched_nodes",
+        "matched_links",
+        "unmatched_features",
+        "unlocated_nodes",
+        "crs_adopted",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "GgaOptions": {
+      "description": "Solver options.",
+      "properties": {
+        "balance_tolerance": {
+          "default": 1e-11,
+          "description": "Mass balance residual to reach, relative to the total demand.",
+          "format": "double",
+          "type": "number"
+        },
+        "check_freq": {
+          "default": 2,
+          "description": "EPANET's `CHECKFREQ`: pump, check valve and other status checks\nevery this many iterations, up to `max_check`, then only once the\nflows converge (which keeps statuses from cycling).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "damp_limit": {
+          "default": 0.0,
+          "description": "EPANET's `DAMPLIMIT`: once the relative flow change is at or below\nit, each flow update takes 0.6 of its step; `0` never damps.",
+          "format": "double",
+          "type": "number"
+        },
+        "head_tolerance": {
+          "default": 1e-9,
+          "description": "Head loss residual to reach, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_check": {
+          "default": 10,
+          "description": "EPANET's `MAXCHECK`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "default": 200,
+          "description": "Iterations at most (statuses and Newton together); `0` skips the\nalgorithm (a simulation then solves with the content model or NC).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unbalanced_continue": {
+          "default": null,
+          "description": "EPANET's `UNBALANCED CONTINUE n`: when `max_iterations` run out, `n`\nmore iterations with link statuses frozen, then the state is\naccepted as unbalanced. `None` (EPANET's `STOP`) fails instead.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HydraulicResiduals": {
+      "description": "The largest violations of a hydraulic state.",
+      "properties": {
+        "max_balance_residual": {
+          "description": "Largest mass balance violation at any junction, m³/s.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_emitter_residual": {
+          "description": "Largest emitter law violation, m³/s.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_head_residual": {
+          "description": "Largest head loss law violation on any link, m. For a check valve or\npump carrying no flow it is the amount by which the heads would drive\nflow through it. For an active control valve it is the smallest\nviolation over the valve's EPANET states (open, active, closed); the\nflow terms of those (a flow below zero, an FCV's flow above its\nsetting) count in m³/s.",
+          "format": "double",
+          "type": "number"
+        },
+        "worst_link": {
+          "description": "The link where it occurs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "max_head_residual",
+        "worst_link",
+        "max_balance_residual",
+        "max_emitter_residual"
+      ],
+      "type": "object"
+    },
+    "InstantMethod": {
+      "description": "How a simulation solves each instant.",
+      "oneOf": [
+        {
+          "const": "Automatic",
+          "description": "GGA, falling back to the content model and then NC where it fails.",
+          "type": "string"
+        },
+        {
+          "const": "Gga",
+          "description": "GGA alone; an instant it cannot solve fails the simulation.",
+          "type": "string"
+        },
+        {
+          "const": "Content",
+          "description": "The content model alone (no active control valves).",
+          "type": "string"
+        },
+        {
+          "const": "Nc",
+          "description": "NC on POUNCE alone.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinkStatus": {
+      "description": "The initial or fixed status of a link.",
+      "oneOf": [
+        {
+          "enum": [
+            "Open",
+            "Closed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "CheckValve",
+          "description": "A pipe that admits flow only from its start node to its end node.",
+          "type": "string"
+        }
+      ]
+    },
+    "NlpFormulation": {
+      "description": "Which nonconvex formulation to build.",
+      "oneOf": [
+        {
+          "const": "Nc",
+          "description": "One signed flow per link; head loss equalities.",
+          "type": "string"
+        },
+        {
+          "const": "Ncd",
+          "description": "Direction-split flows `q⁺ ⟂ q⁻` on two-sided links.",
+          "type": "string"
+        }
+      ]
+    },
+    "PeriodState": {
+      "description": "The hydraulic state of one period.",
+      "properties": {
+        "emitter_flows": {
+          "description": "Emitter outflow at each node, m³/s.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "flows": {
+          "description": "Flow on each snapshot link, m³/s.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "heads": {
+          "description": "Head at each snapshot node, m, tanks at the start of the period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pump_power": {
+          "description": "Power of every pump, W.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "$ref": "#/$defs/HydraulicResiduals",
+          "description": "The independent check of this period's laws at its speeds."
+        },
+        "speeds": {
+          "description": "Relative speed of each variable-speed pump.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "time": {
+          "description": "Seconds since the start.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "time",
+        "flows",
+        "heads",
+        "emitter_flows",
+        "speeds",
+        "pump_power",
+        "residuals"
+      ],
+      "type": "object"
+    },
+    "Progress": {
+      "description": "One progress report.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A phase begins: a formulation's solve, an MPCC stage (as POUNCE's\ndriver reports it), a refit.",
+          "properties": {
+            "Phase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "Phase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One interior point iteration of POUNCE. `iteration` counts within\nthe current phase.",
+          "properties": {
+            "Iteration": {
+              "properties": {
+                "barrier": {
+                  "description": "The barrier parameter μ.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "dual_infeasibility": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "iteration": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "objective": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "primal_infeasibility": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "restoration": {
+                  "description": "POUNCE is in its feasibility restoration phase.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "iteration",
+                "objective",
+                "primal_infeasibility",
+                "dual_infeasibility",
+                "barrier",
+                "restoration"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Iteration"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A refit of the curve-based pump power around the last solve's\noperating point begins (see `EfficiencyModel`).",
+          "properties": {
+            "Refit": {
+              "properties": {
+                "refit": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "refit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Refit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A simulation is about to solve its first instant: the node and link\norder of every [`SimulationStep`] it will report and return.",
+          "properties": {
+            "Layout": {
+              "properties": {
+                "links": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "nodes": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "nodes",
+                "links"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Layout"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A simulation finished an instant.",
+          "properties": {
+            "Instant": {
+              "properties": {
+                "duration": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "events": {
+                  "description": "Control and tank events so far.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "solver": {
+                  "$ref": "#/$defs/StepSolver"
+                },
+                "step": {
+                  "$ref": "#/$defs/SimulationStep",
+                  "description": "The instant's state, as the result will hold it, so a watcher can\nshow a run as it goes and keep what it saw if it stops the run\nsome other way (a browser terminating the worker)."
+                },
+                "time": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "time",
+                "duration",
+                "solver",
+                "events",
+                "step"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Instant"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PumpEnergyProblem": {
+      "description": "Minimum pump power at one instant: the pump speeds listed in `speeds`\nare decisions (for the pumps running at that instant; a closed pump\nstays closed and reports speed zero), every other pump runs at the\nsnapshot's speed, and every junction keeps at least `min_pressure`.",
+      "properties": {
+        "efficiency": {
+          "$ref": "#/$defs/EfficiencyModel",
+          "default": {
+            "Constant": 0.75
+          },
+          "description": "Pump efficiencies: one for every pump, or the network's `[ENERGY]`\ndata (see [`EfficiencyModel`])."
+        },
+        "min_pressure": {
+          "default": 0.0,
+          "description": "Pressure floor at every junction, m, unless overridden.",
+          "format": "double",
+          "type": "number"
+        },
+        "pressure_overrides": {
+          "default": [],
+          "description": "Per-junction floors replacing `min_pressure` (a zone behind a\npressure reducing valve, a junction with no service connection).",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "speeds": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PumpSpeedRange"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PumpEnergySolution": {
+      "description": "A minimum-power operating point.",
+      "properties": {
+        "fit_errors": {
+          "description": "For each pump with an efficiency curve, the largest error of the\nquadratic power fit the objective minimised, relative to its peak\npower (see [`EfficiencyModel`]).",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "pump_power": {
+          "description": "Power of every pump, W: `ρ g q (h_to − h_from) / η`, with `η` from\nthe efficiency curve at the pump's homologous flow where it has one.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "refits": {
+          "description": "Refits of the curve-based power around the operating point after the\nfirst solve (zero without efficiency curves).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "speeds": {
+          "description": "Relative speed of each variable-speed pump, in `speeds` order.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/WaterNlpSolution",
+          "description": "The hydraulic state; its residuals use the chosen speeds."
+        },
+        "total_power": {
+          "description": "Their sum, W.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "state",
+        "speeds",
+        "pump_power",
+        "total_power",
+        "fit_errors",
+        "refits"
+      ],
+      "type": "object"
+    },
+    "PumpScheduleProblem": {
+      "description": "A pump schedule over the network's hydraulic time steps.",
+      "properties": {
+        "energy": {
+          "$ref": "#/$defs/PumpEnergyProblem",
+          "default": {
+            "efficiency": {
+              "Constant": 0.75
+            },
+            "min_pressure": 0.0,
+            "pressure_overrides": [],
+            "speeds": []
+          },
+          "description": "Efficiency, pressure floors, and the variable-speed pumps with their\nranges, applied in every period."
+        },
+        "periods": {
+          "default": null,
+          "description": "Number of periods. `None` takes the network's duration over its\nhydraulic time step, and at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prices": {
+          "$ref": "#/$defs/EnergyPrices",
+          "default": "Unit"
+        },
+        "resistance": {
+          "$ref": "#/$defs/ResistanceOptions",
+          "default": {
+            "darcy_friction": {
+              "ReferenceVelocity": 1.0
+            }
+          }
+        },
+        "tanks_recover": {
+          "default": true,
+          "description": "Require every tank to end no lower than its initial level.",
+          "type": "boolean"
+        },
+        "water_costs": {
+          "default": [],
+          "description": "Cost per m³ of water drawn from a reservoir, by reservoir ID, in the\nsame currency as the prices (WaterModels.jl's extraction and\ntreatment cost). Water a reservoir takes back is credited.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PumpScheduleSolution": {
+      "description": "An optimised schedule.",
+      "properties": {
+        "cost": {
+          "description": "Energy cost plus water cost.",
+          "format": "double",
+          "type": "number"
+        },
+        "energy_kwh": {
+          "description": "Pump energy over the horizon, kWh.",
+          "format": "double",
+          "type": "number"
+        },
+        "fit_errors": {
+          "description": "For each pump with an efficiency curve, the largest error of the\npower fit the objective minimised, relative to its peak power, over\nthe periods the pump runs in.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "formulation": {
+          "$ref": "#/$defs/NlpFormulation"
+        },
+        "iterations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_tank_residual": {
+          "description": "Largest violation of a tank balance, m³ (volume over one step).",
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Node and link order of every period's heads and flows.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pairs": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "items": {
+            "$ref": "#/$defs/PeriodState"
+          },
+          "type": "array"
+        },
+        "refits": {
+          "description": "Refits of the curve-based power around the operating points after\nthe first solve (zero without efficiency curves). At ten refits the\noperating points did not settle, and the schedule is the refit with\nthe least exact cost.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "The hydraulic time step, s.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tanks": {
+          "items": {
+            "$ref": "#/$defs/TankTrajectory"
+          },
+          "type": "array"
+        },
+        "water_cost": {
+          "description": "The water cost alone.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "formulation",
+        "step",
+        "nodes",
+        "links",
+        "periods",
+        "tanks",
+        "energy_kwh",
+        "cost",
+        "water_cost",
+        "fit_errors",
+        "refits",
+        "max_tank_residual",
+        "iterations",
+        "stage",
+        "pairs"
+      ],
+      "type": "object"
+    },
+    "PumpSpeedRange": {
+      "description": "The speed range of a variable-speed pump, relative to the speed the\nsnapshot already applies (its `[PUMPS]` speed and pattern).",
+      "properties": {
+        "max": {
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "description": "Positive: switching a pump off is a discrete decision, outside a\ncontinuous program.",
+          "format": "double",
+          "type": "number"
+        },
+        "pump": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pump",
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "ResistanceOptions": {
+      "description": "Options for [`HydraulicSnapshot::build`].",
+      "properties": {
+        "darcy_friction": {
+          "$ref": "#/$defs/DarcyFriction"
+        }
+      },
+      "required": [
+        "darcy_friction"
+      ],
+      "type": "object"
+    },
+    "Simulation": {
+      "description": "An extended period simulation.",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/SimulationEvent"
+          },
+          "type": "array"
+        },
+        "links": {
+          "description": "Link IDs in the order of every step's `flows`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_tank_residual": {
+          "description": "Largest volume by which a tank limit set a level, m³: as in EPANET,\na tank within a second of its maximum or minimum is set to it, and a\nstep that would carry it past a limit ends there (the excess\nspills).",
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Node IDs in the order of every step's `heads`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "What the simulation left out (rules, for one).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/SimulationStep"
+          },
+          "type": "array"
+        },
+        "stopped": {
+          "description": "A progress sink stopped the simulation; `steps` ends at the last\ninstant finished.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "nodes",
+        "links",
+        "steps",
+        "events",
+        "max_tank_residual",
+        "notes",
+        "stopped"
+      ],
+      "type": "object"
+    },
+    "SimulationEvent": {
+      "description": "Something that changed the network's operation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Control `index` (in `[CONTROLS]` order) set `link` to `action`.",
+          "properties": {
+            "Control": {
+              "properties": {
+                "action": {
+                  "$ref": "#/$defs/StatusOverride"
+                },
+                "index": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "link": {
+                  "type": "string"
+                },
+                "time": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "time",
+                "index",
+                "link",
+                "action"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Control"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A tank at its maximum (`full`) or minimum level closed these links.",
+          "properties": {
+            "TankLimit": {
+              "properties": {
+                "full": {
+                  "type": "boolean"
+                },
+                "links": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "tank": {
+                  "type": "string"
+                },
+                "time": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "time",
+                "tank",
+                "full",
+                "links"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "TankLimit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SimulationOptions": {
+      "description": "Options for [`simulate`].",
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/WaterFlowOptions",
+          "default": {
+            "max_iter": 200,
+            "tolerance": 1e-10
+          }
+        },
+        "duration": {
+          "default": null,
+          "description": "Seconds to simulate; the network's duration when `None`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gga": {
+          "$ref": "#/$defs/GgaOptions",
+          "default": {
+            "balance_tolerance": 1e-11,
+            "check_freq": 2,
+            "damp_limit": 0.0,
+            "head_tolerance": 1e-9,
+            "max_check": 10,
+            "max_iterations": 200,
+            "unbalanced_continue": null
+          }
+        },
+        "max_steps": {
+          "default": null,
+          "description": "Instants at most (time steps, control events, and tank events);\n`None` (the default) takes as many as the duration needs.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/InstantMethod",
+          "default": "Automatic",
+          "description": "How each instant is solved."
+        },
+        "nlp": {
+          "$ref": "#/$defs/WaterNlpOptions",
+          "default": {
+            "max_iter": null,
+            "print_level": 0,
+            "tolerance": 1e-10
+          }
+        },
+        "resistance": {
+          "$ref": "#/$defs/ResistanceOptions",
+          "default": {
+            "darcy_friction": {
+              "ReferenceVelocity": 1.0
+            }
+          }
+        }
+      },
+      "type": "object"
+    },
+    "SimulationStep": {
+      "description": "The hydraulic state at one instant.",
+      "properties": {
+        "emitter_flows": {
+          "description": "Emitter outflow at each node, m³/s.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "flows": {
+          "description": "Flow on each snapshot link, m³/s.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "heads": {
+          "description": "Head at each snapshot node, m (tanks at their level at this instant).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "$ref": "#/$defs/HydraulicResiduals"
+        },
+        "solver": {
+          "$ref": "#/$defs/StepSolver"
+        },
+        "tank_closed": {
+          "description": "Links closed for this instant because they fed a full tank or drew\nfrom an empty one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "time": {
+          "description": "Seconds since the start.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "time",
+        "flows",
+        "heads",
+        "emitter_flows",
+        "solver",
+        "residuals",
+        "tank_closed"
+      ],
+      "type": "object"
+    },
+    "StatusOverride": {
+      "description": "An initial status or setting override from `[STATUS]`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Status": {
+              "$ref": "#/$defs/LinkStatus"
+            }
+          },
+          "required": [
+            "Status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A pump speed or valve setting.",
+          "properties": {
+            "Setting": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "Setting"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StepSolver": {
+      "description": "Which solver produced an instant's state.",
+      "oneOf": [
+        {
+          "const": "Gga",
+          "description": "The global gradient algorithm with EPANET's status logic.",
+          "type": "string"
+        },
+        {
+          "const": "Content",
+          "description": "The content model on Clarabel, Newton-polished.",
+          "type": "string"
+        },
+        {
+          "const": "Nc",
+          "description": "NC on POUNCE.",
+          "type": "string"
+        }
+      ]
+    },
+    "TankTrajectory": {
+      "description": "One tank's head at the start of every period and at the end.",
+      "properties": {
+        "heads": {
+          "description": "`periods + 1` heads, m.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "tank": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tank",
+        "heads"
+      ],
+      "type": "object"
+    },
+    "WaterCase": {
+      "description": "What the browser shows of a network before any solve.",
+      "properties": {
+        "controls": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "crs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaterCrs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The coordinate system the coordinates were converted from (named by\nthe caller, or a geographic layer's): node and vertex coordinates\nare then longitude and latitude."
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/WaterDiagnostic"
+          },
+          "type": "array"
+        },
+        "duration": {
+          "description": "Seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flow_units": {
+          "enum": [
+            "CFS",
+            "GPM",
+            "MGD",
+            "IMGD",
+            "AFD",
+            "LPS",
+            "LPM",
+            "MLD",
+            "CMH",
+            "CMD",
+            "CMS"
+          ],
+          "type": "string"
+        },
+        "geo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeoReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the geographic layers matched, when any were given."
+        },
+        "headloss": {
+          "enum": [
+            "H-W",
+            "D-W",
+            "C-M"
+          ],
+          "type": "string"
+        },
+        "hydraulic_step": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WaterLink"
+          },
+          "type": "array"
+        },
+        "map_units": {
+          "description": "`[BACKDROP]` units of the file's coordinates: `none`, `feet`,\n`meters`, or `degrees` (longitude and latitude).",
+          "enum": [
+            "none",
+            "feet",
+            "meters",
+            "degrees"
+          ],
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/WaterNode"
+          },
+          "type": "array"
+        },
+        "pattern_step": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pumps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "description": "`[RULES]` are present (and not applied).",
+          "type": "boolean"
+        },
+        "tanks": {
+          "items": {
+            "$ref": "#/$defs/WaterTank"
+          },
+          "type": "array"
+        },
+        "title": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unsupported": {
+          "description": "Why the network cannot be simulated, when it cannot.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "title",
+        "flow_units",
+        "headloss",
+        "duration",
+        "hydraulic_step",
+        "pattern_step",
+        "nodes",
+        "links",
+        "tanks",
+        "pumps",
+        "controls",
+        "rules",
+        "diagnostics",
+        "unsupported",
+        "map_units",
+        "crs",
+        "geo"
+      ],
+      "type": "object"
+    },
+    "WaterCrs": {
+      "description": "A coordinate system by EPSG code and name.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "name"
+      ],
+      "type": "object"
+    },
+    "WaterDiagnostic": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "WaterFlowOptions": {
+      "description": "Solver options.",
+      "properties": {
+        "max_iter": {
+          "default": 200,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "default": 1e-10,
+          "description": "Clarabel's gap and feasibility tolerances.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "WaterLink": {
+      "properties": {
+        "check_valve": {
+          "type": "boolean"
+        },
+        "closed": {
+          "description": "Closed at the start (`[PIPES]` or `[STATUS]`).",
+          "type": "boolean"
+        },
+        "curve": {
+          "description": "A pump's head curve ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "diameter": {
+          "description": "Pipe or valve diameter, m.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "pipe",
+            "pump",
+            "valve"
+          ],
+          "type": "string"
+        },
+        "length": {
+          "description": "Pipe length, m.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minor_loss": {
+          "description": "Minor loss coefficient.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "power": {
+          "description": "A constant-power pump's power, in the source's units (hp or kW).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "roughness": {
+          "description": "Pipe roughness in the headloss formula's own terms (Hazen-Williams C,\nDarcy-Weisbach ε in the source's units, or Manning n).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "setting": {
+          "description": "A valve's stated setting: a number in the source's units, or a curve ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "speed": {
+          "description": "A pump's stated relative speed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "valve": {
+          "description": "A valve's type keyword (`PRV`, `PSV`, `FCV`, `TCV`, `PBV`, `GPV`).",
+          "enum": [
+            "PRV",
+            "PSV",
+            "FCV",
+            "TCV",
+            "PBV",
+            "GPV",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vertices": {
+          "description": "Interior vertices, source units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to",
+        "vertices",
+        "closed",
+        "check_valve",
+        "length",
+        "diameter",
+        "roughness",
+        "minor_loss",
+        "curve",
+        "power",
+        "speed",
+        "valve",
+        "setting"
+      ],
+      "type": "object"
+    },
+    "WaterNlpOptions": {
+      "description": "Solver options.",
+      "properties": {
+        "max_iter": {
+          "default": null,
+          "description": "POUNCE's `max_iter` per solve; `None` (the default) runs until POUNCE\nconverges, fails, or a progress sink stops it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "print_level": {
+          "default": 0,
+          "description": "POUNCE's `print_level`; `0` is silent.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "tolerance": {
+          "default": 1e-10,
+          "description": "POUNCE's `tol` and `constr_viol_tol`, on the per-unit rows.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "WaterNlpSolution": {
+      "description": "A solution of NC or NCD.",
+      "properties": {
+        "emitter_flows": {
+          "description": "Emitter outflow at each node, m³/s.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "flows": {
+          "description": "Flow on each snapshot link, m³/s, positive from `from` to `to`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "formulation": {
+          "$ref": "#/$defs/NlpFormulation"
+        },
+        "heads": {
+          "description": "Head at each snapshot node, m.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Interior point iterations over every solve the driver ran.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_abs_product": {
+          "description": "Largest complementarity product at the answer, per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "pairs": {
+          "description": "Number of complementarity pairs in the program.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "$ref": "#/$defs/HydraulicResiduals",
+          "description": "The independent check of the head loss laws and mass balance."
+        },
+        "stage": {
+          "description": "The MPCC stage that produced the answer, or `None` when the program\nhad no complementarity pairs and was solved as a plain NLP.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "formulation",
+        "flows",
+        "heads",
+        "emitter_flows",
+        "iterations",
+        "stage",
+        "pairs",
+        "max_abs_product",
+        "residuals"
+      ],
+      "type": "object"
+    },
+    "WaterNode": {
+      "properties": {
+        "demand": {
+          "description": "Demand at the start, m³/s (patterns applied at t = 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "elevation": {
+          "description": "Elevation, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "fixed_head": {
+          "description": "The head a reservoir or tank fixes at the start, m.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "junction",
+            "reservoir",
+            "tank"
+          ],
+          "type": "string"
+        },
+        "x": {
+          "description": "Map coordinates in the source's own units (EPANET's are planar and\narbitrary, not longitude and latitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "y": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "x",
+        "y",
+        "elevation",
+        "demand",
+        "fixed_head"
+      ],
+      "type": "object"
+    },
+    "WaterTank": {
+      "properties": {
+        "area": {
+          "description": "Cross-section, m² (`None` with a volume curve).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "initial_head": {
+          "description": "Heads, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_head": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_head": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "initial_head",
+        "min_head",
+        "max_head",
+        "area"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WaterSchema"
+}

@@ -177,6 +177,7 @@ RUST = Rules(
         "docker-compose.yml",
         "licenses/**",
         "scripts/build-acopf-wasi.sh",
+        "scripts/build-water-wasi.sh",
         "scripts/datasets/**",
         "scripts/*.mjs",
         "scripts/pack-acopf-release.py",
@@ -294,6 +295,9 @@ IMAGE = Rules(
         "scripts/pack-acopf-release.py",
         "scripts/test-pack-acopf-release.py",
         "scripts/test-acopf-release.py",
+        # The image does not ship the water reactor (distribution of its
+        # POUNCE build is not yet approved).
+        "scripts/build-water-wasi.sh",
         ".github/actions/**",
     ),
 )

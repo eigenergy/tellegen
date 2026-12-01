@@ -20,6 +20,7 @@ settings|tellegen|settings_schema|schema,conic,mc-pf
 study|tellegen|study_schema|schema,conic,mc-pf
 synth|tellegen-synth|synth_schema|schema
 rms|tellegen|rms_schema|schema,conic,mc-pf,rms-experimental
+water|tellegen-water|water_schema|schema
 http|tellegen-server|http_schema|schema
 wasm-adapter|tellegen-wasm|adapter_schema|schema,conic,synth,powerio-collections
 rms-adapter|tellegen-wasm|rms_adapter_schema|schema,conic,synth,powerio-collections,rms-experimental
