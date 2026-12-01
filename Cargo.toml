@@ -107,12 +107,12 @@ opt-level = 3
 lto = "thin"
 
 [patch.crates-io]
-powerio = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-core = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-dist = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-matrix = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-prob = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-synth = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-tnd = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-tx = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
-powerio-water = { git = "https://github.com/eigenergy/powerio.git", rev = "fa753583b7830b046608425393e49792f319729b" }
+powerio = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-core = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-dist = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-matrix = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-prob = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-synth = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-tnd = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-tx = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }
+powerio-water = { git = "https://github.com/eigenergy/powerio.git", rev = "95c91edc46b19327706fc75d362c6a8c63fe78b4" }

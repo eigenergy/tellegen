@@ -83,7 +83,7 @@ export type TankTrajectory = { "heads": Array<number>; "tank": string; };
 export type WaterCase = { "controls": number; "crs": (WaterCrs) | (null); "diagnostics": Array<WaterDiagnostic>; "duration": number; "flow_units": "CFS" | "GPM" | "MGD" | "IMGD" | "AFD" | "LPS" | "LPM" | "MLD" | "CMH" | "CMD" | "CMS"; "geo": (GeoReport) | (null); "headloss": "H-W" | "D-W" | "C-M"; "hydraulic_step": number; "links": Array<WaterLink>; "map_units": "none" | "feet" | "meters" | "degrees"; "nodes": Array<WaterNode>; "pattern_step": number; "pumps": Array<string>; "rules": boolean; "tanks": Array<WaterTank>; "title": Array<string>; "unsupported": string | null; };
 
 /** A coordinate system by EPSG code and name. */
-export type WaterCrs = { "code": string; "name": string; };
+export type WaterCrs = { "code": string; "name": string; "source": "caller" | "file" | "layer"; };
 
 export type WaterDiagnostic = { "code": string; "message": string; };
 

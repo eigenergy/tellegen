@@ -1638,7 +1638,7 @@ dependencies = [
 [[package]]
 name = "powerio"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "num-complex",
  "powerio-archive",
@@ -1656,7 +1656,7 @@ dependencies = [
 [[package]]
 name = "powerio-archive"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "memchr",
  "powerio-core",
@@ -1666,7 +1666,7 @@ dependencies = [
 [[package]]
 name = "powerio-core"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "errno",
  "libc",
@@ -1680,7 +1680,7 @@ dependencies = [
 [[package]]
 name = "powerio-dist"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "memchr",
  "num-complex",
@@ -1697,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "powerio-matrix"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "faer",
  "num-complex",
@@ -1719,7 +1719,7 @@ dependencies = [
 [[package]]
 name = "powerio-prob"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "powerio-core",
  "powerio-dist",
@@ -1733,7 +1733,7 @@ dependencies = [
 [[package]]
 name = "powerio-synth"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "powerio-tx",
  "rand",
@@ -1744,7 +1744,7 @@ dependencies = [
 [[package]]
 name = "powerio-tnd"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "num-complex",
  "powerio-core",
@@ -1758,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "powerio-tx"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "lexical-core",
  "memchr",
@@ -1777,7 +1777,7 @@ dependencies = [
 [[package]]
 name = "powerio-water"
 version = "0.12.5"
-source = "git+https://github.com/eigenergy/powerio.git?rev=fa753583b7830b046608425393e49792f319729b#fa753583b7830b046608425393e49792f319729b"
+source = "git+https://github.com/eigenergy/powerio.git?rev=95c91edc46b19327706fc75d362c6a8c63fe78b4#95c91edc46b19327706fc75d362c6a8c63fe78b4"
 dependencies = [
  "powerio-core",
  "schemars",
