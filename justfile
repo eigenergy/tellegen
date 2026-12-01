@@ -61,9 +61,9 @@ mc-opf-test:
 # feature (EPL-2.0, off by default); release mode because the benchmarks solve
 # them on networks of a few hundred links.
 water-test:
-    cargo clippy -p tellegen-water --all-targets -- -D warnings
-    cargo clippy -p tellegen-water --all-targets --features schema,pounce -- -D warnings
-    cargo test --release -p tellegen-water --features pounce --locked
+    cargo clippy -p tellegen-water -p tellegen-water-wasi --all-targets -- -D warnings
+    cargo clippy -p tellegen-water -p tellegen-water-wasi --all-targets --features tellegen-water/schema,tellegen-water-wasi/pounce -- -D warnings
+    cargo test --release -p tellegen-water -p tellegen-water-wasi --features tellegen-water-wasi/pounce --locked
 
 # CI gate: the RMS dynamic simulation, both feature levels (neither is a
 # default feature, so `test` skips it). The 20 s WECC 240 validation runs
