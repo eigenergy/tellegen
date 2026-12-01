@@ -75,7 +75,7 @@ jobs:
         run: |
           cargo update -p powerio -p powerio-core -p powerio-dist \
             -p powerio-matrix -p powerio-prob -p powerio-synth -p powerio-tnd \
-            -p powerio-tx
+            -p powerio-tx -p powerio-water
       - name: Fetch and verify the candidate
         run: |
           cargo fetch --locked

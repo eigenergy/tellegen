@@ -82,6 +82,10 @@ fn a_draining_tank_follows_the_explicit_step() {
 /// simulation and the multi-period program are the same explicit scheme,
 /// so their tank trajectories agree.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn net2_matches_the_multi_period_program() {
     let net = network("epanet-examples/Net2.inp");
     let sim = run(&net);
@@ -340,6 +344,10 @@ fn a_gga_failure_falls_back_and_is_reported() {
 /// Each instant method alone reproduces the automatic simulation of Net1,
 /// and every step names the method that solved it.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn every_instant_method_reaches_the_same_simulation() {
     use tellegen_water::InstantMethod;
     let net = network("epanet-examples/Net1.inp");

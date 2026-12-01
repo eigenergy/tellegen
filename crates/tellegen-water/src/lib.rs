@@ -61,6 +61,7 @@ mod simulation;
 // For the benchmark harness (`examples/water_bench.rs`): POUNCE option
 // overrides are an experiment, not configuration, so they stay out of the
 // documented API.
+#[cfg(feature = "pounce")]
 #[doc(hidden)]
 pub mod tuning;
 

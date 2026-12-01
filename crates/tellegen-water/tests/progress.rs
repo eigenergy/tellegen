@@ -58,6 +58,10 @@ fn iterations(log: &[Progress]) -> usize {
 /// A schedule reports its phases (the program's size, the MPCC stages) and
 /// every iteration, and the sink does not change the answer.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn a_schedule_reports_phases_and_iterations() {
     let net = network("epanet-examples/Net1.inp");
     let (sink, log) = recorder(|_| false);
@@ -109,6 +113,10 @@ fn a_schedule_reports_phases_and_iterations() {
 
 /// Stopping ends the schedule with `Stopped`, at the iteration asked.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn a_stopped_schedule_says_so() {
     let net = network("epanet-examples/Net1.inp");
     let (sink, log) = recorder(|log| iterations(log) >= 5);
@@ -157,6 +165,10 @@ fn a_stopped_simulation_keeps_its_instants() {
 /// tour (whose active PRV the content model refuses) solves every instant
 /// with NC.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn a_stop_inside_an_instant_keeps_the_finished_ones() {
     let net = network("feature_tour.inp");
     let (sink, _) = recorder(|log| {
