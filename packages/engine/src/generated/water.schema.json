@@ -1245,7 +1245,7 @@
               "type": "null"
             }
           ],
-          "description": "The coordinate system the coordinates were converted from (named by\nthe caller, or a geographic layer's): node and vertex coordinates\nare then longitude and latitude."
+          "description": "The coordinate system the coordinates were converted from (named by\nthe caller, by the file, or a geographic layer's): node and vertex\ncoordinates are then longitude and latitude."
         },
         "diagnostics": {
           "items": {
@@ -1385,11 +1385,21 @@
         },
         "name": {
           "type": "string"
+        },
+        "source": {
+          "description": "Who named it: the caller, a `[COORDINATES]` comment in the file, or\na geographic layer.",
+          "enum": [
+            "caller",
+            "file",
+            "layer"
+          ],
+          "type": "string"
         }
       },
       "required": [
         "code",
-        "name"
+        "name",
+        "source"
       ],
       "type": "object"
     },

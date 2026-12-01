@@ -155,7 +155,7 @@ describe('placement by map units and coordinate system', () => {
 				[146.805, -19.26],
 				[146.81, -19.255]
 			]),
-			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55' }
+			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55', source: 'caller' }
 		};
 		expect(waterCoordsKind(net)).toBe('geographic');
 		expect(looksProjected(net)).toBe(false);
@@ -199,7 +199,7 @@ describe('placement by map units and coordinate system', () => {
 				[146.805, -19.26],
 				[146.81, -19.255]
 			]),
-			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55' }
+			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55', source: 'caller' }
 		});
 		expect(c.coordsKind).toBe('geographic');
 		expect(c.view?.nodes[0]).toMatchObject({ lon: 146.8, lat: -19.26 });
