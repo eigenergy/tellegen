@@ -1,0 +1,13 @@
+<script lang="ts">
+	import SeoHead from '#lib/components/SeoHead.svelte';
+	import WaterDemo from '#lib/water/WaterDemo.svelte';
+</script>
+
+<SeoHead
+	path="/water-visible/slides/"
+	title="The water and energy footprint of a data center"
+	description="Five slides on the live UAE grid: what cooling a data center asks of power and water."
+	socialDescription="Five slides on the live UAE grid: what cooling a data center asks of power and water."
+/>
+
+<WaterDemo story />

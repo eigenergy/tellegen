@@ -10,6 +10,7 @@
 	import Analytics from '#lib/analytics/Analytics.svelte';
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
 	import { PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/public';
+	import { page } from '$app/state';
 
 	let { children } = $props();
 	// Chrome and Edge run separate WebMCP trials, each with its own token, so the
@@ -31,7 +32,7 @@
 <Analytics />
 <TellegenProvider
 	apiBase="/api"
-	loadDefaultCases={true}
+	loadDefaultCases={!page.route.id?.startsWith('/water-visible')}
 	showFooter={true}
 	orgHref="https://github.com/eigenergy"
 	orgLabel="Eigenergy Group, University of Michigan"

@@ -483,7 +483,7 @@ besides its click callbacks:
   only substations filters the markers. While one bus kind is shown, a
   selected bus keeps its marker.
 - `extraLayers`: deck.gl layers drawn after tellegen's own, in the same
-  overlay.
+  overlay. `TellegenShell` takes the same prop and passes it to its map.
 - `attribution`: `'compact'` (default) or `'full'`. There is no off switch.
 - `onMapReady(map, overlay)`: called with the MapLibre map and the deck
   overlay once they exist. It may return a cleanup, and it fires again after
