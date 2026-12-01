@@ -45,28 +45,44 @@
 //! `|x| ≥` [`CURVATURE_FLOOR`] (per unit), an inexact Newton step only in
 //! that band.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+// Without the `pounce` feature the programs are still built, but `solve`
+// returns an error instead of solving them, so the evaluation half of
+// `WaterNlp` is unused.
+#![cfg_attr(not(feature = "pounce"), allow(dead_code))]
 
-use pounce_rs::pounce_algorithm::application::{
-    default_backend_factory_with_sink, feral_config_from_options, IpoptApplication, Ma57Config,
-};
-use pounce_rs::pounce_nlp::mpcc::ComplementarityPair;
-use pounce_rs::pounce_restoration::mpcc_driver::solve_mpcc;
-use pounce_rs::pounce_restoration::resto_alg_builder::RestoAlgorithmBuilder;
-use pounce_rs::pounce_restoration::resto_inner_solver::{
-    make_default_restoration_factory_provider, InnerBackendFactoryFactory,
-};
-use pounce_rs::{
-    AlgorithmMode, ApplicationReturnStatus, BoundsInfo, Index, IndexStyle, IpoptCq, IpoptData,
-    IterStats, NlpInfo, Number, Solution, SparsityRequest, StartingPoint, TNLP,
-};
 use powerio_water::hydraulics::{FlowDirection, HydraulicSnapshot, LinkKind, LinkLaw};
 use powerio_water::model::ValveKind;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "pounce")]
+use {
+    pounce_rs::pounce_algorithm::application::{
+        default_backend_factory_with_sink, feral_config_from_options, IpoptApplication, Ma57Config,
+    },
+    pounce_rs::pounce_nlp::mpcc::ComplementarityPair,
+    pounce_rs::pounce_restoration::mpcc_driver::solve_mpcc,
+    pounce_rs::pounce_restoration::resto_alg_builder::RestoAlgorithmBuilder,
+    pounce_rs::pounce_restoration::resto_inner_solver::{
+        make_default_restoration_factory_provider, InnerBackendFactoryFactory,
+    },
+    pounce_rs::{
+        AlgorithmMode, ApplicationReturnStatus, BoundsInfo, Index, IndexStyle, IpoptCq, IpoptData,
+        IterStats, NlpInfo, Number, Solution, SparsityRequest, StartingPoint, TNLP,
+    },
+    std::cell::RefCell,
+    std::rc::Rc,
+};
 
 use crate::content::{check_solvable, WaterFlowError};
 use crate::progress::{emit, Flow, Progress, ProgressSink};
+
+/// POUNCE's complementarity pair (`pounce_nlp::mpcc::ComplementarityPair`),
+/// for building the programs without POUNCE.
+#[cfg(not(feature = "pounce"))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ComplementarityPair {
+    pub row: usize,
+    pub var: usize,
+}
 
 mod power;
 mod schedule;
@@ -399,11 +415,13 @@ fn add_hessian(values: &mut [f64], t: Term, slots: Slots, x: &[f64], weight: f64
     }
 }
 
+#[cfg(feature = "pounce")]
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)] // sizes fit Index
 fn index(i: usize) -> Index {
     i as Index
 }
 
+#[cfg(feature = "pounce")]
 impl TNLP for WaterNlp {
     fn get_nlp_info(&mut self) -> Option<NlpInfo> {
         Some(NlpInfo {
@@ -1052,6 +1070,7 @@ fn control_valve(
     Ok(q)
 }
 
+#[cfg(feature = "pounce")]
 fn application(
     options: WaterNlpOptions,
     strategy: &str,
@@ -1137,6 +1156,7 @@ pub(crate) struct Solved {
 
 /// Solve a built program: a plain NLP without pairs, else POUNCE's MPCC
 /// driver.
+#[cfg(feature = "pounce")]
 pub(crate) fn solve(
     mut nlp: WaterNlp,
     pairs: Vec<ComplementarityPair>,
@@ -1189,7 +1209,22 @@ pub(crate) fn solve(
     }
 }
 
+/// Without POUNCE (the `pounce` feature) nothing solves NC or NCD.
+#[cfg(not(feature = "pounce"))]
+pub(crate) fn solve(
+    _nlp: WaterNlp,
+    _pairs: Vec<ComplementarityPair>,
+    formulation: NlpFormulation,
+    _options: WaterNlpOptions,
+    _progress: Option<&ProgressSink>,
+) -> Result<Solved, WaterFlowError> {
+    Err(WaterFlowError::Solver(format!(
+        "{formulation:?} needs POUNCE: build tellegen-water with its `pounce` feature"
+    )))
+}
+
 /// One solve of a built program under complementarity `strategy`.
+#[cfg(feature = "pounce")]
 fn attempt(
     nlp: WaterNlp,
     pairs: Vec<ComplementarityPair>,

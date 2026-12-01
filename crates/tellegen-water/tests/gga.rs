@@ -110,6 +110,10 @@ fn matches_the_content_model_with_check_valves_pumps_and_emitters() {
 
 /// Active control valves, which the content model refuses: against NC.
 #[test]
+#[cfg_attr(
+    not(feature = "pounce"),
+    ignore = "NC and NCD need the `pounce` feature"
+)]
 fn matches_nc_with_active_control_valves() {
     let text = fixture("feature_tour.inp");
     for time in [0, 7_200, 14_400] {
