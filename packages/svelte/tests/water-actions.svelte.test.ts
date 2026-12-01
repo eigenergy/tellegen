@@ -112,6 +112,8 @@ describe('water runs', () => {
 		await water.simulate(c);
 		expect(engine.boundSignal?.aborted).toBe(true);
 		await scheduling;
+		// Stopped is not failed: the schedule keeps no bound.
+		expect(c.schedule?.schedule?.bound).toBeNull();
 	});
 
 	it('frees the bound of a schedule that fails', async () => {
@@ -170,5 +172,74 @@ describe('water runs', () => {
 		await running;
 		expect(c.simulation?.status).toBe('stopped');
 		expect(c.simulation?.steps.map((s) => s.time)).toEqual([0, 600, 1200]);
+	});
+});
+
+describe('bundled examples', () => {
+	const example = {
+		id: 'town',
+		label: 'Town',
+		region: 'Water, Somewhere',
+		url: '/examples/water/town.inp.gz',
+		fileName: 'town.inp'
+	};
+	const text = '[TITLE]\nTown\n[END]\n';
+	const gzip = async (s: string) =>
+		new Uint8Array(
+			await new Response(
+				new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))
+			).arrayBuffer()
+		);
+
+	function withHost(waterCases: WaterCase[] = []) {
+		const failed = vi.fn();
+		const water = new WaterActions({ app: { waterCases } } as never, {
+			disposed: false,
+			wasmUrl: 'water.wasm',
+			hydrateFallback: async () => {},
+			logImport: () => {},
+			openFailed: failed,
+			leaveMulti: () => {}
+		});
+		const opened: { name: string; text: string }[] = [];
+		water.ingest = vi.fn(async (file: File) => {
+			opened.push({ name: file.name, text: await file.text() });
+			return true;
+		});
+		water.activate = vi.fn();
+		return { water, opened, failed };
+	}
+
+	it('opens a gzipped or plain file under its file name', async () => {
+		for (const body of [await gzip(text), new TextEncoder().encode(text)]) {
+			vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+			const { water, opened } = withHost();
+			expect(await water.openExample(example)).toBe(true);
+			expect(opened).toEqual([{ name: 'town.inp', text }]);
+			expect(water.loadingExample).toBeNull();
+		}
+		vi.unstubAllGlobals();
+	});
+
+	it('shows the case when the example is open already', async () => {
+		const fetch = vi.fn();
+		vi.stubGlobal('fetch', fetch);
+		const c = new WaterCase({ id: 'w', label: 'Town', fileName: 'town.inp', text, network });
+		const { water, opened } = withHost([c]);
+		expect(await water.openExample(example)).toBe(true);
+		expect(water.activate).toHaveBeenCalledWith(c);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(opened).toEqual([]);
+		vi.unstubAllGlobals();
+	});
+
+	it('reports a file that does not load', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
+		const { water, failed, opened } = withHost();
+		expect(await water.openExample(example)).toBe(false);
+		expect(failed).toHaveBeenCalledWith('town.inp', expect.any(Error));
+		expect(opened).toEqual([]);
+		expect(water.loadingExample).toBeNull();
+		vi.unstubAllGlobals();
 	});
 });

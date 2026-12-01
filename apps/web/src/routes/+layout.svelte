@@ -17,6 +17,17 @@
 	// Chrome and Edge run separate WebMCP trials, each with its own token, so the
 	// setting may hold several, separated by commas or whitespace (tokens are base64).
 	// Svelte's meta typings predate origin trials, so the attributes go through a spread.
+	// Bundled water networks for the case menu (with the water engine and
+	// Experimental features on). `/?example=townsville` opens one.
+	const waterExamples = [
+		{
+			id: 'townsville',
+			label: 'Townsville',
+			region: 'Water, Queensland',
+			url: '/examples/water/townsville.inp.gz',
+			fileName: 'townsville.inp'
+		}
+	];
 	const originTrials: Record<string, string>[] = (PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN ?? '')
 		.split(/[\s,]+/)
 		.filter(Boolean)
@@ -46,6 +57,7 @@
 	dynamicsExample={true}
 	acOpfWasmUrl={PUBLIC_TELLEGEN_ACOPF_WASM_URL}
 	waterWasmUrl={PUBLIC_TELLEGEN_WATER_WASM_URL}
+	{waterExamples}
 	cartoApiKey={PUBLIC_CARTO_BASEMAP_KEY}
 >
 	{@render children()}

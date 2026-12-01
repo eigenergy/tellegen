@@ -43,7 +43,7 @@ import {
 } from './controller/case-settings.js';
 import { DistributionResultsActions } from './controller/distribution-results.js';
 import { DistributionSolveActions, releaseMcInput } from './controller/distribution-solve.js';
-import { WaterActions } from './controller/water-actions.svelte.js';
+import { WaterActions, type WaterExample } from './controller/water-actions.svelte.js';
 import { limitWords } from './diagram/verdict.js';
 import {
 	displayMetaFor,
@@ -138,6 +138,9 @@ export interface ControllerOptions {
 	/** The experimental water engine asset (`npm run wasm:water`); like the
 	 * AC OPF asset it is never inferred or bundled. */
 	waterWasmUrl?: string;
+	/** Water networks the host bundles, offered in the case menu while water
+	 * is on. */
+	waterExamples?: readonly WaterExample[];
 	mcTransport?: Pick<EngineTransport, 'solveMcModule' | 'applyMcGeo'> &
 		Partial<
 			Pick<
@@ -255,6 +258,8 @@ export class Controller {
 	/** The optional EPL-bearing WASI asset is never inferred or bundled. */
 	private readonly acOpfWasmUrl: string | null;
 	private readonly waterWasmUrl: string | null;
+	/** Water networks the host bundles (see `ControllerOptions`). */
+	readonly waterExamples: readonly WaterExample[];
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
 	private readonly acOpfProbeAbort = new AbortController();
@@ -393,6 +398,7 @@ export class Controller {
 		this.mcTransport = options.mcTransport ?? browserWasmTransport;
 		this.acOpfWasmUrl = options.acOpfWasmUrl ?? null;
 		this.waterWasmUrl = options.waterWasmUrl ?? null;
+		this.waterExamples = options.waterExamples ?? [];
 		app.waterConfigured = this.waterWasmUrl !== null;
 	}
 

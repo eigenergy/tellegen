@@ -25,6 +25,7 @@
 		apiBase,
 		acOpfWasmUrl,
 		waterWasmUrl,
+		waterExamples,
 		loadDefaultCases,
 		docsHref,
 		orgHref,
@@ -63,6 +64,7 @@
 				apiBase,
 				acOpfWasmUrl,
 				waterWasmUrl,
+				waterExamples,
 				loadDefaultCases,
 				docsHref,
 				orgHref,
@@ -106,6 +108,7 @@
 		apiBase: config.apiBase,
 		acOpfWasmUrl: config.acOpfWasmUrl ?? undefined,
 		waterWasmUrl: config.waterWasmUrl ?? undefined,
+		waterExamples: config.waterExamples,
 		loadDefaultCases: config.loadDefaultCases
 	});
 	// A host that opens its own cases never calls load(), so the shell must not

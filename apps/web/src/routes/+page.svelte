@@ -3,6 +3,7 @@
 	import UsageObserver from '#lib/analytics/UsageObserver.svelte';
 	import SeoHead from '#lib/components/SeoHead.svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
+	import WaterExampleLink from '#lib/components/WaterExampleLink.svelte';
 </script>
 
 <SeoHead
@@ -15,3 +16,4 @@
 <UsageObserver />
 <TellegenShell />
 <StudyWorkspace />
+<WaterExampleLink />
