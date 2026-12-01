@@ -93,3 +93,27 @@ source, dependency, schema and actual WASM hashes. Keep it with the operator
 inputs. The hosted bundle retains its existing six-file source lock, license,
 attribution, options and immutable checksums. Run
 `python3 scripts/datasets/test_prepare_texas7k.py` for the source rejection tests.
+
+# UAE grid for /water-visible
+
+`uae.mjs` builds `apps/web/static/examples/uae/` (`module.json.gz`, `day.json`,
+`plants.json`, `provenance.json`) from MapToGrid's OpenStreetMap export of the UAE.
+Every figure it uses is in `uae-source.json` with the URL it came from, or is marked
+there as an assumption.
+
+```sh
+node scripts/datasets/uae.mjs --check --wasm packages/engine/dist/wasm-pkg
+```
+
+By default the export is read from the git commit recorded in `uae-source.json` and
+checked against its sha256, so a full clone is needed. `--regenerate /path/to/maptogrid`
+instead runs MapToGrid's generator, at the recorded revision with its dependencies
+installed, on the recorded 9 November 2026 Overpass snapshot. `--export file` uses any
+other export.
+
+The script replaces the export's generators with one per station from published capacity
+lists (EWEC, DEWA, EGA; Sharjah's stations from OpenStreetMap tags), sets 50 Hz, scales
+demand to a representative August day and doubles the ratings of equipment MapToGrid
+added rather than mapped. `--check` solves all 24 hours and prints capacity against
+published totals, dispatch by fuel, the price range across buses and the branches at
+their limit. Output is byte for byte the same on every run.

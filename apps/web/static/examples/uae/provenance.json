@@ -1,0 +1,328 @@
+{
+	"script": "scripts/datasets/uae.mjs",
+	"script_sha256": "955fa55c3b0927709c1c5042bd017e18415440c1b2074b29188b0049f3e367c8",
+	"source_sha256": "20dcc80c1437c15bbfe37ed5fe01b6bafe1ec04e7b109b97e17c6935aa0135f7",
+	"input": {
+		"git": "a29fc9e3:apps/web/static/examples/uae/module.json.gz",
+		"sha256": "db7661efa3683c0698706d512ae5cce2d343290db59277a17ac057f68ac56441",
+		"note": "The MapToGrid export as committed in a29fc9e3 (gzip sha256 7fa164fb3e811d4e1e76bd95a7be4263b93116c27e9e68669032595ce585b951). --regenerate reproduces it from the snapshot below; the result is equal value for value."
+	},
+	"maptogrid": {
+		"repository": "https://github.com/eigenergy/maptogrid",
+		"revision": "9c997948c875ee7175edd82e2256fbb232bae8f1",
+		"engine": "@tellegen/engine 0.11.0",
+		"params": { "source": "osm", "fidelity": "high", "density": "high" },
+		"request": {
+			"validation": { "run_ac_pf": true, "run_dc_opf": true },
+			"calibration": { "enabled": true },
+			"limits": { "max_bus_count": 10000 },
+			"osm": { "reinforce": true, "voltage_floor_kv": 220 }
+		},
+		"request_sha256": "1df47fc81ac212245924a558d546e6bc8a4be5e3c4e7c53ab6fd9c357bd44ab1"
+	},
+	"openstreetmap": {
+		"git": "b1c118eb:apps/web/static/examples/water-visible/osm.json.gz",
+		"sha256": "55de930f717ff43a4aaea4d13a3b0107bf8354ac601c8b8c291cb88f22dfc41d",
+		"timestamp_osm_base": "2026-11-09T01:00:03Z",
+		"endpoint": "https://maptogrid.com/overpass/api/interpreter",
+		"licence": "ODbL-1.0",
+		"attribution": "© OpenStreetMap contributors"
+	},
+	"output_sha256": "a293b32b6e35600d3e0e6c6a4ad04ef92c2b2b23198dc0db686fe70b86199d3f",
+	"before": {
+		"generators": 53,
+		"capacity_mw": { "solar": 15935, "thermal": 65547.8, "other": 41.2, "nuclear": 5600 },
+		"demand_mw": 26393.1,
+		"base_frequency": 60
+	},
+	"after": {
+		"generators": 43,
+		"capacity_mw": { "nuclear": 5560, "thermal": 40667, "solar": 6498, "wind": 110 },
+		"demand_mw": 24979,
+		"base_frequency": 50
+	},
+	"connection": "A station connects at the highest-voltage bus within 3 km of its OpenStreetMap outline centre, the nearest on a tie; with no bus that close, at the nearest bus. The model holds the 220 and 400 kV network only. Sharjah's plants connect through a 132 kV network that is not in the model; they connect at the nearest bus, up to 13 km away, and the distance is recorded.",
+	"rescaled_branches": 119,
+	"stations": [
+		{ "id": "barakah", "bus": 137, "kv": 400, "km": 0.37, "mw": 5560, "technology": "nuclear" },
+		{
+			"id": "shuweihat-s1",
+			"bus": 56,
+			"kv": 400,
+			"km": 0.68,
+			"mw": 1615,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "shuweihat-s2",
+			"bus": 56,
+			"kv": 400,
+			"km": 0.65,
+			"mw": 1627,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "shuweihat-s3",
+			"bus": 103,
+			"kv": 400,
+			"km": 0.71,
+			"mw": 1647,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "mirfa-cc",
+			"bus": 59,
+			"kv": 400,
+			"km": 0.51,
+			"mw": 1318,
+			"technology": "gas combined cycle"
+		},
+		{ "id": "mirfa-gt", "bus": 59, "kv": 400, "km": 0.51, "mw": 384, "technology": "gas turbine" },
+		{
+			"id": "umm-al-nar",
+			"bus": 32,
+			"kv": 400,
+			"km": 0.5,
+			"mw": 1670,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "taweelah-a1",
+			"bus": 28,
+			"kv": 400,
+			"km": 0.88,
+			"mw": 1671,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "taweelah-b-initial",
+			"bus": 29,
+			"kv": 400,
+			"km": 0.67,
+			"mw": 825,
+			"technology": "gas steam"
+		},
+		{
+			"id": "taweelah-b-extension",
+			"bus": 29,
+			"kv": 400,
+			"km": 0.61,
+			"mw": 358,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "taweelah-new-b",
+			"bus": 29,
+			"kv": 400,
+			"km": 0.77,
+			"mw": 1037,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "fujairah-f1",
+			"bus": 221,
+			"kv": 400,
+			"km": 0.48,
+			"mw": 893,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "fujairah-f2",
+			"bus": 111,
+			"kv": 400,
+			"km": 0.33,
+			"mw": 2114,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "fujairah-f3",
+			"bus": 221,
+			"kv": 400,
+			"km": 0.21,
+			"mw": 818,
+			"technology": "gas combined cycle"
+		},
+		{ "id": "shams-1", "bus": 53, "kv": 400, "km": 1.84, "mw": 109, "technology": "solar thermal" },
+		{
+			"id": "noor-abu-dhabi",
+			"bus": 212,
+			"kv": 220,
+			"km": 1.02,
+			"mw": 935,
+			"technology": "solar PV"
+		},
+		{
+			"id": "al-dhafra-pv",
+			"bus": 216,
+			"kv": 400,
+			"km": 3.56,
+			"mw": 1584,
+			"technology": "solar PV"
+		},
+		{ "id": "masdar-pv", "bus": 98, "kv": 400, "km": 7.52, "mw": 10, "technology": "solar PV" },
+		{ "id": "masdar-wind", "bus": 56, "kv": 400, "km": 21.17, "mw": 110, "technology": "wind" },
+		{
+			"id": "jebel-ali",
+			"bus": 14,
+			"kv": 400,
+			"km": 0.31,
+			"mw": 9523,
+			"technology": "gas, units not published"
+		},
+		{
+			"id": "al-aweer",
+			"bus": 230,
+			"kv": 400,
+			"km": 0.14,
+			"mw": 1996,
+			"technology": "gas, units not published"
+		},
+		{ "id": "hassyan", "bus": 150, "kv": 400, "km": 1.85, "mw": 2400, "technology": "gas steam" },
+		{ "id": "mbr-1", "bus": 134, "kv": 400, "km": 1.44, "mw": 13, "technology": "solar PV" },
+		{ "id": "mbr-2", "bus": 134, "kv": 400, "km": 2.55, "mw": 200, "technology": "solar PV" },
+		{ "id": "mbr-3a", "bus": 134, "kv": 400, "km": 3.17, "mw": 200, "technology": "solar PV" },
+		{ "id": "mbr-3b", "bus": 217, "kv": 400, "km": 2.67, "mw": 300, "technology": "solar PV" },
+		{ "id": "mbr-3c", "bus": 217, "kv": 400, "km": 4.16, "mw": 300, "technology": "solar PV" },
+		{
+			"id": "mbr-4-trough-1",
+			"bus": 225,
+			"kv": 400,
+			"km": 1.37,
+			"mw": 200,
+			"technology": "solar thermal"
+		},
+		{
+			"id": "mbr-4-trough-2",
+			"bus": 225,
+			"kv": 400,
+			"km": 1.16,
+			"mw": 200,
+			"technology": "solar thermal"
+		},
+		{
+			"id": "mbr-4-trough-3",
+			"bus": 218,
+			"kv": 400,
+			"km": 2.38,
+			"mw": 200,
+			"technology": "solar thermal"
+		},
+		{
+			"id": "mbr-4-tower",
+			"bus": 6,
+			"kv": 400,
+			"km": 1.84,
+			"mw": 100,
+			"technology": "solar thermal"
+		},
+		{ "id": "mbr-4-pv", "bus": 7, "kv": 400, "km": 2.07, "mw": 250, "technology": "solar PV" },
+		{ "id": "mbr-5a", "bus": 225, "kv": 400, "km": 7.36, "mw": 300, "technology": "solar PV" },
+		{ "id": "mbr-5b", "bus": 225, "kv": 400, "km": 6.64, "mw": 300, "technology": "solar PV" },
+		{ "id": "mbr-5c", "bus": 225, "kv": 400, "km": 5.97, "mw": 300, "technology": "solar PV" },
+		{ "id": "mbr-6", "bus": 225, "kv": 400, "km": 4.72, "mw": 997, "technology": "solar PV" },
+		{
+			"id": "ega-jebel-ali",
+			"bus": 138,
+			"kv": 400,
+			"km": 0.23,
+			"mw": 2961,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "ega-al-taweelah",
+			"bus": 29,
+			"kv": 400,
+			"km": 4.33,
+			"mw": 3513,
+			"technology": "gas combined cycle"
+		},
+		{
+			"id": "wasit",
+			"bus": 18,
+			"kv": 400,
+			"km": 0.45,
+			"mw": 1205,
+			"technology": "gas, units not published"
+		},
+		{
+			"id": "hamriyah",
+			"bus": 18,
+			"kv": 400,
+			"km": 9.95,
+			"mw": 1800,
+			"technology": "gas, units not published"
+		},
+		{
+			"id": "layyah",
+			"bus": 228,
+			"kv": 400,
+			"km": 5.52,
+			"mw": 1026,
+			"technology": "gas, units not published"
+		},
+		{
+			"id": "kalba",
+			"bus": 102,
+			"kv": 400,
+			"km": 12.61,
+			"mw": 116,
+			"technology": "gas, units not published"
+		},
+		{
+			"id": "khor-fakkan",
+			"bus": 221,
+			"kv": 400,
+			"km": 6.88,
+			"mw": 150,
+			"technology": "gas, units not published"
+		}
+	],
+	"left_out": [
+		"Taweelah A2: No longer listed by EWEC: its 2022 to 2025 capacity entries are blank.",
+		"Madinat Zayed and Al Ain: No longer listed by EWEC: their entries are blank from 2021.",
+		"Warsan waste to energy, 200 MW: Listed by DEWA but not mapped in the OpenStreetMap snapshot, so it has no location.",
+		"Etihad Water and Electricity and smaller Sharjah plants: Ajman, Al Zawra, Al Nakheel: No capacity is published or tagged in OpenStreetMap for them.",
+		"ADNOC and industrial plants: Habshan, Asab, Ruwais, Zirku, Shaybah: Serve oil and gas sites; not in the EWEC or DEWA capacity lists.",
+		"District cooling plants (JLT, DIFC, Centralized Plant) and other untagged power=plant areas: Not power stations; the export gave several of them 1,205 MW each.",
+		"Al Zawra water plant (Ajman): Etihad Water and Electricity publishes no capacity for it in any source found, and it is 8.4 km from the nearest 220 or 400 kV bus, so the demo used to drop it without saying so. It is now left out of plants.json on purpose."
+	],
+	"assumptions": [
+		"Assumption. Their ratings are MapToGrid's estimates, sized for the export's generators, which included a retired Al Ain plant and 1,205 MW placeholders. With the published fleet, 120 to 243 MW of demand in Al Ain cannot be served behind a 143 MVA added transformer and a 471 MW added link. Doubling the ratings of added equipment is the smallest uniform rule tried that serves every hour; 1.0 and 500 MVA transformers alone did not.",
+		"SEWA's own peak demand was not found in any source that could be fetched. Demand in Sharjah is in the model only through its population share of the EWEC and DEWA total.",
+		"Every solar station, PV or solar thermal, follows this curve. Published capacities are taken as kW of PV. Trackers would give a flatter curve; the phase 4 trough and tower plants have storage and in fact run after sunset, which the model does not include.",
+		"No public price of gas to UAE power plants was found. 5 $/MMBtu is an assumption; costs scale with it, but the order of dispatch does not.",
+		"Assumption: Jebel Ali and Al Aweer mix steam, gas turbine and combined cycle units whose split is not published; they take the midpoint of the combined cycle and steam heat rates.",
+		"Assumption: 10 $/MWh for fuel and variable cost; it only places Barakah first in the order of dispatch.",
+		"litres_per_kwh = 1.8: No fetched source gives cooling water per kWh of computing for evaporative cooling in a hot climate. Kept as an editable assumption.",
+		"power_ratio_evaporative = 1.25: Kept as an editable assumption; no fetched source.",
+		"power_ratio_air = 1.4: Kept as an editable assumption; no fetched source."
+	],
+	"details": "scripts/datasets/uae-source.json (its sha256 is source_sha256) holds every figure with its URL and the quoted text.",
+	"sources": [
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=21",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=32",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=77",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=84",
+		"https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=88",
+		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
+		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=29",
+		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8",
+		"https://github.com/eigenergy/maptogrid",
+		"https://maptogrid.com/overpass/api/interpreter",
+		"https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
+		"https://mediaoffice.ae/en/news/2026/february/10-02/dubai-electricity-and-water-authority-pjsc-announces-record-annual-revenue",
+		"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.14&lon=54.52&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
+		"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.75&lon=55.38&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
+		"https://sewa.gov.ae/blog/sharjah-ruler-inaugurates-the-new-expansion-of-al-layyah-power-and-water-desalination-plant",
+		"https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination",
+		"https://www.eia.gov/electricity/annual/html/epa_08_02.html",
+		"https://www.mediaoffice.ae/en/news/2026/january/12-01/dewa-makes-significant-progress-in-clean-energy-transition",
+		"https://www.openstreetmap.org/way/101476355",
+		"https://www.openstreetmap.org/way/155312475",
+		"https://www.openstreetmap.org/way/47621573",
+		"https://www.openstreetmap.org/way/820425913",
+		"https://www.openstreetmap.org/way/895288005"
+	]
+}
