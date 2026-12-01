@@ -25,7 +25,7 @@
 
 	let plants = $state.raw<SitedPlant[]>([]);
 	let caseId = $state<string | null>(null);
-	let kwhPerM3 = $state(3.5);
+	let kwhPerM3 = $state(3.1);
 	let deck = $state.raw<typeof import('@deck.gl/layers') | null>(null);
 
 	onMount(async () => {
