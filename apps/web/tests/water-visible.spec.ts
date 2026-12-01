@@ -1,4 +1,30 @@
 import { expect, test } from './fixtures/page-errors.js';
+import type { Page } from '@playwright/test';
+
+/** Wait for the camera to settle on the selected bus, then place a data center with
+ * the shortcut and a click a little off the bus, which snaps to it. */
+async function placeNearSelectedBus(page: Page) {
+	const cue = page.locator('.selected-bus-cue');
+	let last = '';
+	await expect
+		.poll(async () => {
+			const box = await cue.boundingBox();
+			const now = box ? `${Math.round(box.x)},${Math.round(box.y)}` : '';
+			const settled = now !== '' && now === last;
+			last = now;
+			return settled;
+		})
+		.toBe(true);
+	const box = (await cue.boundingBox())!;
+	await page.keyboard.press('d');
+	await expect(
+		page.getByRole('status').filter({ hasText: 'a bus to place a data center' })
+	).toBeVisible();
+	await page.mouse.click(box.x + box.width / 2 + 12, box.y + box.height / 2 + 6);
+	await expect(
+		page.getByRole('status').filter({ hasText: 'a bus to place a data center' })
+	).toBeHidden();
+}
 
 test('a data center placed on the UAE grid is compared across cooling choices', async ({
 	page
@@ -27,7 +53,8 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 	await plant.click();
 	await expect(plant).toHaveAttribute('aria-current', 'true');
 	await expect(network).toContainText('Demand change');
-	await water.getByRole('button', { name: /^Place at bus \d+$/ }).click();
+	await placeNearSelectedBus(page);
+	await expect(water.getByRole('button', { name: 'Data center 1', exact: true })).toBeVisible();
 
 	const cooling = water.getByRole('table', { name: 'Cooling' });
 	const cells = (name: string) =>
@@ -50,6 +77,52 @@ test('a data center placed on the UAE grid is compared across cooling choices', 
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
 	await cooling.getByRole('row', { name: /^Air/ }).click();
 	await expect(cooling.getByRole('row', { name: /^Air/ })).toHaveAttribute('aria-current', 'true');
+});
+
+test('data centers are placed from the action bar, several at once, and removed', async ({
+	page
+}) => {
+	await page.goto('/water-visible/');
+	const water = page.getByRole('complementary', { name: 'Water', exact: true });
+	const bar = page.getByRole('toolbar', { name: 'Map actions' });
+	const place = bar.getByRole('button', { name: /^(Place data center|Cancel)/ });
+	await expect(place).toBeEnabled();
+	await expect(bar).toContainText('Demand');
+	await expect(
+		water
+			.getByRole('row', { name: /Umm Al Nar/ })
+			.getByRole('cell')
+			.last()
+	).toHaveText(/^\d+\.\d{3}$/);
+
+	// The button and Escape turn placement on and off.
+	await place.click();
+	await expect(place).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('Escape');
+	await expect(place).toHaveAttribute('aria-pressed', 'false');
+
+	// The command palette lists it with its key.
+	await page.keyboard.press('ControlOrMeta+k');
+	await page.getByRole('combobox', { name: 'Type a command…' }).fill('data center');
+	await expect(page.getByRole('option', { name: /Place data center/ })).toContainText('D');
+	await page.keyboard.press('Escape');
+
+	for (const name of ['Umm Al Nar', 'Taweelah B']) {
+		await water.getByRole('row', { name: new RegExp(`^${name} `) }).click();
+		await placeNearSelectedBus(page);
+	}
+	await expect(water.getByRole('button', { name: 'Data center 1', exact: true })).toBeVisible();
+	await expect(water.getByRole('button', { name: 'Data center 2', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+
+	// The selected one is removed from the bar, the other from the panel.
+	await bar.getByRole('button', { name: 'Remove data center 2' }).click();
+	await expect(water.getByRole('button', { name: 'Data center 2', exact: true })).toHaveCount(0);
+	await water.getByRole('button', { name: 'Remove data center 1' }).click();
+	await expect(water.getByText('None')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toHaveCount(0);
 });
 
 test('the slides drive the live grid', async ({ page }) => {

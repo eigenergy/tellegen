@@ -87,8 +87,7 @@
 		const { cooling, view } = step;
 		const bus = home;
 		untrack(() => {
-			scenario.site = cooling ? bus : null;
-			if (cooling) scenario.cooling = cooling;
+			scenario.only(cooling ? bus : null, cooling);
 			app.requestCamera({ ...VIEW[view ?? 'country'], bearing: 0, pitch: 0 });
 		});
 	});

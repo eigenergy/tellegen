@@ -19,6 +19,16 @@ export interface Assumptions {
 	kwhPerM3: number;
 }
 
+/** One data center placed on the grid. */
+export interface DataCenter {
+	/** Its number in the list, from 1. */
+	id: number;
+	bus: number;
+	/** Computing load, MW. */
+	itMw: number;
+	cooling: Cooling;
+}
+
 /** What one cooling choice asks of the two systems. */
 export interface Footprint {
 	cooling: Cooling;
@@ -56,11 +66,12 @@ export function footprint(
 	add(deltas, site, facilityMw + ownMw);
 	let plantMw = 0;
 	if (cooling === 'evaporative') {
-		const capacity = plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
-		for (const p of plants) {
-			if (capacity <= 0 || !p.capacity_m3_day) continue;
-			const mw = waterMw((waterM3Day * p.capacity_m3_day) / capacity, p.kwh_per_m3);
-			add(deltas, p.bus, mw);
+		// Only plants on the grid draw power for it.
+		const connected = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
+		const capacity = connected.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
+		for (const p of connected) {
+			const mw = waterMw((waterM3Day * p.capacity_m3_day!) / capacity, p.kwh_per_m3);
+			add(deltas, p.bus!, mw);
 			plantMw += mw;
 		}
 	}
@@ -83,4 +94,21 @@ export function breakEven(
 	const water = base.publicWaterM3Day - saving.publicWaterM3Day;
 	const cost = saving.costPerDay - base.costPerDay;
 	return water > 0 && cost > 0 ? cost / water : null;
+}
+
+/** The demand changes of several footprints added bus by bus, MW. */
+export function sumDeltas(parts: Iterable<Record<number, number>>): Record<number, number> {
+	const total: Record<number, number> = {};
+	for (const part of parts)
+		for (const [bus, mw] of Object.entries(part)) total[+bus] = (total[+bus] ?? 0) + mw;
+	return total;
+}
+
+/** The demand every data center in `centers` adds with its chosen cooling, MW by bus. */
+export function centersDeltas(
+	centers: readonly DataCenter[],
+	a: Assumptions,
+	plants: readonly SitedPlant[]
+): Record<number, number> {
+	return sumDeltas(centers.map((c) => footprint(c.cooling, c.bus, c.itMw, a, plants).deltas));
 }

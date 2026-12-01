@@ -18,9 +18,9 @@ export interface Plant {
 	source: string | null;
 }
 
-/** A plant with the grid bus it connects at. */
+/** A plant with the grid bus it connects at, or null when no bus is within reach. */
 export interface SitedPlant extends Plant {
-	bus: number;
+	bus: number | null;
 }
 
 const root = '/examples/uae/';
@@ -49,7 +49,8 @@ export async function loadPlants(): Promise<Plant[]> {
 const km = (lon: number, lat: number, b: { lon: number; lat: number }) =>
 	111.2 * Math.hypot((lon - b.lon) * Math.cos((lat * Math.PI) / 180), lat - b.lat);
 
-/** The highest-voltage bus within 2 km of each plant; the nearest one breaks a tie. */
+/** Each plant with the highest-voltage bus within 2 km, the nearest one breaking a
+ * tie; a plant with no bus that close keeps `bus: null`. */
 export function sitePlants(plants: readonly Plant[], network: Network): SitedPlant[] {
 	const sited: SitedPlant[] = [];
 	for (const plant of plants) {
@@ -60,7 +61,7 @@ export function sitePlants(plants: readonly Plant[], network: Network): SitedPla
 			const kv = bus.base_kv ?? 0;
 			if (!best || kv > best.kv || (kv === best.kv && d < best.d)) best = { id: bus.id, kv, d };
 		}
-		if (best) sited.push({ ...plant, bus: best.id });
+		sited.push({ ...plant, bus: best?.id ?? null });
 	}
 	return sited;
 }

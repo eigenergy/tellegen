@@ -56,29 +56,50 @@
 <PanelFrame id="water" title="Water" side="right" order={5} width={420} tab bind:open>
 	<div class="water">
 		<div class="settings-list">
-			<h3>Data center</h3>
-			<div class="setting">
-				<span>Site</span>
-				<span class="site">
-					<span class="value">{scenario.site === null ? 'None' : `Bus ${scenario.site}`}</span>
-					{#if active && app.selectedBus !== null && app.selectedBus !== scenario.site}
-						<button type="button" class="reset" onclick={() => (scenario.site = app.selectedBus)}>
-							Place at bus {app.selectedBus}
-						</button>
-					{:else if scenario.site !== null}
-						<button type="button" class="reset" onclick={() => (scenario.site = null)}>
+			<h3>Data centers</h3>
+			{#each scenario.centers as center (center.id)}
+				<div class="setting center" aria-current={center.id === scenario.selectedId || undefined}>
+					<button
+						type="button"
+						class="pick"
+						aria-pressed={center.id === scenario.selectedId}
+						onclick={() => (scenario.selectedId = center.id)}
+					>
+						Data center {center.id}
+					</button>
+					<span class="site">
+						<span class="value">Bus {center.bus}</span>
+						<button
+							type="button"
+							class="reset"
+							aria-label={`Remove data center ${center.id}`}
+							onclick={() => scenario.remove(center.id)}
+						>
 							Remove
 						</button>
-					{/if}
-				</span>
-			</div>
-			<div class="setting">
-				<label for="water-it">Computing load</label>
-				<span class="with-unit">
-					<input id="water-it" type="number" min="0" step="10" bind:value={scenario.itMw} />
-					MW
-				</span>
-			</div>
+					</span>
+				</div>
+			{:else}
+				<div class="setting">
+					<span>Placed</span>
+					<span class="value">None</span>
+				</div>
+			{/each}
+			{#if scenario.selected}
+				<div class="setting">
+					<label for="water-it">Computing load</label>
+					<span class="with-unit">
+						<input
+							id="water-it"
+							type="number"
+							min="0"
+							step="10"
+							bind:value={scenario.selected.itMw}
+						/>
+						MW
+					</span>
+				</div>
+			{/if}
 		</div>
 
 		<table aria-label="Cooling">
@@ -94,8 +115,10 @@
 				{#each COOLING as option (option.id)}
 					{@const outcome = scenario.outcomes.find((o) => o.cooling === option.id)}
 					<tr
-						aria-current={scenario.cooling === option.id ? 'true' : undefined}
-						onclick={() => (scenario.cooling = option.id)}
+						aria-current={scenario.selected?.cooling === option.id ? 'true' : undefined}
+						onclick={() => {
+							if (scenario.selected) scenario.selected.cooling = option.id;
+						}}
 					>
 						<th scope="row"><button type="button">{option.label}</button></th>
 						<td>{show(outcome?.publicWaterM3Day, whole)}</td>
@@ -137,9 +160,11 @@
 			</thead>
 			<tbody>
 				{#each plants as plant (plant.id)}
-					{@const price = prices.get(plant.bus)}
+					{@const price = plant.bus === null ? undefined : prices.get(plant.bus)}
 					<tr
-						aria-current={active && app.selectedBus === plant.bus ? 'true' : undefined}
+						aria-current={active && plant.bus !== null && app.selectedBus === plant.bus
+							? 'true'
+							: undefined}
 						onclick={() => onselect(plant)}
 					>
 						<th scope="row"><button type="button">{plant.name}</button></th>
@@ -215,6 +240,22 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-sm);
+	}
+	.center[aria-current='true'] {
+		padding-left: var(--space-sm);
+		box-shadow: inset 2px 0 0 var(--accent);
+	}
+	.pick {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.center[aria-current='true'] .pick {
+		font-weight: 600;
 	}
 	table {
 		width: 100%;
