@@ -15,6 +15,7 @@
 - [Generate a grid](synthetic-generation.md)
 - [UAE power and water](uae-power-water.md)
 - [Dynamic simulation and models](dynamics.md)
+- [Water networks (experimental)](water-networks.md)
 - [Agent tools in the browser](webmcp.md)
 - [Architecture](architecture.md)
 - [Validation methods and references](validation.md)

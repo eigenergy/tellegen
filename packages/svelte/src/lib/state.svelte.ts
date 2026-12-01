@@ -1,3 +1,4 @@
+import type { WaterCase } from './water.svelte.js';
 import type { DcFormula } from '@tellegen/engine';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -717,6 +718,12 @@ export class AppState {
 	placingMultiId = $state<string | null>(null);
 	/** The host's open bus placement request, if any. */
 	busPlacement = $state.raw<BusPlacement | null>(null);
+	/** Water networks (experimental, behind the experimental setting). */
+	waterCases: WaterCase[] = $state.raw<WaterCase[]>([]);
+	/** Water case the panel shows; mutually exclusive with the other active ids. */
+	activeWaterId = $state<string | null>(null);
+	/** Water case awaiting placement on the map. */
+	placingWaterId = $state<string | null>(null);
 	dragOver = $state(false);
 	parsingFile = $state(false);
 
@@ -773,9 +780,21 @@ export class AppState {
 		return this.multiCases.find((c) => c.id === this.activeMultiId) ?? null;
 	}
 
-	/** Whether any case is awaiting a click-to-place on the map (local or multi). */
+	/** The active water case; none while Experimental is off, so turning it
+	 * off hides open water cases (they stay open for when it comes back). */
+	get activeWater(): WaterCase | null {
+		if (!this.waterEnabled) return null;
+		return this.waterCases.find((c) => c.id === this.activeWaterId) ?? null;
+	}
+
+	/** Water networks share the experimental setting with dynamics. */
+	get waterEnabled(): boolean {
+		return this.preferences.experimental;
+	}
+
+	/** Whether any case is awaiting a click-to-place on the map. */
 	get placingId(): string | null {
-		return this.placingLocalId ?? this.placingMultiId;
+		return this.placingLocalId ?? this.placingMultiId ?? this.placingWaterId;
 	}
 
 	addLocal(c: LocalCase) {
@@ -790,9 +809,35 @@ export class AppState {
 		this.multiCases = [...this.multiCases, c];
 		this.activeCaseId = null;
 		this.activeLocalId = null;
+		this.activeWaterId = null;
 		this.activeMultiId = c.id;
 		this.placingLocalId = null;
+		this.placingWaterId = null;
 		this.placingMultiId = c.placed ? null : c.id;
+	}
+
+	/** Add a water case and make it active. A planar or synthetic case enters
+	 * placement. */
+	addWater(c: WaterCase) {
+		this.waterCases = [...this.waterCases, c];
+		this.activeCaseId = null;
+		this.activeLocalId = null;
+		this.activeMultiId = null;
+		this.activeWaterId = c.id;
+		this.placingLocalId = null;
+		this.placingMultiId = null;
+		this.placingWaterId = c.placed ? null : c.id;
+	}
+
+	removeWater(id: string): FallbackTarget {
+		const wasActive = this.activeWaterId === id;
+		this.waterCases = this.waterCases.filter((c) => c.id !== id);
+		if (this.placingWaterId === id) this.placingWaterId = null;
+		if (!wasActive) return { kind: 'none' };
+		this.activeWaterId = null;
+		if (this.activeCaseId !== null || this.activeLocalId !== null || this.activeMultiId !== null)
+			return { kind: 'none' };
+		return this.activateFallback();
 	}
 
 	removeMulti(id: string): FallbackTarget {
@@ -864,7 +909,18 @@ export class AppState {
 		const nextMulti = this.multiCases[0] ?? null;
 		this.activeMultiId = nextMulti?.id ?? null;
 		this.placingMultiId = nextMulti && !nextMulti.placed ? nextMulti.id : null;
-		if (nextMulti?.placed) this.requestFrame(nextMulti.id);
+		if (nextMulti) {
+			this.activeWaterId = null;
+			this.placingWaterId = null;
+			if (nextMulti.placed) this.requestFrame(nextMulti.id);
+			else this.requestFrame('all');
+			return { kind: 'none' };
+		}
+		// A water case is likewise viewing only.
+		const nextWater = this.waterCases[0] ?? null;
+		this.activeWaterId = nextWater?.id ?? null;
+		this.placingWaterId = nextWater && !nextWater.placed ? nextWater.id : null;
+		if (nextWater?.placed) this.requestFrame(nextWater.id);
 		else this.requestFrame('all');
 		return { kind: 'none' };
 	}

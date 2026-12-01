@@ -291,6 +291,7 @@ export class DistributionSolveActions {
 			this.deps.hostedLoadAbort?.abort();
 			this.host.app.studyView = null;
 			this.host.app.activeCaseId = this.host.app.activeLocalId = null;
+			this.host.app.activeWaterId = this.host.app.placingWaterId = null;
 			this.host.app.activeMultiId = existing.id;
 			return existing;
 		}

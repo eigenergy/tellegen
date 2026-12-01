@@ -269,28 +269,34 @@ function hasPlanarCoords(graph: DistGraph): boolean {
  * dropped; the map falls back to the layout when too few carry one. */
 function projectPlanar(graph: DistGraph, center: PlacementCenter): Map<string, [number, number]> {
 	const placed = graph.buses.filter((b) => b.xy);
-	const xs = placed.map((b) => b.xy![0]);
-	const ys = placed.map((b) => b.xy![1]);
-	const { min: minX, max: maxX } = extent(xs);
-	const { min: minY, max: maxY } = extent(ys);
-	// One uniform scale for both axes, so the drawing keeps its aspect ratio
-	// instead of being stretched to fill a square.
+	const fit = planarFit(
+		placed.map((b) => b.xy!),
+		center
+	);
+	const coords = new Map<string, [number, number]>();
+	for (const bus of placed) coords.set(bus.id, fit(bus.xy![0], bus.xy![1]));
+	return coords;
+}
+
+/** The transform that fits planar `points` into a longitude/latitude box at
+ * `center`, with one scale for both axes so the drawing keeps its aspect
+ * ratio. The box grows with the point count like the synthetic layout's, so
+ * fitted and laid-out networks read at the same scale; larger planar y reads
+ * as further north. Shared by every network kind with planar coordinates. */
+export function planarFit(
+	points: readonly (readonly [number, number])[],
+	center: PlacementCenter
+): (x: number, y: number) => [number, number] {
+	const { min: minX, max: maxX } = extent(points.map((p) => p[0]));
+	const { min: minY, max: maxY } = extent(points.map((p) => p[1]));
 	const s = 0.92 / Math.max(maxX - minX || 1, maxY - minY || 1);
 	const cx = (minX + maxX) / 2;
 	const cy = (minY + maxY) / 2;
-	const span = Math.min(4.5, Math.max(0.32, Math.sqrt(Math.max(placed.length, 1)) * 0.08));
+	const span = Math.min(4.5, Math.max(0.32, Math.sqrt(Math.max(points.length, 1)) * 0.08));
 	const lonScale = Math.max(Math.cos((center.lat * Math.PI) / 180), 0.25);
 	const latSpan = span;
 	const lonSpan = span / lonScale;
-	const coords = new Map<string, [number, number]>();
-	for (const bus of placed) {
-		// Center on [0.5, 0.5], then into the box at center. Larger planar y
-		// reads as further north.
-		const nx = 0.5 + (bus.xy![0] - cx) * s;
-		const ny = 0.5 + (bus.xy![1] - cy) * s;
-		coords.set(bus.id, [center.lon + (nx - 0.5) * lonSpan, center.lat + (ny - 0.5) * latSpan]);
-	}
-	return coords;
+	return (x, y) => [center.lon + (x - cx) * s * lonSpan, center.lat + (y - cy) * s * latSpan];
 }
 
 /** Build a numeric-id `Topology` from the graph so the shared synthetic force
