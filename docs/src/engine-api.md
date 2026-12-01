@@ -152,8 +152,8 @@ Rust schema (`src/generated/rms-types.ts`, checked by `npm run types:check`).
 ## Water Networks (experimental)
 
 The water engine is a separate WASI asset, configured by URL like the AC OPF
-worker and never bundled (see [Water networks](water-networks.md)). Every call
-takes that URL; calls share one kept worker and a busy worker gets a sibling.
+worker and never bundled. Every call takes that URL; calls share one kept
+worker and a busy worker gets a sibling.
 `opts` is `{ onProgress, signal }`: aborting terminates the call's worker.
 
 - `probeWaterWorker(url)`: whether the asset loads; a success keeps the
