@@ -29,6 +29,8 @@ install -m 0644 \
 
 install -m 0644 "$repo_root/licenses/POUNCE-EPL-2.0.txt" "$asset_dir/POUNCE-EPL-2.0.txt"
 install -m 0644 "$repo_root/licenses/POUNCE-WATER-NOTICE.txt" "$asset_dir/POUNCE-NOTICE.txt"
-"${PYTHON:-python3}" "$repo_root/scripts/acopf-release.py" --asset "$asset_dir/tellegen_water_wasi.wasm"
+# Development only until its distribution is approved, whatever the build.
+"${PYTHON:-python3}" "$repo_root/scripts/acopf-release.py" --development-only \
+  --asset "$asset_dir/tellegen_water_wasi.wasm"
 
 echo "built water asset: $asset_dir/tellegen_water_wasi.wasm"
