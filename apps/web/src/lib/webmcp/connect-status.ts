@@ -99,7 +99,8 @@ export const CONDITIONAL_TOOLS: readonly { name: string; reason: string }[] = [
 	// One row for the five water network tools, which come and go together.
 	{
 		name: 'inspect_water_network',
-		reason: 'The water network tools need Experimental features in Settings'
+		reason:
+			'The water network tools need Experimental features in Settings and a build with the water engine'
 	},
 	{ name: 'propose_capacity_plan', reason: 'Needs a solved DC OPF on the live case' }
 ];

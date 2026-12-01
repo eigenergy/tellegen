@@ -37,7 +37,8 @@ When the tab says **Connected** it also shows how many tools the page offers.
 Some tools appear only in some states, and the tab lists the reason when one is
 missing: `simulate_dynamics` needs Dynamics turned on in Settings,
 `propose_capacity_plan` needs a solved DC OPF on the live case, and the water
-network tools need Experimental features turned on in Settings.
+network tools need Experimental features turned on in Settings and a build
+that supplies the water engine.
 
 ### 2. Connect an agent
 

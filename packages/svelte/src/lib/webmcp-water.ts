@@ -90,13 +90,20 @@ function simulationSummary(c: WaterCase, run: WaterRun): ToolPayload {
 	const index = new Map(run.nodes.map((id, i) => [id, i]));
 	const tanks = c.network.tanks.slice(0, 5).map((t) => {
 		const i = index.get(t.id);
-		const node = c.network.nodes.find((n) => n.id === t.id);
-		const levels =
-			i === undefined ? [] : run.steps.map((s) => s.heads[i]! - (node?.elevation ?? 0));
+		const z = c.network.nodes.find((n) => n.id === t.id)?.elevation ?? 0;
+		// A loop: spreading a long run into Math.min overflows the stack.
+		let lo = Infinity;
+		let hi = -Infinity;
+		if (i !== undefined)
+			for (const s of run.steps) {
+				const level = s.heads[i]! - z;
+				if (level < lo) lo = level;
+				if (level > hi) hi = level;
+			}
 		return {
 			tank: t.id,
-			min_level_m: levels.length ? round(Math.min(...levels), 2) : null,
-			max_level_m: levels.length ? round(Math.max(...levels), 2) : null
+			min_level_m: lo <= hi ? round(lo, 2) : null,
+			max_level_m: lo <= hi ? round(hi, 2) : null
 		};
 	});
 	let maxFlow = 0;
@@ -109,6 +116,7 @@ function simulationSummary(c: WaterCase, run: WaterRun): ToolPayload {
 		solvers: solverCounts(run),
 		lowest_pressure: lowestPressure(c, run),
 		max_flow_lps: round(maxFlow * 1000, 2),
+		tank_count: c.network.tanks.length,
 		tanks,
 		notes: run.notes.slice(0, 2).map((n) => clip(n, 160))
 	};
@@ -159,6 +167,7 @@ function scheduleSummary(c: WaterCase, run: WaterRun): ToolPayload {
 					? clip(r.bound.error, 160)
 					: null,
 		iterations: r.iterations,
+		pump_count: c.network.pumps.length,
 		pumps
 	};
 }
@@ -217,6 +226,7 @@ function inspect(ctrl: Controller, input: InspectWaterInput): ToolPayload {
 	if (active) return describe(ctrl, active);
 	return {
 		displayed: null,
+		open_count: ctrl.app.waterCases.length,
 		open: ctrl.app.waterCases
 			.slice(0, 10)
 			.map((w) => ({ case_id: w.id, label: clip(w.label, 60) })),
@@ -283,6 +293,8 @@ function query(ctrl: Controller, input: QueryWaterInput): ToolPayload {
 	}
 	if (ids && !rows.length)
 		throw new TellegenToolError('ELEMENT_NOT_FOUND', 'None of the named elements is in the case.');
+	const found = new Set(rows.map((r) => r.id));
+	const missing = ids ? [...ids].filter((id) => !found.has(id)) : [];
 	const total = rows.length;
 	const sortBy = input.sortBy;
 	if (sortBy && sortBy !== 'id') {
@@ -306,14 +318,22 @@ function query(ctrl: Controller, input: QueryWaterInput): ToolPayload {
 	return {
 		case_id: c.id,
 		run: run ? run.kind : null,
+		// A running run's rows are not final.
+		status: run ? run.status : null,
 		time_h: step ? hours(step.time) : null,
 		total,
-		rows: rows.slice(0, input.limit)
+		rows: rows.slice(0, input.limit),
+		// EPANET IDs have at most 31 characters; a few say enough.
+		...(missing.length
+			? { missing_count: missing.length, missing_ids: missing.slice(0, 3).map((id) => clip(id, 32)) }
+			: {})
 	};
 }
 
-/** Run `work` (an action that awaits a run of `c`), stopping it if the
- * call is cancelled. */
+/** Run `work` (an action that starts a run of `c` and awaits it): refuse
+ * while `c` is busy, then display `c`, and stop that run (only that one) if
+ * the call is cancelled. Nothing changes in the app before the busy check.
+ * Afterwards `c` must still be open, and water still on. */
 async function withStop(
 	ctrl: Controller,
 	c: WaterCase,
@@ -326,17 +346,27 @@ async function withStop(
 			'BUSY',
 			'A simulation or schedule of this case is running in the app. Wait for it to finish, then retry.'
 		);
-	const stop = () => ctrl.water.stop(c);
+	if (ctrl.app.activeWaterId !== c.id) ctrl.water.activate(c);
+	// The action registers its run before its first await.
+	const done = work();
+	const stop = ctrl.water.stopper(c);
 	signal.addEventListener('abort', stop, { once: true });
+	// Cancelled while the run started: the listener would never fire.
+	if (signal.aborted) stop();
 	try {
-		await work();
+		await done;
 	} finally {
 		signal.removeEventListener('abort', stop);
 	}
 	signal.throwIfAborted();
+	ensureAvailable(ctrl);
+	if (!ctrl.app.waterCases.includes(c))
+		throw new TellegenToolError('CASE_NOT_FOUND', 'The case was closed during the run.');
 }
 
 async function simulate(ctrl: Controller, input: SimulateWaterInput, signal: AbortSignal) {
+	// Waiting in the queue may have outlived the call.
+	signal.throwIfAborted();
 	ensureAvailable(ctrl);
 	const c = findCase(ctrl, input.caseId);
 	if (c.network.unsupported)
@@ -344,15 +374,18 @@ async function simulate(ctrl: Controller, input: SimulateWaterInput, signal: Abo
 			'CASE_UNAVAILABLE',
 			`Cannot be simulated: ${clip(c.network.unsupported)}`
 		);
-	if (ctrl.app.activeWaterId !== c.id) ctrl.water.activate(c);
-	const method = ({ auto: 'Automatic', gga: 'Gga', content: 'Content', nc: 'Nc' } as const)[
-		input.method ?? 'auto'
-	];
-	// Set inside the run, after withStop's busy check: a refused call leaves
+	const method = input.method
+		? ({ auto: 'Automatic', gga: 'Gga', content: 'Content', nc: 'Nc' } as const)[input.method]
+		: null;
+	// Set inside the run, after withStop's busy check, and restored once the
+	// run has started: a refused call, or one that names no method, leaves
 	// the panel's choice alone.
 	await withStop(ctrl, c, signal, () => {
-		c.simulationMethod = method;
-		return ctrl.water.simulate(c);
+		const chosen = c.simulationMethod;
+		if (method) c.simulationMethod = method;
+		const run = ctrl.water.simulate(c);
+		c.simulationMethod = chosen;
+		return run;
 	});
 	const run = c.simulation;
 	if (!run) throw new TellegenToolError('TOOL_FAILED', 'The simulation did not start.');
@@ -365,6 +398,7 @@ async function simulate(ctrl: Controller, input: SimulateWaterInput, signal: Abo
 }
 
 async function schedule(ctrl: Controller, input: ScheduleWaterInput, signal: AbortSignal) {
+	signal.throwIfAborted();
 	ensureAvailable(ctrl);
 	const c = findCase(ctrl, input.caseId);
 	if (c.network.unsupported)
@@ -383,7 +417,6 @@ async function schedule(ctrl: Controller, input: ScheduleWaterInput, signal: Abo
 			'ELEMENT_NOT_FOUND',
 			`${clip(unknown.pump, 64)} is not a pump of the case. Its pumps: ${clip([...pumps].join(', '), 160)}.`
 		);
-	if (ctrl.app.activeWaterId !== c.id) ctrl.water.activate(c);
 	await withStop(ctrl, c, signal, () =>
 		ctrl.water.schedule(c, {
 			speeds,

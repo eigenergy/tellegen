@@ -83,10 +83,13 @@ function host(enabled = true) {
 		},
 		preferences: { subscribe: () => () => {} }
 	};
+	// The stop of the run the adapter started, as `stopper` hands it out.
+	const stopRun = vi.fn();
 	const water = {
 		configured: true,
 		activate: vi.fn(),
 		stop: vi.fn(),
+		stopper: vi.fn(() => stopRun),
 		selectNode: vi.fn((_: string, id: string) => (c.selectedNodeId = id)),
 		selectLink: vi.fn(),
 		simulate: vi.fn(async () => c.setRun({ ...simulation })),
@@ -94,7 +97,7 @@ function host(enabled = true) {
 	};
 	const ctrl = { app, water } as unknown as Controller;
 	const adapter = createWaterWebMcpAdapter(ctrl, (op) => op());
-	return { c, app, water, adapter };
+	return { c, app, water, adapter, stopRun };
 }
 
 const signal = () => new AbortController().signal;
@@ -122,12 +125,58 @@ describe('water WebMCP adapter', () => {
 		expect(() => adapter.inspect({}, signal())).toThrow(TellegenToolError);
 	});
 
-	it('passes the chosen instant method to the run', async () => {
-		const { c, adapter } = host();
+	it('runs with the chosen method and leaves the panel\'s choice alone', async () => {
+		const { c, water, adapter } = host();
+		const seen: string[] = [];
+		water.simulate.mockImplementation(async () => {
+			seen.push(c.simulationMethod);
+			c.setRun({ ...simulation });
+		});
+		c.simulationMethod = 'Gga';
 		await adapter.simulate({ caseId: 'water-1', method: 'nc' }, signal());
-		expect(c.simulationMethod).toBe('Nc');
 		await adapter.simulate({ caseId: 'water-1' }, signal());
-		expect(c.simulationMethod).toBe('Automatic');
+		expect(seen).toEqual(['Nc', 'Gga']);
+		expect(c.simulationMethod).toBe('Gga');
+	});
+
+	it('refuses a busy case, and a call cancelled in the queue, without switching to it', async () => {
+		const { c, app, water, adapter } = host();
+		app.activeWaterId = null;
+		c.setRun({ ...simulation, status: 'running' });
+		await expect(adapter.simulate({ caseId: 'water-1' }, signal())).rejects.toMatchObject({
+			code: 'BUSY'
+		});
+		const abort = new AbortController();
+		abort.abort();
+		c.setRun({ ...simulation });
+		await expect(adapter.simulate({ caseId: 'water-1' }, abort.signal)).rejects.toThrow();
+		expect(water.activate).not.toHaveBeenCalled();
+		expect(water.simulate).not.toHaveBeenCalled();
+	});
+
+	it('fails a run whose case was closed meanwhile', async () => {
+		const { app, water, adapter } = host();
+		water.simulate.mockImplementationOnce(async () => {
+			app.waterCases = [];
+		});
+		await expect(adapter.simulate({ caseId: 'water-1' }, signal())).rejects.toMatchObject({
+			code: 'CASE_NOT_FOUND'
+		});
+	});
+
+	it('names the queried IDs that are not in the case', async () => {
+		const { adapter } = host();
+		await adapter.simulate({ caseId: 'water-1' }, signal());
+		const found = await adapter.query(
+			{ caseId: 'water-1', elementKind: 'node', elementIds: ['J1', 'nope'], limit: 5 },
+			signal()
+		);
+		expect(found).toMatchObject({
+			status: 'done',
+			total: 1,
+			missing_count: 1,
+			missing_ids: ['nope']
+		});
 	});
 
 	it('simulates and summarises the run, then queries an instant', async () => {
@@ -183,7 +232,7 @@ describe('water WebMCP adapter', () => {
 	});
 
 	it('names unknown pumps and stops a cancelled run', async () => {
-		const { water, adapter } = host();
+		const { water, adapter, stopRun } = host();
 		await expect(
 			adapter.schedule(
 				{
@@ -203,6 +252,103 @@ describe('water WebMCP adapter', () => {
 			abort.abort();
 		});
 		await expect(adapter.simulate({ caseId: 'water-1' }, abort.signal)).rejects.toThrow();
-		expect(water.stop).toHaveBeenCalled();
+		// Only the run it started: never `stop`, which stops whatever runs.
+		expect(stopRun).toHaveBeenCalled();
+		expect(water.stop).not.toHaveBeenCalled();
+	});
+
+	it('keeps the largest summaries within the tool output budget', async () => {
+		// EPANET IDs have at most 31 characters: the longest everywhere.
+		const id = (k: string, i: number) => `${k}${i}`.padEnd(31, 'x');
+		const pumps = Array.from({ length: 12 }, (_, i) => id('PU', i));
+		const tanks = Array.from({ length: 8 }, (_, i) => id('T', i));
+		const nodes = [
+			node(id('R', 0), 'reservoir', 0),
+			...tanks.map((t) => node(t, 'tank', 5)),
+			...Array.from({ length: 12 }, (_, i) => node(id('J', i), 'junction', 10))
+		];
+		const links = [
+			...pumps.map((p, i) => link(p, 'pump', id('R', 0), id('J', i))),
+			...Array.from({ length: 12 }, (_, i) => link(id('P', i), 'pipe', id('J', i), tanks[i % 8]!))
+		];
+		const big: WaterNetwork = {
+			...network,
+			nodes,
+			links,
+			pumps,
+			tanks: tanks.map((t) => ({ id: t }) as WaterNetwork['tanks'][number])
+		};
+		const { c, water, adapter } = host();
+		c.reproject(big);
+		const heads = nodes.map(() => 123.456789);
+		const flows = links.map(() => -0.0123456);
+		const long = 'n'.repeat(400);
+		const steps = Array.from({ length: 50 }, (_, k) => ({
+			...step(k * 3600, heads, flows),
+			solver: (['Gga', 'Content', 'Nc'] as const)[k % 3]!,
+			speeds: pumps.map((p) => [p, 0.987654] as [string, number]),
+			pump_power: pumps.map((p) => [p, 98765.4321] as [string, number])
+		}));
+		const run = (kind: 'simulation' | 'schedule'): WaterRun => ({
+			kind,
+			nodes: nodes.map((n) => n.id),
+			links: links.map((l) => l.id),
+			steps,
+			events: Array.from({ length: 30 }, () => ({}) as WaterRun['events'][number]),
+			duration: 50 * 3600,
+			status: 'done',
+			notes: [long, long, long],
+			detail: null
+		});
+		water.simulate.mockImplementation(async () => c.setRun(run('simulation')));
+		water.schedule.mockImplementation(async () =>
+			c.setRun(
+				{
+					...run('schedule'),
+					schedule: {
+						formulation: 'Ncd',
+						energy_kwh: 123456.789,
+						cost: 98765.4321,
+						water_cost: 1234.5,
+						prices: 'Network',
+						bound: { error: long },
+						tanks: [],
+						fit_errors: [],
+						refits: 3,
+						iterations: 12345
+					}
+				} as WaterRun,
+				false
+			)
+		);
+		const size = (v: unknown) => JSON.stringify({ ok: true, data: v }).length;
+		const simulated = await adapter.simulate({ caseId: 'water-1' }, signal());
+		const scheduled = await adapter.schedule(
+			{
+				caseId: 'water-1',
+				minimize: 'cost',
+				minPressureM: 0,
+				tanksRecover: true,
+				formulation: 'ncd',
+				lowerBound: true
+			},
+			signal()
+		);
+		const queried = await adapter.query(
+			{
+				caseId: 'water-1',
+				run: 'simulation',
+				elementKind: 'link',
+				elementIds: [pumps[0]!, ...Array.from({ length: 9 }, (_, i) => 'q'.repeat(120) + i)],
+				limit: 10
+			},
+			signal()
+		);
+		const rows = await adapter.query(
+			{ caseId: 'water-1', run: 'schedule', elementKind: 'link', limit: 10 },
+			signal()
+		);
+		for (const v of [simulated, scheduled, queried, rows])
+			expect(size(v)).toBeLessThanOrEqual(1450);
 	});
 });
