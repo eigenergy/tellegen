@@ -34,9 +34,10 @@ other address, such as a copy you run yourself, needs the flag in every
 browser.
 
 When the tab says **Connected** it also shows how many tools the page offers.
-Two tools appear only in some states, and the tab lists the reason when one is
-missing: `simulate_dynamics` needs Dynamics turned on in Settings, and
-`propose_capacity_plan` needs a solved DC OPF on the live case.
+Some tools appear only in some states, and the tab lists the reason when one is
+missing: `simulate_dynamics` needs Dynamics turned on in Settings,
+`propose_capacity_plan` needs a solved DC OPF on the live case, and the water
+network tools need Experimental features turned on in Settings.
 
 ### 2. Connect an agent
 
@@ -142,6 +143,11 @@ the last registration error.
 | `run_calculation`             | Calculate with the selected settings; a failed calculation keeps the preceding result.                                               |
 | `solve_multiconductor_pf`     | Solve the displayed distribution case's multiconductor AC power flow.                                                                |
 | `simulate_dynamics`           | Run an RMS simulation of the displayed case with its `.dyr` data after events and return the screening verdict and figures.          |
+| `inspect_water_network`       | Describe the displayed water network (experimental) or list the open ones, with its latest simulation and schedule.                 |
+| `query_water_network`         | Return a bounded set of water nodes or links with pressures, flows, velocities or pump power at one instant.                        |
+| `simulate_water`              | Run an extended period simulation of a water network and return its lowest pressure, largest flow and tank levels.                  |
+| `optimize_pump_schedule`      | Optimise a water network's pump speeds over its horizon and return energy, cost, the lower bound and per pump results.              |
+| `select_water_element`        | Select a water node or link in the visible interface.                                                                               |
 | `create_study`                | Save the current case and its results as a Study.                                                                                    |
 | `inspect_study`               | Read a page of a Study's goals, states, or evidence, or open a saved Study.                                                          |
 | `revise_study_goal`           | Save a new goal revision.                                                                                                            |
@@ -245,6 +251,7 @@ The message says what to do for that call; the code is stable.
 | `SENSITIVITY_UNAVAILABLE` | The calculation shown has no sensitivity for the requested target. | Run a calculation that has one (DC OPF for prices), or change the target. |
 | `PREVIEW_UNAVAILABLE` | The calculation shown cannot predict the effect of an edit. | Apply the edit with `update_case`, which solves it exactly. |
 | `DYNAMICS_OFF` | Dynamic simulation is turned off in Settings. | Ask the person to turn Dynamics on in Settings. |
+| `WATER_OFF` | Water networks are turned off (Experimental features in Settings), or this build has no water engine. | Ask the person to turn on Experimental features in Settings. |
 | `DYNAMICS_ATTACHED` | The case already has dynamic data and the import would replace it. | Ask the person, then call `import_case` with `replace_dynamics: true`. |
 | `TRACE_UNAVAILABLE` | The browser cannot compute the checksum that identifies the case data. | Use a browser with Web Crypto, on an https page or localhost. |
 | `IMPORT_FAILED` | The file could not be read as a case. | Check the file name's extension and the text; the message says what failed. |

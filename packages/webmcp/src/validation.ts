@@ -21,6 +21,11 @@ import type {
   ResetCaseInput,
   SortDirection,
   UpdateCaseInput,
+  InspectWaterInput,
+  QueryWaterInput,
+  SimulateWaterInput,
+  ScheduleWaterInput,
+  SelectWaterInput,
 } from "./types.js";
 import { TellegenToolError } from "./types.js";
 
@@ -952,5 +957,240 @@ export function validateSimulateDynamics(
     channels,
     tracePoints,
     showInApp: value.show_in_app !== false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Water networks
+
+const WATER_NODE_KINDS = ["junction", "reservoir", "tank"];
+const WATER_LINK_KINDS = ["pipe", "pump", "valve"];
+const WATER_NODE_SORTS = ["id", "pressure_m", "head_m", "demand_lps"];
+const WATER_LINK_SORTS = ["id", "flow_lps", "velocity_mps", "power_kw"];
+
+function waterKind(value: unknown): "node" | "link" {
+  if (value !== "node" && value !== "link") {
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "element_kind must be node or link",
+    );
+  }
+  return value;
+}
+
+function boolean(value: unknown, label: string, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new TellegenToolError("INVALID_INPUT", `${label} must be a boolean`);
+  }
+  return value;
+}
+
+export function validateInspectWater(input: unknown): InspectWaterInput {
+  const value = object(input ?? {}, "input");
+  exactKeys(value, ["case_id"], "input");
+  return value.case_id === undefined
+    ? {}
+    : { caseId: string(value.case_id, "case_id") };
+}
+
+export function validateQueryWater(input: unknown): QueryWaterInput {
+  const value = object(input, "input");
+  exactKeys(
+    value,
+    [
+      "case_id",
+      "element_kind",
+      "kinds",
+      "element_ids",
+      "sort_by",
+      "direction",
+      "limit",
+      "time_h",
+      "run",
+    ],
+    "input",
+  );
+  const elementKind = waterKind(value.element_kind);
+  const allowedKinds =
+    elementKind === "node" ? WATER_NODE_KINDS : WATER_LINK_KINDS;
+  let kinds: string[] | undefined;
+  if (value.kinds !== undefined) {
+    if (!Array.isArray(value.kinds) || value.kinds.length > 3) {
+      throw new TellegenToolError(
+        "INVALID_INPUT",
+        "kinds must list at most 3 kinds",
+      );
+    }
+    kinds = value.kinds.map((k, i) => {
+      if (typeof k !== "string" || !allowedKinds.includes(k)) {
+        throw new TellegenToolError(
+          "INVALID_INPUT",
+          `kinds[${i}] must be one of ${allowedKinds.join(", ")}`,
+        );
+      }
+      return k;
+    });
+  }
+  let elementIds: string[] | undefined;
+  if (value.element_ids !== undefined) {
+    if (!Array.isArray(value.element_ids) || value.element_ids.length > 10) {
+      throw new TellegenToolError(
+        "INVALID_INPUT",
+        "element_ids must contain at most 10 strings",
+      );
+    }
+    elementIds = value.element_ids.map((id, i) =>
+      string(id, `element_ids[${i}]`),
+    );
+  }
+  let sortBy: QueryWaterInput["sortBy"];
+  if (value.sort_by !== undefined) {
+    const sorts = elementKind === "node" ? WATER_NODE_SORTS : WATER_LINK_SORTS;
+    const candidate = string(value.sort_by, "sort_by");
+    if (!sorts.includes(candidate)) {
+      throw new TellegenToolError(
+        "INVALID_INPUT",
+        `sort_by for ${elementKind}s must be one of ${sorts.join(", ")}`,
+      );
+    }
+    sortBy = candidate as QueryWaterInput["sortBy"];
+  }
+  const direction: SortDirection =
+    value.direction === undefined ? "desc" : (value.direction as SortDirection);
+  if (direction !== "asc" && direction !== "desc") {
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "direction must be asc or desc",
+    );
+  }
+  let run: QueryWaterInput["run"];
+  if (value.run !== undefined) {
+    if (value.run !== "simulation" && value.run !== "schedule") {
+      throw new TellegenToolError(
+        "INVALID_INPUT",
+        "run must be simulation or schedule",
+      );
+    }
+    run = value.run;
+  }
+  let timeH: number | undefined;
+  if (value.time_h !== undefined) {
+    timeH = number(value.time_h, "time_h");
+    if (timeH < 0) {
+      throw new TellegenToolError("INVALID_INPUT", "time_h must be at least 0");
+    }
+  }
+  return {
+    caseId: string(value.case_id, "case_id"),
+    elementKind,
+    kinds,
+    elementIds,
+    sortBy,
+    direction,
+    limit: value.limit === undefined ? 5 : integer(value.limit, "limit", 1, 10),
+    timeH,
+    run,
+  };
+}
+
+export function validateSimulateWater(input: unknown): SimulateWaterInput {
+  const value = object(input, "input");
+  exactKeys(value, ["case_id", "method"], "input");
+  const method = value.method ?? "auto";
+  if (
+    method !== "auto" &&
+    method !== "gga" &&
+    method !== "content" &&
+    method !== "nc"
+  ) {
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "method must be auto, gga, content, or nc",
+    );
+  }
+  return { caseId: string(value.case_id, "case_id"), method };
+}
+
+export function validateScheduleWater(input: unknown): ScheduleWaterInput {
+  const value = object(input, "input");
+  exactKeys(
+    value,
+    [
+      "case_id",
+      "variable_speed_pumps",
+      "minimize",
+      "min_pressure_m",
+      "tanks_recover",
+      "formulation",
+      "lower_bound",
+    ],
+    "input",
+  );
+  let variableSpeedPumps: ScheduleWaterInput["variableSpeedPumps"];
+  if (value.variable_speed_pumps !== undefined) {
+    if (
+      !Array.isArray(value.variable_speed_pumps) ||
+      value.variable_speed_pumps.length > 32
+    ) {
+      throw new TellegenToolError(
+        "INVALID_INPUT",
+        "variable_speed_pumps must list at most 32 pumps",
+      );
+    }
+    variableSpeedPumps = value.variable_speed_pumps.map((raw, i) => {
+      const p = object(raw, `variable_speed_pumps[${i}]`);
+      exactKeys(p, ["pump", "min", "max"], `variable_speed_pumps[${i}]`);
+      const min = number(p.min, `variable_speed_pumps[${i}].min`);
+      const max = number(p.max, `variable_speed_pumps[${i}].max`);
+      if (!(min >= 0 && max >= min && max <= 3)) {
+        throw new TellegenToolError(
+          "INVALID_INPUT",
+          `variable_speed_pumps[${i}] needs 0 <= min <= max <= 3`,
+        );
+      }
+      return {
+        pump: string(p.pump, `variable_speed_pumps[${i}].pump`),
+        min,
+        max,
+      };
+    });
+  }
+  const minimize = value.minimize ?? "energy";
+  if (minimize !== "energy" && minimize !== "cost") {
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "minimize must be energy or cost",
+    );
+  }
+  const formulation = value.formulation ?? "nc";
+  if (formulation !== "nc" && formulation !== "ncd") {
+    throw new TellegenToolError(
+      "INVALID_INPUT",
+      "formulation must be nc or ncd",
+    );
+  }
+  const minPressureM =
+    value.min_pressure_m === undefined
+      ? 0
+      : number(value.min_pressure_m, "min_pressure_m");
+  return {
+    caseId: string(value.case_id, "case_id"),
+    variableSpeedPumps,
+    minimize,
+    minPressureM,
+    tanksRecover: boolean(value.tanks_recover, "tanks_recover", true),
+    formulation,
+    lowerBound: boolean(value.lower_bound, "lower_bound", true),
+  };
+}
+
+export function validateSelectWater(input: unknown): SelectWaterInput {
+  const value = object(input, "input");
+  exactKeys(value, ["case_id", "element_kind", "element_id"], "input");
+  return {
+    caseId: string(value.case_id, "case_id"),
+    elementKind: waterKind(value.element_kind),
+    elementId: string(value.element_id, "element_id"),
   };
 }

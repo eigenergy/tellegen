@@ -93,3 +93,10 @@ app's builds leave it out unless `TELLEGEN_WATER_ASSET=1`; the dev server
 serves it once `npm run wasm:water` has built it. A host passes its URL as
 `waterWasmUrl` (the web app reads `PUBLIC_TELLEGEN_WATER_WASM_URL`); without
 one, Tellegen offers no water features.
+
+## Agents
+
+With Experimental on, the browser's agent tools include
+`inspect_water_network`, `query_water_network`, `simulate_water`,
+`optimize_pump_schedule` and `select_water_element`
+([Agent tools](webmcp.md)).
