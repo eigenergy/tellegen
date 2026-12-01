@@ -4,11 +4,18 @@ Turn on **Experimental features** in Settings and open an EPANET `.inp` file.
 Choose **Simulate** to check pressures and flows, or **Optimise** to look for
 a pump schedule. Both calculations run in a browser worker.
 
+Choose **Townsville** in the case menu or open
+`/?example=townsville`.
+The browser downloads this 24,255-node example on demand. It is an
+approximate network traced from public GIS data.
+
 ## Place the network
 
 Open a GeoJSON or CSV file with the network to match nodes by ID and route
-pipes. Longitude and latitude place the network directly on the map. For a
-projected network, select its EPSG code. Click the map to position an
+pipes. Longitude and latitude place the network directly on the map. PowerIO
+reads a coordinate system declared in the first comment under
+`[COORDINATES]`. For example, Townsville declares `EPSG:7855`. Select
+an EPSG code in the panel to override the file or supply a missing code. Click the map to position an
 unlocated network, or use **Diagram** for a schematic view.
 
 ## Inspect a simulation
@@ -113,3 +120,9 @@ Review each simulation, schedule and selection before it runs. **Undo last
 water action** restores the previous display until a later change replaces
 it. **Revoke water access** blocks further reads and cancels pending
 requests. See [Agent tools](webmcp.md) for the available calls.
+
+## Host a water example
+
+Set `waterExamples` to a list of entries with an `id`, `label`, `region`,
+`url` and `fileName`. The app serves Townsville as a gzip file under
+`/examples/water/`.

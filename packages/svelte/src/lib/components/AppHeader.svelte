@@ -186,6 +186,14 @@
 			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
+	// Bundled water networks not open yet; an open one is its case's chip.
+	const waterExamplesPending = $derived(
+		app.waterEnabled
+			? ctrl.waterExamples.filter(
+					(example) => !app.waterCases.some((c) => c.fileName === example.fileName)
+				)
+			: []
+	);
 	const hostedPending = $derived(
 		app.hostedDistributionCases.filter(
 			(s) => !app.multiCases.some((c) => c.hosted && c.id === s.id)
@@ -409,6 +417,20 @@
 									</svg>
 								</button>
 							{/if}
+						</li>
+					{/each}
+					{#each waterExamplesPending as example (example.id)}
+						<li class="case-chip" data-testid="water-example-chip">
+							<button
+								class="case-activate"
+								disabled={ctrl.water.loadingExample !== null}
+								onclick={() => pick(() => ctrl.water.openExample(example))}
+							>
+								<span class="cname">{example.label}</span>
+								<span class="cregion"
+									>{ctrl.water.loadingExample === example.id ? 'Loading…' : example.region}</span
+								>
+							</button>
 						</li>
 					{/each}
 					{#each app.waterEnabled ? app.waterCases : [] as c (c.id)}

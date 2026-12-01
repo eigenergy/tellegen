@@ -1,0 +1,18 @@
+Townsville water distribution example for tellegen (townsville.inp.gz).
+
+Townsville water network model (water-network-tracing), CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Contains data
+(c) Townsville City Council (CC BY 4.0); (c) Commonwealth of Australia
+(Geoscience Australia) 2024 (CC BY 4.0); (c) State of Queensland (Department
+of Local Government, Water and Volunteers) (CC BY 4.0). Modified from the
+originals. Not endorsed by any of these organisations.
+
+Source: https://github.com/frederikgeth/water-network-tracing, release v0.2
+(commit 8beca47dca5eebf2091333320ce40c2b8f390865), models/townsville/townsville.inp,
+gzipped unchanged. That repository's ATTRIBUTION.md lists the upstream
+material and the changes made.
+
+An approximate model traced from public GIS, not the operational network:
+the GIS was filtered, re-noded and repaired, and elevations, demands,
+roughness, pump curves, PRV settings and reservoir levels were estimated or
+assumed. Coordinates are EPSG:7855 (GDA2020 / MGA zone 55).
