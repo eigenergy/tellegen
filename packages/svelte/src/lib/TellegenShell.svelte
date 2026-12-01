@@ -144,7 +144,12 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key === 'Escape' && !e.defaultPrevented) ctrl.clearSelection();
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
+		// Escape first leaves a bus placement, then clears the selection.
+		if (app.busPlacement) {
+			e.preventDefault();
+			app.busPlacement = null;
+		} else ctrl.clearSelection();
 	}}
 	ondragenter={onDragEnter}
 	ondragleave={onDragLeave}

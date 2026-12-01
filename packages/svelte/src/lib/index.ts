@@ -21,9 +21,13 @@ export type {
 } from './log.svelte.js';
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as PanelFrame } from './components/PanelFrame.svelte';
+export { default as BusColorLegend } from './components/BusColorLegend.svelte';
+export { default as MapActionBar } from './components/MapActionBar.svelte';
+export { default as MapActionButton } from './components/MapActionButton.svelte';
 export { getPanelLayout } from './panels.svelte.js';
 export { getCommandRegistry, commandTitle, commandHint } from './commands.svelte.js';
 export type { Command } from './commands.svelte.js';
+export { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
 export { default as TellegenProvider } from './TellegenProvider.svelte';
 export { default as TellegenShell } from './TellegenShell.svelte';
@@ -164,6 +168,7 @@ export type {
 export type { ColorStop, MapPalette, RGBA } from './colors.js';
 export type { DisplayOption } from './display.js';
 export type {
+	BusPlacement,
 	BusSizing,
 	CameraSnapshot,
 	DiagramCameraSnapshot,

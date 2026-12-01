@@ -8,6 +8,7 @@ import {
 	demandColor,
 	demandDomain,
 	demandGradient,
+	demandGradientDark,
 	previewScaleFor,
 	scalarDomain,
 	sensitivityDomain,
@@ -78,14 +79,28 @@ describe('demand encoding', () => {
 		expect(demandDomain([])).toEqual({ lo: 0, hi: 1 });
 	});
 
-	it('brightens monotonically from no demand to the top of the domain', () => {
-		const steps = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10)));
-		for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+	it('darkens with demand on a light map and brightens with it on a dark one', () => {
+		const light = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10)));
+		const dark = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10, 'dark')));
+		for (let i = 1; i < light.length; i++) {
+			expect(light[i]).toBeLessThan(light[i - 1]);
+			expect(dark[i]).toBeGreaterThan(dark[i - 1]);
+		}
+	});
+
+	it('keeps demand green, apart from blue water and yellow marks', () => {
+		for (const theme of ['light', 'dark'] as const)
+			for (let i = 0; i <= 10; i++) {
+				const [r, g, b] = demandColor(i / 10, theme);
+				expect(g).toBeGreaterThan(r);
+				expect(g).toBeGreaterThan(b);
+			}
 	});
 
 	it('spreads small demands on a square-root scale and clamps out-of-domain values', () => {
 		// A quarter of the domain lands on the middle stop of the ramp.
-		expect(demandColor(0.25)).toEqual([33, 145, 140, 240]);
+		expect(demandColor(0.25)).toEqual([10, 126, 58, 245]);
+		expect(demandColor(0.25, 'dark')).toEqual([65, 174, 97, 245]);
 		expect(demandColor(-1)).toEqual(demandColor(0));
 		expect(demandColor(4)).toEqual(demandColor(1));
 	});
@@ -95,6 +110,7 @@ describe('demand encoding', () => {
 		expect(demandGradient).toContain('6.25%');
 		expect(demandGradient).toContain('25.00%');
 		expect(demandGradient).toContain('100.00%');
+		expect(demandGradientDark).toContain('rgb(166 248 183) 100.00%');
 	});
 
 	it('sizes buses by power or draws them all alike', () => {

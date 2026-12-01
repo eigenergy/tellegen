@@ -66,6 +66,7 @@
 	import { getAppState, getController } from './context.svelte.js';
 	import { displayFmt, priceText, quantity, rgbaCss } from './format.js';
 	import { getPanelLayout } from './panels.svelte.js';
+	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
 	import { solveResponseToSolution } from '@tellegen/engine';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
@@ -500,7 +501,10 @@
 				return sensColor((d.preview.get(bus.id) ?? 0) / d.previewDomain.scale);
 			}
 			if (d.scalarMode === 'demand')
-				return demandColor(((d.scalar.get(bus.id) ?? 0) - d.scalarLo) / (d.scalarHi - d.scalarLo));
+				return demandColor(
+					((d.scalar.get(bus.id) ?? 0) - d.scalarLo) / (d.scalarHi - d.scalarLo),
+					theme
+				);
 			const mid = (d.scalarLo + d.scalarHi) / 2;
 			return scalarColor(
 				d.scalarMode,
@@ -951,6 +955,8 @@
 				html: `<div class="tt"><b>Line ${b.from}&#8201;&ndash;&#8201;${b.to}</b><br>${flow}</div>`
 			};
 		}
+		// A host's own layer (`extraLayers`) gets no bus tooltip.
+		if (typeof (object as Partial<NetworkBus>).demand_mw !== 'number') return null;
 		const bus = object as NetworkBus;
 		if (!c) {
 			return {
@@ -1031,12 +1037,18 @@
 			// a small bus draws ~9px across, well under a fingertip
 			pickingRadius: touch ? 12 : 0,
 			onClick: (info: PickingInfo) => {
-				if (!app.placingId && !isSelectableLayer(info.layer?.id)) onmapclick();
+				if (!app.placingId && !app.busPlacement && !isSelectableLayer(info.layer?.id)) onmapclick();
 			},
 			// a touch tooltip opens under the finger and stays until the next tap
 			getTooltip: touch ? undefined : tooltip,
 			getCursor: ({ isHovering, isDragging }: CursorState) =>
-				app.placingId ? 'crosshair' : isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'
+				app.placingId || app.busPlacement
+					? 'crosshair'
+					: isDragging
+						? 'grabbing'
+						: isHovering
+							? 'pointer'
+							: 'grab'
 		});
 	}
 
@@ -1115,7 +1127,12 @@
 				m.addControl(o);
 				m.on('click', (e) => {
 					if (app.placingId) onplacecase(e.lngLat.lng, e.lngLat.lat);
+					else if (app.busPlacement) placeBusNear(e.point.x, e.point.y);
 				});
+				m.on('mousemove', (e) => {
+					if (app.busPlacement) placementHover = placementBusNear(e.point.x, e.point.y);
+				});
+				m.on('mouseout', () => (placementHover = null));
 				m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
 				// WebGL resilience on Safari. Two failure modes seen in the wild:
@@ -1444,7 +1461,7 @@
 					onClick: (info: PickingInfo) => {
 						const bus = info.object as NetworkBus | undefined;
 						if (!bus) return false;
-						onbusclick(c.id, bus.id);
+						if (!app.busPlacement) onbusclick(c.id, bus.id);
 						return true;
 					},
 					updateTriggers: {
@@ -1529,7 +1546,8 @@
 						onClick: (info: PickingInfo) => {
 							const bus = info.object as NetworkBus | undefined;
 							if (!bus) return false;
-							onlocalbusclick(c.id, bus.id);
+							// The map's click handler places at the nearest bus.
+							if (!app.busPlacement) onlocalbusclick(c.id, bus.id);
 							return true;
 						},
 						updateTriggers: {
@@ -1685,13 +1703,74 @@
 				? baseLayers.filter((l) => l.id !== hidden)
 				: baseLayers;
 		overlay.setProps({
-			layers: withGlobeHorizon([...base, ...dynamicsLayers, ...extraLayers], globeHorizon)
+			layers: withGlobeHorizon(
+				[...base, ...dynamicsLayers, ...extraLayers, ...placementLayers],
+				globeHorizon
+			)
 		});
 	});
 
 	$effect(() => {
 		if (!map) return;
-		map.getCanvas().style.cursor = app.placingId ? 'crosshair' : '';
+		map.getCanvas().style.cursor = app.placingId || app.busPlacement ? 'crosshair' : '';
+	});
+
+	// Bus placement: the bus nearest the pointer within reach is ringed, and a
+	// click or tap places at it.
+	let placementHover = $state.raw<NetworkBus | null>(null);
+	$effect(() => {
+		if (!app.busPlacement) placementHover = null;
+	});
+	function placementBusNear(x: number, y: number): NetworkBus | null {
+		const request = app.busPlacement;
+		const m = map;
+		if (!request || !m) return null;
+		const c =
+			app.localCases.find((l) => l.id === request.caseId) ??
+			app.cases.find((l) => l.id === request.caseId);
+		const buses = c?.network?.buses ?? [];
+		const { width, height } = m.getCanvas().getBoundingClientRect();
+		const radius = coarsePointer() ? BUS_PLACEMENT_RADIUS.coarse : BUS_PLACEMENT_RADIUS.fine;
+		return nearestWithin(
+			buses,
+			(bus) => {
+				if (!Number.isFinite(bus.lon) || !Number.isFinite(bus.lat)) return null;
+				const p = m.project([bus.lon, bus.lat]);
+				return p.x < -radius || p.y < -radius || p.x > width + radius || p.y > height + radius
+					? null
+					: [p.x, p.y];
+			},
+			x,
+			y,
+			radius
+		);
+	}
+	function placeBusNear(x: number, y: number) {
+		const request = app.busPlacement;
+		const bus = placementBusNear(x, y);
+		if (!request || !bus) return;
+		app.busPlacement = null;
+		request.place(bus.id);
+	}
+	const placementLayers = $derived.by((): Layer[] => {
+		if (!layerCtors || !app.busPlacement || !placementHover) return [];
+		const bus = placementHover;
+		return [
+			new layerCtors.ScatterplotLayer<NetworkBus>({
+				id: 'bus-placement-hover',
+				data: [bus],
+				getPosition: (b) => [b.lon, b.lat],
+				getRadius: 11,
+				radiusUnits: 'pixels',
+				filled: true,
+				getFillColor: [...palette.selected.slice(0, 3), 60] as RGBA,
+				stroked: true,
+				getLineColor: palette.selected,
+				lineWidthUnits: 'pixels',
+				getLineWidth: 2.5,
+				updateTriggers: { getFillColor: theme, getLineColor: theme }
+			})
+		];
 	});
 
 	$effect(() => {

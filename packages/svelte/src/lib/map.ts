@@ -45,6 +45,7 @@ export {
 	demandColor,
 	demandDomain,
 	demandGradient,
+	demandGradientDark,
 	priceColor,
 	priceDomain,
 	priceGradient,

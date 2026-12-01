@@ -106,4 +106,26 @@ describe('command registry', () => {
 		stale();
 		expect(registry.commands.map(commandTitle)).toEqual(['New']);
 	});
+	it('runs a command from its single-key shortcut, but not over a modifier or an open palette', () => {
+		const registry = new CommandRegistry();
+		registry.register({ id: 'place', title: 'Place data center', shortcut: 'D', run: noop });
+		const key = (init: Partial<KeyboardEvent>) =>
+			({
+				key: 'd',
+				target: null,
+				defaultPrevented: false,
+				repeat: false,
+				metaKey: false,
+				ctrlKey: false,
+				altKey: false,
+				...init
+			}) as KeyboardEvent;
+		expect(registry.forKey(key({}))?.id).toBe('place');
+		expect(registry.forKey(key({ key: 'D' }))?.id).toBe('place');
+		expect(registry.forKey(key({ key: 'e' }))).toBeUndefined();
+		expect(registry.forKey(key({ metaKey: true }))).toBeUndefined();
+		expect(registry.forKey(key({ repeat: true }))).toBeUndefined();
+		registry.show();
+		expect(registry.forKey(key({}))).toBeUndefined();
+	});
 });

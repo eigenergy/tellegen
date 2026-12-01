@@ -85,7 +85,7 @@ export const angleGradient = cssGradient(ANGLE_STOPS);
 /** The colour for a nodal value in `mode` at `t` in [0, 1] of its domain. */
 export function scalarColor(mode: DisplayMode, t: number, theme: RampTheme = 'light'): RGBA {
 	return mode === 'demand'
-		? demandColor(t)
+		? demandColor(t, theme)
 		: mode === 'angle'
 			? angleColor(t)
 			: priceColor(t, theme);
@@ -94,7 +94,9 @@ export function scalarColor(mode: DisplayMode, t: number, theme: RampTheme = 'li
 /** The legend gradient for `mode`, matching `scalarColor`. */
 export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): string {
 	return mode === 'demand'
-		? demandGradient
+		? theme === 'dark'
+			? demandGradientDark
+			: demandGradient
 		: mode === 'angle'
 			? angleGradient
 			: theme === 'dark'
@@ -102,28 +104,45 @@ export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): s
 				: priceGradient;
 }
 
-/** Sequential demand ramp: the upper three quarters of viridis, slate blue
- * through teal and green to yellow. Lightness rises monotonically, the dimmest
- * stop still reads on a dark basemap, and the cool hues cannot be mistaken for
- * the warm nodal value ramp. */
+/** Sequential demand ramp: one green hue, pale to deep, more demand darker.
+ * Lightness falls monotonically, so the order survives every kind of colour
+ * vision deficiency, and the hue stays apart from the price ramp, the
+ * selection cobalt, the line-limit amber and red, and the blues and yellows a
+ * host may use for its own marks. The lightest stop has 2.3:1 contrast
+ * against the light basemap. */
 const DEMAND_STOPS: RGBA[] = [
-	[59, 82, 139, 235],
-	[44, 114, 142, 235],
-	[33, 145, 140, 240],
-	[94, 201, 98, 245],
-	[253, 231, 37, 250]
+	[84, 182, 110, 240],
+	[42, 155, 79, 242],
+	[10, 126, 58, 245],
+	[0, 97, 41, 248],
+	[5, 68, 29, 250]
+];
+
+/** The same green for a dark basemap, run the other way: more demand is
+ * brighter. The dimmest stop has 2.4:1 contrast against the dark basemap. */
+const DEMAND_STOPS_DARK: RGBA[] = [
+	[34, 90, 49, 240],
+	[47, 130, 71, 242],
+	[65, 174, 97, 245],
+	[102, 218, 133, 248],
+	[166, 248, 183, 250]
 ];
 
 /** Demand colour for a fraction `t` of the demand domain, on a square-root
  * scale: bus demand is heavy tailed (a few large cities, many small towns),
  * and a linear scale would paint everything but the largest buses one hue. */
-export const demandColor = (t: number): RGBA => ramp(DEMAND_STOPS, Math.sqrt(Math.max(0, t)));
+export const demandColor = (t: number, theme: RampTheme = 'light'): RGBA =>
+	ramp(theme === 'dark' ? DEMAND_STOPS_DARK : DEMAND_STOPS, Math.sqrt(Math.max(0, t)));
 /** The demand ramp as a CSS gradient whose stops sit where the square-root
  * scale puts them, so a legend bar reads linearly from its low to high label. */
-export const demandGradient = `linear-gradient(90deg, ${DEMAND_STOPS.map(
-	(s, i) =>
-		`rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (DEMAND_STOPS.length - 1)) ** 2 * 100).toFixed(2)}%`
-).join(', ')})`;
+const sqrtGradient = (stops: RGBA[]) =>
+	`linear-gradient(90deg, ${stops
+		.map(
+			(s, i) => `rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (stops.length - 1)) ** 2 * 100).toFixed(2)}%`
+		)
+		.join(', ')})`;
+export const demandGradient = sqrtGradient(DEMAND_STOPS);
+export const demandGradientDark = sqrtGradient(DEMAND_STOPS_DARK);
 
 /** One colour stop of a legend bar: its colour and its place along the bar,
  * from 0 at the low end to 1 at the high end. */
@@ -138,7 +157,9 @@ export interface ColorStop {
 export function scalarStops(mode: DisplayMode, theme: RampTheme = 'light'): ColorStop[] {
 	const stops =
 		mode === 'demand'
-			? DEMAND_STOPS
+			? theme === 'dark'
+				? DEMAND_STOPS_DARK
+				: DEMAND_STOPS
 			: mode === 'angle'
 				? ANGLE_STOPS
 				: theme === 'dark'

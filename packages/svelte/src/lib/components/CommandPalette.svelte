@@ -34,6 +34,12 @@
 			commands.toggle();
 			return;
 		}
+		const bound = commands.forKey(e);
+		if (bound) {
+			e.preventDefault();
+			commands.run(bound);
+			return;
+		}
 		if (e.key !== 'Escape') return;
 		if (commands.open) {
 			e.preventDefault();
@@ -108,7 +114,11 @@
 						onpointerdown={(e) => e.preventDefault()}
 						onclick={() => commands.run(command)}
 					>
-						<span class="title">{commandTitle(command)}</span>
+						<span class="title">
+							{commandTitle(command)}{#if command.shortcut}<kbd class="shortcut">
+									{command.shortcut}
+								</kbd>{/if}
+						</span>
 						{#if hint}<span class="hint">{hint}</span>{/if}
 					</button>
 				{:else}
@@ -219,6 +229,16 @@
 		padding: 8px 18px;
 		border-top: 1px solid var(--line);
 		font-size: var(--fs-label);
+		color: var(--text-secondary);
+	}
+	.title {
+		display: flex;
+		align-items: baseline;
+		align-self: stretch;
+		gap: var(--space-sm);
+	}
+	.shortcut {
+		margin-left: auto;
 		color: var(--text-secondary);
 	}
 	kbd {

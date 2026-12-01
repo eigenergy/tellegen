@@ -53,7 +53,7 @@ export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
 			label: 'Demand',
 			unit: 'MW',
 			copy: 'Demand, square-root scale',
-			gradient: demandGradient
+			gradient: `var(--tellegen-demand-ramp, ${demandGradient})`
 		});
 	}
 	return options;
