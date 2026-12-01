@@ -50,7 +50,7 @@
 		value == null || !Number.isFinite(value) ? MISSING : format.format(value);
 </script>
 
-<PanelFrame id="water" title="Water" side="right" order={5} width={420} bind:open>
+<PanelFrame id="water" title="Water" side="right" order={5} width={420} tab bind:open>
 	<div class="water">
 		<div class="settings-list">
 			<h3>Data center</h3>
