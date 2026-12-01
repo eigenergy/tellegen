@@ -18,7 +18,7 @@
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
 	import WaterPanel from './WaterPanel.svelte';
-	import { loadDay } from './day.js';
+	import { dayTotals, loadDay, type HourTotals } from './day.js';
 	import { loadModule, loadPlants, sitePlants, type SitedPlant } from './plants.js';
 	import { Scenario } from './scenario.svelte.js';
 	import type { DataCenter } from './datacenter.js';
@@ -66,6 +66,7 @@
 	let plants = $state.raw<SitedPlant[]>([]);
 	let caseId = $state<string | null>(null);
 	const scenario = new Scenario(app, ctrl);
+	let dayHours = $state.raw<HourTotals[]>([]);
 	let deck = $state.raw<typeof import('@deck.gl/layers') | null>(null);
 	let labelLayer = $state.raw<typeof import('./labels.js') | null>(null);
 
@@ -92,6 +93,7 @@
 			if (!local.network) return;
 			plants = sitePlants(list, local.network);
 			scenario.attach(local, plants, day);
+			if (local.studyInputJson) dayHours = dayTotals(local.studyInputJson, day);
 			// The page opens with one data center placed, so the numbers are there at once.
 			if (!story && scenario.centers.length === 0) scenario.reset();
 			caseId = local.id;
@@ -415,7 +417,7 @@
 	<Story {plants} {scenario} ready={caseId !== null} />
 {:else}
 	<StudyWorkspace />
-	<WaterPanel {plants} {caseId} {scenario} onselect={select} />
+	<WaterPanel {plants} {caseId} {scenario} day={dayHours} onselect={select} />
 	<MapActionBar label="Map actions">
 		<div class="bar-key">
 			{#if caseId && app.activeLocal?.id === caseId}

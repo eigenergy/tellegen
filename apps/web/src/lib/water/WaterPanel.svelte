@@ -2,7 +2,9 @@
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
 	import Attribution from './Attribution.svelte';
+	import Compare from './Compare.svelte';
 	import CoolingChoices from './CoolingChoices.svelte';
+	import DayStrip from './DayStrip.svelte';
 	import LoadSlider from './LoadSlider.svelte';
 	import { ASSUMPTIONS } from './assumptions.js';
 	import {
@@ -13,6 +15,7 @@
 		type DataCenter,
 		type Footprint
 	} from './datacenter.js';
+	import type { HourTotals } from './day.js';
 	import { decimals, money, mw, whole } from './numbers.js';
 	import { placeName } from './places.js';
 	import type { SitedPlant } from './plants.js';
@@ -22,12 +25,15 @@
 		plants,
 		caseId,
 		scenario,
+		day,
 		onselect
 	}: {
 		plants: readonly SitedPlant[];
 		/** The local case the plants sit on. */
 		caseId: string | null;
 		scenario: Scenario;
+		/** Demand and solar through the day, before any data center. */
+		day: readonly HourTotals[];
 		onselect: (plant: SitedPlant) => void;
 	} = $props();
 
@@ -237,7 +243,9 @@
 
 			<LoadSlider id="water-load" bind:value={center.itMw} />
 
-			<section aria-label="Each way of cooling">
+			<section aria-labelledby="water-compare">
+				<h3 id="water-compare">Each way of cooling</h3>
+				<Compare {outcomes} chosen={center.cooling} />
 				<p class="line">
 					<span>Air cooling is cheaper when water costs more than</span>
 					<b>{threshold == null ? '—' : `$${decimals(threshold, 2)}/m³`}</b>
@@ -295,6 +303,11 @@
 						</p>
 					{/if}
 				{/if}
+			</section>
+
+			<section aria-labelledby="water-day">
+				<h3 id="water-day">The day</h3>
+				<DayStrip hours={day} addedMw={sum((f) => f.siteMw + f.plantMw)} />
 			</section>
 		{:else}
 			<div class="empty">

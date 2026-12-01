@@ -60,9 +60,11 @@ test('the page opens with a data center placed and its cooling choices compared'
 	expect(Math.abs(evaporative - 113716)).toBeLessThan(2);
 
 	// Air takes no water and more electricity, and costs more.
-	const air = choices.locator('label').filter({ hasText: 'Air cooled' });
-	await expect(air).toContainText(/\$[\d.]+k/);
-	await expect(air).toContainText('No water');
+	const compare = water.getByRole('table', { name: 'Cooling choices compared' });
+	const cells = (name: string) =>
+		compare.getByRole('row', { name: new RegExp(`^${name}`) }).getByRole('cell');
+	await expect(cells('Air cooled').nth(2)).toHaveText(/^\$[\d.]+k\s*$/);
+	await expect(cells('Air cooled').nth(1)).toHaveText(/^0\s*$/);
 	await expect(
 		water.getByText('Air cooling is cheaper when water costs more than').locator('..')
 	).toContainText(/\$\d+\.\d{2}\/m³/);
@@ -70,7 +72,10 @@ test('the page opens with a data center placed and its cooling choices compared'
 
 	// Choosing air changes the results and the map's case at once.
 	await choices.getByRole('radio', { name: /^Air cooled/ }).check();
-	await expect(choices.getByRole('radio', { name: /^Air cooled/ })).toBeChecked();
+	await expect(compare.getByRole('row', { name: /^Air cooled/ })).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
 	await expect(await figure(results, 'Water a day')).toHaveText(/^0\s*m³$/);
 	await expect
 		.poll(async () => money(await (await figure(results, 'Cost a day')).textContent()))
