@@ -219,7 +219,7 @@ data.base_frequency = 50;
 // Equipment MapToGrid added (links across gaps in the mapped network, and transformers it
 // placed) carries ratings it sized for the export's generators. With the real fleet those
 // guesses leave Al Ain short; they are scaled. Mapped OpenStreetMap lines keep their ratings.
-let rescaled = 0;
+const rescaled = [];
 for (const branch of data.branches) {
   const synth = branch.extras?.tellegen_synth ?? {};
   const added =
@@ -229,7 +229,7 @@ for (const branch of data.branches) {
   for (const key of ["rate_a", "rate_b", "rate_c"])
     if (branch[key] != null)
       branch[key] *= source.network.added_equipment_rating_scale;
-  rescaled++;
+  rescaled.push(branch.uid);
 }
 const scale = source.demand.peak_mw / before.demand_mw;
 for (const load of data.loads) {
@@ -245,7 +245,7 @@ module.history.push({
     stations: stations.length,
     demand_scale: scale,
     added_equipment_rating_scale: source.network.added_equipment_rating_scale,
-    rescaled_branches: rescaled,
+    rescaled_branches: rescaled.length,
     peak_hour: peakHour,
     base_frequency: 50,
   },
@@ -314,7 +314,11 @@ await json(resolve(out, "provenance.json"), {
   before,
   after,
   connection: source.connection.rule,
-  rescaled_branches: rescaled,
+  rescaled_branches: {
+    rule: source.network.applies_to,
+    scale: source.network.added_equipment_rating_scale,
+    uids: rescaled,
+  },
   stations: stations.map(({ id, bus, kv, km, mw, technology }) => ({
     id,
     bus,
