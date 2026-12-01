@@ -317,32 +317,15 @@ without placing, and clicks on buses do not select them while it is open.
 phone sheet and the playback dock, and lifts the placement cue above itself.
 `MapActionButton` is one action in it, with an icon snippet, a label and the
 key that runs it; `pressed`, `pressedLabel` and `pressedShortcut` make it a
-toggle that keeps its width. `BusColorLegend` is the key to the bus colours the
-Network panel shows; `compact` writes the unit on both ends for a key on the
-map.
+toggle that keeps its width, and `data-*` attributes pass through to the
+button. `BusColorLegend` is the key to the bus colours the Network panel shows,
+with demand as its steps and their round numbers; `compact` is the smaller key
+for the map.
 
 ```svelte
-<script lang="ts">
-	import { MapActionBar, MapActionButton, BusColorLegend, getAppState } from '@tellegen/svelte';
-	let { caseId, add }: { caseId: string; add: (bus: number) => void } = $props();
-	const app = getAppState();
-	function toggle() {
-		app.busPlacement = app.busPlacement
-			? null
-			: { caseId, cue: 'Click a bus to add a load', place: add };
-	}
-</script>
-
 <MapActionBar label="Map actions">
 	<BusColorLegend compact />
-	<MapActionButton
-		label="Add load"
-		pressedLabel="Cancel"
-		shortcut="L"
-		pressedShortcut="Esc"
-		pressed={app.busPlacement !== null}
-		onclick={toggle}
-	/>
+	<MapActionButton label="Add load" shortcut="L" pressed={!!app.busPlacement} onclick={toggle} />
 </MapActionBar>
 ```
 
@@ -662,10 +645,13 @@ instead of copying them:
   beyond them, and `uniform` when every bus has one value.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
-- Demand is one green, darker with more demand on a light map and brighter
-  with more on a dark one (`demandColor(t, theme)`), so it stays apart from
-  the price ramp, the selection blue, the line colours, and the blues and
-  yellows a host may use for its own marks.
+- Demand is drawn in steps: `demandSteps(values)` gives the edges between
+  about five steps, the quintiles of the buses that have demand rounded to
+  round numbers, and `demandStepColor(value, edges, theme)` colours a bus grey
+  for no demand and one green per step, darker with more demand on a light
+  map and brighter on a dark one. The greens stay apart from the price ramp,
+  the selection blue, the line colours, and the blues and yellows a host may
+  use for its own marks.
 
 ```svelte
 <script lang="ts">

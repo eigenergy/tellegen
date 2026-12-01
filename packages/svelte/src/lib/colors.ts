@@ -94,9 +94,7 @@ export function scalarColor(mode: DisplayMode, t: number, theme: RampTheme = 'li
 /** The legend gradient for `mode`, matching `scalarColor`. */
 export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): string {
 	return mode === 'demand'
-		? theme === 'dark'
-			? demandGradientDark
-			: demandGradient
+		? demandGradient
 		: mode === 'angle'
 			? angleGradient
 			: theme === 'dark'
@@ -104,29 +102,74 @@ export function scalarGradient(mode: DisplayMode, theme: RampTheme = 'light'): s
 				: priceGradient;
 }
 
-/** Sequential demand ramp: one green hue, pale to deep, more demand darker.
- * Lightness falls monotonically, so the order survives every kind of colour
- * vision deficiency, and the hue stays apart from the price ramp, the
- * selection cobalt, the line-limit amber and red, and the blues and yellows a
- * host may use for its own marks. The lightest stop has 2.3:1 contrast
- * against the light basemap. */
+/** Sequential demand ramp: one green hue from pale to deep, more demand darker.
+ * Lightness falls monotonically over a wide range, so each step survives every
+ * kind of colour vision deficiency, and the hue stays apart from the price
+ * ramp, the selection cobalt, the line-limit amber and red, and the blues and
+ * yellows a host may use for its own marks. The palest step relies on the bus
+ * outline against the light basemap. */
 const DEMAND_STOPS: RGBA[] = [
-	[84, 182, 110, 240],
-	[42, 155, 79, 242],
-	[10, 126, 58, 245],
-	[0, 97, 41, 248],
-	[5, 68, 29, 250]
+	[165, 235, 183, 245],
+	[70, 196, 115, 245],
+	[19, 149, 78, 248],
+	[0, 103, 49, 250],
+	[2, 59, 27, 250]
 ];
 
 /** The same green for a dark basemap, run the other way: more demand is
- * brighter. The dimmest stop has 2.4:1 contrast against the dark basemap. */
+ * brighter. The dimmest step has 2.2:1 contrast against the dark basemap. */
 const DEMAND_STOPS_DARK: RGBA[] = [
-	[34, 90, 49, 240],
-	[47, 130, 71, 242],
-	[65, 174, 97, 245],
-	[102, 218, 133, 248],
-	[166, 248, 183, 250]
+	[23, 85, 46, 245],
+	[30, 131, 71, 245],
+	[50, 179, 100, 248],
+	[75, 222, 129, 250],
+	[188, 255, 206, 250]
 ];
+
+/** A bus with no demand: a neutral grey, apart from every green step. */
+export const DEMAND_NONE: Record<RampTheme, RGBA> = {
+	light: [178, 184, 192, 220],
+	dark: [92, 100, 110, 230]
+};
+
+/** The nearest of 1, 2 and 5 times a power of ten, so a legend reads in round numbers. */
+export function roundNumber(x: number): number {
+	if (!(x > 0)) return 0;
+	const power = 10 ** Math.floor(Math.log10(x));
+	const best = [1, 2, 5, 10].reduce((a, b) =>
+		Math.abs(Math.log(x / (b * power))) < Math.abs(Math.log(x / (a * power))) ? b : a
+	);
+	return best * power;
+}
+
+/** The edges between demand steps: the quintiles of the buses that have demand,
+ * rounded to round numbers, so each step holds about a fifth of them however
+ * skewed the demand is. Fewer edges when rounding merges some. */
+export function demandSteps(values: readonly number[]): number[] {
+	const positive = values.filter((v) => v > 0 && Number.isFinite(v)).sort((a, b) => a - b);
+	if (positive.length === 0) return [];
+	const max = positive[positive.length - 1];
+	const edges: number[] = [];
+	for (const q of [0.2, 0.4, 0.6, 0.8]) {
+		const edge = roundNumber(positive[Math.floor(q * (positive.length - 1))]);
+		if (edge > 0 && edge < max && edge > (edges.at(-1) ?? 0)) edges.push(edge);
+	}
+	return edges;
+}
+
+/** The colour of a bus with `value` of demand on the steps `edges`: grey for none,
+ * then one green per step, spread over the whole ramp when there are fewer than five. */
+export function demandStepColor(
+	value: number,
+	edges: readonly number[],
+	theme: RampTheme = 'light'
+): RGBA {
+	if (!(value > 0)) return DEMAND_NONE[theme];
+	const stops = theme === 'dark' ? DEMAND_STOPS_DARK : DEMAND_STOPS;
+	let step = 0;
+	while (step < edges.length && value >= edges[step]) step++;
+	return stops[edges.length === 0 ? 2 : Math.round((step * (stops.length - 1)) / edges.length)];
+}
 
 /** Demand colour for a fraction `t` of the demand domain, on a square-root
  * scale: bus demand is heavy tailed (a few large cities, many small towns),
@@ -135,14 +178,10 @@ export const demandColor = (t: number, theme: RampTheme = 'light'): RGBA =>
 	ramp(theme === 'dark' ? DEMAND_STOPS_DARK : DEMAND_STOPS, Math.sqrt(Math.max(0, t)));
 /** The demand ramp as a CSS gradient whose stops sit where the square-root
  * scale puts them, so a legend bar reads linearly from its low to high label. */
-const sqrtGradient = (stops: RGBA[]) =>
-	`linear-gradient(90deg, ${stops
-		.map(
-			(s, i) => `rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (stops.length - 1)) ** 2 * 100).toFixed(2)}%`
-		)
-		.join(', ')})`;
-export const demandGradient = sqrtGradient(DEMAND_STOPS);
-export const demandGradientDark = sqrtGradient(DEMAND_STOPS_DARK);
+export const demandGradient = `linear-gradient(90deg, ${DEMAND_STOPS.map(
+	(s, i) =>
+		`rgb(${s[0]} ${s[1]} ${s[2]}) ${((i / (DEMAND_STOPS.length - 1)) ** 2 * 100).toFixed(2)}%`
+).join(', ')})`;
 
 /** One colour stop of a legend bar: its colour and its place along the bar,
  * from 0 at the low end to 1 at the high end. */

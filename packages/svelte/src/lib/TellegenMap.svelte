@@ -13,7 +13,8 @@
 		busMarkerRadius,
 		busNeutral,
 		busRadiusFor,
-		demandColor,
+		demandStepColor,
+		demandSteps,
 		priceColor,
 		scalarColor,
 		scalarDomain,
@@ -325,6 +326,8 @@
 		scalar: Map<number, number>;
 		scalarLo: number;
 		scalarHi: number;
+		/** The demand steps, under the demand display mode. */
+		demandEdges: number[];
 		scalarMode: DisplayMode;
 		scalarLabel: string;
 		scalarUnit: string;
@@ -462,6 +465,7 @@
 				scalar,
 				scalarLo,
 				scalarHi,
+				demandEdges: scalarMode === 'demand' ? demandSteps(seriesValues.map((e) => e.value)) : [],
 				scalarMode,
 				scalarLabel: activeMeta?.label ?? 'Price',
 				scalarUnit: activeMeta?.unit ?? '$/MWh',
@@ -501,10 +505,7 @@
 				return sensColor((d.preview.get(bus.id) ?? 0) / d.previewDomain.scale);
 			}
 			if (d.scalarMode === 'demand')
-				return demandColor(
-					((d.scalar.get(bus.id) ?? 0) - d.scalarLo) / (d.scalarHi - d.scalarLo),
-					theme
-				);
+				return demandStepColor(d.scalar.get(bus.id) ?? 0, d.demandEdges, theme);
 			const mid = (d.scalarLo + d.scalarHi) / 2;
 			return scalarColor(
 				d.scalarMode,

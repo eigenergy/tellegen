@@ -39,7 +39,7 @@
 		gap: var(--space-md, 12px);
 		max-width: calc(100vw - 32px);
 		box-sizing: border-box;
-		padding: 6px 6px 6px 14px;
+		padding: 8px 8px 8px 14px;
 		transform: translateX(-50%);
 		background: var(--panel);
 		border: 1px solid var(--line);

@@ -170,15 +170,6 @@
 		rgb(254 159 109),
 		rgb(252 236 178)
 	);
-	/* The demand ramp brightens with demand on a dark map: see DEMAND_STOPS_DARK. */
-	--tellegen-demand-ramp: linear-gradient(
-		90deg,
-		rgb(34 90 49) 0%,
-		rgb(47 130 71) 6.25%,
-		rgb(65 174 97) 25%,
-		rgb(102 218 133) 56.25%,
-		rgb(166 248 183) 100%
-	);
 	--bg: #11161d;
 	--panel: #1b222c;
 	--paper: #1b222c;
@@ -249,15 +240,6 @@
 			rgb(243 105 92),
 			rgb(254 159 109),
 			rgb(252 236 178)
-		);
-		/* The demand ramp brightens with demand on a dark map: see DEMAND_STOPS_DARK. */
-		--tellegen-demand-ramp: linear-gradient(
-			90deg,
-			rgb(34 90 49) 0%,
-			rgb(47 130 71) 6.25%,
-			rgb(65 174 97) 25%,
-			rgb(102 218 133) 56.25%,
-			rgb(166 248 183) 100%
 		);
 		--bg: #11161d;
 		--panel: #1b222c;

@@ -15,7 +15,8 @@
 		disabled = false,
 		tone = 'accent',
 		icon,
-		onclick
+		onclick,
+		...rest
 	}: {
 		label: string;
 		shortcut?: string;
@@ -29,11 +30,14 @@
 		tone?: 'accent' | 'plain';
 		icon?: Snippet;
 		onclick: () => void;
+		/** Other attributes, such as `data-*` hooks for a guided tour. */
+		[attribute: `data-${string}`]: string;
 	} = $props();
 	const on = $derived(!!pressed);
 </script>
 
 <button
+	{...rest}
 	type="button"
 	class={['map-action', tone]}
 	aria-pressed={pressed}
