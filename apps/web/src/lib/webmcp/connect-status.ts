@@ -96,6 +96,11 @@ export function connectStatus(state: {
  */
 export const CONDITIONAL_TOOLS: readonly { name: string; reason: string }[] = [
 	{ name: 'simulate_dynamics', reason: 'Dynamics is off in Settings' },
+	// One row for the five water network tools, which come and go together.
+	{
+		name: 'inspect_water_network',
+		reason: 'The water network tools need Experimental features in Settings'
+	},
 	{ name: 'propose_capacity_plan', reason: 'Needs a solved DC OPF on the live case' }
 ];
 

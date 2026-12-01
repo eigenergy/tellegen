@@ -69,3 +69,10 @@ including the POUNCE licence, notice and source manifest.
 An embedded host supplies `waterWasmUrl` pointing to
 `tellegen_water_wasi.wasm`. The web app accepts an override through
 `PUBLIC_TELLEGEN_WATER_WASM_URL`.
+
+## Agents
+
+With Experimental on, the browser's agent tools include
+`inspect_water_network`, `query_water_network`, `simulate_water`,
+`optimize_pump_schedule` and `select_water_element`
+([Agent tools](webmcp.md)).
