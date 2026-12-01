@@ -8,7 +8,8 @@ description = "Water network flow formulations over PowerIO water networks: the 
 publish = false
 
 [features]
-# JSON Schema of the records the browser engine exchanges.
+# JSON Schema of the records the browser engine exchanges
+# (`examples/water_schema.rs`), from which its TypeScript types are generated.
 schema = ["dep:schemars", "powerio-water/schema"]
 # NC and NCD on POUNCE (EPL-2.0), off by default like the engine's `acopf`,
 # so a default build of the workspace links no POUNCE (scripts/epl-guard.sh).
@@ -34,6 +35,10 @@ powerio-core = { workspace = true }
 # `powerio_water::test_data_dir()`: EPANET's and WaterModels.jl's networks,
 # shipped in the PowerIO package with their licences.
 powerio-water = { workspace = true, features = ["test-data"] }
+
+[[example]]
+name = "water_schema"
+required-features = ["schema"]
 
 [[example]]
 name = "water_bench"
