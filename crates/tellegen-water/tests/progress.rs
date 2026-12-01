@@ -6,9 +6,9 @@ use std::rc::Rc;
 use powerio_water::inp::read_inp;
 use powerio_water::WaterNetwork;
 use tellegen_water::{
-    optimize_pump_schedule, optimize_pump_schedule_with, simulate, simulate_with, Flow, GgaOptions,
-    NlpFormulation, Progress, ProgressSink, PumpEnergyProblem, PumpScheduleProblem, PumpSpeedRange,
-    SimulationOptions, WaterFlowError, WaterNlpOptions,
+    optimize_pump_schedule, optimize_pump_schedule_with, simulate, simulate_streamed,
+    simulate_with, Flow, GgaOptions, NlpFormulation, Progress, ProgressSink, PumpEnergyProblem,
+    PumpScheduleProblem, PumpSpeedRange, SimulationOptions, WaterFlowError, WaterNlpOptions,
 };
 
 fn network(path: &str) -> WaterNetwork {
@@ -222,4 +222,27 @@ fn reported_instants_carry_the_results_steps() {
         })
         .collect();
     assert_eq!(steps, sim.steps);
+}
+
+/// A streamed simulation keeps no steps: its reports carry the same steps a
+/// kept run returns, and the count says how many there were.
+#[test]
+fn a_streamed_simulation_reports_every_step_and_keeps_none() {
+    let net = network("epanet-examples/Net1.inp");
+    let full = simulate(&net, SimulationOptions::default()).unwrap();
+    let (sink, log) = recorder(|_| false);
+    let (streamed, count) = simulate_streamed(&net, SimulationOptions::default(), &sink).unwrap();
+    let reported: Vec<_> = log
+        .borrow()
+        .iter()
+        .filter_map(|p| match p {
+            Progress::Instant { step, .. } => Some((**step).clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(streamed.steps.is_empty());
+    assert_eq!(count, full.steps.len());
+    assert_eq!(reported, full.steps);
+    assert_eq!(streamed.events, full.events);
+    assert!(!streamed.stopped);
 }

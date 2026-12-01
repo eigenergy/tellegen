@@ -78,8 +78,8 @@ pub use progress::{Flow, Progress, ProgressSink};
 pub use relaxation::{pump_energy_lower_bound, pump_schedule_lower_bound, EnergyBound};
 pub use residuals::{check_solution, HydraulicResiduals};
 pub use simulation::{
-    simulate, simulate_with, InstantMethod, Simulation, SimulationEvent, SimulationOptions,
-    SimulationStep, StepSolver,
+    simulate, simulate_streamed, simulate_with, InstantMethod, Simulation, SimulationEvent,
+    SimulationOptions, SimulationStep, StepSolver,
 };
 
 pub use powerio_water::hydraulics::HydraulicSnapshot;

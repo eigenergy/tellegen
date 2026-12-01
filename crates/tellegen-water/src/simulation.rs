@@ -367,7 +367,7 @@ pub fn simulate(
     net: &WaterNetwork,
     options: SimulationOptions,
 ) -> Result<Simulation, WaterFlowError> {
-    run_simulation(net, options, None)
+    run_simulation(net, options, None, true).map(|(sim, _)| sim)
 }
 
 /// [`simulate`], reporting each instant (and each NC solve's iterations)
@@ -381,7 +381,22 @@ pub fn simulate_with(
     options: SimulationOptions,
     progress: &ProgressSink,
 ) -> Result<Simulation, WaterFlowError> {
-    run_simulation(net, options, Some(progress))
+    run_simulation(net, options, Some(progress), true).map(|(sim, _)| sim)
+}
+
+/// [`simulate_with`] for a watcher that keeps the steps itself: each
+/// instant's step goes only into its [`Progress::Instant`] report, the
+/// returned simulation's `steps` is empty, and the count is the number of
+/// steps reported. A long run then holds no step but the current one.
+///
+/// # Errors
+/// As [`simulate`].
+pub fn simulate_streamed(
+    net: &WaterNetwork,
+    options: SimulationOptions,
+    progress: &ProgressSink,
+) -> Result<(Simulation, usize), WaterFlowError> {
+    run_simulation(net, options, Some(progress), false)
 }
 
 /// What a simulation fixes before its first instant: the controls with
@@ -910,7 +925,8 @@ fn run_simulation(
     net: &WaterNetwork,
     options: SimulationOptions,
     progress: Option<&ProgressSink>,
-) -> Result<Simulation, WaterFlowError> {
+    keep_steps: bool,
+) -> Result<(Simulation, usize), WaterFlowError> {
     let stepper = Stepper::new(net, options)?;
     let mut notes = Vec::new();
     if net
@@ -924,6 +940,8 @@ fn run_simulation(
     let mut state = OperatingState::default();
     let mut tank_heads: Vec<f64> = stepper.tanks.iter().map(|t| t.initial_head).collect();
     let mut steps: Vec<SimulationStep> = Vec::new();
+    // Instants finished, kept or not.
+    let mut count: usize = 0;
     // The last instant's state: the next instant's start.
     let mut previous: Option<crate::gga::GgaStart> = None;
     let mut events = Vec::new();
@@ -932,7 +950,7 @@ fn run_simulation(
     let mut stopped = false;
     loop {
         if let Some(max) = options.max_steps {
-            if steps.len() >= max {
+            if count >= max {
                 return Err(WaterFlowError::Solver(format!(
                     "more than {max} instants before {} s",
                     stepper.duration
@@ -958,7 +976,7 @@ fn run_simulation(
             break;
         };
         let inflow = stepper.tank_inflows(&snap, &solved.flows);
-        if steps.is_empty() && progress.is_some() {
+        if count == 0 && progress.is_some() {
             let layout = Progress::Layout {
                 nodes: snap.nodes.iter().map(|n| n.id.clone()).collect(),
                 links: snap.links.iter().map(|l| l.id.clone()).collect(),
@@ -969,7 +987,7 @@ fn run_simulation(
             }
         }
         let solver = solved.solver;
-        steps.push(SimulationStep {
+        let step = SimulationStep {
             time: t,
             flows: solved.flows,
             heads: solved.heads,
@@ -977,20 +995,30 @@ fn run_simulation(
             solver,
             residuals: solved.residuals,
             tank_closed: closed,
-        });
-        // The step is cloned only for a watcher.
-        if progress.is_some() {
+        };
+        count += 1;
+        if let Some(progress) = progress {
+            // A kept step is cloned for the watcher; an unkept one moves.
+            let step = if keep_steps {
+                let report = Box::new(step.clone());
+                steps.push(step);
+                report
+            } else {
+                Box::new(step)
+            };
             let report = Progress::Instant {
                 time: t,
                 duration: stepper.duration,
                 solver,
                 events: events.len(),
-                step: Box::new(steps.last().expect("just pushed").clone()),
+                step,
             };
-            if emit(progress, &report) == Flow::Stop {
+            if emit(Some(progress), &report) == Flow::Stop {
                 stopped = true;
                 break;
             }
+        } else {
+            steps.push(step);
         }
         if t >= stepper.duration {
             break;
@@ -1003,13 +1031,16 @@ fn run_simulation(
         t = next;
     }
     let first = &stepper.first;
-    Ok(Simulation {
-        nodes: first.nodes.iter().map(|n| n.id.clone()).collect(),
-        links: first.links.iter().map(|l| l.id.clone()).collect(),
-        notes: tally.notes(notes, first),
-        steps,
-        events,
-        max_tank_residual,
-        stopped,
-    })
+    Ok((
+        Simulation {
+            nodes: first.nodes.iter().map(|n| n.id.clone()).collect(),
+            links: first.links.iter().map(|l| l.id.clone()).collect(),
+            notes: tally.notes(notes, first),
+            steps,
+            events,
+            max_tank_residual,
+            stopped,
+        },
+        count,
+    ))
 }

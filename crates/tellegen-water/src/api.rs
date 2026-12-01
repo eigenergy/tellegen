@@ -637,18 +637,19 @@ pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Resul
         "simulate" => {
             let options: SimulationOptions = take(args.options)?;
             let net = net()?;
-            let mut sim = match progress {
-                Some(p) => crate::simulate_with(&net, options, p),
-                None => crate::simulate(&net, options),
-            }
-            .map_err(err)?;
-            if args.omit_steps && progress.is_some() {
-                let streamed = sim.steps.len();
-                sim.steps = Vec::new();
+            // With `omit_steps` the watcher keeps the steps it was sent, so
+            // the run holds none of them.
+            if let (true, Some(p)) = (args.omit_steps, progress) {
+                let (sim, streamed) = crate::simulate_streamed(&net, options, p).map_err(err)?;
                 let mut value = serde_json::to_value(&sim).map_err(err)?;
                 value["steps_streamed"] = serde_json::json!(streamed);
                 return to_json(&value);
             }
+            let sim = match progress {
+                Some(p) => crate::simulate_with(&net, options, p),
+                None => crate::simulate(&net, options),
+            }
+            .map_err(err)?;
             to_json(&sim)
         }
         "energy" => {
