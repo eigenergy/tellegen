@@ -2470,6 +2470,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tellegen-water"
+version = "0.1.0"
+dependencies = [
+ "clarabel",
+ "faer",
+ "pounce-rs",
+ "powerio-core",
+ "powerio-water",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"

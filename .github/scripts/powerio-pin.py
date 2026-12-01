@@ -20,8 +20,9 @@ POWERIO_CRATES = (
     "powerio-synth",
     "powerio-tnd",
     "powerio-tx",
+    "powerio-water",
 )
-OPTIONAL_POWERIO_CRATES = ("powerio-archive", "powerio-water")
+OPTIONAL_POWERIO_CRATES = ("powerio-archive",)
 REVISION = re.compile(r"[0-9a-f]{40}")
 # Tellegen builds only against the PowerIO 0.12 series; its 0.11 code paths
 # are gone, so a 0.11 candidate cannot build.

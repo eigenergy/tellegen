@@ -10,6 +10,7 @@ members = [
   "crates/tellegen-server",
   "crates/tellegen-cli",
   "crates/tellegen-py",
+  "crates/tellegen-water",
   "crates/benchmarks",
 ]
 default-members = ["crates/tellegen"]
@@ -53,6 +54,8 @@ powerio-prob = "0.12.6"
 # `DcOpfInstance`, so the solver formulates over PowerIO's one assembly
 # instead of re-deriving it from the network.
 powerio-matrix = "0.12.6"
+powerio-water = "0.12.6"
+powerio-core = "0.12.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = { version = "1", features = ["derive"] }

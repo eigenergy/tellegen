@@ -1,0 +1,287 @@
+//! The global gradient algorithm reaches the states of the content model
+//! (no active control valves) and of NC (with them): the hydraulic
+//! equations have one solution, which every solver here must agree on.
+
+use powerio_water::hydraulics::{HydraulicSnapshot, ResistanceOptions};
+use powerio_water::inp::read_inp;
+use tellegen_water::{
+    solve_gga, solve_water_flow, solve_water_flow_nlp, GgaOptions, NlpFormulation,
+    WaterFlowOptions, WaterNlpOptions,
+};
+
+fn fixture(name: &str) -> String {
+    let path = format!("{}/{name}", powerio_water::test_data_dir().display());
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn snapshot(text: &str, time: u64) -> HydraulicSnapshot {
+    let net = read_inp(text).unwrap().network;
+    HydraulicSnapshot::build(&net, time, ResistanceOptions::default()).unwrap()
+}
+
+/// GGA against `reference` heads: every law and balance holds, and heads
+/// agree to 1e-6 m.
+fn check(label: &str, snap: &HydraulicSnapshot, reference: &[f64]) {
+    let g = solve_gga(snap, GgaOptions::default(), None).unwrap_or_else(|e| panic!("{label}: {e}"));
+    eprintln!(
+        "{label}: {} iterations, {} status changes, {:?}",
+        g.iterations, g.status_changes, g.residuals
+    );
+    assert!(
+        g.residuals.max_head_residual < 1e-6,
+        "{label}: {:?}",
+        g.residuals
+    );
+    // The rounding floor of a linear-region branch (see `gga`).
+    assert!(
+        g.residuals.max_balance_residual < 1e-7,
+        "{label}: {:?}",
+        g.residuals
+    );
+    assert!(
+        g.residuals.max_emitter_residual < 1e-7,
+        "{label}: {:?}",
+        g.residuals
+    );
+    for (i, (a, b)) in g.heads.iter().zip(reference).enumerate() {
+        assert!(
+            (a - b).abs() < 1e-6,
+            "{label}: node {} head {a} vs {b}",
+            snap.nodes[i].id
+        );
+    }
+}
+
+fn against_content(label: &str, snap: &HydraulicSnapshot) {
+    let content = solve_water_flow(snap, WaterFlowOptions::default())
+        .unwrap_or_else(|e| panic!("{label} content: {e}"));
+    check(label, snap, &content.heads);
+}
+
+fn against_nc(label: &str, snap: &HydraulicSnapshot) {
+    let nc = solve_water_flow_nlp(snap, NlpFormulation::Nc, WaterNlpOptions::default())
+        .unwrap_or_else(|e| panic!("{label} NC: {e}"));
+    check(label, snap, &nc.heads);
+}
+
+#[test]
+fn matches_the_content_model_on_the_example_networks() {
+    for name in [
+        "epanet-examples/Net1.inp",
+        "epanet-examples/Net2.inp",
+        "epanet-examples/Net3.inp",
+    ] {
+        let text = fixture(name);
+        for time in [0, 6 * 3600, 12 * 3600] {
+            against_content(&format!("{name} t={time}"), &snapshot(&text, time));
+        }
+    }
+    against_content("two_loop", &snapshot(&fixture("two_loop.inp"), 0));
+    against_content(
+        "shamir",
+        &snapshot(&fixture("watermodels/examples/shamir.inp"), 0),
+    );
+    against_content(
+        "van_zyl",
+        &snapshot(&fixture("watermodels/examples/van_zyl.inp"), 0),
+    );
+}
+
+/// The check valve, the pump on its pattern, and the emitter: statuses
+/// and the emitter branch.
+#[test]
+fn matches_the_content_model_with_check_valves_pumps_and_emitters() {
+    let text = fixture("feature_tour.inp").replace(" V2    Open", " V2    Open\n V1    Open");
+    for time in [0, 7_200, 14_400] {
+        against_content(&format!("feature_tour t={time}"), &snapshot(&text, time));
+    }
+    // An idle check valve and a pump facing more than its shutoff head.
+    let idle = fixture("two_loop.inp")
+        .replace("1     210\n", "1     210\nR2    250\n")
+        .replace(
+            "8    7     5     1000   25.4   130       0         Open\n",
+            "8    7     5     1000   25.4   130       0         Open\n\
+             9    6     R2    500    200    130       0         CV\n\n\
+             [PUMPS]\nPU   6     R2    HEAD C1\n\n\
+             [CURVES]\nC1   200   30\n",
+        );
+    against_content("two_loop idle", &snapshot(&idle, 0));
+}
+
+/// Active control valves, which the content model refuses: against NC.
+#[test]
+fn matches_nc_with_active_control_valves() {
+    let text = fixture("feature_tour.inp");
+    for time in [0, 7_200, 14_400] {
+        against_nc(
+            &format!("feature_tour PRV t={time}"),
+            &snapshot(&text, time),
+        );
+    }
+    against_nc(
+        "prv",
+        &snapshot(&fixture("watermodels/snapshot/prv-hw-lps.inp"), 0),
+    );
+}
+
+/// A junction whose only link is a PRV leading away from it cannot be
+/// supplied (utility models contain such islands): GGA reports it
+/// disconnected, gives it its elevation as head, and solves the rest
+/// exactly.
+#[test]
+fn a_junction_behind_a_prv_is_reported_disconnected() {
+    let text = "[JUNCTIONS]\n J1 10 5\n J2 20 1\n\n[RESERVOIRS]\n R 100\n\n\
+                [PIPES]\n P1 R J1 1000 300 100 0 Open\n\n\
+                [VALVES]\n V1 J2 J1 300 PRV 30 0\n\n\
+                [OPTIONS]\n Units LPS\n Headloss H-W\n\n[END]\n";
+    let snap = snapshot(text, 0);
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let j2 = snap.nodes.iter().position(|n| n.id == "J2").unwrap();
+    assert_eq!(g.disconnected, [j2]);
+    assert!((g.heads[j2] - 20.0).abs() < 1e-12);
+    assert!(g.residuals.max_head_residual < 1e-6, "{:?}", g.residuals);
+    // The only imbalance is J2's unmet demand, 1 L/s.
+    assert!(
+        (g.residuals.max_balance_residual - 1e-3).abs() < 1e-9,
+        "{:?}",
+        g.residuals
+    );
+}
+
+/// The warm start carries statuses with the flows: re-solving a converged
+/// state with an active PRV takes a step or two, not a restart.
+#[test]
+fn a_warm_start_resumes_from_the_converged_statuses() {
+    let snap = snapshot(&fixture("feature_tour.inp"), 0);
+    let cold = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let warm = solve_gga(&snap, GgaOptions::default(), Some(&cold.start)).unwrap();
+    assert!(warm.iterations <= 3, "{} iterations", warm.iterations);
+    assert_eq!(warm.status_changes, 0);
+    for (i, (a, b)) in warm.heads.iter().zip(&cold.heads).enumerate() {
+        assert!((a - b).abs() < 1e-6, "{}: {a} vs {b}", snap.nodes[i].id);
+    }
+}
+
+/// EPANET's UNBALANCED CONTINUE: iterations that run out end in a state
+/// flagged unbalanced, after the extra iterations with statuses frozen;
+/// without it, GGA fails as before.
+#[test]
+fn unbalanced_continue_accepts_the_last_state() {
+    let snap = snapshot(&fixture("epanet-examples/Net1.inp"), 0);
+    let cut = GgaOptions {
+        max_iterations: 1,
+        ..GgaOptions::default()
+    };
+    assert!(solve_gga(&snap, cut, None).is_err());
+    let g = solve_gga(
+        &snap,
+        GgaOptions {
+            unbalanced_continue: Some(2),
+            ..cut
+        },
+        None,
+    )
+    .unwrap();
+    assert!(g.unbalanced);
+    assert_eq!(g.iterations, 3);
+    // Converging within the iterations is not unbalanced.
+    let full = solve_gga(
+        &snap,
+        GgaOptions {
+            unbalanced_continue: Some(2),
+            ..GgaOptions::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(!full.unbalanced);
+}
+
+/// EPANET's custom (piecewise linear) pump curves: GGA solves them, the
+/// independent check holds the pump to its curve, and the methods that do
+/// not formulate them yet say so.
+#[test]
+fn custom_pump_curves() {
+    let text = fixture("feature_tour.inp")
+        .replace(" V2    Open", " V2    Open\n V1    Open")
+        .replace(
+            " C1   1500   250\n",
+            " C1   0   300\n C1   1000   280\n C1   2000   220\n C1   3000   100\n",
+        );
+    let snap = snapshot(&text, 0);
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    assert!(g.residuals.max_head_residual < 1e-6, "{:?}", g.residuals);
+    assert!(g.residuals.max_balance_residual < 1e-7, "{:?}", g.residuals);
+    let pu9 = snap.links.iter().position(|l| l.id == "PU9").unwrap();
+    assert!(g.flows[pu9] > 0.0);
+    let err = solve_water_flow(&snap, WaterFlowOptions::default()).unwrap_err();
+    assert!(err.to_string().contains("custom"), "{err}");
+}
+
+/// EPANET's constant-power pumps: the rise times the flow is the pump's
+/// constant, the flow stays forward, and a pump whose far side takes no
+/// flow settles blocked rather than reversed.
+#[test]
+fn constant_power_pumps() {
+    let text = fixture("epanet-examples/Net1.inp").replace("HEAD 1\t;", "POWER 50\t;");
+    let snap = snapshot(&text, 0);
+    let pump = snap.links.iter().position(|l| l.id == "9").unwrap();
+    let powerio_water::hydraulics::LinkLaw::PumpPower { k } = snap.links[pump].law else {
+        panic!("{:?}", snap.links[pump].law);
+    };
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    assert!(g.residuals.max_head_residual < 1e-6, "{:?}", g.residuals);
+    assert!(g.residuals.max_balance_residual < 1e-7, "{:?}", g.residuals);
+    let (from, to) = (snap.links[pump].from, snap.links[pump].to);
+    let q = g.flows[pump];
+    assert!(q > 0.0);
+    assert!(((g.heads[to] - g.heads[from]) * q - k).abs() < 1e-6 * k);
+    let err = solve_water_flow(&snap, WaterFlowOptions::default()).unwrap_err();
+    assert!(err.to_string().contains("constant-power"), "{err}");
+
+    // A dead end: nothing downstream takes water.
+    let dead = "[JUNCTIONS]\n J 0 0\n J2 0 1\n[RESERVOIRS]\n R 10\n\
+                [PIPES]\n P1 R J2 100 300 100\n P2 J2 J 100 300 100 0 Closed\n\
+                [PUMPS]\n PU R J POWER 10\n[OPTIONS]\n Units LPS\n Headloss H-W\n[END]\n";
+    let snap = snapshot(dead, 0);
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let pu = snap.links.iter().position(|l| l.id == "PU").unwrap();
+    assert!(g.flows[pu].abs() < 1e-12, "{}", g.flows[pu]);
+}
+
+/// The status-check schedule changes the path, not the state.
+#[test]
+fn check_schedule_and_damping_keep_the_state() {
+    let snap = snapshot(&fixture("epanet-examples/Net1.inp"), 0);
+    let base = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let other = solve_gga(
+        &snap,
+        GgaOptions {
+            check_freq: 10,
+            max_check: 20,
+            damp_limit: 0.01,
+            ..GgaOptions::default()
+        },
+        None,
+    )
+    .unwrap();
+    for (a, b) in base.heads.iter().zip(&other.heads) {
+        assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+    }
+}
+
+/// A NaN head or flow is no state: the independent check calls it
+/// infinitely off rather than skipping it, so no solver can pass it on.
+#[test]
+fn nan_is_infinitely_off() {
+    let snap = snapshot(&fixture("epanet-examples/Net1.inp"), 0);
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let mut heads = g.heads.clone();
+    heads[0] = f64::NAN;
+    let r = tellegen_water::check_solution(&snap, &g.flows, &heads, &g.emitter_flows);
+    assert!(r.max_head_residual.is_infinite(), "{r:?}");
+    let mut flows = g.flows.clone();
+    flows[0] = f64::NAN;
+    let r = tellegen_water::check_solution(&snap, &flows, &g.heads, &g.emitter_flows);
+    assert!(r.max_head_residual.is_infinite() && r.max_balance_residual.is_infinite());
+}
