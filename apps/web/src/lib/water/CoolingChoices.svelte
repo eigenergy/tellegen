@@ -107,6 +107,9 @@
 		.tile .art {
 			margin-bottom: 0;
 		}
+		.choices {
+			gap: var(--space-xs);
+		}
 	}
 	.tile:hover {
 		border-color: var(--border-strong);

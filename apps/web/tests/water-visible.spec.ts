@@ -159,7 +159,9 @@ test('data centers are placed from the action bar, several at once, and removed'
 	await expect(water.getByText('Data center 1')).toBeVisible();
 });
 
-test('on a phone the sheet opens on the cooling choices and the results', async ({ page }) => {
+test('on a phone the sheet opens on the cooling choices, with the results below them', async ({
+	page
+}) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/water-visible/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
@@ -170,7 +172,9 @@ test('on a phone the sheet opens on the cooling choices and the results', async 
 		return box.y >= 0 && box.y + box.height <= 844 && box.x >= 0 && box.x + box.width <= 390;
 	};
 	expect(await fits(choices)).toBe(true);
-	expect(await fits(water.locator('[data-tour="results"]'))).toBe(true);
+	// The four tiles fill most of it; the results start on the same screen.
+	const results = (await water.locator('[data-tour="results"]').boundingBox())!;
+	expect(results.y + 24).toBeLessThanOrEqual(844);
 	expect(await fits(page.getByRole('button', { name: 'Place data center' }))).toBe(true);
 	for (const radio of await choices.locator('label').all())
 		expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
 	import Attribution from './Attribution.svelte';
 	import Compare from './Compare.svelte';
 	import CoolingChoices from './CoolingChoices.svelte';
-	import DayStrip from './DayStrip.svelte';
 	import LoadSlider from './LoadSlider.svelte';
 	import { ASSUMPTIONS } from './assumptions.js';
 	import {
@@ -39,6 +39,8 @@
 
 	const app = getAppState();
 	let open = $state(true);
+	/** A projector or a large screen, where this page reads at a larger scale. */
+	const wide = new MediaQuery('(min-width: 1680px)');
 
 	const busById = $derived(
 		new Map(
@@ -115,11 +117,34 @@
 		thermal: 'Thermal',
 		'thermal and reverse osmosis': 'Both'
 	};
+	/** The modelled day in three numbers: how much of its demand the sun could cover, how
+	 * many hours it is dark, and what the data centers add to the peak. */
+	const dayFigures = $derived.by(() => {
+		const added = sum((f) => f.siteMw + f.plantMw);
+		const demand = day.reduce((s, h) => s + h.demandMw + added, 0);
+		const solar = day.reduce((s, h) => s + h.solarMw, 0);
+		const peak = Math.max(0, ...day.map((h) => h.demandMw + added));
+		return {
+			solarShare: demand > 0 ? solar / demand : null,
+			dark: day.filter((h) => h.solarMw <= 0).length,
+			centerShare: peak > 0 ? added / peak : null
+		};
+	});
+	const percent = (n: number | null) =>
+		n == null ? '—' : `${decimals(100 * n, n < 0.01 ? 2 : n < 0.1 ? 1 : 0)}%`;
 	const planPrices = $derived(average ?? new Map<number, number>());
 	const name = (c: DataCenter) => where(c.bus) ?? `Substation ${c.bus}`;
 </script>
 
-<PanelFrame id="water" title="Water" side="right" order={5} width={440} tab bind:open>
+<PanelFrame
+	id="water"
+	title="Water"
+	side="right"
+	order={5}
+	width={wide.current ? 540 : 480}
+	tab
+	bind:open
+>
 	<div class="water">
 		{#if !caseId}
 			<p class="empty" role="status">Loading the UAE grid</p>
@@ -304,7 +329,20 @@
 
 			<section aria-labelledby="water-day">
 				<h3 id="water-day">The day</h3>
-				<DayStrip hours={day} addedMw={sum((f) => f.siteMw + f.plantMw)} />
+				<dl class="figures">
+					<div>
+						<dt>Solar the sun allows</dt>
+						<dd>{percent(dayFigures.solarShare)}<small>of demand</small></dd>
+					</div>
+					<div>
+						<dt>Hours with no sun</dt>
+						<dd>{dayFigures.dark}<small>of {day.length}</small></dd>
+					</div>
+					<div>
+						<dt>Data centers</dt>
+						<dd>{percent(dayFigures.centerShare)}<small>of peak</small></dd>
+					</div>
+				</dl>
 			</section>
 		{:else}
 			<div class="empty">
@@ -524,7 +562,7 @@
 		margin: 2px 0 0;
 	}
 	.big {
-		font-size: 23px;
+		font-size: calc(var(--fs-body) * 1.75);
 		line-height: 1.15;
 		font-weight: 600;
 		color: var(--text-primary);
@@ -619,7 +657,7 @@
 	}
 	.figures dd {
 		margin: 2px 0 0;
-		font-size: 16px;
+		font-size: calc(var(--fs-body) * 1.25);
 		font-weight: 600;
 		color: var(--text-primary);
 		white-space: nowrap;
@@ -725,13 +763,14 @@
 	/* On a phone the sheet's first screen holds the tiles and the three results. */
 	@media (max-width: 600px) {
 		.water {
-			gap: var(--space-lg);
+			gap: var(--space-xs);
+			padding-top: var(--space-sm);
 		}
 		.results {
 			padding: var(--space-sm) 0;
 		}
 		.big {
-			font-size: 21px;
+			font-size: calc(var(--fs-body) * 1.6);
 		}
 	}
 	@media (pointer: coarse) {

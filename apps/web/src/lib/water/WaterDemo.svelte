@@ -13,6 +13,7 @@
 		getController,
 		getPanelLayout,
 		getUiConfig,
+		lineLoadingKey,
 		Tour
 	} from '@tellegen/svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
@@ -30,6 +31,8 @@
 	let { story = false }: { story?: boolean } = $props();
 
 	const NAME = 'UAE';
+	/** The map's colours for lines near and at their limit. */
+	const LINE_KEY = lineLoadingKey('dcopf').filter((step) => step.key !== 'normal');
 	// Water marks: a cyan the demand ramp, the selection cobalt and the line-limit colors do not use.
 	const WATER = { light: [0, 122, 153], dark: [94, 214, 240] } as const;
 	type RGB = [number, number, number];
@@ -103,6 +106,14 @@
 		} catch (error) {
 			app.reportError(error);
 		}
+	});
+
+	// This page reads at a larger scale on wide screens (see the style below); the mark
+	// keeps that scale to this page.
+	onMount(() => {
+		if (story) return;
+		document.documentElement.dataset.page = 'uae-water';
+		return () => delete document.documentElement.dataset.page;
 	});
 
 	onDestroy(() => {
@@ -422,9 +433,13 @@
 		<div class="bar-key">
 			{#if caseId && app.activeLocal?.id === caseId}
 				<BusColorLegend compact />
-				<p class="key">
-					<i style:background={css(dark ? WATER.dark : WATER.light)}></i>Water plant
-				</p>
+				<!-- The Network panel, which keys the line colours elsewhere, starts closed here. -->
+				<ul class="key">
+					<li><i style:background={css(dark ? WATER.dark : WATER.light)}></i>Water plant</li>
+					{#each LINE_KEY as step (step.key)}
+						<li><i class="line" style:background={css(step.color)}></i>{step.label}</li>
+					{/each}
+				</ul>
 			{/if}
 		</div>
 		<MapActionButton
@@ -470,23 +485,53 @@
 {/if}
 
 <style>
+	/* A projector at 1920 by 1080 or a large screen: one step up the type scale for this page. */
+	@media (min-width: 1680px) {
+		:global(html[data-page='uae-water'] .tellegen) {
+			--fs-title: 17px;
+			--fs-heading: 17px;
+			--fs-body: 15px;
+			--fs-data: 15px;
+			--fs-label: 14px;
+			--fs-control: 14px;
+			--fs-meta: 14px;
+			--fs-micro: 13px;
+		}
+		:global(html[data-page='uae-water']) .bar-key {
+			width: 300px;
+		}
+	}
 	/* The key keeps its size while the case loads, so the bar does not shift. Not `.legend`:
 	   the package styles that class as an 8 px ramp. */
 	.bar-key {
-		width: 170px;
+		flex: none;
+		width: 250px;
 		min-height: 70px;
 	}
 	.key {
 		display: flex;
-		align-items: center;
-		gap: 6px;
+		flex-wrap: wrap;
+		gap: 2px var(--space-md);
 		margin: 4px 0 0;
+		padding: 0;
+		list-style: none;
 		font-size: var(--fs-label);
 		color: var(--text-secondary);
+	}
+	.key li {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		white-space: nowrap;
 	}
 	.key i {
 		width: 10px;
 		height: 10px;
+		border-radius: 2px;
+	}
+	.key i.line {
+		width: 14px;
+		height: 3px;
 		border-radius: 2px;
 	}
 	/* Above the bar's right end, where the placement cue would be, so the bar keeps its size. */
@@ -506,7 +551,10 @@
 	}
 	@media (max-width: 760px) {
 		.bar-key {
-			width: 104px;
+			width: 158px;
+		}
+		.key {
+			gap: 2px var(--space-sm);
 		}
 	}
 </style>
