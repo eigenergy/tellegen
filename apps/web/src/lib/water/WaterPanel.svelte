@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { MISSING, PanelFrame, getAppState } from '@tellegen/svelte';
+	import { LearnMoreButton, MISSING, PanelFrame, getAppState } from '@tellegen/svelte';
 	import Attribution from './Attribution.svelte';
 	import { COOLING, breakEven } from './datacenter.js';
 	import { costPerM3, waterMw, type SitedPlant } from './plants.js';
@@ -137,6 +137,7 @@
 				<span>Air cooling pays above</span>
 				<span class="value">{show(threshold, two)} $/m³</span>
 			</div>
+			<LearnMoreButton />
 
 			<h3>Water plants</h3>
 			<div class="setting">

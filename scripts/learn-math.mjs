@@ -15,6 +15,7 @@ import { noteProblems, noteTex } from "../packages/svelte/src/lib/learn/note.ts"
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const NOTES = [
   "packages/svelte/src/lib/learn/sources/dcopf.ts",
+  "apps/web/src/lib/water/learn/sources/uae-power-water.ts",
 ];
 
 const OPTIONS = {

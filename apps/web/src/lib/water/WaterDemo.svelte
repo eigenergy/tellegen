@@ -6,6 +6,7 @@
 		BusColorLegend,
 		MapActionBar,
 		MapActionButton,
+		LearnMore,
 		TellegenShell,
 		getAppState,
 		getCommandRegistry,
@@ -23,6 +24,7 @@
 	import type { DataCenter } from './datacenter.js';
 	import { markerAtlas, type MarkerName } from './markers.js';
 	import { UAE_TOUR } from '../tours.js';
+	import { UAE_NOTE } from './learn/index.js';
 
 	/** `story` presents the model as slides over the live map. */
 	let { story = false }: { story?: boolean } = $props();
@@ -443,6 +445,7 @@
 		{/if}
 	</MapActionBar>
 	<Tour id="uae-water" steps={UAE_TOUR} ready={caseId !== null} />
+	<LearnMore notes={[UAE_NOTE]} note={UAE_NOTE.id} />
 {/if}
 
 <style>
