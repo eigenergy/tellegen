@@ -1,0 +1,147 @@
+{
+	"plants": [
+		{
+			"id": "shuweihat-s1",
+			"name": "Shuweihat S1",
+			"site": "Shuweihat",
+			"lon": 52.56808,
+			"lat": 24.16584,
+			"osm": "way/301647035",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "shuweihat-s2",
+			"name": "Shuweihat S2",
+			"site": "Shuweihat",
+			"lon": 52.56857,
+			"lat": 24.16013,
+			"osm": "way/301647036",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "mirfa",
+			"name": "Mirfa",
+			"site": "Mirfa",
+			"lon": 53.44436,
+			"lat": 24.11885,
+			"osm": "way/689277122",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "umm-al-nar",
+			"name": "Umm Al Nar",
+			"site": "Umm Al Nar",
+			"lon": 54.48662,
+			"lat": 24.43809,
+			"osm": "way/217188137",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "taweelah-a1",
+			"name": "Taweelah A1",
+			"site": "Taweelah",
+			"lon": 54.67973,
+			"lat": 24.76065,
+			"osm": "way/895288011",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "taweelah-a2",
+			"name": "Taweelah A2",
+			"site": "Taweelah",
+			"lon": 54.68264,
+			"lat": 24.76281,
+			"osm": "way/895288009",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "taweelah-b1",
+			"name": "Taweelah B1",
+			"site": "Taweelah",
+			"lon": 54.68535,
+			"lat": 24.76626,
+			"osm": "way/895288010",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "taweelah-b2",
+			"name": "Taweelah B2",
+			"site": "Taweelah",
+			"lon": 54.68788,
+			"lat": 24.76836,
+			"osm": "way/1264647394",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "taweelah-new-b",
+			"name": "Taweelah New B",
+			"site": "Taweelah",
+			"lon": 54.68875,
+			"lat": 24.77045,
+			"osm": "way/1264647393",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "jebel-ali",
+			"name": "Jebel Ali",
+			"site": "Jebel Ali",
+			"lon": 55.11579,
+			"lat": 25.05636,
+			"osm": "way/592115432",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "al-zawra",
+			"name": "Al Zawra",
+			"site": "Ajman",
+			"lon": 55.47531,
+			"lat": 25.44644,
+			"osm": "way/167823078",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "fujairah-f1",
+			"name": "Fujairah F1",
+			"site": "Fujairah",
+			"lon": 56.37276,
+			"lat": 25.31411,
+			"osm": "way/895288012",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		},
+		{
+			"id": "fujairah-f2",
+			"name": "Fujairah F2",
+			"site": "Fujairah",
+			"lon": 56.37146,
+			"lat": 25.30131,
+			"osm": "way/441112677",
+			"capacity_m3_day": null,
+			"technology": null,
+			"source": null
+		}
+	]
+}

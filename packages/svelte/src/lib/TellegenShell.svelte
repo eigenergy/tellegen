@@ -16,6 +16,10 @@
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
+	import type { Layer } from '@deck.gl/core';
+
+	/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
+	let { extraLayers = [] }: { extraLayers?: Layer[] } = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -171,6 +175,7 @@
 		cartoApiKey={config.cartoApiKey || undefined}
 		dynamicsLayers={dyn.mapLayers}
 		dynamicsTooltip={dyn.tooltip}
+		{extraLayers}
 	/>
 
 	<AppHeader />
