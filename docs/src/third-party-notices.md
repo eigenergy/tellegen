@@ -24,7 +24,7 @@ The web app dependencies are resolved by npm. Direct dependencies include
 SvelteKit, Svelte, Vite, TypeScript, deck.gl, MapLibre GL JS, Prettier,
 `@fontsource-variable/ibm-plex-sans`, `@fontsource/ibm-plex-sans-condensed`, and
 KaTeX (MIT), whose stylesheet and fonts `@tellegen/svelte` bundles for the
-Learn more panel.
+Learn more panel, and `uqr` (MIT), which draws the QR code on the UAE slides.
 
 The repository does not modify or vendor those dependency sources. License and
 notice files from dependencies are distributed through their normal package

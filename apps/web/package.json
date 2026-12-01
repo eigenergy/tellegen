@@ -13,13 +13,14 @@
 		"test:browser": "playwright test",
 		"wasm": "npm --prefix ../.. run wasm",
 		"preview": "vite preview",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && npm run test:study-goals && npm run test:activity-summary && npm run test:browser-support && npm run test:connect-status && npm run test:error-codes && npm run test:uae-day && npm run test:data-centers && npm run test:water-panel",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && npm run test:study-goals && npm run test:activity-summary && npm run test:browser-support && npm run test:connect-status && npm run test:error-codes && npm run test:uae-day && npm run test:data-centers && npm run test:water-panel && npm run test:qr",
 		"test:activity-summary": "node --experimental-strip-types scripts/test-activity-summary.mjs",
 		"test:browser-support": "node --experimental-strip-types scripts/test-browser-support.mjs",
 		"test:connect-status": "node --experimental-strip-types scripts/test-connect-status.mjs",
 		"test:error-codes": "node --experimental-strip-types scripts/test-error-codes.mjs",
 		"test:data-centers": "node --experimental-strip-types scripts/test-data-centers.mjs",
 		"test:water-panel": "node --experimental-strip-types scripts/test-water-panel.mjs",
+		"test:qr": "node --experimental-strip-types scripts/test-qr.mjs",
 		"test:uae-day": "node --experimental-strip-types scripts/test-uae-day.mjs",
 		"test:study-goals": "node --experimental-strip-types scripts/test-goal-form.mjs",
 		"format": "prettier --write .",
@@ -35,7 +36,8 @@
 		"@tellegen/analytics": "^0.1.0",
 		"@tellegen/svelte": "^0.11.0",
 		"@tellegen/webmcp": "^0.4.2",
-		"maplibre-gl": "^6.19.0"
+		"maplibre-gl": "^6.19.0",
+		"uqr": "^0.1.3"
 	},
 	"devDependencies": {
 		"@fontsource-variable/ibm-plex-sans": "^5.3.0",

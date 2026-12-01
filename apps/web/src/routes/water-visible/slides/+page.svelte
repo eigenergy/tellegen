@@ -6,8 +6,8 @@
 <SeoHead
 	path="/water-visible/slides/"
 	title="The water and energy footprint of a data center"
-	description="Five slides on the live UAE grid: what cooling a data center asks of power and water."
-	socialDescription="Five slides on the live UAE grid: what cooling a data center asks of power and water."
+	description="Seven slides on the live UAE grid: what cooling a data center asks of power and water."
+	socialDescription="Seven slides on the live UAE grid: what cooling a data center asks of power and water."
 />
 
 <WaterDemo story />

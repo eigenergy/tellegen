@@ -158,7 +158,7 @@
 			transform="scale(1.4)"
 			d="M-6 9 L0 -9 L6 9 M-8 -3 H8 M-6 2 H6 M-3 9 L3 -1 M3 9 L-3 -1"
 		/>
-		{#if labels}<text y={R + 18}>{name('Grid')}</text>{/if}
+		{#if labels}<text y={-R - 8}>{name('Grid')}</text>{/if}
 	</g>
 	<!-- Public water plant: a drop. Out of use unless the site cools with public water. -->
 	<g transform="translate({PLANT[0]} {PLANT[1]})" class:off>
@@ -186,7 +186,7 @@
 		<g transform="translate({UNIT[0]} {UNIT[1]})">
 			<rect class="node unit" x="-12" y="-12" width="24" height="24" rx="4" />
 			<path class="glyph" d="M0 -7 C3.5 -3 6 0 6 2.5 A6 6 0 0 1 -6 2.5 C-6 0 -3.5 -3 0 -7 Z" />
-			{#if labels}<text x="-22" y="4" text-anchor="end">{name('Own desalination')}</text>{/if}
+			{#if labels}<text class="end" x="-20" y="5">{name('Own desalination')}</text>{/if}
 		</g>
 	{:else if cooling === 'recycled'}
 		<!-- A wastewater works away from the site, its treated water piped across: a wide
@@ -198,7 +198,7 @@
 				transform="scale(1.15)"
 				d="M-6 -1 A6 6 0 0 1 4.5 -4 M4.5 -4 L5 -8 M4.5 -4 L0.8 -5.2 M6 1 A6 6 0 0 1 -4.5 4 M-4.5 4 L-5 8 M-4.5 4 L-0.8 5.2"
 			/>
-			{#if labels}<text y="32">{name('Recycled water')}</text>{/if}
+			{#if labels}<text y="-22">{name('Recycled water')}</text>{/if}
 		</g>
 	{/if}
 </svg>
@@ -268,7 +268,11 @@
 	}
 	text {
 		fill: var(--text-secondary);
-		font-size: 12px;
+		/* A host showing the figure large can set its own, in drawing units. */
+		font-size: var(--flow-label-size, 12px);
 		text-anchor: middle;
+	}
+	text.end {
+		text-anchor: end;
 	}
 </style>

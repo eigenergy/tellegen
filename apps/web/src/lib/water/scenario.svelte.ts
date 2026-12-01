@@ -291,6 +291,26 @@ export class Scenario {
 		}
 	}
 
+	/** What one data center alone, `itMw` of computing at `bus` with `cooling`, adds to
+	 * the day's dispatch cost, $/day: summed over the 24 hourly solves. Null when some
+	 * hour cannot serve it or the case is not attached. Hours already solved come from
+	 * the cache. */
+	async dayCost(bus: number, cooling: Cooling, itMw: number): Promise<number | null> {
+		const c = this.#local;
+		const day = this.#day;
+		if (!c?.studyInputJson || !day || !this.valid) return null;
+		const { deltas } = footprint(cooling, bus, itMw, this.assumptions, this.#plants);
+		this.#hours ??= this.#studies(c.studyInputJson, day);
+		const hours = await this.#hours;
+		let total = 0;
+		for (let hour = 0; hour < hours.length; hour++) {
+			const solved = await this.#cache.get(hour, deltas);
+			if (solved === null) return null;
+			total += solved.cost - hours[hour].baseCost;
+		}
+		return total;
+	}
+
 	/** A newer change is on its way: stop the comparison in progress, whose later hours
 	 * are not solved, and show the costs as pending until the next one. */
 	wait() {

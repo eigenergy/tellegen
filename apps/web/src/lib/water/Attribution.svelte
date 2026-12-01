@@ -1,6 +1,6 @@
 <!-- Where the UAE grid comes from, as the OpenStreetMap licence (ODbL) asks. -->
 <p class="attribution">
-	Grid from OpenStreetMap via <a href="https://maptogrid.com">maptogrid.com</a>.
+	Grid built from OpenStreetMap with <a href="https://maptogrid.com">maptogrid.com</a>.
 	<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
 </p>
 

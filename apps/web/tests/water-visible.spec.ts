@@ -182,32 +182,71 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 });
 
 test('the slides drive the live grid', async ({ page }) => {
+	test.setTimeout(120_000);
+	// Tours on, as for a first visit: the slides still open without one.
+	await page.addInitScript(() => localStorage.removeItem('tellegen.tours'));
 	await page.goto('/water-visible/slides/');
 	const slides = page.getByRole('navigation', { name: 'Slides' });
+	const status = slides.getByRole('status');
 	await expect(
 		page.getByRole('heading', { name: 'The water and energy footprint of a data center' })
 	).toBeVisible();
+	await expect(page.getByText('Water network solver: Frederik Geth')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'maptogrid.com' })).toHaveAttribute(
+		'href',
+		'https://maptogrid.com'
+	);
 	// The case loads behind the title; the map slides need it.
 	await expect(page.getByRole('button', { name: 'UAE Local' })).toBeVisible();
 	await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible();
+	// The first-visit tour belongs to the page, never to the slides.
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 
 	await page.keyboard.press('ArrowRight');
-	await expect(slides.getByRole('status')).toHaveText('2 / 5');
-	await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toContainText(
-		'desalinated at these plants'
-	);
+	await expect(status).toHaveText('2 / 7');
+	await expect(page.getByRole('heading', { level: 2 })).toContainText('drinking water');
+
+	// The four cooling figures appear one at a time on one slide.
+	await page.keyboard.press('PageDown');
+	await expect(status).toHaveText('3 / 7');
+	await expect(page.getByText('No water, 140 MW at the site')).toBeVisible();
+	await expect(page.getByText('5,400 m³ a day from the public plants')).toBeHidden();
+	await page.keyboard.press(' ');
+	await page.keyboard.press(' ');
+	await page.keyboard.press(' ');
+	await expect(status).toHaveText('3 / 7');
+	await expect(page.getByText('5,400 m³ a day of treated wastewater')).toBeVisible();
 
 	// Placing the data center edits the case the map shows.
 	await page.keyboard.press('ArrowRight');
-	await expect(
-		page.getByRole('heading', { name: 'A data center cooled by evaporating public water' })
-	).toBeVisible();
-	await expect(slides.getByRole('status')).toHaveText('4 / 5');
+	await expect(status).toHaveText('4 / 7');
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
+	await expect(page.getByText('MW at the water plants')).toBeVisible();
 
+	// The costs come from the day's solves.
+	await page.keyboard.press('ArrowRight');
+	await expect(status).toHaveText('5 / 7');
+	// Five choices of 24 hours each: give the solves time.
+	await expect(page.getByText(/cheaper only when water costs more than \$\d+\.\d{2}/)).toBeVisible({
+		timeout: 60_000
+	});
+	await expect(page.getByRole('row', { name: /^Air cooled \$[\d,]+ No water$/ })).toBeVisible();
+
+	await page.keyboard.press('ArrowRight');
+	await expect(status).toHaveText('6 / 7');
+	await expect(page.getByText('A day in Dubai')).toBeVisible();
+
+	// The last slide opens the live demo from a phone.
 	await page.keyboard.press('End');
-	await expect(slides.getByRole('status')).toHaveText('5 / 5');
+	await expect(status).toHaveText('7 / 7');
+	await expect(page).toHaveURL(/#10$/);
 	await expect(page.getByRole('link', { name: 'tellegen.dev/water-visible' })).toBeVisible();
+	await expect(
+		page.getByRole('img', { name: 'QR code that opens https://tellegen.dev/water-visible' })
+	).toBeVisible();
 	await expect(slides.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+	// A reload comes back to the same slide.
+	await page.reload();
+	await expect(status).toHaveText('7 / 7');
 });
