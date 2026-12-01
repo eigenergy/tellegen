@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WaterCase as WaterNetwork } from '@tellegen/engine';
+
+// The engine's water calls, controlled per test.
+const engine = vi.hoisted(() => ({
+	boundSignal: null as AbortSignal | null,
+	schedule: vi.fn(),
+	simulate: vi.fn(),
+	bound: vi.fn()
+}));
+vi.mock('@tellegen/engine', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@tellegen/engine')>()),
+	scheduleWaterPumps: engine.schedule,
+	simulateWater: engine.simulate,
+	waterScheduleBound: engine.bound
+}));
+
+import {
+	WaterActions,
+	type WaterScheduleForm
+} from '../src/lib/controller/water-actions.svelte.js';
+import { WaterCase } from '../src/lib/water.svelte.js';
+
+const network = {
+	title: ['Test'],
+	flow_units: 'LPS',
+	headloss: 'H-W',
+	duration: 3600,
+	hydraulic_step: 3600,
+	pattern_step: 3600,
+	nodes: [],
+	links: [],
+	tanks: [],
+	pumps: ['PU'],
+	controls: 0,
+	rules: false,
+	diagnostics: [],
+	unsupported: null,
+	map_units: 'none',
+	crs: null,
+	geo: null
+} as unknown as WaterNetwork;
+
+const form: WaterScheduleForm = {
+	speeds: [{ pump: 'PU', min: 0.5, max: 1.2 }],
+	prices: 'Unit',
+	minPressure: 0,
+	tanksRecover: true,
+	formulation: 'nc',
+	bound: true
+};
+
+const solution = {
+	formulation: 'Nc',
+	step: 3600,
+	nodes: [],
+	links: [],
+	periods: [],
+	tanks: [],
+	energy_kwh: 1,
+	cost: 1,
+	water_cost: 0,
+	fit_errors: [],
+	refits: 0,
+	iterations: 3
+};
+
+function actions() {
+	return new WaterActions({} as never, {
+		disposed: false,
+		wasmUrl: 'water.wasm',
+		hydrateFallback: async () => {},
+		logImport: () => {},
+		openFailed: () => {},
+		leaveMulti: () => {}
+	});
+}
+
+describe('water runs', () => {
+	beforeEach(() => {
+		engine.boundSignal = null;
+		engine.schedule.mockReset().mockResolvedValue(solution);
+		engine.simulate.mockReset().mockResolvedValue({
+			nodes: [],
+			links: [],
+			steps: [],
+			events: [],
+			notes: [],
+			stopped: false
+		});
+		// A bound that only ends when its run is stopped.
+		engine.bound
+			.mockReset()
+			.mockImplementation(
+				(_url: string, _text: string, _problem: unknown, opts: { signal: AbortSignal }) => {
+					engine.boundSignal = opts.signal;
+					return new Promise((_, reject) =>
+						opts.signal.addEventListener('abort', () => reject(new Error('stopped')))
+					);
+				}
+			);
+	});
+
+	it('stops a schedule bound still solving when a new run starts', async () => {
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		const scheduling = water.schedule(c, form);
+		await vi.waitFor(() => expect(c.schedule?.status).toBe('done'));
+		// The run reads as finished while its bound keeps solving.
+		expect(c.running).toBe(false);
+		expect(engine.boundSignal?.aborted).toBe(false);
+		await water.simulate(c);
+		expect(engine.boundSignal?.aborted).toBe(true);
+		await scheduling;
+	});
+
+	it('frees the bound of a schedule that fails', async () => {
+		engine.schedule.mockRejectedValue(new Error('infeasible'));
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		await water.schedule(c, form);
+		expect(c.schedule?.status).toBe('failed');
+		expect(engine.boundSignal?.aborted).toBe(true);
+	});
+
+	it('keeps every instant a stopped simulation reported', async () => {
+		engine.simulate.mockImplementation(
+			(
+				_url: string,
+				_text: string,
+				_options: unknown,
+				run: { onProgress: (r: unknown) => void; signal: AbortSignal }
+			) => {
+				run.onProgress({ Layout: { nodes: ['J'], links: ['P'] } });
+				for (const time of [0, 600, 1200])
+					run.onProgress({
+						Instant: {
+							time,
+							duration: 3600,
+							solver: 'Gga',
+							events: 0,
+							step: { time, heads: [1], flows: [0], emitter_flows: [0], solver: 'Gga' }
+						}
+					});
+				return new Promise((_, reject) =>
+					run.signal.addEventListener('abort', () => reject(new Error('stopped')))
+				);
+			}
+		);
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		const running = water.simulate(c);
+		// Stopped before the 50 ms refresh: the reported instants still land.
+		water.stop(c);
+		await running;
+		expect(c.simulation?.status).toBe('stopped');
+		expect(c.simulation?.steps.map((s) => s.time)).toEqual([0, 600, 1200]);
+	});
+});

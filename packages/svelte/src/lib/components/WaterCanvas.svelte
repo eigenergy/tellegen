@@ -1,0 +1,548 @@
+<script lang="ts">
+	/** The water diagram (experimental): the network in its own drawing or a
+	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
+	 * selection, and the shown instant of a run, in place of the map. */
+	import type { Deck, OrthographicView, OrthographicViewState, PickingInfo } from '@deck.gl/core';
+	import { getAppState, getController } from '../context.svelte.js';
+	import {
+		fitBounds,
+		freeInsets,
+		maxZoomFor,
+		MIN_ZOOM,
+		type DiagramCamera
+	} from '../diagram/camera.js';
+	import { getPanelLayout } from '../panels.svelte.js';
+	import type { WaterCase } from '../water.svelte.js';
+	import {
+		hasDrawing,
+		linkSymbol,
+		nodeSymbol,
+		waterDiagram,
+		waterDiagramAsync,
+		type DiagramLink,
+		type DiagramNode,
+		type WaterDiagram,
+		type WaterDiagramLayout
+	} from '../water-diagram.js';
+	import {
+		WATER_NODE_FILL,
+		pressureGradient,
+		waterLinkColor,
+		waterLinkTooltip,
+		waterNodeTooltip,
+		waterShown
+	} from '../water-style.js';
+	import { quantity } from '../format.js';
+	import type { RGBA } from '../colors.js';
+	import { NO_FLOW } from '../water.svelte.js';
+
+	let {
+		c,
+		theme = 'light',
+		onclose
+	}: { c: WaterCase; theme?: 'light' | 'dark'; onclose: () => void } = $props();
+
+	const app = getAppState();
+	const ctrl = getController();
+	const panels = getPanelLayout();
+
+	const drawable = $derived(hasDrawing(c.network));
+	let layout = $state<WaterDiagramLayout>('drawing');
+	$effect.pre(() => {
+		if (!drawable && layout === 'drawing') layout = 'schematic';
+	});
+	let labels = $state(true);
+	/** The diagram on screen. A drawing is immediate; a schematic is laid out
+	 * in slices that keep the page responsive, the previous diagram staying
+	 * up meanwhile. */
+	let geometry = $state.raw<WaterDiagram | null>(null);
+	/** Layout progress (0 to 1) while a schematic is laid out. */
+	let layingOut = $state<number | null>(null);
+	$effect(() => {
+		const network = c.network;
+		const which = layout;
+		if (which === 'drawing') {
+			geometry = waterDiagram(network, which);
+			layingOut = null;
+			return;
+		}
+		const abort = new AbortController();
+		layingOut = 0;
+		waterDiagramAsync(network, which, {
+			signal: abort.signal,
+			onProgress: (done) => (layingOut = done)
+		}).then(
+			(g) => {
+				if (abort.signal.aborted) return;
+				geometry = g;
+				layingOut = null;
+			},
+			() => {}
+		);
+		return () => abort.abort();
+	});
+	// Layer data that changes only with the diagram: built once per diagram,
+	// so a zoom or a new instant hands deck.gl the same arrays and it
+	// recomputes only the attributes whose triggers changed.
+	const junctions = $derived(geometry?.nodes.filter((n) => n.kind === 'junction') ?? []);
+	const sources = $derived(geometry?.nodes.filter((n) => n.kind !== 'junction') ?? []);
+	const pumps = $derived(geometry?.links.filter((l) => l.kind === 'pump') ?? []);
+	const symbolLinks = $derived(geometry?.links.filter((l) => l.kind !== 'pipe') ?? []);
+
+	let canvas = $state<HTMLCanvasElement | null>(null);
+	let width = $state(0);
+	let height = $state(0);
+	let deck = $state.raw<Deck<OrthographicView> | null>(null);
+	let modules: {
+		core: typeof import('@deck.gl/core');
+		layers: typeof import('@deck.gl/layers');
+	} | null = null;
+	let camera = $state<DiagramCamera>({ target: [0, 0, 0], zoom: 0 });
+
+	const toolLeft = $derived(
+		panels.compact
+			? 'var(--tellegen-dock-left, 12px)'
+			: `calc(var(--tellegen-dock-left, 16px) + ${panels.dockWidth('left') + 8}px)`
+	);
+	const freeArea = () =>
+		freeInsets({
+			compact: panels.compact,
+			top: panels.top,
+			dockWidth: (side) => panels.dockWidth(side),
+			sheetInset: app.sheetInset
+		});
+	/** Fit the drawing in the free area, below the toolbar and the legend,
+	 * with room for the symbols and labels at the edges. */
+	const fit = () => {
+		const free = freeArea();
+		const pad = {
+			top: free.top + 96,
+			right: free.right + 32,
+			bottom: free.bottom + app.dockInset + 24,
+			left: free.left + 32
+		};
+		const bounds = geometry?.bounds ?? [0, 0, 1, 1];
+		return fitBounds(bounds, { width, height }, pad, maxZoomFor(bounds));
+	};
+
+	function setCamera(next: DiagramCamera) {
+		camera = next;
+		deck?.setProps({
+			initialViewState: {
+				...next,
+				minZoom: MIN_ZOOM,
+				maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
+			}
+		});
+	}
+
+	/** Whether junction labels fit at this zoom: flips rarely, so the label
+	 * lists below are rebuilt only then, not on every zoom frame. */
+	const legible = $derived(geometry ? geometry.typicalLength * 2 ** camera.zoom > 34 : false);
+	const labelled = $derived(
+		labels
+			? (geometry?.nodes.filter(
+					(n) => n.kind !== 'junction' || legible || n.id === c.selectedNodeId
+				) ?? [])
+			: (geometry?.nodes.filter((n) => n.id === c.selectedNodeId) ?? [])
+	);
+	const linkLabels = $derived(
+		labels
+			? (geometry?.links.filter(
+					(l) =>
+						l.kind !== 'pipe' ||
+						(legible && (geometry?.links.length ?? 0) < 400) ||
+						l.id === c.selectedLinkId
+				) ?? [])
+			: (geometry?.links.filter((l) => l.id === c.selectedLinkId) ?? [])
+	);
+
+	const shown = $derived(c.step ? waterShown(c) : null);
+	const tankRange = $derived(new Map(c.network.tanks.map((t) => [t.id, t])));
+
+	type Hit = { kind: 'node'; id: string } | { kind: 'link'; id: string };
+	type Poly = { polygon: [number, number][]; color: RGBA; hit: Hit };
+
+	function layers() {
+		const g = geometry;
+		if (!modules || !g) return [];
+		const { PathLayer, ScatterplotLayer, SolidPolygonLayer, PolygonLayer, TextLayer } =
+			modules.layers;
+		const unit = 2 ** -camera.zoom;
+		const s = shown;
+		const selNode = c.selectedNodeId;
+		const selLink = c.selectedLinkId;
+		const ink: RGBA = theme === 'dark' ? [230, 233, 238, 255] : [30, 34, 40, 255];
+		const paper: RGBA = theme === 'dark' ? [24, 27, 32, 255] : [255, 255, 255, 255];
+		const selected: RGBA = [39, 71, 184, 255];
+		const key = `${s?.key}|${selNode}|${selLink}|${theme}`;
+		const linkColor = (l: DiagramLink): RGBA =>
+			l.id === selLink
+				? selected
+				: waterLinkColor(l.kind, s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
+
+		// Pumps and valves only: few, and sized to the zoom.
+		const symbols: Poly[] = symbolLinks.flatMap((l) =>
+			linkSymbol(l, 11 * unit).map((polygon) => ({
+				polygon,
+				color: linkColor(l),
+				hit: { kind: 'link' as const, id: l.id }
+			}))
+		);
+		const levels: Poly[] = sources.flatMap((n) => {
+			const t = tankRange.get(n.id);
+			const h = s?.head(n.id) ?? null;
+			if (n.kind !== 'tank' || !t || h === null || !(t.max_head > t.min_head)) return [];
+			const f = (h - t.min_head) / (t.max_head - t.min_head);
+			return [
+				{
+					polygon: nodeSymbol(n, 18 * unit, f),
+					color: WATER_NODE_FILL.tank!,
+					hit: { kind: 'node' as const, id: n.id }
+				}
+			];
+		});
+
+		return [
+			new PathLayer<DiagramLink>({
+				id: 'w-links',
+				data: g.links,
+				getPath: (l) => l.path,
+				getColor: linkColor,
+				getWidth: (l) =>
+					(s ? 1.5 + 5 * s.flowShare(l.id) : l.kind === 'pipe' ? 2 : 2.5) +
+					(l.id === selLink ? 2 : 0),
+				widthUnits: 'pixels',
+				capRounded: true,
+				jointRounded: true,
+				pickable: true,
+				autoHighlight: true,
+				highlightColor: [255, 200, 60, 160],
+				updateTriggers: { getColor: key, getWidth: key }
+			}),
+			// Pump rings, under their triangles; valves carry only the bow tie.
+			new ScatterplotLayer<DiagramLink>({
+				id: 'w-pump-rings',
+				data: pumps,
+				getPosition: (l) => l.mid,
+				getRadius: 9,
+				radiusUnits: 'pixels',
+				getFillColor: paper,
+				stroked: true,
+				getLineColor: linkColor,
+				getLineWidth: 2,
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				updateTriggers: { getLineColor: key, getFillColor: theme }
+			}),
+			new SolidPolygonLayer<Poly>({
+				id: 'w-link-symbols',
+				data: symbols,
+				getPolygon: (p) => p.polygon,
+				getFillColor: (p) => p.color,
+				pickable: true
+			}),
+			new ScatterplotLayer<DiagramNode>({
+				id: 'w-junctions',
+				data: junctions,
+				getPosition: (n) => [n.px, n.py],
+				getRadius: (n) => (s ? 5 : 3.5) + (n.id === selNode ? 1.5 : 0),
+				radiusUnits: 'pixels',
+				getFillColor: (n) => (s ? s.pressureColor(n.id, n.elevation) : WATER_NODE_FILL.junction!),
+				stroked: true,
+				getLineColor: (n) => (n.id === selNode ? selected : [70, 80, 92, 220]),
+				getLineWidth: (n) => (n.id === selNode ? 2.5 : 1),
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				autoHighlight: true,
+				highlightColor: [255, 200, 60, 200],
+				updateTriggers: { getRadius: key, getFillColor: key, getLineColor: key, getLineWidth: key }
+			}),
+			// Reservoirs and tanks: outlined; a tank fills to its level in a run.
+			new PolygonLayer<DiagramNode>({
+				id: 'w-sources',
+				data: sources,
+				getPolygon: (n) => nodeSymbol(n, 18 * unit),
+				// The symbols keep their screen size: their outline follows the zoom.
+				getFillColor: (n) =>
+					n.kind === 'tank' && levels.length
+						? paper
+						: (WATER_NODE_FILL[n.kind] ?? WATER_NODE_FILL.reservoir!),
+				stroked: true,
+				getLineColor: (n) => (n.id === selNode ? selected : (WATER_NODE_FILL[n.kind] ?? ink)),
+				getLineWidth: (n) => (n.id === selNode ? 3 : 2),
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				updateTriggers: {
+					getPolygon: unit,
+					getFillColor: key,
+					getLineColor: key,
+					getLineWidth: key
+				}
+			}),
+			new SolidPolygonLayer<Poly>({
+				id: 'w-tank-levels',
+				data: levels,
+				getPolygon: (p) => p.polygon,
+				getFillColor: (p) => p.color
+			}),
+			new TextLayer<DiagramNode>({
+				id: 'w-node-labels',
+				data: labelled,
+				getPosition: (n) => [n.px, n.py],
+				getText: (n) => n.id,
+				getSize: (n) => (n.kind === 'junction' ? 10 : 12),
+				sizeUnits: 'pixels',
+				getColor: ink,
+				getPixelOffset: (n) => [0, n.kind === 'junction' ? -11 : -18],
+				getTextAnchor: 'middle',
+				getAlignmentBaseline: 'bottom',
+				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				outlineWidth: 3,
+				outlineColor: paper,
+				fontSettings: { sdf: true },
+				updateTriggers: { getColor: theme, outlineColor: theme }
+			}),
+			new TextLayer<DiagramLink>({
+				id: 'w-link-labels',
+				data: linkLabels,
+				getPosition: (l) => l.mid,
+				getText: (l) => l.id,
+				getSize: 10,
+				sizeUnits: 'pixels',
+				getColor: (l) => (l.kind === 'pipe' ? [100, 110, 122, 255] : linkColor(l)),
+				// Beside the link, on its normal, so a label never sits on the line.
+				getPixelOffset: (l) => {
+					const d = l.kind === 'pipe' ? 6 : 13;
+					return [-l.dir[1] * d, l.dir[0] * d];
+				},
+				getTextAnchor: (l) => (-l.dir[1] > 0.5 ? 'start' : -l.dir[1] < -0.5 ? 'end' : 'middle'),
+				getAlignmentBaseline: (l) =>
+					l.dir[0] > 0.5 ? 'top' : l.dir[0] < -0.5 ? 'bottom' : 'center',
+				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				outlineWidth: 3,
+				outlineColor: paper,
+				fontSettings: { sdf: true },
+				updateTriggers: { getColor: key, outlineColor: theme }
+			})
+		];
+	}
+
+	function hitOf(info: PickingInfo): Hit | null {
+		if (info.index < 0 || !info.object) return null;
+		const id = info.layer?.id ?? '';
+		if (id === 'w-links' || id === 'w-pump-rings')
+			return { kind: 'link', id: (info.object as DiagramLink).id };
+		if (id === 'w-link-symbols') return (info.object as Poly).hit;
+		if (id === 'w-junctions' || id === 'w-sources')
+			return { kind: 'node', id: (info.object as DiagramNode).id };
+		return null;
+	}
+
+	const nodeById = $derived(c.nodeById);
+	const linkById = $derived(c.linkById);
+
+	// Build the renderer once the canvas exists.
+	$effect(() => {
+		if (!canvas || deck) return;
+		const element = canvas;
+		let cancelled = false;
+		Promise.all([import('@deck.gl/core'), import('@deck.gl/layers')]).then(([core, lyr]) => {
+			if (cancelled) return;
+			modules = { core, layers: lyr };
+			camera = fit();
+			deck = new core.Deck({
+				canvas: element,
+				width: '100%',
+				height: '100%',
+				views: new core.OrthographicView({ id: 'water-diagram', flipY: true }),
+				initialViewState: {
+					...camera,
+					minZoom: MIN_ZOOM,
+					maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
+				},
+				controller: { doubleClickZoom: true },
+				pickingRadius: 6,
+				getCursor: ({ isDragging, isHovering }) =>
+					isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
+				onViewStateChange: ({ viewState }) => {
+					const v = viewState as OrthographicViewState;
+					camera = { target: v.target as [number, number, number], zoom: v.zoom as number };
+				},
+				onClick: (info: PickingInfo) => {
+					const hit = hitOf(info);
+					if (!hit) return;
+					if (hit.kind === 'node') ctrl.water.selectNode(c.id, hit.id);
+					else ctrl.water.selectLink(c.id, hit.id);
+				},
+				getTooltip: (info: PickingInfo) => {
+					const hit = hitOf(info);
+					if (!hit) return null;
+					const html =
+						hit.kind === 'node'
+							? nodeById.get(hit.id) && waterNodeTooltip(c, nodeById.get(hit.id)!)
+							: linkById.get(hit.id) && waterLinkTooltip(c, linkById.get(hit.id)!);
+					return html ? { html } : null;
+				},
+				layers: layers()
+			});
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
+	$effect(() => () => deck?.finalize());
+
+	// Re-render on anything the layers read: symbols scale with the zoom.
+	$effect(() => {
+		void [geometry, camera.zoom, shown?.key, c.selectedNodeId, c.selectedLinkId, labels, theme];
+		deck?.setProps({ layers: layers() });
+	});
+	// A new diagram (another layout, the network read again) fits afresh.
+	let fittedFor: WaterDiagram | null = null;
+	$effect(() => {
+		const g = geometry;
+		if (!deck || !width || !height || !g) return;
+		if (fittedFor !== g) {
+			fittedFor = g;
+			setCamera(fit());
+		}
+	});
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'f' || e.key === 'F') setCamera(fit());
+		else if (e.key === 'Escape') onclose();
+	}
+</script>
+
+<div class="water-stage" bind:clientWidth={width} bind:clientHeight={height}>
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas pans and zooms by keyboard; elements are also listed in the panel.) -->
+	<div
+		class="canvas"
+		role="application"
+		aria-label="Water network diagram"
+		tabindex="0"
+		{onkeydown}
+	>
+		<canvas bind:this={canvas}></canvas>
+	</div>
+	<div
+		class="toolbar"
+		style:top="{panels.top + 8}px"
+		style:left={toolLeft}
+		role="toolbar"
+		aria-label="Water diagram"
+	>
+		<div class="segmented" role="group" aria-label="Layout">
+			<button
+				aria-pressed={layout === 'drawing'}
+				disabled={!drawable}
+				onclick={() => (layout = 'drawing')}
+			>
+				Drawing
+			</button>
+			<button aria-pressed={layout === 'schematic'} onclick={() => (layout = 'schematic')}>
+				Schematic
+			</button>
+		</div>
+		<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
+		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
+		{#if layingOut !== null}<span class="note" role="status">
+				Laying out the schematic… {Math.round(100 * layingOut)}%
+			</span>{/if}
+		{#if geometry?.unplaced}<span class="note" role="status">
+				No position: {geometry.unplaced}
+			</span>{/if}
+		<button onclick={onclose} data-testid="water-diagram-close">Close</button>
+	</div>
+	{#if shown && c.runScale}
+		<div class="legend" style:top="{panels.top + 50}px" style:left={toolLeft}>
+			Pressure <span>{quantity(Math.max(0, c.runScale.minPressure), 'm')}</span><i
+				style:background={pressureGradient()}
+			></i><span>{quantity(c.runScale.maxPressure, 'm')}</span>
+			<span class="grey">Red: none · width: flow</span>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.water-stage {
+		position: absolute;
+		inset: 0;
+		background: var(--bg);
+		color: var(--ink);
+	}
+	.canvas,
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+	.canvas:focus-visible {
+		outline: 2px solid var(--accent-fill);
+		outline-offset: -2px;
+	}
+	.toolbar,
+	.legend {
+		position: absolute;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		align-items: center;
+		max-width: calc(100% - 24px);
+		padding: 5px;
+		font-size: 12px;
+		background: var(--surface-panel, var(--paper));
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		box-shadow: var(--elev-1);
+	}
+	.toolbar button {
+		font: inherit;
+		color: var(--ink);
+		background: var(--paper);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		padding: 4px 8px;
+		cursor: pointer;
+	}
+	.toolbar button:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.segmented {
+		display: flex;
+	}
+	.segmented button {
+		border-radius: 0;
+	}
+	.segmented button:first-child {
+		border-radius: var(--radius-control) 0 0 var(--radius-control);
+	}
+	.segmented button:last-child {
+		border-left: none;
+		border-radius: 0 var(--radius-control) var(--radius-control) 0;
+	}
+	.segmented button[aria-pressed='true'] {
+		background: var(--accent-fill);
+		border-color: var(--accent-fill);
+		color: var(--on-accent);
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.note,
+	.grey {
+		color: var(--text-secondary);
+		padding: 0 4px;
+	}
+	.legend i {
+		display: inline-block;
+		width: 90px;
+		height: 8px;
+		border-radius: 2px;
+	}
+</style>
