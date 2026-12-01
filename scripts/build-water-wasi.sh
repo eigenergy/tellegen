@@ -19,7 +19,8 @@ cargo build \
   --locked \
   --profile release-water \
   --target wasm32-wasip1 \
-  -p tellegen-water-wasi
+  -p tellegen-water-wasi \
+  --features pounce
 
 mkdir -p "$asset_dir"
 install -m 0644 \
