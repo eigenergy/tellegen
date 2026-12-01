@@ -11,6 +11,7 @@ import {
 	type WaterRun
 } from '../src/lib/water.svelte.js';
 import { scheduleProblem } from '../src/lib/controller/water-actions.svelte.js';
+import { waterShown } from '../src/lib/water-style.js';
 
 const node = (id: string, kind: 'junction' | 'reservoir' | 'tank', x: number, y: number) => ({
 	id,
@@ -298,6 +299,27 @@ describe('switching between a simulation and a schedule', () => {
 		expect(c.step?.time).toBe(0);
 		expect(c.simulation).not.toBeNull();
 	});
+
+	it('restyles when another run of as many steps is shown', () => {
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[1, 0],
+				[2, 0]
+			])
+		});
+		c.setRun(run('simulation', [0, 3600]));
+		c.setRun(run('schedule', [0, 3600]), false);
+		c.stepIndex = 1;
+		const simulation = waterShown(c)?.key;
+		c.show('schedule');
+		c.stepIndex = 1;
+		expect(waterShown(c)?.key).not.toBe(simulation);
+	});
 });
 
 describe('scheduleProblem', () => {
@@ -323,6 +345,7 @@ describe('the experimental gate', () => {
 	it('hides open water cases while Experimental is off, and restores them', async () => {
 		const { AppState } = await import('../src/lib/state.svelte.js');
 		const app = new AppState();
+		app.waterConfigured = true;
 		app.preferences.update({ experimental: true }, false);
 		const c = new WaterCase({
 			id: 'w',
@@ -342,5 +365,49 @@ describe('the experimental gate', () => {
 		expect(app.waterCases).toHaveLength(1);
 		app.preferences.update({ experimental: true }, false);
 		expect(app.activeWater).toBe(c);
+	});
+
+	it('does not place, or fall back to, a hidden water case', async () => {
+		const { AppState } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		app.waterConfigured = true;
+		app.preferences.update({ experimental: true }, false);
+		// Planar: it waits for a click on the map.
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[1000, 0],
+				[2000, 500]
+			])
+		});
+		const other = new WaterCase({
+			id: 'w2',
+			label: 'W2',
+			fileName: 'w2.inp',
+			text: '',
+			network: c.network
+		});
+		app.addWater(other);
+		app.addWater(c);
+		expect(app.placingId).toBe('w');
+		app.preferences.update({ experimental: false }, false);
+		expect(app.placingId).toBeNull();
+		// Closing the hidden active case does not activate the other one.
+		app.removeWater('w');
+		expect(app.activeWaterId).toBeNull();
+		expect(app.placingWaterId).toBeNull();
+	});
+
+	it('needs a host that supplies the water engine', async () => {
+		const { AppState } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		app.preferences.update({ experimental: true }, false);
+		expect(app.waterEnabled).toBe(false);
+		app.waterConfigured = true;
+		expect(app.waterEnabled).toBe(true);
 	});
 });
