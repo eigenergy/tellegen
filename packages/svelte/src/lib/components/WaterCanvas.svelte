@@ -1254,35 +1254,59 @@
 				Schematic
 			</button>
 		</div>
-		{#if layout === 'drawing' && geographic}
-			<label class="check"
+		{#snippet toggles()}
+			{#if layout === 'drawing' && geographic}
+				<label class="check"
+					><input
+						type="checkbox"
+						checked={basemapPref.value}
+						onchange={(e) => basemapPref.set(e.currentTarget.checked)}
+					/> Basemap</label
+				>
+			{/if}
+			<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
+			<label class="check" title="Hover or select a junction to trace the way water reaches it"
 				><input
 					type="checkbox"
-					checked={basemapPref.value}
-					onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-				/> Basemap</label
+					checked={tracePref.value}
+					onchange={(e) => tracePref.set(e.currentTarget.checked)}
+				/> Trace to supply</label
 			>
+		{/snippet}
+		{#if panels.compact}
+			<!-- A phone: one row, the view as a menu, the toggles behind ⋯. -->
+			<select
+				class="view-select"
+				aria-label="View"
+				value={view}
+				onchange={(e) => setView(e.currentTarget.value as WaterView)}
+			>
+				{#each WATER_VIEWS as option (option.value)}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+			<details class="more">
+				<summary aria-label="More diagram options">⋯</summary>
+				<div class="more-menu">
+					{@render toggles()}
+					<button onclick={() => setCamera(fit())}>Fit</button>
+				</div>
+			</details>
+		{:else}
+			{@render toggles()}
+			<div class="segmented" role="radiogroup" aria-label="View" tabindex="-1" onkeydown={viewKey}>
+				{#each WATER_VIEWS as option (option.value)}
+					<button
+						role="radio"
+						aria-checked={view === option.value}
+						tabindex={view === option.value ? 0 : -1}
+						title={option.needsRun && !shown ? 'Simulate to see this view' : undefined}
+						onclick={() => setView(option.value)}>{option.label}</button
+					>
+				{/each}
+			</div>
+			<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{/if}
-		<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
-		<label class="check" title="Hover or select a junction to trace the way water reaches it"
-			><input
-				type="checkbox"
-				checked={tracePref.value}
-				onchange={(e) => tracePref.set(e.currentTarget.checked)}
-			/> Trace to supply</label
-		>
-		<div class="segmented" role="radiogroup" aria-label="View" tabindex="-1" onkeydown={viewKey}>
-			{#each WATER_VIEWS as option (option.value)}
-				<button
-					role="radio"
-					aria-checked={view === option.value}
-					tabindex={view === option.value ? 0 : -1}
-					title={option.needsRun && !shown ? 'Simulate to see this view' : undefined}
-					onclick={() => setView(option.value)}>{option.label}</button
-				>
-			{/each}
-		</div>
-		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{#if layingOut !== null}<span class="note" role="status">
 				<!-- Tenths: a status region read out at every percent floods. -->
 				Laying out the schematic… {Math.floor(10 * layingOut) * 10}%
@@ -1531,6 +1555,44 @@
 	.grey {
 		color: var(--text-secondary);
 		padding: 0 4px;
+	}
+	.view-select {
+		font: inherit;
+		color: var(--ink);
+		background: var(--paper);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		padding: 4px 6px;
+	}
+	.more {
+		position: relative;
+	}
+	.more summary {
+		list-style: none;
+		cursor: pointer;
+		padding: 4px 10px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: var(--paper);
+	}
+	.more summary::-webkit-details-marker {
+		display: none;
+	}
+	.more-menu {
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		z-index: 2;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		padding: 8px;
+		background: var(--surface-panel, var(--paper));
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		box-shadow: var(--elev-1);
+		white-space: nowrap;
 	}
 	.segmented button[aria-checked='true'] {
 		background: var(--accent-fill);
