@@ -11,6 +11,7 @@ import {
 	defaultBasemap,
 	isOpenFreeMapStyle,
 	openFreeMapEdits,
+	plainBasemap,
 	resolveBasemap,
 	type BasemapFallbackReason,
 	type BasemapMapEvent,
@@ -893,5 +894,30 @@ describe('applyBasemapTuning', () => {
 				['layout', 'roadname', 'visibility', 'none']
 			]);
 		}
+	});
+});
+
+describe('plainBasemap', () => {
+	it('draws sea alone, from no other host, without land', () => {
+		const style = plainBasemap('light');
+		expect(style.sources).toEqual({});
+		expect(style.layers.map((l) => l.id)).toEqual(['sea']);
+	});
+
+	it('fills and outlines the land the host serves, in the theme colours', () => {
+		const url = 'https://example.org/land.geojson';
+		const light = plainBasemap('light', url);
+		const dark = plainBasemap('dark', url);
+		expect(light.sources).toEqual({ land: { type: 'geojson', data: url } });
+		expect(light.layers.map((l) => [l.id, l.type])).toEqual([
+			['sea', 'background'],
+			['land', 'fill'],
+			['land-outline', 'line']
+		]);
+		const sea = (s: StyleSpecification) =>
+			(s.layers[0].paint as Record<string, string>)['background-color'];
+		expect(sea(light)).not.toBe(sea(dark));
+		// Nothing in it names a host but the land's own.
+		expect(JSON.stringify(light)).not.toMatch(/openfreemap|cartocdn/);
 	});
 });

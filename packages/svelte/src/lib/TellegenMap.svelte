@@ -13,7 +13,8 @@
 		busMarkerRadius,
 		busNeutral,
 		busRadiusFor,
-		demandColor,
+		demandStepColor,
+		demandSteps,
 		priceColor,
 		scalarColor,
 		scalarDomain,
@@ -66,6 +67,7 @@
 	import { getAppState, getController } from './context.svelte.js';
 	import { displayFmt, priceText, quantity, rgbaCss } from './format.js';
 	import { getPanelLayout } from './panels.svelte.js';
+	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
 	import { solveResponseToSolution } from '@tellegen/engine';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
@@ -98,7 +100,9 @@
 		declutterMarkers = true,
 		onMapReady,
 		onBasemapFallback,
-		onBasemapError
+		onBasemapError,
+		offlineBasemap,
+		basemapTimeoutMs = 8000
 	}: {
 		onbusclick: (caseId: string, busId: number) => void;
 		onlocalbusclick: (caseId: string, busId: number) => void;
@@ -174,6 +178,15 @@
 		/** No basemap can be shown; the network layers still draw. The reason's
 		 * `from` names the provider that failed last, and `to` is `null`. */
 		onBasemapError?: (reason: BasemapFallbackReason) => void;
+		/** A basemap that loads from the page's own host, such as `plainBasemap`
+		 * returns: shown when no other basemap can be shown, and when no basemap
+		 * style has loaded `basemapTimeoutMs` after the map was made (a slow or
+		 * blocked network). Without it, the network layers draw on a plain
+		 * background. */
+		offlineBasemap?: BasemapStyle;
+		/** How long to wait for a basemap style before `offlineBasemap` takes its
+		 * place, ms. Default 8000. */
+		basemapTimeoutMs?: number;
 	} = $props();
 
 	const app = getAppState();
@@ -324,6 +337,8 @@
 		scalar: Map<number, number>;
 		scalarLo: number;
 		scalarHi: number;
+		/** The demand steps, under the demand display mode. */
+		demandEdges: number[];
 		scalarMode: DisplayMode;
 		scalarLabel: string;
 		scalarUnit: string;
@@ -461,6 +476,7 @@
 				scalar,
 				scalarLo,
 				scalarHi,
+				demandEdges: scalarMode === 'demand' ? demandSteps(seriesValues.map((e) => e.value)) : [],
 				scalarMode,
 				scalarLabel: activeMeta?.label ?? 'Price',
 				scalarUnit: activeMeta?.unit ?? '$/MWh',
@@ -500,7 +516,7 @@
 				return sensColor((d.preview.get(bus.id) ?? 0) / d.previewDomain.scale);
 			}
 			if (d.scalarMode === 'demand')
-				return demandColor(((d.scalar.get(bus.id) ?? 0) - d.scalarLo) / (d.scalarHi - d.scalarLo));
+				return demandStepColor(d.scalar.get(bus.id) ?? 0, d.demandEdges, theme);
 			const mid = (d.scalarLo + d.scalarHi) / 2;
 			return scalarColor(
 				d.scalarMode,
@@ -951,6 +967,8 @@
 				html: `<div class="tt"><b>Line ${b.from}&#8201;&ndash;&#8201;${b.to}</b><br>${flow}</div>`
 			};
 		}
+		// A host's own layer (`extraLayers`) gets no bus tooltip.
+		if (typeof (object as Partial<NetworkBus>).demand_mw !== 'number') return null;
 		const bus = object as NetworkBus;
 		if (!c) {
 			return {
@@ -1031,12 +1049,18 @@
 			// a small bus draws ~9px across, well under a fingertip
 			pickingRadius: touch ? 12 : 0,
 			onClick: (info: PickingInfo) => {
-				if (!app.placingId && !isSelectableLayer(info.layer?.id)) onmapclick();
+				if (!app.placingId && !app.busPlacement && !isSelectableLayer(info.layer?.id)) onmapclick();
 			},
 			// a touch tooltip opens under the finger and stays until the next tap
 			getTooltip: touch ? undefined : tooltip,
 			getCursor: ({ isHovering, isDragging }: CursorState) =>
-				app.placingId ? 'crosshair' : isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'
+				app.placingId || app.busPlacement
+					? 'crosshair'
+					: isDragging
+						? 'grabbing'
+						: isHovering
+							? 'pointer'
+							: 'grab'
 		});
 	}
 
@@ -1073,6 +1097,7 @@
 			primaryProvider: basemapPrimaryProvider,
 			fallbackProvider: basemapFallbackProvider
 		};
+		const offline = offlineBasemap;
 		const compactAttribution = attribution === 'compact';
 		const camera = untrack(() => initialCamera);
 		const restoreCamera = hadMap;
@@ -1107,15 +1132,42 @@
 					);
 				};
 				m.on('style.load', applyStyleExtras);
+				// With no basemap to show, or none yet after the timeout, the offline one
+				// takes its place, once.
+				let styleArrived = false;
+				let offlineShown = false;
+				const showOffline = () => {
+					if (!offline || offlineShown || cancelled) return;
+					offlineShown = true;
+					m.setStyle(offline, { diff: false });
+				};
+				const onStyleArrived = () => (styleArrived = true);
+				m.once('style.load', onStyleArrived);
+				const offlineTimer = offline
+					? setTimeout(
+							() => {
+								if (!styleArrived) showOffline();
+							},
+							untrack(() => basemapTimeoutMs)
+						)
+					: null;
 				const detachFallback = attachBasemapFallback(m, spec, {
 					onFallback: (reason) => onBasemapFallback?.(reason),
-					onFailure: (reason) => onBasemapError?.(reason)
+					onFailure: (reason) => {
+						onBasemapError?.(reason);
+						if (reason.kind !== 'webgl') showOffline();
+					}
 				});
 				const o = buildOverlay(MapLibreOverlay);
 				m.addControl(o);
 				m.on('click', (e) => {
 					if (app.placingId) onplacecase(e.lngLat.lng, e.lngLat.lat);
+					else if (app.busPlacement) placeBusNear(e.point.x, e.point.y);
 				});
+				m.on('mousemove', (e) => {
+					if (app.busPlacement) placementHover = placementBusNear(e.point.x, e.point.y);
+				});
+				m.on('mouseout', () => (placementHover = null));
 				m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
 				// WebGL resilience on Safari. Two failure modes seen in the wild:
@@ -1229,6 +1281,8 @@
 					m.off('zoomend', readZoom);
 					if (zoomTimer !== null) clearTimeout(zoomTimer);
 					m.off('style.load', applyStyleExtras);
+					m.off('style.load', onStyleArrived);
+					if (offlineTimer !== null) clearTimeout(offlineTimer);
 					detachFallback();
 					detachReady?.();
 					app.settleFrame();
@@ -1444,7 +1498,7 @@
 					onClick: (info: PickingInfo) => {
 						const bus = info.object as NetworkBus | undefined;
 						if (!bus) return false;
-						onbusclick(c.id, bus.id);
+						if (!app.busPlacement) onbusclick(c.id, bus.id);
 						return true;
 					},
 					updateTriggers: {
@@ -1529,7 +1583,8 @@
 						onClick: (info: PickingInfo) => {
 							const bus = info.object as NetworkBus | undefined;
 							if (!bus) return false;
-							onlocalbusclick(c.id, bus.id);
+							// The map's click handler places at the nearest bus.
+							if (!app.busPlacement) onlocalbusclick(c.id, bus.id);
 							return true;
 						},
 						updateTriggers: {
@@ -1685,13 +1740,74 @@
 				? baseLayers.filter((l) => l.id !== hidden)
 				: baseLayers;
 		overlay.setProps({
-			layers: withGlobeHorizon([...base, ...dynamicsLayers, ...extraLayers], globeHorizon)
+			layers: withGlobeHorizon(
+				[...base, ...dynamicsLayers, ...extraLayers, ...placementLayers],
+				globeHorizon
+			)
 		});
 	});
 
 	$effect(() => {
 		if (!map) return;
-		map.getCanvas().style.cursor = app.placingId ? 'crosshair' : '';
+		map.getCanvas().style.cursor = app.placingId || app.busPlacement ? 'crosshair' : '';
+	});
+
+	// Bus placement: the bus nearest the pointer within reach is ringed, and a
+	// click or tap places at it.
+	let placementHover = $state.raw<NetworkBus | null>(null);
+	$effect(() => {
+		if (!app.busPlacement) placementHover = null;
+	});
+	function placementBusNear(x: number, y: number): NetworkBus | null {
+		const request = app.busPlacement;
+		const m = map;
+		if (!request || !m) return null;
+		const c =
+			app.localCases.find((l) => l.id === request.caseId) ??
+			app.cases.find((l) => l.id === request.caseId);
+		const buses = c?.network?.buses ?? [];
+		const { width, height } = m.getCanvas().getBoundingClientRect();
+		const radius = coarsePointer() ? BUS_PLACEMENT_RADIUS.coarse : BUS_PLACEMENT_RADIUS.fine;
+		return nearestWithin(
+			buses,
+			(bus) => {
+				if (!Number.isFinite(bus.lon) || !Number.isFinite(bus.lat)) return null;
+				const p = m.project([bus.lon, bus.lat]);
+				return p.x < -radius || p.y < -radius || p.x > width + radius || p.y > height + radius
+					? null
+					: [p.x, p.y];
+			},
+			x,
+			y,
+			radius
+		);
+	}
+	function placeBusNear(x: number, y: number) {
+		const request = app.busPlacement;
+		const bus = placementBusNear(x, y);
+		if (!request || !bus) return;
+		app.busPlacement = null;
+		request.place(bus.id);
+	}
+	const placementLayers = $derived.by((): Layer[] => {
+		if (!layerCtors || !app.busPlacement || !placementHover) return [];
+		const bus = placementHover;
+		return [
+			new layerCtors.ScatterplotLayer<NetworkBus>({
+				id: 'bus-placement-hover',
+				data: [bus],
+				getPosition: (b) => [b.lon, b.lat],
+				getRadius: 11,
+				radiusUnits: 'pixels',
+				filled: true,
+				getFillColor: [...palette.selected.slice(0, 3), 60] as RGBA,
+				stroked: true,
+				getLineColor: palette.selected,
+				lineWidthUnits: 'pixels',
+				getLineWidth: 2.5,
+				updateTriggers: { getFillColor: theme, getLineColor: theme }
+			})
+		];
 	});
 
 	$effect(() => {
@@ -1908,6 +2024,7 @@
 		<div class="map-stage">
 			<div
 				class="map"
+				data-tour="map"
 				class:zen={app.zen}
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}

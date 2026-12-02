@@ -13,6 +13,7 @@
 	import { page } from '$app/state';
 
 	let { children } = $props();
+	const uae = $derived(page.route.id?.startsWith('/water-visible') ?? false);
 	// Chrome and Edge run separate WebMCP trials, each with its own token, so the
 	// setting may hold several, separated by commas or whitespace (tokens are base64).
 	// Svelte's meta typings predate origin trials, so the attributes go through a spread.
@@ -30,9 +31,11 @@
 </svelte:head>
 
 <Analytics />
+<!-- The UAE demo solves a DC dispatch only: it loads neither the default cases nor the
+     optional AC solver (2.5 MB compressed), which matters on a phone at a venue. -->
 <TellegenProvider
 	apiBase="/api"
-	loadDefaultCases={!page.route.id?.startsWith('/water-visible')}
+	loadDefaultCases={!uae}
 	showFooter={true}
 	orgHref="https://github.com/eigenergy"
 	orgLabel="Eigenergy Group, University of Michigan"
@@ -43,7 +46,7 @@
 	]}
 	distributionResultsPanel="studies"
 	dynamicsExample={true}
-	acOpfWasmUrl={PUBLIC_TELLEGEN_ACOPF_WASM_URL}
+	acOpfWasmUrl={uae ? undefined : PUBLIC_TELLEGEN_ACOPF_WASM_URL}
 	cartoApiKey={PUBLIC_CARTO_BASEMAP_KEY}
 >
 	{@render children()}

@@ -17,14 +17,29 @@
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
+	import type { BasemapStyle, MapTheme } from './basemap.js';
 
-	/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
-	let { extraLayers = [] }: { extraLayers?: Layer[] } = $props();
+	let {
+		extraLayers = [],
+		networkPanel = {},
+		offlineBasemap
+	}: {
+		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
+		extraLayers?: Layer[];
+		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
+		 * when the basemap cannot be loaded or is slow to arrive. */
+		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
+		/** How the Network panel behaves: `open` (default true) when the shell mounts,
+		 * and `followSelection` (default true) to open it and bring it forward when a
+		 * bus or branch is selected. */
+		networkPanel?: { open?: boolean; followSelection?: boolean };
+	} = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	const offline = $derived(offlineBasemap?.(config.theme));
 
 	let dragDepth = 0;
 	/** Height kept free above the dock for the map's control row (the zoom
@@ -144,7 +159,12 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key === 'Escape' && !e.defaultPrevented) ctrl.clearSelection();
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
+		// Escape first leaves a bus placement, then clears the selection.
+		if (app.busPlacement) {
+			e.preventDefault();
+			app.busPlacement = null;
+		} else ctrl.clearSelection();
 	}}
 	ondragenter={onDragEnter}
 	ondragleave={onDragLeave}
@@ -176,13 +196,17 @@
 		dynamicsLayers={dyn.mapLayers}
 		dynamicsTooltip={dyn.tooltip}
 		{extraLayers}
+		offlineBasemap={offline}
 	/>
 
 	<AppHeader />
 	<PanelHost />
 	<NotificationCenter />
 	<CommandPalette />
-	<ControlPanel />
+	<ControlPanel
+		initiallyOpen={networkPanel.open ?? true}
+		followSelection={networkPanel.followSelection ?? true}
+	/>
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />

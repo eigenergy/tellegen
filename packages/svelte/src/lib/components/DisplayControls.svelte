@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState, getController } from '../context.svelte.js';
-	import { displayFmt } from '../format.js';
 	import { lineLoadingKey } from '../map-legend.js';
+	import BusColorLegend from './BusColorLegend.svelte';
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -29,8 +29,10 @@
 						type="button"
 						class={{ active: app.displayMode === option.mode }}
 						aria-pressed={app.displayMode === option.mode}
-						onclick={() => (app.displayMode = option.mode)}>{option.label}</button
+						onclick={() => (app.displayMode = option.mode)}
 					>
+						{option.label}
+					</button>
 				{/each}
 			</div>
 		{/if}
@@ -42,32 +44,7 @@
 {#if diagramOpen}
 	<!-- The diagram carries its own key. -->
 {:else if ctrl.activeDisplay && ctrl.displayStats}
-	<p class="legend-title">
-		{ctrl.activeDisplay.copy}{ctrl.activeDisplay.unit ? ` (${ctrl.activeDisplay.unit})` : ''}
-	</p>
-	<div class="legend" style:background={ctrl.activeDisplay.gradient}></div>
-	<div class="legend-labels">
-		{#if ctrl.displayStats.uniform !== null}
-			<span>
-				{displayFmt(ctrl.activeDisplay.mode, ctrl.displayStats.uniform)}{ctrl.activeDisplay.unit
-					? ` ${ctrl.activeDisplay.unit}`
-					: ''} at every bus
-			</span>
-		{:else}
-			<span>
-				{ctrl.displayStats.lo.clamped ? '≤' : ''}{displayFmt(
-					ctrl.activeDisplay.mode,
-					ctrl.displayStats.lo.value
-				)}
-			</span>
-			<span>
-				{ctrl.displayStats.hi.clamped ? '≥' : ''}{displayFmt(
-					ctrl.activeDisplay.mode,
-					ctrl.displayStats.hi.value
-				)}
-			</span>
-		{/if}
-	</div>
+	<BusColorLegend />
 	<p class="legend-title">Lines</p>
 	<ul class="line-key" aria-label="Line colors">
 		{#each LINE_KEY as item (item.key)}

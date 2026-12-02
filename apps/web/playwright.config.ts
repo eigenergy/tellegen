@@ -28,6 +28,16 @@ if (
 	throw new Error('TELLEGEN_KEYED_PORT must be a distinct port from 1 to 65535');
 }
 
+// The first-visit tour would cover the page in every spec, so each origin the specs
+// open starts with tours turned off. tour.spec.ts clears this to test the tour itself.
+const toursOff = {
+	cookies: [],
+	origins: [previewPort, mcPreviewPort, keyedPort].map((port) => ({
+		origin: `http://127.0.0.1:${port}`,
+		localStorage: [{ name: 'tellegen.tours', value: 'off' }]
+	}))
+};
+
 export default defineConfig({
 	testDir: './tests',
 	timeout: 60_000,
@@ -35,6 +45,7 @@ export default defineConfig({
 	use: {
 		baseURL: previewUrl,
 		trace: 'retain-on-failure',
+		storageState: toursOff,
 		viewport: { width: 1280, height: 800 }
 	},
 	webServer: [

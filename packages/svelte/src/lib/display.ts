@@ -52,7 +52,7 @@ export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
 			mode: 'demand',
 			label: 'Demand',
 			unit: 'MW',
-			copy: 'Demand, square-root scale',
+			copy: 'Demand',
 			gradient: demandGradient
 		});
 	}

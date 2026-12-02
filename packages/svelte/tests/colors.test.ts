@@ -8,6 +8,10 @@ import {
 	demandColor,
 	demandDomain,
 	demandGradient,
+	demandStepColor,
+	demandSteps,
+	DEMAND_NONE,
+	roundNumber,
 	previewScaleFor,
 	scalarDomain,
 	sensitivityDomain,
@@ -78,14 +82,28 @@ describe('demand encoding', () => {
 		expect(demandDomain([])).toEqual({ lo: 0, hi: 1 });
 	});
 
-	it('brightens monotonically from no demand to the top of the domain', () => {
-		const steps = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10)));
-		for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+	it('darkens with demand on a light map and brightens with it on a dark one', () => {
+		const light = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10)));
+		const dark = Array.from({ length: 11 }, (_, i) => luminance(demandColor(i / 10, 'dark')));
+		for (let i = 1; i < light.length; i++) {
+			expect(light[i]).toBeLessThan(light[i - 1]);
+			expect(dark[i]).toBeGreaterThan(dark[i - 1]);
+		}
+	});
+
+	it('keeps demand green, apart from blue water and yellow marks', () => {
+		for (const theme of ['light', 'dark'] as const)
+			for (let i = 0; i <= 10; i++) {
+				const [r, g, b] = demandColor(i / 10, theme);
+				expect(g).toBeGreaterThan(r);
+				expect(g).toBeGreaterThan(b);
+			}
 	});
 
 	it('spreads small demands on a square-root scale and clamps out-of-domain values', () => {
 		// A quarter of the domain lands on the middle stop of the ramp.
-		expect(demandColor(0.25)).toEqual([33, 145, 140, 240]);
+		expect(demandColor(0.25)).toEqual([19, 149, 78, 248]);
+		expect(demandColor(0.25, 'dark')).toEqual([50, 179, 100, 248]);
 		expect(demandColor(-1)).toEqual(demandColor(0));
 		expect(demandColor(4)).toEqual(demandColor(1));
 	});
@@ -113,6 +131,32 @@ describe('demand encoding', () => {
 		const power = busMarkerRadius('power');
 		expect(power.radiusUnits).toBe('pixels');
 		expect(power.radius(900)).toBe(busRadius(900));
+	});
+
+	it('rounds legend numbers to one, two or five times a power of ten', () => {
+		expect([0.9, 1.6, 3.4, 4, 7.5, 130, 0].map(roundNumber)).toEqual([1, 2, 5, 5, 10, 100, 0]);
+	});
+
+	it('splits demand into about five steps of round numbers, whatever its skew', () => {
+		const values = [0, 0, ...Array.from({ length: 95 }, (_, i) => 1 + i), 900, 1500, 4000];
+		const edges = demandSteps(values);
+		expect(edges.length).toBeGreaterThanOrEqual(3);
+		expect(edges.length).toBeLessThanOrEqual(4);
+		for (const edge of edges) expect(edge).toBe(roundNumber(edge));
+		for (let i = 1; i < edges.length; i++) expect(edges[i]).toBeGreaterThan(edges[i - 1]);
+		expect(demandSteps([0, 0])).toEqual([]);
+	});
+
+	it('greys a bus with no demand and steps the rest from the ends of the ramp', () => {
+		const edges = [10, 20, 50, 100];
+		for (const theme of ['light', 'dark'] as const) {
+			expect(demandStepColor(0, edges, theme)).toEqual(DEMAND_NONE[theme]);
+			const steps = [5, 15, 30, 70, 500].map((v) => luminance(demandStepColor(v, edges, theme)));
+			for (let i = 1; i < steps.length; i++)
+				if (theme === 'light') expect(steps[i]).toBeLessThan(steps[i - 1]);
+				else expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+		}
+		expect(demandStepColor(500, [10], 'light')).toEqual(demandColor(1));
 	});
 });
 

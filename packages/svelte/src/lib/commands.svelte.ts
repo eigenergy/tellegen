@@ -11,6 +11,12 @@ export interface Command {
 	keywords?: string[];
 	/** Section the palette lists the command under; defaults to "Actions". */
 	group?: CommandGroup;
+	/** A single key that runs the command from anywhere on the page, such as
+	 * `D`, shown beside it in the palette. Ignored while a text field has focus,
+	 * a modifier is held, or the palette is open. */
+	shortcut?: string;
+	/** Also list the command in the header's app menu, under Settings. */
+	menu?: boolean;
 	run: () => void;
 }
 
@@ -19,6 +25,18 @@ const GROUP_ORDER: CommandGroup[] = ['Actions', 'Cases', 'Panels'];
 export const commandGroup = (command: Command): CommandGroup => command.group ?? 'Actions';
 
 const KEY = Symbol('tellegen.commands');
+
+/** Whether typing into `target` should keep its keys: text fields, selects
+ * and anything content-editable. */
+function editable(target: EventTarget | null): boolean {
+	if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+	if (target.isContentEditable) return true;
+	if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+	if (!(target instanceof HTMLInputElement)) return false;
+	return !['button', 'checkbox', 'radio', 'range', 'reset', 'submit', 'color', 'file'].includes(
+		target.type
+	);
+}
 
 export const commandTitle = (command: Command): string =>
 	typeof command.title === 'function' ? command.title() : command.title;
@@ -86,6 +104,15 @@ export class CommandRegistry {
 	toggle() {
 		if (this.open) this.hide();
 		else this.show();
+	}
+	/** The command bound to `event`'s key, when the event is a plain key
+	 * press outside a text field and the palette is closed. */
+	forKey(event: KeyboardEvent): Command | undefined {
+		if (this.open || event.defaultPrevented || event.repeat) return undefined;
+		if (event.metaKey || event.ctrlKey || event.altKey) return undefined;
+		if (editable(event.target)) return undefined;
+		const key = event.key.toLowerCase();
+		return this.all().find((command) => command.shortcut?.toLowerCase() === key);
 	}
 	run(command: Command) {
 		this.hide();

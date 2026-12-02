@@ -2,17 +2,20 @@
 	import { getAppState } from '../context.svelte.js';
 
 	const app = getAppState();
+	const cue = $derived(app.placingId ? 'Click to place' : (app.busPlacement?.cue ?? null));
 </script>
 
-{#if app.placingId}
-	<div class="placement-cue">Click to place</div>
+{#if cue}
+	<div class="placement-cue" role="status">{cue}</div>
 {/if}
 
 <style>
+	/* A host with its own controls at the foot of the map lifts the cue above
+	   them through --tellegen-cue-bottom. */
 	.placement-cue {
 		position: absolute;
 		left: 50%;
-		bottom: 52px;
+		bottom: var(--tellegen-cue-bottom, 52px);
 		z-index: var(--z-cue);
 		transform: translateX(-50%);
 		padding: 8px 12px;
@@ -23,11 +26,23 @@
 		font-size: 12px;
 		box-shadow: var(--elev-cue);
 		pointer-events: none;
+		animation: cue-in var(--dur-fast) ease-out;
+	}
+	@keyframes cue-in {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 4px);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.placement-cue {
+			animation: none;
+		}
 	}
 
 	@media (max-width: 420px) {
 		.placement-cue {
-			bottom: 38px;
+			bottom: var(--tellegen-cue-bottom, 38px);
 			width: calc(100% - 28px);
 			text-align: center;
 		}

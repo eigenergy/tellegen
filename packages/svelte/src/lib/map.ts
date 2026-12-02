@@ -11,6 +11,7 @@ export {
 	defaultBasemap,
 	isOpenFreeMapStyle,
 	openFreeMapEdits,
+	plainBasemap,
 	resolveBasemap
 } from './basemap.js';
 export type {
@@ -45,6 +46,10 @@ export {
 	demandColor,
 	demandDomain,
 	demandGradient,
+	demandStepColor,
+	demandSteps,
+	DEMAND_NONE,
+	roundNumber,
 	priceColor,
 	priceDomain,
 	priceGradient,

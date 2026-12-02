@@ -1,26 +1,16 @@
 {
 	"plants": [
 		{
-			"id": "shuweihat-s1",
-			"name": "Shuweihat S1",
-			"site": "Shuweihat",
-			"lon": 52.56808,
-			"lat": 24.16584,
-			"osm": "way/301647035",
-			"capacity_m3_day": null,
-			"technology": "Thermal",
-			"source": null
-		},
-		{
 			"id": "shuweihat-s2",
 			"name": "Shuweihat S2",
 			"site": "Shuweihat",
 			"lon": 52.56857,
 			"lat": 24.16013,
 			"osm": "way/301647036",
-			"capacity_m3_day": 455000,
-			"technology": "Thermal",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 460000,
+			"technology": "thermal",
+			"kwh_per_m3": 3.5,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "mirfa",
@@ -29,9 +19,22 @@
 			"lon": 53.44436,
 			"lat": 24.11885,
 			"osm": "way/689277122",
-			"capacity_m3_day": 239000,
-			"technology": "Thermal and reverse osmosis",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 240000,
+			"technology": "thermal and reverse osmosis",
+			"kwh_per_m3": 2.67,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
+		},
+		{
+			"id": "mirfa-2",
+			"name": "Mirfa 2",
+			"site": "Mirfa",
+			"lon": 53.44436,
+			"lat": 24.11885,
+			"osm": null,
+			"capacity_m3_day": 550000,
+			"technology": "reverse osmosis",
+			"kwh_per_m3": 3.5,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "umm-al-nar",
@@ -40,9 +43,10 @@
 			"lon": 54.48662,
 			"lat": 24.43809,
 			"osm": "way/217188137",
-			"capacity_m3_day": 429000,
-			"technology": "Thermal",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 430000,
+			"technology": "thermal",
+			"kwh_per_m3": 3.36,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "taweelah-a1",
@@ -51,9 +55,10 @@
 			"lon": 54.67973,
 			"lat": 24.76065,
 			"osm": "way/895288011",
-			"capacity_m3_day": 382000,
-			"technology": "Thermal",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 390000,
+			"technology": "thermal",
+			"kwh_per_m3": 2.27,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "taweelah-b",
@@ -62,9 +67,10 @@
 			"lon": 54.68535,
 			"lat": 24.76626,
 			"osm": "way/895288010",
-			"capacity_m3_day": 727000,
-			"technology": "Thermal",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 740000,
+			"technology": "thermal",
+			"kwh_per_m3": 3.5,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "taweelah-ro",
@@ -73,9 +79,10 @@
 			"lon": 54.67616,
 			"lat": 24.75895,
 			"osm": "way/1244230073",
-			"capacity_m3_day": 909000,
-			"technology": "Reverse osmosis",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 910000,
+			"technology": "reverse osmosis",
+			"kwh_per_m3": 3.5,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "jebel-ali",
@@ -84,20 +91,10 @@
 			"lon": 55.11579,
 			"lat": 25.05636,
 			"osm": "way/592115432",
-			"capacity_m3_day": 2250000,
-			"technology": "Thermal and reverse osmosis",
-			"source": "DEWA Integrated Report 2024, p. 157 (495 MIGD)"
-		},
-		{
-			"id": "al-zawra",
-			"name": "Al Zawra",
-			"site": "Ajman",
-			"lon": 55.47531,
-			"lat": 25.44644,
-			"osm": "way/167823078",
-			"capacity_m3_day": null,
-			"technology": null,
-			"source": null
+			"capacity_m3_day": 2250315,
+			"technology": "thermal and reverse osmosis",
+			"kwh_per_m3": 3.5,
+			"source": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8"
 		},
 		{
 			"id": "fujairah-f1",
@@ -106,9 +103,10 @@
 			"lon": 56.37276,
 			"lat": 25.31411,
 			"osm": "way/895288012",
-			"capacity_m3_day": 591000,
-			"technology": "Thermal and reverse osmosis",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 600000,
+			"technology": "thermal and reverse osmosis",
+			"kwh_per_m3": 3.5,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		},
 		{
 			"id": "fujairah-f2",
@@ -117,9 +115,10 @@
 			"lon": 56.37146,
 			"lat": 25.30131,
 			"osm": "way/441112677",
-			"capacity_m3_day": 591000,
-			"technology": "Thermal and reverse osmosis",
-			"source": "EWEC Statistical Report 2025, p. 52"
+			"capacity_m3_day": 600000,
+			"technology": "thermal and reverse osmosis",
+			"kwh_per_m3": 1.97,
+			"source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83"
 		}
 	]
 }

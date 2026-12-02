@@ -7,17 +7,20 @@ export interface Plant {
 	site: string;
 	lon: number;
 	lat: number;
-	/** OpenStreetMap element, as `way/<id>`. */
-	osm: string;
+	/** OpenStreetMap element, as `way/<id>`; null for a plant the snapshot does not map. */
+	osm: string | null;
 	/** Published water capacity; null where no source states one. */
 	capacity_m3_day: number | null;
-	technology: string | null;
+	technology: 'reverse osmosis' | 'thermal' | 'thermal and reverse osmosis';
+	/** Electricity to make a cubic meter with this plant's technology, kWh. */
+	kwh_per_m3: number;
+	/** Where the capacity and technology are published. */
 	source: string | null;
 }
 
-/** A plant with the grid bus it connects at. */
+/** A plant with the grid bus it connects at, or null when no bus is within reach. */
 export interface SitedPlant extends Plant {
-	bus: number;
+	bus: number | null;
 }
 
 const root = '/examples/uae/';
@@ -46,7 +49,8 @@ export async function loadPlants(): Promise<Plant[]> {
 const km = (lon: number, lat: number, b: { lon: number; lat: number }) =>
 	111.2 * Math.hypot((lon - b.lon) * Math.cos((lat * Math.PI) / 180), lat - b.lat);
 
-/** The highest-voltage bus within 2 km of each plant; the nearest one breaks a tie. */
+/** Each plant with the highest-voltage bus within 2 km, the nearest one breaking a
+ * tie; a plant with no bus that close keeps `bus: null`. */
 export function sitePlants(plants: readonly Plant[], network: Network): SitedPlant[] {
 	const sited: SitedPlant[] = [];
 	for (const plant of plants) {
@@ -57,7 +61,7 @@ export function sitePlants(plants: readonly Plant[], network: Network): SitedPla
 			const kv = bus.base_kv ?? 0;
 			if (!best || kv > best.kv || (kv === best.kv && d < best.d)) best = { id: bus.id, kv, d };
 		}
-		if (best) sited.push({ ...plant, bus: best.id });
+		sited.push({ ...plant, bus: best?.id ?? null });
 	}
 	return sited;
 }

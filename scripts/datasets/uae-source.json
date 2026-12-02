@@ -1,0 +1,1075 @@
+{
+  "export": {
+    "git": "a29fc9e3:apps/web/static/examples/uae/module.json.gz",
+    "sha256": "db7661efa3683c0698706d512ae5cce2d343290db59277a17ac057f68ac56441",
+    "note": "The MapToGrid export as committed in a29fc9e3 (gzip sha256 7fa164fb3e811d4e1e76bd95a7be4263b93116c27e9e68669032595ce585b951). --regenerate reproduces it from the snapshot below; the result is equal value for value."
+  },
+  "maptogrid": {
+    "repository": "https://github.com/eigenergy/maptogrid",
+    "revision": "9c997948c875ee7175edd82e2256fbb232bae8f1",
+    "engine": "@tellegen/engine 0.11.0",
+    "params": {
+      "source": "osm",
+      "fidelity": "high",
+      "density": "high"
+    },
+    "request": {
+      "validation": {
+        "run_ac_pf": true,
+        "run_dc_opf": true
+      },
+      "calibration": {
+        "enabled": true
+      },
+      "limits": {
+        "max_bus_count": 10000
+      },
+      "osm": {
+        "reinforce": true,
+        "voltage_floor_kv": 220
+      }
+    },
+    "request_sha256": "1df47fc81ac212245924a558d546e6bc8a4be5e3c4e7c53ab6fd9c357bd44ab1"
+  },
+  "osm": {
+    "git": "b1c118eb:apps/web/static/examples/water-visible/osm.json.gz",
+    "sha256": "55de930f717ff43a4aaea4d13a3b0107bf8354ac601c8b8c291cb88f22dfc41d",
+    "timestamp_osm_base": "2026-11-09T01:00:03Z",
+    "endpoint": "https://maptogrid.com/overpass/api/interpreter"
+  },
+  "connection": {
+    "reach_km": 3,
+    "rule": "A station connects at the highest-voltage bus within 3 km of its OpenStreetMap outline centre, the nearest on a tie; with no bus that close, at the nearest bus. The model holds the 220 and 400 kV network only. Sharjah's plants connect through a 132 kV network that is not in the model; they connect at the nearest bus, up to 13 km away, and the distance is recorded."
+  },
+  "stations": [
+    {
+      "id": "barakah",
+      "name": "Barakah",
+      "osm": "way/301690711",
+      "lon": 52.23102,
+      "lat": 23.96225,
+      "energy_source": "nuclear",
+      "technology": "nuclear",
+      "mw": 5560,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): BNPP Nuclear 5,560"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "shuweihat-s2",
+      "name": "Shuweihat S2",
+      "osm": "way/301647036",
+      "lon": 52.56857,
+      "lat": 24.16013,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1627,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shuweihat 2 CCGT 1,627"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "shuweihat-s3",
+      "name": "Shuweihat S3",
+      "osm": "way/301647037",
+      "lon": 52.56692,
+      "lat": 24.15358,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1647,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shuweihat 3 CCGT 1,647"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "mirfa-cc",
+      "name": "Mirfa, combined cycle",
+      "osm": "way/689277122",
+      "lon": 53.44436,
+      "lat": 24.11885,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1318,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): New Mirfa SCGT 384, CCGT 1,318"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "mirfa-gt",
+      "name": "Mirfa, gas turbines",
+      "osm": "way/689277122",
+      "lon": 53.44436,
+      "lat": 24.11885,
+      "energy_source": "thermal",
+      "technology": "gas turbine",
+      "mw": 384,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): New Mirfa SCGT 384, CCGT 1,318"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "umm-al-nar",
+      "name": "Umm Al Nar",
+      "osm": "way/217188137",
+      "lon": 54.48662,
+      "lat": 24.43809,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1670,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Umm Al Nar CCGT 1,670"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "taweelah-a1",
+      "name": "Taweelah A1",
+      "osm": "way/895288011",
+      "lon": 54.67973,
+      "lat": 24.76065,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1671,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah A1 CCGT 1,671"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "taweelah-b-initial",
+      "name": "Taweelah B, initial",
+      "osm": "way/895288010",
+      "lon": 54.68535,
+      "lat": 24.76626,
+      "energy_source": "thermal",
+      "technology": "gas steam",
+      "mw": 825,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah Initial B ST 825"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "taweelah-b-extension",
+      "name": "Taweelah B extension",
+      "osm": "way/1264647394",
+      "lon": 54.68788,
+      "lat": 24.76836,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 358,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah B Extension CCGT 358"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "taweelah-new-b",
+      "name": "Taweelah New B extension",
+      "osm": "way/1264647393",
+      "lon": 54.68875,
+      "lat": 24.77045,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1037,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Taweelah New B Extension CCGT 1,037"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "fujairah-f1",
+      "name": "Fujairah F1",
+      "osm": "way/895288012",
+      "lon": 56.37276,
+      "lat": 25.31411,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 893,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F1 CCGT 893"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "fujairah-f2",
+      "name": "Fujairah F2",
+      "osm": "way/441112677",
+      "lon": 56.37146,
+      "lat": 25.30131,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 2114,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F2 CCGT 2,114"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "fujairah-f3",
+      "name": "Fujairah F3",
+      "osm": "way/1263592438",
+      "lon": 56.37219,
+      "lat": 25.30842,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 2457,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Fujairah F3 CCGT 2,457"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "shams-1",
+      "name": "Shams 1",
+      "osm": "way/210648348",
+      "lon": 53.71463,
+      "lat": 23.56992,
+      "energy_source": "solar",
+      "technology": "solar thermal",
+      "mw": 109,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Shams 1 CSP 109"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "noor-abu-dhabi",
+      "name": "Noor Abu Dhabi",
+      "osm": "way/614475328",
+      "lon": 55.44458,
+      "lat": 24.54485,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 935,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Noor Abu Dhabi Solar 935"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "al-dhafra-pv",
+      "name": "Al Dhafra PV",
+      "osm": "way/1087124530",
+      "lon": 54.51693,
+      "lat": 24.14087,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 1584,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Al Dhafra PV Solar 1,584"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "masdar-pv",
+      "name": "Masdar PV",
+      "osm": "way/235097170",
+      "lon": 54.60821,
+      "lat": 24.43414,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 10,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Masdar PV Solar 10"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "masdar-wind",
+      "name": "Masdar wind",
+      "osm": "relation/16717344",
+      "lon": 52.56887,
+      "lat": 24.35344,
+      "energy_source": "wind",
+      "technology": "wind",
+      "mw": 110,
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Generation Capacity by Technology (Gross MW) 2026 (Available Capacity at Peak): Masdar Wind 110"
+      },
+      "operator": "EWEC"
+    },
+    {
+      "id": "jebel-ali",
+      "name": "Jebel Ali",
+      "osm": "way/592115432",
+      "lon": 55.11579,
+      "lat": 25.05636,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 9547,
+      "source": {
+        "url": "https://mediaoffice.ae/en/news/2022/October/16-10/DEWAs-Jebel-Ali-Power-Plant",
+        "quote": "The Complex has a power generation capacity of 9,547MW (October 2022)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "al-aweer",
+      "name": "Al Aweer H",
+      "osm": "way/155312475",
+      "lon": 55.42597,
+      "lat": 25.14947,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 1972,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
+        "quote": "Jebel Ali & Al Aweer 11,519 (end of 2024), less Jebel Ali's 9,547 MW from October 2022. The two figures are from different years, so Al Aweer's 1,972 MW is approximate."
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "hassyan",
+      "name": "Hassyan",
+      "osm": "way/1429720312",
+      "lon": 54.91655,
+      "lat": 24.91243,
+      "energy_source": "thermal",
+      "technology": "gas steam",
+      "mw": 2400,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146",
+        "quote": "DEWA's System Installed Capacity: Hassyan Power Station 2,400"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-1",
+      "name": "Mohammed bin Rashid solar park, phase 1",
+      "osm": "way/354619029",
+      "lon": 55.37328,
+      "lat": 24.76552,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 13,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the 13MW first phase of the solar park"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-2",
+      "name": "Mohammed bin Rashid solar park, phase 2",
+      "osm": "way/438419246",
+      "lon": 55.38316,
+      "lat": 24.7585,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 200,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the 200MW second phase of the solar park"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-3a",
+      "name": "Mohammed bin Rashid solar park, phase 3 field A",
+      "osm": "way/525717212",
+      "lon": 55.38314,
+      "lat": 24.74702,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 200,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the 800MW third phase; split across its three fields by their OpenStreetMap tags (200, 300, 300 MW)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-3b",
+      "name": "Mohammed bin Rashid solar park, phase 3 field B",
+      "osm": "way/662854838",
+      "lon": 55.42131,
+      "lat": 24.75482,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 300,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the 800MW third phase; split across its three fields by their OpenStreetMap tags (200, 300, 300 MW)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-3c",
+      "name": "Mohammed bin Rashid solar park, phase 3 field C",
+      "osm": "way/679697939",
+      "lon": 55.42129,
+      "lat": 24.73737,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 300,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the 800MW third phase; split across its three fields by their OpenStreetMap tags (200, 300, 300 MW)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-4-trough-1",
+      "name": "Mohammed bin Rashid solar park, phase 4 trough 1",
+      "osm": "way/1029323306",
+      "lon": 55.46228,
+      "lat": 24.75925,
+      "energy_source": "solar",
+      "technology": "solar thermal",
+      "mw": 200,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "600MW from a parabolic basin complex (three units of 200MW each)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-4-trough-2",
+      "name": "Mohammed bin Rashid solar park, phase 4 trough 2",
+      "osm": "way/1029323298",
+      "lon": 55.46223,
+      "lat": 24.73695,
+      "energy_source": "solar",
+      "technology": "solar thermal",
+      "mw": 200,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "600MW from a parabolic basin complex (three units of 200MW each)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-4-trough-3",
+      "name": "Mohammed bin Rashid solar park, phase 4 trough 3",
+      "osm": "way/1029323305",
+      "lon": 55.50195,
+      "lat": 24.73685,
+      "energy_source": "solar",
+      "technology": "solar thermal",
+      "mw": 200,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "600MW from a parabolic basin complex (three units of 200MW each)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-4-tower",
+      "name": "Mohammed bin Rashid solar park, phase 4 tower",
+      "osm": "way/1029323307",
+      "lon": 55.50114,
+      "lat": 24.75944,
+      "energy_source": "solar",
+      "technology": "solar thermal",
+      "mw": 100,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "100MW from the world's tallest CSP tower"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-4-pv",
+      "name": "Mohammed bin Rashid solar park, phase 4 PV",
+      "osm": "way/1029323304",
+      "lon": 55.46337,
+      "lat": 24.77021,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 250,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "250MW from PV panels"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-5a",
+      "name": "Mohammed bin Rashid solar park, phase 5 field A",
+      "osm": "way/893914508",
+      "lon": 55.40572,
+      "lat": 24.7085,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 300,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the AED 2 billion 900MW fifth phase; split equally across its three fields"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-5b",
+      "name": "Mohammed bin Rashid solar park, phase 5 field B",
+      "osm": "way/1168317380",
+      "lon": 55.41479,
+      "lat": 24.70849,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 300,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the AED 2 billion 900MW fifth phase; split equally across its three fields"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-5c",
+      "name": "Mohammed bin Rashid solar park, phase 5 field C",
+      "osm": "way/893914510",
+      "lon": 55.42385,
+      "lat": 24.70849,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 300,
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=147",
+        "quote": "inaugurated the AED 2 billion 900MW fifth phase; split equally across its three fields"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "mbr-6",
+      "name": "Mohammed bin Rashid solar park, phase 6, built part",
+      "osm": "way/1366377718",
+      "lon": 55.44506,
+      "lat": 24.70871,
+      "energy_source": "solar",
+      "technology": "solar PV",
+      "mw": 997,
+      "source": {
+        "url": "https://www.mediaoffice.ae/en/news/2026/january/12-01/dewa-makes-significant-progress-in-clean-energy-transition",
+        "quote": "The solar park's total production capacity has now reached 3,860MW ... the remaining 800MW of the sixth phase is scheduled to come online by Q4 2026 (3,860 less phases 1 to 5, 2,863 MW)"
+      },
+      "operator": "DEWA"
+    },
+    {
+      "id": "ega-jebel-ali",
+      "name": "EGA Jebel Ali",
+      "osm": "way/895288008",
+      "lon": 55.08775,
+      "lat": 25.02515,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 2974,
+      "source": {
+        "url": "https://www.ega.ae/en/about-us/operations/jebel-ali",
+        "quote": "2,974 megawatt power generation capacity"
+      },
+      "operator": "EGA"
+    },
+    {
+      "id": "ega-al-taweelah",
+      "name": "EGA Al Taweelah",
+      "osm": "way/332856582",
+      "lon": 54.71046,
+      "lat": 24.79896,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 3500,
+      "source": {
+        "url": "https://www.ega.ae/en/about-us/operations/al-taweelah",
+        "quote": "3,500 megawatts power generation capacity"
+      },
+      "operator": "EGA"
+    },
+    {
+      "id": "wasit",
+      "name": "Wasit",
+      "osm": "way/47621573",
+      "lon": 55.46061,
+      "lat": 25.37261,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 1205,
+      "source": {
+        "url": "https://www.openstreetmap.org/way/47621573",
+        "quote": "plant:output:electricity=1205 MW (OpenStreetMap tag in the 2026-11-09 snapshot; SEWA does not publish this station's capacity in any source found)"
+      },
+      "operator": "SEWA"
+    },
+    {
+      "id": "hamriyah",
+      "name": "Hamriyah",
+      "osm": "way/820425913",
+      "lon": 55.47983,
+      "lat": 25.45964,
+      "energy_source": "thermal",
+      "technology": "gas combined cycle",
+      "mw": 1800,
+      "source": {
+        "url": "https://www.ge.com/news/press-releases/sewa-shipco-ge-vernova-announce-commercial-operations-of-hamriyah-ipp-meas-most",
+        "quote": "the three GE Vernova 9HA.01 turbines are expected to help SEWA generate an additional 1.8 gigawatts (GW) of power"
+      },
+      "operator": "SEWA"
+    },
+    {
+      "id": "layyah",
+      "name": "Layyah",
+      "osm": "way/895288006",
+      "lon": 55.36999,
+      "lat": 25.35471,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 1026,
+      "source": {
+        "url": "https://sewa.gov.ae/blog/sharjah-ruler-inaugurates-the-new-expansion-of-al-layyah-power-and-water-desalination-plant",
+        "quote": "The new expansion, which boasts a capacity of 1,026 megawatts (28 November 2023). Older units at the site, if any still run, are not counted."
+      },
+      "operator": "SEWA"
+    },
+    {
+      "id": "kalba",
+      "name": "Kalba",
+      "osm": "way/895288005",
+      "lon": 56.34888,
+      "lat": 25.05649,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 116,
+      "source": {
+        "url": "https://www.openstreetmap.org/way/895288005",
+        "quote": "plant:output:electricity=116 MW (OpenStreetMap tag in the 2026-11-09 snapshot; SEWA does not publish this station's capacity in any source found)"
+      },
+      "operator": "SEWA"
+    },
+    {
+      "id": "khor-fakkan",
+      "name": "Khor Fakkan",
+      "osm": "way/101476355",
+      "lon": 56.34099,
+      "lat": 25.36559,
+      "energy_source": "thermal",
+      "technology": "gas, units not published",
+      "mw": 150,
+      "source": {
+        "url": "https://www.openstreetmap.org/way/101476355",
+        "quote": "plant:output:electricity=150 MW (OpenStreetMap tag in the 2026-11-09 snapshot; SEWA does not publish this station's capacity in any source found)"
+      },
+      "operator": "SEWA"
+    }
+  ],
+  "left_out": [
+    {
+      "name": "Shuweihat S1",
+      "osm": "way/301647035",
+      "reason": "EWEC lists no capacity for it in 2026 (power) and 0.00 water; it returns under a new contract in 2027.",
+      "source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78"
+    },
+    {
+      "name": "Taweelah A2",
+      "osm": "way/895288009",
+      "reason": "No longer listed by EWEC: its 2022 to 2025 capacity entries are blank.",
+      "source": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=77"
+    },
+    {
+      "name": "Madinat Zayed and Al Ain",
+      "osm": "way/221673094, way/226668892",
+      "reason": "No longer listed by EWEC: their entries are blank from 2021.",
+      "source": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=77"
+    },
+    {
+      "name": "Warsan waste to energy, 200 MW",
+      "reason": "Listed by DEWA but not mapped in the OpenStreetMap snapshot, so it has no location.",
+      "source": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=146"
+    },
+    {
+      "name": "ADNOC and industrial plants: Habshan, Asab, Ruwais, Zirku, Shaybah",
+      "reason": "Serve oil and gas sites; not in the EWEC or DEWA capacity lists."
+    },
+    {
+      "name": "District cooling plants (JLT, DIFC, Centralized Plant) and other untagged power=plant areas",
+      "reason": "Not power stations; the export gave several of them 1,205 MW each."
+    },
+    {
+      "name": "Al Zawra water plant (Ajman)",
+      "osm": "way/167823078",
+      "reason": "Decommissioned in 2023 (see the Etihad Water and Electricity entry), and 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
+      "source": "https://guest.meed.com/?p=16807"
+    },
+    {
+      "name": "Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel)",
+      "reason": "Out of service since 2021; the Ajman plant was decommissioned in 2023. The northern emirates are supplied over the national grid.",
+      "source": "https://guest.meed.com/?p=16807",
+      "quote": "the utility's two power plants in Ajman and Ras Al-Khaimah have been out of service since 2021, and the Ajman plant was decommissioned in 2023"
+    }
+  ],
+  "demand": {
+    "peak_mw": 28658,
+    "method": "The representative day is EWEC's August average day, whose peak hour (15,830 MW) is 85.0% of EWEC's August 2024 monthly peak (18,623 MW). The same share of the UAE's August 2026 national peak (33,714 MW) gives the day's peak hour, 28,658 MW. Demand at each bus keeps the export's population-based share.",
+    "sources": [
+      {
+        "url": "https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity",
+        "quote": "On 4 August 2026, national peak demand set a new record of 33,714 megawatts"
+      },
+      {
+        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+        "quote": "Abu Dhabi System Electricity Demand Profiles 2024, August Average"
+      },
+      {
+        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=25",
+        "quote": "Monthly Peak Demand (Gross MW) 2024, Global, August: 18,623"
+      }
+    ],
+    "assumption": "Assumption: the national August day has the same shape, and the same ratio of average-day peak to monthly peak, as EWEC's."
+  },
+  "day": {
+    "demand": {
+      "mw": [
+        14500, 14050, 13720, 13460, 13260, 13160, 13050, 13090, 13480, 14070,
+        14700, 15170, 15370, 15450, 15610, 15770, 15830, 15720, 15380, 15040,
+        15110, 14970, 14730, 14730
+      ],
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+        "quote": "Abu Dhabi System Electricity Demand Profiles 2024, August Average",
+        "method": "Read from the chart's 24 hourly points against its axis lines, to the nearest 10 MW (recorded in b1c118eb, apps/web/static/examples/water-visible/august-profile.json). Hours 01H to 24H end each hour; value i covers i:00 to i+1:00. Only the shape is used."
+      }
+    },
+    "solar": {
+      "per_kw": [
+        0, 0, 0, 0, 0, 0, 0.001, 0.038, 0.199, 0.409, 0.56, 0.651, 0.688, 0.675,
+        0.615, 0.51, 0.361, 0.187, 0.033, 0, 0, 0, 0, 0
+      ],
+      "source": {
+        "urls": [
+          "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.75&lon=55.38&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
+          "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.14&lon=54.52&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json"
+        ],
+        "method": "PVGIS (SARAH3) hourly output of 1 kW of fixed, optimally tilted PV with 14% losses, August 2023, averaged by hour of day at the Mohammed bin Rashid park and Al Dhafra, shifted from UTC to UTC+4.",
+        "assumptions": "Every solar station, PV or solar thermal, follows this curve. Published capacities are taken as kW of PV. Trackers would give a flatter curve; the phase 4 trough and tower plants have storage and in fact run after sunset, which the model does not include."
+      }
+    }
+  },
+  "costs": {
+    "by_technology": {
+      "gas combined cycle": {
+        "usd_per_mwh": 37.67,
+        "heat_rate_btu_per_kwh": 7535
+      },
+      "gas turbine": {
+        "usd_per_mwh": 54.88,
+        "heat_rate_btu_per_kwh": 10975
+      },
+      "gas steam": {
+        "usd_per_mwh": 51.46,
+        "heat_rate_btu_per_kwh": 10293
+      },
+      "gas, units not published": {
+        "usd_per_mwh": 44.57,
+        "heat_rate_btu_per_kwh": 8914
+      },
+      "nuclear": {
+        "usd_per_mwh": 10.0
+      },
+      "solar PV": {
+        "usd_per_mwh": 0.0
+      },
+      "solar thermal": {
+        "usd_per_mwh": 0.0
+      },
+      "wind": {
+        "usd_per_mwh": 0.0
+      }
+    },
+    "method": "Cost per MWh is heat rate times gas price, with no other variable cost. Every unit of one technology costs the same, so the order of dispatch follows technology alone.",
+    "sources": {
+      "heat_rates": {
+        "url": "https://www.eia.gov/electricity/annual/html/epa_08_02.html",
+        "quote": "Table 8.2. Average Tested Heat Rates by Prime Mover and Energy Source, 2025, natural gas: steam generator 10,293; gas turbine 10,975; combined cycle 7,535 Btu per kWh (United States fleet)"
+      },
+      "gas_price": {
+        "usd_per_mmbtu": 5.0,
+        "assumption": "No public price of gas to UAE power plants was found. 5 $/MMBtu is an assumption; costs scale with it, but the order of dispatch does not."
+      },
+      "gas, units not published": "Assumption: Jebel Ali and Al Aweer mix steam, gas turbine and combined cycle units whose split is not published; they take the midpoint of the combined cycle and steam heat rates.",
+      "nuclear": "Assumption: 10 $/MWh for fuel and variable cost; it only places Barakah first in the order of dispatch.",
+      "solar and wind": "Zero fuel cost."
+    }
+  },
+  "checks": {
+    "capacity": [
+      {
+        "label": "EWEC system, 2026",
+        "operator": "EWEC",
+        "mw": 24309,
+        "tolerance": 0.01,
+        "source": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=78",
+        "quote": "Total ... 24,309"
+      },
+      {
+        "label": "DEWA, end of 2025",
+        "operator": "DEWA",
+        "mw": 17979,
+        "tolerance": 0.02,
+        "source": "https://mediaoffice.ae/en/news/2026/february/10-02/dubai-electricity-and-water-authority-pjsc-announces-record-annual-revenue",
+        "quote": "grew by 4.66% to 17,979 MW",
+        "note": "Warsan waste to energy (200 MW) is left out."
+      },
+      {
+        "label": "EGA captive plants",
+        "operator": "EGA",
+        "mw": 6474,
+        "tolerance": 0.01,
+        "source": "https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
+        "quote": "total 6,474 megawatts"
+      },
+      {
+        "label": "SEWA stations",
+        "operator": "SEWA",
+        "mw": null,
+        "tolerance": null,
+        "source": null,
+        "note": "No published total."
+      },
+      {
+        "label": "UAE, 2026",
+        "operator": null,
+        "mw": 48300,
+        "tolerance": null,
+        "source": "https://u.ae/en/information-and-services/environment-and-energy/water-and-energy/electricity",
+        "quote": "Total installed capacity across the seven emirates stands at approximately 48.3 gigawatts (GW) in 2026",
+        "note": "Not used as a tolerance: the page does not say whether captive plants such as EGA's are included."
+      }
+    ]
+  },
+  "water": {
+    "kwh_per_m3": {
+      "reverse osmosis": 3.5,
+      "MSF": 3.5,
+      "MED": 1.5
+    },
+    "kwh_source": {
+      "url": "https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination",
+      "quote": "the latest RO plants such as in Perth, Western Australia, and Singapore use 3.5 kWh/m3 ... MSF and MED require heat at 70-130°C and use about 38 kWh/m3 thermal input, plus 3.5 kWh/m3 electrical for MSF and 1.5 kWh/m3 for MED-TVC",
+      "note": "Electricity only. The heat thermal plants use comes from the power plant they sit beside and is not counted. A plant's figure is the average over its technologies, weighted by capacity."
+    },
+    "capacity_source": {
+      "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+      "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026 (Available Capacity at Peak)"
+    },
+    "cooling": {
+      "litres_per_kwh": {
+        "value": 1.8,
+        "source": "https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38",
+        "quote": "on-site water consumption is estimated at 1.8 liters (0.46 gallons) per kWh of total data center site energy use",
+        "note": "Per kWh of site energy, so the demo multiplies by the evaporative power ratio. A United States average from 2016, not a Gulf figure."
+      },
+      "power_ratio_evaporative": {
+        "value": 1.25,
+        "status": "not verified",
+        "note": "Kept as an editable assumption; no fetched source."
+      },
+      "power_ratio_air": {
+        "value": 1.4,
+        "status": "not verified",
+        "note": "Kept as an editable assumption; no fetched source."
+      },
+      "own_desalination_kwh_per_m3": {
+        "value": 3.5,
+        "source": "https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination",
+        "note": "A site's own reverse osmosis unit, at the World Nuclear Association figure for recent plants."
+      },
+      "recycled_kwh_per_m3": {
+        "value": 1.5,
+        "source": "https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63",
+        "quote": "Reuse 1.5 Electricity use associated with treatment and distribution of waste water treated to a non-potable standard for outdoor use.",
+        "note": "AGEDI, National Water-Energy Nexus under Climate Change (Stockholm Environment Institute and NCAR), Annex B, table of energy intensities for key water-sector activities, from the World Business Council for Sustainable Development. Treatment and distribution, kWh per m3. The treatment plants are not in the grid model, so the demo draws this electricity at the data center's substation."
+      },
+      "recycled_cooling_use": {
+        "source": "https://feeds.dfm.ae/documents/2025/Mar/20/d98a79a2-428a-4269-a2d1-5433ab3b8d2a/EMPOWER%20PR%20E%2020.03.2.pdf",
+        "quote": "In 2024, 8.3% of the total water used in Empower's district cooling operations came from recycled sources, primarily treated sewage effluent (TSE), reducing strain on freshwater reserves while maintaining cooling efficiency.",
+        "note": "Empower press release on the Dubai Financial Market, 20 March 2025: recycled water is used for cooling in the UAE."
+      }
+    }
+  },
+  "plants": [
+    {
+      "id": "shuweihat-s2",
+      "name": "Shuweihat S2",
+      "site": "Shuweihat",
+      "lon": 52.56857,
+      "lat": 24.16013,
+      "osm": "way/301647036",
+      "m3_day": {
+        "MSF": 460000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Shuweihat 2: MSF 0.46"
+      }
+    },
+    {
+      "id": "mirfa",
+      "name": "Mirfa",
+      "site": "Mirfa",
+      "lon": 53.44436,
+      "lat": 24.11885,
+      "osm": "way/689277122",
+      "m3_day": {
+        "MED": 100000,
+        "reverse osmosis": 140000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: New Mirfa: MED 0.10, RO 0.14"
+      }
+    },
+    {
+      "id": "mirfa-2",
+      "name": "Mirfa 2",
+      "site": "Mirfa",
+      "lon": 53.44436,
+      "lat": 24.11885,
+      "osm": null,
+      "m3_day": {
+        "reverse osmosis": 550000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: M2RO: RO 0.55",
+        "note": "Not in the OpenStreetMap snapshot; placed at the Mirfa plant, whose site it shares by name. Its exact position is not verified."
+      }
+    },
+    {
+      "id": "umm-al-nar",
+      "name": "Umm Al Nar",
+      "site": "Umm Al Nar",
+      "lon": 54.48662,
+      "lat": 24.43809,
+      "osm": "way/217188137",
+      "m3_day": {
+        "MSF": 400000,
+        "MED": 30000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Umm Al Nar: MSF 0.40, MED 0.03"
+      }
+    },
+    {
+      "id": "taweelah-a1",
+      "name": "Taweelah A1",
+      "site": "Taweelah",
+      "lon": 54.67973,
+      "lat": 24.76065,
+      "osm": "way/895288011",
+      "m3_day": {
+        "MSF": 150000,
+        "MED": 240000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Taweelah A1: MSF 0.15, MED 0.24 (total printed 0.38)"
+      }
+    },
+    {
+      "id": "taweelah-b",
+      "name": "Taweelah B",
+      "site": "Taweelah",
+      "lon": 54.68535,
+      "lat": 24.76626,
+      "osm": "way/895288010",
+      "m3_day": {
+        "MSF": 740000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: TAPCO Total: MSF 0.74"
+      }
+    },
+    {
+      "id": "taweelah-ro",
+      "name": "Taweelah RO",
+      "site": "Taweelah",
+      "lon": 54.67616,
+      "lat": 24.75895,
+      "osm": "way/1244230073",
+      "m3_day": {
+        "reverse osmosis": 910000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Taweelah RO: RO 0.91"
+      }
+    },
+    {
+      "id": "jebel-ali",
+      "name": "Jebel Ali",
+      "site": "Jebel Ali",
+      "lon": 55.11579,
+      "lat": 25.05636,
+      "osm": "way/592115432",
+      "m3_day": {
+        "MSF": 2068471,
+        "reverse osmosis": 181844
+      },
+      "source": {
+        "url": "https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8",
+        "quote": "total installed capacity grew to 17,179 MW of electricity and 495 MIGD of desalinated water; page 9: DEWA built 40 MIGD capacity seawater reverse osmosis (SWRO) plant",
+        "note": "The 455 MIGD that is not reverse osmosis is taken as thermal (MSF); 1 MIGD = 4,546.09 m3/day."
+      }
+    },
+    {
+      "id": "fujairah-f1",
+      "name": "Fujairah F1",
+      "site": "Fujairah",
+      "lon": 56.37276,
+      "lat": 25.31411,
+      "osm": "way/895288012",
+      "m3_day": {
+        "MSF": 290000,
+        "reverse osmosis": 310000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Fujairah 1: MSF 0.29, RO 0.31"
+      }
+    },
+    {
+      "id": "fujairah-f2",
+      "name": "Fujairah F2",
+      "site": "Fujairah",
+      "lon": 56.37146,
+      "lat": 25.30131,
+      "osm": "way/441112677",
+      "m3_day": {
+        "MED": 460000,
+        "reverse osmosis": 140000
+      },
+      "source": {
+        "url": "https://ewec.ae/uploads/mediakit/0.20050600%201790682381/Statistical%20Report%202025.pdf#page=83",
+        "quote": "Desalination Capacity by Technology (Gross million m3/day) 2026: Fujairah 2: MED 0.46, RO 0.14"
+      }
+    }
+  ],
+  "network": {
+    "added_equipment_rating_scale": 2,
+    "applies_to": "Links and transformers MapToGrid added to bridge gaps in the map: tellegen_synth source interconnect, and source synthetic with is_transformer. Mapped OpenStreetMap lines, and the parallel circuits MapToGrid added beside them, keep their ratings.",
+    "reason": "Links and transformers that MapToGrid added to bridge gaps in the map have no mapped rating. Their generated ratings are doubled so that only mapped lines limit flows. With the generated ratings, 196 to 575 MW in Al Ain and inland Al Dhafra cannot be served."
+  }
+}

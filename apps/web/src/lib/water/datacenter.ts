@@ -1,22 +1,48 @@
-import type { SitedPlant } from './plants.js';
+import { waterMw, type SitedPlant } from './plants.js';
 
-export type Cooling = 'evaporative' | 'dry' | 'desalination';
+export type Cooling = 'evaporative' | 'dry' | 'desalination' | 'recycled';
 
+/** The cooling choices in the order they are shown, from no water to the most public water. */
 export const COOLING: readonly { id: Cooling; label: string }[] = [
-	{ id: 'evaporative', label: 'Evaporative, public water' },
-	{ id: 'dry', label: 'Air' },
-	{ id: 'desalination', label: 'Evaporative, own water' }
+	{ id: 'dry', label: 'Air cooled' },
+	{ id: 'evaporative', label: 'Public water' },
+	{ id: 'desalination', label: 'Own desalination' },
+	{ id: 'recycled', label: 'Recycled water' }
 ];
+
+/** The page's opening state: one data center at a 400 kV substation on Abu Dhabi island,
+ * cooled with public water. */
+export const DEFAULT_CENTER = { bus: 96, itMw: 100, cooling: 'evaporative' } as const;
+
+export const DEFAULT_ASSUMPTIONS: Readonly<Assumptions> = {
+	pueEvaporative: 1.25,
+	pueDry: 1.4,
+	litresPerKwh: 1.8,
+	kwhPerM3: 3.5,
+	kwhPerM3Recycled: 1.5
+};
 
 export interface Assumptions {
 	/** Facility power over IT power with evaporative cooling. */
 	pueEvaporative: number;
 	/** Facility power over IT power with dry cooling. */
 	pueDry: number;
-	/** Cooling water evaporated per kWh of IT energy, litres. */
+	/** Cooling water evaporated per kWh the site uses, litres. */
 	litresPerKwh: number;
-	/** Electricity to desalinate a cubic meter, kWh. */
+	/** Electricity for the site's own reverse osmosis unit to make a cubic meter, kWh. */
 	kwhPerM3: number;
+	/** Electricity to treat a cubic meter of wastewater for reuse and deliver it, kWh. */
+	kwhPerM3Recycled: number;
+}
+
+/** One data center placed on the grid. */
+export interface DataCenter {
+	/** Its number in the list, from 1. */
+	id: number;
+	bus: number;
+	/** Computing load, MW. */
+	itMw: number;
+	cooling: Cooling;
 }
 
 /** What one cooling choice asks of the two systems. */
@@ -26,8 +52,15 @@ export interface Footprint {
 	publicWaterM3Day: number;
 	/** Cooling water the site makes for itself, m³/day. */
 	ownWaterM3Day: number;
-	/** Electricity drawn at the site, MW. */
+	/** Treated wastewater used for cooling, m³/day. */
+	recycledWaterM3Day: number;
+	/** All the cooling water, m³/day. */
+	waterM3Day: number;
+	/** Electricity drawn at the site, MW: computing and cooling, and the site's own
+	 * desalination or recycled water when it uses them. */
 	siteMw: number;
+	/** Electricity for computing and cooling alone, MW. */
+	facilityMw: number;
 	/** Electricity drawn at the public water plants to make the cooling water, MW. */
 	plantMw: number;
 	/** Added demand by bus, MW. */
@@ -39,7 +72,9 @@ const add = (deltas: Record<number, number>, bus: number, mw: number) => {
 };
 
 /** The footprint of `itMw` of computing at `site`. Public cooling water comes from the
- * listed plants in proportion to their capacity. */
+ * listed plants in proportion to their capacity, each at its own electricity per m³. The
+ * treatment plants recycled water comes from are not in the grid model, so the electricity
+ * to treat and deliver it is drawn at the site's substation. */
 export function footprint(
 	cooling: Cooling,
 	site: number,
@@ -47,24 +82,38 @@ export function footprint(
 	a: Assumptions,
 	plants: readonly SitedPlant[]
 ): Footprint {
-	// MW of IT is 1,000 kWh each hour; litres per kWh over 1,000 is m³ per kWh.
-	const waterM3Day = cooling === 'dry' ? 0 : itMw * a.litresPerKwh * 24;
-	const waterMw = (waterM3Day * a.kwhPerM3) / 24 / 1000;
-	const own = cooling === 'desalination';
 	const facilityMw = itMw * (cooling === 'dry' ? a.pueDry : a.pueEvaporative);
+	// MW for a day is 24,000 kWh; litres per kWh over 1,000 is m³ per kWh.
+	const waterM3Day = cooling === 'dry' ? 0 : facilityMw * a.litresPerKwh * 24;
+	const own = cooling === 'desalination';
+	const recycled = cooling === 'recycled';
+	const ownMw = own
+		? waterMw(waterM3Day, a.kwhPerM3)
+		: recycled
+			? waterMw(waterM3Day, a.kwhPerM3Recycled)
+			: 0;
 	const deltas: Record<number, number> = {};
-	add(deltas, site, facilityMw + (own ? waterMw : 0));
+	add(deltas, site, facilityMw + ownMw);
+	let plantMw = 0;
 	if (cooling === 'evaporative') {
-		const capacity = plants.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
-		for (const p of plants)
-			if (capacity > 0) add(deltas, p.bus, (waterMw * (p.capacity_m3_day ?? 0)) / capacity);
+		// Only plants on the grid draw power for it.
+		const connected = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
+		const capacity = connected.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
+		for (const p of connected) {
+			const mw = waterMw((waterM3Day * p.capacity_m3_day!) / capacity, p.kwh_per_m3);
+			add(deltas, p.bus!, mw);
+			plantMw += mw;
+		}
 	}
 	return {
 		cooling,
 		publicWaterM3Day: cooling === 'evaporative' ? waterM3Day : 0,
 		ownWaterM3Day: own ? waterM3Day : 0,
-		siteMw: facilityMw + (own ? waterMw : 0),
-		plantMw: cooling === 'evaporative' ? waterMw : 0,
+		recycledWaterM3Day: recycled ? waterM3Day : 0,
+		waterM3Day,
+		siteMw: facilityMw + ownMw,
+		facilityMw,
+		plantMw,
 		deltas
 	};
 }
@@ -72,10 +121,58 @@ export function footprint(
 /** The water price, $/m³, above which `saving` (which uses less public water and costs
  * more to run) is the cheaper choice. Null when it saves no water or costs no more. */
 export function breakEven(
-	base: { costPerHour: number; publicWaterM3Day: number },
-	saving: { costPerHour: number; publicWaterM3Day: number }
+	base: { costPerDay: number; publicWaterM3Day: number },
+	saving: { costPerDay: number; publicWaterM3Day: number }
 ): number | null {
 	const water = base.publicWaterM3Day - saving.publicWaterM3Day;
-	const cost = (saving.costPerHour - base.costPerHour) * 24;
+	const cost = saving.costPerDay - base.costPerDay;
 	return water > 0 && cost > 0 ? cost / water : null;
+}
+
+/** The demand changes of several footprints added bus by bus, MW. */
+export function sumDeltas(parts: Iterable<Record<number, number>>): Record<number, number> {
+	const total: Record<number, number> = {};
+	for (const part of parts)
+		for (const [bus, mw] of Object.entries(part)) total[+bus] = (total[+bus] ?? 0) + mw;
+	return total;
+}
+
+/** The demand every data center in `centers` adds with its chosen cooling, MW by bus. */
+export function centersDeltas(
+	centers: readonly DataCenter[],
+	a: Assumptions,
+	plants: readonly SitedPlant[]
+): Record<number, number> {
+	return sumDeltas(centers.map((c) => footprint(c.cooling, c.bus, c.itMw, a, plants).deltas));
+}
+
+/** Average price at each bus over the hours that solved, $/MWh. */
+export function dayPrices(
+	hours: readonly (ReadonlyMap<number, number> | null)[]
+): Map<number, number> {
+	const sum = new Map<number, number>();
+	const solved = hours.filter((h) => h !== null);
+	for (const prices of solved)
+		for (const [bus, price] of prices) sum.set(bus, (sum.get(bus) ?? 0) + price / solved.length);
+	return sum;
+}
+
+/** What one more MW of computing costs, $/MWh: in each hour, the price at every bus times
+ * the demand one MW adds there (`perMw`, MW by bus), averaged over the day. Null when an
+ * hour has no prices. */
+export function costPerMw(
+	perMw: Record<number, number>,
+	hours: readonly (ReadonlyMap<number, number> | null)[]
+): number | null {
+	if (hours.length === 0) return null;
+	let total = 0;
+	for (const prices of hours) {
+		if (!prices) return null;
+		for (const [bus, mw] of Object.entries(perMw)) {
+			const price = prices.get(+bus);
+			if (price === undefined) return null;
+			total += price * mw;
+		}
+	}
+	return total / hours.length;
 }

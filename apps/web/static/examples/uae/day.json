@@ -1,0 +1,27 @@
+{
+	"hours": "Hour h is local time h:00 to h+1:00, Gulf Standard Time (UTC+4).",
+	"demand": [
+		0.916, 0.8876, 0.8667, 0.8503, 0.8377, 0.8313, 0.8244, 0.8269, 0.8515, 0.8888, 0.9286, 0.9583,
+		0.9709, 0.976, 0.9861, 0.9962, 1, 0.9931, 0.9716, 0.9501, 0.9545, 0.9457, 0.9305, 0.9305
+	],
+	"solar": [
+		0, 0, 0, 0, 0, 0, 0.001, 0.038, 0.199, 0.409, 0.56, 0.651, 0.688, 0.675, 0.615, 0.51, 0.361,
+		0.187, 0.033, 0, 0, 0, 0, 0
+	],
+	"peak_hour": 16,
+	"sources": {
+		"demand": {
+			"url": "https://ewec.ae/uploads/mediakit/0.91096900%201756961868/Statistical%20Report%202024.pdf#page=19",
+			"quote": "Abu Dhabi System Electricity Demand Profiles 2024, August Average",
+			"method": "Read from the chart's 24 hourly points against its axis lines, to the nearest 10 MW (recorded in b1c118eb, apps/web/static/examples/water-visible/august-profile.json). Hours 01H to 24H end each hour; value i covers i:00 to i+1:00. Only the shape is used."
+		},
+		"solar": {
+			"urls": [
+				"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.75&lon=55.38&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json",
+				"https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=24.14&lon=54.52&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalangles=1&outputformat=json"
+			],
+			"method": "PVGIS (SARAH3) hourly output of 1 kW of fixed, optimally tilted PV with 14% losses, August 2023, averaged by hour of day at the Mohammed bin Rashid park and Al Dhafra, shifted from UTC to UTC+4.",
+			"assumptions": "Every solar station, PV or solar thermal, follows this curve. Published capacities are taken as kW of PV. Trackers would give a flatter curve; the phase 4 trough and tower plants have storage and in fact run after sunset, which the model does not include."
+		}
+	}
+}

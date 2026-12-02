@@ -72,7 +72,8 @@
     "pack:dry-run": "npm pack --dry-run --cache ../../node_modules/.cache/npm-pack"
   },
   "dependencies": {
-    "@tellegen/engine": "^0.11.0"
+    "@tellegen/engine": "^0.11.0",
+    "katex": "^0.19.1"
   },
   "peerDependencies": {
     "@deck.gl/core": "^9.4.0",

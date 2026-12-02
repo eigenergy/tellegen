@@ -234,6 +234,18 @@ persistent layout and render the shell on the page:
 <TellegenShell />
 ```
 
+The Network panel opens with the shell and comes forward whenever a bus or
+branch is selected. A page that leads with its own panel can start it closed
+and keep it closed on selection; the panel still updates, and opens from its
+tab:
+
+```svelte
+<TellegenShell networkPanel={{ open: false, followSelection: false }} />
+```
+
+`ControlPanel`, mounted in a custom shell, takes the same two settings as
+`initiallyOpen` and `followSelection`.
+
 The provider owns the controller and its cases. Unmounting it disposes the
 controller, which frees every case's browser Study and multiconductor session
 in the engine worker, so a provider that should keep its cases across pages
@@ -295,6 +307,93 @@ onDestroy(
 Both return an unregister function. Registering the same `id` again replaces
 the earlier command, and `title` and `hint` may be functions when the label
 depends on state.
+A command with `menu: true` is also listed in the header's **Menu**, below
+**Reset layout**.
+
+<a id="frontend-package-first-visit-tour"></a>
+
+#### First-visit tour
+
+`Tour` points at a few controls in turn, each with a short title and one
+sentence, and dims the rest of the page lightly. It starts by itself on a
+visitor's first visit, once `ready` is true and one of its controls is on
+screen, and never again in that browser after they finish or skip it. **Skip**,
+Escape or **Done** end it; the arrow keys move between steps. A **Show tour**
+command in the palette and in the header's Menu replays it.
+
+```svelte
+<script lang="ts">
+	import { Tour, getController, type TourStep } from '@tellegen/svelte';
+
+	const ctrl = getController();
+	const steps: TourStep[] = [
+		{
+			target: '[data-tour="case-menu"]',
+			title: 'Choose a grid',
+			body: 'Pick a power grid to study.'
+		},
+		{
+			// On a phone the Commands button lives in the Menu.
+			target: ['[data-tour="commands"]', '[data-tour="app-menu"]'],
+			title: 'Find anything',
+			body: 'Search every command, case and panel here.'
+		}
+	];
+</script>
+
+<Tour id="workspace" {steps} ready={!!ctrl.activeSolvable?.network} />
+```
+
+- `target` is a CSS selector, or a list of them tried in order; the first
+  control on screen wins. A step whose control is not on screen, such as one a
+  phone's sheet hides, is left out. A step with no `target` shows its card in
+  the middle of the screen.
+- `placement` (`top`, `bottom`, `left` or `right`) is the side the card prefers;
+  it moves to another side when that one has no room, and onto the control
+  itself when the control fills the screen.
+- `autoStart={false}` keeps the tour for **Show tour** only; `command={null}`
+  drops the command; `delay` is how long the page settles before it starts.
+
+The shell marks its main controls for tours with `data-tour`: `case-menu`,
+`commands`, `app-menu`, `map`, `bus-lookup` and `calculation`.
+
+The browser keeps how each tour ended under `tellegen.tour.<id>` in
+`localStorage`. Setting `tellegen.tours` to `off` stops every tour from
+starting by itself, which is how the repository's browser tests keep it out of
+the way. Without storage, a tour starts by itself at most once per page load.
+
+A command with a `shortcut`, a single key such as `'D'`, also runs when that
+key is pressed anywhere on the page, except while a text field has focus, a
+modifier is held or the palette is open. The palette shows the key beside the
+command.
+
+<a id="frontend-package-bus-placement"></a>
+
+#### Placing at a bus
+
+A host that lets the viewer put something at a bus, such as a new load, sets
+`app.busPlacement` to `{ caseId, cue, place }`. The map then shows `cue` above
+its foot, draws a crosshair cursor, rings the bus nearest the pointer, and on a
+click or tap calls `place(busId)` with the nearest bus of that case within
+reach (`BUS_PLACEMENT_RADIUS`: 24 px for a mouse, 36 px for a finger), then
+clears the request. Escape or setting `app.busPlacement = null` ends it
+without placing, and clicks on buses do not select them while it is open.
+
+`MapActionBar` holds a host's own buttons at the foot of the map, above the
+phone sheet and the playback dock, and lifts the placement cue above itself.
+`MapActionButton` is one action in it, with an icon snippet, a label and the
+key that runs it; `pressed`, `pressedLabel` and `pressedShortcut` make it a
+toggle that keeps its width, and `data-*` attributes pass through to the
+button. `BusColorLegend` is the key to the bus colours the Network panel shows,
+with demand as its steps and their round numbers; `compact` is the smaller key
+for the map.
+
+```svelte
+<MapActionBar label="Map actions">
+	<BusColorLegend compact />
+	<MapActionButton label="Add load" shortcut="L" pressed={!!app.busPlacement} onclick={toggle} />
+</MapActionBar>
+```
 
 `@tellegen/svelte` also exports lower level pieces for custom shells:
 
@@ -496,6 +595,20 @@ besides its click callbacks:
   still draw. `reason.from` names the provider that failed last, and
   `reason.to` is `null`.
 
+A basemap that needs no other host can stand in when neither style loads, or
+when none has arrived after `basemapTimeoutMs` (default 8000) on a slow
+network. `plainBasemap(theme, land)` draws sea and, from a GeoJSON file the
+host serves, land:
+
+```svelte
+<TellegenMap
+	offlineBasemap={plainBasemap(theme, new URL('/land.geojson', location.href).href)}
+	...
+/>
+```
+
+`TellegenShell` takes `offlineBasemap` as a function of the theme.
+
 The switch to the fallback replaces the whole MapLibre style, so sources and
 layers the host added to the map are gone after it. The network,
 `extraLayers` and `projection` carry over. A host that adds its own sources
@@ -612,6 +725,13 @@ instead of copying them:
   beyond them, and `uniform` when every bus has one value.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
+- Demand is drawn in steps: `demandSteps(values)` gives the edges between
+  about five steps, the quintiles of the buses that have demand rounded to
+  round numbers, and `demandStepColor(value, edges, theme)` colours a bus grey
+  for no demand and one green per step, darker with more demand on a light
+  map and brighter on a dark one. The greens stay apart from the price ramp,
+  the selection blue, the line colours, and the blues and yellows a host may
+  use for its own marks.
 
 ```svelte
 <script lang="ts">

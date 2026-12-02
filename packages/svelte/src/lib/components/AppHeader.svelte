@@ -3,7 +3,7 @@
 	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import { splitName } from '../format.js';
 	import { FORMULATIONS } from '@tellegen/engine';
-	import { getCommandRegistry, type Command } from '../commands.svelte.js';
+	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 
 	const app = getAppState();
@@ -284,6 +284,7 @@
 	<div class="case-menu">
 		<button
 			class="case-button"
+			data-tour="case-menu"
 			bind:this={caseButton}
 			aria-expanded={caseMenuOpen}
 			aria-controls="tellegen-case-list"
@@ -435,6 +436,7 @@
 		{/each}
 		<button
 			class="tool wide-only"
+			data-tour="commands"
 			onclick={() => commands.show()}
 			aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
 			title="Search commands, cases and panels"
@@ -445,6 +447,7 @@
 			<button
 				class="tool"
 				bind:this={appButton}
+				data-tour="app-menu"
 				aria-expanded={appMenuOpen}
 				aria-haspopup="menu"
 				aria-controls="tellegen-app-menu"
@@ -468,6 +471,11 @@
 				>
 				<button role="menuitem" onclick={openSettings}>Settings</button>
 				<button role="menuitem" onclick={() => pick(() => layout.reset())}>Reset layout</button>
+				{#each commands.commands.filter((c) => c.menu) as command (command.id)}
+					<button role="menuitem" onclick={() => pick(() => command.run())}
+						>{commandTitle(command)}</button
+					>
+				{/each}
 				<hr />
 				<a
 					role="menuitem"

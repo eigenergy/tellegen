@@ -65,6 +65,17 @@ export type DisplayMode = 'price' | 'angle' | 'voltage' | 'demand';
  * readable and colour carries the variable. */
 export type BusSizing = 'power' | 'uniform';
 
+/** A host's request to place something at one bus of a case by clicking the
+ * map. The map shows `cue`, rings the bus under the pointer, and calls `place`
+ * with the bus nearest a click within a fingertip's reach, then ends the
+ * request; Escape ends it without placing. */
+export interface BusPlacement {
+	caseId: string;
+	/** A short instruction shown over the map, such as "Click a bus". */
+	cue: string;
+	place: (busId: number) => void;
+}
+
 /** The case a removal promoted to active, so the caller can hydrate it: a backend
  * case needs its network/solution loaded, a local needs a browser solve, and
  * `none` means nothing remains (or the removal left the active case untouched). */
@@ -704,6 +715,8 @@ export class AppState {
 	activeMultiId = $state<string | null>(null);
 	/** Multiconductor case awaiting placement on the map. */
 	placingMultiId = $state<string | null>(null);
+	/** The host's open bus placement request, if any. */
+	busPlacement = $state.raw<BusPlacement | null>(null);
 	dragOver = $state(false);
 	parsingFile = $state(false);
 

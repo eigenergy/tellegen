@@ -1,84 +1,259 @@
 import { expect, test } from './fixtures/page-errors.js';
+import type { Locator, Page } from '@playwright/test';
 
-test('a data center placed on the UAE grid is compared across cooling choices', async ({
+/** Wait for the camera to settle on the selected bus, then place a data center with
+ * the shortcut and a click a little off the bus, which snaps to it. */
+async function placeNearSelectedBus(page: Page) {
+	const cue = page.locator('.selected-bus-cue');
+	let last = '';
+	await expect
+		.poll(async () => {
+			const box = await cue.boundingBox();
+			const now = box ? `${Math.round(box.x)},${Math.round(box.y)}` : '';
+			const settled = now !== '' && now === last;
+			last = now;
+			return settled;
+		})
+		.toBe(true);
+	const box = (await cue.boundingBox())!;
+	await page.keyboard.press('d');
+	await expect(
+		page.getByRole('status').filter({ hasText: 'a substation to place a data center' })
+	).toBeVisible();
+	await page.mouse.click(box.x + box.width / 2 + 12, box.y + box.height / 2 + 6);
+	await expect(
+		page.getByRole('status').filter({ hasText: 'a substation to place a data center' })
+	).toBeHidden();
+}
+
+const money = (text: string | null) => Number((text ?? '').replace(/[$,]/g, ''));
+/** A result's figure, once every hour of the day is solved. */
+async function figure(results: Locator, label: string) {
+	const value = results.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+	await expect(value).not.toContainText('of 24 hours');
+	return value.locator('.big');
+}
+
+test('the page opens with a data center placed and its cooling choices compared', async ({
 	page
 }) => {
 	await page.goto('/water-visible/');
-
-	// The case is the app's own: the Network panel names it and solves it.
-	const network = page.getByRole('complementary', { name: 'Network', exact: true });
-	await expect(network).toContainText('UAE');
-	await expect(network.getByRole('combobox', { name: 'Calculation', exact: true })).toHaveValue(
-		'dcopf'
-	);
-
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
+	// The Network panel is engineering detail: closed here, and it stays closed below.
+	const network = page.getByRole('complementary', { name: 'Network', exact: true });
+	await expect(network).toBeHidden();
+
+	await expect(water.getByText('Data center 1')).toBeVisible();
+	await expect(water).toContainText('Abu Dhabi, substation 96');
+	const choices = water.getByRole('group', { name: 'Cooling' });
+	await expect(choices.getByRole('radio')).toHaveCount(4);
+	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
+
+	// The brief's hand check: 100 MW of computing at 1.25 is 125 MW at the site, and
+	// 125,000 kW for 24 hours at 1.8 L/kWh is 5,400 m³ of water a day.
+	const results = water.locator('[data-tour="results"]');
+	await expect(results).toContainText('125 at the site');
+	await expect(await figure(results, 'Water a day')).toHaveText(/^5,400\s*m³$/);
+	const cost = await figure(results, 'Cost a day');
+	// A day of 24 hourly solves: give it time on a busy CI runner.
+	await expect(cost).toHaveText(/^\$[\d,]+$/, { timeout: 60_000 });
+	const evaporative = money(await cost.textContent());
+	expect(Math.abs(evaporative - 113716)).toBeLessThan(2);
+
+	// Air takes no water and more electricity, and costs more.
+	const compare = water.getByRole('table', { name: 'Cooling choices compared' });
+	const cells = (name: string) =>
+		compare.getByRole('row', { name: new RegExp(`^${name}`) }).getByRole('cell');
+	await expect(cells('Air cooled').nth(2)).toHaveText(/^\$[\d.]+k\s*$/);
+	await expect(cells('Air cooled').nth(1)).toHaveText(/^0\s*$/);
+	await expect(
+		water.getByText('Air cooling is cheaper when water costs more than').locator('..')
+	).toContainText(/\$\d+\.\d{2}\/m³/);
+	await expect(water.getByText('Electricity cost').locator('..')).toContainText(/\$\d+\.\d{2}/);
+
+	// Choosing air changes the results and the map's case at once.
+	await choices.getByRole('radio', { name: /^Air cooled/ }).check();
+	await expect(compare.getByRole('row', { name: /^Air cooled/ })).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
+	await expect(await figure(results, 'Water a day')).toHaveText(/^0\s*m³$/);
+	await expect
+		.poll(async () => money(await (await figure(results, 'Cost a day')).textContent()))
+		.toBeGreaterThan(evaporative);
+	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
+
+	// The computing load takes an exact value.
+	const load = water.getByRole('spinbutton', { name: 'Computing load, MW' });
+	await load.fill('200');
+	await load.press('Enter');
+	await expect(results).toContainText('280 at the site');
+	await expect(water.getByRole('slider', { name: 'Computing load' })).toHaveValue('200');
+
+	// Plants and assumptions are one click away, each assumption with its source.
+	await water.getByText('Water plants', { exact: true }).click();
 	const plant = water.getByRole('row', { name: /Umm Al Nar/ });
-	const cost = plant.getByRole('cell').last();
-	await expect(cost).toHaveText(/^\d+\.\d{3}$/);
-	const before = Number(await cost.textContent());
-
-	// Doubling the electricity per cubic meter doubles the cost of one.
-	await water.getByText('Assumptions').click();
-	const kwh = water.getByRole('spinbutton', { name: 'Electricity per m³' });
-	const base = Number(await kwh.inputValue());
-	await kwh.fill(String(2 * base));
-	await expect.poll(async () => Number(await cost.textContent())).toBeCloseTo(2 * before, 2);
-	await kwh.fill(String(base));
-
-	// A plant selects its bus, so the Network panel prices it and a data center can go there.
+	await expect(plant.getByRole('cell').last()).toHaveText(/^\d+\.\d{3}$/);
 	await plant.click();
 	await expect(plant).toHaveAttribute('aria-current', 'true');
-	await expect(network).toContainText('Demand change');
-	await water.getByRole('button', { name: /^Place at bus \d+$/ }).click();
-
-	const cooling = water.getByRole('table', { name: 'Cooling' });
-	const cells = (name: string) =>
-		cooling.getByRole('row', { name: new RegExp(name) }).getByRole('cell');
-	const number = async (name: string, column: number) =>
-		Number(((await cells(name).nth(column).textContent()) ?? '').replace(/,/g, ''));
-	await expect(cells('Air').last()).toHaveText(/^[\d,]+$/);
-
-	// Evaporative cooling takes public water; dry cooling takes none and more power.
-	expect(await number('Evaporative, public', 0)).toBeGreaterThan(0);
-	expect(await number('Air', 0)).toBe(0);
-	expect(await number('Air', 1)).toBeGreaterThan(await number('Evaporative, public', 1));
-	await expect(water.getByText('Air cooling pays above').locator('..')).toContainText(
-		/\d+\.\d{2} \$\/m³/
+	await expect(network).toBeHidden();
+	await water.getByText('Assumptions', { exact: true }).click();
+	await expect(water.getByRole('spinbutton', { name: 'Own desalination electricity' })).toHaveValue(
+		'3.5'
 	);
+	await expect(
+		water.getByText('Links and transformers added to bridge gaps in the map')
+	).toBeVisible();
 
-	// The chosen cooling is on the grid the map shows.
-	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
-	await cooling.getByRole('row', { name: /^Air/ }).click();
-	await expect(cooling.getByRole('row', { name: /^Air/ })).toHaveAttribute('aria-current', 'true');
+	// Reset brings back the opening state.
+	await water.getByRole('button', { name: 'Reset' }).click();
+	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
+	await expect(load).toHaveValue('100');
+	// The day solves again after the reset.
+	await expect
+		.poll(
+			async () =>
+				Math.abs(money(await (await figure(results, 'Cost a day')).textContent()) - 113716),
+			{ timeout: 60_000 }
+		)
+		.toBeLessThan(2);
+});
+
+test('data centers are placed from the action bar, several at once, and removed', async ({
+	page
+}) => {
+	await page.goto('/water-visible/');
+	const water = page.getByRole('complementary', { name: 'Water', exact: true });
+	const bar = page.getByRole('toolbar', { name: 'Map actions' });
+	const place = bar.getByRole('button', { name: /^(Place data center|Cancel)/ });
+	await expect(place).toBeEnabled();
+	await expect(bar).toContainText('Demand');
+	await expect(water.getByText('Data center 1')).toBeVisible();
+
+	// The button and Escape turn placement on and off.
+	await place.click();
+	await expect(place).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('Escape');
+	await expect(place).toHaveAttribute('aria-pressed', 'false');
+
+	// The command palette lists it with its key.
+	await page.keyboard.press('ControlOrMeta+k');
+	await page.getByRole('combobox', { name: 'Type a command…' }).fill('data center');
+	await expect(page.getByRole('option', { name: /Place data center/ })).toContainText('D');
+	await page.keyboard.press('Escape');
+
+	await water.getByText('Water plants', { exact: true }).click();
+	await water.getByRole('row', { name: /^Jebel Ali / }).click();
+	await placeNearSelectedBus(page);
+	await expect(water.getByRole('button', { name: 'Data center 1', exact: true })).toBeVisible();
+	await expect(water.getByRole('button', { name: 'Data center 2', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(water.getByRole('button', { name: 'Data center 2', exact: true })).toContainText(
+		'Jebel Ali'
+	);
+	await expect(water.getByText('All 2 data centers')).toBeVisible();
+
+	// The selected one is removed from the bar, the other from the panel.
+	await bar.getByRole('button', { name: 'Remove data center 2' }).click();
+	await expect(water.getByRole('button', { name: 'Data center 2', exact: true })).toHaveCount(0);
+	await bar.getByRole('button', { name: 'Remove data center 1' }).click();
+	await expect(water.getByText('No data center placed')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toHaveCount(0);
+	await water.getByRole('button', { name: 'Reset' }).click();
+	await expect(water.getByText('Data center 1')).toBeVisible();
+});
+
+test('on a phone the sheet opens on the cooling choices, with the results below them', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/water-visible/');
+	const water = page.getByRole('complementary', { name: 'Water', exact: true });
+	const choices = water.getByRole('group', { name: 'Cooling' });
+	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
+	const fits = async (locator: Locator) => {
+		const box = (await locator.boundingBox())!;
+		return box.y >= 0 && box.y + box.height <= 844 && box.x >= 0 && box.x + box.width <= 390;
+	};
+	expect(await fits(choices)).toBe(true);
+	// The four tiles fill most of it; the results start on the same screen.
+	const results = (await water.locator('[data-tour="results"]').boundingBox())!;
+	expect(results.y + 24).toBeLessThanOrEqual(844);
+	expect(await fits(page.getByRole('button', { name: 'Place data center' }))).toBe(true);
+	for (const radio of await choices.locator('label').all())
+		expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('the slides drive the live grid', async ({ page }) => {
+	// Five days of solves, and every key press waits on a map drawn without a GPU.
+	test.setTimeout(240_000);
+	// Tours on, as for a first visit: the slides still open without one.
+	await page.addInitScript(() => localStorage.removeItem('tellegen.tours'));
 	await page.goto('/water-visible/slides/');
 	const slides = page.getByRole('navigation', { name: 'Slides' });
+	const status = slides.getByRole('status');
 	await expect(
 		page.getByRole('heading', { name: 'The water and energy footprint of a data center' })
 	).toBeVisible();
+	await expect(page.getByText('Water network solver: Frederik Geth')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'maptogrid.com' })).toHaveAttribute(
+		'href',
+		'https://maptogrid.com'
+	);
 	// The case loads behind the title; the map slides need it.
 	await expect(page.getByRole('button', { name: 'UAE Local' })).toBeVisible();
+	await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible();
+	// The first-visit tour belongs to the page, never to the slides.
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 
 	await page.keyboard.press('ArrowRight');
-	await expect(slides.getByRole('status')).toHaveText('2 / 5');
-	await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toContainText(
-		'desalinated at these plants'
-	);
+	await expect(status).toHaveText('2 / 7');
+	await expect(page.getByRole('heading', { level: 2 })).toContainText('drinking water');
+
+	// The four cooling figures appear one at a time on one slide.
+	await page.keyboard.press('PageDown');
+	await expect(status).toHaveText('3 / 7');
+	await expect(page.getByText('No water, 140 MW at the site')).toBeVisible();
+	await expect(page.getByText('5,400 m³ a day from the public plants')).toBeHidden();
+	await page.keyboard.press(' ');
+	await page.keyboard.press(' ');
+	await page.keyboard.press(' ');
+	await expect(status).toHaveText('3 / 7');
+	await expect(page.getByText('5,400 m³ a day of treated wastewater')).toBeVisible();
 
 	// Placing the data center edits the case the map shows.
 	await page.keyboard.press('ArrowRight');
-	await expect(
-		page.getByRole('heading', { name: 'A data center cooled by evaporating public water' })
-	).toBeVisible();
-	await expect(slides.getByRole('status')).toHaveText('4 / 5');
+	await expect(status).toHaveText('4 / 7');
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
+	await expect(page.getByText('MW at the water plants')).toBeVisible();
 
+	// The costs come from the day's solves.
+	await page.keyboard.press('ArrowRight');
+	await expect(status).toHaveText('5 / 7');
+	// Five choices of 24 hours each: give the solves time.
+	await expect(page.getByText(/cheaper only when water costs more than \$\d+\.\d{2}/)).toBeVisible({
+		timeout: 60_000
+	});
+	await expect(page.getByRole('row', { name: /^Air cooled \$[\d,]+ No water$/ })).toBeVisible();
+
+	await page.keyboard.press('ArrowRight');
+	await expect(status).toHaveText('6 / 7');
+	await expect(page.getByText('A day in Dubai')).toBeVisible();
+
+	// The last slide opens the live demo from a phone.
 	await page.keyboard.press('End');
-	await expect(slides.getByRole('status')).toHaveText('5 / 5');
+	await expect(status).toHaveText('7 / 7');
+	await expect(page).toHaveURL(/#10$/);
 	await expect(page.getByRole('link', { name: 'tellegen.dev/water-visible' })).toBeVisible();
+	await expect(
+		page.getByRole('img', { name: 'QR code that opens https://tellegen.dev/water-visible' })
+	).toBeVisible();
 	await expect(slides.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+	// A reload comes back to the same slide.
+	await page.reload();
+	await expect(status).toHaveText('7 / 7');
 });

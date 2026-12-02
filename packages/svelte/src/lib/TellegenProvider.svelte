@@ -14,6 +14,7 @@
 	import { createController } from './controller.svelte.js';
 	import { createAppState } from './state.svelte.js';
 	import { PanelLayout, setPanelLayout } from './panels.svelte.js';
+	import { LearnMoreState, setLearnMore } from './learn/state.svelte.js';
 	import { CommandRegistry, setCommandRegistry } from './commands.svelte.js';
 	import { hostRootTheme } from './root-theme.svelte.js';
 
@@ -111,6 +112,7 @@
 
 	const layout = setPanelLayout(new PanelLayout());
 	const commands = setCommandRegistry(new CommandRegistry());
+	setLearnMore(new LearnMoreState());
 	// A transmission case gets one command per calculation (AppHeader); a distribution
 	// case has one calculation, its power flow.
 	commands.registerSource(() => {

@@ -21,10 +21,47 @@ export type {
 } from './log.svelte.js';
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as PanelFrame } from './components/PanelFrame.svelte';
+export { default as BusColorLegend } from './components/BusColorLegend.svelte';
+export { default as MapActionBar } from './components/MapActionBar.svelte';
+export { default as MapActionButton } from './components/MapActionButton.svelte';
 export { getPanelLayout } from './panels.svelte.js';
 export { getCommandRegistry, commandTitle, commandHint } from './commands.svelte.js';
 export type { Command } from './commands.svelte.js';
+export { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
+export { default as Tour } from './components/Tour.svelte';
+export {
+	TOURS_OFF_KEY,
+	TourState,
+	findTarget,
+	placeCard,
+	shouldAutoStart,
+	tourKey
+} from './tour.svelte.js';
+export type { TourOutcome, TourPlacement, TourStep, TourStorage } from './tour.svelte.js';
+export { sliderKeyValue, thumbAlignedPos } from './slider.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
+export { default as LearnMore } from './components/learn/LearnMore.svelte';
+export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';
+export { getLearnMore, LearnMoreState } from './learn/state.svelte.js';
+export { LEARN_NOTES } from './learn/notes.js';
+export {
+	equationSymbols,
+	noteProblems,
+	noteTex,
+	pickNote,
+	proseParts,
+	withMath
+} from './learn/note.js';
+export type { ProsePart } from './learn/note.js';
+export type {
+	LearnNote,
+	LearnNoteEntry,
+	LearnNoteSource,
+	LearnSection,
+	LearnSensitivity,
+	LearnSymbol,
+	RenderedMath
+} from './learn/types.js';
 export { default as TellegenProvider } from './TellegenProvider.svelte';
 export { default as TellegenShell } from './TellegenShell.svelte';
 export { default as TellegenViewer } from './TellegenViewer.svelte';
@@ -50,6 +87,7 @@ export {
 	defaultBasemap,
 	isOpenFreeMapStyle,
 	openFreeMapEdits,
+	plainBasemap,
 	resolveBasemap
 } from './basemap.js';
 export { MAP_PALETTE } from './colors.js';
@@ -164,6 +202,7 @@ export type {
 export type { ColorStop, MapPalette, RGBA } from './colors.js';
 export type { DisplayOption } from './display.js';
 export type {
+	BusPlacement,
 	BusSizing,
 	CameraSnapshot,
 	DiagramCameraSnapshot,

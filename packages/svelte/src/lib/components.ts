@@ -7,6 +7,7 @@ export { default as LogPanel } from './components/LogPanel.svelte';
 export { default as PanelHost } from './components/PanelHost.svelte';
 export { default as ShellEnvironment } from './components/ShellEnvironment.svelte';
 export { default as AppHeader } from './components/AppHeader.svelte';
+export { default as BusColorLegend } from './components/BusColorLegend.svelte';
 export { default as BusPicker } from './components/BusPicker.svelte';
 export { default as CommandPalette } from './components/CommandPalette.svelte';
 export { default as ControlPanel } from './components/ControlPanel.svelte';
@@ -17,12 +18,15 @@ export { default as FormulationSelector } from './components/FormulationSelector
 export { default as LocalCaseDetails } from './components/LocalCaseDetails.svelte';
 export { default as MulticonductorDetails } from './components/MulticonductorDetails.svelte';
 export { default as NetworkStats } from './components/NetworkStats.svelte';
+export { default as MapActionBar } from './components/MapActionBar.svelte';
+export { default as MapActionButton } from './components/MapActionButton.svelte';
 export { default as PlacementCue } from './components/PlacementCue.svelte';
 export { default as RestoreDefaultsButton } from './components/RestoreDefaultsButton.svelte';
 export { default as SensitivityReadout } from './components/SensitivityReadout.svelte';
 export { default as SizeLegend } from './components/SizeLegend.svelte';
 export { default as SolveCard } from './components/SolveCard.svelte';
 export { default as TopMovers } from './components/TopMovers.svelte';
+export { default as Tour } from './components/Tour.svelte';
 export { default as Sparkline } from './Sparkline.svelte';
 
 export { default as McResults } from './components/McResults.svelte';
@@ -49,3 +53,6 @@ export { default as ModeSwitch } from './components/dynamics/ModeSwitch.svelte';
 export { default as DistributionResults } from './components/DistributionResults.svelte';
 
 export { default as EngineeringDrawing } from './components/EngineeringDrawing.svelte';
+
+export { default as LearnMore } from './components/learn/LearnMore.svelte';
+export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';

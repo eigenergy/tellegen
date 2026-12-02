@@ -1,4 +1,4 @@
-import type { StyleSpecification } from 'maplibre-gl';
+import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
 
 /** Basemap selection, fallback and tuning for `TellegenMap`.
  *
@@ -510,4 +510,50 @@ export function basemapCredit(provider: BasemapProvider): string {
 		: provider === 'openfreemap'
 			? '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors'
 			: '© OpenStreetMap contributors';
+}
+
+/** The colours of `plainBasemap`, near CARTO Positron's and Dark Matter's. */
+const PLAIN_COLORS = {
+	light: { sea: '#d4dadd', land: '#f2f2ef', border: '#b6bcc3' },
+	dark: { sea: DARK_WATER, land: '#15191e', border: '#4a5563' }
+} as const;
+
+/** A basemap that needs nothing from another host: sea, and optionally land from a
+ * GeoJSON file the host serves itself, in the theme's colours. For
+ * `TellegenMap`'s `offlineBasemap`, so a venue's network that blocks or slows the tile
+ * hosts still leaves a map that reads. `land` is a URL (an absolute one: MapLibre
+ * fetches it from a worker) or GeoJSON; every polygon is filled as land and outlined. */
+export function plainBasemap(
+	theme: BasemapTheme,
+	land?: GeoJSONSourceSpecification['data']
+): StyleSpecification {
+	const colors = PLAIN_COLORS[theme];
+	return {
+		version: 8,
+		name: 'Plain',
+		sources: land === undefined ? {} : { land: { type: 'geojson', data: land } },
+		layers: [
+			{
+				id: 'sea',
+				type: 'background',
+				paint: { 'background-color': colors.sea }
+			},
+			...(land === undefined
+				? []
+				: [
+						{
+							id: 'land',
+							type: 'fill' as const,
+							source: 'land',
+							paint: { 'fill-color': colors.land }
+						},
+						{
+							id: 'land-outline',
+							type: 'line' as const,
+							source: 'land',
+							paint: { 'line-color': colors.border, 'line-width': 1 }
+						}
+					])
+		]
+	};
 }
