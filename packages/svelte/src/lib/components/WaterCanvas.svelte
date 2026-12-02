@@ -3,7 +3,9 @@
 	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
 	 * selection, and the shown instant of a run, in place of the map. */
 	import type { Deck, OrthographicView, OrthographicViewState, PickingInfo } from '@deck.gl/core';
+	import { untrack } from 'svelte';
 	import { getAppState, getController } from '../context.svelte.js';
+	import { placeLandmarks } from '../diagram/landmarks.js';
 	import {
 		fitBounds,
 		freeInsets,
@@ -14,10 +16,17 @@
 	import { getPanelLayout } from '../panels.svelte.js';
 	import type { WaterCase } from '../water.svelte.js';
 	import {
+		basin,
+		bowTie,
+		checkMark,
 		hasDrawing,
+		isRegulating,
 		linkSymbol,
 		nodeSymbol,
+		pilot,
 		waterDiagram,
+		waterMarkers,
+		type WaterMarker,
 		waterDiagramAsync,
 		type DiagramLink,
 		type DiagramNode,
@@ -116,9 +125,8 @@
 	// so a zoom or a new instant hands deck.gl the same arrays and it
 	// recomputes only the attributes whose triggers changed.
 	const junctions = $derived(geometry?.nodes.filter((n) => n.kind === 'junction') ?? []);
-	const sources = $derived(geometry?.nodes.filter((n) => n.kind !== 'junction') ?? []);
-	const pumps = $derived(geometry?.links.filter((l) => l.kind === 'pump') ?? []);
-	const symbolLinks = $derived(geometry?.links.filter((l) => l.kind !== 'pipe') ?? []);
+	/** Sources, pumps, valves, closed pipes and check valves, by tier. */
+	const markers = $derived(geometry ? waterMarkers(geometry) : []);
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let width = $state(0);
@@ -185,32 +193,141 @@
 		});
 	}
 
-	/** Whether junction labels fit at this zoom: flips rarely, so the label
-	 * lists below are rebuilt only then, not on every zoom frame. */
+	/** Drawing units per screen pixel, and whether junctions are far enough
+	 * apart on screen to draw (`dots`) and to name (`legible`). Both flip
+	 * rarely, so what depends on them is rebuilt only then. */
+	const dots = $derived(geometry ? geometry.typicalLength * 2 ** camera.zoom > 7 : false);
 	const legible = $derived(geometry ? geometry.typicalLength * 2 ** camera.zoom > 34 : false);
-	const labelled = $derived(
-		labels
-			? (geometry?.nodes.filter(
-					(n) => n.kind !== 'junction' || legible || n.id === c.selectedNodeId
-				) ?? [])
-			: (geometry?.nodes.filter((n) => n.id === c.selectedNodeId) ?? [])
-	);
-	const linkLabels = $derived(
-		labels
-			? (geometry?.links.filter(
-					(l) =>
-						l.kind !== 'pipe' ||
-						(legible && (geometry?.links.length ?? 0) < 400) ||
-						l.id === c.selectedLinkId
-				) ?? [])
-			: (geometry?.links.filter((l) => l.id === c.selectedLinkId) ?? [])
-	);
+
+	/** The markers placed for the current view: sources always, then by tier
+	 * within the budget, one per screen cell; the selection is always shown. */
+	const MARKER_BUDGET = 60;
+	let placed = $state.raw<WaterMarker[]>([]);
+	$effect(() => {
+		const all = markers;
+		const [w, h] = [width, height];
+		const { target, zoom } = camera;
+		const sel = c.selectedLinkId ?? c.selectedNodeId;
+		if (!all.length || !w || !h) {
+			placed = [];
+			return;
+		}
+		const scale = 2 ** zoom;
+		const toScreen = (x: number, y: number): [number, number] => [
+			(x - target[0]) * scale + w / 2,
+			(y - target[1]) * scale + h / 2
+		];
+		const ranked = sel
+			? [...all.filter((m) => m.id === sel).map((m) => ({ ...m, tier: 0 })), ...all]
+			: all;
+		const seen = new Set<string>();
+		placed = placeLandmarks(ranked, toScreen, {
+			width: w,
+			height: h,
+			budget: MARKER_BUDGET
+		}).filter((m) => {
+			const key = `${m.kind}:${m.id}`;
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+	});
+
+	/** Junction labels only near the view: a window twice its size, moved
+	 * only when the view leaves it, so panning does not re-lay text out for
+	 * a network of tens of thousands of junctions every frame. */
+	let labelWindow = $state.raw<[number, number, number, number] | null>(null);
+	$effect(() => {
+		const { target, zoom } = camera;
+		if (!legible || !width || !height) {
+			labelWindow = null;
+			return;
+		}
+		const half = [width / 2 ** zoom / 2, height / 2 ** zoom / 2];
+		const view = [target[0] - half[0]!, target[1] - half[1]!, target[0] + half[0]!, target[1] + half[1]!];
+		const win = untrack(() => labelWindow);
+		if (win && view[0]! >= win[0] && view[1]! >= win[1] && view[2]! <= win[2] && view[3]! <= win[3])
+			return;
+		labelWindow = [
+			target[0] - 2 * half[0]!,
+			target[1] - 2 * half[1]!,
+			target[0] + 2 * half[0]!,
+			target[1] + 2 * half[1]!
+		];
+	});
+	const inWindow = (x: number, y: number, win: [number, number, number, number]) =>
+		x >= win[0] && x <= win[2] && y >= win[1] && y <= win[3];
+	/** The previous list while its key is unchanged, so deck.gl keeps its
+	 * laid-out text while the view pans. */
+	function keep<T>(cache: { key: string; value: T[] }, key: string, make: () => T[]): T[] {
+		if (cache.key !== key) {
+			cache.key = key;
+			cache.value = make();
+		}
+		return cache.value;
+	}
+	const nodeLabelCache = { key: '', value: [] as DiagramNode[] };
+	const linkLabelCache = { key: '', value: [] as DiagramLink[] };
+	const placedKey = (pick: (m: WaterMarker) => boolean) =>
+		placed
+			.filter(pick)
+			.map((m) => m.id)
+			.join('\u0000');
+	const labelled = $derived.by(() => {
+		const key = [
+			geometry?.bounds.join(),
+			labels,
+			labelWindow?.join(),
+			c.selectedNodeId,
+			placedKey((m) => !!m.node)
+		].join('|');
+		return keep(nodeLabelCache, key, () => nodeLabels());
+	});
+	function nodeLabels(): DiagramNode[] {
+		const selected = geometry?.nodes.filter((n) => n.id === c.selectedNodeId) ?? [];
+		if (!labels) return selected;
+		const sources = placed.flatMap((m) => (m.node ? [m.node] : []));
+		const win = labelWindow;
+		const near = win
+			? junctions.filter((n) => n.id !== c.selectedNodeId && inWindow(n.px, n.py, win))
+			: [];
+		return [...sources.filter((n) => n.id !== c.selectedNodeId), ...near, ...selected];
+	}
+	const linkLabels = $derived.by(() => {
+		const key = [
+			geometry?.bounds.join(),
+			labels,
+			labelWindow?.join(),
+			c.selectedLinkId,
+			placedKey((m) => !!m.link)
+		].join('|');
+		return keep(linkLabelCache, key, () => linkLabelList());
+	});
+	function linkLabelList(): DiagramLink[] {
+		const selected = geometry?.links.filter((l) => l.id === c.selectedLinkId) ?? [];
+		if (!labels) return selected;
+		const marked = placed.flatMap((m) => (m.link && m.id !== c.selectedLinkId ? [m.link] : []));
+		const win = labelWindow;
+		const pipes =
+			win && (geometry?.links.length ?? 0) < 4000
+				? (geometry?.links.filter(
+						(l) =>
+							l.kind === 'pipe' &&
+							!l.closed &&
+							!l.check_valve &&
+							l.id !== c.selectedLinkId &&
+							inWindow(l.mid[0], l.mid[1], win)
+					) ?? [])
+				: [];
+		return [...marked, ...pipes, ...selected];
+	}
 
 	const shown = $derived(c.step ? waterShown(c) : null);
 	const tankRange = $derived(new Map(c.network.tanks.map((t) => [t.id, t])));
 
 	type Hit = { kind: 'node'; id: string } | { kind: 'link'; id: string };
-	type Poly = { polygon: [number, number][]; color: RGBA; hit: Hit };
+	type Poly = { polygon: [number, number][]; color: RGBA; line?: RGBA; hit: Hit };
+	type Line = { path: [number, number][]; color: RGBA; hit: Hit };
 
 	function layers() {
 		const g = geometry;
@@ -224,24 +341,55 @@
 		const ink: RGBA = theme === 'dark' ? [230, 233, 238, 255] : [30, 34, 40, 255];
 		const paper: RGBA = theme === 'dark' ? [24, 27, 32, 255] : [255, 255, 255, 255];
 		const selected: RGBA = [39, 71, 184, 255];
+		const water: RGBA = [86, 150, 214, 230];
 		const key = `${s?.key}|${selNode}|${selLink}|${theme}`;
+		/** No flow at the shown instant, else closed as stated. */
+		const isShut = (l: DiagramLink) => (s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
 		const linkColor = (l: DiagramLink): RGBA =>
-			l.id === selLink
-				? selected
-				: waterLinkColor(l.kind, s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
+			l.id === selLink ? selected : waterLinkColor(l.kind, isShut(l));
 
-		// Pumps and valves only: few, and sized to the zoom.
-		const symbols: Poly[] = symbolLinks.flatMap((l) =>
-			linkSymbol(l, 11 * unit).map((polygon) => ({
-				polygon,
-				color: linkColor(l),
-				hit: { kind: 'link' as const, id: l.id }
-			}))
-		);
-		const levels: Poly[] = sources.flatMap((n) => {
+		// Markers placed for this view, in screen-sized symbols.
+		const fills: Poly[] = [];
+		const outlines: Poly[] = [];
+		const lines: Line[] = [];
+		const rings: WaterMarker[] = [];
+		const tanks: DiagramNode[] = [];
+		for (const m of placed) {
+			const hit: Hit = m.link ? { kind: 'link', id: m.id } : { kind: 'node', id: m.id };
+			const l = m.link;
+			if (m.kind === 'reservoir' && m.node) {
+				const b = basin(m.node, 20 * unit);
+				const color = m.id === selNode ? selected : (WATER_NODE_FILL.reservoir ?? ink);
+				fills.push({ polygon: b.water, color: water, hit });
+				lines.push({ path: b.outline, color, hit });
+			} else if (m.kind === 'tank' && m.node) tanks.push(m.node);
+			else if (m.kind === 'pump' && l) {
+				rings.push(m);
+				for (const polygon of linkSymbol(l, 11 * unit))
+					fills.push({ polygon, color: linkColor(l), hit });
+			} else if ((m.kind === 'regulator' || m.kind === 'valve') && l) {
+				const color = linkColor(l);
+				// P&ID: an open valve's bow tie is hollow, a closed one filled.
+				for (const polygon of bowTie(l, 13 * unit))
+					outlines.push({ polygon, color: isShut(l) ? color : paper, line: color, hit });
+				if (m.kind === 'regulator') {
+					const p = pilot(l, 13 * unit);
+					lines.push({ path: p.stem, color, hit });
+					outlines.push({ polygon: p.head, color: paper, line: color, hit });
+				}
+			} else if (m.kind === 'closed-pipe' && l) {
+				// A closed pipe is a shut boundary valve: a small filled bow tie.
+				const color = l.id === selLink ? selected : ink;
+				for (const polygon of bowTie(l, 9 * unit))
+					outlines.push({ polygon, color, line: color, hit });
+			} else if (m.kind === 'check' && l)
+				for (const polygon of checkMark(l, 10 * unit))
+					fills.push({ polygon, color: linkColor(l), hit });
+		}
+		const levels: Poly[] = tanks.flatMap((n) => {
 			const t = tankRange.get(n.id);
 			const h = s?.head(n.id) ?? null;
-			if (n.kind !== 'tank' || !t || h === null || !(t.max_head > t.min_head)) return [];
+			if (!t || h === null || !(t.max_head > t.min_head)) return [];
 			const f = (h - t.min_head) / (t.max_head - t.min_head);
 			return [
 				{
@@ -251,6 +399,7 @@
 				}
 			];
 		});
+		const placedKey = placed.length ? `${placed[0]!.id}|${placed.length}|${unit}` : '';
 
 		return [
 			new PathLayer<DiagramLink>({
@@ -269,33 +418,14 @@
 				highlightColor: [255, 200, 60, 160],
 				updateTriggers: { getColor: key, getWidth: key }
 			}),
-			// Pump rings, under their triangles; valves carry only the bow tie.
-			new ScatterplotLayer<DiagramLink>({
-				id: 'w-pump-rings',
-				data: pumps,
-				getPosition: (l) => l.mid,
-				getRadius: 9,
-				radiusUnits: 'pixels',
-				getFillColor: paper,
-				stroked: true,
-				getLineColor: linkColor,
-				getLineWidth: 2,
-				lineWidthUnits: 'pixels',
-				pickable: true,
-				updateTriggers: { getLineColor: key, getFillColor: theme }
-			}),
-			new SolidPolygonLayer<Poly>({
-				id: 'w-link-symbols',
-				data: symbols,
-				getPolygon: (p) => p.polygon,
-				getFillColor: (p) => p.color,
-				pickable: true
-			}),
+			// Junctions: dots once they are apart on screen; the selection
+			// always. Hidden dots keep their place, so the arrays never change.
 			new ScatterplotLayer<DiagramNode>({
 				id: 'w-junctions',
 				data: junctions,
 				getPosition: (n) => [n.px, n.py],
-				getRadius: (n) => (s ? 5 : 3.5) + (n.id === selNode ? 1.5 : 0),
+				getRadius: (n) =>
+					n.id === selNode ? (s ? 6.5 : 5) : dots ? (s ? 5 : 3.5) : 0,
 				radiusUnits: 'pixels',
 				getFillColor: (n) => (s ? s.pressureColor(n.id, n.elevation) : WATER_NODE_FILL.junction!),
 				stroked: true,
@@ -305,35 +435,74 @@
 				pickable: true,
 				autoHighlight: true,
 				highlightColor: [255, 200, 60, 200],
-				updateTriggers: { getRadius: key, getFillColor: key, getLineColor: key, getLineWidth: key }
-			}),
-			// Reservoirs and tanks: outlined; a tank fills to its level in a run.
-			new PolygonLayer<DiagramNode>({
-				id: 'w-sources',
-				data: sources,
-				getPolygon: (n) => nodeSymbol(n, 18 * unit),
-				// The symbols keep their screen size: their outline follows the zoom.
-				getFillColor: (n) =>
-					n.kind === 'tank' && levels.length
-						? paper
-						: (WATER_NODE_FILL[n.kind] ?? WATER_NODE_FILL.reservoir!),
-				stroked: true,
-				getLineColor: (n) => (n.id === selNode ? selected : (WATER_NODE_FILL[n.kind] ?? ink)),
-				getLineWidth: (n) => (n.id === selNode ? 3 : 2),
-				lineWidthUnits: 'pixels',
-				pickable: true,
 				updateTriggers: {
-					getPolygon: unit,
+					getRadius: `${key}|${dots}`,
 					getFillColor: key,
 					getLineColor: key,
 					getLineWidth: key
 				}
+			}),
+			new ScatterplotLayer<WaterMarker>({
+				id: 'w-pump-rings',
+				data: rings,
+				getPosition: (m) => m.link!.mid,
+				getRadius: 9,
+				radiusUnits: 'pixels',
+				getFillColor: paper,
+				stroked: true,
+				getLineColor: (m) => linkColor(m.link!),
+				getLineWidth: 2,
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				updateTriggers: { getLineColor: key, getFillColor: theme }
+			}),
+			new PolygonLayer<DiagramNode>({
+				id: 'w-tanks',
+				data: tanks,
+				getPolygon: (n) => nodeSymbol(n, 18 * unit),
+				getFillColor: () => (levels.length ? paper : WATER_NODE_FILL.tank!),
+				stroked: true,
+				getLineColor: (n) => (n.id === selNode ? selected : WATER_NODE_FILL.tank!),
+				getLineWidth: (n) => (n.id === selNode ? 3 : 2),
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				updateTriggers: { getPolygon: unit, getFillColor: key, getLineColor: key, getLineWidth: key }
 			}),
 			new SolidPolygonLayer<Poly>({
 				id: 'w-tank-levels',
 				data: levels,
 				getPolygon: (p) => p.polygon,
 				getFillColor: (p) => p.color
+			}),
+			new PolygonLayer<Poly>({
+				id: 'w-marker-outlines',
+				data: outlines,
+				getPolygon: (p) => p.polygon,
+				getFillColor: (p) => p.color,
+				stroked: true,
+				getLineColor: (p) => p.line ?? p.color,
+				getLineWidth: 1.6,
+				lineWidthUnits: 'pixels',
+				pickable: true,
+				updateTriggers: { getFillColor: `${key}|${placedKey}` }
+			}),
+			new SolidPolygonLayer<Poly>({
+				id: 'w-marker-fills',
+				data: fills,
+				getPolygon: (p) => p.polygon,
+				getFillColor: (p) => p.color,
+				pickable: true
+			}),
+			new PathLayer<Line>({
+				id: 'w-marker-lines',
+				data: lines,
+				getPath: (p) => p.path,
+				getColor: (p) => p.color,
+				getWidth: 2,
+				widthUnits: 'pixels',
+				capRounded: true,
+				jointRounded: true,
+				pickable: true
 			}),
 			new TextLayer<DiagramNode>({
 				id: 'w-node-labels',
@@ -356,13 +525,16 @@
 				id: 'w-link-labels',
 				data: linkLabels,
 				getPosition: (l) => l.mid,
-				getText: (l) => l.id,
+				// A regulating valve carries its type beside its name: engineers
+				// tell a PRV from a gate valve at a glance.
+				getText: (l) =>
+					isRegulating(l) && !l.id.toUpperCase().includes(l.valve!) ? `${l.valve} ${l.id}` : l.id,
 				getSize: 10,
 				sizeUnits: 'pixels',
 				getColor: (l) => (l.kind === 'pipe' ? [100, 110, 122, 255] : linkColor(l)),
 				// Beside the link, on its normal, so a label never sits on the line.
 				getPixelOffset: (l) => {
-					const d = l.kind === 'pipe' ? 6 : 13;
+					const d = l.kind === 'pipe' ? 6 : 14;
 					return [-l.dir[1] * d, l.dir[0] * d];
 				},
 				getTextAnchor: (l) => (-l.dir[1] > 0.5 ? 'start' : -l.dir[1] < -0.5 ? 'end' : 'middle'),
@@ -380,10 +552,11 @@
 	function hitOf(info: PickingInfo): Hit | null {
 		if (info.index < 0 || !info.object) return null;
 		const id = info.layer?.id ?? '';
-		if (id === 'w-links' || id === 'w-pump-rings')
-			return { kind: 'link', id: (info.object as DiagramLink).id };
-		if (id === 'w-link-symbols') return (info.object as Poly).hit;
-		if (id === 'w-junctions' || id === 'w-sources')
+		if (id === 'w-links') return { kind: 'link', id: (info.object as DiagramLink).id };
+		if (id === 'w-pump-rings') return { kind: 'link', id: (info.object as WaterMarker).id };
+		if (id === 'w-marker-outlines' || id === 'w-marker-fills' || id === 'w-marker-lines')
+			return (info.object as Poly | Line).hit;
+		if (id === 'w-junctions' || id === 'w-tanks')
 			return { kind: 'node', id: (info.object as DiagramNode).id };
 		return null;
 	}
@@ -444,7 +617,7 @@
 
 	// Re-render on anything the layers read: symbols scale with the zoom.
 	$effect(() => {
-		void [geometry, camera.zoom, shown?.key, c.selectedNodeId, c.selectedLinkId, labels, theme];
+		void [geometry, placed, labelled, linkLabels, dots, shown?.key, c.selectedNodeId, c.selectedLinkId, theme];
 		deck?.setProps({ layers: layers() });
 	});
 	// A new diagram (another layout, the network read again) fits afresh.

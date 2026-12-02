@@ -128,15 +128,15 @@ export function landmarkCandidates(
 
 /** Greedy placement on a coarse screen grid: sources always; others only inside the view, on a
  * free cell (and its neighbours), up to `budget` markers. */
-export function placeLandmarks(
-	candidates: Landmark[],
+export function placeLandmarks<T extends Pick<Landmark, 'x' | 'y' | 'tier'>>(
+	candidates: T[],
 	toScreen: (x: number, y: number) => [number, number],
 	view: { width: number; height: number; cell?: number; budget?: number }
-): Landmark[] {
+): T[] {
 	const cell = view.cell ?? 28;
 	const budget = view.budget ?? 60;
 	const taken = new Set<string>();
-	const placed: Landmark[] = [];
+	const placed: T[] = [];
 	for (const c of candidates) {
 		const [sx, sy] = toScreen(c.x, c.y);
 		const inside = sx >= 0 && sx <= view.width && sy >= 0 && sy <= view.height;

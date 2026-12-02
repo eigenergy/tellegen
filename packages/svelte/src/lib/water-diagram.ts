@@ -228,3 +228,149 @@ export function nodeSymbol(n: DiagramNode, size: number, fill?: number): [number
 		[n.px - w / 2, n.py + h / 2]
 	];
 }
+
+/** A point `a` along and `b` across a link's direction, from its midpoint. */
+function along(l: DiagramLink, a: number, b: number): [number, number] {
+	const [mx, my] = l.mid;
+	const [ux, uy] = l.dir;
+	return [mx + a * ux - b * uy, my + a * uy + b * ux];
+}
+
+/** A valve's bow tie: two triangles meeting at the link's midpoint, `size`
+ * across (the P&ID valve). Drawn filled when the valve is closed. */
+export function bowTie(l: DiagramLink, size: number): [number, number][][] {
+	const h = size / 2;
+	return [
+		[along(l, -h, -h * 0.7), along(l, 0, 0), along(l, -h, h * 0.7)],
+		[along(l, h, -h * 0.7), along(l, 0, 0), along(l, h, h * 0.7)]
+	];
+}
+
+/** A regulating valve's pilot (PRV, PSV, FCV, PBV): a stem from the bow
+ * tie's waist to a small square, the P&ID sign of a self-acting valve.
+ * Returns the stem and the square. */
+export function pilot(
+	l: DiagramLink,
+	size: number
+): { stem: [number, number][]; head: [number, number][] } {
+	const h = size / 2;
+	const s = size * 0.22;
+	return {
+		stem: [along(l, 0, 0), along(l, 0, -h * 1.15)],
+		head: [
+			along(l, -s, -h * 1.15),
+			along(l, s, -h * 1.15),
+			along(l, s, -h * 1.15 - 2 * s),
+			along(l, -s, -h * 1.15 - 2 * s)
+		]
+	};
+}
+
+/** A check valve on a pipe: an arrow pointing the way it lets water
+ * through, against a bar it stops at, `size` across. */
+export function checkMark(l: DiagramLink, size: number): [number, number][][] {
+	const h = size / 2;
+	return [
+		[along(l, -h * 0.7, -h * 0.55), along(l, h * 0.25, 0), along(l, -h * 0.7, h * 0.55)],
+		[
+			along(l, h * 0.4, -h * 0.6),
+			along(l, h * 0.6, -h * 0.6),
+			along(l, h * 0.6, h * 0.6),
+			along(l, h * 0.4, h * 0.6)
+		]
+	];
+}
+
+/** A reservoir: an open-topped basin with its water line, `size` across.
+ * Returns the basin's outline (a path, open at the top) and the water below
+ * the line. */
+export function basin(
+	n: DiagramNode,
+	size: number
+): { outline: [number, number][]; water: [number, number][] } {
+	const w = size / 2;
+	const h = size * 0.38;
+	const top = n.py - h;
+	const bottom = n.py + h;
+	const line = n.py - h * 0.35;
+	// The walls slope in: the basin is wider at the top.
+	const wallAt = (y: number) => w - (0.25 * w * (y - top)) / (bottom - top);
+	return {
+		outline: [
+			[n.px - w, top],
+			[n.px - wallAt(bottom), bottom],
+			[n.px + wallAt(bottom), bottom],
+			[n.px + w, top]
+		],
+		water: [
+			[n.px - wallAt(line), line],
+			[n.px + wallAt(line), line],
+			[n.px + wallAt(bottom), bottom],
+			[n.px - wallAt(bottom), bottom]
+		]
+	};
+}
+
+/** What a marker on the diagram is. */
+export type WaterMarkerKind =
+	| 'reservoir'
+	| 'tank'
+	| 'pump'
+	| 'regulator'
+	| 'valve'
+	| 'closed-pipe'
+	| 'check';
+
+/** Equipment that stays findable when the diagram is zoomed out: placed by
+ * tier, then weight, within a budget (see `placeLandmarks`). */
+export interface WaterMarker {
+	kind: WaterMarkerKind;
+	id: string;
+	x: number;
+	y: number;
+	/** 0.5 sources, 1 pumps and regulating valves (the zones' inlets), 2
+	 * other valves and closed pipes (zone boundaries), 3 check valves. Every
+	 * tier competes for screen space: utility models can have dozens of
+	 * reservoirs. Tier 0 (always shown, see `placeLandmarks`) is left for the
+	 * selection; a flagged marker is promoted to 1. */
+	tier: number;
+	/** Within a tier, larger first: a link's diameter, m. */
+	weight: number;
+	link?: DiagramLink;
+	node?: DiagramNode;
+}
+
+const REGULATING = new Set(['PRV', 'PSV', 'FCV', 'PBV']);
+
+/** Whether a valve regulates (holds a pressure, a pressure drop or a flow)
+ * rather than throttling (TCV) or following a curve (GPV). */
+export const isRegulating = (l: Pick<DiagramLink, 'valve'>) =>
+	l.valve !== null && REGULATING.has(l.valve);
+
+/** The diagram's markers, sorted by tier and weight. Pipes and junctions
+ * are not markers: they are drawn as lines and dots. */
+export function waterMarkers(g: WaterDiagram): WaterMarker[] {
+	const out: WaterMarker[] = [];
+	for (const n of g.nodes) {
+		if (n.kind === 'junction') continue;
+		out.push({ kind: n.kind, id: n.id, x: n.px, y: n.py, tier: 0.5, weight: 1, node: n });
+	}
+	for (const l of g.links) {
+		const weight = l.diameter ?? 0;
+		const [x, y] = l.mid;
+		if (l.kind === 'pump') out.push({ kind: 'pump', id: l.id, x, y, tier: 1, weight, link: l });
+		else if (l.kind === 'valve')
+			out.push({
+				kind: isRegulating(l) ? 'regulator' : 'valve',
+				id: l.id,
+				x,
+				y,
+				tier: isRegulating(l) ? 1 : 2,
+				weight,
+				link: l
+			});
+		else if (l.closed) out.push({ kind: 'closed-pipe', id: l.id, x, y, tier: 2, weight, link: l });
+		else if (l.check_valve) out.push({ kind: 'check', id: l.id, x, y, tier: 3, weight, link: l });
+	}
+	return out.sort((a, b) => a.tier - b.tier || b.weight - a.weight);
+}
