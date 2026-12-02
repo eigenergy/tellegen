@@ -8,6 +8,24 @@
 	import { placeLandmarks } from '../diagram/landmarks.js';
 	import { pressureZones, traceToSupply, zoneName } from '../water-zones.js';
 	import {
+		DEFAULT_LIMITS,
+		WATER_VIEWS,
+		headlossPerKm,
+		linkStress,
+		pressureBand,
+		pressureState,
+		readLimits,
+		runExtremes,
+		tankState,
+		velocity,
+		type LinkStress,
+		type PressureState,
+		type WaterLimits,
+		type WaterView
+	} from '../water-views.js';
+	import { priceColor, priceGradient, sensColor, sensGradient } from '../colors.js';
+	import { placeLabels, type LabelState } from '../diagram/value-labels.js';
+	import {
 		fitBounds,
 		freeInsets,
 		maxZoomFor,
@@ -36,7 +54,6 @@
 	} from '../water-diagram.js';
 	import {
 		WATER_NODE_FILL,
-		pressureGradient,
 		waterLinkColor,
 		waterLinkTooltip,
 		waterNodeTooltip,
@@ -241,7 +258,7 @@
 	let labelWindow = $state.raw<[number, number, number, number] | null>(null);
 	$effect(() => {
 		const { target, zoom } = camera;
-		if (!legible || !width || !height) {
+		if (!dots || !width || !height) {
 			labelWindow = null;
 			return;
 		}
@@ -280,6 +297,7 @@
 			geometry?.bounds.join(),
 			labels,
 			labelWindow?.join(),
+			legible,
 			c.selectedNodeId,
 			legible || !zoneLabels.length,
 			placedKey((m) => !!m.node)
@@ -294,8 +312,9 @@
 		const sources =
 			legible || !zoneLabels.length ? placed.flatMap((m) => (m.node ? [m.node] : [])) : [];
 		const win = labelWindow;
-		const near = win
-			? junctions.filter((n) => n.id !== c.selectedNodeId && inWindow(n.px, n.py, win))
+		const near =
+			win && legible
+				? junctions.filter((n) => n.id !== c.selectedNodeId && inWindow(n.px, n.py, win))
 			: [];
 		return [...sources.filter((n) => n.id !== c.selectedNodeId), ...near, ...selected];
 	}
@@ -304,6 +323,7 @@
 			geometry?.bounds.join(),
 			labels,
 			labelWindow?.join(),
+			legible,
 			c.selectedLinkId,
 			placedKey((m) => !!m.link)
 		].join('|');
@@ -315,7 +335,7 @@
 		const marked = placed.flatMap((m) => (m.link && m.id !== c.selectedLinkId ? [m.link] : []));
 		const win = labelWindow;
 		const pipes =
-			win && (geometry?.links.length ?? 0) < 4000
+			win && legible && (geometry?.links.length ?? 0) < 4000
 				? (geometry?.links.filter(
 						(l) =>
 							l.kind === 'pipe' &&
@@ -382,7 +402,7 @@
 		const { target, zoom } = camera;
 		const [w, h] = [width, height];
 		void shown?.key;
-		if (!labels || legible || !anchors.length || !w || !h) {
+		if (!labels || legible || drawn !== 'network' || !anchors.length || !w || !h) {
 			zoneLabels = [];
 			return;
 		}
@@ -422,6 +442,245 @@
 		trace ? [...trace.links].flatMap((id) => geometryLinks.get(id) ?? []) : []
 	);
 
+	// ===== Views: what the diagram shows of a run =====
+	const VIEW_KEY = 'tellegen.water.view';
+	const LIMITS_KEY = 'tellegen.water.limits';
+	function stored(key: string): string | null {
+		try {
+			return globalThis.localStorage?.getItem(key) ?? null;
+		} catch {
+			return null;
+		}
+	}
+	function store(key: string, value: string) {
+		try {
+			globalThis.localStorage?.setItem(key, value);
+		} catch {
+			// Storage may be denied; the choice lasts the session.
+		}
+	}
+	let view = $state<WaterView>(
+		WATER_VIEWS.find((v) => v.value === stored(VIEW_KEY))?.value ?? 'network'
+	);
+	function setView(next: WaterView) {
+		view = next;
+		store(VIEW_KEY, next);
+	}
+	let limits = $state<WaterLimits>(
+		readLimits((() => {
+			try {
+				return JSON.parse(stored(LIMITS_KEY) ?? 'null');
+			} catch {
+				return null;
+			}
+		})())
+	);
+	function setLimit(key: keyof WaterLimits, value: number) {
+		if (!Number.isFinite(value) || value < 0) return;
+		const next = readLimits({ ...limits, [key]: value });
+		limits = next;
+		store(LIMITS_KEY, JSON.stringify(next));
+	}
+	const limitsKey = $derived(JSON.stringify(limits));
+	/** Extremes over the run instead of the shown instant. */
+	const worstPref = new StoredFlag('tellegen.water.worst', ['on', 'off'], false);
+	/** The view drawn: a state view needs a run on screen. */
+	const drawn = $derived<WaterView>(shown ? view : 'network');
+	const worst = $derived(worstPref.value && drawn !== 'network' && drawn !== 'head');
+	const extremes = $derived(worst && c.run ? runExtremes(c.network, c.run, NO_FLOW) : null);
+	const linkEnds = $derived(new Map(c.network.links.map((l) => [l.id, l])));
+
+	/** A junction's pressure in the drawn view: at the shown instant, or over
+	 * the run the extreme further from the middle of the service band. */
+	function pressureOf(id: string, elevation: number): number | null {
+		const s = shown;
+		if (!s) return null;
+		if (extremes) {
+			const i = c.runIndex?.nodes.get(id);
+			if (i === undefined) return null;
+			const lo = extremes.minPressure[i]!;
+			const hi = extremes.maxPressure[i]!;
+			if (Number.isNaN(lo)) return null;
+			return Math.abs(pressureBand(lo, limits)) >= Math.abs(pressureBand(hi, limits)) ? lo : hi;
+		}
+		return s.pressure(id, elevation);
+	}
+	function velocityOf(l: DiagramLink): number | null {
+		const s = shown;
+		if (!s) return null;
+		if (extremes) {
+			const k = c.runIndex?.links.get(l.id);
+			const v = k === undefined ? NaN : extremes.maxVelocity[k]!;
+			return Number.isNaN(v) ? null : v;
+		}
+		return velocity(l.diameter, s.flow(l.id));
+	}
+	function headlossOf(l: DiagramLink): number | null {
+		const s = shown;
+		if (!s || l.kind !== 'pipe') return null;
+		if (extremes) {
+			const k = c.runIndex?.links.get(l.id);
+			const v = k === undefined ? NaN : extremes.maxHeadloss[k]!;
+			return Number.isNaN(v) ? null : v;
+		}
+		// No flow, no friction: a shut link's head difference is not a loss.
+		if (Math.abs(s.flow(l.id)) < NO_FLOW) return null;
+		const a = s.head(l.from);
+		const b = s.head(l.to);
+		return a === null || b === null ? null : headlossPerKm(l.length, a, b);
+	}
+	/** The shown instant's junction head range, for the Head view's ramp. */
+	const headRange = $derived.by(() => {
+		const s = shown;
+		if (!s) return null;
+		let lo = Infinity;
+		let hi = -Infinity;
+		for (const n of junctions) {
+			const h = s.head(n.id);
+			if (h === null) continue;
+			if (h < lo) lo = h;
+			if (h > hi) hi = h;
+		}
+		return lo <= hi ? { lo, hi } : null;
+	});
+	/** Largest pipe diameter, for the Network view's widths. */
+	const maxDiameter = $derived(
+		Math.max(1e-3, ...c.network.links.map((l) => (l.kind === 'pipe' ? (l.diameter ?? 0) : 0)))
+	);
+
+	const DANGER: RGBA = [184, 50, 42, 255];
+	const WARNING: RGBA = [178, 94, 0, 255];
+	const HIGH: RGBA = [96, 40, 150, 255];
+	const STAGNANT: RGBA = [96, 150, 205, 230];
+	const FAINT: RGBA = [150, 158, 168, 130];
+	const PRESSURE_INK: Record<PressureState, RGBA | null> = {
+		negative: [110, 16, 16, 255],
+		low: DANGER,
+		high: HIGH,
+		ok: null
+	};
+	const STRESS_INK: Record<LinkStress, RGBA> = {
+		fast: DANGER,
+		steep: WARNING,
+		stagnant: STAGNANT,
+		ok: FAINT
+	};
+
+	/** Counts for the legend: how many elements each limit flags. */
+	const flagged = $derived.by(() => {
+		const counts = { negative: 0, low: 0, high: 0, fast: 0, steep: 0, stagnant: 0 };
+		if (!shown || drawn === 'network' || drawn === 'head') return counts;
+		void limitsKey;
+		if (drawn === 'pressure' || drawn === 'stress')
+			for (const n of junctions) {
+				const p = pressureOf(n.id, n.elevation);
+				if (p === null) continue;
+				const st = pressureState(p, limits);
+				if (st !== 'ok') counts[st]++;
+			}
+		if (drawn === 'stress' || drawn === 'flow')
+			for (const l of geometry?.links ?? []) {
+				if (l.kind !== 'pipe') continue;
+				const st = linkStress(velocityOf(l), headlossOf(l), limits);
+				if (st !== 'ok') counts[st]++;
+			}
+		return counts;
+	});
+
+	/** Value labels for the drawn view, worst first: every candidate, sorted
+	 * once per instant; each frame places those near the view. */
+	type ValueLabel = { id: string; x: number; y: number; text: string; state: LabelState; priority: number };
+	const valueCandidates = $derived.by((): ValueLabel[] => {
+		const g = geometry;
+		if (!g || !shown || drawn === 'network' || drawn === 'head') return [];
+		void limitsKey;
+		void shown.key;
+		const out: ValueLabel[] = [];
+		if (drawn === 'pressure' || drawn === 'stress')
+			for (const n of junctions) {
+				const p = pressureOf(n.id, n.elevation);
+				if (p === null) continue;
+				const st = pressureState(p, limits);
+				if (drawn === 'stress' && st === 'ok') continue;
+				out.push({
+					id: n.id,
+					x: n.px,
+					y: n.py,
+					text: quantity(p, 'm'),
+					state: st === 'ok' ? 'normal' : 'violation',
+					priority: Math.abs(pressureBand(p, limits))
+				});
+			}
+		if (drawn === 'flow' || drawn === 'stress')
+			for (const l of g.links) {
+				const v = velocityOf(l);
+				const hl = headlossOf(l);
+				const st = linkStress(v, hl, limits);
+				if (drawn === 'stress' && st === 'ok') continue;
+				if (v === null) continue;
+				out.push({
+					id: l.id,
+					x: l.mid[0],
+					y: l.mid[1],
+					text:
+						drawn === 'stress' && st === 'steep' && hl !== null
+							? `${hl.toFixed(1)} m/km`
+							: `${v.toFixed(2)} m/s`,
+					// The Flow view ranks by speed alone; Stress by its limits.
+					state:
+						drawn === 'flow'
+							? st === 'fast'
+								? 'violation'
+								: 'normal'
+							: st === 'fast' || st === 'steep'
+								? 'violation'
+								: 'warning',
+					priority: drawn === 'flow' ? v : (hl ?? 0) / limits.maxHeadloss + v / limits.maxVelocity
+				});
+			}
+		const severity = { violation: 2, warning: 1, normal: 0 };
+		return out.sort((a, b) => severity[b.state] - severity[a.state] || b.priority - a.priority);
+	});
+	let valueLabels = $state.raw<ValueLabel[]>([]);
+	const valueLabelCache = { key: '', value: [] as ValueLabel[] };
+	$effect(() => {
+		const all = valueCandidates;
+		const { target, zoom } = camera;
+		const [w, h] = [width, height];
+		if (!labels || !all.length || !w || !h) {
+			valueLabels = [];
+			return;
+		}
+		const scale = 2 ** zoom;
+		// The worst 2000, or those near a zoomed-in view: enough to fill the
+		// budget, few enough to place every frame.
+		const win = labelWindow;
+		const pool = win ? all.filter((c) => inWindow(c.x, c.y, win)) : all.slice(0, 2000);
+		const placedLabels = placeLabels(
+			pool.map((c) => ({
+				...c,
+				screen: [(c.x - target[0]) * scale + w / 2, (c.y - target[1]) * scale + h / 2] as [
+					number,
+					number
+				]
+			})),
+			{ width: w, height: h }
+		);
+		valueLabels = keep(valueLabelCache, placedLabels.map((p) => p.id).join('\u0000') + `|${all.length}`, () =>
+			placedLabels.map(({ id, x, y, text, state, priority }) => ({ id, x, y, text, state, priority }))
+		);
+	});
+	/** Flow arrows near a zoomed-in view, in the Flow view. */
+	const arrows = $derived.by(() => {
+		const win = labelWindow;
+		const s = shown;
+		if (drawn !== 'flow' || !win || !s || !geometry) return [];
+		void s.key;
+		return geometry.links.filter(
+			(l) => inWindow(l.mid[0], l.mid[1], win) && Math.abs(s.flow(l.id)) >= NO_FLOW
+		);
+	});
+
 	type Hit = { kind: 'node'; id: string } | { kind: 'link'; id: string };
 	type Poly = { polygon: [number, number][]; color: RGBA; line?: RGBA; hit: Hit };
 	type Line = { path: [number, number][]; color: RGBA; hit: Hit };
@@ -444,11 +703,61 @@
 		const isShut = (l: DiagramLink) => (s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
 		/** Without a run, pipes inside a zone take its colour. */
 		const zoneOf = (l: DiagramLink) => (s ? undefined : zones.linkZone.get(l.id));
-		const linkColor = (l: DiagramLink): RGBA => {
-			if (l.id === selLink) return selected;
+		const v = drawn;
+		/** Equipment keeps its kind's colour in every view. */
+		const kindColor = (l: DiagramLink): RGBA => {
 			const z = l.kind === 'pipe' && !l.closed ? zoneOf(l) : undefined;
 			return z === undefined ? waterLinkColor(l.kind, isShut(l)) : zoneColor(z);
 		};
+		const linkColor = (l: DiagramLink): RGBA => {
+			if (l.id === selLink) return selected;
+			if (l.kind !== 'pipe' || v === 'network') return kindColor(l);
+			if (v === 'flow') {
+				const vel = velocityOf(l);
+				if (vel === null || isShut(l)) return FAINT;
+				return vel > limits.maxVelocity
+					? DANGER
+					: priceColor(0.15 + 0.85 * Math.min(1, vel / limits.maxVelocity), theme);
+			}
+			if (v === 'stress') return STRESS_INK[linkStress(velocityOf(l), headlossOf(l), limits)];
+			return FAINT;
+		};
+		const linkWidth = (l: DiagramLink): number => {
+			const extra = l.id === selLink ? 2 : 0;
+			if (l.kind !== 'pipe') return 2.5 + extra;
+			if (v === 'network')
+				return 0.8 + 3.2 * Math.sqrt(Math.min(1, (l.diameter ?? 0) / maxDiameter)) + extra;
+			if (v === 'flow') return (s ? 1.2 + 5 * s.flowShare(l.id) : 1.5) + extra;
+			if (v === 'stress') {
+				// Thick for the hard limits; standing water is a soft tint
+				// (most mains run slowly at night).
+				const st = linkStress(velocityOf(l), headlossOf(l), limits);
+				return (st === 'fast' || st === 'steep' ? 3.5 : 1.2) + extra;
+			}
+			return 1.2 + extra;
+		};
+		/** A junction's colour and whether it is flagged (drawn at any zoom). */
+		const nodeStyle = (n: DiagramNode): { fill: RGBA; flag: boolean } => {
+			if (v === 'network' || !s) {
+				const z = zones.nodeZone.get(n.id);
+				return { fill: z === undefined ? WATER_NODE_FILL.junction! : zoneColor(z), flag: false };
+			}
+			if (v === 'head') {
+				const h = s.head(n.id);
+				const r = headRange;
+				if (h === null || !r) return { fill: FAINT, flag: false };
+				const t = r.hi > r.lo ? (h - r.lo) / (r.hi - r.lo) : 1;
+				return { fill: priceColor(0.1 + 0.9 * t, theme), flag: false };
+			}
+			if (v === 'flow') return { fill: FAINT, flag: false };
+			const p = pressureOf(n.id, n.elevation);
+			if (p === null) return { fill: FAINT, flag: false };
+			const st = pressureState(p, limits);
+			const ink = PRESSURE_INK[st];
+			if (ink) return { fill: ink, flag: true };
+			return { fill: v === 'stress' ? FAINT : sensColor(pressureBand(p, limits)), flag: false };
+		};
+		const viewKey = `${key}|${v}|${worst}|${limitsKey}`;
 		// Neutral, so the halo reads over every zone and state colour.
 		const traceInk: RGBA = theme === 'dark' ? [255, 255, 255, 110] : [20, 24, 30, 95];
 
@@ -523,16 +832,29 @@
 				data: g.links,
 				getPath: (l) => l.path,
 				getColor: linkColor,
-				getWidth: (l) =>
-					(s ? 1.5 + 5 * s.flowShare(l.id) : l.kind === 'pipe' ? 2 : 2.5) +
-					(l.id === selLink ? 2 : 0),
+				getWidth: linkWidth,
 				widthUnits: 'pixels',
 				capRounded: true,
 				jointRounded: true,
 				pickable: true,
 				autoHighlight: true,
 				highlightColor: [255, 200, 60, 160],
-				updateTriggers: { getColor: key, getWidth: key }
+				updateTriggers: { getColor: viewKey, getWidth: viewKey }
+			}),
+			// Flow arrows: one per link near the view, pointing downstream.
+			new SolidPolygonLayer<DiagramLink>({
+				id: 'w-arrows',
+				data: arrows,
+				getPolygon: (l) => {
+					const q = s?.flow(l.id) ?? 0;
+					const tri = linkSymbol({ ...l, kind: 'pump' }, 8 * unit)[0]!;
+					// Reversed flow: the triangle mirrored about the midpoint.
+					return q >= 0
+						? tri
+						: tri.map(([x, y]) => [2 * l.mid[0] - x, 2 * l.mid[1] - y] as [number, number]);
+				},
+				getFillColor: ink,
+				updateTriggers: { getPolygon: `${unit}|${s?.key}`, getFillColor: theme }
 			}),
 			// Junctions: dots once they are apart on screen; the selection
 			// always. Hidden dots keep their place, so the arrays never change.
@@ -540,14 +862,13 @@
 				id: 'w-junctions',
 				data: junctions,
 				getPosition: (n) => [n.px, n.py],
-				getRadius: (n) =>
-					n.id === selNode ? (s ? 6.5 : 5) : dots ? (s ? 5 : 3.5) : 0,
-				radiusUnits: 'pixels',
-				getFillColor: (n) => {
-					if (s) return s.pressureColor(n.id, n.elevation);
-					const z = zones.nodeZone.get(n.id);
-					return z === undefined ? WATER_NODE_FILL.junction! : zoneColor(z);
+				getRadius: (n) => {
+					if (n.id === selNode) return s ? 6.5 : 5;
+					const { flag } = nodeStyle(n);
+					return flag ? (dots ? 4.5 : 3) : dots ? (s ? 4.5 : 3.5) : 0;
 				},
+				radiusUnits: 'pixels',
+				getFillColor: (n) => nodeStyle(n).fill,
 				stroked: true,
 				getLineColor: (n) => (n.id === selNode ? selected : [70, 80, 92, 220]),
 				getLineWidth: (n) => (n.id === selNode ? 2.5 : 1),
@@ -556,8 +877,8 @@
 				autoHighlight: true,
 				highlightColor: [255, 200, 60, 200],
 				updateTriggers: {
-					getRadius: `${key}|${dots}`,
-					getFillColor: key,
+					getRadius: `${viewKey}|${dots}`,
+					getFillColor: viewKey,
 					getLineColor: key,
 					getLineWidth: key
 				}
@@ -582,11 +903,23 @@
 				getPolygon: (n) => nodeSymbol(n, 18 * unit),
 				getFillColor: () => (levels.length ? paper : WATER_NODE_FILL.tank!),
 				stroked: true,
-				getLineColor: (n) => (n.id === selNode ? selected : WATER_NODE_FILL.tank!),
+				getLineColor: (n) => {
+					if (n.id === selNode) return selected;
+					const t = tankRange.get(n.id);
+					const h = s?.head(n.id) ?? null;
+					if (v === 'stress' && t && h !== null && tankState(h, t.min_head, t.max_head) !== 'ok')
+						return DANGER;
+					return WATER_NODE_FILL.tank!;
+				},
 				getLineWidth: (n) => (n.id === selNode ? 3 : 2),
 				lineWidthUnits: 'pixels',
 				pickable: true,
-				updateTriggers: { getPolygon: unit, getFillColor: key, getLineColor: key, getLineWidth: key }
+				updateTriggers: {
+					getPolygon: unit,
+					getFillColor: key,
+					getLineColor: viewKey,
+					getLineWidth: key
+				}
 			}),
 			new SolidPolygonLayer<Poly>({
 				id: 'w-tank-levels',
@@ -623,6 +956,24 @@
 				capRounded: true,
 				jointRounded: true,
 				pickable: true
+			}),
+			new TextLayer<ValueLabel>({
+				id: 'w-value-labels',
+				data: valueLabels,
+				getPosition: (l) => [l.x, l.y],
+				getText: (l) => l.text,
+				getSize: 11,
+				sizeUnits: 'pixels',
+				getColor: (l) => (l.state === 'violation' ? DANGER : l.state === 'warning' ? WARNING : ink),
+				getPixelOffset: [8, 0],
+				getTextAnchor: 'start',
+				getAlignmentBaseline: 'center',
+				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontWeight: 600,
+				outlineWidth: 3,
+				outlineColor: paper,
+				fontSettings: { sdf: true },
+				updateTriggers: { getColor: theme, outlineColor: theme }
 			}),
 			new TextLayer<(typeof zoneLabels)[number]>({
 				id: 'w-zone-labels',
@@ -779,6 +1130,12 @@
 			dots,
 			traced,
 			zoneLabels,
+			valueLabels,
+			arrows,
+			drawn,
+			worst,
+			limitsKey,
+			headRange,
 			shown?.key,
 			c.selectedNodeId,
 			c.selectedLinkId,
@@ -796,6 +1153,22 @@
 			setCamera(fit());
 		}
 	});
+
+	/** Arrow keys move between views, as in any radio group. */
+	function viewKey(e: KeyboardEvent) {
+		const step =
+			e.key === 'ArrowRight' || e.key === 'ArrowDown'
+				? 1
+				: e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+					? -1
+					: 0;
+		if (!step) return;
+		e.preventDefault();
+		const i = WATER_VIEWS.findIndex((o) => o.value === view);
+		setView(WATER_VIEWS[(i + step + WATER_VIEWS.length) % WATER_VIEWS.length]!.value);
+		const group = e.currentTarget as HTMLElement | null;
+		queueMicrotask(() => group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+	}
 
 	/** Screen pixels an arrow key pans, and zoom levels a +/- key steps. */
 	const PAN_PX = 60;
@@ -865,13 +1238,10 @@
 		></div>
 		<canvas bind:this={canvas}></canvas>
 	</div>
-	<div
-		class="toolbar"
-		style:top="{panels.top + 8}px"
-		style:left={toolLeft}
-		role="toolbar"
-		aria-label="Water diagram"
-	>
+	<!-- The toolbar and the chips below it in one column, so a wrapped
+	     toolbar (narrow windows, phones) pushes the legend down. -->
+	<div class="overlay" style:top="{panels.top + 8}px" style:left={toolLeft}>
+	<div class="toolbar" role="toolbar" aria-label="Water diagram">
 		<div class="segmented" role="group" aria-label="Layout">
 			<button
 				aria-pressed={layout === 'drawing'}
@@ -901,6 +1271,17 @@
 				onchange={(e) => tracePref.set(e.currentTarget.checked)}
 			/> Trace to supply</label
 		>
+		<div class="segmented" role="radiogroup" aria-label="View" tabindex="-1" onkeydown={viewKey}>
+			{#each WATER_VIEWS as option (option.value)}
+				<button
+					role="radio"
+					aria-checked={view === option.value}
+					tabindex={view === option.value ? 0 : -1}
+					title={option.needsRun && !shown ? 'Simulate to see this view' : undefined}
+					onclick={() => setView(option.value)}>{option.label}</button
+				>
+			{/each}
+		</div>
 		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{#if layingOut !== null}<span class="note" role="status">
 				<!-- Tenths: a status region read out at every percent floods. -->
@@ -914,23 +1295,111 @@
 			</span>{/if}
 		<button onclick={onclose} data-testid="water-diagram-close">Close</button>
 	</div>
-	<div class="chips" style:top="{panels.top + 50}px" style:left={toolLeft}>
-		{#if shown && c.runScale}
-			<div class="legend">
-				Pressure <span>{quantity(Math.max(0, c.runScale.minPressure), 'm')}</span><i
-					style:background={pressureGradient()}
-				></i><span>{quantity(c.runScale.maxPressure, 'm')}</span>
-				<span class="grey">Red: none · width: flow</span>
-			</div>
-		{/if}
+	<div class="chips">
+		<div class="water-legend" data-testid="water-legend">
+			{#if view !== 'network' && !shown}
+				<span class="grey">Simulate to see {view}; showing the network.</span>
+			{:else if drawn === 'network'}
+				{#if shown}Width: diameter · colour: link kind{:else}Colour: pressure zone · width: diameter{/if}
+			{:else if drawn === 'pressure'}
+				Pressure <i style:background={sensGradient}></i>
+				<label
+					>below <input
+						type="number"
+						min="0"
+						step="1"
+						value={limits.minPressure}
+						onchange={(e) => setLimit('minPressure', e.currentTarget.valueAsNumber)}
+					/> m</label
+				>
+				<label
+					>above <input
+						type="number"
+						min="0"
+						step="1"
+						value={limits.maxPressure}
+						onchange={(e) => setLimit('maxPressure', e.currentTarget.valueAsNumber)}
+					/> m</label
+				>
+				<span class="count low">{flagged.low + flagged.negative} low</span>
+				<span class="count high">{flagged.high} high</span>
+			{:else if drawn === 'head'}
+				Head <span>{headRange ? quantity(headRange.lo, 'm') : '–'}</span><i
+					style:background={priceGradient}
+				></i><span>{headRange ? quantity(headRange.hi, 'm') : '–'}</span>
+			{:else if drawn === 'flow'}
+				Velocity <i style:background={priceGradient}></i>
+				<label
+					>to <input
+						type="number"
+						min="0"
+						step="0.1"
+						value={limits.maxVelocity}
+						onchange={(e) => setLimit('maxVelocity', e.currentTarget.valueAsNumber)}
+					/> m/s</label
+				>
+				<span class="grey">width: flow · arrows: direction when zoomed in</span>
+				<span class="count low">{flagged.fast} too fast</span>
+			{:else if drawn === 'stress'}
+				<span class="swatch" style:background="rgb(184 50 42)"></span>
+				<label
+					>faster than <input
+						type="number"
+						min="0"
+						step="0.1"
+						value={limits.maxVelocity}
+						onchange={(e) => setLimit('maxVelocity', e.currentTarget.valueAsNumber)}
+					/> m/s ({flagged.fast})</label
+				>
+				<span class="swatch" style:background="rgb(178 94 0)"></span>
+				<label
+					>losing over <input
+						type="number"
+						min="0"
+						step="1"
+						value={limits.maxHeadloss}
+						onchange={(e) => setLimit('maxHeadloss', e.currentTarget.valueAsNumber)}
+					/> m/km ({flagged.steep})</label
+				>
+				<span class="swatch" style:background="rgb(96 150 205)"></span>
+				<label
+					>standing below <input
+						type="number"
+						min="0"
+						step="0.01"
+						value={limits.stagnant}
+						onchange={(e) => setLimit('stagnant', e.currentTarget.valueAsNumber)}
+					/> m/s ({flagged.stagnant})</label
+				>
+				<span class="count low">{flagged.low + flagged.negative + flagged.high} junctions outside
+					{limits.minPressure}–{limits.maxPressure} m</span
+				>
+			{/if}
+			{#if shown && (view === 'pressure' || view === 'flow' || view === 'stress')}
+				<label class="check" title="The extremes over every instant of the run"
+					><input
+						type="checkbox"
+						checked={worstPref.value}
+						onchange={(e) => worstPref.set(e.currentTarget.checked)}
+					/> Worst over the run</label
+				>
+			{/if}
+			{#if drawn !== 'network' && limitsKey !== JSON.stringify(DEFAULT_LIMITS)}
+				<button class="reset-limits" onclick={() => {
+					limits = { ...DEFAULT_LIMITS };
+					store(LIMITS_KEY, JSON.stringify(limits));
+				}}>Default limits</button>
+			{/if}
+		</div>
 		{#if trace && traceFrom}
-			<div class="legend" data-testid="water-trace">
+			<div class="water-legend" data-testid="water-trace">
 				{traceFrom} ← {trace.supplies.length
 					? trace.supplies.slice(0, 3).join(', ') +
 						(trace.supplies.length > 3 ? ` +${trace.supplies.length - 3}` : '')
 					: 'no supply'}
 			</div>
 		{/if}
+	</div>
 	</div>
 	{#if underlay.opacity > 0}
 		<p
@@ -977,7 +1446,7 @@
 		outline: 2px solid var(--accent-fill);
 		outline-offset: -2px;
 	}
-	.chips {
+	.overlay {
 		position: absolute;
 		display: flex;
 		flex-direction: column;
@@ -986,12 +1455,29 @@
 		max-width: calc(100% - 24px);
 		pointer-events: none;
 	}
-	.chips .legend {
+	.overlay > .toolbar {
+		position: static;
+		pointer-events: auto;
+		max-width: 100%;
+	}
+	.chips {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		max-width: 100%;
+		pointer-events: none;
+	}
+	.overlay > *,
+	.chips > * {
+		flex: none;
+	}
+	.chips .water-legend {
 		position: static;
 		pointer-events: auto;
 	}
 	.toolbar,
-	.legend {
+	.water-legend {
 		position: absolute;
 		display: flex;
 		flex-wrap: wrap;
@@ -1046,7 +1532,45 @@
 		color: var(--text-secondary);
 		padding: 0 4px;
 	}
-	.legend i {
+	.segmented button[aria-checked='true'] {
+		background: var(--accent-fill);
+		border-color: var(--accent-fill);
+		color: var(--on-accent);
+	}
+	.water-legend input[type='number'] {
+		width: 4.2em;
+		font: inherit;
+		padding: 1px 3px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: var(--paper);
+		color: var(--ink);
+	}
+	.water-legend label {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+	}
+	.swatch {
+		display: inline-block;
+		width: 14px;
+		height: 4px;
+		border-radius: 2px;
+	}
+	.count {
+		font-variant-numeric: tabular-nums;
+		color: var(--text-secondary);
+	}
+	.reset-limits {
+		font: inherit;
+		color: var(--ink);
+		background: var(--paper);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		padding: 2px 6px;
+		cursor: pointer;
+	}
+	.water-legend i {
 		display: inline-block;
 		width: 90px;
 		height: 8px;
