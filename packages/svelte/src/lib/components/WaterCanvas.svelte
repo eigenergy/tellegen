@@ -6,6 +6,7 @@
 	import { untrack } from 'svelte';
 	import { getAppState, getController } from '../context.svelte.js';
 	import { placeLandmarks } from '../diagram/landmarks.js';
+	import { pressureZones, traceToSupply, zoneName } from '../water-zones.js';
 	import {
 		fitBounds,
 		freeInsets,
@@ -39,7 +40,8 @@
 		waterLinkColor,
 		waterLinkTooltip,
 		waterNodeTooltip,
-		waterShown
+		waterShown,
+		zoneColor
 	} from '../water-style.js';
 	import { quantity } from '../format.js';
 	import type { RGBA } from '../colors.js';
@@ -279,6 +281,7 @@
 			labels,
 			labelWindow?.join(),
 			c.selectedNodeId,
+			legible || !zoneLabels.length,
 			placedKey((m) => !!m.node)
 		].join('|');
 		return keep(nodeLabelCache, key, () => nodeLabels());
@@ -286,7 +289,10 @@
 	function nodeLabels(): DiagramNode[] {
 		const selected = geometry?.nodes.filter((n) => n.id === c.selectedNodeId) ?? [];
 		if (!labels) return selected;
-		const sources = placed.flatMap((m) => (m.node ? [m.node] : []));
+		// Zoomed out, the zone labels name the supplies; sources are named
+		// once junctions are, or always if there are no zone labels.
+		const sources =
+			legible || !zoneLabels.length ? placed.flatMap((m) => (m.node ? [m.node] : [])) : [];
 		const win = labelWindow;
 		const near = win
 			? junctions.filter((n) => n.id !== c.selectedNodeId && inWindow(n.px, n.py, win))
@@ -325,6 +331,97 @@
 	const shown = $derived(c.step ? waterShown(c) : null);
 	const tankRange = $derived(new Map(c.network.tanks.map((t) => [t.id, t])));
 
+	/** Pressure zones, as stated: coloured and named while no run is shown. */
+	const zones = $derived(pressureZones(c.network));
+	/** Each zone with junctions: its label's anchor (the junction nearest
+	 * the zone's centre) and its size. */
+	const zoneAnchors = $derived.by(() => {
+		const g = geometry;
+		if (!g) return [];
+		const at = new Map(g.nodes.map((n) => [n.id, n]));
+		return zones.zones.flatMap((z) => {
+			const js = z.nodes.flatMap((id) => {
+				const n = at.get(id);
+				return n && n.kind === 'junction' ? [n] : [];
+			});
+			if (js.length < 3) return [];
+			const mx = js.reduce((a, n) => a + n.px, 0) / js.length;
+			const my = js.reduce((a, n) => a + n.py, 0) / js.length;
+			let best = js[0]!;
+			for (const n of js)
+				if (Math.hypot(n.px - mx, n.py - my) < Math.hypot(best.px - mx, best.py - my)) best = n;
+			return [{ zone: z.index, x: best.px, y: best.py, tier: 1, weight: js.length }];
+		});
+	});
+	/** A zone's hydraulic grade: the median junction head at the shown
+	 * instant, else its highest reservoir or tank head. */
+	function zoneGrade(index: number): number | null {
+		const z = zones.zones[index];
+		if (!z) return null;
+		const s = shown;
+		if (s) {
+			const heads = z.nodes.flatMap((id) => {
+				const h = c.nodeById.get(id)?.kind === 'junction' ? s.head(id) : null;
+				return h === null ? [] : [h];
+			});
+			if (!heads.length) return null;
+			heads.sort((a, b) => a - b);
+			return heads[Math.floor(heads.length / 2)]!;
+		}
+		const fixed = z.sources.flatMap((id) => {
+			const h = c.nodeById.get(id)?.fixed_head;
+			return h === null || h === undefined ? [] : [h];
+		});
+		return fixed.length ? Math.max(...fixed) : null;
+	}
+	/** Zone labels for the view: while zoomed out (junction names take over
+	 * as they become legible), the largest zones first, one per wide cell. */
+	let zoneLabels = $state.raw<{ zone: number; x: number; y: number; text: string }[]>([]);
+	$effect(() => {
+		const anchors = zoneAnchors;
+		const { target, zoom } = camera;
+		const [w, h] = [width, height];
+		void shown?.key;
+		if (!labels || legible || !anchors.length || !w || !h) {
+			zoneLabels = [];
+			return;
+		}
+		const scale = 2 ** zoom;
+		const toScreen = (x: number, y: number): [number, number] => [
+			(x - target[0]) * scale + w / 2,
+			(y - target[1]) * scale + h / 2
+		];
+		zoneLabels = placeLandmarks(anchors, toScreen, { width: w, height: h, cell: 70, budget: 24 }).map(
+			(a) => {
+				const z = zones.zones[a.zone]!;
+				const grade = untrack(() => zoneGrade(a.zone));
+				return {
+					zone: a.zone,
+					x: a.x,
+					y: a.y,
+					text: grade === null ? zoneName(z) : `${zoneName(z)} · HGL ${quantity(grade, 'm')}`
+				};
+			}
+		);
+	});
+
+	/** "Trace to supply": the hovered junction (else the selected one) and
+	 * the way water reaches it, along the shown instant's flows or, without
+	 * a run, the shortest paths in its zone. */
+	const tracePref = new StoredFlag('tellegen.water.trace', ['on', 'off'], true);
+	let hoverNode = $state<string | null>(null);
+	const traceFrom = $derived(tracePref.value ? (hoverNode ?? c.selectedNodeId) : null);
+	const trace = $derived.by(() => {
+		const from = traceFrom;
+		if (!from || c.nodeById.get(from)?.kind !== 'junction') return null;
+		const s = shown;
+		return traceToSupply(c.network, zones, from, s ? (id) => s.flow(id) : undefined, NO_FLOW);
+	});
+	const geometryLinks = $derived(new Map(geometry?.links.map((l) => [l.id, l]) ?? []));
+	const traced = $derived(
+		trace ? [...trace.links].flatMap((id) => geometryLinks.get(id) ?? []) : []
+	);
+
 	type Hit = { kind: 'node'; id: string } | { kind: 'link'; id: string };
 	type Poly = { polygon: [number, number][]; color: RGBA; line?: RGBA; hit: Hit };
 	type Line = { path: [number, number][]; color: RGBA; hit: Hit };
@@ -345,8 +442,15 @@
 		const key = `${s?.key}|${selNode}|${selLink}|${theme}`;
 		/** No flow at the shown instant, else closed as stated. */
 		const isShut = (l: DiagramLink) => (s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
-		const linkColor = (l: DiagramLink): RGBA =>
-			l.id === selLink ? selected : waterLinkColor(l.kind, isShut(l));
+		/** Without a run, pipes inside a zone take its colour. */
+		const zoneOf = (l: DiagramLink) => (s ? undefined : zones.linkZone.get(l.id));
+		const linkColor = (l: DiagramLink): RGBA => {
+			if (l.id === selLink) return selected;
+			const z = l.kind === 'pipe' && !l.closed ? zoneOf(l) : undefined;
+			return z === undefined ? waterLinkColor(l.kind, isShut(l)) : zoneColor(z);
+		};
+		// Neutral, so the halo reads over every zone and state colour.
+		const traceInk: RGBA = theme === 'dark' ? [255, 255, 255, 110] : [20, 24, 30, 95];
 
 		// Markers placed for this view, in screen-sized symbols.
 		const fills: Poly[] = [];
@@ -402,6 +506,18 @@
 		const placedKey = placed.length ? `${placed[0]!.id}|${placed.length}|${unit}` : '';
 
 		return [
+			// The trace: a wide halo under the links it follows.
+			new PathLayer<DiagramLink>({
+				id: 'w-trace',
+				data: traced,
+				getPath: (l) => l.path,
+				getColor: traceInk,
+				getWidth: 10,
+				widthUnits: 'pixels',
+				capRounded: true,
+				jointRounded: true,
+				updateTriggers: { getColor: theme }
+			}),
 			new PathLayer<DiagramLink>({
 				id: 'w-links',
 				data: g.links,
@@ -427,7 +543,11 @@
 				getRadius: (n) =>
 					n.id === selNode ? (s ? 6.5 : 5) : dots ? (s ? 5 : 3.5) : 0,
 				radiusUnits: 'pixels',
-				getFillColor: (n) => (s ? s.pressureColor(n.id, n.elevation) : WATER_NODE_FILL.junction!),
+				getFillColor: (n) => {
+					if (s) return s.pressureColor(n.id, n.elevation);
+					const z = zones.nodeZone.get(n.id);
+					return z === undefined ? WATER_NODE_FILL.junction! : zoneColor(z);
+				},
 				stroked: true,
 				getLineColor: (n) => (n.id === selNode ? selected : [70, 80, 92, 220]),
 				getLineWidth: (n) => (n.id === selNode ? 2.5 : 1),
@@ -503,6 +623,27 @@
 				capRounded: true,
 				jointRounded: true,
 				pickable: true
+			}),
+			new TextLayer<(typeof zoneLabels)[number]>({
+				id: 'w-zone-labels',
+				data: zoneLabels,
+				getPosition: (z) => [z.x, z.y],
+				getText: (z) => z.text,
+				getSize: 12,
+				sizeUnits: 'pixels',
+				getColor: (z) => {
+					const [r, g2, b] = zoneColor(z.zone);
+					// Darkened for text on paper.
+					return theme === 'dark' ? [r, g2, b, 255] : [r * 0.7, g2 * 0.7, b * 0.7, 255];
+				},
+				getTextAnchor: 'middle',
+				getAlignmentBaseline: 'center',
+				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
+				fontWeight: 600,
+				outlineWidth: 4,
+				outlineColor: paper,
+				fontSettings: { sdf: true },
+				updateTriggers: { getColor: theme, outlineColor: theme }
 			}),
 			new TextLayer<DiagramNode>({
 				id: 'w-node-labels',
@@ -591,6 +732,19 @@
 					const v = viewState as OrthographicViewState;
 					camera = { target: v.target as [number, number, number], zoom: v.zoom as number };
 				},
+				onHover: (info: PickingInfo) => {
+					// A junction, or the downstream end of a pipe (its end at the
+					// shown instant's flow): dots are hidden when zoomed out.
+					const hit = hitOf(info);
+					let id: string | null = null;
+					if (hit?.kind === 'node') id = hit.id;
+					else if (hit?.kind === 'link') {
+						const l = linkById.get(hit.id);
+						const q = l ? (shown?.flow(l.id) ?? 0) : 0;
+						id = l ? (q < 0 ? l.from : l.to) : null;
+					}
+					if (id !== hoverNode) hoverNode = id;
+				},
 				onClick: (info: PickingInfo) => {
 					const hit = hitOf(info);
 					if (!hit) return;
@@ -617,7 +771,19 @@
 
 	// Re-render on anything the layers read: symbols scale with the zoom.
 	$effect(() => {
-		void [geometry, placed, labelled, linkLabels, dots, shown?.key, c.selectedNodeId, c.selectedLinkId, theme];
+		void [
+			geometry,
+			placed,
+			labelled,
+			linkLabels,
+			dots,
+			traced,
+			zoneLabels,
+			shown?.key,
+			c.selectedNodeId,
+			c.selectedLinkId,
+			theme
+		];
 		deck?.setProps({ layers: layers() });
 	});
 	// A new diagram (another layout, the network read again) fits afresh.
@@ -728,6 +894,13 @@
 			>
 		{/if}
 		<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
+		<label class="check" title="Hover or select a junction to trace the way water reaches it"
+			><input
+				type="checkbox"
+				checked={tracePref.value}
+				onchange={(e) => tracePref.set(e.currentTarget.checked)}
+			/> Trace to supply</label
+		>
 		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{#if layingOut !== null}<span class="note" role="status">
 				<!-- Tenths: a status region read out at every percent floods. -->
@@ -741,14 +914,24 @@
 			</span>{/if}
 		<button onclick={onclose} data-testid="water-diagram-close">Close</button>
 	</div>
-	{#if shown && c.runScale}
-		<div class="legend" style:top="{panels.top + 50}px" style:left={toolLeft}>
-			Pressure <span>{quantity(Math.max(0, c.runScale.minPressure), 'm')}</span><i
-				style:background={pressureGradient()}
-			></i><span>{quantity(c.runScale.maxPressure, 'm')}</span>
-			<span class="grey">Red: none · width: flow</span>
-		</div>
-	{/if}
+	<div class="chips" style:top="{panels.top + 50}px" style:left={toolLeft}>
+		{#if shown && c.runScale}
+			<div class="legend">
+				Pressure <span>{quantity(Math.max(0, c.runScale.minPressure), 'm')}</span><i
+					style:background={pressureGradient()}
+				></i><span>{quantity(c.runScale.maxPressure, 'm')}</span>
+				<span class="grey">Red: none · width: flow</span>
+			</div>
+		{/if}
+		{#if trace && traceFrom}
+			<div class="legend" data-testid="water-trace">
+				{traceFrom} ← {trace.supplies.length
+					? trace.supplies.slice(0, 3).join(', ') +
+						(trace.supplies.length > 3 ? ` +${trace.supplies.length - 3}` : '')
+					: 'no supply'}
+			</div>
+		{/if}
+	</div>
 	{#if underlay.opacity > 0}
 		<p
 			class="attribution"
@@ -793,6 +976,19 @@
 	.canvas:focus-visible {
 		outline: 2px solid var(--accent-fill);
 		outline-offset: -2px;
+	}
+	.chips {
+		position: absolute;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		max-width: calc(100% - 24px);
+		pointer-events: none;
+	}
+	.chips .legend {
+		position: static;
+		pointer-events: auto;
 	}
 	.toolbar,
 	.legend {

@@ -132,3 +132,18 @@ export const WATER_NODE_FILL: Record<string, RGBA> = {
 	reservoir: [24, 70, 140, 240],
 	tank: [30, 150, 150, 240]
 };
+
+/** Pressure zone colours: Okabe and Ito's colour-blind-safe set (without
+ * its yellow, too pale on paper) and two more, cycled by zone index. */
+export const ZONE_PALETTE: RGBA[] = [
+	[0, 114, 178, 235],
+	[230, 159, 0, 235],
+	[0, 158, 115, 235],
+	[204, 121, 167, 235],
+	[86, 180, 233, 235],
+	[213, 94, 0, 235],
+	[148, 103, 189, 235],
+	[140, 86, 75, 235]
+];
+
+export const zoneColor = (index: number): RGBA => ZONE_PALETTE[index % ZONE_PALETTE.length]!;
