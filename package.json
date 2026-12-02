@@ -57,7 +57,7 @@
     "version:packages": "changeset version && npm run types && npm install --package-lock-only --ignore-scripts"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "1.0.1",
+    "@changesets/changelog-github": "2.0.0",
     "@changesets/cli": "3.0.3",
     "vite": "^8.3.1"
   },
