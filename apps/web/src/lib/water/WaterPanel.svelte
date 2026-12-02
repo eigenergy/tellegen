@@ -392,7 +392,7 @@
 						<span class="label">
 							{a.label}
 							{#if a.source}
-								<a href={a.source} target="_blank" rel="noopener">Source</a>
+								<a href={a.source} target="_blank" rel="noopener">{a.sourceLabel ?? 'Source'}</a>
 							{:else}
 								<span class="tag">Assumption</span>
 							{/if}
