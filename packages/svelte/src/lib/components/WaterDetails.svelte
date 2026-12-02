@@ -335,8 +335,8 @@
 			<label class="row">
 				Method
 				<select bind:value={c.simulationMethod} data-testid="water-sim-method">
-					<option value="Automatic">GGA, with fallbacks</option>
-					<option value="Gga">GGA only (EPANET's method)</option>
+					<option value="Gga">Global gradient (fastest)</option>
+					<option value="Automatic">Global gradient, with fallbacks</option>
 					<option value="Content">Content model (Clarabel)</option>
 					<option value="Nc">NC (POUNCE)</option>
 				</select>

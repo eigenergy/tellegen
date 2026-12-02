@@ -34,8 +34,8 @@ keeps the instants already simulated.
 
 | Method | What it is |
 |---|---|
-| GGA, with fallbacks (default) | EPANET's global gradient algorithm (Todini and Pilati) with EPANET's status logic for check valves, pumps and control valves, started from the previous instant. Where it does not converge, the instant falls back to the content model and then to NC; the run's notes count the fallbacks. |
-| GGA only | The same, without fallbacks: an instant it cannot solve fails the run. |
+| Global gradient (fastest, default) | The global gradient algorithm (GGA, Todini and Pilati), with the standard status logic for check valves, pumps and control valves, started from the previous instant. An instant it cannot solve fails the run, which then suggests the fallbacks. |
+| Global gradient, with fallbacks | The same, but where it does not converge the instant falls back to the content model and then to NC (slower); the run's notes count the fallbacks. |
 | Content model | The convex content (energy) formulation on Clarabel, polished by Newton's method. It has no active control valves. |
 | NC | The complementarity formulation on POUNCE: every element law, with active PRVs, PSVs and FCVs as complementarity pairs. |
 
