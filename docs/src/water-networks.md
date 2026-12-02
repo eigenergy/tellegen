@@ -40,7 +40,7 @@ With a run, the views show its state at the instant the time dock shows:
 |---|---|
 | Network | Pipes by diameter, equipment by kind |
 | Pressure | Junctions against a service band (20 to 80 m by default): low in red, high in purple |
-| Head | Hydraulic grade |
+| Head | Hydraulic grade, on pipes and junctions |
 | Flow | Pipes by velocity and width by flow, with arrows when zoomed in |
 | Stress | Pipes too fast or losing too much head, standing water, junctions outside the band, tanks near empty or full |
 
