@@ -44,7 +44,9 @@ and to EPANET's results on its example networks.
 
 Junctions with no open path to a reservoir or tank at some instant (an
 island behind closed links or a PRV pointing away from it) cannot be
-supplied: the run's notes name them, as EPANET reports them disconnected.
+supplied. GGA solves the rest of the network, as EPANET does, and the run's
+notes name the ones with demand, as EPANET reports them disconnected; the
+content model and NC refuse such an instant.
 
 ## Pump schedules
 
