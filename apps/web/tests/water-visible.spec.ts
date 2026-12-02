@@ -55,7 +55,8 @@ test('the page opens with a data center placed and its cooling choices compared'
 	await expect(results).toContainText('125 at the site');
 	await expect(await figure(results, 'Water a day')).toHaveText(/^5,400\s*m³$/);
 	const cost = await figure(results, 'Cost a day');
-	await expect(cost).toHaveText(/^\$[\d,]+$/);
+	// A day of 24 hourly solves: give it time on a busy CI runner.
+	await expect(cost).toHaveText(/^\$[\d,]+$/, { timeout: 60_000 });
 	const evaporative = money(await cost.textContent());
 	expect(Math.abs(evaporative - 113716)).toBeLessThan(2);
 
@@ -108,9 +109,14 @@ test('the page opens with a data center placed and its cooling choices compared'
 	await water.getByRole('button', { name: 'Reset' }).click();
 	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
 	await expect(load).toHaveValue('100');
-	expect(
-		Math.abs(money(await (await figure(results, 'Cost a day')).textContent()) - 113716)
-	).toBeLessThan(2);
+	// The day solves again after the reset.
+	await expect
+		.poll(
+			async () =>
+				Math.abs(money(await (await figure(results, 'Cost a day')).textContent()) - 113716),
+			{ timeout: 60_000 }
+		)
+		.toBeLessThan(2);
 });
 
 test('data centers are placed from the action bar, several at once, and removed', async ({
@@ -182,7 +188,8 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 });
 
 test('the slides drive the live grid', async ({ page }) => {
-	test.setTimeout(120_000);
+	// Five days of solves, and every key press waits on a map drawn without a GPU.
+	test.setTimeout(240_000);
 	// Tours on, as for a first visit: the slides still open without one.
 	await page.addInitScript(() => localStorage.removeItem('tellegen.tours'));
 	await page.goto('/water-visible/slides/');

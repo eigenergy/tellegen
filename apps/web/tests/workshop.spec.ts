@@ -1,12 +1,16 @@
 import { expect, test } from './fixtures/page-errors.js';
 import type { Page } from '@playwright/test';
 
+/** The cost waits on a day of 24 hourly solves, which runs slowly when this spec shares
+ * a CI runner with the other UAE specs. */
+const daySolved = { timeout: 60_000 };
+
 /** The walk a workshop guest takes after scanning the code on the last slide. */
 async function workshop(page: Page, phone: boolean) {
 	await page.goto('/water-visible/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const results = water.locator('[data-tour="results"]');
-	await expect(results).toContainText(/\$[\d,]+/);
+	await expect(results).toContainText(/\$[\d,]+/, daySolved);
 
 	// Change the cooling.
 	const choices = water.getByRole('group', { name: 'Cooling' });
@@ -51,7 +55,7 @@ async function workshop(page: Page, phone: boolean) {
 		}
 	}
 	await expect(second).toContainText(phone ? /Dubai|Jebel Ali/ : 'Jebel Ali');
-	await expect(results).toContainText(/\$[\d,]+/);
+	await expect(results).toContainText(/\$[\d,]+/, daySolved);
 
 	// Reset brings back the opening state.
 	await water.getByRole('button', { name: 'Reset' }).click();
@@ -111,6 +115,7 @@ test.describe('on a phone', () => {
 test('with the basemap hosts unreachable, the page draws land from this site and solves', async ({
 	page
 }) => {
+	test.setTimeout(120_000);
 	const elsewhere: string[] = [];
 	const failed: string[] = [];
 	page.on('requestfailed', (request) => failed.push(request.url()));
@@ -128,7 +133,7 @@ test('with the basemap hosts unreachable, the page draws land from this site and
 	await page.goto('/water-visible/');
 	await land;
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
-	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/);
+	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/, daySolved);
 	await expect(page.getByText('Jebel Ali', { exact: true }).first()).toBeAttached();
 
 	// Everything but the basemap (and usage counts) comes from this site.
