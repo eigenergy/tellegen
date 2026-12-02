@@ -103,8 +103,11 @@ fn close(label: &str, got: f64, want: f64, rtol: f64) {
 
 /// Hazen-Williams loss of WaterModels' test pipe (1000 m, 1 m, C = 100) at
 /// flow `q`, m.
+/// A Hazen-Williams loss on these tests' pipe (1 km, C = 100, 1 m), with
+/// EPANET's constant: 4.727 in feet and cfs, 10.66683 in metres and m³/s.
 fn hw_loss(q: f64) -> f64 {
-    10.667 * 1000.0 * q.powf(1.852) / 100f64.powf(1.852)
+    let k = 4.727 * 0.3048f64.powf(4.871) / 0.028_316_846_592f64.powf(1.852);
+    k * 1000.0 * q.powf(1.852) / 100f64.powf(1.852)
 }
 
 /// "Hazen-Williams Head Loss (Pipe | Check Valve)": the same physical

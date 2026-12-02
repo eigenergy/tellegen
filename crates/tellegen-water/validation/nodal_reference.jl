@@ -53,9 +53,11 @@ function solve(path)
     index = Dict(j[1] => i for (i, j) in enumerate(junctions))
     n = length(junctions)
     demand = [j[3] * qf for j in junctions]
-    # Hazen-Williams, SI: Δh = 10.667 L / (C^1.852 D^4.871) q^1.852, D in m.
+    # Hazen-Williams as EPANET states it, 4.727 in feet and cfs, in SI:
+    # Δh = k L / (C^1.852 D^4.871) q^1.852, D in m, k = 10.66683.
+    k = 4.727 * 0.3048^4.871 / 0.028316846592^1.852
     α = 1.852
-    r = [10.667 * p[4] / (p[6]^α * (p[5] / 1000)^4.871) for p in pipes]
+    r = [k * p[4] / (p[6]^α * (p[5] / 1000)^4.871) for p in pipes]
     head(h, id) = haskey(index, id) ? h[index[id]] : reservoirs[id]
     # Start every junction at the highest reservoir head less a metre per pipe.
     h = fill(maximum(values(reservoirs)) - 1.0, n)
