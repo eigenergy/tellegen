@@ -190,7 +190,8 @@ describe('water WebMCP adapter', () => {
 			max_flow_lps: 20,
 			solvers: { content: 2 }
 		});
-		expect(c.simulationMethod).toBe('Automatic');
+		// The panel's default, untouched by a run that names no method.
+		expect(c.simulationMethod).toBe('Gga');
 		c.stepIndex = 0;
 		const rows = await adapter.query(
 			{

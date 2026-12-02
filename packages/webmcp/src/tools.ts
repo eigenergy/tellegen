@@ -1141,7 +1141,7 @@ function createWaterTools(
       name: "simulate_water",
       title: "Simulate water network",
       description:
-        "Run an extended period simulation of a water case over its file's duration (EPANET-style stepping with its simple controls), shown in the app's time dock. By default each instant is solved as the app's panel is set (initially EPANET's global gradient algorithm, GGA, falling back to the content model and then NC); method picks one for this run, and the panel's choice is restored after it. Returns the instants, which methods solved them, control and tank events, the lowest pressure (where and when), the largest flow, and each tank's level range. A run still going after 5 minutes is stopped; the app keeps the instants it reached, which inspect_water_network and query_water_network read. Displays the case if another is shown; does not change the network.",
+        "Run an extended period simulation of a water case over its file's duration (its time steps and simple controls), shown in the app's time dock. By default each instant is solved as the app's panel is set (initially the global gradient method, GGA, alone: the fastest; an instant it cannot solve fails the run, and method auto adds the content model and NC as fallbacks); method picks one for this run, and the panel's choice is restored after it. Returns the instants, which methods solved them, control and tank events, the lowest pressure (where and when), the largest flow, and each tank's level range. A run still going after 5 minutes is stopped; the app keeps the instants it reached, which inspect_water_network and query_water_network read. Displays the case if another is shown; does not change the network.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1149,7 +1149,7 @@ function createWaterTools(
             type: "string",
             enum: ["auto", "gga", "content", "nc"],
             description:
-              "auto: GGA with fallbacks; gga, content (convex, no active control valves), or nc (POUNCE) alone. Omitted: as the app's panel is set.",
+              "gga: the global gradient method alone (fastest); auto: with the content model and NC as fallbacks; content (convex, no active control valves) or nc (POUNCE) alone. Omitted: as the app's panel is set.",
           },
         },
         ["case_id"],
