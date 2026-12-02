@@ -726,6 +726,16 @@
 					: priceColor(0.15 + 0.85 * Math.min(1, vel / limits.maxVelocity), theme);
 			}
 			if (v === 'stress') return STRESS_INK[linkStress(velocityOf(l), headlossOf(l), limits)];
+			if (v === 'head' && s) {
+				// The mean of its ends' heads: the grade reads at every zoom,
+				// before junction dots appear.
+				const a = s.head(l.from);
+				const b = s.head(l.to);
+				const r = headRange;
+				if (a === null || b === null || !r) return FAINT;
+				const t = r.hi > r.lo ? ((a + b) / 2 - r.lo) / (r.hi - r.lo) : 1;
+				return priceColor(0.1 + 0.9 * Math.min(1, Math.max(0, t)), theme);
+			}
 			return FAINT;
 		};
 		const linkWidth = (l: DiagramLink): number => {
@@ -740,7 +750,7 @@
 				const st = linkStress(velocityOf(l), headlossOf(l), limits);
 				return (st === 'fast' || st === 'steep' ? 3.5 : 1.2) + extra;
 			}
-			return 1.2 + extra;
+			return (v === 'head' ? 1.6 : 1.2) + extra;
 		};
 		/** A junction's colour and whether it is flagged (drawn at any zoom). */
 		const nodeStyle = (n: DiagramNode): { fill: RGBA; flag: boolean } => {
