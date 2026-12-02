@@ -151,10 +151,18 @@ pub(crate) fn check_solvable(
     snapshot: &HydraulicSnapshot,
     allow_controls: bool,
 ) -> Result<(), WaterFlowError> {
-    let nodes = &snapshot.nodes;
-    let links = &snapshot.links;
+    check_controls(snapshot, allow_controls)?;
+    check_anchored(snapshot)
+}
 
-    let controls: Vec<String> = links
+/// [`check_solvable`]'s control valve half alone, for a solver (GGA) that
+/// settles unsupplied islands itself.
+pub(crate) fn check_controls(
+    snapshot: &HydraulicSnapshot,
+    allow_controls: bool,
+) -> Result<(), WaterFlowError> {
+    let controls: Vec<String> = snapshot
+        .links
         .iter()
         .filter(|l| matches!(l.law, LinkLaw::Control { .. }))
         .map(|l| l.id.clone())
@@ -162,8 +170,13 @@ pub(crate) fn check_solvable(
     if !allow_controls && !controls.is_empty() {
         return Err(WaterFlowError::ControlValves(controls));
     }
+    Ok(())
+}
 
-    // Every junction must reach a fixed head through open links.
+/// Every junction must reach a fixed head through open links.
+fn check_anchored(snapshot: &HydraulicSnapshot) -> Result<(), WaterFlowError> {
+    let nodes = &snapshot.nodes;
+    let links = &snapshot.links;
     let mut parent: Vec<usize> = (0..nodes.len()).collect();
     for l in links {
         if !matches!(l.law, LinkLaw::Closed) {

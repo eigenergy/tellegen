@@ -129,7 +129,8 @@ fn hazen_williams_pipe_and_check_valve() {
 /// WaterModels reads a pipe stated `Closed` (in `[PIPES]` or `[STATUS]`) as
 /// a shutoff valve whose status the optimiser chooses, so its tests find
 /// the open pipe's solution. EPANET, and PowerIO, read it as closed: the
-/// junction it fed has no supply, which every solver refuses.
+/// junction it fed has no supply. The content model and NC refuse it; GGA,
+/// like EPANET, solves the rest and reports the junction disconnected.
 #[test]
 fn a_closed_pipe_is_closed() {
     for path in [
@@ -150,6 +151,10 @@ fn a_closed_pipe_is_closed() {
             unanchored,
             "{path}"
         );
+        let g = tellegen_water::solve_gga(&snap, tellegen_water::GgaOptions::default(), None)
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+        let two = snap.nodes.iter().position(|n| n.id == "2").unwrap();
+        assert_eq!(g.disconnected, [two], "{path}");
     }
 }
 
