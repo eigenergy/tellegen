@@ -1958,7 +1958,12 @@
 
 {#if waterDiagramCase}
 	{#key waterDiagramCase.id}
-		<WaterCanvas c={waterDiagramCase} {theme} onclose={() => (waterDiagramCase.diagram = false)} />
+		<WaterCanvas
+			c={waterDiagramCase}
+			{theme}
+			{basemap}
+			onclose={() => (waterDiagramCase.diagram = false)}
+		/>
 	{/key}
 {:else if schematicCase}
 	<!-- One canvas per graph: its layouts, camera and geometry belong to that graph, so another
