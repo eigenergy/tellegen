@@ -7,6 +7,7 @@ import {
 	nodeSymbol,
 	waterDiagram
 } from '../src/lib/water-diagram.js';
+import { lngLatToMercator } from '../src/lib/diagram/basemap.js';
 
 const node = (
 	id: string,
@@ -85,6 +86,28 @@ describe('waterDiagram', () => {
 			[150, -50],
 			[100, -100]
 		]);
+	});
+
+	it('draws longitude and latitude in Web Mercator metres about the centre', () => {
+		const geo = network(
+			[node('R', 'reservoir', 146.8, -19.26), node('J', 'junction', 146.81, -19.25)],
+			[link('P', 'pipe', 'R', 'J', [[146.805, -19.255]])]
+		);
+		const d = waterDiagram(geo, 'drawing', undefined, { geographic: true });
+		const [ox, oy] = d.mercatorOrigin!;
+		const [rx, ry] = lngLatToMercator(146.8, -19.26);
+		const r = d.nodes.find((n) => n.id === 'R')!;
+		expect(r.px).toBeCloseTo(rx - ox, 6);
+		expect(r.py).toBeCloseTo(ry - oy, 6);
+		// North is up (y down), and the centre is the origin.
+		const j = d.nodes.find((n) => n.id === 'J')!;
+		expect(j.py).toBeLessThan(r.py);
+		expect(r.px + j.px).toBeCloseTo(0, 6);
+		// About 1.1 km east per 0.01° here, in metres, not degrees.
+		expect(j.px - r.px).toBeGreaterThan(1000);
+		expect(d.links[0]!.path).toHaveLength(3);
+		// A planar drawing keeps its units and has no origin.
+		expect(waterDiagram(geo, 'drawing').mercatorOrigin).toBeUndefined();
 	});
 
 	it('puts a pump symbol halfway, pointing from → to', () => {

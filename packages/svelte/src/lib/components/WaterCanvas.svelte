@@ -35,12 +35,32 @@
 	import { quantity } from '../format.js';
 	import type { RGBA } from '../colors.js';
 	import { NO_FLOW } from '../water.svelte.js';
+	import { BASEMAP_STYLE } from '../diagram/basemap.js';
+	import { basemapCredit, type BasemapSpec } from '../basemap.js';
+	import { BasemapUnderlay } from './schematic/basemap-underlay.svelte.js';
+	import { StoredFlag } from './schematic/view-prefs.svelte.js';
+
+	/** Without a basemap from the map: the keyless CARTO style. */
+	const DEFAULT_BASEMAP: BasemapSpec = {
+		primary: BASEMAP_STYLE,
+		fallback: null,
+		hideLabels: false,
+		primaryProvider: 'carto',
+		fallbackProvider: null
+	};
 
 	let {
 		c,
 		theme = 'light',
+		basemap: basemapSpec = DEFAULT_BASEMAP,
 		onclose
-	}: { c: WaterCase; theme?: 'light' | 'dark'; onclose: () => void } = $props();
+	}: {
+		c: WaterCase;
+		theme?: 'light' | 'dark';
+		/** The main map's basemap, so both backgrounds look the same. */
+		basemap?: BasemapSpec;
+		onclose: () => void;
+	} = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -59,11 +79,14 @@
 	/** Layout progress (0 to 1) while a schematic is laid out. */
 	let layingOut = $state<number | null>(null);
 	let layoutError = $state<string | null>(null);
+	/** The file's coordinates are longitude and latitude (named, or as
+	 * stated): the drawing is then in Web Mercator, over map tiles. */
+	const geographic = $derived(c.coordsKind === 'geographic');
 	$effect(() => {
 		const network = c.network;
 		const which = layout;
 		if (which === 'drawing') {
-			geometry = waterDiagram(network, which);
+			geometry = waterDiagram(network, which, undefined, { geographic });
 			layingOut = null;
 			return;
 		}
@@ -106,6 +129,24 @@
 		layers: typeof import('@deck.gl/layers');
 	} | null = null;
 	let camera = $state<DiagramCamera>({ target: [0, 0, 0], zoom: 0 });
+
+	/** Map tiles under a geographic drawing, as on the main map and in the
+	 * multiconductor diagram: they fade in with the drawing and out with the
+	 * schematic, which is not geography. */
+	const basemapPref = new StoredFlag('tellegen.water.basemap', ['on', 'off'], true);
+	let mapBox = $state<HTMLDivElement>();
+	const basemapWanted = $derived(
+		basemapPref.value && layout === 'drawing' && !!geometry?.mercatorOrigin
+	);
+	const underlay = new BasemapUnderlay(() => ({
+		wanted: basemapWanted,
+		container: mapBox,
+		spec: basemapSpec,
+		theme,
+		origin: geometry?.mercatorOrigin ?? null,
+		camera,
+		size: [width, height]
+	}));
 
 	const toolLeft = $derived(
 		panels.compact
@@ -477,6 +518,12 @@
 		tabindex="0"
 		{onkeydown}
 	>
+		<div
+			class="basemap"
+			bind:this={mapBox}
+			style:opacity={underlay.opacity}
+			aria-hidden="true"
+		></div>
 		<canvas bind:this={canvas}></canvas>
 	</div>
 	<div
@@ -498,6 +545,15 @@
 				Schematic
 			</button>
 		</div>
+		{#if layout === 'drawing' && geographic}
+			<label class="check"
+				><input
+					type="checkbox"
+					checked={basemapPref.value}
+					onchange={(e) => basemapPref.set(e.currentTarget.checked)}
+				/> Basemap</label
+			>
+		{/if}
 		<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
 		<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
 		{#if layingOut !== null}<span class="note" role="status">
@@ -520,6 +576,16 @@
 			<span class="grey">Red: none · width: flow</span>
 		</div>
 	{/if}
+	{#if underlay.opacity > 0}
+		<p
+			class="attribution"
+			style:opacity={underlay.opacity}
+			style:right="{panels.compact ? 12 : panels.dockWidth('right') + 24}px"
+			style:bottom="{panels.compact ? app.sheetInset + 8 : 8}px"
+		>
+			{basemapCredit(underlay.provider)}
+		</p>
+	{/if}
 </div>
 
 <style>
@@ -535,6 +601,21 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+	.basemap {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+	.attribution {
+		position: absolute;
+		margin: 0;
+		padding: 1px 6px;
+		font: 12px var(--font-sans);
+		color: var(--text-secondary);
+		background: color-mix(in srgb, var(--paper) 80%, transparent);
+		border-radius: var(--radius-control);
+		pointer-events: none;
 	}
 	.canvas:focus-visible {
 		outline: 2px solid var(--accent-fill);
