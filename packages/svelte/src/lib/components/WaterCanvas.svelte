@@ -625,7 +625,8 @@
 				const v = velocityOf(l);
 				const hl = headlossOf(l);
 				const st = linkStress(v, hl, limits);
-				if (drawn === 'stress' && st === 'ok') continue;
+				// Standing water is a tint, not a label: most mains run slowly at night.
+				if (drawn === 'stress' && (st === 'ok' || st === 'stagnant')) continue;
 				if (v === null) continue;
 				out.push({
 					id: l.id,
@@ -1527,6 +1528,8 @@
 	}
 	.chips .water-legend {
 		position: static;
+		/* Not a percentage: the column is only as wide as its children. */
+		max-width: min(760px, calc(100vw - 48px));
 		pointer-events: auto;
 	}
 	.toolbar,
