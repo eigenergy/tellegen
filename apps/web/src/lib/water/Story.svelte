@@ -94,6 +94,18 @@
 	});
 	const sites = $derived({ 'abu-dhabi': DEFAULT_CENTER.bus, dubai });
 
+	/** The plants' view widened to every bus, so no part of the grid sits under a caption. */
+	const supplyBounds = $derived.by((): Bounds => {
+		let [w, s, e, n] = VIEW.supply;
+		for (const bus of app.activeLocal?.network?.buses ?? []) {
+			w = Math.min(w, bus.lon);
+			s = Math.min(s, bus.lat);
+			e = Math.max(e, bus.lon);
+			n = Math.max(n, bus.lat);
+		}
+		return [w, s, e, n];
+	});
+
 	let story = $state<HTMLElement>();
 	/** Point the camera at the step's view, in the part of the map its text leaves clear:
 	 * right of a caption or a slide's text on a wide screen, above a caption on a phone. */
@@ -111,8 +123,14 @@
 		const plate = story?.querySelector('.plate')?.getBoundingClientRect();
 		if (plate && wide) box.left = plate.right + pad;
 		else if (plate) box.bottom = plate.top - pad;
-		else if (wide) box.left = whole.left + 0.55 * (whole.right - whole.left);
-		app.requestCamera({ ...fitCamera(VIEW[step.view], box, whole), bearing: 0, pitch: 0 });
+		// Right of the slide's text, where the dimming lightens, so no map label shows
+		// through the text.
+		else if (wide) box.left = whole.left + 0.72 * (whole.right - whole.left);
+		// The credits and the slide controls keep the bottom of the screen.
+		const footer = story?.querySelector('footer')?.getBoundingClientRect();
+		if (footer) box.bottom = Math.min(box.bottom, footer.top - pad);
+		const bounds = step.view === 'supply' ? supplyBounds : VIEW[step.view];
+		app.requestCamera({ ...fitCamera(bounds, box, whole), bearing: 0, pitch: 0 });
 	}
 
 	// Each step sets the model, and the map follows it.
@@ -455,7 +473,7 @@
 	.story.cover {
 		background: linear-gradient(
 			90deg,
-			color-mix(in srgb, var(--bg) 95%, transparent) 0 45%,
+			color-mix(in srgb, var(--bg) 95%, transparent) 0 72%,
 			color-mix(in srgb, var(--bg) 80%, transparent)
 		);
 		pointer-events: auto;
@@ -839,6 +857,23 @@
 		gap: 16px;
 		pointer-events: none;
 	}
+	/* A band behind the credits and controls, so map labels and lines never run
+	   through them. */
+	footer::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		left: calc(-1 * var(--gutter));
+		right: calc(-1 * clamp(12px, 2.5vw, 48px));
+		top: -24px;
+		/* Short of the screen's edge: the map's own attribution sits below. */
+		bottom: -6px;
+		background: linear-gradient(
+			to top,
+			color-mix(in srgb, var(--bg) 94%, transparent) calc(100% - 12px),
+			transparent
+		);
+	}
 	.credits {
 		pointer-events: auto;
 		/* A halo keeps the credits legible over the map's lines. */
@@ -973,6 +1008,11 @@
 			flex-direction: column-reverse;
 			align-items: stretch;
 			gap: 8px;
+		}
+		/* Clear of the map's attribution button in the corner. */
+		footer::before {
+			left: -12px;
+			right: 28px;
 		}
 		nav {
 			justify-content: flex-end;
