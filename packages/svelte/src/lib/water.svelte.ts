@@ -377,7 +377,8 @@ export class WaterCase {
 		bound: true
 	});
 	/** How the panel's simulations solve each instant. */
-	simulationMethod = $state<InstantMethod>('Automatic');
+	/** The global gradient method alone by default: the fastest. */
+	simulationMethod = $state<InstantMethod>('Gga');
 	/** The step the map and the readouts show. */
 	stepIndex = $state(0);
 	/** While running, the dock follows the newest step until it is moved. */

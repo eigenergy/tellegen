@@ -123,6 +123,21 @@ describe('water runs', () => {
 		expect(engine.boundSignal?.aborted).toBe(true);
 	});
 
+	it('defaults to the gradient method and points a failed run to the fallbacks', async () => {
+		engine.simulate.mockRejectedValue(new Error('GGA: no convergence at 3600 s'));
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		expect(c.simulationMethod).toBe('Gga');
+		await water.simulate(c);
+		expect(engine.simulate.mock.calls[0]![2]).toEqual({ method: 'Gga' });
+		expect(c.simulation?.status).toBe('failed');
+		expect(c.simulation?.notes[1]).toMatch(/with fallbacks/);
+		// With the fallbacks already on, there is nothing to suggest.
+		c.simulationMethod = 'Automatic';
+		await water.simulate(c);
+		expect(c.simulation?.notes).toHaveLength(1);
+	});
+
 	it('keeps every instant a stopped simulation reported', async () => {
 		engine.simulate.mockImplementation(
 			(
