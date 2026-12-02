@@ -14,6 +14,8 @@ export const COOLING: readonly { id: Cooling; label: string }[] = [
  * cooled with public water. */
 export const DEFAULT_CENTER = { bus: 96, itMw: 100, cooling: 'evaporative' } as const;
 
+/** No source gives the two power ratios for the UAE: they are assumptions, and the
+ * panel lists them as such. 1.8 L/kWh is the 2016 US average (LBNL), not a UAE figure. */
 export const DEFAULT_ASSUMPTIONS: Readonly<Assumptions> = {
 	pueEvaporative: 1.25,
 	pueDry: 1.4,

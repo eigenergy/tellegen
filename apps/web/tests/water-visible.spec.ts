@@ -1,6 +1,8 @@
 import { expect, test } from './fixtures/page-errors.js';
 import type { Locator, Page } from '@playwright/test';
 
+const SYNTHETIC = "Synthetic network built from public data. Not the operators' model.";
+
 /** Wait for the camera to settle on the selected bus, then place a data center with
  * the shortcut and a click a little off the bus, which snaps to it. */
 async function placeNearSelectedBus(page: Page) {
@@ -98,6 +100,13 @@ test('the page opens with a data center placed and its cooling choices compared'
 	await expect(plant).toHaveAttribute('aria-current', 'true');
 	await expect(network).toBeHidden();
 	await water.getByText('Assumptions', { exact: true }).click();
+	// The two power ratios have no source; the water figure is named for what it is.
+	for (const ratio of ['evaporative', 'air'])
+		await expect(
+			water.locator('.assumption', { hasText: `Site power per MW of computing, ${ratio}` })
+		).toContainText('Assumption');
+	await expect(water.getByRole('link', { name: '2016 US average (LBNL)' })).toBeVisible();
+	await expect(water.getByText(SYNTHETIC)).toHaveCount(1);
 	await expect(water.getByRole('spinbutton', { name: 'Own desalination electricity' })).toHaveValue(
 		'3.5'
 	);
@@ -206,6 +215,8 @@ test('the slides drive the live grid', async ({ page }) => {
 	// The case loads behind the title; the map slides need it.
 	await expect(page.getByRole('button', { name: 'UAE Local' })).toBeVisible();
 	await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible();
+	await expect(page.getByText(SYNTHETIC)).toBeVisible();
+	await expect(page.getByText(SYNTHETIC)).toHaveCount(1);
 	// The first-visit tour belongs to the page, never to the slides.
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 

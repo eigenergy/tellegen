@@ -12,6 +12,8 @@ export interface AssumptionRow {
 	unit?: string;
 	step?: number;
 	source: string | null;
+	/** What the source's figure is, shown as the link's text in place of "Source". */
+	sourceLabel?: string;
 }
 
 const LBNL = 'https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38';
@@ -48,7 +50,8 @@ export const ASSUMPTIONS: readonly AssumptionRow[] = [
 		key: 'litresPerKwh',
 		unit: 'L',
 		step: 0.1,
-		source: LBNL
+		source: LBNL,
+		sourceLabel: '2016 US average (LBNL)'
 	},
 	{
 		label: 'Own desalination electricity',
