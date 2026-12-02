@@ -47,7 +47,7 @@ use powerio_water::hydraulics::{
 use powerio_water::model::ValveKind;
 use serde::{Deserialize, Serialize};
 
-use crate::content::{check_solvable, WaterFlowError};
+use crate::content::{check_controls, WaterFlowError};
 use crate::residuals::{check_solution, HydraulicResiduals};
 
 /// The largest head loss gradient a law keeps, m per m³/s (EPANET's `CBIG`,
@@ -974,7 +974,8 @@ fn open_valve(m: f64, q: f64) -> (f64, f64) {
 /// statuses).
 ///
 /// # Errors
-/// [`WaterFlowError::Unanchored`] for junctions no source reaches;
+/// Junctions no source reaches are settled and reported in
+/// [`GgaSolution::disconnected`], not refused.
 /// [`WaterFlowError::Solver`] when the iterations do not converge (the
 /// caller falls back to the content model or NC) or the factorization
 /// fails.
@@ -983,7 +984,9 @@ pub fn solve_gga(
     options: GgaOptions,
     start: Option<&GgaStart>,
 ) -> Result<GgaSolution, WaterFlowError> {
-    check_solvable(snapshot, true)?;
+    // Islands behind closed links are settled, not refused: EPANET solves
+    // such a network and reports the junctions with demand there.
+    check_controls(snapshot, true)?;
     let net = Network::new(snapshot)?;
     let nodes = net.nodes;
     let n_nodes = nodes.len();
@@ -1153,7 +1156,11 @@ pub fn solve_gga(
         iterations,
         status_changes,
         residuals,
-        disconnected: (0..n_nodes).filter(|i| floating[*i]).collect(),
+        // EPANET's "disconnected": floating junctions with demand. One
+        // without demand loses nothing; its head is still not defined.
+        disconnected: (0..n_nodes)
+            .filter(|&i| floating[i] && nodes[i].demand != 0.0)
+            .collect(),
         start: GgaStart {
             flows: q,
             statuses: status,

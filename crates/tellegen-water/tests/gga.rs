@@ -152,6 +152,41 @@ fn a_junction_behind_a_prv_is_reported_disconnected() {
     );
 }
 
+/// Junctions that only closed links reach are an island GGA settles, as
+/// EPANET solves such a network: the rest balances as if the island were
+/// absent, and only island junctions with demand are reported disconnected.
+/// The content model, which needs every head determined, still refuses.
+#[test]
+fn an_island_behind_closed_links_is_settled_not_refused() {
+    let base = "[JUNCTIONS]\n J1 10 5\n J2 12 2\n{island_j}\n[RESERVOIRS]\n R 100\n\n\
+                [PIPES]\n P1 R J1 1000 300 100 0 Open\n P2 J1 J2 800 200 100 0 Open\n{island_p}\n\
+                [OPTIONS]\n Units LPS\n Headloss H-W\n\n[END]\n";
+    let main = base.replace("{island_j}", "").replace("{island_p}", "");
+    let with_island = base
+        .replace("{island_j}", " I1 5 0\n I2 6 0\n I3 7 1\n")
+        .replace(
+            "{island_p}",
+            " C1 J1 I1 500 150 100 0 Closed\n P3 I1 I2 300 150 100 0 Open\n\
+             C2 J2 I3 500 150 100 0 Closed\n",
+        );
+    let alone = solve_gga(&snapshot(&main, 0), GgaOptions::default(), None).unwrap();
+    let snap = snapshot(&with_island, 0);
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    let at = |id: &str| snap.nodes.iter().position(|n| n.id == id).unwrap();
+    // Only I3 has demand; I1 and I2 lose nothing.
+    assert_eq!(g.disconnected, [at("I3")]);
+    let main_snap = snapshot(&main, 0);
+    for id in ["J1", "J2"] {
+        let i = main_snap.nodes.iter().position(|n| n.id == id).unwrap();
+        assert!((g.heads[at(id)] - alone.heads[i]).abs() < 1e-9, "{id}");
+    }
+    assert!(g.residuals.max_head_residual < 1e-6, "{:?}", g.residuals);
+    assert!(matches!(
+        solve_water_flow(&snap, WaterFlowOptions::default()),
+        Err(tellegen_water::WaterFlowError::Unanchored(_))
+    ));
+}
+
 /// The warm start carries statuses with the flows: re-solving a converged
 /// state with an active PRV takes a step or two, not a restart.
 #[test]
