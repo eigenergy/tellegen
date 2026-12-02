@@ -92,10 +92,13 @@
 		font-weight: 600;
 		text-align: left;
 		color: var(--text-secondary);
-		white-space: nowrap;
+		vertical-align: bottom;
 	}
+	/* The unit on a line of its own, so three headings fit a narrow panel. */
 	.unit {
+		display: block;
 		font-weight: 400;
+		white-space: nowrap;
 	}
 	tbody tr {
 		border-top: 1px solid var(--line);

@@ -24,6 +24,7 @@
 	import { dayTotals, loadDay, type HourTotals } from './day.js';
 	import { loadModule, loadPlants, sitePlants, type SitedPlant } from './plants.js';
 	import { Scenario } from './scenario.svelte.js';
+	import { fitCamera, type Bounds } from './camera.js';
 	import type { DataCenter } from './datacenter.js';
 	import { markerAtlas, type MarkerName } from './markers.js';
 	import { UAE_TOUR } from '../tours.js';
@@ -163,7 +164,26 @@
 	function select(plant: SitedPlant) {
 		if (!caseId) return;
 		if (plant.bus !== null) void ctrl.selectLocalBus(caseId, plant.bus);
-		app.requestCamera({ center: [plant.lon, plant.lat], zoom: 8.5, bearing: 0, pitch: 0 });
+		app.requestCamera({ ...plantCamera(plant), bearing: 0, pitch: 0 });
+	}
+	/** The plant centred in the map that the action bar and, on a wide screen, the Water
+	 * panel leave clear, at zoom 8.5. */
+	function plantCamera(plant: SitedPlant) {
+		const zoom = 8.5;
+		const map = document.querySelector('.maplibregl-map')?.getBoundingClientRect();
+		if (!map) return { center: [plant.lon, plant.lat] as [number, number], zoom };
+		const box = { left: map.left, top: map.top, right: map.right, bottom: map.bottom };
+		const bar = document.querySelector('[role="toolbar"][aria-label="Map actions"]');
+		const barBox = bar?.getBoundingClientRect();
+		if (barBox && barBox.height) box.bottom = Math.min(box.bottom, barBox.top);
+		const panel = document
+			.querySelector('[data-tour="results"]')
+			?.closest('[role="complementary"], aside')
+			?.getBoundingClientRect();
+		const wide = map.right - map.left > 700;
+		if (wide && panel && panel.left > (map.left + map.right) / 2) box.right = panel.left;
+		const bounds: Bounds = [plant.lon, plant.lat, plant.lon, plant.lat];
+		return fitCamera(bounds, box, map, zoom);
 	}
 
 	// Placing a data center: one click or tap on or near a bus.
