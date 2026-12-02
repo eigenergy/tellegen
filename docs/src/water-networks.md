@@ -17,6 +17,38 @@ Use the time slider to inspect an instant. Arrow keys move between solved
 instants, including control events between regular steps. Node colour shows
 pressure and line width shows flow. **Stop** keeps the completed instants.
 
+## Explore the diagram
+
+The **Diagram** view draws the network as the file does (over map tiles
+when its coordinates are geographic) or as a generated schematic.
+Reservoirs, tanks, pumps and valves use the usual P&ID symbols: a valve's
+bow tie is filled when it is shut, and a regulating valve (PRV, PSV, FCV,
+PBV) carries a pilot and its type. Zoomed out, the most important
+equipment stays visible (sources, then pumps and regulating valves, then
+other valves and closed pipes) and junctions appear as you zoom in.
+
+Without a run the diagram colours **pressure zones**: the junctions joined
+by open pipes, separated by pumps, regulating valves and closed links,
+each labelled with what supplies it and its hydraulic grade. **Trace to
+supply** follows the junction or pipe under the pointer (or the selected
+junction) back to the reservoir, tank, pump or regulating valve that
+feeds it: along the flows at the shown instant of a run, else along the
+shortest paths in its zone.
+
+With a run, the views show its state at the instant the time dock shows:
+
+| View | What it shows |
+|---|---|
+| Network | Pipes by diameter, equipment by kind |
+| Pressure | Junctions against a service band (20 to 80 m by default): low in red, high in purple |
+| Head | Hydraulic grade |
+| Flow | Pipes by velocity and width by flow, with arrows when zoomed in |
+| Stress | Pipes too fast or losing too much head, standing water, junctions outside the band, tanks near empty or full |
+
+The limits are editable in the legend. **Worst over the run** shows each
+element's extreme over every instant instead of the shown one. The worst
+values are labelled, as many as fit.
+
 The default **Global gradient** method uses the previous instant as a
 starting point. Check the run notes for unbalanced steps and junctions
 without a path to a source. A disconnected junction has no pressure reading.
