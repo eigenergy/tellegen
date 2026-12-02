@@ -201,15 +201,20 @@
 		return fitBounds(bounds, { width, height }, pad, maxZoomFor(bounds));
 	};
 
+	/** Each requested camera is a new one to deck.gl: it ignores an
+	 * `initialViewState` deep-equal to the last, so a Fit after wheel zooming
+	 * that lands on the previous fit would leave the view where it was while
+	 * the symbols and the basemap followed the fit. */
+	let cameraSeq = 0;
 	function setCamera(next: DiagramCamera) {
 		camera = next;
-		deck?.setProps({
-			initialViewState: {
-				...next,
-				minZoom: MIN_ZOOM,
-				maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
-			}
-		});
+		const view: OrthographicViewState & { seq: number } = {
+			...next,
+			seq: ++cameraSeq,
+			minZoom: MIN_ZOOM,
+			maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
+		};
+		deck?.setProps({ initialViewState: view });
 	}
 
 	/** Drawing units per screen pixel, and whether junctions are far enough
@@ -616,7 +621,8 @@
 				const v = velocityOf(l);
 				const hl = headlossOf(l);
 				const st = linkStress(v, hl, limits);
-				if (drawn === 'stress' && st === 'ok') continue;
+				// Standing water is a tint, not a label: most mains run slowly at night.
+				if (drawn === 'stress' && (st === 'ok' || st === 'stagnant')) continue;
 				if (v === null) continue;
 				out.push({
 					id: l.id,
@@ -1498,6 +1504,8 @@
 	}
 	.chips .water-legend {
 		position: static;
+		/* Not a percentage: the column is only as wide as its children. */
+		max-width: min(760px, calc(100vw - 48px));
 		pointer-events: auto;
 	}
 	.toolbar,
