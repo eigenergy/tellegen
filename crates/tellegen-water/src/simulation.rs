@@ -835,10 +835,14 @@ impl<'a> Stepper<'a> {
                 }
             }
             for target in targets {
-                // Rounded to the nearest second, as EPANET does; a step that
-                // rounds to zero is no step.
-                let dt = ((target - h) * area / q).round();
-                if dt.is_finite() && dt >= 1.0 {
+                // Rounded to the nearest second, as EPANET does, but at
+                // least one: EPANET drops a step that rounds to zero, and a
+                // tank that a rounded step left just short of a control
+                // level (outside its tolerance) would then pass it
+                // unnoticed until the next scheduled instant.
+                let raw = (target - h) * area / q;
+                let dt = raw.round().max(1.0);
+                if raw.is_finite() && raw > 0.0 {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let dt = dt as u64;
                     next = next.min(t + dt);
