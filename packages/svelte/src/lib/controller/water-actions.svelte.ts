@@ -346,6 +346,8 @@ export class WaterActions {
 	simulate = async (c: WaterCase) => {
 		const url = this.deps.wasmUrl;
 		if (!url || c.running) return;
+		// The method as the run starts: the panel may change it meanwhile.
+		const method = c.simulationMethod;
 		const abort = new AbortController();
 		// A schedule's lower bound can still be solving after its run shows
 		// as done; the new run replaces it, so stop it rather than orphan it.
@@ -405,7 +407,7 @@ export class WaterActions {
 			const sim = await simulateWater(
 				url,
 				c.text,
-				{ method: c.simulationMethod },
+				{ method },
 				{ onProgress, signal: abort.signal }
 			);
 			if (pending) clearTimeout(pending);
@@ -431,7 +433,18 @@ export class WaterActions {
 			update(
 				abort.signal.aborted
 					? { status: 'stopped', detail: null }
-					: { status: 'failed', detail: null, notes: [errorText(e)] }
+					: {
+							status: 'failed',
+							detail: null,
+							notes: [
+								errorText(e),
+								// The gradient method alone stops at an instant it cannot
+								// solve; the slower fallbacks may still solve it.
+								...(method === 'Gga'
+									? ['Try “Global gradient, with fallbacks”: the content model and NC take over where the gradient method does not converge.']
+									: [])
+							]
+						}
 			);
 		} finally {
 			if (live()) this.#runs.delete(c.id);
