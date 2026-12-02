@@ -36,7 +36,7 @@
 		"@tellegen/analytics": "^0.1.0",
 		"@tellegen/svelte": "^0.11.0",
 		"@tellegen/webmcp": "^0.4.2",
-		"maplibre-gl": "^6.19.0",
+		"maplibre-gl": "^6.20.0",
 		"uqr": "^0.1.3"
 	},
 	"devDependencies": {
