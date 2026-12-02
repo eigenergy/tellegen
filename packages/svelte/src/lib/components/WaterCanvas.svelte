@@ -534,19 +534,21 @@
 		const b = s.head(l.to);
 		return a === null || b === null ? null : headlossPerKm(l.length, a, b);
 	}
-	/** The shown instant's junction head range, for the Head view's ramp. */
+	/** The Head view's ramp: the shown instant's junction heads from the 2nd
+	 * to the 98th percentile, so one high source does not wash the rest out;
+	 * heads beyond take the ends of the ramp. */
 	const headRange = $derived.by(() => {
 		const s = shown;
-		if (!s) return null;
-		let lo = Infinity;
-		let hi = -Infinity;
+		if (!s || drawn !== 'head') return null;
+		const heads: number[] = [];
 		for (const n of junctions) {
 			const h = s.head(n.id);
-			if (h === null) continue;
-			if (h < lo) lo = h;
-			if (h > hi) hi = h;
+			if (h !== null && Number.isFinite(h)) heads.push(h);
 		}
-		return lo <= hi ? { lo, hi } : null;
+		if (!heads.length) return null;
+		heads.sort((a, b) => a - b);
+		const at = (p: number) => heads[Math.round(p * (heads.length - 1))]!;
+		return { lo: at(0.02), hi: at(0.98) };
 	});
 	/** Largest pipe diameter, for the Network view's widths. */
 	const maxDiameter = $derived(
@@ -763,7 +765,7 @@
 				const r = headRange;
 				if (h === null || !r) return { fill: FAINT, flag: false };
 				const t = r.hi > r.lo ? (h - r.lo) / (r.hi - r.lo) : 1;
-				return { fill: priceColor(0.1 + 0.9 * t, theme), flag: false };
+				return { fill: priceColor(0.1 + 0.9 * Math.min(1, Math.max(0, t)), theme), flag: false };
 			}
 			if (v === 'flow') return { fill: FAINT, flag: false };
 			const p = pressureOf(n.id, n.elevation);
@@ -1364,9 +1366,9 @@
 				<span class="count low">{flagged.low + flagged.negative} low</span>
 				<span class="count high">{flagged.high} high</span>
 			{:else if drawn === 'head'}
-				Head <span>{headRange ? quantity(headRange.lo, 'm') : '–'}</span><i
+				Head <span>≤{headRange ? quantity(headRange.lo, 'm') : '–'}</span><i
 					style:background={priceGradient}
-				></i><span>{headRange ? quantity(headRange.hi, 'm') : '–'}</span>
+				></i><span>≥{headRange ? quantity(headRange.hi, 'm') : '–'}</span>
 			{:else if drawn === 'flow'}
 				Velocity <i style:background={priceGradient}></i>
 				<label
