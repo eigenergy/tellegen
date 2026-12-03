@@ -44,8 +44,11 @@ pub enum SolveEvent {
         /// Seconds since the solve started.
         elapsed_s: f64,
     },
-    /// The point the solve has reached, as a stopped solve would report it
-    /// (see [`SolveControl::with_checkpoints`]). Not a solution.
+    /// The point the solve has reached (see
+    /// [`SolveControl::with_checkpoints`]). Not a solution. Its response is
+    /// compact: voltages, dispatch and the residual summary, without flows,
+    /// injections, line states or prices; a stopped solve's final report
+    /// carries those.
     Checkpoint { point: Box<crate::StoppedSolve> },
 }
 
