@@ -840,6 +840,13 @@ impl<'a> Network<'a> {
     /// The flows the new heads give; then the lagged flows of active PRVs
     /// and PSVs from the balance at the node they pin. Returns them with
     /// EPANET's relative flow change `Σ|Δq| / Σ|q|`.
+    ///
+    /// A branch with a floating end keeps its flow: the floating heads were
+    /// held, not solved, so their differences say nothing, and a branch near
+    /// zero flow (conductance up to `1 / G_MIN`) would turn a held
+    /// difference of metres into a flow of 1e6 m³/s that the next solve,
+    /// once a status change reconnects the island, could not recover from.
+    #[allow(clippy::too_many_arguments)] // the iterate, in pieces
     fn new_flows(
         &self,
         q: &[f64],
@@ -847,10 +854,14 @@ impl<'a> Network<'a> {
         p: &[f64],
         h: &[f64],
         status: &[St],
+        floating: &[bool],
         relax: f64,
     ) -> (Vec<f64>, f64) {
         let mut new_q = q.to_vec();
         for (k, b) in self.branches.iter().enumerate() {
+            if floating[b.from] || b.to.is_some_and(|t| floating[t]) {
+                continue;
+            }
             new_q[k] = q[k] + relax * (p[k] * (h[b.from] - self.far_head(b, h)) - y[k]);
             // A constant-power pump's law also holds at a negative flow, the
             // root it must not reach: a step past zero halves its flow
@@ -1039,7 +1050,14 @@ pub fn solve_gga(
         net.find_floating(&p, &pinned, &mut floating, &mut stack);
         let f = net.assemble(&q, &p, &y, &h, &pinned, &floating, &mut values);
         net.solve(&values, &f, &mut symbolic_llt, &mut h)?;
-        let (new_q, rel) = net.new_flows(&q, &y, &p, &h, &status, relax);
+        let (new_q, rel) = net.new_flows(&q, &y, &p, &h, &status, &floating, relax);
+        // A diverged iterate never recovers: report it now rather than
+        // iterate on NaN until the limit (the caller falls back).
+        if !rel.is_finite() || h.iter().any(|v| !v.is_finite()) {
+            return Err(WaterFlowError::Solver(format!(
+                "the global gradient algorithm diverged at iteration {iterations}"
+            )));
+        }
         relax = if options.damp_limit > 0.0 && rel <= options.damp_limit {
             0.6
         } else {
@@ -1186,6 +1204,12 @@ fn residual_norms(
     let mut head: f64 = 0.0;
     let mut balance = vec![0.0; nodes.len()];
     for (k, b) in branches.iter().enumerate() {
+        // Inside a floating island heads and flows are held, not solved, and
+        // `settle_islands` gives the island its state afterwards: no law to
+        // judge there (as no balance is, below).
+        if floating[b.from] || b.to.is_some_and(|t| floating[t]) {
+            continue;
+        }
         let qk = if status[k] == St::Closed { 0.0 } else { q[k] };
         let ht = b.to.map_or_else(
             || match b.law {
@@ -1327,15 +1351,26 @@ fn check_statuses(
         let s = status[k];
         // A closed link into a junction cut off from every fixed head: the
         // junction's head is held, not solved, so the usual tests cannot
-        // see the demand behind it pulling flow through. Open it (a PRV
-        // goes active), and let the next solve decide.
+        // see the demand behind it pulling flow through. Open it, and let
+        // the next solve decide. A PRV goes active only with the head
+        // upstream to hold its setting, else open (EPANET's `prvstatus`
+        // from closed, with the island's head below the setting): pinned at
+        // a setting the upstream head cannot reach, the island takes a
+        // transient of flow it then has to unwind, and a PRV that closes on
+        // the unwinding reopens into the island again, a cycle of a few
+        // iterations that never settles.
         if s == St::Closed && floating[to] && !floating[b.from] {
             let next = match b.law {
                 Law::Loss { cv: true, .. } | Law::Pump { .. } => Some(St::Open),
                 Law::Valve {
                     kind: ValveKind::Prv,
+                    setting,
                     ..
-                } => Some(St::Active),
+                } => Some(if h1 >= nodes[to].elevation + setting + HTOL {
+                    St::Active
+                } else {
+                    St::Open
+                }),
                 Law::Valve {
                     kind: ValveKind::Psv,
                     ..
@@ -1493,5 +1528,119 @@ fn fcv_status(s: St, dh: f64, q: f64, setting: f64) -> St {
         St::Active if dh < -HTOL || q < -QTOL => St::Open,
         St::Open if q >= setting && dh > -HTOL => St::Active,
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use powerio_water::hydraulics::ResistanceOptions;
+    use powerio_water::inp::read_inp;
+
+    /// A reservoir feeding junction A; a PRV from A into a zone Z, Z2
+    /// (setting 40 m at Z's 10 m: head 50 m), with `demand` L/s at Z2.
+    fn zone(demand: f64) -> HydraulicSnapshot {
+        let text = format!(
+            "[JUNCTIONS]\n A 10 1\n Z 10 0\n Z2 10 {demand}\n\n[RESERVOIRS]\n R 100\n\n\
+             [PIPES]\n P1 R A 1000 300 100 0 Open\n PZ Z Z2 2 250 100 0 Open\n\n\
+             [VALVES]\n V1 A Z 250 PRV 40 0\n\n\
+             [OPTIONS]\n Units LPS\n Headloss H-W\n\n[END]\n"
+        );
+        let net = read_inp(&text).unwrap().network;
+        HydraulicSnapshot::build(&net, 0, ResistanceOptions::default()).unwrap()
+    }
+
+    fn node(snap: &HydraulicSnapshot, id: &str) -> usize {
+        snap.nodes.iter().position(|n| n.id == id).unwrap()
+    }
+
+    fn link(snap: &HydraulicSnapshot, id: &str) -> usize {
+        snap.links.iter().position(|l| l.id == id).unwrap()
+    }
+
+    /// An island's heads are held, not solved: a branch inside it keeps its
+    /// flow, where a Newton step on a held head difference would give a
+    /// near-zero-flow pipe (conductance up to 1/G_MIN) a flow of 1e6 m³/s.
+    #[test]
+    fn a_branch_in_a_floating_island_keeps_its_flow() {
+        let snap = zone(1.0);
+        let net = Network::new(&snap).unwrap();
+        let (q, status, mut h) = net.start(None);
+        let (mut p, mut y) = (vec![0.0; net.branches.len()], vec![0.0; net.branches.len()]);
+        net.coefficients(&q, &status, &mut p, &mut y);
+        let (z, z2, pz) = (node(&snap, "Z"), node(&snap, "Z2"), link(&snap, "PZ"));
+        h[z] = 80.0;
+        h[z2] = 60.0;
+        let mut floating = vec![false; snap.nodes.len()];
+        floating[z] = true;
+        floating[z2] = true;
+        let (new_q, rel) = net.new_flows(&q, &y, &p, &h, &status, &floating, 1.0);
+        assert_eq!(new_q[pz].to_bits(), q[pz].to_bits());
+        assert!(rel.is_finite());
+        // Nor does the held state count against the laws.
+        let (head_res, _) = residual_norms(
+            &net.branches,
+            &net.tables,
+            &status,
+            &new_q,
+            &h,
+            &snap.nodes,
+            &net.row,
+            &floating,
+        );
+        let floating_none = vec![false; snap.nodes.len()];
+        let (head_res_solved, _) = residual_norms(
+            &net.branches,
+            &net.tables,
+            &status,
+            &new_q,
+            &h,
+            &snap.nodes,
+            &net.row,
+            &floating_none,
+        );
+        assert!(head_res_solved > 1.0, "{head_res_solved}");
+        assert!(
+            head_res < head_res_solved,
+            "{head_res} vs {head_res_solved}"
+        );
+    }
+
+    /// A closed PRV into an island reopens, active only with the head
+    /// upstream to hold its setting (50 m), else open.
+    #[test]
+    fn a_closed_prv_reopens_into_an_island_active_only_if_it_can_hold() {
+        for (h_up, expected) in [(120.0, St::Active), (45.0, St::Open)] {
+            let snap = zone(1.0);
+            let net = Network::new(&snap).unwrap();
+            let (a, z, z2, v1) = (
+                node(&snap, "A"),
+                node(&snap, "Z"),
+                node(&snap, "Z2"),
+                link(&snap, "V1"),
+            );
+            let mut status = vec![St::Open; net.branches.len()];
+            status[v1] = St::Closed;
+            let q = vec![0.0; net.branches.len()];
+            let mut h: Vec<f64> = snap
+                .nodes
+                .iter()
+                .map(|n| n.fixed_head.unwrap_or(n.elevation))
+                .collect();
+            h[a] = h_up;
+            let mut floating = vec![false; snap.nodes.len()];
+            floating[z] = true;
+            floating[z2] = true;
+            check_statuses(
+                &net.branches,
+                &mut status,
+                &q,
+                &h,
+                &snap.nodes,
+                &floating,
+                Checks::ControlValves,
+            );
+            assert_eq!(status[v1], expected, "upstream {h_up} m");
+        }
     }
 }
