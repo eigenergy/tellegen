@@ -18,7 +18,35 @@ moves onto the map. A network without coordinates, or one in an unnamed
 projection, is placed by clicking the map. A GeoJSON or CSV file opened
 with the network places its nodes by ID and routes its pipes.
 
-The **Diagram** view draws the same network schematically.
+The **Diagram** view draws the network as the file does (over map tiles
+when its coordinates are geographic) or as a generated schematic.
+Reservoirs, tanks, pumps and valves use the usual P&ID symbols: a valve's
+bow tie is filled when it is shut, and a regulating valve (PRV, PSV, FCV,
+PBV) carries a pilot and its type. Zoomed out, the most important
+equipment stays visible (sources, then pumps and regulating valves, then
+other valves and closed pipes) and junctions appear as you zoom in.
+
+Without a run the diagram colours **pressure zones**: the junctions joined
+by open pipes, separated by pumps, regulating valves and closed links,
+each labelled with what supplies it and its hydraulic grade. **Trace to
+supply** follows the junction or pipe under the pointer (or the selected
+junction) back to the reservoir, tank, pump or regulating valve that
+feeds it: along the flows at the shown instant of a run, else along the
+shortest paths in its zone.
+
+With a run, the views show its state at the instant the time dock shows:
+
+| View | What it shows |
+|---|---|
+| Network | Pipes by diameter, equipment by kind |
+| Pressure | Junctions against a service band (20 to 80 m by default): low in red, high in purple |
+| Head | Hydraulic grade, on pipes and junctions |
+| Flow | Pipes by velocity and width by flow, with arrows when zoomed in |
+| Stress | Pipes too fast or losing too much head, standing water, junctions outside the band, tanks near empty or full |
+
+The limits are editable in the legend. **Worst over the run** shows each
+element's extreme over every instant instead of the shown one. The worst
+values are labelled, as many as fit.
 
 ## Simulating
 
