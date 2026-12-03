@@ -309,7 +309,9 @@ The global disabled-compute gate still returns 403 when compute is off.
 - `GET /api/cases/{id}/sensitivity/lmp/d/{bus}` — the ∂LMP/∂demand column at a bus.
 - `GET /api/cases/{id}/sensitivity/lmp/fmax/{branch}` — the ∂LMP/∂rating column at a branch.
 - `GET /api/cases/{id}/solve` — a DC OPF solve streamed over server-sent events:
-  `status`, `solution`, optional `sensitivity`, and `done`.
+  `status`, `solution`, optional `sensitivity`, and `done`. A server built
+  with the `acopf` feature also runs AC OPF on this stream (see
+  [AC OPF on the stream](#http-api-acopf-stream)).
 
 The sensitivity and solve endpoints accept `?d=bus:mw,bus:mw`, each value a MW
 delta from the base case. They take no other request fields: linear
@@ -317,12 +319,42 @@ constraints and the rest of the solve request go through the engine's
 `solveModule`, the `tellegen` CLI, or the crate (see
 [Formulations](formulations.md#linear-constraints)).
 
+<a id="http-api-acopf-stream"></a>
+
+### AC OPF on the stream
+
+`?formulation=acopf` (a server built with `--features acopf`; otherwise 503)
+solves the unedited case's AC OPF: it takes no `d` and no `sens`.
+`?solver.time_limit_s=SECONDS` sets the solve's time limit, a positive number
+capped at `TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS` (default 30), which is also
+the limit when the request names none. DC OPF refuses the parameter.
+
+The stream sends `status` (with `formulation` and the `time_limit_s` in
+force), then a `progress` event for each solver event: the engine's
+`SolveEvent` as JSON, `{"event": "phase", "label": ...}` when a phase begins
+and `{"event": "iteration", "iteration": ..., "primal_infeasibility": ...,
+"elapsed_s": ...}` at most ten times a second. Progress is best effort: an
+event that finds a slow client's buffer full is dropped. The stream ends with
+one of:
+
+- `solution` and `done` `{"ok": true}`, as for DC OPF;
+- `stopped` and `done` `{"ok": false}` when the solve reached its time limit:
+  `reason`, `iterations`, `max_violation` (the point's largest residual, per
+  unit), `message`, and `point`, the last iterate in the shape of a solution.
+  The point is not a solution and should not be drawn as one;
+- `fail` with `error`.
+
+Hanging up stops the solve at its next iteration. A solve that has not stopped
+ten seconds past its limit is abandoned.
+
 <a id="http-api-limits"></a>
 
 ### Limits
 
 Solve work is bounded by `TELLEGEN_SOLVER_CONCURRENCY` (default 2) and
-`TELLEGEN_SOLVER_TIMEOUT_SECS` (default 30). Compute routes are rate limited
+`TELLEGEN_SOLVER_TIMEOUT_SECS` (default 30); for an AC OPF stream the timeout
+bounds the wait for a solver and `TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS`
+(default 30) the solve itself. Compute routes are rate limited
 per client: 5 solve and 25 sensitivity requests per 10 seconds by default,
 tuned with `TELLEGEN_RATE_LIMIT_WINDOW_SECS`,
 `TELLEGEN_SOLVE_RATE_LIMIT_EVENTS`, and
