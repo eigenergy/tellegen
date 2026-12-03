@@ -227,6 +227,16 @@ describe('resultStats', () => {
 		expect(resultStats({ formulation: 'dcopf', objective: 0, objectiveKind: 'feasibility', binding: 0, maxLoading: 0.75 }))
 			.toEqual([{ label: 'Max loading', value: '75.0%', tone: 'ok' }]);
 	});
+	it('reports a least-losses AC OPF as losses in MW, never as a cost', () => {
+		expect(
+			resultStats({ formulation: 'acopf', objective: 94.41, objectiveKind: 'losses', binding: 1 }).map(
+				(s) => [s.label, s.value]
+			)
+		).toEqual([
+			['Losses', '94.4 MW'],
+			['Lines at limit', '1']
+		]);
+	});
 	it('keeps a zero-cost economic result distinct from feasibility', () => {
 		expect(resultStats({ formulation: 'dcopf', objective: 0, objectiveKind: 'cost', binding: 0 })[0])
 			.toMatchObject({ label: 'Operational cost', value: '$0.00/h' });
