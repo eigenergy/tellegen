@@ -3452,6 +3452,8 @@ export type {
   RegulatedSolution,
 } from "./dc-grid.js";
 export { solveJointAcDcModule } from "./acopf.js";
+// Experimental water networks: a separate WASI worker (see water.ts).
+export * from "./water.js";
 export async function solveRegulated(
   moduleJson: string,
 ): Promise<import("./dc-grid.js").RegulatedSolution> {

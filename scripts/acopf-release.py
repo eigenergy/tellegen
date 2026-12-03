@@ -71,6 +71,9 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--asset', type=Path, help='write provenance beside this built WASI asset')
+    parser.add_argument('--development-only', action='store_true',
+                        help='mark the asset development only even in a deploy build '
+                             '(an asset whose distribution is not approved)')
     parser.add_argument('--write-python-notice', action='store_true',
                         help='refresh the wheel source notice after a POUNCE update')
     parser.add_argument('--check-python-wheel', type=Path,
@@ -104,7 +107,7 @@ def main():
             raise SystemExit('TELLEGEN_SOURCE_REVISION must be a full Git commit SHA')
         # The deploy image build has no .git and names the commit it copied;
         # that is the asset the website distributes.
-        release = bool(revision) and not (ROOT / '.git').exists()
+        release = bool(revision) and not (ROOT / '.git').exists() and not args.development_only
         dirty = None
         if (ROOT / '.git').exists():
             revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
