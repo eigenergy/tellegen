@@ -89,7 +89,9 @@ pub struct SolverSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_limit_s: Option<f64>,
     /// Stop after this many interior point iterations in total, across the
-    /// base solve and every recovery attempt (default 2000).
+    /// base solve and every recovery attempt (default 2000; at most
+    /// 2147483647). Each solve alone runs at most 1000, so recovery attempts
+    /// still follow a base solve that runs out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_iterations: Option<u32>,
     /// The convergence tolerance on the scaled problem (POUNCE's `tol`,
@@ -120,8 +122,16 @@ impl SolverSettings {
         positive("tolerance", self.tolerance)?;
         positive("constraint_tolerance", self.constraint_tolerance)?;
         positive("acceptable_tolerance", self.acceptable_tolerance)?;
-        if self.max_iterations == Some(0) {
-            return Err("solver.max_iterations must be at least 1".into());
+        match self.max_iterations {
+            Some(0) => return Err("solver.max_iterations must be at least 1".into()),
+            // POUNCE's integer options are 32-bit.
+            Some(n) if n > i32::MAX as u32 => {
+                return Err(format!(
+                    "solver.max_iterations must be at most {}",
+                    i32::MAX
+                ))
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -185,7 +195,10 @@ impl SolveControl {
 
     /// Stop `limit` after now (the earlier of this and any deadline set).
     pub fn with_time_limit(self, limit: Duration) -> Self {
-        let deadline = Instant::now() + limit;
+        // A limit past what the clock can represent is no limit.
+        let Some(deadline) = Instant::now().checked_add(limit) else {
+            return self;
+        };
         match self.deadline {
             Some(earlier) if earlier <= deadline => self,
             _ => self.with_deadline(deadline),
