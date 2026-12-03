@@ -11,11 +11,17 @@ crate and run in the browser in a WASI worker.
 
 ## Opening a network
 
-Open or drop an `.inp` file. A network with longitude and latitude draws on
-the map where it is. Projected coordinates (UTM, MGA, a national grid) need
-their coordinate system: name its EPSG code in the panel, and the network
-moves onto the map. A network without coordinates, or one in an unnamed
-projection, is placed by clicking the map. A GeoJSON or CSV file opened
+Open or drop an `.inp` file, or pick **Townsville** in the case menu: an
+approximate model of the city's network traced from public GIS (24,255
+nodes), which `/?example=townsville` also opens. A network with longitude
+and latitude draws on the map where it is. Projected coordinates (UTM, MGA,
+a national grid) need their coordinate system. A file can name it in a
+comment on the first line of `[COORDINATES]`, as
+[water-network-tracing](https://github.com/frederikgeth/water-network-tracing)
+writes (`;EPSG:7855 GDA2020 / MGA zone 55`), and the network lands on the
+map; otherwise name its EPSG code in the panel, which also overrides the
+file's. A network without coordinates, or one in an unnamed projection, is
+placed by clicking the map. A GeoJSON or CSV file opened
 with the network places its nodes by ID and routes its pipes.
 
 The **Diagram** view draws the network as the file does (over map tiles
@@ -120,7 +126,10 @@ POUNCE, which is EPL-2.0. Its distribution is not yet approved, so the web
 app's builds leave it out unless `TELLEGEN_WATER_ASSET=1`; the dev server
 serves it once `npm run wasm:water` has built it. A host passes its URL as
 `waterWasmUrl` (the web app reads `PUBLIC_TELLEGEN_WATER_WASM_URL`); without
-one, Tellegen offers no water features.
+one, Tellegen offers no water features. `waterExamples` lists networks the
+host serves for the case menu (`id`, `label`, `region`, `url`, `fileName`;
+the file may be gzipped); the web app serves Townsville from
+`/examples/water/`.
 
 ## Agents
 

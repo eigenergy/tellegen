@@ -142,8 +142,8 @@ pub struct WaterCase {
     #[cfg_attr(feature = "schema", schemars(extend("enum" = ["none", "feet", "meters", "degrees"])))]
     pub map_units: &'static str,
     /// The coordinate system the coordinates were converted from (named by
-    /// the caller, or a geographic layer's): node and vertex coordinates
-    /// are then longitude and latitude.
+    /// the caller, by the file, or a geographic layer's): node and vertex
+    /// coordinates are then longitude and latitude.
     pub crs: Option<WaterCrs>,
     /// What the geographic layers matched, when any were given.
     pub geo: Option<GeoReport>,
@@ -155,6 +155,10 @@ pub struct WaterCase {
 pub struct WaterCrs {
     pub code: String,
     pub name: String,
+    /// Who named it: the caller, a `[COORDINATES]` comment in the file, or
+    /// a geographic layer.
+    #[cfg_attr(feature = "schema", schemars(extend("enum" = ["caller", "file", "layer"])))]
+    pub source: &'static str,
 }
 
 /// Read an EPANET `.inp` file: elements, layout, tanks, controls, and the
@@ -180,6 +184,20 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         })
     };
     let named = crs.map(lookup).transpose()?;
+    // The system a `[COORDINATES]` comment names; one this reader cannot
+    // convert is reported and the coordinates stay as they are.
+    let declared = net.coordinate_system.as_deref().and_then(|code| {
+        let c = Crs::from_code(code);
+        if c.is_none() {
+            diagnostics.push(WaterDiagnostic {
+                code: "TELLEGEN-WATER-CRS".to_owned(),
+                message: format!(
+                    "the file names its coordinate system `{code}`, which this reader does not convert"
+                ),
+            });
+        }
+        c
+    });
     let layer = if layers.is_empty() {
         None
     } else {
@@ -201,18 +219,26 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         }
         _ => None,
     });
-    // The file's own coordinates: in the named system, else in a projected
-    // layer's (files from one source share their system).
-    let file_crs = named
-        .clone()
-        .or_else(|| match layer.as_ref().map(|l| &l.space) {
+    // The file's own coordinates: in the caller's system, else in the one
+    // the file names, else in a projected layer's (files from one source
+    // share their system).
+    let source = if named.is_some() {
+        "caller"
+    } else if declared.is_some() {
+        "file"
+    } else {
+        "layer"
+    };
+    let file_crs = named.clone().or_else(|| declared.clone()).or_else(|| {
+        match layer.as_ref().map(|l| &l.space) {
             Some(Space::Projected(Some(_))) => layer_crs.clone().inspect(|c| {
                 if let Some(r) = report.as_mut() {
                     r.crs_adopted = Some(c.code.clone());
                 }
             }),
             _ => None,
-        });
+        }
+    });
     // A layer converts by its own system; an unnamed projected one by the
     // file's, when known; longitude and latitude stay as they are.
     let layer_conv: Option<Option<Crs>> = layer.as_ref().map(|l| match &l.space {
@@ -449,6 +475,7 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         crs: out_crs.map(|c| WaterCrs {
             code: c.code,
             name: c.name,
+            source,
         }),
         geo: None,
     };
