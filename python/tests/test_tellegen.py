@@ -9,8 +9,11 @@ pytest from a directory where the repo tree cannot shadow it.
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import sys
+import time
 from importlib.metadata import requires
 from pathlib import Path
 
@@ -220,13 +223,115 @@ def test_public_solve_accepts_a_json_request(case: tellegen.Case):
 def test_public_solve_converts_native_panics(case: tellegen.Case, monkeypatch):
     from tellegen import _tellegen
 
-    def panic(module, request):
+    def panic(module, request, callback=None):
         raise _tellegen._PanicException("test panic")
 
-    monkeypatch.setattr(_tellegen, "solve_module", panic)
+    monkeypatch.setattr(_tellegen, "solve_module_controlled", panic)
     with pytest.raises(tellegen.TellegenError) as error:
         tellegen.solve(case.module_json, "{}")
     assert error.value.code == tellegen.PANIC_CODE
+
+
+# -- progress and stopping -----------------------------------------------------
+
+
+def test_an_ac_opf_reports_progress_to_its_callback(case: tellegen.Case):
+    case.formulation = "acopf"
+    events = []
+    solution = case.solve(callback=events.append)
+    assert solution["objective"] > 0
+    assert events[0] == {"event": "phase", "label": "base solve"}
+    iterations = [e["iteration"] for e in events if e["event"] == "iteration"]
+    assert iterations and iterations == sorted(iterations)
+    assert {"primal_infeasibility", "barrier", "elapsed_s"} <= set(events[-1])
+
+
+@pytest.mark.parametrize("how", ["false", "stop_iteration"])
+def test_a_callback_stops_a_solve_and_keeps_its_last_point(case: tellegen.Case, how):
+    case.formulation = "acopf"
+
+    def callback(event):
+        if event["event"] == "iteration" and event["iteration"] >= 2:
+            if how == "false":
+                return False
+            raise StopIteration
+        return None
+
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        case.solve(callback=callback)
+    stopped = caught.value
+    assert isinstance(stopped, tellegen.TellegenSolveError)
+    assert stopped.reason == "requested"
+    assert stopped.code == "SOLVE.CANCELLED"
+    assert stopped.result["iterations"] >= 2
+    assert len(stopped.result["response"]["vm"]) == 3
+    assert "lmp" not in stopped.result["response"]
+
+
+def test_a_callbacks_own_error_is_raised_again(case: tellegen.Case):
+    case.formulation = "acopf"
+
+    def callback(event):
+        raise RuntimeError("from the callback")
+
+    with pytest.raises(RuntimeError, match="from the callback"):
+        case.solve(callback=callback)
+
+
+def test_limits_raise_with_their_reason(case: tellegen.Case):
+    request = json.dumps({"formulation": "acopf", "solver": {"max_iterations": 3}})
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        tellegen.solve(case.module_json, request)
+    assert caught.value.reason == "iteration_limit"
+    assert caught.value.code == "SOLVE.NOT_CONVERGED"
+    # POUNCE tests an iterate for convergence one step after reporting it, so
+    # a limit of 3 stops at the fourth reported iteration.
+    assert caught.value.result["iterations"] == 4
+
+    def slow(event):
+        if event["event"] == "iteration":
+            time.sleep(0.3)
+
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        case.formulation = "acopf"
+        case.solve(callback=slow, time_limit=0.2)
+    assert caught.value.reason == "time_limit"
+
+
+def test_ctrl_c_raises_a_keyboard_interrupt_with_the_last_point(case: tellegen.Case):
+    case.formulation = "acopf"
+
+    def interrupt(event):
+        if event["event"] == "iteration" and event["iteration"] >= 2:
+            os.kill(os.getpid(), signal.SIGINT)
+
+    with pytest.raises(tellegen.SolveInterrupted) as caught:
+        case.solve(callback=interrupt)
+    assert isinstance(caught.value, KeyboardInterrupt)
+    assert caught.value.result["reason"] == "requested"
+
+
+def test_an_ac_opf_starts_where_asked_and_softens_limits(case: tellegen.Case):
+    case.formulation = "acopf"
+    base = case.solve()
+    for start in ["flat", "power_flow", "dc_opf"]:
+        assert case.solve(opf_start=start)["objective"] == pytest.approx(base["objective"])
+    previous = {"from": "solution", "vm": base["vm"], "va": base["va"], "dispatch": base["dispatch"]}
+    assert case.solve(opf_start=previous)["objective"] == pytest.approx(base["objective"])
+    soft = case.solve(soft_limits=True)
+    assert soft["limit_violations"] == []
+    assert soft["objective"] == pytest.approx(base["objective"], rel=1e-5)
+
+
+def test_a_callback_stops_only_on_false(case: tellegen.Case):
+    case.formulation = "acopf"
+    assert case.solve(callback=lambda event: 0)["objective"] > 0
+    assert case.solve(soft_limits={})["limit_violations"] == []
+
+
+def test_solver_settings_reach_only_acopf(case: tellegen.Case):
+    with pytest.raises(tellegen.TellegenInputError, match="apply only to acopf"):
+        tellegen.solve(case.module_json, json.dumps({"solver": {"max_iterations": 5}}))
 
 
 def test_an_unavailable_formulation_is_refused_before_solving(case: tellegen.Case):

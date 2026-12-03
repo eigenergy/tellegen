@@ -1135,6 +1135,9 @@ impl Study {
             start: PowerFlowStart::Flat,
             constraints: self.constraints.clone(),
             limits: None,
+            solver: None,
+            opf_start: None,
+            soft_limits: None,
             sensitivities: sensitivities.to_vec(),
         };
         apply_calculation_options(&mut req, &self.calculation_options)?;
