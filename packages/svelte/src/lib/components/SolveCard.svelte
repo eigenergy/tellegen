@@ -431,7 +431,9 @@
 		font: inherit;
 		color: var(--text-primary);
 		text-align: left;
-		padding: var(--space-3xs) 0;
+		/* A comfortable tap target on a phone. */
+		min-height: 2.25rem;
+		padding: var(--space-2xs, 4px) 0;
 		cursor: pointer;
 	}
 
@@ -447,7 +449,9 @@
 		font-weight: 600;
 		color: var(--text-link, var(--accent));
 		cursor: pointer;
-		padding: 0;
+		min-height: 2.25rem;
+		min-width: 3rem;
+		padding: 0 var(--space-2xs, 4px);
 	}
 
 	.more {
