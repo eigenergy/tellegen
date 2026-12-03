@@ -3346,7 +3346,7 @@
       "description": "One progress report from a running solve.",
       "oneOf": [
         {
-          "description": "A phase begins: the base solve, or a recovery attempt after it.",
+          "description": "A phase begins: the base solve, or a recovery attempt after it; in a\nswitching search, also each topology.",
           "properties": {
             "event": {
               "const": "phase",
@@ -3377,7 +3377,7 @@
               "type": "number"
             },
             "elapsed_s": {
-              "description": "Seconds since the solve started.",
+              "description": "Seconds since the solve (or switching search) started.",
               "format": "double",
               "type": "number"
             },
@@ -3386,7 +3386,7 @@
               "type": "string"
             },
             "iteration": {
-              "description": "Iterations so far in this solve, every phase included.",
+              "description": "Iterations so far in this solve, every phase included. In a\nswitching search, within the current topology's solve.",
               "format": "uint",
               "minimum": 0,
               "type": "integer"

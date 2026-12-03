@@ -64,3 +64,56 @@ def test_relaxation_preserves_fixed_topology_and_rejects_islanding():
     islands = powerio.serialize(module.to_ac_ots_instance(islanding="allowed")).text
     with pytest.raises(tellegen.TellegenError, match="forbidden islanding"):
         tellegen.solve_lacots_gap(islands)
+
+
+def test_progress_callback_sees_each_topology():
+    ir = tellegen.load(CASE).module_json
+    events = []
+    report = tellegen.solve_ots(ir, model="acots", callback=events.append)
+    assert report["exhausted"] and "stopped" not in report
+    phases = [e["label"] for e in events if e["event"] == "phase"]
+    topologies = [p for p in phases if p.startswith("topology ") and ":" not in p]
+    assert len(topologies) == report["visited"] - report["policy_rejected"]
+    assert "topology 1: base solve" in phases
+    assert any(e["event"] == "iteration" for e in events)
+
+
+def test_callback_stop_returns_the_incumbent():
+    ir = tellegen.load(CASE).module_json
+
+    def stop_after_first(event):
+        label = event.get("label", "")
+        return not (label.startswith("topology ") and label != "topology 1" and ":" not in label)
+
+    report = tellegen.solve_ots(ir, model="acots", callback=stop_after_first, restore=False)
+    assert report["stopped"] == "requested"
+    assert not report["exhausted"]
+    assert report["solved"] == 1 and report["best"]["closed"] == [True] * 3
+
+
+def test_time_limit_stops_the_search_and_restoration():
+    import time
+
+    ir = tellegen.load(CASE).module_json
+
+    def slow(event):
+        if event["event"] == "phase" and event["label"] == "topology 1":
+            time.sleep(0.3)
+
+    report = tellegen.solve_ots(ir, model="lacots", callback=slow, time_limit=0.2)
+    assert report["stopped"] == "time_limit"
+    assert report["visited"] == 1 and report["best"] is not None
+    # The restoration shares the deadline the search ran out of.
+    assert report["restoration"] == {"status": "stopped", "reason": "time_limit"}
+
+
+def test_iteration_limit_fails_each_ac_dispatch():
+    ir = tellegen.load(CASE).module_json
+    report = tellegen.solve_ots(ir, model="acots", solver={"max_iterations": 1})
+    assert report["exhausted"] and "stopped" not in report
+    assert report["best"] is None
+    assert report["failed"] == report["visited"] - report["policy_rejected"]
+    with pytest.raises(tellegen.TellegenError):
+        tellegen.solve_ots(ir, solver={"max_iterations": 0})
+    with pytest.raises(tellegen.TellegenError):
+        tellegen.solve_ots(ir, solver={"unknown": 1})

@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// One progress report from a running solve.
@@ -22,14 +22,16 @@ use std::time::{Duration, Instant};
 #[serde(tag = "event", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolveEvent {
-    /// A phase begins: the base solve, or a recovery attempt after it.
+    /// A phase begins: the base solve, or a recovery attempt after it; in a
+    /// switching search, also each topology.
     Phase {
         /// What the phase is, in words.
         label: String,
     },
     /// One interior point iteration.
     Iteration {
-        /// Iterations so far in this solve, every phase included.
+        /// Iterations so far in this solve, every phase included. In a
+        /// switching search, within the current topology's solve.
         iteration: usize,
         /// The objective at the iterate, in the solver's scaling.
         objective: f64,
@@ -41,7 +43,7 @@ pub enum SolveEvent {
         barrier: f64,
         /// POUNCE is in its feasibility restoration phase.
         restoration: bool,
-        /// Seconds since the solve started.
+        /// Seconds since the solve (or switching search) started.
         elapsed_s: f64,
     },
     /// The point the solve has reached (see
@@ -85,7 +87,8 @@ impl StopReason {
     }
 }
 
-/// A caller's limits and tolerances for a nonlinear solve (AC OPF). Every
+/// A caller's limits and tolerances for a nonlinear solve (AC OPF,
+/// multiconductor OPF, and the AC dispatches of a switching search). Every
 /// field is optional; an omitted one keeps the engine's default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -303,6 +306,118 @@ impl SolveControl {
     /// The shared stop flag, for code that only polls a flag.
     pub(crate) fn stop_flag(&self) -> Option<Arc<AtomicBool>> {
         self.stop.clone()
+    }
+
+    /// This control spread over several solves run one after another (the
+    /// topologies of a switching search, the attempts of a restoration):
+    /// each gets a [`SharedControl::child`] with the same flag and deadline,
+    /// whose events reach this observer.
+    #[cfg_attr(not(feature = "ots"), allow(dead_code))]
+    pub(crate) fn into_shared(self) -> SharedControl {
+        SharedControl {
+            stop: self.stop,
+            deadline: self.deadline,
+            observer: self.observer.map(|o| Arc::new(Mutex::new(o))),
+            observer_stopped: Arc::new(AtomicBool::new(false)),
+            min_interval: self.min_interval,
+            started: Instant::now(),
+        }
+    }
+}
+
+/// A [`SolveControl`] shared by solves run one after another; see
+/// [`SolveControl::into_shared`].
+#[cfg_attr(not(feature = "ots"), allow(dead_code))]
+pub(crate) struct SharedControl {
+    stop: Option<Arc<AtomicBool>>,
+    deadline: Option<Instant>,
+    observer: Option<Arc<Mutex<Observer>>>,
+    /// The observer asked to stop, in this sequence or one of its solves.
+    observer_stopped: Arc<AtomicBool>,
+    min_interval: Option<Duration>,
+    started: Instant,
+}
+
+#[cfg_attr(not(feature = "ots"), allow(dead_code))]
+impl SharedControl {
+    /// Why the sequence should stop now, if it should: the flag or the
+    /// observer, then the deadline.
+    pub(crate) fn should_stop(&self) -> Option<StopReason> {
+        if self.observer_stopped.load(Ordering::Relaxed)
+            || self
+                .stop
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Some(StopReason::Requested);
+        }
+        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+            return Some(StopReason::TimeLimit);
+        }
+        None
+    }
+
+    /// Deliver `event` to the observer; whether it asked to stop.
+    pub(crate) fn emit(&self, event: &SolveEvent) -> Flow {
+        let Some(observer) = &self.observer else {
+            return Flow::Continue;
+        };
+        // An observer that panicked on another solve's event poisons the
+        // lock; the observer itself is still there.
+        let flow = (observer.lock().unwrap_or_else(|e| e.into_inner()))(event);
+        if flow == Flow::Stop {
+            self.observer_stopped.store(true, Ordering::Relaxed);
+        }
+        flow
+    }
+
+    /// The control of one solve in the sequence. Its phase labels are
+    /// prefixed with `prefix`, and its `elapsed_s` counts from the start of
+    /// the sequence; its iteration numbers count within that solve.
+    pub(crate) fn child(&self, prefix: &str) -> SolveControl {
+        let mut control = SolveControl {
+            stop: self.stop.clone(),
+            deadline: self.deadline,
+            min_interval: self.min_interval,
+            ..SolveControl::default()
+        };
+        if let Some(observer) = &self.observer {
+            let observer = Arc::clone(observer);
+            let stopped = Arc::clone(&self.observer_stopped);
+            let prefix = prefix.to_owned();
+            let offset = self.started.elapsed().as_secs_f64();
+            control.observer = Some(Box::new(move |event: &SolveEvent| {
+                let event = match event {
+                    SolveEvent::Phase { label } => SolveEvent::Phase {
+                        label: format!("{prefix}: {label}"),
+                    },
+                    SolveEvent::Iteration {
+                        iteration,
+                        objective,
+                        primal_infeasibility,
+                        dual_infeasibility,
+                        barrier,
+                        restoration,
+                        elapsed_s,
+                    } => SolveEvent::Iteration {
+                        iteration: *iteration,
+                        objective: *objective,
+                        primal_infeasibility: *primal_infeasibility,
+                        dual_infeasibility: *dual_infeasibility,
+                        barrier: *barrier,
+                        restoration: *restoration,
+                        elapsed_s: offset + elapsed_s,
+                    },
+                    other => other.clone(),
+                };
+                let flow = (observer.lock().unwrap_or_else(|e| e.into_inner()))(&event);
+                if flow == Flow::Stop {
+                    stopped.store(true, Ordering::Relaxed);
+                }
+                flow
+            }));
+        }
+        control
     }
 }
 
