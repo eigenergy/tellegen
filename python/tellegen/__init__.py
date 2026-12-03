@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Union
 
 from . import _tellegen
 from ._guard import guard, guard_class
@@ -27,12 +27,42 @@ TellegenInputError = _tellegen.TellegenInputError
 TellegenSolveError = _tellegen.TellegenSolveError
 PANIC_CODE = _tellegen.PANIC_CODE
 
+
+class SolveStopped(TellegenSolveError):
+    """A solve stopped before it converged: by its `time_limit`, its
+    iteration limit, or its callback.
+
+    `.reason` is `"time_limit"`, `"iteration_limit"` or `"requested"`;
+    `.result` is the last point it reached (`iterations`, `max_violation`,
+    and the `response` with its voltages, flows and dispatch, without
+    prices), which is not a solution. `.code` is the engine's code.
+    """
+
+    def __init__(self, message: str, reason: str, result: Dict[str, Any]) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.result = result
+        self.code = "SOLVE.CANCELLED" if reason == "requested" else "SOLVE.NOT_CONVERGED"
+
+
+class SolveInterrupted(KeyboardInterrupt):
+    """Ctrl-C stopped a solve. A `KeyboardInterrupt`, so a loop over cases
+    stops as it would anywhere else; `.result` is the last point the solve
+    reached, as on `SolveStopped`, or `None` when it had none to report.
+    """
+
+    def __init__(self, result: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__("solve interrupted")
+        self.result = result
+
 __version__ = _tellegen.__version__
 
 __all__ = [
     "DC_FORMULAS",
     "PANIC_CODE",
     "Case",
+    "SolveInterrupted",
+    "SolveStopped",
     "TellegenError",
     "TellegenInputError",
     "TellegenSolveError",
@@ -123,10 +153,62 @@ def versions() -> Dict[str, str]:
     }
 
 
+#: A progress callback: receives each progress event as a dict (`{"event":
+#: "phase", "label": ...}` or `{"event": "iteration", "iteration": ...,
+#: "objective": ..., "primal_infeasibility": ..., "dual_infeasibility": ...,
+#: "barrier": ..., "restoration": ..., "elapsed_s": ...}`). Returning `False`
+#: or raising `StopIteration` stops the solve.
+ProgressCallback = Callable[[Dict[str, Any]], Optional[bool]]
+
+
+def _with_time_limit(request_json: str, time_limit: Optional[float]) -> str:
+    if time_limit is None:
+        return request_json
+    request = json.loads(request_json) if request_json.strip() else {}
+    solver = dict(request.get("solver") or {})
+    solver["time_limit_s"] = float(time_limit)
+    request["solver"] = solver
+    return json.dumps(request)
+
+
 @guard
-def solve(module_json: str, request_json: str) -> Dict[str, Any]:
-    """Solve a PowerIO IR module with a JSON request and return the response dict."""
-    return json.loads(_tellegen.solve_module(module_json, request_json))
+def solve(
+    module_json: str,
+    request_json: str,
+    *,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Solve a PowerIO IR module with a JSON request and return the response dict.
+
+    An AC OPF reports each iteration to `callback` (see `ProgressCallback`)
+    and stops after `time_limit` seconds (the
+    request's `solver.time_limit_s`). A solve stopped by its limits or its
+    callback raises `SolveStopped`; Ctrl-C raises `SolveInterrupted`. Both
+    carry the last point on `.result`.
+    """
+    outcome_json, interrupted = _tellegen.solve_module_controlled(
+        module_json, _with_time_limit(request_json, time_limit), callback
+    )
+    outcome = json.loads(outcome_json)
+    kind = outcome.pop("outcome")
+    if kind == "solved":
+        if interrupted:
+            raise SolveInterrupted(None)
+        return outcome
+    if interrupted:
+        raise SolveInterrupted(outcome)
+    reason = outcome["reason"]
+    words = {
+        "time_limit": "stopped at its time limit",
+        "iteration_limit": "stopped at its iteration limit",
+    }.get(reason, "stopped on request")
+    raise SolveStopped(
+        f"AC OPF solve {words} after {outcome['iterations']} total iterations "
+        f"(largest residual {outcome['max_violation']:.3e} per unit)",
+        reason,
+        outcome,
+    )
 
 
 @guard
@@ -271,11 +353,21 @@ class Case:
     # -- solving -------------------------------------------------------------
 
     def _request(
-        self, sensitivities: Optional[Sequence[Mapping[str, Any]]], start: Optional[str]
+        self,
+        sensitivities: Optional[Sequence[Mapping[str, Any]]],
+        start: Optional[str],
+        opf_start: Optional[Union[str, Mapping[str, Any]]] = None,
+        soft_limits: Optional[Union[bool, Mapping[str, Any]]] = None,
     ) -> str:
         request: Dict[str, Any] = {"formulation": self._formulation}
         if start is not None:
             request["start"] = start
+        if opf_start is not None:
+            request["opf_start"] = (
+                {"from": opf_start} if isinstance(opf_start, str) else dict(opf_start)
+            )
+        if soft_limits:
+            request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
         if self._branch_susceptance_formula is not None:
             request["branch_susceptance_formula"] = self._branch_susceptance_formula
         edits: Dict[str, Any] = {}
@@ -294,6 +386,10 @@ class Case:
         *,
         sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
         start: Optional[str] = None,
+        callback: Optional[ProgressCallback] = None,
+        time_limit: Optional[float] = None,
+        opf_start: Optional[Union[str, Mapping[str, Any]]] = None,
+        soft_limits: Optional[Union[bool, Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Solve at the current edit set and return the response.
 
@@ -304,8 +400,24 @@ class Case:
         The response carries only the blocks the formulation defines, so read
         `capabilities()` rather than assuming `lmp` is present: AC power flow has
         no prices, and DC power flow has neither prices nor dispatch.
+
+        `callback` and `time_limit` apply to an AC OPF, as in `solve`, and so
+        do two more:
+
+        * `opf_start` is where it starts: `"case"` (the default), `"flat"`,
+          `"power_flow"`, `"dc_opf"`, or a previous solution as
+          `{"from": "solution", "vm": ..., "va": ..., "dispatch": ...}` taken
+          from a response.
+        * `soft_limits=True` (or `{"penalty": ..., "thermal": ...,
+          "voltage": ..., "angle": ...}`) lets it violate limits at a cost;
+          the response then lists each one in `limit_violations`.
         """
-        solution = solve(self._module_json, self._request(sensitivities, start))
+        solution = solve(
+            self._module_json,
+            self._request(sensitivities, start, opf_start, soft_limits),
+            callback=callback,
+            time_limit=time_limit,
+        )
         if sensitivities is None:
             self._solution = solution
         return solution

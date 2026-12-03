@@ -8,13 +8,13 @@ use pounce_rs::pounce_restoration::{
     resto_inner_solver::{make_default_restoration_factory_provider, InnerBackendFactoryFactory},
 };
 use pounce_rs::{
-    BoundsInfo, Index, IpoptApplication, IpoptCq, IpoptData, IterStats, Linearity, MetaData,
-    NlpInfo, Number, ScalingRequest, Solution, SparsityRequest, StartingPoint, TNLP,
+    AlgorithmMode, BoundsInfo, Index, IpoptApplication, IpoptCq, IpoptData, IterStats, Linearity,
+    MetaData, NlpInfo, Number, ScalingRequest, Solution, SparsityRequest, StartingPoint, TNLP,
 };
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::time::Instant;
+
+use crate::control::{Flow, SolveControl, SolveEvent, StopReason};
+use pounce_rs::pounce_nlp::live_iterate::with_current_user_iterate;
 
 /// Install the same multi-pass restoration factory used by POUNCE's released
 /// WASI frontend. A bare IpoptApplication has no restoration sub-IPM.
@@ -34,30 +34,50 @@ pub(crate) fn configure_restoration(application: &mut IpoptApplication) {
     application.set_restoration_factory_provider(provider);
 }
 
-/// Transparent POUNCE model decorator that polls Tellegen's cancellation flag
-/// from each intermediate callback made by the currently wired solve.
+/// Transparent POUNCE model decorator that applies Tellegen's
+/// [`SolveControl`] (stop flag, deadline, observer) and the total iteration
+/// budget from each intermediate callback made by the currently wired solve.
 #[cfg(test)]
 pub(crate) type IntermediateTestHook = Box<dyn FnMut(&IterStats)>;
 
 pub(crate) struct CancellableNlTnlp {
     pub(crate) inner: NlTnlp,
-    cancel: Option<Arc<AtomicBool>>,
+    control: SolveControl,
     /// Iterations left across every solve this model is handed to: the base
     /// solve, POUNCE's own re-solves and each recovery attempt. `None` is no
     /// limit beyond the solver's per-solve `max_iter`.
     iterations_left: Option<usize>,
     budget_exhausted: bool,
+    /// Why a solve on this model was stopped, once one was.
+    stop_reason: Option<StopReason>,
+    started: Instant,
+    /// Iterations across every solve on this model.
+    total_iterations: usize,
+    /// Solves started on this model (the base solve is the first).
+    solves: usize,
+    last_event: Option<Instant>,
+    /// Ask POUNCE for the live iterate at each callback and keep the last
+    /// one, so a stopped solve can report where it was.
+    track_point: bool,
+    last_x: Option<Vec<f64>>,
     #[cfg(test)]
     pub(crate) on_intermediate: Option<IntermediateTestHook>,
 }
 
 impl CancellableNlTnlp {
-    pub(crate) fn new(inner: NlTnlp, cancel: Option<Arc<AtomicBool>>) -> Self {
+    pub(crate) fn new(inner: NlTnlp, control: impl Into<SolveControl>) -> Self {
         Self {
             inner,
-            cancel,
+            control: control.into(),
             iterations_left: None,
             budget_exhausted: false,
+            stop_reason: None,
+            started: Instant::now(),
+            total_iterations: 0,
+            solves: 0,
+            last_event: None,
+            track_point: false,
+            last_x: None,
             #[cfg(test)]
             on_intermediate: None,
         }
@@ -71,17 +91,46 @@ impl CancellableNlTnlp {
         self
     }
 
+    /// Keep the last iterate of every solve (POUNCE materialises it before
+    /// each callback, which costs a gradient and a Jacobian evaluation).
+    pub(crate) fn with_point_tracking(mut self) -> Self {
+        self.track_point = true;
+        self
+    }
+
+    /// The last iterate a solve on this model reached, when point
+    /// tracking is on.
+    pub(crate) fn last_point(&self) -> Option<&[f64]> {
+        self.last_x.as_deref()
+    }
+
     /// Whether the total iteration budget stopped a solve.
     pub(crate) fn budget_exhausted(&self) -> bool {
         self.budget_exhausted
     }
 
+    /// Why a solve on this model stopped early: the stop flag or observer,
+    /// the deadline, or the iteration budget. `None` when nothing stopped it.
+    pub(crate) fn stop_reason(&self) -> Option<StopReason> {
+        self.stop_reason.or_else(|| {
+            self.control
+                .stop_requested()
+                .then_some(StopReason::Requested)
+        })
+    }
+
+    /// Iterations across every solve on this model.
+    pub(crate) fn total_iterations(&self) -> usize {
+        self.total_iterations
+    }
+
     fn stopped(&self) -> bool {
-        self.budget_exhausted
-            || self
-                .cancel
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        self.budget_exhausted || self.stop_reason.is_some() || self.control.stop_requested()
+    }
+
+    /// Record the first reason a solve stopped.
+    fn stop_for(&mut self, reason: StopReason) {
+        self.stop_reason.get_or_insert(reason);
     }
 }
 
@@ -192,21 +241,74 @@ impl TNLP for CancellableNlTnlp {
         if let Some(callback) = &mut self.on_intermediate {
             callback(&statistics);
         }
+        if self.track_point && statistics.mode == AlgorithmMode::RegularMode {
+            // The restoration phase solves another problem; keep only
+            // iterates of this one.
+            let n = self.inner.problem().n;
+            if let Some(x) =
+                with_current_user_iterate(|it| (it.x.len() == n).then(|| it.x.clone())).flatten()
+            {
+                self.last_x = Some(x);
+            }
+        }
         // The callback also reports iteration zero of each solve, which is
-        // the starting point and costs no step.
-        if statistics.iter > 0 {
-            if let Some(left) = &mut self.iterations_left {
-                if *left == 0 {
-                    self.budget_exhausted = true;
+        // the starting point and costs no step: a new solve begins.
+        if statistics.iter == 0 {
+            self.solves += 1;
+            if self.control.has_observer() {
+                let label = if self.solves == 1 {
+                    "base solve".to_owned()
                 } else {
-                    *left -= 1;
+                    format!("recovery attempt {}", self.solves - 1)
+                };
+                if self.control.emit(&SolveEvent::Phase { label }) == Flow::Stop {
+                    self.stop_for(StopReason::Requested);
                 }
             }
+        } else {
+            self.total_iterations += 1;
+            if let Some(left) = &mut self.iterations_left {
+                // This iteration is done; the one that spends the budget is
+                // the last.
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    self.budget_exhausted = true;
+                    self.stop_reason.get_or_insert(StopReason::IterationLimit);
+                }
+            }
+            if self.control.has_observer() {
+                let now = Instant::now();
+                let due = self
+                    .last_event
+                    .is_none_or(|last| now.duration_since(last) >= self.control.min_interval());
+                if due {
+                    self.last_event = Some(now);
+                    let event = SolveEvent::Iteration {
+                        iteration: self.total_iterations,
+                        objective: statistics.obj_value,
+                        primal_infeasibility: statistics.inf_pr,
+                        dual_infeasibility: statistics.inf_du,
+                        barrier: statistics.mu,
+                        restoration: statistics.mode == AlgorithmMode::RestorationPhaseMode,
+                        elapsed_s: now.duration_since(self.started).as_secs_f64(),
+                    };
+                    if self.control.emit(&event) == Flow::Stop {
+                        self.stop_for(StopReason::Requested);
+                    }
+                }
+            }
+        }
+        if let Some(reason) = self.control.should_stop() {
+            self.stop_for(reason);
         }
         if self.stopped() {
             return false;
         }
         self.inner.intermediate_callback(statistics, data, cq)
+    }
+
+    fn wants_current_iterate(&self) -> bool {
+        self.track_point || self.inner.wants_current_iterate()
     }
 
     fn finalize_metadata(&mut self, variables: &MetaData, constraints: &MetaData) {

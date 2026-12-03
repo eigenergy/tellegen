@@ -39,12 +39,16 @@ mod ots;
 mod synth;
 
 const USAGE: &str =
-    "usage: tellegen [REQUEST_JSON | capabilities | --help]   (PowerIO module on stdin)\n\
+    "usage: tellegen [REQUEST_JSON [--progress] | capabilities | --help]   (PowerIO module on stdin)\n\
      \n\
      REQUEST_JSON  a solve request; default '{}' is a base-case DC OPF. A dcopf\n\
                    request may carry linear constraints (`describe`: solve_request).\n\
                    '@PATH' reads the request from a file, for requests larger\n\
-                   than the operating system's argument limit.\n\
+                   than the operating system's argument limit. An acopf request\n\
+                   may carry \"solver\" limits and tolerances, an \"opf_start\"\n\
+                   and \"soft_limits\" (`describe`: solve_request). --progress writes\n\
+                   progress events to stderr as JSON lines. Ctrl-C stops the\n\
+                   solve and prints its last point; a second Ctrl-C quits.\n\
      settings [describe|resolve]  describe settings or resolve JSON from stdin.\n\
      calculate     calculate with settings; CalculationRequest JSON on stdin.\n\
      capabilities  print the formulation/operand/parameter capability matrix.\n\
@@ -208,11 +212,75 @@ fn main() -> ExitCode {
         _ => {}
     }
 
-    run(|| {
-        let request = request_text(&arg)?;
+    let progress = match std::env::args().nth(2).as_deref() {
+        None => false,
+        Some("--progress") if std::env::args().nth(3).is_none() => true,
+        Some(_) => {
+            eprintln!(
+                "tellegen: a solve takes one REQUEST_JSON and an optional --progress\n\n{USAGE}"
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    solve_request(&arg, progress)
+}
+
+/// Solve the module on stdin under REQUEST_JSON. The first Ctrl-C stops the
+/// solve at its next iteration and reports where it was; a second quits at
+/// once. With `progress`, each progress event goes to stderr as a JSON line.
+fn solve_request(arg: &str, progress: bool) -> ExitCode {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let signal = stop.clone();
+    // A second handler in one process is refused; this is the only one here.
+    let _ = ctrlc::set_handler(move || {
+        if signal.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("tellegen: quitting");
+            std::process::exit(130);
+        }
+        eprintln!("tellegen: stopping after this iteration (Ctrl-C again to quit now)");
+    });
+    let mut control = tellegen::SolveControl::new().with_stop(stop.clone());
+    if progress {
+        control = control.with_observer(|event| {
+            if let Ok(line) = serde_json::to_string(event) {
+                eprintln!("{line}");
+            }
+            tellegen::Flow::Continue
+        });
+    }
+    let outcome = request_text(arg).and_then(|request| {
         let module_json = read_stdin()?;
-        tellegen::solve_module_json(&module_json, &request)
-    })
+        tellegen::solve_module_controlled(&module_json, &request, control).map_err(String::from)
+    });
+    match outcome {
+        Ok(tellegen::SolveOutcome::Solved(output)) => {
+            run(|| serde_json::to_string(&output).map_err(|e| e.to_string()))
+        }
+        Ok(tellegen::SolveOutcome::Stopped(stopped)) => {
+            // The last point goes to stdout for whoever wants it; the exit
+            // code says it is not a solution.
+            if let Ok(json) = serde_json::to_string(&stopped) {
+                println!("{json}");
+            }
+            eprintln!("tellegen: {}", stopped.to_error());
+            match stopped.reason {
+                tellegen::StopReason::Requested => ExitCode::from(130),
+                _ => ExitCode::FAILURE,
+            }
+        }
+        Ok(_) => {
+            eprintln!("tellegen: the engine returned an outcome this CLI does not know");
+            ExitCode::FAILURE
+        }
+        Err(error) if stop.load(std::sync::atomic::Ordering::Relaxed) => {
+            eprintln!("tellegen: {error}");
+            ExitCode::from(130)
+        }
+        Err(error) => {
+            eprintln!("tellegen: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The output a `solve-mc` call asks for, taken from its OPTIONS_JSON

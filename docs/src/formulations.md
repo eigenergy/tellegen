@@ -833,6 +833,56 @@ fn solve(module_json: &str) -> Result<(), String> {
 }
 ```
 
+### Starts, soft limits, limits and stopping
+
+Four request fields shape an AC OPF solve. Other formulations refuse them.
+
+| Field | What it does |
+| --- | --- |
+| `opf_start` | Where the solve starts: `{"from": "case"}` (the default: the case's stored voltages and dispatch), `"flat"` (1 pu, angle zero, every generator at the middle of its range), `"power_flow"` (the voltages of an AC power flow of the case), `"dc_opf"` (the dispatch and angles of a DC OPF), or `"solution"` with the `vm`, `va` and `dispatch` blocks of an earlier response. |
+| `soft_limits` | `{}` lets thermal ratings, voltage bands and angle difference limits be violated at a cost, `penalty` per per unit of violation (default 1e5 in the objective's units); `thermal`, `voltage` and `angle` turn each off. The response lists each violation in `limit_violations` (MVA, pu or radians) and its cost in `violation_cost`; `objective` stays the generation cost. A case whose hard limits cannot all hold then returns the nearest operating point instead of a solver failure. |
+| `solver` | `time_limit_s`, `max_iterations` (across the base solve and every recovery attempt; default 2000), `tolerance`, `constraint_tolerance` and `acceptable_tolerance`. |
+
+A solve stopped by its time limit, its iteration limit, or its caller ends
+with the last point it reached. The entry points that return a
+`SolveOutcome` (`solve_ac_opf_instance_controlled`, `solve_module_controlled`)
+return it as `SolveOutcome::Stopped`: the reason, the iterations, the point's
+largest residual, and its voltages, flows and dispatch, without prices. The
+other entry points report the stop as a `cancelled` or `not_converged` error.
+
+A `SolveControl` passed to a controlled entry point carries a stop flag that
+any thread may set, a deadline, and an observer that receives progress
+events (the phase, and per iteration the objective, the primal and dual
+infeasibility, the barrier parameter and the elapsed time) and may itself ask
+to stop:
+
+```rust,no_run
+# extern crate tellegen;
+# extern crate powerio;
+use tellegen::{Flow, SolveControl, SolveEvent, SolveOutcome, SolveRequest};
+
+fn solve(instance: &powerio::AcOpfInstance, request: &SolveRequest) -> Result<(), String> {
+    let control = SolveControl::new()
+        .with_time_limit(std::time::Duration::from_secs(30))
+        .with_observer(|event| {
+            if let SolveEvent::Iteration { iteration, primal_infeasibility, .. } = event {
+                eprintln!("{iteration}: {primal_infeasibility:.2e}");
+            }
+            Flow::Continue
+        });
+    match tellegen::solve_ac_opf_instance_controlled(instance, request, control)? {
+        SolveOutcome::Solved(output) => println!("{:?}", output.response.objective),
+        SolveOutcome::Stopped(stopped) => println!("{:?}: {}", stopped.reason, stopped.max_violation),
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+The CLI solves under the same control: `--progress` writes each event to
+stderr as a JSON line, the first Ctrl-C stops the solve and prints its last
+point (exit code 130), and a second quits at once.
+
 With the `sensitivity` feature, `SolveRequest.sensitivities` can request local
 AC OPF derivatives with respect to active/reactive demand, branch ratings and
 generator bounds. They describe the returned local optimum while its active
