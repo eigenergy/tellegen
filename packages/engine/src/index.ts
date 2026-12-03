@@ -152,6 +152,7 @@ export type {
   ConstraintTerm,
   ConstraintTermKind,
   DemandDeltas,
+  Edits,
   EngineErrorCode,
   LazyLimits,
   LimitKind,
@@ -184,6 +185,7 @@ export type {
   SolverSettings,
   SoftLimits,
   OpfStart,
+  StoppedPoint,
   StoppedSolve,
   StopReason,
   ThermalLimits,
@@ -2330,6 +2332,8 @@ export interface SolutionResponseProjection {
   diagnostics?: SolveDiagnostic[] | null;
   constraints?: Solution["constraints"] | null;
   branch_constraints?: Solution["branch_constraints"] | null;
+  limit_violations?: Solution["limit_violations"] | null;
+  violation_cost?: number | null;
 }
 
 /** Project the formulation-agnostic wire response onto the compact map result. */
@@ -2377,6 +2381,8 @@ export function solveResponseToSolution(
       bus: d.bus ?? undefined,
       mw: d.pg,
     })),
+    ...(out.limit_violations != null ? { limit_violations: out.limit_violations } : {}),
+    ...(out.violation_cost != null ? { violation_cost: out.violation_cost } : {}),
     ...(out.diagnostics?.length ? { diagnostics: out.diagnostics } : {}),
     ...(out.constraints != null ? { constraints: out.constraints } : {}),
     ...(out.branch_constraints != null

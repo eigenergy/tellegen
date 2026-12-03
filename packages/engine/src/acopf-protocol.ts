@@ -18,7 +18,7 @@ export type AcOpfWorkerRequest =
       wasmUrl: string;
       moduleJson: string;
       requestJson: string;
-      /** Stream progress events (and checkpoints) while the solve runs. */
+      /** Set this for controlled solves. True also streams events. */
       progress?: boolean;
     };
 
@@ -31,9 +31,7 @@ export type AcOpfWorkerResponse =
       type: "service_result";
       response: import("./load-service.js").LoadServiceReport;
     }
-  /** A solve its limits stopped, with the last point it reached. */
   | { type: "stopped"; stopped: StoppedSolve }
-  /** One progress event; the call is still running. */
   | { type: "progress"; event: SolveEvent }
   | { type: "joint_result"; response: import("./dc-grid.js").AcDcSolution }
   | {

@@ -1,136 +1,78 @@
-/** Progress, stops and soft-limit results of a browser AC OPF solve, shared by
- * the automatic re-solve and the explicit Run of the settings panel. */
+import { solveAcOpfModuleControlled, type ResolvedSettings, type StoppedSolve } from '@tellegen/engine';
+import type { SolvableCase } from '../state.svelte.js';
 
-import type {
-	LimitViolation,
-	SolveEvent,
-	SolveIteration,
-	SolveResponse,
-	StoppedSolve
-} from '@tellegen/engine';
-import type { SolvableCase, SolveBackend } from '../state.svelte.js';
-
-/** Where a running AC OPF is: the phase, and the latest iteration's numbers. */
+/** Live samples stay separate from the complete record of the displayed solution. */
 export interface AcOpfProgress {
 	phase: string;
 	iteration: number;
-	primal: number;
-	dual: number;
-	barrier: number;
-	restoration: boolean;
 	elapsed: number;
+	primal: number;
 }
 
-/** The settings an AC OPF runs with: the accepted ones once a solve accepted
- * them, else the ones resolved in the panel. */
-export function acOpfSettings(c: SolvableCase): Record<string, unknown> {
-	if (c.settings.accepted?.calculation === 'acopf') return c.settings.accepted.effective;
-	return c.settings.resolved.acopf?.effective ?? {};
-}
-
-/** Clear a case's AC OPF notices: progress, a stopped solve, violations.
- * Every new calculation of the case starts from none. */
-export function clearAcOpfNotices(c: SolvableCase) {
-	c.acOpfProgress = null;
-	c.acOpfStopped = null;
-	c.limitViolations = null;
-}
-
-/** Clear a case's progress and stop record before a new AC OPF. */
-export function startAcOpfProgress(c: SolvableCase) {
-	clearAcOpfNotices(c);
-	c.iterations = [];
-}
-
-/** What the card shows about the result on screen: kept before a solve so a
- * stopped one can put it back. */
-export interface ResultRecord {
-	solveBackend: SolveBackend | null;
-	solveMs: number | null;
-	solveDetail: string | null;
-	iterations: SolvableCase['iterations'];
-}
-
-export function resultRecord(c: SolvableCase): ResultRecord {
-	return {
-		solveBackend: c.solveBackend,
-		solveMs: c.solveMs,
-		solveDetail: c.solveDetail,
-		iterations: c.iterations
-	};
-}
-
-/** Put back the record of the result on screen after a stopped solve, so the
- * card describes that result again and does not read the stop as a failure. */
-export function restoreResultRecord(c: SolvableCase, record: ResultRecord) {
-	c.solveBackend = record.solveBackend;
-	c.solveMs = record.solveMs;
-	c.solveDetail = record.solveDetail;
-	c.iterations = record.iterations;
-}
-
-/** Record one progress event on the case; returns the point a checkpoint
- * carries, for the caller to keep in case the solve is stopped. */
-export function applyAcOpfEvent(c: SolvableCase, event: SolveEvent): StoppedSolve | undefined {
-	switch (event.event) {
-		case 'phase':
-			c.acOpfProgress = {
-				...(c.acOpfProgress ?? {
-					iteration: 0,
-					primal: Number.NaN,
-					dual: Number.NaN,
-					barrier: Number.NaN,
-					restoration: false,
-					elapsed: 0
-				}),
-				phase: phaseLabel(event.label)
-			};
-			return undefined;
-		case 'iteration': {
-			c.acOpfProgress = {
-				phase: c.acOpfProgress?.phase ?? 'Solving',
-				iteration: event.iteration,
-				primal: event.primal_infeasibility,
-				dual: event.dual_infeasibility,
-				barrier: event.barrier,
-				restoration: event.restoration,
-				elapsed: event.elapsed_s
-			};
-			const point: SolveIteration = {
-				iter: event.iteration,
-				objective: event.objective,
-				inf_pr: event.primal_infeasibility,
-				inf_du: event.dual_infeasibility
-			};
-			c.iterations = [...c.iterations, point];
-			return undefined;
+/** The automatic re-solve and the settings panel use the same edited case.
+ * A background baseline has no case to publish progress to. */
+export async function solveAcCasePoint(
+	url: string,
+	input: string,
+	deltas: Record<number, number>,
+	rates: Record<number, number>,
+	settings: ResolvedSettings,
+	signal: AbortSignal,
+	c?: SolvableCase
+) {
+	const sequence = c?.solveSeq;
+	let checkpoint: StoppedSolve | undefined;
+	let phase = 'Solving';
+	try {
+		const outcome = await solveAcOpfModuleControlled(url, input, {
+			signal,
+			settings: settings.effective,
+			edits: { deltas, rates },
+			onProgress: c
+				? (event) => {
+						if (sequence !== c.solveSeq || signal.aborted) return;
+						if (event.event === 'checkpoint') {
+							checkpoint = event.point;
+						} else if (event.event === 'phase') {
+							phase =
+								event.label === 'base solve'
+									? 'Solving'
+									: event.label.replace(/^recovery attempt (\d+)$/, 'Retrying (attempt $1)');
+							if (c.acOpfProgress) c.acOpfProgress = { ...c.acOpfProgress, phase };
+						} else {
+							c.acOpfProgress = {
+								phase: event.restoration ? 'Recovering feasibility' : phase,
+								iteration: event.iteration,
+								elapsed: event.elapsed_s,
+								primal: event.primal_infeasibility
+							};
+						}
+					}
+				: undefined
+		});
+		signal.throwIfAborted();
+		if (outcome.kind === 'solved') return outcome.response;
+		if (c && sequence === c.solveSeq) c.acOpfStopped = outcome.stopped;
+		throw new DOMException('AC OPF stopped', 'AbortError');
+	} finally {
+		if (c && sequence === c.solveSeq) {
+			if (signal.aborted && checkpoint) c.acOpfStopped = checkpoint;
+			c.acOpfProgress = null;
 		}
-		case 'checkpoint':
-			return event.point;
 	}
 }
 
-/** The solver's phase in words. */
-function phaseLabel(label: string): string {
-	if (label === 'base solve') return 'Solving';
-	const attempt = /^recovery attempt (\d+)$/.exec(label);
-	return attempt ? `Retrying (attempt ${attempt[1]})` : label;
-}
-
-/** The soft-limit violations a response lists, or null when the solve had
- * hard limits. */
-export function limitViolationsOf(response: SolveResponse): LimitViolation[] | null {
-	return response.limit_violations ?? null;
-}
-
-/** A stopped solve in words: why, after how many iterations, and how far its
- * last point is from a solution. */
-export function stoppedWords(stopped: StoppedSolve): string {
+export function stoppedWords(stop: StoppedSolve, hasResult: boolean): string {
 	const why =
-		stopped.reason === 'time_limit'
-			? 'Stopped at its time limit'
-			: stopped.reason === 'iteration_limit'
-				? 'Stopped at its iteration limit'
-				: 'Stopped';
-	return `${why} after ${stopped.iterations} iterations; largest residual ${stopped.max_violation.toExponential(1)} pu. Not a solution: the previous result stays on screen.`;
+		stop.reason === 'time_limit'
+			? ' at the time limit'
+			: stop.reason === 'iteration_limit'
+				? ' at the iteration limit'
+				: '';
+	const when = stop.iterations
+		? ` after ${stop.iterations} iteration${stop.iterations === 1 ? '' : 's'}`
+		: '';
+	const residual =
+		stop.max_violation == null ? '' : ` Largest residual ${stop.max_violation.toExponential(1)}.`;
+	return `AC OPF stopped${why}${when}.${residual} ${hasResult ? 'Showing the previous result.' : 'No solution was accepted.'}`;
 }

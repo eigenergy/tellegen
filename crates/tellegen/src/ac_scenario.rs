@@ -10,7 +10,7 @@ pub fn solve_json(
     request_json: &str,
     metrics_only: bool,
 ) -> Result<String, EngineError> {
-    let mut request = crate::load_service::read_request(request_json)?;
+    let (mut request, settings) = crate::load_service::read_request(request_json)?;
     if request.formulation != Problem::Acopf {
         return Err(coded(
             ErrorCode::InvalidRequest,
@@ -20,7 +20,7 @@ pub fn solve_json(
     let source = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
     let edits = std::mem::take(&mut request.edits);
     let has_edits = !edits.deltas.is_empty() || !edits.rates.is_empty();
-    let module = if has_edits {
+    let mut module = if has_edits {
         let mut materialized = source
             .try_map_value(|value| -> Result<PioValue, EngineError> {
                 match value {
@@ -48,6 +48,18 @@ pub fn solve_json(
     } else {
         source
     };
+    let mut controlled = crate::ControlledRequest::from(request);
+    if let Some(settings) = settings {
+        (controlled.opf_start, controlled.soft_limits) =
+            crate::settings::acopf_options(&settings.effective).code(ErrorCode::InvalidRequest)?;
+        if !metrics_only {
+            let record = crate::settings::record::write(settings.calculation, &settings.effective)
+                .code(ErrorCode::InvalidRequest)?;
+            module
+                .insert_extension(crate::settings::record::EXTENSION, record)
+                .code(ErrorCode::InvalidInput)?;
+        }
+    }
     let from_network;
     let instance = match module.value() {
         PioValue::BalancedNetwork(net) => {
@@ -66,7 +78,14 @@ pub fn solve_json(
             ))
         }
     };
-    let result = crate::solve_ac_opf_instance_output(instance, &request)?;
+    let result = match crate::api::solve_ac_opf_instance_controlled(
+        instance,
+        &controlled,
+        crate::SolveControl::new(),
+    )? {
+        crate::SolveOutcome::Solved(output) => *output,
+        crate::SolveOutcome::Stopped(stop) => return Err(stop.to_error()),
+    };
     if metrics_only {
         let metrics = crate::study::ScenarioMetrics::from_solution(
             instance.network(),

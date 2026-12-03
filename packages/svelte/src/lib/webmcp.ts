@@ -17,6 +17,7 @@ import { SESSION_ID, caseRevision, randomId, sortedEdits } from './controller/ca
 export { caseRevision } from './controller/case-revision.js';
 import {
 	acOpfSolveDetail,
+	acPointSettings,
 	calculationSettings,
 	optionalAcBaseSolution
 } from './controller/case-settings.js';
@@ -1144,13 +1145,24 @@ async function sensitivity(
 	signal: AbortSignal
 ): Promise<ToolPayload> {
 	const c = displayedCase(ctrl, input.caseId);
+	const view = ctrl.app.studyView;
+	const acSettings =
+		c.formulation !== 'acopf'
+			? undefined
+			: view
+				? recordedCalculationSettings(view.inputJson)?.effective
+				: acPointSettings(c as SolvableCase);
+	if (c.solution?.limit_violations || acSettings?.soft_limits === true)
+		throw new TellegenToolError(
+			'SENSITIVITY_UNAVAILABLE',
+			'Price sensitivities require hard limits.'
+		);
 	if (c.formulation === 'acpf')
 		throw new TellegenToolError(
 			'SENSITIVITY_UNAVAILABLE',
 			'AC power flow has no LMP sensitivity. Use a saved voltage objective for demand planning.'
 		);
 	const revision = displayedRevision(ctrl);
-	const view = ctrl.app.studyView;
 	const check = () => {
 		signal.throwIfAborted();
 		if (displayedRevision(ctrl) !== revision)
@@ -1191,6 +1203,7 @@ async function sensitivity(
 			c.id,
 			c.solution,
 			target,
+			acSettings,
 			edits,
 			signal
 		);
@@ -1640,6 +1653,9 @@ function applyCalculatedState(
 		c.settings.resolved = { ...c.settings.resolved, [prepared.formulation]: prepared.settings };
 		c.settings.revision++;
 	}
+	c.acOpfStopped = c.acOpfProgress = null;
+	c.settings.explicitRun = null;
+	c.settings.stoppedEdit = undefined;
 	c.formulation = prepared.formulation;
 	c.settings.accepted = prepared.settings;
 	ctrl.app.displayMode = prepared.formulation === 'acpf' ? 'voltage' : ctrl.app.displayMode;

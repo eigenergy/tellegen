@@ -963,7 +963,12 @@ export class Controller {
 	predictedDeltaObj = $derived.by(() => {
 		const c = this.activeSolvable;
 		const target = this.selectionTarget;
-		if (c?.solution?.objective == null || c.baseSolution?.objective == null || target === null)
+		if (
+			c?.solution?.limit_violations ||
+			c?.solution?.objective == null ||
+			c.baseSolution?.objective == null ||
+			target === null
+		)
 			return null;
 		const committedPart = c.solution.objective - c.baseSolution.objective;
 		if (
@@ -981,6 +986,7 @@ export class Controller {
 	gradientScore = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (
+			c?.solution?.limit_violations ||
 			c?.solution?.objective == null ||
 			c.baseSolution?.objective == null ||
 			c.predictedObjective == null ||
@@ -1718,7 +1724,7 @@ export class Controller {
 				await this.awaitFocus(caseId, target.branch, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
 			try {
 				// The column from the browser Study (under the case's formulation). DC OPF
 				// may reconcile a null column via the server; AC OPF / SOCWR are browser
@@ -1909,7 +1915,8 @@ export class Controller {
 		const { ac, sensitivitySeq } = this.beginBusSelection(c, busId);
 		try {
 			// Dynamics mode selects a bus to pick events, not to price it.
-			if (c.formulation === 'acpf' || this.app.mode === 'dynamics') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations || this.app.mode === 'dynamics')
+				return;
 			const sensitivity = await this.browserSensitivity(
 				c,
 				c.studyInputJson,
@@ -1989,7 +1996,7 @@ export class Controller {
 				await this.awaitFocus(localId, branchId, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
 			const sensitivity = await this.browserSensitivity(
 				c,
 				c.studyInputJson,
@@ -2161,11 +2168,17 @@ export class Controller {
 		}
 	};
 
-	/** Choose a calculation and run it: the Network panel's Calculation select.
-	 * The current result stays on screen until the new one succeeds. */
-	chooseCalculation = async (c: SolvableCase, next: Formulation) => {
+	/** Retry the interrupted run even when a different draft is staged. */
+	retryAcOpf = (c: SolvableCase) => {
+		if (!c.acOpfStopped || c.solving) return;
+		if (c.settings.explicitRun) void this.chooseCalculation(c, 'acopf', c.settings.explicitRun);
+		else this.runSolve(c, this.selectionTarget, c.settings.stoppedEdit);
+	};
+
+	/** Choose a calculation and run it. Keep the current result visible until success. */
+	chooseCalculation = async (c: SolvableCase, next: Formulation, retry?: ResolvedSettings) => {
 		try {
-			await this.applySettings(c, next, {}, c.settings.revision);
+			await this.applySettings(c, next, {}, c.settings.revision, false, undefined, retry);
 		} catch (error) {
 			if ((error as Error)?.name === 'AbortError') return;
 			if (!c.solving) c.failedCalculation = next;
@@ -2211,7 +2224,8 @@ export class Controller {
 		// AC OPF notices describe the calculation being left.
 		c.acOpfProgress = null;
 		c.acOpfStopped = null;
-		c.limitViolations = null;
+		c.settings.explicitRun = null;
+		c.settings.stoppedEdit = undefined;
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;
@@ -3068,11 +3082,11 @@ export class Controller {
 			const revision = c.revisionGeneration;
 			const input = await this.ensureStudyInputJson(c);
 			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');
-			file = await exportNetworkCase(
-				input,
-				{ deltas: this.caseDeltas(c), rates: this.caseRatings(c) },
-				format
-			);
+			const accepted = c.settings.accepted;
+			const edits = { deltas: this.caseDeltas(c), rates: this.caseRatings(c) };
+			file = format === PIO_MODULE_EXPORT.token && accepted?.calculation === 'acopf'
+				? await exportNetworkCase(input, edits, format, accepted)
+				: await exportNetworkCase(input, edits, format);
 			if (revision !== c.revisionGeneration)
 				throw new CaseFileUnavailable(
 					'Case changed during export. Export the selected point again.'

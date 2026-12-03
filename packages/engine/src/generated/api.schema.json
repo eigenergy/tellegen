@@ -4010,6 +4010,23 @@
             "elapsed_s"
           ],
           "type": "object"
+        },
+        {
+          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections or prices. A stopped solve's final report also includes\nflows and injections.",
+          "properties": {
+            "event": {
+              "const": "checkpoint",
+              "type": "string"
+            },
+            "point": {
+              "$ref": "#/$defs/StoppedSolve"
+            }
+          },
+          "required": [
+            "event",
+            "point"
+          ],
+          "type": "object"
         }
       ]
     },
