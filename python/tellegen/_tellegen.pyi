@@ -24,6 +24,7 @@ __all__ = [
     "plan_capacity",
     "resolve_format",
     "solve_module",
+    "solve_module_controlled",
     "solve_module_to_solution",
     "solve_ots_module",
     "study_create",
