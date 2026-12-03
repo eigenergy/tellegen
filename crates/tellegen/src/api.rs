@@ -1792,12 +1792,28 @@ fn ac_opf_controlled(
         })
         .transpose()?;
     let cancel = control.stop_flag();
+    let checkpoint = control.checkpoint_interval().map(|_| {
+        let network = instance.network().clone();
+        Box::new(move |point: &super::model::AcOpfSolved| {
+            ac_opf_assemble(&network, point)
+                .ok()
+                .map(|response| crate::SolveEvent::Checkpoint {
+                    point: Box::new(StoppedSolve {
+                        reason: StopReason::Requested,
+                        iterations: point.recovery.total_iterations,
+                        max_violation: point.residuals.max_violation(),
+                        response,
+                    }),
+                })
+        }) as super::model::CheckpointEvent
+    });
     let solved = match super::model::solve_ac_opf_controlled(
         instance,
         control,
         &settings,
         &start,
         soft,
+        checkpoint,
         keep_stopped,
     ) {
         Ok(solved) => solved,
@@ -4691,6 +4707,36 @@ mod tests {
             .collect();
         assert!(iterations.len() > 2, "{events:?}");
         assert!(iterations.windows(2).all(|pair| pair[1] > pair[0]));
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn checkpoints_carry_the_point_a_solve_has_reached() {
+        use std::sync::Mutex;
+        let points = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&points);
+        let control = SolveControl::new()
+            .with_checkpoints(std::time::Duration::ZERO)
+            .with_observer(move |event| {
+                if let crate::SolveEvent::Checkpoint { point } = event {
+                    seen.lock()
+                        .unwrap()
+                        .push((point.iterations, point.max_violation));
+                    assert_eq!(point.response.vm.as_ref().map(Vec::len), Some(3));
+                }
+                crate::control::Flow::Continue
+            });
+        let outcome = solve_ac_opf_instance_controlled(
+            &case3_acopf_instance(),
+            &acopf_request(None),
+            control,
+        )
+        .expect("solve");
+        assert!(matches!(outcome, SolveOutcome::Solved(_)));
+        let points = points.lock().unwrap();
+        assert!(points.len() > 2, "{points:?}");
+        // The residual falls as the solve converges.
+        assert!(points.last().unwrap().1 < points[0].1, "{points:?}");
     }
 
     #[cfg(feature = "acopf")]

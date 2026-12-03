@@ -22,5 +22,8 @@ acopf = ["dep:tellegen", "tellegen/sensitivity"]
 serde_json.workspace = true
 tellegen = { path = "../tellegen", optional = true, default-features = false, features = ["acopf"] }
 
+[dev-dependencies]
+powerio.workspace = true
+
 [lints]
 workspace = true

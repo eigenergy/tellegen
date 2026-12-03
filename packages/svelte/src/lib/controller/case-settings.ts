@@ -4,14 +4,18 @@ import {
 	settingsCatalog,
 	solveAcOpfModule,
 	solveAcScenario,
+	solveAcOpfModuleControlled,
 	solveResponseToSolution,
+	type AcOpfOutcome,
 	type BrowserStudy,
 	type Calculation,
 	type Formulation,
 	type McPfOptions,
 	type ResolvedSettings,
-	type SolveResponse
+	type SolveResponse,
+	type StoppedSolve
 } from '@tellegen/engine';
+import { applyAcOpfEvent, limitViolationsOf, startAcOpfProgress } from './acopf-progress.js';
 import { solveBackendLabel } from '../format.js';
 import type { SensitivityColumn, Solution } from '../api.js';
 import type { Controller } from '../controller.svelte.js';
@@ -291,11 +295,7 @@ export class CaseSettingsActions {
 				: { ...c.settings.baselines[calculation] };
 		let resolved: ResolvedSettings;
 		try {
-			if (calculation === 'acopf' && this.host.acOpfAvailable) {
-				if (Object.keys(overrides).length)
-					throw new Error('The isolated AC OPF backend has no public numerical settings.');
-				resolved = defaultCalculationSettings(calculation);
-			} else resolved = await resolveSettings({ calculation, baseline, overrides });
+			resolved = await resolveSettings({ calculation, baseline, overrides });
 		} finally {
 			signal?.throwIfAborted();
 			check();
@@ -394,15 +394,32 @@ export class CaseSettingsActions {
 				const wasmUrl = this.backend.url();
 				if (!this.host.acOpfAvailable || !wasmUrl)
 					throw new Error('AC OPF requires its isolated browser solver.');
-				const response = await solveAcCasePoint(
-					wasmUrl,
-					input,
-					this.host.caseDeltas(c),
-					this.host.caseRatings(c),
-					resolved,
-					cancellation.signal
-				);
-				cancellation.signal.throwIfAborted();
+				startAcOpfProgress(c);
+				let checkpoint: StoppedSolve | undefined;
+				let outcome: AcOpfOutcome;
+				try {
+					outcome = await solveAcOpfModuleControlled(wasmUrl, input, {
+						signal: cancellation.signal,
+						settings: resolved.effective,
+						edits: { deltas: this.host.caseDeltas(c), rates: this.host.caseRatings(c) },
+						onProgress: (event) => {
+							if (sequence !== c.solveSeq) return;
+							checkpoint = applyAcOpfEvent(c, event) ?? checkpoint;
+						}
+					});
+				} catch (error) {
+					c.acOpfProgress = null;
+					// Stopped: keep the last checkpoint; the previous result stays.
+					if (cancellation.signal.aborted) c.acOpfStopped = checkpoint ?? null;
+					throw error;
+				}
+				c.acOpfProgress = null;
+				if (outcome.kind === 'stopped') {
+					c.acOpfStopped = outcome.stopped;
+					throw new DOMException('AC OPF stopped', 'AbortError');
+				}
+				const response = outcome.response;
+				c.limitViolations = limitViolationsOf(response);
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
 				baseSolution = c.perturbed

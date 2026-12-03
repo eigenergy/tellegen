@@ -12,7 +12,7 @@ import type {
   AcOpfWorkerResponse,
 } from "./acopf-protocol.js";
 import { createAcOpfWasi } from "./acopf-wasi.js";
-import type { SolveResponse } from "./generated/api-types.js";
+import type { SolveEvent, SolveResponse, StoppedSolve } from "./generated/api-types.js";
 
 interface AcOpfExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -25,6 +25,26 @@ interface AcOpfExports extends WebAssembly.Exports {
     requestPtr: number,
     requestLen: number,
   ): number;
+}
+
+/** The controlled solve export; absent from assets built before progress
+ * reporting, which then solve through \`tellegen_acopf_solve\`. */
+type ControlledSolve = (
+  modulePtr: number,
+  moduleLen: number,
+  requestPtr: number,
+  requestLen: number,
+  withProgress: number,
+) => number;
+
+function controlledSolve(exports: AcOpfExports): ControlledSolve | undefined {
+  const candidate = exports["tellegen_acopf_solve_controlled"];
+  return typeof candidate === "function" ? (candidate as ControlledSolve) : undefined;
+}
+
+interface Instantiated {
+  exports: AcOpfExports;
+  listen(next: ((eventJson: string) => boolean | void) | undefined): void;
 }
 
 const scope = globalThis as unknown as {
@@ -67,7 +87,7 @@ function compiled(url: string): Promise<WebAssembly.Module> {
 
 /** A fresh instance of the compiled module. Each solve gets its own memory, so
  * a solve that trapped or grew the heap leaves nothing behind for the next. */
-async function instantiate(url: string): Promise<AcOpfExports> {
+async function instantiate(url: string): Promise<Instantiated> {
   const wasi = createAcOpfWasi((text) =>
     console.debug("[acopf]", text.trimEnd()),
   );
@@ -87,7 +107,7 @@ async function instantiate(url: string): Promise<AcOpfExports> {
       throw new Error(`AC OPF wasm is missing its ${name} export`);
     }
   }
-  return exports;
+  return { exports, listen: wasi.listen };
 }
 
 function copyInput(exports: AcOpfExports, text: string): [number, number] {
@@ -116,7 +136,7 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
   const started = performance.now();
   let stage: EngineFailureContext["stage"] = "initialize";
   try {
-    const exports = await instantiate(data.wasmUrl);
+    const { exports, listen } = await instantiate(data.wasmUrl);
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;
@@ -124,13 +144,20 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
     stage = "execute";
     const moduleInput = copyInput(exports, data.moduleJson);
     const requestInput = copyInput(exports, data.requestJson);
+    const solveControlled = data.progress === undefined ? undefined : controlledSolve(exports);
+    const controlled = solveControlled !== undefined;
     try {
-      const output = exports.tellegen_acopf_solve(
-        ...moduleInput,
-        ...requestInput,
-      );
+      if (controlled && data.progress) {
+        listen((eventJson) => {
+          scope.postMessage({ type: "progress", event: JSON.parse(eventJson) as SolveEvent });
+        });
+      }
+      const output = solveControlled
+        ? solveControlled(...moduleInput, ...requestInput, data.progress ? 1 : 0)
+        : exports.tellegen_acopf_solve(...moduleInput, ...requestInput);
+      listen(undefined);
       stage = "receive";
-      const value = readPayload(exports, output) as { error?: unknown };
+      const value = readPayload(exports, output) as { error?: unknown; outcome?: unknown };
       if (typeof value?.error === "string") {
         stage = "execute";
         const reason = engineError(value.error, errorCode(value));
@@ -142,6 +169,12 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
         throw reason;
       }
       stage = "send";
+      if (controlled && value.outcome === "stopped") {
+        const { outcome: _, ...stopped } = value;
+        scope.postMessage({ type: "stopped", stopped: stopped as unknown as StoppedSolve });
+        return;
+      }
+      if (controlled) delete value.outcome;
       const request = JSON.parse(data.requestJson);
       if (request.scenario === "metrics") {
         scope.postMessage({
