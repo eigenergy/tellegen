@@ -1660,7 +1660,7 @@ fn ac_opf_controlled(
                         reason: StopReason::Requested,
                         iterations: point.recovery.total_iterations,
                         max_violation: point.residuals.max_violation(),
-                        response,
+                        response: compact_point(response),
                     }),
                 })
         }) as super::model::CheckpointEvent
@@ -1698,6 +1698,25 @@ fn ac_opf_controlled(
         response,
         ObjectiveKind::of(solved.preparation.objective),
     ))))
+}
+
+/// A checkpoint's response: the point itself (voltages and dispatch) and the
+/// small summaries, without the per-element blocks derived from it (flows,
+/// injections, line states, prices), which are most of a large case's
+/// response and which a stopped solve's final report carries in full.
+#[cfg(feature = "acopf")]
+fn compact_point(mut response: SolveResponse) -> SolveResponse {
+    response.flows = None;
+    response.injections = None;
+    response.branch_constraints = None;
+    response.constraints = None;
+    response.lmp = None;
+    response.lmp_q = None;
+    response.w = None;
+    response.wr = None;
+    response.wi = None;
+    response.diagnostics = Vec::new();
+    response
 }
 
 /// The model's starting point for `start`, solving the power flow or DC OPF
@@ -4494,6 +4513,10 @@ mod tests {
                         .unwrap()
                         .push((point.iterations, point.max_violation));
                     assert_eq!(point.response.vm.as_ref().map(Vec::len), Some(3));
+                    assert_eq!(point.response.dispatch.as_ref().map(Vec::len), Some(2));
+                    // Compact: the derived per-element blocks are left out.
+                    assert!(point.response.flows.is_none());
+                    assert!(point.response.injections.is_none());
                 }
                 crate::control::Flow::Continue
             });

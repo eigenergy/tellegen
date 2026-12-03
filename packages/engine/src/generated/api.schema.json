@@ -3419,7 +3419,7 @@
           "type": "object"
         },
         {
-          "description": "The point the solve has reached, as a stopped solve would report it\n(see [`SolveControl::with_checkpoints`]). Not a solution.",
+          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections, line states or prices; a stopped solve's final report\ncarries those.",
           "properties": {
             "event": {
               "const": "checkpoint",
