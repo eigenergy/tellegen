@@ -11,6 +11,8 @@
 use faer::linalg::solvers::Solve;
 use faer::sparse::{SparseColMat, Triplet};
 use faer::Mat;
+
+use crate::gga::CSMALL;
 use powerio_water::hydraulics::{FlowDirection, HydraulicSnapshot, LinkLaw};
 
 /// One branch of the Newton system: a link, or an emitter discharging to a
@@ -40,6 +42,9 @@ impl Law {
     /// The head drop the law requires, and its derivative in `q`.
     fn eval(self, q: f64) -> (f64, f64) {
         match self {
+            // A lossless link (an open valve without a minor loss): GGA's
+            // linear loss CSMALL q.
+            Self::Loss { r, m, .. } if r <= 0.0 && m <= 0.0 => (CSMALL * q, CSMALL),
             Self::Loss { r, alpha, m } => {
                 let aq = q.abs();
                 (
