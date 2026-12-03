@@ -62,9 +62,12 @@ pub const G_MIN: f64 = 1e-7 * 0.3048 / 0.028_316_846_592;
 /// the system definite where closed branches isolate junctions, and
 /// vanishes at convergence.
 const PROXIMAL: f64 = 1e-10;
-/// An open valve's linear resistance without a minor loss (EPANET's
-/// `CSMALL`).
-const CSMALL: f64 = 1e-6;
+/// The linear head loss slope of an open valve without a minor loss, and of
+/// any other lossless link, m per m³/s: EPANET's `CSMALL`, 1e-6 ft/cfs
+/// (EPANET 2.2 `hydraul.h`; EPANET computes in ft and cfs), so about
+/// 1.08e-5 here. The residual check and NC/NCD state open valves with the
+/// same slope.
+pub(crate) const CSMALL: f64 = 1e-6 * 0.3048 / 0.028_316_846_592;
 /// Head tolerance of the status checks, m (EPANET's `HTOL`, 0.0005 ft).
 const HTOL: f64 = 0.0005 * 0.3048;
 /// Flow tolerance of the status checks, m³/s (EPANET's `QTOL`, 1e-4 cfs).

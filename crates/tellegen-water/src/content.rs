@@ -12,6 +12,7 @@ use clarabel::solver::{DefaultSettings, DefaultSolver, IPSolver, SolverStatus, S
 use powerio_water::hydraulics::{FlowDirection, HydraulicSnapshot, LinkLaw};
 use serde::{Deserialize, Serialize};
 
+use crate::gga::CSMALL;
 use crate::residuals::{check_solution, HydraulicResiduals};
 
 /// Why a snapshot cannot be solved as a content model.
@@ -284,6 +285,15 @@ pub fn solve_water_flow(
                 }
                 if m > 0.0 {
                     terms.push(PowerTerm { var, k: m, p: 3.0 });
+                }
+                if r <= 0.0 && m <= 0.0 {
+                    // A lossless link (an open valve without a minor loss)
+                    // has GGA's linear loss CSMALL q: content CSMALL q²/2.
+                    terms.push(PowerTerm {
+                        var,
+                        k: CSMALL,
+                        p: 2.0,
+                    });
                 }
                 if direction == FlowDirection::Forward {
                     one_sided.push(var);

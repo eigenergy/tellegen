@@ -73,6 +73,7 @@ use {
 };
 
 use crate::content::{check_solvable, WaterFlowError};
+use crate::gga::CSMALL;
 use crate::progress::{emit, Flow, Progress, ProgressSink};
 
 /// POUNCE's complementarity pair (`pounce_nlp::mpcc::ComplementarityPair`),
@@ -604,6 +605,11 @@ fn loss_terms(law: &LinkLaw, var: usize, q_base: f64, h_base: f64) -> (f64, Vec<
             if m > 0.0 {
                 terms.push(Term::power(var, m * q_base * q_base / h_base, 2.0));
             }
+            if r <= 0.0 && m <= 0.0 {
+                // A lossless link (an open valve without a minor loss): GGA's
+                // linear loss CSMALL q.
+                terms.push(Term::linear(var, CSMALL * q_base / h_base));
+            }
             (0.0, terms)
         }
         LinkLaw::PumpCurve { a, b, c } => (
@@ -967,7 +973,8 @@ struct ControlContext<'a> {
 
 /// The rows of an active control valve; returns its flow variable.
 ///
-/// With throttling loss `e ≥ 0` beyond the open-valve loss `m q|q|`:
+/// With throttling loss `e ≥ 0` beyond the open-valve loss `m q|q|` (or,
+/// without a minor loss, `CSMALL q`, as GGA's open valve):
 ///
 /// ```text
 /// Δh = m q|q| + e − c
@@ -1016,10 +1023,13 @@ fn control_valve(
     };
     let q = cols.add(if closes { 0.0 } else { -INF }, INF, q_start);
     let e = cols.add(0.0, INF, 0.0);
-    // Δh − m q|q| − e + c = 0.
+    // Δh − m q|q| − e + c = 0; without a minor loss, GGA's open-valve slope
+    // CSMALL in place of m q|q|.
     let mut balance: Vec<Term> = drop.to_vec();
     if m > 0.0 {
         balance.push(Term::power(q, -m * q_base * q_base / h_base, 2.0));
+    } else {
+        balance.push(Term::linear(q, -CSMALL * q_base / h_base));
     }
     balance.push(Term::linear(e, -1.0));
     let c = closes.then(|| cols.add(-INF, INF, 0.0));

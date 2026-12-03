@@ -2,6 +2,7 @@
 //! balance. It reads only the snapshot, flows, and heads, never the conic
 //! program, so it also checks the program's derivation.
 
+use crate::gga::CSMALL;
 use powerio_water::hydraulics::{curve_segment, FlowDirection, HydraulicSnapshot, LinkLaw};
 use powerio_water::model::ValveKind;
 use serde::{Deserialize, Serialize};
@@ -48,7 +49,13 @@ pub fn check_solution(
                 m,
                 direction,
             } => {
-                let phi = r * q * q.abs().powf(alpha - 1.0) + m * q * q.abs();
+                // A lossless link (an open valve without a minor loss) has
+                // GGA's small linear loss, as EPANET's `valvecoeff`.
+                let phi = if r <= 0.0 && m <= 0.0 {
+                    CSMALL * q
+                } else {
+                    r * q * q.abs().powf(alpha - 1.0) + m * q * q.abs()
+                };
                 if direction == FlowDirection::Forward && q <= ZERO_FLOW {
                     // Closed check valve: heads must not push flow forward.
                     (dh.max(0.0)).max(-q)
@@ -165,7 +172,8 @@ fn valve_residual(
 ) -> f64 {
     let pos = |x: f64| x.max(0.0);
     let dh = h_from - h_to;
-    let open_loss = m * q * q.abs();
+    // The open-valve law: its minor loss, else GGA's small linear loss.
+    let open_loss = if m > 0.0 { m * q * q.abs() } else { CSMALL * q };
     // Open: the open-valve law with forward flow.
     let open = (open_loss - dh).abs().max(pos(-q));
     // Active: forward flow, at least the open loss across the valve.
