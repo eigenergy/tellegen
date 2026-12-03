@@ -10,12 +10,16 @@ import {
 	type Formulation,
 	type McPfOptions,
 	type ResolvedSettings,
+	type LimitViolation,
 	type SolveResponse,
 	type StoppedSolve
 } from '@tellegen/engine';
 import {
 	applyAcOpfEvent,
+	clearAcOpfNotices,
 	limitViolationsOf,
+	restoreResultRecord,
+	resultRecord,
 	startAcOpfProgress,
 	stoppedWords
 } from './acopf-progress.js';
@@ -268,7 +272,12 @@ export class CaseSettingsActions {
 		signal?.addEventListener('abort', cancel, { once: true });
 		this.backend.solves.set(c, cancellation);
 		c.solving = true;
+		const previous = resultRecord(c);
+		clearAcOpfNotices(c);
+		/** Only the latest solve of the case may write it. */
+		const latest = () => sequence === c.solveSeq;
 		let study: BrowserStudy | null = null;
+		let violations: LimitViolation[] | null = null;
 		try {
 			const input = await this.host.ensureStudyInputJson(c);
 			if (!input) throw new Error('Case input missing; add the case again');
@@ -293,18 +302,26 @@ export class CaseSettingsActions {
 						}
 					});
 				} catch (error) {
-					c.acOpfProgress = null;
-					// Stopped: keep the last checkpoint; the previous result stays.
-					if (cancellation.signal.aborted) c.acOpfStopped = checkpoint ?? null;
+					if (latest()) {
+						c.acOpfProgress = null;
+						// Stopped: keep the last checkpoint; the previous result stays.
+						if (cancellation.signal.aborted) {
+							restoreResultRecord(c, previous);
+							c.acOpfStopped = checkpoint ?? null;
+						}
+					}
 					throw error;
 				}
-				c.acOpfProgress = null;
+				if (latest()) c.acOpfProgress = null;
 				if (outcome.kind === 'stopped') {
-					c.acOpfStopped = outcome.stopped;
+					if (latest()) {
+						restoreResultRecord(c, previous);
+						c.acOpfStopped = outcome.stopped;
+					}
 					throw new Error(stoppedWords(outcome.stopped));
 				}
 				const response = outcome.response;
-				c.limitViolations = limitViolationsOf(response);
+				violations = limitViolationsOf(response);
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
 				baseSolution = solution;
@@ -339,6 +356,7 @@ export class CaseSettingsActions {
 			c.settings.revision++;
 			c.settings.resolved = { ...c.settings.resolved, [formulation]: resolved };
 			c.solution = solution;
+			c.limitViolations = violations;
 			c.baseSolution = baseSolution;
 			c.sensitivity = null;
 			c.iterations = iterations;

@@ -137,6 +137,9 @@ describe('AC OPF progress, stops and soft limits', () => {
 	it('keeps the last checkpoint when the user stops a solve, and the previous result', async () => {
 		const { ctrl, c } = host();
 		c.solution = solveResponseToSolution({ ...response, objective: 7 });
+		c.solveBackend = 'pounce-wasi';
+		c.solveMs = 123;
+		c.solveDetail = '12 NLP iterations';
 		let report: ((event: unknown) => void) | undefined;
 		vi.mocked(solveAcOpfModuleControlled).mockImplementation(
 			(_url, _input, options) =>
@@ -155,6 +158,22 @@ describe('AC OPF progress, stops and soft limits', () => {
 		await vi.waitFor(() => expect(c.solving).toBe(false));
 		expect(c.acOpfStopped).toEqual(point);
 		expect(c.solution?.objective).toBe(7);
+		// The card describes the result on screen again, not a failure.
+		expect([c.solveBackend, c.solveMs, c.solveDetail]).toEqual([
+			'pounce-wasi',
+			123,
+			'12 NLP iterations'
+		]);
+	});
+
+	it('clears stopped and violation notices when the calculation changes', async () => {
+		const { ctrl, c } = host();
+		c.acOpfStopped = point;
+		c.limitViolations = [{ kind: 'thermal', branch: 1, limit: 1, value: 2, amount: 1 }];
+		vi.spyOn(ctrl, 'runSolve').mockImplementation(() => {});
+		ctrl.changeFormulation(c, 'dcopf');
+		expect(c.acOpfStopped).toBeNull();
+		expect(c.limitViolations).toBeNull();
 	});
 
 	it('shows a solve its limits stopped without replacing the result', async () => {

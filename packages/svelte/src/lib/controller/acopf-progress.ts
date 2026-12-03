@@ -8,7 +8,7 @@ import type {
 	SolveResponse,
 	StoppedSolve
 } from '@tellegen/engine';
-import type { SolvableCase } from '../state.svelte.js';
+import type { SolvableCase, SolveBackend } from '../state.svelte.js';
 
 /** Where a running AC OPF is: the phase, and the latest iteration's numbers. */
 export interface AcOpfProgress {
@@ -28,12 +28,45 @@ export function acOpfSettings(c: SolvableCase): Record<string, unknown> {
 	return c.settings.resolved.acopf?.effective ?? {};
 }
 
-/** Clear a case's progress and stop record before a new AC OPF. */
-export function startAcOpfProgress(c: SolvableCase) {
+/** Clear a case's AC OPF notices: progress, a stopped solve, violations.
+ * Every new calculation of the case starts from none. */
+export function clearAcOpfNotices(c: SolvableCase) {
 	c.acOpfProgress = null;
 	c.acOpfStopped = null;
 	c.limitViolations = null;
+}
+
+/** Clear a case's progress and stop record before a new AC OPF. */
+export function startAcOpfProgress(c: SolvableCase) {
+	clearAcOpfNotices(c);
 	c.iterations = [];
+}
+
+/** What the card shows about the result on screen: kept before a solve so a
+ * stopped one can put it back. */
+export interface ResultRecord {
+	solveBackend: SolveBackend | null;
+	solveMs: number | null;
+	solveDetail: string | null;
+	iterations: SolvableCase['iterations'];
+}
+
+export function resultRecord(c: SolvableCase): ResultRecord {
+	return {
+		solveBackend: c.solveBackend,
+		solveMs: c.solveMs,
+		solveDetail: c.solveDetail,
+		iterations: c.iterations
+	};
+}
+
+/** Put back the record of the result on screen after a stopped solve, so the
+ * card describes that result again and does not read the stop as a failure. */
+export function restoreResultRecord(c: SolvableCase, record: ResultRecord) {
+	c.solveBackend = record.solveBackend;
+	c.solveMs = record.solveMs;
+	c.solveDetail = record.solveDetail;
+	c.iterations = record.iterations;
 }
 
 /** Record one progress event on the case; returns the point a checkpoint

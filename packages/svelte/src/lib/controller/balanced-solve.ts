@@ -14,7 +14,10 @@ import {
 import {
 	acOpfSettings,
 	applyAcOpfEvent,
+	clearAcOpfNotices,
 	limitViolationsOf,
+	restoreResultRecord,
+	resultRecord,
 	startAcOpfProgress
 } from './acopf-progress.js';
 import type { SensitivityColumn } from '../api.js';
@@ -291,6 +294,8 @@ export class BalancedSolveActions {
 		}
 		c.solveSeq = (c.solveSeq ?? 0) + 1;
 		const seq = c.solveSeq;
+		const previous = resultRecord(c);
+		clearAcOpfNotices(c);
 		this.host.app.error = null;
 		c.solving = true;
 		c.failedCalculation = null;
@@ -350,6 +355,7 @@ export class BalancedSolveActions {
 					c.acOpfProgress = null;
 					if (outcome.kind === 'stopped') {
 						// A limit stopped it: the previous result stays on screen.
+						restoreResultRecord(c, previous);
 						c.acOpfStopped = outcome.stopped;
 						c.solving = false;
 						return;
@@ -365,6 +371,7 @@ export class BalancedSolveActions {
 					if (cancellation.signal.aborted) {
 						// Stopped: keep the last checkpoint, and the previous result.
 						c.acOpfProgress = null;
+						restoreResultRecord(c, previous);
 						c.acOpfStopped = checkpoint ?? null;
 						c.solving = false;
 						return;

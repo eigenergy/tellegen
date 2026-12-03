@@ -69,7 +69,11 @@ function workerCall(
     // Reuse the idle kept worker when it came from the same factory, and
     // replace it when it came from another. A call made while it is busy runs
     // in a worker of its own, which is terminated when that call ends.
-    if (keptWorker && !keptWorker.busy && keptWorker.factory !== workerFactory) {
+    if (
+      keptWorker &&
+      !keptWorker.busy &&
+      keptWorker.factory !== workerFactory
+    ) {
       releaseAcOpfWorker();
     }
     let kept: KeptWorker | null = null;
@@ -122,7 +126,13 @@ function workerCall(
     const settle = async (data: AcOpfWorkerResponse) => {
       // A progress event leaves the call running.
       if (data && typeof data === "object" && data.type === "progress") {
-        if (!ended) onProgress?.(data.event);
+        if (ended) return;
+        try {
+          onProgress?.(data.event);
+        } catch (error) {
+          // A listener's failure must not end or reject the solve.
+          console.error("AC OPF progress listener failed", error);
+        }
         return;
       }
       try {
@@ -133,7 +143,10 @@ function workerCall(
             await validateApiResult<SolveResponse>("solve", data.response);
             break;
           case "stopped":
-            await validateApiResult<SolveResponse>("solve", data.stopped?.response);
+            await validateApiResult<SolveResponse>(
+              "solve",
+              data.stopped?.response,
+            );
             break;
           case "joint_result":
             await validateApiResult("ac_dc", data.response);
@@ -141,8 +154,10 @@ function workerCall(
           case "ready":
             break;
           case "error":
-            if (typeof data.message !== "string" ||
-                (data.code !== undefined && errorCode(data) === undefined))
+            if (
+              typeof data.message !== "string" ||
+              (data.code !== undefined && errorCode(data) === undefined)
+            )
               throw new Error("AC OPF worker returned an invalid error");
             break;
           default:
@@ -232,7 +247,8 @@ export function acOpfRequest(
     solver: { max_iterations: UNCAPPED_ITERATIONS },
   };
   const start = settings.opf_start;
-  if (typeof start === "string" && start !== "case") request.opf_start = { from: start };
+  if (typeof start === "string" && start !== "case")
+    request.opf_start = { from: start };
   if (settings.soft_limits === true) {
     const penalty = settings.soft_limit_penalty;
     request.soft_limits = typeof penalty === "number" ? { penalty } : {};
@@ -255,15 +271,19 @@ export async function solveAcOpfModuleControlled(
       type: "solve",
       wasmUrl,
       moduleJson,
-      requestJson: JSON.stringify(acOpfRequest(options.settings, options.sensitivities)),
+      requestJson: JSON.stringify(
+        acOpfRequest(options.settings, options.sensitivities),
+      ),
       progress: options.onProgress !== undefined,
     },
     options.signal,
     options.workerFactory,
     options.onProgress,
   );
-  if (response.type === "stopped") return { kind: "stopped", stopped: response.stopped };
-  if (response.type !== "result") throw new Error("AC OPF worker returned no solve result");
+  if (response.type === "stopped")
+    return { kind: "stopped", stopped: response.stopped };
+  if (response.type !== "result")
+    throw new Error("AC OPF worker returned no solve result");
   return { kind: "solved", response: response.response };
 }
 
