@@ -185,3 +185,230 @@ fn current_rating_remains_active_during_ac_redispatch() {
     let s = ac.branch_to_active_flows()[1].hypot(ac.branch_to_reactive_flows()[1]);
     assert!((s / (100.0 * ac.bus_voltage_magnitudes()[2]) - 0.12).abs() < 1e-5);
 }
+
+fn one_switch() -> Arc<AcOtsInstance> {
+    let mut options = AcOtsOptions::default();
+    options.max_switched = Some(1);
+    instance(network(), options)
+}
+
+fn recording() -> (SolveControl, Arc<std::sync::Mutex<Vec<crate::SolveEvent>>>) {
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&events);
+    let control = SolveControl::new()
+        .with_min_interval(std::time::Duration::ZERO)
+        .with_observer(move |event| {
+            seen.lock().unwrap().push(event.clone());
+            crate::Flow::Continue
+        });
+    (control, events)
+}
+
+#[test]
+fn a_controlled_search_reports_each_topology_and_its_ac_iterations() {
+    let ots = one_switch();
+    let (control, events) = recording();
+    let search = solve_ots_controlled(
+        ots.clone(),
+        OtsModel::Acots,
+        4,
+        control,
+        &SolverSettings::default(),
+    )
+    .unwrap();
+    let old = solve_ots(ots, OtsModel::Acots, 4).unwrap();
+    assert!(search.exhausted && search.stopped.is_none());
+    assert_eq!(search.best.unwrap().closed, old.best.unwrap().closed);
+    let events = events.lock().unwrap();
+    let phases: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            crate::SolveEvent::Phase { label } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    for k in 1..=4 {
+        assert!(
+            phases.contains(&format!("topology {k}").as_str()),
+            "{phases:?}"
+        );
+        assert!(
+            phases.contains(&format!("topology {k}: base solve").as_str()),
+            "{phases:?}"
+        );
+    }
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, crate::SolveEvent::Iteration { .. })));
+    // Elapsed time counts from the start of the search.
+    let elapsed: Vec<f64> = events
+        .iter()
+        .filter_map(|event| match event {
+            crate::SolveEvent::Iteration { elapsed_s, .. } => Some(*elapsed_s),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        elapsed.windows(2).all(|pair| pair[1] >= pair[0]),
+        "{elapsed:?}"
+    );
+
+    // A linear search reports its topologies too.
+    let (control, events) = recording();
+    let search = solve_ots_controlled(
+        one_switch(),
+        OtsModel::Lacots,
+        4,
+        control,
+        &SolverSettings::default(),
+    )
+    .unwrap();
+    assert!(search.exhausted);
+    assert_eq!(events.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn a_requested_stop_returns_the_incumbent() {
+    // Stop when the second topology's AC dispatch begins.
+    let control = SolveControl::new().with_observer(|event| match event {
+        crate::SolveEvent::Phase { label } if label.starts_with("topology 2:") => crate::Flow::Stop,
+        _ => crate::Flow::Continue,
+    });
+    let search = solve_ots_controlled(
+        one_switch(),
+        OtsModel::Acots,
+        4,
+        control,
+        &SolverSettings::default(),
+    )
+    .unwrap();
+    assert_eq!(search.stopped, Some(StopReason::Requested));
+    assert!(!search.exhausted);
+    assert_eq!(search.visited, 1);
+    assert_eq!(search.solved, 1);
+    assert_eq!(search.failed, 0);
+    // The initial topology is the incumbent.
+    assert!(search.best.unwrap().closed.iter().all(|c| *c));
+
+    // A flag set before the search visits nothing.
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let search = solve_ots_controlled(
+        one_switch(),
+        OtsModel::Lacots,
+        4,
+        SolveControl::new().with_stop(flag),
+        &SolverSettings::default(),
+    )
+    .unwrap();
+    assert_eq!(search.stopped, Some(StopReason::Requested));
+    assert_eq!(search.visited, 0);
+    assert!(search.best.is_none());
+}
+
+#[test]
+fn a_time_limit_stops_the_search() {
+    let settings = SolverSettings {
+        time_limit_s: Some(0.3),
+        ..SolverSettings::default()
+    };
+    // The observer holds the first topology past the limit.
+    let control = SolveControl::new().with_observer(|event| {
+        if matches!(event, crate::SolveEvent::Phase { label } if label == "topology 1") {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+        crate::Flow::Continue
+    });
+    let search =
+        solve_ots_controlled(one_switch(), OtsModel::Acots, 4, control, &settings).unwrap();
+    assert_eq!(search.stopped, Some(StopReason::TimeLimit));
+    assert!(!search.exhausted);
+    assert!(search.visited < 4);
+    assert_eq!(search.failed, 0, "{:?}", search.first_failure);
+}
+
+#[test]
+fn an_iteration_limit_fails_each_ac_dispatch_without_stopping_the_search() {
+    let settings = SolverSettings {
+        max_iterations: Some(1),
+        ..SolverSettings::default()
+    };
+    let search = solve_ots_controlled(
+        one_switch(),
+        OtsModel::Acots,
+        4,
+        SolveControl::new(),
+        &settings,
+    )
+    .unwrap();
+    assert!(search.exhausted && search.stopped.is_none());
+    assert_eq!(search.visited, 4);
+    assert_eq!(search.failed, 4);
+    assert!(search.best.is_none());
+    assert!(
+        search
+            .first_failure
+            .as_deref()
+            .is_some_and(|f| f.contains("budget of 1 iterations")),
+        "{:?}",
+        search.first_failure
+    );
+    // Settings are checked before the search.
+    assert!(solve_ots_controlled(
+        one_switch(),
+        OtsModel::Acots,
+        4,
+        SolveControl::new(),
+        &SolverSettings {
+            max_iterations: Some(0),
+            ..SolverSettings::default()
+        },
+    )
+    .is_err());
+}
+
+#[test]
+fn a_controlled_restoration_restores_or_stops() {
+    let ots = one_switch();
+    let plan = solve_ots(ots.clone(), OtsModel::Lacots, 4)
+        .unwrap()
+        .best
+        .unwrap();
+    let old = restore_ac(ots.clone(), &plan).unwrap();
+    let (control, events) = recording();
+    let RestoreOutcome::Restored(restored) =
+        restore_ac_controlled(ots.clone(), &plan, control, &SolverSettings::default()).unwrap()
+    else {
+        panic!("the plan restores");
+    };
+    assert!((restored.solution.objective() - old.solution.objective()).abs() < 1e-8);
+    assert!(events.lock().unwrap().iter().any(|event| matches!(
+        event,
+        crate::SolveEvent::Phase { label } if label == "restoration from the candidate: base solve"
+    )));
+
+    let stop = SolveControl::new().with_observer(|event| match event {
+        crate::SolveEvent::Iteration { .. } => crate::Flow::Stop,
+        _ => crate::Flow::Continue,
+    });
+    let outcome =
+        restore_ac_controlled(ots.clone(), &plan, stop, &SolverSettings::default()).unwrap();
+    assert!(matches!(
+        outcome,
+        RestoreOutcome::Stopped {
+            reason: StopReason::Requested
+        }
+    ));
+
+    // An iteration limit fails each attempt; the restoration is an error.
+    let error = restore_ac_controlled(
+        ots,
+        &plan,
+        SolveControl::new(),
+        &SolverSettings {
+            max_iterations: Some(1),
+            ..SolverSettings::default()
+        },
+    )
+    .unwrap_err();
+    assert!(error.contains("AC restoration failed"), "{error}");
+}

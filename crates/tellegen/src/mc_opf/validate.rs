@@ -144,10 +144,27 @@ pub(super) fn check(
     solver_objective: f64,
     tolerance: f64,
 ) -> Result<Checked, McOpfError> {
+    check_with(model, x, Some(solver_objective), tolerance)
+}
+
+/// The residuals of a stopped solve's last point, without a verdict: no
+/// tolerance, and no objective to compare (POUNCE reports none for a solve
+/// stopped from its callback). A nonfinite point or one outside a load
+/// law's domain is still refused.
+pub(super) fn check_stopped(model: &Model, x: &[f64]) -> Result<Checked, McOpfError> {
+    check_with(model, x, None, f64::INFINITY)
+}
+
+fn check_with(
+    model: &Model,
+    x: &[f64],
+    solver_objective: Option<f64>,
+    tolerance: f64,
+) -> Result<Checked, McOpfError> {
     let mut checks = Checks::new(tolerance);
     if x.len() != model.problem.n
         || x.iter().any(|x| !x.is_finite())
-        || !solver_objective.is_finite()
+        || solver_objective.is_some_and(|o| !o.is_finite())
     {
         checks.at(
             "solver point",
@@ -540,11 +557,13 @@ pub(super) fn check(
             checks.mismatch("kcl_pu", kcl[i].norm())?;
         }
     }
-    checks.at("objective", None);
-    checks.mismatch(
-        "objective_relative_error",
-        (objective - solver_objective) / objective.abs().max(1.0),
-    )?;
+    if let Some(solver_objective) = solver_objective {
+        checks.at("objective", None);
+        checks.mismatch(
+            "objective_relative_error",
+            (objective - solver_objective) / objective.abs().max(1.0),
+        )?;
+    }
     let residuals = checks.finish()?;
     Ok(Checked {
         voltage,

@@ -94,6 +94,15 @@ pub enum McOpfStartUsed {
     PreviousOperatingPoint,
 }
 
+/// What a controlled session solve returned: the accepted result it stored,
+/// or the last point of a solve stopped before it converged.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum McOpfSessionOutcome<'a> {
+    Solved(&'a McOpfSessionResult),
+    Stopped(Box<McOpfStopped>),
+}
+
 /// An accepted result labelled with the input revision and solve attempt.
 /// Historical results remain available explicitly, never as current detail.
 #[derive(Clone, Debug)]
@@ -232,7 +241,32 @@ impl McOpfSession {
         start: McOpfStart,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<&McOpfSessionResult, McOpfError> {
+        match self.solve_run(start, McRun::new(cancel))? {
+            McOpfSessionOutcome::Solved(result) => Ok(result),
+            McOpfSessionOutcome::Stopped(stopped) => Err(stopped.to_error()),
+        }
+    }
+
+    /// As [`Self::solve_cancellable`], under `control` and `settings` (see
+    /// [`super::solve_mc_ac_opf_instance_controlled`]). A stopped solve
+    /// returns its last point and leaves the last accepted result, and the
+    /// warm start it gives, as they were.
+    pub fn solve_controlled(
+        &mut self,
+        start: McOpfStart,
+        control: crate::SolveControl,
+        settings: &crate::SolverSettings,
+    ) -> Result<McOpfSessionOutcome<'_>, McOpfError> {
+        self.solve_run(start, McRun::controlled(control, settings)?)
+    }
+
+    fn solve_run(
+        &mut self,
+        start: McOpfStart,
+        run: McRun,
+    ) -> Result<McOpfSessionOutcome<'_>, McOpfError> {
         self.attempts = increment(self.attempts)?;
+        let cancel = run.control.stop_flag();
         cancelled(cancel.as_deref(), McOpfStage::Input)?;
         let mut profile = self.options.collect_profile.then(McOpfProfile::default);
         let mut stage = Instant::now();
@@ -240,10 +274,10 @@ impl McOpfSession {
         record_stage(&mut profile, &mut stage, "session_model_clone");
         let (used, diagnostics) = self.initialize(&mut model, start)?;
         record_stage(&mut profile, &mut stage, "initial_point");
-        let (result, x) = solve_prepared(
+        let (outcome, x) = solve_prepared(
             self.instance.clone(),
             &self.options,
-            cancel.clone(),
+            run,
             PreparedSolve {
                 model,
                 fingerprint: self.fingerprint.clone(),
@@ -252,6 +286,10 @@ impl McOpfSession {
                 stage,
             },
         )?;
+        let result = match outcome {
+            McOpfOutcome::Solved(result) => *result,
+            McOpfOutcome::Stopped(stopped) => return Ok(McOpfSessionOutcome::Stopped(stopped)),
+        };
         cancelled(cancel.as_deref(), McOpfStage::Validation)?;
         self.primal = self
             .model
@@ -269,7 +307,9 @@ impl McOpfSession {
             start: used,
             result,
         });
-        Ok(self.accepted.as_ref().expect("just stored accepted result"))
+        Ok(McOpfSessionOutcome::Solved(
+            self.accepted.as_ref().expect("just stored accepted result"),
+        ))
     }
 
     fn initialize(

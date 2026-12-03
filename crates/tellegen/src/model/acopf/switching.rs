@@ -4,11 +4,16 @@ use super::*;
 use crate::ots::{current_bounds, Dispatch};
 use powerio_prob::AcOtsInstance;
 
+/// The AC dispatch of one fixed topology, under `control` and `settings`.
+/// A stop is an error: a stopped point is no dispatch of the topology.
 pub(crate) fn solve_ots_dispatch(
     ots: &AcOtsInstance,
     fixed: &AcOpfInstance,
     seed: Option<&Dispatch>,
+    control: SolveControl,
+    settings: &SolverSettings,
 ) -> Result<AcOpfSolved, String> {
+    let run = Run::with_settings(control, settings)?;
     let model = compile_ac_opf_model_with(fixed, |p, col, _, parts| {
         if let Some(d) = seed {
             for i in 0..p.n_buses {
@@ -68,7 +73,8 @@ pub(crate) fn solve_ots_dispatch(
         }
         Ok(())
     })?;
-    let solved = solve_compiled(model, None, POUNCE_OPTIONS, |_, _| Ok(()))?;
+    let solved = solve_compiled_with(model, run, |_, _| Ok(()))?;
+    let tolerance = PRIMAL_TOLERANCE.max(settings.constraint_tolerance.unwrap_or(0.0));
     // Re-evaluate |S| <= Imax |V| and finite zero ratings in physical units,
     // independently of the NLP status and squared constraint scaling.
     let p = &solved.preparation;
@@ -93,7 +99,7 @@ pub(crate) fn solve_ots_dispatch(
                 f64::INFINITY
             };
             let limit = imax.map_or(mva, |i| mva.min(i * solved.vm[bus]));
-            if flow > limit + PRIMAL_TOLERANCE {
+            if flow > limit + tolerance {
                 return Err(format!(
                     "branch {} terminal power {flow} exceeds {limit} pu",
                     p.branches.identities[e]

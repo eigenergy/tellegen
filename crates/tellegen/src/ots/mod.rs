@@ -15,6 +15,7 @@ use powerio_prob::{
 };
 use serde::Serialize;
 
+use crate::control::{SolveControl, SolveEvent, SolverSettings, StopReason};
 use crate::model::{solve_ots_dispatch, validate_supported, AcOpfSolved};
 use crate::{EngineError, ErrorCode};
 
@@ -102,6 +103,12 @@ pub struct OtsSearch {
     /// Includes local AC failures and unsupported or unresolved subproblems.
     pub failed: usize,
     pub first_failure: Option<String>,
+    /// Why a controlled search stopped before visiting every topology it
+    /// would have; `best` is the incumbent at that point. A topology whose
+    /// AC dispatch ran out of `solver.max_iterations` is counted in `failed`
+    /// and does not stop the search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<StopReason>,
 }
 
 pub(crate) fn current_bounds(
@@ -141,8 +148,10 @@ fn ac_dispatch(
     closed: &[bool],
     fixed: &AcOpfInstance,
     seed: Option<&Dispatch>,
+    control: SolveControl,
+    settings: &SolverSettings,
 ) -> Result<(AcOtsSolution, Dispatch), String> {
-    let s = solve_ots_dispatch(ots, fixed, seed)?;
+    let s = solve_ots_dispatch(ots, fixed, seed, control, settings)?;
     let d = Dispatch::from_ac(&s);
     let ac = crate::emit::emit_ac_opf_solution(Arc::new(fixed.clone()), &s, "Tellegen OTS")?;
     let solution =
@@ -156,11 +165,13 @@ fn dispatch(
     fixed: &AcOpfInstance,
     model: OtsModel,
     switching_cost: f64,
+    control: SolveControl,
+    settings: &SolverSettings,
 ) -> Result<Candidate, EngineError> {
     let unsupported = |e| EngineError::new(ErrorCode::Unsupported, e);
     check_fixed(ots, fixed).map_err(unsupported)?;
     let (objective, dispatch, ac_solution) = if model == OtsModel::Acots {
-        let (s, d) = ac_dispatch(ots, closed, fixed, None)
+        let (s, d) = ac_dispatch(ots, closed, fixed, None, control, settings)
             .map_err(|e| EngineError::new(ErrorCode::NotConverged, e))?;
         (s.objective(), d, Some(s))
     } else {
@@ -196,9 +207,41 @@ pub fn solve_ots(
     model: OtsModel,
     topology_limit: usize,
 ) -> Result<OtsSearch, String> {
+    solve_ots_controlled(
+        ots,
+        model,
+        topology_limit,
+        SolveControl::new(),
+        &SolverSettings::default(),
+    )
+}
+
+/// As [`solve_ots`], under `control` (stop flag, deadline, progress
+/// observer) and `settings`. The control and `settings.time_limit_s` cover
+/// the whole search: once either stops it, the search returns what it has,
+/// with `stopped` set and `exhausted` false. The observer receives a phase
+/// event per topology and, for ACOTS, each dispatch's events (its phases
+/// prefixed with the topology). The iteration limit and tolerances apply to
+/// each ACOTS dispatch alone; a dispatch that runs out is counted in
+/// `failed`. The linear models poll the control between topologies.
+pub fn solve_ots_controlled(
+    ots: Arc<AcOtsInstance>,
+    model: OtsModel,
+    topology_limit: usize,
+    control: SolveControl,
+    settings: &SolverSettings,
+) -> Result<OtsSearch, String> {
     if topology_limit == 0 {
         return Err("topology_limit must be positive".into());
     }
+    settings.validate()?;
+    let control = with_time_limit(control, settings).into_shared();
+    // The search's own deadline is in the control; each dispatch keeps the
+    // rest of the settings.
+    let settings = SolverSettings {
+        time_limit_s: None,
+        ..*settings
+    };
     let rows: Vec<_> = ots
         .branches()
         .iter()
@@ -223,6 +266,7 @@ pub fn solve_ots(
         first_failure: None,
         best: None,
         initial_objective: None,
+        stopped: None,
     };
     for changes in 0..=budget {
         let mut combination: Vec<_> = (0..changes).collect();
@@ -235,12 +279,27 @@ pub fn solve_ots(
             for &i in &combination {
                 closed[rows[i]] = !closed[rows[i]];
             }
+            if let Some(reason) = control.should_stop() {
+                result.exhausted = false;
+                result.stopped = Some(reason);
+                return Ok(result);
+            }
             result.visited += 1;
             match ots.validate_topology(&closed) {
                 Err(_) => result.policy_rejected += 1,
                 Ok(cost) => {
+                    let label = format!("topology {}", result.visited);
+                    if control.emit(&SolveEvent::Phase {
+                        label: label.clone(),
+                    }) == crate::Flow::Stop
+                    {
+                        result.exhausted = false;
+                        result.stopped = Some(StopReason::Requested);
+                        return Ok(result);
+                    }
                     let (fixed, _) = ots.fix_topology(&closed).map_err(|e| e.to_string())?;
-                    match dispatch(&ots, &closed, &fixed, model, cost) {
+                    let solve = control.child(&label);
+                    match dispatch(&ots, &closed, &fixed, model, cost, solve, &settings) {
                         Ok(c) => {
                             result.solved += 1;
                             if changes == 0 {
@@ -255,6 +314,14 @@ pub fn solve_ots(
                             }
                         }
                         Err(e) if e.code == ErrorCode::Infeasible => result.infeasible += 1,
+                        // A dispatch the control stopped is no verdict on
+                        // its topology: the search ends here.
+                        Err(_) if control.should_stop().is_some() => {
+                            result.visited -= 1;
+                            result.exhausted = false;
+                            result.stopped = control.should_stop();
+                            return Ok(result);
+                        }
                         Err(e) => {
                             result.failed += 1;
                             result.first_failure.get_or_insert_with(|| {
@@ -282,6 +349,17 @@ pub fn solve_ots(
     Ok(result)
 }
 
+/// `control` with `settings.time_limit_s` joined to its deadline.
+fn with_time_limit(control: SolveControl, settings: &SolverSettings) -> SolveControl {
+    match settings
+        .time_limit_s
+        .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
+    {
+        Some(limit) => control.with_time_limit(limit),
+        None => control,
+    }
+}
+
 #[derive(Debug)]
 pub struct AcRestoration {
     pub solution: AcOtsSolution,
@@ -298,6 +376,43 @@ pub struct AcRestoration {
 /// Fix the candidate topology, replay its dispatch, and redispatch generation
 /// under the full AC equations and selected equipment limits. No load is shed.
 pub fn restore_ac(ots: Arc<AcOtsInstance>, plan: &Candidate) -> Result<AcRestoration, String> {
+    match restore_ac_controlled(ots, plan, SolveControl::new(), &SolverSettings::default())? {
+        RestoreOutcome::Restored(restoration) => Ok(*restoration),
+        RestoreOutcome::Stopped { reason } => Err(format!("AC restoration {}", reason.describe())),
+    }
+}
+
+/// What a controlled AC restoration returned.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum RestoreOutcome {
+    Restored(Box<AcRestoration>),
+    /// The control or `settings.time_limit_s` stopped the redispatch. The
+    /// point it reached is no AC feasible dispatch, so none is kept.
+    Stopped {
+        reason: StopReason,
+    },
+}
+
+/// As [`restore_ac`], under `control` and `settings`. The control and the
+/// time limit cover both attempts (from the candidate, then from the case);
+/// the iteration limit and tolerances apply to each attempt alone, and an
+/// attempt that runs out of iterations is a failed attempt.
+pub fn restore_ac_controlled(
+    ots: Arc<AcOtsInstance>,
+    plan: &Candidate,
+    control: SolveControl,
+    settings: &SolverSettings,
+) -> Result<RestoreOutcome, String> {
+    settings.validate()?;
+    let control = with_time_limit(control, settings).into_shared();
+    let settings = SolverSettings {
+        time_limit_s: None,
+        ..*settings
+    };
+    if let Some(reason) = control.should_stop() {
+        return Ok(RestoreOutcome::Stopped { reason });
+    }
     let (fixed, _) = ots.fix_topology(&plan.closed).map_err(|e| e.to_string())?;
     check_fixed(&ots, &fixed)?;
     let p = build_ac_opf_preparation(&fixed, &Default::default()).map_err(|e| e.to_string())?;
@@ -344,28 +459,55 @@ pub fn restore_ac(ots: Arc<AcOtsInstance>, plan: &Candidate) -> Result<AcRestora
     };
     let initial_p_mismatch_mw = mismatch(&d.pg_pu, &p.buses.p_d, &inj_p);
     let initial_q_mismatch_mvar = mismatch(qg, &p.buses.q_d, &inj_q);
-    let ((solution, restored), warm_start_error) =
-        match ac_dispatch(&ots, &plan.closed, &fixed, Some(d)) {
-            Ok(s) => (s, None),
-            Err(warm) => (
-                ac_dispatch(&ots, &plan.closed, &fixed, None).map_err(|cold| {
-                    format!("AC restoration failed from candidate ({warm}) and case ({cold})")
-                })?,
-                Some(warm),
-            ),
-        };
+    let warm = ac_dispatch(
+        &ots,
+        &plan.closed,
+        &fixed,
+        Some(d),
+        control.child("restoration from the candidate"),
+        &settings,
+    );
+    let ((solution, restored), warm_start_error) = match warm {
+        Ok(s) => (s, None),
+        Err(_) if control.should_stop().is_some() => {
+            let reason = control.should_stop().unwrap_or(StopReason::Requested);
+            return Ok(RestoreOutcome::Stopped { reason });
+        }
+        Err(warm) => {
+            let cold = ac_dispatch(
+                &ots,
+                &plan.closed,
+                &fixed,
+                None,
+                control.child("restoration from the case"),
+                &settings,
+            );
+            match cold {
+                Ok(s) => (s, Some(warm)),
+                Err(_) if control.should_stop().is_some() => {
+                    let reason = control.should_stop().unwrap_or(StopReason::Requested);
+                    return Ok(RestoreOutcome::Stopped { reason });
+                }
+                Err(cold) => {
+                    return Err(format!(
+                        "AC restoration failed from candidate ({warm}) and case ({cold})"
+                    ))
+                }
+            }
+        }
+    };
     let redispatch_l1_mw = restored
         .pg_pu
         .iter()
         .zip(&d.pg_pu)
         .map(|(a, b)| (a - b).abs() * p.base_mva)
         .sum();
-    Ok(AcRestoration {
+    Ok(RestoreOutcome::Restored(Box::new(AcRestoration {
         solution,
         dispatch: restored,
         initial_p_mismatch_mw,
         initial_q_mismatch_mvar,
         redispatch_l1_mw,
         warm_start_error,
-    })
+    })))
 }

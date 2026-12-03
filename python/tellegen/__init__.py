@@ -221,6 +221,9 @@ def solve(
 def solve_ots(
     module_json: str, *, model: str = "lacots", topology_limit: int = 1000,
     restore: bool = True,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    solver: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Search a PowerIO network, AC OPF or AC OTS module for a switching plan.
 
@@ -233,6 +236,18 @@ def solve_ots(
     `best` contains the selected status vector and dispatch or is None. DCOTS
     and LACOTS attempt AC redispatch when requested. A successful restoration
     or direct ACOTS solution supplies a PowerIO AcOtsSolution in `ac_solution_ir`.
+
+    `callback` receives the progress events (see `ProgressCallback`): a phase
+    per topology, and the AC solves' phases (prefixed with the topology or
+    the restoration attempt) and iterations. `time_limit` seconds (the
+    `solver` dict's `time_limit_s`) cover the search and the restoration.
+    A search stopped by its time limit or its callback returns what it has,
+    with `stopped` set to `"time_limit"` or `"requested"`, `exhausted`
+    False, and its incumbent in `best`; a stopped restoration reports
+    `{"status": "stopped", "reason": ...}`. `solver`'s `max_iterations` and
+    tolerances apply to each AC solve alone, and an AC dispatch that runs
+    out of iterations is counted in `failed`. Ctrl-C raises
+    `SolveInterrupted` with the report on `.result`.
     """
     # The native ABI accepts a Rust usize, whose maximum is 2 * sys.maxsize + 1.
     if (isinstance(topology_limit, bool) or not isinstance(topology_limit, int)
@@ -240,7 +255,22 @@ def solve_ots(
         error = TellegenInputError("topology_limit must be a positive integer that fits in usize")
         error.code = "REQUEST.MALFORMED"
         raise error
-    return json.loads(_tellegen.solve_ots_module(module_json, model, topology_limit, restore))
+    settings = dict(solver or {})
+    if time_limit is not None:
+        settings["time_limit_s"] = float(time_limit)
+    try:
+        report_json, interrupted = _tellegen.solve_ots_module(
+            module_json, model, topology_limit, restore, callback,
+            json.dumps(settings) if settings else "",
+        )
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        raise SolveInterrupted(None) from exc
+    report = json.loads(report_json)
+    if interrupted:
+        raise SolveInterrupted(report)
+    return report
 
 
 @guard

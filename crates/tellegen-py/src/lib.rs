@@ -213,74 +213,109 @@ fn solve_module_controlled(
     request_json: &str,
     callback: Option<Py<PyAny>>,
 ) -> PyResult<(String, bool)> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
     let module = module_json.to_owned();
     let request = request_json.to_owned();
-    let callback_given = callback.is_some();
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
-    let (seen_interrupt, seen_error) = (interrupted.clone(), raised.clone());
-    let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
-        Python::attach(|py| {
-            if let Err(error) = py.check_signals() {
-                if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
-                    seen_interrupt.store(true, Ordering::Relaxed);
-                } else {
-                    *seen_error.lock().unwrap() = Some(error);
-                }
-                return tellegen::Flow::Stop;
-            }
-            let Some(callback) = &callback else {
-                return tellegen::Flow::Continue;
-            };
-            let event = match serde_json::to_string(event)
-                .map_err(|e| e.to_string())
-                .and_then(|json| {
-                    py.import("json")
-                        .and_then(|json_module| json_module.call_method1("loads", (json,)))
-                        .map(Bound::unbind)
-                        .map_err(|e| e.to_string())
-                }) {
-                Ok(event) => event,
-                Err(_) => return tellegen::Flow::Continue,
-            };
-            match callback.call1(py, (event,)) {
-                // Only `False` stops; `None` (no return statement), `0` or
-                // anything else goes on.
-                Ok(answer) => match answer.bind(py).cast::<pyo3::types::PyBool>() {
-                    Ok(flag) if !flag.is_true() => tellegen::Flow::Stop,
-                    _ => tellegen::Flow::Continue,
-                },
-                Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
-                    tellegen::Flow::Stop
-                }
-                Err(error) => {
+    let watch = Watch::new();
+    let control = watch.control(callback);
+    let result =
+        py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
+    let interrupted = watch.finish()?;
+    match result {
+        Ok(json) => Ok((json, interrupted)),
+        Err(_) if interrupted => Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(())),
+        Err(error) => Err(engine_error(py, error)),
+    }
+}
+
+/// What a Python caller's progress callback and Ctrl-C did to a solve: the
+/// controls handed to the engine record a Ctrl-C and any other exception
+/// here.
+pub(crate) struct Watch {
+    interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    raised: std::sync::Arc<std::sync::Mutex<Option<PyErr>>>,
+}
+
+impl Watch {
+    pub(crate) fn new() -> Self {
+        Self {
+            interrupted: Default::default(),
+            raised: Default::default(),
+        }
+    }
+
+    /// A control whose observer runs pending signal handlers and
+    /// `callback`: every iteration with a callback, about ten times a
+    /// second without one.
+    pub(crate) fn control(&self, callback: Option<Py<PyAny>>) -> tellegen::SolveControl {
+        let every_iteration = callback.is_some();
+        let control = tellegen::SolveControl::new().with_observer(self.observer(callback));
+        if every_iteration {
+            control.with_min_interval(std::time::Duration::ZERO)
+        } else {
+            control
+        }
+    }
+
+    /// The exception the callback raised, if any, else whether Ctrl-C
+    /// stopped the solve.
+    pub(crate) fn finish(&self) -> PyResult<bool> {
+        if let Some(error) = self.raised.lock().unwrap().take() {
+            return Err(error);
+        }
+        Ok(self.interrupted.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn observer(
+        &self,
+        callback: Option<Py<PyAny>>,
+    ) -> impl FnMut(&tellegen::SolveEvent) -> tellegen::Flow + Send + 'static {
+        use std::sync::atomic::Ordering;
+        let (seen_interrupt, seen_error) = (self.interrupted.clone(), self.raised.clone());
+        move |event: &tellegen::SolveEvent| -> tellegen::Flow {
+            Python::attach(|py| {
+                if let Err(error) = py.check_signals() {
                     if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
                         seen_interrupt.store(true, Ordering::Relaxed);
                     } else {
                         *seen_error.lock().unwrap() = Some(error);
                     }
-                    tellegen::Flow::Stop
+                    return tellegen::Flow::Stop;
                 }
-            }
-        })
-    };
-    let every_iteration = callback_given;
-    let mut control = tellegen::SolveControl::new().with_observer(observer);
-    if every_iteration {
-        control = control.with_min_interval(std::time::Duration::ZERO);
-    }
-    let result =
-        py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
-    if let Some(error) = raised.lock().unwrap().take() {
-        return Err(error);
-    }
-    let interrupted = interrupted.load(Ordering::Relaxed);
-    match result {
-        Ok(json) => Ok((json, interrupted)),
-        Err(_) if interrupted => Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(())),
-        Err(error) => Err(engine_error(py, error)),
+                let Some(callback) = &callback else {
+                    return tellegen::Flow::Continue;
+                };
+                let event = match serde_json::to_string(event)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| {
+                        py.import("json")
+                            .and_then(|json_module| json_module.call_method1("loads", (json,)))
+                            .map(Bound::unbind)
+                            .map_err(|e| e.to_string())
+                    }) {
+                    Ok(event) => event,
+                    Err(_) => return tellegen::Flow::Continue,
+                };
+                match callback.call1(py, (event,)) {
+                    // Only `False` stops; `None` (no return statement), `0` or
+                    // anything else goes on.
+                    Ok(answer) => match answer.bind(py).cast::<pyo3::types::PyBool>() {
+                        Ok(flag) if !flag.is_true() => tellegen::Flow::Stop,
+                        _ => tellegen::Flow::Continue,
+                    },
+                    Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
+                        tellegen::Flow::Stop
+                    }
+                    Err(error) => {
+                        if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
+                            seen_interrupt.store(true, Ordering::Relaxed);
+                        } else {
+                            *seen_error.lock().unwrap() = Some(error);
+                        }
+                        tellegen::Flow::Stop
+                    }
+                }
+            })
+        }
     }
 }
 

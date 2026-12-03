@@ -111,6 +111,15 @@ def study_run(
 def _classify(message: str) -> str:
     """The `.code` an engine message without a coded error would carry. Diagnostics only."""
 
-def solve_ots_module(module_json: str, model: str, topology_limit: int, restore: bool) -> str: ...
+def solve_ots_module(
+    module_json: str,
+    model: str,
+    topology_limit: int,
+    restore: bool,
+    callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+    solver_json: str = ...,
+) -> Tuple[str, bool]:
+    """Search for a switching plan under a progress callback, solver settings
+    and Ctrl-C. Returns the report JSON and whether Ctrl-C stopped it."""
 
 def lacots_perspective_data(module_json: str) -> str: ...
