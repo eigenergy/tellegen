@@ -283,6 +283,7 @@ fn main() {
                         "task": "gga", "config": "default", "ok": true, "seconds": s,
                         "iterations": sol.iterations, "status_changes": sol.status_changes,
                         "max_head_residual": sol.residuals.max_head_residual,
+                        "worst_link": sol.residuals.worst_link,
                         "max_balance_residual": sol.residuals.max_balance_residual,
                         "disconnected": sol.disconnected.len(),
                         // Disconnected junctions have no defined head.
