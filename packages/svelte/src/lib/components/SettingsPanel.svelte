@@ -72,8 +72,10 @@
 				type="checkbox"
 				class="switch"
 				checked={app.preferences.experimental}
-				disabled={support !== null && !support.rms}
-				title={support !== null && !support.rms ? 'Not in this build' : undefined}
+				disabled={support !== null && !support.rms && !ctrl.water.configured}
+				title={support !== null && !support.rms && !ctrl.water.configured
+					? 'Not in this build'
+					: 'Dynamics and water networks'}
 				onchange={(e) => app.preferences.update({ experimental: e.currentTarget.checked })}
 			/>
 		</div>

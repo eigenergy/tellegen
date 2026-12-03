@@ -24,8 +24,10 @@ The Rust resolver owns calculation defaults and validation. Generated TypeScript
 
 Display preferences also hold `experimental` (default off): it shows the
 experimental dynamics tools of [Dynamics mode](dynamics.md), small-signal modes
-and default dynamics, whose results carry an Experimental label. It is
-validated and saved with the other preferences in this browser.
+and default dynamics, whose results carry an Experimental label, and, where the
+host supplies the water engine, [water networks](water-networks.md). Turning it
+off hides open water cases. It is validated and saved with the other
+preferences in this browser.
 
 ## TypeScript
 

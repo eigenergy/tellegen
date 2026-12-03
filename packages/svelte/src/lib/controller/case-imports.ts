@@ -14,7 +14,8 @@ import {
 } from '@tellegen/engine';
 import { captureDrop, namedFiles } from '../collection-files.js';
 import { CollectionImport } from '../collection-import.svelte.js';
-import { distExtensionFormat, isGeoFileName } from '../drop-classify.js';
+import type { WaterCase } from '../water.svelte.js';
+import { distExtensionFormat, isGeoFileName, isWaterFileName } from '../drop-classify.js';
 import { DropBatchGate, readDropFileBytes, validateDropBatch } from '../drop-limits.js';
 import { DEMO_LABEL } from '../dynamics/controller.svelte.js';
 import { errorText } from '../format.js';
@@ -61,6 +62,11 @@ type ImportDependencies = {
 	logPlacement: (c: LocalCase | MulticonductorCase, notes: string[], complete: boolean) => void;
 	openCollection: (read: Parameters<CollectionImport['start']>[0]) => Promise<void>;
 	openFailed: (name: string, cause: unknown) => void;
+	/** Open an EPANET `.inp` file as a water case (experimental), joining
+	 * the geographic files dropped with it. */
+	ingestWaterFile: (file: File, layers: GeoLayerFile[]) => Promise<boolean>;
+	/** Join geographic files onto the active water case. */
+	applyWaterGeo: (c: WaterCase, layers: GeoLayerFile[]) => Promise<string | null>;
 };
 export type GeoLayerFile = {
 	name: string;
@@ -278,6 +284,16 @@ export class CaseImportActions {
 		}
 
 		for (const file of rest.filter((f) => !isGeoFileName(f.name) && !isDisplayFile(f.name))) {
+			// EPANET routes by extension into the water view, behind the
+			// experimental setting.
+			if (isWaterFileName(file.name)) {
+				if (!this.host.app.waterEnabled) {
+					this.host.app.error = `${file.name}: water networks are experimental; turn on Experimental features in Settings`;
+				} else if (await this.deps.ingestWaterFile(file, geoLayers)) {
+					parsedCaseCount++;
+				}
+				continue;
+			}
 			// OpenDSS routes by extension into the multiconductor viewing path.
 			const distFormat = distExtensionFormat(file.name);
 			if (distFormat) {
@@ -337,7 +353,18 @@ export class CaseImportActions {
 
 		if (dyrFiles.length > 0) await this.attachDynamics(dyrFiles, localsBefore);
 
-		if (parsedCaseCount === 0 && (geoLayers.length > 0 || displays.length > 0)) {
+		// Geographic files dropped with a `.inp` belong to it: if it did not
+		// open, they go nowhere else.
+		const droppedWater = rest.some((f) => isWaterFileName(f.name));
+		const water = this.host.app.activeWater;
+		if (droppedWater && parsedCaseCount === 0) {
+			// The water file's own error (or the experimental note) stands.
+		} else if (parsedCaseCount === 0 && water && !this.host.app.studyView && geoLayers.length > 0) {
+			// Geographic files dropped onto a water case place its nodes and links.
+			await this.deps.applyWaterGeo(water, geoLayers);
+			if (displays.length)
+				this.host.app.error = 'Water networks take GeoJSON or CSV coordinates, not drawings';
+		} else if (parsedCaseCount === 0 && (geoLayers.length > 0 || displays.length > 0)) {
 			await this.deps.attachSidecarsToSelected(geoLayers, displays, sidecarTarget);
 		} else {
 			const unmatchedDisplays = displays.filter((display) => !display.consumed);

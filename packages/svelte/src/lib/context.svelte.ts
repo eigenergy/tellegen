@@ -12,6 +12,8 @@ export interface TellegenUiConfig {
 	apiBase: string | null;
 	/** URL of the separately built, development-only AC OPF WASI asset. */
 	acOpfWasmUrl: string | null;
+	/** The experimental water engine asset; null when this host has none. */
+	waterWasmUrl: string | null;
 	loadDefaultCases: boolean;
 	docsHref: string;
 	orgHref: string;
@@ -39,6 +41,7 @@ export type TellegenUiOptions = Partial<TellegenUiConfig>;
 export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	apiBase: null,
 	acOpfWasmUrl: null,
+	waterWasmUrl: null,
 	loadDefaultCases: false,
 	docsHref: 'https://eigenergy.github.io/tellegen/',
 	orgHref: '',
@@ -56,6 +59,7 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		apiBase: options.apiBase === undefined ? DEFAULT_TELLEGEN_UI_CONFIG.apiBase : options.apiBase,
 		loadDefaultCases: options.loadDefaultCases ?? DEFAULT_TELLEGEN_UI_CONFIG.loadDefaultCases,
 		acOpfWasmUrl: options.acOpfWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.acOpfWasmUrl,
+		waterWasmUrl: options.waterWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.waterWasmUrl,
 		docsHref: options.docsHref ?? DEFAULT_TELLEGEN_UI_CONFIG.docsHref,
 		orgHref: options.orgHref ?? DEFAULT_TELLEGEN_UI_CONFIG.orgHref,
 		orgLabel: options.orgLabel ?? DEFAULT_TELLEGEN_UI_CONFIG.orgLabel,

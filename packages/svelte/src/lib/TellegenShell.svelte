@@ -15,6 +15,7 @@
 	import TellegenMap from './TellegenMap.svelte';
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
+	import WaterTimeline from './components/WaterTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
 	import type { BasemapStyle, MapTheme } from './basemap.js';
@@ -50,6 +51,7 @@
 	const dynamicsShown = $derived(
 		app.mode === 'dynamics' && !!dyn.current?.run && dyn.current.localId === app.activeLocal?.id
 	);
+	const waterShown = $derived(!app.studyView && !dynamicsShown && !!app.activeWater?.run);
 	$effect(() => {
 		dyn.theme = config.theme;
 	});
@@ -64,7 +66,7 @@
 	// 40 px on the compact layout, flush under an open sheet).
 	$effect(() => {
 		const gap = app.compactLayout ? (sheetOpen ? 0 : 40) : 12;
-		app.dockInset = dynamicsShown && timelineHeight > 0 ? timelineHeight + gap : 0;
+		app.dockInset = (dynamicsShown || waterShown) && timelineHeight > 0 ? timelineHeight + gap : 0;
 	});
 	// Chrome anchored at the bottom (toasts, map controls, the host app's own
 	// notices outside this shell) clears the dock through this variable.
@@ -210,6 +212,8 @@
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
+	{:else if waterShown}
+		<WaterTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
 	{/if}
 	<LogPanel />
 	<SettingsPanel />

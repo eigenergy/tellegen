@@ -1,0 +1,413 @@
+import { describe, expect, it } from 'vitest';
+import type { SimulationStep, WaterCase as WaterNetwork } from '@tellegen/engine';
+import {
+	WaterCase,
+	durationLabel,
+	elapsedLabel,
+	looksProjected,
+	placeWaterView,
+	waterCoordsKind,
+	waterRunScale,
+	type WaterRun
+} from '../src/lib/water.svelte.js';
+import { scheduleProblem } from '../src/lib/controller/water-actions.svelte.js';
+import { waterShown } from '../src/lib/water-style.js';
+
+const node = (id: string, kind: 'junction' | 'reservoir' | 'tank', x: number, y: number) => ({
+	id,
+	kind,
+	x,
+	y,
+	elevation: kind === 'junction' ? 10 : 0,
+	demand: kind === 'junction' ? 0.01 : 0,
+	fixed_head: kind === 'junction' ? null : 50
+});
+const link = (id: string, from: string, to: string) => ({
+	id,
+	kind: 'pipe' as const,
+	from,
+	to,
+	vertices: [],
+	closed: false,
+	check_valve: false,
+	length: 100,
+	diameter: 0.3,
+	roughness: 100,
+	minor_loss: 0,
+	curve: null,
+	power: null,
+	speed: null,
+	valve: null,
+	setting: null
+});
+
+function network(coords: [number, number][]): WaterNetwork {
+	return {
+		title: ['Test'],
+		flow_units: 'LPS',
+		headloss: 'H-W',
+		duration: 7200,
+		hydraulic_step: 3600,
+		pattern_step: 3600,
+		nodes: [
+			node('R', 'reservoir', ...coords[0]!),
+			node('J1', 'junction', ...coords[1]!),
+			node('J2', 'junction', ...coords[2]!)
+		],
+		links: [link('P1', 'R', 'J1'), link('P2', 'J1', 'J2')],
+		tanks: [],
+		pumps: [],
+		controls: 0,
+		rules: false,
+		diagnostics: [],
+		unsupported: null,
+		map_units: 'none',
+		crs: null,
+		geo: null
+	};
+}
+
+const step = (time: number, heads: number[], flows: number[]): SimulationStep => ({
+	time,
+	heads,
+	flows,
+	emitter_flows: heads.map(() => 0),
+	solver: 'Content',
+	residuals: {} as SimulationStep['residuals'],
+	tank_closed: []
+});
+
+describe('elapsedLabel', () => {
+	it('counts days from one and shows the time of day', () => {
+		expect(elapsedLabel(0)).toBe('Day 1 00:00');
+		expect(elapsedLabel(6 * 3600 + 30 * 60)).toBe('Day 1 06:30');
+		expect(elapsedLabel(86_400 + 3600)).toBe('Day 2 01:00');
+	});
+});
+
+describe('durationLabel', () => {
+	it('reads minutes, hours, and whole days', () => {
+		expect(durationLabel(1800)).toBe('30 min');
+		expect(durationLabel(86_400)).toBe('24 h');
+		expect(durationLabel(7 * 86_400)).toBe('7 days');
+		expect(durationLabel(2.5 * 86_400)).toBe('60 h');
+	});
+});
+
+describe('water placement', () => {
+	it('reads small longitude and latitude extents as geographic', () => {
+		const net = network([
+			[153.0, -27.5],
+			[153.01, -27.5],
+			[153.02, -27.49]
+		]);
+		expect(waterCoordsKind(net)).toBe('geographic');
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		expect(c.placed).toBe(true);
+		expect(c.view?.links[0]?.path).toEqual([
+			[153.0, -27.5],
+			[153.01, -27.5]
+		]);
+	});
+
+	it('fits a planar drawing at the placement point', () => {
+		const net = network([
+			[0, 0],
+			[1000, 0],
+			[2000, 500]
+		]);
+		expect(waterCoordsKind(net)).toBe('planar');
+		const view = placeWaterView(net, 'planar', { lon: 10, lat: 50 });
+		expect(view.nodes).toHaveLength(3);
+		for (const n of view.nodes) {
+			expect(Math.abs(n.lon - 10)).toBeLessThan(1);
+			expect(Math.abs(n.lat - 50)).toBeLessThan(1);
+		}
+	});
+});
+
+describe('placement by map units and coordinate system', () => {
+	const mga: [number, number][] = [
+		[478982, 7870391],
+		[479482, 7870391],
+		[479982, 7870891]
+	];
+
+	it('treats MGA metres as planar, hinting at a coordinate system', () => {
+		const net = network(mga);
+		expect(waterCoordsKind(net)).toBe('planar');
+		expect(looksProjected(net)).toBe(true);
+		expect(
+			looksProjected(
+				network([
+					[0, 0],
+					[1000, 0],
+					[2000, 500]
+				])
+			)
+		).toBe(false);
+	});
+
+	it('draws converted coordinates where they are', () => {
+		const net = {
+			...network([
+				[146.8, -19.26],
+				[146.805, -19.26],
+				[146.81, -19.255]
+			]),
+			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55' }
+		};
+		expect(waterCoordsKind(net)).toBe('geographic');
+		expect(looksProjected(net)).toBe(false);
+	});
+
+	it('follows the backdrop units', () => {
+		// DEGREES spanning more than the heuristic allows are still geographic.
+		const wide = {
+			...network([
+				[140, -20],
+				[146, -20],
+				[150, -25]
+			]),
+			map_units: 'degrees' as const
+		};
+		expect(waterCoordsKind(wide)).toBe('geographic');
+		// Small METERS coordinates are not longitude and latitude.
+		const metres = {
+			...network([
+				[1, 1],
+				[2, 1],
+				[2, 2]
+			]),
+			map_units: 'meters' as const
+		};
+		expect(waterCoordsKind(metres)).toBe('planar');
+	});
+
+	it('moves a case onto the map when its coordinate system is named', () => {
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network(mga)
+		});
+		expect(c.placed).toBe(false);
+		c.reproject({
+			...network([
+				[146.8, -19.26],
+				[146.805, -19.26],
+				[146.81, -19.255]
+			]),
+			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55' }
+		});
+		expect(c.coordsKind).toBe('geographic');
+		expect(c.view?.nodes[0]).toMatchObject({ lon: 146.8, lat: -19.26 });
+	});
+});
+
+describe('the case run scale', () => {
+	it('folds a growing run to the same ranges as a full pass', () => {
+		const net = network([
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		]);
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const nodes = ['R', 'J1', 'J2'];
+		const links = ['P1', 'P2'];
+		const steps = [step(0, [50, 40, 30], [0.02, -0.01])];
+		const run = (s: SimulationStep[]): WaterRun => ({
+			kind: 'simulation',
+			nodes,
+			links,
+			steps: s,
+			events: [],
+			duration: 7200,
+			status: 'running',
+			notes: [],
+			detail: null
+		});
+		c.setRun(run(steps.slice()));
+		expect(c.runScale).toEqual({ minPressure: 20, maxPressure: 30, maxFlow: 0.02 });
+		steps.push(step(3600, [50, 45, 5], [0.03, 0.005]));
+		c.setRun(run(steps.slice()));
+		expect(c.runScale).toEqual(waterRunScale(run(steps), net));
+		// A different run starts afresh.
+		c.setRun({ ...run([step(0, [50, 41, 39], [0.001, 0.001])]), nodes: [...nodes] });
+		expect(c.runScale).toEqual({ minPressure: 29, maxPressure: 31, maxFlow: 0.001 });
+	});
+});
+
+describe('waterRunScale', () => {
+	it('spans junction pressure and the largest flow over every step', () => {
+		const net = network([
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		]);
+		const run: WaterRun = {
+			kind: 'simulation',
+			nodes: ['R', 'J1', 'J2'],
+			links: ['P1', 'P2'],
+			steps: [step(0, [50, 40, 30], [0.02, -0.01]), step(3600, [50, 45, 5], [0.03, 0.005])],
+			events: [],
+			duration: 7200,
+			status: 'done',
+			notes: [],
+			detail: null
+		};
+		// Junctions sit at 10 m; the reservoir's head is not a pressure.
+		expect(waterRunScale(run, net)).toEqual({ minPressure: -5, maxPressure: 35, maxFlow: 0.03 });
+	});
+});
+
+describe('switching between a simulation and a schedule', () => {
+	const run = (kind: 'simulation' | 'schedule', times: number[]): WaterRun => ({
+		kind,
+		nodes: ['R', 'J1', 'J2'],
+		links: ['P1', 'P2'],
+		steps: times.map((t) => step(t, [50, 40, 30], [0.02, 0.01])),
+		events: [],
+		duration: 7200,
+		status: 'done',
+		notes: [],
+		detail: null
+	});
+
+	it('keeps both runs and shows the instant at or before the current time', () => {
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[1, 0],
+				[2, 0]
+			])
+		});
+		c.setRun(run('simulation', [0, 1800, 3600, 5400]));
+		c.stepIndex = 2;
+		c.setRun(run('schedule', [0, 3600]), false);
+		expect(c.shown).toBe('simulation');
+		c.show('schedule');
+		expect(c.run?.kind).toBe('schedule');
+		expect(c.step?.time).toBe(3600);
+		c.stepIndex = 0;
+		c.show('simulation');
+		expect(c.step?.time).toBe(0);
+		expect(c.simulation).not.toBeNull();
+	});
+
+	it('restyles when another run of as many steps is shown', () => {
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[1, 0],
+				[2, 0]
+			])
+		});
+		c.setRun(run('simulation', [0, 3600]));
+		c.setRun(run('schedule', [0, 3600]), false);
+		c.stepIndex = 1;
+		const simulation = waterShown(c)?.key;
+		c.show('schedule');
+		c.stepIndex = 1;
+		expect(waterShown(c)?.key).not.toBe(simulation);
+	});
+});
+
+describe('scheduleProblem', () => {
+	it('maps the panel options onto the engine problem', () => {
+		expect(
+			scheduleProblem({
+				speeds: [{ pump: '9', min: 0.5, max: 1.2 }],
+				prices: 'Network',
+				minPressure: 14,
+				tanksRecover: false,
+				formulation: 'ncd',
+				bound: true
+			})
+		).toEqual({
+			energy: { min_pressure: 14, speeds: [{ pump: '9', min: 0.5, max: 1.2 }] },
+			prices: 'Network',
+			tanks_recover: false
+		});
+	});
+});
+
+describe('the experimental gate', () => {
+	it('hides open water cases while Experimental is off, and restores them', async () => {
+		const { AppState } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		app.waterConfigured = true;
+		app.preferences.update({ experimental: true }, false);
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[0.001, 0],
+				[0.002, 0]
+			])
+		});
+		app.addWater(c);
+		expect(app.activeWater).toBe(c);
+		app.preferences.update({ experimental: false }, false);
+		expect(app.activeWater).toBeNull();
+		expect(app.waterCases).toHaveLength(1);
+		app.preferences.update({ experimental: true }, false);
+		expect(app.activeWater).toBe(c);
+	});
+
+	it('does not place, or fall back to, a hidden water case', async () => {
+		const { AppState } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		app.waterConfigured = true;
+		app.preferences.update({ experimental: true }, false);
+		// Planar: it waits for a click on the map.
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[1000, 0],
+				[2000, 500]
+			])
+		});
+		const other = new WaterCase({
+			id: 'w2',
+			label: 'W2',
+			fileName: 'w2.inp',
+			text: '',
+			network: c.network
+		});
+		app.addWater(other);
+		app.addWater(c);
+		expect(app.placingId).toBe('w');
+		app.preferences.update({ experimental: false }, false);
+		expect(app.placingId).toBeNull();
+		// Closing the hidden active case does not activate the other one.
+		app.removeWater('w');
+		expect(app.activeWaterId).toBeNull();
+		expect(app.placingWaterId).toBeNull();
+	});
+
+	it('needs a host that supplies the water engine', async () => {
+		const { AppState } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		app.preferences.update({ experimental: true }, false);
+		expect(app.waterEnabled).toBe(false);
+		app.waterConfigured = true;
+		expect(app.waterEnabled).toBe(true);
+	});
+});
