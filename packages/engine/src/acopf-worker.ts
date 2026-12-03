@@ -4,7 +4,7 @@ import type {
   AcOpfWorkerResponse,
 } from "./acopf-protocol.js";
 import { createAcOpfWasi } from "./acopf-wasi.js";
-import type { SolveResponse } from "./generated/api-types.js";
+import type { SolveEvent, SolveResponse, StoppedSolve } from "./generated/api-types.js";
 
 interface AcOpfExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -17,6 +17,26 @@ interface AcOpfExports extends WebAssembly.Exports {
     requestPtr: number,
     requestLen: number,
   ): number;
+}
+
+/** The controlled solve export; absent from assets built before progress
+ * reporting, which then solve through \`tellegen_acopf_solve\`. */
+type ControlledSolve = (
+  modulePtr: number,
+  moduleLen: number,
+  requestPtr: number,
+  requestLen: number,
+  withProgress: number,
+) => number;
+
+function controlledSolve(exports: AcOpfExports): ControlledSolve | undefined {
+  const candidate = exports["tellegen_acopf_solve_controlled"];
+  return typeof candidate === "function" ? (candidate as ControlledSolve) : undefined;
+}
+
+interface Instantiated {
+  exports: AcOpfExports;
+  listen(next: ((eventJson: string) => boolean | void) | undefined): void;
 }
 
 const scope = globalThis as unknown as {
@@ -59,7 +79,7 @@ function compiled(url: string): Promise<WebAssembly.Module> {
 
 /** A fresh instance of the compiled module. Each solve gets its own memory, so
  * a solve that trapped or grew the heap leaves nothing behind for the next. */
-async function instantiate(url: string): Promise<AcOpfExports> {
+async function instantiate(url: string): Promise<Instantiated> {
   const wasi = createAcOpfWasi((text) =>
     console.debug("[acopf]", text.trimEnd()),
   );
@@ -79,7 +99,7 @@ async function instantiate(url: string): Promise<AcOpfExports> {
       throw new Error(`AC OPF wasm is missing its ${name} export`);
     }
   }
-  return exports;
+  return { exports, listen: wasi.listen };
 }
 
 function copyInput(exports: AcOpfExports, text: string): [number, number] {
@@ -106,20 +126,37 @@ function readPayload(exports: AcOpfExports, ptr: number): unknown {
 
 scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
   try {
-    const exports = await instantiate(data.wasmUrl);
+    const { exports, listen } = await instantiate(data.wasmUrl);
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;
     }
     const moduleInput = copyInput(exports, data.moduleJson);
     const requestInput = copyInput(exports, data.requestJson);
+    const jointRequest = JSON.parse(data.requestJson).ac_dc === true;
+    const solveControlled = jointRequest ? undefined : controlledSolve(exports);
+    const controlled = solveControlled !== undefined;
     try {
+      if (controlled && data.progress) {
+        listen((eventJson) => {
+          scope.postMessage({ type: "progress", event: JSON.parse(eventJson) as SolveEvent });
+        });
+      }
       const value = readPayload(
         exports,
-        exports.tellegen_acopf_solve(...moduleInput, ...requestInput),
-      ) as { error?: unknown };
+        solveControlled
+          ? solveControlled(...moduleInput, ...requestInput, data.progress ? 1 : 0)
+          : exports.tellegen_acopf_solve(...moduleInput, ...requestInput),
+      ) as { error?: unknown; outcome?: unknown };
+      listen(undefined);
       if (typeof value?.error === "string") throw engineError(value.error, errorCode(value));
-      if (JSON.parse(data.requestJson).ac_dc === true) {
+      if (controlled && value.outcome === "stopped") {
+        const { outcome: _, ...stopped } = value;
+        scope.postMessage({ type: "stopped", stopped: stopped as unknown as StoppedSolve });
+        return;
+      }
+      if (controlled) delete value.outcome;
+      if (jointRequest) {
         scope.postMessage({
           type: "joint_result",
           response: value as import("./dc-grid.js").AcDcSolution,

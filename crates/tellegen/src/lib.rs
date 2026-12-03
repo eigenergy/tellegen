@@ -106,10 +106,10 @@ pub use api::{
     solve_module_json, solve_module_output_json, validate_canonical_identity, AcOpfResiduals,
     AcPfInitialization, AcPfStartStrategy, BranchConstraintResult, BranchFlow, BranchLoading,
     BranchScalar, BusInjection, BusScalar, ConstraintResult, ConstraintTerm, ConstraintTermKind,
-    Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitOptions, LimitRound,
-    LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, PowerFlowStart, Problem,
-    ProblemCaps, RatingSource, SolveOutcome, SolveOutput, SolveRequest, SolveResponse, SolveStatus,
-    StoppedSolve, ThermalLimits,
+    Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitKind, LimitOptions, LimitRound,
+    LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfStart,
+    PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput,
+    SolveRequest, SolveResponse, SolveStatus, StoppedSolve, ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};

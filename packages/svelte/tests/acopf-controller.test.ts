@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	createStudy,
 	probeAcOpfWorker,
+	resolveSettings,
 	solveAcOpfModule,
+	solveAcOpfModuleControlled,
 	solveResponseToSolution,
+	type ResolvedSettings,
 	type SolveResponse
 } from '@tellegen/engine';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
@@ -14,8 +17,31 @@ vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	createStudy: vi.fn(),
 	probeAcOpfWorker: vi.fn(),
-	solveAcOpfModule: vi.fn()
+	resolveSettings: vi.fn(),
+	solveAcOpfModule: vi.fn(),
+	solveAcOpfModuleControlled: vi.fn()
 }));
+
+/** The controller solves through the controlled client; these tests script the
+ * plain one and check its calls, so the controlled mock forwards to it. AC OPF
+ * settings resolve to the case's own (the engine's wasm is not loaded here). */
+function forwardMocks() {
+	vi.mocked(solveAcOpfModuleControlled).mockImplementation(async (url, input, options = {}) => ({
+		kind: 'solved',
+		response: await solveAcOpfModule(url, input, options.signal)
+	}));
+	vi.mocked(resolveSettings).mockImplementation(
+		async (request) =>
+			({
+				version: 1,
+				calculation: request.calculation,
+				engine_defaults: {},
+				baseline: request.baseline ?? {},
+				overrides: request.overrides ?? {},
+				effective: { ...request.baseline, ...request.overrides }
+			}) as ResolvedSettings
+	);
+}
 
 function pending<T>() {
 	let resolve!: (value: T) => void;
@@ -55,7 +81,94 @@ const response: SolveResponse = {
 	vm: [{ bus: 1, value: 1.01 }]
 };
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+	vi.resetAllMocks();
+	forwardMocks();
+});
+
+describe('AC OPF progress, stops and soft limits', () => {
+	const point = {
+		reason: 'requested' as const,
+		iterations: 9,
+		max_violation: 0.003,
+		response
+	};
+
+	it('records progress while a solve runs, and soft-limit violations after', async () => {
+		const { ctrl, c } = host();
+		const done = pending<SolveResponse>();
+		let report: ((event: unknown) => void) | undefined;
+		vi.mocked(solveAcOpfModuleControlled).mockImplementation(async (_url, _input, options) => {
+			report = options?.onProgress as (event: unknown) => void;
+			return { kind: 'solved', response: await done.promise };
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(report).toBeDefined());
+		report!({ event: 'phase', label: 'recovery attempt 1' });
+		report!({
+			event: 'iteration',
+			iteration: 4,
+			objective: 10,
+			primal_infeasibility: 0.5,
+			dual_infeasibility: 2,
+			barrier: 0.1,
+			restoration: false,
+			elapsed_s: 1.5
+		});
+		expect(c.acOpfProgress).toMatchObject({
+			phase: 'Retrying (attempt 1)',
+			iteration: 4,
+			primal: 0.5,
+			elapsed: 1.5
+		});
+		expect(c.iterations).toHaveLength(1);
+		done.resolve({
+			...response,
+			limit_violations: [{ kind: 'thermal', branch: 7, limit: 50, value: 60, amount: 10 }]
+		});
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.acOpfProgress).toBeNull();
+		expect(c.limitViolations).toEqual([
+			{ kind: 'thermal', branch: 7, limit: 50, value: 60, amount: 10 }
+		]);
+		expect(c.solution?.objective).toBe(42);
+	});
+
+	it('keeps the last checkpoint when the user stops a solve, and the previous result', async () => {
+		const { ctrl, c } = host();
+		c.solution = solveResponseToSolution({ ...response, objective: 7 });
+		let report: ((event: unknown) => void) | undefined;
+		vi.mocked(solveAcOpfModuleControlled).mockImplementation(
+			(_url, _input, options) =>
+				new Promise((_resolve, reject) => {
+					report = options?.onProgress as (event: unknown) => void;
+					options?.signal?.addEventListener('abort', () =>
+						reject(new DOMException('AC OPF solve cancelled', 'AbortError'))
+					);
+				})
+		);
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(report).toBeDefined());
+		report!({ event: 'checkpoint', point });
+		expect(ctrl.canCancelSettings(c)).toBe(true);
+		ctrl.cancelSettings(c);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.acOpfStopped).toEqual(point);
+		expect(c.solution?.objective).toBe(7);
+	});
+
+	it('shows a solve its limits stopped without replacing the result', async () => {
+		const { ctrl, c } = host();
+		vi.mocked(solveAcOpfModuleControlled).mockResolvedValue({
+			kind: 'stopped',
+			stopped: { ...point, reason: 'time_limit' }
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.acOpfStopped?.reason).toBe('time_limit');
+		expect(c.solution).toBeNull();
+	});
+});
 
 describe('AC OPF controller boundary', () => {
 	it.each(['acopf', 'acpf', 'socwr'] as const)(

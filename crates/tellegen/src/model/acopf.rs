@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::control::{SolveControl, SolverSettings, StopReason};
+use crate::control::{SolveControl, SolveEvent, SolverSettings, StopReason};
 use crate::nlp::{configure_restoration, CancellableNlTnlp};
 use pounce_nl::nl_reader::{BinOp, Expr, NlProblem, NlProblemParts, NlTnlp, UnaryOp};
 use pounce_rs::restoration::{run_second_opinion_ladder, SecondOpinionOutcome};
@@ -1445,7 +1445,14 @@ pub(super) struct Run<'a> {
     /// Return the last point of a stopped solve (marked `stopped`) instead
     /// of an error.
     keep_stopped: bool,
+    /// Turns a point into a checkpoint event, for a control that asks for
+    /// checkpoints.
+    checkpoint: Option<CheckpointEvent>,
 }
+
+/// Turns a point of a running solve, checked like a stopped one, into a
+/// checkpoint event.
+pub(crate) type CheckpointEvent = Box<dyn Fn(&AcOpfSolved) -> Option<SolveEvent> + Send>;
 
 impl Run<'static> {
     /// The defaults, with `control`.
@@ -1457,6 +1464,7 @@ impl Run<'static> {
             tolerance: PRIMAL_TOLERANCE,
             keep_dual: false,
             keep_stopped: false,
+            checkpoint: None,
         }
     }
 
@@ -1544,6 +1552,7 @@ pub(crate) fn solve_ac_opf_controlled(
     settings: &SolverSettings,
     start: &StartPoint,
     soft: Option<SoftLimitPolicy>,
+    checkpoint: Option<CheckpointEvent>,
     keep_stopped: bool,
 ) -> Result<AcOpfSolved, String> {
     if let Some(reason) = control.should_stop() {
@@ -1555,6 +1564,7 @@ pub(crate) fn solve_ac_opf_controlled(
         // iteration: only for a caller that receives stopped points.
         run = run.keeping_stopped();
     }
+    run.checkpoint = checkpoint;
     let mut model = match soft {
         Some(policy) => compile_soft_ac_opf_model(instance, policy)?,
         None => compile_ac_opf_model(instance)?,
@@ -1612,15 +1622,38 @@ fn solve_compiled_with(
     mut qualify: impl FnMut(&mut CanonicalAcOpfModel, &[f64]) -> Result<(), String>,
 ) -> Result<AcOpfSolved, String> {
     let Run {
-        control,
+        mut control,
         options,
         budget,
         tolerance,
         keep_dual,
         keep_stopped,
+        checkpoint,
     } = run;
     if let Some(reason) = control.should_stop() {
         return Err(stopped_message(reason, 0));
+    }
+    if let (Some(convert), Some(_)) = (checkpoint, control.checkpoint_interval()) {
+        let snapshot = model.clone();
+        control.set_checkpointer(Box::new(move |x, iterations| {
+            validate_primal_with(
+                &snapshot,
+                x,
+                f64::NAN,
+                i32::try_from(iterations).unwrap_or(i32::MAX),
+                ApplicationReturnStatus::UserRequestedStop,
+                f64::NAN,
+                f64::NAN,
+                AcOpfRecovery {
+                    total_iterations: iterations,
+                    ..AcOpfRecovery::default()
+                },
+                tolerance,
+                Some(StopReason::Requested),
+            )
+            .ok()
+            .and_then(|point| convert(&point))
+        }));
     }
     let cancel = control.stop_flag();
     let mut decorated =

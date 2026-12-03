@@ -82,9 +82,13 @@ export type {
   RmsWorkerResponse,
 } from "./rms-protocol.js";
 export {
+  acOpfRequest,
   probeAcOpfWorker,
   releaseAcOpfWorker,
   solveAcOpfModule,
+  solveAcOpfModuleControlled,
+  type AcOpfOutcome,
+  type AcOpfSolveOptions,
   type AcOpfWorkerFactory,
 } from "./acopf.js";
 import { isPermanentWasmLoadFailure } from "./errors.js";
@@ -145,8 +149,10 @@ export type {
   DemandDeltas,
   EngineErrorCode,
   LazyLimits,
+  LimitKind,
   LimitOptions,
   LimitRound,
+  LimitViolation,
   LinearConstraint,
   Network,
   NetworkTransformer,
@@ -165,9 +171,13 @@ export type {
   SensitivityMatrix,
   Solution,
   SolveDiagnostic,
+  SolveEvent,
   SolveIteration,
+  SolveOutcome,
   SolveRequest,
   SolveResponse,
+  StoppedSolve,
+  StopReason,
   ThermalLimits,
 } from "./generated/api-types.js";
 

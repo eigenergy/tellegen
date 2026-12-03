@@ -5,10 +5,18 @@ import {
 	resolveSettings,
 	sensitivityColumn,
 	solveAcOpfModule,
+	solveAcOpfModuleControlled,
 	solveResponseToSolution,
 	type BrowserStudy,
-	type SensTarget
+	type SensTarget,
+	type StoppedSolve
 } from '@tellegen/engine';
+import {
+	acOpfSettings,
+	applyAcOpfEvent,
+	limitViolationsOf,
+	startAcOpfProgress
+} from './acopf-progress.js';
 import type { SensitivityColumn } from '../api.js';
 import {
 	acOpfSolveDetail,
@@ -327,19 +335,41 @@ export class BalancedSolveActions {
 				const cancellation = new AbortController();
 				this.deps.acOpfSolves.set(c, cancellation);
 				c.solveBackend = 'pounce-wasi';
+				startAcOpfProgress(c);
+				let checkpoint: StoppedSolve | undefined;
 				try {
-					const response = await solveAcOpfModule(
-						this.deps.acOpfWasmUrl,
-						studyInputJson,
-						cancellation.signal
-					);
+					const outcome = await solveAcOpfModuleControlled(this.deps.acOpfWasmUrl, studyInputJson, {
+						signal: cancellation.signal,
+						settings: acOpfSettings(c),
+						onProgress: (event) => {
+							if (seq !== (c.solveSeq ?? 0)) return;
+							checkpoint = applyAcOpfEvent(c, event) ?? checkpoint;
+						}
+					});
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
+					c.acOpfProgress = null;
+					if (outcome.kind === 'stopped') {
+						// A limit stopped it: the previous result stays on screen.
+						c.acOpfStopped = outcome.stopped;
+						c.solving = false;
+						return;
+					}
+					const response = outcome.response;
 					c.solution = solveResponseToSolution(response);
+					c.limitViolations = limitViolationsOf(response);
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
 					this.host.finishSolve(c, seq, null);
 				} catch (error) {
-					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
+					if (seq !== (c.solveSeq ?? 0)) return;
+					if (cancellation.signal.aborted) {
+						// Stopped: keep the last checkpoint, and the previous result.
+						c.acOpfProgress = null;
+						c.acOpfStopped = checkpoint ?? null;
+						c.solving = false;
+						return;
+					}
+					c.acOpfProgress = null;
 					c.solving = false;
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
 						message: `${this.host.caseName(c)}: AC OPF failed in the isolated browser worker: ${errorText(error)}`

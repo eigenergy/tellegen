@@ -10,6 +10,8 @@
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
 	import Sparkline from '../Sparkline.svelte';
+	import { stoppedWords } from '../controller/acopf-progress.js';
+	import type { LimitViolation } from '@tellegen/engine';
 	import PanelFrame from './PanelFrame.svelte';
 
 	/** Render inside another panel (the shell puts it in the Network panel)
@@ -80,6 +82,41 @@
 			active.solveMs == null
 	);
 	const failure = $derived(failed ? app.error : null);
+	/** A running AC OPF's progress, shown once it has run for a second. */
+	const live = $derived(
+		!saved && active?.solving && active.acOpfProgress && active.acOpfProgress.elapsed >= 1
+			? active.acOpfProgress
+			: null
+	);
+	const stopped = $derived(!saved && !active?.solving ? (active?.acOpfStopped ?? null) : null);
+	const violations = $derived(
+		!saved && !active?.solving ? (active?.limitViolations ?? null) : null
+	);
+	const VIOLATION_WORDS: Record<string, [string, string, number]> = {
+		thermal: ['over its rating', 'MVA', 1],
+		voltage_min: ['below its band', 'pu', 3],
+		voltage_max: ['above its band', 'pu', 3],
+		angle_min: ['angle below its band', '°', 2],
+		angle_max: ['angle above its band', '°', 2]
+	};
+	function violationText(v: LimitViolation): string {
+		const [words, unit, digits] = VIOLATION_WORDS[v.kind] ?? [v.kind, '', 3];
+		const scale = unit === '°' ? 180 / Math.PI : 1;
+		const where = v.branch !== undefined ? `Line ${v.uid ?? v.branch}` : `Bus ${v.uid ?? v.bus}`;
+		return `${where} ${words} by ${(v.amount * scale).toFixed(digits)} ${unit}`;
+	}
+	function selectViolation(v: LimitViolation) {
+		if (!active) return;
+		// As the binding-lines list does: hosted and local cases select apart.
+		const hosted = ctrl.isBackendCase(active);
+		if (v.branch !== undefined) {
+			if (hosted) ctrl.selectBranch(active.id, v.branch, { focus: true });
+			else void ctrl.selectLocalBranch(active.id, v.branch, { focus: true });
+		} else if (v.bus !== undefined) {
+			if (hosted) ctrl.selectBus(active.id, v.bus);
+			else void ctrl.selectLocalBus(active.id, v.bus);
+		}
+	}
 	const hasDetails = $derived(
 		!!failure ||
 			trace.length > 1 ||
@@ -99,6 +136,57 @@
 		<!-- In the Network panel the Calculation row already says "Solving…". -->
 		{#if verdict && !(embedded && verdict.tone === 'pending' && !saved)}
 			<p class={['verdict', verdict.tone]} role="status">{verdict.text}</p>
+		{/if}
+		{#if live && active}
+			<div class="live" aria-live="polite">
+				<div class="live-head">
+					<span>{live.restoration ? 'Recovering feasibility' : live.phase}</span>
+					{#if ctrl.canCancelSettings(active)}
+						<button class="text" onclick={() => ctrl.cancelSettings(active)}>Stop</button>
+					{/if}
+				</div>
+				<dl>
+					<div>
+						<dt>Iteration</dt>
+						<dd class="num">{live.iteration}</dd>
+					</div>
+					<div>
+						<dt>Infeasibility</dt>
+						<dd class="num">{Number.isFinite(live.primal) ? live.primal.toExponential(1) : '–'}</dd>
+					</div>
+					<div>
+						<dt>Elapsed</dt>
+						<dd class="num">{live.elapsed.toFixed(1)} s</dd>
+					</div>
+				</dl>
+				{#if active.iterations.length > 1}
+					<Sparkline iterations={active.iterations} />
+				{/if}
+			</div>
+		{/if}
+		{#if stopped}
+			<p class="stopped" role="status">{stoppedWords(stopped)}</p>
+		{/if}
+		{#if violations}
+			<div class="violations" aria-label="Limit violations">
+				<p class="violations-head">
+					{violations.length === 0
+						? 'Every limit holds.'
+						: `${violations.length} limit${violations.length === 1 ? '' : 's'} violated at a cost`}
+				</p>
+				{#if violations.length}
+					<ul>
+						{#each [...violations]
+							.sort((a, b) => b.amount - a.amount)
+							.slice(0, 12) as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
+							<li>
+								<button class="text" onclick={() => selectViolation(v)}>{violationText(v)}</button>
+							</li>
+						{/each}
+					</ul>
+					{#if violations.length > 12}<p class="more">and {violations.length - 12} more</p>{/if}
+				{/if}
+			</div>
 		{/if}
 		{#if hasDetails && !active?.solving}
 			<details class="internals">
@@ -178,7 +266,7 @@
 	</div>
 {/snippet}
 
-{#if saved || (active && (active.solving || hasDetails))}
+{#if saved || (active && (active.solving || hasDetails || !!active.acOpfStopped))}
 	{#if embedded}
 		<section class="embedded" aria-label="Solver">{@render card()}</section>
 	{:else}
@@ -289,5 +377,74 @@
 
 	.internals[open] summary {
 		margin-bottom: var(--space-xs);
+	}
+
+	.live {
+		margin-bottom: var(--space-sm);
+	}
+
+	.live-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-md);
+		font-size: var(--fs-body);
+		font-weight: 600;
+	}
+
+	.stopped {
+		margin: 0 0 var(--space-sm);
+		font-size: var(--fs-label);
+		line-height: var(--lh-snug);
+		color: var(--text-secondary);
+		text-wrap: pretty;
+	}
+
+	.violations {
+		margin-bottom: var(--space-sm);
+		font-size: var(--fs-label);
+	}
+
+	.violations-head {
+		margin: 0 0 var(--space-3xs);
+		font-weight: 600;
+	}
+
+	.violations ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.violations li button {
+		display: block;
+		width: 100%;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: var(--text-primary);
+		text-align: left;
+		padding: var(--space-3xs) 0;
+		cursor: pointer;
+	}
+
+	.violations li button:hover {
+		color: var(--text-link, var(--accent));
+		text-decoration: underline;
+	}
+
+	.live-head button {
+		border: 0;
+		background: none;
+		font: inherit;
+		font-weight: 600;
+		color: var(--text-link, var(--accent));
+		cursor: pointer;
+		padding: 0;
+	}
+
+	.more {
+		margin: var(--space-3xs) 0 0;
+		color: var(--text-secondary);
 	}
 </style>

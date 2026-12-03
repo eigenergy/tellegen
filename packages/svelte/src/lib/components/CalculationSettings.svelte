@@ -17,6 +17,9 @@
 		angle_difference: 'Angle limits',
 		branch_susceptance_formula: 'DC line model',
 		start: 'Starting voltages',
+		opf_start: 'Starting point',
+		soft_limits: 'Allow limit violations at a cost',
+		soft_limit_penalty: 'Violation penalty',
 		voltage_envelope: 'Load envelope',
 		v_low_pu: 'Low voltage',
 		v_min_pu: 'Min voltage',
@@ -35,6 +38,8 @@
 	const CHOICES: Record<string, string> = {
 		flat: 'Flat',
 		case: 'From case',
+		power_flow: 'From a power flow',
+		dc_opf: 'From a DC OPF',
 		all: 'All lines',
 		rated: 'Rated lines',
 		...Object.fromEntries(DC_VARIANTS.map((v) => [v.id, v.label]))
@@ -62,12 +67,14 @@
 	const MODEL = [
 		'branch_susceptance_formula',
 		'angle_difference',
+		'soft_limits',
+		'soft_limit_penalty',
 		'voltage_envelope',
 		'v_low_pu',
 		'v_min_pu',
 		'v_max_pu'
 	];
-	const SOLVER = ['start', 'max_iterations', 'damping'];
+	const SOLVER = ['start', 'opf_start', 'max_iterations', 'damping'];
 	const TOLERANCES = [
 		'tolerance',
 		'zero_voltage_tolerance',
@@ -229,6 +236,9 @@
 			if (current !== target) return;
 			await ctrl.runSettings(target);
 		} catch (error) {
+			// A stop the user asked for is not a failure: the solve card says
+			// where it stopped.
+			if (error instanceof DOMException && error.name === 'AbortError') return;
 			failure = error instanceof Error ? error.message : String(error);
 		} finally {
 			busy = false;
@@ -244,13 +254,15 @@
 	}
 	/** The failure in a few words; the full message is in Details. */
 	const failureWords = $derived(
-		/infeasib/i.test(failure)
-			? 'Infeasible'
-			: /converge/i.test(failure)
-				? 'Did not converge'
-				: /changed/i.test(failure)
-					? 'Settings changed; run again'
-					: `${calculationLabel(calculation)} failed`
+		/^Stopped/.test(failure)
+			? 'Stopped'
+			: /infeasib/i.test(failure)
+				? 'Infeasible'
+				: /converge/i.test(failure)
+					? 'Did not converge'
+					: /changed/i.test(failure)
+						? 'Settings changed; run again'
+						: `${calculationLabel(calculation)} failed`
 	);
 </script>
 
@@ -392,7 +404,8 @@
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
-						onclick={() => ctrl.cancelSettings(current)}>Cancel</button
+						onclick={() => ctrl.cancelSettings(current)}
+						>{calculation === 'acopf' ? 'Stop' : 'Cancel'}</button
 					>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>

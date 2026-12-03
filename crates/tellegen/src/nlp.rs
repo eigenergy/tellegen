@@ -60,6 +60,7 @@ pub(crate) struct CancellableNlTnlp {
     /// one, so a stopped solve can report where it was.
     track_point: bool,
     last_x: Option<Vec<f64>>,
+    last_checkpoint: Option<Instant>,
     #[cfg(test)]
     pub(crate) on_intermediate: Option<IntermediateTestHook>,
 }
@@ -78,6 +79,7 @@ impl CancellableNlTnlp {
             last_event: None,
             track_point: false,
             last_x: None,
+            last_checkpoint: None,
             #[cfg(test)]
             on_intermediate: None,
         }
@@ -249,6 +251,21 @@ impl TNLP for CancellableNlTnlp {
                 with_current_user_iterate(|it| (it.x.len() == n).then(|| it.x.clone())).flatten()
             {
                 self.last_x = Some(x);
+            }
+            if let Some(interval) = self.control.checkpoint_interval() {
+                let now = Instant::now();
+                let due = self
+                    .last_checkpoint
+                    .is_none_or(|last| now.duration_since(last) >= interval);
+                if due && statistics.iter > 0 {
+                    if let Some(x) = self.last_x.clone() {
+                        self.last_checkpoint = Some(now);
+                        let event = self.control.checkpoint(&x, self.total_iterations + 1);
+                        if event.is_some_and(|event| self.control.emit(&event) == Flow::Stop) {
+                            self.stop_for(StopReason::Requested);
+                        }
+                    }
+                }
             }
         }
         // The callback also reports iteration zero of each solve, which is
