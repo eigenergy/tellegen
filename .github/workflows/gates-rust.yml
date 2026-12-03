@@ -72,6 +72,7 @@ jobs:
           cargo clippy -p tellegen --all-targets --features rms-experimental -- -D warnings
           cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema -- -D warnings
           cargo clippy -p tellegen-acopf-wasi --all-targets --features acopf -- -D warnings
+          cargo clippy -p tellegen-server --all-targets --features acopf -- -D warnings
       - name: Licenses, advisories, bans, sources
         uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
@@ -216,6 +217,7 @@ jobs:
           cargo test -p tellegen --no-default-features --features mc-opf --locked
           cargo test -p tellegen-cli --features ots --locked
           cargo test -p tellegen-acopf-wasi --features acopf --locked
+          cargo test -p tellegen-server --features acopf --locked
       - name: Run the exact-derivative POUNCE feasibility probe
         run: cargo run -p tellegen --example acopf_hs071_probe --features acopf --locked
       # Mirrors `just mc-pf-regression`: the generated ~10,000-bus,
