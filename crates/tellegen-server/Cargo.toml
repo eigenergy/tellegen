@@ -44,6 +44,9 @@ default = ["sensitivity", "conic"]
 powerio-012 = ["tellegen/powerio-012"]
 sensitivity = ["tellegen/sensitivity"]
 conic = ["tellegen/conic"]
+# AC OPF on the solve stream (`?formulation=acopf`), with progress events and
+# a time limit. Opt-in: it builds POUNCE into the server.
+acopf = ["tellegen/acopf"]
 schema = ["dep:schemars", "tellegen/schema"]
 
 [[example]]

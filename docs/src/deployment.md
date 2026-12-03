@@ -121,7 +121,9 @@ The website build includes the experimental nonlinear AC OPF solver at
 `/experimental-acopf/tellegen_acopf_wasi.wasm`, with its EPL-2.0 license,
 notice, and checksummed source manifest alongside it. The Docker build compiles
 this separate WASI reactor and copies it into the frontend. It does not enable
-AC OPF in the native server. Pass `--build-arg TELLEGEN_SOURCE_REVISION=$(git rev-parse HEAD)`
+AC OPF in the native server; a server built with `--features acopf` streams
+AC OPF progress on the solve endpoint (see
+[the HTTP API](engine-api.md#http-api-acopf-stream)). Pass `--build-arg TELLEGEN_SOURCE_REVISION=$(git rev-parse HEAD)`
 when manually building an image to record the source commit; CI and deployment
 workflows supply it automatically.
 
