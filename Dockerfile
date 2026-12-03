@@ -60,7 +60,7 @@ COPY examples/browser-minimal examples/browser-minimal
 COPY examples/svelte-minimal examples/svelte-minimal
 # `types:check` (run by build:engine) reads three Rust files for the enum
 # names in api-types.ts, and the MCP argument schema it also writes.
-COPY crates/tellegen/src/api.rs crates/tellegen/src/dc_formula.rs crates/tellegen/src/error.rs crates/tellegen/src/
+COPY crates/tellegen/src/api.rs crates/tellegen/src/dc_formula.rs crates/tellegen/src/error.rs crates/tellegen/src/control.rs crates/tellegen/src/
 COPY python/tellegen/mcp/_engine_schema.json python/tellegen/mcp/_engine_schema.json
 # The WECC 240 dynamics demo: apps/web copies it into static/examples at build.
 COPY crates/tellegen/tests/data/rms_examples/wecc240 crates/tellegen/tests/data/rms_examples/wecc240

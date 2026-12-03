@@ -52,6 +52,8 @@ export const resultFamilies = {
   "settings": "study",
   "settings_catalog": "study",
   "solve": "study",
+  "solve_event": "study",
+  "solve_outcome": "study",
   "study_bundle": "study",
   "study_result": "study",
   "study_summary": "study",

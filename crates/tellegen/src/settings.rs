@@ -211,7 +211,13 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
         Calculation::AcPf if cfg!(feature = "sensitivity") => json!({"start":"flat"}),
         Calculation::DcPf if cfg!(feature = "sensitivity") => json!({}),
         Calculation::Socwr if cfg!(feature = "conic") => json!({}),
-        Calculation::AcOpf if cfg!(feature = "acopf") => json!({}),
+        // Described in every build: the browser's AC OPF runs in a separate
+        // worker, so the main engine resolves its settings without solving.
+        Calculation::AcOpf => json!({
+            "opf_start": "case",
+            "soft_limits": false,
+            "soft_limit_penalty": crate::SoftLimits::DEFAULT_PENALTY,
+        }),
         _ => {
             return Err(format!(
                 "calculation {:?} is unavailable in this build",
@@ -248,6 +254,55 @@ pub(crate) fn dc_limits(options: &Options) -> Result<crate::LimitOptions, String
     let mut limits = options.clone();
     limits.remove("branch_susceptance_formula");
     serde_json::from_value(Value::Object(limits)).map_err(|e| e.to_string())
+}
+
+/// The starts the AC OPF settings offer (an earlier solution goes in a
+/// request, not in settings).
+const OPF_STARTS: [&str; 4] = ["case", "flat", "power_flow", "dc_opf"];
+
+/// The AC OPF request fields that resolved settings stand for.
+pub(crate) fn acopf_options(
+    options: &Options,
+) -> Result<(Option<crate::OpfStart>, Option<crate::SoftLimits>), String> {
+    let start = match options.get("opf_start") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) if OPF_STARTS.contains(&name.as_str()) => {
+            Some(serde_json::from_value(json!({ "from": name })).map_err(|e| e.to_string())?)
+        }
+        Some(other) => {
+            return Err(format!(
+                "acopf.opf_start must be one of {}, not {other}",
+                OPF_STARTS.join(", ")
+            ))
+        }
+    };
+    let soft = match options.get("soft_limits") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(other) => {
+            return Err(format!(
+                "acopf.soft_limits must be true or false, not {other}"
+            ))
+        }
+    };
+    let penalty = match options.get("soft_limit_penalty") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value.as_f64() {
+            Some(p) if p.is_finite() && p > 0.0 => Some(p),
+            _ => {
+                return Err(format!(
+                    "acopf.soft_limit_penalty must be a positive number, not {value}"
+                ))
+            }
+        },
+    };
+    Ok((
+        start,
+        soft.then(|| crate::SoftLimits {
+            penalty,
+            ..crate::SoftLimits::default()
+        }),
+    ))
 }
 
 /// Resolve defaults, case/study baseline, then explicit overrides. Each layer
@@ -328,6 +383,7 @@ fn validate(calculation: Calculation, options: &Options) -> Result<(), String> {
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         }
+        Calculation::AcOpf => acopf_options(options).map(|_| ()),
         _ => Ok(()),
     }
 }
@@ -518,6 +574,13 @@ pub fn describe_catalog() -> SettingsCatalog {
                         if key == "start" {
                             value.choices = Some(vec![Some("flat".into()), Some("case".into())]);
                         }
+                        if key == "opf_start" {
+                            value.choices =
+                                Some(OPF_STARTS.iter().map(|s| Some((*s).to_owned())).collect());
+                        }
+                        if key == "soft_limit_penalty" {
+                            value.exclusive_minimum = Some(0);
+                        }
                         if key == "thermal" {
                             value.kind = "json".into();
                         }
@@ -547,12 +610,18 @@ pub fn describe_catalog() -> SettingsCatalog {
                         value
                     })
                     .collect();
+                // AC OPF's settings are described everywhere; it solves only
+                // where the build (or a separate worker) carries POUNCE.
+                let solvable = name != Calculation::AcOpf || cfg!(feature = "acopf");
                 CalculationDescriptor {
                     calculation: name,
-                    available: true,
+                    available: solvable,
                     defaults: Some(options),
                     fields,
-                    reason: None,
+                    reason: (!solvable).then(|| {
+                        "AC OPF solves in its separate worker; this build describes its settings"
+                            .to_owned()
+                    }),
                 }
             }
             Err(reason) => CalculationDescriptor {
@@ -587,6 +656,9 @@ fn field(key: &str) -> (&str, &str, &str, &str) {
         "thermal" => ("Thermal limits", "", "all, rated, or an object with branches containing element keys.", "model"),
         "lazy" => ("Lazy thermal enforcement", "", "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.", "numerical"),
         "start" => ("Initial voltages", "", "flat or case; a stored case start that fails falls back to flat.", "numerical"),
+        "opf_start" => ("Starting point", "", "case (stored voltages and dispatch), flat, power_flow (an AC power flow first) or dc_opf (a DC OPF dispatch first).", "numerical"),
+        "soft_limits" => ("Allow limit violations at a cost", "", "Thermal ratings, voltage bands and angle limits may be exceeded at the penalty below; the result lists each violation.", "model"),
+        "soft_limit_penalty" => ("Violation penalty", "per pu", "Objective cost of one per unit of violation: a system base of MVA over a rating, 1 pu outside a voltage band, or one radian.", "model"),
         _ => (key, "", "", "numerical"),
     }
 }

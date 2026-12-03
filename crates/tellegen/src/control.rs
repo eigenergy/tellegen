@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// One progress report from a running solve.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "event", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -44,6 +44,12 @@ pub enum SolveEvent {
         /// Seconds since the solve started.
         elapsed_s: f64,
     },
+    /// The point the solve has reached (see
+    /// [`SolveControl::with_checkpoints`]). Not a solution. Its response is
+    /// compact: voltages, dispatch and the residual summary, without flows,
+    /// injections, line states or prices; a stopped solve's final report
+    /// carries those.
+    Checkpoint { point: Box<crate::StoppedSolve> },
 }
 
 /// The observer's answer: go on, or stop the solve at this iteration.
@@ -153,7 +159,13 @@ pub struct SolveControl {
     deadline: Option<Instant>,
     observer: Option<Observer>,
     min_interval: Option<Duration>,
+    checkpoint_interval: Option<Duration>,
+    checkpointer: Option<Checkpointer>,
 }
+
+/// Turns the solver's current point and iteration count into a checkpoint
+/// event; installed by the solve, which knows how to read the point.
+pub(crate) type Checkpointer = Box<dyn FnMut(&[f64], usize) -> Option<SolveEvent> + Send>;
 
 impl std::fmt::Debug for SolveControl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -162,6 +174,7 @@ impl std::fmt::Debug for SolveControl {
             .field("deadline", &self.deadline)
             .field("observer", &self.observer.is_some())
             .field("min_interval", &self.min_interval)
+            .field("checkpoint_interval", &self.checkpoint_interval)
             .finish()
     }
 }
@@ -219,6 +232,33 @@ impl SolveControl {
     pub fn with_min_interval(mut self, interval: Duration) -> Self {
         self.min_interval = Some(interval);
         self
+    }
+
+    /// Send the observer a [`SolveEvent::Checkpoint`] with the point the
+    /// solve has reached at most once per `interval` (AC OPF), so a caller
+    /// that can only end a solve abruptly (a terminated browser worker) still
+    /// has a recent point.
+    pub fn with_checkpoints(mut self, interval: Duration) -> Self {
+        self.checkpoint_interval = Some(interval);
+        self
+    }
+
+    /// The least time between two checkpoints, when asked for.
+    pub fn checkpoint_interval(&self) -> Option<Duration> {
+        self.checkpoint_interval.filter(|_| self.observer.is_some())
+    }
+
+    #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
+    pub(crate) fn set_checkpointer(&mut self, checkpointer: Checkpointer) {
+        self.checkpointer = Some(checkpointer);
+    }
+
+    /// A checkpoint event for `x`, when a checkpointer is installed.
+    #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
+    pub(crate) fn checkpoint(&mut self, x: &[f64], iterations: usize) -> Option<SolveEvent> {
+        self.checkpointer
+            .as_mut()
+            .and_then(|make| make(x, iterations))
     }
 
     /// The least time between two iteration events.

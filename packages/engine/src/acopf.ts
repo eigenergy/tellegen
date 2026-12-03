@@ -1,6 +1,11 @@
 import { engineError, errorCode } from "./errors.js";
 import { validateApiResult } from "./result-validation.js";
-import type { SensRequest, SolveResponse } from "./generated/api-types.js";
+import type {
+  SensRequest,
+  SolveEvent,
+  SolveResponse,
+  StoppedSolve,
+} from "./generated/api-types.js";
 import type {
   AcOpfWorkerRequest,
   AcOpfWorkerResponse,
@@ -52,6 +57,7 @@ function workerCall(
   request: AcOpfWorkerRequest,
   signal?: AbortSignal,
   workerFactory: AcOpfWorkerFactory = defaultWorkerFactory,
+  onProgress?: (event: SolveEvent) => void,
 ): Promise<AcOpfWorkerResponse> {
   signal?.throwIfAborted();
   if (typeof Worker === "undefined" && workerFactory === defaultWorkerFactory) {
@@ -63,7 +69,11 @@ function workerCall(
     // Reuse the idle kept worker when it came from the same factory, and
     // replace it when it came from another. A call made while it is busy runs
     // in a worker of its own, which is terminated when that call ends.
-    if (keptWorker && !keptWorker.busy && keptWorker.factory !== workerFactory) {
+    if (
+      keptWorker &&
+      !keptWorker.busy &&
+      keptWorker.factory !== workerFactory
+    ) {
       releaseAcOpfWorker();
     }
     let kept: KeptWorker | null = null;
@@ -114,6 +124,17 @@ function workerCall(
     // Validation may first import its validators, so a cancellation can
     // arrive while it runs; `finish` then reports that the call has ended.
     const settle = async (data: AcOpfWorkerResponse) => {
+      // A progress event leaves the call running.
+      if (data && typeof data === "object" && data.type === "progress") {
+        if (ended) return;
+        try {
+          onProgress?.(data.event);
+        } catch (error) {
+          // A listener's failure must not end or reject the solve.
+          console.error("AC OPF progress listener failed", error);
+        }
+        return;
+      }
       try {
         if (!data || typeof data !== "object")
           throw new Error("AC OPF worker returned an invalid message");
@@ -121,14 +142,22 @@ function workerCall(
           case "result":
             await validateApiResult<SolveResponse>("solve", data.response);
             break;
+          case "stopped":
+            await validateApiResult<SolveResponse>(
+              "solve",
+              data.stopped?.response,
+            );
+            break;
           case "joint_result":
             await validateApiResult("ac_dc", data.response);
             break;
           case "ready":
             break;
           case "error":
-            if (typeof data.message !== "string" ||
-                (data.code !== undefined && errorCode(data) === undefined))
+            if (
+              typeof data.message !== "string" ||
+              (data.code !== undefined && errorCode(data) === undefined)
+            )
               throw new Error("AC OPF worker returned an invalid error");
             break;
           default:
@@ -181,6 +210,81 @@ export async function probeAcOpfWorker(
   }
   releaseAcOpfWorker();
   return false;
+}
+
+/** What a controlled AC OPF returned: a solution, or the last point of a
+ * solve its time or iteration limit stopped. */
+export type AcOpfOutcome =
+  | { kind: "solved"; response: SolveResponse }
+  | { kind: "stopped"; stopped: StoppedSolve };
+
+export interface AcOpfSolveOptions {
+  signal?: AbortSignal;
+  workerFactory?: AcOpfWorkerFactory;
+  sensitivities?: SensRequest[];
+  /** Resolved AC OPF settings (\`opf_start\`, \`soft_limits\`,
+   * \`soft_limit_penalty\`), as the settings catalogue describes them. */
+  settings?: Record<string, unknown>;
+  /** Progress events: phases, iterations (at most ten a second) and a
+   * checkpoint with the current point every two seconds. A caller that stops
+   * the solve (\`signal\`) keeps its last checkpoint. */
+  onProgress?: (event: SolveEvent) => void;
+}
+
+/** The largest iteration limit POUNCE takes (its integer options are 32-bit). */
+const UNCAPPED_ITERATIONS = 2_147_483_647;
+
+/** The AC OPF request for resolved \`settings\`. */
+export function acOpfRequest(
+  settings: Record<string, unknown> = {},
+  sensitivities?: SensRequest[],
+): Record<string, unknown> {
+  // No iteration cap in the browser: the user watches progress and stops a
+  // solve that runs too long, so it is never cut short behind their back.
+  const request: Record<string, unknown> = {
+    formulation: "acopf",
+    sensitivities,
+    solver: { max_iterations: UNCAPPED_ITERATIONS },
+  };
+  const start = settings.opf_start;
+  if (typeof start === "string" && start !== "case")
+    request.opf_start = { from: start };
+  if (settings.soft_limits === true) {
+    const penalty = settings.soft_limit_penalty;
+    request.soft_limits = typeof penalty === "number" ? { penalty } : {};
+  }
+  return request;
+}
+
+/** Run one nonlinear AC OPF in the kept worker under \`options\`. A stop by
+ * \`signal\` terminates the worker (a synchronous solve cannot be interrupted
+ * any other way) and rejects with an \`AbortError\`; keep the last checkpoint
+ * from \`onProgress\` to show where it was. */
+export async function solveAcOpfModuleControlled(
+  wasmUrl: string,
+  moduleJson: string,
+  options: AcOpfSolveOptions = {},
+): Promise<AcOpfOutcome> {
+  assertEngineInputLength(moduleJson.length);
+  const response = await workerCall(
+    {
+      type: "solve",
+      wasmUrl,
+      moduleJson,
+      requestJson: JSON.stringify(
+        acOpfRequest(options.settings, options.sensitivities),
+      ),
+      progress: options.onProgress !== undefined,
+    },
+    options.signal,
+    options.workerFactory,
+    options.onProgress,
+  );
+  if (response.type === "stopped")
+    return { kind: "stopped", stopped: response.stopped };
+  if (response.type !== "result")
+    throw new Error("AC OPF worker returned no solve result");
+  return { kind: "solved", response: response.response };
 }
 
 /** Run one nonlinear AC OPF in a dedicated worker, which is kept for later

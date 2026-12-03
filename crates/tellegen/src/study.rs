@@ -2006,6 +2006,11 @@ fn apply_calculation_options(
             req.start = serde_json::from_value(resolved.effective["start"].clone())
                 .map_err(|e| e.to_string())?
         }
+        Problem::Acopf => {
+            let (start, soft) = crate::settings::acopf_options(&resolved.effective)?;
+            req.opf_start = start;
+            req.soft_limits = soft;
+        }
         _ => {}
     }
     Ok(())

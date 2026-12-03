@@ -801,6 +801,23 @@ The worker and compiled module are reused between calls. Each solve gets fresh
 WebAssembly memory; cancellation terminates the active worker, and the next
 call creates another. `releaseAcOpfWorker()` releases an idle worker.
 
+While a solve runs, the worker reports its progress through the reactor's
+`tellegen_acopf.progress` import: each phase, each iteration (at most ten a
+second) and, every two seconds, a checkpoint with the point reached so far.
+After a second the app shows the phase, the iteration, the infeasibility, the
+elapsed time and a live chart of the infeasibility, with a Stop button. Stop
+terminates the worker at once, because a synchronous solve cannot read a
+message; the app keeps the last checkpoint and says where the solve stopped.
+That point is not a solution, so the previous result stays on screen. The
+browser sets no iteration limit: the user decides when a solve has run long
+enough.
+
+Settings lists AC OPF's starting point and "Allow limit violations at a
+cost" with its penalty. With soft limits on, the solve card lists each
+violated limit, worst first; selecting one selects its line or bus.
+`solveAcOpfModuleControlled(url, module, { settings, onProgress, signal })`
+gives other pages the same progress and outcome.
+
 Large or difficult cases may take substantially longer than a power flow or
 DC OPF. Compare timings for the same case,
 settings and initial state; browser startup time and numerical solve time

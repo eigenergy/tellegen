@@ -2,15 +2,27 @@ import {
 	createStudy,
 	resolveSettings,
 	settingsCatalog,
-	solveAcOpfModule,
+	solveAcOpfModuleControlled,
 	solveResponseToSolution,
+	type AcOpfOutcome,
 	type BrowserStudy,
 	type Calculation,
 	type Formulation,
 	type McPfOptions,
 	type ResolvedSettings,
-	type SolveResponse
+	type LimitViolation,
+	type SolveResponse,
+	type StoppedSolve
 } from '@tellegen/engine';
+import {
+	applyAcOpfEvent,
+	clearAcOpfNotices,
+	limitViolationsOf,
+	restoreResultRecord,
+	resultRecord,
+	startAcOpfProgress,
+	stoppedWords
+} from './acopf-progress.js';
 import { solveBackendLabel } from '../format.js';
 import type { Solution } from '../api.js';
 import type { Controller } from '../controller.svelte.js';
@@ -182,19 +194,12 @@ export class CaseSettingsActions {
 						...c.settings.baselines[calculation]
 					}
 				: { ...c.settings.baselines[calculation] };
-		let resolved: ResolvedSettings;
-		if (calculation === 'acopf' && this.host.acOpfAvailable) {
-			if (Object.keys(overrides).length)
-				throw new Error('The isolated AC OPF backend has no public numerical settings.');
-			resolved = {
-				version: 1,
-				calculation,
-				engine_defaults: {},
-				baseline: {},
-				overrides: {},
-				effective: {}
-			};
-		} else resolved = await resolveSettings({ calculation, baseline, overrides });
+		// The main engine resolves AC OPF settings too; the worker solves them.
+		const resolved: ResolvedSettings = await resolveSettings({
+			calculation,
+			baseline,
+			overrides
+		});
 		if (
 			c.solving ||
 			c.revisionGeneration !== caseRevision ||
@@ -246,21 +251,11 @@ export class CaseSettingsActions {
 			return result;
 		}
 		const formulation = snapshot.calculation as Formulation;
-		const resolved: ResolvedSettings =
-			formulation === 'acopf'
-				? {
-						version: 1,
-						calculation: formulation,
-						engine_defaults: {},
-						baseline: {},
-						overrides: {},
-						effective: {}
-					}
-				: await resolveSettings({
-						calculation: formulation,
-						baseline: snapshot.baseline,
-						overrides: c.settings.options[formulation] ?? {}
-					});
+		const resolved: ResolvedSettings = await resolveSettings({
+			calculation: formulation,
+			baseline: snapshot.baseline,
+			overrides: c.settings.options[formulation] ?? {}
+		});
 		signal?.throwIfAborted();
 		if (c.solving) throw new Error('Already running');
 		if (
@@ -277,7 +272,12 @@ export class CaseSettingsActions {
 		signal?.addEventListener('abort', cancel, { once: true });
 		this.backend.solves.set(c, cancellation);
 		c.solving = true;
+		const previous = resultRecord(c);
+		clearAcOpfNotices(c);
+		/** Only the latest solve of the case may write it. */
+		const latest = () => sequence === c.solveSeq;
 		let study: BrowserStudy | null = null;
+		let violations: LimitViolation[] | null = null;
 		try {
 			const input = await this.host.ensureStudyInputJson(c);
 			if (!input) throw new Error('Case input missing; add the case again');
@@ -289,7 +289,39 @@ export class CaseSettingsActions {
 				const wasmUrl = this.backend.url();
 				if (!this.host.acOpfAvailable || !wasmUrl || c.perturbed)
 					throw new Error('AC OPF requires its isolated backend and the unedited base case.');
-				const response = await solveAcOpfModule(wasmUrl, input, cancellation.signal);
+				startAcOpfProgress(c);
+				let checkpoint: StoppedSolve | undefined;
+				let outcome: AcOpfOutcome;
+				try {
+					outcome = await solveAcOpfModuleControlled(wasmUrl, input, {
+						signal: cancellation.signal,
+						settings: resolved.effective,
+						onProgress: (event) => {
+							if (sequence !== c.solveSeq) return;
+							checkpoint = applyAcOpfEvent(c, event) ?? checkpoint;
+						}
+					});
+				} catch (error) {
+					if (latest()) {
+						c.acOpfProgress = null;
+						// Stopped: keep the last checkpoint; the previous result stays.
+						if (cancellation.signal.aborted) {
+							restoreResultRecord(c, previous);
+							c.acOpfStopped = checkpoint ?? null;
+						}
+					}
+					throw error;
+				}
+				if (latest()) c.acOpfProgress = null;
+				if (outcome.kind === 'stopped') {
+					if (latest()) {
+						restoreResultRecord(c, previous);
+						c.acOpfStopped = outcome.stopped;
+					}
+					throw new Error(stoppedWords(outcome.stopped));
+				}
+				const response = outcome.response;
+				violations = limitViolationsOf(response);
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
 				baseSolution = solution;
@@ -324,6 +356,7 @@ export class CaseSettingsActions {
 			c.settings.revision++;
 			c.settings.resolved = { ...c.settings.resolved, [formulation]: resolved };
 			c.solution = solution;
+			c.limitViolations = violations;
 			c.baseSolution = baseSolution;
 			c.sensitivity = null;
 			c.iterations = iterations;
