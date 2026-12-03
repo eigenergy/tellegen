@@ -2208,6 +2208,10 @@ export class Controller {
 		c.iterations = [];
 		c.solveMs = null;
 		c.solveDetail = null;
+		// AC OPF notices describe the calculation being left.
+		c.acOpfProgress = null;
+		c.acOpfStopped = null;
+		c.limitViolations = null;
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;

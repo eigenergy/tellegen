@@ -95,6 +95,14 @@
 	const violations = $derived(
 		!saved && !active?.solving ? (active?.limitViolations ?? null) : null
 	);
+	/** Amounts are in their kind's units (MVA, pu, radians), so they rank
+	 * within a kind: ratings first, then voltage, then angle. */
+	const KIND_ORDER = ['thermal', 'voltage_min', 'voltage_max', 'angle_min', 'angle_max'];
+	const rankedViolations = $derived(
+		[...(violations ?? [])].sort(
+			(a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.amount - a.amount
+		)
+	);
 	const VIOLATION_WORDS: Record<string, [string, string, number]> = {
 		thermal: ['over its rating', 'MVA', 1],
 		voltage_min: ['below its band', 'pu', 3],
@@ -146,9 +154,10 @@
 			{/key}
 		{/if}
 		{#if live && active}
-			<div class="live" aria-live="polite">
+			<div class="live">
 				<div class="live-head">
-					<span>{live.restoration ? 'Recovering feasibility' : live.phase}</span>
+					<!-- Only the phase is announced; the numbers change ten times a second. -->
+					<span role="status">{live.restoration ? 'Recovering feasibility' : live.phase}</span>
 					{#if ctrl.canCancelSettings(active)}
 						<button class="text" onclick={() => ctrl.cancelSettings(active)}>Stop</button>
 					{/if}
@@ -176,7 +185,7 @@
 			<p class="stopped" role="status">{stoppedWords(stopped)}</p>
 		{/if}
 		{#if violations}
-			<div class="violations" aria-label="Limit violations">
+			<div class="violations" role="group" aria-label="Limit violations">
 				<p class="violations-head">
 					{violations.length === 0
 						? 'Every limit holds.'
@@ -184,9 +193,7 @@
 				</p>
 				{#if violations.length}
 					<ul>
-						{#each [...violations]
-							.sort((a, b) => b.amount - a.amount)
-							.slice(0, 12) as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
+						{#each rankedViolations.slice(0, 12) as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
 							<li>
 								<button class="text" onclick={() => selectViolation(v)}>{violationText(v)}</button>
 							</li>
