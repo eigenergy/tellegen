@@ -268,12 +268,15 @@ impl TNLP for CancellableNlTnlp {
         } else {
             self.total_iterations += 1;
             if let Some(left) = &mut self.iterations_left {
-                // This iteration is done; the one that spends the budget is
-                // the last.
-                *left = left.saturating_sub(1);
+                // POUNCE reports an iterate before it tests it for
+                // convergence, so the budget stops the solve only at the
+                // iteration after the last one it allows: a solve that
+                // converges on that last iteration is accepted.
                 if *left == 0 {
                     self.budget_exhausted = true;
                     self.stop_reason.get_or_insert(StopReason::IterationLimit);
+                } else {
+                    *left -= 1;
                 }
             }
             if self.control.has_observer() {

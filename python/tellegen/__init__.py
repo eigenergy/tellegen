@@ -187,9 +187,15 @@ def solve(
     callback raises `SolveStopped`; Ctrl-C raises `SolveInterrupted`. Both
     carry the last point on `.result`.
     """
-    outcome_json, interrupted = _tellegen.solve_module_controlled(
-        module_json, _with_time_limit(request_json, time_limit), callback
-    )
+    try:
+        outcome_json, interrupted = _tellegen.solve_module_controlled(
+            module_json, _with_time_limit(request_json, time_limit), callback
+        )
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        # Ctrl-C ended a solve that left no point to report.
+        raise SolveInterrupted(None) from exc
     outcome = json.loads(outcome_json)
     kind = outcome.pop("outcome")
     if kind == "solved":
@@ -366,7 +372,7 @@ class Case:
             request["opf_start"] = (
                 {"from": opf_start} if isinstance(opf_start, str) else dict(opf_start)
             )
-        if soft_limits:
+        if soft_limits is not None and soft_limits is not False:
             request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
         if self._branch_susceptance_formula is not None:
             request["branch_susceptance_formula"] = self._branch_susceptance_formula

@@ -246,9 +246,10 @@ fn solve_module_controlled(
                 Err(_) => return tellegen::Flow::Continue,
             };
             match callback.call1(py, (event,)) {
-                Ok(answer) => match answer.bind(py).is_truthy() {
-                    // `None` (no return statement) goes on; `False` stops.
-                    Ok(false) if !answer.is_none(py) => tellegen::Flow::Stop,
+                // Only `False` stops; `None` (no return statement), `0` or
+                // anything else goes on.
+                Ok(answer) => match answer.bind(py).cast::<pyo3::types::PyBool>() {
+                    Ok(flag) if !flag.is_true() => tellegen::Flow::Stop,
                     _ => tellegen::Flow::Continue,
                 },
                 Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {

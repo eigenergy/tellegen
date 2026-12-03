@@ -39,6 +39,8 @@ const PRIMAL_TOLERANCE: f64 = 1.0e-6;
 /// and every recovery attempt. `max_iter` below limits each of them alone, so
 /// without this a failing case could run it up to five times over.
 const TOTAL_ITERATION_BUDGET: usize = 2000;
+/// POUNCE's `max_iter` below: the most one solve may run.
+const PER_SOLVE_MAX_ITER: u32 = 1000;
 // Gradient-based scaling with a cut-off of 10 brings the objective (costs of
 // thousands per per-unit MW) and the admittance-sized constraint gradients to
 // a common size. On PGLib cases it cuts iterations severalfold against no
@@ -711,6 +713,11 @@ fn compile_soft_ac_opf_model(
         Ok(())
     })?;
     model.soft = Some(soft.into_inner());
+    // A softened program is another program than the hard one.
+    model.fingerprint = format!(
+        "{}+soft(penalty={},thermal={},voltage={},angle={})",
+        model.fingerprint, policy.penalty, policy.thermal, policy.voltage, policy.angle
+    );
     Ok(model)
 }
 
@@ -1404,11 +1411,17 @@ fn optimize_with_recovery(
     };
     let statistics = &outcome.statistics;
     let total_iterations = outcome.total_iteration_count();
-    // A cancelled retry can leave the base verdict in the ladder outcome.
-    // Consult the flag independently of that verdict, including after success.
-    if cancel
-        .as_ref()
-        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    // A cancelled retry can leave the base verdict in the ladder outcome, so
+    // consult the flag independently of that verdict; but a solve that
+    // converged before the flag was set keeps its answer.
+    let converged = matches!(
+        outcome.status,
+        ApplicationReturnStatus::SolveSucceeded | ApplicationReturnStatus::SolvedToAcceptableLevel
+    );
+    if !converged
+        && cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
     {
         return Err(format!(
             "AC OPF solve cancelled after {} total iterations (constraint violation {:.3e}, KKT error {:.3e})",
@@ -1454,10 +1467,17 @@ impl Run<'static> {
         settings: &SolverSettings,
     ) -> Result<Self, String> {
         settings.validate()?;
-        let mut run = Self::new(match settings.time_limit_s {
-            Some(limit) => control.with_time_limit(std::time::Duration::from_secs_f64(limit)),
-            None => control,
-        });
+        let mut run = Self::new(
+            match settings
+                .time_limit_s
+                .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
+            {
+                Some(limit) => control.with_time_limit(limit),
+                // Validated positive and finite; too large to represent is
+                // no limit.
+                None => control,
+            },
+        );
         let mut options = POUNCE_OPTIONS.to_owned();
         let mut set = |name: &str, value: String| {
             options = options
@@ -1468,10 +1488,11 @@ impl Run<'static> {
                 + &format!("{name} {value}\n");
         };
         if let Some(limit) = settings.max_iterations {
-            // The limit covers the base solve and every recovery attempt;
-            // each solve alone may use all of it.
+            // The limit covers the base solve and every recovery attempt.
+            // Each solve alone keeps the default per-solve limit (or less),
+            // so recovery attempts still follow a base solve that runs out.
             run.budget = limit as usize;
-            set("max_iter", limit.to_string());
+            set("max_iter", limit.min(PER_SOLVE_MAX_ITER).to_string());
         }
         if let Some(tol) = settings.tolerance {
             set("tol", format!("{tol:e}"));
@@ -1523,13 +1544,17 @@ pub(crate) fn solve_ac_opf_controlled(
     settings: &SolverSettings,
     start: &StartPoint,
     soft: Option<SoftLimitPolicy>,
+    keep_stopped: bool,
 ) -> Result<AcOpfSolved, String> {
     if let Some(reason) = control.should_stop() {
         return Err(stopped_message(reason, 0));
     }
-    let run = Run::with_settings(control, settings)?
-        .keeping_dual()
-        .keeping_stopped();
+    let mut run = Run::with_settings(control, settings)?.keeping_dual();
+    if keep_stopped {
+        // Tracking the point costs a gradient and a Jacobian evaluation per
+        // iteration: only for a caller that receives stopped points.
+        run = run.keeping_stopped();
+    }
     let mut model = match soft {
         Some(policy) => compile_soft_ac_opf_model(instance, policy)?,
         None => compile_ac_opf_model(instance)?,
@@ -1622,8 +1647,10 @@ fn solve_compiled_with(
     let (outcome, base_restoration_calls) = match ladder {
         Ok(found) => found,
         Err(message) if keep_stopped => {
-            // Cancelled through the flag: keep the point the solve reached.
-            return stopped_point(&model, &tnlp, StopReason::Requested, tolerance).ok_or(message);
+            // Stopped through the flag (or the deadline or budget first):
+            // keep the point the solve reached, with the reason recorded.
+            let reason = tnlp.borrow().stop_reason().unwrap_or(StopReason::Requested);
+            return stopped_point(&model, &tnlp, reason, tolerance).ok_or(message);
         }
         Err(message) => return Err(message),
     };

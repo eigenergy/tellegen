@@ -284,7 +284,9 @@ def test_limits_raise_with_their_reason(case: tellegen.Case):
         tellegen.solve(case.module_json, request)
     assert caught.value.reason == "iteration_limit"
     assert caught.value.code == "SOLVE.NOT_CONVERGED"
-    assert caught.value.result["iterations"] == 3
+    # POUNCE tests an iterate for convergence one step after reporting it, so
+    # a limit of 3 stops at the fourth reported iteration.
+    assert caught.value.result["iterations"] == 4
 
     def slow(event):
         if event["event"] == "iteration":
@@ -319,6 +321,12 @@ def test_an_ac_opf_starts_where_asked_and_softens_limits(case: tellegen.Case):
     soft = case.solve(soft_limits=True)
     assert soft["limit_violations"] == []
     assert soft["objective"] == pytest.approx(base["objective"], rel=1e-5)
+
+
+def test_a_callback_stops_only_on_false(case: tellegen.Case):
+    case.formulation = "acopf"
+    assert case.solve(callback=lambda event: 0)["objective"] > 0
+    assert case.solve(soft_limits={})["limit_violations"] == []
 
 
 def test_solver_settings_reach_only_acopf(case: tellegen.Case):

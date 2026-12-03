@@ -1521,7 +1521,9 @@ pub fn solve_ac_opf_instance_output_cancellable(
     req: &SolveRequest,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<SolveOutput, EngineError> {
-    match solve_ac_opf_instance_controlled(instance, req, SolveControl::from(cancel))? {
+    // This entry point reports a stop as an error, so the solve need not
+    // keep the stopped point.
+    match ac_opf_controlled(instance, req, SolveControl::from(cancel), false)? {
         SolveOutcome::Solved(output) => Ok(*output),
         SolveOutcome::Stopped(stopped) => Err(stopped.to_error()),
     }
@@ -1588,6 +1590,18 @@ pub fn solve_ac_opf_instance_controlled(
     req: &SolveRequest,
     control: SolveControl,
 ) -> Result<SolveOutcome, EngineError> {
+    ac_opf_controlled(instance, req, control, true)
+}
+
+/// [`solve_ac_opf_instance_controlled`]; `keep_stopped` false reports a stop
+/// as an error without tracking the point.
+#[cfg(feature = "acopf")]
+fn ac_opf_controlled(
+    instance: &AcOpfInstance,
+    req: &SolveRequest,
+    control: SolveControl,
+    keep_stopped: bool,
+) -> Result<SolveOutcome, EngineError> {
     if req.formulation != Problem::Acopf {
         return Err(wrong_formulation("an ac_opf_instance", req.formulation));
     }
@@ -1607,6 +1621,15 @@ pub fn solve_ac_opf_instance_controlled(
     settings
         .validate()
         .map_err(|message| coded(ErrorCode::OutOfRange, message))?;
+    #[cfg(feature = "sensitivity")]
+    if req.soft_limits.is_some() && !req.sensitivities.is_empty() {
+        // The KKT sensitivities differentiate the hard program; a softened
+        // limit row has other derivatives.
+        return Err(coded(
+            ErrorCode::Unsupported,
+            "sensitivities are not available with soft_limits",
+        ));
+    }
     let start = ac_opf_start(instance, req.opf_start.as_ref().unwrap_or(&OpfStart::Case))?;
     let soft = req
         .soft_limits
@@ -1627,8 +1650,15 @@ pub fn solve_ac_opf_instance_controlled(
         })
         .transpose()?;
     let cancel = control.stop_flag();
-    let solved = super::model::solve_ac_opf_controlled(instance, control, &settings, &start, soft)
-        .map_err(|message| coded(ac_opf_failure_code(&message, cancel.as_ref()), message))?;
+    let solved = super::model::solve_ac_opf_controlled(
+        instance,
+        control,
+        &settings,
+        &start,
+        soft,
+        keep_stopped,
+    )
+    .map_err(|message| coded(ac_opf_failure_code(&message, cancel.as_ref()), message))?;
     #[cfg_attr(not(feature = "sensitivity"), allow(unused_mut))]
     let mut response = ac_opf_assemble(instance.network(), &solved).code(ErrorCode::Internal)?;
     if soft.is_some() {
@@ -3117,9 +3147,6 @@ fn apply_rating_deltas_ac(
     Ok(())
 }
 
-/// Limit options shape the DC OPF program only; refuse them elsewhere instead
-/// of solving as if they were absent.
-#[cfg(any(feature = "sensitivity", feature = "acopf"))]
 /// Solver settings reach only the nonlinear AC OPF solve; refuse them
 /// elsewhere instead of solving without them.
 fn reject_solver_settings(req: &SolveRequest, formulation: &str) -> Result<(), EngineError> {
@@ -3145,6 +3172,9 @@ fn reject_solver_settings(req: &SolveRequest, formulation: &str) -> Result<(), E
     Ok(())
 }
 
+/// Limit options shape the DC OPF program only; refuse them elsewhere instead
+/// of solving as if they were absent.
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
 fn reject_limit_options(req: &SolveRequest, formulation: &str) -> Result<(), EngineError> {
     match req.limits {
         None => Ok(()),
@@ -4490,8 +4520,76 @@ mod tests {
         assert_eq!(stopped.reason, StopReason::IterationLimit);
         let error = solve_ac_opf_instance_output(&instance, &acopf_request(Some(settings)))
             .expect_err("the uncontrolled entry point reports the stop as an error");
+        // The uncontrolled entry point keeps its earlier report of a spent
+        // budget.
         assert_eq!(error.code, ErrorCode::NotConverged);
-        assert!(error.message.contains("iteration limit"), "{error}");
+        assert!(error.message.contains("budget of 3 iterations"), "{error}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_solve_that_converges_on_its_last_allowed_iteration_is_accepted() {
+        let instance = case3_acopf_instance();
+        let SolveOutcome::Solved(free) =
+            solve_ac_opf_instance_controlled(&instance, &acopf_request(None), SolveControl::new())
+                .expect("solve")
+        else {
+            panic!("case3 should solve");
+        };
+        let Some(Iterations::Nlp { nlp_iterations, .. }) = free.response.iterations else {
+            panic!("an AC OPF reports its iterations");
+        };
+        let settings = SolverSettings {
+            max_iterations: Some(u32::try_from(nlp_iterations).unwrap()),
+            ..SolverSettings::default()
+        };
+        let outcome = solve_ac_opf_instance_controlled(
+            &instance,
+            &acopf_request(Some(settings)),
+            SolveControl::new(),
+        )
+        .expect("solve");
+        assert!(
+            matches!(outcome, SolveOutcome::Solved(_)),
+            "converging on iteration {nlp_iterations} with that limit: {outcome:?}"
+        );
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn limits_beyond_what_the_solver_or_clock_can_hold_are_handled() {
+        let instance = case3_acopf_instance();
+        let huge = SolverSettings {
+            time_limit_s: Some(1e20),
+            ..SolverSettings::default()
+        };
+        let outcome = solve_ac_opf_instance_controlled(
+            &instance,
+            &acopf_request(Some(huge)),
+            SolveControl::new(),
+        )
+        .expect("a time limit past the clock is no limit");
+        assert!(matches!(outcome, SolveOutcome::Solved(_)));
+        let too_many = SolverSettings {
+            max_iterations: Some(u32::MAX),
+            ..SolverSettings::default()
+        };
+        let error = solve_ac_opf_instance_output(&instance, &acopf_request(Some(too_many)))
+            .expect_err("POUNCE takes 32-bit iteration limits");
+        assert_eq!(error.code, ErrorCode::OutOfRange);
+    }
+
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn sensitivities_are_refused_under_soft_limits() {
+        let request: SolveRequest = serde_json::from_str(
+            r#"{"formulation":"acopf","soft_limits":{},
+                "sensitivities":[{"operand":{"Price":"Active"},"parameter":"LineLimit"}]}"#,
+        )
+        .expect("request");
+        let error = solve_ac_opf_instance_output(&case3_acopf_instance(), &request)
+            .expect_err("soft-limit sensitivities");
+        assert_eq!(error.code, ErrorCode::Unsupported);
     }
 
     #[cfg(feature = "acopf")]
