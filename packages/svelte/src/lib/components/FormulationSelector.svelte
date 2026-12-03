@@ -127,13 +127,16 @@
 				</select>
 			</label>
 		{/if}
-		{#if target.solving}
+		<!-- Once an AC OPF reports its progress, the solve card shows it with its Stop. -->
+		{#if target.solving && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
 			<p class="solving" role="status">
 				<span>
 					{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>Cancel</button>
+					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>
+						{target.formulation === 'acopf' ? 'Stop' : 'Cancel'}
+					</button>
 				{/if}
 			</p>
 		{/if}
