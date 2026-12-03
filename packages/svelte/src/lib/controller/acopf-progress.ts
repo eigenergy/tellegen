@@ -34,6 +34,7 @@ export function clearAcOpfNotices(c: SolvableCase) {
 	c.acOpfProgress = null;
 	c.acOpfStopped = null;
 	c.limitViolations = null;
+	c.solverLog = null;
 }
 
 /** Clear a case's progress and stop record before a new AC OPF. */

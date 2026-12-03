@@ -364,8 +364,17 @@ class Case:
         start: Optional[str],
         opf_start: Optional[Union[str, Mapping[str, Any]]] = None,
         soft_limits: Optional[Union[bool, Mapping[str, Any]]] = None,
+        limits: Optional[Mapping[str, Any]] = None,
+        objective: Optional[str] = None,
+        solver: Optional[Mapping[str, Any]] = None,
     ) -> str:
         request: Dict[str, Any] = {"formulation": self._formulation}
+        if limits is not None:
+            request["limits"] = dict(limits)
+        if objective is not None:
+            request["objective"] = objective
+        if solver is not None:
+            request["solver"] = dict(solver)
         if start is not None:
             request["start"] = start
         if opf_start is not None:
@@ -396,6 +405,9 @@ class Case:
         time_limit: Optional[float] = None,
         opf_start: Optional[Union[str, Mapping[str, Any]]] = None,
         soft_limits: Optional[Union[bool, Mapping[str, Any]]] = None,
+        limits: Optional[Mapping[str, Any]] = None,
+        objective: Optional[str] = None,
+        solver: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Solve at the current edit set and return the response.
 
@@ -417,10 +429,29 @@ class Case:
         * `soft_limits=True` (or `{"penalty": ..., "thermal": ...,
           "voltage": ..., "angle": ...}`) lets it violate limits at a cost;
           the response then lists each one in `limit_violations`.
+        * `objective` is what it minimizes: `"cost"` (the default),
+          `"losses"` (the network's active losses, in MW) or
+          `"feasibility"` (any point within the limits). Neither of the last
+          two returns prices.
+        * `solver` holds the request's solver settings:
+          `{"accuracy": "tight"}` balances every bus to 1e-8 per unit,
+          `{"recovery": False}` takes a failed first solve as the answer,
+          `{"threads": 1}` keeps each factorisation on the solving thread,
+          `{"print_level": 5}` puts a
+          solver log with every iteration in `solver_log`, and
+          `{"pounce_options": {...}}` sets raw POUNCE options from the
+          allowed list, echoed in `pounce_options`. A `time_limit` joins
+          them, as do `max_iterations` and the tolerances.
+
+        `limits` chooses the limits it enforces, as for a DC OPF:
+        `{"thermal": "rated"}` (or `{"branches": [...]}`, or
+        `{"branches": []}` for none) and `{"angle_difference": False}`.
         """
         solution = solve(
             self._module_json,
-            self._request(sensitivities, start, opf_start, soft_limits),
+            self._request(
+                sensitivities, start, opf_start, soft_limits, limits, objective, solver
+            ),
             callback=callback,
             time_limit=time_limit,
         )

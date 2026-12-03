@@ -2,7 +2,10 @@ import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Formulation } from '@tellegen/engine';
 import FormulationSelector, { rovingIndex } from '../src/lib/components/FormulationSelector.svelte';
-import { transmissionSelectable } from '../src/lib/components/CalculationSettings.svelte';
+import {
+	accuracyWords,
+	transmissionSelectable
+} from '../src/lib/components/CalculationSettings.svelte';
 import type { SolvableCase } from '../src/lib/state.svelte.js';
 
 const offered = new Set<Formulation>(['dcopf', 'acpf', 'acopf']);
@@ -69,5 +72,14 @@ describe('transmissionSelectable', () => {
 		expect(transmissionSelectable('acopf', false, false)).toBe(false);
 		expect(transmissionSelectable('acpf', false, true)).toBe(false);
 		expect(transmissionSelectable('acpf', true, true)).toBe(true);
+	});
+});
+
+describe('accuracyWords', () => {
+	it('shows each level as the bus power mismatch it accepts at the case base', () => {
+		expect(accuracyWords('standard')).toBe('Standard: 0.0001 MW/Mvar');
+		expect(accuracyWords('tight')).toBe('Tight: 0.000001 MW/Mvar');
+		expect(accuracyWords('standard', 1000)).toBe('Standard: 0.001 MW/Mvar');
+		expect(accuracyWords('other')).toBe('other');
 	});
 });

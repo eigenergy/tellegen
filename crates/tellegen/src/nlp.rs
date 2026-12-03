@@ -11,6 +11,7 @@ use pounce_rs::{
     AlgorithmMode, BoundsInfo, Index, IpoptApplication, IpoptCq, IpoptData, IterStats, Linearity,
     MetaData, NlpInfo, Number, ScalingRequest, Solution, SparsityRequest, StartingPoint, TNLP,
 };
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::control::{Flow, SolveControl, SolveEvent, StopReason};
@@ -32,6 +33,111 @@ pub(crate) fn configure_restoration(application: &mut IpoptApplication) {
         mint,
     );
     application.set_restoration_factory_provider(provider);
+}
+
+/// The most lines a [`SolverLog`] keeps; a longer solve's log ends with a
+/// note that it was cut.
+const SOLVER_LOG_MAX_LINES: usize = 20_000;
+
+/// A solver log, written by the solve as it runs. POUNCE 0.17 writes its own
+/// iteration table to standard output, which neither a server nor a browser
+/// worker can read, so the log is composed here from the same intermediate
+/// callback the progress events come from, in the solver's layout. Level 1
+/// to 4 records phases and the verdict; 5 and above adds one line per
+/// iteration. Clones share one buffer.
+#[derive(Clone, Debug)]
+pub(crate) struct SolverLog {
+    level: u8,
+    buffer: Arc<Mutex<LogBuffer>>,
+}
+
+#[derive(Debug, Default)]
+struct LogBuffer {
+    text: String,
+    lines: usize,
+    truncated: bool,
+}
+
+impl SolverLog {
+    pub(crate) fn new(level: u8) -> Self {
+        Self {
+            level,
+            buffer: Arc::default(),
+        }
+    }
+
+    /// Append one line (a phase, a recovery attempt, the verdict).
+    pub(crate) fn line(&self, text: &str) {
+        if self.level == 0 {
+            return;
+        }
+        let Ok(mut buffer) = self.buffer.lock() else {
+            return;
+        };
+        for line in text.lines() {
+            if buffer.lines >= SOLVER_LOG_MAX_LINES {
+                if !buffer.truncated {
+                    buffer.truncated = true;
+                    buffer
+                        .text
+                        .push_str(&format!("(log cut after {SOLVER_LOG_MAX_LINES} lines)\n"));
+                }
+                return;
+            }
+            buffer.text.push_str(line);
+            buffer.text.push('\n');
+            buffer.lines += 1;
+        }
+    }
+
+    /// The column header of the iteration table, at the start of a solve.
+    fn header(&self) {
+        if self.level >= 5 {
+            self.line(
+                "iter    objective    inf_pr   inf_du lg(mu)  ||d||  lg(rg) alpha_du alpha_pr  ls",
+            );
+        }
+    }
+
+    /// One iteration's line; restoration iterations carry an `r`.
+    fn iteration(&self, stats: &IterStats) {
+        if self.level < 5 {
+            return;
+        }
+        let log10 = |v: f64| if v > 0.0 { v.log10() } else { f64::NAN };
+        let regularization = if stats.regularization_size > 0.0 {
+            format!("{:5.1}", log10(stats.regularization_size))
+        } else {
+            "    -".to_owned()
+        };
+        let marker = if stats.mode == AlgorithmMode::RestorationPhaseMode {
+            "r"
+        } else {
+            " "
+        };
+        self.line(&format!(
+            "{:4}{marker} {:14.7e} {:8.2e} {:8.2e} {:5.1} {:8.2e} {regularization} {:8.2e} {:8.2e} {:3}",
+            stats.iter,
+            stats.obj_value,
+            stats.inf_pr,
+            stats.inf_du,
+            log10(stats.mu),
+            stats.d_norm,
+            stats.alpha_du,
+            stats.alpha_pr,
+            stats.ls_trials,
+        ));
+    }
+
+    /// The log so far, or `None` when nothing was asked for.
+    pub(crate) fn text(&self) -> Option<String> {
+        (self.level > 0).then(|| {
+            self.buffer
+                .lock()
+                .map(|buffer| buffer.text.clone())
+                .unwrap_or_default()
+        })
+    }
 }
 
 /// Transparent POUNCE model decorator that applies Tellegen's
@@ -61,6 +167,7 @@ pub(crate) struct CancellableNlTnlp {
     track_point: bool,
     last_x: Option<Vec<f64>>,
     last_checkpoint: Option<Instant>,
+    log: Option<SolverLog>,
     #[cfg(test)]
     pub(crate) on_intermediate: Option<IntermediateTestHook>,
 }
@@ -80,6 +187,7 @@ impl CancellableNlTnlp {
             track_point: false,
             last_x: None,
             last_checkpoint: None,
+            log: None,
             #[cfg(test)]
             on_intermediate: None,
         }
@@ -97,6 +205,12 @@ impl CancellableNlTnlp {
     /// each callback, which costs a gradient and a Jacobian evaluation).
     pub(crate) fn with_point_tracking(mut self) -> Self {
         self.track_point = true;
+        self
+    }
+
+    /// Write each phase and (at level 5 and above) each iteration to `log`.
+    pub(crate) fn with_log(mut self, log: SolverLog) -> Self {
+        self.log = Some(log);
         self
     }
 
@@ -272,17 +386,28 @@ impl TNLP for CancellableNlTnlp {
         // the starting point and costs no step: a new solve begins.
         if statistics.iter == 0 {
             self.solves += 1;
-            if self.control.has_observer() {
-                let label = if self.solves == 1 {
+            let label = || {
+                if self.solves == 1 {
                     "base solve".to_owned()
                 } else {
                     format!("recovery attempt {}", self.solves - 1)
-                };
+                }
+            };
+            if let Some(log) = &self.log {
+                log.line(&format!("{}:", label()));
+                log.header();
+                log.iteration(&statistics);
+            }
+            if self.control.has_observer() {
+                let label = label();
                 if self.control.emit(&SolveEvent::Phase { label }) == Flow::Stop {
                     self.stop_for(StopReason::Requested);
                 }
             }
         } else {
+            if let Some(log) = &self.log {
+                log.iteration(&statistics);
+            }
             self.total_iterations += 1;
             if let Some(left) = &mut self.iterations_left {
                 // POUNCE reports an iterate before it tests it for

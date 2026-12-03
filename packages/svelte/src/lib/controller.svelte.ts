@@ -2135,6 +2135,7 @@ export class Controller {
 		c.acOpfProgress = null;
 		c.acOpfStopped = null;
 		c.limitViolations = null;
+		c.solverLog = null;
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;

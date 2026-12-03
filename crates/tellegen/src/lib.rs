@@ -67,7 +67,10 @@ pub use mc_opf::{
 };
 pub mod control;
 mod model;
-pub use control::{Flow, SolveControl, SolveEvent, SolverSettings, StopReason};
+pub use control::{
+    Accuracy, Flow, PounceValue, SolveControl, SolveEvent, SolverSettings, StopReason,
+    POUNCE_OPTION_ALLOWLIST,
+};
 #[cfg(feature = "acopf")]
 mod nlp;
 #[cfg(feature = "sensitivity")]
@@ -107,9 +110,9 @@ pub use api::{
     AcPfInitialization, AcPfStartStrategy, BranchConstraintResult, BranchFlow, BranchLoading,
     BranchScalar, BusInjection, BusScalar, ConstraintResult, ConstraintTerm, ConstraintTermKind,
     Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitKind, LimitOptions, LimitRound,
-    LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfStart,
-    PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput,
-    SolveRequest, SolveResponse, SolveStatus, StoppedSolve, ThermalLimits,
+    LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfObjective,
+    OpfStart, PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome,
+    SolveOutput, SolveRequest, SolveResponse, SolveStatus, StoppedSolve, ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};

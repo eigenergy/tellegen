@@ -176,6 +176,31 @@ describe('AC OPF progress, stops and soft limits', () => {
 		expect(c.limitViolations).toBeNull();
 	});
 
+	it('keeps the solver log of a solve and of a solve its limits stopped', async () => {
+		const { ctrl, c } = host();
+		vi.mocked(solveAcOpfModuleControlled).mockResolvedValue({
+			kind: 'solved',
+			response: { ...response, solver_log: 'base solve:\nSolve_Succeeded' }
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.solverLog).toBe('base solve:\nSolve_Succeeded');
+		vi.mocked(solveAcOpfModuleControlled).mockResolvedValue({
+			kind: 'stopped',
+			stopped: {
+				...point,
+				reason: 'iteration_limit',
+				response: { ...point.response, solver_log: 'stopped at its iteration limit' }
+			}
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.solverLog).toBe('stopped at its iteration limit');
+		vi.spyOn(ctrl, 'runSolve').mockImplementation(() => {});
+		ctrl.changeFormulation(c, 'dcopf');
+		expect(c.solverLog).toBeNull();
+	});
+
 	it('shows a solve its limits stopped without replacing the result', async () => {
 		const { ctrl, c } = host();
 		vi.mocked(solveAcOpfModuleControlled).mockResolvedValue({

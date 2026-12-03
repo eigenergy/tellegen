@@ -813,8 +813,13 @@ browser sets no iteration limit: the user decides when a solve has run long
 enough.
 
 Settings lists AC OPF's starting point and "Allow limit violations at a
-cost" with its penalty. With soft limits on, the solve card lists each
-violated limit, worst first; selecting one selects its line or bus.
+cost" with its penalty, what it minimizes, which line limits it enforces
+(all lines, rated lines, chosen lines or none, and angle limits on or off),
+its accuracy and "Keep trying if the first solve fails". Accuracy is shown as
+the largest bus power mismatch it accepts, in MW and Mvar at the case's base.
+With soft limits on, the solve card lists each violated limit, worst first;
+selecting one selects its line or bus. The app asks for the solver log of
+every solve and shows it under the solve card's Details.
 `solveAcOpfModuleControlled(url, module, { settings, onProgress, signal })`
 gives other pages the same progress and outcome.
 
@@ -852,13 +857,26 @@ fn solve(module_json: &str) -> Result<(), String> {
 
 ### Starts, soft limits, limits and stopping
 
-Four request fields shape an AC OPF solve. Other formulations refuse them.
+These request fields shape an AC OPF solve. Other formulations refuse them,
+except `limits`, which the DC OPF shares.
 
 | Field | What it does |
 | --- | --- |
 | `opf_start` | Where the solve starts: `{"from": "case"}` (the default: the case's stored voltages and dispatch), `"flat"` (1 pu, angle zero, every generator at the middle of its range), `"power_flow"` (the voltages of an AC power flow of the case), `"dc_opf"` (the dispatch and angles of a DC OPF), or `"solution"` with the `vm`, `va` and `dispatch` blocks of an earlier response. |
 | `soft_limits` | `{}` lets thermal ratings, voltage bands and angle difference limits be violated at a cost, `penalty` per per unit of violation (default 1e5 in the objective's units); `thermal`, `voltage` and `angle` turn each off. The response lists each violation in `limit_violations` (MVA, pu or radians) and its cost in `violation_cost`; `objective` stays the generation cost. A case whose hard limits cannot all hold then returns the nearest operating point instead of a solver failure. |
-| `solver` | `time_limit_s`, `max_iterations` (across the base solve and every recovery attempt; default 2000), `tolerance`, `constraint_tolerance` and `acceptable_tolerance`. |
+| `limits` | The DC OPF's `LimitOptions`: `thermal` is `"all"` (the default), `"rated"` (branches with a stated rating; an AC OPF never synthesizes one, so this matters only for a case with explicitly unlimited branches), `{"branches": [keys]}`, or `{"branches": []}` for none; `angle_difference: false` drops the angle difference limits. A dropped limit leaves the program, so its multiplier and any sensitivity to it are gone. `lazy` is refused: it is a DC OPF method. |
+| `objective` | `"cost"` (the default: the generation cost the case declares), `"losses"` (total active generation less the fixed demand, which is the network's series and shunt losses in MW) or `"feasibility"` (nothing: any point that meets every limit). `objective_kind` names it, and `objective` reports the losses in MW or zero. Losses and feasibility solves carry no prices and refuse price sensitivities. |
+| `solver` | `time_limit_s`, `max_iterations` (across the base solve and every recovery attempt; default 2000), `tolerance`, `constraint_tolerance` and `acceptable_tolerance`, and the settings below. |
+
+The rest of `solver`:
+
+| Setting | What it does |
+| --- | --- |
+| `accuracy` | `"standard"` (the default) accepts a point whose every bus balances to 1e-6 per unit, 0.0001 MW and Mvar at a 100 MVA base, from a solve at `tol` 1e-8. `"tight"` accepts 1e-8 per unit (0.000001 MW and Mvar) from a solve at `tol` 1e-10, which takes a few more iterations and can fail on a badly conditioned case that Standard solves. The tolerance fields override the level's. |
+| `recovery` | `false` takes a failed base solve as the answer. By default a failed solve is re-solved along up to four other trajectories (POUNCE's second-opinion ladder), and one is promoted only if it converges. |
+| `threads` | `1` keeps every factorisation on the solving thread. Omitted, the linear solver hands large factorisations to a thread pool over every core. On a 192,000-variable water program that used six times the CPU for no speed-up, so a batch running several solves at once should pass 1. The triangular solves of a large factor may still use the pool. POUNCE has no option to size it, so other counts are refused; the `RAYON_NUM_THREADS` environment variable sizes it for a whole process. |
+| `print_level` | A solver log in the response's `solver_log`: 0 (the default) none; 1 to 4 each phase, every recovery attempt and the verdict; 5 to 12 also one line per iteration, in POUNCE's columns (objective, primal and dual infeasibility, log10 of the barrier parameter, step size and length, line search trials; an `r` marks a restoration iteration). POUNCE writes its own table to standard output, which a server or a browser worker cannot read, so the engine composes the log from the same callback the progress events come from. It keeps at most 20,000 lines. A stopped solve's response carries its log too. |
+| `pounce_options` | Raw POUNCE options by name, from `tellegen::POUNCE_OPTION_ALLOWLIST`: the starting point and bound handling (`bound_push`, `bound_frac`, `slack_bound_push`, `slack_bound_frac`, `bound_relax_factor`, `honor_original_bounds`, `bound_mult_init_val`, `constr_mult_init_max`), acceptance (`acceptable_iter` and the `acceptable_*_tol` family, `dual_inf_tol`, `compl_inf_tol`), and the step (`max_soc`, `kappa_d`, `watchdog_shortened_iter_trigger`, `recalc_y`, `required_infeasibility_reduction`, `expect_infeasible_problem`). Each value is a number or one word, and POUNCE checks its type and range before the solve. They are applied after every other setting, and the response echoes them in `pounce_options` as POUNCE read them. The Hessian approximation, the barrier strategy, the scaling and the linear solver stay the engine's. |
 
 A solve stopped by its time limit, its iteration limit, or its caller ends
 with the last point it reached. The entry points that return a

@@ -1135,6 +1135,7 @@ impl Study {
             start: PowerFlowStart::Flat,
             constraints: self.constraints.clone(),
             limits: None,
+            objective: None,
             solver: None,
             opf_start: None,
             soft_limits: None,
@@ -2007,9 +2008,7 @@ fn apply_calculation_options(
                 .map_err(|e| e.to_string())?
         }
         Problem::Acopf => {
-            let (start, soft) = crate::settings::acopf_options(&resolved.effective)?;
-            req.opf_start = start;
-            req.soft_limits = soft;
+            crate::settings::acopf_options(&resolved.effective)?.apply(req);
         }
         _ => {}
     }

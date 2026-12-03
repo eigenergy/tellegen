@@ -11,6 +11,7 @@ export function formulationLabel(id: Formulation, objectiveKind?: ObjectiveKind 
 	if (objectiveKind === 'feasibility' && id === 'dcopf') return 'DC feasibility';
 	if (objectiveKind === 'feasibility' && id === 'acopf') return 'AC feasibility';
 	if (objectiveKind === 'feasibility' && id === 'socwr') return 'AC feasibility (relaxed)';
+	if (objectiveKind === 'losses' && id === 'acopf') return 'AC OPF, least losses';
 	return FORMULATIONS.find((f) => f.id === id)?.label ?? id;
 }
 
@@ -31,7 +32,9 @@ export function objectiveKind(result: object | null | undefined): ObjectiveKind 
 	if (
 		result &&
 		'objective_kind' in result &&
-		(result.objective_kind === 'cost' || result.objective_kind === 'feasibility')
+		(result.objective_kind === 'cost' ||
+			result.objective_kind === 'feasibility' ||
+			result.objective_kind === 'losses')
 	)
 		return result.objective_kind;
 	return undefined;

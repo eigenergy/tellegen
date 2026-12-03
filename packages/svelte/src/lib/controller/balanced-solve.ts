@@ -357,12 +357,14 @@ export class BalancedSolveActions {
 						// A limit stopped it: the previous result stays on screen.
 						restoreResultRecord(c, previous);
 						c.acOpfStopped = outcome.stopped;
+						c.solverLog = outcome.stopped.response.solver_log ?? null;
 						c.solving = false;
 						return;
 					}
 					const response = outcome.response;
 					c.solution = solveResponseToSolution(response);
 					c.limitViolations = limitViolationsOf(response);
+					c.solverLog = response.solver_log ?? null;
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
 					this.host.finishSolve(c, seq, null);
