@@ -19,6 +19,7 @@ POWERIO_CRATES = (
     "powerio-synth",
     "powerio-tnd",
     "powerio-tx",
+    "powerio-water",
 )
 OPTIONAL_POWERIO_CRATES = ("powerio-archive",)
 REVISION = re.compile(r"[0-9a-f]{40}")
