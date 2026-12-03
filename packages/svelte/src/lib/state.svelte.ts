@@ -209,6 +209,9 @@ export class LocalCase {
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
 	/** The limits a soft-limit AC OPF violated; null with hard limits. */
 	limitViolations = $state.raw<LimitViolation[] | null>(null);
+	/** The solver log of the last AC OPF, or of a solve its limits stopped;
+	 * shown under Details. */
+	solverLog = $state.raw<string | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */
@@ -308,6 +311,9 @@ export class CaseState {
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
 	/** The limits a soft-limit AC OPF violated; null with hard limits. */
 	limitViolations = $state.raw<LimitViolation[] | null>(null);
+	/** The solver log of the last AC OPF, or of a solve its limits stopped;
+	 * shown under Details. */
+	solverLog = $state.raw<string | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */

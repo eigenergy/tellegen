@@ -223,7 +223,8 @@ export interface AcOpfSolveOptions {
   workerFactory?: AcOpfWorkerFactory;
   sensitivities?: SensRequest[];
   /** Resolved AC OPF settings (\`opf_start\`, \`soft_limits\`,
-   * \`soft_limit_penalty\`), as the settings catalogue describes them. */
+   * \`soft_limit_penalty\`, \`angle_difference\`, \`thermal\`, \`objective\`,
+   * \`accuracy\`, \`recovery\`), as the settings catalogue describes them. */
   settings?: Record<string, unknown>;
   /** Progress events: phases, iterations (at most ten a second) and a
    * checkpoint with the current point every two seconds. A caller that stops
@@ -234,18 +235,36 @@ export interface AcOpfSolveOptions {
 /** The largest iteration limit POUNCE takes (its integer options are 32-bit). */
 const UNCAPPED_ITERATIONS = 2_147_483_647;
 
-/** The AC OPF request for resolved \`settings\`. */
+/** The solver log level the app asks for: phases, every iteration and the
+ * verdict, shown under the result's Details. */
+const APP_PRINT_LEVEL = 5;
+
+/** The AC OPF request for resolved \`settings\`. A setting at its default is
+ * left out of the request. */
 export function acOpfRequest(
   settings: Record<string, unknown> = {},
   sensitivities?: SensRequest[],
 ): Record<string, unknown> {
   // No iteration cap in the browser: the user watches progress and stops a
   // solve that runs too long, so it is never cut short behind their back.
+  const solver: Record<string, unknown> = {
+    max_iterations: UNCAPPED_ITERATIONS,
+    print_level: APP_PRINT_LEVEL,
+  };
+  if (settings.accuracy === "tight") solver.accuracy = "tight";
+  if (settings.recovery === false) solver.recovery = false;
   const request: Record<string, unknown> = {
     formulation: "acopf",
     sensitivities,
-    solver: { max_iterations: UNCAPPED_ITERATIONS },
+    solver,
   };
+  const objective = settings.objective;
+  if (typeof objective === "string" && objective !== "cost")
+    request.objective = objective;
+  const thermal = settings.thermal ?? "all";
+  const angle = settings.angle_difference !== false;
+  if (thermal !== "all" || !angle)
+    request.limits = { angle_difference: angle, thermal };
   const start = settings.opf_start;
   if (typeof start === "string" && start !== "case")
     request.opf_start = { from: start };

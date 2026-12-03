@@ -278,6 +278,7 @@ export class CaseSettingsActions {
 		const latest = () => sequence === c.solveSeq;
 		let study: BrowserStudy | null = null;
 		let violations: LimitViolation[] | null = null;
+		let solverLog: string | null = null;
 		try {
 			const input = await this.host.ensureStudyInputJson(c);
 			if (!input) throw new Error('Case input missing; add the case again');
@@ -317,11 +318,13 @@ export class CaseSettingsActions {
 					if (latest()) {
 						restoreResultRecord(c, previous);
 						c.acOpfStopped = outcome.stopped;
+						c.solverLog = outcome.stopped.response.solver_log ?? null;
 					}
 					throw new Error(stoppedWords(outcome.stopped));
 				}
 				const response = outcome.response;
 				violations = limitViolationsOf(response);
+				solverLog = response.solver_log ?? null;
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
 				baseSolution = solution;
@@ -357,6 +360,7 @@ export class CaseSettingsActions {
 			c.settings.resolved = { ...c.settings.resolved, [formulation]: resolved };
 			c.solution = solution;
 			c.limitViolations = violations;
+			c.solverLog = solverLog;
 			c.baseSolution = baseSolution;
 			c.sensitivity = null;
 			c.iterations = iterations;

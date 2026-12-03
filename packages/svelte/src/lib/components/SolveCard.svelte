@@ -125,8 +125,11 @@
 			else void ctrl.selectLocalBus(active.id, v.bus);
 		}
 	}
+	/** The AC OPF solver log, shown under Details. */
+	const solverLog = $derived(!saved && !attempted ? (active?.solverLog ?? null) : null);
 	const hasDetails = $derived(
 		!!failure ||
+			!!solverLog ||
 			trace.length > 1 ||
 			!!status ||
 			count !== null ||
@@ -268,6 +271,12 @@
 					{/if}
 				</dl>
 				{#if failure}<pre class="failure-text">{failure}</pre>{/if}
+				{#if solverLog}
+					<details class="solver-log">
+						<summary>Solver log</summary>
+						<pre>{solverLog}</pre>
+					</details>
+				{/if}
 			</details>
 		{/if}
 	</div>
@@ -361,6 +370,16 @@
 		margin-top: 0;
 		border-top: 0;
 		padding-top: 0;
+	}
+
+	/* The log keeps the solver's columns: it scrolls rather than wraps. */
+	.solver-log pre {
+		margin: var(--space-3xs) 0 0;
+		max-height: 16rem;
+		overflow: auto;
+		font: var(--fs-label) / var(--lh-snug) var(--font-code);
+		white-space: pre;
+		color: var(--text-secondary);
 	}
 
 	.failure-text {

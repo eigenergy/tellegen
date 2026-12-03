@@ -31,7 +31,10 @@
 		absolute_kcl_tolerance: 'Current tolerance',
 		relative_kcl_tolerance: 'Relative tolerance',
 		thermal: 'Apply to',
-		lazy: 'Add line limits as needed'
+		lazy: 'Add line limits as needed',
+		objective: 'Minimize',
+		accuracy: 'Accuracy',
+		recovery: 'Keep trying if the first solve fails'
 	};
 
 	/** Plain names for enum choices; null is the case's own choice. */
@@ -42,6 +45,9 @@
 		dc_opf: 'From a DC OPF',
 		all: 'All lines',
 		rated: 'Rated lines',
+		cost: 'Generation cost',
+		losses: 'Losses',
+		feasibility: 'Nothing (feasibility)',
 		...Object.fromEntries(DC_VARIANTS.map((v) => [v.id, v.label]))
 	};
 
@@ -49,6 +55,16 @@
 	const CHOICE_TITLES: Record<string, string> = Object.fromEntries(
 		DC_VARIANTS.filter((v) => v.matches).map((v) => [v.id, `Matches ${v.matches}`])
 	);
+
+	/** The largest bus power mismatch an accuracy level accepts, in MW and
+	 * Mvar at `baseMva`: the engine checks it per unit. */
+	const ACCURACY_PU: Record<string, number> = { standard: 1e-6, tight: 1e-8 };
+	export function accuracyWords(level: string, baseMva = 100): string {
+		const pu = ACCURACY_PU[level];
+		if (pu === undefined) return level;
+		const name = level === 'tight' ? 'Tight' : 'Standard';
+		return `${name}: ${Number((pu * baseMva).toPrecision(2))} MW/Mvar`;
+	}
 
 	/** A setting's value in words. */
 	function valueWords(value: unknown): string {
@@ -58,7 +74,8 @@
 		if (typeof value === 'string') return CHOICES[value] ?? value.replaceAll('_', ' ');
 		if (typeof value === 'number')
 			return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-		if (typeof value === 'object' && value && 'branches' in value) return 'Chosen lines';
+		if (typeof value === 'object' && value && 'branches' in value)
+			return (value as { branches: unknown[] }).branches.length ? 'Chosen lines' : 'No lines';
 		if (typeof value === 'object' && value) return 'On';
 		return String(value);
 	}
@@ -66,6 +83,7 @@
 	/** Where each setting sits: settings are grouped by topic, not by calculation. */
 	const MODEL = [
 		'branch_susceptance_formula',
+		'objective',
 		'angle_difference',
 		'soft_limits',
 		'soft_limit_penalty',
@@ -74,7 +92,7 @@
 		'v_min_pu',
 		'v_max_pu'
 	];
-	const SOLVER = ['start', 'opf_start', 'max_iterations', 'damping'];
+	const SOLVER = ['start', 'opf_start', 'accuracy', 'recovery', 'max_iterations', 'damping'];
 	const TOLERANCES = [
 		'tolerance',
 		'zero_voltage_tolerance',
@@ -132,6 +150,13 @@
 			: !!descriptor && !canSelect(calculation, descriptor.available)
 	);
 	const solving = $derived(!!current?.solving);
+	/** The OPFs choose which line limits they enforce. */
+	const hasLineLimits = $derived(calculation === 'dcopf' || calculation === 'acopf');
+	/** The case's system base, for accuracy in MW; 100 MVA when unknown. */
+	const baseMva = $derived.by(() => {
+		const summary = (current as { summary?: { base_mva?: number } | null } | null)?.summary;
+		return summary?.base_mva && summary.base_mva > 0 ? summary.base_mva : 100;
+	});
 	/** The load envelope's band must be ordered. */
 	const bandError = $derived.by(() => {
 		const [low, min, max] = ['v_low_pu', 'v_min_pu', 'v_max_pu'].map((k) => draft[k]);
@@ -145,8 +170,9 @@
 
 	function fill(value: Record<string, unknown>) {
 		draft = { ...value };
-		thermalMode = typeof value.thermal === 'string' ? value.thermal : 'branches';
 		const branches = (value.thermal as { branches?: unknown[] })?.branches;
+		thermalMode =
+			typeof value.thermal === 'string' ? value.thermal : branches?.length ? 'branches' : 'none';
 		thermalBranches = branches?.join(', ') ?? '';
 		lazy = value.lazy != null;
 		const l = value.lazy as { max_rounds?: number; near_binding?: number } | null;
@@ -201,19 +227,24 @@
 		return LABELS[key] ?? key.replaceAll('_', ' ');
 	}
 	function options(): Record<string, unknown> {
-		if (calculation !== 'dcopf') return { ...draft };
+		if (!hasLineLimits) return { ...draft };
+		const thermal =
+			thermalMode === 'branches'
+				? {
+						branches: thermalBranches
+							.split(',')
+							.map((x) => x.trim())
+							.filter(Boolean)
+							.map((x) => (/^\d+$/.test(x) ? Number(x) : x))
+					}
+				: thermalMode === 'none'
+					? { branches: [] }
+					: thermalMode;
+		// AC OPF enforces its limits in one solve; lazy rounds are a DC OPF method.
+		if (calculation === 'acopf') return { ...draft, thermal };
 		return {
 			...draft,
-			thermal:
-				thermalMode === 'branches'
-					? {
-							branches: thermalBranches
-								.split(',')
-								.map((x) => x.trim())
-								.filter(Boolean)
-								.map((x) => (/^\d+$/.test(x) ? Number(x) : x))
-						}
-					: thermalMode,
+			thermal,
 			lazy: lazy
 				? {
 						...(maxRounds === undefined ? {} : { max_rounds: maxRounds }),
@@ -287,11 +318,16 @@
 						field.key,
 						(field.choices ?? []).find((choice) => String(choice) === e.currentTarget.value)
 					)}
-				>{#each field.choices ?? [] as choice (choice)}<option
-						value={String(choice)}
-						title={CHOICE_TITLES[String(choice)]}>{valueWords(choice)}</option
-					>{/each}</select
 			>
+				{#each field.choices ?? [] as choice (choice)}<option
+						value={String(choice)}
+						title={CHOICE_TITLES[String(choice)]}
+					>
+						{field.key === 'accuracy' && choice
+							? accuracyWords(choice, baseMva)
+							: valueWords(choice)}
+					</option>{/each}
+			</select>
 		{:else}
 			<input
 				{id}
@@ -316,7 +352,7 @@
 			{#if bandError}<p class="error" role="alert">{bandError}</p>{/if}
 		</fieldset>
 
-		{#if calculation === 'dcopf'}
+		{#if hasLineLimits}
 			<h3>Line limits</h3>
 			<fieldset disabled={busy || solving}>
 				<div class="row">
@@ -325,10 +361,13 @@
 						id="setting-thermal"
 						bind:value={thermalMode}
 						onchange={() => thermalMode !== 'branches' && void apply()}
-						><option value="all">All lines</option><option value="rated">Rated lines</option><option
-							value="branches">Chosen lines</option
-						></select
 					>
+						<option value="all">All lines</option><option value="rated">Rated lines</option><option
+							value="branches"
+						>
+							Chosen lines
+						</option><option value="none">No lines</option>
+					</select>
 				</div>
 				{#if thermalMode === 'branches'}
 					<div class="row">
@@ -342,17 +381,18 @@
 						/>
 					</div>
 				{/if}
-				<div class="row">
-					<label for="setting-lazy">Add line limits as needed</label>
-					<input
-						id="setting-lazy"
-						type="checkbox"
-						class="switch"
-						bind:checked={lazy}
-						onchange={() => void apply()}
-					/>
-				</div>
-				{#if lazy}
+				{#if calculation === 'dcopf'}<div class="row">
+						<label for="setting-lazy">Add line limits as needed</label>
+						<input
+							id="setting-lazy"
+							type="checkbox"
+							class="switch"
+							bind:checked={lazy}
+							onchange={() => void apply()}
+						/>
+					</div>
+				{/if}
+				{#if lazy && calculation === 'dcopf'}
 					<div class="row">
 						<label for="setting-rounds">Max rounds</label>
 						<input
@@ -405,8 +445,9 @@
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
 						onclick={() => ctrl.cancelSettings(current)}
-						>{calculation === 'acopf' ? 'Stop' : 'Cancel'}</button
-					>{/if}
+					>
+						{calculation === 'acopf' ? 'Stop' : 'Cancel'}
+					</button>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
 			{:else if selected.pending && !unavailable}

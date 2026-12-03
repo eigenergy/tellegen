@@ -51,19 +51,42 @@ describe("controlled AC OPF", () => {
     response: { formulation: "acopf" as const, status: "feasible" as const },
   };
 
-  it("maps settings to the request, with no iteration cap", () => {
+  it("maps settings to the request, with no iteration cap and a solver log", () => {
+    const solver = { max_iterations: 2_147_483_647, print_level: 5 };
     expect(acOpfRequest({ opf_start: "dc_opf", soft_limits: true, soft_limit_penalty: 500 })).toEqual({
       formulation: "acopf",
       sensitivities: undefined,
-      solver: { max_iterations: 2_147_483_647 },
+      solver,
       opf_start: { from: "dc_opf" },
       soft_limits: { penalty: 500 },
     });
-    expect(acOpfRequest({ opf_start: "case", soft_limits: false })).toEqual({
+    // Every default leaves its field out.
+    expect(acOpfRequest({
+      opf_start: "case",
+      soft_limits: false,
+      angle_difference: true,
+      thermal: "all",
+      objective: "cost",
+      accuracy: "standard",
+      recovery: true,
+    })).toEqual({ formulation: "acopf", sensitivities: undefined, solver });
+  });
+
+  it("maps limits, objective, accuracy and recovery", () => {
+    expect(acOpfRequest({
+      thermal: { branches: [] },
+      angle_difference: false,
+      objective: "losses",
+      accuracy: "tight",
+      recovery: false,
+    })).toEqual({
       formulation: "acopf",
       sensitivities: undefined,
-      solver: { max_iterations: 2_147_483_647 },
+      solver: { max_iterations: 2_147_483_647, print_level: 5, accuracy: "tight", recovery: false },
+      objective: "losses",
+      limits: { angle_difference: false, thermal: { branches: [] } },
     });
+    expect(acOpfRequest({ thermal: "rated" }).limits).toEqual({ angle_difference: true, thermal: "rated" });
   });
 
   it("streams progress, then resolves with the solution", async () => {
