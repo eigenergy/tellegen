@@ -175,6 +175,25 @@ With `case.formulation = "acopf"`, `Case.solve` and `tellegen.solve` take:
   "angle": ...}`; the response then lists each violated limit in
   `limit_violations`.
 
+`Case.solve` also takes:
+
+- `objective`: `"cost"` (the default), `"losses"` or `"feasibility"`.
+- `limits`: as for a DC OPF, `{"thermal": "rated"}`, `{"thermal":
+  {"branches": [...]}}` (`[]` for none) and `{"angle_difference": False}`.
+- `solver`: `{"accuracy": "tight"}`, `{"recovery": False}`, `{"threads": 1}`
+  to keep each factorisation on the solving thread (useful when several
+  solves share a machine),
+  `{"print_level": 5}` for a solver log in the response's `solver_log`, and
+  `{"pounce_options": {...}}` for raw POUNCE options from the allowed list,
+  echoed in `pounce_options`. The formulations page lists each.
+
+```python
+case.formulation = "acopf"
+least_losses = case.solve(objective="losses", solver={"print_level": 5})
+print(least_losses["objective"], "MW")
+print(least_losses["solver_log"])
+```
+
 A solve stopped by its limits or its callback raises `SolveStopped` (a
 `TellegenSolveError` with `.reason`). Ctrl-C, or Jupyter's interrupt, stops
 the solve at its next iteration and raises `SolveInterrupted`, a

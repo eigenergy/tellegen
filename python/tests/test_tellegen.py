@@ -323,6 +323,34 @@ def test_an_ac_opf_starts_where_asked_and_softens_limits(case: tellegen.Case):
     assert soft["objective"] == pytest.approx(base["objective"], rel=1e-5)
 
 
+def test_an_ac_opf_takes_its_limits_objective_and_solver_settings(case: tellegen.Case):
+    case.formulation = "acopf"
+    base = case.solve()
+    losses = case.solve(objective="losses")
+    assert losses["objective_kind"] == "losses"
+    assert "lmp" not in losses
+    assert 0 < losses["objective"] < sum(d["pg"] for d in base["dispatch"]) - 90
+    free = case.solve(limits={"thermal": {"branches": []}, "angle_difference": False})
+    assert free["objective"] <= base["objective"] + 1e-6
+    logged = case.solve(
+        solver={
+            "accuracy": "tight",
+            "recovery": False,
+            "threads": 1,
+            "print_level": 5,
+            "pounce_options": {"bound_push": 0.001},
+        }
+    )
+    assert logged["objective"] == pytest.approx(base["objective"], rel=1e-6)
+    assert "inf_pr" in logged["solver_log"]
+    assert logged["pounce_options"] == {"bound_push": "1e-3"}
+    with pytest.raises(tellegen.TellegenInputError, match="not an option a request may set"):
+        case.solve(solver={"pounce_options": {"linear_solver": "ma57"}})
+    case.formulation = "dcopf"
+    with pytest.raises(tellegen.TellegenInputError, match="apply only to acopf"):
+        case.solve(objective="losses")
+
+
 def test_a_callback_stops_only_on_false(case: tellegen.Case):
     case.formulation = "acopf"
     assert case.solve(callback=lambda event: 0)["objective"] > 0

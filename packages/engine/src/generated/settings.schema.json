@@ -132,7 +132,7 @@
         "fields": [
           {
             "default": true,
-            "description": "Changes the constraints included in DC OPF.",
+            "description": "Changes the constraints included in the OPF.",
             "group": "model",
             "key": "angle_difference",
             "label": "Enforce angle-difference limits",
@@ -167,7 +167,7 @@
           },
           {
             "default": "all",
-            "description": "all, rated, or an object with branches containing element keys.",
+            "description": "all, rated, or an object with branches containing element keys; {\"branches\": []} enforces none.",
             "group": "model",
             "key": "thermal",
             "label": "Thermal limits",
@@ -234,11 +234,52 @@
         "available": false,
         "calculation": "acopf",
         "defaults": {
+          "accuracy": "standard",
+          "angle_difference": true,
+          "objective": "cost",
           "opf_start": "case",
+          "recovery": true,
           "soft_limit_penalty": 100000.0,
-          "soft_limits": false
+          "soft_limits": false,
+          "thermal": "all"
         },
         "fields": [
+          {
+            "choices": [
+              "standard",
+              "tight"
+            ],
+            "default": "standard",
+            "description": "standard balances every bus to 1e-6 pu (0.0001 MW and Mvar at a 100 MVA base); tight to 1e-8 pu (0.000001 MW and Mvar), at the cost of a few more iterations.",
+            "group": "numerical",
+            "key": "accuracy",
+            "label": "Accuracy",
+            "type": "enum",
+            "unit": ""
+          },
+          {
+            "default": true,
+            "description": "Changes the constraints included in the OPF.",
+            "group": "model",
+            "key": "angle_difference",
+            "label": "Enforce angle-difference limits",
+            "type": "boolean",
+            "unit": ""
+          },
+          {
+            "choices": [
+              "cost",
+              "losses",
+              "feasibility"
+            ],
+            "default": "cost",
+            "description": "cost (the case's generation cost), losses (the network's active losses in MW) or feasibility (any point within the limits). Losses and feasibility solves carry no prices.",
+            "group": "model",
+            "key": "objective",
+            "label": "Objective",
+            "type": "enum",
+            "unit": ""
+          },
           {
             "choices": [
               "case",
@@ -252,6 +293,15 @@
             "key": "opf_start",
             "label": "Starting point",
             "type": "enum",
+            "unit": ""
+          },
+          {
+            "default": true,
+            "description": "Re-solve along up to four other trajectories when the base solve fails; off, a failed base solve is the answer.",
+            "group": "numerical",
+            "key": "recovery",
+            "label": "Keep trying if the first solve fails",
+            "type": "boolean",
             "unit": ""
           },
           {
@@ -271,6 +321,15 @@
             "key": "soft_limits",
             "label": "Allow limit violations at a cost",
             "type": "boolean",
+            "unit": ""
+          },
+          {
+            "default": "all",
+            "description": "all, rated, or an object with branches containing element keys; {\"branches\": []} enforces none.",
+            "group": "model",
+            "key": "thermal",
+            "label": "Thermal limits",
+            "type": "json",
             "unit": ""
           }
         ],

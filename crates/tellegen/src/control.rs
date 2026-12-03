@@ -85,9 +85,91 @@ impl StopReason {
     }
 }
 
+/// How accurate an accepted AC OPF point must be. Each level sets the
+/// solver's tolerances and the independent check every accepted point
+/// passes; an explicit tolerance in [`SolverSettings`] overrides the level's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Accuracy {
+    /// Every bus balanced to 1e-6 per unit (0.0001 MW and Mvar at a 100 MVA
+    /// base), the solver at `tol` 1e-8.
+    #[default]
+    Standard,
+    /// Every bus balanced to 1e-8 per unit (0.000001 MW and Mvar at a 100
+    /// MVA base), the solver at `tol` 1e-10. Takes a few more iterations, and
+    /// a badly conditioned case may fail where Standard succeeds.
+    Tight,
+}
+
+impl Accuracy {
+    /// The largest bus power mismatch the independent check accepts, per
+    /// unit of the case's base.
+    pub fn mismatch_pu(self) -> f64 {
+        match self {
+            Self::Standard => 1e-6,
+            Self::Tight => 1e-8,
+        }
+    }
+}
+
+/// One raw POUNCE option value: a number or a word.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum PounceValue {
+    Number(f64),
+    Word(String),
+}
+
+impl PounceValue {
+    /// The value as POUNCE's options file spells it.
+    pub fn spelled(&self) -> String {
+        match self {
+            // An integral value in range reads as an integer, so it also
+            // fills an integer option.
+            Self::Number(v) if v.fract() == 0.0 && v.abs() < 1e15 => format!("{}", *v as i64),
+            Self::Number(v) => format!("{v:e}"),
+            Self::Word(word) => word.clone(),
+        }
+    }
+}
+
+/// The raw POUNCE options a request may set (`solver.pounce_options`). They
+/// tune the interior point method's starting point, bounds and acceptance;
+/// none changes the model, the Hessian, the barrier strategy, the scaling or
+/// the linear solver, which stay the engine's.
+pub const POUNCE_OPTION_ALLOWLIST: [&str; 21] = [
+    "acceptable_compl_inf_tol",
+    "acceptable_constr_viol_tol",
+    "acceptable_dual_inf_tol",
+    "acceptable_iter",
+    "acceptable_obj_change_tol",
+    "bound_frac",
+    "bound_mult_init_val",
+    "bound_push",
+    "bound_relax_factor",
+    "compl_inf_tol",
+    "constr_mult_init_max",
+    "dual_inf_tol",
+    "expect_infeasible_problem",
+    "honor_original_bounds",
+    "kappa_d",
+    "max_soc",
+    "recalc_y",
+    "required_infeasibility_reduction",
+    "slack_bound_frac",
+    "slack_bound_push",
+    "watchdog_shortened_iter_trigger",
+];
+
+/// The most detailed solver log: every iteration and every phase.
+pub const MAX_PRINT_LEVEL: u8 = 12;
+
 /// A caller's limits and tolerances for a nonlinear solve (AC OPF). Every
 /// field is optional; an omitted one keeps the engine's default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SolverSettings {
@@ -100,23 +182,52 @@ pub struct SolverSettings {
     /// still follow a base solve that runs out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_iterations: Option<u32>,
+    /// How accurate an accepted point must be (default `standard`). The
+    /// tolerances below override the level's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accuracy: Option<Accuracy>,
     /// The convergence tolerance on the scaled problem (POUNCE's `tol`,
     /// default 1e-8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance: Option<f64>,
     /// The largest constraint violation accepted, per unit (POUNCE's
     /// `constr_viol_tol`, default 1e-8). The independent check of the
-    /// answer uses the larger of this and 1e-6.
+    /// answer uses the larger of this and the accuracy's mismatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint_tolerance: Option<f64>,
     /// The tolerance a solve that cannot reach `tolerance` may stop at
     /// (POUNCE's `acceptable_tol`, default 1e-7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acceptable_tolerance: Option<f64>,
+    /// Re-solve along other trajectories when the first solve fails
+    /// (default true). Off, a failed base solve is the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<bool>,
+    /// Threads for the sparse factorisation. `1` keeps every factorisation
+    /// on the solving thread; omitted, the linear solver hands large ones to
+    /// a pool over the machine's cores. The triangular solves of a large
+    /// factor may still use that pool. POUNCE has no option to size it, so
+    /// other counts are refused (the `RAYON_NUM_THREADS` environment
+    /// variable sizes it for a whole process).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<u32>,
+    /// Capture a solver log in the response's `solver_log` (default 0, none;
+    /// at most 12). 1 to 4 record each phase, every recovery attempt and the
+    /// verdict; 5 and above add one line per iteration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_level: Option<u8>,
+    /// Raw POUNCE options, by name, from [`POUNCE_OPTION_ALLOWLIST`]. They
+    /// are applied after every other setting and echoed in the response's
+    /// `pounce_options`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pounce_options: std::collections::BTreeMap<String, PounceValue>,
 }
 
 impl SolverSettings {
-    /// Every given value finite and positive.
+    /// Every given value usable: tolerances and the time limit finite and
+    /// positive, counts in range, raw options allowed and spelled as one
+    /// word. POUNCE checks each raw option's type and range when it reads
+    /// them.
     pub fn validate(&self) -> Result<(), String> {
         let positive = |name: &str, value: Option<f64>| match value {
             Some(v) if !(v.is_finite() && v > 0.0) => {
@@ -139,12 +250,59 @@ impl SolverSettings {
             }
             _ => {}
         }
+        match self.threads {
+            None | Some(1) => {}
+            Some(n) => {
+                return Err(format!(
+                    "solver.threads must be 1 (serial factorisation) or omitted, not {n}; \
+                     POUNCE has no option to size its thread pool"
+                ))
+            }
+        }
+        if let Some(level) = self.print_level {
+            if level > MAX_PRINT_LEVEL {
+                return Err(format!(
+                    "solver.print_level must be at most {MAX_PRINT_LEVEL}, not {level}"
+                ));
+            }
+        }
+        for (name, value) in &self.pounce_options {
+            if !POUNCE_OPTION_ALLOWLIST.contains(&name.as_str()) {
+                return Err(format!(
+                    "solver.pounce_options.{name} is not an option a request may set; \
+                     allowed: {}",
+                    POUNCE_OPTION_ALLOWLIST.join(", ")
+                ));
+            }
+            let fine = match value {
+                PounceValue::Number(v) => v.is_finite(),
+                PounceValue::Word(word) => {
+                    !word.is_empty()
+                        && word
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "_.+-".contains(c))
+                }
+            };
+            if !fine {
+                return Err(format!(
+                    "solver.pounce_options.{name} must be a finite number or one word"
+                ));
+            }
+        }
         Ok(())
     }
 
     /// Whether every field is omitted.
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The raw options as POUNCE reads them, for the response's provenance.
+    pub fn pounce_options_spelled(&self) -> std::collections::BTreeMap<String, String> {
+        self.pounce_options
+            .iter()
+            .map(|(name, value)| (name.clone(), value.spelled()))
+            .collect()
     }
 }
 

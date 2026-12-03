@@ -39,8 +39,9 @@ pub(crate) use ac::AcNetwork;
 pub(crate) use acopf::AcOpfDualPoint;
 #[cfg(feature = "acopf")]
 pub(crate) use acopf::{
-    solve_ac_opf_cancellable, solve_ac_opf_controlled, solve_joint_ac_dc, AcOpfSolved,
-    CheckpointEvent, SoftLimitPolicy, StartPoint, StartValues, ViolationKind,
+    check_solver_settings, solve_ac_opf_cancellable, solve_ac_opf_controlled, solve_joint_ac_dc,
+    AcOpfGoal, AcOpfSolved, CheckpointEvent, ProgramOptions, SoftLimitPolicy, StartPoint,
+    StartValues, ThermalSelection, ViolationKind,
 };
 #[cfg(feature = "ots")]
 pub(crate) use acopf::{solve_ots_dispatch, validate_supported};

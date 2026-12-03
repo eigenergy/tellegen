@@ -6201,12 +6201,29 @@
             "null"
           ]
         },
+        "pounce_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "sensitivities": {
           "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",
           "items": {
             "$ref": "#/$defs/SensitivityMatrix"
           },
           "type": "array"
+        },
+        "solver_log": {
+          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "status": {
           "$ref": "#/$defs/SolveStatus"
