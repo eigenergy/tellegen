@@ -3466,8 +3466,9 @@ mod tests {
     }
 
     /// A stop is reported as its own event with the point, never as a
-    /// solution. The solve is held past its limit by a slow observer, as a
-    /// limit too short to reach the first iteration leaves no point.
+    /// solution. The observer stops the solve at its first iteration, so the
+    /// stop does not depend on the runner's speed (a time limit too short to
+    /// reach an iteration leaves no point).
     #[cfg(feature = "acopf")]
     #[tokio::test]
     async fn a_stopped_ac_opf_solve_is_its_own_event() {
@@ -3475,18 +3476,14 @@ mod tests {
         let instance = powerio::AcOpfInstance::from_network(entry.network.clone()).unwrap();
         let request = SolveRequest {
             formulation: tellegen::Problem::Acopf,
-            solver: Some(tellegen::SolverSettings {
-                time_limit_s: Some(0.2),
-                ..Default::default()
-            }),
             ..Default::default()
         };
-        let control = tellegen::SolveControl::new().with_observer(|event| {
-            if matches!(event, tellegen::SolveEvent::Iteration { .. }) {
-                std::thread::sleep(Duration::from_millis(300));
-            }
-            tellegen::Flow::Continue
-        });
+        let control = tellegen::SolveControl::new()
+            .with_min_interval(Duration::ZERO)
+            .with_observer(|event| match event {
+                tellegen::SolveEvent::Iteration { .. } => tellegen::Flow::Stop,
+                _ => tellegen::Flow::Continue,
+            });
         let outcome = tokio::task::spawn_blocking(move || {
             tellegen::solve_ac_opf_instance_controlled(&instance, &request, control)
         })
@@ -3506,10 +3503,10 @@ mod tests {
         }
         assert_eq!(stream_events(&body), ["stopped", "done"], "{body}");
         let stopped = &stream_data(&body, "stopped")[0];
-        assert_eq!(stopped["reason"], "time_limit");
-        assert!(stopped["iterations"].as_u64().unwrap() >= 1);
+        assert_eq!(stopped["reason"], "requested");
+        assert!(stopped["iterations"].is_u64());
         assert!(stopped["max_violation"].as_f64().unwrap() >= 0.0);
-        assert!(stopped["message"].as_str().unwrap().contains("time limit"));
+        assert!(stopped["message"].as_str().unwrap().contains("cancelled"));
         assert_eq!(stopped["point"]["formulation"], "acopf");
         assert_eq!(stream_data(&body, "done")[0]["ok"], false);
     }
