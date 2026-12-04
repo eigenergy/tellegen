@@ -265,10 +265,24 @@ pub struct RmsLive {
 }
 
 impl RmsSimulation {
-    /// Start a live session at the initial operating point.
-    // @block Start a live session
+    /// Start a live session at the initial operating point, its derived
+    /// channels (`coi:`, `f:`, `dcoi:`) under the default screening criteria.
     #[must_use]
     pub fn live(&self, dt: f64, output_step: f64) -> RmsLive {
+        self.live_with_criteria(dt, output_step, &ScreeningCriteria::default())
+    }
+
+    /// [`Self::live`], the bus-frequency filter and its voltage floor taken
+    /// from `criteria`: the derived channels then equal those of a batch run
+    /// screened under the same criteria.
+    // @block Start a live session
+    #[must_use]
+    pub fn live_with_criteria(
+        &self,
+        dt: f64,
+        output_step: f64,
+        criteria: &ScreeningCriteria,
+    ) -> RmsLive {
         let mut f = vec![0.0; self.sys.nx];
         self.sys.residual(&self.x0, &mut f, None);
         // A step below the engine's smallest (`MIN_DT`) is raised to it.
@@ -280,7 +294,7 @@ impl RmsSimulation {
         let output_step = output_step.max(dt);
         let substeps = substeps(output_step, dt);
         let mut rec = Recorder::new(&self.sys, None);
-        let mut derive = screen::LiveDerive::new(&self.sys);
+        let mut derive = screen::LiveDerive::new(&self.sys, criteria);
         rec.with_derived(derive.keys().to_vec());
         rec.set_derived(derive.sample(&self.sys, 0.0, &self.x0));
         rec.record(&self.sys, 0.0, &self.x0);

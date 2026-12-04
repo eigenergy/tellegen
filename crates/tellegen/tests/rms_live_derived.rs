@@ -68,10 +68,13 @@ fn events() -> Vec<RmsEvent> {
     e
 }
 
-/// The live session over the same events, advanced in uneven slices (as a
-/// paced view takes them), its chunks joined.
-fn live_run(sim: &RmsSimulation) -> (Vec<f64>, BTreeMap<String, Vec<f64>>) {
-    let mut live = sim.live(0.0025, 0.01);
+/// The live session over the same events under `criteria`, advanced in
+/// uneven slices (as a paced view takes them), its chunks joined.
+fn live_run(
+    sim: &RmsSimulation,
+    criteria: &ScreeningCriteria,
+) -> (Vec<f64>, BTreeMap<String, Vec<f64>>) {
+    let mut live = sim.live_with_criteria(0.0025, 0.01, criteria);
     let mut time = Vec::new();
     let mut channels: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut take = |live: &mut tellegen::rms::RmsLive, until: f64| {
@@ -126,7 +129,7 @@ fn live_derived_channels_match_the_batch_screening() {
     let (request, result) = batch(&sim);
     let criteria = ScreeningCriteria::default();
     let derived = sim.derived_series(&request, &result, &criteria).unwrap();
-    let (time, live) = live_run(&sim);
+    let (time, live) = live_run(&sim, &ScreeningCriteria::default());
     assert_eq!(time.len(), result.time.len());
     assert!(worst(&time, &result.time) < 1e-12);
     // The states: the live session takes its events at its own time, not
@@ -173,7 +176,7 @@ fn live_derived_channels_match_the_batch_screening() {
 #[test]
 fn equal_machines_split_the_angle_until_they_are_islands() {
     let sim = two_machines();
-    let (time, live) = live_run(&sim);
+    let (time, live) = live_run(&sim, &ScreeningCriteria::default());
     let (d1, d2) = (&live["delta:101"], &live["delta:102"]);
     let (c1, c2) = (&live["dcoi:101"], &live["dcoi:102"]);
     for (s, &t) in time.iter().enumerate() {
@@ -201,7 +204,7 @@ fn equal_machines_split_the_angle_until_they_are_islands() {
 #[test]
 fn bus_frequencies_follow_their_island_in_a_moving_frame() {
     let sim = two_machines();
-    let (time, live) = live_run(&sim);
+    let (time, live) = live_run(&sim, &ScreeningCriteria::default());
     let f0 = 60.0;
     let last = time.len() - 1;
     let (w1, w2) = (live["omega:101"][last], live["omega:102"][last]);
@@ -220,5 +223,38 @@ fn bus_frequencies_follow_their_island_in_a_moving_frame() {
             "bus {bus}: {f} Hz, its machine {} Hz",
             f0 * w
         );
+    }
+}
+
+/// Under criteria other than the default (a slower bus-frequency filter, a
+/// higher voltage floor), the live bus frequencies are those the screening
+/// derives under the same criteria, and not those of the default.
+#[test]
+fn live_bus_frequencies_follow_the_screening_criteria() {
+    let sim = two_machines();
+    let (request, result) = batch(&sim);
+    let default = ScreeningCriteria::default();
+    let criteria = ScreeningCriteria {
+        bus_frequency_filter_s: 4.0 * default.bus_frequency_filter_s,
+        bus_frequency_min_pu: 2.0 * default.bus_frequency_min_pu,
+        ..default.clone()
+    };
+    let (time, live) = live_run(&sim, &criteria);
+    let same_samples = tellegen::rms::RmsResult {
+        time,
+        channels: live.clone(),
+        ..result
+    };
+    let under = sim
+        .derived_series(&request, &same_samples, &criteria)
+        .unwrap();
+    let under_default = sim
+        .derived_series(&request, &same_samples, &default)
+        .unwrap();
+    for key in ["f:101", "f:102"] {
+        let w = worst(&live[key], &under[key]);
+        assert!(w < 1e-12, "{key}: live departs from the screening by {w:e}");
+        let d = worst(&live[key], &under_default[key]);
+        assert!(d > 1e-3, "{key}: the criteria change nothing ({d:e} Hz)");
     }
 }

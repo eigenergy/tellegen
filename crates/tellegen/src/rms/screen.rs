@@ -1074,7 +1074,8 @@ impl RmsSimulation {
 /// The screening's derived channels of a live session, sample by sample,
 /// from the same islands, centre of inertia and bus-frequency filter as
 /// [`RmsSimulation::derived_series`] for a finished run (so a live session
-/// and a batch run of its events agree to the last digit):
+/// and a batch run of its events, screened under the same criteria, agree
+/// to the last digit):
 ///
 /// - `coi:f` (Hz), `coi:omega` (pu), `coi:delta` (rad): the COI of the
 ///   island with the most inertia;
@@ -1114,8 +1115,7 @@ impl LiveDerive {
     /// Index of the first `f:` key in [`Self::keys`].
     const BUSES: usize = 5;
 
-    pub(crate) fn new(sys: &DynSystem) -> Self {
-        let criteria = ScreeningCriteria::default();
+    pub(crate) fn new(sys: &DynSystem, criteria: &ScreeningCriteria) -> Self {
         let mut keys: Vec<String> = ["coi:f", "coi:omega", "coi:delta", "coi:sep"]
             .iter()
             .map(|k| (*k).to_owned())
