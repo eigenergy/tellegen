@@ -273,6 +273,14 @@ flow output as a constant-current injection; so does a plant whose `REECB1`
 or `REPCA1` regulates another bus (`IREG`), which the controllers do not
 measure. The notes say which.
 
+The `REPCA1` the model library adds to a unit regulates: its terminal
+voltage (`RefFlag = 1`, reactive droop `Kc = 0.02`, no voltage deadband) and
+its output at overfrequency (`fdbd1`, `fdbd2` = ∓0.0006 pu, `Ddn = 20`, i.e. a
+5 % droop; `Dup = 0`, since a plant at its available power has no reserve to
+raise). Its gains and limits are those of the WECC 240 case's plants. Those
+plants themselves have deadbands of ±1 pu and no droop, so they hold their
+P and Q through voltage and frequency events.
+
 Limits in the dynamic data must be ordered (each minimum at most its maximum,
 HYGOV's `VELM` not negative, REGCA1's `Zerox` below `Brkpt` and `Lvpnt0`
 below `Lvpnt1`): a generator's swapped limits refuse the case with the unit

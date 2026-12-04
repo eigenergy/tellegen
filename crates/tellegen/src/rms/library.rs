@@ -159,9 +159,20 @@ const REECB1: &str =
     "0 0 0 0 0 0.9 1.1 0.0 -0.05 0.05 0.0 1.1 -1.1 0.0 0.02 0.436 -0.436 1.1 0.9 0.0 0.1 0.0 1.0 0.02 1.0 -1.0 1.0 0.0 1.1 0.02";
 
 /// A plant controller regulating its own terminal, with no monitored branch
-/// (the only form the engine simulates): the values of the WECC 240 test
-/// case's plants.
-const REPCA1: &str = "0 0 0 '0' 0 0 1 0.02 18.0 5.0 0.0 0.05 0.0 0.0 0.0 0.02 0.1 -0.1 -1.0 1.0 0.43 -0.43 1.0 0.05 0.25 -1.0 1.0 99.0 -99.0 1.0 0.0 0.1 0.0 0.0";
+/// (the only form the engine simulates), that acts on voltage and frequency.
+///
+/// The gains, time constants and limits are those of the WECC 240 test
+/// case's plants. Those plants are passive: their deadbands of ±1 pu and zero
+/// droop turn every voltage and frequency error into zero. The library's
+/// plant controller differs in four values:
+/// - `RefFlag = 1`: it regulates its terminal voltage, with the reactive
+///   droop `Kc = 0.02`;
+/// - `dbd1 = dbd2 = 0`: no voltage deadband;
+/// - `fdbd1, fdbd2 = ∓0.0006` pu (36 mHz at 60 Hz);
+/// - `Ddn = 20` (5 % droop above the deadband) and `Dup = 0`: it reduces its
+///   output at overfrequency and does not raise it at underfrequency, since
+///   a plant at its available power has no reserve to give.
+const REPCA1: &str = "0 0 0 '0' 0 1 1 0.02 18.0 5.0 0.0 0.05 0.0 0.0 0.0 0.02 0.1 -0.1 0.0 0.0 0.43 -0.43 1.0 0.05 0.25 -0.0006 0.0006 99.0 -99.0 1.0 0.0 0.1 20.0 0.0";
 
 /// The roles of the parts of an inverter-based unit, in chain order.
 pub(crate) const INVERTER_PARTS: [&str; 3] = ["converter", "electrical", "plant"];
@@ -651,6 +662,136 @@ mod tests {
         // A whole inverter still replaces every part; removing it takes all.
         let none = dyr_set_model(&base, 1032, "S", "inverter", None).unwrap();
         assert!(models(&none, 1032, "S").is_empty());
+    }
+
+    /// The library's plant controller acts on voltage and frequency, where
+    /// the WECC 240 case's own (deadbands of ±1 pu, no droop) does not. At
+    /// the plant 2431 'S' (1666 MVA, 500 MW), each event run with both:
+    /// - the load at the neighbouring bus 2401 lost: the voltage rises; the
+    ///   library's plant absorbs reactive power and holds the rise to about
+    ///   half, the case's holds its Q;
+    /// - half of the largest load (5002) lost: overfrequency; the library's
+    ///   plant cuts its output by its droop `Ddn` beyond the deadband, the
+    ///   case's holds its P;
+    /// - that load raised by half: underfrequency; with `Dup = 0` the
+    ///   library's plant holds its P too.
+    #[test]
+    fn library_plant_controller_regulates_voltage_and_frequency() {
+        use crate::rms::{LoadModel, RecordSpec, RmsEvent, RmsRequest, RmsSimulation};
+        let Some(net) = shipped_wecc240_network() else {
+            return;
+        };
+        let case = std::fs::read_to_string(shipped_wecc240().unwrap().join("case.dyr")).unwrap();
+        let without = dyr_set_model(&case, 2431, "S", "plant", None).unwrap();
+        let library = dyr_set_model(&without, 2431, "S", "plant", Some("REPCA1")).unwrap();
+        // The plant's MBASE (case.raw) and the system base: the controller's
+        // droop is in pu of MBASE, the recorded powers in pu of 100 MVA.
+        let (mbase, sbase) = (1666.0, 100.0);
+        let load_change = |bus: usize, scale: f64| RmsEvent::LoadChange {
+            time: 1.0,
+            bus,
+            scale,
+        };
+        // Per run: the time, the plant's P, Q and terminal voltage, and the
+        // mean speed of the machines.
+        let run = |text: &str, event: RmsEvent| {
+            let dyr = powerio::parse_dyr(text).unwrap();
+            let res = RmsSimulation::new(&net, &dyr, LoadModel::ConstantImpedance)
+                .unwrap()
+                .run(&RmsRequest {
+                    t_end: 4.0,
+                    dt: 0.005,
+                    output_step: 0.1,
+                    load_model: Some(LoadModel::ConstantImpedance),
+                    events: vec![event],
+                    small_signal: false,
+                    record: Some(RecordSpec {
+                        channels: ["pe:2431#S", "qe:2431#S", "vm:2431", "omega:"]
+                            .map(String::from)
+                            .to_vec(),
+                        ..RecordSpec::default()
+                    }),
+                })
+                .unwrap();
+            let c = |k: &str| res.channels[k].clone();
+            let speeds: Vec<&Vec<f64>> = res
+                .channels
+                .iter()
+                .filter(|(k, _)| k.starts_with("omega:"))
+                .map(|(_, v)| v)
+                .collect();
+            let omega: Vec<f64> = (0..res.time.len())
+                .map(|i| speeds.iter().map(|s| s[i]).sum::<f64>() / speeds.len() as f64)
+                .collect();
+            (
+                res.time.clone(),
+                c("pe:2431#S"),
+                c("qe:2431#S"),
+                c("vm:2431"),
+                omega,
+            )
+        };
+        // The mean from 2.5 s, 1.5 s after the event.
+        let late = |t: &[f64], v: &[f64]| {
+            let w: Vec<f64> = t
+                .iter()
+                .zip(v)
+                .filter(|(t, _)| **t >= 2.5)
+                .map(|(_, v)| *v)
+                .collect();
+            w.iter().sum::<f64>() / w.len() as f64
+        };
+        let max_dev = |v: &[f64]| v.iter().map(|x| (x - v[0]).abs()).fold(0.0, f64::max);
+
+        // Voltage: the neighbouring load lost.
+        let (t, p, q, v, _) = run(&case, load_change(2401, 0.0));
+        assert!(max_dev(&q) < 0.01 && max_dev(&p) < 0.01, "case: P, Q held");
+        let rise_case = late(&t, &v) - v[0];
+        let (t, p, q, v, _) = run(&library, load_change(2401, 0.0));
+        assert!(
+            rise_case > 0.004,
+            "the event raises the voltage: {rise_case}"
+        );
+        let rise = late(&t, &v) - v[0];
+        assert!(
+            late(&t, &q) < q[0] - 0.5,
+            "library: absorbs Q: {} -> {}",
+            q[0],
+            late(&t, &q)
+        );
+        assert!(
+            rise < 0.6 * rise_case,
+            "library: voltage rise {rise} vs {rise_case}"
+        );
+        assert!(max_dev(&p) < 0.01, "library: P held at a voltage step");
+
+        // Overfrequency: half the largest load lost.
+        let (_, p, _, _, _) = run(&case, load_change(5002, 0.5));
+        assert!(
+            max_dev(&p) < 0.05,
+            "case: P held at overfrequency: {}",
+            max_dev(&p)
+        );
+        let (t, p, _, _, omega) = run(&library, load_change(5002, 0.5));
+        let df = late(&t, &omega) - 1.0;
+        assert!(df > 0.0015, "the event raises the frequency: {df}");
+        let expected = 20.0 * (df - 0.0006) * mbase / sbase;
+        let cut = p[0] - late(&t, &p);
+        // `Kpg = 1` gives half of the droop at once; the slow integral
+        // (`Kig = 0.05`) adds the rest over tens of seconds.
+        assert!(
+            (0.4 * expected..expected).contains(&cut),
+            "library: output cut {cut}, droop target {expected}"
+        );
+
+        // Underfrequency: that load raised by half; Dup = 0.
+        let (t, p, _, _, omega) = run(&library, load_change(5002, 1.5));
+        assert!(late(&t, &omega) < 0.999, "the event lowers the frequency");
+        assert!(
+            max_dev(&p) < 0.01,
+            "library: P held at underfrequency: {}",
+            max_dev(&p)
+        );
     }
 
     /// Every library record parses through powerio's schema (typed models)
