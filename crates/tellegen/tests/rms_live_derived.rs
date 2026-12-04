@@ -23,13 +23,22 @@ include!(concat!(
 ));
 
 fn two_machines() -> RmsSimulation {
+    two_machines_with(None)
+}
+
+/// [`two_machines`], with `load` (a RAW load record) added.
+fn two_machines_with(load: Option<&str>) -> RmsSimulation {
     let case = &wecc240_smib_cases()[0];
-    let raw = case.raw.replacen(
+    let raw = load.map_or_else(|| case.raw.clone(), |l| with_load(&case.raw, l));
+    let raw = raw.replacen(
         ",    100.000, 0.00000E+0, 1.00000E-5,",
         ",    873.000, 0.00000E+0, 2.00000E-1,",
         1,
     );
-    assert_ne!(raw, case.raw, "the template's bus 101 generator changed");
+    assert!(
+        raw.contains(",    873.000, 0.00000E+0, 2.00000E-1,"),
+        "the template's bus 101 generator changed"
+    );
     let src = powerio::Source::from_memory("case.raw", raw.into_bytes()).unwrap();
     let module = powerio::parse(src).unwrap();
     let powerio::PioValue::BalancedNetwork(net) = module.value() else {
@@ -256,5 +265,71 @@ fn live_bus_frequencies_follow_the_screening_criteria() {
         assert!(w < 1e-12, "{key}: live departs from the screening by {w:e}");
         let d = worst(&live[key], &under_default[key]);
         assert!(d > 1e-3, "{key}: the criteria change nothing ({d:e} Hz)");
+    }
+}
+
+/// A load step taken by `set_load_scales` (as a load profile drives it)
+/// re-solves the network, and the bus angles jump with it. The next sample
+/// holds the bus-frequency filters, as the screening holds them at a batch
+/// run's event: the live bus frequencies are the screening's of the same
+/// samples with that step as an event, and show no spike.
+#[test]
+fn a_load_profile_step_is_not_read_as_a_frequency_spike() {
+    let sim = two_machines_with(Some(
+        "102,'1 ',1,   1,   1,   200.000,    50.000,     0.000,     0.000,     0.000,     0.000,   1,1",
+    ));
+    let criteria = ScreeningCriteria::default();
+    let (step, end) = (0.5, 1.5);
+    let mut live = sim.live(0.0025, 0.01);
+    let mut time = Vec::new();
+    let mut channels: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut take = |live: &mut tellegen::rms::RmsLive, until: f64| {
+        while live.time() < until - 1e-9 {
+            let c = live.advance((until - live.time()).min(0.037)).unwrap();
+            time.extend(&c.time);
+            for (k, v) in c.channels {
+                channels.entry(k).or_default().extend(v);
+            }
+        }
+    };
+    take(&mut live, step);
+    let request = RmsRequest {
+        t_end: end,
+        dt: 0.0025,
+        output_step: 0.01,
+        events: vec![RmsEvent::LoadChange {
+            time: step,
+            bus: 102,
+            scale: 0.5,
+        }],
+        small_signal: false,
+        record: Some(RecordSpec::display()),
+        ..RmsRequest::default()
+    };
+    let result = sim.run(&request).unwrap();
+    let b = result.buses.iter().position(|&n| n == 102).unwrap();
+    live.set_load_scales(&[(b, 0.5, 0.5)]).unwrap();
+    take(&mut live, end);
+    let same_samples = tellegen::rms::RmsResult {
+        time: time.clone(),
+        channels: channels.clone(),
+        ..result
+    };
+    let screened = sim
+        .derived_series(&request, &same_samples, &criteria)
+        .unwrap();
+    for key in ["f:101", "f:102"] {
+        let w = worst(&channels[key], &screened[key]);
+        assert!(w < 1e-12, "{key}: live departs from the screening by {w:e}");
+    }
+    // No spike: each bus stays near its machine's speed through the step.
+    for (bus, unit) in [(101, "omega:101"), (102, "omega:102")] {
+        let f = &channels[&format!("f:{bus}")];
+        let jump = f
+            .iter()
+            .zip(&channels[unit])
+            .map(|(f, w)| (f - 60.0 * w).abs())
+            .fold(0.0, f64::max);
+        assert!(jump < 0.05, "bus {bus}: {jump} Hz off its machine");
     }
 }

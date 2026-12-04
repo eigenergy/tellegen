@@ -536,6 +536,10 @@ impl RmsLive {
         self.sys = sys;
         self.x = x;
         self.f = f;
+        // The bus angles jump with the new solution: the next sample holds
+        // the bus-frequency filters, as a batch run holds them across an
+        // event, instead of reading the jump as a frequency.
+        self.derive.topology_changed(&self.sys, self.t);
         Ok(())
     }
 
