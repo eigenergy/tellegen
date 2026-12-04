@@ -34,6 +34,8 @@
 	const dyn = getController().dynamics;
 	const catalog = dyn.catalog;
 	const att = $derived(dyn.active);
+	/** The case the editor shows; drafts, picks and an open diagram belong to it. */
+	const caseId = $derived(att?.localId ?? null);
 	const unit = $derived(catalog.find(unitKey));
 	const ROLES = ['machine', 'exciter', 'governor', 'stabilizer'] as const;
 	/** What the unit is now, shown above any change. */
@@ -157,18 +159,23 @@
 
 	// ----- parameters -----
 	let draft = $state<Record<string, string>>({});
-	// Drafts belong to the records they were typed against: another unit, or
-	// any change of this unit's records (a model swapped, a preset, an edit
-	// applied), clears them, so no draft lands on a parameter that moved.
+	// Drafts belong to the records they were typed against: another case or
+	// unit, or any change of this unit's records (a model swapped, a preset,
+	// an edit applied), clears them, so no draft lands on a parameter that
+	// moved. Two cases from one network share unit keys and records, so the
+	// case counts on its own.
 	const signature = $derived(unit ? recordsSignature(paramRecords) : '');
 	$effect(() => {
+		void caseId;
 		void unitKey;
 		void signature;
 		draft = {};
 	});
-	// The replacement picks follow the same rule: another unit, or a change of
-	// this unit's models, starts them again from what the unit now has.
+	// The replacement picks follow the same rule: another case or unit, or a
+	// change of this unit's models, starts them again from what the unit now
+	// has.
 	$effect(() => {
+		void caseId;
 		void unitKey;
 		void signature;
 		void kind;
@@ -189,8 +196,8 @@
 			const { edits, errors } = parseDrafts(draft, paramRecords);
 			if (errors.length) throw new Error(errors.join('; '));
 			if (edits.length) await dyn.editDynamics(s.origin, await editDyr(s.origin.text, edits));
-			// Drafts typed for another unit meanwhile stay.
-			if (keyOf(s.unit) !== unitKey) return;
+			// Drafts typed for another case or unit meanwhile stay.
+			if (s.origin.localId !== caseId || keyOf(s.unit) !== unitKey) return;
 			draft = {};
 			const field = lastField;
 			if (field && focused) {
@@ -206,22 +213,49 @@
 		unit
 			? (models.find((m) => keyOf(m) === keyOf(unit) && m.graph.slot === slot) ?? null)
 			: null;
-	let editing = $state<{ slot: GraphSlot; graph: BlockGraph; inUse: boolean } | null>(null);
+	/** The open diagram, with the case it was opened in. Two cases built from
+	 * one network share unit keys, so the unit alone does not say where an
+	 * Apply belongs. */
+	let editing = $state<{
+		slot: GraphSlot;
+		graph: BlockGraph;
+		inUse: boolean;
+		localId: string;
+	} | null>(null);
+	// Another case shown: its diagram closes (it was read from that case's
+	// data, and an Apply would write it into this one).
+	$effect(() => {
+		const id = caseId;
+		untrack(() => {
+			if (editing && editing.localId !== id) editing = null;
+		});
+	});
+	/** The open diagram belongs to the case shown, and the unit `key`. */
+	const showing = (localId: string, key: string) => caseId === localId && unitKey === key;
 	async function openSlot(slot: GraphSlot) {
-		if (!unit) return;
+		if (!unit || !caseId) return;
 		error = null;
+		const localId = caseId;
 		const current = inUse(slot);
 		if (current) {
-			editing = { slot, graph: JSON.parse(JSON.stringify(current.graph)), inUse: true };
+			editing = {
+				slot,
+				graph: JSON.parse(JSON.stringify(current.graph)),
+				inUse: true,
+				localId
+			};
 			return;
 		}
 		const rec = unit.records.find((r) => r.role === slot);
 		if (rec) {
 			const key = unitKey;
 			try {
-				const graph = await modelTemplate(att?.text ?? '', rec.line);
-				// Another unit picked meanwhile: its editor does not open this one.
-				if (key === unitKey) editing = { slot, graph, inUse: false };
+				// The template is read from this case's data as it is now; it
+				// opens only if that still holds when the worker replies.
+				const origin = dyn.editOrigin();
+				const graph = await modelTemplate(origin.text, rec.line);
+				if (key === unitKey && dyn.isCurrent(origin))
+					editing = { slot, graph, inUse: false, localId };
 			} catch (e) {
 				error = (e as Error).message;
 			}
@@ -231,6 +265,7 @@
 		editing = {
 			slot,
 			inUse: false,
+			localId,
 			graph: {
 				slot,
 				name: `my ${slot}`,
@@ -485,28 +520,29 @@
 	<p class="dim">Loading the unit…</p>
 {/if}
 
-{#if editing && unit}
+{#if editing && unit && editing.localId === caseId}
 	<ControllerGraphEditor
 		graph={editing.graph}
 		title={`Unit ${unit.bus} '${unit.machine_id.trim()}' · ${editing.slot}`}
 		{values}
 		onapply={async (g) => {
-			if (!unit || !editing) return;
+			if (!unit || !editing || editing.localId !== caseId) return;
 			const s = { origin: dyn.editOrigin(), unit };
 			const slot = editing.slot;
 			await dyn.editDynamics(s.origin, s.origin.text, [
 				...withoutUnit(s, slot),
 				{ bus: s.unit.bus, machine_id: s.unit.machine_id.trim(), graph: g }
 			]);
-			if (editing?.slot === slot && keyOf(s.unit) === unitKey)
+			// Another case or unit shown meanwhile: its editor stays as it is.
+			if (editing?.slot === slot && showing(s.origin.localId, keyOf(s.unit)))
 				editing = { ...editing, graph: g, inUse: true };
 		}}
 		onrevert={editing.inUse
 			? async () => {
-					if (!unit || !editing) return;
+					if (!unit || !editing || editing.localId !== caseId) return;
 					const s = { origin: dyn.editOrigin(), unit };
 					await dyn.editDynamics(s.origin, s.origin.text, withoutUnit(s, editing.slot));
-					if (keyOf(s.unit) === unitKey) editing = null;
+					if (showing(s.origin.localId, keyOf(s.unit))) editing = null;
 				}
 			: undefined}
 		onclose={() => (editing = null)}

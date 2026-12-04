@@ -433,6 +433,18 @@ export class DynamicsController {
 		};
 	}
 
+	/** Whether what was computed from `origin` (a controller template, say)
+	 * may still be shown: its case is the active one and its dynamic data
+	 * was not attached again since. */
+	isCurrent(origin: EditOrigin): boolean {
+		const local = this.app.activeLocal;
+		return (
+			!!local &&
+			local.id === origin.localId &&
+			this.attachments[local.id]?.revision === origin.revision
+		);
+	}
+
 	/** Replace the dynamic data of the case `origin` names (edited
 	 * parameters or models, controller graphs) and prepare it again; that
 	 * case's live view ends. Refused with {@link StaleEditError}, changing

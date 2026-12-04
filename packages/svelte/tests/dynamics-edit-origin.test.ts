@@ -108,6 +108,23 @@ describe('an edit of the dynamic data stays with the case it started from', () =
 		expect(dyn.attachments.A.text).toBe('dyr-A second');
 	});
 
+	it('a result read from a case (a controller template) is current only while that case and its data are shown', async () => {
+		const { app, dyn, a } = await setup();
+		const origin = dyn.editOrigin();
+		expect(dyn.isCurrent(origin)).toBe(true);
+		// B is built from the same network in the app (a saved copy): the
+		// unit keys match, the case does not.
+		app.activeLocalId = 'B';
+		expect(dyn.isCurrent(origin)).toBe(false);
+		// Back to A, its data unchanged: the template still describes it.
+		app.activeLocalId = 'A';
+		expect(dyn.isCurrent(origin)).toBe(true);
+		// A's data attached again (an edit applied meanwhile).
+		await dyn.attach(a as never, 'a.dyr', 'dyr-A newer');
+		expect(dyn.isCurrent(origin)).toBe(false);
+		expect(dyn.isCurrent(dyn.editOrigin())).toBe(true);
+	});
+
 	it('an attach that fails late does not overwrite the one after it', async () => {
 		const { dyn, a } = await setup();
 		const gate = deferred<void>();
