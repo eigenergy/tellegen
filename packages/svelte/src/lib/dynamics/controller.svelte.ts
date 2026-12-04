@@ -195,8 +195,19 @@ export class DynamicsController {
 	 * them; Clear events restores them. */
 	beforePreset: { options: RmsCaseOptions; dt: number; tEnd: number } | null = $state.raw(null);
 	support: { rms: boolean; experimental: boolean } | null = $state.raw(null);
-	/** Experimental: the modes of the open case. */
-	modes: RmsLinearResult | null = $state.raw(null);
+	/** Experimental: small-signal modes, with the case and the data
+	 * (attachment revision) they were computed from. */
+	#modes = $state.raw<{ localId: string; revision: number; result: RmsLinearResult } | null>(
+		null
+	);
+	/** The modes of the active case as its data stands: none once another
+	 * case is shown, or its data was attached again since. An edit applied to
+	 * one case leaves another case's modes alone. */
+	get modes(): RmsLinearResult | null {
+		const m = this.#modes;
+		const a = this.active;
+		return m && a && a.localId === m.localId && a.revision === m.revision ? m.result : null;
+	}
 	modesError = $state<string | null>(null);
 	modesBusy = $state(false);
 	selectedMode = $state<number | null>(null);
@@ -300,7 +311,6 @@ export class DynamicsController {
 			openMs: null,
 			revision
 		});
-		this.modes = null;
 		const started = performance.now();
 		const validation = this.#useValidation(local.id);
 		// A later attach of the same case owns what follows.
@@ -318,8 +328,10 @@ export class DynamicsController {
 			return;
 		}
 		if (!current()) return;
-		// The options or the scenario may have changed while it opened.
-		await this.refresh();
+		// The options or the scenario may have changed while it opened. The
+		// case refreshed is this one, which need not be the active case (an
+		// edit lands on its own case after the user moved to another).
+		await this.refresh(local.id);
 	}
 
 	/** The prepared-case key of `localId` under the current options. */
@@ -371,12 +383,15 @@ export class DynamicsController {
 		}
 	}
 
-	/** Prepare the active case for the current options and network, so the
-	 * panel describes the case the next run uses.
+	/** Prepare a case (the active one unless `localId` names another) for
+	 * the current options and network, so the panel describes the case the
+	 * next run uses.
 	 * @block Refresh the attachment */
-	async refresh(): Promise<void> {
-		const local = this.app.activeLocal;
-		const a = this.active;
+	async refresh(localId: string | undefined = this.app.activeLocal?.id): Promise<void> {
+		const active = this.app.activeLocal;
+		const local =
+			localId === active?.id ? active : this.app.localCases.find((c) => c.id === localId);
+		const a = localId === undefined ? undefined : this.attachments[localId];
 		if (!local || !a || a.status !== 'ready') return;
 		const validation = this.#useValidation(local.id);
 		const key = this.#key(local.id, validation);
@@ -697,7 +712,8 @@ export class DynamicsController {
 
 	setOptions(o: RmsCaseOptions): void {
 		this.options = o;
-		this.modes = null;
+		// Modes were computed under the old options.
+		this.#modes = null;
 		void this.refresh();
 	}
 
@@ -976,9 +992,11 @@ export class DynamicsController {
 		this.modesError = null;
 		const abort = new AbortController();
 		this.#modesAbort = abort;
+		const revision = this.active.revision;
 		try {
 			const c = await this.#case(local, this.#useValidation(local.id));
-			this.modes = await c.linear({ participation_top: 3 }, { signal: abort.signal });
+			const result = await c.linear({ participation_top: 3 }, { signal: abort.signal });
+			this.#modes = { localId: local.id, revision, result };
 		} catch (e) {
 			const err = e as Error;
 			this.modesError = err.name === 'AbortError' ? 'Stopped' : err.message;

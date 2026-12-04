@@ -29,6 +29,7 @@ vi.mock('@tellegen/engine', async (orig) => ({
 				steps: 1
 			})),
 			run: vi.fn(async () => ({ time: new Float64Array([0]) })),
+			linear: vi.fn(async () => ({ dyr: dyr })),
 			free: vi.fn()
 		};
 	})
@@ -123,6 +124,36 @@ describe('an edit of the dynamic data stays with the case it started from', () =
 		await dyn.attach(a as never, 'a.dyr', 'dyr-A newer');
 		expect(dyn.isCurrent(origin)).toBe(false);
 		expect(dyn.isCurrent(dyn.editOrigin())).toBe(true);
+	});
+
+	it("an edit landing on a background case leaves the active case's modes", async () => {
+		const { app, dyn } = await setup();
+		const origin = dyn.editOrigin();
+		const reply = deferred<string>();
+		const edit = (async () => dyn.editDynamics(origin, await reply.promise))();
+		// The user moves to B and computes its modes …
+		app.activeLocalId = 'B';
+		await dyn.computeModes();
+		expect(dyn.modes).toEqual({ dyr: 'dyr-B' });
+		// … then A's edit lands.
+		reply.resolve('dyr-A edited');
+		await edit;
+		expect(dyn.attachments.A.text).toBe('dyr-A edited');
+		expect(dyn.modes).toEqual({ dyr: 'dyr-B' });
+	});
+
+	it("modes belong to their case and its data: another case does not show them", async () => {
+		const { app, dyn, b } = await setup();
+		app.activeLocalId = 'B';
+		await dyn.computeModes();
+		expect(dyn.modes).toEqual({ dyr: 'dyr-B' });
+		app.activeLocalId = 'A';
+		expect(dyn.modes).toBeNull();
+		app.activeLocalId = 'B';
+		expect(dyn.modes).toEqual({ dyr: 'dyr-B' });
+		// B's data attached again: its modes are out of date.
+		await dyn.attach(b as never, 'b.dyr', 'dyr-B newer');
+		expect(dyn.modes).toBeNull();
 	});
 
 	it('an attach that fails late does not overwrite the one after it', async () => {
