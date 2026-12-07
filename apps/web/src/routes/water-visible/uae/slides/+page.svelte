@@ -12,4 +12,4 @@
 	socialDescription="Seven slides on the live UAE grid: what cooling a data center asks of power and water."
 />
 
-<WaterDemo regions={[UAE]} story />
+<WaterDemo regions={[UAE]} story event="4th Abu Dhabi Water and Energy Majlis, 8 December 2026" />

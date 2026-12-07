@@ -33,7 +33,16 @@
 
 	/** The regions shown, the first one first. `story` presents them as slides over the
 	 * live map, one region after the other. */
-	let { regions, story = false }: { regions: readonly Region[]; story?: boolean } = $props();
+	let {
+		regions,
+		story = false,
+		event = null
+	}: {
+		regions: readonly Region[];
+		story?: boolean;
+		/** Where and when the talk is given, for the title slide. */
+		event?: string | null;
+	} = $props();
 
 	/** A region once its case is open. */
 	interface Loaded {
@@ -111,7 +120,7 @@
 		const buses = local.network?.buses ?? busesOf(data.moduleJson);
 		const plants = sitePlants(data.plants, buses);
 		const scenario = scenarios[r.id];
-		scenario.attach(local, plants, data.day, data.precomputed, data.water, buses);
+		scenario.attach(local, plants, data.day, data.precomputed, data.water);
 		const day = local.studyInputJson ? dayTotals(local.studyInputJson, scenario.day!) : [];
 		// The page opens with one data center placed, so the numbers are there at once.
 		if (!story && scenario.centers.length === 0) scenario.reset();
@@ -337,6 +346,8 @@
 		for (const f of features as WaterFeature[]) {
 			const kind = waterKind(f);
 			if (kind === 'pipe' && f.geometry.type === 'LineString') pipes.push(f.geometry.coordinates);
+			// Plants the region lists are drawn with their own markers.
+			else if (kind === 'plant' && plants.length) continue;
 			else if (kind && f.geometry.type === 'Point')
 				points.push({ position: f.geometry.coordinates, kind });
 		}
@@ -370,7 +381,11 @@
 		const supplied = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
 		const total = supplied.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
 		const shown = placed.filter(
-			({ center }) => center.cooling === 'evaporative' && (story || center.id === selectedId)
+			({ center }) =>
+				center.cooling === 'evaporative' &&
+				(story || center.id === selectedId) &&
+				// Outside the network the local utility serves it, not these plants.
+				!scenario.supply.siteOf(center.bus)?.local
 		);
 		const supply = shown.flatMap((site) =>
 			supplied.map((plant) => ({ plant, site, share: (plant.capacity_m3_day ?? 0) / total }))
@@ -550,6 +565,7 @@
 		active={activeId}
 		ready={caseId !== null}
 		onregion={activate}
+		{event}
 	/>
 {:else}
 	<StudyWorkspace />
@@ -561,7 +577,9 @@
 				<!-- The Network panel, which keys the line colours elsewhere, starts closed here. -->
 				<ul class="key">
 					{#if plants.length}
-						<li><i style:background={css(dark ? WATER.dark : WATER.light)}></i>Water plant</li>
+						<li>
+							<i style:background={css(dark ? WATER.dark : WATER.light)}></i>{region.words.plant}
+						</li>
 					{/if}
 					{#if network.pipes.length}
 						<li>

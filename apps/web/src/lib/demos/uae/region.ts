@@ -1,5 +1,5 @@
 import { UAE_TOUR } from '../../tours.js';
-import { DEFAULT_ASSUMPTIONS, DEFAULT_CENTER } from '../shared/datacenter.js';
+import { COOLING, DEFAULT_ASSUMPTIONS, DEFAULT_CENTER } from '../shared/datacenter.js';
 import type { Region } from '../shared/region.js';
 import { loadWater } from '../shared/water.js';
 import { ASSUMPTIONS } from './assumptions.js';
@@ -24,6 +24,15 @@ export const UAE: Region = {
 	placeName,
 	// A 400 kV substation on Abu Dhabi island, cooled with public water.
 	center: DEFAULT_CENTER,
+	choices: COOLING,
+	localSupply: false,
+	words: {
+		plant: 'Water plant',
+		plants: 'Water plants',
+		recycled: 'Recycled water',
+		publicFrom: 'from the public plants',
+		recycledFrom: 'of treated wastewater'
+	},
 	// Sources are in scripts/datasets/uae-source.json under `water.cooling`.
 	assumptions: DEFAULT_ASSUMPTIONS,
 	rows: ASSUMPTIONS,

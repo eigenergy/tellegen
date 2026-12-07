@@ -1,8 +1,20 @@
 // The Texas day and its precomputed prices, as the page reads them.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
+
+// The app imports its TypeScript siblings as `.js`, as the bundler expects; here they are `.ts`.
+registerHooks({
+	resolve: (specifier, context, next) =>
+		next(
+			/^\.\.?\//.test(specifier) && specifier.endsWith('.js') && context.parentURL?.endsWith('.ts')
+				? specifier.replace(/\.js$/, '.ts')
+				: specifier,
+			context
+		)
+});
 
 const { hourModule, dayTotals } = await import('../src/lib/demos/shared/hour.ts');
 const asset = (name) =>
@@ -60,10 +72,7 @@ const waterFiles = (region) => async (url) => {
 	return existsSync(path) ? new Response(readFileSync(path)) : new Response(null, { status: 404 });
 };
 for (const region of ['texas', 'uae']) {
-	const present = existsSync(
-		new URL(`../static/examples/${region}/water/day.json`, import.meta.url)
-	);
-	test(`the ${region} water network reads as the page uses it`, { skip: !present }, async () => {
+	test(`the ${region} water network reads as the page uses it`, async () => {
 		const fetch0 = globalThis.fetch;
 		globalThis.fetch = waterFiles(region);
 		try {
@@ -87,3 +96,48 @@ for (const region of ['texas', 'uae']) {
 		}
 	});
 }
+
+test('city water at Round Rock is treated at the three plants and pumped from Howard Lane', async () => {
+	const { footprint } = await import('../src/lib/demos/shared/datacenter.ts');
+	const { localSite } = await import('../src/lib/demos/shared/water.ts');
+	const fetch0 = globalThis.fetch;
+	globalThis.fetch = waterFiles('texas');
+	const net = await loadWater('/examples/texas/', 'texas-water').finally(
+		() => (globalThis.fetch = fetch0)
+	);
+	assert.deepEqual(
+		net.plants.map((p) => p.name),
+		['Davis WTP', 'Ullrich WTP', 'Handcox WTP']
+	);
+	const plants = net.plants.map((p) => ({
+		...p,
+		capacity_m3_day: p.capacityM3Day,
+		kwh_per_m3: 0
+	}));
+	const a = {
+		pueEvaporative: 1.25,
+		pueDry: 1.4,
+		litresPerKwh: 1.8,
+		kwhPerM3Treatment: 0.2,
+		kwhPerM3Recycled: 0.8
+	};
+	const local = localSite(net);
+	const supply = { siteOf: (bus) => net.siteByBus.get(bus) ?? local };
+	const city = footprint('evaporative', 140185, 100, a, plants, supply);
+	assert.equal(city.waterSite.name, 'Howard Lane Reservoirs and Pump Station');
+	assert.equal(city.waterM3Day, 125 * 1.8 * 24);
+	// Treatment at 0.2 kWh/m³ at the plants' buses, and Howard Lane's pumping.
+	const treatment = (city.waterM3Day * 0.2) / 24 / 1000;
+	const pumping = (city.waterM3Day * city.waterSite.marginalKwhPerM3) / 24 / 1000;
+	assert.ok(Math.abs(city.plantMw - treatment - pumping) < 1e-9);
+	for (const p of net.plants) assert.ok(city.deltas[p.bus] > 0, p.name);
+	// Far from Austin, the local utility treats and pumps it at the site's own bus.
+	const far = caseModule.value.data.buses.find((b) => !net.siteByBus.has(b.id)).id;
+	const away = footprint('evaporative', far, 100, a, plants, supply);
+	assert.ok(away.waterSite.local);
+	assert.deepEqual(Object.keys(away.deltas).map(Number), [far]);
+	// Reclaimed water draws its treatment at the site; air takes no water.
+	const reclaimed = footprint('recycled', 140185, 100, a, plants, supply);
+	assert.ok(Math.abs(reclaimed.siteMw - 125 - (reclaimed.waterM3Day * 0.8) / 24 / 1000) < 1e-9);
+	assert.equal(footprint('dry', 140185, 100, a, plants, supply).waterM3Day, 0);
+});

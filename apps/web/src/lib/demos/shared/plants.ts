@@ -27,11 +27,14 @@ export interface Plant {
 	osm: string | null;
 	/** Published water capacity; null where no source states one. */
 	capacity_m3_day: number | null;
-	technology: 'reverse osmosis' | 'thermal' | 'thermal and reverse osmosis';
+	technology:
+		'reverse osmosis' | 'thermal' | 'thermal and reverse osmosis' | 'surface water treatment';
 	/** Electricity to make a cubic meter with this plant's technology, kWh. */
 	kwh_per_m3: number;
 	/** Where the capacity and technology are published. */
 	source: string | null;
+	/** The grid bus it is placed at, where its data names one. */
+	bus?: number | null;
 }
 
 /** A plant with the grid bus it connects at, or null when no bus is within reach. */
@@ -47,6 +50,10 @@ const km = (lon: number, lat: number, b: { lon: number; lat: number }) =>
 export function sitePlants(plants: readonly Plant[], buses: readonly BusPlace[]): SitedPlant[] {
 	const sited: SitedPlant[] = [];
 	for (const plant of plants) {
+		if (plant.bus != null) {
+			sited.push({ ...plant, bus: plant.bus });
+			continue;
+		}
 		let best: { id: number; kv: number; d: number } | null = null;
 		for (const bus of buses) {
 			const d = km(plant.lon, plant.lat, bus);

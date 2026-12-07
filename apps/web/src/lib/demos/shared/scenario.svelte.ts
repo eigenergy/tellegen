@@ -1,7 +1,6 @@
 import { createStudy, type BrowserStudy } from '@tellegen/engine';
 import type { AppState, Controller, LocalCase } from '@tellegen/svelte';
 import {
-	COOLING,
 	centersDeltas,
 	footprint,
 	sumDeltas,
@@ -13,9 +12,9 @@ import {
 } from './datacenter.js';
 import { hourModule, type Day } from './hour.js';
 import { HourCache, deltasKey, type HourSolution } from './hours.js';
-import type { BusPlace, SitedPlant } from './plants.js';
+import type { SitedPlant } from './plants.js';
 import type { Precomputed, Region } from './region.js';
-import { nearestSite, type WaterNetwork, type WaterSite } from './water.js';
+import { localSite, type WaterNetwork, type WaterSite } from './water.js';
 
 /** The day's hours: each one's dispatch cost before any data center, and a solve of it with
  * demand changes. */
@@ -47,7 +46,7 @@ export class Scenario {
 	/** The data center the panel and the cooling comparison are about. */
 	selectedId = $state<number | null>(null);
 	assumptions = $state<Assumptions>({} as Assumptions);
-	/** The selected data center's choices, in `COOLING` order. */
+	/** The selected data center's choices, in the region's order. */
 	outcomes = $state.raw<Outcome[]>([]);
 	/** Each hour's prices with every data center on its chosen cooling; null for an
 	 * hour not solved yet or that does not solve. */
@@ -64,8 +63,8 @@ export class Scenario {
 	#precomputed = $state.raw<Precomputed | null>(null);
 	#water = $state.raw<WaterNetwork | null>(null);
 	/** The site that serves each bus, by bus. */
-	#siteOf = new Map<number, WaterSite | null>();
-	#buses = new Map<number, BusPlace>();
+	/** The supply outside the network, made once a network is attached. */
+	#localSite: WaterSite | null = null;
 	/** One study per hour of the day, each with its base dispatch cost. */
 	#hours: Promise<{ study: BrowserStudy; baseCost: number }[]> | null = null;
 	#cache = new HourCache((hour, deltas) => this.#solve(hour, deltas));
@@ -92,16 +91,14 @@ export class Scenario {
 		plants: readonly SitedPlant[],
 		day: Day,
 		precomputed: Precomputed | null = null,
-		water: WaterNetwork | null = null,
-		buses: readonly BusPlace[] = []
+		water: WaterNetwork | null = null
 	) {
-		this.#buses = new Map(buses.map((b) => [b.id, b]));
 		this.#local = local;
 		this.#plants = plants;
 		this.#day = water ? { ...day, waterMw: water.loadMwByBus } : day;
 		this.#precomputed = precomputed;
 		this.#water = water;
-		this.#siteOf.clear();
+		this.#localSite = null;
 		this.live = precomputed === null;
 	}
 
@@ -114,16 +111,17 @@ export class Scenario {
 		return this.#water;
 	}
 
-	/** The water network's site for each bus: the nearest to the bus. */
+	/** The water network's delivery point for each bus, as the network's power file maps
+	 * them; elsewhere the local supply, where the region has one. */
 	readonly supply: WaterSupply = {
 		siteOf: (bus) => {
 			const water = this.#water;
-			if (!water || water.sites.length === 0) return null;
-			if (!this.#siteOf.has(bus)) {
-				const b = this.#buses.get(bus);
-				this.#siteOf.set(bus, b ? nearestSite(water.sites, b.lon, b.lat) : null);
-			}
-			return this.#siteOf.get(bus) ?? null;
+			if (!water) return null;
+			const site = water.siteByBus.get(bus);
+			if (site) return site;
+			if (!this.region.localSupply) return null;
+			this.#localSite ??= localSite(water);
+			return this.#localSite;
 		}
 	};
 
@@ -183,7 +181,8 @@ export class Scenario {
 			a.pueEvaporative,
 			a.pueDry,
 			a.litresPerKwh,
-			a.kwhPerM3,
+			a.kwhPerM3 ?? 0,
+			a.kwhPerM3Treatment ?? 0,
 			a.kwhPerM3Recycled
 		].every((n) => Number.isFinite(n) && n >= 0);
 	}
@@ -192,7 +191,7 @@ export class Scenario {
 	footprints(): Footprint[] {
 		const center = this.selected;
 		if (!center || !this.valid) return [];
-		return COOLING.map(({ id }) =>
+		return this.region.choices.map(({ id }) =>
 			footprint(id, center.bus, center.itMw, this.assumptions, this.#plants, this.supply)
 		);
 	}

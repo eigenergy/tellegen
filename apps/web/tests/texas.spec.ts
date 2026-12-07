@@ -1,28 +1,22 @@
 import { expect, test } from './fixtures/page-errors.js';
+import type { Page } from '@playwright/test';
 
 const TEXAS =
 	"Texas7k synthetic grid (Texas A&M). Synthetic water network built from public data. Not the operators' model.";
-const UAE = "Synthetic network built from public data. Not the operators' model.";
 const CHECK =
 	'Water network results from EPANET 2.2, computed ahead of time and checked against WaterModels.jl';
+/** Words from the other demo that the Texas one never shows. */
+const ELSEWHERE = /desal|uae|gulf|ewec|dewa/i;
 
-test('the landing lists Texas first, then the UAE, each with its label', async ({ page }) => {
-	await page.goto('/water-visible/');
-	const demos = page.getByRole('listitem').getByRole('link');
-	await expect(demos).toHaveCount(2);
-	await expect(demos.nth(0)).toHaveAttribute('href', '/water-visible/texas/');
-	await expect(demos.nth(0)).toContainText('Texas');
-	await expect(demos.nth(1)).toHaveAttribute('href', '/water-visible/uae/');
-	await expect(demos.nth(1)).toContainText('United Arab Emirates');
-	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(1);
-	await expect(page.getByText(UAE, { exact: true })).toHaveCount(1);
-	await expect(page.getByRole('link', { name: 'Slides' })).toHaveAttribute(
-		'href',
-		'/water-visible/slides/'
-	);
-});
+/** Everything the page shows, with every collapsed section opened. */
+async function shownText(page: Page) {
+	return page.evaluate(() => {
+		for (const d of document.querySelectorAll('details')) d.open = true;
+		return document.body.innerText;
+	});
+}
 
-test('the Texas page opens at Round Rock with each cooling choice priced from the day', async ({
+test('the Texas page opens at Round Rock with its three cooling choices priced from the day', async ({
 	page
 }) => {
 	await page.goto('/water-visible/texas/');
@@ -38,18 +32,22 @@ test('the Texas page opens at Round Rock with each cooling choice priced from th
 	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(1);
 	await expect(page.getByRole('button', { name: /^Texas7k Local/ })).toBeVisible();
 
-	// The water network over the day, and the site the cooling water is drawn at.
+	// The water network over the day, and the delivery point the cooling water is drawn at.
 	await expect(water.getByRole('heading', { name: 'Water network, over the day' })).toBeVisible();
 	await expect(water.getByText(CHECK, { exact: true })).toHaveCount(1);
-	await expect(water.getByText('Cooling water drawn at')).toBeVisible();
+	await expect(water.getByText('Howard Lane Reservoirs and Pump Station')).toBeVisible();
 
-	// Every choice has its cost a day at once.
+	// Three choices, each with its cost a day at once.
 	const choices = water.getByRole('group', { name: 'Cooling' });
-	for (const name of ['Air cooled', 'Own desalination', 'Recycled water', 'Public water']) {
+	await expect(choices.getByRole('radio')).toHaveCount(3);
+	for (const name of ['Air cooled', 'Reclaimed water', 'City water']) {
 		await choices.getByRole('radio', { name: new RegExp(`^${name}`) }).check();
 		await expect(cost.locator('.big')).toHaveText(/^\$[\d,]+$/);
 	}
-	// Air cooling uses more power, so it costs more than public water on this day.
+	await expect(
+		water.getByRole('table', { name: 'Cooling choices compared' }).getByRole('row')
+	).toHaveCount(4);
+	// Air cooling uses more power, so it costs more than city water on this day.
 	const money = async (name: string) =>
 		Number(
 			(
@@ -59,52 +57,90 @@ test('the Texas page opens at Round Rock with each cooling choice priced from th
 					.innerText()
 			).match(/\$([\d.]+)k/)?.[1] ?? 'NaN'
 		);
-	expect(await money('Air cooled')).toBeGreaterThan(await money('Public water'));
+	expect(await money('Air cooled')).toBeGreaterThan(await money('City water'));
+
+	// The city's treatment plants, and nothing from the other demo.
+	await water.getByText('Treatment plants', { exact: true }).click();
+	await expect(water.getByRole('table', { name: 'Treatment plants' }).getByRole('row')).toHaveCount(
+		4
+	);
+	expect(await shownText(page)).not.toMatch(ELSEWHERE);
 });
 
-test('the slides show Texas first, then the UAE', async ({ page }) => {
+test('the Texas slides run from the grid to the closing code, all about Texas', async ({
+	page
+}) => {
 	test.setTimeout(120_000);
-	await page.goto('/water-visible/slides/');
-	const status = page.getByRole('navigation', { name: 'Slides' }).getByRole('status');
+	await page.goto('/water-visible/texas/slides/');
 	await expect(page.getByRole('button', { name: /^Texas7k/ })).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(1);
+	const heading = page.getByRole('heading', { level: 2 });
+	const status = page.getByRole('navigation', { name: 'Slides' }).getByRole('status');
+	const total = Number((await status.innerText()).split(' / ')[1]);
+	const seen: string[] = [];
+	const texts: string[] = [];
+	for (let i = 0; i < 20; i++) {
+		const h = await heading.innerText();
+		if (h === 'Air saves water, and costs more')
+			// The costs come from the precomputed day before the slide moves on.
+			await expect(
+				page.getByRole('row', { name: /^City water \$[\d,]+ [\d,]+ m³$/ })
+			).toBeVisible();
+		if (seen.at(-1) !== h) seen.push(h);
+		texts.push(await page.locator('.story').innerText());
+		if ((await status.innerText()) === `${total} / ${total}`) break;
+		await page.keyboard.press('ArrowRight');
+	}
+	expect(seen).toEqual([
+		'The water and energy footprint of a data center',
+		'A synthetic grid of Texas',
+		'Pumps move the water, on the same grid',
+		'Three plants treat water from the Highland Lakes',
+		'Three ways to cool a data center',
+		'Its water is treated and pumped with electricity across the city',
+		'Air saves water, and costs more',
+		'Try it yourself'
+	]);
+	for (const text of texts) expect(text).not.toMatch(ELSEWHERE);
+	expect(texts.filter((t) => t.includes(TEXAS))).toHaveLength(texts.length);
+	await expect(page.getByLabel(/^QR code that opens/)).toBeVisible();
+});
 
-	await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas');
+test('the Texas slides keep the figures, the line key and the source line', async ({ page }) => {
+	await page.goto('/water-visible/texas/slides/#2');
+	await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas', {
+		timeout: 30_000
+	});
 	await expect(page.getByText('6,717', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Line colours')).toBeVisible();
 
-	// The water network on the same grid, with where its results come from, once.
 	await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-		'Pumps move the water, on the same grid'
-	);
 	await expect(page.getByText(CHECK, { exact: true })).toHaveCount(1);
 	await expect(page.locator('.plate .figures dd').first()).toHaveText(/^[\d,]+$/);
 
-	// The Texas cooling figures, then its costs, from the precomputed day.
+	await page.keyboard.press('ArrowRight');
+	await expect(page.locator('.plate .figures dd').first()).toHaveText('3');
+
+	// The three cooling figures appear one at a time, each drawn with its flows.
 	await page.keyboard.press('ArrowRight');
 	await expect(page.getByText('Each one for 100 MW of computing, in Round Rock.')).toBeVisible();
-	for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-		'Air saves water, and costs more'
-	);
-	await expect(page.getByRole('row', { name: /^Air cooled \$[\d,]+ No water$/ })).toBeVisible();
-	const texasSlides = Number((await status.innerText()).split(' / ')[0]);
-
-	// The UAE follows, on its own grid and with its own label.
+	const figures = page.locator('.flows li');
+	await expect(figures).toHaveCount(3);
+	await expect(figures.locator('svg')).toHaveCount(3);
 	await page.keyboard.press('ArrowRight');
-	await expect(page.getByRole('heading', { level: 2 })).toContainText('drinking water');
-	await expect(status).toHaveText(new RegExp(`^${texasSlides + 1} / `));
-	await expect(page.getByRole('button', { name: /^UAE/ })).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText(UAE, { exact: true })).toHaveCount(1);
-	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(0);
+	await page.keyboard.press('ArrowRight');
+	await expect(page.locator('.flows li.shown')).toHaveCount(3);
+	await expect(page.locator('.flows li.shown .name')).toHaveText([
+		'Air cooled',
+		'City water',
+		'Reclaimed water'
+	]);
 });
 
 test.describe('on a phone', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 	test('a tap on the map attribution button in the slides opens it', async ({ page }) => {
-		await page.goto('/water-visible/slides/#2');
+		await page.goto('/water-visible/texas/slides/#2');
 		await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas', {
 			timeout: 30_000
 		});

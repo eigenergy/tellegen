@@ -199,34 +199,94 @@ writeFileSync(
 );
 
 if (args.includes("--check")) {
-  // The cost a data center adds over the day: from the hourly prices, and from solving again.
-  const index = buses.indexOf(DEFAULT_SITE.bus);
+  // The cost each Texas cooling choice adds over the day at the opening site: estimated
+  // from the hourly prices, and from solving each hour again with its demand on the grid.
+  // With --water, city water draws its treatment at the three plants and its pumping where
+  // the network day puts it, as the page does.
+  const { registerHooks } = await import("node:module");
+  registerHooks({
+    resolve: (specifier, context, next) =>
+      next(
+        /^\.\.?\//.test(specifier) &&
+          specifier.endsWith(".js") &&
+          context.parentURL?.endsWith(".ts")
+          ? specifier.replace(/\.js$/, ".ts")
+          : specifier,
+        context,
+      ),
+  });
+  const shared = "../../apps/web/src/lib/demos/";
+  const { footprint } = await import(`${shared}shared/datacenter.ts`);
+  const { loadWater, localSite } = await import(`${shared}shared/water.ts`);
+  const { TREATMENT_KWH_PER_M3 } = await import(
+    `${shared}texas/assumptions.ts`
+  );
+  let plants = [];
+  let supply = null;
+  if (water) {
+    const root = resolve(out, "..", "..");
+    const fetch0 = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const path = resolve(root, `.${url}`);
+      return existsSync(path)
+        ? new Response(readFileSync(path))
+        : new Response(null, { status: 404 });
+    };
+    const net = await loadWater("/examples/texas/", "texas-water");
+    globalThis.fetch = fetch0;
+    plants = net.plants.map((p) => ({
+      ...p,
+      capacity_m3_day: p.capacityM3Day,
+      kwh_per_m3: TREATMENT_KWH_PER_M3,
+    }));
+    const local = localSite(net);
+    supply = { siteOf: (bus) => net.siteByBus.get(bus) ?? local };
+  }
+  const a = {
+    pueEvaporative: DEFAULT_SITE.pue,
+    pueDry: DEFAULT_SITE.pueDry,
+    litresPerKwh: 1.8,
+    kwhPerM3Treatment: TREATMENT_KWH_PER_M3,
+    kwhPerM3Recycled: 0.8,
+  };
+  const index = new Map(buses.map((b, i) => [b, i]));
   console.log(
     `\nData center at bus ${DEFAULT_SITE.bus}, ${DEFAULT_SITE.itMw} MW of computing`,
   );
-  for (const [label, pue] of [
-    ["water cooled", DEFAULT_SITE.pue],
-    ["air cooled", DEFAULT_SITE.pueDry],
+  for (const [label, cooling] of [
+    ["air cooled", "dry"],
+    ["city water", "evaporative"],
+    ["reclaimed water", "recycled"],
   ]) {
-    const mw = DEFAULT_SITE.itMw * pue;
+    const f = footprint(
+      cooling,
+      DEFAULT_SITE.bus,
+      DEFAULT_SITE.itMw,
+      a,
+      plants,
+      supply,
+    );
+    const mw = Object.values(f.deltas).reduce((x, y) => x + y, 0);
     let estimate = 0;
     let exact = 0;
     for (let h = 0; h < 24; h++) {
-      estimate += lmp[h][index] * mw;
       const m = JSON.parse(hourJson[h]);
-      m.value.data.loads.push({
-        bus: DEFAULT_SITE.bus,
-        p: mw,
-        q: 0,
-        voltage_model: null,
-        in_service: true,
-        uid: "check",
-        extras: {},
-      });
+      for (const [bus, d] of Object.entries(f.deltas)) {
+        estimate += lmp[h][index.get(+bus)] * d;
+        m.value.data.loads.push({
+          bus: +bus,
+          p: d,
+          q: 0,
+          voltage_model: null,
+          in_service: true,
+          uid: `check-${bus}`,
+          extras: {},
+        });
+      }
       exact += solve(JSON.stringify(m)).objective - baseCost[h];
     }
     console.log(
-      `  ${label.padEnd(13)} ${mw.toFixed(0)} MW  from prices $${estimate.toFixed(0)}  solved $${exact.toFixed(0)}  ${((100 * (estimate - exact)) / exact).toFixed(2)}%`,
+      `  ${label.padEnd(16)} ${mw.toFixed(1)} MW  from prices $${estimate.toFixed(0)}  solved $${exact.toFixed(0)}  ${((100 * (estimate - exact)) / exact).toFixed(2)}%`,
     );
   }
 }

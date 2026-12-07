@@ -115,8 +115,11 @@
 	const TECHNOLOGY: Record<SitedPlant['technology'], string> = {
 		'reverse osmosis': 'Reverse osmosis',
 		thermal: 'Thermal',
-		'thermal and reverse osmosis': 'Both'
+		'thermal and reverse osmosis': 'Both',
+		'surface water treatment': 'Lake water treatment'
 	};
+	/** A plant's electricity per m³: the region's treatment figure where it sets one. */
+	const kwhOf = (p: SitedPlant) => scenario.assumptions.kwhPerM3Treatment ?? p.kwh_per_m3;
 	/** The modelled day in three numbers: how much of its demand the sun could cover, how
 	 * many hours it is dark, and what the data centers add to the peak. */
 	const dayFigures = $derived.by(() => {
@@ -204,7 +207,12 @@
 				</span>
 			</header>
 
-			<CoolingChoices {outcomes} bind:value={center.cooling} />
+			<CoolingChoices
+				choices={region.choices}
+				words={region.words}
+				{outcomes}
+				bind:value={center.cooling}
+			/>
 
 			<dl class="results" data-tour="results">
 				<div>
@@ -287,7 +295,7 @@
 
 			<section aria-labelledby="water-compare">
 				<h3 id="water-compare">Each way of cooling</h3>
-				<Compare {outcomes} chosen={center.cooling} />
+				<Compare choices={region.choices} {outcomes} chosen={center.cooling} />
 				<p class="line">
 					<span>Air cooling is cheaper when water costs more than</span>
 					<b>{threshold == null ? '—' : `$${decimals(threshold, 2)}/m³`}</b>
@@ -420,8 +428,8 @@
 			{/if}
 			{#if plants.length}
 				<details>
-					<summary>Water plants</summary>
-					<table aria-label="Water plants">
+					<summary>{region.words.plants}</summary>
+					<table aria-label={region.words.plants}>
 						<thead>
 							<tr>
 								<th scope="col">Plant</th>
@@ -443,9 +451,9 @@
 									<th scope="row"><button type="button">{plant.name}</button></th>
 									<td>{TECHNOLOGY[plant.technology]}</td>
 									<td class="num">{whole(plant.capacity_m3_day)}</td>
-									<td class="num">{decimals(plant.kwh_per_m3, 1)}</td>
+									<td class="num">{decimals(kwhOf(plant), 1)}</td>
 									<td class="num">
-										{price == null ? '—' : decimals((price * plant.kwh_per_m3) / 1000, 3)}
+										{price == null ? '—' : decimals((price * kwhOf(plant)) / 1000, 3)}
 									</td>
 								</tr>
 							{/each}

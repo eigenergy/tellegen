@@ -12,4 +12,8 @@
 	socialDescription="Slides on the live Texas7k and UAE grids: what cooling a data center asks of power and water."
 />
 
-<WaterDemo regions={[TEXAS, UAE]} story />
+<WaterDemo
+	regions={[TEXAS, UAE]}
+	story
+	event="4th Abu Dhabi Water and Energy Majlis, 8 December 2026"
+/>

@@ -7,7 +7,7 @@
 	import Attribution from './Attribution.svelte';
 	import CoolingFlow from './CoolingFlow.svelte';
 	import QrCode from './QrCode.svelte';
-	import { COOLING, breakEven, footprint, type Cooling, type Footprint } from './datacenter.js';
+	import { breakEven, footprint, type Cooling, type Footprint } from './datacenter.js';
 	import { money, mw, whole, decimals } from './numbers.js';
 	import { waterMw, type SitedPlant } from './plants.js';
 	import { DEMO_URL } from './qr.js';
@@ -27,7 +27,8 @@
 		demos,
 		active,
 		ready,
-		onregion
+		onregion,
+		event = null
 	}: {
 		demos: readonly Demo[];
 		/** The region on the map. */
@@ -35,6 +36,8 @@
 		/** The active region's case is on the map. */
 		ready: boolean;
 		onregion: (id: Region['id']) => void;
+		/** Where and when the talk is given, under the title; none for a deck on its own. */
+		event?: string | null;
 	} = $props();
 
 	const app = getAppState();
@@ -69,13 +72,13 @@
 		const first = demos[0]?.region.id ?? 'uae';
 		list.push({ region: first, kind: 'title', view: first === 'texas' ? 'grid' : 'country' });
 		const cooling = (region: Region['id'], view: View) =>
-			[1, 2, 3, 4].map((reveal) => ({
+			(demos.find((d) => d.region.id === region)?.region.choices ?? []).map((_, i) => ({
 				region,
 				kind: 'cooling' as const,
 				view,
 				site: 'home' as const,
 				cooling: 'evaporative' as const,
-				reveal
+				reveal: i + 1
 			}));
 		if (has('texas')) {
 			list.push({ region: 'texas', kind: 'grid', view: 'grid' });
@@ -87,7 +90,16 @@
 					site: 'home',
 					cooling: 'evaporative'
 				});
+			if (demos.find((d) => d.region.id === 'texas')?.scenario.water)
+				list.push({ region: 'texas', kind: 'plants', view: 'network' });
 			list.push(...cooling('texas', 'grid'));
+			list.push({
+				region: 'texas',
+				kind: 'elsewhere',
+				view: 'network',
+				site: 'home',
+				cooling: 'evaporative'
+			});
 			list.push({
 				region: 'texas',
 				kind: 'tradeoff',
@@ -256,11 +268,16 @@
 	const supplied = $derived(plants.filter((p) => p.bus !== null && p.capacity_m3_day));
 	const capacity = $derived(supplied.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0));
 	const capacityMw = $derived(
-		supplied.reduce((sum, p) => sum + waterMw(p.capacity_m3_day ?? 0, p.kwh_per_m3), 0)
+		supplied.reduce(
+			(sum, p) =>
+				sum +
+				waterMw(p.capacity_m3_day ?? 0, scenario.assumptions.kwhPerM3Treatment ?? p.kwh_per_m3),
+			0
+		)
 	);
 	const choicesOf = (d: Demo): Footprint[] =>
 		d.ready
-			? COOLING.map(({ id }) =>
+			? d.region.choices.map(({ id }) =>
 					footprint(
 						id,
 						d.region.center.bus,
@@ -326,14 +343,17 @@
 				if (!d.ready) continue;
 				const home = d.region.center.bus;
 				const it = d.region.center.itMw;
+				// Public water and air first, for the trade-off; the far site after them.
+				const ids = d.region.choices.map((c) => c.id);
+				const first = (['evaporative', 'dry'] as Cooling[]).filter((c) => ids.includes(c));
 				const order: [Cooling | 'dubai', number | null, Cooling][] = [
-					['evaporative', home, 'evaporative'],
-					['dry', home, 'dry'],
+					...first.map((c): [Cooling, number, Cooling] => [c, home, c]),
 					...(d.region.id === 'uae'
 						? [['dubai', far, 'evaporative'] as [Cooling | 'dubai', number | null, Cooling]]
 						: []),
-					['desalination', home, 'desalination'],
-					['recycled', home, 'recycled']
+					...ids
+						.filter((c) => !first.includes(c))
+						.map((c): [Cooling, number, Cooling] => [c, home, c])
 				];
 				for (const [key, bus, cooling] of order) {
 					if (bus === null) continue;
@@ -347,7 +367,7 @@
 		return () => (live = false);
 	});
 	const here = $derived(costs[region.id] ?? {});
-	const maxCost = $derived(Math.max(1, ...COOLING.map(({ id }) => here[id] ?? 0)));
+	const maxCost = $derived(Math.max(1, ...region.choices.map(({ id }) => here[id] ?? 0)));
 	const breakEvenPrice = $derived.by(() => {
 		const wet = choice('evaporative');
 		const dry = choice('dry');
@@ -365,6 +385,7 @@
 		const b = local?.network?.buses.find((x) => x.id === region.center.bus);
 		return (b && region.placeName(b.lon, b.lat)) ?? region.name;
 	});
+	const COUNT: Record<number, string> = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five' };
 	/** The day the costs are over. */
 	const dayName = $derived(region.id === 'texas' ? '15 July 2020' : 'an August day');
 
@@ -372,12 +393,9 @@
 	function line(f: Footprint): string {
 		if (f.cooling === 'dry') return `No water, ${mw(f.siteMw)} MW at the site`;
 		const water = `${whole(f.waterM3Day)} m³ a day`;
-		if (f.cooling === 'evaporative')
-			return region.id === 'uae'
-				? `${water} from the public plants`
-				: `${water} from the public supply`;
+		if (f.cooling === 'evaporative') return `${water} ${region.words.publicFrom}`;
 		if (f.cooling === 'desalination') return `${water} made at the site`;
-		return `${water} of treated wastewater`;
+		return `${water} ${region.words.recycledFrom}`;
 	}
 
 	function show(next: number) {
@@ -451,7 +469,7 @@
 				<div class="byline">
 					<p class="who">Samuel Talkington</p>
 					<p>Harvard University</p>
-					<p>4th Abu Dhabi Water and Energy Majlis, 8 December 2026</p>
+					{#if event}<p>{event}</p>{/if}
 				</div>
 			</section>
 		{:else if step.kind === 'grid'}
@@ -474,11 +492,15 @@
 						</dd>
 					</div>
 				</dl>
+				<p class="lines" aria-label="Line colours">
+					<span><i style:background={rgb(atLimit.color)}></i>{atLimit.label}</span>
+					<span><i style:background={rgb(nearLimit.color)}></i>{nearLimit.label}</span>
+				</p>
 			</section>
 		{:else if step.kind === 'network'}
 			<section class="plate">
 				<h2>Pumps move the water, on the same grid</h2>
-				<p>A synthetic water network for the Austin area, solved hour by hour.</p>
+				<p>Austin's pressure zones, fed from the Highland Lakes, solved hour by hour.</p>
 				{#if networkFigures}
 					<dl class="figures small">
 						<div>
@@ -503,8 +525,13 @@
 			</section>
 		{:else if step.kind === 'plants'}
 			<section class="plate">
-				<h2>These plants turn sea water into drinking water</h2>
-				<p>They run on electricity from the same grid as everything else.</p>
+				{#if region.id === 'texas'}
+					<h2>Three plants treat water from the Highland Lakes</h2>
+					<p>Lake Austin and Lake Travis feed them, on the same grid as everything else.</p>
+				{:else}
+					<h2>These plants turn sea water into drinking water</h2>
+					<p>They run on electricity from the same grid as everything else.</p>
+				{/if}
 				<dl class="figures small">
 					<div>
 						<dt>Plants</dt>
@@ -515,17 +542,21 @@
 						<dd class="water">{decimals(capacity / 1e6, 1)}</dd>
 					</div>
 					<div>
-						<dt>MW of electricity to make it</dt>
-						<dd class="power">{whole(Math.round(capacityMw / 10) * 10)}</dd>
+						<dt>MW of electricity to {region.id === 'texas' ? 'treat' : 'make'} it</dt>
+						<dd class="power">
+							{region.id === 'texas'
+								? decimals(capacityMw, 0)
+								: whole(Math.round(capacityMw / 10) * 10)}
+						</dd>
 					</div>
 				</dl>
 			</section>
 		{:else if step.kind === 'cooling'}
 			<section class="card cooling">
-				<h2>Four ways to cool a data center</h2>
+				<h2>{COUNT[region.choices.length] ?? region.choices.length} ways to cool a data center</h2>
 				<p class="lede">Each one for {IT_MW} MW of computing, in {homeName}.</p>
-				<ol class="flows">
-					{#each COOLING as option, i (option.id)}
+				<ol class="flows" class:three={region.choices.length === 3}>
+					{#each region.choices as option, i (option.id)}
 						{@const f = choice(option.id)}
 						<li class:shown={i < (step.reveal ?? 0)} aria-hidden={i >= (step.reveal ?? 0)}>
 							<div class="art">
@@ -538,6 +569,7 @@
 										{maxMw}
 										maxM3Day={maxM3}
 										labels
+										words={region.words}
 									/>
 								{/if}
 							</div>
@@ -554,15 +586,20 @@
 		{:else if step.kind === 'elsewhere'}
 			{@const f = choice('evaporative')}
 			<section class="plate">
-				<h2>Its water is made with electricity far away</h2>
-				<p>Cooling with public water draws power at every plant on the blue lines.</p>
+				{#if region.id === 'texas'}
+					<h2>Its water is treated and pumped with electricity across the city</h2>
+					<p>City water draws power at the treatment plants and the pumps on its way.</p>
+				{:else}
+					<h2>Its water is made with electricity far away</h2>
+					<p>Cooling with public water draws power at every plant on the blue lines.</p>
+				{/if}
 				<dl class="figures small">
 					<div>
 						<dt>MW at the site</dt>
 						<dd class="power">{mw(f?.facilityMw)}</dd>
 					</div>
 					<div>
-						<dt>MW at the water plants</dt>
+						<dt>{region.id === 'texas' ? 'MW to treat and pump it' : 'MW at the water plants'}</dt>
 						<dd class="power">{mw(f?.plantMw)}</dd>
 					</div>
 					<div>
@@ -584,7 +621,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each COOLING as option, i (option.id)}
+						{#each region.choices as option, i (option.id)}
 							{@const cost = here[option.id]}
 							{@const f = choice(option.id)}
 							<tr style:--delay="{0.15 + 0.12 * i}s">
@@ -867,6 +904,13 @@
 		list-style: none;
 		/* The figures' node names, in drawing units: about 26 px at 1080. */
 		--flow-label-size: 16px;
+	}
+	/* Three figures sit in one row on a wide screen. */
+	@media (min-width: 701px) {
+		.flows.three {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			width: min(100%, calc(58vh * 3));
+		}
 	}
 	.flows li {
 		display: grid;

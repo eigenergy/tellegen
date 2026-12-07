@@ -1,15 +1,21 @@
 <script lang="ts">
 	import CoolingFlow from './CoolingFlow.svelte';
-	import { COOLING, type Cooling } from './datacenter.js';
+	import type { Cooling, CoolingChoice } from './datacenter.js';
+	import type { Region } from './region.js';
 	import { money, whole } from './numbers.js';
 	import type { Outcome } from './scenario.svelte.js';
 
 	let {
+		choices,
+		words,
 		outcomes,
 		value = $bindable(),
 		name = 'cooling'
 	}: {
-		/** Every choice for the selected data center, in `COOLING` order. */
+		/** The region's choices, in the order shown. */
+		choices: readonly CoolingChoice[];
+		words: Region['words'];
+		/** Every choice for the selected data center. */
 		outcomes: readonly Outcome[];
 		value: Cooling;
 		/** The radio group's name, unique on the page. */
@@ -24,7 +30,7 @@
 
 <fieldset class="choices" data-tour="cooling-choices">
 	<legend>Cooling</legend>
-	{#each COOLING as option (option.id)}
+	{#each choices as option (option.id)}
 		{@const o = outcomes.find((x) => x.cooling === option.id)}
 		{@const cost = o?.costPerDay ?? null}
 		{@const shown = cost ?? (o?.unserved ? null : (o?.previous ?? null))}
@@ -40,6 +46,7 @@
 						waterM3Day={water}
 						{maxMw}
 						maxM3Day={maxM3}
+						{words}
 					/>
 				{/if}
 			</span>
