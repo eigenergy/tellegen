@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WATER_CHECK } from './water.js';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
@@ -366,6 +367,7 @@
 							<b>{water.site.name}</b>
 						</p>
 					{/if}
+					<p class="source">{WATER_CHECK}</p>
 				</section>
 			{/if}
 
@@ -860,5 +862,11 @@
 		align-items: center;
 		gap: 4px;
 		white-space: nowrap;
+	}
+
+	.source {
+		margin: var(--space-sm) 0 0;
+		color: var(--text-secondary);
+		font-size: 0.75rem;
 	}
 </style>

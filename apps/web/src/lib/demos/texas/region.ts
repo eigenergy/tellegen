@@ -15,7 +15,7 @@ export const TEXAS: Region = {
 			loadModule(),
 			loadDay(),
 			loadPrecomputed(),
-			loadWater('/examples/texas/')
+			loadWater('/examples/texas/', 'texas-water')
 		]);
 		return { moduleJson, day, plants: [], precomputed, water };
 	},

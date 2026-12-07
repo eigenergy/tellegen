@@ -17,7 +17,7 @@ export const UAE: Region = {
 			loadModule(),
 			loadDay(),
 			loadPlants(),
-			loadWater('/examples/uae/')
+			loadWater('/examples/uae/', 'uae-water')
 		]);
 		return { moduleJson, day, plants, precomputed: null, water };
 	},

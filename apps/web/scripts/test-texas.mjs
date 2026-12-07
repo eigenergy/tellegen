@@ -1,6 +1,6 @@
 // The Texas day and its precomputed prices, as the page reads them.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 
@@ -52,3 +52,38 @@ test('the precomputed prices cover every bus in every hour', () => {
 		assert.ok(hour.every(Number.isFinite));
 	}
 });
+
+// The water networks' files come from scripts/datasets/{texas,uae}-water.mjs and water-day.py.
+const { loadWater } = await import('../src/lib/demos/shared/water.ts');
+const waterFiles = (region) => async (url) => {
+	const path = new URL(`../static${url}`, import.meta.url);
+	return existsSync(path) ? new Response(readFileSync(path)) : new Response(null, { status: 404 });
+};
+for (const region of ['texas', 'uae']) {
+	const present = existsSync(
+		new URL(`../static/examples/${region}/water/day.json`, import.meta.url)
+	);
+	test(`the ${region} water network reads as the page uses it`, { skip: !present }, async () => {
+		const fetch0 = globalThis.fetch;
+		globalThis.fetch = waterFiles(region);
+		try {
+			const net = await loadWater(`/examples/${region}/`, `${region}-water`);
+			assert.ok(net);
+			assert.ok(net.features.length > 0);
+			assert.equal(net.loadMwByBus.length, 24);
+			assert.equal(net.deliveredM3.length, 24);
+			assert.ok(net.minPressureM.every((p) => p > 0));
+			const raw = JSON.parse(
+				readFileSync(new URL(`../static/examples/${region}/water/day.json`, import.meta.url))
+			);
+			for (const site of net.sites) {
+				const shares = Object.values(site.busShare);
+				assert.ok(Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9, site.name);
+				// The pumping a sustained draw needs, apart from making the water.
+				assert.equal(site.marginalKwhPerM3, raw.delivered_kwh_per_m3[site.id].pumping);
+			}
+		} finally {
+			globalThis.fetch = fetch0;
+		}
+	});
+}

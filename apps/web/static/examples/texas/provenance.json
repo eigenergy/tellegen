@@ -28,7 +28,12 @@
 		"clipped_mwh": 0.352751,
 		"other_loads": "Keep the case's own demand all day"
 	},
-	"water": "Not included",
+	"water": {
+		"from": "apps/web/static/examples/texas/water/day.json",
+		"day_sha256": "94f92babe981009f1ae5bb9f263aafccd8ae92f04edc7b995d13691757662ddb",
+		"solver": "EPANET 2.2 via WNTR 1.5.0",
+		"mean_mw": 11.3
+	},
 	"prices": "DC OPF of each hour, lossless, from the browser engine",
-	"script_sha256": "dc55f11e87cd51fb26925831219bd83745a1ed7109d54cb6e6a115e024210a05"
+	"script_sha256": "6afd998f285c71ecb36de302237383c9696d74dcff18801f379160b819ba94dd"
 }

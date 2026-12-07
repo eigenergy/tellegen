@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WATER_CHECK } from './water.js';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -497,6 +498,7 @@
 							</dd>
 						</div>
 					</dl>
+					<p class="source">{WATER_CHECK}</p>
 				{/if}
 			</section>
 		{:else if step.kind === 'plants'}
@@ -1275,5 +1277,11 @@
 		.fill {
 			transition: none;
 		}
+	}
+
+	.source {
+		margin: var(--space-sm) 0 0;
+		color: var(--text-secondary);
+		font-size: 0.75rem;
 	}
 </style>

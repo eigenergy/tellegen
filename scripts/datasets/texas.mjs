@@ -1,6 +1,7 @@
 // Build the Texas7k case and its day for /water-visible/texas/.
 //
-//   node scripts/datasets/texas.mjs [--case case.json] [--water day.json]
+//   node scripts/datasets/texas.mjs [--case case.json]
+//                                   [--water apps/web/static/examples/texas/water/day.json]
 //                                   [--wasm packages/engine/dist/wasm-pkg] [--check]
 //
 // The case is Texas7k (Texas A&M, Birchfield et al. 2017) as tellegen-server serves it as
@@ -72,7 +73,20 @@ const day = {
 // The water network's draw, MW by bus each hour.
 const waterPath = flag("--water");
 const water = waterPath ? JSON.parse(readFileSync(waterPath, "utf8")) : null;
-const solveDay = water ? { ...day, waterMw: water.load_mw_by_bus } : day;
+// day.json (tellegen-water-day/1) holds the baseline draw as MW by bus, one value per hour.
+const solveDay = water
+  ? {
+      ...day,
+      waterMw: Array.from({ length: 24 }, (_, h) =>
+        Object.fromEntries(
+          Object.entries(water.baseline.bus_mw).map(([bus, mw]) => [
+            +bus,
+            mw[h],
+          ]),
+        ),
+      ),
+    }
+  : day;
 
 const dir = resolve(
   flag("--wasm") || resolve(repo, "packages/engine/dist/wasm-pkg"),
@@ -156,7 +170,19 @@ const provenance = {
     other_loads: "Keep the case's own demand all day",
   },
   water: water
-    ? { from: waterPath, engine: water.engine ?? null }
+    ? {
+        from: waterPath,
+        day_sha256: sha256(readFileSync(waterPath)),
+        solver: water.solver ?? null,
+        mean_mw:
+          Math.round(
+            (Object.values(water.baseline.bus_mw)
+              .flat()
+              .reduce((a, b) => a + b, 0) /
+              24) *
+              10,
+          ) / 10,
+      }
     : "Not included",
   prices: "DC OPF of each hour, lossless, from the browser engine",
   script_sha256: sha256(readFileSync(fileURLToPath(import.meta.url))),
