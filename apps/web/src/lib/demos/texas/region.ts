@@ -52,7 +52,9 @@ export const TEXAS: Region = {
 		plants: 'Treatment plants',
 		recycled: 'Reclaimed water',
 		publicFrom: 'from the city supply',
-		recycledFrom: 'of reclaimed water, where it is available'
+		recycledFrom: 'of reclaimed water, where it is available',
+		publicSupply: 'All city water',
+		recycledSupply: 'Reclaimed water'
 	},
 	// The two power ratios and both treatment figures are assumptions, listed as such.
 	assumptions: {

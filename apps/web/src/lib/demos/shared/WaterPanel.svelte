@@ -144,7 +144,6 @@
 		return {
 			deliveredM3: total(net.deliveredM3) + sum((f) => f.publicWaterM3Day),
 			pumpingMwh: total(net.pumpingMwh) + 24 * sum((f) => f.pumpMw),
-			minPressureM: net.minPressureM.length ? Math.min(...net.minPressureM) : null,
 			site: outcome?.waterSite ?? perMw?.waterSite ?? null
 		};
 	});
@@ -244,11 +243,11 @@
 						{#if outcome}
 							<span class="split">
 								{#if outcome.publicWaterM3Day > 0}
-									<span>All public supply</span>
+									<span>{region.words.publicSupply}</span>
 								{:else if outcome.ownWaterM3Day > 0}
 									<span>Made at the site</span>
 								{:else if outcome.recycledWaterM3Day > 0}
-									<span>Treated wastewater</span>
+									<span>{region.words.recycledSupply}</span>
 								{:else}
 									<span>None</span>
 								{/if}
@@ -361,12 +360,6 @@
 						<div>
 							<dt>Pumping energy</dt>
 							<dd>{whole(water.pumpingMwh)}<small>MWh</small></dd>
-						</div>
-						<div>
-							<dt>Lowest pressure</dt>
-							<dd>
-								{water.minPressureM == null ? '—' : decimals(water.minPressureM, 1)}<small>m</small>
-							</dd>
 						</div>
 					</dl>
 					{#if water.site}

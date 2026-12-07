@@ -31,7 +31,9 @@ export const UAE: Region = {
 		plants: 'Water plants',
 		recycled: 'Recycled water',
 		publicFrom: 'from the public plants',
-		recycledFrom: 'of treated wastewater'
+		recycledFrom: 'of treated wastewater',
+		publicSupply: 'All public supply',
+		recycledSupply: 'Treated wastewater'
 	},
 	// Sources are in scripts/datasets/uae-source.json under `water.cooling`.
 	assumptions: DEFAULT_ASSUMPTIONS,

@@ -61,6 +61,9 @@ export interface Region {
 		publicFrom: string;
 		/** Treated wastewater, after "m³ a day". */
 		recycledFrom: string;
+		/** Under the panel's water a day: public water, and treated wastewater. */
+		publicSupply: string;
+		recycledSupply: string;
 	};
 	assumptions: Readonly<Assumptions>;
 	rows: readonly AssumptionRow[];

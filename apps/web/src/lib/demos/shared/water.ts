@@ -60,8 +60,6 @@ export interface WaterNetwork {
 	deliveredM3: number[];
 	/** Pumping electricity each hour, MWh. */
 	pumpingMwh: number[];
-	/** Lowest pressure in the network each hour, m. */
-	minPressureM: number[];
 }
 
 /** Map feature kinds, as drawn. */
@@ -94,7 +92,6 @@ interface DayFile {
 	plants?: { id: string; name: string; reservoir: string; bus: number | null }[];
 	baseline: {
 		demand_m3_s: number[];
-		pressure_min_m: number[];
 		pumping_mw: number[];
 		bus_mw: Series;
 		plant_mw: Series;
@@ -227,8 +224,7 @@ export async function loadWater(root: string, name: string): Promise<WaterNetwor
 			Object.fromEntries(Object.entries(base.bus_mw).map(([bus, mw]) => [+bus, mw[h] ?? 0]))
 		),
 		deliveredM3: base.demand_m3_s.map((q) => q * 3600),
-		pumpingMwh: base.pumping_mw,
-		minPressureM: base.pressure_min_m
+		pumpingMwh: base.pumping_mw
 	};
 }
 

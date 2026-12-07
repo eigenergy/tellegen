@@ -81,7 +81,6 @@ for (const region of ['texas', 'uae']) {
 			assert.ok(net.features.length > 0);
 			assert.equal(net.loadMwByBus.length, 24);
 			assert.equal(net.deliveredM3.length, 24);
-			assert.ok(net.minPressureM.every((p) => p > 0));
 			const raw = JSON.parse(
 				readFileSync(new URL(`../static/examples/${region}/water/day.json`, import.meta.url))
 			);

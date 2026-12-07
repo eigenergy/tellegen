@@ -317,8 +317,7 @@
 		const total = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
 		return {
 			deliveredM3: total(net.deliveredM3),
-			pumpingMwh: total(net.pumpingMwh),
-			minPressureM: net.minPressureM.length ? Math.min(...net.minPressureM) : null
+			pumpingMwh: total(net.pumpingMwh)
 		};
 	});
 
@@ -510,14 +509,6 @@
 						<div>
 							<dt>MWh of pumping a day</dt>
 							<dd class="power">{whole(networkFigures.pumpingMwh)}</dd>
-						</div>
-						<div>
-							<dt>Lowest pressure, m</dt>
-							<dd>
-								{networkFigures.minPressureM == null
-									? '—'
-									: decimals(networkFigures.minPressureM, 1)}
-							</dd>
 						</div>
 					</dl>
 					<p class="source">{WATER_CHECK}</p>
