@@ -144,6 +144,9 @@
 		return {
 			deliveredM3: total(net.deliveredM3) + sum((f) => f.publicWaterM3Day),
 			pumpingMwh: total(net.pumpingMwh) + 24 * sum((f) => f.pumpMw),
+			todayMw:
+				net.loadMwByBus.reduce((a, h) => a + total(Object.values(h)), 0) /
+				Math.max(1, net.loadMwByBus.length),
 			site: outcome?.waterSite ?? perMw?.waterSite ?? null
 		};
 	});
@@ -362,6 +365,10 @@
 							<dd>{whole(water.pumpingMwh)}<small>MWh</small></dd>
 						</div>
 					</dl>
+					<p class="line">
+						<span>Water system today, already in demand</span>
+						<b>{mw(water.todayMw)} MW</b>
+					</p>
 					{#if water.site}
 						<p class="line">
 							<span>Cooling water drawn at</span>

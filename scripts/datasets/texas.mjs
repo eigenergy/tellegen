@@ -7,8 +7,8 @@
 // The case is Texas7k (Texas A&M, Birchfield et al. 2017) as tellegen-server serves it as
 // `case7000`: read from --case, or fetched from https://tellegen.dev/api/cases/case7000/case.
 // The day is 2020-07-15 from PGLearn Texas7k (MIT), extracted by texas7k-day.py into
-// scripts/datasets/texas-day.json.gz. With --water, the water network's hourly pump and plant
-// draw is added to the grid before the prices are solved.
+// scripts/datasets/texas-day.json.gz. --water names the water network's day, which --check uses
+// for the treatment and pumping a data center's city water adds.
 //
 // Writes module.json.gz, day.json.gz, prices.json.gz and provenance.json to
 // apps/web/static/examples/texas/. prices.json.gz holds each hour's dispatch cost and the
@@ -70,23 +70,11 @@ const day = {
   },
 };
 
-// The water network's draw, MW by bus each hour.
+// The water network's day. Its own draw is already inside PGLearn's whole-system demand, so
+// it is not added; --check uses it for what a data center's cooling water adds.
 const waterPath = flag("--water");
 const water = waterPath ? JSON.parse(readFileSync(waterPath, "utf8")) : null;
-// day.json (tellegen-water-day/1) holds the baseline draw as MW by bus, one value per hour.
-const solveDay = water
-  ? {
-      ...day,
-      waterMw: Array.from({ length: 24 }, (_, h) =>
-        Object.fromEntries(
-          Object.entries(water.baseline.bus_mw).map(([bus, mw]) => [
-            +bus,
-            mw[h],
-          ]),
-        ),
-      ),
-    }
-  : day;
+const solveDay = day;
 
 const dir = resolve(
   flag("--wasm") || resolve(repo, "packages/engine/dist/wasm-pkg"),
@@ -129,7 +117,6 @@ gz(resolve(out, "module.json.gz"), caseModule);
 gz(resolve(out, "day.json.gz"), day);
 gz(resolve(out, "prices.json.gz"), {
   date: day.date,
-  water: water ? true : false,
   busIds: buses,
   baseCost: baseCost.map((c) => Math.round(c * 100) / 100),
   lmp,
@@ -174,6 +161,8 @@ const provenance = {
         from: waterPath,
         day_sha256: sha256(readFileSync(waterPath)),
         solver: water.solver ?? null,
+        in_prices:
+          "No: PGLearn's demand is whole-system demand, so the water system's own draw is already in it",
         mean_mw:
           Math.round(
             (Object.values(water.baseline.bus_mw)
@@ -183,7 +172,7 @@ const provenance = {
               10,
           ) / 10,
       }
-    : "Not included",
+    : "Not read",
   prices: "DC OPF of each hour, lossless, from the browser engine",
   script_sha256: sha256(readFileSync(fileURLToPath(import.meta.url))),
 };

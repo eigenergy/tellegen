@@ -54,7 +54,8 @@ export interface WaterNetwork {
 	/** The delivery point that serves each grid bus near the network. */
 	siteByBus: Map<number, WaterSite>;
 	plants: WaterPlant[];
-	/** What the pumps and plants draw each hour, MW by bus. */
+	/** What the pumps and plants draw each hour, MW by bus. This is already inside each
+	 * region's demand, so it is shown, not added. */
 	loadMwByBus: Record<number, number>[];
 	/** Water delivered each hour, m³. */
 	deliveredM3: number[];

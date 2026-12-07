@@ -45,15 +45,6 @@ test('each hour sets the PGLearn demand at its buses and keeps the rest', () => 
 	assert.ok(totals[15].demandMw > 69000 && totals[15].demandMw < 72000);
 });
 
-test('the water system draw is added at its buses', () => {
-	const bus = day.busMw.busIds[0];
-	const plain = JSON.parse(hourModule(moduleJson, day, 3)).value.data.loads;
-	const wet = JSON.parse(
-		hourModule(moduleJson, { ...day, waterMw: Array(24).fill({ [bus]: 7 }) }, 3)
-	).value.data.loads;
-	assert.ok(Math.abs(total(wet) - total(plain) - 7) < 1e-6);
-});
-
 test('the precomputed prices cover every bus in every hour', () => {
 	const buses = caseModule.value.data.buses.map((b) => b.id);
 	assert.deepEqual(prices.busIds, buses);

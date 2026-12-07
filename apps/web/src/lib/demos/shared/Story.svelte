@@ -317,7 +317,10 @@
 		const total = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
 		return {
 			deliveredM3: total(net.deliveredM3),
-			pumpingMwh: total(net.pumpingMwh)
+			pumpingMwh: total(net.pumpingMwh),
+			todayMw:
+				net.loadMwByBus.reduce((a, h) => a + total(Object.values(h)), 0) /
+				Math.max(1, net.loadMwByBus.length)
 		};
 	});
 
@@ -509,6 +512,10 @@
 						<div>
 							<dt>MWh of pumping a day</dt>
 							<dd class="power">{whole(networkFigures.pumpingMwh)}</dd>
+						</div>
+						<div>
+							<dt>MW today, already in demand</dt>
+							<dd class="power">{mw(networkFigures.todayMw)}</dd>
 						</div>
 					</dl>
 					<p class="source">{WATER_CHECK}</p>

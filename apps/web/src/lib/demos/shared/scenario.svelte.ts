@@ -95,7 +95,9 @@ export class Scenario {
 	) {
 		this.#local = local;
 		this.#plants = plants;
-		this.#day = water ? { ...day, waterMw: water.loadMwByBus } : day;
+		// Both days are whole-system demand, so the water system's own draw is already in them;
+		// only what a data center adds for its cooling water goes on top.
+		this.#day = day;
 		this.#precomputed = precomputed;
 		this.#water = water;
 		this.#localSite = null;

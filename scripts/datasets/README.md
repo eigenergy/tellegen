@@ -135,8 +135,9 @@ node --experimental-strip-types scripts/datasets/texas.mjs --check \
 `prices.json.gz` holds each hour's DC OPF cost and the price at every bus. The page
 uses it by default and solves the 24 hours live only on request. `--check` compares the
 cost a data center at the page's opening site adds, estimated from those prices, with
-solving each hour again for the three Texas choices: 0.4% apart. `--water` adds the water
-network's hourly pump and plant draw before the prices are solved.
+solving each hour again for the three Texas choices: 0.4% apart. `--water` reads the water
+network's day for that check. Its own pump and plant draw is not added to the prices:
+PGLearn's demand is whole-system demand, so it is already in it.
 
 ## Synthetic trunk water networks (Texas and UAE)
 

@@ -32,8 +32,9 @@
 		"from": "apps/web/static/examples/texas/water/day.json",
 		"day_sha256": "94f92babe981009f1ae5bb9f263aafccd8ae92f04edc7b995d13691757662ddb",
 		"solver": "EPANET 2.2 via WNTR 1.5.0",
+		"in_prices": "No: PGLearn's demand is whole-system demand, so the water system's own draw is already in it",
 		"mean_mw": 11.3
 	},
 	"prices": "DC OPF of each hour, lossless, from the browser engine",
-	"script_sha256": "0927c0b7fb5aa7a386d88587e31943a40091967c8e64720c0ef7a7dd98c2325e"
+	"script_sha256": "0645b2c325bc88d30b2850dbc7cd46bddcc59cd1b9385dee60a286caa5b8a1d7"
 }

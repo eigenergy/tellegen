@@ -8,8 +8,6 @@ export interface Day {
 	/** Demand each hour at these buses, MW, in place of the case's own: `mw[hour][i]` is the
 	 * demand at `busIds[i]`. */
 	busMw?: { busIds: number[]; mw: number[][] };
-	/** What the water system draws each hour, MW by bus, on top of the demand. */
-	waterMw?: Record<number, number>[];
 }
 
 /** Total demand and the solar available in one hour, MW. */
@@ -63,8 +61,8 @@ function setDemand(
 	load.p = p;
 }
 
-/** The case at `hour`: every load scaled to that hour's demand or set from `busMw`, the water
- * system's draw added, and every solar generator limited to what the sun allows then.
+/** The case at `hour`: every load scaled to that hour's demand or set from `busMw`, and every
+ * solar generator limited to what the sun allows then.
  * Returns the module JSON. */
 export function hourModule(moduleJson: string, day: Day, hour: number): string {
 	const module = JSON.parse(moduleJson) as Module;
@@ -87,8 +85,6 @@ export function hourModule(moduleJson: string, day: Day, hour: number): string {
 		const mw = day.busMw.mw[hour];
 		day.busMw.busIds.forEach((bus, i) => setDemand(loads, first, bus, mw[i], `day-${bus}`, false));
 	}
-	for (const [bus, mw] of Object.entries(day.waterMw?.[hour] ?? {}))
-		setDemand(loads, first, +bus, mw, `water-${bus}`, true);
 	for (const g of generators) {
 		if (g.energy_source !== 'solar') continue;
 		g.pmax = capacity(g) * day.solar[hour];
@@ -109,10 +105,7 @@ export function dayTotals(moduleJson: string, day: Day): HourTotals[] {
 		.reduce((sum, g) => sum + capacity(g), 0);
 	const sum = (values: Iterable<number>) => [...values].reduce((a, b) => a + b, 0);
 	return day.demand.map((share, hour) => ({
-		demandMw:
-			demand * share +
-			sum(day.busMw?.mw[hour] ?? []) +
-			sum(Object.values(day.waterMw?.[hour] ?? {})),
+		demandMw: demand * share + sum(day.busMw?.mw[hour] ?? []),
 		solarMw: solar * day.solar[hour]
 	}));
 }
