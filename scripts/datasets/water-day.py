@@ -36,6 +36,9 @@ Format of day.json (numbers rounded; arrays of 24 are hours 0 to 23; "mw" is meg
   "baseline": RUN,
   "delivered_kwh_per_m3": {             # every delivery point in the power file
       "D-...": {"pumping", "production" (or null), "total"}},  # kWh per m3, long run
+  "delivered_by_bus": {                 # the same total split by the grid bus of each pump and
+      "D-...": {"<bus>": kWh per m3}},  # plant the water passes; added MW at bus b for a demand
+                                        # of x m3/day at D: x / 24 * value / 1000
   "sites": [{
       "junction", "name", "bus", "lon", "lat",
       "added_m3_day": [5000, 10000, 20000],
@@ -203,13 +206,16 @@ def analyse(wn, res, pumps_power, plants, efficiency):
     return out, pumping, production, volume
 
 
-def delivered_energy(wn, res, plants, efficiency):
+def delivered_energy(wn, res, plants, efficiency, pumps_power):
     """Energy in each m3 delivered at each node, kWh/m3, on the day's mean flows.
 
     Over the day the tanks end about where they start, so the mean flows balance at every
     node, tanks included. Water leaving a plant carries the plant's electricity per m3
     (production); a pump adds rho g dh / eta on its mean flow-weighted head (pumping); a node's
     water is the flow-weighted mix of what flows into it. Pipes and valves add nothing.
+
+    The same mix, kept apart by the grid bus of each pump and plant, gives `by_bus`: the
+    kWh in each m3 at a node that each bus supplies; its values add up to the node's total.
     """
     hours = [h * 3600 for h in range(24)]
     flows = res.link["flowrate"].loc[hours]
@@ -228,24 +234,34 @@ def delivered_energy(wn, res, plants, efficiency):
             dh = heads[b] - heads[a]
             w = float((q * dh).sum() / q.sum()) * G / efficiency / 3600.0  # kWh/m3
         if mean_q > 0:
-            inflow[b].append((a, mean_q, w))
+            inflow[b].append((a, mean_q, w, str(pumps_power.get(lid)) if w else None))
         else:
-            inflow[a].append((b, -mean_q, 0.0))
+            inflow[a].append((b, -mean_q, 0.0, None))
     pumping = {n: 0.0 for n in wn.node_name_list}
     production = {n: prod.get(n, 0.0) for n in wn.node_name_list}
+    by_bus = {n: {} for n in wn.node_name_list}
+    for pl in plants:
+        if pl["kwh_per_m3"]:
+            by_bus[pl["reservoir"]] = {str(pl["bus"]): pl["kwh_per_m3"]}
     for _ in range(500):  # Gauss-Seidel on an acyclic or nearly acyclic graph
         change = 0.0
         for n, ins in inflow.items():
             if n in wn.reservoir_name_list or not ins:
                 continue
-            total = sum(q for _, q, _ in ins)
-            p = sum(q * (pumping[u] + w) for u, q, w in ins) / total
-            d = sum(q * production[u] for u, q, _ in ins) / total
+            total = sum(q for _, q, _, _ in ins)
+            p = sum(q * (pumping[u] + w) for u, q, w, _ in ins) / total
+            d = sum(q * production[u] for u, q, _, _ in ins) / total
+            mix = {}
+            for u, q, w, bus in ins:
+                for k, v in by_bus[u].items():
+                    mix[k] = mix.get(k, 0.0) + q * v / total
+                if bus:
+                    mix[bus] = mix.get(bus, 0.0) + q * w / total
             change = max(change, abs(p - pumping[n]), abs(d - production[n]))
-            pumping[n], production[n] = p, d
+            pumping[n], production[n], by_bus[n] = p, d, mix
         if change < 1e-10:
             break
-    return pumping, production
+    return pumping, production, by_bus
 
 
 def main():
@@ -275,7 +291,7 @@ def main():
     if base["flags"]["negative_pressures"] or base["flags"]["pumps_off_curve"]:
         print(f"warning: baseline flags {base['flags']}", file=sys.stderr)
 
-    pump_e, prod_e = delivered_energy(wn, base_res, plants, efficiency)
+    pump_e, prod_e, bus_e = delivered_energy(wn, base_res, plants, efficiency, pumps_power)
     has_prod = any(p["kwh_per_m3"] is not None for p in plants)
     delivered = {
         j: {
@@ -357,6 +373,10 @@ def main():
         "plants": plants,
         "baseline": base,
         "delivered_kwh_per_m3": delivered,
+        "delivered_by_bus": {
+            j: {b: r(v, 3) for b, v in sorted(bus_e[j].items(), key=lambda kv: -kv[1]) if v >= 1e-4}
+            for j in sites_meta
+        },
         "sites": sites,
         "notes": notes,
     }
