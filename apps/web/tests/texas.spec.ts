@@ -3,6 +3,8 @@ import { expect, test } from './fixtures/page-errors.js';
 const TEXAS =
 	"Texas7k synthetic grid (Texas A&M). Synthetic water network built from public data. Not the operators' model.";
 const UAE = "Synthetic network built from public data. Not the operators' model.";
+const CHECK =
+	'Water network results from EPANET 2.2, computed ahead of time and checked against WaterModels.jl';
 
 test('the landing lists Texas first, then the UAE, each with its label', async ({ page }) => {
 	await page.goto('/water-visible/');
@@ -36,6 +38,11 @@ test('the Texas page opens at Round Rock with each cooling choice priced from th
 	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(1);
 	await expect(page.getByRole('button', { name: /^Texas7k Local/ })).toBeVisible();
 
+	// The water network over the day, and the site the cooling water is drawn at.
+	await expect(water.getByRole('heading', { name: 'Water network, over the day' })).toBeVisible();
+	await expect(water.getByText(CHECK, { exact: true })).toHaveCount(1);
+	await expect(water.getByText('Cooling water drawn at')).toBeVisible();
+
 	// Every choice has its cost a day at once.
 	const choices = water.getByRole('group', { name: 'Cooling' });
 	for (const name of ['Air cooled', 'Own desalination', 'Recycled water', 'Public water']) {
@@ -66,6 +73,14 @@ test('the slides show Texas first, then the UAE', async ({ page }) => {
 	await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas');
 	await expect(page.getByText('6,717', { exact: true })).toBeVisible();
 
+	// The water network on the same grid, with where its results come from, once.
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByRole('heading', { level: 2 })).toHaveText(
+		'Pumps move the water, on the same grid'
+	);
+	await expect(page.getByText(CHECK, { exact: true })).toHaveCount(1);
+	await expect(page.locator('.plate .figures dd').first()).toHaveText(/^[\d,]+$/);
+
 	// The Texas cooling figures, then its costs, from the precomputed day.
 	await page.keyboard.press('ArrowRight');
 	await expect(page.getByText('Each one for 100 MW of computing, in Round Rock.')).toBeVisible();
@@ -95,7 +110,9 @@ test.describe('on a phone', () => {
 		});
 		const attribution = page.locator('.maplibregl-ctrl-attrib');
 		await expect(attribution).not.toHaveClass(/maplibregl-compact-show/);
-		const box = (await page.locator('.maplibregl-ctrl-attrib-button').boundingBox())!;
+		const button = page.locator('.maplibregl-ctrl-attrib-button');
+		await expect(button).toBeVisible();
+		const box = (await button.boundingBox())!;
 		await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 		await expect(attribution).toHaveClass(/maplibregl-compact-show/);
 		await expect(page).toHaveURL(/#2$/);

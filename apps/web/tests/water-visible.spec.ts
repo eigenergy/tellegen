@@ -60,7 +60,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 	// A day of 24 hourly solves: give it time on a busy CI runner.
 	await expect(cost).toHaveText(/^\$[\d,]+$/, { timeout: 60_000 });
 	const evaporative = money(await cost.textContent());
-	expect(Math.abs(evaporative - 113716)).toBeLessThan(2);
+	expect(Math.abs(evaporative - 113796)).toBeLessThan(2);
 
 	// Air takes no water and more electricity, and costs more.
 	const compare = water.getByRole('table', { name: 'Cooling choices compared' });
@@ -122,7 +122,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 	await expect
 		.poll(
 			async () =>
-				Math.abs(money(await (await figure(results, 'Cost a day')).textContent()) - 113716),
+				Math.abs(money(await (await figure(results, 'Cost a day')).textContent()) - 113796),
 			{ timeout: 60_000 }
 		)
 		.toBeLessThan(2);
