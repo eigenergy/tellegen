@@ -38,7 +38,7 @@ const network = {
 };
 
 test('a plant without a bus within 2 km keeps a null bus instead of dropping out', () => {
-	const sited = sitePlants([plant('near', 54.001, 100), plant('far', 55, 100)], network);
+	const sited = sitePlants([plant('near', 54.001, 100), plant('far', 55, 100)], network.buses);
 	assert.deepEqual(
 		sited.map((p) => [p.id, p.bus]),
 		[
@@ -49,14 +49,14 @@ test('a plant without a bus within 2 km keeps a null bus instead of dropping out
 });
 
 test('public cooling water draws power only at plants on the grid', () => {
-	const plants = sitePlants([plant('near', 54.001, 100), plant('far', 55, 900)], network);
+	const plants = sitePlants([plant('near', 54.001, 100), plant('far', 55, 900)], network.buses);
 	const { deltas, plantMw } = footprint('evaporative', 9, 100, a, plants);
 	assert.deepEqual(Object.keys(deltas).map(Number).sort(), [1, 9]);
 	assert.ok(Math.abs(deltas[1] - plantMw) < 1e-9);
 });
 
 test('the demand of several data centers adds up bus by bus', () => {
-	const plants = sitePlants([plant('near', 54.001, 100)], network);
+	const plants = sitePlants([plant('near', 54.001, 100)], network.buses);
 	const centers = [
 		{ id: 1, bus: 9, itMw: 100, cooling: 'dry' },
 		{ id: 2, bus: 9, itMw: 50, cooling: 'evaporative' },

@@ -1,4 +1,20 @@
-import type { Network } from '@tellegen/engine';
+/** Where a bus is, and its voltage. */
+export interface BusPlace {
+	id: number;
+	lon: number;
+	lat: number;
+	base_kv?: number | null;
+}
+
+/** Every bus's place, read from a powerio module. */
+export function busesOf(moduleJson: string): BusPlace[] {
+	const { buses } = JSON.parse(moduleJson).value.data as {
+		buses: { id: number; base_kv?: number | null; location?: { x: number; y: number } | null }[];
+	};
+	return buses.flatMap((b) =>
+		b.location ? [{ id: b.id, lon: b.location.x, lat: b.location.y, base_kv: b.base_kv }] : []
+	);
+}
 
 /** A power-and-water plant: where OpenStreetMap places it and what its operator publishes. */
 export interface Plant {
@@ -28,11 +44,11 @@ const km = (lon: number, lat: number, b: { lon: number; lat: number }) =>
 
 /** Each plant with the highest-voltage bus within 2 km, the nearest one breaking a
  * tie; a plant with no bus that close keeps `bus: null`. */
-export function sitePlants(plants: readonly Plant[], network: Network): SitedPlant[] {
+export function sitePlants(plants: readonly Plant[], buses: readonly BusPlace[]): SitedPlant[] {
 	const sited: SitedPlant[] = [];
 	for (const plant of plants) {
 		let best: { id: number; kv: number; d: number } | null = null;
-		for (const bus of network.buses) {
+		for (const bus of buses) {
 			const d = km(plant.lon, plant.lat, bus);
 			if (d > 2) continue;
 			const kv = bus.base_kv ?? 0;

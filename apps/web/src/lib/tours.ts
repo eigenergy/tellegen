@@ -67,3 +67,10 @@ export const UAE_TOUR: readonly TourStep[] = [
 		body: 'Open this to see how each number is worked out.'
 	}
 ];
+
+/** The Texas power and water page: the same controls as the UAE page. */
+export const TEXAS_TOUR: readonly TourStep[] = UAE_TOUR.map((step, i) =>
+	i === 0
+		? { ...step, body: 'Choose a substation where a new data center joins the Texas7k grid.' }
+		: step
+);

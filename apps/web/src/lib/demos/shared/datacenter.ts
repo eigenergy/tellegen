@@ -1,4 +1,11 @@
 import { waterMw, type SitedPlant } from './plants.js';
+import type { WaterSite } from './water.js';
+
+/** The water network a region's public supply runs through: the site that serves each
+ * bus. */
+export interface WaterSupply {
+	siteOf(bus: number): WaterSite | null;
+}
 
 export type Cooling = 'evaporative' | 'dry' | 'desalination' | 'recycled';
 
@@ -63,8 +70,13 @@ export interface Footprint {
 	siteMw: number;
 	/** Electricity for computing and cooling alone, MW. */
 	facilityMw: number;
-	/** Electricity drawn at the public water plants to make the cooling water, MW. */
+	/** Electricity drawn at the public water plants to make the cooling water and at the
+	 * pumps to deliver it, MW. */
 	plantMw: number;
+	/** The pumping part of `plantMw`, MW. */
+	pumpMw: number;
+	/** The water network site that delivers public cooling water, if any. */
+	waterSite: WaterSite | null;
 	/** Added demand by bus, MW. */
 	deltas: Record<number, number>;
 }
@@ -74,7 +86,9 @@ const add = (deltas: Record<number, number>, bus: number, mw: number) => {
 };
 
 /** The footprint of `itMw` of computing at `site`. Public cooling water comes from the
- * listed plants in proportion to their capacity, each at its own electricity per m³. The
+ * listed plants in proportion to their capacity, each at its own electricity per m³, and
+ * where the region has a water network, is delivered at its nearest site with that site's
+ * extra pumping, split among the pumps' buses. The
  * treatment plants recycled water comes from are not in the grid model, so the electricity
  * to treat and deliver it is drawn at the site's substation. */
 export function footprint(
@@ -82,7 +96,8 @@ export function footprint(
 	site: number,
 	itMw: number,
 	a: Assumptions,
-	plants: readonly SitedPlant[]
+	plants: readonly SitedPlant[],
+	water: WaterSupply | null = null
 ): Footprint {
 	const facilityMw = itMw * (cooling === 'dry' ? a.pueDry : a.pueEvaporative);
 	// MW for a day is 24,000 kWh; litres per kWh over 1,000 is m³ per kWh.
@@ -107,6 +122,16 @@ export function footprint(
 			plantMw += mw;
 		}
 	}
+	const waterSite = cooling === 'evaporative' ? (water?.siteOf(site) ?? null) : null;
+	let pumpMw = 0;
+	if (waterSite) {
+		const total = waterMw(waterM3Day, waterSite.marginalKwhPerM3);
+		for (const [bus, share] of Object.entries(waterSite.busShare)) {
+			add(deltas, +bus, total * share);
+			pumpMw += total * share;
+		}
+		plantMw += pumpMw;
+	}
 	return {
 		cooling,
 		publicWaterM3Day: cooling === 'evaporative' ? waterM3Day : 0,
@@ -116,6 +141,8 @@ export function footprint(
 		siteMw: facilityMw + ownMw,
 		facilityMw,
 		plantMw,
+		pumpMw,
+		waterSite,
 		deltas
 	};
 }
@@ -143,9 +170,12 @@ export function sumDeltas(parts: Iterable<Record<number, number>>): Record<numbe
 export function centersDeltas(
 	centers: readonly DataCenter[],
 	a: Assumptions,
-	plants: readonly SitedPlant[]
+	plants: readonly SitedPlant[],
+	water: WaterSupply | null = null
 ): Record<number, number> {
-	return sumDeltas(centers.map((c) => footprint(c.cooling, c.bus, c.itMw, a, plants).deltas));
+	return sumDeltas(
+		centers.map((c) => footprint(c.cooling, c.bus, c.itMw, a, plants, water).deltas)
+	);
 }
 
 /** Average price at each bus over the hours that solved, $/MWh. */
