@@ -1,0 +1,419 @@
+{
+	"label": "Synthetic trunk network, not Austin Water's model",
+	"script": "scripts/datasets/texas-water.mjs",
+	"script_sha256": "2036a97fccd2a2c26270d6d284e84ee16ff22f9c54e4d0728fd267677ad378b0",
+	"source": "scripts/datasets/texas-water-source.json",
+	"source_sha256": "cbb0898097ad247ef799af8e6b01ebe3b5993b7a04e1bda5cd0c55995645fed7",
+	"elevation": {
+		"dataset": "USGS 3DEP 1/3 arc-second (about 10 m), through the OpenTopoData public API (dataset ned10m)",
+		"url": "https://api.opentopodata.org/v1/ned10m",
+		"sampling": "The API's bilinear interpolation at each point: nodes at their positions, mains every 1 km along their drawn routes to report where ground rises above the design grade.",
+		"cache": "scripts/datasets/texas-water-elevation.json",
+		"sha256": "4d37bd22169edfad42de3593521b87f0f275380c25ed8b4e9d546b0ec766859a"
+	},
+	"power": {
+		"note": "The Texas7k synthetic grid (Texas A&M University, ACTIVSg7000): buses and their loads from the MATPOWER case, positions from the bus coordinate file. The files are not in the repository; scripts/stage-data.sh stages them to data/ACTIVSg7000/, and the build checks them against these hashes.",
+		"source_url": "https://electricgrids.engr.tamu.edu/texas7k/",
+		"case": {
+			"path": "data/ACTIVSg7000/Texas7k_20210804.m",
+			"sha256": "a8995693b793adba4ecc874268dd6f48d05f01b7dc96ceb5f3d3b2c5d265a016"
+		},
+		"positions": {
+			"path": "data/ACTIVSg7000/Texas7k_lat_long.csv",
+			"sha256": "76c1b57933ae40e04d9185d1621b701cde02134ee0738c3f2546fd2680d2cffa"
+		},
+		"terms": [
+			"tamu_7k",
+			"use"
+		],
+		"connection": {
+			"rule": "A pump or plant takes its electricity from the nearest Texas7k bus that carries load in the case (near Austin, the 69 kV substation buses). The case is synthetic, so the bus is a stand-in for the substation, not the real feeder; the distance is recorded."
+		}
+	},
+	"openstreetmap": {
+		"note": "Positions of water works, storage tanks, water towers and pumping stations by OpenStreetMap ID, from the Overpass API (timestamp_osm_base 2026-12-02T16:48:55Z), and the published addresses geocoded with Nominatim on 2026-12-02. A mapped feature the public record does not name is used only as an assumption, chosen where its ground matches the facility's 1994 bottom elevation.",
+		"licence": "ODbL-1.0",
+		"attribution": "© OpenStreetMap contributors"
+	},
+	"method": "water-network-tracing (wntrace), MIT: https://github.com/frederikgeth/water-network-tracing (its roughness rule and single-point pump curves; its GIS builder does not apply)",
+	"sources": {
+		"aw_facilities": {
+			"url": "https://www.austintexas.gov/water/facilities",
+			"title": "Facilities | Austin Water",
+			"publisher": "City of Austin, Austin Water",
+			"fetched": "2026-12-02",
+			"sha256": "3195ae31eee8e66baa5a285efb0559d71fb1b1ad58e464a4e6ca86225b22dbcc",
+			"quotes": {
+				"plants": {
+					"page": null,
+					"text": "Austin Water draws raw water from Lake Austin and Lake Travis and treats it at three water treatment plants before delivering it to customers. Davis Water Treatment Plant — In service since 1954, Davis draws water from Lake Austin and has a current capacity of 118 million gallons per day. Ullrich Water Treatment Plant — In service since 1969, Ullrich is located at the tail end of Lake Austin near Tom Miller Dam and has a current capacity of 167 million gallons per day. Handcox Water Treatment Plant — Brought online in 2014, Handcox draws water from Lake Travis in the northern portion of Austin Water's service area and has a current capacity of 50 million gallons per day."
+				},
+				"pumps_res": {
+					"page": null,
+					"text": "Austin Water operates 44 pump stations and 38 water reservoirs to move water throughout the system, maintain pressure and meet customer demand. North Austin Reservoir and Pump Station — Originally built in 1913 and replaced with a modernized facility in 2025, this reservoir stores potable water for customers in north Austin."
+				}
+			}
+		},
+		"aw_tours": {
+			"url": "https://www.austintexas.gov/water/programs/facilities-tours",
+			"title": "Facilities Tours | Austin Water",
+			"publisher": "City of Austin, Austin Water",
+			"fetched": "2026-12-02",
+			"sha256": "117b001b5948fb04de9fcf2ccc5c40a91fae83ab66277eb48ee126003fbe7afc",
+			"quotes": {
+				"addresses": {
+					"page": null,
+					"text": "Albert H. Ullrich Water Treatment Plant Dec. 2, 2026 8:30–10 a.m. 1000 Forest View Dr., Austin, TX 78746 Beryl L. Handcox Water Treatment Plant Jan. 6, 2027 8:30–10 a.m. 6800 North FM 620, Austin, TX 78726 ... Albert R. Davis Water Treatment Plant May 5, 2027 8:30–10 a.m. 3500 W. 35th St., Austin, TX 78703"
+				}
+			}
+		},
+		"pos2026": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=468742",
+			"title": "Preliminary Official Statement, City of Austin Water and Wastewater System Revenue Refunding and Improvement Bonds, Series 2026 (Council Meeting Backup, File ID 26-1193)",
+			"publisher": "City of Austin (data 'Source: Austin Water.')",
+			"date": "POS dated March [16], 2026; council backup March 12, 2026; DRAFT watermark",
+			"fetched": "2026-12-02",
+			"sha256": "98af6691da9f87c9a0795f99d5230c7ddb499247a4d41afca3dd9eadc5ec86f4",
+			"quotes": {
+				"system": {
+					"page": 28,
+					"text": "Austin Water has three water treatment plants (Davis, Ullrich, and Handcox WTP), which have a combined rated capacity of 335 million gallons per day (“MGD”). These water treatment plants have a combined clear well storage capacity of 45 million gallons on site.\nAustin Water’s water distribution system includes approximately 4,300 miles of water mains of varying diameters, 35 major storage facilities with a storage capacity over 170 million gallons, approximately 33,000 City maintained fire hydrants, and 29 major pump stations.\nThe City receives its water supply from the Colorado River through the three water treatment plants. The Davis WTP and the Ullrich WTP both draw water from Lake Austin. Handcox WTP draws water from Lake Travis."
+				},
+				"davis_ullrich": {
+					"page": 28,
+					"text": "The Davis WTP, located at Mount Bonnell Road and West 35th Street, has a rated capacity of 118 MGD. ... The plant was constructed in 1954 and expanded in 1963, 1975 and 1986. The Ullrich WTP, located on a site south of Red Bud Trail and Forest View Drive, has a rated capacity of 167 MGD. ... A 67MGDupgrade to the Ullrich WTP was completed in 2006. This expansion increased the rated capacity of the plant from 100 MGDto 167 MGD."
+				},
+				"handcox": {
+					"page": 28,
+					"text": "Handcox WTP began delivering potable water in November 2014. Located in northwest Austin, Handcox WTP draws its water from Lake Travis. The construction of Handcox WTP added an initial capacity of 50 MGD with expansion capability up to 300 MGD with future phases to meet projected needs."
+				},
+				"storage_table": {
+					"page": 30,
+					"text": "Water Storage and Pumping Facilities\nIn addition to the water treatment plants, the City owns and operates the following storage facilities and major water pump stations as part of the Water and Wastewater System.\nNorth System\nTotal Storage Capacity (Millions of Gallons)\nFirm Pumping Capacity (Gallons per Minute)\nAnderson Mill (1) 3 7,600\nAnderson Mill NWC 1.5 n/a\nAvery Ranch (1) 3 n/a\nCapital of Texas (1) 0.5 n/a\nEast Austin 12 37,800\nForest Ridge 3 8,000\nFour Points (1) (Elevated) 1 n/a\nFour Points (Ground) 7 7,800\nGuildford Cove 0.275 1,000\nHoward Lane 1 10 50,000\nHoward Lane 2 10 See above\nJollyville 11 49,800\nLookout Lane 0.3 800\nMartin Hill (1) 34 n/a\nNorth Austin 8 34,700\nPond Springs (1) 3 n/a\nSpicewood Springs 10 58,000\nSuntree (1) (Elevated) 0.5 n/a\nSouth System\nAllen Road n/a Lost Creek – 2,000\nBarclay – 3,000\nBarclay Road 0.5 3,000\nCenter Street 8 31,400\nDavis Lane 1 10 39,500\nDavis Lane 2 10 See above\nLaCrosse (1) 3 n/a\nLeuthan Lane 3 SWB – 6,950\nSWC - 2,700\nLost Creek 1 0.500 890\nLost Creek 2 0.750 See above\nMt. Larson 0.1 100\nNever Bend Cove 0.06 1,599\nPilot Knob 10 15,800\nSlaughter Lane 6 SWB - 15,000\nSWC - 5,400\nThomas Springs (1) (Elevated) 1.25 n/a\nWestlake Drive 0.01 500\n(1) Storage only, no pumps.\nSource: Austin Water."
+				},
+				"pumpage": {
+					"page": 31,
+					"text": "Historical Water Pumpage\nThe following table summarizes historical demand and maximum day water pumpage from fiscal years 2016 through 2025.\nFiscal Year Total Pumpage (Millions of Gallons) Percent Change Maximum Day Pumpage (Millions of Gallons)\n2016 44,661 2.7% 198\n2017 47,371 6.1% 204\n2018 48,522 2.3% 203\n2019 47,294 (2.5)% 209\n2020 51,121 8.1% 215\n2021 51,420 0.6% 204\n2022 54,366 5.7% 228\n2023 54,850 0.9% 232\n2024 54,554 (0.01)% 223\n2025 56,339 3.3% 207\nSource: Austin Water."
+				}
+			}
+		},
+		"wcp2024": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=439631",
+			"title": "City of Austin Water Conservation Plan and Utility Profile (30 TAC §288.2 and §288.5)",
+			"publisher": "City of Austin, Austin Water",
+			"date": "DRAFT - November 21, 2024",
+			"fetched": "2026-12-02",
+			"sha256": "698dc6d86dcb4b38aa5e2f9747f82de8e85b850964993385fe0a6b1d2e92ee42",
+			"quotes": {
+				"population": {
+					"page": 43,
+					"text": "HISTORICAL POPULATION SERVED\nYear Water - Retail Water - Wholesale Wastewater*\n...\n2023 1,096,486 53,770 1,054,662"
+				},
+				"storage": {
+					"page": 44,
+					"text": "Water Supply System\nDesigned capacity of system (gallons): 335 MGD\nStorage capacity\nElevated storage (gallons): 15.5 MG\nGround storage (gallons): 156.6 MG"
+				},
+				"system_data": {
+					"page": 50,
+					"text": "The utility owns and operates three major surface water treatment plants (WTPs) – Davis and Ullrich, which draw water from Lake Austin, and Handcox, which draws water from Lake Travis. Currently, these WTPs have a combined water treatment capacity of 335 million gallons per day (MGD), including 14 MG of elevated and 158 MG of ground storage capacity. Less than 3 percent of filter backwash is recycled to the head of the plants. The system comprises 3,929 miles of water mains, 9 major pressure zones, 47 water pumping stations and local boosters, and 38 city-maintained reservoirs with 176 million gallons of effective storage capacity."
+				},
+				"plant_table": {
+					"page": 50,
+					"text": "Austin Water Treatment Plants and Capacity\nPlant Year Constructed Treatment Capacity (MGD)\nDavis 1954 118\nUllrich 1969 167\nHandcox 2014 50\nTotal 335"
+				}
+			}
+		},
+		"extrev2023": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=400797",
+			"title": "External Review of Austin Water Quality Events (UT Center for Water and the Environment), council backup",
+			"publisher": "City of Austin",
+			"date": "January 2023 (DRAFT watermark)",
+			"fetched": "2026-12-02",
+			"sha256": "7f9a0ac7225bc038d6f2cdcfd93a6117fd91adb90bc00fd507453f9d5509ea7c",
+			"quotes": {
+				"ullrich_limit": {
+					"page": 16,
+					"text": "The rated treatment capacity of Ullrich WTP is 167 MGD. However, operations have historically limited process flows to less than 120 MGD, as typical distribution system demands are less than 120 MGD"
+				},
+				"zones": {
+					"page": 72,
+					"text": "AW divides its service area into nine major pressure zones that operate to serve customers at varying ground elevations. ... Ullrich WTP serves as the main water supply to customers generally south of the Lower Colorado River, and primarily those within the Central, South, and Southwest A/B/C pressure zones."
+				},
+				"topology": {
+					"page": 75,
+					"text": "The City is served by nine different pressure zones. Both Ullrich WTP and the Davis WTP pump into the Central zone, but each can also pump into the next highest pressure zone, with Ullrich WTP pumping to the south zones and Davis pumping to the north zones. The Handcox WTP is located at an elevation on the north side of the city such that their water is pumped into the NWA (Northwest A) Zone. Each of the nine zones has at least one elevated storage tank and one pump station, but most have more than one of each. There is no pathway for large volumes of water to reach the south zones other than from the Ullrich High Service Pump Station"
+				}
+			}
+		},
+		"lrp1994": {
+			"url": "https://www.twdb.texas.gov/publications/reports/contracted_reports/doc/91483589a.pdf",
+			"title": "City of Austin Water and Wastewater Utility, Water Distribution System Long-Range Planning Guide",
+			"publisher": "City of Austin Water and Wastewater Utility (TWDB contracted reports)",
+			"date": "February 1994",
+			"fetched": "2026-12-02",
+			"sha256": "45ac2ef323a8729ab2376518d48d3cdcacf84ee5e3d854c2753c7c0335f9c95f",
+			"quotes": {
+				"toc_zones": {
+					"page": 3,
+					"text": "5.4 CENTRAL PRESSURE ZONE ... 5.5 NORTH PRESSURE ZONE ... 5.6 SOUTH, SOUTH LOOP 360 AND FAR SOUTH PRESSURE ZONES ... 5.7 NORTHWEST A PRESSURE ZONE ... 5.8 SOUTHWEST A PRESSURE ZONE ... 5.9 NORTHWEST B AND NORTHWEST C PRESSURE ZONES ... 5.10 SOUTHWEST B PRESSURE ZONE"
+				},
+				"table2_7": {
+					"page": 68,
+					"text": "RESERVOIR CAPACITIES AND NORMAL OPERATION LIMITS\n...\nNORTH AUSTIN Central 10 8 708 8 716 12 720\nEAST AUSTIN Central 12 7 663 40 703 57 720\nCENTER STREET Central 8 6 665 35 700 5S 720\nPILOT KNOB Central 10 9 680 28 708 40 720\nHOWARD LANE (I and 2) North 20 20 829 15 844 31 860\nSPICEWOOD SPRINGS North 10 8 847 6 853 13 860\nDAVIS LANE I South 10 5 810 30 840 50 860\nDAVIS LANE 2 South 10 5 805 35 840 55 860\nFOREST RJDGE NWA 3 935 50 985 80 1015\nJOUYVILLE NWA II 6 949 40 989 66 1015\nMARTIN HILL NWA 34 14 931 50 981 84 1015\nLEuiHAN LANE SWA 3 3 980 20 1000 35 1015\nSLA.UGHTER LANE SWA 6 6 980 25 1005 3S 1015\nFOUR POiNTS GROUND NWB 7 7 1087 25 II 12 43 1I30\nPOND SPRiNGS NWB 3 3 1090 25 IlI5 40 1I30\nANDERSON MILL NWB 3 3 1091 24 II 15 39 1130\nLACROSSE SWB 2 2 1105 15 Il20 35 1I40\nFOUR POfNTS ELEVATED NWC II 95 20 1215 35 1230\n...\nTOTAL 202 114 (columns: zone, storage total/effective MG, bottom elev ft, min depth/HGL ft, max depth/HGL ft)"
+				},
+				"table2_9": {
+					"page": 70,
+					"text": "PUMP STATION CAPACITIES AND DISCHARGE PRESSURE LIMITS\nDAVISWTPMED. SERVo Central 121 101 555 90 763 100 786\nGREEN WTP MED. SERVo Central 73 56 446 142 774 142 774\nULLRlCHWTP MED. SERVo Central 95 63 623 75 796 85 819\nDAVIS WTP HIGH SERVo Nonh 90 73 539 162 913 188 973\nEAST AUSTIN Nonh 70 54 661 103 899 120 938\nNORTH AUSTIN Nonh 115 95 711 90 919 105 954\nCENTER STREET South 60 45 672 110 926 115 938\nULLRlCH WTP HIGH SERV. South 85 56 649 115 915 119 925\nSPICEWOOD SPRlNGS NWA 99 85 847 90 1055 100 1078\nDAVIS LANE SWA 106 77 815 100 1046 100 1046\nFOREST RlDGE NWB 13 7 940 95 1159 105 1183\nJOLLYVlLLE NV/B 87 72 944 110 1198 120 1221\nLEUTIiA\" L \"-<\"lE SWB 3 I 984 84 1178 84 1178\nSLAUGHTER LANE SWB 32 22 969 90 1177 90 1177\nFOUR POINTS NWC II 5 1098 57 1230 57 1230\nTOTAL 1060 812 (columns: discharge zone, capacity total/firm MGD, gage elev ft, normal max psi/HGL ft, emergency max psi/HGL ft)"
+				},
+				"criteria": {
+					"page": 71,
+					"text": "Facilities are recommended and sized to assist in satisfying the 35 psi State minimum pressure standard for nonnal operations and 20 psi minimum pressure for maximum day plus fire flow and emergency conditions at all points of connection (meters). The LRP team used 50 psi minimum pressure for areas targeted for creation of new pressure zones. A maximum pressure limit of 115 psi is used to target areas that may be suitable for a pressure-reduced sub-zone. The City Plumbing Code requires customers to use pressure-reducing valves on their side of the meter to reduce system pressure down to 80 psi where necessary."
+				},
+				"wtp4_facilities": {
+					"page": null,
+					"text": "We recommend supplying WTP 4 water to the North Pressure Zone initially through a Pressure Control Station (PCS) at the Howard Lane Reservoirs. ... The following is a list of facilities associated with WTP 4: ... Martin Hill TM ... Howard Lane NWA TM ..."
+				},
+				"south_zone": {
+					"page": null,
+					"text": "the South Pressure Zone is served by two pump stations. The Ullrich WTP High Service Pump Station pumps water from the treatment plant clearwells. The Center Street Pump Station transfers water into the South Zone from the Central Pressure Zone. Water from these two pump stations is consumed or stored in the two 10 million ga[llon Davis Lane Reservoirs]"
+				},
+				"fcs_jollyville": {
+					"page": null,
+					"text": "Flow Control StationNalve (FCS) at Jollyville Reservoir"
+				},
+				"fill_lines": {
+					"page": null,
+					"text": "The Center Street Reservoir fill lines will be throttled and the East Austin Reservoir inlet/outlet will also be throttled. The East Austin and Pilot Knob Reservoirs will fluctuate at least 7 feet during maximum-day operation. The East Austin fluctuation will be achieved with a constant valve setting of a 14-inch equivalent pipe (simulating a throttling valve)"
+				}
+			}
+		},
+		"ucm292": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=360069",
+			"title": "Austin Water Notice of Rule Adoption, Utility Criteria Manual 2.9.2 Water Systems",
+			"publisher": "City of Austin, Austin Water",
+			"date": "not legible (scanned first page); PDF created 2021-05-13",
+			"fetched": "2026-12-02",
+			"sha256": "84780e859af4027ea120592994ef68c41c93fe072059649956f87416ab0ff5f3",
+			"quotes": {
+				"demand_pressure": {
+					"page": 13,
+					"text": "2.9.2 - Water Systems\nA. Size/Capacity Determination\n1. General\na. Hazen Williams Friction Coefficient C = 80, ...\nb. Average day demand = 200 gal/person/day.\nc. Peak day demand = 530 gal/person/day.\nd. Peak hour demand = 900 gal/person/day.\n...\nf. Minimum operating pressure is 50 psi at the highest elevation meter location using average day demand.\n2. Peak Hour Demand Requirements\na. The maximum allowable velocity shall not exceed 5 feet per second (fps).\nb. The minimum pressure at any point in the affected pressure zone must not be less than 35 psi.\n...\nd. The minimum residual pressure at any point in the affected pressure zone at peak day plus fire flow must not be less than 20 psi."
+				},
+				"storage": {
+					"page": 14,
+					"text": "Effective Storage = 100 gal/connection\nEmergency Storage = 100 gal/connection\nTOTAL STORAGE = 200 gal/ connection\nEffective Storage is defined as storage, which will provide a minimum of 35 psi of pressure at the highest service elevation in pressure zone."
+				}
+			}
+		},
+		"jtm2016": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=335194",
+			"title": "WTP 4 Environmental Commissioning: Summary of Environmental Monitoring Associated with Jollyville Transmission Main and Shaft Construction (INTERA)",
+			"publisher": "City of Austin",
+			"date": "August 2016",
+			"fetched": "2026-12-02",
+			"sha256": "5aadf850d857e067be4b8ec2a4530af2a0d561fc944665daa743ffeb0a6e2b40",
+			"quotes": {
+				"tunnel": {
+					"page": 5,
+					"text": "The JTM portion of the WTP4 project includes the 6.6-mile subsurface tunnel for the 84-inch diameter potable water pipeline and the four access shafts to the tunnel, including the WTP4 Plant Shaft, Four Points Shaft, Spicewood Shaft, and Jollyville Reservoir Shaft."
+				},
+				"route": {
+					"page": 7,
+					"text": "The JTM route is approximately 6.6 miles from the WPT4 site, near the intersection of Highways 2222 and 620 to the Jollyville Reservoir located at Highway 183 and McNeil Road in Austin (Figure 1)."
+				}
+			}
+		},
+		"rca_nar2016": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=255268",
+			"title": "Recommendation for Water & Wastewater Commission (North Austin Reservoir)",
+			"publisher": "City of Austin",
+			"date": "June 8, 2016",
+			"fetched": "2026-12-02",
+			"sha256": "18d10e648cd39347d102a14ba09e2da7ed96cbd582b72eebc7e2bd24930ac32d",
+			"quotes": {
+				"nar": {
+					"page": 2,
+					"text": "Originally constructed in 1913, the North Austin Reservoir at 5802 North Lamar Blvd, is one of the oldest water facilities in Austin’s water distribution system."
+				}
+			}
+		},
+		"rca_nar2019": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=314628",
+			"title": "Water & Wastewater Commission Review and Recommendation (TWDB SRF projects)",
+			"publisher": "City of Austin",
+			"date": "February 13, 2019",
+			"fetched": "2026-12-02",
+			"sha256": "382e0e36e694358983f0479e19fdc580cbaf9ddee4cc3daad3e9e74235634ebd",
+			"quotes": {
+				"nar": {
+					"page": 2,
+					"text": "North Austin Reservoir and Pump Station Replacement: This is a 10-million gallon concrete reservoir and pump station for potable water, constructed in 1912 and renovated in 1978. Austin Water will decommission existing infrastructure and construct and startup a new facility complex that will include an 8-million gallon ground storage tank and a Central Zone to North Zone pump station designed to current industry and Austin Water standards. (District 7)"
+				}
+			}
+		},
+		"rca_spicewood": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=255269",
+			"title": "Recommendation for Water & Wastewater Commission (Spicewood Springs Pump Station)",
+			"publisher": "City of Austin",
+			"date": "June 8, 2016",
+			"fetched": "2026-12-02",
+			"sha256": "e00ca7393c231954219f8dacfcac24cd6e72772dcf0f40c538c79b76a24b9c55",
+			"quotes": {
+				"loc": {
+					"page": 2,
+					"text": "The Spicewood Springs Pump Station, located at 8100 Spicewood Lane, Austin, TX 78759 was originally built in 1969 with improvements made in 1982 and a second building added in 1986."
+				}
+			}
+		},
+		"rca_center": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=462230",
+			"title": "Item 4: Center Street Pump Station Replacement and Electrical Improvements (CIP ID 2006.059)",
+			"publisher": "City of Austin",
+			"date": "WWWC Nov 12, 2025; Council Nov 20, 2025",
+			"fetched": "2026-12-02",
+			"sha256": "7b3b2ef5ee65d642e4ec685f90abe84083681137dc587f6ca9e9f306818b3f2c",
+			"quotes": {
+				"role": {
+					"page": 1,
+					"text": "The Center Street Pump Station moves water from the Central Zone of the distribution system to the south portion of the Central Zone."
+				}
+			}
+		},
+		"rca_swb": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=408220",
+			"title": "Item 5 # 23-1771 Southwest Parkway Transmission Main and Elevated Reservoir / South I-35 Elevated Reservoir",
+			"publisher": "City of Austin",
+			"date": "WWWC May 10, 2023; Council May 18, 2023",
+			"fetched": "2026-12-02",
+			"sha256": "bed1168874d989aa46fcdc46d295e8743b33a332b17d0f50ec1c1128b87ad6d5",
+			"quotes": {
+				"swb": {
+					"page": 1,
+					"text": "The Southwest B Pressure Zone has one reservoir serving approximately 7,000 customers."
+				}
+			}
+		},
+		"tamu_7k": {
+			"url": "https://electricgrids.engr.tamu.edu/texas7k/",
+			"title": "Texas Synthetic Grid – 6716 Buses",
+			"publisher": "Texas A&M University Electric Grid Test Case Repository",
+			"fetched": "2026-12-02",
+			"sha256": "3cbf43042777fdf3ff024316460bb131b442ce5181822cd96906817812cb2bf0",
+			"quotes": {
+				"desc": {
+					"page": null,
+					"text": "This 6716-bus synthetic network covers the geographic footprint of the Electric Reliability Council of Texas (ERCOT) and serves 74 GW of peak load across the majority of the U.S. state of Texas. This case is synthetic and does not model the actual grid."
+				},
+				"use": {
+					"page": null,
+					"text": "This power system dataset is synthetic and does not represent any actual grid. It is provided by Texas A&M University researchers free for commercial or non-commercial use. We do encourage those who use these datasets to: (1) Fill out the information in the form below, and (2) Cite the appropriate papers when using the datasets. https://electricgrids.engr.tamu.edu/references/"
+				}
+			}
+		},
+		"tamu_refs": {
+			"url": "https://electricgrids.engr.tamu.edu/references/",
+			"title": "References",
+			"publisher": "Texas A&M University",
+			"fetched": "2026-12-02",
+			"sha256": "28466adf5649c54a2f2f90bc3bd05176f71d68c3a8a6d771ee15d34c9ee75a8a",
+			"quotes": {
+				"use": {
+					"page": null,
+					"text": "Synthetic networks have no relation to the actual electric grid in their geographic location, thus they do not contain Critical Energy Infrastructure Information (CEII). Researchers can freely use synthetic power grids to test and validate new tools and techniques as on an actual power grid."
+				},
+				"cite": {
+					"page": null,
+					"text": "To cite the algorithms used to create these synthetic cases, please use [1]. If you are using synthetic generator cost models, please also cite [4]. If you are using synthetic generator dynamic models, please also cite [5] and [10]. Reference [8] and [11] cover the time series data."
+				},
+				"ref1": {
+					"page": null,
+					"text": "[1] A. B. Birchfield; T. Xu; K. M. Gegner; K. S. Shetye; T. J. Overbye, “Grid Structural Characteristics as Validation Criteria for Synthetic Networks,” in IEEE Transactions on Power Systems, vol. 32, no. 4, pp. 3258-3265, July 2017."
+				}
+			}
+		},
+		"rca_swb_pilot": {
+			"url": "https://services.austintexas.gov/edims/document.cfm?id=408220",
+			"title": "Item 5 # 23-1771 Southwest Parkway Transmission Main and Elevated Reservoir / South I-35 Elevated Reservoir",
+			"date": "WWWC May 10, 2023; Council May 18, 2023",
+			"fetched": "2026-12-02",
+			"sha256": "bed1168874d989aa46fcdc46d295e8743b33a332b17d0f50ec1c1128b87ad6d5",
+			"quotes": {
+				"pilot_knob": {
+					"page": 1,
+					"text": "The South Pressure Zone currently has limited storage to serve increased growth in south and southeast Austin. An elevated storage tank is needed to improve levels of service and reliability for existing and future customers. The additional storage capacity will improve pumping efficiency and surge protection for the Pilot Knob Pump Station, maintain the typical South Pressure Zone pressure plane"
+				}
+			}
+		}
+	},
+	"dated": "Grade lines are the reservoirs' maximum operating levels in the 1994 Long-Range Planning Guide (Table 2-7). They are dated: the system has changed since (Green WTP retired, Handcox added, Southwest C created), and no current figures are public.",
+	"assumptions": {
+		"demand_split": "Assumption: the day's demand divides between zones in proportion to each zone's storage in the 2026 table (Pond Springs included), since Austin Water sizes storage per connection (ucm292: 200 gal per connection); within a zone, in proportion to its modelled tanks' storage. Each tank has one delivery point beside it. Wholesale customers are inside the total and not shown apart.",
+		"demand_pattern": "Assumption: one hourly pattern for every delivery point, low at night with morning and evening peaks, normalised to a mean of 1 so that the day's volume equals the published maximum day (the UAE network's pattern). No public hourly profile of Austin's demand was found. The tanks absorb the swing.",
+		"dispatch": "Assumption: each plant runs at the same share of its rated capacity (the day's demand over the 335 MGD total, 69 %). Ullrich then treats 116 MGD, under the 120 MGD it has historically been held to (extrev2023). Each zone's inflow divides between the stations that feed it in proportion to their firm pumping capacity (the 2026 table; the 1994 table for the plants' own pumps, as no current figure is public). Handcox feeds Northwest A only.",
+		"velocity": "A main whose diameter is not published is sized so that its design flow (the peak day's mean) runs at no more than 5 ft/s, the Utility Criteria Manual's limit, in standard sizes from 16 to 96 inches, laid in parallel when one pipe is not enough. A main between two tanks of one zone carries the transfer the flow plan gives it along a spanning tree of the zone's mains, sized so that the transfer loses at most 0.5 m of head between the tanks (an assumption, so that tank levels need not part far to move it); a main that closes a loop is 36 inches (an assumption).",
+		"roughness": "Hazen-Williams C = max(floor, C_new - loss per year x age), the rule of wntrace's roughness.py with its cement-lined ductile iron entry [130, 0.2, 110]. Austin's design criterion is C = 80 (ucm292), a conservative value for sizing new mains, not an estimate of trunk mains in service. Assumption: a main whose year is not published was laid in 1990. The Jollyville Transmission Main entered service with Handcox in 2014.",
+		"routes": "Assumption: a main whose route is not public is drawn straight between its ends, and its length is the drawn length times 1.15 for the bends of a real route. Mains between tanks at one site are 100 m.",
+		"sources": "Assumption: each plant is a fixed-head source at its clearwell water level, taken as the ground at the plant (USGS 3DEP).",
+		"tanks": "Each tank's bottom and normal minimum depth are the 1994 table's; its maximum depth is its zone's grade line less its bottom; its volume is the 2026 table's storage, as a cylinder of that depth. A zone's only tank starts midway between its normal minimum and its maximum. In a zone with several tanks the starting levels differ by the design losses of the transfers between them, placed to leave every tank the most room to 5 % and 95 % of its depth, so that the day starts with the planned flows. Tanks without 1994 figures are assumptions noted on each.",
+		"fill_lines": "Each tank floats on the junction at its site (its delivery point, where pumps and mains meet) through a fill line about 300 m long, sized to lose 1 m at the tank's peak-hour swing (its delivery point's demand times the pattern's peak less one, at least 5 L/s). Austin throttles reservoir fill lines and inlets (lrp1994, fill_lines); in the model the resistance also keeps tanks joined by large mains from trading water faster than an hourly step resolves. An assumption in its size.",
+		"pumps": "Each pump has a single-point curve (EPANET's one-point curve, as wntrace uses) at its design flow and the head that carries that flow along its discharge main to the receiving tank at the starting levels: the receiving head plus Hazen-Williams friction less the suction head. A pump needs at least 15 m of head so that its flow does not swing with the tank levels; where less would do, a 100 m throttle pipe at the receiving tank, sized to lose the excess at the design flow, stands for a flow control valve there, as the 1994 plan names one at Jollyville Reservoir. It is a pipe, not a minor loss, so that every solver models it.",
+		"efficiency": "Assumption: EPANET's default 75 % wire-to-water pump efficiency.",
+		"pressure": "Delivery points stand beside tanks, so their pressure is about the tank level, not the pressure customers see; the 35 psi peak hour minimum (ucm292) applies at customer meters, which the model does not hold. The check is that no node is below 0 psi and no delivery point above the 115 psi limit of the 1994 plan.",
+		"places": {
+			"handcox-wtp": "Placed at an unnamed water works mapped in OpenStreetMap 0.5 km from the Four Points locality, the intersection of Highways 2222 and 620 that jtm2016 names as the plant's site; the published address (6800 North FM 620) did not geocode.",
+			"east-austin": "No public position. Placed at an unnamed storage tank mapped in OpenStreetMap whose ground (680 ft, USGS 3DEP) is 17 ft above the 1994 bottom elevation of 663 ft, the closest such tank to east Austin.",
+			"center-street": "No public position. Placed at an unnamed water tank mapped in OpenStreetMap in south central Austin whose ground (676 ft) is 11 ft above the 1994 bottom elevation of 665 ft.",
+			"pilot-knob": "No public position. Placed at an unnamed storage tank beside an unnamed pumping station (way/1162038431) mapped 0.7 km from the Pilot Knob peak; its ground (680 ft) equals the 1994 bottom elevation.",
+			"howard-lane": "No public position. Placed at one of two unnamed storage tanks mapped 0.2 km from Howard Lane; their ground (830 ft) matches the 1994 bottom elevation of 829 ft.",
+			"davis-lane": "No public position. Placed at one of two unnamed storage tanks mapped 0.2 km from Davis Lane; their ground (809 ft) matches the 1994 bottom elevations of 810 and 805 ft.",
+			"forest-ridge": "No public position. Placed at an unnamed storage tank mapped in northwest Austin whose ground (934 ft) matches the 1994 bottom elevation of 935 ft.",
+			"jollyville": "jtm2016 places the reservoir at Highway 183 and McNeil Road; placed at the unnamed water tank mapped there, whose ground (949 ft) equals the 1994 bottom elevation.",
+			"leuthan-lane": "No public position. Placed at an unnamed water tank mapped in southwest Austin whose ground (977 ft) is within 3 ft of the 1994 bottom elevation of 980 ft.",
+			"slaughter-lane": "No public position. Placed at the storage tank mapped beside West Slaughter Lane with operator Austin Water; its ground (980 ft) equals the 1994 bottom elevation.",
+			"four-points": "No public position. Placed at an unnamed storage tank mapped 1.7 km from the Four Points locality; its ground (1,086 ft) matches the 1994 bottom elevation of 1,087 ft. The elevated tank is the water tower beside it (way/1164435762).",
+			"anderson-mill": "The pump station is mapped by name; its 3 MG reservoir is taken to stand at the same site. The 1994 bottom elevation (1,091 ft) is 71 ft above the ground there, so the reservoir is treated as elevated. The NWC tank is the Austin Water water tower beside it (way/584767094).",
+			"lacrosse": "No public position, and no point near La Crosse Avenue has ground at the 1994 bottom elevation (1,105 ft). Placed at the highest ground found in a 300 m sampling of USGS 3DEP within 4 km of La Crosse Avenue (1,034 ft); the reservoir is treated as elevated.",
+			"thomas-springs": "Placed at the unnamed water tower mapped on Thomas Springs Road. The 2026 table gives no zone; its ground (1,095 ft) is too high for the Southwest B grade line (1,140 ft), so it is taken to serve Southwest C."
+		},
+		"zones": {
+			"swc": "Southwest C is newer than the 1994 plan and no grade line for it is public. Assumed 1,240 ft: Southwest B's 1,140 ft plus the 100 ft step between Northwest B and Northwest C in 1994."
+		},
+		"tanks_individual": {
+			"T-ANDERSON-MILL-NWC": "Anderson Mill NWC is not in the 1994 tables; taken as elevated with the Four Points elevated tank's depths (bottom 35 ft below the Northwest C grade line, normal minimum 20 ft).",
+			"T-THOMAS-SPRINGS": "Not in the 1994 tables and its zone is assumed (see the place); taken as elevated with the Four Points elevated tank's depths."
+		},
+		"stations": {
+			"P-PILOT-KNOB": "Not in the 1994 pump table. Taken to lift from Central (its reservoir's zone in 1994) to South, which rca_swb_pilot ties it to; the discharge main to Davis Lane is assumed.",
+			"P-HOWARD-LANE": "Not in the 1994 pump table. Taken to lift from North (its reservoirs' zone) to Northwest A at Martin Hill, after the Howard Lane NWA and Martin Hill transmission mains the 1994 plan lists.",
+			"P-ANDERSON-MILL": "The 2026 table gives Anderson Mill 7,600 gpm of firm pumping (while marking it storage only); taken to lift Northwest B to Northwest C, the zone of the Anderson Mill NWC tank."
+		},
+		"loops": "Mains between tanks of one zone are assumed: their existence follows from the zones being interconnected (extrev2023), their routes and sizes do not."
+	},
+	"left_out": [
+		{
+			"item": "Distribution mains and customer meters",
+			"reason": "The model stops at the trunk: about 4,300 miles of mains (pos2026) reduce to a few dozen trunk mains, and demand is placed beside the tanks."
+		},
+		{
+			"item": "Storage the 2026 table lists without a zone or a position (Avery Ranch, Capital of Texas, Suntree, Pond Springs) and small stations (Guildford Cove, Lookout Lane, Lost Creek, Barclay, Barclay Road, Allen Road, Mt. Larson, Never Bend Cove, Westlake Drive)",
+			"reason": "Their zones or positions are not public; each holds under 3 MG or pumps under 3,000 gpm. Pond Springs' 3 MG still counts in Northwest B's demand share."
+		},
+		{
+			"item": "Reduced and boosted sub-zones (South Loop 360, Far South, South Lost Creek, the new South Reduced zone)",
+			"reason": "The model keeps the nine major zones."
+		},
+		{
+			"item": "Raw water intakes and treatment",
+			"reason": "Each plant is a fixed head at its clearwell; raw water pumping and treatment electricity are not modelled, as no public per-plant figure was found."
+		},
+		{
+			"item": "Reclaimed water system",
+			"reason": "A separate network."
+		}
+	],
+	"outputs": {
+		"texas-water.inp": "0cfbbbf5508003f303c8f7775814659c871efb792b87724e4fae0d03a68f565b",
+		"texas-water.geo.json": "155d7ffd124aa8e64b49ad724bbcf53a69df4fe24c1891c9c555695dec650a30",
+		"texas-water-power.json": "4540d2d33bbfb294cebe4638bf956e778c43b6170548dbb710bc7ef1a8a9174a"
+	}
+}
