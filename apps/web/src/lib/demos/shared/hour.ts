@@ -1,5 +1,4 @@
-/** A representative day for the UAE case, read from `examples/uae/day.json`. Hour `h`
- * covers local time h:00 to h+1:00 (Gulf Standard Time). */
+/** A representative day: hour `h` covers local time h:00 to h+1:00. */
 export interface Day {
 	/** Demand each hour as a share of the case's demand; the case holds the day's peak hour. */
 	demand: number[];
@@ -26,13 +25,6 @@ interface Load {
 }
 interface Module {
 	value: { data: { loads: Load[]; generators: Generator[] } };
-}
-
-export async function loadDay(root = '/examples/uae/'): Promise<Day> {
-	const response = await fetch(root + 'day.json');
-	if (!response.ok) throw new Error(`Could not load day.json (HTTP ${response.status}).`);
-	const { demand, solar } = await response.json();
-	return { demand, solar };
 }
 
 /** The installed capacity of a solar generator, MW: recorded by the UAE build script, or its

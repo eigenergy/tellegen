@@ -1,7 +1,7 @@
 <script lang="ts">
 	import UsageObserver from '#lib/analytics/UsageObserver.svelte';
 	import SeoHead from '#lib/components/SeoHead.svelte';
-	import WaterDemo from '#lib/water/WaterDemo.svelte';
+	import WaterDemo from '#lib/demos/shared/WaterDemo.svelte';
 </script>
 
 <SeoHead

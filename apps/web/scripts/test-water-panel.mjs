@@ -19,13 +19,13 @@ registerHooks({
 			context
 		)
 });
-const water = new URL('../src/lib/water/', import.meta.url);
+const water = new URL('../src/lib/demos/shared/', import.meta.url);
 const { DEFAULT_ASSUMPTIONS, DEFAULT_CENTER, costPerMw, dayPrices, footprint } = await import(
 	new URL('datacenter.ts', water).href
 );
-const { hourModule } = await import(new URL('day.ts', water).href);
+const { hourModule } = await import(new URL('hour.ts', water).href);
 const { sitePlants } = await import(new URL('plants.ts', water).href);
-const { placeName } = await import(new URL('places.ts', water).href);
+const { placeName } = await import(new URL('../uae/places.ts', water).href);
 const { ASSUMPTIONS } = await import(new URL('assumptions.ts', water).href);
 
 /** The scenario module with its runes compiled, beside its siblings so its imports resolve. */

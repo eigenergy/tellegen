@@ -12,7 +12,7 @@ import {
 	type DataCenter,
 	type Footprint
 } from './datacenter.js';
-import { hourModule, type Day } from './day.js';
+import { hourModule, type Day } from './hour.js';
 import { HourCache, deltasKey, type HourSolution } from './hours.js';
 import type { SitedPlant } from './plants.js';
 

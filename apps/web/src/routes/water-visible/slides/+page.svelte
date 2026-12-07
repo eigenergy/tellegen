@@ -1,6 +1,6 @@
 <script lang="ts">
 	import SeoHead from '#lib/components/SeoHead.svelte';
-	import WaterDemo from '#lib/water/WaterDemo.svelte';
+	import WaterDemo from '#lib/demos/shared/WaterDemo.svelte';
 </script>
 
 <SeoHead

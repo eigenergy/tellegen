@@ -15,9 +15,9 @@
 		type DataCenter,
 		type Footprint
 	} from './datacenter.js';
-	import type { HourTotals } from './day.js';
+	import type { HourTotals } from './hour.js';
 	import { decimals, money, mw, whole } from './numbers.js';
-	import { placeName } from './places.js';
+	import { placeName } from '../uae/places.js';
 	import type { SitedPlant } from './plants.js';
 	import type { Scenario } from './scenario.svelte.js';
 

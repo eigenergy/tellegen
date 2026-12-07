@@ -21,14 +21,15 @@
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
 	import WaterPanel from './WaterPanel.svelte';
-	import { dayTotals, loadDay, type HourTotals } from './day.js';
-	import { loadModule, loadPlants, sitePlants, type SitedPlant } from './plants.js';
+	import { dayTotals, type HourTotals } from './hour.js';
+	import { loadDay, loadModule, loadPlants } from '../uae/data.js';
+	import { sitePlants, type SitedPlant } from './plants.js';
 	import { Scenario } from './scenario.svelte.js';
 	import { fitCamera, type Bounds } from './camera.js';
 	import type { DataCenter } from './datacenter.js';
 	import { markerAtlas, type MarkerName } from './markers.js';
-	import { UAE_TOUR } from '../tours.js';
-	import { UAE_NOTE } from './learn/index.js';
+	import { UAE_TOUR } from '../../tours.js';
+	import { UAE_NOTE } from '../uae/learn/index.js';
 
 	/** `story` presents the model as slides over the live map. */
 	let { story = false }: { story?: boolean } = $props();

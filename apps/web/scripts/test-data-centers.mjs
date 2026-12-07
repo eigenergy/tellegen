@@ -12,8 +12,9 @@ registerHooks({
 			context
 		)
 });
-const { centersDeltas, footprint, sumDeltas } = await import('../src/lib/water/datacenter.ts');
-const { sitePlants } = await import('../src/lib/water/plants.ts');
+const { centersDeltas, footprint, sumDeltas } =
+	await import('../src/lib/demos/shared/datacenter.ts');
+const { sitePlants } = await import('../src/lib/demos/shared/plants.ts');
 
 const a = { pueEvaporative: 1.25, pueDry: 1.4, litresPerKwh: 1.8, kwhPerM3: 3.5 };
 const plant = (id, lon, capacity) => ({
