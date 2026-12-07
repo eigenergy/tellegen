@@ -708,14 +708,14 @@
     {
       "name": "Al Zawra water plant (Ajman)",
       "osm": "way/167823078",
-      "reason": "Decommissioned in 2023 (see the Etihad Water and Electricity entry), and 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
-      "source": "https://guest.meed.com/?p=16807"
+      "reason": "Retired: Etihad Water and Electricity is auctioning the facility's gas turbines and generators (see the Etihad Water and Electricity entry). It is also 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
+      "source": "https://www.zawya.com/en/press-release/companies-news/etihadwe-to-auction-power-generation-assets-from-al-zawra-facility-in-ajman-fvgpw386"
     },
     {
       "name": "Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel)",
-      "reason": "Out of service since 2021; the Ajman plant was decommissioned in 2023. The northern emirates are supplied over the national grid.",
-      "source": "https://guest.meed.com/?p=16807",
-      "quote": "the utility's two power plants in Ajman and Ras Al-Khaimah have been out of service since 2021, and the Ajman plant was decommissioned in 2023"
+      "reason": "Ajman: retired, its generation equipment for sale (Etihad Water and Electricity press release). Ras Al Khaimah: assumed out of service; no primary public source was found. The northern emirates are supplied over the national grid.",
+      "source": "https://www.zawya.com/en/press-release/companies-news/etihadwe-to-auction-power-generation-assets-from-al-zawra-facility-in-ajman-fvgpw386",
+      "quote": "Etihad Water and Electricity (EtihadWE) has announced plans to auction used power generation assets from its Al-Zawra facility in Ajman, UAE. The sale includes gas turbines, generators and associated balance-of-plant equipment from the existing generation facility."
     }
   ],
   "demand": {
