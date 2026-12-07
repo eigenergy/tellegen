@@ -1,0 +1,438 @@
+[TITLE]
+Synthetic trunk network, not the operators' model
+UAE trunk water transmission, built by scripts/datasets/uae-water.mjs from public descriptions.
+Positions (C) OpenStreetMap contributors, ODbL. Elevations: SRTM 90 m via OpenTopoData.
+
+[JUNCTIONS]
+;ID                           Elev      Demand    Pattern
+J-SHUWEIHAT-DHANNAH           1.00      0.000     	;pump outlet
+J-SHUWEIHAT-SILA-1            1.00      0.000     	;pump outlet
+J-SHUWEIHAT-SILA-2-IN         0.00      0.000     	;station inlet
+J-SHUWEIHAT-SILA-2            0.00      0.000     	;pump outlet
+J-SHUWEIHAT-SILA-3-IN         0.00      0.000     	;station inlet
+J-SHUWEIHAT-SILA-3            0.00      0.000     	;pump outlet
+J-SHUWEIHAT-MIRFA             1.00      0.000     	;pump outlet
+J-MIRFA-1                     6.00      0.000     	;pump outlet
+J-MIRFA-2                     6.00      0.000     	;pump outlet
+J-MIRFA-MADINAT-ZAYED-1       5.00      0.000     	;pump outlet
+J-MIRFA-MADINAT-ZAYED-2-IN    56.00     0.000     	;station inlet
+J-MIRFA-MADINAT-ZAYED-2       56.00     0.000     	;pump outlet
+J-MIRFA-MUSSAFAH              5.00      0.000     	;pump outlet
+J-UMM-AL-NAR-MUSSAFAH         3.00      0.000     	;pump outlet
+J-MUSSAFAH-WATHBA             2.00      0.000     	;pump outlet
+J-MUSSAFAH-AL-AIN-SW-1        2.00      0.000     	;pump outlet
+J-MUSSAFAH-AL-AIN-SW-2-IN     42.00     0.000     	;station inlet
+J-MUSSAFAH-AL-AIN-SW-2        42.00     0.000     	;pump outlet
+J-MUSSAFAH-AL-AIN-SW-3-IN     99.00     0.000     	;station inlet
+J-MUSSAFAH-AL-AIN-SW-3        99.00     0.000     	;pump outlet
+J-MUSSAFAH-AL-AIN-SW-4-IN     177.00    0.000     	;station inlet
+J-MUSSAFAH-AL-AIN-SW-4        177.00    0.000     	;pump outlet
+J-AL-AIN-SW-UM-GHAFA-1        231.00    0.000     	;pump outlet
+J-AL-AIN-SW-UM-GHAFA-2-IN     320.00    0.000     	;station inlet
+J-AL-AIN-SW-UM-GHAFA-2        320.00    0.000     	;pump outlet
+J-TAWEELAH-A1                 -3.00     0.000     	;pump outlet
+J-TAWEELAH-B                  15.00     0.000     	;pump outlet
+J-TAWEELAH-RO                 1.00      0.000     	;pump outlet
+J-TAWEELAH-RAHBA              0.00      0.000     	;pump outlet
+J-RAHBA-ABU-DHABI-ISLAND      8.00      0.000     	;pump outlet
+J-RAHBA-WATHBA                8.00      0.000     	;pump outlet
+J-FUJAIRAH-F1                 0.00      0.000     	;pump outlet
+J-FUJAIRAH-F2                 3.00      0.000     	;pump outlet
+J-QIDFA-FUJAIRAH              10.00     0.000     	;pump outlet
+J-QIDFA-MASAFI-1              10.00     0.000     	;pump outlet
+J-QIDFA-MASAFI-2-IN           119.75    0.000     	;station inlet
+J-QIDFA-MASAFI-2              119.75    0.000     	;pump outlet
+J-QIDFA-MASAFI-3-IN           229.50    0.000     	;station inlet
+J-QIDFA-MASAFI-3              229.50    0.000     	;pump outlet
+J-QIDFA-MASAFI-4-IN           339.25    0.000     	;station inlet
+J-QIDFA-MASAFI-4              339.25    0.000     	;pump outlet
+J-DHAID-AL-AIN-1              140.00    0.000     	;pump outlet
+J-DHAID-AL-AIN-2-IN           188.00    0.000     	;station inlet
+J-DHAID-AL-AIN-2              188.00    0.000     	;pump outlet
+J-DHAID-AL-AIN-3-IN           264.00    0.000     	;station inlet
+J-DHAID-AL-AIN-3              264.00    0.000     	;pump outlet
+J-DHAID-AL-AIN-4-IN           312.00    0.000     	;station inlet
+J-DHAID-AL-AIN-4              312.00    0.000     	;pump outlet
+J-MASAFI-AL-HAYER             449.00    0.000     	;pump outlet
+J-AL-HAYER-AL-AIN             323.00    0.000     	;pump outlet
+J-JEBEL-ALI                   7.00      0.000     	;pump outlet
+J-JEBEL-ALI-DUBAI-EAST        41.00     0.000     	;pump outlet
+D-DHANNAH                     20.00     150.000   DAY	;delivery: Al Dhannah and Ruwais
+D-SILA                        42.00     60.000    DAY	;delivery: Al Sila and the far west
+D-MADINAT-ZAYED               119.00    210.000   DAY	;delivery: Madinat Zayed, Liwa and Ghayathi
+D-MUSSAFAH                    2.00      450.000   DAY	;delivery: Mussafah and Mohamed Bin Zayed City
+D-WATHBA                      26.00     350.000   DAY	;delivery: Al Wathba, Al Shamkha and Khalifa City
+D-RAHBA                       8.00      350.000   DAY	;delivery: Al Rahba, Al Samha and Al Shahama
+D-ABU-DHABI-ISLAND            1.00      1000.000  DAY	;delivery: Abu Dhabi island
+D-UM-GHAFA                    344.00    300.000   DAY	;delivery: Al Ain south and Um Ghafa
+D-AL-HAYER                    323.00    100.000   DAY	;delivery: Al Hayer and Al Ain north
+D-AL-AIN                      278.00    480.000   DAY	;delivery: Al Ain city
+D-FUJAIRAH                    17.00     140.000   DAY	;delivery: Etihad WE offtake, Fujairah
+D-DHAID                       140.00    90.000    DAY	;delivery: SEWA offtake, Al Dhaid
+D-JEBEL-ALI                   41.00     330.000   DAY	;delivery: Jebel Ali and Dubai South
+D-NAJMA                       0.00      665.000   DAY	;delivery: Dubai Marina, Al Barsha and Al Quoz
+D-DOWNTOWN                    0.00      665.000   DAY	;delivery: Downtown, Bur Dubai and Deira
+D-DUBAI-EAST                  29.00     553.946   DAY	;delivery: Mirdif, Al Warqa and Al Qusais
+
+[RESERVOIRS]
+;ID                           Head
+R-SHUWEIHAT-S2                6.00	;Shuweihat S2
+R-MIRFA                       11.00	;Mirfa
+R-MIRFA-2                     11.00	;Mirfa 2
+R-LIWA-RESERVE                107.00	;Liwa strategic water reserve
+R-UMM-AL-NAR                  8.00	;Umm Al Nar
+R-TAWEELAH-A1                 2.00	;Taweelah A1
+R-TAWEELAH-B                  20.00	;Taweelah B
+R-TAWEELAH-RO                 6.00	;Taweelah RO
+R-FUJAIRAH-F1                 5.00	;Fujairah F1
+R-FUJAIRAH-F2                 8.00	;Fujairah F2
+R-JEBEL-ALI                   12.00	;Jebel Ali
+
+[TANKS]
+;ID                           Elev      InitLvl   MinLvl    MaxLvl    Diam      MinVol
+T-MIRFA                       5.00      3.00      0.30      6.00      362.9     0	;Mirfa pumping station, 589597 m3
+T-DHANNAH                     20.00     3.00      0.30      6.00      164.8     0	;Al Dhannah (Ruwais), 121650 m3
+T-SILA                        42.00     3.00      0.30      6.00      104.3     0	;Al Sila, 48660 m3
+T-MADINAT-ZAYED               119.00    3.00      0.30      6.00      195.0     0	;Madinat Zayed, 170310 m3
+T-MUSSAFAH                    2.00      3.00      0.30      6.00      389.9     0	;Mussafah, 680429 m3
+T-WATHBA                      26.00     3.00      0.30      6.00      251.8     0	;Al Wathba, 283850 m3
+T-AL-AIN-SW                   231.00    3.00      0.30      6.00      100.8     0	;Al Ain South West, 45461 m3
+T-UM-GHAFA                    344.00    3.00      0.30      6.00      225.3     0	;Um Ghafa, 227305 m3
+T-TAWEELAH                    0.00      3.00      0.30      6.00      525.3     0	;Taweelah pumping station, 1235153 m3
+T-RAHBA                       8.00      3.00      0.30      6.00      525.3     0	;Al Rahba, 1235153 m3
+T-ABU-DHABI-ISLAND            1.00      3.00      0.30      6.00      425.6     0	;Abu Dhabi island, 811000 m3
+T-QIDFA                       10.00     3.00      0.30      6.00      403.3     0	;Qidfa pumping station, 728278 m3
+T-FUJAIRAH                    17.00     3.00      0.30      6.00      159.3     0	;Fujairah city, 113540 m3
+T-MASAFI                      449.00    3.00      0.30      6.00      130.1     0	;Masafi, 75800 m3
+T-DHAID                       140.00    3.00      0.30      6.00      285.2     0	;Al Dhaid reservoir, 364139 m3
+T-AL-HAYER                    323.00    3.00      0.30      6.00      236.6     0	;Al Hayer, 250599 m3
+T-AL-AIN                      278.00    3.00      0.30      6.00      294.9     0	;Al Ain, 389280 m3
+T-JEBEL-ALI                   41.00     3.00      0.30      6.00      633.3     0	;Jebel Ali reservoirs, 1795510 m3
+T-NAJMA                       0.00      3.00      0.30      6.00      347.1     0	;Najma pumping station (DEWA), 539315 m3
+T-DOWNTOWN                    0.00      3.00      0.30      6.00      347.1     0	;Downtown Dubai, 539315 m3
+T-DUBAI-EAST                  29.00     3.00      0.30      6.00      316.8     0	;DEWA pumping station, Nad Al Sheba, 449250 m3
+
+[PIPES]
+;ID                           Node1                         Node2                         Length    Diam    C       Minor     Status
+M-SHUWEIHAT-DHANNAH           J-SHUWEIHAT-DHANNAH           T-DHANNAH                     7066      1400    127     0.00      Open
+M-SHUWEIHAT-SILA-1            J-SHUWEIHAT-SILA-1            J-SHUWEIHAT-SILA-2-IN         36667     800     127     0.00      Open
+M-SHUWEIHAT-SILA-2            J-SHUWEIHAT-SILA-2            J-SHUWEIHAT-SILA-3-IN         36667     800     127     0.00      Open
+M-SHUWEIHAT-SILA-3            J-SHUWEIHAT-SILA-3            T-SILA                        36667     800     127     0.00      Open
+M-SHUWEIHAT-MIRFA-A           J-SHUWEIHAT-MIRFA             T-MIRFA                       112940    1600    125.6   1036.06   Open
+M-SHUWEIHAT-MIRFA-B           J-SHUWEIHAT-MIRFA             T-MIRFA                       112940    1600    125.6   1036.06   Open
+M-MIRFA-1                     J-MIRFA-1                     T-MIRFA                       1331      1400    127     231.69    Open
+M-MIRFA-2-A                   J-MIRFA-2                     T-MIRFA                       1331      1600    127     308.05    Open
+M-MIRFA-2-B                   J-MIRFA-2                     T-MIRFA                       1331      1600    127     308.05    Open
+M-MIRFA-MADINAT-ZAYED-1       J-MIRFA-MADINAT-ZAYED-1       J-MIRFA-MADINAT-ZAYED-2-IN    32957     1600    127     0.00      Open
+M-MIRFA-MADINAT-ZAYED-2       J-MIRFA-MADINAT-ZAYED-2       T-MADINAT-ZAYED               32957     1600    127     0.00      Open
+M-MIRFA-MUSSAFAH-A            J-MIRFA-MUSSAFAH              T-MUSSAFAH                    137060    1600    125.6   0.00      Open
+M-MIRFA-MUSSAFAH-B            J-MIRFA-MUSSAFAH              T-MUSSAFAH                    137060    1600    125.6   0.00      Open
+M-LIWA-MADINAT-ZAYED          R-LIWA-RESERVE                T-MADINAT-ZAYED               160000    1200    128.4   0.00      Closed
+M-UMM-AL-NAR-MUSSAFAH         J-UMM-AL-NAR-MUSSAFAH         T-MUSSAFAH                    9386      1800    127     134.37    Open
+M-MUSSAFAH-WATHBA             J-MUSSAFAH-WATHBA             T-WATHBA                      28000     1200    126     0.00      Open
+M-MUSSAFAH-AL-AIN-SW-1        J-MUSSAFAH-AL-AIN-SW-1        J-MUSSAFAH-AL-AIN-SW-2-IN     28000     1600    126     0.00      Open
+M-MUSSAFAH-AL-AIN-SW-2        J-MUSSAFAH-AL-AIN-SW-2        J-MUSSAFAH-AL-AIN-SW-3-IN     28000     1600    126     0.00      Open
+M-MUSSAFAH-AL-AIN-SW-3        J-MUSSAFAH-AL-AIN-SW-3        J-MUSSAFAH-AL-AIN-SW-4-IN     35000     1600    126     0.00      Open
+M-MUSSAFAH-AL-AIN-SW-4        J-MUSSAFAH-AL-AIN-SW-4        T-AL-AIN-SW                   35000     1600    126     0.00      Open
+M-AL-AIN-SW-UM-GHAFA-1        J-AL-AIN-SW-UM-GHAFA-1        J-AL-AIN-SW-UM-GHAFA-2-IN     25000     1600    126     0.00      Open
+M-AL-AIN-SW-UM-GHAFA-2        J-AL-AIN-SW-UM-GHAFA-2        T-UM-GHAFA                    25000     1600    126     0.00      Open
+M-TAWEELAH-A1                 J-TAWEELAH-A1                 T-TAWEELAH                    1544      1800    127     198.60    Open
+M-TAWEELAH-B-A                J-TAWEELAH-B                  T-TAWEELAH                    1522      1800    127     444.59    Open
+M-TAWEELAH-B-B                J-TAWEELAH-B                  T-TAWEELAH                    1522      1800    127     444.59    Open
+M-TAWEELAH-RO-A               J-TAWEELAH-RO                 T-TAWEELAH                    1878      2000    127     276.30    Open
+M-TAWEELAH-RO-B               J-TAWEELAH-RO                 T-TAWEELAH                    1878      2000    127     276.30    Open
+M-TAWEELAH-RAHBA-A            J-TAWEELAH-RAHBA              T-RAHBA                       22447     2000    127     0.00      Open
+M-TAWEELAH-RAHBA-B            J-TAWEELAH-RAHBA              T-RAHBA                       22447     2000    127     0.00      Open
+M-TAWEELAH-RAHBA-C            J-TAWEELAH-RAHBA              T-RAHBA                       22447     2000    127     0.00      Open
+M-TAWEELAH-RAHBA-D            J-TAWEELAH-RAHBA              T-RAHBA                       22447     2000    127     0.00      Open
+M-RAHBA-ABU-DHABI-ISLAND-A    J-RAHBA-ABU-DHABI-ISLAND      T-ABU-DHABI-ISLAND            40070     2000    127     56.84     Open
+M-RAHBA-ABU-DHABI-ISLAND-B    J-RAHBA-ABU-DHABI-ISLAND      T-ABU-DHABI-ISLAND            40070     2000    127     56.84     Open
+M-RAHBA-ABU-DHABI-ISLAND-C    J-RAHBA-ABU-DHABI-ISLAND      T-ABU-DHABI-ISLAND            40070     2000    127     56.84     Open
+M-RAHBA-WATHBA                J-RAHBA-WATHBA                T-WATHBA                      38523     1400    127     0.00      Open
+M-FUJAIRAH-F1-A               J-FUJAIRAH-F1                 T-QIDFA                       1541      1600    127     126.36    Open
+M-FUJAIRAH-F1-B               J-FUJAIRAH-F1                 T-QIDFA                       1541      1600    127     126.36    Open
+M-FUJAIRAH-F2-A               J-FUJAIRAH-F2                 T-QIDFA                       1314      1600    127     163.74    Open
+M-FUJAIRAH-F2-B               J-FUJAIRAH-F2                 T-QIDFA                       1314      1600    127     163.74    Open
+M-QIDFA-FUJAIRAH              J-QIDFA-FUJAIRAH              T-FUJAIRAH                    23538     1200    127     0.00      Open
+M-QIDFA-MASAFI-1-A            J-QIDFA-MASAFI-1              J-QIDFA-MASAFI-2-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-1-B            J-QIDFA-MASAFI-1              J-QIDFA-MASAFI-2-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-2-A            J-QIDFA-MASAFI-2              J-QIDFA-MASAFI-3-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-2-B            J-QIDFA-MASAFI-2              J-QIDFA-MASAFI-3-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-3-A            J-QIDFA-MASAFI-3              J-QIDFA-MASAFI-4-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-3-B            J-QIDFA-MASAFI-3              J-QIDFA-MASAFI-4-IN           5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-4-A            J-QIDFA-MASAFI-4              T-MASAFI                      5960      1626    127     0.00      Open
+M-QIDFA-MASAFI-4-B            J-QIDFA-MASAFI-4              T-MASAFI                      5960      1626    127     0.00      Open
+M-MASAFI-DHAID-A              T-MASAFI                      T-DHAID                       27996     1600    127     3364.09   Open
+M-MASAFI-DHAID-B              T-MASAFI                      T-DHAID                       27996     1600    127     3364.09   Open
+M-DHAID-AL-AIN-1              J-DHAID-AL-AIN-1              J-DHAID-AL-AIN-2-IN           33817     2000    127     0.00      Open
+M-DHAID-AL-AIN-2              J-DHAID-AL-AIN-2              J-DHAID-AL-AIN-3-IN           33817     2000    127     0.00      Open
+M-DHAID-AL-AIN-3              J-DHAID-AL-AIN-3              J-DHAID-AL-AIN-4-IN           33817     2000    127     0.00      Open
+M-DHAID-AL-AIN-4              J-DHAID-AL-AIN-4              T-AL-AIN                      33817     2000    127     382.22    Open
+M-MASAFI-AL-HAYER             J-MASAFI-AL-HAYER             T-AL-HAYER                    107159    1626    127     12.33     Open
+M-AL-HAYER-AL-AIN             J-AL-HAYER-AL-AIN             T-AL-AIN                      46494     1200    127     212.68    Open
+M-AL-HAYER-WATHBA             T-AL-HAYER                    T-WATHBA                      130000    1626    127     22819.71  Open
+M-JEBEL-ALI-A                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-B                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-C                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-D                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-E                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-F                 J-JEBEL-ALI                   T-JEBEL-ALI                   3052      2000    127     0.00      Open
+M-JEBEL-ALI-NAJMA-A           T-JEBEL-ALI                   T-NAJMA                       19194     2000    127     394.87    Open
+M-JEBEL-ALI-NAJMA-B           T-JEBEL-ALI                   T-NAJMA                       19194     2000    127     394.87    Open
+M-JEBEL-ALI-DOWNTOWN-A        T-JEBEL-ALI                   T-DOWNTOWN                    28096     2000    127     329.46    Open
+M-JEBEL-ALI-DOWNTOWN-B        T-JEBEL-ALI                   T-DOWNTOWN                    28096     2000    127     329.46    Open
+M-JEBEL-ALI-DUBAI-EAST-A      J-JEBEL-ALI-DUBAI-EAST        T-DUBAI-EAST                  31671     1800    127     133.45    Open
+M-JEBEL-ALI-DUBAI-EAST-B      J-JEBEL-ALI-DUBAI-EAST        T-DUBAI-EAST                  31671     1800    127     133.45    Open
+M-DEWA-TRANSCO                T-JEBEL-ALI                   T-RAHBA                       76155     1400    127     0.00      Closed
+O-DHANNAH                     T-DHANNAH                     D-DHANNAH                     452       1400    130     0.00      Open
+O-SILA                        T-SILA                        D-SILA                        452       900     130     0.00      Open
+O-MADINAT-ZAYED               T-MADINAT-ZAYED               D-MADINAT-ZAYED               452       1600    130     0.00      Open
+O-MUSSAFAH-A                  T-MUSSAFAH                    D-MUSSAFAH                    451       1800    130     0.00      Open
+O-MUSSAFAH-B                  T-MUSSAFAH                    D-MUSSAFAH                    451       1800    130     0.00      Open
+O-WATHBA-A                    T-WATHBA                      D-WATHBA                      451       1600    130     0.00      Open
+O-WATHBA-B                    T-WATHBA                      D-WATHBA                      451       1600    130     0.00      Open
+O-RAHBA-A                     T-RAHBA                       D-RAHBA                       451       1600    130     0.00      Open
+O-RAHBA-B                     T-RAHBA                       D-RAHBA                       451       1600    130     0.00      Open
+O-ABU-DHABI-ISLAND-A          T-ABU-DHABI-ISLAND            D-ABU-DHABI-ISLAND            451       2000    130     0.00      Open
+O-ABU-DHABI-ISLAND-B          T-ABU-DHABI-ISLAND            D-ABU-DHABI-ISLAND            451       2000    130     0.00      Open
+O-ABU-DHABI-ISLAND-C          T-ABU-DHABI-ISLAND            D-ABU-DHABI-ISLAND            451       2000    130     0.00      Open
+O-UM-GHAFA                    T-UM-GHAFA                    D-UM-GHAFA                    452       2000    130     0.00      Open
+O-AL-HAYER                    T-AL-HAYER                    D-AL-HAYER                    451       1200    130     0.00      Open
+O-AL-AIN-A                    T-AL-AIN                      D-AL-AIN                      451       1800    130     0.00      Open
+O-AL-AIN-B                    T-AL-AIN                      D-AL-AIN                      451       1800    130     0.00      Open
+O-FUJAIRAH                    T-FUJAIRAH                    D-FUJAIRAH                    450       1400    130     0.00      Open
+O-DHAID                       T-DHAID                       D-DHAID                       450       1200    130     0.00      Open
+O-JEBEL-ALI                   T-JEBEL-ALI                   D-JEBEL-ALI                   450       2000    130     0.00      Open
+O-NAJMA-A                     T-NAJMA                       D-NAJMA                       450       2000    130     0.00      Open
+O-NAJMA-B                     T-NAJMA                       D-NAJMA                       450       2000    130     0.00      Open
+O-DOWNTOWN-A                  T-DOWNTOWN                    D-DOWNTOWN                    450       2000    130     0.00      Open
+O-DOWNTOWN-B                  T-DOWNTOWN                    D-DOWNTOWN                    450       2000    130     0.00      Open
+O-DUBAI-EAST-A                T-DUBAI-EAST                  D-DUBAI-EAST                  450       2000    130     0.00      Open
+O-DUBAI-EAST-B                T-DUBAI-EAST                  D-DUBAI-EAST                  450       2000    130     0.00      Open
+
+[PUMPS]
+;ID                           Node1                         Node2                         Parameters
+P-SHUWEIHAT-DHANNAH           R-SHUWEIHAT-S2                J-SHUWEIHAT-DHANNAH           HEAD C-SHUWEIHAT-DHANNAH
+P-SHUWEIHAT-SILA-1            R-SHUWEIHAT-S2                J-SHUWEIHAT-SILA-1            HEAD C-SHUWEIHAT-SILA-1
+P-SHUWEIHAT-SILA-2            J-SHUWEIHAT-SILA-2-IN         J-SHUWEIHAT-SILA-2            HEAD C-SHUWEIHAT-SILA-2
+P-SHUWEIHAT-SILA-3            J-SHUWEIHAT-SILA-3-IN         J-SHUWEIHAT-SILA-3            HEAD C-SHUWEIHAT-SILA-3
+P-SHUWEIHAT-MIRFA             R-SHUWEIHAT-S2                J-SHUWEIHAT-MIRFA             HEAD C-SHUWEIHAT-MIRFA
+P-MIRFA-1                     R-MIRFA                       J-MIRFA-1                     HEAD C-MIRFA-1
+P-MIRFA-2                     R-MIRFA-2                     J-MIRFA-2                     HEAD C-MIRFA-2
+P-MIRFA-MADINAT-ZAYED-1       T-MIRFA                       J-MIRFA-MADINAT-ZAYED-1       HEAD C-MIRFA-MADINAT-ZAYED-1
+P-MIRFA-MADINAT-ZAYED-2       J-MIRFA-MADINAT-ZAYED-2-IN    J-MIRFA-MADINAT-ZAYED-2       HEAD C-MIRFA-MADINAT-ZAYED-2
+P-MIRFA-MUSSAFAH              T-MIRFA                       J-MIRFA-MUSSAFAH              HEAD C-MIRFA-MUSSAFAH
+P-UMM-AL-NAR-MUSSAFAH         R-UMM-AL-NAR                  J-UMM-AL-NAR-MUSSAFAH         HEAD C-UMM-AL-NAR-MUSSAFAH
+P-MUSSAFAH-WATHBA             T-MUSSAFAH                    J-MUSSAFAH-WATHBA             HEAD C-MUSSAFAH-WATHBA
+P-MUSSAFAH-AL-AIN-SW-1        T-MUSSAFAH                    J-MUSSAFAH-AL-AIN-SW-1        HEAD C-MUSSAFAH-AL-AIN-SW-1
+P-MUSSAFAH-AL-AIN-SW-2        J-MUSSAFAH-AL-AIN-SW-2-IN     J-MUSSAFAH-AL-AIN-SW-2        HEAD C-MUSSAFAH-AL-AIN-SW-2
+P-MUSSAFAH-AL-AIN-SW-3        J-MUSSAFAH-AL-AIN-SW-3-IN     J-MUSSAFAH-AL-AIN-SW-3        HEAD C-MUSSAFAH-AL-AIN-SW-3
+P-MUSSAFAH-AL-AIN-SW-4        J-MUSSAFAH-AL-AIN-SW-4-IN     J-MUSSAFAH-AL-AIN-SW-4        HEAD C-MUSSAFAH-AL-AIN-SW-4
+P-AL-AIN-SW-UM-GHAFA-1        T-AL-AIN-SW                   J-AL-AIN-SW-UM-GHAFA-1        HEAD C-AL-AIN-SW-UM-GHAFA-1
+P-AL-AIN-SW-UM-GHAFA-2        J-AL-AIN-SW-UM-GHAFA-2-IN     J-AL-AIN-SW-UM-GHAFA-2        HEAD C-AL-AIN-SW-UM-GHAFA-2
+P-TAWEELAH-A1                 R-TAWEELAH-A1                 J-TAWEELAH-A1                 HEAD C-TAWEELAH-A1
+P-TAWEELAH-B                  R-TAWEELAH-B                  J-TAWEELAH-B                  HEAD C-TAWEELAH-B
+P-TAWEELAH-RO                 R-TAWEELAH-RO                 J-TAWEELAH-RO                 HEAD C-TAWEELAH-RO
+P-TAWEELAH-RAHBA              T-TAWEELAH                    J-TAWEELAH-RAHBA              HEAD C-TAWEELAH-RAHBA
+P-RAHBA-ABU-DHABI-ISLAND      T-RAHBA                       J-RAHBA-ABU-DHABI-ISLAND      HEAD C-RAHBA-ABU-DHABI-ISLAND
+P-RAHBA-WATHBA                T-RAHBA                       J-RAHBA-WATHBA                HEAD C-RAHBA-WATHBA
+P-FUJAIRAH-F1                 R-FUJAIRAH-F1                 J-FUJAIRAH-F1                 HEAD C-FUJAIRAH-F1
+P-FUJAIRAH-F2                 R-FUJAIRAH-F2                 J-FUJAIRAH-F2                 HEAD C-FUJAIRAH-F2
+P-QIDFA-FUJAIRAH              T-QIDFA                       J-QIDFA-FUJAIRAH              HEAD C-QIDFA-FUJAIRAH
+P-QIDFA-MASAFI-1              T-QIDFA                       J-QIDFA-MASAFI-1              HEAD C-QIDFA-MASAFI-1
+P-QIDFA-MASAFI-2              J-QIDFA-MASAFI-2-IN           J-QIDFA-MASAFI-2              HEAD C-QIDFA-MASAFI-2
+P-QIDFA-MASAFI-3              J-QIDFA-MASAFI-3-IN           J-QIDFA-MASAFI-3              HEAD C-QIDFA-MASAFI-3
+P-QIDFA-MASAFI-4              J-QIDFA-MASAFI-4-IN           J-QIDFA-MASAFI-4              HEAD C-QIDFA-MASAFI-4
+P-DHAID-AL-AIN-1              T-DHAID                       J-DHAID-AL-AIN-1              HEAD C-DHAID-AL-AIN-1
+P-DHAID-AL-AIN-2              J-DHAID-AL-AIN-2-IN           J-DHAID-AL-AIN-2              HEAD C-DHAID-AL-AIN-2
+P-DHAID-AL-AIN-3              J-DHAID-AL-AIN-3-IN           J-DHAID-AL-AIN-3              HEAD C-DHAID-AL-AIN-3
+P-DHAID-AL-AIN-4              J-DHAID-AL-AIN-4-IN           J-DHAID-AL-AIN-4              HEAD C-DHAID-AL-AIN-4
+P-MASAFI-AL-HAYER             T-MASAFI                      J-MASAFI-AL-HAYER             HEAD C-MASAFI-AL-HAYER
+P-AL-HAYER-AL-AIN             T-AL-HAYER                    J-AL-HAYER-AL-AIN             HEAD C-AL-HAYER-AL-AIN
+P-JEBEL-ALI                   R-JEBEL-ALI                   J-JEBEL-ALI                   HEAD C-JEBEL-ALI
+P-JEBEL-ALI-DUBAI-EAST        T-JEBEL-ALI                   J-JEBEL-ALI-DUBAI-EAST        HEAD C-JEBEL-ALI-DUBAI-EAST
+
+[CURVES]
+;single-point pump curves at the design flow (ML/d) and head (m)
+C-SHUWEIHAT-DHANNAH           150.000     22.17
+C-SHUWEIHAT-SILA-1            60.000      73.96
+C-SHUWEIHAT-SILA-2            60.000      74.96
+C-SHUWEIHAT-SILA-3            60.000      114.96
+C-SHUWEIHAT-MIRFA             135.000     20.00
+C-MIRFA-1                     180.000     20.00
+C-MIRFA-2                     412.000     20.00
+C-MIRFA-MADINAT-ZAYED-1       210.000     76.45
+C-MIRFA-MADINAT-ZAYED-2       210.000     84.45
+C-MIRFA-MUSSAFAH              517.000     143.26
+C-UMM-AL-NAR-MUSSAFAH         322.000     20.00
+C-MUSSAFAH-WATHBA             89.000      40.74
+C-MUSSAFAH-AL-AIN-SW-1        300.000     81.14
+C-MUSSAFAH-AL-AIN-SW-2        300.000     96.14
+C-MUSSAFAH-AL-AIN-SW-3        300.000     126.92
+C-MUSSAFAH-AL-AIN-SW-4        300.000     100.92
+C-AL-AIN-SW-UM-GHAFA-1        300.000     125.94
+C-AL-AIN-SW-UM-GHAFA-2        300.000     56.94
+C-TAWEELAH-A1                 292.000     20.00
+C-TAWEELAH-B                  554.000     20.00
+C-TAWEELAH-RO                 677.000     20.00
+C-TAWEELAH-RAHBA              1523.000    24.22
+C-RAHBA-ABU-DHABI-ISLAND      1000.000    20.00
+C-RAHBA-WATHBA                173.000     54.68
+C-FUJAIRAH-F1                 449.000     20.00
+C-FUJAIRAH-F2                 449.000     20.00
+C-QIDFA-FUJAIRAH              140.000     39.08
+C-QIDFA-MASAFI-1              758.000     123.45
+C-QIDFA-MASAFI-2              758.000     121.45
+C-QIDFA-MASAFI-3              758.000     121.45
+C-QIDFA-MASAFI-4              758.000     119.45
+C-DHAID-AL-AIN-1              359.000     71.91
+C-DHAID-AL-AIN-2              359.000     97.91
+C-DHAID-AL-AIN-3              359.000     69.91
+C-DHAID-AL-AIN-4              359.000     20.00
+C-MASAFI-AL-HAYER             309.000     20.00
+C-AL-HAYER-AL-AIN             121.000     20.00
+C-JEBEL-ALI                   2213.946    34.08
+C-JEBEL-ALI-DUBAI-EAST        553.946     20.00
+
+[STATUS]
+
+[PATTERNS]
+;assumed hourly demand pattern, mean 1
+DAY	0.78	0.72	0.68	0.66	0.7	0.85
+DAY	1.05	1.18	1.2	1.15	1.1	1.08
+DAY	1.06	1.05	1.05	1.08	1.12	1.18
+DAY	1.22	1.2	1.12	1.02	0.92	0.83
+
+[ENERGY]
+Global Efficiency	75
+Global Price	0
+
+[OPTIONS]
+Units               MLD
+Headloss            H-W
+Trials              200
+Accuracy            0.001
+Unbalanced          Stop
+Pattern             DAY
+
+[TIMES]
+Duration            24:00
+Hydraulic Timestep  1:00
+Pattern Timestep    1:00
+Report Timestep     1:00
+Start ClockTime     12 am
+
+[REPORT]
+Status	No
+Summary	No
+
+[COORDINATES]
+;longitude and latitude (WGS 84)
+J-SHUWEIHAT-DHANNAH           52.56857	24.16013
+J-SHUWEIHAT-SILA-1            52.56857	24.16013
+J-SHUWEIHAT-SILA-2-IN         52.28921	24.14042
+J-SHUWEIHAT-SILA-2            52.28921	24.14042
+J-SHUWEIHAT-SILA-3-IN         52.00986	24.12071
+J-SHUWEIHAT-SILA-3            52.00986	24.12071
+J-SHUWEIHAT-MIRFA             52.56857	24.16013
+J-MIRFA-1                     53.44436	24.11885
+J-MIRFA-2                     53.44436	24.11885
+J-MIRFA-MADINAT-ZAYED-1       53.45436	24.11385
+J-MIRFA-MADINAT-ZAYED-2-IN    53.57953	23.88293
+J-MIRFA-MADINAT-ZAYED-2       53.57953	23.88293
+J-MIRFA-MUSSAFAH              53.45436	24.11385
+J-UMM-AL-NAR-MUSSAFAH         54.48662	24.43809
+J-MUSSAFAH-WATHBA             54.49610	24.36520
+J-MUSSAFAH-AL-AIN-SW-1        54.49610	24.36520
+J-MUSSAFAH-AL-AIN-SW-2-IN     54.75265	24.32193
+J-MUSSAFAH-AL-AIN-SW-2        54.75265	24.32193
+J-MUSSAFAH-AL-AIN-SW-3-IN     55.00920	24.27866
+J-MUSSAFAH-AL-AIN-SW-3        55.00920	24.27866
+J-MUSSAFAH-AL-AIN-SW-4-IN     55.32961	24.22434
+J-MUSSAFAH-AL-AIN-SW-4        55.32961	24.22434
+J-AL-AIN-SW-UM-GHAFA-1        55.65000	24.17000
+J-AL-AIN-SW-UM-GHAFA-2-IN     55.77340	24.13050
+J-AL-AIN-SW-UM-GHAFA-2        55.77340	24.13050
+J-TAWEELAH-A1                 54.67973	24.76065
+J-TAWEELAH-B                  54.68535	24.76626
+J-TAWEELAH-RO                 54.67616	24.75895
+J-TAWEELAH-RAHBA              54.69200	24.75600
+J-RAHBA-ABU-DHABI-ISLAND      54.69960	24.58060
+J-RAHBA-WATHBA                54.69960	24.58060
+J-FUJAIRAH-F1                 56.37276	25.31411
+J-FUJAIRAH-F2                 56.37146	25.30131
+J-QIDFA-FUJAIRAH              56.36200	25.30700
+J-QIDFA-MASAFI-1              56.36200	25.30700
+J-QIDFA-MASAFI-2-IN           56.31275	25.30650
+J-QIDFA-MASAFI-2              56.31275	25.30650
+J-QIDFA-MASAFI-3-IN           56.26350	25.30600
+J-QIDFA-MASAFI-3              56.26350	25.30600
+J-QIDFA-MASAFI-4-IN           56.21425	25.30550
+J-QIDFA-MASAFI-4              56.21425	25.30550
+J-DHAID-AL-AIN-1              55.92600	25.26990
+J-DHAID-AL-AIN-2-IN           55.88080	25.00865
+J-DHAID-AL-AIN-2              55.88080	25.00865
+J-DHAID-AL-AIN-3-IN           55.83560	24.74740
+J-DHAID-AL-AIN-3              55.83560	24.74740
+J-DHAID-AL-AIN-4-IN           55.79040	24.48615
+J-DHAID-AL-AIN-4              55.79040	24.48615
+J-MASAFI-AL-HAYER             56.16500	25.30500
+J-AL-HAYER-AL-AIN             55.77320	24.58760
+J-JEBEL-ALI                   55.11579	25.05636
+J-JEBEL-ALI-DUBAI-EAST        55.12500	25.03400
+D-DHANNAH                     52.63120	24.16680
+D-SILA                        51.73350	24.09800
+D-MADINAT-ZAYED               53.70770	23.64900
+D-MUSSAFAH                    54.49910	24.36220
+D-WATHBA                      54.66470	24.27870
+D-RAHBA                       54.70260	24.57760
+D-ABU-DHABI-ISLAND            54.38430	24.45790
+D-UM-GHAFA                    55.89980	24.08800
+D-AL-HAYER                    55.77620	24.58460
+D-AL-AIN                      55.74820	24.22190
+D-FUJAIRAH                    56.33850	25.12150
+D-DHAID                       55.92900	25.26690
+D-JEBEL-ALI                   55.12800	25.03100
+D-NAJMA                       55.25640	25.12590
+D-DOWNTOWN                    55.28120	25.19180
+D-DUBAI-EAST                  55.38810	25.10740
+R-SHUWEIHAT-S2                52.56857	24.16013
+R-MIRFA                       53.44436	24.11885
+R-MIRFA-2                     53.44436	24.11885
+R-LIWA-RESERVE                53.78050	23.13890
+R-UMM-AL-NAR                  54.48662	24.43809
+R-TAWEELAH-A1                 54.67973	24.76065
+R-TAWEELAH-B                  54.68535	24.76626
+R-TAWEELAH-RO                 54.67616	24.75895
+R-FUJAIRAH-F1                 56.37276	25.31411
+R-FUJAIRAH-F2                 56.37146	25.30131
+R-JEBEL-ALI                   55.11579	25.05636
+T-MIRFA                       53.45436	24.11385
+T-DHANNAH                     52.62820	24.16980
+T-SILA                        51.73050	24.10100
+T-MADINAT-ZAYED               53.70470	23.65200
+T-MUSSAFAH                    54.49610	24.36520
+T-WATHBA                      54.66170	24.28170
+T-AL-AIN-SW                   55.65000	24.17000
+T-UM-GHAFA                    55.89680	24.09100
+T-TAWEELAH                    54.69200	24.75600
+T-RAHBA                       54.69960	24.58060
+T-ABU-DHABI-ISLAND            54.38130	24.46090
+T-QIDFA                       56.36200	25.30700
+T-FUJAIRAH                    56.33550	25.12450
+T-MASAFI                      56.16500	25.30500
+T-DHAID                       55.92600	25.26990
+T-AL-HAYER                    55.77320	24.58760
+T-AL-AIN                      55.74520	24.22490
+T-JEBEL-ALI                   55.12500	25.03400
+T-NAJMA                       55.25340	25.12890
+T-DOWNTOWN                    55.27820	25.19480
+T-DUBAI-EAST                  55.38510	25.11040
+
+[VERTICES]
+M-MUSSAFAH-AL-AIN-SW-3        55.02500	24.27600
+M-RAHBA-WATHBA                54.67660	24.46290
+M-JEBEL-ALI-DOWNTOWN-A        55.25340	25.12890
+M-JEBEL-ALI-DOWNTOWN-B        55.25340	25.12890
+
+[END]

@@ -117,3 +117,15 @@ demand to a representative August day and doubles the ratings of equipment MapTo
 added rather than mapped. `--check` solves all 24 hours and prints capacity against
 published totals, dispatch by fuel, the price range across buses and the branches at
 their limit. Output is byte for byte the same on every run.
+
+## Synthetic trunk water networks (Texas and UAE)
+
+`texas-water.mjs` and `uae-water.mjs` build the synthetic Austin and UAE water
+networks from `*-water-source.json` and the elevation caches
+`*-water-elevation.json` (Texas also reads the Texas7k case in
+`data/ACTIVSg7000/`). `water-day.py <texas|uae>` writes the precomputed day the
+demo reads (`day.json`, format at the top of the script; needs `wntr`), and
+`water-check-validation.py <texas|uae>` writes the comparison with EPANET 2.2
+and WaterModels.jl into each `check.md`. See
+[docs/src/texas-water-network.md](../../docs/src/texas-water-network.md) and
+[docs/src/uae-water-network.md](../../docs/src/uae-water-network.md).

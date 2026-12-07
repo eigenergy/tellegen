@@ -1,0 +1,138 @@
+{
+	"inp_sha256": "0cfbbbf5508003f303c8f7775814659c871efb792b87724e4fae0d03a68f565b",
+	"machine": "Apple M5 Pro, Darwin 25.6.0",
+	"solvers": {
+		"EPANET": {
+			"name": "EPANET 2.2 via WNTR 1.5.0",
+			"seconds": 0.01120033289771527
+		},
+		"tellegen": {
+			"name": "tellegen-water's GGA simulation (tellegen 5703eb2d)",
+			"seconds": 0.001500917
+		},
+		"WaterModels": {
+			"name": "WaterModels.jl 0.9.3 NC + Ipopt",
+			"seconds": 54.53484606742859,
+			"status": "LOCALLY_SOLVED",
+			"hours": 24,
+			"notes": [],
+			"pump_status_from": "EPANET"
+		}
+	},
+	"largest_flow_l_s": 4230.251312255859,
+	"pairs": [
+		{
+			"pair": [
+				"EPANET",
+				"tellegen"
+			],
+			"heads_m": {
+				"max": 0.001667893391271491,
+				"median": 2.8076171872726263e-05,
+				"at": {
+					"hour": 6,
+					"id": "T-CENTER-STREET",
+					"values": [
+						218.51873779296875,
+						218.51706989957748
+					]
+				},
+				"count": 1575,
+				"hours": 25
+			},
+			"flows_l_s": {
+				"max": 0.8366721504060219,
+				"median": 0.0016646591224116492,
+				"at": {
+					"hour": 5,
+					"id": "F-CENTER-STREET",
+					"values": [
+						4.655102267861366,
+						3.8184301174553443
+					]
+				},
+				"count": 1825,
+				"hours": 25
+			}
+		},
+		{
+			"pair": [
+				"EPANET",
+				"WaterModels"
+			],
+			"heads_m": {
+				"max": 0.008212259857600657,
+				"median": 0.0014650239220515004,
+				"at": {
+					"hour": 5,
+					"id": "J-EAST-AUSTIN",
+					"values": [
+						285.9219665527344,
+						285.930178812592
+					]
+				},
+				"count": 1512,
+				"hours": 24
+			},
+			"flows_l_s": {
+				"max": 1.3035166870699868,
+				"median": 0.08778438364808494,
+				"at": {
+					"hour": 5,
+					"id": "V-ULLRICH-MEDIUM",
+					"values": [
+						4031.033992767334,
+						4029.730476080264
+					]
+				},
+				"count": 1752,
+				"hours": 24
+			}
+		},
+		{
+			"pair": [
+				"tellegen",
+				"WaterModels"
+			],
+			"heads_m": {
+				"max": 0.007564030787079901,
+				"median": 0.0014677772444713355,
+				"at": {
+					"hour": 0,
+					"id": "J-EAST-AUSTIN",
+					"values": [
+						285.5643711060004,
+						285.5719351367875
+					]
+				},
+				"count": 1512,
+				"hours": 24
+			},
+			"flows_l_s": {
+				"max": 1.1312594369046565,
+				"median": 0.08552642911831754,
+				"at": {
+					"hour": 5,
+					"id": "M-ULLRICH-MEDIUM",
+					"values": [
+						4030.8617355171687,
+						4029.730476080264
+					]
+				},
+				"count": 1752,
+				"hours": 24
+			}
+		}
+	],
+	"flags": {
+		"negative_pressures": 0,
+		"cut_off_nodes": 0,
+		"pumps_off_curve": [],
+		"pumps_not_running": [],
+		"pump_q_over_design": [
+			0.957,
+			1.022
+		],
+		"tanks_at_limit": []
+	}
+}
