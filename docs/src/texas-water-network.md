@@ -155,6 +155,9 @@ Its format is documented at the top of the script. It holds:
   water's way from the plants. This is the figure for a demand sustained
   over many days. On a single day the extra water comes mostly from storage
   (`storage_share`), so the same-day added electricity is small.
+- for every delivery point, the same energy split by the grid bus of each
+  pump and plant the water passes through (`delivered_by_bus`), which says
+  where the added electricity of a sustained demand is drawn.
 
 The candidate delivery points were chosen to span the network, not from any
 data center plan.
