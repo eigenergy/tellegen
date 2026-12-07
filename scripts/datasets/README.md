@@ -94,7 +94,7 @@ inputs. The hosted bundle retains its existing six-file source lock, license,
 attribution, options and immutable checksums. Run
 `python3 scripts/datasets/test_prepare_texas7k.py` for the source rejection tests.
 
-# UAE grid for /water-visible
+# UAE grid for /water-visible/uae/
 
 `uae.mjs` builds `apps/web/static/examples/uae/` (`module.json.gz`, `day.json`,
 `plants.json`, `provenance.json`) from MapToGrid's OpenStreetMap export of the UAE.
@@ -117,3 +117,22 @@ demand to a representative August day and doubles the ratings of equipment MapTo
 added rather than mapped. `--check` solves all 24 hours and prints capacity against
 published totals, dispatch by fuel, the price range across buses and the branches at
 their limit. Output is byte for byte the same on every run.
+
+# Texas7k grid and day for /water-visible/texas/
+
+`texas.mjs` builds `apps/web/static/examples/texas/` (`module.json.gz`, `day.json.gz`,
+`prices.json.gz`, `provenance.json`). The grid is Texas7k (Texas A&M, Birchfield et al.
+2017; free for commercial or non-commercial use, citation requested) as tellegen-server
+serves it as `case7000`, fetched from `https://tellegen.dev/api/cases/case7000/case` or
+read from `--case`. The day is 15 July 2020 from PGLearn Texas7k (MIT), which
+`texas7k-day.py` extracts from the pinned PGLearn files into `texas-day.json.gz`.
+
+```sh
+node --experimental-strip-types scripts/datasets/texas.mjs --check [--water day.json]
+```
+
+`prices.json.gz` holds each hour's DC OPF cost and the price at every bus. The page
+uses it by default and solves the 24 hours live only on request. `--check` compares the
+cost a data center at the page's opening site adds, estimated from those prices, with
+solving each hour again: 0.4% apart for 125 and 140 MW. `--water` adds the water
+network's hourly pump and plant draw before the prices are solved.
