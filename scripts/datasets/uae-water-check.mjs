@@ -4,7 +4,7 @@
 // every hour balanced, pressures and velocities in range, no source above its capacity, pump
 // electricity, and pump schedules with their time to solve.
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const G = 9.80665;
@@ -36,6 +36,7 @@ export function writeReport({
   plants,
   day,
   provenance,
+  resultPath,
 }) {
   const inpPath = resolve(out, "uae-water.inp");
   const exe = [
@@ -54,12 +55,15 @@ export function writeReport({
   console.log(
     "Solving with tellegen-water (cargo run --release, feature pounce) ...",
   );
+  // `--result <file>` reads the example's output from a file instead of running it.
   const result = JSON.parse(
-    execFileSync("cargo", exe, {
-      cwd: repo,
-      maxBuffer: 1 << 30,
-      stdio: ["ignore", "pipe", "inherit"],
-    }).toString(),
+    resultPath
+      ? readFileSync(resultPath, "utf8")
+      : execFileSync("cargo", exe, {
+          cwd: repo,
+          maxBuffer: 1 << 30,
+          stdio: ["ignore", "pipe", "inherit"],
+        }).toString(),
   );
   const design = source.design;
   const L = [];
@@ -193,9 +197,11 @@ export function writeReport({
           fmt(l.model_km, 1),
           fmt(l.drawn_km, 1),
           l.scale
-            ? "scaled to the published length"
+            ? `scaled to the ${l.source ? "published" : "assumed"} length`
             : `${pct(e)} (compared, not scaled)`,
-          `[${l.source}](${source.sources[l.source].url})`,
+          l.source
+            ? `[${l.source}](${source.sources[l.source].url})`
+            : "assumed: no primary public source",
         ];
       }),
     ),

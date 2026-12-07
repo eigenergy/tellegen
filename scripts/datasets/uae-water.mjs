@@ -1001,5 +1001,8 @@ if (args.includes("--check")) {
     plants,
     day,
     provenance,
+    resultPath: args.includes("--result")
+      ? resolve(args[args.indexOf("--result") + 1])
+      : undefined,
   });
 }

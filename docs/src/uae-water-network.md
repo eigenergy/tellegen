@@ -53,17 +53,21 @@ so this network is built at trunk level from published descriptions instead.
   at their positions, each a fixed head at its product water level. The
   flow plan runs EWEC's plants at about 75 % of capacity and Jebel Ali at
   the DEWA peak; the check confirms no plant exceeds its capacity.
-- **Mains** with a published source: Shuweihat to Mirfa to Mussafah (two
-  1,600 mm pipes, 250 km), Shuweihat to Sila (110 km), the Mussafah to Al
-  Ain scheme (Mussafah, Shubaishi, Al Ain South West, Um Ghafa, 1.6 m), Mussafah to
-  Al Wathba (1.2 m, 28 km), Fujairah F2 to Al Hayer (64 inch, 131 km), the
-  Fujairah to Al Ain line with its Dhaid link, Al Hayer to Al Wahda (64
-  inch, 130 km), the Liwa reserve's 160 km recovery main (closed), and one
-  of the three DEWA and TRANSCO interconnections (closed, location
-  assumed). Other mains (from Taweelah, Umm Al Nar and Jebel Ali, and to
-  Madinat Zayed, Al Dhannah and Fujairah city) are assumed; their
-  existence follows from the plants supplying the regions, their routes and
-  sizes do not.
+- **Mains** with a primary public source: Shuweihat to Mirfa to Mussafah
+  (two 1,600 mm ductile iron pipes, 250 km; ABB and Saint-Gobain), phase 2
+  of the Fujairah system (Technip), the Fujairah to Al Ain line with its
+  Dhaid link, the Liwa reserve's 160 km recovery main (closed), and one of
+  the three DEWA and TRANSCO interconnections (closed, location assumed).
+- **Mains whose sizes are assumptions**: Shuweihat to Sila (110 km), the
+  Mussafah to Al Ain scheme through Shubaishi (1.6 m), Mussafah to Al
+  Wathba (1.2 m, 28 km), the F2 line's 64 inch diameter and 131 km length,
+  and Al Hayer to Al Wathba (64 inch, 130 km). Their figures were reported
+  only in paywalled trade press; no primary public source was found, so the
+  source file marks each as assumed and cites nothing for it. The tank
+  volumes at Al Ain South West and Um Ghafa are assumed the same way.
+  Other mains (from Taweelah, Umm Al Nar and Jebel Ali, and to Madinat
+  Zayed, Al Dhannah and Fujairah city) are assumed; their existence follows
+  from the plants supplying the regions, their routes and sizes do not.
 - **Routes** are straight lines between named waypoints; where a length is
   published, the legs are scaled to it, otherwise the drawn length is
   multiplied by 1.15. Unpublished diameters are sized for 1.5 m/s.
@@ -71,7 +75,7 @@ so this network is built at trunk level from published descriptions instead.
   head that carries it to the next station; rises over 150 m are split
   between booster stations.
 - **Tanks** at stations and delivery points, 6 m deep. Um Ghafa and Al Ain
-  South West have their published volumes; the others hold 0.811 days of
+  South West have assumed volumes (see above); the others hold 0.811 days of
   throughput, TRANSCO's published ratio of storage to peak supply.
 - **Demand** at 16 delivery points, calibrated to EWEC's 2026 peak forecast
   by region (Abu Dhabi, Al Ain, Al Dhafra, and its supply to Etihad WE and
