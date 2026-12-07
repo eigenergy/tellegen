@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WATER_CHECK } from './water.js';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -6,70 +7,147 @@
 	import Attribution from './Attribution.svelte';
 	import CoolingFlow from './CoolingFlow.svelte';
 	import QrCode from './QrCode.svelte';
-	import {
-		COOLING,
-		DEFAULT_CENTER,
-		breakEven,
-		footprint,
-		type Cooling,
-		type Footprint
-	} from './datacenter.js';
+	import { breakEven, footprint, type Cooling, type Footprint } from './datacenter.js';
 	import { money, mw, whole, decimals } from './numbers.js';
 	import { waterMw, type SitedPlant } from './plants.js';
 	import { DEMO_URL } from './qr.js';
 	import { fitCamera, type Bounds } from './camera.js';
+	import type { Region } from './region.js';
 	import type { Scenario } from './scenario.svelte.js';
 
+	/** One region in the slides. */
+	interface Demo {
+		region: Region;
+		scenario: Scenario;
+		plants: readonly SitedPlant[];
+		/** Its case is open. */
+		ready: boolean;
+	}
 	let {
-		plants,
-		scenario,
-		ready
-	}: { plants: readonly SitedPlant[]; scenario: Scenario; ready: boolean } = $props();
+		demos,
+		active,
+		ready,
+		onregion,
+		event = null
+	}: {
+		demos: readonly Demo[];
+		/** The region on the map. */
+		active: Region['id'];
+		/** The active region's case is on the map. */
+		ready: boolean;
+		onregion: (id: Region['id']) => void;
+		/** Where and when the talk is given, under the title; none for a deck on its own. */
+		event?: string | null;
+	} = $props();
 
 	const app = getAppState();
 
-	type Kind = 'title' | 'plants' | 'cooling' | 'elsewhere' | 'tradeoff' | 'where' | 'end';
-	type View = 'country' | 'supply' | 'corridor';
+	type Kind =
+		| 'title'
+		| 'grid'
+		| 'network'
+		| 'plants'
+		| 'cooling'
+		| 'elsewhere'
+		| 'tradeoff'
+		| 'where'
+		| 'end';
+	type View = 'grid' | 'network' | 'country' | 'supply' | 'corridor';
 	/** Each step is one click; a slide can take several (the cooling figures appear one
 	 * at a time). `site` is where the data center stands on the map, if anywhere. */
 	interface Step {
 		slide: number;
+		region: Region['id'];
 		kind: Kind;
 		view: View;
-		site?: 'abu-dhabi' | 'dubai';
+		site?: 'home' | 'dubai';
 		cooling?: Cooling;
 		/** How many cooling figures show. */
 		reveal?: number;
 	}
-	const steps: Step[] = [
-		{ slide: 1, kind: 'title', view: 'country' },
-		{ slide: 2, kind: 'plants', view: 'supply' },
-		...[1, 2, 3, 4].map((reveal): Step => ({
-			slide: 3,
-			kind: 'cooling',
-			view: 'country',
-			site: 'abu-dhabi',
-			cooling: 'evaporative',
-			reveal
-		})),
-		{ slide: 4, kind: 'elsewhere', view: 'supply', site: 'abu-dhabi', cooling: 'evaporative' },
-		{ slide: 5, kind: 'tradeoff', view: 'supply', site: 'abu-dhabi', cooling: 'dry' },
-		{ slide: 6, kind: 'where', view: 'corridor', site: 'dubai', cooling: 'evaporative' },
-		{ slide: 7, kind: 'end', view: 'country' }
-	];
-	const SLIDES = steps.at(-1)!.slide;
+	const has = (id: Region['id']) => demos.some((d) => d.region.id === id);
+	/** Texas first, then the UAE. */
+	const steps = $derived.by((): Step[] => {
+		const list: Omit<Step, 'slide'>[] = [];
+		const first = demos[0]?.region.id ?? 'uae';
+		list.push({ region: first, kind: 'title', view: first === 'texas' ? 'grid' : 'country' });
+		const cooling = (region: Region['id'], view: View) =>
+			(demos.find((d) => d.region.id === region)?.region.choices ?? []).map((_, i) => ({
+				region,
+				kind: 'cooling' as const,
+				view,
+				site: 'home' as const,
+				cooling: 'evaporative' as const,
+				reveal: i + 1
+			}));
+		if (has('texas')) {
+			list.push({ region: 'texas', kind: 'grid', view: 'grid' });
+			if (demos.find((d) => d.region.id === 'texas')?.scenario.water)
+				list.push({
+					region: 'texas',
+					kind: 'network',
+					view: 'network',
+					site: 'home',
+					cooling: 'evaporative'
+				});
+			if (demos.find((d) => d.region.id === 'texas')?.scenario.water)
+				list.push({ region: 'texas', kind: 'plants', view: 'network' });
+			list.push(...cooling('texas', 'grid'));
+			list.push({
+				region: 'texas',
+				kind: 'elsewhere',
+				view: 'network',
+				site: 'home',
+				cooling: 'evaporative'
+			});
+			list.push({
+				region: 'texas',
+				kind: 'tradeoff',
+				view: 'network',
+				site: 'home',
+				cooling: 'dry'
+			});
+		}
+		if (has('uae')) {
+			list.push({ region: 'uae', kind: 'plants', view: 'supply' });
+			list.push(...cooling('uae', 'country'));
+			list.push({
+				region: 'uae',
+				kind: 'elsewhere',
+				view: 'supply',
+				site: 'home',
+				cooling: 'evaporative'
+			});
+			list.push({ region: 'uae', kind: 'tradeoff', view: 'supply', site: 'home', cooling: 'dry' });
+			list.push({
+				region: 'uae',
+				kind: 'where',
+				view: 'corridor',
+				site: 'dubai',
+				cooling: 'evaporative'
+			});
+		}
+		const last = list.at(-1)!.region;
+		list.push({ region: last, kind: 'end', view: last === 'texas' ? 'grid' : 'country' });
+		// Steps of one slide share its number: the cooling figures appear one at a time.
+		let slide = 0;
+		return list.map((s, i) => {
+			const prev = list[i - 1];
+			if (!(s.kind === 'cooling' && prev?.kind === 'cooling' && prev.region === s.region)) slide++;
+			return { ...s, slide };
+		});
+	});
+	const SLIDES = $derived(steps.at(-1)!.slide);
 	/** Slides that caption the live map rather than cover it. */
-	const MAP_SLIDES = new Set<Kind>(['plants', 'elsewhere', 'where']);
-	/** What each view frames, in the part of the map the slide leaves clear. */
-	const VIEW: Record<View, Bounds> = {
+	const MAP_SLIDES = new Set<Kind>(['grid', 'network', 'plants', 'elsewhere', 'where']);
+	/** What the UAE views frame, in the part of the map the slide leaves clear. */
+	const UAE_VIEW: Record<'country' | 'supply' | 'corridor', Bounds> = {
 		country: [51.6, 22.6, 56.4, 26.1],
 		// Every water plant and the Abu Dhabi site.
 		supply: [52.45, 24.0, 56.45, 25.4],
 		// Abu Dhabi to Dubai, and the lines between them.
 		corridor: [54.2, 24.3, 55.5, 25.35]
 	};
-	/** The computing load every slide speaks of, MW. */
-	const IT_MW = DEFAULT_CENTER.itMw;
 	/** Dubai's centre; the Dubai site is the substation nearest it. */
 	const DUBAI = [55.271, 25.205];
 
@@ -80,24 +158,34 @@
 		if (Number.isInteger(n) && n >= 1 && n <= steps.length) index = n - 1;
 	}
 	onMount(readHash);
-	const step = $derived(steps[index]);
+	const step = $derived(steps[Math.min(index, steps.length - 1)]);
+	const demo = $derived(demos.find((d) => d.region.id === step.region) ?? demos[0]);
+	const scenario = $derived(demo.scenario);
+	const region = $derived(demo.region);
+	const plants = $derived(demo.plants);
+	/** The computing load every slide speaks of, MW. */
+	const IT_MW = $derived(region.center.itMw);
 
+	const uae = $derived(demos.find((d) => d.region.id === 'uae'));
 	const dubai = $derived.by(() => {
-		const taken = new Set(plants.map((p) => p.bus));
+		if (!uae?.ready) return null;
+		const taken = new Set(uae.plants.map((p) => p.bus));
+		const local = app.localCases.find((c) => c.label === uae.region.name);
 		let best: { id: number; d: number } | null = null;
-		for (const bus of app.activeLocal?.network?.buses ?? []) {
+		for (const bus of local?.network?.buses ?? []) {
 			if (taken.has(bus.id)) continue;
 			const d = Math.hypot((bus.lon - DUBAI[0]) * 0.91, bus.lat - DUBAI[1]);
 			if (!best || d < best.d) best = { id: bus.id, d };
 		}
 		return best?.id ?? null;
 	});
-	const sites = $derived({ 'abu-dhabi': DEFAULT_CENTER.bus, dubai });
 
-	/** The plants' view widened to every bus, so no part of the grid sits under a caption. */
-	const supplyBounds = $derived.by((): Bounds => {
-		let [w, s, e, n] = VIEW.supply;
-		for (const bus of app.activeLocal?.network?.buses ?? []) {
+	/** Every bus of the active case, as bounds. */
+	const gridBounds = $derived.by((): Bounds | null => {
+		const buses = app.activeLocal?.network?.buses ?? [];
+		if (!buses.length) return null;
+		let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+		for (const bus of buses) {
 			w = Math.min(w, bus.lon);
 			s = Math.min(s, bus.lat);
 			e = Math.max(e, bus.lon);
@@ -105,6 +193,35 @@
 		}
 		return [w, s, e, n];
 	});
+	/** The water network and the data center beside it. */
+	const networkBounds = $derived.by((): Bounds | null => {
+		const features = scenario.water?.features ?? [];
+		let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+		const add = ([x, y]: [number, number]) => {
+			w = Math.min(w, x);
+			s = Math.min(s, y);
+			e = Math.max(e, x);
+			n = Math.max(n, y);
+		};
+		for (const f of features)
+			if (f.geometry.type === 'Point') add(f.geometry.coordinates);
+			else f.geometry.coordinates.forEach(add);
+		const site = app.activeLocal?.network?.buses.find((b) => b.id === region.center.bus);
+		if (site) add([site.lon, site.lat]);
+		return Number.isFinite(w) ? [w, s, e, n] : null;
+	});
+	/** The plants' view widened to every bus, so no part of the grid sits under a caption. */
+	const supplyBounds = $derived.by((): Bounds => {
+		const [w, s, e, n] = UAE_VIEW.supply;
+		const g = gridBounds ?? UAE_VIEW.supply;
+		return [Math.min(w, g[0]), Math.min(s, g[1]), Math.max(e, g[2]), Math.max(n, g[3])];
+	});
+	function bounds(view: View): Bounds {
+		if (view === 'grid') return gridBounds ?? UAE_VIEW.country;
+		if (view === 'network') return networkBounds ?? gridBounds ?? UAE_VIEW.country;
+		if (view === 'supply') return supplyBounds;
+		return UAE_VIEW[view];
+	}
 
 	let story = $state<HTMLElement>();
 	/** Point the camera at the step's view, in the part of the map its text leaves clear:
@@ -129,15 +246,18 @@
 		// The credits and the slide controls keep the bottom of the screen.
 		const footer = story?.querySelector('footer')?.getBoundingClientRect();
 		if (footer) box.bottom = Math.min(box.bottom, footer.top - pad);
-		const bounds = step.view === 'supply' ? supplyBounds : VIEW[step.view];
-		app.requestCamera({ ...fitCamera(bounds, box, whole), bearing: 0, pitch: 0 });
+		app.requestCamera({ ...fitCamera(bounds(step.view), box, whole), bearing: 0, pitch: 0 });
 	}
 
-	// Each step sets the model, and the map follows it.
+	// Each step puts its region on the map, sets the model, and the map follows it.
 	$effect(() => {
-		if (!ready) return;
 		const { cooling, site } = step;
-		const bus = site ? sites[site] : null;
+		if (step.region !== active) {
+			if (demo.ready) untrack(() => onregion(step.region));
+			return;
+		}
+		if (!ready) return;
+		const bus = site === 'dubai' ? dubai : site === 'home' ? region.center.bus : null;
 		untrack(() => {
 			scenario.only(bus ?? null, cooling);
 			frame();
@@ -148,64 +268,136 @@
 	const supplied = $derived(plants.filter((p) => p.bus !== null && p.capacity_m3_day));
 	const capacity = $derived(supplied.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0));
 	const capacityMw = $derived(
-		supplied.reduce((sum, p) => sum + waterMw(p.capacity_m3_day ?? 0, p.kwh_per_m3), 0)
+		supplied.reduce(
+			(sum, p) =>
+				sum +
+				waterMw(p.capacity_m3_day ?? 0, scenario.assumptions.kwhPerM3Treatment ?? p.kwh_per_m3),
+			0
+		)
 	);
-	const choices = $derived.by((): Footprint[] =>
-		ready
-			? COOLING.map(({ id }) =>
-					footprint(id, DEFAULT_CENTER.bus, IT_MW, scenario.assumptions, plants)
+	const choicesOf = (d: Demo): Footprint[] =>
+		d.ready
+			? d.region.choices.map(({ id }) =>
+					footprint(
+						id,
+						d.region.center.bus,
+						d.region.center.itMw,
+						d.scenario.assumptions,
+						d.plants,
+						d.scenario.supply
+					)
 				)
-			: []
-	);
+			: [];
+	const choices = $derived(choicesOf(demo));
 	const choice = (id: Cooling) => choices.find((c) => c.cooling === id);
-	/** The electricity to make the cooling water, at the plants or at the site. */
+	/** The electricity to make and deliver the cooling water, at the plants, the pumps or the
+	 * site. */
 	const waterMwOf = (f: Footprint) => f.plantMw + f.siteMw - f.facilityMw;
 	const maxMw = $derived(Math.max(0, ...choices.map((f) => f.siteMw + f.plantMw)));
 	const maxM3 = $derived(Math.max(0, ...choices.map((f) => f.waterM3Day)));
 
-	/** Each choice's added cost a day at the Abu Dhabi site, and public water at the Dubai
-	 * site: each data center alone on the grid, solved over the day once the case is in. */
-	let costs = $state<Partial<Record<Cooling | 'dubai', number | null>>>({});
+	/** The grid and its day, for the grid slide. */
+	const gridFigures = $derived.by(() => {
+		const local = app.localCases.find((c) => c.label === region.name);
+		const network = local?.network;
+		const day = scenario.day;
+		const peak = day?.busMw
+			? Math.max(...day.busMw.mw.map((h) => h.reduce((a, b) => a + b, 0)))
+			: null;
+		return {
+			buses: network?.buses.length ?? null,
+			lines: network?.branches.length ?? null,
+			peakGw: peak == null ? null : peak / 1000
+		};
+	});
+	/** The water network's day, for the network slide. */
+	const networkFigures = $derived.by(() => {
+		const net = scenario.water;
+		if (!net) return null;
+		const total = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
+		return {
+			deliveredM3: total(net.deliveredM3),
+			pumpingMwh: total(net.pumpingMwh),
+			todayMw:
+				net.loadMwByBus.reduce((a, h) => a + total(Object.values(h)), 0) /
+				Math.max(1, net.loadMwByBus.length)
+		};
+	});
+
+	/** Each region's choices' added cost a day at its site, and for the UAE public water at
+	 * the Dubai site: each data center alone on the grid, over the day once the case is in.
+	 * The first region first. */
+	let costs = $state<
+		Partial<Record<Region['id'], Partial<Record<Cooling | 'dubai', number | null>>>>
+	>({});
+	const readyIds = $derived(
+		demos
+			.filter((d) => d.ready)
+			.map((d) => d.region.id)
+			.join()
+	);
 	$effect(() => {
-		if (!ready || dubai === null) return;
+		void readyIds;
 		const far = dubai;
 		let live = true;
 		void (async () => {
-			const order: [Cooling | 'dubai', number, Cooling][] = [
-				['evaporative', DEFAULT_CENTER.bus, 'evaporative'],
-				['dry', DEFAULT_CENTER.bus, 'dry'],
-				['dubai', far, 'evaporative'],
-				['desalination', DEFAULT_CENTER.bus, 'desalination'],
-				['recycled', DEFAULT_CENTER.bus, 'recycled']
-			];
-			for (const [key, bus, cooling] of order) {
-				const cost = await scenario.dayCost(bus, cooling, IT_MW).catch(() => null);
-				if (!live) return;
-				costs[key] = cost;
+			for (const d of demos) {
+				if (!d.ready) continue;
+				const home = d.region.center.bus;
+				const it = d.region.center.itMw;
+				// Public water and air first, for the trade-off; the far site after them.
+				const ids = d.region.choices.map((c) => c.id);
+				const first = (['evaporative', 'dry'] as Cooling[]).filter((c) => ids.includes(c));
+				const order: [Cooling | 'dubai', number | null, Cooling][] = [
+					...first.map((c): [Cooling, number, Cooling] => [c, home, c]),
+					...(d.region.id === 'uae'
+						? [['dubai', far, 'evaporative'] as [Cooling | 'dubai', number | null, Cooling]]
+						: []),
+					...ids
+						.filter((c) => !first.includes(c))
+						.map((c): [Cooling, number, Cooling] => [c, home, c])
+				];
+				for (const [key, bus, cooling] of order) {
+					if (bus === null) continue;
+					if (untrack(() => costs[d.region.id]?.[key]) !== undefined) continue;
+					const cost = await d.scenario.dayCost(bus, cooling, it).catch(() => null);
+					if (!live) return;
+					costs[d.region.id] = { ...costs[d.region.id], [key]: cost };
+				}
 			}
 		})();
 		return () => (live = false);
 	});
-	const maxCost = $derived(Math.max(1, ...COOLING.map(({ id }) => costs[id] ?? 0)));
+	const here = $derived(costs[region.id] ?? {});
+	const maxCost = $derived(Math.max(1, ...region.choices.map(({ id }) => here[id] ?? 0)));
 	const breakEvenPrice = $derived.by(() => {
 		const wet = choice('evaporative');
 		const dry = choice('dry');
-		const a = costs.evaporative;
-		const b = costs.dry;
+		const a = here.evaporative;
+		const b = here.dry;
 		if (!wet || !dry || a == null || b == null) return null;
 		return breakEven({ ...wet, costPerDay: a }, { ...dry, costPerDay: b });
 	});
 	const atLimit = lineLoadingKey('dcopf').find((s) => s.key === 'at-limit')!;
 	const nearLimit = lineLoadingKey('dcopf').find((s) => s.key === 'near-limit')!;
 	const rgb = (c: readonly number[]) => `rgb(${c.slice(0, 3).join(' ')})`;
+	/** Where the region's data center stands, in a few words. */
+	const homeName = $derived.by(() => {
+		const local = app.localCases.find((c) => c.label === region.name);
+		const b = local?.network?.buses.find((x) => x.id === region.center.bus);
+		return (b && region.placeName(b.lon, b.lat)) ?? region.name;
+	});
+	const COUNT: Record<number, string> = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five' };
+	/** The day the costs are over. */
+	const dayName = $derived(region.id === 'texas' ? '15 July 2020' : 'an August day');
 
 	/** The cooling figures' one line each. */
 	function line(f: Footprint): string {
 		if (f.cooling === 'dry') return `No water, ${mw(f.siteMw)} MW at the site`;
 		const water = `${whole(f.waterM3Day)} m³ a day`;
-		if (f.cooling === 'evaporative') return `${water} from the public plants`;
+		if (f.cooling === 'evaporative') return `${water} ${region.words.publicFrom}`;
 		if (f.cooling === 'desalination') return `${water} made at the site`;
-		return `${water} of treated wastewater`;
+		return `${water} ${region.words.recycledFrom}`;
 	}
 
 	function show(next: number) {
@@ -236,7 +428,26 @@
 		const dy = t.clientY - touch.y;
 		touch = null;
 		if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+		else if (Math.hypot(dx, dy) < 10) tapMapControl(event, t.clientX, t.clientY);
 	}
+	/** The slides take every touch on a phone; a tap on one of the map's own controls under
+	 * them, such as its attribution button, still reaches it. */
+	function tapMapControl(event: TouchEvent, x: number, y: number) {
+		const target = event.target as Element | null;
+		if (target?.closest('button, a, input, label')) return;
+		const control = document
+			.elementsFromPoint(x, y)
+			.map((e) =>
+				e.closest<HTMLElement>(
+					'.maplibregl-ctrl button, .maplibregl-ctrl summary, .maplibregl-ctrl a'
+				)
+			)
+			.find((e) => e !== null);
+		if (!control) return;
+		control.click();
+	}
+	/** The footer's height, so captions stay above it whatever the credit line's length. */
+	let footerHeight = $state(0);
 </script>
 
 <svelte:window
@@ -247,7 +458,12 @@
 	onhashchange={readHash}
 />
 
-<div bind:this={story} class="story" class:cover={!MAP_SLIDES.has(step.kind)}>
+<div
+	bind:this={story}
+	class="story"
+	class:cover={!MAP_SLIDES.has(step.kind)}
+	style:--footer="{footerHeight}px"
+>
 	{#key step.slide}
 		{#if step.kind === 'title'}
 			<section class="card title">
@@ -255,13 +471,65 @@
 				<div class="byline">
 					<p class="who">Samuel Talkington</p>
 					<p>Harvard University</p>
-					<p>4th Abu Dhabi Water and Energy Majlis, 8 December 2026</p>
+					{#if event}<p>{event}</p>{/if}
 				</div>
+			</section>
+		{:else if step.kind === 'grid'}
+			<section class="plate">
+				<h2>A synthetic grid of Texas</h2>
+				<p>Texas7k, from Texas A&amp;M, with each hour's demand on 15 July 2020.</p>
+				<dl class="figures small">
+					<div>
+						<dt>Substations</dt>
+						<dd>{whole(gridFigures.buses)}</dd>
+					</div>
+					<div>
+						<dt>Lines</dt>
+						<dd>{whole(gridFigures.lines)}</dd>
+					</div>
+					<div>
+						<dt>GW at the peak hour</dt>
+						<dd class="power">
+							{gridFigures.peakGw == null ? '—' : decimals(gridFigures.peakGw, 1)}
+						</dd>
+					</div>
+				</dl>
+				<p class="lines" aria-label="Line colours">
+					<span><i style:background={rgb(atLimit.color)}></i>{atLimit.label}</span>
+					<span><i style:background={rgb(nearLimit.color)}></i>{nearLimit.label}</span>
+				</p>
+			</section>
+		{:else if step.kind === 'network'}
+			<section class="plate">
+				<h2>Pumps move the water, on the same grid</h2>
+				<p>Austin's pressure zones, fed from the Highland Lakes, solved hour by hour.</p>
+				{#if networkFigures}
+					<dl class="figures small">
+						<div>
+							<dt>m³ delivered a day</dt>
+							<dd class="water">{whole(networkFigures.deliveredM3)}</dd>
+						</div>
+						<div>
+							<dt>MWh of pumping a day</dt>
+							<dd class="power">{whole(networkFigures.pumpingMwh)}</dd>
+						</div>
+						<div>
+							<dt>MW today, already in demand</dt>
+							<dd class="power">{mw(networkFigures.todayMw)}</dd>
+						</div>
+					</dl>
+					<p class="source">{WATER_CHECK}</p>
+				{/if}
 			</section>
 		{:else if step.kind === 'plants'}
 			<section class="plate">
-				<h2>These plants turn sea water into drinking water</h2>
-				<p>They run on electricity from the same grid as everything else.</p>
+				{#if region.id === 'texas'}
+					<h2>Three plants treat water from the Highland Lakes</h2>
+					<p>Lake Austin and Lake Travis feed them, on the same grid as everything else.</p>
+				{:else}
+					<h2>These plants turn sea water into drinking water</h2>
+					<p>They run on electricity from the same grid as everything else.</p>
+				{/if}
 				<dl class="figures small">
 					<div>
 						<dt>Plants</dt>
@@ -272,17 +540,21 @@
 						<dd class="water">{decimals(capacity / 1e6, 1)}</dd>
 					</div>
 					<div>
-						<dt>MW of electricity to make it</dt>
-						<dd class="power">{whole(Math.round(capacityMw / 10) * 10)}</dd>
+						<dt>MW of electricity to {region.id === 'texas' ? 'treat' : 'make'} it</dt>
+						<dd class="power">
+							{region.id === 'texas'
+								? decimals(capacityMw, 0)
+								: whole(Math.round(capacityMw / 10) * 10)}
+						</dd>
 					</div>
 				</dl>
 			</section>
 		{:else if step.kind === 'cooling'}
 			<section class="card cooling">
-				<h2>Four ways to cool a data center</h2>
-				<p class="lede">Each one for {IT_MW} MW of computing, in Abu Dhabi.</p>
-				<ol class="flows">
-					{#each COOLING as option, i (option.id)}
+				<h2>{COUNT[region.choices.length] ?? region.choices.length} ways to cool a data center</h2>
+				<p class="lede">Each one for {IT_MW} MW of computing, in {homeName}.</p>
+				<ol class="flows" class:three={region.choices.length === 3}>
+					{#each region.choices as option, i (option.id)}
 						{@const f = choice(option.id)}
 						<li class:shown={i < (step.reveal ?? 0)} aria-hidden={i >= (step.reveal ?? 0)}>
 							<div class="art">
@@ -295,6 +567,7 @@
 										{maxMw}
 										maxM3Day={maxM3}
 										labels
+										words={region.words}
 									/>
 								{/if}
 							</div>
@@ -311,15 +584,20 @@
 		{:else if step.kind === 'elsewhere'}
 			{@const f = choice('evaporative')}
 			<section class="plate">
-				<h2>Its water is made with electricity far away</h2>
-				<p>Cooling with public water draws power at every plant on the blue lines.</p>
+				{#if region.id === 'texas'}
+					<h2>Its water is treated and pumped with electricity across the city</h2>
+					<p>City water draws power at the treatment plants and the pumps on its way.</p>
+				{:else}
+					<h2>Its water is made with electricity far away</h2>
+					<p>Cooling with public water draws power at every plant on the blue lines.</p>
+				{/if}
 				<dl class="figures small">
 					<div>
 						<dt>MW at the site</dt>
 						<dd class="power">{mw(f?.facilityMw)}</dd>
 					</div>
 					<div>
-						<dt>MW at the water plants</dt>
+						<dt>{region.id === 'texas' ? 'MW to treat and pump it' : 'MW at the water plants'}</dt>
 						<dd class="power">{mw(f?.plantMw)}</dd>
 					</div>
 					<div>
@@ -332,7 +610,7 @@
 			<section class="card">
 				<h2>Air saves water, and costs more</h2>
 				<table class="costs">
-					<caption>Added to the cost of running the grid, hour by hour over an August day</caption>
+					<caption>Added to the cost of running the grid, hour by hour over {dayName}</caption>
 					<thead>
 						<tr>
 							<th scope="col"><span class="hidden">Cooling</span></th>
@@ -341,8 +619,8 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each COOLING as option, i (option.id)}
-							{@const cost = costs[option.id]}
+						{#each region.choices as option, i (option.id)}
+							{@const cost = here[option.id]}
 							{@const f = choice(option.id)}
 							<tr style:--delay="{0.15 + 0.12 * i}s">
 								<th scope="row">{option.label}</th>
@@ -371,8 +649,8 @@
 				</p>
 			</section>
 		{:else if step.kind === 'where'}
-			{@const near = costs.evaporative}
-			{@const far = costs.dubai}
+			{@const near = here.evaporative}
+			{@const far = here.dubai}
 			<section class="plate">
 				<h2>Where it is built matters</h2>
 				<p>The lines between Abu Dhabi and Dubai are full, so power for Dubai costs more.</p>
@@ -415,12 +693,12 @@
 		{/if}
 	{/key}
 
-	<footer>
+	<footer bind:clientHeight={footerHeight}>
 		<div class="credits">
 			{#if step.kind === 'title' || step.kind === 'end'}
 				<p>Water network solver: Frederik Geth</p>
 			{/if}
-			<Attribution />
+			<Attribution {region} />
 		</div>
 		<nav aria-label="Slides">
 			<ol class="progress" aria-hidden="true">
@@ -455,6 +733,7 @@
 		--s-body: clamp(16px, min(2.7vh, 2vw), 44px);
 		--s-small: clamp(12px, min(1.9vh, 1.5vw), 30px);
 		--gutter: clamp(20px, 6.5vw, 150px);
+		--footer-bottom: clamp(14px, 3.4vh, 52px);
 		--power: #a87400;
 		--water: #007a99;
 		position: fixed;
@@ -624,6 +903,13 @@
 		/* The figures' node names, in drawing units: about 26 px at 1080. */
 		--flow-label-size: 16px;
 	}
+	/* Three figures sit in one row on a wide screen. */
+	@media (min-width: 701px) {
+		.flows.three {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			width: min(100%, calc(58vh * 3));
+		}
+	}
 	.flows li {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -779,7 +1065,8 @@
 	.plate {
 		position: absolute;
 		left: var(--gutter);
-		bottom: calc(var(--s-small) * 5);
+		/* Above the footer, whose credit line is longer in some regions. */
+		bottom: calc(var(--footer-bottom) + max(var(--footer), calc(var(--s-small) * 3)) + 16px);
 		width: min(42vw, 34em);
 		max-width: calc(100vw - 2 * var(--gutter));
 		box-sizing: border-box;
@@ -850,7 +1137,7 @@
 		position: absolute;
 		left: var(--gutter);
 		right: clamp(12px, 2.5vw, 48px);
-		bottom: clamp(14px, 3.4vh, 52px);
+		bottom: var(--footer-bottom);
 		display: flex;
 		align-items: flex-end;
 		justify-content: space-between;
@@ -1000,7 +1287,6 @@
 			right: 12px;
 			width: auto;
 			max-width: none;
-			bottom: 170px;
 		}
 		footer {
 			left: 12px;
@@ -1013,6 +1299,9 @@
 		footer::before {
 			left: -12px;
 			right: 28px;
+		}
+		.credits {
+			margin-right: 28px;
 		}
 		nav {
 			justify-content: flex-end;
@@ -1030,5 +1319,11 @@
 		.fill {
 			transition: none;
 		}
+	}
+
+	.source {
+		margin: var(--space-sm) 0 0;
+		color: var(--text-secondary);
+		font-size: 0.75rem;
 	}
 </style>

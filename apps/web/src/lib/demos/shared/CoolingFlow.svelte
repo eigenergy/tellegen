@@ -60,6 +60,7 @@
 <script lang="ts">
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { Cooling } from './datacenter.js';
+	import type { Region } from './region.js';
 
 	let {
 		cooling,
@@ -68,7 +69,8 @@
 		waterM3Day,
 		maxMw,
 		maxM3Day,
-		labels = false
+		labels = false,
+		words
 	}: {
 		cooling: Cooling;
 		/** Electricity drawn at the site for computing and cooling, MW. */
@@ -83,6 +85,8 @@
 		maxM3Day: number;
 		/** Name the grid, the water plant and the data center, for a large figure. */
 		labels?: boolean;
+		/** The region's names for the plant and the treated wastewater. */
+		words?: Pick<Region['words'], 'plant' | 'recycled'>;
 	} = $props();
 
 	const share = (value: number, max: number) => (max > 0 ? Math.min(1, value / max) : 0);
@@ -168,7 +172,7 @@
 			transform="scale(1.4)"
 			d="M0 -9 C5 -3 8 1 8 4 A8 8 0 0 1 -8 4 C-8 1 -5 -3 0 -9 Z"
 		/>
-		{#if labels}<text y={R + 18}>{name('Water plant')}</text>{/if}
+		{#if labels}<text y={R + 18}>{name(words?.plant ?? 'Water plant')}</text>{/if}
 	</g>
 	<!-- Data center: racks. -->
 	<g transform="translate({SITE[0]} {SITE[1]})">
@@ -198,7 +202,7 @@
 				transform="scale(1.15)"
 				d="M-6 -1 A6 6 0 0 1 4.5 -4 M4.5 -4 L5 -8 M4.5 -4 L0.8 -5.2 M6 1 A6 6 0 0 1 -4.5 4 M-4.5 4 L-5 8 M-4.5 4 L-0.8 5.2"
 			/>
-			{#if labels}<text y="-22">{name('Recycled water')}</text>{/if}
+			{#if labels}<text y="-22">{name(words?.recycled ?? 'Recycled water')}</text>{/if}
 		</g>
 	{/if}
 </svg>

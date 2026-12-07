@@ -1,11 +1,16 @@
 <script lang="ts">
-	import { COOLING, type Cooling } from './datacenter.js';
+	import type { Cooling, CoolingChoice } from './datacenter.js';
 	import { money, mw, whole } from './numbers.js';
 	import type { Outcome } from './scenario.svelte.js';
 
 	/** The cooling choices side by side on electricity, water and cost, each measure on its
 	 * own scale from zero, the chosen one marked. */
-	let { outcomes, chosen }: { outcomes: readonly Outcome[]; chosen: Cooling } = $props();
+	let {
+		choices,
+		outcomes,
+		chosen
+	}: { choices: readonly CoolingChoice[]; outcomes: readonly Outcome[]; chosen: Cooling } =
+		$props();
 
 	const cost = (o: Outcome) => o.costPerDay ?? (o.unserved ? null : o.previous);
 	const measures = [
@@ -45,7 +50,7 @@
 		</tr>
 	</thead>
 	<tbody>
-		{#each COOLING as option (option.id)}
+		{#each choices as option (option.id)}
 			{@const o = outcomes.find((x) => x.cooling === option.id)}
 			<tr aria-current={option.id === chosen ? 'true' : undefined}>
 				<th scope="row">{option.label}</th>

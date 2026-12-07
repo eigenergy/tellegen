@@ -1,22 +1,6 @@
-import type { Assumptions } from './datacenter.js';
+import { LBNL, type AssumptionRow } from '../shared/assumptions.js';
 
-/** One figure the demo rests on: its value, the control that changes it where there is
- * one, and where it is published. `source` is null for an assumption no source confirms.
- * Every URL here is recorded with its quoted text in scripts/datasets/uae-source.json. */
-export interface AssumptionRow {
-	label: string;
-	/** The value as shown, for a figure with no control. */
-	value?: string;
-	/** The assumption a control edits. */
-	key?: keyof Assumptions;
-	unit?: string;
-	step?: number;
-	source: string | null;
-	/** What the source's figure is, shown as the link's text in place of "Source". */
-	sourceLabel?: string;
-}
-
-const LBNL = 'https://escholarship.org/content/qt84p772fc/qt84p772fc.pdf#page=38';
+/** Every URL here is recorded with its quoted text in scripts/datasets/uae-source.json. */
 const WNA =
 	'https://world-nuclear.org/information-library/non-power-nuclear-applications/industry/nuclear-desalination';
 const AGEDI = 'https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63';

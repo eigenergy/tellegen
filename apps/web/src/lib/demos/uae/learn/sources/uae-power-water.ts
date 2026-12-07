@@ -1,7 +1,7 @@
 import type { LearnNoteSource, LearnSection } from '@tellegen/svelte';
 
-// The model as `footprint()` and `centersDeltas()` in ../../datacenter.ts, `hourModule()`
-// in ../../day.ts and `Scenario.compare()` in ../../scenario.svelte.ts compute it.
+// The model as `footprint()` and `centersDeltas()` in ../../../shared/datacenter.ts, `hourModule()`
+// in ../../../shared/hour.ts and `Scenario.compare()` in ../../../shared/scenario.svelte.ts compute it.
 // docs/src/uae-power-water.md states the same.
 
 const grid: LearnSection[] = [

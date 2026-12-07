@@ -18,22 +18,38 @@
 		Tour,
 		type MapTheme
 	} from '@tellegen/svelte';
+	import type { LocalCase } from '@tellegen/svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import Story from './Story.svelte';
 	import WaterPanel from './WaterPanel.svelte';
-	import { dayTotals, loadDay, type HourTotals } from './day.js';
-	import { loadModule, loadPlants, sitePlants, type SitedPlant } from './plants.js';
+	import { dayTotals, type HourTotals } from './hour.js';
+	import { busesOf, sitePlants, type SitedPlant } from './plants.js';
+	import type { Region } from './region.js';
 	import { Scenario } from './scenario.svelte.js';
 	import { fitCamera, type Bounds } from './camera.js';
 	import type { DataCenter } from './datacenter.js';
 	import { markerAtlas, type MarkerName } from './markers.js';
-	import { UAE_TOUR } from '../tours.js';
-	import { UAE_NOTE } from './learn/index.js';
+	import { waterKind, type WaterFeature, type WaterKind } from './water.js';
 
-	/** `story` presents the model as slides over the live map. */
-	let { story = false }: { story?: boolean } = $props();
+	/** The regions shown, the first one first. `story` presents them as slides over the
+	 * live map, one region after the other. */
+	let {
+		regions,
+		story = false,
+		event = null
+	}: {
+		regions: readonly Region[];
+		story?: boolean;
+		/** Where and when the talk is given, for the title slide. */
+		event?: string | null;
+	} = $props();
 
-	const NAME = 'UAE';
+	/** A region once its case is open. */
+	interface Loaded {
+		local: LocalCase;
+		plants: SitedPlant[];
+		day: HourTotals[];
+	}
 	/** The map's colours for lines near and at their limit. */
 	const LINE_KEY = lineLoadingKey('dcopf').filter((step) => step.key !== 'normal');
 	// Water marks: a cyan the demand ramp, the selection cobalt and the line-limit colors do not use.
@@ -69,12 +85,58 @@
 	const layout = getPanelLayout();
 	const commands = getCommandRegistry();
 
-	let plants = $state.raw<SitedPlant[]>([]);
-	let caseId = $state<string | null>(null);
-	const scenario = new Scenario(app, ctrl);
-	let dayHours = $state.raw<HourTotals[]>([]);
+	// One scenario per region, from the start, so the panel and the slides have one to read.
+	const scenarios = untrack(() =>
+		Object.fromEntries(regions.map((r) => [r.id, new Scenario(app, ctrl, r)]))
+	);
+	let loaded = $state.raw<Partial<Record<Region['id'], Loaded>>>({});
+	let activeId = $state(untrack(() => regions[0].id));
+	const region = $derived(regions.find((r) => r.id === activeId)!);
+	const scenario = $derived(scenarios[activeId]);
+	const current = $derived(loaded[activeId] ?? null);
+	const plants = $derived(current?.plants ?? []);
+	const dayHours = $derived(current?.day ?? []);
+	/** The active region's case, once it is open and on the map. */
+	const caseId = $derived(
+		current && app.activeLocal?.id === current.local.id ? current.local.id : null
+	);
 	let deck = $state.raw<typeof import('@deck.gl/layers') | null>(null);
 	let labelLayer = $state.raw<typeof import('./labels.js') | null>(null);
+
+	/** Open one region's case; on the map at once if it is the active region. */
+	async function open(r: Region) {
+		const data = await r.load();
+		const active = r.id === untrack(() => activeId);
+		const local =
+			app.localCases.find((c) => c.label === r.name) ??
+			(await ctrl.openBalancedModule({
+				name: r.name,
+				moduleJson: data.moduleJson,
+				formulation: 'dcopf',
+				activate: active,
+				frame: false
+			}));
+		// A case not on the map yet has no network; its module has the buses' places.
+		const buses = local.network?.buses ?? busesOf(data.moduleJson);
+		const plants = sitePlants(data.plants, buses);
+		const scenario = scenarios[r.id];
+		scenario.attach(local, plants, data.day, data.precomputed, data.water);
+		const day = local.studyInputJson ? dayTotals(local.studyInputJson, scenario.day!) : [];
+		// The page opens with one data center placed, so the numbers are there at once.
+		if (!story && scenario.centers.length === 0) scenario.reset();
+		loaded = { ...loaded, [r.id]: { local, plants, day } };
+	}
+
+	/** Show region `id`: its case on the map and its scenario in the panel. */
+	function activate(id: Region['id']) {
+		activeId = id;
+		const l = loaded[id];
+		if (!l) return;
+		const added = app.localCases.find((c) => c.id === l.local.id);
+		if (added) {
+			if (app.activeLocalId !== added.id) ctrl.activateLocal(added);
+		} else ctrl.addAndActivateLocal(l.local, { frame: false });
+	}
 
 	onMount(async () => {
 		// Every bus the same size, for this visit only: the plants and the data centers are
@@ -82,32 +144,18 @@
 		app.preferences.update({ busSizing: 'uniform', ...(story ? { zen: true } : {}) }, false);
 		// Buses are colored by demand, so the load a data center adds shows on the map.
 		app.displayMode = 'demand';
-		// The UAE from the first frame, not the map's default view while the case loads.
-		app.requestCamera({ center: [54.2, 24.4], zoom: 6.4, bearing: 0, pitch: 0 });
+		// The region from the first frame, not the map's default view while the case loads.
+		app.requestCamera({ ...regions[0].camera, bearing: 0, pitch: 0 });
 		try {
-			const [list, day, layers, extra] = await Promise.all([
-				loadPlants(),
-				loadDay(),
-				import('@deck.gl/layers'),
-				import('./labels.js')
-			]);
-			const local =
-				app.localCases.find((c) => c.label === NAME) ??
-				(await ctrl.openBalancedModule({
-					name: NAME,
-					moduleJson: await loadModule(),
-					formulation: 'dcopf'
-				}));
-			if (!local.network) return;
-			plants = sitePlants(list, local.network);
-			scenario.attach(local, plants, day);
-			if (local.studyInputJson) dayHours = dayTotals(local.studyInputJson, day);
-			// The page opens with one data center placed, so the numbers are there at once.
-			if (!story && scenario.centers.length === 0) scenario.reset();
-			caseId = local.id;
+			const [layers, extra] = await Promise.all([import('@deck.gl/layers'), import('./labels.js')]);
 			deck = layers;
 			labelLayer = extra;
-			if (!story) layout.show('water');
+			// The first region first; the others after it, while it is on screen.
+			for (const r of regions) {
+				await open(r);
+				if (r.id === activeId) activate(r.id);
+				if (r === regions[0] && !story) layout.show('water');
+			}
 		} catch (error) {
 			app.reportError(error);
 		}
@@ -117,13 +165,13 @@
 	// keeps that scale to this page.
 	onMount(() => {
 		if (story) return;
-		document.documentElement.dataset.page = 'uae-water';
+		document.documentElement.dataset.page = 'water-demo';
 		return () => delete document.documentElement.dataset.page;
 	});
 
 	onDestroy(() => {
 		if (app.busPlacement && app.busPlacement.caseId === caseId) app.busPlacement = null;
-		void scenario.free();
+		for (const s of Object.values(scenarios)) void s.free();
 	});
 
 	// In the slides, water moves along the supply lines and the data center pulses.
@@ -146,7 +194,7 @@
 	$effect(() => {
 		const sizes = JSON.stringify([scenario.centers.map((c) => c.itMw), scenario.assumptions]);
 		const sites = scenario.centers.map((c) => `${c.id}@${c.bus}`).join();
-		void [scenario.selectedId, scenario.centers.map((c) => c.cooling).join()];
+		void [scenario.selectedId, scenario.centers.map((c) => c.cooling).join(), scenario.live];
 		if (!caseId) return;
 		const run = () => {
 			settled = sites + sizes;
@@ -156,7 +204,8 @@
 		// Only a changed size or assumption waits: placing, removing and choosing run at once.
 		const previous = untrack(() => settled);
 		if (previous === sites + sizes || !previous.startsWith(sites + '[')) return untrack(run);
-		untrack(() => scenario.wait());
+		const s = scenario;
+		untrack(() => s.wait());
 		const timer = setTimeout(run, 180);
 		return () => clearTimeout(timer);
 	});
@@ -218,9 +267,9 @@
 	const offlineBasemap = (theme: MapTheme) =>
 		plainBasemap(
 			theme,
-			typeof location === 'undefined'
+			typeof location === 'undefined' || !region.land
 				? undefined
-				: new URL('/examples/uae/land.geojson', location.href).href
+				: new URL(region.land, location.href).href
 		);
 	const busById = $derived(
 		new Map((app.activeLocal?.network?.buses ?? []).map((bus) => [bus.id, bus]))
@@ -288,6 +337,24 @@
 		});
 	});
 
+	/** The water network on the map: its mains, then its pumps, tanks, plants and the sites
+	 * it delivers to. */
+	const network = $derived.by(() => {
+		const features = scenario.water?.features ?? [];
+		const pipes: [number, number][][] = [];
+		const points: { position: [number, number]; kind: WaterKind }[] = [];
+		for (const f of features as WaterFeature[]) {
+			const kind = waterKind(f);
+			if (kind === 'pipe' && f.geometry.type === 'LineString') pipes.push(f.geometry.coordinates);
+			// Plants the region lists are drawn with their own markers.
+			else if (kind === 'plant' && plants.length) continue;
+			else if (kind && f.geometry.type === 'Point')
+				points.push({ position: f.geometry.coordinates, kind });
+		}
+		return { pipes, points };
+	});
+	const POINT_RADIUS: Record<WaterKind, number> = { pipe: 0, pump: 3, site: 4, tank: 5, plant: 6 };
+
 	const css = (c: readonly number[]) => `rgb(${c.slice(0, 3).join(' ')})`;
 	const markers = $derived(
 		typeof document === 'undefined'
@@ -314,13 +381,42 @@
 		const supplied = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
 		const total = supplied.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
 		const shown = placed.filter(
-			({ center }) => center.cooling === 'evaporative' && (story || center.id === selectedId)
+			({ center }) =>
+				center.cooling === 'evaporative' &&
+				(story || center.id === selectedId) &&
+				// Outside the network the local utility serves it, not these plants.
+				!scenario.supply.siteOf(center.bus)?.local
 		);
 		const supply = shown.flatMap((site) =>
 			supplied.map((plant) => ({ plant, site, share: (plant.capacity_m3_day ?? 0) / total }))
 		);
 		const sites = shown.map(({ center }) => `${center.id}@${center.bus}`).join();
+		const paper: RGB = dark ? [17, 22, 29] : [255, 255, 255];
 		return [
+			// The water network: mains, then pumps, tanks, plants and delivery sites.
+			new deck.PathLayer<[number, number][]>({
+				id: 'water-mains',
+				data: network.pipes,
+				getPath: (path) => path,
+				getColor: [...water, 170],
+				getWidth: 2,
+				widthUnits: 'pixels',
+				widthMinPixels: 1.5,
+				updateTriggers: { getColor: dark }
+			}),
+			new deck.ScatterplotLayer<(typeof network.points)[number]>({
+				id: 'water-points',
+				data: network.points,
+				getPosition: (d) => d.position,
+				getRadius: (d) => POINT_RADIUS[d.kind],
+				radiusUnits: 'pixels',
+				stroked: true,
+				getFillColor: (d) => (d.kind === 'site' ? paper : water),
+				getLineColor: (d) => (d.kind === 'site' ? water : paper),
+				lineWidthUnits: 'pixels',
+				getLineWidth: 1.5,
+				updateTriggers: { getFillColor: dark, getLineColor: dark }
+			}),
 			// The public water a data center evaporates comes from these plants.
 			new deck.ArcLayer<(typeof supply)[number]>({
 				id: 'water-supply',
@@ -459,7 +555,18 @@
 	networkPanel={story ? {} : { open: false, followSelection: false }}
 />
 {#if story}
-	<Story {plants} {scenario} ready={caseId !== null} />
+	<Story
+		demos={regions.map((r) => ({
+			region: r,
+			scenario: scenarios[r.id],
+			plants: loaded[r.id]?.plants ?? [],
+			ready: loaded[r.id] !== undefined
+		}))}
+		active={activeId}
+		ready={caseId !== null}
+		onregion={activate}
+		{event}
+	/>
 {:else}
 	<StudyWorkspace />
 	<WaterPanel {plants} {caseId} {scenario} day={dayHours} onselect={select} />
@@ -469,7 +576,16 @@
 				<BusColorLegend compact />
 				<!-- The Network panel, which keys the line colours elsewhere, starts closed here. -->
 				<ul class="key">
-					<li><i style:background={css(dark ? WATER.dark : WATER.light)}></i>Water plant</li>
+					{#if plants.length}
+						<li>
+							<i style:background={css(dark ? WATER.dark : WATER.light)}></i>{region.words.plant}
+						</li>
+					{/if}
+					{#if network.pipes.length}
+						<li>
+							<i class="line" style:background={css(dark ? WATER.dark : WATER.light)}></i>Water main
+						</li>
+					{/if}
 					{#each LINE_KEY as step (step.key)}
 						<li><i class="line" style:background={css(step.color)}></i>{step.label}</li>
 					{/each}
@@ -514,14 +630,16 @@
 			</div>
 		{/if}
 	</MapActionBar>
-	<Tour id="uae-water" steps={UAE_TOUR} ready={caseId !== null} />
-	<LearnMore notes={[UAE_NOTE]} note={UAE_NOTE.id} />
+	<Tour id={region.tourId} steps={region.tour} ready={caseId !== null} />
+	{#if region.notes.length}
+		<LearnMore notes={region.notes} note={region.notes[0].id} />
+	{/if}
 {/if}
 
 <style>
 	/* A projector at 1920 by 1080 or a large screen: one step up the type scale for this page. */
 	@media (min-width: 1680px) {
-		:global(html[data-page='uae-water'] .tellegen) {
+		:global(html[data-page='water-demo'] .tellegen) {
 			--fs-title: 17px;
 			--fs-heading: 17px;
 			--fs-body: 15px;
@@ -531,7 +649,7 @@
 			--fs-meta: 14px;
 			--fs-micro: 13px;
 		}
-		:global(html[data-page='uae-water']) .bar-key {
+		:global(html[data-page='water-demo']) .bar-key {
 			width: 300px;
 		}
 	}

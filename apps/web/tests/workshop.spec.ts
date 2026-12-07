@@ -7,7 +7,7 @@ const daySolved = { timeout: 60_000 };
 
 /** The walk a workshop guest takes after scanning the code on the last slide. */
 async function workshop(page: Page, phone: boolean) {
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const results = water.locator('[data-tour="results"]');
 	await expect(results).toContainText(/\$[\d,]+/, daySolved);
@@ -71,7 +71,7 @@ async function workshop(page: Page, phone: boolean) {
 	).toBeVisible();
 
 	// The slides, through to the code that brought the guest here.
-	await page.goto('/water-visible/slides/');
+	await page.goto('/water-visible/uae/slides/');
 	await expect(page.getByRole('button', { name: /^UAE/ })).toBeVisible();
 	const status = page.getByRole('navigation', { name: 'Slides' }).getByRole('status');
 	if (phone) {
@@ -130,7 +130,7 @@ test('with the basemap hosts unreachable, the page draws land from this site and
 	const land = page.waitForRequest((request) =>
 		request.url().endsWith('/examples/uae/land.geojson')
 	);
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	await land;
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/, daySolved);

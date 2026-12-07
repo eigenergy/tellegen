@@ -13,20 +13,20 @@ import { compileModule } from 'svelte/compiler';
 registerHooks({
 	resolve: (specifier, context, next) =>
 		next(
-			specifier.startsWith('./') && specifier.endsWith('.js') && context.parentURL?.endsWith('.ts')
+			/^\.\.?\//.test(specifier) && specifier.endsWith('.js') && context.parentURL?.endsWith('.ts')
 				? specifier.replace(/\.js$/, '.ts')
 				: specifier,
 			context
 		)
 });
-const water = new URL('../src/lib/water/', import.meta.url);
+const water = new URL('../src/lib/demos/shared/', import.meta.url);
 const { DEFAULT_ASSUMPTIONS, DEFAULT_CENTER, costPerMw, dayPrices, footprint } = await import(
 	new URL('datacenter.ts', water).href
 );
-const { hourModule } = await import(new URL('day.ts', water).href);
+const { hourModule } = await import(new URL('hour.ts', water).href);
 const { sitePlants } = await import(new URL('plants.ts', water).href);
-const { placeName } = await import(new URL('places.ts', water).href);
-const { ASSUMPTIONS } = await import(new URL('assumptions.ts', water).href);
+const { placeName } = await import(new URL('../uae/places.ts', water).href);
+const { ASSUMPTIONS } = await import(new URL('../uae/assumptions.ts', water).href);
 
 /** The scenario module with its runes compiled, beside its siblings so its imports resolve. */
 async function loadScenario() {
@@ -69,14 +69,19 @@ const network = {
 		base_kv: b.base_kv
 	}))
 };
-const plants = sitePlants(JSON.parse(readFileSync(asset('plants.json'), 'utf8')).plants, network);
+/** The UAE region as the scenario reads it. */
+const UAE_REGION = { center: DEFAULT_CENTER, assumptions: DEFAULT_ASSUMPTIONS };
+const plants = sitePlants(
+	JSON.parse(readFileSync(asset('plants.json'), 'utf8')).plants,
+	network.buses
+);
 
 test('the page opens on a 400 kV substation in Abu Dhabi with public water cooling', async () => {
 	const bus = data.buses.find((b) => b.id === DEFAULT_CENTER.bus);
 	assert.equal(bus.base_kv, 400);
 	assert.equal(placeName(bus.location.x, bus.location.y), 'Abu Dhabi');
 	const { Scenario } = await loadScenario();
-	const scenario = new Scenario({ reportError() {} }, {});
+	const scenario = new Scenario({ reportError() {} }, {}, UAE_REGION);
 	scenario.add(140);
 	scenario.assumptions.pueDry = 2;
 	scenario.reset();

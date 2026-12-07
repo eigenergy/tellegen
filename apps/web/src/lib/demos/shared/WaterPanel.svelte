@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WATER_CHECK } from './water.js';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
@@ -6,7 +7,6 @@
 	import Compare from './Compare.svelte';
 	import CoolingChoices from './CoolingChoices.svelte';
 	import LoadSlider from './LoadSlider.svelte';
-	import { ASSUMPTIONS } from './assumptions.js';
 	import {
 		breakEven,
 		costPerMw,
@@ -15,9 +15,8 @@
 		type DataCenter,
 		type Footprint
 	} from './datacenter.js';
-	import type { HourTotals } from './day.js';
+	import type { HourTotals } from './hour.js';
 	import { decimals, money, mw, whole } from './numbers.js';
-	import { placeName } from './places.js';
 	import type { SitedPlant } from './plants.js';
 	import type { Scenario } from './scenario.svelte.js';
 
@@ -38,6 +37,7 @@
 	} = $props();
 
 	const app = getAppState();
+	const region = $derived(scenario.region);
 	let open = $state(true);
 	/** A projector or a large screen, where this page reads at a larger scale. */
 	const wide = new MediaQuery('(min-width: 1680px)');
@@ -52,7 +52,7 @@
 	);
 	const where = (bus: number) => {
 		const b = busById.get(bus);
-		return (b && placeName(b.lon, b.lat)) ?? null;
+		return (b && region.placeName(b.lon, b.lat)) ?? null;
 	};
 
 	const center = $derived(scenario.selected);
@@ -67,7 +67,7 @@
 	const all = $derived(
 		scenario.valid
 			? scenario.centers.map((c) =>
-					footprint(c.cooling, c.bus, c.itMw, scenario.assumptions, plants)
+					footprint(c.cooling, c.bus, c.itMw, scenario.assumptions, plants, scenario.supply)
 				)
 			: []
 	);
@@ -86,7 +86,7 @@
 	// One more MW of computing at the selected data center, at the day's prices.
 	const perMw = $derived(
 		center && scenario.valid
-			? footprint(center.cooling, center.bus, 1, scenario.assumptions, plants)
+			? footprint(center.cooling, center.bus, 1, scenario.assumptions, plants, scenario.supply)
 			: null
 	);
 	const pricesComplete = $derived(
@@ -115,8 +115,11 @@
 	const TECHNOLOGY: Record<SitedPlant['technology'], string> = {
 		'reverse osmosis': 'Reverse osmosis',
 		thermal: 'Thermal',
-		'thermal and reverse osmosis': 'Both'
+		'thermal and reverse osmosis': 'Both',
+		'surface water treatment': 'Lake water treatment'
 	};
+	/** A plant's electricity per m³: the region's treatment figure where it sets one. */
+	const kwhOf = (p: SitedPlant) => scenario.assumptions.kwhPerM3Treatment ?? p.kwh_per_m3;
 	/** The modelled day in three numbers: how much of its demand the sun could cover, how
 	 * many hours it is dark, and what the data centers add to the peak. */
 	const dayFigures = $derived.by(() => {
@@ -125,9 +128,26 @@
 		const solar = day.reduce((s, h) => s + h.solarMw, 0);
 		const peak = Math.max(0, ...day.map((h) => h.demandMw + added));
 		return {
+			solar: solar > 0,
 			solarShare: demand > 0 ? solar / demand : null,
 			dark: day.filter((h) => h.solarMw <= 0).length,
+			peak,
 			centerShare: peak > 0 ? added / peak : null
+		};
+	});
+	/** The water network over the day, with every data center's public cooling water and
+	 * the pumping it adds. */
+	const water = $derived.by(() => {
+		const net = scenario.water;
+		if (!net) return null;
+		const total = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
+		return {
+			deliveredM3: total(net.deliveredM3) + sum((f) => f.publicWaterM3Day),
+			pumpingMwh: total(net.pumpingMwh) + 24 * sum((f) => f.pumpMw),
+			todayMw:
+				net.loadMwByBus.reduce((a, h) => a + total(Object.values(h)), 0) /
+				Math.max(1, net.loadMwByBus.length),
+			site: outcome?.waterSite ?? perMw?.waterSite ?? null
 		};
 	});
 	const percent = (n: number | null) =>
@@ -147,7 +167,7 @@
 >
 	<div class="water">
 		{#if !caseId}
-			<p class="empty" role="status">Loading the UAE grid</p>
+			<p class="empty" role="status">Loading the {region.gridName}</p>
 		{:else if center}
 			<header class="site">
 				{#if several}
@@ -184,12 +204,17 @@
 					</p>
 				{/if}
 				<span class="actions">
-					<LearnMoreButton />
+					{#if region.notes.length}<LearnMoreButton />{/if}
 					<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
 				</span>
 			</header>
 
-			<CoolingChoices {outcomes} bind:value={center.cooling} />
+			<CoolingChoices
+				choices={region.choices}
+				words={region.words}
+				{outcomes}
+				bind:value={center.cooling}
+			/>
 
 			<dl class="results" data-tour="results">
 				<div>
@@ -221,11 +246,11 @@
 						{#if outcome}
 							<span class="split">
 								{#if outcome.publicWaterM3Day > 0}
-									<span>All public supply</span>
+									<span>{region.words.publicSupply}</span>
 								{:else if outcome.ownWaterM3Day > 0}
 									<span>Made at the site</span>
 								{:else if outcome.recycledWaterM3Day > 0}
-									<span>Treated wastewater</span>
+									<span>{region.words.recycledSupply}</span>
 								{:else}
 									<span>None</span>
 								{/if}
@@ -272,7 +297,7 @@
 
 			<section aria-labelledby="water-compare">
 				<h3 id="water-compare">Each way of cooling</h3>
-				<Compare {outcomes} chosen={center.cooling} />
+				<Compare choices={region.choices} {outcomes} chosen={center.cooling} />
 				<p class="line">
 					<span>Air cooling is cheaper when water costs more than</span>
 					<b>{threshold == null ? '—' : `$${decimals(threshold, 2)}/m³`}</b>
@@ -327,17 +352,51 @@
 				{/if}
 			</section>
 
+			{#if water}
+				<section aria-labelledby="water-network">
+					<h3 id="water-network">Water network, over the day</h3>
+					<dl class="figures">
+						<div>
+							<dt>Water delivered</dt>
+							<dd>{whole(water.deliveredM3)}<small>m³</small></dd>
+						</div>
+						<div>
+							<dt>Pumping energy</dt>
+							<dd>{whole(water.pumpingMwh)}<small>MWh</small></dd>
+						</div>
+					</dl>
+					<p class="line">
+						<span>Water system today, already in demand</span>
+						<b>{mw(water.todayMw)} MW</b>
+					</p>
+					{#if water.site}
+						<p class="line">
+							<span>Cooling water drawn at</span>
+							<b>{water.site.name}</b>
+						</p>
+					{/if}
+					<p class="source">{WATER_CHECK}</p>
+				</section>
+			{/if}
+
 			<section aria-labelledby="water-day">
 				<h3 id="water-day">The day</h3>
 				<dl class="figures">
-					<div>
-						<dt>Solar the sun allows</dt>
-						<dd>{percent(dayFigures.solarShare)}<small>of demand</small></dd>
-					</div>
-					<div>
-						<dt>Hours with no sun</dt>
-						<dd>{dayFigures.dark}<small>of {day.length}</small></dd>
-					</div>
+					{#if dayFigures.solar}
+						<div>
+							<dt>Solar the sun allows</dt>
+							<dd>{percent(dayFigures.solarShare)}<small>of demand</small></dd>
+						</div>
+						<div>
+							<dt>Hours with no sun</dt>
+							<dd>{dayFigures.dark}<small>of {day.length}</small></dd>
+						</div>
+					{:else}
+						<div>
+							<dt>Peak demand</dt>
+							<dd>{decimals(dayFigures.peak / 1000, 1)}<small>GW</small></dd>
+						</div>
+					{/if}
 					<div>
 						<dt>Data centers</dt>
 						<dd>{percent(dayFigures.centerShare)}<small>of peak</small></dd>
@@ -352,42 +411,59 @@
 		{/if}
 
 		<div class="settings-list more">
-			<details>
-				<summary>Water plants</summary>
-				<table aria-label="Water plants">
-					<thead>
-						<tr>
-							<th scope="col">Plant</th>
-							<th scope="col">Technology</th>
-							<th scope="col" class="num">m³/day</th>
-							<th scope="col" class="num">kWh/m³</th>
-							<th scope="col" class="num">$/m³</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each plants as plant (plant.id)}
-							{@const price = plant.bus === null ? undefined : planPrices.get(plant.bus)}
-							<tr
-								aria-current={plant.bus !== null && app.selectedBus === plant.bus
-									? 'true'
-									: undefined}
-								onclick={() => onselect(plant)}
-							>
-								<th scope="row"><button type="button">{plant.name}</button></th>
-								<td>{TECHNOLOGY[plant.technology]}</td>
-								<td class="num">{whole(plant.capacity_m3_day)}</td>
-								<td class="num">{decimals(plant.kwh_per_m3, 1)}</td>
-								<td class="num">
-									{price == null ? '—' : decimals((price * plant.kwh_per_m3) / 1000, 3)}
-								</td>
+			{#if scenario.canPrecompute}
+				<div class="setting">
+					<span class="label">Hourly results</span>
+					<span class="modes" role="radiogroup" aria-label="Hourly results">
+						<label>
+							<input type="radio" name="hourly" value={false} bind:group={scenario.live} />
+							Precomputed
+						</label>
+						<label>
+							<input type="radio" name="hourly" value={true} bind:group={scenario.live} />
+							Solve live
+						</label>
+					</span>
+				</div>
+			{/if}
+			{#if plants.length}
+				<details>
+					<summary>{region.words.plants}</summary>
+					<table aria-label={region.words.plants}>
+						<thead>
+							<tr>
+								<th scope="col">Plant</th>
+								<th scope="col">Technology</th>
+								<th scope="col" class="num">m³/day</th>
+								<th scope="col" class="num">kWh/m³</th>
+								<th scope="col" class="num">$/m³</th>
 							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</details>
+						</thead>
+						<tbody>
+							{#each plants as plant (plant.id)}
+								{@const price = plant.bus === null ? undefined : planPrices.get(plant.bus)}
+								<tr
+									aria-current={plant.bus !== null && app.selectedBus === plant.bus
+										? 'true'
+										: undefined}
+									onclick={() => onselect(plant)}
+								>
+									<th scope="row"><button type="button">{plant.name}</button></th>
+									<td>{TECHNOLOGY[plant.technology]}</td>
+									<td class="num">{whole(plant.capacity_m3_day)}</td>
+									<td class="num">{decimals(kwhOf(plant), 1)}</td>
+									<td class="num">
+										{price == null ? '—' : decimals((price * kwhOf(plant)) / 1000, 3)}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</details>
+			{/if}
 			<details>
 				<summary>Assumptions</summary>
-				{#each ASSUMPTIONS as a (a.label)}
+				{#each region.rows as a (a.label)}
 					<div class="setting assumption">
 						<span class="label">
 							{a.label}
@@ -415,7 +491,7 @@
 				{/each}
 			</details>
 		</div>
-		<Attribution />
+		<Attribution {region} />
 	</div>
 </PanelFrame>
 
@@ -783,5 +859,22 @@
 		td {
 			height: 44px;
 		}
+	}
+	.modes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-xs) var(--space-md);
+	}
+	.modes label {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		white-space: nowrap;
+	}
+
+	.source {
+		margin: var(--space-sm) 0 0;
+		color: var(--text-secondary);
+		font-size: 0.75rem;
 	}
 </style>
