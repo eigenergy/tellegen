@@ -93,3 +93,12 @@ source, dependency, schema and actual WASM hashes. Keep it with the operator
 inputs. The hosted bundle retains its existing six-file source lock, license,
 attribution, options and immutable checksums. Run
 `python3 scripts/datasets/test_prepare_texas7k.py` for the source rejection tests.
+
+## Austin, Texas synthetic trunk water network
+
+`texas-water.mjs` builds the synthetic Austin water network from
+`texas-water-source.json`, the elevation cache `texas-water-elevation.json`
+and the Texas7k case in `data/ACTIVSg7000/`; `--check` solves it and writes
+its report, reading the comparison with EPANET 2.2 and WaterModels.jl from
+`texas-water-validation.json`. See
+[docs/src/texas-water-network.md](../../docs/src/texas-water-network.md).

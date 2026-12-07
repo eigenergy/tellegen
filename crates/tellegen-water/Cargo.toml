@@ -44,6 +44,11 @@ required-features = ["schema"]
 name = "water_bench"
 required-features = ["pounce"]
 
+# The synthetic Austin, Texas network's check report (scripts/datasets/texas-water.mjs).
+[[example]]
+name = "texas_water_check"
+required-features = ["pounce"]
+
 # Tests that solve NC or NCD throughout; the other test files mark their
 # NC and NCD tests ignored without the feature.
 [[test]]
