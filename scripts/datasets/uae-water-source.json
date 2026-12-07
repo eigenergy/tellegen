@@ -90,81 +90,12 @@
 				}
 			}
 		},
-		"meed-2010-shuweihat": {
-			"url": "https://www.meed.com/abu-dhabi-awards-water-transmission-deals-worth-aed1-1bn/",
-			"title": "MEED, 25 January 2010: Abu Dhabi awards water transmission deals worth AED1.1bn",
-			"quotes": {
-				"capacity": {
-					"text": "The project will increase the capacity of the system from 100 million gallons a day (g/d) to 180 million g/d to facilitate water transmission from the Shuweihat 2 independent water and power project"
-				},
-				"stations": {
-					"text": "The contract covers the construction of four 30 million-g/d pumping stations at Shuweihat and two 30 million-g/d pumping stations at Mirfa."
-				}
-			}
-		},
 		"abb-shuweihat": {
 			"url": "https://new.abb.com/water/references/shuweihat-water-transmission-scheme-phase-2-abu-dhabi",
 			"title": "ABB: Shuweihat Water Transmission Scheme Phase 2, Abu Dhabi",
 			"quotes": {
 				"system": {
 					"text": "The system presently consists of Shuweihat, Mirfa and Mussafah pumping stations, plus a parallel double pipeline 1600mm dia, 250kms in length, with a transfer capacity of 100 million gallons of water per day"
-				}
-			}
-		},
-		"meed-2002-shuweihat": {
-			"url": "https://www.meed.com/marubeni-clinches-shuweihat-contract/",
-			"title": "MEED, 12 July 2002: Marubeni clinches Shuweihat contract",
-			"quotes": {
-				"pipeline": {
-					"text": "Packages A and B call for the supply and installation of 250 kilometres of ductile iron pipeline with capacity of 100 million gallons a day (g/d)."
-				},
-				"tanks": {
-					"text": "Packages C and D are for the construction of pumping stations and water storage tanks at Mirfa and Mussafah"
-				},
-				"sila": {
-					"text": "For package E, the supply and installation of 110 kilometres of pipeline from Shuweihat to Sila, bids were submitted by local contractors in late June."
-				}
-			}
-		},
-		"meed-2004-al-ain": {
-			"url": "https://www.meed.com/adwea-tenders-major-water-project/",
-			"title": "MEED, 29 October 2004: ADWEA tenders major water project",
-			"quotes": {
-				"shubaishi": {
-					"text": "The first lot calls for the construction of five pumping stations at Shubaishi with a 3,060-cubic-metre-an-hour pumping capacity and associated works. The package also includes construction of a 70-kilometre-long, 1.6-metre-diameter water pipeline linking Shubaishi with Al-Ain South West."
-				},
-				"um-ghafa": {
-					"text": "The second lot will see construction of a pumping station with the same specifications at Al-Ain South West. A 50-kilometre-long, 1.6-metre-diameter water pipeline to connect Al-Ain South West with Um Ghafa is also included in the lot along with the construction of a 50 million-gallon reservoir at Um Ghafa and a 10 million-gallon reservoir at Al-Ain South West."
-				},
-				"mussafah-shubaishi": {
-					"text": "The bid deadline for the contract to build the transmission network between Mussafah and Shubaishi has been extended to 7 November. About seven companies have been invited to submit joint financial and technical bids for the construction of a 56-kilometre-long water pipeline with a diameter of 1.6 metres and associated works."
-				},
-				"wathba": {
-					"text": "Nine companies have submitted bids to build the 28-kilometre-long, 1.2-metre-diameter pipeline between Mussafah and Wadba: an award is due in early November."
-				}
-			}
-		},
-		"meed-2008-fujairah": {
-			"url": "https://www.meed.com/abu-dhabi-awards-610m-pipeline-deal/",
-			"title": "MEED, 18 April 2008: Abu Dhabi awards $610m pipeline deal",
-			"quotes": {
-				"pipeline": {
-					"text": "A consortium of Paris-based Technip and Dubai-based Dodsal has won the $610m contract to build a 131-kilometre-long pipeline from Fujairah to Al-Ain. The engineering, procurement and construction contract covers the installation of a 64-inch steel pipeline from the Fujairah F2 independent water and power project, which is being built, to a water storage facility at Al-Hayer, close to Al-Ain."
-				},
-				"terrain": {
-					"text": "The pipeline will pass through 55 kilometres of mountainous terrain, 71 wadis and 15 roads."
-				},
-				"stations": {
-					"text": "The scope of works also covers five main pumping stations with a flow rate of 5,000 cubic metres an hour, five water booster stations with a flow rate of 6,000 cubic metres an hour, six valve stations, 10 tap-off stations and a cooling water system."
-				}
-			}
-		},
-		"meed-2008-wahda": {
-			"url": "https://www.meed.com/abu-dhabi-launches-next-phase-of-1bn-fujairah-pipeline/",
-			"title": "MEED, 29 August 2008: Abu Dhabi launches next phase of $1bn Fujairah pipeline",
-			"quotes": {
-				"wahda": {
-					"text": "The contract covers the construction of a pipeline between Al-Ain, on the border with Oman, and Al-Wahda, outside Abu Dhabi. The project is split into two packages, one covers the engineering, procurement and construction of a 130-kilometre steel pipeline with a 64-inch diameter, and the other covers the construction of two pumping stations."
 				}
 			}
 		},
@@ -231,6 +162,44 @@
 			"quotes": {
 				"roughness": {
 					"text": "[roughness] # Hazen-Williams C: [new C, loss per year of age, floor] ... DICL = [130, 0.2, 110] MSCL = [130, 0.2, 110]"
+				}
+			}
+		},
+		"saint-gobain-2002": {
+			"url": "https://www.investegate.co.uk/announcement/rns/compagnie-de-st-gobain-sa--cod/re-contract-/381807",
+			"title": "Compagnie de Saint-Gobain, 25 July 2002: Saint-Gobain PAM secures a major contract for a ductile-iron pipeline (RNS)",
+			"publisher": "Compagnie de Saint-Gobain",
+			"date": "2002-07-25",
+			"sha256": "d92dfc30eaebb92bbfdf4570d5f511384837e59e1d47867475f807b142544df3",
+			"quotes": {
+				"pipeline": {
+					"text": "Saint-Gobain Pam, the flagship company of Saint-Gobain's Pipe Division, has signed a contract to supply Japan's Marubeni Corporation with equipment to build a drinking-water pipeline for the Abu Dhabi Water and Electricity Authorities. The pipeline will link the Shuweihat desalination plant with Abu Dhabi."
+				}
+			}
+		},
+		"abb-pumping-2012": {
+			"url": "https://library.e.abb.com/public/fef356f2982d6312c1257ac6003a58a0/Pumping_EN_print_REV3.pdf",
+			"title": "ABB: Products and solutions for pumping stations",
+			"publisher": "ABB",
+			"date": "2012",
+			"page": 5,
+			"sha256": "feb6bad55feee6d5704b068e565e92eeab040cd4bbb7d3873cd7dd838a3e145d",
+			"quotes": {
+				"shuweihat": {
+					"page": 5,
+					"text": "Water is transferred from the Mirfa Pumping Station to the Mussafah Pumping Station and further on to the Unit IV Pumping Station and Distribution Network in Abu Dhabi. The system includes a parallel double pipeline 1.600 mm in diameter. Each pipeline is 250 km in length, with a transfer capacity of 375.000 m3/day."
+				}
+			}
+		},
+		"technip-2008": {
+			"url": "https://www.technipfmc.com/media/srxcbhug/technip-awarded-contract-for-extension-of-the-fujairah-water-transmission-system-in-the-united-arab-emirates-id554.pdf",
+			"title": "Technip, 11 June 2008: Technip awarded contract for extension of the Fujairah Water Transmission System in the United Arab Emirates",
+			"publisher": "Technip",
+			"date": "2008-06-11",
+			"sha256": "1d85d99f7099fd3c1e4d744647577faeceba710ad5d8ea0390f69539855ab147",
+			"quotes": {
+				"phase2": {
+					"text": "Technip, as leader of a consortium with Dodsal Engineering & Construction of Dubai, has been awarded by Abu Dhabi Transmission & Despatch Company (TRANSCO) a lumpsum turnkey contract, worth a total of approximately USD 610 million, for phase 2 of the Fujairah water transmission system in the United Arab Emirates. This project will increase the throughput of the existing system from 454,600 to 1,045,600 cubic meters per day."
 				}
 			}
 		}
@@ -307,7 +276,7 @@
 	"places": {
 		"dhannah": { "name": "Al Dhannah (Ruwais)", "lon": 52.6282, "lat": 24.1698, "osm": "node/12455279025" },
 		"sila": { "name": "Al Sila", "lon": 51.7305, "lat": 24.101, "osm": "node/9976399347" },
-		"mirfa-station": { "name": "Mirfa pumping station", "lon": 53.45436, "lat": 24.11385, "assumed": "Placed 1 km from the Mirfa plant; the station's position is not public (meed-2002-shuweihat says pumping stations and storage tanks are at Mirfa)." },
+		"mirfa-station": { "name": "Mirfa pumping station", "lon": 53.45436, "lat": 24.11385, "assumed": "Placed 1 km from the Mirfa plant; the station's position is not public (abb-pumping-2012 names the Mirfa Pumping Station)." },
 		"madinat-zayed": { "name": "Madinat Zayed", "lon": 53.7047, "lat": 23.652, "osm": "way/331764681" },
 		"liwa-reserve": { "name": "Liwa strategic water reserve", "lon": 53.7805, "lat": 23.1389, "osm": "way/310134938", "assumed": "The reserve's well field is in Liwa; its position is not public, so it is placed at Mezaira'a." },
 		"mussafah": { "name": "Mussafah", "lon": 54.4961, "lat": 24.3652, "osm": "way/873221077" },
@@ -337,8 +306,8 @@
 		{ "id": "T-MADINAT-ZAYED", "place": "madinat-zayed", "operator": "TRANSCO" },
 		{ "id": "T-MUSSAFAH", "place": "mussafah", "operator": "TRANSCO" },
 		{ "id": "T-WATHBA", "place": "wathba", "operator": "TRANSCO" },
-		{ "id": "T-AL-AIN-SW", "place": "al-ain-sw", "operator": "TRANSCO", "volume_m3": 45461, "source": "meed-2004-al-ain", "quote": "um-ghafa", "note": "10 million imperial gallons." },
-		{ "id": "T-UM-GHAFA", "place": "um-ghafa", "operator": "TRANSCO", "volume_m3": 227305, "source": "meed-2004-al-ain", "quote": "um-ghafa", "note": "50 million imperial gallons." },
+		{ "id": "T-AL-AIN-SW", "place": "al-ain-sw", "operator": "TRANSCO", "volume_m3": 45461, "assumed": "Its volume (10 million imperial gallons): no primary public source was found, so it is an assumption." },
+		{ "id": "T-UM-GHAFA", "place": "um-ghafa", "operator": "TRANSCO", "volume_m3": 227305, "assumed": "Its volume (50 million imperial gallons): no primary public source was found, so it is an assumption." },
 		{ "id": "T-TAWEELAH", "place": "taweelah-station", "operator": "TRANSCO" },
 		{ "id": "T-RAHBA", "place": "rahba", "operator": "TRANSCO" },
 		{ "id": "T-ABU-DHABI-ISLAND", "place": "abu-dhabi-island", "operator": "TRANSCO" },
@@ -346,7 +315,7 @@
 		{ "id": "T-FUJAIRAH", "place": "fujairah", "operator": "Etihad WE" },
 		{ "id": "T-MASAFI", "place": "masafi", "operator": "TRANSCO", "break": true },
 		{ "id": "T-DHAID", "place": "dhaid-reservoir", "operator": "TRANSCO" },
-		{ "id": "T-AL-HAYER", "place": "al-hayer", "operator": "TRANSCO", "source": "meed-2008-fujairah", "quote": "pipeline", "note": "The F2 line ends at a water storage facility at Al-Hayer; its volume is not published." },
+		{ "id": "T-AL-HAYER", "place": "al-hayer", "operator": "TRANSCO", "assumed": "A storage facility at Al Hayer at the end of the Fujairah line; no primary public source was found, so it is an assumption. Its volume is not published." },
 		{ "id": "T-AL-AIN", "place": "al-ain", "operator": "TRANSCO" },
 		{ "id": "T-JEBEL-ALI", "place": "jebel-ali-reservoirs", "operator": "DEWA" },
 		{ "id": "T-NAJMA", "place": "najma", "operator": "DEWA" },
@@ -373,17 +342,17 @@
 	],
 	"mains": [
 		{ "id": "M-SHUWEIHAT-DHANNAH", "from": "shuweihat-s2", "to": "T-DHANNAH", "m3_day": 150000, "assumed": "A main from Shuweihat to Al Dhannah; not described publicly." },
-		{ "id": "M-SHUWEIHAT-SILA", "from": "shuweihat-s2", "to": "T-SILA", "m3_day": 60000, "length_km": 110, "source": "meed-2002-shuweihat", "quote": "sila", "note": "Diameter not published." },
-		{ "id": "M-SHUWEIHAT-MIRFA", "from": "shuweihat-s2", "to": "T-MIRFA", "m3_day": 135000, "pipes": 2, "diameter_mm": 1600, "line": "shuweihat", "year": 2004, "source": "abb-shuweihat", "quote": "system", "note": "Ductile iron (meed-2002-shuweihat). The year is assumed from the 2002 award." },
+		{ "id": "M-SHUWEIHAT-SILA", "from": "shuweihat-s2", "to": "T-SILA", "m3_day": 60000, "length_km": 110, "assumed": "Its length (110 km): no primary public source was found, so it is an assumption. Diameter not published." },
+		{ "id": "M-SHUWEIHAT-MIRFA", "from": "shuweihat-s2", "to": "T-MIRFA", "m3_day": 135000, "pipes": 2, "diameter_mm": 1600, "line": "shuweihat", "year": 2004, "source": "abb-shuweihat", "quote": "system", "note": "Ductile iron (saint-gobain-2002). The year is assumed from the 2002 contract." },
 		{ "id": "M-MIRFA-1", "from": "mirfa", "to": "T-MIRFA", "m3_day": 180000, "assumed": "Plant to station link." },
 		{ "id": "M-MIRFA-2", "from": "mirfa-2", "to": "T-MIRFA", "m3_day": 412000, "assumed": "Plant to station link." },
 		{ "id": "M-MIRFA-MADINAT-ZAYED", "from": "T-MIRFA", "to": "T-MADINAT-ZAYED", "m3_day": 210000, "assumed": "How Madinat Zayed is supplied is not public; a main from Mirfa is assumed." },
 		{ "id": "M-MIRFA-MUSSAFAH", "from": "T-MIRFA", "to": "T-MUSSAFAH", "m3_day": 517000, "pipes": 2, "diameter_mm": 1600, "line": "shuweihat", "year": 2004, "source": "abb-shuweihat", "quote": "system" },
 		{ "id": "M-LIWA-MADINAT-ZAYED", "from": "liwa-reserve", "to": "T-MADINAT-ZAYED", "m3_day": 0, "closed": true, "diameter_mm": 1200, "length_km": 160, "year": 2018, "source": "wam-2018-liwa", "quote": "pipeline", "note": "Recovery from the reserve, closed in normal operation and drawn without its pumps, which are not described. The reserve is a fixed head with no limit on its volume." },
 		{ "id": "M-UMM-AL-NAR-MUSSAFAH", "from": "umm-al-nar", "to": "T-MUSSAFAH", "m3_day": 322000, "assumed": "A main from Umm Al Nar to Mussafah, 8 km away; not described publicly." },
-		{ "id": "M-MUSSAFAH-WATHBA", "from": "T-MUSSAFAH", "to": "T-WATHBA", "m3_day": 89000, "diameter_mm": 1200, "length_km": 28, "year": 2006, "source": "meed-2004-al-ain", "quote": "wathba", "note": "MEED's Wadba is taken to be Al Wathba. The year is assumed from the 2004 tender." },
-		{ "id": "M-MUSSAFAH-AL-AIN-SW", "from": "T-MUSSAFAH", "to": "T-AL-AIN-SW", "m3_day": 300000, "diameter_mm": 1600, "year": 2006, "stations": [{ "place": "shubaishi", "name": "Shubaishi", "source": "meed-2004-al-ain", "quote": "shubaishi" }], "legs_km": [56, 70], "source": "meed-2004-al-ain", "quote": "mussafah-shubaishi", "note": "Mussafah to Shubaishi 56 km and Shubaishi to Al Ain South West 70 km, both 1.6 m." },
-		{ "id": "M-AL-AIN-SW-UM-GHAFA", "from": "T-AL-AIN-SW", "to": "T-UM-GHAFA", "m3_day": 300000, "diameter_mm": 1600, "length_km": 50, "year": 2006, "source": "meed-2004-al-ain", "quote": "um-ghafa" },
+		{ "id": "M-MUSSAFAH-WATHBA", "from": "T-MUSSAFAH", "to": "T-WATHBA", "m3_day": 89000, "diameter_mm": 1200, "length_km": 28, "year": 2006, "assumed": "Its diameter (1,200 mm) and length (28 km): no primary public source was found, so it is an assumption. The year is assumed." },
+		{ "id": "M-MUSSAFAH-AL-AIN-SW", "from": "T-MUSSAFAH", "to": "T-AL-AIN-SW", "m3_day": 300000, "diameter_mm": 1600, "year": 2006, "stations": [{ "place": "shubaishi", "name": "Shubaishi", "assumed": "A pumping station at Shubaishi; no primary public source was found, so it is an assumption." }], "legs_km": [56, 70], "assumed": "The Mussafah to Al Ain scheme through Shubaishi, its legs (56 and 70 km) and diameter (1.6 m): no primary public source was found, so it is an assumption. The year is assumed." },
+		{ "id": "M-AL-AIN-SW-UM-GHAFA", "from": "T-AL-AIN-SW", "to": "T-UM-GHAFA", "m3_day": 300000, "diameter_mm": 1600, "length_km": 50, "year": 2006, "assumed": "Its diameter (1.6 m) and length (50 km): no primary public source was found, so it is an assumption. The year is assumed." },
 		{ "id": "M-TAWEELAH-A1", "from": "taweelah-a1", "to": "T-TAWEELAH", "m3_day": 292000, "assumed": "Plant to station link." },
 		{ "id": "M-TAWEELAH-B", "from": "taweelah-b", "to": "T-TAWEELAH", "m3_day": 554000, "assumed": "Plant to station link." },
 		{ "id": "M-TAWEELAH-RO", "from": "taweelah-ro", "to": "T-TAWEELAH", "m3_day": 677000, "assumed": "Plant to station link." },
@@ -393,12 +362,12 @@
 		{ "id": "M-FUJAIRAH-F1", "from": "fujairah-f1", "to": "T-QIDFA", "m3_day": 449000, "assumed": "Plant to station link." },
 		{ "id": "M-FUJAIRAH-F2", "from": "fujairah-f2", "to": "T-QIDFA", "m3_day": 449000, "assumed": "Plant to station link." },
 		{ "id": "M-QIDFA-FUJAIRAH", "from": "T-QIDFA", "to": "T-FUJAIRAH", "m3_day": 140000, "assumed": "A main from Qidfa to Fujairah city for Etihad WE; not described publicly." },
-		{ "id": "M-QIDFA-MASAFI", "from": "T-QIDFA", "to": "T-MASAFI", "m3_day": 758000, "pipes": 2, "diameter_mm": 1626, "line": "fujairah-f2", "grade_stations": true, "year": 2011, "source": "meed-2008-fujairah", "quote": "pipeline", "note": "The F1 line (wwd-2001-fujairah) and the F2 line (64-inch steel) both cross the mountains; they are drawn together over the Masafi pass, a route that is assumed. The F1 line's diameter is not published and is taken to be the same. The climb is split into stations of equal head on a straight grade; the published line has five main pumping stations and five boosters (meed-2008-fujairah, stations)." },
+		{ "id": "M-QIDFA-MASAFI", "from": "T-QIDFA", "to": "T-MASAFI", "m3_day": 758000, "pipes": 2, "diameter_mm": 1626, "line": "fujairah-f2", "grade_stations": true, "year": 2011, "source": "technip-2008", "quote": "phase2", "note": "Phase 2 of the Fujairah water transmission system is TRANSCO's (technip-2008). The F2 line's diameter (64 inch) and its stations: no primary public source was found, so it is an assumption. The F1 line (wwd-2001-fujairah) and the F2 line both cross the mountains; they are drawn together over the Masafi pass, a route that is assumed. The F1 line's diameter is not published and is taken to be the same. The climb is split into stations of equal head on a straight grade." },
 		{ "id": "M-MASAFI-DHAID", "from": "T-MASAFI", "to": "T-DHAID", "m3_day": 449000, "line": "fujairah-f1", "source": "wwd-2001-fujairah", "quote": "pipeline", "note": "The F1 line to Al Ain with its Dhaid link; drawn through Dhaid. Diameter not published." },
 		{ "id": "M-DHAID-AL-AIN", "from": "T-DHAID", "to": "T-AL-AIN", "m3_day": 359000, "line": "fujairah-f1", "source": "wwd-2001-fujairah", "quote": "pipeline" },
-		{ "id": "M-MASAFI-AL-HAYER", "from": "T-MASAFI", "to": "T-AL-HAYER", "m3_day": 309000, "diameter_mm": 1626, "line": "fujairah-f2", "year": 2011, "source": "meed-2008-fujairah", "quote": "pipeline" },
+		{ "id": "M-MASAFI-AL-HAYER", "from": "T-MASAFI", "to": "T-AL-HAYER", "m3_day": 309000, "diameter_mm": 1626, "line": "fujairah-f2", "year": 2011, "source": "technip-2008", "quote": "phase2", "note": "The diameter (64 inch) and the end at Al Hayer: no primary public source was found, so it is an assumption." },
 		{ "id": "M-AL-HAYER-AL-AIN", "from": "T-AL-HAYER", "to": "T-AL-AIN", "m3_day": 121000, "assumed": "A main from the Al Hayer storage to Al Ain city; not described publicly." },
-		{ "id": "M-AL-HAYER-WATHBA", "from": "T-AL-HAYER", "to": "T-WATHBA", "m3_day": 88000, "diameter_mm": 1626, "length_km": 130, "year": 2011, "stations": [], "source": "meed-2008-wahda", "quote": "wahda", "note": "MEED's Al-Wahda, outside Abu Dhabi, is not located in the public record; the line is taken to start at Al Hayer and end at Al Wathba. The year is assumed." },
+		{ "id": "M-AL-HAYER-WATHBA", "from": "T-AL-HAYER", "to": "T-WATHBA", "m3_day": 88000, "diameter_mm": 1626, "length_km": 130, "year": 2011, "stations": [], "assumed": "A 130 km, 64 inch line from Al Hayer towards Abu Dhabi, ending at Al Wathba: no primary public source was found, so it is an assumption. The year is assumed." },
 		{ "id": "M-JEBEL-ALI", "from": "jebel-ali", "to": "T-JEBEL-ALI", "m3_day": 2213946, "assumed": "Plant to station link." },
 		{ "id": "M-JEBEL-ALI-NAJMA", "from": "T-JEBEL-ALI", "to": "T-NAJMA", "m3_day": 665000, "assumed": "DEWA's mains are not described publicly; one main per delivery area is assumed." },
 		{ "id": "M-JEBEL-ALI-DOWNTOWN", "from": "T-JEBEL-ALI", "to": "T-DOWNTOWN", "m3_day": 665000, "via": ["najma"], "assumed": "DEWA's mains are not described publicly; one main per delivery area is assumed." },
@@ -407,7 +376,7 @@
 	],
 	"lines": {
 		"shuweihat": { "label": "Shuweihat to Mirfa to Mussafah", "length_km": 250, "source": "abb-shuweihat", "quote": "system", "scale": true },
-		"fujairah-f2": { "label": "Fujairah F2 to Al Hayer", "length_km": 131, "source": "meed-2008-fujairah", "quote": "pipeline", "scale": true },
+		"fujairah-f2": { "label": "Fujairah F2 to Al Hayer", "length_km": 131, "scale": true, "assumed": "Its length (131 km): no primary public source was found, so it is an assumption." },
 		"fujairah-f1": { "label": "Fujairah to Al Ain (with the Dhaid link)", "length_km": 201, "source": "wwd-2001-fujairah", "quote": "pipeline", "scale": false, "note": "185 km to Al Ain plus the 16 km Dhaid link. The model's path shares the Qidfa to Masafi leg with the F2 line and runs through Dhaid, so its length is compared, not scaled." }
 	},
 	"left_out": [
