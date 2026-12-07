@@ -128,7 +128,8 @@ read from `--case`. The day is 15 July 2020 from PGLearn Texas7k (MIT), which
 `texas7k-day.py` extracts from the pinned PGLearn files into `texas-day.json.gz`.
 
 ```sh
-node --experimental-strip-types scripts/datasets/texas.mjs --check [--water day.json]
+node --experimental-strip-types scripts/datasets/texas.mjs --check \
+  --water apps/web/static/examples/texas/water/day.json
 ```
 
 `prices.json.gz` holds each hour's DC OPF cost and the price at every bus. The page
@@ -136,3 +137,15 @@ uses it by default and solves the 24 hours live only on request. `--check` compa
 cost a data center at the page's opening site adds, estimated from those prices, with
 solving each hour again: 0.4% apart for 125 and 140 MW. `--water` adds the water
 network's hourly pump and plant draw before the prices are solved.
+
+## Synthetic trunk water networks (Texas and UAE)
+
+`texas-water.mjs` and `uae-water.mjs` build the synthetic Austin and UAE water
+networks from `*-water-source.json` and the elevation caches
+`*-water-elevation.json` (Texas also reads the Texas7k case in
+`data/ACTIVSg7000/`). `water-day.py <texas|uae>` writes the precomputed day the
+demo reads (`day.json`, format at the top of the script; needs `wntr`), and
+`water-check-validation.py <texas|uae>` writes the comparison with EPANET 2.2
+and WaterModels.jl into each `check.md`. See
+[docs/src/texas-water-network.md](../../docs/src/texas-water-network.md) and
+[docs/src/uae-water-network.md](../../docs/src/uae-water-network.md).

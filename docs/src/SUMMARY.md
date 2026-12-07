@@ -14,6 +14,8 @@
 - [Network diagrams and layout](transmission-diagrams.md)
 - [Generate a grid](synthetic-generation.md)
 - [UAE power and water](uae-power-water.md)
+  - [UAE synthetic trunk water network](uae-water-network.md)
+- [Austin, Texas synthetic trunk water network](texas-water-network.md)
 - [Dynamic simulation and models](dynamics.md)
 - [Agent tools in the browser](webmcp.md)
 - [Architecture](architecture.md)

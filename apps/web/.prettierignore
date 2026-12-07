@@ -10,3 +10,7 @@ static/examples/four-wire.LICENSE.md
 tests/fixtures/four-wire-limits.LICENSE.md
 # Written by scripts/datasets/uae-land.py, on one line.
 static/examples/uae/land.geojson
+# Written by scripts/datasets/{texas,uae}-water.mjs, water-day.py and
+# water-check-validation.py; provenance.json records the hashes of the networks.
+static/examples/texas/water/
+static/examples/uae/water/
