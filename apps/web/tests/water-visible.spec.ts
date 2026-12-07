@@ -39,7 +39,7 @@ async function figure(results: Locator, label: string) {
 test('the page opens with a data center placed and its cooling choices compared', async ({
 	page
 }) => {
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	// The Network panel is engineering detail: closed here, and it stays closed below.
 	const network = page.getByRole('complementary', { name: 'Network', exact: true });
@@ -131,7 +131,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 test('data centers are placed from the action bar, several at once, and removed', async ({
 	page
 }) => {
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const bar = page.getByRole('toolbar', { name: 'Map actions' });
 	const place = bar.getByRole('button', { name: /^(Place data center|Cancel)/ });
@@ -178,7 +178,7 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 	page
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const choices = water.getByRole('group', { name: 'Cooling' });
 	await expect(choices.getByRole('radio', { name: /^Public water/ })).toBeChecked();
@@ -201,7 +201,7 @@ test('the slides drive the live grid', async ({ page }) => {
 	test.setTimeout(240_000);
 	// Tours on, as for a first visit: the slides still open without one.
 	await page.addInitScript(() => localStorage.removeItem('tellegen.tours'));
-	await page.goto('/water-visible/slides/');
+	await page.goto('/water-visible/uae/slides/');
 	const slides = page.getByRole('navigation', { name: 'Slides' });
 	const status = slides.getByRole('status');
 	await expect(
