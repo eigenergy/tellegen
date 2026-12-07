@@ -11,10 +11,16 @@ export interface WaterSite {
 	name: string;
 	lon: number;
 	lat: number;
-	/** Pumping electricity for one more m³ delivered here, kWh/m³. */
+	/** Electricity for one more m³ delivered here, kWh/m³: the pumping, and where
+	 * `includesProduction`, making the water at the plants too. */
 	marginalKwhPerM3: number;
-	/** How that pumping splits among grid buses, shares summing to 1. */
+	/** The pumping part of `marginalKwhPerM3`, kWh/m³. */
+	pumpingKwhPerM3: number;
+	/** How that electricity splits among grid buses, shares summing to 1. */
 	busShare: Record<number, number>;
+	/** Whether `marginalKwhPerM3` already counts making the water (the UAE's desalination),
+	 * so the region's plants are not counted again. */
+	includesProduction?: boolean;
 	/** Outside the modelled network: treatment and pumping at the data center's own
 	 * substation, at the network's average. */
 	local?: true;
@@ -97,7 +103,13 @@ interface DayFile {
 		bus_mw: Series;
 		plant_mw: Series;
 	};
-	delivered_kwh_per_m3?: Record<string, { pumping: number }>;
+	delivered_kwh_per_m3?: Record<
+		string,
+		{ pumping: number; production: number | null; total: number }
+	>;
+	/** Each delivery point's electricity per m³, split among the buses of the pumps and
+	 * plants its water passes through, kWh/m³ by bus. */
+	delivered_by_bus?: Record<string, Record<string, number>>;
 	sites: {
 		junction: string;
 		name: string;
@@ -179,12 +191,32 @@ export async function loadWater(root: string, name: string): Promise<WaterNetwor
 		const sum = positive.reduce((a, [, d]) => a + d, 0);
 		const busShare: Record<number, number> =
 			sum > 0 ? Object.fromEntries(positive.map(([b, d]) => [b, d / sum])) : { [j.bus]: 1 };
+		// Where the network day splits the energy in each m³ among buses, that wins: it covers
+		// pumping and making the water, on the day's mean flows.
+		const split = day.delivered_by_bus?.[j.junction];
+		const delivered = day.delivered_kwh_per_m3?.[j.junction];
+		if (split && delivered) {
+			const entries = Object.entries(split).filter(([, k]) => k > 0);
+			const total = entries.reduce((a, [, k]) => a + k, 0);
+			if (total > 0)
+				return {
+					id: j.junction,
+					name: j.name,
+					lon: j.lon,
+					lat: j.lat,
+					marginalKwhPerM3: total,
+					pumpingKwhPerM3: delivered.pumping,
+					busShare: Object.fromEntries(entries.map(([b, k]) => [+b, k / total])),
+					includesProduction: delivered.production != null
+				};
+		}
 		return {
 			id: j.junction,
 			name: j.name,
 			lon: j.lon,
 			lat: j.lat,
 			marginalKwhPerM3: marginal,
+			pumpingKwhPerM3: marginal,
 			busShare
 		};
 	});
@@ -233,7 +265,7 @@ export async function loadWater(root: string, name: string): Promise<WaterNetwor
  * bus. */
 export function localSite(net: WaterNetwork): WaterSite {
 	const pumping = net.sites.length
-		? net.sites.reduce((a, s) => a + s.marginalKwhPerM3, 0) / net.sites.length
+		? net.sites.reduce((a, s) => a + s.pumpingKwhPerM3, 0) / net.sites.length
 		: 0;
 	return {
 		id: 'local',
@@ -241,6 +273,7 @@ export function localSite(net: WaterNetwork): WaterSite {
 		lon: NaN,
 		lat: NaN,
 		marginalKwhPerM3: pumping,
+		pumpingKwhPerM3: pumping,
 		busShare: { 0: 1 },
 		local: true
 	};

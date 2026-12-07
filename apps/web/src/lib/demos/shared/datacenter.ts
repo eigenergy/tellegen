@@ -123,7 +123,8 @@ export function footprint(
 	add(deltas, site, facilityMw + ownMw);
 	let plantMw = 0;
 	const waterSite = cooling === 'evaporative' ? (water?.siteOf(site) ?? null) : null;
-	if (cooling === 'evaporative') {
+	// A delivery point whose energy already counts making the water leaves the plants out.
+	if (cooling === 'evaporative' && !waterSite?.includesProduction) {
 		// Only plants on the grid draw power for it.
 		const connected = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
 		const capacity = connected.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
@@ -144,12 +145,10 @@ export function footprint(
 	let pumpMw = 0;
 	if (waterSite) {
 		const total = waterMw(waterM3Day, waterSite.marginalKwhPerM3);
-		for (const [bus, share] of Object.entries(waterSite.busShare)) {
-			const b = waterSite.local ? site : +bus;
-			add(deltas, b, total * share);
-			pumpMw += total * share;
-		}
-		plantMw += pumpMw;
+		for (const [bus, share] of Object.entries(waterSite.busShare))
+			add(deltas, waterSite.local ? site : +bus, total * share);
+		pumpMw = waterMw(waterM3Day, waterSite.pumpingKwhPerM3);
+		plantMw += total;
 	}
 	return {
 		cooling,

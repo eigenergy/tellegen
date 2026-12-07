@@ -79,7 +79,13 @@ for (const region of ['texas', 'uae']) {
 				const shares = Object.values(site.busShare);
 				assert.ok(Math.abs(shares.reduce((a, b) => a + b, 0) - 1) < 1e-9, site.name);
 				// The pumping a sustained draw needs, apart from making the water.
-				assert.equal(site.marginalKwhPerM3, raw.delivered_kwh_per_m3[site.id].pumping);
+				// With the per-bus split, all the energy in a m³ (pumping, and making it in the UAE);
+				// before it, the pumping a sustained draw needs.
+				const d = raw.delivered_kwh_per_m3[site.id];
+				if (raw.delivered_by_bus?.[site.id])
+					assert.ok(Math.abs(site.marginalKwhPerM3 - d.total) < 0.01 * d.total + 1e-3, site.name);
+				else assert.equal(site.marginalKwhPerM3, d.pumping);
+				assert.equal(site.pumpingKwhPerM3, d.pumping);
 			}
 		} finally {
 			globalThis.fetch = fetch0;
