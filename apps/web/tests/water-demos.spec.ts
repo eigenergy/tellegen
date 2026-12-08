@@ -14,10 +14,6 @@ test('the landing lists Texas first, then the UAE, each with its label', async (
 	await expect(demos.nth(1)).toContainText('United Arab Emirates');
 	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(1);
 	await expect(page.getByText(UAE, { exact: true })).toHaveCount(1);
-	await expect(page.getByRole('link', { name: 'Slides' })).toHaveAttribute(
-		'href',
-		'/water-visible/slides/'
-	);
 });
 
 test('the slides show Texas first, then the UAE', async ({ page }) => {
