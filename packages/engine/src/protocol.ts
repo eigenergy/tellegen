@@ -230,8 +230,8 @@ export function transferables(value: EngineValue): Transferable[] {
 }
 
 export type WorkerResponse =
-  /** The script started and can accept calls. A subsequent crash during its
-   * first solve must not replay that solve on the main thread. */
+  /** The script can accept calls. If the worker crashes during its first solve,
+   * the host reports the failure to the caller. */
   | { type: "ready" }
   /** `worker_ms` is the time the worker spent running the request, so a
    * caller can separate engine time from transfer and parsing. `received_at`

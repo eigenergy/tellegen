@@ -110,7 +110,7 @@ describe("engine failure attribution", () => {
     await expect(next).resolves.toBe("result");
   });
 
-  it("rejects a corrupt reply without replaying an uncertain request", async () => {
+  it("rejects the request and terminates the worker when the reply cannot be read", async () => {
     const { worker, host } = setup();
     const next = host.call(trial);
     worker.onmessageerror!();

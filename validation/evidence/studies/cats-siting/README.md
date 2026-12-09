@@ -12,7 +12,7 @@ The CATS baseline costs $752,160.51396/h. Across all 8,870 buses, the baseline p
 | 4 | 1904 | Solano | 38.276476, -121.796785 | 753,871.71717 | 1.597625995 |
 | 5 | 8426 | Solano | 38.243644, -121.854097 | 753,872.12849 | 1.597683764 |
 
-Chromium ran the branch's production build with the published CATS inputs. It called `compare_scenarios` through native WebMCP, paged the ranking, and confirmed the live case revision stayed unchanged. All 1,166 geographic candidates had coordinates. The browser and native replay returned identical generation costs for the five sites, and their standard deviations agreed within $0.000000000000015/MWh. See the [browser results and coverage](browser.json).
+Chromium ran the branch's production build with the published CATS inputs. It called `compare_scenarios` through native WebMCP, paged the ranking, and confirmed the live case revision stayed unchanged. All 1,166 geographic candidates had coordinates. A separate Rust program solved the same scenarios. For the five lowest-cost sites, both calculations returned identical generation costs, and the LMP standard deviations agreed within $0.000000000000015/MWh. See the [browser results and coverage](browser.json).
 
 To repeat the browser run, build the web app and save copies of the published `/api/cases` catalog and `/api/cases/cats/{case,network,solution,snapshot}` responses. For example, the prefix `/tmp/cats` expects `/tmp/cats-catalog.json`, `/tmp/cats-case.json`, `/tmp/cats-network.json`, `/tmp/cats-solution.json`, and `/tmp/cats-snapshot.json`.
 
@@ -22,7 +22,7 @@ node apps/web/scripts/verify-cats-comparison.mjs /tmp/cats /tmp/browser.json
 
 ## Independent full-network price calculation
 
-The native replay evaluated 1,166 candidate buses in the nine-county Bay Area. Each trial adds one 100 MW load to its own fork of the original CATS case, with the series-susceptance DC OPF convention. The independent oracle reads every solved bus LMP and computes population standard deviation in two passes. It requires 8,870 distinct bus prices, full service, and optimal solver status. Of the 583 optimal trials, 554 met the price-dispersion limit. The solver reported primal infeasibility at 574 buses and stopped without convergence at nine. The third and fourth eligible costs differ by approximately $0.00010/h. Full-precision costs, counts, and input digests are in [native.json](native.json).
+The Rust program added 100 MW at each of the 1,166 candidate buses in turn. Each calculation started from the original CATS case and used the same series-susceptance DC OPF model as the browser. The program read every bus LMP and calculated the mean, then the population standard deviation. It requires 8,870 distinct bus prices, full service, and optimal solver status. Of the 583 optimal trials, 554 met the price-dispersion limit. The solver reported primal infeasibility at 574 buses and stopped without convergence at nine. The third and fourth eligible costs differ by approximately $0.00010/h. Full-precision costs, counts, and input digests are in [native.json](native.json).
 
 From the repository root, supply the CATS source bus CSV and a PowerIO JSON case. The measured input was the original `base_input` artifact from the saved CATS Study. For a fresh source conversion, use `powerio serialize data/CATS/CaliforniaTestSystem.m -o /tmp/cats.pio.json`. The geographic check supports disconnected county polygons, holes, and points on the boundary.
 
@@ -31,14 +31,14 @@ python3 validation/evidence/studies/cats-siting/sites.py data/CATS/CATS_buses.cs
 cargo run --locked -p tellegen --features sensitivity --profile release-py --example cats_siting_oracle -- /tmp/cats.pio.json /tmp/cats-sites.json > /tmp/cats-native.ndjson
 ```
 
-## The nine numerical stops
+## Results for the nine sites where the solver did not converge
 
-All nine remaining candidates were checked against the same series-susceptance DC model. Seven supplied the full 100 MW addition, with costs from $753,875.47/h to $753,875.64/h and price dispersion inside the limit. Two returned primal-infeasibility certificates from Clarabel on a relaxation of the full program. Across both checks, 590 candidates yielded solutions, 561 satisfied the price-dispersion limit, and 576 were infeasible. The seven additional solutions all cost more than the fifth-ranked site. The input digest, solver errors, full-precision metrics and final constraint checks are recorded in [numerical-replay.json](numerical-replay.json).
+For the nine sites where the first solve did not converge, we solved the same DC model using constraint generation. Seven supplied the full 100 MW addition, with costs from $753,875.47/h to $753,875.64/h and price dispersion inside the limit. Two returned primal-infeasibility certificates from Clarabel on a relaxation of the full program. Across both checks, 590 candidates yielded solutions, 561 satisfied the price-dispersion limit, and 576 were infeasible. The seven additional solutions all cost more than the fifth-ranked site. The input digest, solver errors, full-precision metrics and final constraint checks are recorded in [nine-site-solver-results.json](nine-site-solver-results.json).
 
-The replay keeps every angle bound, generator bound and thermal rating. It first solves a relaxation that omits thermal rows, then adds violated or nearly binding rows and solves again. The solver accepts a final point only when no enforceable thermal limit exceeds its tolerance and every omitted line has loading strictly below 0.999999. A minimizer of the relaxation satisfying every original constraint also minimizes the full convex program. An infeasible relaxation rules out a solution of the full program. The seven accepted trials each had a final maximum loading below 1.0 and all 8,870 nodal prices.
+The solver starts with all angle and generator bounds. It adds violated or nearly binding thermal limits and solves again, checking every thermal rating after each solve. The solver accepts a final point only when no enforceable thermal limit exceeds its tolerance and every omitted line has loading strictly below 0.999999. A minimizer of the relaxation satisfying every original constraint also minimizes the full convex program. An infeasible relaxation rules out a solution of the full program. The seven accepted trials each had a final maximum loading below 1.0 and all 8,870 nodal prices.
 
 ```sh
-jq '.candidate_ids' validation/evidence/studies/cats-siting/numerical-replay.json > /tmp/cats-retry.json
+jq '.candidate_ids' validation/evidence/studies/cats-siting/nine-site-solver-results.json > /tmp/cats-retry.json
 cargo run --locked -p tellegen --features sensitivity --profile release-py --example cats_siting_oracle -- /tmp/cats.pio.json /tmp/cats-retry.json --verify-lazy 0.98
 echo '[3894]' > /tmp/cats-last.json
 cargo run --locked -p tellegen --features sensitivity --profile release-py --example cats_siting_oracle -- /tmp/cats.pio.json /tmp/cats-last.json --verify-lazy 0.90
@@ -67,7 +67,7 @@ The last three rows use the same host capabilities and compare the descriptors p
 
 Chromium rejected the original IndexedDB value at 167,548,917 bytes against a per-record limit of 133,169,152 bytes. The request exposed this error while the transaction's error was still null. The separate 512 MiB Study artifact limit applies to the combined portable Study payload. The trace establishes the Chromium write failure. The earlier truncated JSON response has no captured request trace.
 
-A second pair of cold runs reproduced the same oversized record with the original build and saved the case in 2.768 seconds with the final build. After the successful transaction, Chromium estimated 24,854,528 bytes in use on the origin for 167,547,241 logical artifact bytes. The captured request error, timings, entry counts, heap and sampled peak RSS are in [storage-replay.json](storage-replay.json).
+A second pair of cold runs reproduced the same oversized record with the original build and saved the case in 2.768 seconds with the final build. After the successful transaction, Chromium estimated 24,854,528 bytes in use on the origin for 167,547,241 logical artifact bytes. The captured request error, timings, entry counts, heap and sampled peak RSS are in [save-measurements.json](save-measurements.json).
 
 Run the harness against each compiled engine distribution to measure the same capture. The input may be a portable CATS Study bundle or a captured `CreateStudy` request. The script serves the inputs on loopback and opens a temporary Playwright Chromium profile. Memory sampling uses the Unix `ps` command.
 
