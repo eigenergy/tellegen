@@ -369,7 +369,7 @@ that is measured, and the measurements behind it
 | WASM linear memory across edits | no growth | no growth over 20 edits |
 | Transient heap during an edit | proportional to terminals, no network or result copy | about 85 bytes per terminal |
 
-The 180 ms debounce that coalesces rapid edits in the Studies panel is a
+The 180 ms debounce that coalesces rapid edits in the Saved analyses panel is a
 deliberate delay and is excluded from every latency figure. Saving, exporting,
 attaching geography, and opening the full result build portable documents on
 demand; their cost is reported below but is not part of an ordinary edit.
@@ -391,7 +391,7 @@ counts the edited networks built for portable output, and stays zero across
 ordinary edits.
 
 The browser makes one engine round trip per edit. Terminal and equipment
-detail is fetched only when a view asks for it: the Studies panel requests one
+detail is fetched only when a view asks for it: the Saved analyses panel requests one
 bus's terminals and one 20-row equipment page, `terminalVoltages()` and
 `terminalCurrents()` return transferable `Float64Array`s, and `result()` still
 builds the complete `McPfResult` for export. Whole-network views (the overview

@@ -3,6 +3,7 @@ import {
 	resolveSettings,
 	settingsCatalog,
 	solveAcOpfModule,
+	solveAcScenario,
 	solveResponseToSolution,
 	type BrowserStudy,
 	type Calculation,
@@ -26,6 +27,20 @@ export function sameSettings(a: unknown, b: unknown): boolean {
 		);
 	}
 	return Object.is(a, b);
+}
+
+/** Run the accepted AC physics at the active demand and ratings. */
+export async function solveAcCasePoint(
+	url: string,
+	input: string,
+	deltas: Record<number, number>,
+	rates: Record<number, number>,
+	settings: ResolvedSettings,
+	signal: AbortSignal
+): Promise<SolveResponse> {
+	if (!Object.keys(deltas).length && !Object.keys(rates).length)
+		return solveAcOpfModule(url, input, signal);
+	return (await solveAcScenario(url, input, { deltas, rates }, settings, signal)).response;
 }
 
 export function acOpfSolveDetail(response: SolveResponse): string {
@@ -64,6 +79,19 @@ export function withoutIgnoredSettings<T extends Solution>(solution: T): T {
 		diagnostics: diagnostics.filter((d) => d.code !== 'settings_ignored')
 	};
 }
+/** Settings that produced the displayed result, including a requested diagnostic formulation. */
+export async function calculationSettings(
+	c: SolvableCase,
+	formulation = c.formulation
+): Promise<ResolvedSettings> {
+	if (c.settings.accepted?.calculation === formulation) return c.settings.accepted;
+	return resolveSettings({
+		calculation: formulation,
+		baseline: c.settings.baselines[formulation] ?? {},
+		overrides: c.settings.options[formulation] ?? {}
+	});
+}
+
 export function hasCustomCalculationSettings(c: SolvableCase): boolean {
 	const accepted = c.settings.accepted;
 	return !!accepted && !sameSettings(accepted.effective, accepted.engine_defaults);
@@ -287,12 +315,22 @@ export class CaseSettingsActions {
 			let solveDetail: string | null = null;
 			if (formulation === 'acopf') {
 				const wasmUrl = this.backend.url();
-				if (!this.host.acOpfAvailable || !wasmUrl || c.perturbed)
-					throw new Error('AC OPF requires its isolated backend and the unedited base case.');
-				const response = await solveAcOpfModule(wasmUrl, input, cancellation.signal);
+				if (!this.host.acOpfAvailable || !wasmUrl)
+					throw new Error('AC OPF requires its isolated browser solver.');
+				const response = await solveAcCasePoint(
+					wasmUrl,
+					input,
+					this.host.caseDeltas(c),
+					this.host.caseRatings(c),
+					resolved,
+					cancellation.signal
+				);
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
-				baseSolution = solution;
+				baseSolution = c.perturbed
+					? ((c.formulation === formulation ? c.baseSolution : null) ??
+						solveResponseToSolution(await solveAcOpfModule(wasmUrl, input, cancellation.signal)))
+					: solution;
 			} else {
 				study = await createStudy(input, formulation, {
 					isolated: true,

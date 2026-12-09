@@ -1,5 +1,11 @@
 import { SvelteSet } from 'svelte/reactivity';
-import { errorText, type PowerIoDiagnostic, type SolveDiagnostic } from '@tellegen/engine';
+import {
+	engineFailureContext,
+	errorText,
+	StudyFailure,
+	type PowerIoDiagnostic,
+	type SolveDiagnostic
+} from '@tellegen/engine';
 
 /** How serious a finding is. PowerIO's `remark` and `note` both read as notes. */
 export type LogSeverity = 'error' | 'warning' | 'note';
@@ -334,13 +340,23 @@ export type ErrorContext = Partial<Omit<LogEntryInput, 'severity' | 'details'>> 
  * `message` replaces the error's own text. */
 export function errorEntry(error: unknown, known?: ErrorContext | string | null): LogEntryInput {
 	const { detail, ...context } = typeof known === 'object' && known ? known : { detail: known };
+	const engine =
+		engineFailureContext(error) ??
+		(error instanceof Error ? engineFailureContext(error.cause) : undefined);
+	const study = error instanceof StudyFailure ? error : undefined;
+	const details = {
+		...(detail && { detail }),
+		...(study && { study_stage: study.stage, ...study.details }),
+		...(engine && { failure: engine })
+	};
 	return {
 		...context,
+		stage: context.stage ?? study?.stage ?? engine?.stage,
 		severity: 'error',
 		title: context.title ?? (typeof error === 'string' ? undefined : errorTitle(error)),
 		code: context.code ?? codeOf(error),
 		message: context.message ?? errorText(error),
-		details: detail ? { detail } : undefined
+		details: Object.keys(details).length ? details : undefined
 	};
 }
 

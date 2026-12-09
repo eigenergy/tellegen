@@ -74,6 +74,19 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
     // for an island an HVDC line fed, the lines taken out of service with it
     // and the power they scheduled into it. A reference demoted because it
     // hosts no in-service generator is not reported, as before.
+    // A negative injection at an isolated bus cannot serve its disconnected
+    // customers. Measure physical positive demand separately from net load.
+    let mut demand_mw = std::collections::HashMap::new();
+    if !report.de_energized_islands.is_empty() {
+        let scale = network.base_mva() / network.per_unit_base();
+        for load in network
+            .loads()
+            .iter()
+            .filter(|load| load.in_service && load.p > 0.0)
+        {
+            *demand_mw.entry(load.bus).or_insert(0.0) += load.p * scale;
+        }
+    }
     let mut de_energized = report.de_energized_islands.iter();
     let mut designated = report.designated.iter();
     let diagnostics = report
@@ -85,14 +98,28 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
                 || code == codes::CANONICALIZE_ISLAND_HVDC_FED_DE_ENERGIZED.code
             {
                 let island = de_energized.next()?;
+                let unserved_mw: f64 = island
+                    .buses
+                    .iter()
+                    .filter_map(|bus| demand_mw.get(bus))
+                    .sum();
+                let net_mw = island.unserved_load * network.base_mva() / network.per_unit_base();
+                let mut message = finding.message().to_owned();
+                if (unserved_mw - net_mw).abs() > 1e-8 {
+                    message.push_str(&format!(
+                        " Disconnected positive active demand is {unserved_mw} MW."
+                    ));
+                }
                 Some(SolveDiagnostic {
+                    unserved_mw: Some(unserved_mw),
                     code: "island_deenergized".to_owned(),
-                    message: finding.message().to_owned(),
+                    message,
                     buses: island.buses.iter().map(|bus| bus.0).collect(),
                 })
             } else if code == codes::CANONICALIZE_ISLAND_REFERENCE_DESIGNATED.code {
                 let bus = designated.next()?;
                 Some(SolveDiagnostic {
+                    unserved_mw: None,
                     code: "island_reference_designated".to_owned(),
                     message: finding.message().to_owned(),
                     buses: vec![bus.0],
@@ -147,6 +174,20 @@ mod tests {
         assert_eq!(kinds[5], powerio::BusType::Ref);
         assert_eq!(kinds[6], powerio::BusType::Isolated);
         assert_eq!(kinds[7], powerio::BusType::Isolated);
+    }
+
+    #[test]
+    fn an_offsetting_injection_does_not_erase_disconnected_demand() {
+        let mut network = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
+        network
+            .loads_mut()
+            .push(powerio::Load::new(powerio::BusId(7), -20.0, 0.0));
+        let finding = energize(&network, ReferencePolicy::Stated)
+            .diagnostics
+            .into_iter()
+            .find(|d| d.code == "island_deenergized")
+            .unwrap();
+        assert_eq!(finding.unserved_mw, Some(20.0));
     }
 
     #[test]

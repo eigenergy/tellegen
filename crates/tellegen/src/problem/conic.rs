@@ -18,7 +18,7 @@ use clarabel::solver::SupportedConeT::{self, NonnegativeConeT, SecondOrderConeT,
 
 use crate::formulation::{Formulation, SocWr};
 use crate::model::AcNetwork;
-use crate::solve::{run, RawSolution, SolveIteration};
+use crate::solve::{run_named, RawSolution, SolveIteration};
 
 use super::{OpfProgram, ProgramBuilder};
 
@@ -264,149 +264,199 @@ pub fn build_conic_opf<F: ConicOpfFormulation>(f: &F, net: &AcNetwork) -> OpfPro
 
 impl ConicOpfFormulation for SocWr {
     fn assemble_conic_opf(&self, net: &AcNetwork) -> OpfProgram {
-        let lay = SocWrLayout::new(net);
-        let (n, m, k) = (net.n, net.m, net.k);
-        let mut prog = ProgramBuilder::new(lay.nvar, lay.ncon);
-
-        // Objective: sum_g cq_g pg^2 + cl_g pg (the constant cc is folded in at the
-        // readout). P is diagonal 2 cq on pg, q is cl on pg.
-        for g in 0..k {
-            prog.quad(lay.col_pg(g), 2.0 * net.cq[g]);
-            prog.lin(lay.col_pg(g), net.cl[g]);
-            if let Some(column) = lay.col_cost(g) {
-                prog.lin(column, 1.0);
-            }
-        }
-
-        // Power balance: sum pg - sum(branch p leaving) - gs w = pd  (real)
-        //                sum qg - sum(branch q leaving) + bs w = qd  (reactive)
-        for i in 0..n {
-            prog.a(lay.r_pbal(i), lay.col_w(i), -net.gs[i]);
-            prog.rhs(lay.r_pbal(i), net.pd[i]);
-            prog.a(lay.r_qbal(i), lay.col_w(i), net.bs[i]);
-            prog.rhs(lay.r_qbal(i), net.qd[i]);
-        }
-        for g in 0..k {
-            prog.a(lay.r_pbal(net.gen_bus[g]), lay.col_pg(g), 1.0);
-            prog.a(lay.r_qbal(net.gen_bus[g]), lay.col_qg(g), 1.0);
-        }
-        for e in 0..m {
-            let (f, t) = (net.branches.from_bus[e], net.branches.to_bus[e]);
-            prog.a(lay.r_pbal(f), lay.col_pf(e), -1.0);
-            prog.a(lay.r_pbal(t), lay.col_pt(e), -1.0);
-            prog.a(lay.r_qbal(f), lay.col_qf(e), -1.0);
-            prog.a(lay.r_qbal(t), lay.col_qt(e), -1.0);
-
-            // Ohm's law in W-space over PowerIO's pi-model block of the branch.
-            prog.a(lay.r_ohm_pf(e), lay.col_pf(e), 1.0);
-            prog.a(lay.r_ohm_qf(e), lay.col_qf(e), 1.0);
-            prog.a(lay.r_ohm_pt(e), lay.col_pt(e), 1.0);
-            prog.a(lay.r_ohm_qt(e), lay.col_qt(e), 1.0);
-            for (row, column, value) in
-                lay.ohm_voltage_entries(e, f, t, net.branches.calc_branch_admittance(e))
-            {
-                prog.a(row, column, value);
-            }
-        }
-
-        // Convex piecewise linear generator costs, represented by one
-        // epigraph variable and one linear inequality for every segment.
-        for (generator, cost) in net.piecewise_costs.iter().enumerate() {
-            let Some(cost) = cost else {
-                continue;
-            };
-            let column = lay.col_cost(generator).expect("piecewise cost column");
-            for segment in 0..cost.segment_count() {
-                let row = lay
-                    .r_cost_segment(generator, segment)
-                    .expect("piecewise cost row");
-                prog.a(row, lay.col_pg(generator), cost.slopes[segment]);
-                prog.a(row, column, -1.0);
-                prog.rhs(row, -cost.intercepts[segment]);
-            }
-        }
-
-        // Voltage magnitude bounds vmin^2 <= w <= vmax^2.
-        for i in 0..n {
-            if net.voltage_bound_active[i] {
-                prog.a(lay.r_wub(i), lay.col_w(i), 1.0);
-                prog.rhs(lay.r_wub(i), net.vm_max[i] * net.vm_max[i]);
-                prog.a(lay.r_wlb(i), lay.col_w(i), -1.0);
-                prog.rhs(lay.r_wlb(i), -net.vm_min[i] * net.vm_min[i]);
-            } else {
-                prog.rhs(lay.r_wub(i), 1.0);
-                prog.rhs(lay.r_wlb(i), 1.0);
-            }
-        }
-        // Generator bounds.
-        for g in 0..k {
-            if net.generator_capability_active[g] {
-                prog.a(lay.r_pgub(g), lay.col_pg(g), 1.0);
-                prog.rhs(lay.r_pgub(g), net.pmax[g]);
-                prog.a(lay.r_pglb(g), lay.col_pg(g), -1.0);
-                prog.rhs(lay.r_pglb(g), -net.pmin[g]);
-                prog.a(lay.r_qgub(g), lay.col_qg(g), 1.0);
-                prog.rhs(lay.r_qgub(g), net.qmax[g]);
-                prog.a(lay.r_qglb(g), lay.col_qg(g), -1.0);
-                prog.rhs(lay.r_qglb(g), -net.qmin[g]);
-            } else {
-                prog.rhs(lay.r_pgub(g), 1.0);
-                prog.rhs(lay.r_pglb(g), 1.0);
-                prog.rhs(lay.r_qgub(g), 1.0);
-                prog.rhs(lay.r_qglb(g), 1.0);
-            }
-        }
-
-        // Branch angle-difference limits, linear in the W-space products. With
-        // wr = |Vi||Vj|cos θij, wi = |Vi||Vj|sin θij (wr > 0 for |θ| < 90°), the bound
-        // θij ∈ [angmin, angmax] becomes tan(angmin)·wr ≤ wi ≤ tan(angmax)·wr. The
-        // normalized bounds sit within ±90°, so the tangents are finite. PowerModels
-        // enforces these in its SOC; they bind on the small-angle (SAD) variant and are
-        // slack on the typical case (where ±30° never binds).
-        for e in 0..m {
-            if net.conic_angle_bound_active(e) {
-                // wi − tan(angmax)·wr ≤ 0
-                prog.a(lay.r_angub(e), lay.col_wi(e), 1.0);
-                prog.a(lay.r_angub(e), lay.col_wr(e), -net.angmax[e].tan());
-                prog.rhs(lay.r_angub(e), 0.0);
-                // tan(angmin)·wr − wi ≤ 0
-                prog.a(lay.r_anglb(e), lay.col_wi(e), -1.0);
-                prog.a(lay.r_anglb(e), lay.col_wr(e), net.angmin[e].tan());
-                prog.rhs(lay.r_anglb(e), 0.0);
-            } else {
-                prog.rhs(lay.r_angub(e), 1.0);
-                prog.rhs(lay.r_anglb(e), 1.0);
-            }
-        }
-
-        // Jabr cone per branch: ((w_f+w_t)/2, wr, wi, (w_f-w_t)/2) in SOC(4), i.e.
-        // (w_f+w_t)/2 >= ||(wr, wi, (w_f-w_t)/2)||  <=>  wr^2 + wi^2 <= w_f w_t.
-        for e in 0..m {
-            let (f, t) = (net.branches.from_bus[e], net.branches.to_bus[e]);
-            let r = lay.r_jabr(e);
-            prog.a(r, lay.col_w(f), -0.5);
-            prog.a(r, lay.col_w(t), -0.5);
-            prog.a(r + 1, lay.col_wr(e), -1.0);
-            prog.a(r + 2, lay.col_wi(e), -1.0);
-            prog.a(r + 3, lay.col_w(f), -0.5);
-            prog.a(r + 3, lay.col_w(t), 0.5);
-        }
-        // Apparent-power limits: (rate_a, pf, qf) and (rate_a, pt, qt) in SOC(3).
-        for e in 0..m {
-            let Some(rf) = lay.r_sf(e) else {
-                continue;
-            };
-            prog.rhs(rf, net.rate_a[e]);
-            prog.a(rf + 1, lay.col_pf(e), -1.0);
-            prog.a(rf + 2, lay.col_qf(e), -1.0);
-            let rt = lay.r_st(e).expect("thermal rows are paired");
-            prog.rhs(rt, net.rate_a[e]);
-            prog.a(rt + 1, lay.col_pt(e), -1.0);
-            prog.a(rt + 2, lay.col_qt(e), -1.0);
-        }
-
-        prog.finish(lay.cones())
+        assemble_socwr(net, &[], None)
     }
+}
+
+/// The optional trailing service columns are fractions in [0,1]. The thermal
+/// and Jabr cones and every original row and column keep their normal layout.
+fn assemble_socwr(
+    net: &AcNetwork,
+    loads: &[(usize, crate::load_service::Load)],
+    policy: Option<crate::load_service::LoadServicePolicy>,
+) -> OpfProgram {
+    let lay = SocWrLayout::new(net);
+    let (n, m, k) = (net.n, net.m, net.k);
+    let mut prog = ProgramBuilder::new(lay.nvar + loads.len(), lay.ncon + 2 * loads.len());
+
+    // Objective: sum_g cq_g pg^2 + cl_g pg (the constant cc is folded in at the
+    // readout). P is diagonal 2 cq on pg, q is cl on pg.
+    for g in (0..k).filter(|_| !policy.is_some_and(|p| p.minimum())) {
+        prog.quad(lay.col_pg(g), 2.0 * net.cq[g]);
+        prog.lin(lay.col_pg(g), net.cl[g]);
+        if let Some(column) = lay.col_cost(g) {
+            prog.lin(column, 1.0);
+        }
+    }
+
+    // Power balance: sum pg - sum(branch p leaving) - gs w = pd  (real)
+    //                sum qg - sum(branch q leaving) + bs w = qd  (reactive)
+    for i in 0..n {
+        prog.a(lay.r_pbal(i), lay.col_w(i), -net.gs[i]);
+        prog.rhs(lay.r_pbal(i), net.pd[i]);
+        prog.a(lay.r_qbal(i), lay.col_w(i), net.bs[i]);
+        prog.rhs(lay.r_qbal(i), net.qd[i]);
+    }
+    for g in 0..k {
+        prog.a(lay.r_pbal(net.gen_bus[g]), lay.col_pg(g), 1.0);
+        prog.a(lay.r_qbal(net.gen_bus[g]), lay.col_qg(g), 1.0);
+    }
+    for e in 0..m {
+        let (f, t) = (net.branches.from_bus[e], net.branches.to_bus[e]);
+        prog.a(lay.r_pbal(f), lay.col_pf(e), -1.0);
+        prog.a(lay.r_pbal(t), lay.col_pt(e), -1.0);
+        prog.a(lay.r_qbal(f), lay.col_qf(e), -1.0);
+        prog.a(lay.r_qbal(t), lay.col_qt(e), -1.0);
+
+        // Ohm's law in W-space over PowerIO's pi-model block of the branch.
+        prog.a(lay.r_ohm_pf(e), lay.col_pf(e), 1.0);
+        prog.a(lay.r_ohm_qf(e), lay.col_qf(e), 1.0);
+        prog.a(lay.r_ohm_pt(e), lay.col_pt(e), 1.0);
+        prog.a(lay.r_ohm_qt(e), lay.col_qt(e), 1.0);
+        for (row, column, value) in
+            lay.ohm_voltage_entries(e, f, t, net.branches.calc_branch_admittance(e))
+        {
+            prog.a(row, column, value);
+        }
+    }
+
+    // Convex piecewise linear generator costs, represented by one
+    // epigraph variable and one linear inequality for every segment.
+    for (generator, cost) in net.piecewise_costs.iter().enumerate() {
+        let Some(cost) = cost else {
+            continue;
+        };
+        let column = lay.col_cost(generator).expect("piecewise cost column");
+        for segment in 0..cost.segment_count() {
+            let row = lay
+                .r_cost_segment(generator, segment)
+                .expect("piecewise cost row");
+            prog.a(row, lay.col_pg(generator), cost.slopes[segment]);
+            prog.a(row, column, -1.0);
+            prog.rhs(row, -cost.intercepts[segment]);
+        }
+    }
+
+    // Voltage magnitude bounds vmin^2 <= w <= vmax^2.
+    for i in 0..n {
+        if net.voltage_bound_active[i] {
+            prog.a(lay.r_wub(i), lay.col_w(i), 1.0);
+            prog.rhs(lay.r_wub(i), net.vm_max[i] * net.vm_max[i]);
+            prog.a(lay.r_wlb(i), lay.col_w(i), -1.0);
+            prog.rhs(lay.r_wlb(i), -net.vm_min[i] * net.vm_min[i]);
+        } else {
+            prog.rhs(lay.r_wub(i), 1.0);
+            prog.rhs(lay.r_wlb(i), 1.0);
+        }
+    }
+    // Generator bounds.
+    for g in 0..k {
+        if net.generator_capability_active[g] {
+            prog.a(lay.r_pgub(g), lay.col_pg(g), 1.0);
+            prog.rhs(lay.r_pgub(g), net.pmax[g]);
+            prog.a(lay.r_pglb(g), lay.col_pg(g), -1.0);
+            prog.rhs(lay.r_pglb(g), -net.pmin[g]);
+            prog.a(lay.r_qgub(g), lay.col_qg(g), 1.0);
+            prog.rhs(lay.r_qgub(g), net.qmax[g]);
+            prog.a(lay.r_qglb(g), lay.col_qg(g), -1.0);
+            prog.rhs(lay.r_qglb(g), -net.qmin[g]);
+        } else {
+            prog.rhs(lay.r_pgub(g), 1.0);
+            prog.rhs(lay.r_pglb(g), 1.0);
+            prog.rhs(lay.r_qgub(g), 1.0);
+            prog.rhs(lay.r_qglb(g), 1.0);
+        }
+    }
+
+    // Branch angle-difference limits, linear in the W-space products. With
+    // wr = |Vi||Vj|cos θij, wi = |Vi||Vj|sin θij (wr > 0 for |θ| < 90°), the bound
+    // θij ∈ [angmin, angmax] becomes tan(angmin)·wr ≤ wi ≤ tan(angmax)·wr. The
+    // normalized bounds sit within ±90°, so the tangents are finite. PowerModels
+    // enforces these in its SOC; they bind on the small-angle (SAD) variant and are
+    // slack on the typical case (where ±30° never binds).
+    for e in 0..m {
+        if net.conic_angle_bound_active(e) {
+            // wi − tan(angmax)·wr ≤ 0
+            prog.a(lay.r_angub(e), lay.col_wi(e), 1.0);
+            prog.a(lay.r_angub(e), lay.col_wr(e), -net.angmax[e].tan());
+            prog.rhs(lay.r_angub(e), 0.0);
+            // tan(angmin)·wr − wi ≤ 0
+            prog.a(lay.r_anglb(e), lay.col_wi(e), -1.0);
+            prog.a(lay.r_anglb(e), lay.col_wr(e), net.angmin[e].tan());
+            prog.rhs(lay.r_anglb(e), 0.0);
+        } else {
+            prog.rhs(lay.r_angub(e), 1.0);
+            prog.rhs(lay.r_anglb(e), 1.0);
+        }
+    }
+
+    // Jabr cone per branch: ((w_f+w_t)/2, wr, wi, (w_f-w_t)/2) in SOC(4), i.e.
+    // (w_f+w_t)/2 >= ||(wr, wi, (w_f-w_t)/2)||  <=>  wr^2 + wi^2 <= w_f w_t.
+    for e in 0..m {
+        let (f, t) = (net.branches.from_bus[e], net.branches.to_bus[e]);
+        let r = lay.r_jabr(e);
+        prog.a(r, lay.col_w(f), -0.5);
+        prog.a(r, lay.col_w(t), -0.5);
+        prog.a(r + 1, lay.col_wr(e), -1.0);
+        prog.a(r + 2, lay.col_wi(e), -1.0);
+        prog.a(r + 3, lay.col_w(f), -0.5);
+        prog.a(r + 3, lay.col_w(t), 0.5);
+    }
+    // Apparent-power limits: (rate_a, pf, qf) and (rate_a, pt, qt) in SOC(3).
+    for e in 0..m {
+        let Some(rf) = lay.r_sf(e) else {
+            continue;
+        };
+        prog.rhs(rf, net.rate_a[e]);
+        prog.a(rf + 1, lay.col_pf(e), -1.0);
+        prog.a(rf + 2, lay.col_qf(e), -1.0);
+        let rt = lay.r_st(e).expect("thermal rows are paired");
+        prog.rhs(rt, net.rate_a[e]);
+        prog.a(rt + 1, lay.col_pt(e), -1.0);
+        prog.a(rt + 2, lay.col_qt(e), -1.0);
+    }
+
+    let mut cones = lay.cones();
+    if let Some(policy) = policy {
+        for (index, &(bus, load)) in loads.iter().enumerate() {
+            let column = lay.nvar + index;
+            let row = lay.ncon + 2 * index;
+            prog.a(lay.r_pbal(bus), column, load.p);
+            prog.a(lay.r_qbal(bus), column, load.q);
+            prog.lin(column, policy.coefficient() * load.p * net.base_mva);
+            prog.a(row, column, -1.0);
+            prog.a(row + 1, column, 1.0);
+            prog.rhs(row + 1, 1.0);
+        }
+        if !loads.is_empty() {
+            cones.push(NonnegativeConeT(2 * loads.len()));
+        }
+    }
+    prog.finish(cones)
+}
+
+pub(crate) fn socwr_load_service(
+    net: &AcNetwork,
+    demand: &[crate::load_service::Load],
+    policy: crate::load_service::LoadServicePolicy,
+) -> Result<(SocWrSolution, Vec<f64>, Option<f64>), crate::EngineError> {
+    let loads = demand
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, l)| l.p > 0.0)
+        .collect::<Vec<_>>();
+    let layout = SocWrLayout::new(net);
+    let raw = run_named(&assemble_socwr(net, &loads, Some(policy)), None, "SOCWR")?;
+    let mut shed = vec![0.0; net.n];
+    for (index, &(bus, load)) in loads.iter().enumerate() {
+        shed[bus] = raw.x[layout.nvar + index] * load.p;
+    }
+    Ok((
+        read_socwr(net, &layout, &raw),
+        shed,
+        (raw.optimal && policy.minimum()).then_some(raw.dual_objective),
+    ))
 }
 
 /// Primal-dual solution of the SOCWR relaxation, in per unit. The primals are the
@@ -480,7 +530,7 @@ fn read_socwr(net: &AcNetwork, lay: &SocWrLayout, raw: &RawSolution) -> SocWrSol
 pub fn socwr_opf(net: &AcNetwork) -> Result<SocWrSolution, crate::EngineError> {
     let lay = SocWrLayout::new(net);
     let prog = build_conic_opf(&SocWr::new(), net);
-    let raw = run(&prog, None)?;
+    let raw = run_named(&prog, None, "SOCWR")?;
     Ok(read_socwr(net, &lay, &raw))
 }
 

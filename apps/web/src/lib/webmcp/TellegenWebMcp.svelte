@@ -5,7 +5,6 @@
 	import { downloadText, getController } from '@tellegen/svelte';
 	import {
 		ExperimentJournal,
-		modelContextFeatures,
 		registerDocumentTellegenWebMcp,
 		type ExperimentRecord,
 		type TellegenToolActivityEvent
@@ -15,7 +14,7 @@
 		createTellegenWebMcpAdapter,
 		webMcpSessionId
 	} from './tellegen-adapter.js';
-	import { PlanningActivityStore } from './planning-activity.svelte.js';
+	import { PlanningActivityStore, type CapacityPlanActivity } from './planning-activity.svelte.js';
 	import WebMcpActivity from './WebMcpActivity.svelte';
 	import AgentRibbon from './AgentRibbon.svelte';
 	import {
@@ -34,13 +33,42 @@
 	}: { workspace: StudyWorkspace; studyExpanded: boolean; closeStudy: () => void } = $props();
 	const ctrl = getController();
 	const planning = new PlanningActivityStore(() => workspace);
+	let host: ReturnType<typeof createTellegenWebMcpAdapter>;
+	function canUndo(entry: CapacityPlanActivity) {
+		const c = ctrl.activeSolvable;
+		return (
+			!!entry.undo &&
+			!!c &&
+			c.id === entry.caseId &&
+			!ctrl.app.studyView &&
+			caseRevision(c) === entry.undo.revision
+		);
+	}
+	async function changePlan(entry: CapacityPlanActivity, action: 'apply' | 'undo') {
+		const signal = new AbortController().signal;
+		if (action === 'apply' && entry.proposalId && host.planning) {
+			await host.planning.applyCapacityPlan(
+				{ caseId: entry.caseId, expectedRevision: entry.revision, proposalId: entry.proposalId },
+				signal
+			);
+		} else if (action === 'undo' && entry.undo && host.comparison) {
+			await host.comparison(
+				'control_comparison',
+				{
+					action,
+					case_id: entry.caseId,
+					expected_revision: entry.undo.revision,
+					job_id: entry.undo.jobId
+				},
+				signal
+			);
+		}
+	}
 	const journal = new ExperimentJournal(webMcpSessionId());
 	let experiments = $state.raw<ExperimentRecord[]>([]);
 	let supported = $state(false);
 	let registrationError = $state<string | null>(null);
 	let browser = $state.raw<WebMcpBrowserState | null>(null);
-	/** Whether the page can list and call its own tools, as Claude in Chrome does. */
-	let pageToolCalls = $state(true);
 	let toolNames = $state.raw<readonly string[]>([]);
 	const toolCount = $derived(toolNames.length);
 	let activities = $state<TellegenToolActivityEvent[]>([]);
@@ -92,14 +120,7 @@
 		let disposed = false;
 		let handle: Awaited<ReturnType<typeof registerDocumentTellegenWebMcp>> | null = null;
 		browser = detectWebMcpBrowser(readBrowserSignals(document, navigator));
-		if (browser.kind === 'ready') {
-			const features = modelContextFeatures(
-				(document as unknown as { modelContext: Parameters<typeof modelContextFeatures>[0] })
-					.modelContext
-			);
-			pageToolCalls = features.get_tools && features.execute_tool;
-		}
-		const adapter = createTellegenWebMcpAdapter(ctrl, planning, workspace);
+		const adapter = (host = createTellegenWebMcpAdapter(ctrl, planning, workspace));
 		adapter.studies = createStudyAdapter(workspace);
 		void registerDocumentTellegenWebMcp(document, adapter, {
 			signal: lifecycle.signal,
@@ -158,11 +179,12 @@
 	{supported}
 	{registrationError}
 	{browser}
-	{pageToolCalls}
 	{toolCount}
 	unavailableTools={unavailableTools(toolNames)}
 	{activities}
 	{planning}
+	{canUndo}
+	{changePlan}
 	{experiments}
 	{exportJournal}
 />

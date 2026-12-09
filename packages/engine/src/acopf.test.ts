@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   probeAcOpfWorker,
+  optimizeAcLoadService,
   releaseAcOpfWorker,
   solveAcOpfModule,
   solveJointAcDcModule,
@@ -42,6 +43,19 @@ afterEach(() => {
 });
 
 describe("experimental AC OPF worker host", () => {
+  it("keeps diagnosis separate from the economic solve", async () => {
+    const worker = new FakeWorker();
+    const policy = { mode: "minimum_unserved" } as const;
+    const pending = optimizeAcLoadService("/acopf.wasm", "{}", { formulation: "acopf" }, policy, undefined, () => worker);
+    expect(worker.request?.type === "solve" && JSON.parse(worker.request.requestJson)).toEqual({
+      formulation: "acopf", load_service: policy,
+    });
+    const report = { formulation: "acopf" as const, policy, qualification: "feasible_point" as const, requested_mw: 90,
+      served_mw: 80, unserved_mw: 10, diagnostics: [], buses: [{bus: 2, unserved_mw: 10}] };
+    worker.reply({ type: "service_result", response: report });
+    await expect(pending).resolves.toEqual(report);
+  });
+
   it("sends sensitivity requests to the separate solver", async () => {
     const worker = new FakeWorker();
     const cells = [{ operand: { Price: "Active" }, parameter: { Demand: "Active" } }] as const;
@@ -99,6 +113,15 @@ describe("experimental AC OPF worker host", () => {
     );
     abort.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("attributes a deadline to an unresponsive AC worker without reporting physical infeasibility", async () => {
+    const worker = new FakeWorker();
+    const abort = new AbortController();
+    const pending = solveAcOpfModule("/acopf.wasm", "{}", abort.signal, () => worker);
+    abort.abort(new DOMException("Deadline elapsed", "TimeoutError"));
+    await expect(pending).rejects.toMatchObject({code: "internal", failure: {operation: "acopf", kind: "worker", stage: "receive", evidence: {event: "timeout"}}});
     expect(worker.terminated).toBe(true);
   });
 

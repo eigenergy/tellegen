@@ -24,6 +24,9 @@ The CATS declarations require the unmodified `CaliforniaTestSystem.m` identified
 by their source hashes. The Texas7k declarations similarly identify
 `Texas7k_20210804.m`. Large third-party datasets are not vendored here.
 
+The [CATS 100 MW siting replay](cats-siting/README.md) includes the independent
+full-price-vector check, geographic candidate selection, and cold browser save traces.
+
 ## Explicit Texas7k economic scenario
 
 The original Texas7k input has 124 generator cost curves with decreasing

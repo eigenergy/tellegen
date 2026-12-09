@@ -31,6 +31,11 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		.toEqual(
 			[
 				'analyze_sensitivity',
+				'compare_scenarios',
+				'scenario_results',
+				'control_comparison',
+				'diagnose_scenario',
+				'save_analysis',
 				'solve_multiconductor_pf',
 				'export_case',
 				'focus_network',
@@ -112,7 +117,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	expect(focused).toMatchObject({ ok: true, data: { sensitivity_loaded: true } });
 	if (!focused.ok) return;
 	const focusedRevision = String(focused.data.revision);
-	expect(focusedRevision).not.toBe(revision);
+	expect(focusedRevision).toBe(revision);
 	// An agent's focus brings the Network panel, which holds the readout, to the front.
 	await expect(page.locator('[data-panel="network"]')).toBeVisible();
 	await expect(page.getByTestId('sensitivity-readout')).toBeVisible();
@@ -409,6 +414,11 @@ test('a dynamic planning registration failure is visible in the interface', asyn
 		.toEqual(
 			[
 				'analyze_sensitivity',
+				'compare_scenarios',
+				'scenario_results',
+				'control_comparison',
+				'diagnose_scenario',
+				'save_analysis',
 				'solve_multiconductor_pf',
 				'export_case',
 				'focus_network',

@@ -166,6 +166,8 @@ const familyRules = [
         "settings",
         "settings_catalog",
         "solve",
+        "load_service",
+        "scenario_metrics",
         "study_bundle",
         "study_result",
         "study_summary",

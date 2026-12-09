@@ -78,8 +78,8 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 			expected_revision: inspected.data.revision
 		})
 	).toMatchObject({ ok: true, data: { converged: true, terminal_count: 8 } });
-	if (!(await page.getByRole('region', { name: 'Study workspace' }).isVisible()))
-		await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	if (!(await page.getByRole('region', { name: 'Saved analysis workspace' }).isVisible()))
+		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const exported = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const exportPath = await (await exported).path();
@@ -92,13 +92,13 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 			return value.ok ? value.data.case_id : '';
 		})
 		.toBe('feeder-b');
-	const study = page.getByRole('region', { name: 'Study workspace' });
+	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
 	await expect(study.getByText('Converged', { exact: true })).toBeVisible();
 	await study.getByRole('button', { name: 'Run power flow' }).click();
 	await expect(study.getByText('Converged', { exact: true })).toBeVisible();
 	await expect(
 		page
-			.getByRole('region', { name: 'Study workspace' })
+			.getByRole('region', { name: 'Saved analysis workspace' })
 			.getByRole('button', { name: 'Run power flow' })
 	).toBeEnabled({ timeout: 90_000 });
 	const reopened = page.waitForEvent('download');

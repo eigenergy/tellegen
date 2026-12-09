@@ -203,6 +203,7 @@ fn island_slacks(
 /// Report the references beyond the first in their islands.
 fn extra_reference_diagnostic(bus_ids: &[usize], extra: &[usize]) -> Option<SolveDiagnostic> {
     (!extra.is_empty()).then(|| SolveDiagnostic {
+        unserved_mw: None,
         code: "island_extra_reference".to_owned(),
         message: format!(
             "{} reference bus(es) share an island with an earlier reference; the AC power \

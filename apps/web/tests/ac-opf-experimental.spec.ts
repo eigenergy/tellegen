@@ -82,12 +82,17 @@ for (const mode of ['preview', 'development']) {
 			'false'
 		);
 		await expect(page.locator('.error')).toHaveCount(0);
-		// The File menu's save and export are disabled, with the reason as their tooltip.
+		// Write the selected electrical input directly through PowerIO.
 		await page.getByRole('button', { name: 'File', exact: true }).click();
 		const save = page.getByRole('button', { name: 'Save case', exact: true });
-		await expect(save).toBeDisabled();
-		await expect(page.getByRole('button', { name: 'Export as', exact: true })).toBeDisabled();
-		await expect(save).toHaveAttribute('title', /not supported/);
+		await expect(save).toBeEnabled();
+		await expect(page.getByRole('button', { name: 'Export as', exact: true })).toBeEnabled();
+		const downloaded = page.waitForEvent('download');
+		await save.click();
+		const file = await downloaded;
+		expect(file.suggestedFilename()).toMatch(/\.pio\.json$/);
+		const saved = JSON.parse(readFileSync((await file.path())!, 'utf8'));
+		expect(saved.value.type).toBe('powerio.BalancedNetwork');
 		await page.screenshot({ path: testInfo.outputPath('transmission-acopf.png') });
 		// The worker that answered the probe holds the compiled module and
 		// serves the solve; it stays alive for the next one.
@@ -259,6 +264,56 @@ for (const phase of ['probe', 'solve'] as const) {
 		expect(await page.evaluate(() => window.acOpfLifecycle.solved())).toBe(false);
 	});
 }
+
+test('the AC worker compares independent edits, reopens the applied point and diagnoses a shortage', async ({
+	page
+}) => {
+	test.setTimeout(120_000);
+	const port = Number(
+		process.env.TELLEGEN_MC_PREVIEW_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 1
+	);
+	// Serve the audited release build through the fixture's own origin.
+	const wasm = new URL(
+		'../../../target/experimental-acopf/tellegen_acopf_wasi.wasm',
+		import.meta.url
+	);
+	await page
+		.context()
+		.route('**/scenario-test.wasm', (route) =>
+			route.fulfill({ contentType: 'application/wasm', body: readFileSync(wasm) })
+		);
+	const origin = `http://127.0.0.1:${port}`;
+	await page.goto(`${origin}/acopf.html`);
+	await page.waitForFunction(() => typeof window.checkAcScenario === 'function');
+	const result = await page.evaluate(({ text, url }) => window.checkAcScenario(text, url), {
+		text: CASE3_PLANNING,
+		url: `${origin}/scenario-test.wasm`
+	});
+	expect(result.baseline).toEqual(result.repeated);
+	expect(result.edited.fully_served).toBe(true);
+	expect(result.edited.generation_cost_per_hour!).toBeGreaterThan(
+		result.baseline.generation_cost_per_hour!
+	);
+	expect(result.edited.generation_cost_per_hour).toBeCloseTo(result.applied.objective!, 7);
+	expect(result.edited).toEqual(result.reopened);
+	expect(result.edited.generation_cost_per_hour).toBeCloseTo(
+		result.exchanged.generation_cost_per_hour!,
+		6
+	);
+	expect(result.edited.lmp_stddev).toBeCloseTo(result.exchanged.lmp_stddev!, 6);
+	const prices = (result.applied.lmp ?? []).map((row) => row.value);
+	const mean = prices.reduce((sum, price) => sum + price, 0) / prices.length;
+	expect(result.edited.price_count).toBe(prices.length);
+	expect(result.edited.lmp_stddev).toBeCloseTo(
+		Math.sqrt(prices.reduce((sum, price) => sum + (price - mean) ** 2, 0) / prices.length),
+		8
+	);
+	expect(result.diagnosis.qualification).toBe('feasible_point');
+	expect(result.diagnosis.requested_mw).toBeCloseTo(590);
+	expect(result.diagnosis.unserved_mw).toBeGreaterThan(70);
+	expect(result.diagnosis.buses.map((b) => b.bus)).toContain(2);
+	expect(result.diagnosis.lower_bound_mw).toBeUndefined();
+});
 
 // Opt in with a checksum-keyed independent oracle, as acopf_benchmark does.
 // Large external datasets remain outside ordinary CI and the repository.

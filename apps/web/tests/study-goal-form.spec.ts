@@ -30,9 +30,9 @@ async function exported(page: Page): Promise<StudyBundle> {
 async function saveCase(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name').fill('Demand comparison');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name').fill('Demand comparison');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Demand comparison' })).toBeVisible();
 	return exported(page);
 }
@@ -95,6 +95,8 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 	page
 }) => {
 	test.setTimeout(120_000);
+	// Compare settled views. Importing the live case normally animates its initial fit.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const first = await saveCase(page);
 	expect(first.document.display?.camera).toBeTruthy();
 	const geography = first.document.display!.geography;
@@ -109,9 +111,9 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 		[-81, 34.1],
 		[-80.9, 34]
 	]);
-	await page.getByRole('button', { name: 'New study', exact: true }).click();
-	await page.getByLabel('Study name', { exact: true }).fill('Same case, same view');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
+	await page.getByLabel('Analysis name', { exact: true }).fill('Same case, same view');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Same case, same view', exact: true })
 	).toBeVisible();

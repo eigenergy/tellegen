@@ -38,7 +38,9 @@ pub(crate) use ac::AcNetwork;
 #[cfg(all(feature = "acopf", feature = "sensitivity"))]
 pub(crate) use acopf::AcOpfDualPoint;
 #[cfg(feature = "acopf")]
-pub(crate) use acopf::{solve_ac_opf_cancellable, solve_joint_ac_dc, AcOpfSolved};
+pub(crate) use acopf::{
+    solve_ac_load_service, solve_ac_opf_cancellable, solve_joint_ac_dc, AcOpfSolved,
+};
 #[cfg(feature = "ots")]
 pub(crate) use acopf::{solve_ots_dispatch, validate_supported};
 pub(crate) use dc::{csr_row, DcNetwork, LinearRow};
@@ -150,6 +152,7 @@ pub(super) fn hvdc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::Sol
                 Vec::new()
             };
             crate::api::SolveDiagnostic {
+                unserved_mw: None,
                 code: diagnostic.code().to_owned(),
                 message: diagnostic.message().to_owned(),
                 buses,
@@ -178,6 +181,7 @@ pub(super) fn voltage_control_diagnostics(
                     .any(|generator| generator.in_service && generator.bus == bus.id)
         })
         .map(|(bus, _)| crate::api::SolveDiagnostic {
+            unserved_mw: None,
             code: "TRANSFORM.INSTANCE.ASSUMPTION".to_owned(),
             message: format!(
                 "bus {} is coded PV but has no in service generator; its voltage is solved for",
@@ -326,6 +330,7 @@ pub(super) fn dc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::Solve
         .collect();
     if !buses.is_empty() {
         diagnostics.push(crate::api::SolveDiagnostic {
+                    unserved_mw: None,
             code: "dc_svc_reactive_omitted".into(),
             message: "DC formulation omits static VAR compensator reactive controls, as it omits all reactive quantities".into(),
             buses: buses.into_iter().collect(),

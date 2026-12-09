@@ -526,6 +526,42 @@ pub fn solve_module(module_json: &str, request_json: &str) -> Result<String, JsV
     tellegen::solve_module_output_json(module_json, request_json).map_err(engine_err)
 }
 
+/// Export the selected balanced network without constructing another optimizer.
+#[cfg(feature = "sensitivity")]
+#[wasm_bindgen]
+pub fn export_network_case(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+) -> Result<String, JsValue> {
+    ensure_input_text(module_json)?;
+    ensure_input_text(edits_json)?;
+    ensure_input_text(format)?;
+    install_panic_hook();
+    let edits = serde_json::from_str(edits_json).map_err(|e: serde_json::Error| {
+        engine_err(tellegen::EngineError::new(
+            tellegen::ErrorCode::InvalidRequest,
+            e.to_string(),
+        ))
+    })?;
+    let result =
+        tellegen::study::export_network_case(module_json, &edits, format).map_err(engine_err)?;
+    serde_json::to_string(&result).map_err(jserr)
+}
+
+/// Optimize explicitly curtailable demand in a separate calculation. The
+/// ordinary solve and its price output remain independent of this objective.
+#[wasm_bindgen]
+pub fn optimize_load_service(
+    module_json: &str,
+    request_json: &str,
+    policy_json: &str,
+) -> Result<String, JsValue> {
+    install_panic_hook();
+    tellegen::load_service::optimize_json(module_json, request_json, policy_json)
+        .map_err(engine_err)
+}
+
 /// Solve a raw BMOPF multiconductor constant-power case.  The parser and
 /// fixed-point implementation remain in the engine crate; this export only
 /// performs the bounded text/JSON conversion at the browser boundary.
@@ -927,6 +963,9 @@ pub fn capabilities_json() -> String {
     tellegen::capabilities_json()
 }
 
+#[cfg(feature = "sensitivity")]
+mod saved_study;
+
 /// Create a portable application Study through the shared native controller.
 #[cfg(feature = "sensitivity")]
 #[wasm_bindgen]
@@ -934,7 +973,7 @@ pub fn study_document_create(request_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     let request = serde_json::from_str(request_json).map_err(jserr)?;
     tellegen::study_ops::create_study(request)
-        .and_then(|bundle| bundle.export())
+        .and_then(|bundle| bundle.serialize_validated())
         .map_err(jserr)
 }
 
@@ -944,7 +983,7 @@ pub fn study_document_create(request_json: &str) -> Result<String, JsValue> {
 pub fn study_document_import(bundle_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     tellegen::document::StudyBundle::import(bundle_json)
-        .and_then(|bundle| bundle.export())
+        .and_then(|bundle| bundle.serialize_validated())
         .map_err(jserr)
 }
 
@@ -1082,6 +1121,15 @@ impl Study {
             .replace_edits_with(&edits, &sensitivities)
             .map_err(jserr)?;
         serde_json::to_string(&commit_output(&self.0.output(resp))).map_err(jserr)
+    }
+
+    /// Solve one independent operating point and return whole-network metrics.
+    pub fn scenario_metrics(&self, edits_json: &str) -> Result<String, JsValue> {
+        let metrics = self
+            .0
+            .scenario_metrics(&parse_edits(edits_json)?)
+            .map_err(jserr)?;
+        serde_json::to_string(&metrics).map_err(jserr)
     }
 
     /// First-order preview of `edits_json` (a `NetworkEdit[]`) for the `watched_json`

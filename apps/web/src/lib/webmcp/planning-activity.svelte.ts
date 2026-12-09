@@ -5,13 +5,6 @@ export type ProposalDecision = CapacityPlanActivity['decision'];
 export type CapacityPlanDisplayChange = CapacityPlanActivity['displayProposal'][number];
 export type StagedProposalChange = StagedCapacityProposal['changes'][number];
 
-interface ProposalApproval {
-	proposalId: string;
-	caseId: string;
-	sessionId: string;
-	revision: string;
-}
-
 const MAX_ACTIVITIES = 50;
 
 /** Bounded browser state kept in memory for visible planning activity. Loading
@@ -19,7 +12,6 @@ const MAX_ACTIVITIES = 50;
 export class PlanningActivityStore {
 	entries = $state.raw<CapacityPlanActivity[]>([]);
 	proposal = $state.raw<StagedCapacityProposal | null>(null);
-	approval = $state.raw<ProposalApproval | null>(null);
 
 	#listeners = new Set<() => void>();
 	constructor(readonly getWorkspace?: () => StudyWorkspace) {}
@@ -50,7 +42,6 @@ export class PlanningActivityStore {
 	stage(proposal: StagedCapacityProposal): void {
 		if (this.proposal) this.#decide(this.proposal.activityId, 'expired');
 		this.proposal = proposal;
-		this.approval = null;
 		this.#notify();
 	}
 
@@ -60,49 +51,20 @@ export class PlanningActivityStore {
 		);
 	}
 
-	approve(): void {
-		const staged = this.proposal;
-		if (!staged) return;
-		if (staged.study) this.workspace!.approveCapacity(staged.study);
-		this.approval = {
-			proposalId: staged.proposalId,
-			caseId: staged.caseId,
-			sessionId: staged.sessionId,
-			revision: staged.revision
-		};
-		this.#notify();
-	}
-
-	isApproved(staged: StagedCapacityProposal): boolean {
-		const approval = this.approval;
-		return (
-			(!staged.study || !!this.workspace?.capacityApproved(staged.study)) &&
-			approval?.proposalId === staged.proposalId &&
-			approval.caseId === staged.caseId &&
-			approval.sessionId === staged.sessionId &&
-			approval.revision === staged.revision
-		);
-	}
-
 	rejectStaged(): void {
 		const staged = this.proposal;
 		if (!staged) return;
 		this.proposal = null;
-		this.approval = null;
 		this.#decide(staged.activityId, 'rejected');
 		this.#notify();
 	}
 
-	/** Consume proposal and approval only after the exact solve has succeeded. */
-	commitApplied(staged: StagedCapacityProposal): void {
-		if (
-			this.proposal?.proposalId !== staged.proposalId ||
-			this.approval?.proposalId !== staged.proposalId
-		)
-			return;
+	commitApplied(staged: StagedCapacityProposal, undo?: CapacityPlanActivity['undo']): void {
+		if (this.proposal?.proposalId !== staged.proposalId) return;
 		this.proposal = null;
-		this.approval = null;
-		this.#decide(staged.activityId, 'applied');
+		this.entries = this.entries.map((entry) =>
+			entry.id === staged.activityId ? { ...entry, decision: 'applied', undo } : entry
+		);
 		this.#notify();
 	}
 
@@ -117,7 +79,6 @@ export class PlanningActivityStore {
 				(staged.study && !this.workspace?.capacityCurrent(staged.study)))
 		) {
 			this.proposal = null;
-			this.approval = null;
 			this.#decide(staged.activityId, 'expired');
 		}
 		this.#notify();

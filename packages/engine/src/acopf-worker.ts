@@ -1,4 +1,12 @@
-import { engineError, errorCode, errorText } from "./errors.js";
+import { acWorkerOperation } from "./acopf-protocol.js";
+import {
+  engineError,
+  errorCode,
+  errorText,
+  engineFailureContext,
+  workerEvidence,
+  type EngineFailureContext,
+} from "./errors.js";
 import type {
   AcOpfWorkerRequest,
   AcOpfWorkerResponse,
@@ -105,21 +113,57 @@ function readPayload(exports: AcOpfExports, ptr: number): unknown {
 }
 
 scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
+  const started = performance.now();
+  let stage: EngineFailureContext["stage"] = "initialize";
   try {
     const exports = await instantiate(data.wasmUrl);
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;
     }
+    stage = "execute";
     const moduleInput = copyInput(exports, data.moduleJson);
     const requestInput = copyInput(exports, data.requestJson);
     try {
-      const value = readPayload(
-        exports,
-        exports.tellegen_acopf_solve(...moduleInput, ...requestInput),
-      ) as { error?: unknown };
-      if (typeof value?.error === "string") throw engineError(value.error, errorCode(value));
-      if (JSON.parse(data.requestJson).ac_dc === true) {
+      const output = exports.tellegen_acopf_solve(
+        ...moduleInput,
+        ...requestInput,
+      );
+      stage = "receive";
+      const value = readPayload(exports, output) as { error?: unknown };
+      if (typeof value?.error === "string") {
+        stage = "execute";
+        const reason = engineError(value.error, errorCode(value));
+        reason.failure = {
+          kind: "engine",
+          operation: acWorkerOperation(data),
+          stage,
+        };
+        throw reason;
+      }
+      stage = "send";
+      const request = JSON.parse(data.requestJson);
+      if (request.scenario === "metrics") {
+        scope.postMessage({
+          type: "scenario_metrics",
+          response: value as import("./index.js").ScenarioMetrics,
+        });
+      } else if (request.scenario === "solve") {
+        const scenario = value as {
+          response: SolveResponse;
+          moduleJson: string;
+        };
+        scope.postMessage({
+          type: "scenario_solve",
+          response: scenario.response,
+          moduleJson: scenario.moduleJson,
+        });
+      } else if (request.load_service) {
+        scope.postMessage({
+          type: "service_result",
+          response: value as import("./load-service.js").LoadServiceReport,
+        });
+      } else if (request.ac_dc === true) {
         scope.postMessage({
           type: "joint_result",
           response: value as import("./dc-grid.js").AcDcSolution,
@@ -132,6 +176,23 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
       exports.tellegen_acopf_dealloc(...requestInput);
     }
   } catch (error) {
-    scope.postMessage({ type: "error", message: errorText(error), code: errorCode(error) });
+    scope.postMessage({
+      type: "error",
+      message: errorText(error),
+      code: errorCode(error) ?? "internal",
+      failure: {
+        ...(engineFailureContext(error) ?? {
+          kind: "worker",
+          operation: acWorkerOperation(data),
+          stage,
+        }),
+        evidence: {
+          ...workerEvidence(error, started),
+          ...(error instanceof WebAssembly.RuntimeError
+            ? { event: "wasm_trap" }
+            : {}),
+        },
+      },
+    });
   }
 };

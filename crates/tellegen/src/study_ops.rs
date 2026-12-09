@@ -258,16 +258,33 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
         request.input = crate::ir::serialize_module(&module).map_err(|e| e.to_string())?;
     }
     let base_input = request.base_input.as_deref().unwrap_or(&request.input);
-    same_bus_identities(&input_network(base_input)?, &input_network(&request.input)?)?;
+    if base_input != request.input {
+        same_bus_identities(&input_network(base_input)?, &input_network(&request.input)?)?;
+    }
     let mut bundle = StudyBundle::empty(request.id, request.title)?;
-    bundle.document.base_input =
-        Some(bundle.add_artifact(ArtifactKind::PowerioIr, base_input.into())?);
+    bundle.document.base_input = Some(
+        bundle.insert_artifact(StudyArtifact {
+            kind: ArtifactKind::PowerioIr,
+            text: request
+                .base_input
+                .take()
+                .unwrap_or_else(|| request.input.clone()),
+        })?,
+    );
     if let Some(display) = request.display {
-        let geography = bundle.add_artifact(ArtifactKind::GeoLayer, display.geo_layer)?;
+        let geography = bundle.insert_artifact(StudyArtifact {
+            kind: ArtifactKind::GeoLayer,
+            text: display.geo_layer,
+        })?;
         let layers = display
             .layers
             .into_iter()
-            .map(|text| bundle.add_artifact(ArtifactKind::GeoLayer, text))
+            .map(|text| {
+                bundle.insert_artifact(StudyArtifact {
+                    kind: ArtifactKind::GeoLayer,
+                    text,
+                })
+            })
             .collect::<Result<Vec<_>, _>>()?;
         bundle.document.display = Some(DisplayContext {
             case_id: display.case_id,
@@ -289,21 +306,35 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
     };
     let mut solve_count = 0;
     let root = match (request.solution, request.view) {
-        (Some(solution), Some(view)) => bundle.capture_state(
-            &ExactCandidate {
-                input: request.input.clone(),
-                solution,
-                view: serde_json::to_string(&crate::SolveOutput::new(
-                    view,
-                    crate::api::module_objective_kind(&request.input, request.formulation)?,
-                ))
-                .map_err(|e| e.to_string())?,
-                changes: vec![],
-                value: 0.0,
-            },
-            None,
-            "Starting point".into(),
-        )?,
+        (Some(solution), Some(view)) => {
+            let formulation = view.formulation;
+            let output = crate::SolveOutput::new(
+                view,
+                crate::api::module_objective_kind(&request.input, request.formulation)?,
+            );
+            let evidence = serde_json::to_string(&output).map_err(|e| e.to_string())?;
+            drop(output);
+            let input = bundle.insert_artifact(StudyArtifact {
+                kind: ArtifactKind::PowerioIr,
+                text: request.input,
+            })?;
+            let solution = bundle.insert_artifact(StudyArtifact {
+                kind: ArtifactKind::PowerioIr,
+                text: solution,
+            })?;
+            let view = bundle.insert_artifact(StudyArtifact {
+                kind: ArtifactKind::Evidence,
+                text: evidence,
+            })?;
+            bundle.add_state(StateNode {
+                parent: None,
+                formulation,
+                input,
+                solution: Some(solution),
+                view: Some(view),
+                label: "Starting point".into(),
+            })?
+        }
         (None, None) if goal.is_some() => {
             let study = Study::new(&request.input, request.formulation)?;
             solve_count = 1;

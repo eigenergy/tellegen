@@ -1,3 +1,5 @@
+import { failureError, interruption, workerEvidence } from "./errors.js";
+export { diagnoseLoadService, optimizeLoadService, type LoadServiceReport, type LoadServicePolicy } from "./load-service.js";
 import { parseApiResult, validateApiResult } from "./result-validation.js";
 export {
   parseApiResult,
@@ -82,6 +84,9 @@ export type {
   RmsWorkerResponse,
 } from "./rms-protocol.js";
 export {
+  acScenarioMetrics,
+  solveAcScenario,
+  optimizeAcLoadService,
   probeAcOpfWorker,
   releaseAcOpfWorker,
   solveAcOpfModule,
@@ -2076,7 +2081,7 @@ export async function applyMcStudyGeo(
   );
 }
 
-export { errorCode, errorText, type EngineError } from "./errors.js";
+export { errorCode, errorText, engineFailureContext, type EngineError, type EngineFailureContext } from "./errors.js";
 
 /** True when the engine wasm module has failed to load in a way it can never
  * recover from in this browser. Nothing solves client side when this is true;
@@ -2189,14 +2194,14 @@ export interface CalculationContext {
 /** Whether a case can run calculation `id`: the one rule behind every
  * calculation menu. A case file that declares a calculation runs only that
  * one; AC power flow has no line limits, so it cannot solve edited ratings;
- * AC OPF needs its solver and solves the unedited case only. */
+ * AC OPF needs its optional nonlinear solver. */
 export function calculationAvailable(
   id: Formulation,
   context: CalculationContext = {},
 ): boolean {
   if (context.declared && context.declared !== id) return false;
   if (id === "acpf" && context.ratingsEdited) return false;
-  if (id === "acopf") return !!context.acOpf && !context.edited;
+  if (id === "acopf") return !!context.acOpf;
   return FORMULATIONS.some((entry) => entry.id === id && !entry.disabled);
 }
 
@@ -2369,6 +2374,28 @@ export function solveResponseToSolution(
   };
 }
 
+/** Write the exact active and rating edits through the same PowerIO formatter as
+ * a retained Study. A nonlinear solve is unnecessary for network export. */
+export async function exportNetworkCase(moduleJson: string, edits: import("./generated/api-types.js").Edits, format: string): Promise<ExportedCase> {
+  assertEngineInputLength(moduleJson.length);
+  return parseApiResult("exported_case", await engineHost().call({
+    op: "export_network_case", module_json: moduleJson, edits: JSON.stringify(edits), format,
+  }));
+}
+
+export interface ScenarioMetrics {
+  generation_cost_per_hour: number | null;
+  lmp_stddev: number | null;
+  lmp_mean: number | null;
+  lmp_min: number | null;
+  lmp_max: number | null;
+  bus_count: number;
+  price_count: number;
+  fully_served: boolean;
+  max_loading: number | null;
+  min_voltage: number | null;
+}
+
 /** Browser transport for the reactive demand drag. The retained PowerIO module
  * is parsed and the model built when the Study is created; `commit` solves exactly
  * at the UI's absolute demand delta state and `preview` returns a first-order
@@ -2516,6 +2543,25 @@ export class BrowserStudy {
     };
   }
 
+  /** Solve against the retained base; neither successful nor failed trials mutate it. */
+  async scenarioMetrics(demand: DemandDeltas, ratings: BranchRatingDeltas, signal?: AbortSignal): Promise<ScenarioMetrics> {
+    signal?.throwIfAborted();
+    const started = performance.now();
+    const stop = () => { if (this.ownedHost) this.#host.cancel?.(interruption(signal, "study_scenario", started, "Comparison cancelled")); };
+    signal?.addEventListener("abort", stop, {once: true});
+    try {
+      const value = await this.#host.call({op: "study_scenario", study: this.#handle, edits: JSON.stringify(toEdits(demand, ratings))});
+      signal?.throwIfAborted();
+      try {
+        return await parseApiResult<ScenarioMetrics>("scenario_metrics", value);
+      } catch (cause) {
+        throw failureError(cause, {kind:this.#host.kind === "worker" ? "worker" : "engine", operation:"study_scenario", stage:"validate", evidence:workerEvidence(cause, started)});
+      }
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
   /** The nodal-value/parameter column at `target` for this study's formulation, computed by
    * an exact re-solve at the edited point (the same one-call path `commit` uses, but
    * returning only the column). Used when a bus or branch is selected so the overlay
@@ -2624,6 +2670,26 @@ export class BrowserStudy {
         }),
       ),
     );
+  }
+
+  /** Plan from live-case inputs and replacement edits on a disposable worker.
+   * The accepted formulation settings and current operating point stay together. */
+  static async planCapacity(
+    moduleJson: string,
+    deltas: DemandDeltas,
+    rates: BranchRatingDeltas,
+    settings: import("./settings.js").SettingsRequest,
+    spec: CapacityPlanSpecJson,
+    signal: AbortSignal,
+  ): Promise<CapacityPlanOutcomeJson> {
+    const study = await createStudy(moduleJson, "dcopf", { isolated: true, settings, signal });
+    try {
+      if (Object.keys(deltas).length || Object.keys(rates).length)
+        await study.#replaceEdits(deltas, rates, null, signal);
+      return await study.#planInPlace(spec, signal);
+    } finally {
+      study.free();
+    }
   }
 
   /** Run a bounded differentiable planning search over the committed
@@ -3422,6 +3488,9 @@ export {
   StudyDocumentController,
   studyBackend,
 } from "./study-document.js";
+export { studyDiagnostics } from "./saved-study-session.js";
+export { StudyFailure } from "./analysis-storage.js";
+export type { ComparisonArchive, SavedComparisonData } from "./analysis-storage.js";
 export type { StudyBackend, StudyStore } from "./study-document.js";
 export type {
   CreateStudy,

@@ -20,7 +20,7 @@ Then open **Agent** and its **Connect** tab.
 | The Connect tab says | What to do |
 | --- | --- |
 | Loading… | Wait. It changes within a few seconds. |
-| Connected | The tools are registered. Press **Copy prompt** and go to step 2. |
+| Connected | The tools are registered. Connect your browser agent to this tab and ask it to inspect the displayed case. |
 | Off in this browser | The browser has WebMCP but this page may not use it. Copy the address shown (`chrome://flags/#enable-webmcp-testing`), paste it into the address bar, set it to **Enabled** and relaunch. |
 | Needs Chrome 149+ (or Edge 150+) | Update the browser to the version named. |
 | Not available in this browser | Firefox, Safari and phones have no WebMCP. Use Chrome, Edge or Brave on a computer. |
@@ -53,8 +53,7 @@ CLI, the IDE extension or the Chrome connector.
 [Claude in Chrome](https://code.claude.com/docs/en/chrome), sign it in to the
 same account as Claude Code, and start Claude Code with `claude --chrome`. It
 needs a Claude plan signed in with `/login`, not an API key. Claude does not
-look for page tools by itself, so press **Copy prompt** in the Connect tab and
-paste it: the prompt tells Claude how to list and call the tools.
+automatically discover page tools in every configuration. Ask it to list the tools available on the Tellegen tab.
 
 **Any MCP client with Chrome DevTools MCP** (Claude Code, Codex CLI, Cursor).
 Add Google's
@@ -121,6 +120,34 @@ to copy), choose **Enabled** and relaunch. Starting the browser with
 registers `inspect_webmcp_registration`, which reports the registered tools and
 the last registration error.
 
+## Compare operating points
+
+Open **Compare scenarios** on a live case. Enter individual scenarios with several edits, or sweep the same MW change over equipment. Each trial starts from the electrical case and settings that were active when the comparison began. A bus edit adds active demand in MW. A branch edit adds to the existing thermal rating. **Apply** publishes all edits from one solved row. **Undo** restores the prior operating point while its revision is current. The browser or agent may separately request permission for a site tool.
+
+For CATS, `inspect_case` lists the `bay-area` region. The following input to `compare_scenarios` compares one 100 MW facility per bus across nine counties. Fill in the live revision from `inspect_case`.
+
+```json
+{
+  "case_id": "cats",
+  "expected_revision": "<revision>",
+  "spec": {
+    "sweep": {"kind": "bus", "region": "bay-area", "delta_mw": 100},
+    "rank_by": "generation_cost",
+    "max_lmp_stddev_ratio": 1.1
+  }
+}
+```
+
+Read `scenario_results` with the returned `job_id`. The baseline and trial prices cover the entire source network. The standard deviation uses equal weight per source bus and the population denominator. Missing prices make the whole-network statistic unavailable. CATS generation costs are dollars per hour and LMPs are dollars per MWh. The eligibility check uses full precision. Other rankings minimize the highest branch loading or maximize the lowest bus voltage. The result gives counts for qualifying, solved, infeasible, failed and unfinished trials. While a run is active the ordering can change. After completion, `next_offset` pages through a stable ranking.
+
+A failed trial includes its error code, operation, stage, and the IDs of edited equipment. A worker failure also reports the available browser evidence. A worker failure stops outstanding work and leaves the completed trials available for inspection. The results page abbreviates long IDs and messages. **Download diagnostics** retains their full text, the affected equipment, and the elapsed time for each failed trial. When an island is de-energized, a load-service diagnosis reports the affected buses and the known unserved MW.
+
+Use `control_comparison` to cancel, apply, or undo. Apply takes the scenario ID, job ID, case ID and current revision. Undo takes the same identifiers except the scenario ID. `diagnose_scenario` calculates how much load the model can serve at a trial, or in the live case when the job and scenario IDs are omitted. The `qualification` field gives the solver's guarantee. Supply a positive `cost_per_mwh` to solve the economic OPF with an explicit price for unserved energy. The report separates generation cost from shedding cost. Use `section: "diagnostics"` for the solver findings. Only `save_analysis` persists selected rows, the source network, edits, settings and results. The tab retains the four most recent comparisons and protects an applicable Undo while that case is current.
+
+Geographic sweeps use source longitude and latitude. Supply a polygon as longitude/latitude pairs, an electrical `area`, equipment `ids`, or a case-provided `region`. A point on a polygon boundary is included. A geographically selected branch has both endpoints inside. The CATS region uses Alameda, Contra Costa, Marin, Napa, San Francisco, San Mateo, Santa Clara, Solano and Sonoma counties from the 2024 US Census 1:500,000 cartographic boundaries. [Census county boundaries](https://catalog.data.gov/dataset/2024-cartographic-boundary-file-kml-county-and-equivalent-for-united-states-1-500000)
+
+For individual bus prices, call `query_network` with `element_kind: "bus"`, `fields: ["price"]`, and `sort_by: "id"`. For each subsequent page, pass the previous `next_offset` and `revision` as `offset` and `expected_revision`. A null offset marks the last page. Reading a saved state leaves its history untouched. Use `record_study_evidence` to preserve an observation explicitly.
+
 ## Tools
 
 | Tool                          | Behavior                                                                                                                             |
@@ -152,7 +179,7 @@ the last registration error.
 | `restore_base_case`           | Solve the original network data and save it as a reset candidate.                                                                    |
 | `record_study_evidence`       | Attach a stated rationale and evidence to a saved state.                                                                             |
 | `propose_capacity_plan`       | Use implicit derivatives to choose bounded capacity increase trials, verify them with exact solves, and stage an unapplied proposal. |
-| `apply_capacity_plan`         | Apply an approved proposal after checking its session, case, and revision.                                                           |
+| `apply_capacity_plan`         | Apply the staged proposal at its electrical revision and return an Undo ID.                                                           |
 | `inspect_webmcp_registration` | Developer check: registered tools, the last registration error, exposed origins, and the browser's WebMCP features.                  |
 
 The general tools register for the page lifecycle. `list_cases` and `select_case`
@@ -205,8 +232,8 @@ check the responses their tool calls receive against these schemas.
 Annotations: read-only tools set `readOnlyHint`. Every tool except
 `inspect_webmcp_registration` sets `untrustedContentHint`, because case names
 and identifiers come from imported files. No tool sets `consequentialHint`:
-every change stays in the tab and can be reset, and a capacity proposal
-applies only after the user approves it in the interface.
+the hosted app applies a staged capacity proposal only on an explicit Apply.
+The browser separately decides whether a tool call needs user confirmation.
 `inspect_webmcp_registration` sets `debugging`, so agents for end users can
 leave it out. The web app registers it only in a development build or when the
 page URL has `?debug`.
@@ -249,10 +276,18 @@ The message says what to do for that call; the code is stable.
 | `TRACE_UNAVAILABLE` | The browser cannot compute the checksum that identifies the case data. | Use a browser with Web Crypto, on an https page or localhost. |
 | `IMPORT_FAILED` | The file could not be read as a case. | Check the file name's extension and the text; the message says what failed. |
 | `EXPORT_UNAVAILABLE` | The case cannot be written in the requested format. | Choose a format the `export_case` schema lists for this case. |
+| `STORAGE_QUOTA` | Browser storage has insufficient space for new artifacts. | Free space, then retry the save. The last committed revision is available. |
+| `STORAGE_FAILURE` | IndexedDB could not finish an analysis read or write. | Inspect the reported browser error and retry. A failed transaction rolls back. |
+| `STORAGE_CORRUPT` | A saved analysis references a missing or unreadable artifact. | Import a previously exported copy of the analysis. |
+| `STORAGE_UNAVAILABLE` | Browser-local analysis storage is unavailable. | Open a browser context with IndexedDB enabled. |
+| `STORAGE_BLOCKED` | An older tab is holding the analysis database open during an upgrade. | Close or reload the other tab and retry. |
+| `STUDY_SIZE_LIMIT` | A portable Study exceeds its artifact or import size limit. | Use Save analysis on the selected comparison results or export individual networks. |
+| `STUDY_INVALID_RESPONSE` | An analysis worker response cannot be decoded or validated. | Download diagnostics and retry from the last saved revision. |
+| `STUDY_ENGINE_FAILURE` | A saved analysis operation failed inside the worker without a more specific engine code. | Inspect the operation and worker message in local diagnostics. |
 | `PLANNING_UNAVAILABLE` | Capacity planning cannot run on this case or this branch. | Solve the case as DC OPF, and choose branches `query_network` returns. |
 | `UNKNOWN_PROPOSAL` | No proposal with that ID is waiting. | Call `propose_capacity_plan` first. |
 | `STALE_PROPOSAL` | The case changed after the proposal was computed. | Call `propose_capacity_plan` again. |
-| `APPROVAL_REQUIRED` | The person has not approved the proposal in the Agent panel. | Ask them to review it and press Approve, then call again. |
+| `APPROVAL_REQUIRED` | The embedding host requires a separate approval for this proposal. | Use the host’s approval control, then call Apply again. |
 <!-- webmcp:errors:end -->
 
 ## Enabling WebMCP
@@ -275,14 +310,12 @@ panel reports.
 
 Every page load receives a random session identifier. Each case has a
 monotonic revision within that session. A committed edit, reset, formulation
-change, or visible network selection advances the revision and expires pending
-proposals and approvals.
+change, or calculation settings change advances the revision. Looking at a bus, selecting a branch, moving the map, and paging through results preserve it.
 
 Preview, standalone sensitivity analysis, and planning operations use cloned
 state. Electrical mutations enter one queue, check their expected revision
 inside the queue, solve a candidate state, and commit once after the solve
-succeeds. A failed solve leaves the case, formulation, revision, proposal, and
-approval unchanged.
+succeeds. A failed solve preserves the previous revision and allows retry.
 
 Tool callback options are optional because WebMCP clients do not all provide
 an `AbortSignal`. When a caller supplies one, reads and planning stop at safe
@@ -305,10 +338,19 @@ exact solve. It recomputes the direction after every accepted trial. Each solved
 trial records its first order prediction and exact result; a failed trial records
 the failure reason without an exact delta.
 
-The proposal changes no electrical state. A visible control grants one use
-approval for its proposal ID and base revision. Applying it repeats every
-identity and revision check inside the mutation queue. A failed or stale
-application consumes neither the proposal nor its approval.
+The live planner works in memory. **Apply** in the Agent panel and
+`apply_capacity_plan` both verify the proposal ID, session, case and
+electrical revision before publishing all changes atomically. Use the card’s
+**Undo** button or pass the returned `undo_job_id` to `control_comparison`
+with the applied revision. A subsequent electrical edit expires Undo.
+
+To keep the capacity goal and search trials in an existing analysis, pass
+its `study_id`. The saved Study must be bound to the same live operating
+point. The planner records a goal revision when the objective or decisions
+change. An explicit Apply also records the selected state in that Study.
+Undo restores the previous live operating point and the Study retains the
+decision history. Embedded applications can provide their own approval
+control through `WebMcpPlanningHost.isApproved`.
 
 ## Persistence
 
@@ -365,7 +407,7 @@ npm run test:browser
 ```
 
 The tests cover registration and teardown, calls with and without callback
-options, validation, output bounds, stale revisions, one use approval,
+options, validation, output bounds, stale revisions, explicit Apply and Undo,
 transaction rollback, queued mutations, cancellation, and visible state.
 Playwright uses a test host that follows the WebMCP registration and
 execution algorithms: unique names, schemas serialized at registration, and

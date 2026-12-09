@@ -1,0 +1,141 @@
+{
+  "browser": "159.0.8154.6",
+  "baseline_revision_preserved": true,
+  "baseline_edits_and_solution_preserved": true,
+  "registration": {
+    "count": 31,
+    "input_schemas": {
+      "count": 31,
+      "bytes": 34854
+    },
+    "output_schemas": {
+      "count": 31,
+      "bytes": 27195
+    }
+  },
+  "status": "complete",
+  "baseline": {
+    "generation_cost_per_hour": 752160.5139561775,
+    "bus_count": 8870,
+    "price_count": 8870,
+    "lmp_mean": 17.334867130708425,
+    "lmp_min": -8.206809808117091,
+    "lmp_max": 25.981417043404857,
+    "lmp_stddev": 1.6197041833503103,
+    "max_loading": 0.9999999999999537,
+    "min_voltage": null,
+    "fully_served": true,
+    "missing_price_count": 0
+  },
+  "units": {
+    "generation_cost_per_hour": "USD/h",
+    "lmp_stddev": "USD/MWh",
+    "max_loading": "fraction",
+    "min_voltage": "pu"
+  },
+  "total": 1166,
+  "completed": 1166,
+  "successful": 583,
+  "infeasible": 574,
+  "failed": 9,
+  "unfinished": 0,
+  "qualified": 554,
+  "missing_coordinates": 0,
+  "top_five": [
+    {
+      "id": "bus:2117",
+      "status": "solved",
+      "eligible": true,
+      "metrics": {
+        "generation_cost_per_hour": 753868.9320240427,
+        "bus_count": 8870,
+        "price_count": 8870,
+        "lmp_mean": 17.35146866947119,
+        "lmp_min": -7.502612281344027,
+        "lmp_max": 25.948829318263314,
+        "lmp_stddev": 1.603278212525162,
+        "max_loading": 0.9999999997698164,
+        "min_voltage": null,
+        "fully_served": true,
+        "missing_price_count": 0
+      },
+      "duration_ms": 460.70000000298023
+    },
+    {
+      "id": "bus:1589",
+      "status": "solved",
+      "eligible": true,
+      "metrics": {
+        "generation_cost_per_hour": 753869.65055203,
+        "bus_count": 8870,
+        "price_count": 8870,
+        "lmp_mean": 17.35053252333069,
+        "lmp_min": -7.535898567420728,
+        "lmp_max": 25.948904821737912,
+        "lmp_stddev": 1.6040989235124221,
+        "max_loading": 0.9999999999996882,
+        "min_voltage": null,
+        "fully_served": true,
+        "missing_price_count": 0
+      },
+      "duration_ms": 512.0999999940395
+    },
+    {
+      "id": "bus:3805",
+      "status": "solved",
+      "eligible": true,
+      "metrics": {
+        "generation_cost_per_hour": 753871.717069154,
+        "bus_count": 8870,
+        "price_count": 8870,
+        "lmp_mean": 17.355552135157367,
+        "lmp_min": -7.302657637857969,
+        "lmp_max": 25.93763829050238,
+        "lmp_stddev": 1.5976258607881841,
+        "max_loading": 0.9999999999998249,
+        "min_voltage": null,
+        "fully_served": true,
+        "missing_price_count": 0
+      },
+      "duration_ms": 460.8999999985099
+    },
+    {
+      "id": "bus:1904",
+      "status": "solved",
+      "eligible": true,
+      "metrics": {
+        "generation_cost_per_hour": 753871.7171663262,
+        "bus_count": 8870,
+        "price_count": 8870,
+        "lmp_mean": 17.355551957760998,
+        "lmp_min": -7.302663305514155,
+        "lmp_max": 25.937637807368354,
+        "lmp_stddev": 1.5976259945231466,
+        "max_loading": 0.9999999999999152,
+        "min_voltage": null,
+        "fully_served": true,
+        "missing_price_count": 0
+      },
+      "duration_ms": 470.79999999701977
+    },
+    {
+      "id": "bus:8426",
+      "status": "solved",
+      "eligible": true,
+      "metrics": {
+        "generation_cost_per_hour": 753872.1284910764,
+        "bus_count": 8870,
+        "price_count": 8870,
+        "lmp_mean": 17.355708677416175,
+        "lmp_min": -7.3000222293533685,
+        "lmp_max": 25.937551313349232,
+        "lmp_stddev": 1.597683764301392,
+        "max_loading": 0.9999999999997717,
+        "min_voltage": null,
+        "fully_served": true,
+        "missing_price_count": 0
+      },
+      "duration_ms": 458.30000000447035
+    }
+  ]
+}

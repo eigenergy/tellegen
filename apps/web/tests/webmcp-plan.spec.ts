@@ -37,7 +37,7 @@ import {
 	CASE3_PLANNING
 } from './fixtures/planning-case.js';
 
-test('capacity planning stages a proposal that applies only after a human approves it', async ({
+test('capacity planning stages in memory, applies explicitly, and can be undone', async ({
 	page
 }) => {
 	await installWebMcpHarness(page);
@@ -64,10 +64,8 @@ test('capacity planning stages a proposal that applies only after a human approv
 	expect(planned.data.source_digest).toBe(sourceDigest);
 	expect(Number(planned.data.exact_solves)).toBeLessThanOrEqual(6);
 	const study = await callTool(page, 'inspect_study', {});
-	expect(study).toMatchObject({
-		ok: true,
-		data: { id: planned.data.study_id, experiment_count: 1 }
-	});
+	expect(planned.data.study_id).toBeUndefined();
+	expect(study).toMatchObject({ ok: true, data: { open: false, saved: [] } });
 	expect(JSON.stringify(planned).length).toBeLessThanOrEqual(1_450);
 	const proposalId = String(planned.data.proposal_id);
 	expect(proposalId).not.toBe('null');
@@ -131,7 +129,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 		data: {
 			revision,
 			state_id: null,
-			staged_proposal: { proposal_id: proposalId, approved: false }
+			staged_proposal: { proposal_id: proposalId, approval_required: false }
 		}
 	});
 	await expect.poll(() => listTools(page)).toEqual(PROPOSAL_TOOLS);
@@ -143,15 +141,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 	});
 	expect(unknown).toMatchObject({ ok: false, error: { code: 'UNKNOWN_PROPOSAL' } });
 
-	const unapproved = await callTool(page, 'apply_capacity_plan', {
-		case_id: caseId,
-		expected_revision: revision,
-		proposal_id: proposalId
-	});
-	expect(unapproved).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
-
-	await card.locator('[data-testid="capacity-plan-approve"]').click();
-	await expect(card.locator('[data-testid="capacity-plan-approved"]')).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
 
 	const cancelled = await page.evaluate(
 		async ({ caseId, revision, proposalId }) =>
@@ -179,7 +169,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 		data: {
 			revision,
 			state_id: null,
-			staged_proposal: { proposal_id: proposalId, approved: true }
+			staged_proposal: { proposal_id: proposalId, approval_required: false }
 		}
 	});
 	if (!afterCancel.ok) return;
@@ -193,7 +183,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 	expect(branchesBeforeFailure.ok).toBe(true);
 
 	// Fail the isolated exact solve after its Study is created. The retained
-	// interactive Study remains intact, and the same approval must still work.
+	// interactive Study remains intact, and the same proposal must still work.
 	const failedApply = await page.evaluate(
 		async ({ caseId, revision, proposalId }) => {
 			const harness = (
@@ -263,7 +253,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 			revision,
 			edits: afterCancel.data.edits,
 			solution: afterCancel.data.solution,
-			staged_proposal: { proposal_id: proposalId, approved: true }
+			staged_proposal: { proposal_id: proposalId, approval_required: false }
 		}
 	});
 	const branchesAfterFailure = await callTool(page, 'query_network', {
@@ -274,7 +264,7 @@ test('capacity planning stages a proposal that applies only after a human approv
 	});
 	expect(branchesAfterFailure).toEqual(branchesBeforeFailure);
 	await expect.poll(() => listTools(page)).toEqual(PROPOSAL_TOOLS);
-	await expect(card.locator('[data-testid="capacity-plan-approved"]')).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
 
 	const applied = await callTool(page, 'apply_capacity_plan', {
 		case_id: caseId,
@@ -289,11 +279,11 @@ test('capacity planning stages a proposal that applies only after a human approv
 		ok: true,
 		data: { case_id: caseId, state_id: null }
 	});
-	const savedStudy = await callTool(page, 'inspect_study', {});
-	expect(savedStudy.ok).toBe(true);
-	if (!savedStudy.ok) return;
-	expect(savedStudy.data.applied_state).toBe(savedStudy.data.recommended_state);
-
+	expect(typeof applied.data.undo_job_id).toBe('string');
+	expect(await callTool(page, 'inspect_study', {})).toMatchObject({
+		ok: true,
+		data: { open: false, saved: [] }
+	});
 	expect(String(applied.data.revision)).not.toBe(revision);
 	const before = applied.data.before as { objective: number };
 	const after = applied.data.after as { objective: number };
@@ -302,12 +292,22 @@ test('capacity planning stages a proposal that applies only after a human approv
 	// The proposal is consumed: apply deregisters and the card resolves.
 	await expect.poll(() => listTools(page)).toEqual(PLANNING_TOOLS);
 	await expect(card.locator('[data-testid="capacity-plan-status"]')).toHaveText('Applied');
+	const undone = await callTool(page, 'control_comparison', {
+		action: 'undo',
+		job_id: applied.data.undo_job_id,
+		case_id: caseId,
+		expected_revision: applied.data.revision
+	});
+	expect(undone.ok).toBe(true);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { edits: afterCancel.data.edits, solution: { objective: before.objective } }
+	});
 	await page.reload();
 	await expect.poll(() => listTools(page)).toContain('inspect_study');
-	const resumedStudy = await callTool(page, 'inspect_study', { study_id: planned.data.study_id });
-	expect(resumedStudy).toMatchObject({
+	expect(await callTool(page, 'inspect_study', {})).toMatchObject({
 		ok: true,
-		data: { applied_state: savedStudy.data.applied_state }
+		data: { open: false, saved: [] }
 	});
 });
 
@@ -334,10 +334,8 @@ test('a case edit expires the staged proposal and drops apply_capacity_plan', as
 	const proposalId = String(planned.data.proposal_id);
 	await expect.poll(() => listTools(page)).toEqual(PROPOSAL_TOOLS);
 
-	// Even an approval granted before the edit must not survive it.
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	const card = page.locator('[data-testid="capacity-plan-card"]').first();
-	await card.locator('[data-testid="capacity-plan-approve"]').click();
 
 	const edited = await callTool(page, 'update_case', {
 		case_id: caseId,
@@ -374,7 +372,7 @@ test('a case edit expires the staged proposal and drops apply_capacity_plan', as
 	expect(String(replay.message)).toContain('not registered');
 });
 
-test('switching cases expires the staged proposal and its approval', async ({ page }) => {
+test('switching cases expires the staged capacity proposal', async ({ page }) => {
 	await installWebMcpHarness(page);
 	const { caseId, revision, weightBusId, candidateIds } = await congestCase(page);
 	const planned = await callTool(page, 'propose_capacity_plan', {
@@ -397,8 +395,7 @@ test('switching cases expires the staged proposal and its approval', async ({ pa
 	await expect.poll(() => listTools(page)).toEqual(PROPOSAL_TOOLS);
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	const card = page.locator('[data-testid="capacity-plan-card"]').first();
-	await card.locator('[data-testid="capacity-plan-approve"]').click();
-	await expect(card.locator('[data-testid="capacity-plan-approved"]')).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
 
 	await page.locator('input[type="file"][accept*=".m,"]').setInputFiles([
 		{ name: 'case3-copy-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
@@ -454,11 +451,22 @@ test('switching cases expires the staged proposal and its approval', async ({ pa
 	expect(String(replay.message)).toContain('not registered');
 });
 
-test('a revised Study goal expires the capacity compatibility approval', async ({ page }) => {
+test('a revised goal expires a capacity proposal explicitly bound to a saved Study', async ({
+	page
+}) => {
 	await installWebMcpHarness(page);
 	const { caseId, revision, weightBusId, candidateIds } = await congestCase(page);
-	const plan = await callTool(page, 'propose_capacity_plan', {
+	const saved = await callTool(page, 'create_study', {
 		case_id: caseId,
+		expected_case_revision: revision,
+		study: { title: 'Capacity history', formulation: 'dcopf' }
+	});
+	if (!saved.ok) throw new Error(saved.error.message);
+	const live = await callTool(page, 'select_case', { case_id: caseId });
+	if (!live.ok) throw new Error(live.error.message);
+	const spec = {
+		case_id: caseId,
+		study_id: saved.data.id,
 		expected_revision: revision,
 		objective: { kind: 'weighted_lmp', weights: [{ bus_id: weightBusId, weight: 1 }] },
 		candidates: candidateIds,
@@ -467,11 +475,11 @@ test('a revised Study goal expires the capacity compatibility approval', async (
 		increment_mw: 5,
 		max_changed_lines: 1,
 		exact_solve_budget: 6
-	});
+	};
+	const plan = await callTool(page, 'propose_capacity_plan', spec);
 	if (!plan.ok) throw new Error(plan.error.message);
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	const card = page.locator('[data-testid="capacity-plan-card"]').first();
-	await card.locator('[data-testid="capacity-plan-approve"]').click();
 	const summary = await callTool(page, 'inspect_study', {});
 	if (!summary.ok) throw new Error(summary.error.message);
 	let offset: number | null = 0,
@@ -500,4 +508,21 @@ test('a revised Study goal expires the capacity compatibility approval', async (
 	await expect
 		.poll(async () => (await listTools(page)).includes('apply_capacity_plan'))
 		.toBe(false);
+	await callTool(page, 'select_case', { case_id: caseId });
+	const replanned = await callTool(page, 'propose_capacity_plan', spec);
+	if (!replanned.ok) throw new Error(replanned.error.message);
+	expect(replanned.data.study_id).toBe(saved.data.id);
+	await card.getByRole('button', { name: 'Apply', exact: true }).click();
+	await expect(card.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+	const applied = await callTool(page, 'inspect_study', {});
+	if (!applied.ok) throw new Error(applied.error.message);
+	expect(applied.data.applied_state).toBe(applied.data.recommended_state);
+	await card.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(card.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+	await page.reload();
+	await expect.poll(() => listTools(page)).toContain('inspect_study');
+	expect(await callTool(page, 'inspect_study', { study_id: saved.data.id })).toMatchObject({
+		ok: true,
+		data: { applied_state: applied.data.applied_state }
+	});
 });

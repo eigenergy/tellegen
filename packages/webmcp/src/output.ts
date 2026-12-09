@@ -24,28 +24,15 @@ const described = (schema: Schema, description: string): Schema => ({
 
 /** Fields every tool's `data` can carry. */
 const COMMON: Record<string, Schema> = {
-  completed: described(
-    { type: "boolean" },
-    "True when a committed change's details exceeded the output budget.",
-  ),
-  output_truncated: described(
-    { type: "boolean" },
-    "True when detailed fields were dropped to fit the output budget.",
-  ),
+  completed: {type:"boolean"},
+  output_truncated: {type:"boolean"},
 };
 
-/** The displayed-case context most tools repeat. */
 const CONTEXT: Record<string, Schema> = {
-  case_id: described(nullable("string"), "Displayed case ID."),
-  revision: described(
-    nullable("string"),
-    "Displayed revision; pass it back as expected_revision.",
-  ),
+  case_id: nullable("string"),
+  revision: nullable("string"),
   study_id: nullable("string"),
-  state_id: described(
-    nullable("string"),
-    "Saved Study state shown, or null for the live case.",
-  ),
+  state_id: nullable("string"),
   formulation: nullable("string"),
   view: { type: "string", enum: ["live_case", "saved_state"] },
   units: { type: "object" },
@@ -147,7 +134,13 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     failure: { type: "string" },
   },
   inspect_case: CONTEXT,
+  compare_scenarios: {job_id:{type:"string"},total:{type:"integer"},status:{type:"string"}},
+  scenario_results: {completed:{type:"integer",minimum:0},job_id:{type:"string"},rows:{type:"array"},next_offset:{type:["integer","null"]},qualified:{type:"integer"},unfinished:{type:"integer"}},
+  control_comparison: {job_id:{type:"string"},revision:{type:"string"}},
+  diagnose_scenario: {served_mw:{type:"number"},unserved_mw:{type:"number"},qualification:{type:"string"}},
+  save_analysis: {analysis_id:{type:"string"}},
   query_network: {
+    next_offset:{type:["integer","null"]},
     ...CONTEXT,
     element_kind: { type: "string", enum: ["bus", "branch"] },
     total: { type: "integer", minimum: 0 },
@@ -173,6 +166,7 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     exact_solves: nullable("integer"),
   },
   apply_capacity_plan: {
+    undo_job_id: nullable("string"),
     proposal_id: nullable("string"),
     revision: nullable("string"),
     exact_phi: nullable("number"),
@@ -283,7 +277,7 @@ export function responseSchema(toolName: string): Schema {
             properties: {
               code: {
                 type: "string",
-                description: `A stable code such as ${ERROR_CODES.join(", ")}.`,
+                description: "Stable machine-readable error code.",
               },
               message: { type: "string", maxLength: 320 },
             },

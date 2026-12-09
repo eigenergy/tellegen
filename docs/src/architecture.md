@@ -111,8 +111,10 @@ column. DC power flow returns no sensitivities and rejects such requests.
 Multiconductor power flow has its own retained session. AC OPF uses the
 separate worker described above, which reuses the compiled module but creates
 a fresh WASI instance for each calculation. Cancellation terminates that
-worker. AC OPF case edits, retained Studies and browser solution export remain
-unsupported.
+worker. AC scenario comparisons materialize the requested changes on independent
+copies of the retained PowerIO input. The worker returns exact network-wide
+metrics for each trial. Applying a scenario returns its solved result and
+materialized electrical input together.
 
 Supported local case files run in the browser and are not uploaded.
 

@@ -3,6 +3,8 @@ import {
 	createStudy,
 	probeAcOpfWorker,
 	solveAcOpfModule,
+	solveAcScenario,
+	exportNetworkCase,
 	solveResponseToSolution,
 	type SolveResponse
 } from '@tellegen/engine';
@@ -14,6 +16,8 @@ vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	createStudy: vi.fn(),
 	probeAcOpfWorker: vi.fn(),
+	solveAcScenario: vi.fn(),
+	exportNetworkCase: vi.fn(),
 	solveAcOpfModule: vi.fn()
 }));
 
@@ -137,7 +141,8 @@ describe('AC OPF controller boundary', () => {
 						parameter,
 						indices: [kind === 'bus' ? 1 : 0]
 					}
-				]
+				],
+				undefined
 			);
 			expect(c.sensitivity?.values).toEqual([
 				{ bus: 101, value: 0.25 },
@@ -270,20 +275,40 @@ describe('AC OPF controller boundary', () => {
 		expect(c.solution).toBeNull();
 	});
 
-	it.each(['unavailable', 'edited'] as const)(
-		'fails closed when the case is %s',
-		async (reason) => {
-			const { app, ctrl, c } = host();
-			if (reason === 'unavailable') ctrl.acOpfAvailable = false;
-			else c.deltas = { 1: 5 };
-			ctrl.runSolve(c, null);
-			await vi.waitFor(() => expect(c.solving).toBe(false));
-			expect(solveAcOpfModule).not.toHaveBeenCalled();
-			expect(app.error).toContain(
-				reason === 'unavailable' ? 'AC OPF unavailable' : 'needs the unedited case'
-			);
-		}
-	);
+	it('requires the installed AC solver', async () => {
+		const { app, ctrl, c } = host();
+		ctrl.acOpfAvailable = false;
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(solveAcOpfModule).not.toHaveBeenCalled();
+		expect(app.error).toContain('AC OPF unavailable');
+	});
+	it('solves edited demand and ratings directly and keeps the original baseline', async () => {
+		const { ctrl, c } = host();
+		c.deltas = { 1: 5 };
+		c.ratings = { 3: 2 };
+		vi.mocked(solveAcScenario).mockResolvedValue({
+			response,
+			moduleJson: 'edited network'
+		});
+		vi.mocked(solveAcOpfModule).mockResolvedValue({
+			...response,
+			objective: 30
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(solveAcScenario).toHaveBeenCalledWith(
+			expect.any(String),
+			'canonical-instance',
+			{ deltas: { 1: 5 }, rates: { 3: 2 } },
+			expect.objectContaining({ calculation: 'acopf' }),
+			expect.any(AbortSignal)
+		);
+		expect(c.solution?.objective).toBe(42);
+		expect(c.baseSolution?.objective).toBe(30);
+		expect(createStudy).not.toHaveBeenCalled();
+		ctrl.dispose();
+	});
 
 	it('starts a declared instance dropped before the asset probe completed', async () => {
 		const { ctrl, c } = host();
@@ -300,15 +325,20 @@ describe('AC OPF controller boundary', () => {
 		expect(start).toHaveBeenCalledWith(c.id);
 	});
 
-	it('rejects save/export before attempting to create an unsupported Study', async () => {
-		const { app, ctrl, c } = host();
-		expect(ctrl.caseExportUnavailableReason(c)).toContain('not supported yet');
-		await ctrl.saveCaseModule(c);
-		expect(app.error).toContain('Saving and exporting AC OPF');
-		await expect(ctrl.exportCaseAs(c, 'matpower')).resolves.toEqual([]);
-		expect(createStudy).not.toHaveBeenCalled();
-		c.formulation = 'dcopf';
+	it('preserves exporter errors and never builds a second optimizer for AC exports', async () => {
+		const { ctrl, c } = host();
+		c.deltas = { 1: 5 };
+		vi.mocked(exportNetworkCase).mockRejectedValue(new Error('unavailable format'));
 		expect(ctrl.caseExportUnavailableReason(c)).toBeNull();
+		await expect(ctrl.writeCaseFile(c, 'missing-format')).rejects.toThrow('unavailable format');
+		expect(exportNetworkCase).toHaveBeenCalledWith(
+			'canonical-instance',
+			{ deltas: { 1: 5 }, rates: {} },
+			'missing-format'
+		);
+		expect(createStudy).not.toHaveBeenCalled();
+		expect(solveAcScenario).not.toHaveBeenCalled();
+		ctrl.dispose();
 	});
 	it('disposes the probe and ignores late availability', async () => {
 		const { ctrl } = host();
@@ -409,7 +439,11 @@ it('reports a failed lazy probe and allows an explicit retry', async () => {
 describe('calculationOffered for AC OPF', () => {
 	function offering(acOpfWasmUrl: string | undefined) {
 		const app = new AppState();
-		const ctrl = new Controller(app, { apiBase: null, loadDefaultCases: false, acOpfWasmUrl });
+		const ctrl = new Controller(app, {
+			apiBase: null,
+			loadDefaultCases: false,
+			acOpfWasmUrl
+		});
 		const c = new LocalCase({
 			id: 'offer',
 			label: 'Offer',

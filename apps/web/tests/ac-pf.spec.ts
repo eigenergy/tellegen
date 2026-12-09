@@ -79,9 +79,9 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(equipment).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('ac-power-flow-mobile.png') });
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name').fill('Three-bus power flow');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name').fill('Three-bus power flow');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Three-bus power flow', exact: true })
 	).toBeVisible();
@@ -110,7 +110,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	await expect(page.locator('.error')).toHaveCount(0);
 	// Export is in the Studies panel.
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const bundle: StudyBundle = JSON.parse(await readFile((await (await download).path())!, 'utf8'));

@@ -9,6 +9,7 @@ import {
 	COLLECTION_UNAVAILABLE,
 	collectionSupported,
 	extractGeo,
+	exportNetworkCase,
 	formatPowerIoDiagnostic,
 	ingestDistCaseBytes,
 	ingestJsonDrop,
@@ -95,6 +96,11 @@ function previewUnits(sensitivityUnits: string): string {
 
 /** A lowered analysis row is view-only only when a current producer says so;
  * absence keeps payloads from older compatible engine/server versions editable. */
+/** Numeric inputs accept any finite increase and can remove existing positive demand. */
+export function validDemandDelta(base: number, delta: number): boolean {
+	return Number.isFinite(delta) && Number.isFinite(base + delta) && delta >= -Math.max(0, base);
+}
+
 export function isDisplayOnlyElement(element: { editable?: boolean } | null | undefined): boolean {
 	return element?.editable === false;
 }
@@ -249,7 +255,7 @@ export class Controller {
 	// deploy, so later fallbacks show the notice instead of firing doomed requests.
 	serverComputeOff = false;
 	/** The optional EPL-bearing WASI asset is never inferred or bundled. */
-	private readonly acOpfWasmUrl: string | null;
+	readonly acOpfWasmUrl: string | null;
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
 	private readonly acOpfProbeAbort = new AbortController();
@@ -483,8 +489,8 @@ export class Controller {
 	};
 
 	caseExportUnavailableReason(c: SolvableCase): string | null {
-		return c.formulation === 'acopf'
-			? 'Saving and exporting AC OPF cases is not supported yet.'
+		return !c.studyInputJson && !this.isBackendCase(c)
+			? 'The electrical case input is unavailable.'
 			: null;
 	}
 
@@ -505,7 +511,6 @@ export class Controller {
 		busId: number
 	): { ac: AbortController; sensitivitySeq: number } {
 		this.abort?.abort();
-		this.bumpRevision(c);
 		const ac = new AbortController();
 		this.abort = ac;
 		const sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
@@ -531,7 +536,6 @@ export class Controller {
 		branchId: number
 	): { ac: AbortController; sensitivitySeq: number } {
 		this.abort?.abort();
-		this.bumpRevision(c);
 		const ac = new AbortController();
 		this.abort = ac;
 		const sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
@@ -681,8 +685,8 @@ export class Controller {
 		// Floor, not ceil: -ceil(demand) can push base + delta below zero for
 		// non-integer demand, which the server rejects (400) and which is
 		// physically meaningless (demand cannot go negative).
-		const physicalMin = -Math.floor(bus.demand_mw);
-		const physicalMax = Math.max(Math.ceil(bus.demand_mw), 50);
+		const physicalMin = -Math.floor(Math.max(0, bus.demand_mw));
+		const physicalMax = Math.max(Math.ceil(bus.demand_mw), Math.ceil(center), 100);
 		if (mode === 'full')
 			return {
 				min: physicalMin,
@@ -818,11 +822,7 @@ export class Controller {
 	);
 	sliderMin = $derived(this.sliderBounds.min);
 	sliderMax = $derived(this.sliderBounds.max);
-	sliderDisabled = $derived(
-		this.activeFormulation === 'acopf' ||
-			!this.selectedBusData ||
-			isDisplayOnlyElement(this.selectedBusData)
-	);
+	sliderDisabled = $derived(!this.selectedBusData || isDisplayOnlyElement(this.selectedBusData));
 
 	committedRating = $derived.by(() =>
 		this.activeSolvable && this.app.selectedBranch !== null
@@ -838,8 +838,7 @@ export class Controller {
 	// to perturb.
 	ratingBounds = $derived.by(() => {
 		const b = this.selectedBranchData;
-		if (this.activeFormulation === 'acopf' || !b || isDisplayOnlyElement(b) || b.rate_mw <= 0)
-			return { min: 0, max: 0, disabled: true };
+		if (!b || isDisplayOnlyElement(b) || b.rate_mw <= 0) return { min: 0, max: 0, disabled: true };
 		const span = Math.min(50, Math.max(5, 0.2 * b.rate_mw));
 		return {
 			min: Math.max(-(b.rate_mw - 1), -span),
@@ -1958,13 +1957,11 @@ export class Controller {
 		this.abort?.abort();
 		const c = this.app.active;
 		if (c) {
-			this.bumpRevision(c);
 			c.sensitivitySeq++;
 			c.sensitivity = null;
 		}
 		const lc = this.app.activeLocal;
 		if (lc) {
-			this.bumpRevision(lc);
 			lc.sensitivitySeq = (lc.sensitivitySeq ?? 0) + 1;
 			lc.sensitivity = null;
 		}
@@ -2004,6 +2001,24 @@ export class Controller {
 		this.app.previewDeltaMw = value;
 		this.app.previewActive = true;
 		this.runSolve(c, { bus });
+	};
+
+	commitExactDemand = (value: number) => {
+		const c = this.activeSolvable,
+			bus = this.selectedBusData;
+		if (!c || !bus || this.sliderDisabled) return;
+		if (!validDemandDelta(bus.demand_mw, value)) {
+			this.fail(`Enter a finite demand change of at least ${-Math.max(0, bus.demand_mw)} MW.`);
+			return;
+		}
+		if ((c.deltas[bus.id] ?? 0) === value) return;
+		const deltas = { ...c.deltas };
+		if (value === 0) delete deltas[bus.id];
+		else deltas[bus.id] = value;
+		c.deltas = deltas;
+		this.bumpRevision(c);
+		c.predictedObjective = null;
+		this.runSolve(c, { bus: bus.id });
 	};
 
 	finishDemandInput = (value: number) => {
@@ -2873,15 +2888,8 @@ export class Controller {
 
 	/** Save the materialized case as a retained PowerIO module. */
 	saveCaseModule = async (c: SolvableCase): Promise<void> => {
-		const study = await this.syncedStudy(c);
-		if (!study) return;
 		try {
-			downloadText(
-				await study.saveModule(),
-				`${this.caseFileStem(c)}.pio.json`,
-				'application/json'
-			);
-			this.app.error = null;
+			await this.writeCaseFile(c, PIO_MODULE_EXPORT.token);
 		} catch (e) {
 			this.failed('Could not save the PowerIO module', 'Export', e, {
 				message: `${this.caseName(c)}: could not save PowerIO module: ${errorText(e)}`
@@ -2922,28 +2930,47 @@ export class Controller {
 		bytes: number;
 		diagnostics: PowerIoDiagnostic[];
 	}> => {
-		const study = await this.syncedStudy(c);
-		if (!study)
-			throw new CaseFileUnavailable(this.app.error ?? `${this.caseName(c)}: export is unavailable`);
 		const stem = this.caseFileStem(c);
-		let text: string;
-		let fileName: string;
-		let diagnostics: PowerIoDiagnostic[] = [];
-		if (format === PIO_MODULE_EXPORT.token) {
-			text = await study.saveModule();
-			fileName = `${stem}.pio.json`;
-			downloadText(text, fileName, 'application/json');
-		} else {
-			const exported = await study.export(format);
-			text = exported.text;
-			fileName = `${stem}.${exported.extension}`;
-			diagnostics = exported.diagnostics ?? [];
-			downloadText(text, fileName, 'text/plain');
-			this.app.log.record(
-				diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
-				{ repeat: false }
+		let file: {
+			text: string;
+			extension: string;
+			diagnostics?: PowerIoDiagnostic[];
+		};
+		if (c.formulation === 'acopf') {
+			const revision = c.revisionGeneration;
+			const input = await this.ensureStudyInputJson(c);
+			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');
+			file = await exportNetworkCase(
+				input,
+				{ deltas: this.caseDeltas(c), rates: this.caseRatings(c) },
+				format
 			);
+			if (revision !== c.revisionGeneration)
+				throw new CaseFileUnavailable(
+					'Case changed during export. Export the selected point again.'
+				);
+		} else {
+			const study = await this.syncedStudy(c);
+			if (!study)
+				throw new CaseFileUnavailable(
+					this.app.error ?? `${this.caseName(c)}: export is unavailable`
+				);
+			file =
+				format === PIO_MODULE_EXPORT.token
+					? { text: await study.saveModule(), extension: 'pio.json' }
+					: await study.export(format);
 		}
+		const { text, extension, diagnostics = [] } = file;
+		const fileName = `${stem}.${extension}`;
+		downloadText(
+			text,
+			fileName,
+			format === PIO_MODULE_EXPORT.token ? 'application/json' : 'text/plain'
+		);
+		this.app.log.record(
+			diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
+			{ repeat: false }
+		);
 		this.app.error = null;
 		return {
 			fileName,

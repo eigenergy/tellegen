@@ -1,9 +1,17 @@
-# Saved Studies
+# Saved analyses
 
-A Study is **a saved case with its changes and results**. Open **Studies**, give
-the current case a name, and select **Save study**. A planning goal is optional.
-Saving keeps the current result when it matches the case; an unsolved case can
-also be saved. Saving does not move the network or reset the camera.
+Use **Compare scenarios** on the live case to test independent changes. **Save analysis**
+keeps the baseline input, settings, comparison request, trial counts, and the
+results, edits and diagnoses for the selected sites. The analysis record keeps
+the run history, including Apply and Undo with their electrical revisions.
+Reopen it from **Saved analyses** to review the ranking and history or export a
+selected network. **Export network** creates a case file
+for the chosen operating point.
+
+A **Study** retains electrical states, results, branches, observations, and
+planning history. Save the current case in **Saved analyses** to start one.
+A planning goal is optional. With a matching solved case, the save includes
+the existing result. An unsolved case can also be saved.
 
 ## Case, History, and Plan
 
@@ -57,11 +65,20 @@ or starting state invalidates its approval.
 
 ## Save, reopen, and continue
 
-The browser stores completed operations atomically in IndexedDB. **Export**
+The browser saves each revision in one IndexedDB transaction. Small headers
+index the list by name and revision. Case inputs, geography, and results are
+separate content-addressed blobs. An edit writes the new blobs and header
+together. Deleting an analysis frees data once its last reference is removed.
+A pre-existing Study keeps its original contents and moves to this format on
+its next write.
+
+**Export**
 creates a portable bundle containing PowerIO IR inputs and solutions,
 deduplicated SHA-256 artifacts, goals, states, and activity. Geographic layers,
 line paths, drawings, and the selected view travel with it. **Import** checks
-versions, hashes, identities, and references. It never restores approval tokens
+versions, hashes, identities, and references. Portable Study JSON has a 512 MiB
+UTF-8 limit including escaping and metadata. The browser checks its exact size
+before download. It never restores approval tokens
 or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
@@ -73,7 +90,8 @@ results again reuses the same case. **Copy view link** creates a link without ch
 the current page address.
 
 A failed save reports the problem instead of discarding history. If browser
-storage is full, free space or export the saved study before retrying.
+storage is full, the error includes the new artifact bytes and the browser quota when
+available. Free space or export a saved Study before retrying.
 Cancellation retains completed trials
 and the best candidate after the running solve finishes.
 
@@ -103,7 +121,7 @@ PowerIO to read. Applying a proposal is left to an explicit user action:
 WebMCP `list_cases` and `select_case` change the visible case without proposal
 approval. Network queries identify the displayed case and saved state, so an
 LMP question refers to the same result shown on screen. Creating a Study is
-needed only when saving or planning is requested.
+optional for live comparisons and needed to retain a Study history.
 
 Supported calculations are DC OPF, AC power flow, and, with the `conic` build
 option, SOCWR. Unsupported objective and solver combinations are rejected

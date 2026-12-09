@@ -1,6 +1,6 @@
-import { parseApiResult, validateApiResult } from "./result-validation.js";
+import { AnalysisStorage, storageError, StudyFailure, upgradeAnalysisStorage, type ComparisonArchive } from "./analysis-storage.js";
+import { SavedStudyBackend, recordStudyTiming } from "./saved-study-session.js";
 import type { McStudySnapshot } from "./index.js";
-import { isolatedEngineHost, type EngineHost } from "./host.js";
 import type { CreateStudy, StudyBundle, StudyRequest, StudyOperationResult } from "./generated/study-types.js";
 
 export type { CreateStudy, StudyBundle, StudyDocument, StudyRequest, StudyOperation, StudyOperationResult, GoalRevision, DecisionSpace, StudyObjective, StateNode, Comparison } from "./generated/study-types.js";
@@ -11,62 +11,60 @@ export interface StudyBackend {
   execute(bundle: StudyBundle, request: StudyRequest, signal?: AbortSignal): Promise<{ bundle: StudyBundle; result: StudyOperationResult }>;
 }
 
-async function callIsolated(request: Parameters<EngineHost["call"]>[0], signal?: AbortSignal): Promise<string> {
-  signal?.throwIfAborted();
-  const host = isolatedEngineHost();
-  const cooperative = request.op === "study_document_run";
-  const cancel = () => cooperative ? host.requestStop?.() : host.cancel?.(new DOMException("Study operation cancelled", "AbortError"));
-  signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    const result = await host.call(request);
-    if (!cooperative) signal?.throwIfAborted();
-    if (typeof result !== "string") throw new Error("The engine returned no Study result");
-    return result;
-  } finally {
-    signal?.removeEventListener("abort", cancel);
-    host.cancel?.(new Error("Study operation completed"));
-  }
+// One-shot SDK operations release their dedicated worker immediately. A
+// StudyDocumentController retains the same backend between committed edits.
+async function once<T>(f: (backend: SavedStudyBackend) => Promise<T>) {
+  const backend = new SavedStudyBackend();
+  try { return await f(backend); } finally { backend.close(); }
+}
+export const studyBackend: StudyBackend = {
+  create: (request, signal) => once(b => b.create(request, signal)),
+  validate: text => once(b => b.validate(text)),
+  execute: (bundle, request, signal) => once(b => b.execute(bundle, request, signal)),
+};
+
+function copyBundle(bundle: StudyBundle): StudyBundle {
+  // Strings are immutable. A structured clone of the whole bundle duplicates
+  // their backing storage; only headers and containers need an isolated copy.
+  return {document: structuredClone(bundle.document),
+    artifacts: Object.fromEntries(Object.entries(bundle.artifacts).map(([id, a]) => [id, {...a}]))};
 }
 
-export const studyBackend: StudyBackend = {
-  async create(request, signal) {
-    return await parseApiResult(
-      "study_bundle",
-      await callIsolated(
-        { op: "study_document_create", request: JSON.stringify(request) },
-        signal,
-      ),
-    ) as StudyBundle;
-  },
-  async validate(text) {
-    return await parseApiResult(
-      "study_bundle",
-      await callIsolated({ op: "study_document_import", bundle: text }),
-    ) as StudyBundle;
-  },
-  async execute(bundle, request, signal) {
-    const response: unknown = JSON.parse(
-      await callIsolated(
-        {
-          op: "study_document_run",
-          bundle: JSON.stringify(bundle),
-          request: JSON.stringify(request),
-        },
-        signal,
-      ),
-    );
-    if (!response || typeof response !== "object")
-      throw new Error("Invalid engine Study response");
-    const value = response as Record<string, unknown>;
-    return {
-      bundle: await validateApiResult<StudyBundle>("study_bundle", value.bundle),
-      result: await validateApiResult<StudyOperationResult>(
-        "study_result",
-        value.result,
-      ),
-    };
-  },
-};
+// The portable JSON envelope has the same UTF-8 byte ceiling as StudyBundle::import.
+const MAX_PORTABLE_BYTES = 512 * 1024 * 1024;
+function portableParts(bundle: StudyBundle): string[] {
+  const parts = ['{"document":', JSON.stringify(bundle.document), ',"artifacts":{'];
+  for (const [id, artifact] of Object.entries(bundle.artifacts)) {
+    if (parts.length > 3) parts.push(',');
+    parts.push(JSON.stringify(id), ':{"kind":', JSON.stringify(artifact.kind), ',"text":"');
+    // Each fragment is escaped separately to stay below JS string limits even
+    // when escaping the complete source would exceed the portable byte limit.
+    for (let start = 0; start < artifact.text.length;) {
+      let end = Math.min(start + 256 * 1024, artifact.text.length);
+      if (end < artifact.text.length && /[\uD800-\uDBFF]/.test(artifact.text[end - 1])) end--;
+      parts.push(JSON.stringify(artifact.text.slice(start, end)).slice(1, -1));
+      start = end;
+    }
+    parts.push('"}');
+  }
+  parts.push('}}');
+  return parts;
+}
+function checkPortableSize(bytes: number): void {
+  if (bytes > MAX_PORTABLE_BYTES)
+    throw new StudyFailure("STUDY_SIZE_LIMIT", "export",
+      `Portable Study requires ${bytes} bytes, exceeding its ${MAX_PORTABLE_BYTES}-byte import limit.`,
+      { required_bytes: bytes, limit_bytes: MAX_PORTABLE_BYTES });
+}
+
+async function persist(operation: string, write: () => Promise<void>) {
+  const at = performance.now();
+  try { await write(); recordStudyTiming({operation, stage:"storage", duration_ms:performance.now()-at}); }
+  catch(error) {
+    recordStudyTiming({operation, stage:"storage", duration_ms:performance.now()-at, code:storageError(error).code});
+    throw error;
+  }
+}
 
 export interface StudyStore {
   load(id: string): Promise<StudyBundle | null>;
@@ -74,78 +72,34 @@ export interface StudyStore {
   commit(expectedRevision: number, bundle: StudyBundle): Promise<void>;
 }
 
-function storageError(error: unknown): Error {
-  const cause = error instanceof Error ? error.message : String(error);
-  const advice = error instanceof DOMException && error.name === "QuotaExceededError"
-    ? " Free browser storage or export the study before retrying." : "";
-  return new Error(`Study storage failed: ${cause}.${advice}`);
-}
-
-/** IndexedDB commits the complete document and its deduplicated artifact map together. */
+/** Browser-local analyses; metadata and referenced artifacts commit atomically. */
 export class IndexedDbStudyStore implements StudyStore {
   #database: Promise<IDBDatabase>;
+  #analyses: AnalysisStorage;
   constructor(name = "tellegen-studies") {
     this.#database = new Promise((resolve, reject) => {
-      if (typeof indexedDB === "undefined") { reject(new Error("Browser storage is unavailable")); return; }
-      const request = indexedDB.open(name, 2);
+      if (typeof indexedDB === "undefined") { reject(new StudyFailure("STORAGE_UNAVAILABLE", "open", "Browser storage is unavailable")); return; }
+      const request = indexedDB.open(name, 3);
+      let blocked = false;
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains("studies")) db.createObjectStore("studies", { keyPath: "document.id" });
-        db.createObjectStore("distribution", { keyPath: "id" });
-        db.createObjectStore("settings");
+        upgradeAnalysisStorage(db, request.transaction!);
+        if (!db.objectStoreNames.contains("distribution")) db.createObjectStore("distribution", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings");
       };
-      request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result); };
+      request.onsuccess = () => { if (blocked) { request.result.close(); return; } request.result.onversionchange = () => request.result.close(); resolve(request.result); };
       request.onerror = () => reject(storageError(request.error));
-      request.onblocked = () => reject(new Error("Study storage is blocked by another tab; close its connection and reload"));
+      request.onblocked = () => { blocked = true; reject(new StudyFailure("STORAGE_BLOCKED", "open", "Study storage is blocked by another tab; close its connection and reload")); };
     });
+    this.#analyses = new AnalysisStorage(this.#database);
   }
-  async load(id: string): Promise<StudyBundle | null> {
-    const db = await this.#database;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("studies", "readonly");
-      const request = tx.objectStore("studies").get(id);
-      request.onsuccess = () => resolve((request.result as StudyBundle | undefined) ?? null);
-      request.onerror = () => reject(storageError(request.error));
-    });
-  }
-  async list(): Promise<Array<{ id: string; title: string; revision: number }>> {
-    const db = await this.#database;
-    return new Promise((resolve, reject) => {
-      const rows: Array<{ id: string; title: string; revision: number }> = [];
-      const tx = db.transaction("studies", "readonly");
-      const request = tx.objectStore("studies").openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const { id, title, revision } = (cursor.value as StudyBundle).document;
-        rows.push({ id, title, revision }); cursor.continue();
-      };
-      tx.oncomplete = () => resolve(rows);
-      tx.onabort = tx.onerror = () => reject(storageError(tx.error));
-    });
-  }
-  async create(bundle: StudyBundle): Promise<void> { return this.#write(null, bundle); }
-  async commit(expectedRevision: number, bundle: StudyBundle): Promise<void> { return this.#write(expectedRevision, bundle); }
-  async #write(expected: number | null, bundle: StudyBundle): Promise<void> {
-    const db = await this.#database;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("studies", "readwrite");
-      const store = tx.objectStore("studies");
-      let conflict: Error | undefined;
-      const request = store.get(bundle.document.id);
-      request.onsuccess = () => {
-        const current = request.result as StudyBundle | undefined;
-        if (expected === null ? current !== undefined : current?.document.revision !== expected || bundle.document.revision !== expected + 1) {
-          conflict = new Error("Study storage revision changed; reload the saved Study before retrying"); tx.abort(); return;
-        }
-        try { store.put(bundle); }
-        catch (error) { conflict = storageError(error); tx.abort(); }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(conflict ?? storageError(tx.error));
-      tx.onerror = () => reject(conflict ?? storageError(tx.error));
-    });
-  }
+  load(id: string) { return this.#analyses.load("study", id); }
+  list() { return this.#analyses.list("study"); }
+  create(bundle: StudyBundle) { return this.#analyses.write(null, bundle); }
+  commit(expectedRevision: number, bundle: StudyBundle) { return this.#analyses.write(expectedRevision, bundle); }
+  saveComparison(title: string, archive: ComparisonArchive) { return this.#analyses.saveComparison(title, archive); }
+  listComparisons() { return this.#analyses.list("comparison"); }
+  loadComparison(id: string) { return this.#analyses.load("comparison", id); }
   /** Copy old distribution saves once. Leave the original database intact. */
   async migrateDistribution(): Promise<void> {
     const db = await this.#database;
@@ -220,28 +174,26 @@ export class IndexedDbStudyStore implements StudyStore {
       const tx = db.transaction(name, "readwrite");
       change(tx.objectStore(name));
       tx.oncomplete = () => resolve();
-      tx.onerror = tx.onabort = () => reject(storageError(tx.error));
+      tx.onabort = () => reject(storageError(tx.error));
+      tx.onerror = event => reject(storageError((event.target as IDBRequest).error ?? tx.error));
     });
   }
-  async delete(id: string, kind: "study" | "distribution" = "study"): Promise<void> {
-    if (kind === "distribution") await this.migrateDistribution();
-    await this.#change(kind === "study" ? "studies" : "distribution", (store) => store.delete(id));
+  async delete(id: string, kind: "study" | "distribution" | "comparison" = "study"): Promise<void> {
+    if (kind !== "distribution") return this.#analyses.remove(kind, id);
+    await this.migrateDistribution();
+    await this.#change("distribution", (store) => store.delete(id));
   }
-  async rename(id: string, title: string, kind: "study" | "distribution" = "study"): Promise<void> {
+  async rename(id: string, title: string, kind: "study" | "distribution" | "comparison" = "study"): Promise<void> {
     title = title.trim();
     if (!title) throw new Error("Enter a study name");
-    if (kind === "distribution") await this.migrateDistribution();
+    if (kind !== "distribution") return this.#analyses.rename(kind, id, title);
+    await this.migrateDistribution();
     let missing = false;
-    await this.#change(kind === "study" ? "studies" : "distribution", (store) => {
+    await this.#change("distribution", (store) => {
       const request = store.get(id);
       request.onsuccess = () => {
         if (!request.result) { missing = true; return; }
-        if (kind === "study") {
-          const bundle = request.result as StudyBundle;
-          bundle.document.title = title;
-          bundle.document.revision++;
-          store.put(bundle);
-        } else store.put({ ...request.result, title });
+        store.put({ ...request.result, title });
       };
     });
     if (missing) throw new Error("Saved study was not found");
@@ -263,29 +215,49 @@ export class StudyDocumentController {
   private constructor(bundle: StudyBundle, store: StudyStore, backend: StudyBackend) {
     this.#bundle = bundle; this.#store = store; this.#backend = backend;
   }
-  static async create(request: CreateStudy, store: StudyStore, backend: StudyBackend = studyBackend, signal?: AbortSignal): Promise<StudyDocumentController> {
-    const bundle = await backend.create(request, signal); signal?.throwIfAborted();
-    await store.create(bundle);
+  static async create(request: CreateStudy, store: StudyStore, backend: StudyBackend = new SavedStudyBackend(), signal?: AbortSignal): Promise<StudyDocumentController> {
+    let bundle: StudyBundle;
+    try {
+      bundle = await backend.create(request, signal); signal?.throwIfAborted();
+      await persist("create", () => store.create(bundle));
+    } catch (error) {
+      if (backend instanceof SavedStudyBackend) backend.close();
+      throw error;
+    }
     return new StudyDocumentController(bundle, store, backend);
   }
-  static async open(id: string, store: StudyStore, backend: StudyBackend = studyBackend): Promise<StudyDocumentController> {
+  static async open(id: string, store: StudyStore, backend: StudyBackend = new SavedStudyBackend()): Promise<StudyDocumentController> {
     const saved = await store.load(id);
     if (!saved) throw new Error(`Study ${id} is unavailable`);
-    const bundle = await backend.validate(JSON.stringify(saved));
+    const bundle = backend instanceof SavedStudyBackend ? await backend.restore(saved) : await backend.validate(JSON.stringify(saved));
     return new StudyDocumentController(bundle, store, backend);
   }
-  static async import(text: string, store: StudyStore, backend: StudyBackend = studyBackend): Promise<StudyDocumentController> {
-    const bundle = await backend.validate(text); await store.create(bundle);
+  static async import(text: string, store: StudyStore, backend: StudyBackend = new SavedStudyBackend()): Promise<StudyDocumentController> {
+    const bundle = await backend.validate(text);
+    try { await persist("import", () => store.create(bundle)); }
+    catch (error) { if (backend instanceof SavedStudyBackend) backend.close(); throw error; }
     return new StudyDocumentController(bundle, store, backend);
   }
   /** A copy of the current Study, separate from the controller's own. The copy
    * is made once per change and returned again until the Study next changes,
    * so treat it as read-only. */
   get bundle(): StudyBundle {
-    if (this.#copy?.source !== this.#bundle) this.#copy = { source: this.#bundle, value: structuredClone(this.#bundle) };
+    if (this.#copy?.source !== this.#bundle) this.#copy = { source: this.#bundle, value: copyBundle(this.#bundle) };
     return this.#copy.value;
   }
-  export(): string { return JSON.stringify(this.#bundle); }
+  export(): string {
+    const parts = portableParts(this.#bundle);
+    const encoder = new TextEncoder();
+    checkPortableSize(parts.reduce((size, text) => size + encoder.encode(text).byteLength, 0));
+    return parts.join("");
+  }
+  /** Portable UTF-8 download without concatenating all artifacts into a JS string. */
+  exportBlob(): Blob {
+    const blob = new Blob(portableParts(this.#bundle), {type:"application/json"});
+    checkPortableSize(blob.size);
+    return blob;
+  }
+  close(): void { if (this.#backend instanceof SavedStudyBackend) this.#backend.close(); }
 
   execute(request: StudyRequest, signal?: AbortSignal): Promise<StudyOperationResult> {
     if (request.operation.kind === "apply") return Promise.reject(new Error("Apply requires explicit user approval of the current proposal"));
@@ -296,9 +268,9 @@ export class StudyDocumentController {
     const operation = this.#queue.then(async () => {
       signal?.throwIfAborted();
       if (queuedRequest.expected_revision !== this.#bundle.document.revision) throw new Error("Stale Study revision; inspect the current Study and retry");
-      const completed = await this.#backend.execute(structuredClone(this.#bundle), queuedRequest, signal);
+      const completed = await this.#backend.execute(this.#backend instanceof SavedStudyBackend ? this.#bundle : copyBundle(this.#bundle), queuedRequest, signal);
       if (queuedRequest.operation.kind !== "propose") signal?.throwIfAborted();
-      await this.#store.commit(queuedRequest.expected_revision, completed.bundle);
+      await persist(queuedRequest.operation.kind, () => this.#store.commit(queuedRequest.expected_revision, completed.bundle));
       this.#bundle = completed.bundle;
       if (["inspect", "compare", "record_evidence"].includes(queuedRequest.operation.kind)) {
         for (const approval of this.#approvals.values()) approval.revision = completed.bundle.document.revision;

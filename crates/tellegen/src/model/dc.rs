@@ -120,6 +120,10 @@ pub(crate) struct DcNetwork {
     /// relaxation, so constructed workspaces keep the shedding variables pinned to zero.
     /// Internal numerical tests opt in explicitly when exercising the shedding KKT.
     pub allow_shed: bool,
+    /// Exclude generator costs when the explicit objective minimizes unserved MW.
+    pub(crate) service_only_objective: bool,
+    /// Explicit curtailable positive load, in per unit. Absent for ordinary solves.
+    pub(crate) service_caps: Option<Vec<f64>>,
     /// The objective declared by the PowerIO problem instance.
     pub(crate) objective: PreparedObjective,
     /// Active constraint masks, aligned with the generator and branch columns.
@@ -459,6 +463,8 @@ impl DcNetwork {
             c_shed,
             ref_buses,
             allow_shed: false,
+            service_only_objective: false,
+            service_caps: None,
             objective: prep.objective,
             generator_capability_active: prep.generators.capability_active.clone(),
             thermal_limit_active: prep.branches.thermal_limit_active.clone(),
@@ -506,6 +512,9 @@ impl DcNetwork {
     /// of this rule — the DC OPF solve bounds `psh` by it, and the KKT sensitivity
     /// derivation reads the same cap so its linearization matches the solved program.
     pub fn shed_cap(&self, i: usize) -> f64 {
+        if let Some(caps) = &self.service_caps {
+            return caps[i];
+        }
         if self.allow_shed {
             self.prep.p_d[i].max(0.0)
         } else {

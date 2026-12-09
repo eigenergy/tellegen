@@ -38,5 +38,5 @@ test('a custom app loads and solves distribution cases without the demo shell', 
 	await expect(page.getByRole('button', { name: 'Run power flow' })).toBeVisible();
 	await page.getByRole('button', { name: 'Run power flow' }).click();
 	await expect(page.getByText('Converged', { exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Studies', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Saved analyses', exact: true })).toHaveCount(0);
 });

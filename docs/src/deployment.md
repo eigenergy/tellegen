@@ -127,10 +127,11 @@ workflows supply it automatically.
 
 DC OPF remains the default calculation. The AC OPF dropdown option enables
 only after the browser successfully probes the solver, and only for an
-unedited balanced case. The browser runs each AC OPF solve in a dedicated,
-terminable worker, reused between solves. There is no server fallback. AC OPF
-returns nodal prices and supports sensitivity requests through the engine API;
-edits and saving/exporting results remain unavailable.
+supported balanced case. The browser runs each AC OPF solve in a dedicated,
+terminable worker, reused between solves. The worker supports nodal prices,
+sensitivities, independent scenarios with multiple edits, and load-service
+diagnosis. Applying a scenario returns its solved result and the edited
+PowerIO input that produced it.
 
 Local website builds require `npm run wasm:acopf` before `npm run build:web`
 or the Vite development server. `PUBLIC_TELLEGEN_ACOPF_WASM_URL` can override

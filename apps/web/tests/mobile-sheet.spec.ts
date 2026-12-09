@@ -150,7 +150,7 @@ test('the map draws again after the diagram and the other tabs', async ({ page }
 		timeout: 60_000
 	});
 	const strip = page.locator('.panel-toolbar');
-	// Settings, the diagram's Limits view, back to the map, then Studies and Agent.
+	// Settings, the diagram's Limits view, back to the map, then Saved analyses and Agent.
 	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	await strip.getByRole('button', { name: 'Back' }).click();
@@ -160,7 +160,7 @@ test('the map draws again after the diagram and the other tabs', async ({ page }
 	else await page.getByRole('radio', { name: 'Limits' }).click();
 	await strip.getByRole('button', { name: 'Network', exact: true }).click();
 	await page.getByRole('button', { name: 'Show map', exact: true }).first().click();
-	await strip.getByRole('button', { name: /^Studies/ }).click();
+	await strip.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await strip.getByRole('button', { name: /^Agent/ }).click();
 	// The map fills the screen behind the sheet and has drawn its basemap and network.
 	const canvas = page.locator('.maplibregl-canvas');

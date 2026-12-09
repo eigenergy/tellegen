@@ -18,8 +18,8 @@ async function bundle(page: Page): Promise<StudyBundle> {
 async function create(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible({ timeout: 60_000 });
 	const saved = await bundle(page);
 	expect(saved.document.revision).toBe(0);
@@ -88,8 +88,8 @@ test('Study proposal, branching, durable reload and explicit application', async
 	expect(viewed.document.inspected_state).toBe(proposed.document.recommended_state);
 	expect(viewed.document.applied_state).toBe(d.applied_state);
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Saved study').selectOption(d.id);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Saved analysis', exact: true }).selectOption(d.id);
 	await expect(page.getByRole('button', { name: 'Show on map' })).toBeVisible();
 	const restored = await bundle(page);
 	expect(restored).toEqual(viewed);
@@ -166,6 +166,23 @@ test('Study import rejects tampered artifacts and goal revisions invalidate reco
 test('cancelled Study proposal saves its completed planning record', async ({ page }) => {
 	test.setTimeout(120_000);
 	const initial = await create(page);
+	// Hold this very small proposal at the worker boundary until the real Cancel
+	// control sends its cooperative stop. Its solve can finish within one frame.
+	await page.evaluate(() => {
+		const post = Worker.prototype.postMessage;
+		let resume: (() => void) | undefined;
+		Worker.prototype.postMessage = function (message: { op?: string }) {
+			if (message.op === 'saved_document_run') {
+				resume = () => post.call(this, message);
+				return;
+			}
+			post.call(this, message);
+			if (message.op === 'cancel_study_operation' && resume) {
+				Worker.prototype.postMessage = post;
+				resume();
+			}
+		};
+	});
 	await page.getByRole('button', { name: 'Find a proposal' }).click();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Find a proposal' })).toBeEnabled({
@@ -178,8 +195,10 @@ test('cancelled Study proposal saves its completed planning record', async ({ pa
 	expect(record.kind).toBe('planning');
 	expect(record.termination).toBe('cancelled');
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Saved study').selectOption(saved.document.id);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(saved.document.id);
 	expect(await bundle(page)).toEqual(saved);
 });
 
@@ -310,9 +329,9 @@ test('saved studies can be renamed and deleted without changing the page address
 	const url = page.url();
 	page.once('dialog', (dialog) => dialog.accept('Renamed transmission'));
 	await page.getByRole('button', { name: 'Rename', exact: true }).click();
-	await expect(page.getByLabel('Saved study').locator('option:checked')).toHaveText(
-		'Renamed transmission'
-	);
+	await expect(
+		page.getByRole('combobox', { name: 'Saved analysis', exact: true }).locator('option:checked')
+	).toHaveText('Renamed transmission');
 	const renamed = await bundle(page);
 	expect(renamed.document.title).toBe('Renamed transmission');
 	expect(renamed.document.revision).toBe(initial.document.revision + 1);
@@ -321,12 +340,16 @@ test('saved studies can be renamed and deleted without changing the page address
 	page.once('dialog', (dialog) => dialog.accept());
 	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(
-		page.getByLabel('Saved study').locator(`option[value="${initial.document.id}"]`)
+		page
+			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.locator(`option[value="${initial.document.id}"]`)
 	).toHaveCount(0);
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(
-		page.getByLabel('Saved study').locator(`option[value="${initial.document.id}"]`)
+		page
+			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.locator(`option[value="${initial.document.id}"]`)
 	).toHaveCount(0);
 });
 
@@ -338,7 +361,7 @@ test('unavailable storage is quiet at startup and reports the actual problem', a
 	});
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(
 		page.getByText('Storage blocked by browser settings', { exact: false })
 	).toBeVisible();

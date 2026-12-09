@@ -351,6 +351,15 @@ pub(super) fn check(
     let mut devices = Vec::new();
     let mut objective = 0.0;
     for (dev, cols) in prep.devices.iter().zip(&model.devices) {
+        let service_fraction = if let Some((column, nominal_mw)) = cols.shed {
+            checks.at(dev.identity.clone(), None);
+            checks.interval("relative_limit_violation", x[column], Some(0.0), Some(1.0))?;
+            objective +=
+                model.service.expect("service model").coefficient() * nominal_mw * x[column];
+            1.0 - x[column]
+        } else {
+            1.0
+        };
         let mut coil_power = Vec::new();
         let mut coil_current = Vec::new();
         let mut terminal_current = vec![C::new(0.0, 0.0); dev.terminals.len()];
@@ -372,7 +381,10 @@ pub(super) fn check(
             if let Some(law) = &coil.load_law {
                 let ratio = u.norm() / law.nominal;
                 if let Some(admittance) = law.calc_impedance_admittance() {
-                    checks.mismatch("prescribed_power_pu", (current - admittance * u).norm())?;
+                    checks.mismatch(
+                        "prescribed_power_pu",
+                        (current - service_fraction * admittance * u).norm(),
+                    )?;
                 } else {
                     if ratio <= 0.0 && law.terms.iter().flatten().any(|t| t[1] != 0.0) {
                         return Err(checks.failure(format!(
@@ -384,13 +396,13 @@ pub(super) fn check(
                     let target = law.calc_power(u.norm()).map(|(power, _)| power);
                     checks.mismatch(
                         "prescribed_power_pu",
-                        (p - C::new(target[0], target[1])).norm(),
+                        (p - service_fraction * C::new(target[0], target[1])).norm(),
                     )?;
                 }
             } else if let Some(target) = coil.prescribed {
                 checks.mismatch(
                     "prescribed_power_pu",
-                    (p - C::new(target[0], target[1])).norm(),
+                    (p - service_fraction * C::new(target[0], target[1])).norm(),
                 )?;
             }
             checks.interval("relative_limit_violation", p.re, coil.p_min, coil.p_max)?;
@@ -419,7 +431,9 @@ pub(super) fn check(
                     )?;
                 }
             }
-            objective += coil.cost * p.re;
+            if !model.service.is_some_and(|p| p.minimum()) {
+                objective += coil.cost * p.re;
+            }
             kcl[coil.positive] += sign * current;
             let pos = dev
                 .terminals

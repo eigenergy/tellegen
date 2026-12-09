@@ -1,6 +1,7 @@
 import {
 	IndexedDbStudyStore,
 	replayMcStudy,
+	studyDiagnostics,
 	type McStudySnapshot,
 	StudyDocumentController,
 	type CreateStudy,
@@ -11,13 +12,18 @@ import {
 	type Network,
 	type StudyView
 } from '@tellegen/engine';
-import { capacityGoal, capacityOutcome, type CapacityStudyBinding } from './capacity-compat.js';
-import { errorText, errorTitle } from '@tellegen/svelte';
+import {
+	capacityGoal,
+	capacityOutcome,
+	sameCapacityDefinition,
+	type CapacityStudyBinding
+} from './capacity-compat.js';
+import { downloadText, errorEntry, errorText, errorTitle } from '@tellegen/svelte';
 import type { CapacityPlanSpecJson, Controller } from '@tellegen/svelte';
 import { caseRevision } from '../webmcp/tellegen-adapter.js';
 import { trackUsage, type EventData } from '../analytics/client.js';
 
-import type { CaseEvidenceContext } from '@tellegen/svelte/webmcp';
+import { scenarioComparisons, type CaseEvidenceContext } from '@tellegen/svelte/webmcp';
 
 export type GoalDraft = Omit<
 	CreateStudy,
@@ -30,6 +36,11 @@ export class StudyWorkspace {
 	comparison = $state.raw<Comparison | null>(null);
 	saved = $state.raw<Array<{ id: string; title: string; revision: number }>>([]);
 	mcSaved = $state.raw<Array<{ id: string; title: string }>>([]);
+	savedComparisons = $state.raw<Array<{ id: string; title: string; revision: number }>>([]);
+	openComparison = $state.raw<
+		| (NonNullable<Awaited<ReturnType<IndexedDbStudyStore['loadComparison']>>> & { id: string })
+		| null
+	>(null);
 	busy = $state(false);
 	error = $state<string | null>(null);
 	storageError = $state<string | null>(null);
@@ -39,14 +50,63 @@ export class StudyWorkspace {
 	#store: IndexedDbStudyStore | null = null;
 	#cancel: AbortController | null = null;
 	#geometry = new Map<string, Network>();
-	#capacityApprovals = new Map<string, string>();
 	#caseAnchor: { caseId: string; revision: string; state: string } | null = null;
 
+	#disposed = false;
+
 	constructor(readonly grid: Controller) {}
+	#setController(next: StudyDocumentController | null) {
+		this.#controller?.close();
+		if (this.#disposed && next) {
+			next.close();
+			throw new DOMException('Analysis workspace closed', 'AbortError');
+		}
+		this.#controller = next;
+	}
+	downloadDiagnostics() {
+		const report = {
+			format: 'tellegen.analysis-diagnostics',
+			written_at: new Date().toISOString(),
+			timings: studyDiagnostics(),
+			comparison: scenarioComparisons(this.grid).diagnostics(),
+			entries: this.grid.app.log
+				.toJSON()
+				.entries.filter(
+					(entry) =>
+						entry.stage === 'Analysis' ||
+						entry.stage === 'Solve' ||
+						entry.details?.failure ||
+						entry.details?.study_stage ||
+						typeof entry.details?.operation === 'string'
+				)
+				.map(({ stage, code, buses, details, count, first, last }) => ({
+					stage,
+					code,
+					buses,
+					count,
+					first,
+					last,
+					operation: details?.operation,
+					failure: details?.failure,
+					study_stage: details?.study_stage,
+					duration_ms: details?.duration_ms,
+					required_bytes: details?.required_bytes,
+					limit_bytes: details?.limit_bytes,
+					quota_bytes: details?.quota_bytes,
+					used_bytes: details?.used_bytes
+				}))
+		};
+		downloadText(
+			JSON.stringify(report, null, 2),
+			'tellegen-analysis-diagnostics.json',
+			'application/json'
+		);
+	}
 	/** Show an error here and in the app's toast and Log, under `title`. */
 	#fail(error: unknown, title: string, message = errorText(error)) {
 		this.error = message;
-		this.grid.app.log.notify({ severity: 'error', title, message, stage: 'Study' });
+		const entry = errorEntry(error, { title, message, stage: 'Analysis' });
+		this.grid.app.log.notify(entry);
 	}
 	get store(): IndexedDbStudyStore {
 		return (this.#store ??= new IndexedDbStudyStore());
@@ -63,10 +123,48 @@ export class StudyWorkspace {
 		return this.grid.app.activeMulti?.mcSnapshot ?? null;
 	}
 	async refreshSaved() {
-		const [saved, mcSaved] = await Promise.all([this.store.list(), this.store.listDistribution()]);
+		const [saved, mcSaved, comparisons] = await Promise.all([
+			this.store.list(),
+			this.store.listDistribution(),
+			this.store.listComparisons()
+		]);
 		this.storageError = null;
 		this.saved = saved;
+		this.savedComparisons = comparisons;
 		this.mcSaved = mcSaved.map(({ id, title }) => ({ id, title }));
+	}
+	async saveComparison(title: string, job: string, selected: string[]) {
+		return this.#run(
+			async () => {
+				const archive = await scenarioComparisons(this.grid).archive(job, selected);
+				const id = await this.store.saveComparison(title, archive);
+				await this.refreshSaved();
+				return id;
+			},
+			undefined,
+			'study.save'
+		);
+	}
+	async showComparison(id: string) {
+		return this.#run(
+			async () => {
+				const saved = await this.store.loadComparison(id);
+				if (!saved) throw new Error('This comparison is no longer saved');
+				this.openComparison = { ...saved, id };
+				this.closeView();
+			},
+			undefined,
+			'study.open'
+		);
+	}
+	async manageComparison(id: string, title?: string) {
+		return this.#run(async () => {
+			if (title === undefined) {
+				await this.store.delete(id, 'comparison');
+				this.openComparison = null;
+			} else await this.store.rename(id, title, 'comparison');
+			await this.refreshSaved();
+		});
 	}
 	async saveMulti() {
 		return this.#run(
@@ -126,8 +224,8 @@ export class StudyWorkspace {
 		return this.#run(async () => {
 			await this.store.rename(id, title, distribution ? 'distribution' : 'study');
 			if (!distribution && this.document?.id === id) {
-				this.#controller = await StudyDocumentController.open(id, this.store);
-				this.bundle = this.#controller.bundle;
+				this.#setController(await StudyDocumentController.open(id, this.store));
+				this.bundle = this.#controller!.bundle;
 			}
 			for (const c of this.grid.app.multiCases)
 				if (distribution && c.mcSnapshot?.id === id) {
@@ -140,7 +238,7 @@ export class StudyWorkspace {
 		return this.#run(async () => {
 			await this.store.delete(id, distribution ? 'distribution' : 'study');
 			if (!distribution && this.document?.id === id) {
-				this.#controller = null;
+				this.#setController(null);
 				this.bundle = null;
 				this.comparison = null;
 				this.closeView();
@@ -190,7 +288,39 @@ export class StudyWorkspace {
 				result: abort.signal.aborted ? 'cancelled' : 'failed',
 				duration_ms: performance.now() - started
 			});
-			if (!abort.signal.aborted) this.#fail(error, errorTitle(error, 'Study failed'));
+			if (!abort.signal.aborted) {
+				const operation = String(metrics.operation ?? event);
+				const fallback =
+					(
+						{
+							'study.save': 'Could not save the analysis',
+							'study.open': 'Could not open the analysis',
+							'study.import': 'Could not import the analysis',
+							'study.operation': 'Could not update the analysis'
+						} as Record<string, string>
+					)[operation] ?? `Could not complete ${operation.replaceAll('_', ' ')}`;
+				const stage =
+					error && typeof error === 'object' && 'stage' in error ? String(error.stage) : 'Analysis';
+				const detail =
+					error &&
+					typeof error === 'object' &&
+					'details' in error &&
+					error.details &&
+					typeof error.details === 'object'
+						? error.details
+						: {};
+				const entry = errorEntry(error, { title: errorTitle(error, fallback), stage });
+				this.error = entry.message;
+				this.grid.app.log.notify({
+					...entry,
+					details: {
+						...entry.details,
+						...detail,
+						operation,
+						duration_ms: performance.now() - started
+					}
+				});
+			}
 			throw error;
 		} finally {
 			signal?.removeEventListener('abort', cancel);
@@ -281,7 +411,7 @@ export class StudyWorkspace {
 					undefined,
 					abort
 				);
-				this.#controller = controller;
+				this.#setController(controller);
 				this.#caseAnchor = {
 					caseId,
 					revision: expectedCaseRevision,
@@ -298,7 +428,7 @@ export class StudyWorkspace {
 	async open(id: string) {
 		return this.#run(
 			async () => {
-				this.#controller = await StudyDocumentController.open(id, this.store);
+				this.#setController(await StudyDocumentController.open(id, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
 				await this.#publish(false);
@@ -323,7 +453,7 @@ export class StudyWorkspace {
 						throw new Error('Already saved');
 					}
 				}
-				this.#controller = await StudyDocumentController.import(text, this.store);
+				this.#setController(await StudyDocumentController.import(text, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
 				await this.#publish(false);
@@ -332,9 +462,9 @@ export class StudyWorkspace {
 			'study.import'
 		);
 	}
-	export(): string {
+	exportBlob(): Blob {
 		if (!this.#controller) throw new Error('No Study is open');
-		const output = this.#controller.export();
+		const output = this.#controller.exportBlob();
 		trackUsage('study.export', { result: 'completed' });
 		return output;
 	}
@@ -360,7 +490,7 @@ export class StudyWorkspace {
 					abort
 				);
 				if (operation.kind === 'record_evidence') {
-					this.bundle = this.#controller.bundle;
+					this.bundle = this.#controller!.bundle;
 				} else {
 					this.comparison = result.comparison ?? null;
 					await this.#publish(false, show);
@@ -404,7 +534,7 @@ export class StudyWorkspace {
 					{ expected_revision: this.document.revision, operation },
 					abort
 				);
-				this.bundle = this.#controller.bundle;
+				this.bundle = this.#controller!.bundle;
 				const state = this.document!.recommended_state;
 				if (result.experiment && state && this.document!.states[state].solution) {
 					const token = this.#controller.recordUserApproval(result.experiment);
@@ -487,24 +617,47 @@ export class StudyWorkspace {
 		signal: AbortSignal,
 		elements: Readonly<Record<string, number>>
 	) {
-		await this.create(capacityGoal(spec, elements), caseId, revision, signal, false);
+		const context = this.captureCaseEvidence();
+		if (!context || context.caseId !== caseId || context.caseRevision !== revision)
+			throw new Error('The saved analysis is no longer bound to this case revision');
+		const { request, interpretation, objective, decisions } = capacityGoal(spec, elements);
+		const existing = this.document?.goals[context.goal ?? ''];
+		if (
+			!existing ||
+			existing.anchor_state !== context.state ||
+			!sameCapacityDefinition(existing.objective, objective) ||
+			!sameCapacityDefinition(existing.decisions, decisions)
+		) {
+			await this.execute(
+				context.studyId,
+				context.revision,
+				{
+					kind: 'revise_goal',
+					goal: {
+						parent: context.goal,
+						anchor_state: context.state,
+						request,
+						interpretation,
+						objective,
+						decisions
+					}
+				},
+				signal,
+				false
+			);
+		}
 		const d = this.document!;
+		if (d.id !== context.studyId || this.captureCaseEvidence()?.caseRevision !== revision)
+			throw new Error('The saved analysis changed during planning');
 		const result = await this.execute(
 			d.id,
 			d.revision,
 			{
 				kind: 'propose',
-				state: d.inspected_state!,
+				state: context.state,
 				goal: d.active_goal!,
 				options: {
-					max_solves: Math.max(
-						0,
-						spec.exact_solve_budget -
-							Object.values(d.experiments).reduce(
-								(total, activity) => total + activity.solve_count,
-								0
-							)
-					),
+					max_solves: spec.exact_solve_budget,
 					beam_width: 2,
 					max_iterations: 256,
 					min_improvement:
@@ -522,8 +675,8 @@ export class StudyWorkspace {
 			revision: current.revision,
 			proposal: result.experiment!,
 			goal: current.active_goal!,
-			base: d.inspected_state!,
-			state: current.recommended_state ?? d.inspected_state!
+			base: context.state,
+			state: current.recommended_state ?? context.state
 		};
 		return { outcome: capacityOutcome(this.bundle!, result.experiment!, spec), binding };
 	}
@@ -538,23 +691,12 @@ export class StudyWorkspace {
 			d.experiments[binding.proposal]?.start_state === binding.base
 		);
 	}
-	approveCapacity(binding: CapacityStudyBinding) {
-		if (!this.capacityCurrent(binding) || this.busy) throw new Error('Proposal changed');
-		this.#capacityApprovals.set(
-			binding.proposal,
-			this.#controller!.recordUserApproval(binding.proposal)
-		);
-	}
-	capacityApproved(binding: CapacityStudyBinding) {
-		const token = this.#capacityApprovals.get(binding.proposal);
-		return this.capacityCurrent(binding) && !!token && !!this.#controller?.isApprovalCurrent(token);
-	}
 	async applyCapacity(binding: CapacityStudyBinding, publish: () => boolean, signal: AbortSignal) {
 		return this.#run(async (abort) => {
-			if (!this.capacityApproved(binding)) throw new Error('Approval expired');
-			const token = this.#capacityApprovals.get(binding.proposal)!;
+			if (!this.capacityCurrent(binding))
+				throw new Error('The capacity proposal changed before Apply');
+			const token = this.#controller!.recordUserApproval(binding.proposal);
 			const result = await this.#controller!.applyApprovedProposal(token, abort);
-			this.#capacityApprovals.delete(binding.proposal);
 			// The durable Study is authoritative; the caller refreshes its matching case synchronously.
 			if (publish()) {
 				const c = this.grid.activeSolvable!;
@@ -661,7 +803,9 @@ export class StudyWorkspace {
 		}
 	}
 	dispose() {
+		this.#disposed = true;
 		this.cancel();
+		this.#setController(null);
 		this.closeView();
 		void this.#store?.close();
 	}

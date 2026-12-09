@@ -4,10 +4,26 @@ import type { GoalDraft } from './workspace.svelte.js';
 
 export type { CapacityStudyBinding } from '@tellegen/svelte/webmcp';
 
+/** Compare the electrical goal independent of object key order and omitted
+ * optional fields. Decision-array order determines the planner's edit vector. */
+export function sameCapacityDefinition(left: unknown, right: unknown): boolean {
+	const canonical = (value: unknown) =>
+		JSON.stringify(value, (_key, item: unknown) =>
+			item && typeof item === 'object' && !Array.isArray(item)
+				? Object.fromEntries(
+						Object.entries(item)
+							.filter(([, v]) => v != null)
+							.sort(([a], [b]) => a.localeCompare(b))
+					)
+				: item
+		);
+	return canonical(left) === canonical(right);
+}
+
 export function capacityGoal(
 	spec: CapacityPlanSpecJson,
 	elements: Readonly<Record<string, number>>
-): GoalDraft {
+) {
 	return {
 		title: 'Capacity upgrade study',
 		formulation: 'dcopf',
@@ -37,7 +53,7 @@ export function capacityGoal(
 			max_changed_elements: spec.max_changed_lines,
 			demand: null
 		}
-	};
+	} satisfies GoalDraft;
 }
 
 /** Preserve the capacity tool's response shape while the Study owns exact trials. */
@@ -49,9 +65,8 @@ export function capacityOutcome(
 	const d = bundle.document,
 		record = d.experiments[proposal];
 	if (!record?.start_state || !record.goal) throw new Error('Capacity Study has no starting state');
-	const setupSolves = Object.entries(d.experiments)
-		.filter(([id]) => id !== proposal)
-		.reduce((sum, [, activity]) => sum + activity.solve_count, 0);
+	// Only the solves performed by this experiment belong to its budget.
+	const setupSolves = Math.max(0, record.solve_count - record.trials.length);
 	const view = (id: string) => JSON.parse(bundle.artifacts[d.states[id].view!].text) as StudyView;
 	const phi = (id: string) => {
 		const prices = new Map(view(id).lmp?.map((x) => [x.bus, x.value]));
@@ -120,6 +135,6 @@ export function capacityOutcome(
 			.filter((x) => Math.abs(x.delta_mw) > 1e-9),
 		spent_budget_mw: acceptedChanges.reduce((sum, x) => sum + Math.abs(x), 0),
 		iterations,
-		exact_solves: record.solve_count + setupSolves
+		exact_solves: record.solve_count
 	};
 }

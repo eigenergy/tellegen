@@ -54,7 +54,6 @@ impl Calculation {
     }
 
     /// The balanced formulation this calculation runs, if it is one.
-    #[cfg(feature = "sensitivity")]
     pub(crate) fn problem(self) -> Option<crate::Problem> {
         match self {
             Calculation::McAcPf => None,
@@ -232,6 +231,35 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
         options.insert("branch_susceptance_formula".into(), Value::Null);
     }
     Ok(options)
+}
+
+/// The same resolved physical and numerical settings drive normal, retained,
+/// and load-service calculations.
+pub(crate) fn apply_balanced_settings(
+    req: &mut crate::SolveRequest,
+    settings: &ResolvedSettings,
+) -> Result<(), EngineError> {
+    let effective = &settings.effective;
+    if settings.calculation != req.formulation.into() {
+        return Err(coded(
+            ErrorCode::InvalidRequest,
+            "Settings belong to a different calculation",
+        ));
+    }
+    if matches!(
+        req.formulation,
+        crate::Problem::DcOpf | crate::Problem::DcPf
+    ) {
+        req.branch_susceptance_formula = dc_formula(effective).code(ErrorCode::InvalidRequest)?;
+    }
+    if req.formulation == crate::Problem::DcOpf {
+        req.limits = Some(dc_limits(effective).code(ErrorCode::InvalidRequest)?);
+    }
+    if req.formulation == crate::Problem::AcPf {
+        req.start =
+            serde_json::from_value(effective["start"].clone()).code(ErrorCode::InvalidRequest)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn dc_formula(options: &Options) -> Result<Option<crate::DcFormula>, String> {
@@ -663,23 +691,20 @@ pub fn calculate_coded(
                 "energized_only is supported only by mc_ac_pf",
             ));
         }
-        let mut req = json!({"formulation":settings.calculation,"edits":request.edits});
-        if settings.calculation == Calculation::DcOpf {
-            req["limits"] = serde_json::to_value(
-                dc_limits(&settings.effective).code(ErrorCode::InvalidRequest)?,
-            )
-            .code(ErrorCode::Internal)?;
-        }
-        if matches!(settings.calculation, Calculation::DcOpf | Calculation::DcPf) {
-            req["branch_susceptance_formula"] =
-                settings.effective["branch_susceptance_formula"].clone();
-        }
-        if settings.calculation == Calculation::AcPf {
-            req["start"] = settings.effective["start"].clone();
-        }
+        let mut req = crate::SolveRequest {
+            formulation: settings.calculation.problem().ok_or_else(|| {
+                coded(
+                    ErrorCode::Unsupported,
+                    "Balanced network calculation required",
+                )
+            })?,
+            edits: request.edits.clone(),
+            ..Default::default()
+        };
+        apply_balanced_settings(&mut req, &settings)?;
         crate::api::solve_module_output_json_cancellable(
             &request.module_json,
-            &req.to_string(),
+            &serde_json::to_string(&req).code(ErrorCode::Internal)?,
             cancel.clone(),
         )?
     };

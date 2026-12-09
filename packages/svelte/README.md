@@ -557,7 +557,11 @@ Normal viewer imports do not load or require the optional peer.
 
 The second and third factory arguments optionally provide `WebMcpPlanningHost`
 and `WebMcpStudyHost`. They keep approval, activity state, and persisted evidence
-under the host's control. Omitting them leaves planning disabled. Hosts exposing
+under the host's control. A planning host can opt into a separate approval
+control by implementing `isApproved(proposal)`. Without this hook the explicit,
+revision-checked Apply commits the proposal. Capacity planning persists trials
+only when the caller supplies the ID of a bound Study. Omitting the planning
+host leaves capacity planning disabled. Hosts exposing
 only a subset can select those methods from the returned adapter. `caseRevision`
 and `webMcpSessionId` let host evidence use the same concurrency tokens.
 

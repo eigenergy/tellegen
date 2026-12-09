@@ -224,6 +224,7 @@ pub(crate) fn diagnostic(
     buses.sort_unstable();
     buses.dedup();
     Some(SolveDiagnostic {
+        unserved_mw: None,
         code: "load_voltage_dependent".to_owned(),
         message: format!(
             "{} voltage-dependent (ZIP or exponential) load(s) draw their power at the solved \

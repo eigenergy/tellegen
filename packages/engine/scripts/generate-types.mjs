@@ -308,6 +308,7 @@ export interface ConstraintResult {
  * 'island_deenergized', 'island_reference_designated', or
  * 'island_extra_reference'; \`buses\` are original bus ids. */
 export interface SolveDiagnostic {
+\tunserved_mw?: number | null;
 \tcode: string;
 \tmessage: string;
 \tbuses: number[];

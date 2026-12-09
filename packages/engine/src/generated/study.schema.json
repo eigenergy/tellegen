@@ -1991,6 +1991,14 @@
         },
         "message": {
           "type": "string"
+        },
+        "unserved_mw": {
+          "description": "Known unserved active load in MW, for an island the model de-energized.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [

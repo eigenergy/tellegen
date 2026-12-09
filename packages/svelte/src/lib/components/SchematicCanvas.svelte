@@ -149,6 +149,7 @@
 	let colour = $state<Colour>('none');
 	let width = $state(0);
 	let height = $state(0);
+	let toolbarHeight = $state(0);
 	let canvas = $state<HTMLCanvasElement>();
 	let deck = $state.raw<Deck<OrthographicView> | null>(null);
 	let modules: {
@@ -493,13 +494,15 @@
 			? geometry.inferred.reduce((n, v) => n + (v ? 1 : 0), 0)
 			: 0
 	);
-	/** Toolbar and legend start right of the left dock, so no panel covers them. */
 	/** The overlays' left edge: past the left dock, which starts at
 	 * --tellegen-dock-left, so a host that moves the dock moves them too. */
 	const toolLeft = $derived(
 		panels.compact
 			? 'var(--tellegen-dock-left, 12px)'
 			: `calc(var(--tellegen-dock-left, 16px) + ${panels.dockWidth('left') + 8}px)`
+	);
+	const toolWidth = $derived(
+		`calc(100% - ${toolLeft} - ${panels.compact ? 12 : panels.dockWidth('right') + 24}px)`
 	);
 	const busIndex = $derived(new Map(graph.buses.map((b, i) => [b.id, i])));
 	const selectedBus = $derived(
@@ -1323,8 +1326,10 @@
 	</div>
 	<div
 		class="toolbar"
+		bind:clientHeight={toolbarHeight}
 		style:top="{panels.top + 8}px"
 		style:left={toolLeft}
+		style:max-width={toolWidth}
 		role="toolbar"
 		aria-label="Schematic"
 	>
@@ -1389,7 +1394,12 @@
 		{#if layout === 'schematic'}<button onclick={exportLayer}>Layout</button>{/if}
 	</div>
 	{#if colour !== 'none' && snapshot}
-		<div class="legend" style:top="{panels.top + 50}px" style:left={toolLeft}>
+		<div
+			class="colour-key"
+			style:top="{panels.top + toolbarHeight + 16}px"
+			style:left={toolLeft}
+			style:max-width={toolWidth}
+		>
 			{#if colour === 'loading-heat'}
 				Loading <span>0%</span><i
 					style:background={theme === 'dark' ? priceGradientDark : priceGradient}
@@ -1623,7 +1633,6 @@
 	.toolbar {
 		position: absolute;
 		flex-wrap: wrap;
-		max-width: calc(100% - 24px);
 		display: flex;
 		gap: 6px;
 		align-items: center;
@@ -1670,9 +1679,10 @@
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
-	.legend {
+	.colour-key {
 		position: absolute;
 		display: flex;
+		flex-wrap: wrap;
 		gap: 6px;
 		align-items: center;
 		padding: 4px 8px;
@@ -1751,11 +1761,11 @@
 	.symbols path.wire {
 		stroke: var(--text-secondary);
 	}
-	.legend .grey {
+	.colour-key .grey {
 		margin-left: 8px;
 		color: var(--text-secondary);
 	}
-	.legend i {
+	.colour-key i {
 		display: inline-block;
 		width: 90px;
 		height: 7px;

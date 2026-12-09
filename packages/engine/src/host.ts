@@ -5,7 +5,13 @@
  * the replay target when the worker errors before its first response — the
  * failure mode of a browser that cannot run module workers. */
 
-import { engineError } from "./errors.js";
+import {
+  engineError,
+  engineFailureContext,
+  failureError,
+  workerEvidence,
+  type EngineFailureContext,
+} from "./errors.js";
 import { engineModule } from "./module.js";
 import {
   emptyHandles,
@@ -57,16 +63,31 @@ async function runTimed(
   req: EngineRequest,
   cancelled?: () => boolean,
 ): Promise<TimedEngineValue> {
-  const mod = await engineModule();
-  const started = performance.now();
-  const value = await runRequest(mod, handles, req, cancelled);
-  return { value, engineMs: performance.now() - started };
+  const began = performance.now();
+  let stage: EngineFailureContext["stage"] = "initialize";
+  try {
+    const mod = await engineModule();
+    stage = "execute";
+    const started = performance.now();
+    const value = await runRequest(mod, handles, req, cancelled);
+    return { value, engineMs: performance.now() - started };
+  } catch (error) {
+    throw failureError(
+      error,
+      engineFailureContext(error) ?? {
+        kind: "engine",
+        operation: req.op,
+        stage,
+        evidence: workerEvidence(error, began),
+      },
+    );
+  }
 }
 
 export const directHost: EngineHost = {
   kind: "direct",
   async call(req) {
-    return runRequest(await engineModule(), directHandles, req);
+    return (await runTimed(directHandles, req)).value;
   },
   callTimed(req) {
     return runTimed(directHandles, req);
@@ -77,6 +98,7 @@ export const directHost: EngineHost = {
 };
 
 interface PendingCall {
+  started: number;
   req: EngineRequest;
   resolve: (value: TimedEngineValue) => void;
   reject: (error: Error) => void;
@@ -104,6 +126,31 @@ class WorkerHost implements EngineHost {
     this.#worker = worker;
     worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
       this.#answered = true;
+      if (ev.data && typeof ev.data === "object" && "type" in ev.data) {
+        if (ev.data.type !== "ready") {
+          this.#fail(
+            new Error("Engine worker returned an unknown message"),
+            "receive",
+            { event: "invalid_message" },
+            false,
+          );
+        }
+        return;
+      }
+      if (
+        !ev.data ||
+        typeof ev.data.ok !== "boolean" ||
+        !Number.isSafeInteger(ev.data.id) ||
+        (!ev.data.ok && typeof ev.data.error !== "string")
+      ) {
+        this.#fail(
+          new Error("Engine worker returned an invalid response"),
+          "receive",
+          { event: "invalid_message" },
+          false,
+        );
+        return;
+      }
       const pending = this.#pending.get(ev.data.id);
       if (pending) {
         this.#pending.delete(ev.data.id);
@@ -112,43 +159,116 @@ class WorkerHost implements EngineHost {
             value: ev.data.value,
             engineMs: ev.data.worker_ms ?? null,
           });
-        else pending.reject(engineError(ev.data.error, ev.data.code));
+        else {
+          const cause = engineError(ev.data.error, ev.data.code);
+          const failure: EngineFailureContext = engineFailureContext(
+            ev.data,
+          ) ?? {
+            kind: ev.data.fatal ? "worker" : "engine",
+            operation: pending.req.op,
+            stage: "execute",
+          };
+          pending.reject(
+            failureError(cause, {
+              ...failure,
+              evidence: {
+                request_id: ev.data.id,
+                ...workerEvidence(cause, pending.started),
+                ...failure.evidence,
+              },
+            }),
+          );
+        }
       }
       // The worker closes itself after a trap, so no error event follows.
       // Fail here instead, which rejects the rest of the queue and drops the
       // host so the next call builds a fresh worker.
       if (!ev.data.ok && ev.data.fatal) {
-        this.#fail(new Error(ev.data.error));
+        this.#fail(
+          new Error(ev.data.error),
+          "execute",
+          { event: "wasm_trap", triggering_request_id: ev.data.id },
+          false,
+        );
       }
     };
-    worker.onerror = () => this.#fail(new Error("engine worker failed"));
+    worker.onerror = (event) =>
+      this.#fail(
+        event.error ?? new Error(event.message || "engine worker failed"),
+        this.#answered ? "execute" : "start",
+        {
+          event: "error",
+          ...(event.lineno ? { line: event.lineno, column: event.colno } : {}),
+        },
+        true,
+      );
     worker.onmessageerror = () =>
-      this.#fail(new Error("engine worker message failed"));
+      this.#fail(
+        new Error("engine worker message failed"),
+        "receive",
+        { event: "messageerror" },
+        false,
+      );
   }
 
   get kind(): "worker" | "direct" {
     return this.#failed?.forward?.kind ?? "worker";
   }
 
-  #fail(error: Error) {
+  #fail(
+    cause: Error,
+    stage: EngineFailureContext["stage"],
+    evidence: EngineFailureContext["evidence"],
+    startupFallback: boolean,
+  ) {
+    const error = failureError(cause, {
+      kind: "worker",
+      operation: "worker",
+      stage,
+      evidence,
+    });
     if (this.#failed) return;
     const pending = [...this.#pending.values()];
     this.#pending.clear();
     this.#worker.terminate();
-    if (!this.#answered) {
+    if (!this.#answered && startupFallback) {
       // The worker never started (module workers unsupported, script blocked):
       // everything moves to the main thread, including the pending requests —
       // their study handles stay valid because the caller allocated them.
       this.#failed = { forward: this.fallback, error };
       this.retire(this, this.fallback);
-      for (const p of pending) callTimed(this.fallback, p.req).then(p.resolve, p.reject);
+      for (const p of pending)
+        callTimed(this.fallback, p.req).then(p.resolve, (error) => {
+          const failure: EngineFailureContext = engineFailureContext(error) ?? {
+            kind: "engine",
+            operation: p.req.op,
+            stage: "execute",
+          };
+          p.reject(
+            failureError(error, {
+              ...failure,
+              evidence: {
+                ...failure.evidence,
+                startup_worker_error: cause.message,
+              },
+            }),
+          );
+        });
       return;
     }
     // A crash mid session loses the worker's studies; callers see their next
     // call fail, drop the study handle, and rebuild against a fresh worker.
     this.#failed = { forward: null, error };
     this.retire(this, null);
-    for (const p of pending) p.reject(error);
+    for (const p of pending)
+      p.reject(
+        failureError(cause, {
+          kind: "worker",
+          operation: p.req.op,
+          stage,
+          evidence: { ...workerEvidence(cause, p.started), ...evidence },
+        }),
+      );
   }
 
   async call(req: EngineRequest): Promise<EngineValue> {
@@ -158,21 +278,53 @@ class WorkerHost implements EngineHost {
   callTimed(req: EngineRequest): Promise<TimedEngineValue> {
     const failed = this.#failed;
     if (failed) {
-      return failed.forward
-        ? callTimed(failed.forward, req)
-        : Promise.reject(failed.error);
+      if (failed.forward) return callTimed(failed.forward, req);
+      const context = engineFailureContext(failed.error);
+      return Promise.reject(
+        context
+          ? failureError(failed.error, { ...context, operation: req.op })
+          : failed.error,
+      );
     }
     return new Promise((resolve, reject) => {
       const id = ++this.#seq;
-      this.#pending.set(id, { req, resolve, reject });
+      const started = performance.now();
+      this.#pending.set(id, { req, resolve, reject, started });
       const msg: WorkerRequest = { ...req, id };
-      this.#worker.postMessage(msg);
+      try {
+        this.#worker.postMessage(msg);
+      } catch (error) {
+        this.#pending.delete(id);
+        reject(
+          failureError(error, {
+            kind: "worker",
+            operation: req.op,
+            stage: "send",
+            evidence: { ...workerEvidence(error, started), request_id: id },
+          }),
+        );
+      }
     });
   }
 
   requestStop(): void {
     for (const [id, pending] of this.#pending) {
-      if (pending.req.op === "study_document_run") this.#worker.postMessage({ op: "cancel_study_operation", id });
+      if (
+        pending.req.op === "study_document_run" ||
+        pending.req.op === "saved_document_run"
+      ) {
+        try {
+          this.#worker.postMessage({ op: "cancel_study_operation", id });
+        } catch (cause) {
+          this.#fail(
+            cause instanceof Error ? cause : new Error(String(cause)),
+            "send",
+            { event: "cancel_post_failed", request_id: id },
+            false,
+          );
+          return;
+        }
+      }
     }
     this.#failed?.forward?.requestStop?.();
   }
@@ -229,10 +381,19 @@ function isolatedDirectHost(): EngineHost {
   const handles: EngineHandles = emptyHandles();
   return {
     kind: "direct",
-    async call(req) { return runRequest(await engineModule(), handles, req, () => stopped); },
-    callTimed(req) { return runTimed(handles, req, () => stopped); },
-    requestStop() { stopped = true; },
-    cancel() { stopped = true; return false; },
+    async call(req) {
+      return (await runTimed(handles, req, () => stopped)).value;
+    },
+    callTimed(req) {
+      return runTimed(handles, req, () => stopped);
+    },
+    requestStop() {
+      stopped = true;
+    },
+    cancel() {
+      stopped = true;
+      return false;
+    },
   };
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Controller, Network, SolvableCase, StudyDisplaySnapshot } from '../src/lib/index.js';
 import { LocalCase } from '../src/lib/state.svelte.js';
 import { CaseSettings } from '../src/lib/settings.svelte.js';
-import { createTellegenWebMcpAdapter } from '../src/lib/webmcp.js';
+import { webMcpSessionId, caseRevision, createTellegenWebMcpAdapter } from '../src/lib/webmcp.js';
 import type { PlanningActivityStore } from '../../../apps/web/src/lib/webmcp/planning-activity.svelte.js';
 import type { CaseSummary } from '@tellegen/engine';
 
@@ -124,6 +124,38 @@ function host() {
 const signal = () => new AbortController().signal;
 
 describe('WebMCP displayed-state context', () => {
+	it('honors an embedding host that explicitly requires capacity proposal approval', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const revision = caseRevision(live);
+		const proposal = {
+			proposalId: 'plan',
+			sessionId: webMcpSessionId(),
+			caseId: live.id,
+			revision,
+			activityId: 'test',
+			createdAt: 0,
+			changes: [{ branchId: 'branch:1', legacyId: 1, deltaMw: 2 }]
+		};
+		const planning = {
+			proposal,
+			entries: [],
+			stage: vi.fn(),
+			append: vi.fn(),
+			subscribe: () => () => {},
+			isApproved: vi.fn(() => false),
+			commitApplied: vi.fn()
+		};
+		const adapter = createTellegenWebMcpAdapter(ctrl, planning);
+		await expect(
+			adapter.planning!.applyCapacityPlan(
+				{ caseId: live.id, expectedRevision: revision, proposalId: 'plan' },
+				signal()
+			)
+		).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+		expect(planning.isApproved).toHaveBeenCalledWith(proposal);
+		expect(planning.commitApplied).not.toHaveBeenCalled();
+	});
 	it('invalidates mutation tokens when next-run settings change', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
@@ -247,7 +279,7 @@ describe('WebMCP displayed-state context', () => {
 		expect(ctrl.ensureStudyInputJson).not.toHaveBeenCalled();
 	});
 
-	it('offers bounded planning from a cached server result without requiring a browser solve', () => {
+	it('offers in-memory capacity planning from a solved server case with or without a saved workspace', () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
 		const activity = { subscribe: vi.fn() } as unknown as PlanningActivityStore;
@@ -256,7 +288,7 @@ describe('WebMCP displayed-state context', () => {
 		expect(adapter.planning!.planningAvailable()).toBe(true);
 		expect(ctrl.caseStudies.has(live)).toBe(false);
 		expect(ctrl.ensureStudyInputJson).not.toHaveBeenCalled();
-		expect(createTellegenWebMcpAdapter(ctrl, activity).planning!.planningAvailable()).toBe(false);
+		expect(createTellegenWebMcpAdapter(ctrl, activity).planning!.planningAvailable()).toBe(true);
 		ctrl.studyUnavailable.set(live, 'Browser solver is unavailable');
 		expect(adapter.planning!.planningAvailable()).toBe(false);
 	});
@@ -287,7 +319,7 @@ describe('WebMCP displayed-state context', () => {
 		});
 	});
 
-	it('returns the current document revision after recording a saved-state observation', async () => {
+	it('reads a saved state without recording evidence or changing its revision', async () => {
 		const { ctrl, saved } = host();
 		const document = { id: saved.studyId, revision: 3 };
 		const workspace = {
@@ -301,10 +333,38 @@ describe('WebMCP displayed-state context', () => {
 			signal()
 		);
 		expect(result).toMatchObject({
-			study_revision: 4,
+			study_revision: saved.revision,
 			revision: 'study-1:state-1',
 			state_id: 'state-1'
 		});
+	});
+
+	it('pages projected rows at one electrical revision without skipping tied values', async () => {
+		const { ctrl, live } = host();
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const input = {
+			caseId: live.id,
+			elementKind: 'bus' as const,
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			fields: ['price'],
+			limit: 1
+		};
+		const first = await adapter.queryNetwork(input, signal());
+		expect(first.next_offset).toBe(1);
+		expect(Object.keys((first.elements as Record<string, unknown>[])[0]).sort()).toEqual([
+			'element_id',
+			'price'
+		]);
+		const second = await adapter.queryNetwork(
+			{ ...input, expectedRevision: String(first.revision), offset: 1 },
+			signal()
+		);
+		expect(second.next_offset).toBeNull();
+		expect(second.elements).not.toEqual(first.elements);
+		await expect(async () =>
+			adapter.queryNetwork({ ...input, expectedRevision: 'old' }, signal())
+		).rejects.toThrow(/changed between pages/);
 	});
 
 	it('inspects and ranks the saved state, without solving or reading live edits', async () => {

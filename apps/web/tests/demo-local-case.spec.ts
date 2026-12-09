@@ -157,8 +157,13 @@ test('arrow keys commit a demand step on a bus under 50 MW', async ({ page }) =>
 	await expect(page.getByRole('group', { name: 'Demand range' })).toBeVisible();
 	// The group names the range; each button's name is its visible text (WCAG 2.5.3).
 	await expect(
-		page.getByRole('group', { name: 'Demand range' }).getByRole('button', { name: 'Full range' })
-	).toHaveText('Full range');
+		page.getByRole('group', { name: 'Demand range' }).getByRole('button', { name: 'Wider range' })
+	).toHaveText('Wider range');
+	const exact = page.getByRole('spinbutton', { name: 'Exact change (MW)' });
+	await exact.fill('100');
+	await page.getByRole('button', { name: 'Set demand', exact: true }).click();
+	await expect(page.locator('.slider-head .val')).toHaveText('+100 MW');
+	await expect(exact).toHaveValue('100');
 });
 
 test('network and solver panel text is at least 12 px', async ({ page }) => {

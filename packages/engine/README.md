@@ -118,17 +118,18 @@ const result = await solveAcOpfModule(wasmUrl, moduleJson, cancel.signal);
 ```
 
 `moduleJson` must hold a balanced network or canonical `AcOpfInstance`. Each
-call solves the supplied base operating point. Repeated calls reuse the worker
+call solves the supplied operating point. Repeated calls reuse the worker
 and compiled module with a fresh WASI instance for each solve. Results include
-LMPs and requested sensitivities; the optional fifth argument to
-`solveAcOpfModule` accepts the same sensitivity specifications as the engine.
-Degenerate active sets can make those derivatives unavailable. Call
-`releaseAcOpfWorker(wasmUrl)` when the host no longer needs it. Cancellation
-terminates the worker, and a later call creates another one.
+LMPs and requested sensitivities. The optional fifth argument to
+`solveAcOpfModule` accepts sensitivity specifications, and the sixth accepts
+demand and branch-rating edits. Degenerate active sets can make derivatives
+unavailable. Call `releaseAcOpfWorker()` to release the idle worker.
 
-Case edits, retained AC OPF Studies, and browser solution export remain
-unsupported. There is no server or main-thread fallback. A successful result
-is locally feasible, not a proof of global optimality.
+`acScenarioMetrics` returns cost, price coverage and population LMP dispersion
+from the full solution. `solveAcScenario` returns the solved response and the
+materialized input. `exportNetworkCase` writes a balanced network or AC OPF
+instance with selected edits through PowerIO. An accepted AC solution passed
+the nonlinear solver’s physical checks and establishes local feasibility.
 
 See the [development setup and release gates](../../docs/src/formulations.md#acopf-pounce-decision-experimental-browser-abi)
 before building or distributing the separate asset.
@@ -219,6 +220,16 @@ from the server's serialized Rust records. Older responses may omit newer
 optional fields; supplied fields are checked. An invalid stream closes and
 reports an error without replacing the previous result. Unavailable RMS extrema
 keep their null JSON values and display as **Unavailable**.
+
+Use `errorCode(error)` for solver statuses such as `infeasible` and
+`not_converged`. `engineFailureContext(error)` returns the operation, stage
+and available evidence when a worker or engine operation fails. A worker
+failure carries `kind: "worker"`. Its evidence can include the browser event,
+elapsed milliseconds, request ID, or a WebAssembly trap. An error returned
+by the solver carries `kind: "engine"` and preserves the solver message and
+code. A caller-imposed deadline, such as `AbortSignal.timeout(ms)` on an
+isolated comparison, records a timeout while awaiting the response. These
+fields can be included directly in an analysis diagnostic download.
 
 CI runs `npm run build:engine` from the repository root, and that runs
 `types:check`. Stale generated types fail the build.

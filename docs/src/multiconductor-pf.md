@@ -14,7 +14,7 @@ Finite source impedance, active device controls, generator/IBR injections, unsup
 
 A current result belongs to the input that produced it. Cancelling or failing a new calculation retains the preceding result. Numeric columns exported to PowerIO are ordered by bus/terminal and source/terminal identities, with missing or duplicate identities rejected.
 
-After an initial solve, select a bus to edit each attached load branch's active and reactive power. The browser coalesces rapid changes and automatically warm-solves from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Studies panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
+After an initial solve, select a bus to edit each attached load branch's active and reactive power. The browser coalesces rapid changes and automatically warm-solves from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Saved analyses panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
 
 ## Solver settings and OpenDSS comparison
 
@@ -125,7 +125,7 @@ running another power flow. Unconverged iterates remain unavailable.
 
 ## Operating-point overview
 
-Above the detailed results, the Studies panel summarises the displayed operating point: limit violations, losses, the voltage range for each declared voltage reference, the most heavily loaded branch, and the largest voltage unbalance. Selecting a tile selects its bus or branch on the map. Issues are ranked with violations first, then by how far they exceed their limit: voltages outside the case's declared phase-to-neutral or phase-to-phase limits, and branches at 90 % of their declared rating or more (a violation above 100 %). A transformer's loading is its apparent power at each bus it connects, against its largest winding rating there, so the two halves of a centre tap are judged together; a transformer with several windings counts once in the losses and the issue list. A case that declares no limits or ratings shows no issues and says so; nothing is ranked against invented bounds.
+Above the detailed results, the Saved analyses panel summarises the displayed operating point: limit violations, losses, the voltage range for each declared voltage reference, the most heavily loaded branch, and the largest voltage unbalance. Selecting a tile selects its bus or branch on the map. Issues are ranked with violations first, then by how far they exceed their limit: voltages outside the case's declared phase-to-neutral or phase-to-phase limits, and branches at 90 % of their declared rating or more (a violation above 100 %). A transformer's loading is its apparent power at each bus it connects, against its largest winding rating there, so the two halves of a centre tap are judged together; a transformer with several windings counts once in the losses and the issue list. A case that declares no limits or ratings shows no issues and says so; nothing is ranked against invented bounds.
 
 For a selected bus, bars place each terminal-pair voltage within its declared band. Unbalance is the voltage unbalance factor |V2|/|V1| from terminal phasors, shown beside the phase-to-neutral magnitude spread; when the spread is much larger, the difference is neutral shift, which the unbalance factor excludes. For a selected branch, bars show the current in every conductor at both ends on one scale, with the neutral's share of the largest phase current.
 
@@ -235,8 +235,8 @@ Further tests exercise the real WASM worker, unsupported-data rejection through 
 
 ## Multiconductor fixed-point power flow
 
-In the web app, open **Studies** and choose **Load 4-conductor example**, or
-upload a supported BMOPF JSON distribution case. The Studies panel changes to
+In the web app, open **Saved analyses** and choose **Load 4-conductor example**, or
+upload a supported BMOPF JSON distribution case. The Saved analyses panel changes to
 **Distribution power flow** for multiconductor inputs. Choose **Run power
 flow**, then select a bus or branch on the map to inspect its results.
 
@@ -277,7 +277,7 @@ that branch's override. The edited powers and matching result are included in
 subsequent saved snapshots. Large portable input/solution modules are
 materialized only when saving, exporting, attaching geography, or explicitly
 rebuilding the calculation. An ordinary edit sends the edit set to the worker
-and receives a constant-size summary in one round trip; the Studies panel
+and receives a constant-size summary in one round trip; the Saved analyses panel
 fetches the selected bus's terminals and one page of equipment results on
 demand.
 

@@ -25,6 +25,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod ac_dc;
 mod api;
+pub use api::load_service;
+#[cfg(all(feature = "acopf", feature = "sensitivity"))]
+pub mod ac_scenario;
 #[cfg(feature = "rms-experimental")]
 pub mod case_edit;
 mod dc_formula;
@@ -66,6 +69,7 @@ pub use mc_opf::{
     McOpfVoltagePart, MC_OPF_RESULT_EXTENSION,
 };
 mod model;
+mod network_edit;
 #[cfg(feature = "acopf")]
 mod nlp;
 #[cfg(feature = "sensitivity")]

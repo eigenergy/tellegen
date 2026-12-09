@@ -26,7 +26,7 @@ export const CONNECT_STATUSES: readonly {
 		id: 'connected',
 		label: 'Connected',
 		next: '',
-		docs: 'The tools are registered. Press **Copy prompt** and go to step 2.'
+		docs: 'The tools are registered. Connect your browser agent to this tab and ask it to inspect the displayed case.'
 	},
 	{
 		id: 'off',

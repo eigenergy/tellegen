@@ -270,6 +270,25 @@ committed point. A network with constant-power loads only solves exactly as it
 did before. SOCWR and AC OPF hold every load at constant power and refuse a
 network with voltage-dependent loads.
 
+## Diagnose unserved load
+
+Ordinary OPF keeps demand fixed. **Diagnose failure** runs a separate optimization with the same network and physical limits. The solver chooses where to curtail eligible positive load and minimizes total unserved MW. For example, with 90 MW of demand, 80 MW of generation capacity and sufficient line capacity, lossless DC OPF requires 10 MW of curtailment. The report gives requested, served and unserved MW, affected buses, and available island evidence. A numerical failure gives a solver status. An island reported as de-energized includes its bus IDs and known unserved MW.
+
+The browser engine and Rust expose two explicit policies. `{"mode":"minimum_unserved"}` asks for the fewest unserved MW. `{"mode":"priced","cost_per_mwh":10000}` adds the specified cost per unserved MWh to the declared generation cost. Prices must use the same currency as the generator costs. The report lists generation and shedding costs separately. Diagnostic solves leave the original case, solution and LMPs intact.
+
+| Calculation | What the reported MW establish |
+| --- | --- |
+| DC OPF | A converged convex optimum gives the minimum under DC assumptions. The diagnostic includes its dual lower bound in MW. A point accepted at reduced solver accuracy is labeled feasible. |
+| SOCWR | The dual bound under the minimum-unserved objective bounds the AC optimum from below. The relaxed operating point may lack consistent AC voltage angles. |
+| Nonlinear AC OPF | The solver's point passed independent physical checks. Its unserved MW are achievable for that point. Local convergence supplies no global minimum certificate. |
+| Native multiconductor OPF | One fraction per eligible load scales all its coils, preserving phase connections, P/Q relationships and voltage-dependent behavior. Requested and unserved MW use nominal load. The result includes actual coil withdrawals at solved voltages. |
+
+For a fixed-injection power flow, the matching optimizer preserves scheduled generator power and voltage controls, with the original balancing generators available inside their operating limits. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
+
+Browser applications call `diagnoseLoadService(moduleJson, formulation, edits, resolvedSettings, acOpfWasmUrl)` to minimize unserved MW under the accepted calculation settings. Applications can use `optimizeLoadService` for explicitly priced DC or conic solves and `optimizeAcLoadService` for the optional nonlinear AC worker.
+
+Rust callers can use `tellegen::load_service::optimize_json(module, request, policy)` for balanced inputs, or `tellegen::mc_opf::optimize_mc_load_service` for a native multiconductor OPF instance. The balanced request uses the ordinary solve formulation, edits and applicable constraints. The numeric `lower_bound_mw` appears only for minimum-unserved solves that supply a converged dual bound.
+
 ## Conic SOCWR (Jabr)
 
 The Jabr second-order cone relaxation lifts the voltage product to W-space

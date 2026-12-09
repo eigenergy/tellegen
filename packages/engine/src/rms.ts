@@ -10,7 +10,13 @@
  * computed in Rust from the run's own samples, never from a decimated copy. */
 
 import { parseApiResult } from "./result-validation.js";
-import { errorText } from "./errors.js";
+import {
+  engineError,
+  engineFailureContext,
+  failureError,
+  interruption,
+  workerEvidence,
+} from "./errors.js";
 import { assertEngineInputLength } from "./input-limit.js";
 import type {
   RmsRunValue,
@@ -147,6 +153,7 @@ export class ExperimentalUnavailable extends Error {
 export interface RmsWorkerLike {
   onmessage: ((ev: MessageEvent<RmsWorkerResponse>) => void) | null;
   onerror: ((ev: ErrorEvent) => void) | null;
+  onmessageerror?: ((ev: MessageEvent) => void) | null;
   postMessage(msg: RmsWorkerRequest, transfer?: Transferable[]): void;
   terminate(): void;
 }
@@ -159,6 +166,8 @@ const defaultFactory: RmsWorkerFactory = () =>
   }) as unknown as RmsWorkerLike;
 
 interface Pending {
+  operation: string;
+  started: number;
   resolve(v: { value: unknown; workerMs: number }): void;
   reject(e: Error): void;
   progress?: (t: number) => void;
@@ -191,13 +200,54 @@ class RmsHost {
       }
       this.#pending.delete(msg.id);
       if (msg.ok) p.resolve({ value: msg.value, workerMs: msg.worker_ms });
-      else p.reject(new Error(msg.error));
-      if (!msg.ok && msg.fatal) this.terminate(new Error(msg.error));
+      else
+        p.reject(
+          failureError(
+            engineError(msg.error, msg.code),
+            engineFailureContext(msg) ?? {
+              kind: msg.fatal ? "worker" : "engine",
+              operation: p.operation,
+              stage: "execute",
+              evidence: { request_id: msg.id },
+            },
+          ),
+        );
+      if (!msg.ok && msg.fatal)
+        this.terminate(
+          failureError(new Error(msg.error), {
+            kind: "worker",
+            operation: p.operation,
+            stage: "execute",
+            evidence: { event: "wasm_trap", triggering_request_id: msg.id },
+          }),
+        );
     };
     w.onerror = (ev) => {
       ev.preventDefault?.();
-      this.terminate(new Error(ev.message || "the RMS worker failed"));
+      this.terminate(
+        failureError(
+          ev.error ?? new Error(ev.message || "the RMS worker failed"),
+          {
+            kind: "worker",
+            operation: "rms_worker",
+            stage: "execute",
+            evidence: { event: "error" },
+          },
+        ),
+      );
     };
+    w.onmessageerror = () =>
+      this.terminate(
+        failureError(
+          new Error("The RMS worker returned an unreadable message"),
+          {
+            kind: "worker",
+            operation: "rms_worker",
+            stage: "receive",
+            evidence: { event: "messageerror" },
+          },
+        ),
+      );
     this.#worker = w;
     return w;
   }
@@ -207,17 +257,35 @@ class RmsHost {
     opts: { signal?: AbortSignal; progress?: (t: number) => void } = {},
   ): Promise<{ value: unknown; workerMs: number }> {
     opts.signal?.throwIfAborted();
-    const w = this.#spawn();
+    const operation = `rms_${op.op}`;
+    const started = performance.now();
+    let w: RmsWorkerLike;
+    try {
+      w = this.#spawn();
+    } catch (e) {
+      return Promise.reject(
+        failureError(e, {
+          kind: "worker",
+          operation,
+          stage: "start",
+          evidence: workerEvidence(e, started),
+        }),
+      );
+    }
     const id = ++this.#seq;
     return new Promise((resolve, reject) => {
       const abort = () => {
         // A wasm call cannot be interrupted: stop the worker. Every case
         // reopens itself on its next call.
-        this.terminate(new DOMException("RMS run stopped", "AbortError"));
+        this.terminate(
+          interruption(opts.signal, operation, started, "RMS run stopped"),
+        );
       };
       opts.signal?.addEventListener("abort", abort, { once: true });
       const done = () => opts.signal?.removeEventListener("abort", abort);
       this.#pending.set(id, {
+        operation,
+        started,
         resolve: (v) => {
           done();
           resolve(v);
@@ -235,7 +303,14 @@ class RmsHost {
       } catch (e) {
         this.#pending.delete(id);
         done();
-        reject(e instanceof Error ? e : new Error(errorText(e)));
+        reject(
+          failureError(e, {
+            kind: "worker",
+            operation,
+            stage: "send",
+            evidence: { ...workerEvidence(e, started), request_id: id },
+          }),
+        );
       }
     });
   }
@@ -249,7 +324,20 @@ class RmsHost {
     w?.terminate();
     const pending = [...this.#pending.values()];
     this.#pending.clear();
-    for (const p of pending) p.reject(reason);
+    const failure = engineFailureContext(reason);
+    for (const p of pending)
+      p.reject(
+        failure
+          ? failureError(reason, {
+              ...failure,
+              operation: p.operation,
+              evidence: {
+                ...workerEvidence(reason, p.started),
+                ...failure.evidence,
+              },
+            })
+          : reason,
+      );
   }
 }
 

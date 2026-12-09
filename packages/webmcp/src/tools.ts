@@ -1,3 +1,4 @@
+import { comparisons, comparisonInput, type ComparisonToolName } from "./comparisons.js";
 import type {
   TellegenFileAdapter,
   TellegenPlanningAdapter,
@@ -81,6 +82,12 @@ function safeError(error: unknown): ToolResponse {
       ok: false,
       error: { code: error.code, message: cleanMessage(error.message) },
     };
+  }
+  // Domain errors already crossed the worker boundary. Preserve their stable
+  // code and stage while keeping the tool envelope compact.
+  if (error instanceof Error && "code" in error && typeof error.code === "string" &&
+      "stage" in error && typeof error.stage === "string") {
+    return {ok:false, error:{code:error.code, message:cleanMessage(`${error.stage}: ${error.message}`)}};
   }
   if (error instanceof DOMException && error.name === "AbortError") {
     return {
@@ -182,6 +189,7 @@ function committedSuccess(
     copyPrimitive(summary, result, "revision");
     copyPrimitive(summary, result, "exact_solves");
   } else if (toolName === "apply_capacity_plan") {
+    copyPrimitive(summary, result, "undo_job_id");
     copyPrimitive(summary, result, "proposal_id");
     copyPrimitive(summary, result, "revision");
     copyPrimitive(summary, result, "exact_phi");
@@ -702,6 +710,16 @@ export function createTellegenTools(
   const tools: ToolSpec[] = [
     ...settingsTools,
     ...caseTools,
+    ...(Object.keys(comparisons) as ComparisonToolName[]).filter(name => name === "save_analysis" ? !!adapter.saveAnalysis : !!adapter.comparison).map(name => {
+      const spec = comparisons[name];
+      return {
+        name, title:spec.title, description:spec.description, inputSchema:spec.schema,
+        execute:tracked(name,spec.title,input=>comparisonInput(name,input),(input,signal)=>
+          name === "save_analysis" ? adapter.saveAnalysis!(input,signal) : adapter.comparison!(name,input,signal),
+          spec.readOnly ? "abortable" : "commit-aware"),
+        annotations:annotations(spec.readOnly)
+      };
+    }),
     ...fileTools,
     ...mcTools,
     ...dynamicsTools,
@@ -735,6 +753,9 @@ export function createTellegenTools(
             enum: ["bus", "branch"],
             description: "Element type.",
           },
+          offset: {type:"integer",minimum:0,description:"Use next_offset to continue."},
+          expected_revision: {type:"string",description:"Pass the previous page's revision to guard the ordering."},
+          fields: {type:"array",items:{type:"string"},maxItems:24,description:"Columns to return, for example price or demand_mw. element_id is always included."},
           element_ids: {
             type: "array",
             items: { type: "string" },
@@ -1111,7 +1132,7 @@ function createFileTools(
 
 /** Build the two capacity planning tools. They are registered dynamically so
  * proposal is available only when the active case supports it, and apply is
- * available only while a matching proposal is staged. Approval gates execution. */
+ * available only while a matching proposal is staged. */
 export function createTellegenPlanningTools(
   planning: TellegenPlanningAdapter,
   options: CreateTellegenToolsOptions = {},
@@ -1157,6 +1178,10 @@ export function createTellegenPlanningTools(
           type: "string",
           description:
             "Current revision from inspect_case; a stale revision refuses the run.",
+        },
+        study_id: {
+          type: "string",
+          description: "Optional bound saved Study in which to record this capacity goal and its trials. Omit to explore in memory.",
         },
         objective: {
           ...objectSchema(
@@ -1253,7 +1278,7 @@ export function createTellegenPlanningTools(
     name: "apply_capacity_plan",
     title: "Apply capacity proposal",
     description:
-      "After visible human approval, verify and apply the staged capacity proposal with an exact solve. A failed solve leaves the case, proposal, and approval unchanged.",
+      "Apply all changes in a staged proposal after verifying the electrical revision and exact solve. Use the returned undo_job_id with control_comparison to undo. An embedding host may require its own approval.",
     inputSchema: objectSchema(
       {
         case_id: {

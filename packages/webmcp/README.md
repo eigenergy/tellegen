@@ -24,6 +24,8 @@ lifecycle.abort();
 registration.dispose();
 ```
 
+Hosts with a comparison adapter expose `compare_scenarios`, `scenario_results`, `control_comparison`, and `diagnose_scenario`. Runs are local to the current tab. They return ranked metrics and coverage for independent exact solves. The separate `saveAnalysis` adapter enables explicit persistence. Result pages and `query_network` expose `next_offset`; network queries accept selected fields and an expected electrical revision. See the [comparison and pagination reference](https://eigenergy.github.io/tellegen/webmcp.html#compare-operating-points).
+
 `createTellegenTools(adapter)` returns the general OPF descriptors. Hosts that
 provide `adapter.cases` also register `list_cases` and `select_case`. Listing
 is paginated with `offset`, `limit`, and `next_offset`; selection takes a
