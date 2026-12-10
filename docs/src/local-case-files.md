@@ -13,9 +13,9 @@ PowerIO IR (`pio-ir`) document opens by its value type: a balanced network or
 DC OPF instance becomes a case, while supported multiconductor networks,
 instances, and solutions open in the viewer. AC PF and AC OPF instance modules
 retain their declared calculation and original problem definition. AC PF is
-available in the ordinary browser build; AC OPF solving requires the
+available in the ordinary browser build. Running AC OPF requires the
 [experimental worker](formulations.md#acopf-pounce-decision-browser).
-Without that worker, AC OPF instances can be viewed but cannot be solved.
+Without that worker, AC OPF instances open for inspection only.
 Transmission exchange JSON opens as a balanced case, and BMOPF or
 PowerModelsDistribution documents open the multiconductor viewer. The retired
 bare model-JSON shape is unrecognized; regenerate it from source data as
@@ -23,15 +23,15 @@ bare model-JSON shape is unrecognized; regenerate it from source data as
 unrecognized JSON falls through to the geographic reader.
 
 After a parsed local case has coordinates, either from the file, a geographic
-file, or manual placement, tellegen solves the selected formulation in browser
-WebAssembly. Local case files do not call the tellegen backend solve endpoints.
+file, or manual placement, Tellegen runs the selected power flow or OPF in
+browser WebAssembly. The local file stays in the browser.
 
 Builds with PowerIO collection support also offer ZIP and folder imports. The
 chooser preserves shared paths, lets you select independent cases, and retains
 completed imports if another selection fails. Imported collection cases keep
-their saved calculation settings and wait for an explicit calculation. Switching
-tabs does not start a solve. The standard build hides these optional
-controls; individual case files continue to open normally.
+their saved settings and wait for you to run a calculation, even when you
+switch tabs. Custom builds without collection support still open individual
+case files.
 
 ## Manual Placement
 
@@ -113,9 +113,9 @@ polylines instead of straight segments.
 
 ## Piecewise Costs
 
-A dropped case with MATPOWER model 1 piecewise linear generator costs solves
-the declared convex curve exactly ([formulations](formulations.md)). Malformed
-rows and rows with decreasing segment slopes are rejected before a solve.
+For MATPOWER model 1 costs, DC OPF and SOCWR use the declared convex
+piecewise linear curve directly. Malformed rows or decreasing segment slopes
+cause an error before optimization. See [formulations](formulations.md).
 
 ## Display Files
 
@@ -219,7 +219,7 @@ does not remove the source model's own voltage bounds.
 Passive definitions, profiles and monitoring records remain in the module.
 A disabled line also remains as a record and is left out of the circuit.
 This is a fixed equipment snapshot: daily/yearly simulation, control execution,
-and an OpenDSS script's sequence of solves are not run. For retained regulator
+and power-flow commands in an OpenDSS script are skipped. For retained regulator
 controls, capacitor controls and fuses, **Use written equipment settings** creates a separate
 case using the written taps and capacitor values, with every fuse closed. The action is available only
 when all other electrical checks pass. It preserves the original
@@ -320,8 +320,8 @@ when the quadratic fit is nonconvex or singular. Other demo cases keep their
 declared costs. Model details retain the source and prepared cost rows and
 report RMS and maximum errors at the source breakpoints.
 
-All four configured cases must load and solve for the deployment health check
-to pass. Unavailable cases remain in the catalogue with an explanation.
+The deployment health check requires all four transmission cases to load and
+produce a base DC OPF result. Unavailable cases remain in the catalogue with an explanation.
 
 <a id="data-sources-synthetic-generation-inputs"></a>
 

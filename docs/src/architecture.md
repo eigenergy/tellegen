@@ -9,13 +9,13 @@ hosted demo is one private consumer.
 
 A Cargo workspace and a web app, side by side.
 
-- `crates/tellegen`: the engine. It parses a case through powerio and solves the requested supported formulation. The result carries the fields and sensitivities that formulation defines.
+- `crates/tellegen`: the engine. It reads a case with PowerIO and runs the selected power flow or OPF. The result carries the fields and sensitivities that formulation defines.
 - `crates/tellegen-wasm`: the `wasm-bindgen` adapter that exposes the engine to the browser, built with `wasm-pack`.
 - `crates/tellegen-server`: a native HTTP server that serves the bundled cases and the static app.
 - `crates/tellegen-cli`: a command line front end over the engine's JSON API.
 - `crates/benchmarks`: a private harness that runs the PGLib-OPF corpus for validation and timing.
 - `packages/engine`: the public browser engine package, TypeScript types generated from Rust, and browser wasm transport.
-- `packages/svelte`: the public Svelte component package for maps, panels, local case files, and browser solves.
+- `packages/svelte`: the public Svelte component package for maps, panels, local case files, and calculation controls.
 - `packages/webmcp`: WebMCP tool definitions, validation, and registration lifecycle.
 - `apps/web`: the private SvelteKit hosted demo that consumes `@tellegen/svelte`.
 - `examples/browser-minimal`: a minimal downstream app that imports `@tellegen/engine` directly.
@@ -28,7 +28,7 @@ powerio owns parsing and the network and display formats; the engine and the app
 The balanced-network interface supports these formulations:
 
 - **DC power flow** and **DC OPF**: a B–θ linear/quadratic program;
-- **AC power flow**: a polar Newton solve; and
+- **AC power flow**: Newton’s method in polar coordinates; and
 - **SOCWR**: the Jabr second-order cone relaxation of AC OPF, in W-space,
   enabled by the `conic` feature.
 
@@ -55,33 +55,31 @@ the common driver solves the retained KKT or Newton system for the requested
 forward or adjoint columns.
 
 The default engine is Rust and compiles to WebAssembly, so the same code runs
-natively and in the browser. The convex solves use Clarabel; the sensitivities
-use faer. The Python wheel enables exact AC OPF. Native Rust callers enable the
-`acopf` feature, and the browser loads the separate experimental WASI worker. The ordinary browser solver module
-uses `wasm32-unknown-unknown`; the AC OPF module uses `wasm32-wasip1`.
+natively and in the browser. Clarabel optimizes the convex models. The
+sensitivity calculations use faer. The Python wheel enables nonlinear AC OPF.
+Rust callers enable the `acopf` feature. The browser loads the separate
+experimental WASI worker. The ordinary browser module uses
+`wasm32-unknown-unknown` and the AC OPF module uses `wasm32-wasip1`.
 
-## The two API faces
+## Individual calculations and interactive edits
 
-One numerical core, two faces that share a driver and a result type:
-
-- **Stateless**: `solve_module(module, request)` and `capabilities_json()`. Each
-  call reads a PowerIO module, solves its declared problem instance, and
-  returns.
-- **Stateful**: the `Study`. It starts from a PowerIO module and builds the
-  private solver workspace once. `commit` applies a set of `NetworkEdit`s and
-  re-solves exactly, optionally returning the requested sensitivity columns in
-  the same solve; `preview` returns a first order update at the committed point
-  with no re-solve.
+- `solve_module_json(module_json, request_json)` reads a PowerIO module and returns the
+  requested power flow or OPF result. `capabilities_json()` lists the available
+  formulations and sensitivity requests.
+- A `Study` prepares the solver workspace for a PowerIO module. `commit`
+  reruns the selected calculation with a set of `NetworkEdit`s and can return
+  sensitivity columns with the result. `preview` uses derivatives at the last
+  committed point to estimate how an edit changes the result.
 
 ## Browser packages
 
 `packages/engine` is the reusable package surface. It exports the generated
-types, case and display parsing helpers, module based solves, capabilities,
-the browser `Study`, and the browser wasm transport. It has no SvelteKit
-dependency.
+types, case and display parsers, power flow and OPF functions for PowerIO
+modules, the calculation catalog, the browser `Study`, and the WebAssembly
+transport. It has no SvelteKit dependency.
 
 `packages/svelte` consumes `@tellegen/engine` and exports the map, panels, local
-file flow, solve card, state provider, and full viewer as Svelte components.
+file import controls, calculation controls, state provider, and full viewer as Svelte components.
 
 `packages/webmcp` exports tool definitions, runtime validation, and registration
 through an adapter that does not depend on Svelte or the engine package.
@@ -106,15 +104,15 @@ fallback (`TELLEGEN_SERVER_COMPUTE`).
 
 The Svelte package uses `Study` for supported balanced calculations. `preview`
 returns a first-order update for the quantities the calculation defines;
-`commit` performs an exact re-solve and can return a selected sensitivity
+`commit` recalculates the operating point and can return a selected sensitivity
 column. DC power flow returns no sensitivities and rejects such requests.
-Multiconductor power flow has its own retained session. AC OPF uses the
+Multiconductor power flow reuses its prepared network between load edits. AC OPF uses the
 separate worker described above, which reuses the compiled module but creates
 a fresh WASI instance for each calculation. Cancellation terminates that
 worker. AC scenario comparisons materialize the requested changes on independent
-copies of the retained PowerIO input. The worker returns exact network-wide
-metrics for each trial. Applying a scenario returns its solved result and
-materialized electrical input together.
+copies of the original PowerIO input. The worker calculates metrics across
+the full network for each trial. Applying a scenario updates the case with
+the trial’s electrical input and result together.
 
 Supported local case files run in the browser and are not uploaded.
 

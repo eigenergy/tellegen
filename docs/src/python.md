@@ -11,7 +11,7 @@ import tellegen
 
 case = tellegen.load("case30.m")              # parsed in Rust
 solution = case.solve()                        # dcpf | dcopf | acpf | socwr | acopf
-solution = case.update(demand={2: 50.0})       # absolute deltas, exact re-solve
+solution = case.update(demand={2: 50.0})       # rerun with 50 MW more demand at bus 2
 column = case.sensitivity({"Price": "Active"}, {"Demand": "Active"})
 ```
 
@@ -68,13 +68,13 @@ print(gap["integer"]["status"], gap["relaxed"]["status"])
 print(gap["gap_percent"], gap["gap_interval"])
 ```
 
-Each solve has its own time limit. Tellegen evaluates the cost of the returned
+The integer and relaxed optimizations each have their own time limit. Tellegen evaluates the cost of the returned
 dispatch and line statuses in the original cost units. The absolute gap interval
 uses those costs and SCIP's dual bounds, with an allowance for numerical error
-reported as `objective_tolerance` for each solve. A missing endpoint means SCIP
+reported as `objective_tolerance` for each result. A missing endpoint means SCIP
 did not return the required bound. After two optimal terminations, `gap_percent`
 is 100 times the cost difference divided by the integer optimum. It is `None`
-when either solve stops early or the integer cost falls within the combined
+when either optimization stops early or the integer cost falls within the combined
 numerical uncertainty of zero, including any remaining primal-dual gaps. It
 is also `None` for negative integer costs. This gap quantifies fractional
 switching within LACOTS.
@@ -84,12 +84,12 @@ The perspective model accepts one connected network with initially closed
 two-terminal branches, finite voltage boxes and forbidden islanding. It derives
 angle bounds from declared angle or terminal limits, or from nodal balance on
 networks with positive reciprocal active-flow slopes. An unsupported input
-raises an error before SCIP solves. Branch choices, opening costs and budgets
+raises an error before SCIP starts optimization. Branch choices, opening costs and budgets
 come from the typed instance.
 
 ## Installing
 
-Install the published package from PyPI:
+Install the package from PyPI.
 
 ```sh
 python -m pip install tellegen
@@ -139,14 +139,14 @@ there is no tool for it.
 `crates/tellegen-py/Cargo.toml` carries the same version as the `tellegen`
 crate so that `pip install tellegen==X` and `cargo add tellegen@X` name the
 same solver. The release version job updates both manifests together, and
-CI checks their parity. After a crate release, the crate workflow dispatches
-Python publishing for the same tag. The publisher uploads only the wheels
-and source archive that passed the Python gates.
+CI checks that both versions match. After a crate release, the workflow
+starts the PyPI release for the same tag. It uploads the wheels and source
+archive that passed the Python build and installation tests.
 
 ## Source layout
 
 - `crates/tellegen-py/`: the PyO3 extension, a JSON-in/JSON-out seam that
-  mirrors `crates/tellegen-wasm` and releases the GIL around every solve.
+  mirrors `crates/tellegen-wasm` and releases the GIL while the engine calculates power flow or OPF.
 - `python/tellegen/`: the pure-Python `load`, `Case`, and error layer, plus
   the optional `tellegen.mcp` server.
 - `python/tests/`: pytest suites run against the installed wheel in CI on
@@ -156,7 +156,7 @@ and source archive that passed the Python gates.
 
 `Case.solve(start="case")` uses the stored voltages to initialize AC power
 flow when `case.formulation = "acpf"`. The response's `initialization` field
-reports which start the solver used. Each solve defaults to a flat start.
+reports which start the solver used. AC power flow defaults to a flat start.
 For a complete JSON request, `tellegen.solve(case.module_json, request_json)`
 returns a response dict and uses the same exception guard as `Case.solve`.
 
@@ -172,7 +172,7 @@ case.branch_susceptance_formula = "tap_adjusted_reactance"
 Changing the property invalidates the cached solution; demand/rating edits and
 reset retain it. `None` inherits a typed instance's convention or the legacy
 network default. The engine rejects conflicts with typed instances and rejects
-DC options for AC solves. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
+DC options for AC calculations. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
 
 
 <a id="mcp"></a>
@@ -182,8 +182,8 @@ DC options for AC solves. See the [optimality compatibility matrix](formulations
 ## MCP server
 
 `tellegen-mcp` serves the Tellegen engine to an MCP client, such as Claude Code
-or Claude Desktop, over stdio. It reads case files from disk, solves them in
-process, and keeps durable Studies. It offers nine tools, two kinds of
+or Claude Desktop, over stdio. It reads case files from disk, runs power flow or OPF in the
+Python process, and saves Studies to disk. It offers nine tools, two kinds of
 resource, and one prompt. The browser's [WebMCP](webmcp.md) tools work on the
 case open in a tab; this server works on files.
 
@@ -269,9 +269,9 @@ Claude Desktop does not start servers from your shell, so it does not see your
 | Tool            | Title                       | Effect                     | What it does                                                                                                                           |
 | --------------- | --------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `capabilities`  | Report engine capabilities  | read-only                  | Versions, and per formulation whether it is available and which sensitivity operands and parameters it supports.                       |
-| `solve`         | Solve a power network       | read-only                  | DC power flow, DC OPF (LMPs, dispatch, flows, binding limits), AC power flow, or SOCWR, with optional edits and sensitivities.         |
-| `solve_module`  | Solve to a solution module  | writes `out_path` if given | The DC OPF solution as a PowerIO `DcOpfSolution` module, inline or written to a file.                                                  |
-| `plan`          | Plan capacity increases     | writes `out_path` if given | A bounded search for branch rating increases that lower a weighted sum of LMPs, verified by exact solves. The proposal is not applied. |
+| `solve`         | Calculate power flow or optimal dispatch       | read-only                  | DC power flow, DC OPF (LMPs, dispatch, flows, binding limits), AC power flow, or SOCWR, with optional edits and sensitivities.         |
+| `solve_module`  | Export the DC OPF solution as PowerIO IR  | writes `out_path` if given | The DC OPF solution as a PowerIO `DcOpfSolution` module, inline or written to a file.                                                  |
+| `plan`          | Plan capacity increases     | writes `out_path` if given | A bounded search for branch rating increases that lower a weighted sum of LMPs, checked by rerunning DC OPF for each trial. It returns the proposal for review. |
 | `study_create`  | Create a study              | creates a file             | A Study file from a case and a declared goal. Never replaces an existing file.                                                         |
 | `study_inspect` | Inspect a study             | read-only                  | A Study's summary, or bounded JSON pages of its goal, states, experiments or evidence.                                                 |
 | `study_run`     | Run a study operation       | appends a revision         | Inspect, branch, revise a goal, compare, edit demand, restore the base case, propose, or record evidence. `apply` is refused.          |
@@ -314,7 +314,7 @@ returns it and `"omit"` never does.
 #### Object arguments
 
 `solve`'s `edits` and `sensitivities` and `plan`'s `spec` are objects with
-published schemas. Earlier versions took them as JSON text, which still works.
+schemas listed by the MCP server. Earlier versions took them as JSON text, which still works.
 
 ```json
 {
@@ -401,7 +401,7 @@ this build.
 4. Call `plan` with the spec above. Three 10 MW trials on `377-337` are
    accepted; the third predicted a change of -1.21 and measured -8.94. The
    proposal is +30 MW on `377-337`, which lowers the LMP at bus 337 from 53.93
-   to 42.73 in four exact solves. Nothing is applied.
+   to 42.73. The four DC OPF runs cover the baseline and three trials. The case still has its original rating.
 5. To keep the work, call `study_create` with a Study path under the allowed
    root and `input_path` set to the case, then use `study_run` operations such
    as `propose` and `record_evidence` to save proposals and the reasoning

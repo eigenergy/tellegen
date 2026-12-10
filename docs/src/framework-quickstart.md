@@ -97,8 +97,8 @@ The call sequence is:
 1. detect the case format;
 2. parse the case in browser WebAssembly;
 3. create a `Study`;
-4. preview a demand edit without a solve;
-5. commit the edit with a sensitivity request; and
+4. estimate how adding 25 MW at bus 3 affects the objective;
+5. rerun DC OPF with that demand and request the price sensitivity at bus 3; and
 6. free the `Study`.
 
 ## JSON Drops
@@ -124,9 +124,8 @@ and `ambiguous` input.
 
 ## Privacy Boundary
 
-Dropped files stay in the browser when the app uses the browser wasm path. The
-parser, solve, preview, commit, and sensitivity paths all run in WebAssembly in
-the page. A host app only sends data to a server if it chooses an HTTP path or
+Dropped files stay in the browser when the app uses the browser wasm path. Case parsing, power flow, OPF, edit previews, and sensitivity calculations
+all run in WebAssembly on the page. A host app only sends data to a server if it chooses an HTTP path or
 writes its own upload path.
 
 
@@ -136,12 +135,9 @@ writes its own upload path.
 
 ## Framework Packages
 
-The reusable browser packages live under `packages/`. The first framework
-release publishes both `@tellegen/engine` and `@tellegen/svelte`.
-
 Use `@tellegen/svelte` when a Svelte app wants the map, panels, local file flow,
-and solve card as components. Use `@tellegen/engine` when an app wants case
-parsing, browser WebAssembly solves, studies, previews, and sensitivities
+and calculation controls as components. Use `@tellegen/engine` for case
+parsing, power flow and OPF in WebAssembly, studies, previews, and sensitivities
 without the tellegen UI.
 
 `apps/web` is the hosted demo. It consumes `@tellegen/svelte` and keeps only
@@ -413,7 +409,7 @@ calculations on offer; Space or Enter runs one. Give each selector on a page
 its own `id`. It offers AC OPF when the host configured the solver asset
 (`acOpfWasmUrl`), which then loads on first use; after a failed load it is no
 longer offered.
-`solveBackendLabel(case.solveBackend)` names the solver behind the last solve,
+`solveBackendLabel(case.solveBackend)` identifies the solver used for the displayed calculation,
 for example `POUNCE (WebAssembly)`.
 
 <a id="frontend-package-custom-shells"></a>
@@ -794,8 +790,7 @@ await ctrl.replaceLocalCase(local, { name, payload });
 Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
-case's formulation, which the first solve then uses instead of building its
-own), `activate` (default `true`; `false` returns the prepared case
+case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
 without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
@@ -818,7 +813,7 @@ Use the engine package when you want to build your own UI:
 import { createStudy, formatOf, ingestCase, solveModule } from '@tellegen/engine';
 ```
 
-`ingestCase` and solvable JSON ingestion return a retained PowerIO module in
+`ingestCase` and solvable JSON ingestion return the case as a PowerIO module in
 `module_json`. Both `createStudy` and `solveModule` accept that
 PowerIO IR module. Geographic transforms update and return the same module.
 

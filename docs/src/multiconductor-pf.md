@@ -14,15 +14,15 @@ Finite source impedance, active device controls, generator/IBR injections, unsup
 
 A current result belongs to the input that produced it. Cancelling or failing a new calculation retains the preceding result. Numeric columns exported to PowerIO are ordered by bus/terminal and source/terminal identities, with missing or duplicate identities rejected.
 
-After an initial solve, select a bus to edit each attached load branch's active and reactive power. The browser coalesces rapid changes and automatically warm-solves from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Saved analyses panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
+After running power flow, select a bus to edit active or reactive power on any attached load branch. The browser groups rapid edits and reruns power flow from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Saved analyses panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
 
 ## Solver settings and OpenDSS comparison
 
 Open **Settings** from the header, Network or Studies to edit the next explicit run.
-Choose **Apply settings**, then run explicitly. See the [common settings menu and API](settings.md). Network and
-Studies share these settings. Editing a value does not solve; use the single
-context-sensitive solve button. A successful solve scrolls Studies to the overview
-with violations, losses and voltage ranges. Failed runs retain the preceding result
+Choose **Apply settings**, then **Run power flow** or **Solve energized network**
+for a case with unsupplied islands. Network and Studies share the [same settings](settings.md).
+After power flow converges, Studies scrolls to the overview of violations,
+losses, and voltage ranges. Failed runs retain the preceding result
 and its recorded settings. Reopening a saved study restores the settings that
 produced that result.
 
@@ -129,7 +129,7 @@ Above the detailed results, the Saved analyses panel summarises the displayed op
 
 For a selected bus, bars place each terminal-pair voltage within its declared band. Unbalance is the voltage unbalance factor |V2|/|V1| from terminal phasors, shown beside the phase-to-neutral magnitude spread; when the spread is much larger, the difference is neutral shift, which the unbalance factor excludes. For a selected branch, bars show the current in every conductor at both ends on one scale, with the neutral's share of the largest phase current.
 
-*Show diagram* in the Overview replaces the map with the diagram renderer. The same button in the case's Network panel opens it before any solve, for topology and equipment alone: useful for cases the power flow cannot solve yet, such as those with generators or inverter-based resources. Colouring and values appear once a solve succeeds. It opens on the case's own positions, *Geographic* over the same basemap, or *Source positions* for a drawing, so the view continues from the map: in *Geographic* it opens at the map's own view when that shows part of the feeder, and closing from *Geographic* returns the map to the diagram's view. *Schematic* then switches to a schematic of the case, laid out by the engine; that layout is computed on opening, so the switch is immediate. Buses are placed by branch steps from the sources, with tree branches drawn as right-angled routes. *Tidy* packs subtrees as closely as their rows allow; *Leaf order* gives every leaf its own row; branches that close a loop and open switches are drawn straight so they cannot be mistaken for the tree. *Geographic* (or *Source positions* for a drawing) shows the case's own positions instead, and switching between the two moves each bus from where it is on screen to its new place, keeping the selection; it switches instantly when the system asks for reduced motion. Colour by voltage within the declared band or by loading as a percentage of the rating; a faint underlay keeps the network visible where results are unremarkable. PNG and SVG exports of the visible view carry a title block with the case, layout, colouring, camera and solve. *Layout* downloads the schematic as a PowerIO diagram layer (`.geo.json`, `powerio_geo.space = "diagram"`, positions marked as computed): one point per bus and one route per line, matched by line id. Load it together with the case to use the schematic as the case's drawing, or pass it to PowerIO tooling. In source positions the schematic follows the routes the case carries.
+*Show diagram* in the Overview replaces the map with the diagram renderer. The same button in the case's Network panel opens it before running power flow, to see topology and equipment: useful for cases the power flow cannot solve yet, such as those with generators or inverter-based resources. Colouring and values appear once power flow converges. It opens on the case's own positions, *Geographic* over the same basemap, or *Source positions* for a drawing, so the view continues from the map: in *Geographic* it opens at the map's own view when that shows part of the feeder, and closing from *Geographic* returns the map to the diagram's view. *Schematic* then switches to a schematic of the case, laid out by the engine; that layout is computed on opening, so the switch is immediate. Buses are placed by branch steps from the sources, with tree branches drawn as right-angled routes. *Tidy* packs subtrees as closely as their rows allow; *Leaf order* gives every leaf its own row; branches that close a loop and open switches are drawn straight so they cannot be mistaken for the tree. *Geographic* (or *Source positions* for a drawing) shows the case's own positions instead, and switching between the two moves each bus from where it is on screen to its new place, keeping the selection; it switches instantly when the system asks for reduced motion. Colour by voltage within the declared band or by loading as a percentage of the rating; a faint underlay keeps the network visible where results are unremarkable. PNG and SVG exports of the visible view carry a title block with the case, layout, colouring, camera and solve. *Layout* downloads the schematic as a PowerIO diagram layer (`.geo.json`, `powerio_geo.space = "diagram"`, positions marked as computed): one point per bus and one route per line, matched by line id. Load it together with the case to use the schematic as the case's drawing, or pass it to PowerIO tooling. In source positions the schematic follows the routes the case carries.
 
 Equipment is drawn with symbols once they are large enough to read. A transformer shows as two overlapping winding circles, drawn once however many windings it has. A three-phase unit carries each winding's connection inside its circle (Δ, Y, or Y with a tail when its neutral is brought out, IEC 60617), a split-phase unit a tap brought out below its secondary, and a single-phase unit plain circles; zoomed out, the fixed-size transformer markers keep these marks. Closest in, a label gives the vector group without its clock number and the rating, such as "Dyn · 500 kVA" or "1φ split · 25 kVA". A switch is a blade between two contacts, lifted when the switch is open; the branch line breaks where the symbol sits, and a plain line has no symbol. Loads, generators, inverter-based resources, sources and shunts hang below their bus, one symbol per kind and connection with a count when several connect alike: three single-phase loads on different phases are three symbols. Each symbol's drop carries its conductors the way a line does (one slash per phase, a circled slash for the neutral), and closest in a label gives its terminals in the model's own names, led by its connection: "a–n", "Y 123n", "Δ abc". Several symbols of one kind hang side by side from a short rail, so they do not read as in series. A shunt is drawn as a general admittance block because BMOPF shunts can be conductive as well as capacitive. A shunt connected to its bus's neutral and nothing else is a neutral earth, such as an MEN electrode, and is drawn as an impedance box in series with the earth symbol (three shrinking bars, IEC 60617); it is not drawn as a solid earth, since a shunt always has a finite admittance. A bus's perfectly grounded terminals are drawn as a solid earth, the earth symbol alone, in a slot of their own; its tooltip names the terminals. In the schematic each bus has room below it for its symbols, so they never overlap the next row. Hover a symbol for its ids, or click it to select its branch or bus. When colouring by *Equipment and topology*, a legend lists the symbols in the drawing. Zoomed far out, the symbols give way to plain lines in their kind colours.
 
@@ -137,7 +137,7 @@ Closer in, each line carries its conductors across it: one slash per phase, and 
 
 Where branches are drawn along exactly the same segment, as when an MV and an LV line hang between buses at the same positions, the route shows a count badge (×2) once conductor marks are visible. Hovering the route fans its branches a few pixels apart, tapering into the shared ends so each still meets its buses, and a card lists them with kind, voltage level, conductors and loading. Each fanned line and each row can be hovered and selected; clicking the route or its badge keeps it open, and Escape or a click elsewhere closes it. With the cursor on a bus, Tab steps through the branches on shared routes there. *Separate overlapping buses and lines* in the key keeps every shared route fanned and every stack of buses spread, for example for screenshots; the true positions are unchanged. Clicking an issue that is already selected brings it back into view. When the diagram opens, an existing selection is centred if it is off screen, but not zoomed into, so the view still continues from the map.
 
-In *Geographic*, buses the case places at exactly the same point, such as the MV and LV buses of a pole transformer, would hide each other. Such a stack shows a thin ring with a count badge (×2) once symbols are visible. Hovering it spreads its buses on a small circle of fixed screen size, with spokes back to the true point; their lines and symbols move with them. A card lists the buses with voltage level, attached equipment and, after a solve, the worst voltage; each bus and row can be hovered and selected. Clicking the stack keeps it open, and Escape or a click elsewhere closes it. A click on a stacked bus while the stack is closed opens the stack rather than guessing which bus was meant. The keyboard cursor spreads the stack it is on and says that its bus is one of several at that point.
+In *Geographic*, buses the case places at exactly the same point, such as the MV and LV buses of a pole transformer, would hide each other. Such a stack shows a thin ring with a count badge (×2) once symbols are visible. Hovering it spreads its buses on a small circle of fixed screen size, with spokes back to the true point; their lines and symbols move with them. A card lists the buses with voltage level, attached equipment and, after power flow converges, the worst voltage; each bus and row can be hovered and selected. Clicking the stack keeps it open, and Escape or a click elsewhere closes it. A click on a stacked bus while the stack is closed opens the stack rather than guessing which bus was meant. The keyboard cursor spreads the stack it is on and says that its bus is one of several at that point.
 
 The schematic can be walked from the keyboard. Focus it, then use Left to go to the feeding bus, Right to go onward, and Up and Down to move between buses fed from the same place, in drawing order. Home returns to the source, Enter selects the bus, and Escape stops. A ring and the bus name mark the cursor, the view follows it, and a screen reader hears where the bus sits, what feeds it, what is attached, and its worst voltage against the declared band. Shift with the arrow keys pans.
 
@@ -220,7 +220,7 @@ For interactive load changes, `createMcPfSession(input, options)` creates a `Bro
 
 `solveMcStudy`, `replayMcStudy`, and `applyMcStudyGeo` create, reopen, and update saved multiconductor results. Native callers use `McStudySnapshot` for the same operations.
 
-An agent can use `inspect_case`, `solve_multiconductor_pf`, and `query_network`. A solve requires the case ID and displayed revision. Querying `voltage_v` ranks buses by their largest terminal-to-ground voltage; `terminal_values` lists the individual terminals. `price` remains unavailable for AC power flow.
+An agent can use `inspect_case`, `solve_multiconductor_pf`, and `query_network`. Running power flow requires the case ID and displayed revision. Querying `voltage_v` ranks buses by their largest terminal-to-ground voltage; `terminal_values` lists the individual terminals. `price` remains unavailable for AC power flow.
 
 ## Evidence
 
@@ -270,9 +270,9 @@ The corresponding engine APIs are `solveMcStudy` and `replayMcStudy`;
 Rust exposes `solve_mc_study_json` and `replay_mc_study_json`. These simulation
 snapshots are distinct from the balanced-network `StudyDocument`.
 
-After the first solve, selecting a bus exposes its load-branch P and Q values.
-Changing either value automatically warm-solves the same fixed-point
-current-injection problem. Rapid changes are coalesced, and **Reset** removes
+After the first power flow, select a bus to inspect each load branch’s active
+and reactive power. Changing either value reruns the fixed-point current-injection
+calculation from the previous voltages. Rapid changes are coalesced, and **Reset** removes
 that branch's override. The edited powers and matching result are included in
 subsequent saved snapshots. Large portable input/solution modules are
 materialized only when saving, exporting, attaching geography, or explicitly
@@ -281,7 +281,7 @@ and receives a constant-size summary in one round trip; the Saved analyses panel
 fetches the selected bus's terminals and one page of equipment results on
 demand.
 
-The interactive API is a retained `McPfSession` in Rust and
+For repeated load edits, use `McPfSession` in Rust and
 `createMcPfSession(input, options)` in TypeScript, where `input` is PowerIO IR
 text or a `BrowserMcInput` the engine kept at import. A session from a kept
 input shares its network tables, so no IR text crosses the worker boundary in
@@ -294,7 +294,7 @@ leaves the previous solved operating point intact.
 
 Edits are an overlay on the base input. They replace the prepared load laws
 (physical nominal admittance follows the edit; the compensation reference and
-factor stay frozen) and never copy or rebuild the network. Each solve produces
+factor stay frozen) and never copy or rebuild the network. Each successful power flow returns
 an `McPfSummary`, computed from the converged phasors with the same output
 finiteness checks as the complete `McPfResult`, which is built only on request
 (`build_result` in Rust, `result()` in TypeScript), or as columns with each name
@@ -477,11 +477,10 @@ The [user guide](multiconductor-pf.md#solver-settings-and-opendss-comparison) li
 **Power flow settings** in Studies exposes the load-model fallback and its
 `v_low_pu`, `v_min_pu`, and `v_max_pu` thresholds separately from numerical
 settings (maximum iterations, damping, and advanced voltage/KCL tolerances).
-The form shares one set of next-run settings with the context-sensitive solve
-button in both Network and Studies.
+The power-flow buttons in Network and Studies use the settings in this form.
 Edits and **Restore defaults** take effect on the next explicit run; editing
 settings alone does not start a calculation. Invalid settings disable the run
-actions. Each rerun creates a new retained session, preserving current load edits.
+actions. Each rerun starts a new session with the current load edits.
 Reopened snapshots restore their recorded settings. Failed runs preserve the
 previous result, whose assessment records the settings actually used for it.
 

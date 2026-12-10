@@ -281,7 +281,6 @@ version 9 results can rebuild a view after import. Version 2–8 dual reports
 are verified with their original mappings and rank audit (dense for versions
 2–6, largest-residual sparse pivots for 7–8) before upgrading to current mappings
 and sparsity-aware qualification. Versions 1–7 with assigned PF
-controls are rejected because their constraint scaling differs; they require
-a new solve. Factorizations and views are
+controls are rejected because their constraint scaling differs; rerun multiconductor OPF to regenerate them. Factorizations and views are
 native in-memory objects and are not serialized. Neither queries nor failures
 change the session's accepted result, warm start or revision.

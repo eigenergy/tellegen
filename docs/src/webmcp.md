@@ -122,7 +122,7 @@ the last registration error.
 
 ## Compare operating points
 
-Open **Compare scenarios** on a live case. Enter individual scenarios with several edits, or sweep the same MW change over equipment. Each trial starts from the electrical case and settings that were active when the comparison began. A bus edit adds active demand in MW. A branch edit adds to the existing thermal rating in the formulation’s units (MVA for AC OPF). **Apply** publishes all edits from one solved row. **Undo** restores the prior operating point while its revision is current. The browser or agent may separately request permission for a site tool.
+Open **Compare scenarios** on a live case. Enter individual scenarios with several edits, or sweep the same change over equipment. Each trial starts from the electrical case and settings that were active when the comparison began. A bus edit adds active demand in MW. A branch edit adds to the existing thermal rating in MW for DC OPF or MVA for SOCWR and AC OPF. **Apply** updates the live case with the selected scenario’s edits and result. **Undo** restores the prior operating point until the next electrical change. The browser or agent may separately request permission for a site tool.
 
 For CATS, `inspect_case` lists the `bay-area` region. The following input to `compare_scenarios` compares one 100 MW facility per bus across nine counties. Fill in the live revision from `inspect_case`.
 
@@ -144,11 +144,13 @@ For DC and conic OPF, `metrics.solver_termination` records Clarabel’s stopping
 
 A failed trial includes its error code, operation, stage, and the IDs of edited equipment. A worker failure also reports the available browser evidence. A worker failure stops outstanding work and leaves the completed trials available for inspection. The results page abbreviates long IDs and messages. If a row and the run summary exceed the response budget together, the page sets `summary_omitted` and returns the row. Call `scenario_results` with `limit: 0` to read the baseline, units and run failure separately. **Download diagnostics** retains their full text, the affected equipment, and the elapsed time for each failed trial. When an island is de-energized, a load-service diagnosis reports the affected buses and the known unserved MW.
 
-Use `control_comparison` to cancel, apply, or undo. Apply takes the scenario ID, job ID, case ID and current revision. Undo takes the same identifiers except the scenario ID. `diagnose_scenario` calculates how much load the model can serve at a trial, or in the live case when the job and scenario IDs are omitted. The `qualification` field gives the solver's guarantee. Supply a positive `cost_per_mwh` to solve the economic OPF with an explicit price for unserved energy. When a live calculation fails, diagnosis uses the settings of that attempt. The report separates generation cost from shedding cost. A failed diagnosis returns the engine code and the worker operation and stage when available. Use `section: "diagnostics"` for the solver findings. Only `save_analysis` persists selected rows, the source network, edits, settings and results. The tab retains the four most recent comparisons and protects an applicable Undo while that case is current.
+Use `control_comparison` to cancel, apply, or undo. Apply takes the scenario ID, job ID, case ID and current revision. Undo takes the same identifiers except the scenario ID. `diagnose_scenario` calculates how much load the model can serve at a trial, or in the live case when the job and scenario IDs are omitted. The `qualification` field gives the solver's guarantee. Supply a positive `cost_per_mwh` to solve the economic OPF with an explicit price for unserved energy. When a live calculation fails, diagnosis uses the settings of that attempt. The report separates generation cost from shedding cost. A failed diagnosis returns the engine code and the worker operation and stage when available. Use `section: "diagnostics"` for the solver findings. `save_analysis` writes selected rows, the source network, edits, settings and results to browser storage. The tab retains the four most recent comparisons and protects an applicable Undo while that case is current.
 
-Geographic sweeps use source longitude and latitude. Supply a polygon as longitude/latitude pairs, an electrical `area`, equipment `ids`, or a case-provided `region`. A point on a polygon boundary is included. A geographically selected branch has both endpoints inside. The CATS region uses Alameda, Contra Costa, Marin, Napa, San Francisco, San Mateo, Santa Clara, Solano and Sonoma counties from the 2024 US Census 1:500,000 cartographic boundaries. [Census county boundaries](https://catalog.data.gov/dataset/2024-cartographic-boundary-file-kml-county-and-equivalent-for-united-states-1-500000)
+Whole-network and electrical-area sweeps include editable equipment even when it has no map coordinates. Geographic sweeps use source longitude and latitude before colocated markers are separated, and report unplaced sites in `missing_coordinates`. Supply a polygon as longitude/latitude pairs, an electrical `area`, equipment `ids`, or a case-provided `region`. A point on a polygon boundary is included. A geographically selected branch has both endpoints inside. The CATS region uses Alameda, Contra Costa, Marin, Napa, San Francisco, San Mateo, Santa Clara, Solano and Sonoma counties from the 2024 US Census 1:500,000 cartographic boundaries. [Census county boundaries](https://catalog.data.gov/dataset/2024-cartographic-boundary-file-kml-county-and-equivalent-for-united-states-1-500000)
 
 For individual bus prices, call `query_network` with `element_kind: "bus"`, `fields: ["price"]`, and `sort_by: "id"`. For each subsequent page, pass the previous `next_offset` and `revision` as `offset` and `expected_revision`. A null offset marks the last page. A live result query returns `CASE_SOLVING` while its calculation is running. Restart paging if a new solution changes the revision. Fields apply to the requested equipment and network type. Reading a saved state leaves its history untouched. Use `record_study_evidence` to preserve an observation explicitly.
+
+For balanced networks, use the returned `element_id` in queries, edits and sweep selections. A source UID takes precedence over an alias on another row. A bus whose UID is its own number keeps the public ID `bus:<number>` when that ID is available. Long source UIDs receive a short, unique `element_id` that also identifies their sweep result. Request `legacy_id` for the bus number or branch position. The optional `source_uid` column contains the UID returned by the network view. It is null when an older or hosted view omits the UID.
 
 ## Tools
 
@@ -158,18 +160,23 @@ For individual bus prices, call `query_network` with `element_kind: "bus"`, `fie
 | `select_case`                 | Switch the displayed case without deleting saved Studies or applying proposals.                                                      |
 | `import_case`                 | Open case file text as a new case, the way a dropped file opens, and report PowerIO's parse findings.                                |
 | `export_case`                 | Write the displayed case through PowerIO to an exchange format or a `.pio.json` module, download it, and report conversion findings. |
-| `inspect_case`                | Read the displayed case or saved state, formulation, solve summary, IDs, units, and revision.                                        |
+| `inspect_case`                | Read the displayed case or saved state, formulation, result summary, IDs, units, and revision.                                       |
 | `query_network`               | Return a bounded set of buses or branches by stable identity or solved metric.                                                       |
 | `analyze_sensitivity`         | Compute an LMP sensitivity column for the displayed state under its formulation (not AC power flow).                                 |
 | `focus_network`               | Select a bus or branch in the visible interface.                                                                                     |
-| `preview_case_update`         | Predict demand or rating edits from cloned state.                                                                                    |
-| `update_case`                 | Solve and commit a bounded batch of demand or rating edits.                                                                          |
-| `reset_case`                  | Solve and commit the base state with the current formulation.                                                                        |
+| `preview_case_update`         | Estimate the effects of edits for DC OPF or SOCWR. For AC OPF, use `analyze_sensitivity` or `compare_scenarios`.                     |
+| `update_case`                 | Recalculate the live case with the requested demand or rating edits and apply them together on success.                              |
+| `reset_case`                  | Recalculate the original inputs with the current formulation and show that result on success.                                        |
+| `compare_scenarios`           | Run the selected calculation for a list of edits or a sweep. Each trial starts from the same case and settings.                      |
+| `scenario_results`            | Read comparison progress, ranked results, eligibility reasons, or trial diagnostics one page at a time.                              |
+| `control_comparison`          | Cancel pending trials, apply one scenario to the live case, or undo the last application at its current revision.                    |
+| `diagnose_scenario`           | Estimate how much demand a scenario or the current case can serve and report the guarantee for that formulation.                     |
+| `save_analysis`               | Store selected comparison results with their case, settings, and edits so they can be reopened.                                      |
 | `inspect_settings`            | Read the selected and accepted calculation settings, or this browser's display preferences.                                          |
-| `update_settings`             | Validate and apply a settings patch atomically without solving.                                                                      |
-| `reset_settings`              | Return the selected calculation's settings to their defaults without solving.                                                        |
-| `run_calculation`             | Calculate with the selected settings; a failed calculation keeps the preceding result.                                               |
-| `solve_multiconductor_pf`     | Solve the displayed distribution case's multiconductor AC power flow.                                                                |
+| `update_settings`             | Update all requested settings together. An invalid field rejects the whole update. A separate call runs the calculation.             |
+| `reset_settings`              | Restore the selected calculation's default settings for its next run.                                                                |
+| `run_calculation`             | Run the selected calculation. If it fails, the preceding result stays on screen.                                                     |
+| `solve_multiconductor_pf`     | Run multiconductor AC power flow on the displayed distribution case.                                                                 |
 | `simulate_dynamics`           | Run an RMS simulation of the displayed case with its `.dyr` data after events and return the screening verdict and figures.          |
 | `create_study`                | Save the current case and its results as a Study.                                                                                    |
 | `inspect_study`               | Read a page of a Study's goals, states, or evidence, or open a saved Study.                                                          |
@@ -178,10 +185,10 @@ For individual bus prices, call `query_network` with `element_kind: "bus"`, `fie
 | `compare_study_states`        | Compare two saved operating points, optionally under a goal.                                                                         |
 | `propose_study`               | Search for verified capacity or demand improvements and save the best one unapplied.                                                 |
 | `edit_demand`                 | Add bounded demand increments to a saved state.                                                                                      |
-| `restore_base_case`           | Solve the original network data and save it as a reset candidate.                                                                    |
+| `restore_base_case`           | Recalculate the original network and save the result as a reset candidate.                                                           |
 | `record_study_evidence`       | Attach a stated rationale and evidence to a saved state.                                                                             |
-| `propose_capacity_plan`       | Use implicit derivatives to choose bounded capacity increase trials, verify them with exact solves, and stage an unapplied proposal. |
-| `apply_capacity_plan`         | Apply the staged proposal at its electrical revision and return an Undo ID.                                                           |
+| `propose_capacity_plan`       | Use sensitivities to choose trial line-rating increases, run DC OPF for each trial, and return a proposal for approval.              |
+| `apply_capacity_plan`         | Apply the staged proposal at its electrical revision and return an Undo ID.                                                          |
 | `inspect_webmcp_registration` | Developer check: registered tools, the last registration error, exposed origins, and the browser's WebMCP features.                  |
 
 The general tools register for the page lifecycle. `list_cases` and `select_case`
@@ -260,10 +267,10 @@ The message says what to do for that call; the code is stable.
 | `CASE_NOT_FOUND` | The case ID is not one `list_cases` returned. | Call `list_cases` and use one of its IDs. |
 | `CASE_UNAVAILABLE` | The case exists but cannot be opened, for example its data failed to load. | Choose another case from `list_cases`. |
 | `CASE_NOT_READY` | The case is still loading. | Wait a moment, then call `inspect_case` again. |
-| `CASE_SOLVING` | A solve is still running. | Wait for it to finish, then call again. |
+| `CASE_SOLVING` | The current case calculation is still running. | Wait for it to finish, then call again. |
 | `CASE_DATA_UNAVAILABLE` | The page does not hold the case data the tool needs. | Ask the person to reload the page. |
 | `STALE_CASE` | The case shown changed since `case_id` was read. | Call `inspect_case` and use the new `case_id`. |
-| `STALE_REVISION` | The case, its settings or the display changed since the revision was read. | Read the state again with the tool the message names and use the new revision. |
+| `STALE_REVISION` | The electrical case changed, or a settings update used an older settings revision. | Read the state again with the tool the message names and use the new revision. |
 | `SAVED_STATE_READ_ONLY` | A saved Study state is shown, which cannot be edited. | Use the Study tools, or call `select_case` to return to the live case. |
 | `ELEMENT_NOT_FOUND` | The bus or branch ID is not in the case. | Find a valid ID with `query_network`. |
 | `EDIT_NOT_SUPPORTED` | The element cannot be edited, for example a bus that is shown but not modelled. | Choose an element that `query_network` reports as editable. |
@@ -272,7 +279,7 @@ The message says what to do for that call; the code is stable.
 | `METRIC_UNAVAILABLE` | The calculation shown does not produce the requested quantity, such as a price from a power flow. | Ask for a quantity the message lists, or run a calculation that produces it. |
 | `INVALID_SORT` | `sort_by` does not apply to that kind of element. | Choose another `sort_by`. |
 | `SENSITIVITY_UNAVAILABLE` | The calculation shown has no sensitivity for the requested target. | Run a calculation that has one (DC OPF for prices), or change the target. |
-| `PREVIEW_UNAVAILABLE` | The calculation shown cannot predict the effect of an edit. | Apply the edit with `update_case`, which solves it exactly. |
+| `PREVIEW_UNAVAILABLE` | The calculation shown cannot predict the effect of an edit. | Use `update_case` to apply the edit and recalculate the case. |
 | `DYNAMICS_OFF` | Dynamic simulation is turned off in Settings. | Ask the person to turn Dynamics on in Settings. |
 | `DYNAMICS_ATTACHED` | The case already has dynamic data and the import would replace it. | Ask the person, then call `import_case` with `replace_dynamics: true`. |
 | `TRACE_UNAVAILABLE` | The browser cannot compute the checksum that identifies the case data. | Use a browser with Web Crypto, on an https page or localhost. |
@@ -315,9 +322,10 @@ monotonic revision within that session. A committed edit, reset, formulation
 change, or calculation settings change advances the revision. Looking at a bus, selecting a branch, moving the map, and paging through results preserve it.
 
 Preview, standalone sensitivity analysis, and planning operations use cloned
-state. Electrical mutations enter one queue, check their expected revision
-inside the queue, solve a candidate state, and commit once after the solve
-succeeds. A failed solve preserves the previous revision and allows retry.
+state. The controller handles electrical edits in order. When an edit reaches the
+front of the queue, it checks the expected revision and recalculates the
+candidate operating point. It updates the live case and its revision only if
+the calculation succeeds. A failed edit can be retried at the same revision.
 
 Tool callback options are optional because WebMCP clients do not all provide
 an `AbortSignal`. When a caller supplies one, reads and planning stop at safe
@@ -331,18 +339,19 @@ claiming that a missing tool group registered successfully.
 
 `propose_capacity_plan` accepts a weighted LMP objective, stable candidate
 branch identities, a total MW budget, a maximum increase per branch, a fixed
-increment, a global line count, and an exact solve budget. The solve budget
+increment, a maximum number of lines, and a limit on DC OPF runs. The limit
 counts the baseline and every accepted or rejected trial.
 
 The planner computes a vector product through the solved DC OPF KKT system,
-orders capacity increases by that local direction, and checks each trial with an
-exact solve. It recomputes the direction after every accepted trial. Each solved
-trial records its first order prediction and exact result; a failed trial records
-the failure reason without an exact delta.
+orders candidate line increases by their predicted effect on the objective,
+and reruns DC OPF with each trial rating. It recomputes the direction after
+each accepted trial. Each successful trial records the predicted and calculated
+objective changes. A failed trial records the reason.
 
 The live planner works in memory. **Apply** in the Agent panel and
 `apply_capacity_plan` both verify the proposal ID, session, case and
-electrical revision before publishing all changes atomically. Use the card’s
+electrical revision. If all four match, the live case takes all the proposed
+ratings together. A mismatch leaves the live case at its previous ratings. Use the card’s
 **Undo** button or pass the returned `undo_job_id` to `control_comparison`
 with the applied revision. A subsequent electrical edit expires Undo.
 

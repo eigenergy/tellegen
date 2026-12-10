@@ -9,10 +9,10 @@ Select sites on as many result pages as needed. Reopen the analysis from
 selected network. **Export network** creates a case file
 for the chosen operating point.
 
-A **Study** retains electrical states, results, branches, observations, and
+A **Study** saves electrical states, results, branches, observations, and
 planning history. Save the current case in **Saved analyses** to start one.
-A planning goal is optional. With a matching solved case, the save includes
-the existing result. An unsolved case can also be saved.
+A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
+You can also save the inputs before running a calculation.
 
 ## Case, History, and Plan
 
@@ -20,9 +20,8 @@ the existing result. An unsolved case can also be saved.
   demand, and the accumulated change in MW. Edits at different buses remain
   part of one cumulative set of changes.
 - **History** holds saved states and activity. Select a state to inspect it or
-  branch from it to explore another option. Observations, edits, solves,
-  planning trials, and decisions have distinct labels. An observation adds
-  evidence without inventing an electrical state.
+  branch from it to explore another option. History labels each observation, edit, calculation, planning trial, and
+  decision. Recording an observation adds evidence to the selected state.
 - **Plan** is optional. Choose a goal, then explicitly choose the whole network,
   an area, or selected equipment. Searchable tables show bus names and IDs,
   line endpoints, weights, limits, and units. The displayed counts include
@@ -51,13 +50,13 @@ increments apply to the cumulative changes from the goal's starting state.
 Demand placement allocates a stated additional total; redistribution preserves
 the total through paired transfers.
 
-**Find a proposal** uses the objective gradient to choose candidate edits,
-solves each candidate, and retains verified improvements. Every attempted solve
-counts against **Solve budget**, including failed trials and any required
-starting-point solve. The result is the best verified candidate found within
-that budget. It does not establish a global optimum. Expand the evidence for
-prediction error, active-constraint changes, failed trials, and numerical
-settings.
+**Find a proposal** uses the goal’s gradient to choose candidate edits. For
+each trial it reruns the selected power flow or OPF and keeps changes that
+improve the goal. **Maximum solver runs** limits how many calculations the planner
+may attempt. **Solver runs** counts these attempts, including failed trials
+and any calculation needed for the starting state. The proposal is the best
+candidate verified within that budget. Expand its evidence to see prediction
+errors, active-constraint changes, failed trials, and numerical settings.
 
 The derivative uses a combined adjoint calculation, including direct penalties,
 without constructing a dense observable-by-decision matrix. Changing the goal
@@ -95,8 +94,8 @@ rolls back. Once the save commits, WebMCP returns its analysis ID even if
 cancellation arrives while the library list is refreshing. If browser
 storage is full, the error includes the new artifact bytes and the browser quota when
 available. Free space or export a saved Study before retrying.
-Cancellation retains completed trials
-and the best candidate after the running solve finishes.
+Cancelling a planning run lets the current trial finish and keeps the
+completed trials and best candidate.
 
 ## Native and agent access
 

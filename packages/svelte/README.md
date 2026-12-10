@@ -1,6 +1,6 @@
 # @tellegen/svelte
 
-Svelte components for tellegen maps, case panels, local case files, and browser solves.
+Svelte components for maps, case panels, file imports, and power flow and OPF in the browser.
 
 ```sh
 npm install @tellegen/svelte maplibre-gl @deck.gl/core @deck.gl/layers @deck.gl/maplibre
@@ -95,7 +95,7 @@ belongs in a layout that stays mounted.
 A development host can pass `acOpfWasmUrl="/experimental-acopf/tellegen_acopf_wasi.wasm"`
 to `TellegenViewer` or `TellegenProvider`. The asset must be built and served
 separately; the selector enables AC OPF only after a worker probe succeeds.
-See the [local setup and release gates](../../docs/src/formulations.md#acopf-pounce-decision-experimental-browser-abi).
+See the [AC OPF asset and release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download).
 
 Balanced networks support demand and branch-rating edits through the AC OPF
 worker. The selected bus or branch can request local result derivatives when
@@ -103,8 +103,7 @@ the solved system supports them; degenerate systems report that derivatives are
 unavailable. Superseded requests are cancelled. Imported canonical AC OPF
 instances retain their objective and constraints, and refuse unsupported edits.
 Geographic sidecars and layout downloads remain available.
-Without the optional worker, imported AC OPF instances remain viewable but
-cannot be solved. No server solve is substituted for AC OPF.
+Without the optional worker, imported AC OPF instances open for inspection only.
 
 ## Embedded calculation controls
 
@@ -286,7 +285,7 @@ entries: severity (error, warning or note), the step (`Open`, `Coordinates`,
 `Solve`, `Export`), who reported it (`PowerIO` or `tellegen`), the code, the
 message, the file or case it belongs to, the element and buses it names, and
 PowerIO's suggested action and details. The controller records what PowerIO
-reported while reading a case or a geographic layer, what each solve reported
+reported while reading a case or a geographic layer, what the power flow or OPF reported
 (islands, HVDC transfers), what each export's writer reported, and every
 `app.error`. A finding reported again counts up in place.
 
@@ -521,8 +520,7 @@ await ctrl.replaceLocalCase(local, { name, payload });
 Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
-case's formulation, which the first solve then uses instead of building its
-own), `activate` (default `true`; `false` returns the prepared case
+case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
 without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
@@ -539,7 +537,7 @@ byte input: pass `Uint8Array` to `ingestCase`, await
 was removed; stored PowerIO documents report `kind === "module"`.
 `JsonDropKind` also includes `transmission`, `distribution`, `ambiguous`, and
 `unknown`; BMOPF and PMD are distribution `format` values rather than separate
-kinds. Every solvable ingest payload carries the retained module in
+kinds. A balanced case import returns its PowerIO module in
 `module_json`; the viewer uses that PowerIO IR for Study construction and
 geographic edits without keeping a second serialized network.
 
@@ -594,11 +592,11 @@ npm run test:svelte-packed
 `@tellegen/svelte` declares its compatible `@tellegen/engine` version in its
 package dependencies. The package ships only `dist`, the README, the MIT license text, and
 package metadata. The packed smoke test installs the generated tarballs into a
-temporary Svelte consumer and builds it so missing exports, styles, or wasm
-assets fail before publish.
+temporary Svelte app and builds it to catch missing exports, styles, or
+WebAssembly assets before release to npm.
 
 Unmounting `TellegenProvider` (including through `TellegenViewer`) disposes its
-controller and terminates pending AC OPF probes and solves, including background
+controller and terminates pending AC OPF worker checks and calculations, including background
 cases. Custom hosts that construct a `Controller` directly must call
 `controller.dispose()` when their owning view is destroyed.
 

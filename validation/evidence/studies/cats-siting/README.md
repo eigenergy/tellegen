@@ -14,9 +14,9 @@ The CATS baseline costs $752,160.51396/h. Across all 8,870 buses, the baseline p
 
 Buses 1904 and 3805 have identical optimal costs in this DC model. Bus 1904 has no existing load and one generator operating between 0 and 1.6 MW. Its only connection is a 118 MW line to 3805. Moving the added load between these buses changes only this line's flow and the leaf bus angle for any fixed dispatch. Both placements keep the flow magnitude at or below 100 MW and the angle difference below 0.66°, within the 60° angle limit. The browser's two computed costs differ by $0.000097/h.
 
-Chromium ran the branch's production build with the published CATS inputs. It called `compare_scenarios` through native WebMCP, paged the ranking, and confirmed the live case revision stayed unchanged. All 1,166 geographic candidates had coordinates. A separate Rust program solved the same scenarios. For the five lowest-cost sites, both calculations returned identical generation costs, and the LMP standard deviations agreed within $0.000000000000015/MWh. See the [browser results and coverage](browser.json).
+Chromium ran the branch's production build with the CATS inputs served by tellegen.dev. It called `compare_scenarios` through native WebMCP and read all 1,166 rows. The sorted bus IDs matched an independent selection from the source coordinates and county polygons. All candidates had coordinates. The browser also checked that the live revision, edits and solution stayed unchanged, saved the five qualifying sites shown above, and reopened them in rank order after a page reload. A separate Rust program solved the same scenarios. For the five lowest-cost sites, both calculations returned identical generation costs, and the LMP standard deviations agreed within $0.000000000000015/MWh. [Browser results and coverage](browser.json).
 
-To repeat the browser run, build the web app and save copies of the published `/api/cases` catalog and `/api/cases/cats/{case,network,solution,snapshot}` responses. For example, the prefix `/tmp/cats` expects `/tmp/cats-catalog.json`, `/tmp/cats-case.json`, `/tmp/cats-network.json`, `/tmp/cats-solution.json`, and `/tmp/cats-snapshot.json`.
+To repeat the browser run, build the web app and save the `/api/cases` catalog and `/api/cases/cats/{case,network,solution,snapshot}` responses from tellegen.dev. For example, the prefix `/tmp/cats` expects `/tmp/cats-catalog.json`, `/tmp/cats-case.json`, `/tmp/cats-network.json`, `/tmp/cats-solution.json`, and `/tmp/cats-snapshot.json`.
 
 ```sh
 node apps/web/scripts/verify-cats-comparison.mjs /tmp/cats /tmp/browser.json
@@ -24,7 +24,7 @@ node apps/web/scripts/verify-cats-comparison.mjs /tmp/cats /tmp/browser.json
 
 ## Independent full-network price calculation
 
-The native program added 100 MW at each of the 1,166 candidate buses. It checked full service and independently calculated the population standard deviation in two passes over all 8,870 distinct bus LMPs. Clarabel returned 468 full-accuracy (`Solved`) and 115 reduced-accuracy (`AlmostSolved`) results in the ordinary solve. Of those, 440 and 114 respectively passed the price-dispersion limit. The other 583 runs yielded 574 primal-infeasibility reports and nine convergence failures. Bus 2117 reached reduced accuracy in the browser-compatible run. Its full-accuracy retry gave $753,868.92099/h with a $0.00000363/h absolute primal–dual gap. The table retains the original browser values. [Native results and input digests](native.json).
+The native program added 100 MW at each of the 1,166 candidate buses. It checked full service and independently calculated the population standard deviation in two passes over all 8,870 distinct bus LMPs. Clarabel returned 468 full-accuracy (`Solved`) and 115 reduced-accuracy (`AlmostSolved`) results under the browser’s default solver settings. Of those, 440 and 114 respectively passed the price-dispersion limit. The other 583 runs yielded 574 primal-infeasibility reports and nine convergence failures. Bus 2117 reached reduced accuracy in the browser-compatible run. Its full-accuracy retry gave $753,868.92099/h with a $0.00000363/h absolute primal–dual gap. The table retains the original browser values. [Native results and input digests](native.json).
 
 From the repository root, supply the CATS source bus CSV and a PowerIO JSON case. The measured input was the original `base_input` artifact from the saved CATS Study. For a fresh source conversion, use `powerio serialize data/CATS/CaliforniaTestSystem.m -o /tmp/cats.pio.json`. The geographic check supports disconnected county polygons, holes, and points on the boundary.
 
@@ -58,28 +58,28 @@ python3 validation/evidence/studies/cats-siting/verify-precision.py /tmp/cats.pi
 
 ## Saving the captured starting case
 
-These cold Chromium runs used the same case input, starting operating point, canonical solution, display results and geographic paths. The clock starts after the browser loads these inputs and ends at the IndexedDB transaction. It excludes the earlier network solve, map capture, and downloading the modules used to start the application. Each run used a fresh browser and origin. The worker time includes parsing and engine validation. The browser peak samples the sum of Chromium process RSS approximately every 100 ms. Timings and resident memory depend on the host.
+These cold Chromium runs used the same case input, starting operating point, canonical solution, display results and geographic paths. The clock starts after the browser loads these inputs and ends at the IndexedDB transaction. The benchmark starts after the application has calculated the operating point, captured the map, and loaded its modules. Each run used a fresh browser and origin. The worker time includes parsing and engine validation. The browser peak samples the sum of Chromium process RSS approximately every 100 ms. Timings and resident memory depend on the host.
 
 | Measurement | Original (83718c4e) | Changed |
 | --- | ---: | ---: |
-| Worker time | 5,096.6 ms | 2,388.8 ms |
-| Worker, transfer and JS validation | 5,475.2 ms | 2,618.2 ms |
-| IndexedDB transaction | 36.7 ms (failed) | 138.3 ms |
-| Save attempt | 5,511.9 ms | 2,756.5 ms |
-| Sampled peak Chromium RSS | 2,009,694,208 bytes | 1,797,570,560 bytes |
-| JS window heap at endpoint | 852,548,336 bytes | 490,102,013 bytes |
+| Worker time | 4,966.3 ms | 2,256.0 ms |
+| Worker, transfer and JS validation | 5,324.6 ms | 2,464.1 ms |
+| IndexedDB transaction | 31.5 ms (failed) | 122.1 ms |
+| Save attempt | 5,356.1 ms | 2,586.2 ms |
+| Sampled peak Chromium RSS | 2,462,105,600 bytes | 1,807,613,952 bytes |
+| JS window heap at endpoint | 1,032,980,019 bytes | 490,217,322 bytes |
 | Logical artifact bytes persisted | 0 | 167,547,241 |
 | JSON input schema size for `create_study` | 34,640 bytes | 7,547 bytes |
 | JSON input schemas for all nine Study tools | 45,725 bytes | 18,632 bytes |
 | Registered tool definitions for a live DC case, with planning available | 26 | 31 |
-| All input and output schemas in those definitions (uncompressed JSON) | 95,006 bytes | 62,049 bytes |
-| All serialized definitions, including descriptions and annotations | 104,769 bytes | 73,412 bytes |
+| All input and output schemas in those definitions (uncompressed JSON) | 95,006 bytes | 62,202 bytes |
+| All serialized definitions, including descriptions and annotations | 104,769 bytes | 73,690 bytes |
 
 The last three rows use the same host capabilities and compare the descriptors passed to browser registration. Their totals include the file, Study and planning tools. The browser evidence records which schema members Chromium itself exposes through `getTools()`.
 
 Chromium rejected the original IndexedDB value at 167,548,917 bytes against a per-record limit of 133,169,152 bytes. The request exposed this error while the transaction's error was still null. The separate 512 MiB Study artifact limit applies to the combined portable Study payload. The trace establishes the Chromium write failure. The earlier truncated JSON response has no captured request trace.
 
-A second pair of cold runs reproduced the same oversized record with the original build and saved the case in 2.768 seconds with the final build. After the successful transaction, Chromium estimated 24,854,528 bytes in use on the origin for 167,547,241 logical artifact bytes. The captured request error, timings, entry counts, heap and sampled peak RSS are in [save-measurements.json](save-measurements.json).
+An earlier cold run also hit the original record limit and completed the revised save in 2.768 seconds. After the successful transaction, Chromium estimated 24,854,528 bytes in use on the origin for 167,547,241 logical artifact bytes. The captured request error, timings, entry counts, heap and sampled peak RSS are in [save-measurements.json](save-measurements.json).
 
 Run the harness against each compiled engine distribution to measure the same capture. The input may be a portable CATS Study bundle or a captured `CreateStudy` request. The script serves the inputs on loopback and opens a temporary Playwright Chromium profile. Memory sampling uses the Unix `ps` command.
 

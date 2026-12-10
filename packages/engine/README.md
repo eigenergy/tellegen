@@ -1,7 +1,8 @@
 # @tellegen/engine
 
-Parses cases, runs WebAssembly solves, and exposes `Study` preview, commit, and
-sensitivity calls in browsers.
+Read power-system cases, calculate power flow and optimal power flow in
+WebAssembly, and use `Study` to preview edits, apply them, and calculate
+sensitivities in the browser.
 
 The package has no SvelteKit dependency. Host apps import the top level package and use either the direct functions or the `browserWasmTransport` facade:
 
@@ -82,7 +83,7 @@ results means unknown; it does not establish zero utilization or normal operatio
 Utilization alone does not establish enforcement or economic binding.
 
 Compact solutions also retain optional `formulation` and `status` from the solver.
-Legacy display payloads can omit them; absence does not establish solve success.
+If an older display payload omits the status, the outcome is unknown.
 
 The normal browser build includes ZIP and folder imports through
 `BrowserCaseCollection`, including nested archives. Call
@@ -95,9 +96,8 @@ in the `pio-ir` header. PowerIO 0.11 readers reject the 0.12 format;
 modules saved by earlier releases still load. A branch rating of
 positive infinity means no thermal bound and a zero rating a zero bound; display
 payloads still state an unrated branch as `0`. To test a PowerIO candidate,
-use the repository's dependency update script before building. The released
-manifest and lockfile must reference published dependencies; a local candidate
-patch must never be published.
+use the repository's dependency update script before building. Before releasing to npm, remove local candidate patches and point the
+manifest and lockfile at dependency versions available from the registry.
 
 ## Experimental AC OPF
 
@@ -114,12 +114,12 @@ if (!(await probeAcOpfWorker(wasmUrl, undefined, lifetime.signal)))
   throw new Error("AC OPF unavailable");
 const cancel = new AbortController();
 const result = await solveAcOpfModule(wasmUrl, moduleJson, cancel.signal);
-// Calling cancel.abort() during a solve terminates its dedicated worker.
+// Calling cancel.abort() during AC OPF terminates its dedicated worker.
 ```
 
 `moduleJson` must hold a balanced network or canonical `AcOpfInstance`. Each
-call solves the supplied operating point. Repeated calls reuse the worker
-and compiled module with a fresh WASI instance for each solve. Results include
+call calculates AC OPF for the supplied input. Repeated calls reuse the
+worker and compiled module with a fresh WASI instance for each request. Results include
 LMPs and requested sensitivities. The optional fifth argument to
 `solveAcOpfModule` accepts sensitivity specifications, and the sixth accepts
 demand and branch-rating edits. Degenerate active sets can make derivatives
@@ -131,12 +131,12 @@ materialized input. `exportNetworkCase` writes a balanced network or AC OPF
 instance with selected edits through PowerIO. An accepted AC solution passed
 the nonlinear solver’s physical checks and establishes local feasibility.
 
-See the [development setup and release gates](../../docs/src/formulations.md#acopf-pounce-decision-experimental-browser-abi)
-before building or distributing the separate asset.
+See the [AC OPF asset and release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download)
+for the required license, source information, and checksum.
 
 Probe calls accept an optional third `AbortSignal` argument. Abort it when the
 owning view is disposed; a cancelled probe returns `false` and terminates its
-worker. Solve calls accept their cancellation signal as the third argument.
+worker. Pass the cancellation signal as the third argument to `solveAcOpfModule`.
 
 ## Synthetic Grid Generation
 
@@ -205,8 +205,8 @@ CI runs `scripts/schemas.sh --check`, which regenerates each schema and fails
 only when the output differs from the committed file.
 
 Rust records also generate browser result validators and Python MCP argument
-models. Imports, solves, studies, settings, layouts, generation and RMS responses
-are checked before reaching callers, including results from the separate AC OPF
+models. The engine validates results from imports, power flow, OPF, studies,
+settings, layouts, grid generation and RMS simulation before returning them, including results from the separate AC OPF
 worker. Packed results check their array lengths and indices. Malformed results
 identify the affected field; a rejected response releases any newly retained
 input. The browser does not load a schema compiler at runtime. The validators
