@@ -489,11 +489,12 @@ allocator reports heap bytes.
 The retained heap fell because the session no longer keeps a second copy of
 the stored module text and freezes the stamped admittances into compressed
 rows. A feeder-wide 1.05× edit takes 9.5 ms, 31 ms, 97 ms, and 216 ms (before:
-47, 129, 392, and 890 ms) and agrees with a freshly prepared solve to
+47, 129, 392, and 890 ms) and agrees with a calculation that rebuilds the model to
 8.7×10⁻¹⁰ V / 3.5×10⁻⁹ A, 6.8×10⁻⁹ V / 2.0×10⁻⁸ A, 5.1×10⁻⁹ V / 2.9×10⁻⁸ A,
 and 5.1×10⁻⁹ V / 4.2×10⁻⁸ A, unchanged from before, with one factorization
-throughout. Results are bit-identical to the previous solver on every oracle
-and load-model fixture, for one-shot solves and for warm session edits.
+throughout. Every reference case and load-model test produced results identical, bit for
+bit, to the previous solver. This held both for the initial power flow and
+after load changes that reused the previous voltages and matrix factorization.
 
 <a id="mc-pf-performance-memory-in-the-browser-engine"></a>
 

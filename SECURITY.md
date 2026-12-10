@@ -12,9 +12,9 @@ GitHub security advisory once it is available.
 
 ## Supported versions
 
-Only the latest published release of each surface receives fixes:
+Security fixes apply to the latest version of each crate, package, and hosted app listed below.
 
-| Surface | Where |
+| Component | Distribution |
 | --- | --- |
 | `tellegen` crate | crates.io |
 | `@tellegen/engine`, `@tellegen/svelte`, `@tellegen/webmcp`, `@tellegen/analytics` | npm |
@@ -24,7 +24,6 @@ Only the latest published release of each surface receives fixes:
 
 The browser packages parse untrusted case files on the user's device and never
 upload them; a parser or solver crash from a malicious case file is in scope.
-The HTTP server is a static file host with a solve API and is documented in
-[docs/src/http-api.md](docs/src/http-api.md); its deployment and privacy
-posture are in [docs/src/deployment.md](docs/src/deployment.md) and
-[docs/src/privacy.md](docs/src/privacy.md).
+The HTTP server serves static files and runs calculations through its
+[HTTP API](docs/src/http-api.md). See the [deployment](docs/src/deployment.md)
+and [privacy](docs/src/privacy.md) guides for how it handles requests.

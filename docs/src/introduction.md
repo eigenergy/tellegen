@@ -77,7 +77,7 @@ The source distributions are not included in this repository. See
 | Folder | Purpose |
 | --- | --- |
 | `crates/` | Rust engine, adapters and numerical benchmarks |
-| `packages/` | Published browser engine, Svelte components, agent tools and analytics |
+| `packages/` | Browser engine, Svelte components, agent tools and analytics distributed through npm |
 | `apps/web/` | Hosted demo using those packages |
 | `examples/` | Small applications showing how to use the packages |
 | `scripts/` | Build, release and data preparation commands |

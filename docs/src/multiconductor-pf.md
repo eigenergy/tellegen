@@ -2,7 +2,7 @@
 
 Tellegen solves prescribed-load AC power flow on PowerIO's `MulticonductorNetwork`. Frederik Geth contributed the fixed-point solver, winding models, and independent comparison fixtures in [PR 109](https://github.com/eigenergy/tellegen/pull/109).
 
-Import a BMOPF JSON case or load the 4-conductor example from Studies. Run AC power flow, then inspect terminal voltages, conductor currents, and source powers. Results use volts, degrees, amperes, watts, and var. A declared neutral also allows phase-to-neutral voltage comparisons. This calculation does not optimize generation or calculate LMPs.
+Import a BMOPF JSON case or choose **Example: four-wire feeder** in **Saved analyses**. Run AC power flow, then inspect terminal voltages, conductor currents, and source powers. Results use volts, degrees, amperes, watts, and var. A declared neutral also allows phase-to-neutral voltage comparisons. This calculation does not optimize generation or calculate LMPs.
 
 Geographic GeoJSON can accompany the case or be attached to the selected case later. Bus points use equipment identities; line routes can use `bus_from` and `bus_to`. Geographic positions appear on the map. Drawing positions appear on a plain canvas. Attaching geometry retains the electrical input and any current result.
 
@@ -18,10 +18,11 @@ After running power flow, select a bus to edit active or reactive power on any a
 
 ## Solver settings and OpenDSS comparison
 
-Open **Settings** from the header, Network or Studies to edit the next explicit run.
-Choose **Apply settings**, then **Run power flow** or **Solve energized network**
-for a case with unsupplied islands. Network and Studies share the [same settings](settings.md).
-After power flow converges, Studies scrolls to the overview of violations,
+Open **Power flow settings** from **Network** or **Saved analyses**. Changing a
+valid setting reruns power flow for the case. When islands lack a source, the
+calculation uses the energized portion. Both panels list the exclusions and
+offer **Solve energized network**. See [Settings](settings.md).
+After power flow converges, **Saved analyses** scrolls to the overview of violations,
 losses, and voltage ranges. Failed runs retain the preceding result
 and its recorded settings. Reopening a saved study restores the settings that
 produced that result.
@@ -99,7 +100,7 @@ load as modified.
 
 ## Energized-network scope and saved results
 
-Loading a case detects bus islands without a voltage source. Network and Studies
+Loading a case detects bus islands without a voltage source. **Network** and **Saved analyses**
 show **Run power flow** when all islands have source coverage, or **Solve energized
 network** with counts and an expandable exclusion list before the first run.
 With no source-covered island, solving is disabled and the full case remains
@@ -159,9 +160,9 @@ Once a study is saved, the address bar records it with the selection and view (`
 
 Search finds buses and branches by ID. The bus and branch tables sort, filter to issues, and follow the selection; arrow keys move it. CSV exports keep full precision and begin with the case and solve that produced them. Cases with more than 25,000 buses compute the overview when asked rather than after every load edit, because reading a full result of that size takes a noticeable fraction of a second ([evidence](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/diagram)).
 
-Save a result in Studies to retain its input, solver options, terminal values, and, when the original load model is verified, its canonical PowerIO solution. Import/export moves the saved result between browsers. Reopening checks that its input and results agree without solving again. A geographic attachment updates both saved modules and retains all electrical values. These versioned multiconductor snapshots do not offer the balanced-network planning objectives or sensitivities.
+Choose **Save result** in **Saved analyses** to retain the input, solver options, terminal values, and, when the original load model is verified, its canonical PowerIO solution. Import/export moves the saved result between browsers. Reopening checks that its input and results agree without solving again. A geographic attachment updates both saved modules and retains all electrical values. These versioned multiconductor snapshots do not offer the balanced-network planning objectives or sensitivities.
 
-Raw OpenDSS files remain available for inspection. The multiconductor calculation requires supported BMOPF data or a typed PowerIO AC power flow input with explicit source and device settings.
+OpenDSS inputs can run power flow when PowerIO retains the source, loads and supported device settings. After import the case shows whether power flow is available. See [OpenDSS snapshot power flow](local-case-files.md#opendss-snapshot-power-flow).
 
 ## Native and browser APIs
 
@@ -216,7 +217,39 @@ The browser's distribution graph carries the case's declared limits when present
 
 The browser package provides `solveMcModule(moduleJson, options, signal)` and `solveMcBmopf(text, options)`. The module operation runs in a separate worker so cancelling it leaves other calculations intact. Environments without workers check cancellation after synchronous execution and discard a cancelled result.
 
-For interactive load changes, `createMcPfSession(input, options)` creates a `BrowserMcPfSession` in the shared engine worker. `input` is PowerIO IR text, or a `BrowserMcInput`: the module the engine kept when the case was ingested with `{ retain: true }`. A kept module never crosses the worker boundary as text, which matters for a whole-city model whose pretty-printed IR exceeds the 128 MiB input limit. `BrowserMcInput.moduleJson()` writes the text on request and `free()` releases the module. `initialSummary` describes its first solve. Its `replaceLoadPowers(edits)` method takes the complete absolute override set, warm-starts from the previous solution, reuses the prepared LU, and returns an `McPfSummary`: convergence, residuals, load voltage range and violation count, source power, passive loss, and counts. `lastTiming` records the edit's engine, transfer, and parse time, and `profile()` the engine's own phases. Detail is fetched on demand: `detail({ bus, element, port_offset, port_limit })` returns one bus's terminals and a page of equipment ports, `terminalIds()` with `terminalVoltages()` and `terminalCurrents()` return interleaved `Float64Array`s, and `result()` builds the complete `McPfResult`; `resultTables()` returns the same rows as columns (`McPfResultTables`: names interned once, values in transferable typed arrays), which whole-network views read, and `mcPfResultTables(result)` gives a stored result the same form. `loadBranches()`, `inputModule()`, `input()`, and `snapshot()` expose the editable identities and materialize the current solved state (`input()` keeps it in the engine as a `BrowserMcInput`); `materializationCount()` confirms that ordinary edits build no edited network. `summarizeMcPfResult` and `mcPfResultDetail` give a stored result the same shapes. Native callers use `McPfSession` (`from_module`, `summary`, `detail`, `terminal_voltages`, `build_result`, `edited_instance`, `input_module`) and `McLoadPowerEdit`. A session must be rebuilt after structural changes such as topology, taps, source voltages, load connection maps, voltage-model parameters, or solver options.
+For interactive load changes, call `createMcPfSession(input, options)`. This
+opens a `BrowserMcPfSession` in the shared engine worker. Pass PowerIO IR
+text, or keep the imported module in the worker by ingesting it with
+`{ retain: true }` and passing the resulting `BrowserMcInput`. Keeping the
+module in the worker avoids transferring its JSON text, which can exceed the
+128 MiB input limit on whole-city models. Use `BrowserMcInput.moduleJson()` to
+request the text and `free()` to release the module.
+
+`initialSummary` describes the initial power flow. Call `replaceLoadPowers(edits)`
+with the complete set of absolute load overrides. The worker starts from the
+previous voltages and reuses the LU factorization. The returned
+`McPfSummary` reports convergence, residuals, the load voltage range and
+violation count, source power, passive loss, and equipment counts.
+`lastTiming` records the time spent calculating, transferring, and parsing the
+edit result. `profile()` gives timings within the engine.
+
+Choose the result format for the data you need.
+
+- For one bus, `detail({ bus, element, port_offset, port_limit })` returns its terminals and a page of equipment ports.
+- For terminal arrays, use `terminalIds()` with `terminalVoltages()` and `terminalCurrents()`. The latter two return interleaved `Float64Array` values.
+- For the full network, `result()` builds an `McPfResult`. Whole-network views use `resultTables()`, which stores the same rows in columns, stores each distinct name once, and transfers the numeric arrays. For a stored result, `mcPfResultTables`, `summarizeMcPfResult`, and `mcPfResultDetail` provide the same tables, summary, and equipment detail.
+
+`loadBranches()` lists the loads you can edit. Request `inputModule()`,
+`input()`, or `snapshot()` to capture the current case. `input()` keeps the
+result in the worker as a `BrowserMcInput`. Use `materializationCount()` to
+check whether the session has built an edited network. Ordinary load edits
+reuse the existing model.
+
+Native callers use `McLoadPowerEdit` with `McPfSession`. The session methods include
+`from_module`, `summary`, `detail`, `terminal_voltages`, `build_result`,
+`edited_instance`, and `input_module`. Create a new session after changing
+topology, taps, source voltages, load connections, voltage-model parameters,
+or solver options.
 
 `solveMcStudy`, `replayMcStudy`, and `applyMcStudyGeo` create, reopen, and update saved multiconductor results. Native callers use `McStudySnapshot` for the same operations.
 
@@ -224,7 +257,7 @@ An agent can use `inspect_case`, `solve_multiconductor_pf`, and `query_network`.
 
 ## Evidence
 
-The test suite includes analytic resistive feeders and comparisons against OpenDSS reference results for grounded, floating, and impedance-grounded neutrals, three-phase lines, delta loads, multiple winding connections, and a loaded split-phase centre-tap transformer. The centre-tap oracle checks voltage plus aggregated physical-terminal current orientation and complex power. The published tolerances distinguish voltage, current, and complex-power comparisons. These fixtures establish the supported calculations; they do not establish universal convergence or multiconductor AC OPF support.
+The test suite includes analytic resistive feeders and comparisons against OpenDSS reference results for grounded, floating, and impedance-grounded neutrals, three-phase lines, delta loads, multiple winding connections, and a loaded split-phase centre-tap transformer. The centre-tap test compares voltages, net current directions at the physical terminals, and complex power. Each quantity has its own tolerance. These tests cover the listed power-flow cases.
 
 Further tests exercise the real WASM worker, unsupported-data rejection through IR reload, geographic points and multi-point routes after attachment, and unchanged electrical results after geographic edits. Session tests check that edits reuse the factorization and build no edited network, that the summary equals the complete result it summarizes, and that portable output is byte-identical to the previous implementation. A generated ~10,000-bus regression runs in CI ([performance](benchmark-results.md#mc-pf-performance)).
 
@@ -235,10 +268,9 @@ Further tests exercise the real WASM worker, unsupported-data rejection through 
 
 ## Multiconductor fixed-point power flow
 
-In the web app, open **Saved analyses** and choose **Load 4-conductor example**, or
-upload a supported BMOPF JSON distribution case. The Saved analyses panel changes to
-**Distribution power flow** for multiconductor inputs. Choose **Run power
-flow**, then select a bus or branch on the map to inspect its results.
+In the web app, open **Saved analyses** and choose **Example: four-wire feeder**
+from the saved-analysis list, or import a supported BMOPF JSON distribution case.
+Choose **Run power flow**, then select a bus or branch on the map to inspect its results.
 
 Bus tables report each terminal's voltage magnitude to earth in volts and
 angle in degrees, including an explicit neutral. When a bus has a neutral,
@@ -253,9 +285,8 @@ goals or sensitivities.
 Solver availability follows the parsed input type and supported electrical
 semantics. Balanced transmission cases retain their existing Study workflow.
 Unsupported distribution cases can still be inspected on the map, with a
-reason explaining why the power-flow action is unavailable. Raw OpenDSS
-imports remain view-only until their source and load semantics can be retained
-without approximation; use a supported normalized BMOPF input for this solver.
+reason explaining why the power-flow action is unavailable. For the supported
+OpenDSS devices and settings, see [OpenDSS snapshot power flow](local-case-files.md#opendss-snapshot-power-flow).
 
 Saved distribution results use a separate, versioned simulation snapshot in
 the browser's IndexedDB. A snapshot contains the typed input, solver options,
@@ -474,13 +505,13 @@ OpenDSS model-number input or its time-series/load-status semantics.
 The [user guide](multiconductor-pf.md#solver-settings-and-opendss-comparison) lists every exposed default, explains the new tolerance values, and compares their units and acceptance criteria with OpenDSS.
 
 
-**Power flow settings** in Studies exposes the load-model fallback and its
+**Power flow settings** in **Saved analyses** opens the settings for the load-model fallback and its
 `v_low_pu`, `v_min_pu`, and `v_max_pu` thresholds separately from numerical
 settings (maximum iterations, damping, and advanced voltage/KCL tolerances).
-The power-flow buttons in Network and Studies use the settings in this form.
-Edits and **Restore defaults** take effect on the next explicit run; editing
-settings alone does not start a calculation. Invalid settings disable the run
-actions. Each rerun starts a new session with the current load edits.
+Changing a valid setting or choosing **Restore defaults** starts a new
+power-flow session with the current load edits. If a value is invalid, the
+panel reports the error and keeps the previous settings. **Network** and
+**Saved analyses** use the same settings when you rerun power flow.
 Reopened snapshots restore their recorded settings. Failed runs preserve the
 previous result, whose assessment records the settings actually used for it.
 
@@ -499,7 +530,7 @@ Every new `McPfResult` and `McPfSummary` carries `load_model`:
 The full result also includes `load_model_changes`: load/bus/branch identities,
 branch voltage in pu, actual absorbed power, and original-law power at the same
 voltage (W + j var, or null if undefined). A modified result remains inspectable
-and saveable. Its warning persists in Studies, the network inspector, diagram
+and saveable. Its warning persists in **Saved analyses**, the network inspector, diagram
 source information and CSV exports. Numerical convergence alone never establishes an
 original-model solution. Legacy results without an assessment are unverified.
 
@@ -528,9 +559,9 @@ Unconverged iterates are still not returned as solutions.
 #### Explicit energized-network selection
 
 Import detects bus islands without a voltage source using lines, closed switches
-and all transformer windings to establish connectivity. Network and Studies each
-show one solve button: **Run power flow** when every island has source coverage,
-or **Solve energized network** when unpowered islands are present. Counts and an
+and all transformer windings to establish connectivity. **Network** and **Saved analyses**
+offer **Run power flow** when every island has source coverage, or **Solve energized network**
+when unpowered islands are present. Counts and an
 expandable list of affected buses and equipment are visible before solving. A
 network with no source remains inspectable, with solving disabled and an explanation.
 

@@ -120,8 +120,8 @@ PowerIO to read. Applying a proposal is left to an explicit user action:
 `study_run` refuses `apply`. PowerMCP's Tellegen server
 (`powermcp run tellegen`) offers the same tool names over the native CLI.
 
-WebMCP `list_cases` and `select_case` change the visible case without proposal
-approval. Network queries identify the displayed case and saved state, so an
+WebMCP `list_cases` lists the available cases. Use `select_case` to switch the
+visible case. Network queries identify the displayed case and saved state, so an
 LMP question refers to the same result shown on screen. Creating a Study is
 optional for live comparisons and needed to retain a Study history.
 

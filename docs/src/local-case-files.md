@@ -140,8 +140,8 @@ sidecar. Arbitrary drawing positions are never treated as latitude/longitude.
 
 ## ZIP and folder case collections
 
-The published browser package includes ZIP and folder imports. Custom builds can
-omit the `powerio-collections` feature; hosts can query `collectionSupported()`
+The browser package on npm supports ZIP and folder imports. Custom builds can
+omit the `powerio-collections` feature. Hosts can check `collectionSupported()`
 before offering these controls.
 
 Drop a ZIP onto Tellegen, choose it with **Open a case file**, or use **Open
@@ -206,7 +206,7 @@ and restoring a module does not restore an original-ZIP download.
 
 ### OpenDSS snapshot power flow
 
-Qualified OpenDSS imports can run **Studies → Run power flow** after import.
+For a supported OpenDSS import, choose **Run power flow** in **Saved analyses**. If the case has unsupplied islands, review the exclusions and choose **Solve energized network**.
 Existing typed module and BMOPF solving remain available under the same
 validation rules.
 The initial profile covers normalized ideal sources with grounded references,

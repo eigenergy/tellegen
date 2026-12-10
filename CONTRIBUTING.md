@@ -25,9 +25,11 @@ these artifacts for seven days.
 On pull requests and pushes to `main`, `.github/scripts/ci-scope.py` selects
 checks from the changed paths. Python tests run for changes to the engine,
 binding, workspace manifests, Python files, or test configuration. CI builds
-the macOS wheels when a change affects the wheel. Documentation-only changes
-skip the Rust and JavaScript checks and the image build. Changes confined to
-the web app skip the Rust checks. Release workflows run their full checks.
+the macOS wheels when a change affects the wheel. Most edits under `docs/src/`
+skip the Rust checks, JavaScript checks and image build. Editing `docs/src/webmcp.md`
+runs the JavaScript checks, which verify its tool tables. Crate READMEs trigger the Rust
+checks, and npm package READMEs trigger the JavaScript checks and image build.
+Changes confined to the web app skip the Rust checks.
 
 ## Rules CI checks on every pull request
 

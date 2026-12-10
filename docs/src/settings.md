@@ -1,10 +1,10 @@
 # Settings
 
-Open **Settings** in the header or panel toolbar. The Network and Studies power-flow settings buttons open this same panel.
+Open **Settings** in the header or panel toolbar. For a distribution case, **Power flow settings** in **Network** or **Saved analyses** opens the same panel.
 
-Calculation settings belong to the selected case. Edit the draft and choose **Apply settings** to configure the next run. Start the calculation to update the displayed result. If it fails or you cancel, the previous result and the settings that produced it stay on screen. Load edits and sensitivities use those settings until a new run succeeds.
+Calculation settings belong to the selected case. Changing a valid setting in the panel starts the calculation. For a numeric field, enter the value and leave the field to apply it. If the calculation fails or you cancel, the previous result and the settings that produced it stay on screen. Load edits and sensitivities use those settings until a new run succeeds.
 
-The panel groups load-model and constraint behavior separately from numerical controls. Advanced multiconductor tolerances are collapsed. The load envelope changes equations, and angle/thermal selections change the DC OPF optimization model. These are distinct from engineering limit assessments. Source-less-island exclusion remains an explicit **Solve energized network** action, with exclusions visible before execution. After a successful power flow on energized islands, the case uses those islands for subsequent runs. Opening an input with this selection restores it. Re-import the original file to run the full network. Clearing a numeric field restores its case default.
+The panel groups load-model and constraint behavior separately from numerical controls. Advanced multiconductor tolerances are collapsed. The load envelope changes equations, and angle/thermal selections change the DC OPF optimization model. For distribution cases with unsupplied islands, **Network** and **Saved analyses** list the exclusions and offer **Solve energized network**. Changing a power-flow setting also runs on the energized islands. After a successful run the case keeps that selection, including when reopened. Clearing a numeric field restores its case default.
 
 ## Scope and defaults
 
@@ -16,7 +16,7 @@ The panel groups load-model and constraint behavior separately from numerical co
 
 Hosted-case manifests (`pf_options` in `distribution-cases.json`, see [Deployment](deployment.md)) accept any of the ten multiconductor options and validate them through the common Rust resolver; an unknown or invalid option makes that case unavailable.
 
-Calculation settings resolve in this order: engine defaults, hosted-case or restored-study baseline, explicit overrides. **Restore case defaults** removes the overrides and restores that baseline, including hosted-case overrides. It does not reset every case. Display defaults are restored separately. If browser preference storage is unavailable, changes remain usable for the current visit and a message identifies the persistence failure.
+Calculation settings start with engine defaults. A hosted case or reopened study can supply its own baseline, and explicit overrides take precedence. **Restore defaults** clears the overrides for the selected calculation on this case, reruns it with the case baseline, and resets this browser’s display preferences. If browser preference storage is unavailable, changes remain usable for the current visit and a message identifies the persistence failure.
 
 All ten multiconductor PF options are described in the [power-flow guide](multiconductor-pf.md). Balanced AC PF supports `start: "flat" | "case"`. DC OPF supports `angle_difference`, `thermal` (`"all"`, `"rated"`, or `{ "branches": [ELEMENT_KEYS] }`) and optional `lazy` (`null` or `{ "max_rounds": 20, "near_binding": 0.98 }`). Other calculations describe their availability and any public options; this interface adds no numerical parameters to those solvers. The isolated browser AC OPF backend remains separately available according to the host configuration.
 

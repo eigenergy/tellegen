@@ -69,13 +69,11 @@ These cold Chromium runs used the same case input, starting operating point, can
 | Sampled peak Chromium RSS | 2,462,105,600 bytes | 1,807,613,952 bytes |
 | JS window heap at endpoint | 1,032,980,019 bytes | 490,217,322 bytes |
 | Logical artifact bytes persisted | 0 | 167,547,241 |
-| JSON input schema size for `create_study` | 34,640 bytes | 7,547 bytes |
-| JSON input schemas for all nine Study tools | 45,725 bytes | 18,632 bytes |
 | Registered tool definitions for a live DC case, with planning available | 26 | 31 |
-| All input and output schemas in those definitions (uncompressed JSON) | 95,006 bytes | 62,202 bytes |
-| All serialized definitions, including descriptions and annotations | 104,769 bytes | 73,690 bytes |
+| All input and output schemas in those definitions (uncompressed JSON) | 95,006 bytes | 62,323 bytes |
+| All serialized definitions, including descriptions and annotations | 104,769 bytes | 73,893 bytes |
 
-The last three rows use the same host capabilities and compare the descriptors passed to browser registration. Their totals include the file, Study and planning tools. The browser evidence records which schema members Chromium itself exposes through `getTools()`.
+The registration measurements use the same host capabilities and count the definitions passed to the browser. Their totals include the file, Study and planning tools. The browser evidence records which schema members Chromium itself exposes through `getTools()`.
 
 Chromium rejected the original IndexedDB value at 167,548,917 bytes against a per-record limit of 133,169,152 bytes. The request exposed this error while the transaction's error was still null. The separate 512 MiB Study artifact limit applies to the combined portable Study payload. The trace establishes the Chromium write failure. The earlier truncated JSON response has no captured request trace.
 

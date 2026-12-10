@@ -117,10 +117,9 @@ or omit the prop to follow the active case. Pass `null` to show the empty state.
 ```
 
 Option names, defaults, limits, and validation come from the engine's settings
-contract. **Run calculation** applies the draft and accepts the new result only
-after success. **Apply settings** can stage options without solving. Map colors,
-subsequent edits, and exports use that accepted Study; failures and cancellation
-preserve the previous result. Regenerating a case resets its draft controls.
+contract. Changing a valid setting starts the calculation. Map colors,
+subsequent edits, and exports use the last successful result. If the calculation
+fails or is cancelled, that result stays available.
 
 A supplied `acOpfWasmUrl` enables on-demand AC OPF loading on its first run.
 Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` and
@@ -128,8 +127,9 @@ Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` an
 
 ## Panel layout
 
-The shell docks Network and Studies on the left, and Solver and Agent on the
-right. The most recently opened panel gets more room in its dock; click another
+The shell docks Network on the left and Solver on the right. The hosted app
+adds Compare scenarios, Saved analyses and Agent to the left dock.
+The most recently opened panel gets more room in its dock; click another
 heading to expand it. Drag a panel heading to detach it; use the corner handle to resize it.
 Panel options dock it on either side, and **Reset layout** restores the default
 positions. Focus a heading or resize handle and use arrow keys for keyboard

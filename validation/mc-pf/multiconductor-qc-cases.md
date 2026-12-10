@@ -12,7 +12,8 @@ The reduced end-to-end feeder places three centre-tap units on consecutive MV
 buses, exercises AB, BC, and CA primaries, and mixes balanced leg, unbalanced
 leg, and 480 V phase-to-phase loading.
 
-All three converge with one retained factorization. Against the pinned
+Each of the three power-flow calculations converged after factoring its network
+matrix once. Against the pinned
 OpenDSSDirect.py 0.9.4 references, the maximum complex terminal-voltage errors
 are 2.434e-6 V, 2.434e-6 V, and 2.200e-6 V respectively. These maxima sit on
 the 7.2 kV side (about 3e-10 relative), where the pinned OpenDSS ideal source
@@ -38,7 +39,7 @@ P/Q exponents, and zero-voltage impedance loads. The reference explicitly sets
 ZIPV cutoff. Input source angles are radians; DSS command angles are degrees.
 
 Independent native comparison converged on all 56 cases with zero
-factorizations for fully prescribed cases and one for each feeder solve.
+factorizations for fully prescribed cases and one for each feeder power-flow calculation.
 Maximum complex-voltage error was `1.08e-7 V`, maximum current error
 `6.79e-9 A`, and maximum physical KCL residual `1.45e-9 A`. These comparisons
 validate the declared BMOPF laws, not default OpenDSS fallback behavior.
@@ -121,14 +122,15 @@ Final integration checks passed: `cargo test --workspace --locked`, the
 independent `mc-pf` feature suite, shipping-crate Clippy with warnings denied,
 Rust formatting, WASM release compilation, JavaScript checks/build, web
 formatting, and offline crate package verification. The corrected Chromium
-MC test passes with both raw BMOPF and typed-module solves in a real worker.
+MC test runs power flow on both raw BMOPF and typed PowerIO module inputs in a
+browser worker and passes both comparisons.
 The full parallel browser run was not clean: two existing layout/help tests
 passed isolated reruns, while the Study cancellation test timed out when its
 Cancel button disappeared before the click. That cancellation failure was
 also reproduced with one worker on an unchanged `git archive HEAD` baseline
-build in `/tmp/tellegen-baseline-qc`; it is not counted as a passing gate.
+build in `/tmp/tellegen-baseline-qc`. The full browser run failed at this checkpoint.
 
-| Scientific gate | Current evidence/status |
+| Property checked | Evidence at acceptance |
 | --- | --- |
 | Constant-power signs, fixed compensation RHS and retained sparse factorization | Corrected and exercised by analytical and feeder tests |
 | Representative ENWL/MV terminal voltage/current agreement | Passed matched strict-CP, near-ideal-source profile; detailed measured errors below |
@@ -198,8 +200,8 @@ in the initial evolving implementation.
    rises by 0.2 A without changing the downstream voltage. Make source.name
    equal an unrelated bus ID and ensure source mapping still uses its own bus.
 6. **Instance semantics.** Deserialize a stored PF instance with prescribed load
-   powers/voltage model differing from retained network nameplate. Solve those
-   prescribed values or explicitly reject inconsistency. Never ignore them.
+   powers and a voltage model that differ from the network nameplate. Calculate
+   power flow with the prescribed values or report the inconsistency.
 7. **Connection semantics.** SINGLE_PHASE two-terminal load with a displaced
    return conductor; reordered WYE neutral using explicit terminal_conventions;
    DELTA three-coil unbalance; reject unsupported terminal cardinalities.
@@ -215,10 +217,11 @@ in the initial evolving implementation.
    power at zero voltage, nonfinite powers on fixed-only terminals and singular
    line/transformer local matrices with scale-aware error handling.
 10. **Sparse preparation scaling.** A growing chain retains O(N) stored global
-    entries; no N-by-N passive/Yref allocations or row scans. Preparation
-    factors once and initialization/iterations only perform retained solves.
-    Report true factor instrumentation and line/transformer local operations
-    separately. Include actual browser WASM execution.
+    entries; no N-by-N passive/Yref allocations or row scans. Factor the global
+    matrix once during preparation. Use those factors to calculate the initial
+    voltage and each subsequent voltage update. Report the measured global
+    factorization count separately from local line and transformer matrix
+    operations. Include actual browser WASM execution.
 11. **Output completeness.** Element terminal currents/powers, source identities,
     and explicit neutral/grounding contributions permit independent total power
     balance. Shared ideal sources either report aggregate reaction as such or
@@ -237,8 +240,8 @@ and conventional BMOPF subtype delta orientation. These are code-review closures
 not end-to-end numerical acceptance. Global sparse storage still had quadratic
 extraction/scans at that inspection.
 
-The transformer direct numerical 5/-50/500 S matrix and secondary tap=2 matrix
-5/-25/125 S assertions are independent useful primitive gates. The unequal-rating
+The independent transformer tests check admittance matrix entries of 5/-50/500 S
+and, with secondary tap=2, 5/-25/125 S. The unequal-rating
 formula is correct for canonical r_pct on each winding's own base. Original DSS
 r4176 Rpu, however, is on winding-1 S base (Transformer.pas line69 and line2160),
 while PowerIO0.11 DSS read.rs1438 copies r_pct without base conversion. To feed
@@ -312,8 +315,9 @@ OpenDSS node list and BMOPF explicit-neutral representation differ.
 | IEEE 34 | Unmodified export | 15 / 1 | 0.913167–1.047912 | 7.68e-9 | 138 | 1.97e-3 / 1.17e-3 |
 | IEEE 123 | Orphan bus `610` removed; see below | 12 / 1 | 0.987564–1.042578 | 9.23e-7 | 271 | 8.73e-3 / 3.95e-3 |
 
-All three completed solves converged within the physical KCL gate, reused one
-sparse factorization, and passed the default 0.85–1.15 pu validity assessment.
+For each feeder in the table, power flow converged with a physical KCL
+residual within tolerance and one sparse matrix factorization. The calculated
+voltages passed the default 0.85–1.15 pu assessment.
 IEEE 34 is the direct acceptance case for `single_phase_autotransformer`: all
 six fixed regulator phases retain their BMOPF tap, Type B connection and
 referred series impedance. Its maximum relative complex-voltage error against
@@ -418,10 +422,11 @@ are not accepted evidence until the following corrections are verified:
 - Capture installed wrapper and actual DSS backend versions, hash the DSS
   inputs/include closure and generated BMOPF files, and retain actual licenses.
   Hardcoded version/commit assertions alone do not establish provenance.
-- Tests require appropriate feature gates, finite values and unique identities,
-  precise coverage, voltage/current/power gates informed by observed errors,
-  and one-factor evidence. A 2e-3 V gate around observed 2e-6 V errors requires
-  justification; names-only current checks establish no numerical accuracy.
+- Run these Rust tests with the `mc-pf` feature. Require finite values,
+  unique identities, all expected terminals and one global matrix factorization.
+  Compare voltage, current and power using tolerances justified by the observed
+  errors. Explain the 2e-3 V tolerance given observed errors of 2e-6 V.
+  Check the numerical current at each expected port.
 
 These are generator/test review findings. Parent feeder harness measurements
 above are a separate evidence source and are not invalidated by weaknesses in

@@ -573,14 +573,14 @@ instance that was solved.
 
 ### Releasing
 
-Two release bots track changes independently for the npm packages and the
-Rust crate. A change confined to one registry triggers a release only there.
+The npm packages and the Rust crate have separate version pull requests.
+Merging an npm version pull request starts the checks and uploads for npm.
+Merging the crate version pull request starts the Rust checks and the upload
+to crates.io. A successful stable crate release also starts the Python release
+to PyPI and attaches the AC OPF WebAssembly files to the GitHub release.
 
-Nobody cuts a tag by hand. This repository stores no registry token. Both
-registries authenticate with OIDC, and each exchange runs in a deployment
-environment (`crates-io`, `npm`). When a maintainer reviews and merges a generated version
-pull request, the workflow runs the required checks and uploads the packages to
-their registry automatically.
+The workflows create release tags automatically. Registry uploads authenticate
+with OIDC through the `npm`, `crates-io` and `pypi` deployment environments.
 
 Each environment allows deployments from `main` only and has no required
 reviewer. Set the same environment on the registry's trusted publisher, along
@@ -750,9 +750,8 @@ all solver build inputs.
 
 Only the final, checkout-free job has `id-token: write`. Its `pypi` environment
 is restricted to main, and its trusted publisher is `eigenergy/tellegen`,
-workflow `release-python.yml`, environment `pypi`. PyPI does not support a
-reusable publishing workflow, so the crate workflow dispatches this standalone
-workflow instead of calling it. A pending publisher configured at
+workflow `release-python.yml`, environment `pypi`. PyPI requires the named upload workflow to run directly. The crate workflow
+starts it on `main` and supplies the release tag as an input. A pending publisher configured at
 <https://pypi.org/manage/account/publishing/> creates the project on its first
 OIDC upload; no bootstrap API token or manual first upload is necessary.
 
@@ -796,7 +795,7 @@ pull request #N", and it walks the history along one parent at a time, which
 can miss a pull request. So the crate release workflow then runs
 `.github/scripts/write-crate-changelog.py`, which replaces that section's body.
 It reads first-parent merges since the last `v*` tag and includes changes to
-the published crate, the Python wheel, or a workspace dependency the crate uses.
+the crate distributed on crates.io, the Python wheel, or a workspace dependency the crate uses.
 The PR title supplies the entry. If a one-commit PR has an empty merge message,
 the generator uses that commit’s subject. It records both solver versions when
 Dependabot updates the paired POUNCE pins. Other Dependabot updates and version
@@ -832,7 +831,7 @@ Update the rules and tests when a check starts reading a new path.
 The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
 shipping crates, `cargo-deny`, the EPL guard, the workspace tests, the engine's
 `conic` path, `tellegen-wasm` built with `conic` and `synth`, and
-`cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema` for the published crate. The wasm test matters
+`cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema` for the crate distributed on crates.io. The WASM tests run separately
 because `tellegen-wasm` declares `default = []`, so the workspace run skips the
 tests that assert an untrusted package or case rejects rather than panicking.
 
