@@ -27,6 +27,33 @@ import {
 } from '../water.svelte.js';
 import { caseLabel } from './messages.js';
 
+/** A water network the host bundles, offered in the case menu and opened
+ * when chosen. The file may be gzipped. */
+export interface WaterExample {
+	/** Stable ID, also the `?example=` value a host may accept. */
+	id: string;
+	/** Name in the case menu, e.g. `Townsville`. */
+	label: string;
+	/** Second line in the case menu, e.g. `Water, Queensland`. */
+	region: string;
+	/** Where the `.inp` (or `.inp.gz`) is served. */
+	url: string;
+	/** The file name the case gets, e.g. `townsville.inp`. */
+	fileName: string;
+}
+
+/** A response's text, gunzipped when it starts with the gzip magic bytes: a
+ * static server may send a `.gz` file as is or decode it on the way. */
+async function textOf(response: Response): Promise<string> {
+	const blob = await response.blob();
+	const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+	const stream =
+		head[0] === 0x1f && head[1] === 0x8b
+			? blob.stream().pipeThrough(new DecompressionStream('gzip'))
+			: blob.stream();
+	return new Response(stream).text();
+}
+
 /** The schedule options the panel offers. */
 export interface WaterScheduleForm {
 	/** Variable-speed pumps and their relative speed ranges. */
@@ -109,6 +136,8 @@ export class WaterActions {
 	loading = $state(false);
 	/** The asset was probed and did not load. */
 	failed = $state(false);
+	/** The bundled example being fetched and opened, by ID. */
+	loadingExample = $state<string | null>(null);
 	#probe: Promise<boolean> | null = null;
 	readonly #probeAbort = new AbortController();
 	/** The running simulation of each case. */
@@ -155,6 +184,29 @@ export class WaterActions {
 		this.#runs.clear();
 		releaseWaterWorker();
 	}
+
+	/** Open a bundled example, or show it if it is open already. Returns
+	 * whether a case is shown. */
+	openExample = async (example: WaterExample): Promise<boolean> => {
+		const open = this.host.app.waterCases.find((c) => c.fileName === example.fileName);
+		if (open) {
+			this.activate(open);
+			return true;
+		}
+		if (this.loadingExample) return false;
+		this.loadingExample = example.id;
+		try {
+			const response = await fetch(example.url);
+			if (!response.ok) throw new Error(`could not load it (HTTP ${response.status})`);
+			const text = await textOf(response);
+			return await this.ingest(new File([text], example.fileName));
+		} catch (e) {
+			this.deps.openFailed(example.fileName, e);
+			return false;
+		} finally {
+			this.loadingExample = null;
+		}
+	};
 
 	/** Open a dropped `.inp` file as a water case, joining the geographic
 	 * files dropped with it. Returns whether a case landed. */

@@ -184,7 +184,9 @@
 		<div>
 			<dt>Coordinates</dt>
 			<dd data-testid="water-coordinates">
-				{#if n.crs}{n.crs.name} ({n.crs.code}){:else if c.coordsKind === 'geographic'}Longitude and
+				{#if n.crs}{n.crs.name} ({n.crs.code}){n.crs.source === 'file'
+						? ', named in the file'
+						: ''}{:else if c.coordsKind === 'geographic'}Longitude and
 					latitude{:else if c.coordsKind === 'planar'}{n.map_units === 'meters'
 						? 'Projected, metres'
 						: n.map_units === 'feet'

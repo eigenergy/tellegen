@@ -32,6 +32,21 @@
 				example license
 			</a> includes its attribution and reuse terms.
 		</p>
+		<h3>Townsville water example</h3>
+		<p>
+			The Townsville water network (experimental) is an approximate model traced from public GIS by
+			<a
+				href="https://github.com/frederikgeth/water-network-tracing"
+				target="_blank"
+				rel="noreferrer"
+			>
+				water-network-tracing
+			</a>, not the operational network. It is CC BY 4.0 and contains data © Townsville City
+			Council, © Commonwealth of Australia (Geoscience Australia) 2024 and © State of Queensland
+			(Department of Local Government, Water and Volunteers), all CC BY 4.0, modified from the
+			originals and not endorsed by them. The
+			<a href="/examples/water/townsville_ATTRIBUTION.txt">attribution</a> lists the source and the changes.
+		</p>
 		<h3>WECC 240 dynamics demo</h3>
 		<p>
 			The dynamics demo is the reduced 240-bus WECC system with its PSS/E dynamic data, from
