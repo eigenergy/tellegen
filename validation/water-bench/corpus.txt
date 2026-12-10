@@ -1,0 +1,22 @@
+# label  path. Nothing here is vendored. A leading `$NAME/` comes from the
+# environment:
+#   POWERIO_WATER_DATA  powerio-water's test networks (the runner defaults it
+#                       to the copy Cargo resolved; reference.py needs it set,
+#                       e.g. to <powerio>/powerio-water/tests/data)
+#   WNTR_NETWORKS       WNTR 1.5's bundled networks (wntr/library/networks
+#                       under its install; Revised BSD package, check each
+#                       network's provenance before vendoring one)
+#   UTILITY_MODELS      a directory of utility network models, one
+#                       subdirectory per model (`<name>/<name>.inp`); check
+#                       each model's licence before vendoring any
+# A network whose variable is unset reports a read error and is skipped.
+net1      $POWERIO_WATER_DATA/epanet-examples/Net1.inp
+net2      $POWERIO_WATER_DATA/epanet-examples/Net2.inp
+net3      $POWERIO_WATER_DATA/epanet-examples/Net3.inp
+shamir    $POWERIO_WATER_DATA/watermodels/examples/shamir.inp
+van_zyl   $POWERIO_WATER_DATA/watermodels/examples/van_zyl.inp
+ky4       $WNTR_NETWORKS/ky4.inp
+ky10      $WNTR_NETWORKS/ky10.inp
+net6      $WNTR_NETWORKS/Net6.inp
+townsville $UTILITY_MODELS/townsville/townsville.inp
+goldcoast  $UTILITY_MODELS/goldcoast/goldcoast.inp
