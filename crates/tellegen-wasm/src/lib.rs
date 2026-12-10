@@ -1302,6 +1302,8 @@ struct ViewBus {
     uid: Option<String>,
     lon: f64,
     lat: f64,
+    /// Geographic position before colocated map markers are separated.
+    source_position: Option<[f64; 2]>,
     demand_mw: f64,
     gen_mw: f64,
     /// Nominal voltage in kV (0 when the source gives none).
@@ -1666,7 +1668,8 @@ pub(crate) fn ingest_value(
 
     // Coordinates and co-located stacks first: substation grouping reads the shared coordinates
     // that the display spread erases, and the topology and view carry the same grouping.
-    let mut cs = lowered_coords(net, &network_coords(net, source_text));
+    let source_coords = network_coords(net, source_text);
+    let mut cs = lowered_coords(net, &source_coords);
     let space = net.geo().as_ref().map(|g| &g.space);
     let geographic = !matches!(space, Some(powerio::CoordinateSpace::Diagram { .. }));
     let synthetic = matches!(
@@ -1767,6 +1770,15 @@ pub(crate) fn ingest_value(
                         uid: analysis_bus_uids[i].clone(),
                         lon,
                         lat,
+                        source_position: source_coords
+                            .get(&b.id.0)
+                            .filter(|_| {
+                                geographic
+                                    && !synthetic
+                                    && b.location.and_then(|location| location.kind)
+                                        != Some(powerio::geo::CoordsKind::Synthetic)
+                            })
+                            .map(|&(x, y)| [x, y]),
                         demand_mw: demand.get(&b.id.0).copied().unwrap_or(0.0),
                         gen_mw: gen.get(&b.id.0).copied().unwrap_or(0.0),
                         base_kv: b.base_kv,
@@ -2368,6 +2380,31 @@ mpc.gencost = [
         net.buses_mut()[1].uid = Some("same-bus".into());
         let error = ingest_value(&net, &[], Vec::new(), None).unwrap_err();
         assert!(error.contains("duplicate bus uid"), "{error}");
+    }
+
+    #[test]
+    fn co_located_and_unplaced_buses_keep_their_electrical_identity() {
+        let mut net = parse_matpower(CASE14_NO_COORDS);
+        for bus in net.buses_mut().iter_mut().take(2) {
+            bus.location = Some(powerio::Location {
+                x: -81.0,
+                y: 35.0,
+                kind: None,
+            });
+        }
+        let value = ingest_value(&net, &[], Vec::new(), None).unwrap();
+        let markers = value["view"]["buses"].as_array().unwrap();
+        assert_eq!(markers.len(), 2);
+        assert_eq!(
+            markers[0]["source_position"],
+            serde_json::json!([-81.0, 35.0])
+        );
+        assert_eq!(markers[1]["source_position"], markers[0]["source_position"]);
+        assert_ne!(markers[0]["lon"], markers[1]["lon"]);
+        assert_eq!(
+            value["topology"]["buses"].as_array().unwrap().len(),
+            net.buses().len()
+        );
     }
 
     #[test]

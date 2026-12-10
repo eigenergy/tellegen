@@ -7479,6 +7479,19 @@
             "null"
           ]
         },
+        "source_position": {
+          "description": "Geographic position before colocated map markers are separated.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "substation": {
           "description": "Index into the payload's `substations`.",
           "format": "uint32",
@@ -7521,6 +7534,7 @@
         "uid",
         "lon",
         "lat",
+        "source_position",
         "demand_mw",
         "gen_mw",
         "base_kv",

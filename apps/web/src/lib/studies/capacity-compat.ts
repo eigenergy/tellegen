@@ -65,8 +65,8 @@ export function capacityOutcome(
 	const d = bundle.document,
 		record = d.experiments[proposal];
 	if (!record?.start_state || !record.goal) throw new Error('Capacity Study has no starting state');
-	// Only the solves performed by this experiment belong to its budget.
-	const setupSolves = Math.max(0, record.solve_count - record.trials.length);
+	// Count the solver runs for preparing the starting point separately from trial runs.
+	const setupRunCount = Math.max(0, record.solve_count - record.trials.length);
 	const view = (id: string) => JSON.parse(bundle.artifacts[d.states[id].view!].text) as StudyView;
 	const phi = (id: string) => {
 		const prices = new Map(view(id).lmp?.map((x) => [x.bus, x.value]));
@@ -84,7 +84,7 @@ export function capacityOutcome(
 		iteration = -1;
 	let acceptedValue = baseline,
 		acceptedChanges = parentChanges,
-		acceptedSolve = setupSolves;
+		acceptedRunNumber = setupRunCount;
 	const iterations = record.trials.map((trial, index) => {
 		const details = JSON.parse(bundle.artifacts[trial.evidence[0]].text);
 		if (details.iteration !== iteration) {
@@ -98,7 +98,7 @@ export function capacityOutcome(
 		if (trial.accepted) {
 			acceptedValue = trial.exact_value!;
 			acceptedChanges = trial.changes;
-			acceptedSolve = setupSolves + index + 1;
+			acceptedRunNumber = setupRunCount + index + 1;
 		}
 		return {
 			gradient: (directions[iteration]?.gradient ?? []).map(
@@ -113,7 +113,10 @@ export function capacityOutcome(
 			first_order_error_rel: error === null || exact === 0 ? null : error / Math.abs(exact!),
 			accepted: trial.accepted,
 			reason:
-				trial.failure ?? (trial.accepted ? 'Exact improvement retained' : 'Candidate not selected')
+				trial.failure ??
+				(trial.accepted
+					? 'Accepted after the solver confirmed the improvement'
+					: 'Candidate not selected')
 		};
 	});
 	const selected = d.recommended_state ?? record.start_state;
@@ -121,12 +124,12 @@ export function capacityOutcome(
 		baseline: {
 			phi: baseline,
 			declared_objective: view(record.start_state).objective ?? 0,
-			exact_solve: setupSolves
+			exact_solve: setupRunCount
 		},
 		exact_verified_result: {
 			phi: phi(selected),
 			declared_objective: view(selected).objective ?? 0,
-			exact_solve: acceptedSolve
+			exact_solve: acceptedRunNumber
 		},
 		baseline_phi: baseline,
 		final_phi: phi(selected),

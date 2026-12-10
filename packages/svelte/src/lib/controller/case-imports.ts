@@ -15,7 +15,7 @@ import {
 import { captureDrop, namedFiles } from '../collection-files.js';
 import { CollectionImport } from '../collection-import.svelte.js';
 import { distExtensionFormat, isGeoFileName } from '../drop-classify.js';
-import { DropBatchGate, readDropFileBytes, validateDropBatch } from '../drop-limits.js';
+import { FileImportLock, readDropFileBytes, validateDropBatch } from '../drop-limits.js';
 import { DEMO_LABEL } from '../dynamics/controller.svelte.js';
 import { errorText } from '../format.js';
 import { type ErrorContext } from '../log.svelte.js';
@@ -79,7 +79,7 @@ type JsonDropRoute =
 	| { outcome: 'failed' }
 	| { outcome: 'unrouted'; bytes: Uint8Array | null };
 export class CaseImportActions {
-	private readonly dropBatchGate = new DropBatchGate();
+	private readonly fileImportLock = new FileImportLock();
 	constructor(
 		private host: ImportHost,
 		private deps: ImportDependencies
@@ -94,7 +94,7 @@ export class CaseImportActions {
 			this.host.app.error = NOTICES.collectionOpen;
 			return;
 		}
-		const release = this.dropBatchGate.enter();
+		const release = this.fileImportLock.tryAcquire();
 		if (!release) {
 			this.host.app.error = NOTICES.batchBusy;
 			return;
@@ -126,7 +126,7 @@ export class CaseImportActions {
 
 	/** Folder entries use collection-member limits, not the 32-upload picker cap. */
 	ingestFolder = async (files: FileList | File[]) => {
-		const release = this.dropBatchGate.enter();
+		const release = this.fileImportLock.tryAcquire();
 		if (!release) {
 			this.host.app.error = NOTICES.batchBusy;
 			return;
@@ -149,7 +149,7 @@ export class CaseImportActions {
 				return;
 			}
 			const read = captureDrop(data);
-			const release = this.dropBatchGate.enter();
+			const release = this.fileImportLock.tryAcquire();
 			if (!release) {
 				this.host.app.error = NOTICES.batchBusy;
 				return;
@@ -250,9 +250,8 @@ export class CaseImportActions {
 
 		// Materialize routed JSON cases only after sidecars are ready. This keeps
 		// placement ahead of the first solve and preserves the original JSON order.
-		// `prepareDroppedLocal` is a wasm call that takes seconds on a large case,
-		// and the drop gate refuses a second batch throughout, so the UI has to
-		// keep saying so.
+		// Keep showing import progress while prepareDroppedLocal runs. A large
+		// case can take seconds, and another import must wait until it finishes.
 		if (routedJson.length > 0) this.host.app.parsingFile = true;
 		try {
 			for (const { file, route } of routedJson) {

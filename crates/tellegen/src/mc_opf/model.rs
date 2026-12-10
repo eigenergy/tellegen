@@ -235,7 +235,7 @@ impl Builder {
             }
         }
         // Drop only identically zero rows whose original bounds include zero.
-        // Inconsistent rows remain for the solver and independent acceptance gate.
+        // The optimizer and the independent constraint checks both see inconsistent rows.
         let rows = std::mem::take(&mut self.rows);
         let names = std::mem::take(&mut self.row_names);
         let lower = std::mem::take(&mut self.lo);

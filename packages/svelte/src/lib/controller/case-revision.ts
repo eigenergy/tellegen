@@ -36,7 +36,7 @@ function caseFingerprint(c: SolvableCase): string {
 }
 
 /** An opaque session-scoped optimistic concurrency token. It advances whenever
- * electrical inputs, settings or the formulation change, or a new solution is published. */
+ * electrical inputs, settings or the formulation change, or the controller accepts a new solution. */
 export function caseRevision(c: SolvableCase): string {
 	const fingerprint = caseFingerprint(c);
 	const current = revisions.get(c);

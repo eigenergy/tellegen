@@ -147,7 +147,7 @@ export class CaseSettingsActions {
 		private readonly host: SettingsHost,
 		private readonly backend: {
 			url: () => string | null;
-			solves: Map<SolvableCase, AbortController>;
+			calculationAbortControllers: Map<SolvableCase, AbortController>;
 		}
 	) {}
 	/** Read selected next-run settings without changing a result or starting work. */
@@ -202,7 +202,7 @@ export class CaseSettingsActions {
 		};
 	};
 
-	/** Validate the complete candidate in Rust, then commit all fields atomically. */
+	/** Validate all requested values in Rust before applying any settings. */
 	updateSettings = async (
 		c: SolvableCase | MulticonductorCase,
 		calculation: string,
@@ -270,10 +270,10 @@ export class CaseSettingsActions {
 	};
 
 	canCancelSettings = (c: SolvableCase | MulticonductorCase) =>
-		c instanceof MulticonductorCase ? !!c.solveAbort : this.backend.solves.has(c);
+		c instanceof MulticonductorCase ? !!c.solveAbort : this.backend.calculationAbortControllers.has(c);
 	cancelSettings = (c: SolvableCase | MulticonductorCase) => {
 		if (c instanceof MulticonductorCase) c.solveAbort?.abort();
-		else this.backend.solves.get(c)?.abort();
+		else this.backend.calculationAbortControllers.get(c)?.abort();
 	};
 
 	/** Explicit solve. A candidate Study replaces the accepted Study only after success. */
@@ -332,7 +332,7 @@ export class CaseSettingsActions {
 		const cancellation = new AbortController();
 		const cancel = () => cancellation.abort();
 		signal?.addEventListener('abort', cancel, { once: true });
-		this.backend.solves.set(c, cancellation);
+		this.backend.calculationAbortControllers.set(c, cancellation);
 		c.solving = true;
 		let study: BrowserStudy | null = null;
 		try {
@@ -427,7 +427,7 @@ export class CaseSettingsActions {
 		} finally {
 			study?.free();
 			if (sequence === c.solveSeq) c.solving = false;
-			if (this.backend.solves.get(c) === cancellation) this.backend.solves.delete(c);
+			if (this.backend.calculationAbortControllers.get(c) === cancellation) this.backend.calculationAbortControllers.delete(c);
 			signal?.removeEventListener('abort', cancel);
 		}
 	};

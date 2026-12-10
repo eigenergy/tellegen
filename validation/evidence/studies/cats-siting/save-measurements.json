@@ -1,34 +1,68 @@
 {
   "baseline_commit": "83718c4ea5897bc67e480911a6935dcb7226cac1",
+  "reviewed_commit": "39b02ed26e57309b38a55f5e1b7d8d512ad0bd2b",
   "before": {
     "browser": "159.0.8154.6",
-    "worker_ms": 5252.5,
+    "worker_ms": 4966.30000000447,
     "idb_error": "The serialized keys and/or value are too large (size=167548917 bytes, max=133169152 bytes).",
     "idb_code": "UnknownError",
     "storage_error": "Study storage failed: null.",
-    "worker_round_trip_validate_ms": 5657.20000000298,
-    "storage_ms": 34.100000001490116,
-    "save_total_ms": 5691.30000000447,
-    "list_ms": 0.3999999985098839,
+    "worker_round_trip_validate_ms": 5324.60000000149,
+    "storage_ms": 31.5,
+    "save_total_ms": 5356.10000000149,
+    "list_ms": 0.30000000447034836,
     "logical_artifact_bytes": 167547241,
     "entries": 0,
     "origin_estimated_bytes": 73728,
     "endpoint_window_heap_bytes": 1032980019,
-    "sampled_peak_rss_bytes": 2119827456,
-    "samples": 53
+    "sampled_peak_rss_bytes": 2462105600,
+    "samples": 51
   },
   "after": {
     "browser": "159.0.8154.6",
-    "worker_ms": 2394.60000000149,
-    "worker_round_trip_validate_ms": 2630.60000000149,
-    "storage_ms": 137.5,
-    "save_total_ms": 2768.10000000149,
-    "list_ms": 0.3999999985098839,
+    "worker_ms": 2255.9999999925494,
+    "worker_round_trip_validate_ms": 2464.10000000149,
+    "storage_ms": 122.09999999403954,
+    "save_total_ms": 2586.1999999955297,
+    "list_ms": 0.30000000447034836,
     "logical_artifact_bytes": 167547241,
     "entries": 1,
     "origin_estimated_bytes": 24854528,
-    "endpoint_window_heap_bytes": 490175568,
-    "sampled_peak_rss_bytes": 1804566528,
-    "samples": 27
+    "endpoint_window_heap_bytes": 490217322,
+    "sampled_peak_rss_bytes": 1807613952,
+    "samples": 25
+  },
+  "previous_cold_run": {
+    "before": {
+      "browser": "159.0.8154.6",
+      "worker_ms": 5252.5,
+      "idb_error": "The serialized keys and/or value are too large (size=167548917 bytes, max=133169152 bytes).",
+      "idb_code": "UnknownError",
+      "storage_error": "Study storage failed: null.",
+      "worker_round_trip_validate_ms": 5657.20000000298,
+      "storage_ms": 34.100000001490116,
+      "save_total_ms": 5691.30000000447,
+      "list_ms": 0.3999999985098839,
+      "logical_artifact_bytes": 167547241,
+      "entries": 0,
+      "origin_estimated_bytes": 73728,
+      "endpoint_window_heap_bytes": 1032980019,
+      "sampled_peak_rss_bytes": 2119827456,
+      "samples": 53
+    },
+    "after": {
+      "browser": "159.0.8154.6",
+      "worker_ms": 2394.60000000149,
+      "worker_round_trip_validate_ms": 2630.60000000149,
+      "storage_ms": 137.5,
+      "save_total_ms": 2768.10000000149,
+      "list_ms": 0.3999999985098839,
+      "logical_artifact_bytes": 167547241,
+      "entries": 1,
+      "origin_estimated_bytes": 24854528,
+      "endpoint_window_heap_bytes": 490175568,
+      "sampled_peak_rss_bytes": 1804566528,
+      "samples": 27
+    }
   }
 }

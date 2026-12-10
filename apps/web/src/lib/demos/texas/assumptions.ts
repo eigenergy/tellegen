@@ -69,7 +69,7 @@ export const ASSUMPTIONS: readonly AssumptionRow[] = [
 	{ label: 'Demand through the day', value: '15 July 2020, hourly by bus', source: PGLEARN },
 	{
 		label: 'Hourly results',
-		value: 'Precomputed prices; Solve live re-solves each hour',
+		value: 'Precomputed prices by default. Select “Solve live” to recalculate each hour.',
 		source: null
 	}
 ];

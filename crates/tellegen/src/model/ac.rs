@@ -32,7 +32,7 @@ use crate::api::SolveDiagnostic;
 /// Tellegen's CATS stability policy: a near-ideal jumper, a branch with
 /// `|z|^2` at most this, keeps its series admittance but loses its terminal
 /// charging (PowerIO's `AcBranchData::clear_jumper_charging`).
-const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
+pub(super) const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
 
 /// AC network data in the vectorized pi-model admittance form.
 ///

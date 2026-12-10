@@ -1,22 +1,19 @@
-name: Gates (rust)
+name: Rust checks
 
-# CI and both release workflows call this. Add a Rust gate here, not in a caller.
-# Concurrency comes from the caller: do not add a group here, or a release will
-# queue behind a CI run.
+# CI and both release workflows share these Rust checks. Callers manage
+# concurrency so a release can run alongside CI.
 #
-# The gates run as five jobs side by side: `lint`, `workspace`, `rms`, `opf`
-# and `schemas`. Each builds the engine for its own feature sets, so the wait
-# is the slowest job, not the sum. `rust` at the end is the required check and
-# passes only when all five did. Add a gate to the job whose features it shares.
+# The lint, workspace, RMS, OPF and schema jobs run in parallel. Each builds
+# the features it checks. Add checks to the job with the matching features.
+# The required rust job checks that all five passed.
 
 on:
   workflow_call:
     inputs:
       needed:
         description: >-
-          False when CI's scope job (.github/scripts/ci-scope.py) found that the
-          change cannot affect these gates. The release workflows leave it
-          unset, so a release always runs every gate.
+          CI sets this to false when changed files cannot affect the Rust checks.
+          Release workflows use the default and run all checks.
         type: boolean
         default: true
 
@@ -58,13 +55,12 @@ jobs:
         run: |
           cargo clippy -p tellegen -p tellegen-synth -p tellegen-wasm -p tellegen-server \
             -p tellegen-cli --all-targets -- -D warnings
-      # The wasm adapter's RMS layer is feature-gated: lint it with the
-      # features build-wasm.mjs ships.
+      # Lint the wasm adapter with the RMS features that build-wasm.mjs enables.
       - name: Clippy (wasm adapter as it ships)
         run: cargo clippy -p tellegen-wasm --all-targets --features conic,synth,rms,rms-experimental,powerio-collections -- -D warnings
       # Its own invocation, deliberately: the extension is linted with
       # `extension-module` ON, which is how it ships, and without
-      # `--all-targets`, which would link libpython into this gate.
+      # `--all-targets`, which would link libpython into the test binary.
       - name: Clippy (python extension)
         run: cargo clippy -p tellegen-py --no-deps --features extension-module,ots -- -D warnings
       - name: Clippy (RMS and the opt-in OPF paths)
@@ -112,7 +108,7 @@ jobs:
       # uses, is unavailable from crates.io. That keeps Tellegen behind the
       # PowerIO release in the publication order. All shipping numerical
       # features are verified: with defaults only, an opt-in feature such as
-      # mc-opf could need an unpublished PowerIO while this gate stays green.
+      # mc-opf could need an unpublished PowerIO even though the default build passes.
       - name: Package and verify the published crate
         run: cargo package -p tellegen --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema
 
@@ -136,7 +132,7 @@ jobs:
       # cargo-test harness. Without `extension-module` the test binary links
       # libpython and aborts; with it, it has undefined Python symbols that do
       # not link on Linux. Its logic is covered through the loaded extension by
-      # the Python gate (gates-python.yml).
+      # the Python workflow (gates-python.yml).
       - name: Test the workspace
         run: cargo test --workspace --exclude tellegen-py
       - name: Reproduce the pinned multiconductor OpenDSS oracle
@@ -222,7 +218,7 @@ jobs:
       # ~32,000-terminal retained-session regression (#132). It fails only on
       # deterministic properties (warm/fresh agreement, one factorization, no
       # network materialization during edits, payload budgets, a flat retained
-      # heap, the calibrated shape) and reports timings without gating on them.
+      # heap, the calibrated shape). Timings are informational.
       # Nothing it fails on depends on link-time optimization, which took most
       # of the three minute build, so this run turns it off.
       - name: Generated multiconductor session regression
@@ -257,7 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Every Rust gate passed
+      - name: Verify that all Rust checks passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

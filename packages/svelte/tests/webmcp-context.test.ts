@@ -2,6 +2,7 @@ import type { StudyWorkspace } from '../../../apps/web/src/lib/studies/workspace
 import { describe, expect, it, vi } from 'vitest';
 import type { Controller, Network, SolvableCase, StudyDisplaySnapshot } from '../src/lib/index.js';
 import { LocalCase } from '../src/lib/state.svelte.js';
+import { inPolygon } from '../src/lib/scenario-comparison.js';
 import { CaseSettings } from '../src/lib/settings.svelte.js';
 import { DEFAULT_OUTPUT_BUDGET, createTellegenTools } from '@tellegen/webmcp';
 import {
@@ -111,6 +112,7 @@ function host() {
 	};
 	const ctrl = {
 		app,
+		disposalSignal: new AbortController().signal,
 		get activeSolvable() {
 			return app.byId(app.activeCaseId) ?? null;
 		},
@@ -130,6 +132,21 @@ function host() {
 const signal = () => new AbortController().signal;
 
 describe('WebMCP displayed-state context', () => {
+	it('includes a decimal point on a shared boundary and distinguishes the interior of a hole', () => {
+		const a = [-122.2, 37.9];
+		const b = [-122.1, 38];
+		const lower = [a, b, [-122.1, 37.9]];
+		const upper = [a, b, [-122.2, 38]];
+		const outer = [[-123, 37], [-121, 37], [-121, 39], [-123, 39]];
+		const x = -122.15;
+		expect(inPolygon(x, 37.95, [lower])).toBe(true);
+		expect(inPolygon(x, 37.95, [upper])).toBe(true);
+		expect(inPolygon(x, 37.949999, [lower])).toBe(true);
+		expect(inPolygon(x, 37.950001, [lower])).toBe(false);
+		expect(inPolygon(x, 37.95, [outer, upper])).toBe(true);
+		expect(inPolygon(x, 37.949999, [outer, upper])).toBe(true);
+		expect(inPolygon(x, 37.950001, [outer, upper])).toBe(false);
+	});
 	it('honors an embedding host that explicitly requires capacity proposal approval', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
@@ -362,7 +379,7 @@ describe('WebMCP displayed-state context', () => {
 				{
 					caseId: live.id,
 					elementKind: 'bus',
-					fields: ['element_id'],
+					fields: ['source_uid'],
 					sortBy: 'id',
 					direction: 'asc',
 					limit: 1
@@ -374,6 +391,72 @@ describe('WebMCP displayed-state context', () => {
 		expect(length(await query())).toBe(DEFAULT_OUTPUT_BUDGET);
 		bus.uid += 'x';
 		await expect(async () => query()).rejects.toMatchObject({ code: 'OUTPUT_TOO_LARGE' });
+	});
+
+	it('reserves source UIDs before assigning fallbacks to legacy rows', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const network = live.network!;
+		const uids = ['bus:2', null, '2', 'bus:2#1'];
+		live.network = {
+			...network,
+			buses: uids.map((uid, index) => ({ ...network.buses[0], id: index + 1, uid }))
+		};
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const query = (id: string) =>
+			adapter.queryNetwork(
+				{
+					caseId: live.id,
+					elementKind: 'bus',
+					elementIds: [id],
+					fields: ['legacy_id', 'source_uid'],
+					sortBy: 'id',
+					direction: 'asc',
+					limit: 1
+				},
+				signal()
+			);
+		for (const [index, id] of ['bus:2', 'bus:2#2', '2', 'bus:2#1'].entries()) {
+			expect(await query(id)).toMatchObject({
+				matched: 1,
+				elements: [{ element_id: id, legacy_id: index + 1, source_uid: uids[index] }]
+			});
+		}
+		app.selectedBus = 2;
+		expect(await adapter.inspectCase(signal())).toMatchObject({
+			selection: { kind: 'bus', element_id: 'bus:2#2' }
+		});
+	});
+
+	it('keeps the public bus ID when a hosted view starts returning numeric source UIDs', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const query = (id: string) =>
+			adapter.queryNetwork(
+				{
+					caseId: live.id,
+					elementKind: 'bus',
+					elementIds: [id],
+					fields: ['legacy_id', 'source_uid'],
+					sortBy: 'id',
+					direction: 'asc',
+					limit: 1
+				},
+				signal()
+			);
+		for (const uid of [undefined, '2']) {
+			live.network = {
+				...live.network!,
+				buses: live.network!.buses.map((bus) => (bus.id === 2 ? { ...bus, uid } : bus))
+			};
+			for (const id of ['bus:2', '2']) {
+				expect(await query(id)).toMatchObject({
+					matched: 1,
+					elements: [{ element_id: 'bus:2', legacy_id: 2, source_uid: uid ?? null }]
+				});
+			}
+		}
 	});
 
 	it('validates field names on empty pages and distinguishes optional bus fields from branch fields', async () => {
@@ -457,7 +540,7 @@ describe('WebMCP displayed-state context', () => {
 		expect(inspected.available_formulations).toEqual(['dcopf', 'acpf', 'socwr']);
 	});
 
-	it('validates a formulation switch against the final rating edits in an atomic update', async () => {
+	it('checks the final ratings before changing the formulation and applying the edits', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
 		live.ratings = { 1: 5 };
@@ -481,6 +564,38 @@ describe('WebMCP displayed-state context', () => {
 		expect(live.ratings).toEqual({ 1: 5 });
 	});
 
+	it('reads original geographic coordinates once across legacy hosted query pages', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const raw = JSON.stringify({
+			value: { data: { buses: [1, 2].map((id) => ({ id, location: { x: -81, y: 34 } })) } }
+		});
+		vi.mocked(ctrl.ensureStudyInputJson).mockImplementation(
+			async () => (live.studyInputJson = raw)
+		);
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const request = {
+			caseId: live.id,
+			elementKind: 'bus' as const,
+			fields: ['legacy_id', 'lon', 'lat'],
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			limit: 1
+		};
+		const parsed = vi.spyOn(JSON, 'parse');
+		try {
+			for (const offset of [0, 1]) {
+				expect(await adapter.queryNetwork({ ...request, offset }, signal())).toMatchObject({
+					elements: [{ legacy_id: offset + 1, lon: -81, lat: 34 }]
+				});
+			}
+			expect(ctrl.ensureStudyInputJson).toHaveBeenCalledTimes(1);
+			expect(parsed.mock.calls.filter(([input]) => input === raw)).toHaveLength(1);
+		} finally {
+			parsed.mockRestore();
+		}
+	});
+
 	it('ranks AC power flow voltages and reports unavailable LMP analysis', async () => {
 		const { ctrl, app, live, saved } = host();
 		app.studyView = null;
@@ -498,6 +613,7 @@ describe('WebMCP displayed-state context', () => {
 		const query = {
 			caseId: live.id,
 			elementKind: 'bus' as const,
+			fields: ['legacy_id', 'voltage_pu', 'price'],
 			sortBy: 'voltage_pu' as const,
 			direction: 'asc' as const,
 			limit: 1

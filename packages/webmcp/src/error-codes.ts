@@ -59,7 +59,7 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Wait a moment, then call `inspect_case` again.",
   },
   CASE_SOLVING: {
-    when: "A solve is still running.",
+    when: "The current case calculation is still running.",
     next: "Wait for it to finish, then call again.",
   },
   CASE_DATA_UNAVAILABLE: {
@@ -71,7 +71,7 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Call `inspect_case` and use the new `case_id`.",
   },
   STALE_REVISION: {
-    when: "The case, its settings or the display changed since the revision was read.",
+    when: "The electrical case changed, or a settings update used an older settings revision.",
     next: "Read the state again with the tool the message names and use the new revision.",
   },
   SAVED_STATE_READ_ONLY: {
@@ -110,7 +110,7 @@ export const TELLEGEN_ERROR_CODES = {
   },
   PREVIEW_UNAVAILABLE: {
     when: "The calculation shown cannot predict the effect of an edit.",
-    next: "Apply the edit with `update_case`, which solves it exactly.",
+    next: "Use `update_case` to apply the edit and recalculate the case.",
   },
   DYNAMICS_OFF: {
     when: "Dynamic simulation is turned off in Settings.",

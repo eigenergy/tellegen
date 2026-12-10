@@ -11,6 +11,8 @@ export type {
 	LoadServiceReport
 } from './scenario-comparison.js';
 import { solveAcScenario, solveResponseToSolution } from '@tellegen/engine';
+import { acPointSensitivity } from './controller/balanced-solve.js';
+import { electricalInventory, legacyCoordinateInput } from './controller/electrical-network.js';
 import { SESSION_ID, caseRevision, randomId, sortedEdits } from './controller/case-revision.js';
 export { caseRevision } from './controller/case-revision.js';
 import {
@@ -179,8 +181,8 @@ function budgetedPage(
 	return result;
 }
 
-function elementId(element: { id: number; uid?: string | null }, kind: 'bus' | 'branch'): string {
-	return element.uid ?? `${kind}:${element.id}`;
+function elementId(c: ReadCase, element: { id: number }, kind: 'bus' | 'branch'): string {
+	return electricalInventory(c)[kind].publicId.get(element.id)!;
 }
 
 export function webMcpSessionId(): string {
@@ -189,14 +191,12 @@ export function webMcpSessionId(): string {
 
 type ReadCase = Pick<
 	SolvableCase,
-	'id' | 'network' | 'solution' | 'formulation' | 'deltas' | 'ratings'
+	'id' | 'network' | 'solution' | 'formulation' | 'deltas' | 'ratings' | 'studyInputJson'
 >;
 
 interface CaseLookup {
-	network: NonNullable<SolvableCase['network']>;
+	network: ReturnType<typeof electricalInventory>;
 	solution: Solution | null;
-	buses: Map<string, NetworkBus>;
-	branches: Map<string, NetworkBranch>;
 	prices: Map<number, number>;
 	voltages: Map<number, number>;
 	flows: Map<number, Solution['flows'][number]>;
@@ -261,29 +261,15 @@ async function sourceDigest(
 	return digest;
 }
 
-function addAliases<T extends { id: number; uid?: string | null }>(
-	map: Map<string, T>,
-	element: T,
-	kind: 'bus' | 'branch'
-): void {
-	map.set(String(element.id), element);
-	map.set(`${kind}:${element.id}`, element);
-	if (element.uid) map.set(element.uid, element);
-}
-
 function caseLookup(c: ReadCase): CaseLookup {
-	const network = c.network;
-	if (!network)
+	if (!c.network)
 		throw new TellegenToolError(
 			'CASE_NOT_READY',
 			'The active case network is still loading. Wait a moment, then call inspect_case again.'
 		);
+	const network = electricalInventory(c);
 	const cached = lookups.get(c);
 	if (cached && cached.network === network && cached.solution === c.solution) return cached;
-	const buses = new Map<string, NetworkBus>();
-	const branches = new Map<string, NetworkBranch>();
-	for (const bus of network.buses) addAliases(buses, bus, 'bus');
-	for (const branch of network.branches) addAliases(branches, branch, 'branch');
 	const dispatch = c.solution?.dispatch;
 	const generation =
 		dispatch?.length && dispatch.every((entry) => entry.bus !== undefined)
@@ -297,8 +283,6 @@ function caseLookup(c: ReadCase): CaseLookup {
 		generation,
 		network,
 		solution: c.solution,
-		buses,
-		branches,
 		prices: new Map(c.solution?.prices.map((entry) => [entry.bus, entry.value]) ?? []),
 		voltages: new Map(
 			(
@@ -316,22 +300,22 @@ function caseLookup(c: ReadCase): CaseLookup {
 	return next;
 }
 
-function resolveBus(c: ReadCase, id: string): NetworkBus {
-	const bus = caseLookup(c).buses.get(id);
+function resolveBus(c: ReadCase, id: string | number): NetworkBus {
+	const bus = caseLookup(c).network.bus.byId.get(id);
 	if (!bus)
 		throw new TellegenToolError(
 			'ELEMENT_NOT_FOUND',
-			`Bus ${clip(id)} is not in the active case. Use query_network to find a valid bus ID.`
+			`Bus ${clip(String(id))} is not in the active case. Use query_network to find a valid bus ID.`
 		);
 	return bus;
 }
 
-function resolveBranch(c: ReadCase, id: string): NetworkBranch {
-	const branch = caseLookup(c).branches.get(id);
+function resolveBranch(c: ReadCase, id: string | number): NetworkBranch {
+	const branch = caseLookup(c).network.branch.byId.get(id);
 	if (!branch) {
 		throw new TellegenToolError(
 			'ELEMENT_NOT_FOUND',
-			`Branch ${clip(id)} is not in the active case. Use query_network to find a valid branch ID.`
+			`Branch ${clip(String(id))} is not in the active case. Use query_network to find a valid branch ID.`
 		);
 	}
 	return branch;
@@ -404,6 +388,7 @@ function displayedCase(ctrl: Controller, expectedCaseId?: string): ReadCase {
 	const c: ReadCase = {
 		id: view.caseId,
 		network: view.network,
+		studyInputJson: view.inputJson,
 		formulation: view.formulation,
 		deltas: {},
 		ratings: {},
@@ -616,8 +601,8 @@ async function inspect(
 			label: clip(ctrl.app.studyView.label, 80),
 			editable: false,
 			network: {
-				buses: c.network!.buses.length,
-				branches: c.network!.branches.length,
+				buses: electricalInventory(c).buses.length,
+				branches: electricalInventory(c).branches.length,
 				base_mva: finite(c.network!.base_mva)
 			},
 			solution: c.solution
@@ -692,6 +677,7 @@ async function inspect(
 			'The case changed while inspect_case was reading it. Call inspect_case again.'
 		);
 	}
+	const inventory = c.network && electricalInventory(c);
 	const staged = planning?.proposal;
 	const payload: ToolPayload = {
 		active: true,
@@ -705,30 +691,32 @@ async function inspect(
 		comparison_regions: scenarioComparisons(ctrl).regions(c.id),
 		solving: c.solving,
 		network: {
-			buses: c.network?.buses.length ?? 0,
-			branches: c.network?.branches.length ?? 0,
+			buses: inventory?.buses.length ?? 0,
+			branches: inventory?.branches.length ?? 0,
 			base_mva: finite(c.network?.base_mva)
 		},
 		edits: {
 			demand_count: demand.length,
 			rating_count: ratings.length,
-			demand_sample: demand
-				.slice(0, 6)
-				.map(([id, delta]) => ({ bus_id: String(id), delta_mw: delta })),
-			rating_sample: ratings
-				.slice(0, 6)
-				.map(([id, delta]) => ({ branch_id: String(id), delta_mw: delta }))
+			demand_sample: demand.slice(0, 6).map(([id, delta]) => ({
+				bus_id: inventory?.bus.publicId.get(id) ?? String(id),
+				delta_mw: delta
+			})),
+			rating_sample: ratings.slice(0, 6).map(([id, delta]) => ({
+				branch_id: inventory?.branch.publicId.get(id) ?? String(id),
+				delta_mw: delta
+			}))
 		},
 		selection:
 			ctrl.app.selectedBus !== null
 				? {
 						kind: 'bus',
-						element_id: elementId(resolveBus(c, String(ctrl.app.selectedBus)), 'bus')
+						element_id: elementId(c, resolveBus(c, ctrl.app.selectedBus), 'bus')
 					}
 				: ctrl.app.selectedBranch !== null
 					? {
 							kind: 'branch',
-							element_id: elementId(resolveBranch(c, String(ctrl.app.selectedBranch)), 'branch')
+							element_id: elementId(c, resolveBranch(c, ctrl.app.selectedBranch), 'branch')
 						}
 					: null,
 		solution: solutionPayload(c),
@@ -894,6 +882,7 @@ const columns = {
 		bus: [
 			'element_id',
 			'legacy_id',
+			'source_uid',
 			'name',
 			'area',
 			'zone',
@@ -910,6 +899,7 @@ const columns = {
 		branch: [
 			'element_id',
 			'legacy_id',
+			'source_uid',
 			'from_bus',
 			'to_bus',
 			'rating_mw',
@@ -941,7 +931,11 @@ function checkPageRevision(ctrl: Controller, input: QueryNetworkInput) {
 		);
 }
 
-function query(ctrl: Controller, input: QueryNetworkInput): ToolPayload | Promise<ToolPayload> {
+async function query(
+	ctrl: Controller,
+	input: QueryNetworkInput,
+	signal: AbortSignal
+): Promise<ToolPayload> {
 	checkPageRevision(ctrl, input);
 	const distribution = ctrl.app.activeMulti && !ctrl.app.studyView;
 	const available = columns[distribution ? 'distribution' : 'balanced'][input.elementKind];
@@ -1012,19 +1006,31 @@ function query(ctrl: Controller, input: QueryNetworkInput): ToolPayload | Promis
 		);
 	}
 
+	const coordinates =
+		live &&
+		input.elementKind === 'bus' &&
+		(!input.fields || input.fields.some((field) => field === 'lon' || field === 'lat'));
+	const legacyInput = coordinates && legacyCoordinateInput(ctrl, live!);
+	if (legacyInput && live) {
+		const revision = caseRevision(live);
+		await legacyInput;
+		signal.throwIfAborted();
+		requireRevision(activeCase(ctrl, live.id), revision);
+		if (needsResult && live.solving)
+			throw new TellegenToolError(
+				'CASE_SOLVING',
+				'Wait for the active solve before reading electrical results.'
+			);
+	}
+	const inventory = electricalInventory(c);
 	const rows: QueryRow[] =
 		input.elementKind === 'bus'
-			? c.network!.buses.map((bus: NetworkBus) => ({
-					element_id: elementId(bus, 'bus'),
+			? inventory.buses.map((bus: NetworkBus) => ({
+					element_id: inventory.bus.publicId.get(bus.id)!,
+					...(input.fields?.includes('source_uid') && { source_uid: bus.uid ?? null }),
 					legacy_id: bus.id,
-					lon:
-						c.network!.synthetic_coords || c.network!.coordinate_space === 'diagram'
-							? null
-							: finite(bus.lon),
-					lat:
-						c.network!.synthetic_coords || c.network!.coordinate_space === 'diagram'
-							? null
-							: finite(bus.lat),
+					lon: inventory.position(bus)?.[0] ?? null,
+					lat: inventory.position(bus)?.[1] ?? null,
 					...(bus.name ? { name: clip(bus.name) } : {}),
 					...(bus.area === undefined ? {} : { area: bus.area }),
 					...(bus.zone === undefined ? {} : { zone: bus.zone }),
@@ -1038,10 +1044,11 @@ function query(ctrl: Controller, input: QueryNetworkInput): ToolPayload | Promis
 					voltage_pu: finite(lookup.voltages.get(bus.id)),
 					editable: !ctrl.app.studyView && !isDisplayOnlyElement(bus)
 				}))
-			: c.network!.branches.map((branch: NetworkBranch) => {
+			: inventory.branches.map((branch: NetworkBranch) => {
 					const flow = lookup.flows.get(branch.id);
 					return {
-						element_id: elementId(branch, 'branch'),
+						element_id: inventory.branch.publicId.get(branch.id)!,
+						...(input.fields?.includes('source_uid') && { source_uid: branch.uid ?? null }),
 						legacy_id: branch.id,
 						from_bus: branch.from,
 						to_bus: branch.to,
@@ -1098,25 +1105,46 @@ async function sensitivity(
 			'CASE_DATA_UNAVAILABLE',
 			'The case data module is unavailable. Reload the page and try again.'
 		);
-	const settings = view ? undefined : await calculationSettings(c as SolvableCase);
-	const study = await createStudy(studyInputJson, c.formulation, {
-		isolated: true,
-		signal,
-		...(settings
-			? {
-					settings: {
-						calculation: c.formulation,
-						overrides: settings.effective
-					}
-				}
-			: {})
-	});
 	let column: SensitivityColumn | null;
-	try {
-		const solved = await study.commit(c.id, c.deltas, c.ratings, target, signal);
-		column = solved.sensitivity;
-	} finally {
-		study.free();
+	if (c.formulation === 'acopf') {
+		if (!ctrl.acOpfWasmUrl || (!ctrl.acOpfAvailable && !(await ctrl.loadAcOpf())))
+			throw new TellegenToolError(
+				'FORMULATION_UNAVAILABLE',
+				'The nonlinear AC optimizer is unavailable in this browser build.'
+			);
+		const edits =
+			Object.keys(c.deltas).length || Object.keys(c.ratings).length
+				? { deltas: c.deltas, rates: c.ratings }
+				: undefined;
+		column = await acPointSensitivity(
+			ctrl.acOpfWasmUrl,
+			studyInputJson,
+			c.id,
+			c.solution,
+			target,
+			edits,
+			signal
+		);
+	} else {
+		const settings = view ? undefined : await calculationSettings(c as SolvableCase);
+		const study = await createStudy(studyInputJson, c.formulation, {
+			isolated: true,
+			signal,
+			...(settings
+				? {
+						settings: {
+							calculation: c.formulation,
+							overrides: settings.effective
+						}
+					}
+				: {})
+		});
+		try {
+			const solved = await study.commit(c.id, c.deltas, c.ratings, target, signal);
+			column = solved.sensitivity;
+		} finally {
+			study.free();
+		}
 	}
 	signal.throwIfAborted();
 	if (displayedRevision(ctrl) !== revision)
@@ -1134,21 +1162,26 @@ async function sensitivity(
 		.sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
 		.slice(0, input.limit)
 		.map((entry) => {
-			const bus = resolveBus(c, String(entry.bus));
+			const bus = resolveBus(c, entry.bus);
 			return {
-				bus_id: elementId(bus, 'bus'),
+				bus_id: elementId(c, bus, 'bus'),
 				legacy_id: bus.id,
 				value: finite(entry.value)
 			};
 		});
+	// The engine labels the nameplate rating in MVA. The DC model enforces it on active MW.
+	const units =
+		c.formulation === 'dcopf' && input.target.kind === 'branch'
+			? column.units.replace(/\/MVA$/, '/MW')
+			: column.units;
 	return {
 		...displayedContext(ctrl),
 		revision,
 		target: {
 			kind: input.target.kind,
-			element_id: elementId(resolved, input.target.kind)
+			element_id: elementId(c, resolved, input.target.kind)
 		},
-		units: clip(column.units, 48),
+		units: clip(units, 48),
 		responses: values
 	};
 }
@@ -1203,7 +1236,7 @@ async function focus(
 			...displayedContext(ctrl),
 			focused: {
 				kind: input.target.kind,
-				element_id: elementId(element, input.target.kind),
+				element_id: elementId(c, element, input.target.kind),
 				name: input.target.kind === 'bus' ? `Bus ${element.id}` : lineName(element as NetworkBranch)
 			},
 			sensitivity_loaded: false
@@ -1215,7 +1248,7 @@ async function focus(
 	let focusedName: string;
 	if (input.target.kind === 'bus') {
 		const bus = resolveBus(c, input.target.elementId);
-		focusedId = elementId(bus, 'bus');
+		focusedId = elementId(c, bus, 'bus');
 		focusedName = `Bus ${bus.id}`;
 		// Branch selection frames its target; bus selection does not, so ask.
 		frameElement(ctrl, c.id, { bus: bus.id });
@@ -1223,7 +1256,7 @@ async function focus(
 		else await ctrl.selectLocalBus(c.id, bus.id);
 	} else {
 		const branch = resolveBranch(c, input.target.elementId);
-		focusedId = elementId(branch, 'branch');
+		focusedId = elementId(c, branch, 'branch');
 		focusedName = lineName(branch);
 		if (ctrl.isBackendCase(c)) await ctrl.selectBranch(c.id, branch.id, { focus: true });
 		else await ctrl.selectLocalBranch(c.id, branch.id, { focus: true });
@@ -1243,8 +1276,7 @@ async function focus(
 	};
 }
 
-function validateDemand(c: SolvableCase, id: string, value: number): NetworkBus {
-	const bus = resolveBus(c, id);
+function validateDemand(bus: NetworkBus, id: string, value: number): void {
 	if (isDisplayOnlyElement(bus)) {
 		throw new TellegenToolError(
 			'EDIT_NOT_SUPPORTED',
@@ -1257,11 +1289,9 @@ function validateDemand(c: SolvableCase, id: string, value: number): NetworkBus 
 			`The demand change for bus ${clip(id)} must be finite and at least ${-Math.max(0, bus.demand_mw)} MW.`
 		);
 	}
-	return bus;
 }
 
-function validateRating(c: SolvableCase, id: string, value: number): NetworkBranch {
-	const branch = resolveBranch(c, id);
+function validateRating(branch: NetworkBranch, id: string, value: number): void {
 	if (isDisplayOnlyElement(branch) || branch.rate_mw <= 0) {
 		throw new TellegenToolError(
 			'EDIT_NOT_SUPPORTED',
@@ -1278,7 +1308,6 @@ function validateRating(c: SolvableCase, id: string, value: number): NetworkBran
 			`The rating change for branch ${clip(id)} must leave a finite, positive rating.`
 		);
 	}
-	return branch;
 }
 
 function setEdit(edits: Record<number, number>, id: number, value: number): void {
@@ -1289,7 +1318,11 @@ function setEdit(edits: Record<number, number>, id: number, value: number): void
 	else edits[id] = value;
 }
 
-type CaseEditInput = Pick<PreviewCaseUpdateInput, 'mode' | 'demand' | 'ratings'>;
+type CaseEditInput = {
+	mode: PreviewCaseUpdateInput['mode'];
+	demand: { busId: string | number; deltaMw: number }[];
+	ratings: { branchId: string | number; deltaMw: number }[];
+};
 
 /** Fly the map to the element a tool call works on and preserve the current selection. */
 function frameElement(
@@ -1319,14 +1352,14 @@ function proposedEdits(
 	for (const edit of input.demand) {
 		const bus = resolveBus(c, edit.busId);
 		const next = input.mode === 'increment' ? (demand[bus.id] ?? 0) + edit.deltaMw : edit.deltaMw;
-		validateDemand(c, edit.busId, next);
+		validateDemand(bus, elementId(c, bus, 'bus'), next);
 		setEdit(demand, bus.id, next);
 	}
 	for (const edit of input.ratings) {
 		const branch = resolveBranch(c, edit.branchId);
 		const next =
 			input.mode === 'increment' ? (ratings[branch.id] ?? 0) + edit.deltaMw : edit.deltaMw;
-		validateRating(c, edit.branchId, next);
+		validateRating(branch, elementId(c, branch, 'branch'), next);
 		setEdit(ratings, branch.id, next);
 	}
 	return { demand, ratings };
@@ -1340,6 +1373,11 @@ async function preview(
 	const c = activeCase(ctrl, input.caseId);
 	requireRevision(c, input.expectedRevision);
 	const revision = caseRevision(c);
+	if (c.formulation === 'acopf')
+		throw new TellegenToolError(
+			'PREVIEW_UNAVAILABLE',
+			'Use analyze_sensitivity for an AC OPF sensitivity or compare_scenarios for the exact effect of an edit.'
+		);
 	if (c.formulation === 'acpf')
 		throw new TellegenToolError(
 			'PREVIEW_UNAVAILABLE',
@@ -1348,7 +1386,7 @@ async function preview(
 	if (c.solving) {
 		throw new TellegenToolError(
 			'CASE_SOLVING',
-			'An exact solve is still running. Wait for it to finish, then retry.'
+			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	}
 	signal.throwIfAborted();
@@ -1388,9 +1426,9 @@ async function preview(
 		.sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
 		.slice(0, input.limit)
 		.map((entry) => {
-			const bus = resolveBus(c, String(entry.bus));
+			const bus = resolveBus(c, entry.bus);
 			return {
-				bus_id: elementId(bus, 'bus'),
+				bus_id: elementId(c, bus, 'bus'),
 				legacy_id: bus.id,
 				price_delta: entry.value
 			};
@@ -1504,7 +1542,7 @@ async function prepareExactSolve(
 	}
 }
 
-function publishExactSolve(
+function applyCalculatedState(
 	ctrl: Controller,
 	c: SolvableCase,
 	demand: Record<number, number>,
@@ -1562,7 +1600,7 @@ async function update(
 	if (c.solving)
 		throw new TellegenToolError(
 			'CASE_SOLVING',
-			'An exact solve is still running. Wait for it to finish, then retry.'
+			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	signal.throwIfAborted();
 	const { demand, ratings } = proposedEdits(c, input);
@@ -1590,7 +1628,7 @@ async function update(
 				'The active case began another solve. Wait for it to finish, then retry.'
 			);
 		}
-		publishExactSolve(ctrl, c, demand, ratings, prepared);
+		applyCalculatedState(ctrl, c, demand, ratings, prepared);
 	} catch (error) {
 		prepared.study?.free();
 		throw error;
@@ -1617,7 +1655,7 @@ async function reset(
 	if (c.solving)
 		throw new TellegenToolError(
 			'CASE_SOLVING',
-			'An exact solve is still running. Wait for it to finish, then retry.'
+			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	signal.throwIfAborted();
 	const before = caseSnapshot(c);
@@ -1631,7 +1669,7 @@ async function reset(
 				'The active case began another solve. Wait for it to finish, then retry.'
 			);
 		}
-		publishExactSolve(ctrl, c, {}, {}, prepared);
+		applyCalculatedState(ctrl, c, {}, {}, prepared);
 	} catch (error) {
 		prepared.study?.free();
 		throw error;
@@ -1656,7 +1694,9 @@ function round4(value: number | null | undefined): number | null {
 
 function fallbackBranchRow(c: SolvableCase, branch: NetworkBranch): number | null {
 	const row = branch.id - 1;
-	return Number.isSafeInteger(row) && row >= 0 && c.network?.branches[row] === branch ? row : null;
+	return Number.isSafeInteger(row) && row >= 0 && caseLookup(c).network.branches[row] === branch
+		? row
+		: null;
 }
 
 function canonicalBranchIdentity(
@@ -1684,7 +1724,7 @@ function phiAt(c: SolvableCase, weights: CapacityPlanBusWeightJson[]): number | 
 	for (const term of weights) {
 		let bus: NetworkBus;
 		try {
-			bus = resolveBus(c, String(term.bus));
+			bus = resolveBus(c, term.bus);
 		} catch {
 			return null;
 		}
@@ -1714,7 +1754,7 @@ async function proposeCapacityPlan(
 	if (c.solving) {
 		throw new TellegenToolError(
 			'CASE_SOLVING',
-			'An exact solve is still running. Wait for it to finish, then retry.'
+			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	}
 	signal.throwIfAborted();
@@ -1821,7 +1861,7 @@ async function proposeCapacityPlan(
 			);
 		}
 		return {
-			branchId: elementId(branch, 'branch'),
+			branchId: elementId(c, branch, 'branch'),
 			legacyId: branch.id,
 			deltaMw: change.delta_mw
 		};
@@ -1926,7 +1966,7 @@ async function applyCapacityPlan(
 	if (c.solving)
 		throw new TellegenToolError(
 			'CASE_SOLVING',
-			'An exact solve is still running. Wait for it to finish, then retry.'
+			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	signal.throwIfAborted();
 	const staged = activities.proposal;
@@ -1971,7 +2011,7 @@ async function applyCapacityPlan(
 	const previous = { demand: { ...c.deltas }, ratings: { ...c.ratings } };
 	let undoJobId: string | null = null;
 	const prepared = await prepareExactSolve(ctrl, c, demand, ratings, c.formulation, signal);
-	let published = false;
+	let caseUpdated = false;
 	try {
 		signal.throwIfAborted();
 		requireRevision(activeCase(ctrl, input.caseId), input.expectedRevision);
@@ -1981,33 +2021,33 @@ async function applyCapacityPlan(
 		) {
 			throw new TellegenToolError(
 				'STALE_PROPOSAL',
-				'The proposal or approval changed during the exact solve. Inspect the case and propose again.'
+				'The proposal or approval changed during the calculation. Inspect the case and propose again.'
 			);
 		}
 		if (c.solving)
 			throw new TellegenToolError(
 				'CASE_SOLVING',
-				'The case began another solve. Wait for it to finish, then retry.'
+				'Another calculation started on this case. Wait for it to finish, then retry.'
 			);
-		const publish = () => {
+		const applyToLiveCase = () => {
 			// A different live case may finish loading while storage commits. Its edits remain independent.
 			if (ctrl.activeSolvable === c && caseRevision(c) === input.expectedRevision && !c.solving) {
-				publishExactSolve(ctrl, c, demand, ratings, prepared);
-				published = true;
+				applyCalculatedState(ctrl, c, demand, ratings, prepared);
+				caseUpdated = true;
 				undoJobId = scenarioComparisons(ctrl).recordApplied(c, previous);
 			}
 			activities.commitApplied(
 				staged,
 				undoJobId ? { jobId: undoJobId, revision: caseRevision(c) } : undefined
 			);
-			return published;
+			return caseUpdated;
 		};
 		if (staged.study) {
 			if (!workspace) throw new Error('The proposal Study is unavailable');
-			await workspace.applyCapacity(staged.study, publish, signal);
-		} else publish();
+			await workspace.applyCapacity(staged.study, applyToLiveCase, signal);
+		} else applyToLiveCase();
 	} finally {
-		if (!published) prepared.study?.free();
+		if (!caseUpdated) prepared.study?.free();
 	}
 	const weights = activities.entries.find((entry) => entry.id === staged.activityId)?.spec.objective
 		.weights;
@@ -2019,7 +2059,7 @@ async function applyCapacityPlan(
 	return withBudgetedRows(
 		{
 			case_id: c.id,
-			case_updated: published,
+			case_updated: caseUpdated,
 			undo_job_id: undoJobId,
 			...(staged.study ? { study_id: staged.study.studyId } : {}),
 			session_id: SESSION_ID,
@@ -2238,8 +2278,8 @@ export function scenarioComparisons(ctrl: Controller): ScenarioComparisons {
 			try {
 				signal.throwIfAborted();
 				requireRevision(activeCase(ctrl, c.id), revision);
-				if (c.solving) throw new TellegenToolError('CASE_SOLVING', 'The case began another solve.');
-				publishExactSolve(ctrl, c, edits.demand, edits.ratings, prepared);
+				if (c.solving) throw new TellegenToolError('CASE_SOLVING', 'Another calculation started on this case.');
+				applyCalculatedState(ctrl, c, edits.demand, edits.ratings, prepared);
 				return caseRevision(c);
 			} catch (e) {
 				prepared.study?.free();
@@ -2601,7 +2641,7 @@ export function createTellegenWebMcpAdapter(
 			if (name === 'compare_scenarios') {
 				const c = activeCase(ctrl, String(input.case_id));
 				requireRevision(c, String(input.expected_revision));
-				const job = service.start(input.spec as ComparisonSpec);
+				const job = await service.start(input.spec as ComparisonSpec, signal);
 				return {
 					job_id: job,
 					total: service.page(job).total,
@@ -2703,7 +2743,7 @@ export function createTellegenWebMcpAdapter(
 		},
 		queryNetwork(input, signal) {
 			signal.throwIfAborted();
-			return query(ctrl, input);
+			return query(ctrl, input, signal);
 		},
 		analyzeSensitivity: (input, signal) => sensitivity(ctrl, input, signal),
 		focusNetwork: (input, signal) => enqueue(() => focus(ctrl, input, signal)),

@@ -613,7 +613,7 @@ fn field(key: &str) -> (&str, &str, &str, &str) {
         "branch_susceptance_formula" => ("DC convention", "", "null inherits the typed instance or legacy network default; an explicit convention must match a typed instance.", "model"),
         "angle_difference" => ("Enforce angle-difference limits", "", "Changes the constraints included in DC OPF.", "model"),
         "thermal" => ("Thermal limits", "", "all, rated, or an object with branches containing element keys.", "model"),
-        "lazy" => ("Lazy thermal enforcement", "", "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.", "numerical"),
+        "lazy" => ("Lazy thermal enforcement", "", "Set null to disable. Set {} to check omitted limits after each DC OPF run, with max_rounds 20 and near_binding 0.98 by default.", "numerical"),
         "start" => ("Initial voltages", "", "flat or case; a stored case start that fails falls back to flat.", "numerical"),
         _ => (key, "", "", "numerical"),
     }

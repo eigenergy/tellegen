@@ -49,6 +49,8 @@ pub(crate) use dc::{csr_row, DcNetwork, LinearRow};
 
 #[cfg(all(test, feature = "sensitivity"))]
 pub(crate) use cases::parse_case3_ac;
+#[cfg(all(test, any(feature = "sensitivity", feature = "acopf")))]
+pub(crate) use cases::CASE3QLIM;
 #[cfg(test)]
 pub(crate) use cases::{parse_case3, CASE3, CASE3_TWIN, CASE_ISLANDS};
 #[cfg(all(test, feature = "sensitivity"))]

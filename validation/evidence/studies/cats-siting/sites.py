@@ -8,9 +8,12 @@ from pathlib import Path
 def position(x, y, ring):
     winding = 0
     for (ax, ay), (bx, by) in zip(ring, ring[1:]):
-        cross = (bx - ax) * (y - ay) - (x - ax) * (by - ay)
-        if abs(cross) < 1e-13 and min(ax, bx) <= x <= max(ax, bx) and min(ay, by) <= y <= max(ay, by):
-            return 2
+        dx, dy = bx - ax, by - ay
+        cross = dx * (y - ay) - (x - ax) * dy
+        if min(ax, bx) <= x <= max(ax, bx) and min(ay, by) <= y <= max(ay, by):
+            precision = 2 * sys.float_info.epsilon * max(1, abs(ax), abs(ay), abs(bx), abs(by))
+            if abs(cross) <= precision * (abs(dx) + abs(dy)):
+                return 2
         if ay <= y < by and cross > 0:
             winding += 1
         if by <= y < ay and cross < 0:

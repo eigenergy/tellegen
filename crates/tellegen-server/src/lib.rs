@@ -37,7 +37,7 @@ use tower_http::{
 };
 
 use tellegen::geo::{
-    complete_coords_and_stacks, lowered_coords, spread_stacks, synthetic_layout, Coords, Stacks,
+    complete_source_coords, lowered_coords, spread_stacks, synthetic_layout, Coords,
 };
 use tellegen::substations::{group_for_display, Substation};
 use tellegen::{solve_instance_cancellable, Iterations, SolveRequest, SolveResponse};
@@ -190,10 +190,8 @@ pub struct AppState {
     solver_timeout: Duration,
     expensive_rate_limits: RateLimitConfig,
     expensive_requests: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
-    /// Gate on the compute endpoints (solve stream and sensitivities). Off by
-    /// default so a public deploy serves data and the cached base solutions
-    /// without exposing a path for on-demand solver load; `TELLEGEN_SERVER_COMPUTE`
-    /// turns it on. The cases, network views, and `/solution` stay served.
+    /// Whether clients can run the solver on demand. Enable with `TELLEGEN_SERVER_COMPUTE`.
+    /// By default, the server provides case data and cached results.
     compute_enabled: bool,
 }
 
@@ -373,11 +371,16 @@ pub struct NetworkPayload {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NetworkBus {
     pub id: usize,
+    /// UID returned by the source network for this bus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     pub name: Option<String>,
     pub area: usize,
     pub zone: usize,
     pub lon: f64,
     pub lat: f64,
+    /// Geographic position before colocated map markers are separated.
+    pub source_position: Option<[f64; 2]>,
     pub demand_mw: f64,
     pub gen_mw: f64,
     /// Nominal voltage in kV (0 when the source gives none).
@@ -397,6 +400,9 @@ pub struct NetworkBus {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NetworkBranch {
     pub id: usize,
+    /// UID returned by the source network for this branch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     pub from: usize,
     pub to: usize,
     pub rate_mw: f64,
@@ -765,9 +771,8 @@ pub async fn run_from_env() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn router(state: Arc<AppState>, frontend_build: Option<PathBuf>) -> Router {
-    // Every route that runs the solver on demand lives on this sub-router, so
-    // the compute gate holds by construction: a new compute endpoint added here
-    // is gated without remembering a per-handler check.
+    // Register every endpoint that runs the solver on this router so
+    // require_compute checks the server setting for all of them.
     let compute_routes = Router::new()
         .route(
             "/api/cases/{id}/sensitivity/lmp/d/{bus}",
@@ -851,8 +856,7 @@ pub fn router(state: Arc<AppState>, frontend_build: Option<PathBuf>) -> Router {
     ))
 }
 
-/// The compute gate for every route on the compute sub-router: 403 unless
-/// `TELLEGEN_SERVER_COMPUTE` enabled the on-demand solver endpoints.
+/// Return HTTP 403 if `TELLEGEN_SERVER_COMPUTE` disables on-demand calculations.
 async fn require_compute(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     if state.compute_enabled {
         next.run(req).await
@@ -1312,13 +1316,13 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
     let case_path = data_dir.join(spec.casefile);
     let (case_module, _) = parse_balanced_file(&case_path, "m")?;
     let case = case_module.value();
-    let (coords, stacks) = match spec.coords {
+    let coords = match spec.coords {
         CoordSpec::Aux(auxfile) => {
             let aux_path = data_dir.join(auxfile);
             let (aux_module, aux_text) = parse_balanced_file(&aux_path, "aux")?;
             // The substation table rides in the aux text itself. PowerIO retains
             // the source on the module rather than the network value.
-            complete_coords_and_stacks(case, aux_module.value(), Some(&aux_text), auxfile)?
+            complete_source_coords(case, aux_module.value(), Some(&aux_text), auxfile)?
         }
         CoordSpec::BusCsv(csvfile) => load_bus_csv_coords(&data_dir.join(csvfile), case)?,
     };
@@ -1338,7 +1342,6 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
         spec.name,
         PioModule::new(prepared),
         coords,
-        &stacks,
         branch_paths,
         false,
     )?;
@@ -1346,7 +1349,7 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
     Ok(entry)
 }
 
-fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, Stacks), String> {
+fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<Coords, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines = text.lines();
     let header = lines
@@ -1396,7 +1399,6 @@ fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, S
             coords.insert(bus, (lon, lat));
         }
     }
-    let stacks = spread_stacks(&mut coords);
     for bus in case.buses() {
         if !coords.contains_key(&bus.id.0) {
             return Err(format!(
@@ -1406,7 +1408,7 @@ fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, S
             ));
         }
     }
-    Ok((coords, stacks))
+    Ok(coords)
 }
 
 /// Branch geometry with one stored copy per feature: `index` maps every id or
@@ -1554,15 +1556,7 @@ fn build_fallback_entry(spec: &FallbackSpec) -> Result<CaseEntry, String> {
     let case_module = parse_balanced(spec.text, "<fallback>", "m")
         .map_err(|e| format!("{} fallback parse failed: {e}", spec.id))?;
     let coords = synthetic_layout(case_module.value(), spec.bbox);
-    build_entry(
-        spec.id,
-        spec.name,
-        case_module,
-        coords,
-        &Stacks::new(),
-        None,
-        true,
-    )
+    build_entry(spec.id, spec.name, case_module, coords, None, true)
 }
 
 fn retain_geometry(
@@ -1610,7 +1604,6 @@ fn build_entry(
     name: &str,
     module: PioModule<BalancedNetwork>,
     coords: Coords,
-    stacks: &Stacks,
     branch_paths: Option<BranchPaths>,
     synthetic_coords: bool,
 ) -> Result<CaseEntry, String> {
@@ -1651,7 +1644,6 @@ fn build_entry(
         name,
         &network,
         &coords,
-        stacks,
         branch_paths.as_ref(),
         synthetic_coords,
     )?;
@@ -1674,7 +1666,6 @@ fn network_payload(
     name: &str,
     net: &BalancedNetwork,
     coords: &Coords,
-    stacks: &Stacks,
     branch_paths: Option<&BranchPaths>,
     synthetic_coords: bool,
 ) -> Result<NetworkPayload, String> {
@@ -1697,8 +1688,14 @@ fn network_payload(
     let editable_branch_rows: HashSet<usize> = (0..net.branches().len())
         .filter(|&row| indexed.is_analysis_branch(row))
         .collect();
-    let coords = lowered_coords(net, coords);
-    let grouping = group_for_display(analysis, stacks, Some(&coords), synthetic_coords);
+    let mut display_coords = coords.clone();
+    let stacks = if synthetic_coords {
+        Vec::new()
+    } else {
+        spread_stacks(&mut display_coords)
+    };
+    let display_coords = lowered_coords(net, &display_coords);
+    let grouping = group_for_display(analysis, &stacks, Some(&display_coords), synthetic_coords);
     let mut demand = BTreeMap::<usize, f64>::new();
     for load in analysis.loads().iter().filter(|load| load.in_service) {
         *demand.entry(load.bus.0).or_default() += load.p * power_scale;
@@ -1712,16 +1709,21 @@ fn network_payload(
         .iter()
         .enumerate()
         .map(|(i, bus)| {
-            let &(lon, lat) = coords
+            let &(lon, lat) = display_coords
                 .get(&bus.id.0)
                 .ok_or_else(|| format!("{}: missing coordinates for bus {}", id, bus.id.0))?;
             Ok(NetworkBus {
                 id: bus.id.0,
+                uid: net.buses().get(i).and_then(|source| source.uid.clone()),
                 name: bus.name.clone(),
                 area: bus.area,
                 zone: bus.zone,
                 lon,
                 lat,
+                source_position: coords
+                    .get(&bus.id.0)
+                    .filter(|_| !synthetic_coords)
+                    .map(|&(x, y)| [x, y]),
                 demand_mw: demand.get(&bus.id.0).copied().unwrap_or(0.0),
                 gen_mw: generation.get(&bus.id.0).copied().unwrap_or(0.0),
                 base_kv: bus.base_kv,
@@ -1738,17 +1740,18 @@ fn network_payload(
         .enumerate()
         .map(|(i, br)| {
             let source_paths = branch_paths.filter(|_| i < net.branches().len());
-            let &(from_lon, from_lat) = coords.get(&br.from.0).ok_or_else(|| {
+            let &(from_lon, from_lat) = display_coords.get(&br.from.0).ok_or_else(|| {
                 format!(
                     "{}: missing coordinates for branch from bus {}",
                     id, br.from.0
                 )
             })?;
-            let &(to_lon, to_lat) = coords.get(&br.to.0).ok_or_else(|| {
+            let &(to_lon, to_lat) = display_coords.get(&br.to.0).ok_or_else(|| {
                 format!("{}: missing coordinates for branch to bus {}", id, br.to.0)
             })?;
             Ok(NetworkBranch {
                 id: i + 1,
+                uid: net.branches().get(i).and_then(|source| source.uid.clone()),
                 from: br.from.0,
                 to: br.to.0,
                 rate_mw: tellegen::ratings::rate_mw(br.rate_a, power_scale),
@@ -1933,7 +1936,7 @@ fn validate_deltas(entry: &CaseEntry, deltas: &HashMap<usize, f64>) -> ApiResult
                 "demand delta bus {bus} is isolated and excluded from the model"
             )));
         }
-        if base + delta < -1e-9 {
+        if delta < 0.0 && base + delta < -1e-9 {
             return Err(ApiError::bad_request(format!(
                 "demand delta for bus {bus} would make demand negative"
             )));
@@ -2668,16 +2671,7 @@ mod tests {
             panic!("balanced fixture");
         };
         let coords = synthetic_layout(net, FALLBACK_SPECS[0].bbox);
-        let view = network_payload(
-            "station",
-            "Station",
-            net,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .unwrap();
+        let view = network_payload("station", "Station", net, &coords, None, true).unwrap();
         let output = network_output(&view, net).unwrap();
         let mut legacy = output.clone();
         legacy["equipment"]
@@ -2713,18 +2707,10 @@ mod tests {
             .into_value();
         let coords = synthetic_layout(&raw, FALLBACK_SPECS[0].bbox);
         let normalized = raw.to_normalized().expect("normalize fallback");
-        let source = network_payload("raw", "raw", &raw, &coords, &Stacks::new(), None, true)
-            .expect("raw network payload");
-        let derived = network_payload(
-            "normalized",
-            "normalized",
-            &normalized,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .expect("normalized network payload");
+        let source =
+            network_payload("raw", "raw", &raw, &coords, None, true).expect("raw network payload");
+        let derived = network_payload("normalized", "normalized", &normalized, &coords, None, true)
+            .expect("normalized network payload");
 
         assert_eq!(
             source.equipment.shunts.len(),
@@ -2758,6 +2744,8 @@ mod tests {
         let mut net = parse_balanced(FALLBACK_SPECS[0].text, "<fallback>", "m")
             .expect("parse fallback")
             .into_value();
+        net.buses_mut()[0].uid = Some("bus:2".into());
+        net.branches_mut()[0].uid = Some("branch:2".into());
         let terminals = [net.buses()[0].id, net.buses()[1].id, net.buses()[2].id];
         let windings = terminals.map(powerio::Winding::new);
         let impedance = powerio::Impedance::new(0.02, 0.2, net.base_mva());
@@ -2770,10 +2758,19 @@ mod tests {
             .map(|(i, bus)| (bus.id.0, (-90.0 + i as f64 * 0.001, 40.0)))
             .collect();
 
-        let payload = network_payload("3w", "3w", &net, &coords, &Stacks::new(), None, false)
-            .expect("3W network payload");
+        let payload =
+            network_payload("3w", "3w", &net, &coords, None, false).expect("3W network payload");
         assert_eq!(payload.buses.len(), net.buses().len() + 1);
         assert_eq!(payload.branches.len(), net.branches().len() + 3);
+        let output = network_output(&payload, &net).unwrap();
+        assert_eq!(output["buses"][0]["uid"], "bus:2");
+        assert_eq!(output["buses"][0]["id"], net.buses()[0].id.0);
+        assert_eq!(output["branches"][0]["uid"], "branch:2");
+        assert_eq!(output["branches"][0]["id"], 1);
+        assert!(output["buses"][net.buses().len()].get("uid").is_none());
+        assert!(output["branches"][net.branches().len()]
+            .get("uid")
+            .is_none());
         assert!(!payload.buses.last().unwrap().editable);
         assert!(payload.buses.last().unwrap().vmin_pu.is_none());
         assert!(payload.buses.last().unwrap().vmax_pu.is_none());
@@ -2808,9 +2805,14 @@ mod tests {
             .collect();
         let (a, b) = (net.buses()[0].id.0, net.buses()[1].id.0);
         coords.insert(b, coords[&a]);
-        let stacks = spread_stacks(&mut coords);
-        let payload = network_payload("co", "co", &net, &coords, &stacks, None, false)
+        let payload = network_payload("co", "co", &net, &coords, None, false)
             .expect("co-located network payload");
+        assert_eq!(payload.buses[0].source_position, Some([-90.0, 40.0]));
+        assert_eq!(
+            payload.buses[0].source_position,
+            payload.buses[1].source_position
+        );
+        assert_ne!(payload.buses[0].lon, payload.buses[1].lon);
         assert_eq!(payload.buses[0].substation, payload.buses[1].substation);
         assert!(payload.buses[0].base_kv > 0.0);
     }
@@ -2825,16 +2827,8 @@ mod tests {
         let self_loop_from = net.branches()[1].from;
         net.branches_mut()[1].to = self_loop_from;
         let coords = synthetic_layout(&net, FALLBACK_SPECS[0].bbox);
-        let payload = network_payload(
-            "filtered",
-            "filtered",
-            &net,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .expect("filtered payload");
+        let payload = network_payload("filtered", "filtered", &net, &coords, None, true)
+            .expect("filtered payload");
         assert!(!payload.buses[0].editable);
         assert!(!payload.branches[0].editable);
         assert!(!payload.branches[1].editable);
@@ -2907,7 +2901,7 @@ mod tests {
             assert_eq!(body["error"], "server compute is disabled", "{path}");
         }
         // Data endpoints stay served, including the cached base solution, and
-        // /api/compute reports the gate to the frontend.
+        // /api/compute tells the frontend whether it can request calculations.
         let (status, _) =
             get_with_state(compute_disabled_state(), "/api/cases/case200/solution").await;
         assert_eq!(status, StatusCode::OK);
@@ -2995,7 +2989,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_deltas_rejects_isolated_bus_delta() {
+    fn validate_deltas_checks_isolated_and_net_exporting_buses() {
         // Patch an isolated (type 4) bus onto the case200 fixture: it exists in
         // the full network view but PowerIO's DC preparation excludes it from
         // the analysis axis, so a delta there must return 400 instead of failing
@@ -3010,7 +3004,14 @@ mod tests {
         );
         patched.push_str(&spec.text[end..]);
 
-        let case = parse_balanced(&patched, "<fallback>", "m").unwrap();
+        let mut case = parse_balanced(&patched, "<fallback>", "m").unwrap();
+        let exporter = 1;
+        case.value_mut()
+            .loads_mut()
+            .retain(|load| load.bus.0 != exporter);
+        case.value_mut()
+            .loads_mut()
+            .push(powerio::Load::new(powerio::BusId(exporter), -4.0, 0.0));
         let coords: Coords = case
             .value()
             .buses()
@@ -3018,13 +3019,14 @@ mod tests {
             .enumerate()
             .map(|(i, b)| (b.id.0, (i as f64, 0.0)))
             .collect();
-        let entry = build_entry("iso", "iso", case, coords, &Stacks::new(), None, true).unwrap();
+        let entry = build_entry("iso", "iso", case, coords, None, true).unwrap();
 
         let err = validate_deltas(&entry, &HashMap::from([(201usize, 1.0)])).unwrap_err();
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert!(err.message.contains("isolated"), "got: {}", err.message);
 
-        validate_deltas(&entry, &HashMap::from([(1usize, 1.0)])).unwrap();
+        validate_deltas(&entry, &HashMap::from([(exporter, 1.0)])).unwrap();
+        assert!(validate_deltas(&entry, &HashMap::from([(exporter, -1.0)])).is_err());
     }
 
     #[tokio::test]

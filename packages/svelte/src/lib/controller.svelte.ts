@@ -38,6 +38,7 @@ import { ApiError, createApiClient, RATE_LIMITED, type TellegenApiClient } from 
 import { CollectionImport } from './collection-import.svelte.js';
 import { previewScaleFor, sensitivityDomain } from './colors.js';
 import { BalancedSolveActions } from './controller/balanced-solve.js';
+import { electricalInventory } from './controller/electrical-network.js';
 import {
 	CaseImportActions,
 	type DisplayFile,
@@ -74,6 +75,7 @@ import {
 	type AppState,
 	type DemandRangeMode,
 	type FallbackTarget,
+	type StudyNetwork,
 	type SolvableCase
 } from './state.svelte.js';
 import { placeSyntheticTopology } from './synthetic-layout.js';
@@ -265,8 +267,9 @@ export class Controller {
 	readonly acOpfWasmUrl: string | null;
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
-	private readonly acOpfProbeAbort = new AbortController();
-	private readonly acOpfSolves = new SvelteMap<SolvableCase, AbortController>();
+	private readonly lifetime = new AbortController();
+	readonly disposalSignal = this.lifetime.signal;
+	private readonly calculationAbortControllers = new SvelteMap<SolvableCase, AbortController>();
 	acOpfAvailable = $state(false);
 	/** The optional AC OPF asset was probed and did not load. */
 	acOpfFailed = $state(false);
@@ -420,9 +423,8 @@ export class Controller {
 		return sharedCaseRatings(c);
 	}
 
-	/** True when the case carries any nonzero committed rating delta. Rating edits
-	 * solve only through the browser Study; the server fallback would silently
-	 * drop them, so callers gate on this before falling back. */
+	/** The server solver uses the original ratings. Use the browser Study whenever
+	 * the case includes a nonzero rating change. */
 	hasRatingEdits(c: SolvableCase): boolean {
 		return Object.values(this.caseRatings(c)).some((mw) => mw !== 0);
 	}
@@ -466,7 +468,7 @@ export class Controller {
 		if (this.acOpfAvailable) return Promise.resolve(true);
 		if (this.acOpfProbe) return this.acOpfProbe;
 		this.acOpfLoading = true;
-		this.acOpfProbe = probeAcOpfWorker(this.acOpfWasmUrl, undefined, this.acOpfProbeAbort.signal)
+		this.acOpfProbe = probeAcOpfWorker(this.acOpfWasmUrl, undefined, this.disposalSignal)
 			.then((available) => {
 				if (this.disposed) return false;
 				this.acOpfAvailable = available;
@@ -619,8 +621,8 @@ export class Controller {
 			get acOpfWasmUrl() {
 				return controller.acOpfWasmUrl;
 			},
-			get acOpfSolves() {
-				return controller.acOpfSolves;
+			get calculationAbortControllers() {
+				return controller.calculationAbortControllers;
 			},
 			computeOffNotice: (...args) => this.computeOffNotice(...args),
 			ratingEditsFallbackError: (...args) => this.ratingEditsFallbackError(...args),
@@ -650,9 +652,9 @@ export class Controller {
 		this.loadingHostedDistribution = null;
 		this.abort?.abort();
 		this.abort = null;
-		this.acOpfProbeAbort.abort();
-		for (const cancellation of this.acOpfSolves.values()) cancellation.abort();
-		this.acOpfSolves.clear();
+		this.lifetime.abort();
+		for (const cancellation of this.calculationAbortControllers.values()) cancellation.abort();
+		this.calculationAbortControllers.clear();
 		for (const c of [...this.app.cases, ...this.app.localCases]) {
 			c.solveSeq = (c.solveSeq ?? 0) + 1;
 			this.disposeStudy(c);
@@ -680,7 +682,7 @@ export class Controller {
 		}
 	}
 
-	/** A newly published operating point owns the column for the current selection. */
+	/** Refresh the selected sensitivity column after the operating point changes. */
 	refreshPointSensitivity(c: SolvableCase, column: SensitivityColumn | null = null) {
 		this.clearPointSensitivity(c);
 		if (!this.isActiveSolveCase(c) || this.app.studyView) return;
@@ -850,9 +852,21 @@ export class Controller {
 		return this.committedDelta;
 	});
 
-	sliderBounds = $derived.by(() =>
-		this.demandBounds(this.app.demandRangeMode, this.selectedBusData, this.nearbyRangeCenter)
-	);
+	sliderBounds = $derived.by(() => {
+		const bounds = this.demandBounds(
+			this.app.demandRangeMode,
+			this.selectedBusData,
+			this.nearbyRangeCenter
+		);
+		if (this.sliderDisabled) return bounds;
+		// Exact and scenario edits can fall outside the anchored range. Keep the
+		// native thumb on the accepted value when the user next focuses it.
+		return {
+			...bounds,
+			min: Math.min(bounds.min, this.committedDelta),
+			max: Math.max(bounds.max, this.committedDelta)
+		};
+	});
 	sliderMin = $derived(this.sliderBounds.min);
 	sliderMax = $derived(this.sliderBounds.max);
 	sliderDisabled = $derived(!this.selectedBusData || isDisplayOnlyElement(this.selectedBusData));
@@ -874,8 +888,8 @@ export class Controller {
 		if (!b || isDisplayOnlyElement(b) || b.rate_mw <= 0) return { min: 0, max: 0, disabled: true };
 		const span = Math.min(50, Math.max(5, 0.2 * b.rate_mw));
 		return {
-			min: Math.max(-(b.rate_mw - 1), -span),
-			max: span,
+			min: Math.min(0, this.committedRating, Math.max(1 - b.rate_mw, -span)),
+			max: Math.max(span, this.committedRating),
 			disabled: false
 		};
 	});
@@ -1008,10 +1022,9 @@ export class Controller {
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
 			this.probeAcOpf();
-			// Learn the deploy's compute gate up front so fallback paths pick honest
-			// copy and skip doomed requests (the SSE stream cannot see a 403). On
-			// failure assume enabled; the 403 latch in fetchServerColumn still
-			// catches a disabled deploy.
+			// Check whether the server accepts solver requests before opening the event
+			// stream, which cannot read HTTP error codes. If this request fails,
+			// fetchServerColumn can still detect a 403.
 			void api
 				.getComputeStatus()
 				.then((s) => {
@@ -1248,7 +1261,7 @@ export class Controller {
 		if ((options.frame ?? true) && (c.view || c.diagram || c.substations))
 			this.app.requestFrame(c.id);
 		// Prepare the visible network even for import-only cases so settings and
-		// explicit calculations are available immediately. autoSolve gates work.
+		// explicit calculations are available immediately. autoSolve controls whether to start one.
 		this.maybeStartLocalSolve(c.id);
 	};
 
@@ -1465,30 +1478,7 @@ export class Controller {
 			};
 			copy.coordsKind = source.network.synthetic_coords ? 'synthetic' : 'file';
 			if (!source.network.synthetic_coords && source.network.coordinate_space !== 'diagram') {
-				const layer = JSON.stringify({
-					type: 'FeatureCollection',
-					powerio_geo: { space: 'geographic' },
-					features: [
-						...source.network.buses.map((bus) => ({
-							type: 'Feature',
-							properties: { target: 'bus', id: String(bus.id) },
-							geometry: { type: 'Point', coordinates: [bus.lon, bus.lat] }
-						})),
-						...source.network.branches
-							.filter((branch) => branch.path.length > 1)
-							.map((branch) => ({
-								type: 'Feature',
-								properties: {
-									target: 'branch',
-									branch_id: String(branch.id),
-									from: String(branch.from),
-									to: String(branch.to)
-								},
-								geometry: { type: 'LineString', coordinates: branch.path }
-							}))
-					]
-				});
-				const placed = await applyGeo(copy.studyInputJson!, layer);
+				const placed = await applyGeo(copy.studyInputJson!, this.caseDisplayLayer(source));
 				copy.studyInputJson = placed.module_json;
 				copy.view = placed.view;
 			}
@@ -2149,7 +2139,7 @@ export class Controller {
 
 	private readonly settingsActions = new CaseSettingsActions(this, {
 		url: () => this.acOpfWasmUrl,
-		solves: this.acOpfSolves
+		calculationAbortControllers: this.calculationAbortControllers
 	});
 	inspectSettings = this.settingsActions.inspectSettings;
 	updateSettings = this.settingsActions.updateSettings;
@@ -2242,7 +2232,7 @@ export class Controller {
 	multiFullResult = this.distributionResults.multiFullResult;
 	multiTerminalTable = this.distributionResults.multiTerminalTable;
 
-	/** Apply coordinates atomically to the explicitly selected conductor-resolved case. */
+	/** Validate all coordinates before updating the selected multiconductor case. */
 	applyMultiGeoLayers = async (c: MulticonductorCase, layers: GeoLayerFile[]) => {
 		if (!layers.length) return;
 		if (this.app.studyView || this.app.activeMulti !== c)
@@ -2325,8 +2315,8 @@ export class Controller {
 		this.app.requestFrame(c.id);
 	};
 
-	/** Stage an absolute load-branch P/Q edit and coalesce rapid UI changes into
-	 * one retained-factor warm solve. */
+	/** Group rapid changes to a load branch’s active and reactive power into one
+	 * power flow calculation using the existing matrix factorization. */
 	queueMultiLoadPower = (
 		c: MulticonductorCase,
 		load: string,
@@ -2571,7 +2561,53 @@ export class Controller {
 		else this.placeLocalCase(lon, lat);
 	};
 
-	async projectStudyInput(input: string, layer?: string): Promise<Network> {
+	/** Geometry retained by saved studies and detached cases. Separating geographic
+	 * markers for picking is a display operation that the next ingest repeats. */
+	caseDisplayLayer(c: SolvableCase): string {
+		const geometry = c.network!;
+		const geographic = !geometry.synthetic_coords && geometry.coordinate_space !== 'diagram';
+		const inventory = geographic ? electricalInventory(c) : null;
+		return JSON.stringify({
+			type: 'FeatureCollection',
+			powerio_geo: {
+				space: geometry.coordinate_space ?? 'geographic',
+				kind: geometry.synthetic_coords ? 'synthetic' : 'source'
+			},
+			features: [
+				...geometry.buses.flatMap((bus) => {
+					const coordinates = inventory ? inventory.position(bus) : [bus.lon, bus.lat];
+					return coordinates
+						? [
+								{
+									type: 'Feature',
+									properties: {
+										target: 'bus',
+										id: String(bus.id),
+										...(bus.uid ? { uid: bus.uid } : {})
+									},
+									geometry: { type: 'Point', coordinates }
+								}
+							]
+						: [];
+				}),
+				...geometry.branches
+					.filter((b) => b.path.length >= 2)
+					.map((b) => ({
+						type: 'Feature',
+						properties: {
+							target: 'branch',
+							branch_id: String(b.id),
+							...(b.uid ? { uid: b.uid } : {}),
+							from: String(b.from),
+							to: String(b.to)
+						},
+						geometry: { type: 'LineString', coordinates: b.path }
+					}))
+			]
+		});
+	}
+
+	async projectStudyInput(input: string, layer?: string): Promise<StudyNetwork> {
 		const parsed = layer
 			? { payload: await applyGeo(input, layer) }
 			: await ingestJsonDrop(new TextEncoder().encode(input));
@@ -2586,7 +2622,11 @@ export class Controller {
 			id: 'study',
 			name: c.name,
 			base_mva: c.base_mva,
-			synthetic_coords: !c.view,
+			synthetic_coords: !c.view || c.coords_kind === 'synthetic',
+			...(view.buses.length < c.topology.buses.length ||
+			view.branches.length < c.topology.branches.length
+				? { topology: c.topology }
+				: {}),
 			...view
 		};
 	}

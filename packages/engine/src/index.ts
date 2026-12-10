@@ -227,6 +227,9 @@ export interface CaseFileSummary {
 
 export interface TopologyBus {
   id: number;
+  name?: string | null;
+  area?: number;
+  zone?: number;
   /** PowerIO row uid when the source carries one. */
   uid: string | null;
   /** False for a display-only row synthesized by analysis lowering. */
@@ -2135,14 +2138,9 @@ function toEdits(
  * ids; `BrowserStudy` translates them to the engine's dense indices. */
 export type SensTarget = { bus: number } | { branch: number };
 
-/** The (operand, parameter) cells the UI drives: a study whose sensitivity column is
- * ∂(price, active) / ∂(demand, active) for a bus target, or ∂(price, active) /
- * ∂(line limit) for a branch target. The *formulation* is no longer fixed here — it is
- * a parameter threaded from the UI's selector through `createStudy` (every formulation the
- * default wasm Study carries returns nodal marginal values, so these columns apply to all of them).
- * Experimental AC OPF uses the separate one-shot WASI path and requests no sensitivities. The
- * operand/parameters stay centralized so `createStudy` and the Study's `commit`/`preview`
- * requests read one source. */
+/** For an economic OPF, the browser can request the derivative of a bus price
+ * with respect to active demand or a branch's thermal limit. The nonlinear AC
+ * calculation uses its own WASI solver. */
 const STUDY_CAPABILITY = {
   /** The watched operand: locational marginal price (active power). */
   operand: { Price: "Active" },
@@ -2409,14 +2407,8 @@ export class BrowserStudy {
   #handle: number;
   #formulation: Formulation;
   #planningHost: () => EngineHost;
-  /** External bus id -> dense positional bus index, built once from the committed solution's
-   * nodal value ordering (each wire `lmp[i].bus` sits at dense index `i`). The engine keys `SensRequest`
-   * by this dense index, not the external bus id, so the selected bus must be translated
-   * before a sensitivity request. Null until first needed; the bus set is solve-invariant. */
-  #busToIndex: Map<number, number> | null = null;
-  /** External branch id -> dense positional branch index, from the committed solution's
-   * flows ordering — the branch-axis counterpart of `#busToIndex`. */
-  #branchToIndex: Map<number, number> | null = null;
+  /** External equipment IDs in the solver's sensitivity column order. */
+  #priceAxes: { buses: Map<number, number>; branches: Map<number, number> } | null = null;
   /** True while the committed point is the base case the Study solved when
    * it was built: no edits have been committed since. */
   #atBase = true;
@@ -2501,21 +2493,20 @@ export class BrowserStudy {
     target: SensTarget | null,
   ): Promise<{ kind: "bus" | "branch"; index: number } | null> {
     if (target === null || this.#formulation === "acpf") return null;
+    if (!this.#priceAxes) {
+      const sol = await this.#solution();
+      // A feasibility solve can return line flows without economic prices.
+      const prices = sol.objective_kind === "feasibility" ? [] : sol.lmp ?? [];
+      this.#priceAxes = {
+        buses: new Map(prices.map((p, i) => [p.bus, i])),
+        branches: new Map((prices.length ? sol.flows ?? [] : []).map((f, i) => [f.branch, i])),
+      };
+    }
     if ("bus" in target) {
-      if (!this.#busToIndex) {
-        const sol = await this.#solution();
-        this.#busToIndex = new Map((sol.lmp ?? []).map((e, i) => [e.bus, i]));
-      }
-      const index = this.#busToIndex.get(target.bus);
+      const index = this.#priceAxes.buses.get(target.bus);
       return index === undefined ? null : { kind: "bus", index };
     }
-    if (!this.#branchToIndex) {
-      const sol = await this.#solution();
-      this.#branchToIndex = new Map(
-        (sol.flows ?? []).map((f, i) => [f.branch, i]),
-      );
-    }
-    const index = this.#branchToIndex.get(target.branch);
+    const index = this.#priceAxes.branches.get(target.branch);
     return index === undefined ? null : { kind: "branch", index };
   }
 

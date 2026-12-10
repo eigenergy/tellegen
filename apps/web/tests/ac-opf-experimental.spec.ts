@@ -5,7 +5,12 @@ import type { Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
+import {
+	callTool,
+	CASE3_COORDS,
+	CASE3_PLANNING,
+	installWebMcpHarness
+} from './fixtures/planning-case.js';
 import { mockDataRoutes } from './fixtures/backend-case.js';
 
 for (const status of [404, 200]) {
@@ -127,6 +132,7 @@ for (const mode of ['preview', 'development']) {
 test('a backend transmission case switches from cached DC OPF to browser AC OPF', async ({
 	page
 }, testInfo) => {
+	await installWebMcpHarness(page);
 	const port = Number(
 		process.env.TELLEGEN_MC_PREVIEW_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 1
 	);
@@ -171,10 +177,37 @@ test('a backend transmission case switches from cached DC OPF to browser AC OPF'
 	const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
 	await expect(calculation).toHaveValue('dcopf');
 	await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
+	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	const sensitivity = (kind: 'bus' | 'branch') =>
+		callTool(page, 'analyze_sensitivity', {
+			case_id: network.id,
+			target: { kind, element_id: '2' },
+			limit: 1
+		});
+	expect(await sensitivity('bus')).toMatchObject({
+		ok: true,
+		data: {
+			formulation: 'dcopf',
+			units: '(objective_unit/MW)/MW',
+			responses: [{ value: expect.any(Number) }]
+		}
+	});
+	expect(await sensitivity('branch')).toMatchObject({
+		ok: true,
+		data: { formulation: 'dcopf', units: '(objective_unit/MW)/MW' }
+	});
 	await runCalculation(page, 'acopf');
 	await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
 	await expect(calculation).toBeEnabled();
 	await expect(calculation).toHaveValue('acopf');
+	expect(await sensitivity('branch')).toMatchObject({
+		ok: true,
+		data: {
+			formulation: 'acopf',
+			units: '(objective_unit/MW)/MVA',
+			responses: [{ value: expect.any(Number) }]
+		}
+	});
 	expect(moduleLoads).toBeGreaterThan(0);
 	expect(serverSolves).toBe(0);
 	await expect(page.locator('.error')).toHaveCount(0);

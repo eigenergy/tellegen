@@ -46,7 +46,7 @@ export const comparisons = {
   compare_scenarios: {
     title: "Compare scenarios",
     description:
-      "Solve independent scenarios on the current case. Supply scenarios with additive edits or sweep one edit. Query scenario_results for rankings and progress. A nonnegative ratio caps whole-network population LMP standard deviation relative to baseline.",
+      "Solve independent scenarios with additive edits or sweep one edit. Bus changes use MW. Branch ratings use MW in DC OPF and MVA in SOCWR and AC OPF. Query scenario_results for rankings and progress. A nonnegative ratio caps whole-network population LMP standard deviation relative to baseline.",
     schema: object(
       {
         ...context,

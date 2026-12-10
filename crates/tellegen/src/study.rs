@@ -43,6 +43,7 @@ use crate::problem::SocWrSolution;
 #[cfg(feature = "conic")]
 use crate::sens::ConicKkt;
 
+use crate::network_edit::fold;
 pub use crate::network_edit::{apply_network_edits, NetworkEdit};
 
 impl NetworkEdit {
@@ -890,10 +891,17 @@ impl Study {
             &mut expected,
             &crate::exploration::decision_edits(space, changes),
         )?;
-        if serde_json::to_value(expected).map_err(|e| e.to_string())?
-            != serde_json::to_value(self.materialized_network()?).map_err(|e| e.to_string())?
-        {
-            return Err("declared decisions do not reproduce the starting electrical state".into());
+        let mut expected = serde_json::to_value(expected).map_err(|e| e.to_string())?;
+        let selected =
+            serde_json::to_value(self.materialized_network()?).map_err(|e| e.to_string())?;
+        if expected != selected {
+            let base = serde_json::to_value(&self.base).map_err(|e| e.to_string())?;
+            crate::network_edit::align_edited_network(&base, &mut expected, &selected);
+            if expected != selected {
+                return Err(
+                    "declared decisions do not reproduce the starting electrical state".into(),
+                );
+            }
         }
         Ok(())
     }
@@ -1479,25 +1487,18 @@ impl Study {
                 .map(PioValue::DcOpfInstance),
             StudyInput::AcPf(instance) => {
                 // Bus specifications carry net injections independently of network demand.
-                // Apply the cumulative demand change to PQ and PV specifications.
+                // Apply the same cumulative MW change in the source network's power units.
                 let mut specifications = instance.specifications().to_vec();
+                let deltas =
+                    crate::network_edit::demand_deltas_by_bus(&self.base, &fold(&self.log).deltas)?;
+                let scale = network.per_unit_base() / network.base_mva();
                 for (row, bus) in network.buses().iter().enumerate() {
-                    let base_id = bus.id;
-                    let delta = self
-                        .log
-                        .iter()
-                        .filter_map(|edit| match edit {
-                            NetworkEdit::AddLoad { bus, p_mw } => Some((bus, *p_mw)),
-                            _ => None,
-                        })
-                        .try_fold(0.0, |sum, (key, amount)| -> Result<f64, String> {
-                            let id =
-                                crate::objective::source_element_id(&self.base, Axis::Bus, key)?;
-                            Ok(sum + if id == base_id.0 { amount } else { 0.0 })
-                        })?;
+                    let Some(&mw) = deltas.get(&bus.id.0) else {
+                        continue;
+                    };
                     match &mut specifications[row] {
                         powerio::AcBusSpecification::Pq { p, .. }
-                        | powerio::AcBusSpecification::Pv { p, .. } => *p -= delta,
+                        | powerio::AcBusSpecification::Pv { p, .. } => *p -= mw * scale,
                         _ => {}
                     }
                 }
@@ -1505,7 +1506,11 @@ impl Study {
                     .clone()
                     .with_network(network.clone())
                     .and_then(|rebound| {
-                        let mut exact = AcPfInstance::new(network, specifications)?;
+                        let mut exact = AcPfInstance::new_with_hvdc(
+                            network,
+                            specifications,
+                            instance.hvdc_treatment(),
+                        )?;
                         if let Some(initial) = rebound.initial_point() {
                             exact = exact.with_initial_point(initial.clone());
                         }
@@ -1807,25 +1812,6 @@ impl std::fmt::Debug for Study {
             .field("edits", &self.log.len())
             .finish_non_exhaustive()
     }
-}
-
-/// Collapse the edit log to the cumulative delta maps the model builders consume.
-/// Keys fold as written — the id and uid forms of the same element stay distinct
-/// entries here and accumulate onto the same element when the model applies them.
-fn fold(log: &[NetworkEdit]) -> Edits {
-    let mut deltas: HashMap<ElementKey, f64> = HashMap::new();
-    let mut rates: HashMap<ElementKey, f64> = HashMap::new();
-    for e in log {
-        match e {
-            NetworkEdit::AddLoad { bus, p_mw } => {
-                *deltas.entry(bus.clone()).or_insert(0.0) += *p_mw
-            }
-            NetworkEdit::AdjustBranchRating { branch, delta_mw } => {
-                *rates.entry(branch.clone()).or_insert(0.0) += *delta_mw
-            }
-        }
-    }
-    Edits { deltas, rates }
 }
 
 /// Compute the incremental edits that move from `current` to `target`, both treated as
@@ -2704,6 +2690,94 @@ mod tests {
             assert!(v.value.abs() < 1e-9, "expected zero, got {}", v.value);
         }
         assert!(prev.objective_delta.unwrap().abs() < 1e-9);
+    }
+
+    #[test]
+    fn save_replays_partial_and_full_reversals_at_a_net_exporting_bus() {
+        let mut source = case3_network();
+        source.buses_mut()[2].uid = Some("exporter".into());
+        source
+            .loads_mut()
+            .push(powerio::Load::new(powerio::BusId(3), -40.0, 7.0));
+        for net in [source.clone(), source.to_normalized().unwrap()] {
+            let scale = net.per_unit_base() / net.base_mva();
+            let mut study = Study::from_network(&net, Problem::DcOpf).unwrap();
+            let by_uid = ElementKey::Uid("exporter".into());
+            for (key, change, added) in [
+                (3.into(), 30.0, 30.0),
+                (by_uid, -10.0, 20.0),
+                (3.into(), -20.0, 0.0),
+            ] {
+                study
+                    .commit(&[NetworkEdit::AddLoad {
+                        bus: key,
+                        p_mw: change,
+                    }])
+                    .unwrap();
+                let saved = study.materialized_network().unwrap();
+                let loads: Vec<_> = saved.loads().iter().filter(|l| l.bus.0 == 3).collect();
+                assert_eq!((loads[0].p, loads[0].q), (-40.0 * scale, 7.0 * scale));
+                assert_eq!(loads.len(), if added > 0.0 { 2 } else { 1 });
+                if added > 0.0 {
+                    assert_eq!((loads[1].p, loads[1].q), (added * scale, 0.0));
+                }
+                let reopened =
+                    Study::new(&study.save_instance_module().unwrap(), Problem::DcOpf).unwrap();
+                assert!(
+                    (reopened.solution().objective.unwrap() - study.solution().objective.unwrap())
+                        .abs()
+                        < 1e-6
+                );
+            }
+            study.replace_edits(&[]).unwrap();
+            assert!(study.edits().is_empty());
+            assert_eq!(study.materialized_network().unwrap().loads(), net.loads());
+        }
+    }
+
+    #[test]
+    fn normalized_ac_pf_save_preserves_edited_pq_and_pv_injections_and_controls() {
+        let net = case3_network().to_normalized().unwrap();
+        let pf =
+            AcPfInstance::from_network_with_hvdc(net, powerio_tx::HvdcTreatment::Ignore).unwrap();
+        let before = pf.specifications().to_vec();
+        let module =
+            crate::ir::serialize_module(&PioModule::new(PioValue::AcPfInstance(pf))).unwrap();
+        let mut study = Study::new(&module, Problem::AcPf).unwrap();
+        let edits = [(2, 3.0), (3, 10.0)].map(|(bus, p_mw)| NetworkEdit::AddLoad {
+            bus: bus.into(),
+            p_mw,
+        });
+        study.commit(&edits).unwrap();
+        let saved = study.save_instance_module().unwrap();
+        let PioValue::AcPfInstance(pf) =
+            crate::ir::deserialize_module(&saved).unwrap().into_value()
+        else {
+            panic!("saved AC PF instance");
+        };
+        assert_eq!(pf.hvdc_treatment(), powerio_tx::HvdcTreatment::Ignore);
+        let mut expected = before;
+        let powerio::AcBusSpecification::Pq { p, .. } = &mut expected[1] else {
+            panic!("PQ bus");
+        };
+        *p -= 0.03;
+        let powerio::AcBusSpecification::Pv { p, .. } = &mut expected[2] else {
+            panic!("PV bus");
+        };
+        *p -= 0.10;
+        assert_eq!(pf.specifications(), &expected);
+        let reopened = Study::new(&saved, Problem::AcPf).unwrap();
+        for (online, replayed) in study
+            .solution()
+            .vm
+            .as_ref()
+            .unwrap()
+            .iter()
+            .zip(reopened.solution().vm.as_ref().unwrap())
+        {
+            assert_eq!(online.bus, replayed.bus);
+            assert!((online.value - replayed.value).abs() < 1e-9);
+        }
     }
 
     #[test]

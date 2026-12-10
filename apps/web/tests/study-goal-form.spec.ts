@@ -54,7 +54,7 @@ test('saving a case needs no objective and controls produce the current planning
 	await page.getByLabel('Increment (MW)', { exact: true }).fill('2');
 	await page.screenshot({ path: testInfo.outputPath('goal-form-desktop.png') });
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	const planned = await exported(page);
 	const goal = planned.document.goals[planned.document.active_goal!];
 	expect(goal.decisions.total_budget).toBe(40);
@@ -65,7 +65,7 @@ test('saving a case needs no objective and controls produce the current planning
 	expect(planned.document.states).toEqual(saved.document.states);
 	expect(planned.document.applied_state).toBe(saved.document.applied_state);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('saved-goal-mobile.png') });
 });
 
@@ -83,7 +83,7 @@ test('filtering selected equipment changes visibility without dropping the selec
 	await page.getByLabel('Find candidate', { exact: true }).fill('Line 3');
 	await expect(page.getByRole('checkbox', { name: 'Line 1, 1 to 2', exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	const planned = await exported(page);
 	const goal = planned.document.goals[planned.document.active_goal!];
 	expect(goal.decisions.variables).toHaveLength(1);

@@ -233,3 +233,84 @@ test('a solved scenario with a disconnected load is excluded and offers a diagno
 	await expect(row.getByRole('button', { name: 'Diagnose failure' })).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'Download diagnostics' })).toBeVisible();
 });
+
+test('sweeps and queries use electrical equipment and original geographic coordinates', async ({
+	page
+}) => {
+	await installWebMcpHarness(page);
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await page
+		.locator('input[type=file]')
+		.first()
+		.setInputFiles([
+			{ name: 'partial.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) },
+			{
+				name: 'partial-coords.csv',
+				mimeType: 'text/csv',
+				buffer: Buffer.from('bus_i,lat,lon\n1,37.95,-122.15\n2,37.95,-122.15\n')
+			}
+		]);
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	const invoke = async (name: string, args: Record<string, unknown> = {}) => {
+		const reply = await callTool(page, name, args);
+		if (!reply.ok) throw new Error(reply.error.message);
+		return reply.data;
+	};
+	const source = await invoke('inspect_case');
+	expect(source.network).toMatchObject({ buses: 3, branches: 3 });
+	const context = { case_id: source.case_id, expected_revision: source.revision };
+	const { elements } = await invoke('query_network', {
+		case_id: source.case_id,
+		element_kind: 'bus',
+		sort_by: 'id',
+		direction: 'asc',
+		fields: ['lon', 'lat']
+	});
+	expect(elements).toMatchObject([
+		{ lon: -122.15, lat: 37.95 },
+		{ lon: -122.15, lat: 37.95 },
+		{ lon: null, lat: null }
+	]);
+	const sweep = async (kind: 'bus' | 'branch', filter: Record<string, unknown>) => {
+		const job = await invoke('compare_scenarios', {
+			...context,
+			spec: { sweep: { kind, delta_mw: 1, ...filter } }
+		});
+		const read = () => invoke('scenario_results', { job_id: job.job_id, limit: 0 });
+		await expect.poll(async () => (await read()).status).toBe('complete');
+		return read();
+	};
+	const polygon = [
+		[-122.2, 37.9],
+		[-122.1, 38],
+		[-122.1, 37.9]
+	];
+	expect(await sweep('bus', {})).toMatchObject({ total: 3, successful: 3 });
+	expect(await sweep('bus', { ids: ['3'] })).toMatchObject({ total: 1, successful: 1 });
+	expect(await sweep('bus', { polygon })).toMatchObject({ total: 2, missing_coordinates: 1 });
+	expect(await sweep('branch', { polygon })).toMatchObject({ total: 1, missing_coordinates: 2 });
+
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	const panel = page.locator('[data-panel=studies]');
+	await panel.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await expect(panel.getByText('1 saved state', { exact: true })).toBeVisible();
+	await panel.locator('.demand-editor summary').click();
+	await expect(panel.locator('.demand-editor tbody th')).toHaveText(['1', '2', '3']);
+	await panel.getByLabel('Bus', { exact: true }).fill('3');
+	await panel.getByLabel('Change (MW)', { exact: true }).fill('4');
+	await panel.getByRole('button', { name: 'Update demand', exact: true }).click();
+	const unplaced = panel
+		.getByRole('row')
+		.filter({ has: page.getByRole('rowheader', { name: '3' }) });
+	await expect(unplaced.getByRole('cell')).toHaveText(['0', '4', '4']);
+
+	await panel.getByRole('button', { name: 'Add a planning goal' }).click();
+	await panel.getByRole('combobox', { name: 'Equipment', exact: true }).selectOption('selected');
+	await panel.getByRole('checkbox', { name: 'Bus 3', exact: true }).check();
+	await panel.getByText('Candidate lines').click();
+	await panel.getByRole('checkbox', { name: 'Line 3, 2 to 3', exact: true }).check();
+	await panel.getByRole('button', { name: 'Save goal', exact: true }).click();
+	await expect(panel.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
+});

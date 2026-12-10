@@ -9,6 +9,7 @@
 	// stable after release; only the committed tick moves.
 	const thumbSizePx = 14;
 	const bounds = $derived(ctrl.ratingBounds);
+	const unit = $derived(ctrl.activeFormulation === 'dcopf' ? 'MW' : 'MVA');
 	const sliderSpan = $derived(Math.max(bounds.max - bounds.min, 1e-9));
 	const valFrac = $derived(
 		Math.max(0, Math.min(1, (ctrl.ratingSliderValue - bounds.min) / sliderSpan))
@@ -27,7 +28,7 @@
 	<div class="slider-block">
 		<div class="slider-head">
 			<span>Rating change</span>
-			<span class="val mono">{signed(ctrl.ratingSliderValue)} MW</span>
+			<span class="val mono">{signed(ctrl.ratingSliderValue)} {unit}</span>
 		</div>
 		<div
 			class="slider-track"
@@ -62,7 +63,7 @@
 			{#if bounds.disabled}
 				<span class="dim">Not adjustable</span>
 			{:else}
-				<span>{signed(bounds.min)}</span><span>{signed(bounds.max)} MW</span>
+				<span>{signed(bounds.min)}</span><span>{signed(bounds.max)} {unit}</span>
 			{/if}
 		</div>
 		<div class="rating-feedback">

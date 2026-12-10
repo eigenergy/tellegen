@@ -1,11 +1,17 @@
 <script lang="ts">
-	import type { GoalRevision, Network, StudyObjective } from '@tellegen/engine';
-	import { busLabel, branchLabel, elementKey, objectiveLabel } from './goal-form.js';
+	import type { GoalRevision, StudyObjective } from '@tellegen/engine';
+	import {
+		busLabel,
+		branchLabel,
+		elementKey,
+		objectiveLabel,
+		type GoalNetwork
+	} from './goal-form.js';
 	let {
 		goal,
 		network,
 		ratingUnit
-	}: { goal: GoalRevision; network?: Network | null; ratingUnit: string } = $props();
+	}: { goal: GoalRevision; network?: GoalNetwork | null; ratingUnit: string } = $props();
 	let open = $state(false);
 	let page = $state(0);
 	const pageSize = 20;

@@ -1,7 +1,8 @@
 //! Edit the canonical network before a solve or export.
-use crate::ElementKey;
+use crate::{Edits, ElementKey};
 use powerio::BalancedNetwork;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 /// A typed edit to the operating point: the continuous active-demand drag and the
 /// branch thermal-rating drag. The enum is `#[non_exhaustive]` and serde-tagged
@@ -55,138 +56,220 @@ fn branch_id_for_key(net: &BalancedNetwork, key: &ElementKey) -> Result<i64, Str
     }
 }
 
-/// Materialize one edit batch onto the exported network, mirroring the
-/// solver's semantics on the dense model: a demand delta is constant-power
-/// demand and lands on the bus's first in service constant-power load (a new
-/// one appears when the bus has none, so a ZIP or exponential load at the bus
-/// keeps its stated parts), and a
-/// rating delta moves a stated `rate_a`. Both fail closed: a negative bus
-/// demand, a non positive resulting rating, an edit on a limit the source
-/// never stated (`rate_a == 0` means unlimited), or a key that resolves to
-/// no element rejects the export rather than writing a case that disagrees
-/// with what was solved.
-pub fn apply_network_edits(net: &mut BalancedNetwork, edits: &[NetworkEdit]) -> Result<(), String> {
-    let scale = net.per_unit_base() / net.base_mva();
-    for edit in edits {
-        match edit {
+/// Collapse the edit log to the cumulative delta maps the model builders consume.
+/// Keys fold as written — the id and uid forms of the same element stay distinct
+/// entries here and accumulate onto the same element when the model applies them.
+pub(crate) fn fold(log: &[NetworkEdit]) -> Edits {
+    let mut deltas: HashMap<ElementKey, f64> = HashMap::new();
+    let mut rates: HashMap<ElementKey, f64> = HashMap::new();
+    for e in log {
+        match e {
             NetworkEdit::AddLoad { bus, p_mw } => {
-                if !p_mw.is_finite() {
-                    return Err(format!("demand delta at bus {bus} must be finite"));
-                }
-                let delta = p_mw * scale;
-                let bus_id = bus_id_for_key(net, bus)?;
-                let id = usize::try_from(bus_id)
-                    .map_err(|_| format!("demand edit bus id {bus_id} out of range"))?;
-                if !net.buses().iter().any(|b| b.id.0 == id) {
-                    return Err(format!(
-                        "demand edit names bus {bus}, which is not in the network"
-                    ));
-                }
-                let total: f64 = net
-                    .loads()
-                    .iter()
-                    .filter(|load| load.in_service && load.bus.0 == id)
-                    .map(|load| load.p)
-                    .sum();
-                if total + delta < -1e-9 {
-                    return Err(format!(
-                        "demand delta for bus {bus} would make demand negative"
-                    ));
-                }
-                // The solver adds the delta as constant-power demand, so it lands
-                // on a constant-power load: one on a ZIP or exponential load would
-                // change its stated `p` but not the parts that set its power.
-                match net.loads_mut().iter_mut().find(|load| {
-                    load.in_service
-                        && load.bus.0 == id
-                        && matches!(
-                            load.voltage_model,
-                            None | Some(powerio::LoadVoltageModel::ConstantPower)
-                        )
-                }) {
-                    Some(load) => load.p += delta,
-                    None => {
-                        net.loads_mut()
-                            .push(powerio::Load::new(powerio::BusId(id), delta, 0.0))
-                    }
-                }
+                *deltas.entry(bus.clone()).or_insert(0.0) += *p_mw
             }
             NetworkEdit::AdjustBranchRating { branch, delta_mw } => {
-                if !delta_mw.is_finite() {
-                    return Err(format!("rating delta on branch {branch} must be finite"));
-                }
-                let delta = delta_mw * scale;
-                let position = branch_id_for_key(net, branch)?;
-                let row = usize::try_from(position)
-                    .ok()
-                    .and_then(|position| position.checked_sub(1))
-                    .ok_or_else(|| format!("rating edit branch {branch} out of range"))?;
-                let Some(edited) = net.branches_mut().get_mut(row) else {
-                    return Err(format!(
-                        "rating edit names branch {branch}, which is not in the network"
-                    ));
-                };
-                if crate::ratings::unlimited(edited.rate_a) {
-                    return Err(format!(
-                        "rating edit on branch {branch} adjusts a limit the source does not \
-                         state (`rate_a` is unlimited); export cannot represent it"
-                    ));
-                }
-                if edited.rate_a + delta <= 1e-9 {
-                    return Err(format!(
-                        "rating delta for branch {branch} would make the line limit non-positive"
-                    ));
-                }
-                edited.rate_a += delta;
+                *rates.entry(branch.clone()).or_insert(0.0) += *delta_mw
             }
         }
+    }
+    Edits { deltas, rates }
+}
+
+/// Apply cumulative constant-power demand and thermal-rating changes to the source
+/// network. Numeric IDs and UIDs for the same element contribute to one change.
+pub fn apply_network_edits(net: &mut BalancedNetwork, edits: &[NetworkEdit]) -> Result<(), String> {
+    apply_deltas(net, &fold(edits))
+}
+
+pub(crate) fn demand_deltas_by_bus(
+    net: &BalancedNetwork,
+    deltas: &HashMap<ElementKey, f64>,
+) -> Result<BTreeMap<usize, f64>, String> {
+    let mut demand = BTreeMap::<usize, f64>::new();
+    for (bus, &mw) in deltas {
+        let id = bus_id_for_key(net, bus)?;
+        let id =
+            usize::try_from(id).map_err(|_| format!("demand edit bus id {id} out of range"))?;
+        if !net.buses().iter().any(|b| b.id.0 == id) {
+            return Err(format!(
+                "demand edit names bus {bus}, which is not in the network"
+            ));
+        }
+        *demand.entry(id).or_default() += mw;
+    }
+    Ok(demand)
+}
+
+fn apply_deltas(net: &mut BalancedNetwork, edits: &Edits) -> Result<(), String> {
+    let demand = demand_deltas_by_bus(net, &edits.deltas)?;
+    let mut ratings = BTreeMap::<usize, f64>::new();
+    for (branch, &mw) in &edits.rates {
+        let position = branch_id_for_key(net, branch)?;
+        let row = usize::try_from(position)
+            .ok()
+            .and_then(|p| p.checked_sub(1))
+            .filter(|&row| row < net.branches().len())
+            .ok_or_else(|| {
+                format!("rating edit names branch {branch}, which is not in the network")
+            })?;
+        *ratings.entry(row).or_default() += mw;
+    }
+
+    // Validate the whole batch in MW before changing any source rows.
+    let scale = net.per_unit_base() / net.base_mva();
+    for (&id, &mw) in &demand {
+        if !mw.is_finite() {
+            return Err(format!("demand delta at bus {id} must be finite"));
+        }
+        if mw < 0.0 {
+            let total: f64 = net
+                .loads()
+                .iter()
+                .filter(|load| load.in_service && load.bus.0 == id)
+                .map(|load| load.p)
+                .sum();
+            if total / scale + mw < -1e-9 {
+                return Err(format!(
+                    "demand delta for bus {id} would make demand negative"
+                ));
+            }
+        }
+    }
+    for (&row, &mw) in &ratings {
+        let branch = row + 1;
+        let stated = net.branches()[row].rate_a;
+        if !mw.is_finite() {
+            return Err(format!("rating delta on branch {branch} must be finite"));
+        }
+        if crate::ratings::unlimited(stated) {
+            return Err(format!(
+                "rating edit on branch {branch} adjusts a limit the source does not \
+                 state (`rate_a` is unlimited); export cannot represent it"
+            ));
+        }
+        if stated / scale + mw <= 1e-9 {
+            return Err(format!(
+                "rating delta for branch {branch} would make the line limit non-positive"
+            ));
+        }
+    }
+    for (id, mw) in demand {
+        let mut delta = mw * scale;
+        // Leave fixed injections and voltage-dependent load laws intact.
+        // Consume positive constant-power withdrawals before adding a new row.
+        for load in net.loads_mut().iter_mut().filter(|load| {
+            load.in_service
+                && load.bus.0 == id
+                && load.p > 0.0
+                && matches!(
+                    load.voltage_model,
+                    None | Some(powerio::LoadVoltageModel::ConstantPower)
+                )
+        }) {
+            let change = delta.max(-load.p);
+            load.p += change;
+            delta -= change;
+            if delta == 0.0 {
+                break;
+            }
+        }
+        if delta != 0.0 {
+            net.loads_mut()
+                .push(powerio::Load::new(powerio::BusId(id), delta, 0.0));
+        }
+    }
+    for (row, mw) in ratings {
+        net.branches_mut()[row].rate_a += mw * scale;
     }
     Ok(())
 }
 
-/// Fold aliases before checking bounds, and convert one MW request to source
-/// units once (normalized PowerIO networks carry powers in per unit).
+/// Apply a solver request to a fresh copy of its canonical network.
 pub(crate) fn edited_network(
     net: &BalancedNetwork,
-    edits: &crate::Edits,
+    edits: &Edits,
 ) -> Result<BalancedNetwork, crate::EngineError> {
     use crate::error::WithCode;
     crate::api::validate_canonical_edits(net, edits)?;
-    let mut demand = std::collections::BTreeMap::<i64, f64>::new();
-    let mut rates = std::collections::BTreeMap::<i64, f64>::new();
-    for (key, &mw) in &edits.deltas {
-        *demand
-            .entry(bus_id_for_key(net, key).code(crate::ErrorCode::UnknownElement)?)
-            .or_default() += mw;
-    }
-    for (key, &mw) in &edits.rates {
-        *rates
-            .entry(branch_id_for_key(net, key).code(crate::ErrorCode::UnknownElement)?)
-            .or_default() += mw;
-    }
-    let batch = demand
-        .into_iter()
-        .map(|(bus, p_mw)| NetworkEdit::AddLoad {
-            bus: bus.into(),
-            p_mw,
-        })
-        .chain(
-            rates
-                .into_iter()
-                .map(|(branch, delta_mw)| NetworkEdit::AdjustBranchRating {
-                    branch: branch.into(),
-                    delta_mw,
-                }),
-        )
-        .collect::<Vec<_>>();
     let mut result = net.clone();
-    apply_network_edits(&mut result, &batch).code(crate::ErrorCode::OutOfRange)?;
+    apply_deltas(&mut result, edits).code(crate::ErrorCode::OutOfRange)?;
     Ok(result)
+}
+
+// Recomputing an intervention from the difference of two physical measurements
+// can move its reconstructed source value by a few floating-point rounding units.
+// Only a scalar changed by the edits can be reconciled. The caller
+// compares all remaining fields, row identities, and array lengths exactly.
+#[cfg(feature = "sensitivity")]
+pub(crate) fn align_edited_column(
+    anchor: &serde_json::Value,
+    expected: &mut serde_json::Value,
+    selected: &serde_json::Value,
+    table: &str,
+    field: &str,
+) {
+    let (Some(originals), Some(expected_rows), Some(actual)) = (
+        anchor[table].as_array(),
+        expected.get_mut(table).and_then(|v| v.as_array_mut()),
+        selected[table].as_array(),
+    ) else {
+        return;
+    };
+    if expected_rows.len() != actual.len() {
+        return;
+    }
+    for (i, (row, target)) in expected_rows.iter_mut().zip(actual).enumerate() {
+        let original = originals.get(i).and_then(|r| r[field].as_f64());
+        let (Some(edited), Some(measured)) = (row[field].as_f64(), target[field].as_f64()) else {
+            continue;
+        };
+        if original == Some(edited) || measured == edited {
+            continue;
+        }
+        let magnitude = edited
+            .abs()
+            .max(measured.abs())
+            .max(original.unwrap_or(0.0).abs())
+            .max(1.0);
+        if (measured - edited).abs() <= 8.0 * f64::EPSILON * magnitude {
+            row[field] = target[field].clone();
+        }
+    }
+}
+
+#[cfg(feature = "sensitivity")]
+pub(crate) fn align_edited_network(
+    anchor: &serde_json::Value,
+    expected: &mut serde_json::Value,
+    selected: &serde_json::Value,
+) {
+    align_edited_column(anchor, expected, selected, "loads", "p");
+    align_edited_column(anchor, expected, selected, "branches", "rate_a");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rating_aliases_share_one_limit_and_invalid_edits_leave_the_network_unchanged() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        net.branches_mut()[0].uid = Some("line".into());
+        let edit = |branch, delta_mw| NetworkEdit::AdjustBranchRating { branch, delta_mw };
+        let rating = net.branches()[0].rate_a;
+        let restore = edit(ElementKey::Uid("line".into()), 10.0);
+        apply_network_edits(&mut net, &[edit(1.into(), -rating), restore]).unwrap();
+        assert_eq!(net.branches()[0].rate_a, 10.0);
+        let original = net.loads()[0].p;
+        let add = NetworkEdit::AddLoad {
+            bus: 2.into(),
+            p_mw: 1.0,
+        };
+        assert!(apply_network_edits(&mut net, &[add, edit(1.into(), -10.0)]).is_err());
+        assert_eq!(net.loads()[0].p, original);
+        assert_eq!(net.branches()[0].rate_a, 10.0);
+    }
+
     #[test]
     fn megawatt_edits_materialize_at_the_same_physical_point_after_normalization() {
         let source = crate::model::parse_matpower(crate::model::CASE3).unwrap();

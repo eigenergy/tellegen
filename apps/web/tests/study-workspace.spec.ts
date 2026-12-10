@@ -1,7 +1,9 @@
 import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
@@ -27,7 +29,7 @@ async function create(page: Page) {
 	await page.getByRole('button', { name: 'Plan', exact: true }).click();
 	await page.getByRole('button', { name: 'Set a goal', exact: true }).click();
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	return bundle(page);
 }
 
@@ -255,6 +257,33 @@ test('a saved comparison keeps its ranking and an imported Study can use its pre
 	await picker.selectOption(comparisonId);
 	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
 
+	// Feeder navigation supersedes a comparison, including a same-case selection and View results.
+	const feederControls = panel.getByRole('button', { name: 'Run power flow', exact: true });
+	await page
+		.locator('header input[type=file][accept*=".dss"]')
+		.setInputFiles(
+			fileURLToPath(new URL('../static/examples/four-wire.bmopf.json', import.meta.url))
+		);
+	await expect(page.getByTestId('distribution-case-chip')).toHaveCount(2);
+	await expect(feederControls).toBeEnabled();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await page.getByTitle('Choose or open a case').click();
+	await page
+		.getByTestId('distribution-case-chip')
+		.last()
+		.locator('button[aria-current=true]')
+		.click();
+	await expect(feederControls).toBeEnabled();
+	await feederControls.click();
+	await expect(panel.getByText('Converged', { exact: true })).toBeVisible();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	await page.getByRole('button', { name: 'View results', exact: true }).click();
+	await expect(panel.getByText('Converged', { exact: true })).toBeVisible();
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toHaveCount(0);
+
 	const imported: StudyBundle = {
 		document: {
 			id: comparisonId,
@@ -280,6 +309,115 @@ test('a saved comparison keeps its ranking and an imported Study can use its pre
 	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
 	await picker.selectOption({ label: 'Imported study' });
 	await expect(panel.getByRole('heading', { name: 'Imported study' })).toBeVisible();
+});
+
+test('a saved transmission study yields to feeder navigation and preserves the feeder on display failure', async ({
+	page
+}) => {
+	const saved = await create(page);
+	const panel = page.locator('[data-panel=studies]');
+	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await picker.selectOption('example:four-wire');
+	const runFeeder = panel.getByRole('button', { name: 'Run power flow', exact: true });
+	await expect(runFeeder).toBeEnabled();
+	const feeder = await callTool(page, 'inspect_case', {});
+	if (!feeder.ok) throw new Error(feeder.error.message);
+	const feederView = {
+		ok: true,
+		data: { case_id: feeder.data.case_id, calculation: 'multiconductor_ac_pf', view: 'live_case' }
+	};
+
+	// Hold a real projection until the user has selected the feeder again.
+	await page.evaluate(() => {
+		const post = Worker.prototype.postMessage;
+		Worker.prototype.postMessage = function (message: { op?: string }) {
+			if (message.op !== 'apply_geo') return post.call(this, message);
+			Worker.prototype.postMessage = post;
+			document.addEventListener('resume-study-projection', () => post.call(this, message), {
+				once: true
+			});
+			document.documentElement.dataset.studyProjection = 'waiting';
+		};
+	});
+	await picker.selectOption(`study:${saved.document.id}`);
+	await expect(page.locator('html')).toHaveAttribute('data-study-projection', 'waiting');
+	await page.getByTitle('Choose or open a case').click();
+	await page.getByTestId('distribution-case-chip').last().getByRole('button').first().click();
+	await page.evaluate(() => document.dispatchEvent(new Event('resume-study-projection')));
+	await expect(picker).toBeEnabled();
+	await expect(runFeeder).toBeEnabled();
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
+
+	await importUnsupportedStudy(page);
+	await expect(picker.locator('option[value="study:unsupported-display"]')).toBeAttached();
+	await expect(panel.getByRole('alert')).toContainText('Unsupported calculation');
+	await expect(runFeeder).toBeEnabled();
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
+});
+
+async function importUnsupportedStudy(page: Page) {
+	// A portable unsolved DC power-flow state is valid, although the browser cannot display it.
+	const artifact = {
+		kind: 'powerio_ir' as const,
+		text: await readFile(
+			new URL('../../../crates/tellegen/tests/data/transmission-mtdc.pio.json', import.meta.url),
+			'utf8'
+		)
+	};
+	const input = 'sha256:' + createHash('sha256').update(JSON.stringify(artifact)).digest('hex');
+	const state = {
+		formulation: 'dcpf' as const,
+		input,
+		label: 'Unsolved DC power flow',
+		parent: null,
+		solution: null,
+		view: null
+	};
+	// Study record IDs hash JSON with lexically ordered object keys.
+	const stateId = 'sha256:' + createHash('sha256').update(JSON.stringify(state)).digest('hex');
+	const unsupported: StudyBundle = {
+		document: {
+			schema: 'tellegen-study',
+			version: 2,
+			id: 'unsupported-display',
+			title: 'Unsolved DC power flow',
+			revision: 0,
+			inspected_state: stateId,
+			applied_state: stateId,
+			base_input: input,
+			states: { [stateId]: state },
+			goals: {},
+			decisions: {},
+			experiments: {},
+			experiment_order: []
+		},
+		artifacts: { [input]: artifact }
+	};
+	await page.locator('[data-panel=studies] input[type=file]').setInputFiles({
+		name: 'unsolved-dcpf.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(JSON.stringify(unsupported))
+	});
+}
+
+test('a failed Study projection clears the previous document’s bus demands', async ({ page }) => {
+	const saved = await create(page);
+	const panel = page.locator('[data-panel=studies]');
+	await panel.getByRole('button', { name: 'Case', exact: true }).click();
+	await panel.locator('.demand-editor summary').click();
+	const rows = panel.locator('.demand-editor tbody tr');
+	await expect(rows).toHaveCount(3);
+
+	await importUnsupportedStudy(page);
+	await expect(panel.getByRole('heading', { name: 'Unsolved DC power flow' })).toBeVisible();
+	await expect(panel.getByRole('alert')).toContainText('Unsupported calculation');
+	await expect(rows).toHaveCount(0);
+	await expect(panel.locator('#study-bus-ids option')).toHaveCount(0);
+
+	await panel
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${saved.document.id}`);
+	await expect(rows).toHaveCount(3);
 });
 
 test('storage exhaustion leaves the saved Study intact and permits recovery', async ({ page }) => {

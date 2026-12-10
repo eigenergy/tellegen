@@ -261,8 +261,9 @@ pub fn solve_mc_ac_opf_instance(
 ) -> Result<McOpfResult, McOpfError> {
     solve_mc_ac_opf_instance_cancellable(instance, options, None)
 }
-/// As [`solve_mc_ac_opf_instance`], with cancellation before/after compilation
-/// and at POUNCE iteration boundaries. Browser hard termination is separate.
+/// Set the shared cancellation flag from another thread to stop before or
+/// after model compilation, or between POUNCE iterations. The browser can
+/// also terminate the worker.
 pub fn solve_mc_ac_opf_instance_cancellable(
     instance: Arc<McAcOpfInstance>,
     options: &McOpfOptions,
@@ -307,8 +308,8 @@ struct PreparedSolve {
     stage: Instant,
 }
 
-/// Optimize the same current-voltage model for ordinary and load-service solves.
-/// Both callers independently verify the accepted point before publishing it.
+/// Optimize the current-voltage model for economic dispatch or load service.
+/// Each caller checks the returned operating point against the physical constraints.
 fn optimize_model(
     model: &model::Model,
     options: &McOpfOptions,
@@ -364,7 +365,7 @@ fn optimize_model(
         initial_diagnostics.push(McOpfDiagnostic {
             code: "MC_OPF.SOLVED_TO_ACCEPTABLE_LEVEL".into(),
             severity: powerio::DiagnosticSeverity::Warning,
-            message: "POUNCE reached its acceptable stopping level; independent physical validation still gates this result".into(),
+            message: "POUNCE met its acceptable stopping tolerance. The operating point still requires an independent check of the physical constraints.".into(),
             target: None,
         });
     }
@@ -374,7 +375,8 @@ fn optimize_model(
 mod service;
 pub use service::{optimize_mc_load_service, McLoadServiceDevice, McLoadServiceResult};
 
-/// Both one-shot and retained solves use the same optimizer and acceptance gate.
+/// Optimize the prepared multiconductor model and check its operating limits.
+/// Both a new calculation and a session that reuses the model call this function.
 fn solve_prepared(
     instance: Arc<McAcOpfInstance>,
     options: &McOpfOptions,

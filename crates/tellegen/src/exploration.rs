@@ -30,7 +30,7 @@ impl SearchOptions {
             || !self.min_improvement.is_finite()
             || self.min_improvement < 0.0
         {
-            return Err("search requires at most 256 solves/iterations, beam 1..32 and finite nonnegative improvement".into());
+            return Err("search allows up to 256 solver runs and up to 256 iterations, with a beam width of 1 to 32 and a finite, nonnegative minimum improvement".into());
         }
         Ok(())
     }

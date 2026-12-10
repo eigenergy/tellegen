@@ -173,7 +173,7 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
       },
     },
   },
-  analyze_sensitivity: CONTEXT,
+  analyze_sensitivity: { ...CONTEXT, units: { type: "string" } },
   focus_network: CONTEXT,
   preview_case_update: CONTEXT,
   update_case: CONTEXT,

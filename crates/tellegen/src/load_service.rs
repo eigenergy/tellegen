@@ -334,7 +334,7 @@ pub fn optimize_json(
         (PioValue::AcPfInstance(instance), Problem::AcPf) => pf_service(&instance, &req, policy)?,
         #[cfg(any(feature = "conic", feature = "acopf"))]
         (PioValue::AcOpfInstance(instance), Problem::Acopf | Problem::Socwr) => {
-            ac_instance_service(instance, &req, policy)?
+            ac_instance_service(instance, &req, policy, None)?
         }
         (value, formulation) => {
             return Err(coded(
@@ -371,7 +371,7 @@ fn ac_network_service(
         }
     }
     let instance = powerio_prob::AcOpfInstance::from_network(net).code(ErrorCode::InvalidInput)?;
-    ac_instance_service(instance, req, policy)
+    ac_instance_service(instance, req, policy, None)
 }
 
 #[cfg(feature = "acopf")]
@@ -380,7 +380,10 @@ fn pf_service(
     req: &SolveRequest,
     policy: LoadServicePolicy,
 ) -> Result<LoadServiceResult, EngineError> {
-    let run = |start| ac_instance_service(pf_optimizer(pf, start)?, req, policy);
+    let run = |start| {
+        let (instance, pv) = pf_optimizer(pf, start)?;
+        ac_instance_service(instance, req, policy, Some(&pv))
+    };
     match run(req.start) {
         Err(e) if req.start == PowerFlowStart::Case && e.code == ErrorCode::NotConverged => {
             run(PowerFlowStart::Flat)
@@ -393,7 +396,7 @@ fn pf_service(
 fn pf_optimizer(
     instance: &powerio_prob::AcPfInstance,
     start: PowerFlowStart,
-) -> Result<powerio_prob::AcOpfInstance, EngineError> {
+) -> Result<(powerio_prob::AcOpfInstance, BTreeMap<usize, f64>), EngineError> {
     use powerio::AcBusSpecification;
     // A customized injection is not equivalent to the network's generator
     // schedule. Refuse a translation that would silently change the case.
@@ -418,6 +421,7 @@ fn pf_optimizer(
         };
         controls.insert(*id, (kind, pf.vm_set[dense]));
     }
+    let mut pv = BTreeMap::new();
     for bus in net.buses_mut() {
         if let Some(&(kind, vm)) = controls.get(&bus.id.0) {
             // Leave a missing reference for the shared island pass to designate
@@ -426,9 +430,11 @@ fn pf_optimizer(
             if bus.kind == powerio::BusType::Ref && kind != powerio::BusType::Ref {
                 bus.kind = kind;
             }
-            if matches!(kind, powerio::BusType::Ref | powerio::BusType::Pv) {
+            if kind == powerio::BusType::Ref {
                 bus.vmin = bus.vmin.max(vm);
                 bus.vmax = bus.vmax.min(vm);
+            } else if kind == powerio::BusType::Pv {
+                pv.insert(bus.id.0, vm);
             }
         }
     }
@@ -479,9 +485,10 @@ fn pf_optimizer(
         .bus_voltage_angles(angles)
         .build_point()
         .code(ErrorCode::InvalidInput)?;
-    Ok(powerio_prob::AcOpfInstance::from_network(net)
+    let instance = powerio_prob::AcOpfInstance::from_network(net)
         .code(ErrorCode::InvalidInput)?
-        .with_initial_point(point))
+        .with_initial_point(point);
+    Ok((instance, pv))
 }
 
 #[cfg(any(feature = "conic", feature = "acopf"))]
@@ -489,6 +496,7 @@ fn ac_instance_service(
     mut instance: powerio_prob::AcOpfInstance,
     req: &SolveRequest,
     policy: LoadServicePolicy,
+    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] pv: Option<&BTreeMap<usize, f64>>,
 ) -> Result<LoadServiceResult, EngineError> {
     reject_limit_options(req, "AC load service")?;
     reject_linear_constraints(&req.constraints, "AC load service")?;
@@ -533,7 +541,7 @@ fn ac_instance_service(
             if let Some(net) = energized.into_network() {
                 instance = instance.with_network(net).code(ErrorCode::InvalidInput)?;
             }
-            let solved = crate::model::solve_ac_load_service(&instance, policy, &demand.loads)
+            let solved = crate::model::solve_ac_load_service(&instance, policy, &demand.loads, pv)
                 .map_err(|e| coded(ac_opf_failure_code(&e, None), e))?;
             let ids = solved
                 .preparation
@@ -601,6 +609,96 @@ mod tests {
         assert!((result.shedding_cost_per_hour.unwrap() - 0.01 * result.unserved_mw).abs() < 1e-10);
         assert!(result.generation_cost_per_hour.is_some());
         assert!(result.lower_bound_mw.is_none());
+    }
+
+    #[test]
+    fn demand_edits_preserve_fixed_injections_and_physical_requested_mw() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        net.loads_mut()
+            .insert(0, powerio::Load::new(powerio::BusId(2), -40.0, 0.0));
+        net.loads_mut()
+            .insert(1, powerio::Load::new(powerio::BusId(2), 10.0, 0.0));
+        for generator in net.generators_mut() {
+            generator.pmin = 0.0;
+        }
+        let instance = DcOpfInstance::from_network(net).unwrap();
+        for (delta, requested) in [(30.0, 130.0), (-54.0, 46.0)] {
+            let mut req = SolveRequest::default();
+            req.edits.deltas.insert(2.into(), delta);
+            let result = dc_service(&instance, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+            assert!((result.requested_mw - requested).abs() < 1e-7, "{result:?}");
+        }
+    }
+
+    #[test]
+    fn adding_positive_demand_to_a_net_exporting_bus_preserves_its_injection() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        net.loads_mut()
+            .push(powerio::Load::new(powerio::BusId(3), -40.0, 0.0));
+        let mut req = SolveRequest::default();
+        req.edits.deltas.insert(3.into(), 30.0);
+        #[cfg(feature = "sensitivity")]
+        {
+            let pf = SolveRequest {
+                formulation: Problem::AcPf,
+                ..req.clone()
+            };
+            solve_network_output(&net, &pf).unwrap();
+        }
+        let instance = DcOpfInstance::from_network(net).unwrap();
+        solve_instance_output(&instance, &req).unwrap();
+        let report = dc_service(&instance, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!((report.requested_mw - 120.0).abs() < 1e-7, "{report:?}");
+        assert!(report.unserved_mw < 1e-5, "{report:?}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_service_releases_a_pv_voltage_at_the_reactive_ceiling() {
+        let case = crate::model::CASE3QLIM
+            .replace("1.05", "0.98")
+            .replace("1.1 0.9", "1.1 0.7");
+        let mut net = crate::model::parse_matpower(&case).unwrap();
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        #[cfg(feature = "sensitivity")]
+        {
+            let strict = solve_network_output(&net, &req).unwrap().response;
+            let vm = strict.vm.unwrap();
+            assert!((vm[1].value - 0.95262935).abs() < 1e-6);
+            assert!(strict.flows.unwrap().iter().all(|flow| flow.loading < 0.44));
+        }
+        let full =
+            ac_network_service(net.clone(), &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!(full.unserved_mw < 1e-5, "{full:?}");
+        net.generators_mut()[0].pmax = 40.0;
+        let partial = ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!((10.0..15.0).contains(&partial.unserved_mw), "{partial:?}");
+        assert_eq!(partial.qualification, Qualification::FeasiblePoint);
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_service_keeps_the_power_flows_jumper_charging_treatment() {
+        let case = "function mpc = jumper_service
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+1 3 0 0 0 0 1 1 0 230 1 1.1 0.9;
+2 1 30 0 0 0 1 1 0 230 1 1.1 0.9;
+];
+mpc.gen = [1 30 0 20 -2 1 100 1 200 0 0 0 0 0 0 0 0 0 0 0 0;];
+mpc.branch = [1 2 0 0.000009 1 250 250 250 0 0 1 -360 360;];
+mpc.gencost = [2 0 0 2 1 0;];";
+        let net = crate::model::parse_matpower(case).unwrap();
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let result = ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!(result.unserved_mw < 1e-5, "{result:?}");
     }
 
     #[test]
@@ -771,6 +869,7 @@ mpc.gencost = [2 0 0 2 1 0;2 0 0 2 1 0;];";
                     ..Default::default()
                 },
                 LoadServicePolicy::MinimumUnserved,
+                None,
             )
             .unwrap()
         };
@@ -778,6 +877,75 @@ mpc.gencost = [2 0 0 2 1 0;2 0 0 2 1 0;];";
         assert!((27.0..28.0).contains(&conic.unserved_mw), "{conic:?}");
         assert_eq!(conic.lower_bound_mw, None);
         assert!(solve(Problem::Acopf).unserved_mw < 1e-5);
+    }
+
+    fn zero_rated_feeder() -> BalancedNetwork {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        // Bus 2's 90 MW can arrive only over the branch with a stated zero rating.
+        net.branches_mut().pop();
+        net.branches_mut()[0].rate_a = 0.0;
+        net.branches_mut()[1].uid = Some("rated-line".into());
+        for generator in net.generators_mut() {
+            generator.pmin = 0.0;
+        }
+        net
+    }
+
+    #[test]
+    fn lazy_dc_service_enforces_a_selected_zero_rating() {
+        let instance = DcOpfInstance::from_network(zero_rated_feeder()).unwrap();
+        let lazy = Some(LazyLimits {
+            near_binding: 0.98,
+            max_rounds: 20,
+        });
+        for (thermal, lazy, expected) in [
+            (ThermalLimits::All, None, 90.0),
+            (ThermalLimits::Rated, lazy.clone(), 90.0),
+            (ThermalLimits::Branches(vec![2.into()]), lazy, 0.0),
+        ] {
+            let req = SolveRequest {
+                limits: Some(LimitOptions {
+                    thermal,
+                    lazy,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let report = dc_service(&instance, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+            assert!((report.unserved_mw - expected).abs() < 1e-5, "{report:?}");
+            assert!((report.lower_bound_mw.unwrap() - expected).abs() < 1e-5);
+        }
+    }
+
+    #[cfg(all(feature = "conic", feature = "acopf"))]
+    #[test]
+    fn zero_conic_line_rating_only_withholds_the_ac_bound_when_selected() {
+        let net = zero_rated_feeder();
+        let instance = powerio_prob::AcOpfInstance::from_network(net).unwrap();
+        let solve = |instance: &powerio_prob::AcOpfInstance, formulation| {
+            ac_instance_service(
+                instance.clone(),
+                &SolveRequest {
+                    formulation,
+                    ..Default::default()
+                },
+                LoadServicePolicy::MinimumUnserved,
+                None,
+            )
+            .unwrap()
+        };
+        let conic = solve(&instance, Problem::Socwr);
+        assert!((conic.unserved_mw - 90.0).abs() < 1e-5, "{conic:?}");
+        let ac = solve(&instance, Problem::Acopf);
+        assert!(ac.unserved_mw < 1e-5, "{ac:?}");
+        assert_eq!(conic.lower_bound_mw, None);
+
+        let mut constraints = instance.constraints().clone();
+        constraints.thermal_limits =
+            powerio_prob::ConstraintSelection::Only(vec!["rated-line".into()]);
+        let conic = solve(&instance.with_constraints(constraints), Problem::Socwr);
+        assert!(conic.unserved_mw < 1e-5, "{conic:?}");
+        assert!(conic.lower_bound_mw.unwrap() < 1e-5, "{conic:?}");
     }
 
     #[cfg(all(feature = "conic", feature = "acopf"))]

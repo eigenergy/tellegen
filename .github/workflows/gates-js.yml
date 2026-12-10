@@ -1,8 +1,7 @@
-name: Gates (js)
+name: JavaScript checks
 
-# CI and the npm release call this. Add a JavaScript gate here, not in a caller.
-# Concurrency comes from the caller: do not add a group here, or a release will
-# queue behind a CI run.
+# CI and the npm release share these JavaScript checks. Callers manage
+# concurrency so a release can run alongside CI.
 #
 # `static` needs no build and starts at once. `build` compiles the two wasm
 # modules, the packages and the demo once and passes them on; `checks` and the
@@ -14,17 +13,15 @@ on:
     inputs:
       needed:
         description: >-
-          False when CI's scope job (.github/scripts/ci-scope.py) found that the
-          change cannot affect these gates. The release workflows leave it
-          unset, so a release always runs every gate.
+          CI sets this to false when changed files cannot affect the JavaScript checks.
+          Release workflows use the default and run all checks.
         type: boolean
         default: true
 
 permissions: {}
 
 jobs:
-  # The gates that need neither wasm module, so a formatting error does not
-  # wait for a build.
+  # Run static checks while the WebAssembly modules build.
   static:
     if: inputs.needed
     runs-on: ubuntu-latest
@@ -173,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Every JavaScript gate passed
+      - name: Verify that all JavaScript checks passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

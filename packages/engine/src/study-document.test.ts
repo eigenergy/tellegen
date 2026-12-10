@@ -48,7 +48,7 @@ describe("durable Study controller", () => {
     expect(serialized).toBe(controller.export());
     expect(serialized).toBe(JSON.stringify(original));
   });
-  it("publishes completed mutations only after storage succeeds", async () => {
+  it("updates the in-memory Study only after saving succeeds", async () => {
     const store = new Store(); const engine = backend();
     const controller = await StudyDocumentController.create(input, store, engine);
     store.fail = true;

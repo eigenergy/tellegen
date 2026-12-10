@@ -11,8 +11,8 @@ export interface StudyBackend {
   execute(bundle: StudyBundle, request: StudyRequest, signal?: AbortSignal): Promise<{ bundle: StudyBundle; result: StudyOperationResult }>;
 }
 
-// One-shot SDK operations release their dedicated worker immediately. A
-// StudyDocumentController retains the same backend between committed edits.
+// Direct SDK calls release their worker after each operation. A StudyDocumentController
+// reuses its worker across edits.
 async function once<T>(f: (backend: SavedStudyBackend) => Promise<T>) {
   const backend = new SavedStudyBackend();
   try { return await f(backend); } finally { backend.close(); }
@@ -72,7 +72,7 @@ export interface StudyStore {
   commit(expectedRevision: number, bundle: StudyBundle): Promise<void>;
 }
 
-/** Browser-local analyses; metadata and referenced artifacts commit atomically. */
+/** Save the Study metadata and its referenced artifacts in one IndexedDB transaction. */
 export class IndexedDbStudyStore implements StudyStore {
   #database: Promise<IDBDatabase>;
   #analyses: AnalysisStorage;

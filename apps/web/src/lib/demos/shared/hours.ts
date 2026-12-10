@@ -17,8 +17,7 @@ export function deltasKey(deltas: Record<number, number>): string {
 		.join(',');
 }
 
-/** Hourly solves remembered by hour and demand change, so a choice, load or site seen
- * before is not solved again. A solve that fails is remembered as null. */
+/** Cache dispatch results by hour and demand change. A failed calculation is cached as null. */
 export class HourCache {
 	#entries = new Map<string, Promise<HourSolution | null>>();
 	hits = 0;

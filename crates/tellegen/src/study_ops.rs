@@ -396,8 +396,8 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
     Ok(bundle)
 }
 
-/// Apply one operation to a validated copy. Persistence adapters store the returned
-/// document before publishing it as the current application state.
+/// Apply one operation to a validated copy. Persistence adapters save the updated
+/// document before making it the current Study.
 pub fn execute_study(
     bundle: &mut StudyBundle,
     request: StudyRequest,
@@ -594,8 +594,8 @@ fn operation_result(
     })
 }
 
-/// Execute a proposal with host checkpoints between exact solves. Cancellation
-/// completes the planning record with every finished trial and its best candidate.
+/// Check for cancellation between solver runs. If cancelled, record the completed
+/// trials and the best candidate found so far.
 pub async fn execute_study_async<F: std::future::Future<Output = bool>>(
     bundle: &mut StudyBundle,
     request: StudyRequest,
@@ -765,8 +765,9 @@ pub fn demand_changes(
     same_bus_identities(&base, &current)?;
     let demand = |net: &powerio::BalancedNetwork| {
         let mut values = std::collections::BTreeMap::<usize, f64>::new();
+        let scale = net.base_mva() / net.per_unit_base();
         for load in net.loads().iter().filter(|l| l.in_service) {
-            *values.entry(load.bus.0).or_default() += load.p;
+            *values.entry(load.bus.0).or_default() += load.p * scale;
         }
         values
     };
@@ -819,11 +820,12 @@ fn network_changes(
             v.intervention.parameter().axis(),
             &v.element,
         )?;
+        let scale = network.base_mva() / network.per_unit_base();
         match v.intervention {
             Intervention::BranchRating => network
                 .branches()
                 .get(id.checked_sub(1).ok_or("branch ids start at 1")?)
-                .map(|b| b.rate_a)
+                .map(|b| b.rate_a * scale)
                 .ok_or("branch is unavailable".into()),
             Intervention::ActiveDemand => {
                 if !network.buses().iter().any(|b| b.id.0 == id) {
@@ -833,7 +835,7 @@ fn network_changes(
                     .loads()
                     .iter()
                     .filter(|load| load.in_service && load.bus.0 == id)
-                    .map(|load| load.p)
+                    .map(|load| load.p * scale)
                     .sum())
             }
         }
@@ -843,6 +845,43 @@ fn network_changes(
         .iter()
         .map(|v| Ok(value(current, v)? - value(base, v)?))
         .collect()
+}
+
+/// All three inputs are canonical PowerIO modules. Compare the complete
+/// problem after reconciling the edited power and rating columns.
+fn matches_goal_edits(anchor_input: &str, expected: &str, selected: &str) -> Result<bool, String> {
+    let parse =
+        |text: &str| serde_json::from_str::<serde_json::Value>(text).map_err(|e| e.to_string());
+    let anchor = parse(anchor_input)?;
+    let mut expected = parse(expected)?;
+    let selected = parse(selected)?;
+    let base = &anchor["value"]["data"];
+    let target = &selected["value"]["data"];
+    let data = &mut expected["value"]["data"];
+    if let Some(network) = data.get_mut("network") {
+        crate::network_edit::align_edited_network(
+            base.get("network").unwrap_or(base),
+            network,
+            &target["network"],
+        );
+        // An AC PF instance also states the net active injection at each PQ
+        // and PV bus. All other specification and initial-point fields stay exact.
+        let source_specifications;
+        let original = if data.get("specifications").is_some() && base.get("network").is_none() {
+            // A captured starting case may retain the bare network that supplied
+            // the PF controls, while later states store a typed PF instance.
+            let pf = powerio::AcPfInstance::from_network(input_network(anchor_input)?)
+                .map_err(|e| e.to_string())?;
+            source_specifications = serde_json::json!({"specifications": pf.specifications()});
+            &source_specifications
+        } else {
+            base
+        };
+        crate::network_edit::align_edited_column(original, data, target, "specifications", "p");
+    } else {
+        crate::network_edit::align_edited_network(base, data, target);
+    }
+    Ok(expected == selected)
 }
 
 fn edit_saved_case(
@@ -1010,7 +1049,11 @@ fn counterfactual(
                 powerio::PioValue::BalancedNetwork(network),
             ))
         };
-        if canonical(expected)? != canonical(current.clone())? {
+        let expected = canonical(expected)?;
+        let selected = canonical(current.clone())?;
+        if expected != selected
+            && !matches_goal_edits(&canonical(anchor.clone())?, &expected, &selected)?
+        {
             return Err("selected state contains changes outside the goal's permitted interventions; revise the goal first".into());
         }
         label = if adjustments.len() == 1 {
@@ -1224,7 +1267,9 @@ async fn propose_async<F: std::future::Future<Output = bool>>(
             let module = crate::ir::deserialize_module(text)?;
             crate::ir::serialize_module(&powerio::PioModule::new(module.into_value()))
         };
-        if canonical(&study.save_instance_module()?)? != canonical(&start_input)? {
+        let expected = canonical(&study.save_instance_module()?)?;
+        let selected = canonical(&start_input)?;
+        if expected != selected && !matches_goal_edits(&canonical(&input)?, &expected, &selected)? {
             return Err(
                 "starting state contains changes outside the selected goal's decisions".into(),
             );
@@ -1315,9 +1360,7 @@ async fn propose_async<F: std::future::Future<Output = bool>>(
             experiment: id.clone(),
             state: Some(state.clone()),
             choice: DecisionKind::Recommend,
-            rationale:
-                "Best feasible candidate verified by exact solves within the declared search budget"
-                    .into(),
+            rationale: "Best feasible candidate among the trials evaluated by the solver".into(),
             evidence,
         })?;
         bundle.document.recommended_state = Some(state);
@@ -1379,10 +1422,14 @@ mod tests {
     }
 
     fn demand_fixture(edited_start: bool) -> StudyBundle {
-        demand_fixture_with_initial_load(edited_start, 20.0)
+        demand_fixture_with_initial_load(edited_start, 20.0, false)
     }
 
-    fn demand_fixture_with_initial_load(edited_start: bool, bus3_mw: f64) -> StudyBundle {
+    fn demand_fixture_with_initial_load(
+        edited_start: bool,
+        bus3_mw: f64,
+        normalized: bool,
+    ) -> StudyBundle {
         let mut bundle = fixture();
         let root = bundle.document.applied_state.clone().unwrap();
         let input = bundle.artifacts[&bundle.document.states[&root].input]
@@ -1401,6 +1448,9 @@ mod tests {
                 }],
             )
             .unwrap();
+        }
+        if normalized {
+            network = network.to_normalized().unwrap();
         }
         let input = crate::ir::serialize_module(&powerio::PioModule::new(
             powerio::PioValue::BalancedNetwork(network),
@@ -1485,7 +1535,7 @@ mod tests {
 
     #[test]
     fn demand_can_be_added_repeatedly_at_a_bus_without_an_existing_load() {
-        let mut bundle = demand_fixture_with_initial_load(false, 0.0);
+        let mut bundle = demand_fixture_with_initial_load(false, 0.0, false);
         for (bus, delta_mw) in [
             (3, 2.0),
             (3, -2.0),
@@ -1524,6 +1574,123 @@ mod tests {
             },
         };
         execute_study(bundle, request, || false).unwrap()
+    }
+
+    #[test]
+    fn normalized_saved_study_reports_physical_mw_across_edits() {
+        for (bus, base, edits) in [
+            (2, 90.0, [8.0, -3.0]),
+            (2, 90.0, [-6.0, 1.0]),
+            (3, 20.0, [1.0, 1.0]),
+        ] {
+            let mut bundle = demand_fixture_with_initial_load(false, 20.0, true);
+            let mut expected = 0.0;
+            for edit in edits {
+                expected += edit;
+                let result = edit_demand(&mut bundle, bus, edit);
+                let changes = result.demand_changes.unwrap();
+                assert_eq!(changes.len(), 1);
+                let change = &changes[0];
+                assert!((change.base_mw - base).abs() < 1e-9);
+                assert!((change.demand_mw - (base + expected)).abs() < 1e-9);
+                assert!((change.delta_mw - expected).abs() < 1e-9);
+                let state = bundle.document.inspected_state.clone().unwrap();
+                let goal = bundle.document.active_goal.clone().unwrap();
+                let proposal = propose(
+                    &mut bundle,
+                    &state,
+                    &goal,
+                    &SearchOptions {
+                        max_iterations: 0,
+                        ..Default::default()
+                    },
+                    "Check the saved starting point".into(),
+                    &mut || false,
+                )
+                .unwrap();
+                assert_eq!(
+                    bundle.document.experiments[&proposal].termination,
+                    "iteration_limit"
+                );
+            }
+            let goal = &bundle.document.goals[bundle.document.active_goal.as_ref().unwrap()];
+            let state = bundle.document.inspected_state.as_ref().unwrap();
+            let changes =
+                state_changes(&bundle, &goal.anchor_state, state, &goal.decisions).unwrap();
+            assert!((changes[(bus - 2) as usize] - expected).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn edited_pf_specification_can_be_checked_against_a_bare_network_anchor() {
+        let net = crate::model::parse_matpower(crate::model::CASE3)
+            .unwrap()
+            .to_normalized()
+            .unwrap();
+        let anchor = crate::ir::serialize_module(&powerio::PioModule::new(
+            powerio::PioValue::BalancedNetwork(net),
+        ))
+        .unwrap();
+        let mut study = Study::new(&anchor, Problem::AcPf).unwrap();
+        study
+            .commit(&[crate::NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: -6.0,
+            }])
+            .unwrap();
+        let expected = study.save_instance_module().unwrap();
+        let mut selected: serde_json::Value = serde_json::from_str(&expected).unwrap();
+        let pq = &mut selected["value"]["data"]["specifications"][1];
+        pq["p"] = pq["p"].as_f64().unwrap().next_up().into();
+        assert!(matches_goal_edits(&anchor, &expected, &selected.to_string()).unwrap());
+        let pq = &mut selected["value"]["data"]["specifications"][1];
+        pq["q"] = pq["q"].as_f64().unwrap().next_up().into();
+        assert!(!matches_goal_edits(&anchor, &expected, &selected.to_string()).unwrap());
+    }
+
+    #[test]
+    fn goal_edits_require_exact_unedited_equipment_and_controls() {
+        let anchor = serde_json::json!({"value":{"data":{
+            "network":{"loads":[{"bus":1,"p":0.2,"q":0.1},{"bus":1,"p":-0.1,"q":0.0}],"branches":[{"rate_a":2.5,"x":0.1}]},
+            "specifications":[{"kind":"pv","vm":1.0,"p":0.4}],
+            "initial_point":{"vm":1.0}
+        }}});
+        let mut expected = anchor.clone();
+        let changed = [
+            ("/value/data/network/loads/0/p", 0.21_f64),
+            ("/value/data/network/branches/0/rate_a", 2.6),
+            ("/value/data/specifications/0/p", 0.39),
+        ];
+        for (path, v) in changed {
+            *expected.pointer_mut(path).unwrap() = v.into();
+        }
+        let mut selected = expected.clone();
+        for (path, v) in changed {
+            *selected.pointer_mut(path).unwrap() = v.next_up().into();
+        }
+        let matches = |value: &serde_json::Value| {
+            matches_goal_edits(
+                &anchor.to_string(),
+                &expected.to_string(),
+                &value.to_string(),
+            )
+            .unwrap()
+        };
+        assert!(matches(&selected));
+        for path in [
+            "/value/data/network/loads/0/q",
+            "/value/data/network/loads/1/p",
+            "/value/data/network/branches/0/x",
+            "/value/data/specifications/0/vm",
+            "/value/data/initial_point/vm",
+        ] {
+            let mut different = selected.clone();
+            let scalar = different.pointer_mut(path).unwrap();
+            *scalar = scalar.as_f64().unwrap().next_up().into();
+            assert!(!matches(&different), "{path}");
+        }
+        selected["value"]["data"]["network"]["loads"][0]["bus"] = 2.into();
+        assert!(!matches(&selected));
     }
 
     #[test]

@@ -28,6 +28,7 @@
 	const active = $derived(ctrl.app.activeMulti || ctrl.app.studyView ? null : ctrl.activeSolvable);
 	let mode = $state<'sweep' | 'scenarios'>('sweep');
 	let kind = $state<'bus' | 'branch'>('bus');
+	const ratingsAvailable = $derived(active?.formulation !== 'acpf');
 	let scope = $state<'ids' | 'area' | 'region' | 'polygon' | 'all'>('ids');
 	let ids = $state('');
 	let region = $state('bay-area');
@@ -53,10 +54,18 @@
 	const makeDraft = (name: string): Draft => ({ key: ++key, name, edits: [makeEdit()] });
 	let drafts = $state([makeDraft('Site A'), makeDraft('Site B')]);
 
-	function start() {
+	async function start() {
+		working = true;
 		try {
 			const spec: ComparisonSpec = { rank_by: rankBy };
 			if (hasCost && useLimit) spec.max_lmp_stddev_ratio = 1 + limit / 100;
+			if (
+				!ratingsAvailable &&
+				(mode === 'sweep'
+					? kind === 'branch'
+					: drafts.some((d) => d.edits.some((e) => e.kind === 'branch')))
+			)
+				throw new Error('Choose bus demand changes for AC power flow.');
 			if (mode === 'sweep') {
 				const sweep: NonNullable<ComparisonSpec['sweep']> = { kind, delta_mw: delta };
 				if (scope === 'ids')
@@ -91,11 +100,13 @@
 						.map((edit) => ({ branch_id: edit.target.trim(), delta_mw: edit.delta }))
 				}));
 			}
-			service.start(spec);
+			await service.start(spec);
 			message = '';
 			error = '';
 		} catch (cause) {
 			error = errorText(cause);
+		} finally {
+			working = false;
 		}
 	}
 	async function act(action: () => Promise<unknown>, success = '') {
@@ -146,7 +157,12 @@
 						<div class="pair">
 							<label>
 								Change<select bind:value={kind}>
-									<option value="bus">Bus demand</option><option value="branch">Line rating</option>
+									<option value="bus">Bus demand</option><option
+										value="branch"
+										disabled={!ratingsAvailable}
+									>
+										Line rating
+									</option>
 								</select>
 							</label>
 							<label>
@@ -198,7 +214,10 @@
 									<div class="edit">
 										<label>
 											Equipment<select bind:value={edit.kind}>
-												<option value="bus">Bus demand</option><option value="branch">
+												<option value="bus">Bus demand</option><option
+													value="branch"
+													disabled={!ratingsAvailable}
+												>
 													Line rating
 												</option>
 											</select>

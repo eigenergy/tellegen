@@ -1,5 +1,5 @@
-//! Revisioned native sessions. Numerical edits recompile embedded constants;
-//! the compiled model is retained between solves of unchanged physical inputs.
+//! A native session reuses the compiled model while physical inputs stay the same.
+//! Numerical edits recompile the constants embedded in the model.
 use super::*;
 use num_complex::Complex64;
 use powerio_prob::{MulticonductorActiveConstraints, MulticonductorOperatingPointBuilder};
@@ -9,7 +9,7 @@ use powerio_prob::{MulticonductorActiveConstraints, MulticonductorOperatingPoint
 mod tests;
 
 /// Physical edits, addressed by canonical identity. Vectors follow the named
-/// equipment's canonical order. A batch is validated and committed atomically.
+/// equipment's canonical order. If any edit fails validation, the session keeps its previous values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]

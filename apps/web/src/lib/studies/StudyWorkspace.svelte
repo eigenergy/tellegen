@@ -46,7 +46,7 @@
 	let busPage = $state(0);
 	let candidatePage = $state(0);
 	let historyLimit = $state(30);
-	let solveBudget = $state(12);
+	let maxSolverRuns = $state(12);
 	let demandBus = $state('');
 	let demandIncrement = $state(1);
 	let demandSearch = $state('');
@@ -54,7 +54,7 @@
 	let goalForComparison = $state('');
 	let content = $state<HTMLElement>();
 	let mcResultsStart = $state<HTMLDivElement>();
-	const revealedSolves = new WeakMap<object, number>();
+	const lastShownResultSequence = new WeakMap<object, number>();
 	const pageSize = 20;
 	const multi = $derived(ctrl.app.activeMulti);
 	const mcDoc = $derived(workspace.activeMcDocument);
@@ -244,9 +244,8 @@
 		await tick();
 		content?.scrollTo({ top: 0 });
 	}
-	// Covers solves launched from either panel, including when Network opens
-	// Studies after completion. Wait for the result DOM, then scroll only this
-	// panel. Load edits and unsuccessful attempts leave the reading position alone.
+	// Show each completed power flow once, even when the user starts it in Network
+	// and opens Studies afterwards. Wait until the result appears before scrolling.
 	$effect(() => {
 		const current = multi;
 		const sequence = current?.mcCompletedSolveSeq ?? 0;
@@ -258,7 +257,7 @@
 			current.solving ||
 			!container ||
 			!target ||
-			revealedSolves.get(current) === sequence
+			lastShownResultSequence.get(current) === sequence
 		)
 			return;
 		void tick().then(() => {
@@ -270,7 +269,7 @@
 				mcResultsStart !== target
 			)
 				return;
-			revealedSolves.set(current, sequence);
+			lastShownResultSequence.set(current, sequence);
 			const top =
 				container.scrollTop +
 				target.getBoundingClientRect().top -
@@ -1072,12 +1071,12 @@
 					<button class="text-button" onclick={startGoal}>Change goal</button>
 					<div class="toolbar">
 						<label>
-							Solve budget<input
+							Maximum solver runs<input
 								type="number"
 								min="1"
 								max="256"
 								step="1"
-								bind:value={solveBudget}
+								bind:value={maxSolverRuns}
 							/>
 						</label><button
 							class="primary"
@@ -1089,7 +1088,7 @@
 										state: doc!.inspected_state!,
 										goal: doc!.active_goal!,
 										options: {
-											max_solves: solveBudget,
+											max_solves: maxSolverRuns,
 											max_iterations: 12,
 											beam_width: 3,
 											min_improvement: 1e-7
@@ -1191,12 +1190,16 @@
 						doc.experiments[id]}
 					<details>
 						<summary>
-							{activityLabel(event.kind)}<span>{event.termination.replaceAll('_', ' ')}</span>
+							{activityLabel(event.kind)}<span>
+								{event.termination === 'solve_budget'
+									? 'solver run limit reached'
+									: event.termination.replaceAll('_', ' ')}
+							</span>
 						</summary>
 						<p>{event.rationale}</p>
 						<dl class="facts">
 							<div>
-								<dt>Solves</dt>
+								<dt>Solver runs</dt>
 								<dd>{event.solve_count}</dd>
 							</div>
 							<div>
@@ -1206,7 +1209,7 @@
 						</dl>
 						{#each event.trials as trial, index (index)}<p class="trial">
 								Trial {index + 1}: {trial.failure ??
-									(trial.accepted ? 'Retained' : 'Rejected')}{#if trial.exact_value != null},
+									(trial.accepted ? 'Accepted' : 'Rejected')}{#if trial.exact_value != null},
 									objective {number(trial.exact_value)}{/if}
 							</p>{/each}
 						{#each event.evidence as ref (ref)}<details>

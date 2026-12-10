@@ -14,16 +14,18 @@ import {
 	type LoadServicePolicy
 } from '@tellegen/engine';
 import { TellegenToolError } from '@tellegen/webmcp';
+import { electricalInventory, legacyCoordinateInput } from './controller/electrical-network.js';
 import { diagnoseLiveCase } from './controller/diagnose.js';
 import type { Controller } from './controller.svelte.js';
 import type { SolvableCase } from './state.svelte.js';
 
 export type { ScenarioMetrics, LoadServiceReport } from '@tellegen/engine';
-export type Scenario = {
+export type Scenario<Id extends string | number = string> = {
 	id: string;
-	demand?: { bus_id: string; delta_mw: number }[];
-	ratings?: { branch_id: string; delta_mw: number }[];
+	demand?: { bus_id: Id; delta_mw: number }[];
+	ratings?: { branch_id: Id; delta_mw: number }[];
 };
+type Trial = Scenario<string | number>;
 export type Polygon = number[][][];
 export type ComparisonSpec = {
 	scenarios?: Scenario[];
@@ -49,7 +51,7 @@ type FailureDetails = {
 	evidence?: EngineFailureContext['evidence'];
 	equipment?: { bus_ids: string[]; branch_ids: string[] };
 };
-function failureDetails(error: unknown, stage: string, scenario?: Scenario): FailureDetails {
+function failureDetails(error: unknown, stage: string, scenario?: Trial): FailureDetails {
 	const context = engineFailureContext(error) ?? {
 		kind: 'comparison' as const,
 		operation: 'compare_scenarios',
@@ -59,8 +61,12 @@ function failureDetails(error: unknown, stage: string, scenario?: Scenario): Fai
 		...context,
 		...(scenario && {
 			equipment: {
-				bus_ids: (scenario.demand ?? []).map((d) => d.bus_id),
-				branch_ids: (scenario.ratings ?? []).map((r) => r.branch_id)
+				bus_ids: (scenario.demand ?? []).map((d) =>
+					typeof d.bus_id === 'number' ? scenario.id : d.bus_id
+				),
+				branch_ids: (scenario.ratings ?? []).map((r) =>
+					typeof r.branch_id === 'number' ? scenario.id : r.branch_id
+				)
 			}
 		})
 	};
@@ -78,7 +84,7 @@ export type ComparisonRow = {
 	failure?: FailureDetails;
 	duration_ms?: number;
 };
-type Item = Edits & { id: string; scenario: Scenario };
+type Item = Edits & { id: string; scenario: Trial };
 type Counts = {
 	total: number;
 	completed: number;
@@ -133,7 +139,7 @@ type Job = {
 type Host = {
 	revision(c: SolvableCase): string;
 	settings(c: SolvableCase, formulation?: Formulation): Promise<ResolvedSettings>;
-	edits(c: SolvableCase, s: Scenario): Edits;
+	edits(c: SolvableCase, s: Trial): Edits;
 	apply(c: SolvableCase, revision: string, edits: Edits, signal: AbortSignal): Promise<string>;
 };
 
@@ -146,13 +152,20 @@ function pointInRing(x: number, y: number, ring: number[][]): 'inside' | 'outsid
 		const [ax, ay] = ring[j],
 			[bx, by] = ring[i];
 		if (
-			(x - ax) * (by - ay) === (y - ay) * (bx - ax) &&
 			x >= Math.min(ax, bx) &&
 			x <= Math.max(ax, bx) &&
 			y >= Math.min(ay, by) &&
 			y <= Math.max(ay, by)
-		)
-			return 'edge';
+		) {
+			const dx = bx - ax;
+			const dy = by - ay;
+			// Decimal coordinates can round an on-edge point to either side.
+			// Scale the cross-product tolerance by coordinate precision and edge length.
+			const precision =
+				2 * Number.EPSILON * Math.max(1, Math.abs(ax), Math.abs(ay), Math.abs(bx), Math.abs(by));
+			if (Math.abs((x - ax) * dy - (y - ay) * dx) <= precision * (Math.abs(dx) + Math.abs(dy)))
+				return 'edge';
+		}
 		if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
 	}
 	return inside ? 'inside' : 'outside';
@@ -168,6 +181,8 @@ function sweepCases(
 	s: NonNullable<ComparisonSpec['sweep']>,
 	regions: Record<string, Polygon[]>
 ) {
+	if (s.kind === 'branch' && c.formulation === 'acpf')
+		invalid('AC power flow does not support branch rating changes. Choose a bus demand sweep.');
 	if (!Number.isFinite(s.delta_mw) || !['bus', 'branch'].includes(s.kind))
 		invalid('Choose a bus or branch sweep and a finite MW change.');
 	if (
@@ -187,45 +202,52 @@ function sweepCases(
 	if (s.region && !region)
 		invalid('Unknown region for this case. Available regions: ' + Object.keys(regions).join(', '));
 	const spatial = !!(region || s.polygon),
-		network = c.network!;
-	if (spatial && (network.synthetic_coords || network.coordinate_space === 'diagram'))
+		network = electricalInventory(c);
+	if (spatial && !network.geographic)
 		invalid('Geographic selection needs source geographic coordinates.');
-	const buses = new Map(network.buses.map((b) => [b.id, b]));
-	const requested = s.ids ? new Set(s.ids.map(String)) : null;
-	const recognized = new Set<string>();
-	const scenarios: Scenario[] = [];
+	const identity = network[s.kind];
+	const requested =
+		s.ids &&
+		new Set(
+			s.ids.map((id) => {
+				const element = identity.byId.get(id);
+				if (!element) invalid('A requested sweep ID does not exist in the selected case.');
+				return element.id;
+			})
+		);
+	const scenarios: Scenario<number>[] = [];
 	let missing = 0;
 	for (const element of s.kind === 'bus' ? network.buses : network.branches) {
-		const id = element.uid ?? s.kind + ':' + element.id;
-		const aliases = [id, String(element.id), s.kind + ':' + element.id];
-		if (requested && !aliases.some((a) => requested.has(a))) continue;
-		for (const alias of aliases) recognized.add(alias);
+		if (requested && !requested.has(element.id)) continue;
 		if (element.editable === false || ('rate_mw' in element && element.rate_mw <= 0)) continue;
-		const sites = 'from' in element ? [buses.get(element.from), buses.get(element.to)] : [element];
+		const sites =
+			'from' in element
+				? [network.bus.byId.get(element.from), network.bus.byId.get(element.to)]
+				: [element];
 		if (s.area !== undefined && !sites.some((b) => b?.area === s.area)) continue;
 		if (spatial) {
-			if (sites.some((b) => !b || !Number.isFinite(b.lon) || !Number.isFinite(b.lat))) {
+			const points = sites.map((bus) => bus && network.position(bus));
+			if (points.some((point) => !point)) {
 				missing++;
 				continue;
 			}
 			if (
-				!sites.every(
-					(b) =>
-						b &&
-						(!region || region.some((p) => inPolygon(b.lon, b.lat, p))) &&
-						(!s.polygon || inPolygon(b.lon, b.lat, [s.polygon]))
+				!points.every(
+					(point) =>
+						point &&
+						(!region || region.some((p) => inPolygon(point[0], point[1], p))) &&
+						(!s.polygon || inPolygon(point[0], point[1], [s.polygon]))
 				)
 			)
 				continue;
 		}
+		const id = identity.publicId.get(element.id)!;
 		scenarios.push(
 			s.kind === 'bus'
-				? { id, demand: [{ bus_id: id, delta_mw: s.delta_mw }] }
-				: { id, ratings: [{ branch_id: id, delta_mw: s.delta_mw }] }
+				? { id, demand: [{ bus_id: element.id, delta_mw: s.delta_mw }] }
+				: { id, ratings: [{ branch_id: element.id, delta_mw: s.delta_mw }] }
 		);
 	}
-	if (requested && [...requested].some((id) => !recognized.has(id)))
-		invalid('A requested sweep ID does not exist in the selected case.');
 	return { scenarios, missing };
 }
 function rank(m: ScenarioMetrics | undefined, metric: ComparisonSpec['rank_by']): number | null {
@@ -268,6 +290,9 @@ export class ScenarioComparisons {
 		private ctrl: Controller,
 		private host: Host
 	) {}
+	#operationSignal(signal?: AbortSignal) {
+		return signal ? AbortSignal.any([signal, this.ctrl.disposalSignal]) : this.ctrl.disposalSignal;
+	}
 	configureCase(caseId: string, data: { regions: Record<string, Polygon[]>; currency?: string }) {
 		this.#geography.set(caseId, data);
 	}
@@ -299,10 +324,29 @@ export class ScenarioComparisons {
 				'The electrical case changed. Run the comparison again.'
 			);
 	}
-	start(spec: ComparisonSpec): string {
+	async start(spec: ComparisonSpec, signal?: AbortSignal): Promise<string> {
+		signal = this.#operationSignal(signal);
+		signal.throwIfAborted();
 		const c = this.ctrl.activeSolvable;
 		if (this.ctrl.app.studyView || !c?.network || c.solving)
 			throw new TellegenToolError('CASE_NOT_READY', 'Select a ready live electrical case.');
+		const revision = this.host.revision(c);
+		const legacyInput =
+			(spec?.sweep?.region || spec?.sweep?.polygon) && legacyCoordinateInput(this.ctrl, c);
+		if (legacyInput) {
+			await legacyInput;
+			signal.throwIfAborted();
+			if (
+				this.ctrl.activeSolvable !== c ||
+				this.ctrl.app.studyView ||
+				c.solving ||
+				this.host.revision(c) !== revision
+			)
+				throw new TellegenToolError(
+					'STALE_REVISION',
+					'The source case changed while reading its coordinates.'
+				);
+		}
 		if (this.current && this.#job(this.current).status === 'running')
 			throw new TellegenToolError('CASE_SOLVING', 'Wait for or cancel the running comparison.');
 		if (!spec || !!spec.scenarios === !!spec.sweep) invalid('Supply either scenarios or a sweep.');
@@ -321,6 +365,11 @@ export class ScenarioComparisons {
 			if (!s.id || names.has(s.id)) invalid('Provide a unique, nonempty ID for each scenario.');
 			names.add(s.id);
 			try {
+				if (c.formulation === 'acpf' && s.ratings?.some((edit) => edit.delta_mw !== 0))
+					throw new TellegenToolError(
+						'EDIT_NOT_SUPPORTED',
+						'AC power flow does not support branch rating changes.'
+					);
 				items.set(s.id, { id: s.id, scenario: s, ...this.host.edits(c, s) });
 			} catch (error) {
 				if (!(error instanceof TellegenToolError)) throw error;
@@ -372,7 +421,7 @@ export class ScenarioComparisons {
 		return job.id;
 	}
 	async #run(job: Job) {
-		const signal = job.abort.signal;
+		const signal = this.#operationSignal(job.abort.signal);
 		let study: Awaited<ReturnType<typeof createStudy>> | undefined;
 		let stage = 'prepare_case';
 		try {
@@ -380,6 +429,7 @@ export class ScenarioComparisons {
 				this.ctrl.ensureStudyInputJson(job.source),
 				this.host.settings(job.source)
 			]);
+			signal.throwIfAborted();
 			this.#live(job, job.revision);
 			if (!job.input) throw new Error('The electrical case input is unavailable.');
 			const input = job.input,
@@ -528,7 +578,9 @@ export class ScenarioComparisons {
 			...(job.error ? { error: job.error, failure: job.failure } : {})
 		};
 	}
-	async apply(id: string, scenario: string, signal = new AbortController().signal) {
+	async apply(id: string, scenario: string, signal?: AbortSignal) {
+		signal = this.#operationSignal(signal);
+		signal.throwIfAborted();
 		const job = this.#job(id);
 		this.#live(job, job.revision);
 		if (!job.results.some((r) => r.id === scenario && r.status === 'solved'))
@@ -568,7 +620,9 @@ export class ScenarioComparisons {
 		this.#notify();
 		return id;
 	}
-	async undo(id: string, signal = new AbortController().signal) {
+	async undo(id: string, signal?: AbortSignal) {
+		signal = this.#operationSignal(signal);
+		signal.throwIfAborted();
 		const applied = this.#applied.get(id);
 		if (applied) {
 			if (
@@ -596,10 +650,11 @@ export class ScenarioComparisons {
 		signal?: AbortSignal,
 		policy: LoadServicePolicy = { mode: 'minimum_unserved' }
 	) {
-		signal?.throwIfAborted();
+		signal = this.#operationSignal(signal);
+		signal.throwIfAborted();
 		const job = this.#job(id),
 			item = job.items.get(scenario);
-		if (!job.input || !item || !job.settings) invalid('Choose a trial with a retained case input.');
+		if (!job.input || !item || !job.settings) invalid('Choose a trial whose network data and calculation settings are available.');
 		const key = JSON.stringify([scenario, policy]);
 		const cached = job.diagnoses.get(key);
 		if (cached) return cached.report;
@@ -617,7 +672,7 @@ export class ScenarioComparisons {
 		return report;
 	}
 	diagnoseLive(signal?: AbortSignal, policy?: LoadServicePolicy) {
-		return diagnoseLiveCase(this.ctrl, signal, policy);
+		return diagnoseLiveCase(this.ctrl, this.#operationSignal(signal), policy);
 	}
 
 	diagnostics() {

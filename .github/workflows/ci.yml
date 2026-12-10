@@ -16,12 +16,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which gates this change needs: .github/scripts/ci-scope.py decides from the
-  # changed paths. A pull request diffs its merge commit against the branch it
-  # merges into. A push to main diffs against the last main commit whose CI
-  # passed, so a change whose own run failed, or was replaced by a newer push
-  # while it waited, is still counted. With no base, a failed diff, or a
-  # failure of this job, every gate runs.
+  # Select CI jobs from changed paths. For a pull request, compare the merge
+  # commit to its first parent. For a push to main, compare to the latest main
+  # commit that passed CI so changes from failed or superseded runs still count.
+  # Run all checks if the base, the diff, or this job is unavailable.
   scope:
     runs-on: ubuntu-latest
     permissions:
@@ -41,7 +39,7 @@ jobs:
           # base it merges into.
           fetch-depth: 2
           persist-credentials: false
-      - name: Choose the gates
+      - name: Select jobs for changed files
         id: scope
         env:
           EVENT: ${{ github.event_name }}
@@ -59,14 +57,14 @@ jobs:
               git fetch --quiet --no-tags --depth=1 origin "$green"; then
               base=$green
             else
-              echo "::warning::no passing main commit to diff against; running every gate"
+              echo "::warning::could not find a passing main commit to compare. Running all checks."
             fi
           fi
           python3 .github/scripts/ci-scope.py ${base:+--base "$base"} >> "$GITHUB_OUTPUT"
 
   # `rust / rust` and `js / js` are required checks. Only a called workflow
   # that starts can report them, so these callers always run, even when
-  # `scope` fails, and the gate inside skips itself when `needed` is false.
+  # `scope` fails. Jobs in the called workflow skip when `needed` is false.
   # An empty output (a failed `scope`) counts as needed.
   rust:
     needs: scope

@@ -452,13 +452,10 @@ pub(crate) fn socwr_load_service(
     for (index, &(bus, load)) in loads.iter().enumerate() {
         shed[bus] = raw.x[layout.nvar + index] * load.p;
     }
-    // The canonical nonlinear AC model gives unrated equipment no thermal limit.
-    // An extra synthesized limit can exclude an actual AC-feasible point.
-    let bounds_ac = net
-        .thermal_limit_active
-        .iter()
-        .zip(&net.thermal_rated)
-        .all(|(&active, &stated)| !active || stated);
+    // Nonlinear AC enforces only positive, stated thermal limits. An extra
+    // conic limit, including zero flow, can exclude an AC-feasible point.
+    let bounds_ac = (0..net.m)
+        .all(|e| !net.thermal_limit_active[e] || (net.thermal_rated[e] && net.rate_a[e] > 0.0));
     Ok((
         read_socwr(net, &layout, &raw),
         shed,

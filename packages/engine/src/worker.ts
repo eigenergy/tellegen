@@ -1,5 +1,5 @@
 /** Dedicated worker entry: owns the wasm instance and the live Study handles,
- * so solves, sensitivity columns, and previews run off the main thread. The
+ * so solver runs, sensitivity calculations, and previews run off the main thread. The
  * message handler attaches synchronously at module evaluation, so requests
  * posted while the wasm still loads queue instead of dropping. Handlers all
  * await the same init promise, so requests execute in arrival order.

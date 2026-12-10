@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	acScenarioMetrics,
 	createStudy,
 	probeAcOpfWorker,
 	solveAcOpfModule,
@@ -10,11 +11,12 @@ import {
 } from '@tellegen/engine';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
 import { Controller } from '../src/lib/controller.svelte.js';
-import { createTellegenWebMcpAdapter, caseRevision } from '../src/lib/webmcp.js';
+import { createTellegenWebMcpAdapter, caseRevision, scenarioComparisons } from '../src/lib/webmcp.js';
 import type { TellegenApiClient } from '../src/lib/api.js';
 
 vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
+	acScenarioMetrics: vi.fn(),
 	createStudy: vi.fn(),
 	probeAcOpfWorker: vi.fn(),
 	solveAcScenario: vi.fn(),
@@ -63,6 +65,28 @@ const response: SolveResponse = {
 beforeEach(() => vi.resetAllMocks());
 
 describe('AC OPF controller boundary', () => {
+	it('cancels an isolated scenario sweep when the provider disposes its controller', async () => {
+		const { ctrl, c } = host();
+		c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
+		vi.mocked(acScenarioMetrics).mockImplementation(
+			(_url, _input, _edits, _settings, signal) =>
+				new Promise((_resolve, reject) => {
+					signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+				})
+		);
+		const service = scenarioComparisons(ctrl);
+		const spec = { scenarios: [{ id: 'first' }, { id: 'second' }] };
+		const job = await service.start(spec);
+		await vi.waitFor(() => expect(acScenarioMetrics).toHaveBeenCalledOnce());
+		ctrl.dispose();
+		expect(vi.mocked(acScenarioMetrics).mock.calls[0][4]!.aborted).toBe(true);
+		await vi.waitFor(() =>
+			expect(service.page(job)).toMatchObject({ status: 'cancelled', unfinished: 2 })
+		);
+		expect(acScenarioMetrics).toHaveBeenCalledOnce();
+		await expect(service.start(spec)).rejects.toMatchObject({ name: 'AbortError' });
+	});
+
 	it.each(['acopf', 'acpf', 'socwr'] as const)(
 		'never sends %s to the DC server when module loading fails',
 		async (formulation) => {
@@ -104,7 +128,10 @@ describe('AC OPF controller boundary', () => {
 		'requests AC OPF price sensitivity for a selected %s',
 		async (kind) => {
 			const { ctrl, c } = host();
-			c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
+			c.network = {
+				buses: [{ id: 101 }, { id: 205 }],
+				branches: [{ id: 88 }]
+			} as unknown as NonNullable<typeof c.network>;
 			c.solution = solveResponseToSolution({
 				...response,
 				lmp: [
@@ -149,6 +176,33 @@ describe('AC OPF controller boundary', () => {
 				{ bus: 101, value: 0.25 },
 				{ bus: 205, value: 0.5 }
 			]);
+			const adapter = createTellegenWebMcpAdapter(ctrl);
+			const signal = new AbortController().signal;
+			const result = await adapter.analyzeSensitivity(
+				{
+					caseId: c.id,
+					target: { kind, elementId: kind === 'bus' ? '205' : '88' },
+					limit: 2
+				},
+				signal
+			);
+			expect(result.responses).toMatchObject([
+				{ legacy_id: 205, value: 0.5 },
+				{ legacy_id: 101, value: 0.25 }
+			]);
+			await expect(
+				adapter.previewCaseUpdate(
+					{
+						caseId: c.id,
+						expectedRevision: caseRevision(c),
+						mode: 'increment',
+						demand: [{ busId: '205', deltaMw: 1 }],
+						ratings: [],
+						limit: 2
+					},
+					signal
+				)
+			).rejects.toMatchObject({ code: 'PREVIEW_UNAVAILABLE' });
 			expect(createStudy).not.toHaveBeenCalled();
 			ctrl.dispose();
 		}
@@ -191,8 +245,26 @@ describe('AC OPF controller boundary', () => {
 		expect(c.solveBackend).toBe('pounce-wasi');
 	});
 
+	it('keeps native slider bounds around accepted values beyond the default range', () => {
+		const { app, ctrl, c } = host();
+		c.network = {
+			buses: [{ id: 1, demand_mw: 4.7 }],
+			branches: [{ id: 2, rate_mw: 30 }]
+		} as unknown as NonNullable<typeof c.network>;
+		app.selectedBus = 1;
+		ctrl.setNearbyRangeAnchor(c, 1, 0);
+		c.deltas = { 1: 100 };
+		expect(ctrl.sliderMax).toBeGreaterThanOrEqual(100);
+		c.deltas = { 1: -4.7 };
+		expect(ctrl.sliderMin).toBe(-4.7);
+		app.selectedBranch = 2;
+		c.ratings = { 2: 100 };
+		expect(ctrl.ratingBounds.max).toBeGreaterThanOrEqual(100);
+		ctrl.dispose();
+	});
+
 	it.each(['WebMCP', 'exact demand', 'demand slider', 'rating slider'])(
-		'publishes a %s edit and refreshes the selection from the edited AC point',
+		'applies a %s edit and updates the sensitivity for the selected equipment',
 		async (path) => {
 			const { ctrl, c, app } = host();
 			const rating = path === 'rating slider';

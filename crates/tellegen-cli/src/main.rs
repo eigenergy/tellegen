@@ -253,10 +253,9 @@ impl McOutputView {
 
 /// Solve a multiconductor case and print the view `view` asks for.
 ///
-/// The default view (the complete result, no profile) takes the established
-/// one-shot path, so its output is unchanged. Every other view solves through
-/// a retained [`tellegen::McPfSession`], which measures the solve phases and
-/// can return the summary or columnar tables without building the full result.
+/// The default view returns the complete result from the JSON solver. For profiling,
+/// a summary, or tables, [`tellegen::McPfSession`] measures each phase and builds
+/// the requested output.
 fn solve_mc_command(
     bmopf: bool,
     input: &str,

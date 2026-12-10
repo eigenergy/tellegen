@@ -49,7 +49,7 @@ describe('saved study storage', () => {
     expect(await store.listDistribution()).toEqual([snapshot]);
     await store.close();
   });
-  it('renames atomically, preserves artifacts, and rejects stale commits', async () => {
+  it('renames a study without rewriting its artifacts and rejects a stale revision', async () => {
     const store = new IndexedDbStudyStore();
     await store.create(bundle);
     await store.rename(bundle.document.id, '  New title  ');
@@ -118,7 +118,7 @@ async function countArtifacts(db: IDBDatabase) {
 }
 
 describe("analysis manifests and immutable blobs", () => {
-  it("lists and opens a v2 bundle and atomically migrates its first revision", async () => {
+  it("lists and opens a v2 bundle and migrates it in a single transaction", async () => {
     await new Promise<void>((resolve, reject) => {
       const open = indexedDB.open("old", 2);
       open.onupgradeneeded = () => {

@@ -258,9 +258,8 @@ export async function probeAcOpfWorker(
   return false;
 }
 
-/** Run one nonlinear AC OPF in a dedicated worker, which is kept for later
- * solves. Cancellation always terminates that worker, and the next solve
- * starts a fresh one; there is deliberately no main-thread fallback. */
+/** Run nonlinear AC OPF in a dedicated worker and reuse it across calls.
+ * Cancellation terminates the worker. The next call starts another worker. */
 export async function solveAcOpfModule(
   wasmUrl: string,
   moduleJson: string,

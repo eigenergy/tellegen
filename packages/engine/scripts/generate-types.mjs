@@ -370,6 +370,8 @@ export interface NetworkBus {
 \teditable?: boolean;
 \tlon: number;
 \tlat: number;
+\t/** Recorded geographic position before separating colocated markers. Older views omit it. */
+\tsource_position?: [number, number] | null;
 \tdemand_mw: number;
 \tgen_mw: number;
 \t/** Nominal voltage in kV; 0 when the source gives none. Older payloads omit the field. */

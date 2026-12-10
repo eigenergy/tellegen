@@ -1796,6 +1796,13 @@
         "transformer": {
           "description": "Joins two voltage levels (see `tellegen::substations::is_transformer`).",
           "type": "boolean"
+        },
+        "uid": {
+          "description": "UID returned by the source network for this branch.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1853,11 +1860,31 @@
             "null"
           ]
         },
+        "source_position": {
+          "description": "Geographic position before colocated map markers are separated.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "substation": {
           "description": "Index into `NetworkPayload::substations`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "uid": {
+          "description": "UID returned by the source network for this bus.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "vmax_pu": {
           "format": "double",
@@ -1887,6 +1914,7 @@
         "zone",
         "lon",
         "lat",
+        "source_position",
         "demand_mw",
         "gen_mw",
         "base_kv",

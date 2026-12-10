@@ -1739,7 +1739,9 @@ fn limit_round(
     let mut violated = 0;
     let mut max_loading = 0.0_f64;
     for (e, _) in enforceable.iter().enumerate().filter(|&(_, &on)| on) {
-        if dc.fmax[e] <= 0.0 {
+        if dc.fmax[e] == 0.0 {
+            // Zero capacity has no loading ratio. Test its flow in per unit.
+            violated += usize::from(sol.f[e].abs() > LIMIT_VIOLATION_TOL);
             continue;
         }
         let loading = sol.f[e].abs() / dc.fmax[e];
@@ -1789,13 +1791,13 @@ fn solve_with_lazy_limits(
             error.map_message(|message| format!("lazy limit round {}: {message}", rounds.len() + 1))
         })?;
         let mut round = limit_round(dc, &sol, enforceable);
-        let unenforced_loading = |e: usize| {
-            (enforceable[e] && !dc.thermal_limit_active[e] && dc.fmax[e] > 0.0)
-                .then(|| sol.f[e].abs() / dc.fmax[e])
+        let unenforced_at = |e: usize, threshold: f64| {
+            // A zero-flow limit is always either binding or violated.
+            enforceable[e]
+                && !dc.thermal_limit_active[e]
+                && (dc.fmax[e] == 0.0 || sol.f[e].abs() / dc.fmax[e] >= threshold)
         };
-        let met_unenforced = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= met))
-            .count();
+        let met_unenforced = (0..dc.m).filter(|&e| unenforced_at(e, met)).count();
         if round.violated == 0 && met_unenforced == 0 {
             rounds.push(round);
             sol.limit_rounds = Some(rounds);
@@ -1817,9 +1819,7 @@ fn solve_with_lazy_limits(
             return Err(coded(ErrorCode::NotConverged, message));
         }
         let threshold = lazy.near_binding.min(met);
-        let added: Vec<usize> = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= threshold))
-            .collect();
+        let added: Vec<usize> = (0..dc.m).filter(|&e| unenforced_at(e, threshold)).collect();
         for e in added {
             dc.thermal_limit_active[e] = true;
             round.added += 1;
@@ -2617,7 +2617,7 @@ fn apply_demand_deltas(
     let base = dc.base_mva;
     let idx = KeyIndex::new(&dc.bus_ids, &dc.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if dc.prep.p_d[i] * base + mw < -1e-9 {
+        if mw < 0.0 && dc.prep.p_d[i] * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),
@@ -2639,7 +2639,7 @@ fn apply_demand_deltas_ac(
     let base = acnet.base_mva;
     let idx = KeyIndex::new(&acnet.bus_ids, &acnet.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if acnet.nominal_pd(i) * base + mw < -1e-9 {
+        if mw < 0.0 && acnet.nominal_pd(i) * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),

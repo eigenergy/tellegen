@@ -9,7 +9,6 @@ import {
 	type StudyOperation,
 	type StudyOperationResult,
 	type Comparison,
-	type Network,
 	type StudyView
 } from '@tellegen/engine';
 import {
@@ -22,6 +21,7 @@ import { downloadText, errorEntry, errorText, errorTitle } from '@tellegen/svelt
 import type { CapacityPlanSpecJson, Controller } from '@tellegen/svelte';
 import { caseRevision } from '../webmcp/tellegen-adapter.js';
 import { trackUsage, type EventData } from '../analytics/client.js';
+import type { GoalNetwork } from './goal-form.js';
 
 import { scenarioComparisons, type CaseEvidenceContext } from '@tellegen/svelte/webmcp';
 
@@ -42,20 +42,25 @@ export class StudyWorkspace {
 	saved = $state.raw<Array<{ id: string; title: string; revision: number }>>([]);
 	mcSaved = $state.raw<Array<{ id: string; title: string }>>([]);
 	savedComparisons = $state.raw<Array<{ id: string; title: string; revision: number }>>([]);
-	openComparison = $state.raw<
+	// A saved comparison can be opened over a feeder until navigation requests its results again.
+	openComparison = $derived.by<
 		| (NonNullable<Awaited<ReturnType<IndexedDbStudyStore['loadComparison']>>> & { id: string })
 		| null
-	>(null);
+	>(() => {
+		void this.grid.app.distributionViewSeq;
+		return null;
+	});
 	busy = $state(false);
 	error = $state<string | null>(null);
 	storageError = $state<string | null>(null);
-	network = $state.raw<Network | null>(null);
-	#baseNetwork: Network | null = null;
+	network = $state.raw<GoalNetwork | null>(null);
+	#baseBuses: GoalNetwork['buses'] = [];
 	#controller: StudyDocumentController | null = null;
 	#store: IndexedDbStudyStore | null = null;
 	#listRequest = 0;
 	#cancel: AbortController | null = null;
-	#geometry = new Map<string, Network>();
+	#feederViewAtOperationStart = 0;
+	#geometry = new Map<string, Awaited<ReturnType<Controller['projectStudyInput']>>>();
 	#caseAnchor: { caseId: string; revision: string; state: string } | null = null;
 
 	#disposed = false;
@@ -121,9 +126,22 @@ export class StudyWorkspace {
 	get document() {
 		return this.bundle?.document ?? null;
 	}
+	#clearNetworks() {
+		this.network = null;
+		this.#baseBuses = [];
+	}
 	#syncDocument() {
+		const previous = this.document;
 		this.bundle = this.#controller!.bundle;
-		const { id, title, revision } = this.bundle.document;
+		const { id, title, revision, inspected_state, base_input, display } = this.bundle.document;
+		if (
+			!previous ||
+			previous.id !== id ||
+			previous.inspected_state !== inspected_state ||
+			previous.base_input !== base_input ||
+			previous.display?.geography !== display?.geography
+		)
+			this.#clearNetworks();
 		this.saved = withSavedEntry(this.saved, { id, title, revision });
 	}
 	get goal() {
@@ -171,8 +189,10 @@ export class StudyWorkspace {
 	async showComparison(id: string) {
 		return this.#run(
 			async () => {
+				const feederView = this.grid.app.distributionViewSeq;
 				const saved = await this.store.loadComparison(id);
 				if (!saved) throw new Error('This comparison is no longer saved');
+				if (feederView !== this.grid.app.distributionViewSeq) return;
 				this.openComparison = { ...saved, id };
 				this.closeView();
 			},
@@ -296,6 +316,7 @@ export class StudyWorkspace {
 	): Promise<T> {
 		if (this.busy) throw new Error('Busy');
 		const started = performance.now();
+		this.#feederViewAtOperationStart = this.grid.app.distributionViewSeq;
 		this.busy = true;
 		this.error = null;
 		const abort = new AbortController();
@@ -395,37 +416,7 @@ export class StudyWorkspace {
 								'diagram' in c && c.diagram
 									? [c.diagram.layer, ...(await this.grid.caseGeographyLayers(c))]
 									: [],
-							geo_layer: JSON.stringify({
-								type: 'FeatureCollection',
-								powerio_geo: {
-									space: geometry.coordinate_space ?? 'geographic',
-									kind: geometry.synthetic_coords ? 'synthetic' : 'source'
-								},
-								features: [
-									...geometry.buses.map((b) => ({
-										type: 'Feature',
-										properties: {
-											target: 'bus',
-											id: String(b.id),
-											...(b.uid ? { uid: b.uid } : {})
-										},
-										geometry: { type: 'Point', coordinates: [b.lon, b.lat] }
-									})),
-									...geometry.branches
-										.filter((b) => b.path.length >= 2)
-										.map((b) => ({
-											type: 'Feature',
-											properties: {
-												target: 'branch',
-												branch_id: String(b.id),
-												...(b.uid ? { uid: b.uid } : {}),
-												from: String(b.from),
-												to: String(b.to)
-											},
-											geometry: { type: 'LineString', coordinates: b.path }
-										}))
-								]
-							})
+							geo_layer: this.grid.caseDisplayLayer(c)
 						}
 					: undefined;
 				abort.throwIfAborted();
@@ -451,7 +442,7 @@ export class StudyWorkspace {
 					state: controller.bundle.document.applied_state!
 				};
 				this.comparison = null;
-				await this.#publish(false, show);
+				await this.#refreshAfterSave(false, show);
 				return this.summary();
 			},
 			signal,
@@ -464,7 +455,7 @@ export class StudyWorkspace {
 				this.#setController(await StudyDocumentController.open(id, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
-				await this.#publish(false);
+				await this.#refreshAfterSave(false);
 			},
 			undefined,
 			'study.open'
@@ -489,7 +480,7 @@ export class StudyWorkspace {
 				this.#setController(await StudyDocumentController.import(text, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
-				await this.#publish(false);
+				await this.#refreshAfterSave(false);
 			},
 			undefined,
 			'study.import'
@@ -526,7 +517,7 @@ export class StudyWorkspace {
 					this.#syncDocument();
 				} else {
 					this.comparison = result.comparison ?? null;
-					await this.#publish(false, show);
+					await this.#refreshAfterSave(false, show);
 				}
 				return result;
 			},
@@ -541,7 +532,7 @@ export class StudyWorkspace {
 				if (!this.#controller) throw new Error('No Study is open');
 				const token = this.#controller.recordUserApproval(proposal);
 				const result = await this.#controller.applyApprovedProposal(token, abort);
-				await this.#publish(false);
+				await this.#refreshAfterSave(false);
 				return result;
 			},
 			undefined,
@@ -550,7 +541,7 @@ export class StudyWorkspace {
 		);
 	}
 	get demandRows() {
-		const base = new Map(this.#baseNetwork?.buses.map((b) => [b.id, b.demand_mw]) ?? []);
+		const base = new Map(this.#baseBuses.map((b) => [b.id, b.demand_mw]));
 		return (this.network?.buses ?? []).map((b) => ({
 			bus: b.id,
 			name: b.name ?? undefined,
@@ -573,7 +564,7 @@ export class StudyWorkspace {
 					const token = this.#controller.recordUserApproval(result.experiment);
 					await this.#controller.applyApprovedProposal(token, abort);
 				}
-				await this.#publish(false);
+				await this.#refreshAfterSave(false);
 				return result;
 			},
 			undefined,
@@ -697,7 +688,7 @@ export class StudyWorkspace {
 						1e-4 * (Math.max(...spec.objective.weights.map((w) => Math.abs(w.weight))) || 1)
 				},
 				rationale:
-					'Explore capacity upgrades using the implicit weighted-price gradient and exact solves.'
+					'Use the weighted-price gradient to choose line upgrades, then run DC OPF to check each trial.'
 			},
 			signal,
 			false
@@ -724,18 +715,22 @@ export class StudyWorkspace {
 			d.experiments[binding.proposal]?.start_state === binding.base
 		);
 	}
-	async applyCapacity(binding: CapacityStudyBinding, publish: () => boolean, signal: AbortSignal) {
+	async applyCapacity(
+		binding: CapacityStudyBinding,
+		applyToLiveCase: () => boolean,
+		signal: AbortSignal
+	) {
 		return this.#run(async (abort) => {
 			if (!this.capacityCurrent(binding))
 				throw new Error('The capacity proposal changed before Apply');
 			const token = this.#controller!.recordUserApproval(binding.proposal);
 			const result = await this.#controller!.applyApprovedProposal(token, abort);
-			// The durable Study is authoritative; the caller refreshes its matching case synchronously.
-			if (publish()) {
+			// Update the live case only if it still matches the saved proposal.
+			if (applyToLiveCase()) {
 				const c = this.grid.activeSolvable!;
 				this.#caseAnchor = { caseId: c.id, revision: caseRevision(c), state: binding.state };
 			}
-			await this.#publish(false, false);
+			await this.#refreshAfterSave(false, false);
 			return result;
 		}, signal);
 	}
@@ -767,13 +762,14 @@ export class StudyWorkspace {
 			recent_experiments: recent
 		};
 	}
-	async #publish(frame: boolean, show = true) {
+	async #refreshAfterSave(frame: boolean, show = true) {
 		this.#syncDocument();
 		const listing = this.refreshSavedList();
-		// Persistence completed; display failures must not report a failed mutation.
+		// The save has finished. Report any display error separately.
 		try {
-			if (show) await this.#display(frame);
+			if (show) await this.#display(frame, this.#feederViewAtOperationStart);
 		} catch (error) {
+			this.#clearNetworks();
 			this.grid.app.studyView = null;
 			this.#fail(
 				error,
@@ -783,13 +779,12 @@ export class StudyWorkspace {
 		}
 		await listing;
 	}
-	async #display(frame: boolean) {
+	async #display(frame: boolean, feederView = this.grid.app.distributionViewSeq) {
 		const b = this.bundle,
 			d = b?.document;
-		if (d) this.grid.app.activeMultiId = null;
 		if (!b || !d?.inspected_state) {
-			this.network = null;
-			this.#baseNetwork = null;
+			this.#clearNetworks();
+			if (d && feederView === this.grid.app.distributionViewSeq) this.grid.app.activeMultiId = null;
 			this.grid.app.studyView = null;
 			return;
 		}
@@ -804,12 +799,22 @@ export class StudyWorkspace {
 			if (this.#geometry.size >= 8) this.#geometry.delete(this.#geometry.keys().next().value!);
 			this.#geometry.set(geometryKey, network);
 		}
-		this.network = network;
-		this.#baseNetwork = await this.grid.projectStudyInput(
+		const baseNetwork = await this.grid.projectStudyInput(
 			b.artifacts[d.base_input ?? state.input].text,
 			geo
 		);
 		const solution = state.view ? (JSON.parse(b.artifacts[state.view].text) as StudyView) : null;
+		if (this.#disposed || this.bundle !== b) return;
+		this.#baseBuses = (baseNetwork.topology ?? baseNetwork).buses;
+		const { buses, branches } = network.topology ?? network;
+		this.network = {
+			name: network.name,
+			coordinate_space: network.coordinate_space,
+			buses,
+			branches
+		};
+		if (feederView !== this.grid.app.distributionViewSeq) return;
+		this.grid.app.activeMultiId = null;
 		this.grid.app.studyView = {
 			id: d.inspected_state,
 			label: state.label,
@@ -820,9 +825,7 @@ export class StudyWorkspace {
 			revision: d.revision,
 			formulation: state.formulation,
 			inputJson: b.artifacts[state.input].text,
-			baseDemandMw: Object.fromEntries(
-				this.#baseNetwork.buses.map((b) => [String(b.id), b.demand_mw])
-			)
+			baseDemandMw: Object.fromEntries(this.#baseBuses.map((b) => [String(b.id), b.demand_mw]))
 		};
 		if (frame) {
 			if (network.coordinate_space === 'diagram' && d.display?.diagram_camera) {

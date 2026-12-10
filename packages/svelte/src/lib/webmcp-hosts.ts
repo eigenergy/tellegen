@@ -78,7 +78,7 @@ export interface WebMcpStudyHost {
 	): Promise<{ outcome: CapacityPlanOutcomeJson; binding: CapacityStudyBinding }>;
 	applyCapacity(
 		binding: CapacityStudyBinding,
-		publish: () => boolean,
+		applyToLiveCase: () => boolean,
 		signal: AbortSignal
 	): Promise<unknown>;
 }

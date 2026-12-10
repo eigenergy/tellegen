@@ -164,6 +164,9 @@ test('arrow keys commit a demand step on a bus under 50 MW', async ({ page }) =>
 	await page.getByRole('button', { name: 'Set demand', exact: true }).click();
 	await expect(page.locator('.slider-head .val')).toHaveText('+100 MW');
 	await expect(exact).toHaveValue('100');
+	await expect(slider).toHaveValue('100');
+	await slider.press('Shift');
+	await expect(exact).toHaveValue('100');
 });
 
 test('network and solver panel text is at least 12 px', async ({ page }) => {

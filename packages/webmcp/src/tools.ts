@@ -75,6 +75,7 @@ const annotations = (readOnlyHint: boolean) => ({
   readOnlyHint,
   untrustedContentHint: true,
 });
+const ratingDeltaUnits = "Rating change in MW for DC OPF or MVA for SOCWR and AC OPF.";
 
 function safeError(error: unknown, toolName: string): ToolResponse {
   if (error instanceof TellegenToolError) {
@@ -540,7 +541,7 @@ export function createTellegenTools(
             ? "Inspect selected and accepted calculation settings or browser display preferences. Use field to inspect one setting descriptor. Returns settings_revision."
             : action === "run"
               ? "Explicitly calculate with the selected settings. Requires current case and settings revisions. Failed calculations retain the preceding result."
-              : "Validate and atomically update or reset selected settings. Does not solve. Calculation settings belong to the case; display preferences belong to this browser.",
+              : "Validate all requested settings before updating or resetting any of them. Use run_calculation to calculate with the new case settings. Calculation settings belong to the case. Display preferences belong to this browser.",
         inputSchema: objectSchema(
           {
             scope: {
@@ -579,7 +580,7 @@ export function createTellegenTools(
               type: "object",
               maxProperties: 24,
               description:
-                "Setting overrides for update_settings. The complete candidate is validated atomically.",
+                "Values to change with update_settings. If any value is invalid, the tool rejects all changes.",
             },
           },
           action === "inspect"
@@ -909,7 +910,7 @@ export function createTellegenTools(
             type: "string",
             enum: ["set", "increment"],
             description:
-              "Set final deltas or add the supplied MW changes. Defaults to set.",
+              "Set final deltas or add to existing deltas. Defaults to set.",
           },
           demand: {
             type: "array",
@@ -932,7 +933,7 @@ export function createTellegenTools(
           ratings: {
             type: "array",
             maxItems: 24,
-            description: "Branch rating delta edits in MW from the base case.",
+            description: "Branch rating edits relative to the base case.",
             items: objectSchema(
               {
                 branch_id: {
@@ -941,7 +942,7 @@ export function createTellegenTools(
                 },
                 delta_mw: {
                   type: "number",
-                  description: "Branch rating delta in MW.",
+                  description: ratingDeltaUnits,
                 },
               },
               ["branch_id", "delta_mw"],
@@ -967,9 +968,9 @@ export function createTellegenTools(
     },
     {
       name: "update_case",
-      title: "Update and solve case",
+      title: "Apply case edits",
       description:
-        "Atomically set or increment demand and branch-rating deltas, optionally choose a formulation, then solve and update the visible interface. Requires the current revision.",
+        "Set or increment demand and branch-rating changes together, optionally choose a formulation, and recalculate the operating point. The app displays the edits and result together after the calculation succeeds. Requires the current case revision.",
       inputSchema: objectSchema(
         {
           case_id: {
@@ -979,13 +980,13 @@ export function createTellegenTools(
           expected_revision: {
             type: "string",
             description:
-              "Current revision from inspect_case; protects against stale writes.",
+              "Current revision from inspect_case. The tool rejects edits if the case has changed.",
           },
           mode: {
             type: "string",
             enum: ["set", "increment"],
             description:
-              "Set final deltas or add the supplied MW changes. Defaults to set.",
+              "Set final deltas or add to existing deltas. Defaults to set.",
           },
           demand: {
             type: "array",
@@ -1008,7 +1009,7 @@ export function createTellegenTools(
           ratings: {
             type: "array",
             maxItems: 24,
-            description: "Branch rating delta edits in MW from the base case.",
+            description: "Branch rating edits relative to the base case.",
             items: objectSchema(
               {
                 branch_id: {
@@ -1017,7 +1018,7 @@ export function createTellegenTools(
                 },
                 delta_mw: {
                   type: "number",
-                  description: "Branch rating delta in MW.",
+                  description: ratingDeltaUnits,
                 },
               },
               ["branch_id", "delta_mw"],
@@ -1032,7 +1033,7 @@ export function createTellegenTools(
       ),
       execute: tracked(
         "update_case",
-        "Update and solve case",
+        "Apply case edits",
         validateUpdateCase,
         (input, signal) => adapter.updateCase(input, signal),
         "commit-aware",
@@ -1041,9 +1042,9 @@ export function createTellegenTools(
     },
     {
       name: "reset_case",
-      title: "Reset case edits",
+      title: "Clear case edits",
       description:
-        "Clear all committed demand and branch-rating edits in the active case, keep its formulation, solve, and update the visible interface. Requires the current revision.",
+        "Clear demand and branch-rating edits, recalculate the operating point with the current formulation, and display the result. Requires the current case revision.",
       inputSchema: objectSchema(
         {
           case_id: {
@@ -1053,14 +1054,14 @@ export function createTellegenTools(
           expected_revision: {
             type: "string",
             description:
-              "Current revision from inspect_case; protects against stale writes.",
+              "Current revision from inspect_case. The tool rejects edits if the case has changed.",
           },
         },
         ["case_id", "expected_revision"],
       ),
       execute: tracked(
         "reset_case",
-        "Reset case edits",
+        "Clear case edits",
         validateResetCase,
         (input, signal) => adapter.resetCase(input, signal),
         "commit-aware",
@@ -1202,7 +1203,7 @@ export function createTellegenPlanningTools(
     name: "propose_capacity_plan",
     title: "Propose capacity increases",
     description:
-      "Use implicit derivatives to choose bounded branch capacity increase trials. Exact solves verify the staged proposal. The electrical case stays unchanged.",
+      "Use price sensitivities to choose branch capacity increases within the specified limits. Run DC optimal power flow to verify each trial and return a proposal for review.",
     inputSchema: objectSchema(
       {
         case_id: {
@@ -1212,11 +1213,11 @@ export function createTellegenPlanningTools(
         expected_revision: {
           type: "string",
           description:
-            "Current revision from inspect_case; a stale revision refuses the run.",
+            "Current revision from inspect_case. The tool rejects the request if the case has changed.",
         },
         study_id: {
           type: "string",
-          description: "Optional bound saved Study in which to record this capacity goal and its trials. Omit to explore in memory.",
+          description: "ID of the saved Study linked to this case. Omit to keep the capacity goal and trials in memory.",
         },
         objective: {
           ...objectSchema(
@@ -1224,7 +1225,7 @@ export function createTellegenPlanningTools(
               kind: {
                 type: "string",
                 enum: ["weighted_lmp"],
-                description: "Implicit objective kind.",
+                description: "Minimize the weighted sum of locational marginal prices.",
               },
               weights: {
                 type: "array",
@@ -1284,7 +1285,7 @@ export function createTellegenPlanningTools(
           minimum: 2,
           maximum: 32,
           description:
-            "Solve budget, including the starting point and all trials.",
+            "Maximum number of DC OPF runs for the starting point and all trials combined.",
         },
       },
       [
@@ -1313,7 +1314,7 @@ export function createTellegenPlanningTools(
     name: "apply_capacity_plan",
     title: "Apply capacity proposal",
     description:
-      "Apply all changes in a staged proposal after verifying the electrical revision and exact solve. Use the returned undo_job_id with control_comparison to undo. An embedding host may require its own approval.",
+      "Check the current case revision, verify the proposed changes with DC OPF, and apply them together. Use the returned undo_job_id with control_comparison to undo. An embedding host may require its own approval.",
     inputSchema: objectSchema(
       {
         case_id: {
@@ -1323,7 +1324,7 @@ export function createTellegenPlanningTools(
         expected_revision: {
           type: "string",
           description:
-            "Current revision from inspect_case; a stale revision refuses the apply.",
+            "Current revision from inspect_case. The tool rejects the proposal if the case has changed.",
         },
         proposal_id: {
           type: "string",
@@ -1357,21 +1358,21 @@ export function createTellegenStudyTools(
   let sequence = 0;
   const descriptions: Record<StudyToolName, string> = {
     create_study:
-      "Save the current case and its results as a Study. A planning goal is optional; add or revise it later. Creating a Study does not change the network or apply a proposal.",
+      "Save the current case and its results as a Study. Add a planning goal now or later.",
     inspect_study:
       "Inspect the open Study, read a bounded page of goals, states or evidence, or open a saved Study. Saved candidates remain unapplied.",
     revise_study_goal:
       "Save a new goal revision without changing historical goals. The revision invalidates the current recommendation and approvals.",
     branch_study:
-      "Inspect a saved state and continue exploration from it. This changes the inspected pointer, not the applied state.",
+      "Select a saved state as the starting point for further analysis. The live network keeps its current state.",
     compare_study_states:
       "Compare two saved network states, optionally under a selected goal revision. Results include operating-point changes and goal progress when a goal is selected.",
     propose_study:
-      "Explore feasible capacity or demand interventions using implicit gradients and exact solves. Every trial counts against the solve budget. Save the best verified recommendation without applying it. The user applies it in the Study panel.",
+      "Use implicit gradients to select capacity or demand changes, then run the solver to check each trial. Every trial counts toward the maximum number of solver runs. Save the best verified recommendation for the user to apply in the Studies panel.",
     edit_demand:
       "Add signed MW increments at permitted buses to the selected saved state. Edits accumulate across calls and persist after reload. Individual bounds and the total change budget apply to every step; incomplete demand totals stay unapplied. Read the resulting state's evidence for the cumulative demand vector.",
     restore_base_case:
-      "Exactly solve the retained original network data and save a reset candidate without applying it or deleting history. The user can apply the reset in the Study panel. Reports when the original input is unavailable.",
+      "Recalculate the original network and save the result as a reset candidate. The user can apply it in the Studies panel. Report an error if the original network data is unavailable.",
     record_study_evidence:
       "Attach a stated rationale and evidence to a saved state without creating an electrical state. Do not record private agent reasoning.",
   };

@@ -150,8 +150,8 @@
 				}))
 		])
 	);
-	/** Publish the bar's height for the map chrome and the panels, which anchor below it. */
-	function publishHeight(el: HTMLElement) {
+	/** Position the map controls and panels below the header. */
+	function trackHeaderHeight(el: HTMLElement) {
 		const observer = new ResizeObserver(() => {
 			app.headerInset = Math.round(el.getBoundingClientRect().height);
 		});
@@ -270,7 +270,7 @@
 	}}
 />
 
-<header {@attach publishHeight} style:--header-height="{app.headerInset}px">
+<header {@attach trackHeaderHeight} style:--header-height="{app.headerInset}px">
 	<div class="brand">
 		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 			<path class="brand-stroke" d="M4 18 L12 6 L20 18" stroke-width="1.6" fill="none" />

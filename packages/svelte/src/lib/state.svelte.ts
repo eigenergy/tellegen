@@ -192,7 +192,7 @@ export class LocalCase {
 		};
 		return (effective.branch_susceptance_formula ?? undefined) as DcFormula | undefined;
 	}
-	/** The DC convention behind the displayed result; gates server paths and saves. */
+	/** The branch susceptance formula used for the displayed result. Server requests and saved cases must use the same formula. */
 	get resultDcFormula(): DcFormula | undefined {
 		return resultDcFormula(this.solution, this.settings);
 	}
@@ -285,7 +285,7 @@ export class CaseState {
 		};
 		return (effective.branch_susceptance_formula ?? undefined) as DcFormula | undefined;
 	}
-	/** The DC convention behind the displayed result; gates server paths and saves. */
+	/** The branch susceptance formula used for the displayed result. Server requests and saved cases must use the same formula. */
 	get resultDcFormula(): DcFormula | undefined {
 		return resultDcFormula(this.solution, this.settings);
 	}
@@ -482,7 +482,7 @@ export class MulticonductorCase {
 	}
 
 	get mcPfReason(): string | null {
-		if (!this.mcInput) return 'This case has no retained electrical input';
+		if (!this.mcInput) return 'The network input needed for this power flow is unavailable';
 		if (this.summary?.mc_pf_enabled !== true)
 			return 'Multiconductor power flow is unavailable in this build';
 		return (
@@ -522,6 +522,9 @@ export class MulticonductorCase {
 	}
 }
 
+/** A study's map omits unplaced rows. Keep their electrical topology available to queries. */
+export type StudyNetwork = Network & { topology?: Topology };
+
 export interface StudyDisplaySnapshot {
 	id: string;
 	studyId: string;
@@ -529,7 +532,7 @@ export interface StudyDisplaySnapshot {
 	revision: number;
 	label: string;
 	formulation: Formulation;
-	network: Network;
+	network: StudyNetwork;
 	solution: StudyView | null;
 	inputJson?: string;
 	baseDemandMw?: Record<string, number>;
@@ -712,7 +715,19 @@ export class AppState {
 	multiCases: MulticonductorCase[] = $state.raw<MulticonductorCase[]>([]);
 	/** Multiconductor case the panel shows; mutually exclusive with the solvable
 	 * active ids. */
-	activeMultiId = $state<string | null>(null);
+	#activeMultiId = $state<string | null>(null);
+	get activeMultiId(): string | null {
+		return this.#activeMultiId;
+	}
+	set activeMultiId(id: string | null) {
+		this.#activeMultiId = id;
+		if (id !== null) this.requestDistributionView();
+	}
+	/** A repeated feeder selection or View results action also requests its panel content. */
+	distributionViewSeq = $state(0);
+	requestDistributionView() {
+		this.distributionViewSeq++;
+	}
 	/** Multiconductor case awaiting placement on the map. */
 	placingMultiId = $state<string | null>(null);
 	/** The host's open bus placement request, if any. */

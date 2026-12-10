@@ -1,6 +1,7 @@
-// Run with the built site and a local copy of the published /api/cases/cats endpoints.
+// Run with the built site and locally saved responses from tellegen.dev/api/cases/cats.
 import { chromium } from '@playwright/test';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
@@ -121,6 +122,13 @@ try {
 			)
 		};
 	});
+	assert.ok(
+		Number.isSafeInteger(registration.definition_bytes) &&
+			registration.definition_bytes >=
+				registration.input_schemas.bytes + registration.output_schemas.bytes,
+		'Missing browser registration measurements'
+	);
+	console.log('registration', JSON.stringify(registration));
 	const ctx = { case_id: 'cats', expected_revision: before.revision };
 	const run = await call('compare_scenarios', {
 		...ctx,
@@ -145,16 +153,17 @@ try {
 	page1 = await call('scenario_results', { job_id: run.job_id, limit: 0 });
 	assert.equal(page1.status, 'complete', page1.error);
 	assert.equal(page1.unfinished, 0);
-	const winners = [];
+	const results = [];
 	let offset = 0;
-	while (winners.length < 5) {
-		const result = await call('scenario_results', { job_id: run.job_id, offset, limit: 5 });
+	while (true) {
+		const result = await call('scenario_results', { job_id: run.job_id, offset, limit: 50 });
 		assert.ok(result.rows.length > 0);
-		winners.push(...result.rows);
+		results.push(...result.rows);
 		if (result.next_offset === null) break;
 		assert.ok(result.next_offset > offset);
 		offset = result.next_offset;
 	}
+	const winners = results.slice(0, 5);
 	assert.equal(winners.length, 5);
 	const native = JSON.parse(
 		await readFile(
@@ -162,9 +171,21 @@ try {
 		)
 	);
 	assert.equal(page1.completed, native.candidate_count);
+	assert.equal(before.source_digest, 'sha256:' + native.sha256.powerio_input);
 	assert.equal(page1.qualified, native.eligible);
 	assert.equal(page1.infeasible, native.infeasible);
 	assert.equal(page1.failed, native.nonconverged);
+	const ids = results
+		.map((row) => {
+			const match = /^bus:(\d+)$/.exec(row.id);
+			assert.ok(match, 'unexpected CATS bus ID ' + row.id);
+			return Number(match[1]);
+		})
+		.sort((a, b) => a - b);
+	assert.equal(ids.length, native.candidate_count);
+	assert.equal(new Set(ids).size, ids.length);
+	const candidateDigest = createHash('sha256').update(JSON.stringify(ids)).digest('hex');
+	assert.equal(candidateDigest, native.sha256.candidate_ids);
 	const references = new Map(native.top_five.map((ref) => ['bus:' + ref.bus, ref]));
 	assert.deepEqual(new Set(winners.map((row) => row.id)), new Set(references.keys()));
 	for (const [i, row] of winners.entries()) {
@@ -197,6 +218,23 @@ try {
 	assert.equal(page1.baseline.missing_price_count, 0);
 	assert.ok(Math.abs(page1.baseline.lmp_stddev - native.base_lmp_stddev) < 1e-12);
 	assert.equal(page1.baseline.generation_cost_per_hour, native.base_cost_per_hour);
+	const saved = await call('save_analysis', {
+		job_id: run.job_id,
+		title: 'Bay Area 100 MW candidates',
+		scenario_ids: winners.map((row) => row.id)
+	});
+	assert.ok(saved.analysis_id);
+	await page.reload({ waitUntil: 'domcontentloaded' });
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	const library = page.locator('[data-panel=studies]');
+	await library
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption({ label: 'Bay Area 100 MW candidates, comparison' });
+	await library.locator('article h4').first().waitFor();
+	assert.deepEqual(
+		await library.locator('article h4').allTextContents(),
+		winners.map((row) => row.id)
+	);
 	const { rows, job_id, id, next_offset, returned, truncated, can_undo, ...counts } = page1;
 	await writeFile(
 		output,
@@ -205,7 +243,9 @@ try {
 				browser: browser.version(),
 				baseline_revision_preserved: true,
 				baseline_edits_and_solution_preserved: true,
+				saved_top_five_reopened: true,
 				registration,
+				candidate_ids_sha256: candidateDigest,
 				...counts,
 				top_five: winners.slice(0, 5)
 			},

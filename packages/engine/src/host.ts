@@ -42,8 +42,7 @@ export interface EngineHost {
   requestStop?(): void;
   /** Stop this host's current work. Returns false for the direct host, whose
    * synchronous wasm call cannot be interrupted. Callers still check the
-   * signal after that call and discard an aborted result before publishing
-   * state. */
+   * signal when the call returns and discard an aborted result. */
   cancel?(reason: Error): boolean;
 }
 
@@ -355,7 +354,7 @@ export function engineHost(): EngineHost {
 /** A separate worker host for interruptible long running work. Terminating it
  * does not invalidate the interactive studies held by the shared host. A
  * runtime without Worker falls back to synchronous wasm: cancellation then
- * takes effect after the call returns, before the caller publishes its result. */
+ * discards the result when the call returns. */
 export function isolatedEngineHost(): EngineHost {
   const fallback = isolatedDirectHost();
   return createHost(fallback);
