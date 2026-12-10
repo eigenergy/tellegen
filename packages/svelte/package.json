@@ -89,7 +89,7 @@
     "@deck.gl/maplibre": "^9.4.2",
     "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "maplibre-gl": "^6.19.0",
+    "maplibre-gl": "^6.21.0",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "typescript": "^6.0.3",
