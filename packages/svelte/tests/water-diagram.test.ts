@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { WaterCase as WaterNetwork } from '@tellegen/engine';
 import {
+	basin,
+	bowTie,
+	checkMark,
 	forceLayout,
 	hasDrawing,
+	isRegulating,
 	linkSymbol,
 	nodeSymbol,
-	waterDiagram
+	pilot,
+	waterDiagram,
+	waterMarkers
 } from '../src/lib/water-diagram.js';
+import { lngLatToMercator } from '../src/lib/diagram/basemap.js';
 
 const node = (
 	id: string,
@@ -87,6 +94,28 @@ describe('waterDiagram', () => {
 		]);
 	});
 
+	it('draws longitude and latitude in Web Mercator metres about the centre', () => {
+		const geo = network(
+			[node('R', 'reservoir', 146.8, -19.26), node('J', 'junction', 146.81, -19.25)],
+			[link('P', 'pipe', 'R', 'J', [[146.805, -19.255]])]
+		);
+		const d = waterDiagram(geo, 'drawing', undefined, { geographic: true });
+		const [ox, oy] = d.mercatorOrigin!;
+		const [rx, ry] = lngLatToMercator(146.8, -19.26);
+		const r = d.nodes.find((n) => n.id === 'R')!;
+		expect(r.px).toBeCloseTo(rx - ox, 6);
+		expect(r.py).toBeCloseTo(ry - oy, 6);
+		// North is up (y down), and the centre is the origin.
+		const j = d.nodes.find((n) => n.id === 'J')!;
+		expect(j.py).toBeLessThan(r.py);
+		expect(r.px + j.px).toBeCloseTo(0, 6);
+		// About 1.1 km east per 0.01° here, in metres, not degrees.
+		expect(j.px - r.px).toBeGreaterThan(1000);
+		expect(d.links[0]!.path).toHaveLength(3);
+		// A planar drawing keeps its units and has no origin.
+		expect(waterDiagram(geo, 'drawing').mercatorOrigin).toBeUndefined();
+	});
+
 	it('puts a pump symbol halfway, pointing from → to', () => {
 		const d = waterDiagram(net, 'drawing');
 		const pump = d.links.find((l) => l.id === 'PU')!;
@@ -153,5 +182,67 @@ describe('forceLayout', () => {
 			expect(d).toBeGreaterThan(30);
 			expect(d).toBeLessThan(300);
 		}
+	});
+});
+
+describe('markers and their symbols', () => {
+	const net = network(
+		[
+			node('R', 'reservoir', 0, 0),
+			node('A', 'junction', 100, 0),
+			node('B', 'junction', 200, 0),
+			node('C', 'junction', 300, 0),
+			node('D', 'junction', 400, 0),
+			node('E', 'junction', 500, 0)
+		],
+		[
+			{ ...link('PU', 'pump', 'R', 'A') },
+			{ ...link('V1', 'valve', 'A', 'B'), valve: 'PRV' as const, diameter: 0.3 },
+			{ ...link('V2', 'valve', 'B', 'C'), valve: 'TCV' as const, diameter: 0.2 },
+			{ ...link('P1', 'pipe', 'C', 'D'), closed: true },
+			{ ...link('P2', 'pipe', 'D', 'E'), check_valve: true },
+			link('P3', 'pipe', 'A', 'E')
+		]
+	);
+	const d = waterDiagram(net, 'drawing');
+
+	it('ranks sources, then zone inlets, then boundaries, then check valves', () => {
+		const m = waterMarkers(d);
+		expect(m.map((x) => [x.id, x.kind])).toEqual([
+			['R', 'reservoir'],
+			['V1', 'regulator'],
+			['PU', 'pump'],
+			['V2', 'valve'],
+			['P1', 'closed-pipe'],
+			['P2', 'check']
+		]);
+		// Open plain pipes and junctions are lines and dots, not markers.
+		expect(m.some((x) => x.id === 'P3' || x.id === 'A')).toBe(false);
+		expect(isRegulating({ valve: 'PRV' })).toBe(true);
+		expect(isRegulating({ valve: 'TCV' })).toBe(false);
+	});
+
+	it('draws the valve, pilot, check and basin glyphs about their element', () => {
+		const v1 = d.links.find((l) => l.id === 'V1')!;
+		const [left, right] = bowTie(v1, 10);
+		// The two triangles meet at the midpoint, one on each side.
+		expect(left![1]).toEqual(v1.mid);
+		expect(right![1]).toEqual(v1.mid);
+		expect(Math.max(...left!.map((p) => p[0]))).toBeLessThanOrEqual(v1.mid[0]);
+		expect(Math.min(...right!.map((p) => p[0]))).toBeGreaterThanOrEqual(v1.mid[0]);
+		// The pilot stands off the line, to one side.
+		const p = pilot(v1, 10);
+		expect(p.stem[0]).toEqual(v1.mid);
+		expect(Math.abs(p.head[0]![1] - v1.mid[1])).toBeGreaterThan(5);
+		// The check valve's arrow points downstream of its bar's upstream edge.
+		const p2 = d.links.find((l) => l.id === 'P2')!;
+		const [arrow, bar] = checkMark(p2, 10);
+		expect(Math.max(...arrow!.map((q) => q[0]))).toBeLessThan(Math.max(...bar!.map((q) => q[0])));
+		// The basin is open at the top: its outline's ends are its top corners.
+		const r = d.nodes.find((n) => n.id === 'R')!;
+		const b = basin(r, 20);
+		expect(b.outline[0]![1]).toBeLessThan(b.outline[1]![1]);
+		expect(b.outline.at(-1)![1]).toBe(b.outline[0]![1]);
+		expect(Math.min(...b.water.map((q) => q[1]))).toBeGreaterThan(b.outline[0]![1]);
 	});
 });
