@@ -701,11 +701,11 @@ On a push to `main`, `.github/workflows/release-crate.yml` keeps a pull request
 open that bumps the version. Merging it runs the Rust checks, creates the next
 `vX.Y.Z` tag and GitHub release, and uploads the crate to crates.io.
 `release_always = false` limits uploads to merged release-plz pull requests.
-Before requesting a registry credential, the workflow runs `cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema`, so every
-shipping numerical feature builds against crates.io; the OIDC-enabled
-release skips build verification because the packaging job has already
-built the package at that commit. release-plz obtains its
-short-lived crates.io credential directly from OIDC.
+Before requesting a registry credential, the workflow runs
+`cargo package -p tellegen --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema`
+to build the packaged crate with those features and its registry dependencies.
+The upload skips the build already verified at that commit. release-plz obtains
+its short-lived crates.io credential directly from OIDC.
 
 While the workspace resolves PowerIO from a temporary Git dependency (a
 `[patch.crates-io]` section, used only until a PowerIO release reaches
@@ -829,11 +829,10 @@ compares the selection rules with the paths the workflows and Dockerfile read.
 Update the rules and tests when a check starts reading a new path.
 
 The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
-shipping crates, `cargo-deny`, the EPL guard, the workspace tests, the engine's
-`conic` path, `tellegen-wasm` built with `conic` and `synth`, and
-`cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema` for the crate distributed on crates.io. The WASM tests run separately
-because `tellegen-wasm` declares `default = []`, so the workspace run skips the
-tests that assert an untrusted package or case rejects rather than panicking.
+shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
+`conic` tests. It tests `tellegen-wasm` separately with `conic,synth,rms,rms-experimental,powerio-collections`
+because the adapter's default feature list is empty. It also builds the crates.io
+archive with the [crate packaging command](#release-architecture-crate).
 
 The JavaScript workflow installs dependencies once from the root lockfile. It checks and packs
 `packages/webmcp` and `packages/analytics`, then builds and checks `packages/engine`

@@ -24,6 +24,6 @@ Security fixes apply to the latest version of each crate, package, and hosted ap
 
 The browser packages parse untrusted case files on the user's device and never
 upload them; a parser or solver crash from a malicious case file is in scope.
-The HTTP server serves static files and runs calculations through its
-[HTTP API](docs/src/http-api.md). See the [deployment](docs/src/deployment.md)
+The HTTP server serves static files and case data. Operators can enable
+on-demand calculations through its [HTTP API](docs/src/engine-api.md#http-api). See the [deployment](docs/src/deployment.md)
 and [privacy](docs/src/privacy.md) guides for how it handles requests.

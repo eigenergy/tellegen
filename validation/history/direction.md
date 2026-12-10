@@ -18,18 +18,18 @@ closest tools:
   The user cannot recompute those prices in the map.
 - PowerPlots.jl is hover to inspect, driven from Julia.
 
-None of them let a user load a case, click a bus, drag demand, and watch
-price and flow estimates change using KKT sensitivities. Tellegen provides
-that interaction and recalculates the operating point on release.
+The June review found no comparable tool that let a user load a case, select
+a bus, and drag demand to preview nodal prices. Tellegen uses KKT sensitivities
+for that preview and recalculates the operating point on release.
 [PowerDiff.jl](https://github.com/grid-opt-alg-lab/PowerDiff.jl) worked out
 the sensitivity columns behind it; tellegen exposes them as a framework, and
 the demo is one application built on it.
 
 ## The boundary
 
-During a drag, a matrix-vector product estimates the change in prices and
-flows. Releasing the slider reruns DC OPF with the edited demand and updates
-the displayed values.
+During a drag, Tellegen estimates the change in nodal prices and operating
+cost. Releasing the slider reruns DC OPF with the edited demand and updates
+the displayed prices, dispatch, and branch flows.
 
 - **powerio** (Rust): parsing, encoding, the formats, the network data model,
   and the canonical display format ([display data](../../docs/src/local-case-files.md#display-data)).

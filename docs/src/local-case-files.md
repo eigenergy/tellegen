@@ -6,9 +6,9 @@ or `.geojson` files.
 
 MATPOWER `.m`, PSS/E `.raw`, PowerWorld `.aux`/`.pwb`, and PSLF `.epc` files
 describe balanced network topology; OpenDSS `.dss` opens the multiconductor
-viewer. If a balanced case includes complete coordinates, tellegen draws it
-directly. Otherwise it creates a local synthetic layout and asks the user to
-place it on the map. PowerIO classifies dropped JSON by content. A stored
+viewer. Tellegen uses the case's geographic coordinates or an accompanying
+drawing when available. A balanced case with topology but no positions opens
+as a network diagram. PowerIO classifies dropped JSON by content. A stored
 PowerIO IR (`pio-ir`) document opens by its value type: a balanced network or
 DC OPF instance becomes a case, while supported multiconductor networks,
 instances, and solutions open in the viewer. AC PF and AC OPF instance modules
@@ -22,9 +22,8 @@ bare model-JSON shape is unrecognized; regenerate it from source data as
 `pio-ir`. Tellegen does not define a separate saved case format. Other
 unrecognized JSON falls through to the geographic reader.
 
-After a parsed local case has coordinates, either from the file, a geographic
-file, or manual placement, Tellegen runs the selected power flow or OPF in
-browser WebAssembly. The local file stays in the browser.
+A supported balanced case opened as an individual file runs its selected
+power flow or OPF in browser WebAssembly, including when it opens as a diagram.
 
 Builds with PowerIO collection support also offer ZIP and folder imports. The
 chooser preserves shared paths, lets you select independent cases, and retains
@@ -33,18 +32,14 @@ their saved settings and wait for you to run a calculation, even when you
 switch tabs. Custom builds without collection support still open individual
 case files.
 
-## Manual Placement
+<a id="manual-placement"></a>
 
-For case files with no coordinates, such as a plain `case14.m`, tellegen
-computes a deterministic topology layout from buses and in-service branches. The user then
-clicks the map to center that synthetic layout at the chosen location.
+## Cases without geographic coordinates
 
-The placed local case can be moved later with the case panel move action. The
-first version uses explicit click placement rather than drag movement.
-
-After placement, the local case enters the same bus selection and demand slider
-workflow as the bundled demo cases. The solve card reports the browser solve
-time and does not show backend iterations.
+For a balanced case such as a plain `case14.m`, Tellegen lays out the buses and
+branches from the topology. You can select a bus and change its demand directly
+in the diagram. To show the case on the geographic map, attach a file with bus
+coordinates.
 
 ## Geographic Files
 
@@ -130,8 +125,8 @@ neither replaces the other. A later attachment to a demo case creates a local
 copy and preserves its current edits and result.
 
 Supported New England PWB files include geographic bus locations. Their RAW
-revision 33 companions lack those records and need a matching geographic
-sidecar. Arbitrary drawing positions are never treated as latitude/longitude.
+revision 33 companions can open as diagrams. Attach a matching geographic
+sidecar to show them on the map.
 
 
 <a id="collection-import"></a>

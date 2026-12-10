@@ -230,8 +230,8 @@ with the complete set of absolute load overrides. The worker starts from the
 previous voltages and reuses the LU factorization. The returned
 `McPfSummary` reports convergence, residuals, the load voltage range and
 violation count, source power, passive loss, and equipment counts.
-`lastTiming` records the time spent calculating, transferring, and parsing the
-edit result. `profile()` gives timings within the engine.
+`lastTiming` records engine time, total worker round-trip time, and the time
+to parse and validate the response. `profile()` gives timings within the engine.
 
 Choose the result format for the data you need.
 
@@ -239,9 +239,10 @@ Choose the result format for the data you need.
 - For terminal arrays, use `terminalIds()` with `terminalVoltages()` and `terminalCurrents()`. The latter two return interleaved `Float64Array` values.
 - For the full network, `result()` builds an `McPfResult`. Whole-network views use `resultTables()`, which stores the same rows in columns, stores each distinct name once, and transfers the numeric arrays. For a stored result, `mcPfResultTables`, `summarizeMcPfResult`, and `mcPfResultDetail` provide the same tables, summary, and equipment detail.
 
-`loadBranches()` lists the loads you can edit. Request `inputModule()`,
-`input()`, or `snapshot()` to capture the current case. `input()` keeps the
-result in the worker as a `BrowserMcInput`. Use `materializationCount()` to
+`loadBranches()` lists the load branches you can edit. Use `inputModule()` for
+the edited PowerIO IR text, or `input()` for a `BrowserMcInput` handle to the
+edited input in the worker. `snapshot(studyId, studyTitle)` returns a portable
+copy of the input, options, and calculated result. Call `materializationCount()` to
 check whether the session has built an edited network. Ordinary load edits
 reuse the existing model.
 
