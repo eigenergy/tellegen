@@ -13,6 +13,7 @@
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import LocalCaseDetails from './LocalCaseDetails.svelte';
 	import MulticonductorDetails from './MulticonductorDetails.svelte';
+	import WaterDetails from './WaterDetails.svelte';
 	import NetworkStats from './NetworkStats.svelte';
 	import PowerFlowDetails from './PowerFlowDetails.svelte';
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
@@ -191,8 +192,11 @@
 			{#if app.activeMulti}
 				<MulticonductorDetails />
 			{/if}
+			{#if app.activeWater}
+				<WaterDetails />
+			{/if}
 			{#if !ctrl.networkStats}
-				{#if !app.activeLocal && !app.activeMulti}
+				{#if !app.activeLocal && !app.activeMulti && !app.activeWater}
 					{#if ctrl.loadingHostedDistribution}
 						<p class="dim blink">Loading&hellip;</p>
 					{:else if ctrl.casesLoaded && app.cases.length === 0}

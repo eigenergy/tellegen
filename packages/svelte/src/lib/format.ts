@@ -207,7 +207,22 @@ export function readable(
 export const MISSING = '—';
 
 /** Units {@link quantity} formats. `V` switches to kV at 1 kV; `°` and `%` attach to the number. */
-export type QuantityUnit = 'V' | 'kV' | 'A' | 'kW' | 'kvar' | 'kVA' | '°' | '%' | 'pu' | 'ms' | '';
+export type QuantityUnit =
+	| 'V'
+	| 'kV'
+	| 'A'
+	| 'kW'
+	| 'kvar'
+	| 'kVA'
+	| '°'
+	| '%'
+	| 'pu'
+	| 'ms'
+	| 'm'
+	| 'mm'
+	| 'm²'
+	| 'L/s'
+	| '';
 
 export interface QuantityOptions {
 	/** Prefix positive values with `+`. */

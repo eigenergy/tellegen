@@ -7,6 +7,13 @@ export const variables = defineEnvVars({
 		description: 'Browser AC OPF solver URL. Defaults to the asset bundled with the website.',
 		schema: (value) => value?.trim() || '/experimental-acopf/tellegen_acopf_wasi.wasm'
 	},
+	PUBLIC_TELLEGEN_WATER_WASM_URL: {
+		public: true,
+		static: true,
+		description:
+			'Browser water engine URL (experimental). Empty means no water engine. vite.config.ts names the bundled asset where it is served: the dev server, and builds with TELLEGEN_WATER_ASSET=1.',
+		schema: (value) => value?.trim() ?? ''
+	},
 	PUBLIC_CARTO_BASEMAP_KEY: {
 		public: true,
 		static: true,
