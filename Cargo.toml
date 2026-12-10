@@ -12,6 +12,7 @@ members = [
   "crates/tellegen-py",
   "crates/benchmarks",
   "crates/tellegen-water",
+  "crates/tellegen-water-wasi",
 ]
 default-members = ["crates/tellegen"]
 resolver = "2"
@@ -91,6 +92,11 @@ lto = true
 [profile.release-acopf]
 inherits = "release"
 opt-level = 3
+
+# The experimental water reactor (scripts/build-water-wasi.sh): the AC OPF
+# module's speed-first settings, under its own name and target directory.
+[profile.release-water]
+inherits = "release-acopf"
 
 # The Python wheel's profile. `release` above is tuned for wasm binary size;
 # Clarabel and faer want speed on native hardware. Selected explicitly with

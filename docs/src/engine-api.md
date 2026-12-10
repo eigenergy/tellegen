@@ -149,6 +149,34 @@ instance, so a run never blocks the page or the static-study worker.
 The request, inspection, options and screening types are generated from the
 Rust schema (`src/generated/rms-types.ts`, checked by `npm run types:check`).
 
+## Water Networks (experimental)
+
+The water engine is a separate WASI asset, configured by URL like the AC OPF
+worker and never bundled. Every call takes that URL; calls share one kept
+worker and a busy worker gets a sibling.
+`opts` is `{ onProgress, signal }`: aborting terminates the call's worker.
+
+- `probeWaterWorker(url)`: whether the asset loads; a success keeps the
+  worker ready.
+- `parseWaterInp(url, text, { crs?, layers? })`: the network (`WaterCase`):
+  nodes, links, tanks, pumps, coordinates, diagnostics, and what it cannot
+  simulate. `crs` names the file's EPSG code; `layers` are `.geo.json`
+  documents from `parseGeo` that place nodes and route links.
+- `simulateWater(url, text, options?, opts?)`: a `WaterSimulation`.
+  `options.method` is `"Automatic"` (default), `"Gga"`, `"Content"` or
+  `"Nc"`; `options.gga` sets GGA's limits. Progress reports a `Layout`, then
+  each `Instant` with its step and the method that solved it.
+- `scheduleWaterPumps(url, text, problem, formulation?, options?, opts?)`
+  and `waterScheduleBound(url, text, problem, opts?)`: a pump schedule and
+  its convex lower bound. `optimizeWaterEnergy` and `waterEnergyBound` do
+  the same for one instant.
+- `releaseWaterWorker()`: terminate the idle kept worker.
+
+The water records are generated from the Rust types
+(`src/generated/water-types.ts`, checked by `npm run types:check`; inputs
+follow serde's deserialize contract, so defaulted fields are optional, and
+outputs its serialize contract, so every field is present).
+
 ## Synthetic Grid Generation
 
 - `createSynthSession(request, { osm?, places?, signal? })`: opens a staged

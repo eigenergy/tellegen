@@ -1,0 +1,27 @@
+[package]
+name = "tellegen-water-wasi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Experimental WASI reactor running tellegen-water (EPANET simulation and POUNCE pump scheduling) in a browser worker."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# NC and NCD (simulation fallback and pump schedules) on POUNCE, EPL-2.0: off
+# by default like tellegen-acopf-wasi's `acopf`; `npm run wasm:water` builds
+# with it.
+pounce = ["tellegen-water/pounce"]
+
+[dependencies]
+serde_json = { workspace = true }
+tellegen-water = { path = "../tellegen-water" }
+
+[dev-dependencies]
+powerio-water = { workspace = true, features = ["test-data"] }
+
+[lints]
+workspace = true

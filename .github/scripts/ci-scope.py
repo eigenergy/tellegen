@@ -175,6 +175,7 @@ RUST = Rules(
         "docker-compose.yml",
         "licenses/**",
         "scripts/build-acopf-wasi.sh",
+        "scripts/build-water-wasi.sh",
         "scripts/*.mjs",
         "scripts/test-acopf-release.py",
         ".github/actions/**",
@@ -240,6 +241,9 @@ IMAGE = Rules(
         "scripts/epl-guard.sh",
         "scripts/*.mjs",
         "scripts/test-acopf-release.py",
+        # The image does not ship the water reactor (distribution of its
+        # POUNCE build is not yet approved).
+        "scripts/build-water-wasi.sh",
         ".github/actions/**",
         ".github/workflows/gates-rust.yml",
         ".github/workflows/gates-js.yml",
