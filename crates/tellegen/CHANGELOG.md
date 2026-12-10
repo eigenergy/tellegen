@@ -4,6 +4,16 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.8.5](https://github.com/eigenergy/tellegen/compare/v0.8.4...v0.8.5) - 2026-12-10
+
+### Added
+
+- Compare live grid scenarios and diagnose unserved load ([#533](https://github.com/eigenergy/tellegen/pull/533))
+
+### Changed
+
+- Update POUNCE from 0.17.0 to 0.20.0 ([#515](https://github.com/eigenergy/tellegen/pull/515))
+
 ## [0.8.4](https://github.com/eigenergy/tellegen/compare/v0.8.3...v0.8.4) - 2026-11-26
 
 ### Added
