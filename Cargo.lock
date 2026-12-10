@@ -2340,6 +2340,7 @@ dependencies = [
  "powerio-matrix",
  "powerio-prob",
  "powerio-tx",
+ "rayon",
  "schemars",
  "serde",
  "serde_json",
@@ -2353,6 +2354,10 @@ dependencies = [
  "serde_json",
  "tellegen",
 ]
+
+[[package]]
+name = "tellegen-blocks"
+version = "0.1.0"
 
 [[package]]
 name = "tellegen-cli"
@@ -2389,6 +2394,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tellegen",
+ "tellegen-blocks",
  "tokio",
  "tokio-stream",
  "tower",
