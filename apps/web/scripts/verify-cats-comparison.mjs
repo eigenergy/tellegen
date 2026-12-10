@@ -56,7 +56,17 @@ const browser = await chromium.launch({
 try {
 	const page = await browser.newPage();
 	page.on('pageerror', (e) => console.error('page:', e.message));
-	await page.addInitScript(() => localStorage.setItem('tellegen.tours', 'off'));
+	await page.addInitScript(() => {
+		localStorage.setItem('tellegen.tours', 'off');
+		const context = document.modelContext;
+		const register = context.registerTool.bind(context);
+		const sizes = new Map();
+		window.registeredDefinitionBytes = sizes;
+		context.registerTool = (tool, options) => {
+			sizes.set(tool.name, new TextEncoder().encode(JSON.stringify(tool)).length);
+			return register(tool, options);
+		};
+	});
 	await page.goto('http://127.0.0.1:' + server.address().port, { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(
 		async () =>
@@ -104,7 +114,11 @@ try {
 		return {
 			count: tools.length,
 			input_schemas: schemas('inputSchema'),
-			output_schemas: schemas('outputSchema')
+			output_schemas: schemas('outputSchema'),
+			definition_bytes: tools.reduce(
+				(sum, tool) => sum + window.registeredDefinitionBytes.get(tool.name),
+				0
+			)
 		};
 	});
 	const ctx = { case_id: 'cats', expected_revision: before.revision };
@@ -128,6 +142,7 @@ try {
 		}
 		if (page1.status === 'running') await new Promise((done) => setTimeout(done, 2500));
 	} while (page1.status === 'running');
+	page1 = await call('scenario_results', { job_id: run.job_id, limit: 0 });
 	assert.equal(page1.status, 'complete', page1.error);
 	assert.equal(page1.unfinished, 0);
 	const winners = [];
@@ -140,7 +155,7 @@ try {
 		assert.ok(result.next_offset > offset);
 		offset = result.next_offset;
 	}
-	assert.ok(winners.slice(0, 5).every((row) => row.eligible));
+	assert.equal(winners.length, 5);
 	const native = JSON.parse(
 		await readFile(
 			new URL('../../../validation/evidence/studies/cats-siting/native.json', import.meta.url)
@@ -150,9 +165,19 @@ try {
 	assert.equal(page1.qualified, native.eligible);
 	assert.equal(page1.infeasible, native.infeasible);
 	assert.equal(page1.failed, native.nonconverged);
-	for (const [i, ref] of native.top_five.entries()) {
-		const row = winners[i];
-		assert.equal(row.id, 'bus:' + ref.bus);
+	const references = new Map(native.top_five.map((ref) => ['bus:' + ref.bus, ref]));
+	assert.deepEqual(new Set(winners.map((row) => row.id)), new Set(references.keys()));
+	for (const [i, row] of winners.entries()) {
+		const ref = references.get(row.id);
+		assert.ok(row.eligible && row.metrics.fully_served);
+		assert.equal(row.metrics.solver_termination, ref.solver_termination);
+		assert.equal(row.metrics.price_count, native.bus_count);
+		assert.equal(row.metrics.missing_price_count, 0);
+		assert.ok(row.metrics.lmp_stddev <= 1.1 * page1.baseline.lmp_stddev);
+		if (i > 0)
+			assert.ok(
+				winners[i - 1].metrics.generation_cost_per_hour <= row.metrics.generation_cost_per_hour
+			);
 		assert.ok(Math.abs(row.metrics.generation_cost_per_hour - ref.total_cost_per_hour) < 1e-5);
 		assert.ok(Math.abs(row.metrics.lmp_stddev - ref.lmp_stddev) < 1e-9);
 	}

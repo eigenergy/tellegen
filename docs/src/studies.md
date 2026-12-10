@@ -4,7 +4,8 @@ Use **Compare scenarios** on the live case to test independent changes. **Save a
 keeps the baseline input, settings, comparison request, trial counts, and the
 results, edits and diagnoses for the selected sites. The analysis record keeps
 the run history, including Apply and Undo with their electrical revisions.
-Reopen it from **Saved analyses** to review the ranking and history or export a
+Select sites on as many result pages as needed. Reopen the analysis from
+**Saved analyses** to review the ranking and history or export a
 selected network. **Export network** creates a case file
 for the chosen operating point.
 
@@ -89,7 +90,9 @@ study preserves the camera, display mode, and page address. Reopening distributi
 results again reuses the same case. **Copy view link** creates a link without changing
 the current page address.
 
-A failed save reports the problem instead of discarding history. If browser
+If a comparison save is cancelled before the browser commits it, the transaction
+rolls back. Once the save commits, WebMCP returns its analysis ID even if
+cancellation arrives while the library list is refreshing. If browser
 storage is full, the error includes the new artifact bytes and the browser quota when
 available. Free space or export a saved Study before retrying.
 Cancellation retains completed trials

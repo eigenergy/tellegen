@@ -97,7 +97,9 @@ export class IndexedDbStudyStore implements StudyStore {
   list() { return this.#analyses.list("study"); }
   create(bundle: StudyBundle) { return this.#analyses.write(null, bundle); }
   commit(expectedRevision: number, bundle: StudyBundle) { return this.#analyses.write(expectedRevision, bundle); }
-  saveComparison(title: string, archive: ComparisonArchive) { return this.#analyses.saveComparison(title, archive); }
+  saveComparison(title: string, archive: ComparisonArchive, signal?: AbortSignal) {
+    return this.#analyses.saveComparison(title, archive, signal);
+  }
   listComparisons() { return this.#analyses.list("comparison"); }
   loadComparison(id: string) { return this.#analyses.load("comparison", id); }
   /** Copy old distribution saves once. Leave the original database intact. */

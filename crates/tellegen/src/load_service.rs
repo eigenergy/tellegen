@@ -93,6 +93,7 @@ pub struct LoadServiceResult {
 struct Demand {
     loads: BTreeMap<usize, Load>,
     base: f64,
+    isolated: Option<SolveDiagnostic>,
 }
 
 impl Demand {
@@ -106,6 +107,7 @@ impl Demand {
         Self {
             loads,
             base: net.base_mva(),
+            isolated: crate::model::islands::stated_isolated_demand(net),
         }
     }
 
@@ -123,7 +125,7 @@ impl Demand {
         qualification: Qualification,
         ids: &[usize],
         shed_pu: &[f64],
-        diagnostics: Vec<SolveDiagnostic>,
+        mut diagnostics: Vec<SolveDiagnostic>,
         cost: Option<f64>,
         dual_mw: Option<f64>,
     ) -> LoadServiceResult {
@@ -143,6 +145,7 @@ impl Demand {
         for (&id, &shed) in ids.iter().zip(shed_pu) {
             add(id, shed);
         }
+        diagnostics.extend(self.isolated.clone());
         let mut isolated_mw = 0.0;
         for finding in diagnostics
             .iter()
@@ -194,7 +197,14 @@ fn dc_service(
     };
     let net = instance.network();
     let demand = Demand::new(net);
-    let mut model = DcNetwork::from_instance(instance).code(ErrorCode::InvalidInput)?;
+    let mut model = if req.formulation == Problem::DcPf {
+        // Use the power flow's generator-hosted references, angle window,
+        // and unrated-branch preparation before locking scheduled generation.
+        DcNetwork::from_network_with_formula(net, instance.branch_susceptance_formula())
+    } else {
+        DcNetwork::from_instance(instance)
+    }
+    .code(ErrorCode::InvalidInput)?;
     // A PF fixes injections outside its reference buses. Only the balancing
     // generators may move when this question originates from a power flow.
     if req.formulation == Problem::DcPf {
@@ -395,25 +405,43 @@ fn pf_optimizer(
     {
         return Err(coded(ErrorCode::Unsupported, "AC power-flow diagnosis requires network-derived bus specifications; this case has custom boundary conditions"));
     }
-    let mut specs = BTreeMap::new();
-    for (bus, spec) in net.buses_mut().iter_mut().zip(instance.specifications()) {
-        specs.insert(bus.id.0, spec);
-        match *spec {
-            AcBusSpecification::Reference { vm, .. } | AcBusSpecification::Pv { vm, .. } => {
+    let pf = crate::model::AcNetwork::from_pf_instance(instance).code(ErrorCode::InvalidInput)?;
+    let slacks: std::collections::HashSet<_> = pf.slacks.iter().copied().collect();
+    let mut controls = BTreeMap::new();
+    for (dense, id) in pf.bus_ids.iter().enumerate() {
+        let kind = if slacks.contains(&dense) {
+            powerio::BusType::Ref
+        } else if pf.pf_pv[dense] {
+            powerio::BusType::Pv
+        } else {
+            powerio::BusType::Pq
+        };
+        controls.insert(*id, (kind, pf.vm_set[dense]));
+    }
+    for bus in net.buses_mut() {
+        if let Some(&(kind, vm)) = controls.get(&bus.id.0) {
+            // Leave a missing reference for the shared island pass to designate
+            // and report. Demote redundant references so they contribute no
+            // additional angle constraint in the nonlinear optimization.
+            if bus.kind == powerio::BusType::Ref && kind != powerio::BusType::Ref {
+                bus.kind = kind;
+            }
+            if matches!(kind, powerio::BusType::Ref | powerio::BusType::Pv) {
                 bus.vmin = bus.vmin.max(vm);
                 bus.vmax = bus.vmax.min(vm);
             }
-            _ => {}
         }
     }
     for g in net.generators_mut().iter_mut().filter(|g| g.in_service) {
-        match specs.get(&g.bus.0) {
-            Some(AcBusSpecification::Reference { .. }) => continue,
-            Some(AcBusSpecification::Pq { .. }) => {
-                g.qmin = g.qmin.max(g.qg);
-                g.qmax = g.qmax.min(g.qg);
-            }
-            _ => {}
+        let Some(&(kind, _)) = controls.get(&g.bus.0) else {
+            continue;
+        };
+        if kind == powerio::BusType::Ref {
+            continue;
+        }
+        if kind == powerio::BusType::Pq {
+            g.qmin = g.qmin.max(g.qg);
+            g.qmax = g.qmax.min(g.qg);
         }
         g.pmin = g.pmin.max(g.pg);
         g.pmax = g.pmax.min(g.pg);
@@ -651,6 +679,105 @@ mod tests {
             .find(|d| d.code == "island_deenergized")
             .unwrap();
         assert_eq!(d.unserved_mw, Some(20.0));
+    }
+
+    #[test]
+    fn dc_pf_diagnosis_keeps_the_generator_hosted_balancing_bus() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        net.generators_mut()[0].in_service = false;
+        let instance = DcOpfInstance::from_network(net).unwrap();
+        let req = SolveRequest {
+            formulation: Problem::DcPf,
+            ..Default::default()
+        };
+        let report = dc_service(&instance, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!(report.unserved_mw < 1e-5, "{report:?}");
+        assert!(report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "island_reference_designated" && d.buses == [3]));
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_diagnosis_preserves_designated_and_redundant_references() {
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let policy = LoadServicePolicy::MinimumUnserved;
+        let islands = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
+        let report = ac_network_service(islands, &req, policy).unwrap();
+        assert!((report.unserved_mw - 20.0).abs() < 1e-5, "{report:?}");
+        assert!(report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "island_reference_designated" && d.buses == [6]));
+
+        let mut two_references = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        two_references.buses_mut()[2].kind = powerio::BusType::Ref;
+        two_references.generators_mut()[0].pmax = 40.0;
+        two_references.generators_mut()[1].pg = 20.0;
+        let report = ac_network_service(two_references, &req, policy).unwrap();
+        assert!((30.0..32.0).contains(&report.unserved_mw), "{report:?}");
+    }
+
+    #[test]
+    fn explicitly_isolated_active_demand_contributes_to_requested_and_unserved_mw() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
+        net.buses_mut()[6].kind = powerio::BusType::Isolated;
+        let instance = DcOpfInstance::from_network(net).unwrap();
+        let report = dc_service(
+            &instance,
+            &Default::default(),
+            LoadServicePolicy::MinimumUnserved,
+        )
+        .unwrap();
+        assert!((report.requested_mw - 120.0).abs() < 1e-5, "{report:?}");
+        assert!((report.unserved_mw - 20.0).abs() < 1e-5, "{report:?}");
+        assert!((report.lower_bound_mw.unwrap() - 20.0).abs() < 1e-5);
+        assert!(report
+            .buses
+            .iter()
+            .any(|bus| bus.bus == 7 && (bus.unserved_mw - 15.0).abs() < 1e-7));
+    }
+
+    #[cfg(all(feature = "conic", feature = "acopf"))]
+    #[test]
+    fn synthetic_conic_line_rating_cannot_certify_ac_curtailment() {
+        let case = "function mpc = unrated
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+1 3 0 0 0 0 1 1 0 230 1 1.01 0.99;
+2 1 30 0 0 0 1 1 0 230 1 1.01 0.99;
+];
+mpc.gen = [
+1 0 0 300 -300 1 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+2 0 0 300 -300 1 100 1 0 0 0 0 0 0 0 0 0 0 0 0 0;
+];
+mpc.branch = [1 2 0 1 0 0 0 0 0 0 1 -1 1;];
+mpc.gencost = [2 0 0 2 1 0;2 0 0 2 1 0;];";
+        let net = crate::model::parse_matpower(case).unwrap();
+        let instance = powerio_prob::AcOpfInstance::from_network(net).unwrap();
+        let mut constraints = instance.constraints().clone();
+        constraints.angle_bounds = powerio_prob::ConstraintSelection::None;
+        let instance = instance.with_constraints(constraints);
+        let solve = |formulation| {
+            ac_instance_service(
+                instance.clone(),
+                &SolveRequest {
+                    formulation,
+                    ..Default::default()
+                },
+                LoadServicePolicy::MinimumUnserved,
+            )
+            .unwrap()
+        };
+        let conic = solve(Problem::Socwr);
+        assert!((27.0..28.0).contains(&conic.unserved_mw), "{conic:?}");
+        assert_eq!(conic.lower_bound_mw, None);
+        assert!(solve(Problem::Acopf).unserved_mw < 1e-5);
     }
 
     #[cfg(all(feature = "conic", feature = "acopf"))]

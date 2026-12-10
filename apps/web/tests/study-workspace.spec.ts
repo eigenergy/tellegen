@@ -89,7 +89,9 @@ test('Study proposal, branching, durable reload and explicit application', async
 	expect(viewed.document.applied_state).toBe(d.applied_state);
 	await page.reload();
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByRole('combobox', { name: 'Saved analysis', exact: true }).selectOption(d.id);
+	await page
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${d.id}`);
 	await expect(page.getByRole('button', { name: 'Show on map' })).toBeVisible();
 	const restored = await bundle(page);
 	expect(restored).toEqual(viewed);
@@ -198,8 +200,86 @@ test('cancelled Study proposal saves its completed planning record', async ({ pa
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page
 		.getByRole('combobox', { name: 'Saved analysis', exact: true })
-		.selectOption(saved.document.id);
+		.selectOption(`study:${saved.document.id}`);
 	expect(await bundle(page)).toEqual(saved);
+});
+
+test('a saved comparison keeps its ranking and an imported Study can use its prefixed ID', async ({
+	page
+}) => {
+	await installWebMcpHarness(page);
+	const { caseId, revision } = await congestCase(page);
+	const invoke = async (name: string, args: Record<string, unknown>) => {
+		const result = await callTool(page, name, args);
+		if (!result.ok) throw new Error(result.error.message);
+		return result.data;
+	};
+	const { job_id } = await invoke('compare_scenarios', {
+		case_id: caseId,
+		expected_revision: revision,
+		spec: {
+			scenarios: [
+				{ id: 'missing', demand: [{ bus_id: 'missing', delta_mw: 1 }] },
+				{ id: 'qualified', demand: [{ bus_id: '2', delta_mw: 1 }] }
+			]
+		}
+	});
+	await expect
+		.poll(async () => (await invoke('scenario_results', { job_id })).status)
+		.toBe('complete');
+	// The unrelated distribution list can fail after the comparison transaction commits.
+	await page.evaluate(() => {
+		const original = IDBObjectStore.prototype.getAll;
+		IDBObjectStore.prototype.getAll = function (...args: Parameters<IDBObjectStore['getAll']>) {
+			if (this.name === 'distribution') {
+				IDBObjectStore.prototype.getAll = original;
+				throw new DOMException('Distribution list unavailable', 'UnknownError');
+			}
+			return original.apply(this, args);
+		};
+	});
+	const saved = await invoke('save_analysis', {
+		job_id,
+		scenario_ids: ['missing', 'qualified'],
+		title: 'Ranked sites'
+	});
+	const comparisonId = `cmp:${saved.analysis_id}`;
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	const panel = page.locator('[data-panel=studies]');
+	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await picker.selectOption(comparisonId);
+	await expect(panel.locator('article h4')).toHaveText(['qualified', 'missing']);
+
+	await picker.selectOption('example:four-wire');
+	await expect(panel.getByRole('button', { name: 'Run power flow' })).toBeEnabled();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+
+	const imported: StudyBundle = {
+		document: {
+			id: comparisonId,
+			title: 'Imported study',
+			revision: 0,
+			schema: 'tellegen-study',
+			version: 2,
+			states: {},
+			goals: {},
+			decisions: {},
+			experiments: {},
+			experiment_order: []
+		},
+		artifacts: {}
+	};
+	await panel.locator('input[type=file]').setInputFiles({
+		name: 'portable-study.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(JSON.stringify(imported))
+	});
+	await expect(panel.getByRole('heading', { name: 'Imported study' })).toBeVisible();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await picker.selectOption({ label: 'Imported study' });
+	await expect(panel.getByRole('heading', { name: 'Imported study' })).toBeVisible();
 });
 
 test('storage exhaustion leaves the saved Study intact and permits recovery', async ({ page }) => {
@@ -321,11 +401,30 @@ test('WebMCP demand edits accumulate and a base reset preserves history until ex
 	expect((await bundle(page)).document.applied_state).toBe(resetBundle.document.recommended_state);
 });
 
-test('saved studies can be renamed and deleted without changing the page address', async ({
+test('a saved transmission view and its management controls survive a library read failure', async ({
 	page
 }) => {
 	test.setTimeout(120_000);
-	const initial = await create(page);
+	await installWebMcpHarness(page);
+	await congestCase(page);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.evaluate(() => {
+		const open = IDBIndex.prototype.openKeyCursor;
+		IDBIndex.prototype.openKeyCursor = function (...args) {
+			if (this.objectStore.name === 'headers' && this.name === 'summary')
+				throw new DOMException('Saved analysis list unavailable', 'UnknownError');
+			return open.apply(this, args);
+		};
+	});
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	const panel = page.locator('[data-panel=studies]');
+	await expect(panel.getByRole('status')).toContainText('Saved analysis list unavailable');
+	await expect(panel.getByRole('alert')).toHaveCount(0);
+	const initial = await bundle(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { study_id: initial.document.id, editable: false }
+	});
 	const url = page.url();
 	page.once('dialog', (dialog) => dialog.accept('Renamed transmission'));
 	await page.getByRole('button', { name: 'Rename', exact: true }).click();
@@ -342,14 +441,14 @@ test('saved studies can be renamed and deleted without changing the page address
 	await expect(
 		page
 			.getByRole('combobox', { name: 'Saved analysis', exact: true })
-			.locator(`option[value="${initial.document.id}"]`)
+			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 	await page.reload();
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(
 		page
 			.getByRole('combobox', { name: 'Saved analysis', exact: true })
-			.locator(`option[value="${initial.document.id}"]`)
+			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 });
 

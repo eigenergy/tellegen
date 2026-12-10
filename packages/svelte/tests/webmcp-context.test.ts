@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Controller, Network, SolvableCase, StudyDisplaySnapshot } from '../src/lib/index.js';
 import { LocalCase } from '../src/lib/state.svelte.js';
 import { CaseSettings } from '../src/lib/settings.svelte.js';
-import { webMcpSessionId, caseRevision, createTellegenWebMcpAdapter } from '../src/lib/webmcp.js';
+import { DEFAULT_OUTPUT_BUDGET, createTellegenTools } from '@tellegen/webmcp';
+import {
+	webMcpSessionId,
+	caseRevision,
+	createTellegenWebMcpAdapter,
+	scenarioComparisons
+} from '../src/lib/webmcp.js';
 import type { PlanningActivityStore } from '../../../apps/web/src/lib/webmcp/planning-activity.svelte.js';
 import type { CaseSummary } from '@tellegen/engine';
 
@@ -175,6 +181,230 @@ describe('WebMCP displayed-state context', () => {
 		).rejects.toMatchObject({ code: 'STALE_REVISION' });
 	});
 
+	it('fits comparison regions and live edits in the inspect_case response budget', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		live.deltas = Object.fromEntries(
+			Array.from({ length: 8 }, (_, i) => [i + 1, 1000.1234567890123])
+		);
+		live.ratings = { ...live.deltas };
+		vi.mocked(ctrl.ensureStudyInputJson).mockResolvedValue('{}');
+		const region = 'a-geographical-region-for-comparison'.repeat(3);
+		scenarioComparisons(ctrl).configureCase(live.id, { regions: { [region]: [] } });
+		const result = await createTellegenWebMcpAdapter(ctrl).inspectCase(signal());
+		expect(result.comparison_regions).toEqual([region]);
+		expect(JSON.stringify({ ok: true, data: result }).length).toBeLessThanOrEqual(
+			DEFAULT_OUTPUT_BUDGET
+		);
+	});
+
+	it('keeps inspect_case usable when an embedding host provides many named regions', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		scenarioComparisons(ctrl).configureCase(live.id, {
+			regions: Object.fromEntries(
+				Array.from({ length: 100 }, (_, i) => [`comparison-region-${i}`, []])
+			)
+		});
+		const result = await createTellegenWebMcpAdapter(ctrl).inspectCase(signal());
+		expect(result.comparison_region_count).toBe(100);
+		expect(result.comparison_regions).toContain('comparison-region-0');
+		expect(JSON.stringify({ ok: true, data: result }).length).toBeLessThanOrEqual(
+			DEFAULT_OUTPUT_BUDGET
+		);
+	});
+
+	it('pages completed rows and the run summary after a verbose worker failure', async () => {
+		const { ctrl } = host();
+		const service = scenarioComparisons(ctrl);
+		const metrics = {
+			generation_cost_per_hour: 752160.5139561775,
+			bus_count: 8870,
+			price_count: 8870,
+			lmp_mean: 17.334867130708425,
+			lmp_min: -8.206809808117091,
+			lmp_max: 25.981417043404857,
+			lmp_stddev: 1.6197041833503103,
+			max_loading: 0.9999999999999537,
+			min_voltage: null,
+			fully_served: true
+		};
+		const failure = {
+			kind: 'worker' as const,
+			operation: 'study_scenario_metrics',
+			stage: 'execute',
+			evidence: { elapsed_ms: 43.69999999925494, error_name: 'RuntimeError', event: 'error' }
+		};
+		const error =
+			'The solver worker stopped unexpectedly while computing the exact electrical operating point for this scenario.';
+		const job = '2c38e77f-0d84-47b0-bb94-b646bf423678';
+		const rows: ReturnType<typeof service.page>['rows'] = [
+			{
+				id: 'complete',
+				status: 'solved',
+				eligible: true,
+				metrics,
+				duration_ms: 406.43214242424244,
+				can_diagnose: false
+			},
+			{
+				id: 'failed',
+				status: 'failed',
+				eligible: false,
+				error,
+				code: 'internal',
+				failure: {
+					...failure,
+					equipment: { bus_ids: ['substation:1/internal-bus:34'], branch_ids: [] }
+				},
+				can_diagnose: true
+			}
+		];
+		vi.spyOn(service, 'page').mockImplementation((id, offset = 0, limit = 10) => ({
+			id,
+			case_id: 'cats',
+			formulation: 'dcopf',
+			can_apply: true,
+			can_undo: false,
+			status: 'failed',
+			baseline: metrics,
+			units: {
+				generation_cost_per_hour: 'USD/h',
+				lmp_stddev: 'USD/MWh',
+				max_loading: 'fraction',
+				min_voltage: 'pu'
+			},
+			total: 1166,
+			completed: 2,
+			successful: 1,
+			infeasible: 0,
+			failed: 1,
+			unfinished: 1164,
+			qualified: 1,
+			missing_coordinates: 0,
+			rows: rows.slice(offset, offset + limit),
+			error,
+			failure: { ...failure, code: 'internal' }
+		}));
+		const tool = createTellegenTools(createTellegenWebMcpAdapter(ctrl)).find(
+			(t) => t.name === 'scenario_results'
+		)!;
+		const read = async (offset: number, limit: number) => {
+			const reply = await tool.execute({ job_id: job, offset, limit });
+			expect(JSON.stringify(reply).length).toBeLessThanOrEqual(DEFAULT_OUTPUT_BUDGET);
+			return reply;
+		};
+		expect(await read(0, 1)).toMatchObject({
+			ok: true,
+			data: { rows: [{ id: 'complete', metrics }], next_offset: 1 }
+		});
+		expect(await read(1, 1)).toMatchObject({
+			ok: true,
+			data: { rows: [{ id: 'failed', failure }], summary_omitted: true, next_offset: null }
+		});
+		expect(await read(0, 0)).toMatchObject({
+			ok: true,
+			data: { rows: [], baseline: metrics, error, failure, next_offset: null }
+		});
+	});
+
+	it('prevents price pages from mixing solutions, including during and after a failed live solve', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const prices = {
+			caseId: live.id,
+			elementKind: 'bus' as const,
+			fields: ['price'],
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			limit: 1
+		};
+		live.solving = true;
+		live.solveSeq = 2;
+		const during = caseRevision(live);
+		await expect(async () => adapter.queryNetwork(prices, signal())).rejects.toMatchObject({
+			code: 'CASE_SOLVING'
+		});
+		expect(
+			await adapter.queryNetwork({ ...prices, fields: ['demand_mw'] }, signal())
+		).toMatchObject({ revision: during });
+		live.solving = false;
+		live.solveBackend = 'clarabel-wasm';
+		live.solveMs = null;
+		await expect(async () => adapter.queryNetwork(prices, signal())).rejects.toMatchObject({
+			code: 'METRIC_UNAVAILABLE'
+		});
+		live.solution = {
+			...live.solution!,
+			prices: [
+				{ bus: 1, value: 3 },
+				{ bus: 2, value: 8 }
+			]
+		};
+		live.solveMs = 10;
+		await expect(async () =>
+			adapter.queryNetwork({ ...prices, offset: 1, expectedRevision: during }, signal())
+		).rejects.toMatchObject({ code: 'STALE_REVISION' });
+		expect(await adapter.queryNetwork(prices, signal())).toMatchObject({
+			elements: [{ price: 3 }]
+		});
+	});
+
+	it('measures the final serialized cursor before admitting a network row', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const bus = { ...live.network!.buses[0], uid: 'x' };
+		live.network = { ...live.network!, buses: [bus] };
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const query = () =>
+			adapter.queryNetwork(
+				{
+					caseId: live.id,
+					elementKind: 'bus',
+					fields: ['element_id'],
+					sortBy: 'id',
+					direction: 'asc',
+					limit: 1
+				},
+				signal()
+			);
+		const length = (data: unknown) => JSON.stringify({ ok: true, data }).length;
+		bus.uid += 'x'.repeat(DEFAULT_OUTPUT_BUDGET - length(await query()));
+		expect(length(await query())).toBe(DEFAULT_OUTPUT_BUDGET);
+		bus.uid += 'x';
+		await expect(async () => query()).rejects.toMatchObject({ code: 'OUTPUT_TOO_LARGE' });
+	});
+
+	it('validates field names on empty pages and distinguishes optional bus fields from branch fields', async () => {
+		const { ctrl, live } = host();
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		for (const [field, offset] of [
+			['made_up_column', 10],
+			['area', 0]
+		] as const) {
+			await expect(async () =>
+				adapter.queryNetwork(
+					{
+						caseId: live.id,
+						elementKind: 'branch',
+						fields: [field],
+						offset,
+						direction: 'asc',
+						limit: 2
+					},
+					signal()
+				)
+			).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+		}
+		expect(
+			await adapter.queryNetwork(
+				{ caseId: live.id, elementKind: 'bus', fields: ['area'], direction: 'asc', limit: 2 },
+				signal()
+			)
+		).toMatchObject({ elements: [{ area: null }, { area: null }] });
+	});
+
 	it('restricts declared AC power flow instances before changing edits or solving', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
@@ -225,6 +455,30 @@ describe('WebMCP displayed-state context', () => {
 		const inspected = await createTellegenWebMcpAdapter(ctrl).inspectCase(signal());
 		// AC OPF is off until its solver loads; the rule itself is the engine's.
 		expect(inspected.available_formulations).toEqual(['dcopf', 'acpf', 'socwr']);
+	});
+
+	it('validates a formulation switch against the final rating edits in an atomic update', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		live.ratings = { 1: 5 };
+		const update = {
+			caseId: live.id,
+			expectedRevision: caseRevision(live),
+			formulation: 'acpf',
+			mode: 'set' as const,
+			demand: [],
+			ratings: [] as { branchId: string; deltaMw: number }[]
+		};
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		await expect(adapter.updateCase(update, signal())).rejects.toMatchObject({
+			code: 'FORMULATION_UNAVAILABLE'
+		});
+		vi.mocked(ctrl.ensureStudyInputJson).mockResolvedValue(null);
+		await expect(
+			adapter.updateCase({ ...update, ratings: [{ branchId: '1', deltaMw: 0 }] }, signal())
+		).rejects.toMatchObject({ code: 'CASE_DATA_UNAVAILABLE' });
+		expect(ctrl.ensureStudyInputJson).toHaveBeenCalledWith(live);
+		expect(live.ratings).toEqual({ 1: 5 });
 	});
 
 	it('ranks AC power flow voltages and reports unavailable LMP analysis', async () => {

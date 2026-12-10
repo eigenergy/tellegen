@@ -28,7 +28,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.9999999999997912,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4692264232,
+      "absolute_gap_per_hour": 9.694776963442564e-05
     },
     {
       "bus": 1799,
@@ -39,7 +42,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.999999999999342,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4690554775,
+      "absolute_gap_per_hour": 0.00011990661732852459
     },
     {
       "bus": 8080,
@@ -66,7 +72,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.9999999999998616,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4691798512,
+      "absolute_gap_per_hour": 0.00015892658848315477
     },
     {
       "bus": 3901,
@@ -77,7 +86,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.9999999934394044,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753873.1498360259,
+      "absolute_gap_per_hour": 2.493321081972681
     },
     {
       "bus": 3894,
@@ -96,7 +108,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.9999999999571053,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753875.4527718851,
+      "absolute_gap_per_hour": 0.017943479120731354
     },
     {
       "bus": 3896,
@@ -107,7 +122,10 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 103,
       "final_max_loading": 0.9999999999993768,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753875.4690893055,
+      "absolute_gap_per_hour": 0.0005322403740137815
     },
     {
       "bus": 3894,
@@ -118,14 +136,17 @@
       "rounds": 3,
       "final_enforced_thermal_limits": 277,
       "final_max_loading": 0.9999999999999474,
-      "final_violated_limits": 0
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4695579329,
+      "absolute_gap_per_hour": 2.3346510715782642e-05
     }
   ],
   "combined_counts": {
     "total": 1166,
-    "fully_solved": 590,
     "fully_served_within_price_limit": 561,
     "infeasible": 576,
-    "unresolved": 0
+    "unresolved": 0,
+    "accepted_with_full_or_reduced_accuracy": 590
   }
 }

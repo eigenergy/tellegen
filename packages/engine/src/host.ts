@@ -377,21 +377,23 @@ export function synthEngineHost(): EngineHost {
 }
 
 function isolatedDirectHost(): EngineHost {
-  let stopped = false;
   const handles: EngineHandles = emptyHandles();
+  let stopGeneration = 0;
+  function run(req: EngineRequest) {
+    const generation = stopGeneration;
+    return runTimed(handles, req, () => generation !== stopGeneration);
+  }
   return {
     kind: "direct",
     async call(req) {
-      return (await runTimed(handles, req, () => stopped)).value;
+      return (await run(req)).value;
     },
-    callTimed(req) {
-      return runTimed(handles, req, () => stopped);
-    },
+    callTimed: run,
     requestStop() {
-      stopped = true;
+      stopGeneration++;
     },
     cancel() {
-      stopped = true;
+      stopGeneration++;
       return false;
     },
   };

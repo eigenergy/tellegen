@@ -107,7 +107,7 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page
 		.getByRole('combobox', { name: 'Saved analysis', exact: true })
-		.selectOption(bundle.document.id);
+		.selectOption(`study:${bundle.document.id}`);
 	await expect(canvas).toBeVisible();
 	await expect.poll(viewNumbers).not.toEqual(savedView);
 	const openedView = await viewNumbers();
@@ -124,9 +124,9 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect.poll(viewNumbers).toEqual(changedView);
 	await page
 		.getByRole('combobox', { name: 'Saved analysis', exact: true })
-		.selectOption(bundle.document.id);
+		.selectOption(`study:${bundle.document.id}`);
 	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toHaveValue(
-		bundle.document.id
+		`study:${bundle.document.id}`
 	);
 	const context = await browser.newContext({ viewport: page.viewportSize()! });
 	try {

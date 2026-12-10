@@ -61,6 +61,36 @@ impl Energized {
     }
 }
 
+/// PowerIO excludes buses already typed isolated before island assignment.
+pub(crate) fn stated_isolated_demand(network: &BalancedNetwork) -> Option<SolveDiagnostic> {
+    let isolated: std::collections::HashSet<_> = network
+        .buses()
+        .iter()
+        .filter(|bus| bus.kind == powerio::BusType::Isolated)
+        .map(|bus| bus.id)
+        .collect();
+    if isolated.is_empty() {
+        return None;
+    }
+    let mut buses = std::collections::BTreeSet::new();
+    let mut power = 0.0;
+    for load in network
+        .loads()
+        .iter()
+        .filter(|l| l.in_service && l.p > 0.0 && isolated.contains(&l.bus))
+    {
+        buses.insert(load.bus.0);
+        power += load.p;
+    }
+    let mw = power * network.base_mva() / network.per_unit_base();
+    (!buses.is_empty()).then(|| SolveDiagnostic {
+        code: "island_deenergized".into(),
+        message: format!("Isolated buses carry {mw} MW of disconnected positive active demand."),
+        buses: buses.into_iter().collect(),
+        unserved_mw: Some(mw),
+    })
+}
+
 /// De-energize the unsupplied islands of `network` and designate a reference
 /// in each supplied island that has none under `policy`, through PowerIO's
 /// `assign_island_references`.

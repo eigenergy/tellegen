@@ -38,9 +38,28 @@ export async function solveAcCasePoint(
 	settings: ResolvedSettings,
 	signal: AbortSignal
 ): Promise<SolveResponse> {
-	if (!Object.keys(deltas).length && !Object.keys(rates).length)
+	if (
+		!Object.keys(deltas).length &&
+		!Object.keys(rates).length &&
+		!Object.keys(settings.effective).length
+	)
 		return solveAcOpfModule(url, input, signal);
 	return (await solveAcScenario(url, input, { deltas, rates }, settings, signal)).response;
+}
+
+/** The unedited case can be infeasible even when the requested edited point is feasible. */
+export async function optionalAcBaseSolution(
+	url: string,
+	input: string,
+	settings: ResolvedSettings,
+	signal: AbortSignal
+) {
+	try {
+		return solveResponseToSolution(await solveAcCasePoint(url, input, {}, {}, settings, signal));
+	} catch {
+		signal.throwIfAborted();
+		return null;
+	}
 }
 
 export function acOpfSolveDetail(response: SolveResponse): string {
@@ -79,16 +98,26 @@ export function withoutIgnoredSettings<T extends Solution>(solution: T): T {
 		diagnostics: diagnostics.filter((d) => d.code !== 'settings_ignored')
 	};
 }
-/** Settings that produced the displayed result, including a requested diagnostic formulation. */
+/** Prefer the accepted settings for the requested formulation. */
 export async function calculationSettings(
 	c: SolvableCase,
 	formulation = c.formulation
 ): Promise<ResolvedSettings> {
 	if (c.settings.accepted?.calculation === formulation) return c.settings.accepted;
+	// The nonlinear optimizer has its own WASI build and no public numerical overrides.
+	if (formulation === 'acopf') return defaultCalculationSettings(formulation);
+	const current = formulation === c.formulation;
+	const baseline = { ...c.settings.baselines[formulation] };
+	const formula =
+		current && formulation === 'dcopf' ? c.solution?.branch_susceptance_formula : null;
+	if (formula && (formula !== 'series_susceptance' || baseline.branch_susceptance_formula != null))
+		baseline.branch_susceptance_formula = formula;
 	return resolveSettings({
 		calculation: formulation,
-		baseline: c.settings.baselines[formulation] ?? {},
-		overrides: c.settings.options[formulation] ?? {}
+		baseline,
+		// The displayed point may have come from a precomputed server result.
+		// Only a deliberate formulation switch takes options staged for the next run.
+		overrides: current ? {} : (c.settings.options[formulation] ?? {})
 	});
 }
 
@@ -329,7 +358,7 @@ export class CaseSettingsActions {
 				solveDetail = acOpfSolveDetail(response);
 				baseSolution = c.perturbed
 					? ((c.formulation === formulation ? c.baseSolution : null) ??
-						solveResponseToSolution(await solveAcOpfModule(wasmUrl, input, cancellation.signal)))
+						(await optionalAcBaseSolution(wasmUrl, input, resolved, cancellation.signal)))
 					: solution;
 			} else {
 				study = await createStudy(input, formulation, {
@@ -386,8 +415,14 @@ export class CaseSettingsActions {
 			return solution;
 		} catch (error) {
 			// The result on screen stays; the status line names the calculation that failed.
-			if (sequence === c.solveSeq && (error as Error)?.name !== 'AbortError')
+			if (
+				sequence === c.solveSeq &&
+				!cancellation.signal.aborted &&
+				(error as Error)?.name !== 'AbortError'
+			) {
 				c.failedCalculation = formulation;
+				c.settings.failedAttempt = { sequence, settings: resolved };
+			}
 			throw error;
 		} finally {
 			study?.free();

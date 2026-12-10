@@ -467,12 +467,7 @@ impl AcNetwork {
             m,
             branches: prep.branches.clone(),
             rate_a: prep.branches.s_max.clone(),
-            thermal_rated: prep
-                .branches
-                .s_max
-                .iter()
-                .map(|rate| rate.is_finite() && *rate > 0.0)
-                .collect(),
+            thermal_rated: super::stated_thermal_ratings(raw, &prep.branches.analysis_sources),
             angmin: prep.branches.angle_min.clone(),
             angmax: prep.branches.angle_max.clone(),
             gs: prep.buses.g_s.clone(),

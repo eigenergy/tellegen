@@ -1,15 +1,15 @@
 //! Independent verification from full price vectors returned by the public SDK.
 use std::{collections::BTreeSet, env, fs};
-use tellegen::{ElementKey, NetworkEdit, Problem, SolveResponse, SolveStatus, Study};
+use tellegen::{ElementKey, NetworkEdit, Problem, Study};
 
-fn metrics(result: &SolveResponse) -> Result<(f64, f64, usize), String> {
+fn metrics(study: &Study) -> Result<serde_json::Value, String> {
+    let result = study.solution();
     let prices = result.lmp.as_ref().ok_or("missing prices")?;
     let count = prices.len();
     let buses: BTreeSet<_> = prices.iter().map(|p| p.bus).collect();
     if count != 8870
         || buses.len() != count
         || prices.iter().any(|p| !p.value.is_finite())
-        || !matches!(result.status, SolveStatus::Optimal)
         || result
             .diagnostics
             .iter()
@@ -20,11 +20,13 @@ fn metrics(result: &SolveResponse) -> Result<(f64, f64, usize), String> {
     // Two passes, independent of the comparison worker's implementation.
     let mean = prices.iter().map(|p| p.value).sum::<f64>() / count as f64;
     let variance = prices.iter().map(|p| (p.value - mean).powi(2)).sum::<f64>() / count as f64;
-    Ok((
-        result.objective.ok_or("missing cost")?,
-        variance.sqrt(),
-        count,
-    ))
+    let (termination, dual_cost) = study.dc_cost_dual().ok_or("missing DC cost evidence")?;
+    let cost = result.objective.ok_or("missing cost")?;
+    Ok(serde_json::json!({
+        "cost": cost, "lmp_stddev": variance.sqrt(), "price_count": count,
+        "termination": termination,
+        "dual_cost": dual_cost, "absolute_gap": (cost - dual_cost).abs(),
+    }))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -43,36 +45,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(other) => return Err(format!("Unknown option {other}").into()),
     };
     let baseline = Study::new(&input, Problem::DcOpf)?;
-    let base = metrics(baseline.solution())?;
-    println!("{}", serde_json::json!({"baseline":base}));
+    println!("{}", serde_json::json!({"baseline":metrics(&baseline)?}));
+    let source = tellegen::ir::balanced_module(tellegen::ir::deserialize_module(&input)?)?;
     for id in ids {
-        if let Some(near_binding) = lazy {
-            let request = serde_json::json!({"formulation": "dcopf", "edits": {"deltas": {(id.to_string()): 100.0}},
-                "limits": {"thermal": "all", "angle_difference": true, "lazy": {"max_rounds": 50, "near_binding":near_binding}}});
-            match tellegen::solve_module_output_json(&input, &request.to_string()) {
-                Ok(solved) => {
-                    let response: SolveResponse = serde_json::from_str(&solved)?;
-                    let verified = metrics(&response);
-                    println!(
-                        "{}",
-                        serde_json::json!({"bus":id, "near_binding":near_binding, "result":verified, "rounds":response.limit_rounds})
-                    );
-                }
-                Err(error) => println!(
-                    "{}",
-                    serde_json::json!({"bus":id, "near_binding":near_binding, "error":error})
-                ),
-            }
-            continue;
-        }
-        let mut trial = baseline.fork();
-        let result = trial
-            .replace_edits(&[NetworkEdit::AddLoad {
-                bus: ElementKey::Id(id),
-                p_mw: 100.,
-            }])
-            .and_then(|sol| metrics(&sol));
-        println!("{}", serde_json::json!({"bus":id,"result":result}));
+        let edit = NetworkEdit::AddLoad {
+            bus: ElementKey::Id(id),
+            p_mw: 100.0,
+        };
+        let trial = if let Some(near_binding) = lazy {
+            let request = serde_json::from_value(serde_json::json!({
+                "calculation": "dcopf",
+                "overrides": {"thermal": "all", "angle_difference": true,
+                              "lazy": {"max_rounds": 50, "near_binding": near_binding}},
+            }))?;
+            let module = source
+                .clone()
+                .try_map_value(|mut network| -> Result<_, String> {
+                    tellegen::apply_network_edits(&mut network, &[edit])?;
+                    Ok(powerio::PioValue::BalancedNetwork(network))
+                })?;
+            Study::new_with_settings(&tellegen::ir::serialize_module(&module)?, &request)
+        } else {
+            let mut trial = baseline.fork();
+            trial.replace_edits(&[edit]).map(|_| trial)
+        };
+        let result = trial.as_ref().map_err(String::clone).and_then(metrics);
+        let rounds = trial
+            .as_ref()
+            .ok()
+            .and_then(|s| s.solution().limit_rounds.as_ref());
+        println!(
+            "{}",
+            serde_json::json!({"bus":id, "result":result, "rounds":rounds})
+        );
     }
     Ok(())
 }

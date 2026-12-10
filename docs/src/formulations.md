@@ -272,18 +272,18 @@ network with voltage-dependent loads.
 
 ## Diagnose unserved load
 
-Ordinary OPF keeps demand fixed. **Diagnose failure** runs a separate optimization with the same network and physical limits. The solver chooses where to curtail eligible positive load and minimizes total unserved MW. For example, with 90 MW of demand, 80 MW of generation capacity and sufficient line capacity, lossless DC OPF requires 10 MW of curtailment. The report gives requested, served and unserved MW, affected buses, and available island evidence. A numerical failure gives a solver status. An island reported as de-energized includes its bus IDs and known unserved MW.
+Ordinary OPF keeps demand fixed. **Diagnose failure** runs a separate optimization with the same network and physical limits. The solver chooses where to curtail eligible positive load and minimizes total unserved MW. For example, with 90 MW of demand, 80 MW of generation capacity and sufficient line capacity, lossless DC OPF requires 10 MW of curtailment. The report gives requested, served and unserved MW, affected buses, and available island evidence. A numerical failure gives a solver status. An island reported as de-energized includes its bus IDs and known unserved MW. Positive in-service demand on a bus already typed isolated also contributes to requested and unserved MW.
 
 The browser engine and Rust expose two explicit policies. `{"mode":"minimum_unserved"}` asks for the fewest unserved MW. `{"mode":"priced","cost_per_mwh":10000}` adds the specified cost per unserved MWh to the declared generation cost. Prices must use the same currency as the generator costs. The report lists generation and shedding costs separately. Diagnostic solves leave the original case, solution and LMPs intact.
 
 | Calculation | What the reported MW establish |
 | --- | --- |
 | DC OPF | A converged convex optimum gives the minimum under DC assumptions. The diagnostic includes its dual lower bound in MW. A point accepted at reduced solver accuracy is labeled feasible. |
-| SOCWR | The dual bound under the minimum-unserved objective bounds the AC optimum from below. The relaxed operating point may lack consistent AC voltage angles. |
+| SOCWR | A converged minimum-unserved dual objective gives a numerical lower bound for nonlinear AC when both models use the same thermal limits. If SOCWR enforces a synthesized rating on equipment the source left unrated, the report omits the AC bound. The relaxed operating point may lack consistent AC voltage angles. |
 | Nonlinear AC OPF | The solver's point passed independent physical checks. Its unserved MW are achievable for that point. Local convergence supplies no global minimum certificate. |
 | Native multiconductor OPF | One fraction per eligible load scales all its coils, preserving phase connections, P/Q relationships and voltage-dependent behavior. Requested and unserved MW use nominal load. The result includes actual coil withdrawals at solved voltages. |
 
-For a fixed-injection power flow, the matching optimizer preserves scheduled generator power and voltage controls, with the original balancing generators available inside their operating limits. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
+For a fixed-injection power flow, the matching optimizer preserves scheduled generator power and voltage controls, with each island's effective balancing generators available inside their operating limits. This follows the power flow's reference designation when the source omits an island reference. AC power flow keeps one slack per island and holds other generator-backed references at their voltage setpoints. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
 
 Browser applications call `diagnoseLoadService(moduleJson, formulation, edits, resolvedSettings, acOpfWasmUrl)` to minimize unserved MW under the accepted calculation settings. Applications can use `optimizeLoadService` for explicitly priced DC or conic solves and `optimizeAcLoadService` for the optional nonlinear AC worker.
 
@@ -297,8 +297,7 @@ $w^i_{ij} = \Im(V_i \overline{V_j})$, with the rotated cone coupling
 
 $$ (w^r_{ij})^2 + (w^i_{ij})^2 \le w_i w_j. $$
 
-The relaxation is a convex lower bound on AC OPF, solved with Clarabel's
-second-order cone support. It uses the same exact quadratic and convex piecewise
+Clarabel solves the convex SOCWR relaxation with second-order cones. Its dual objective gives a numerical lower bound on AC OPF with matching physical limits. Synthesized thermal ratings can restrict SOCWR beyond the nonlinear AC model on unrated equipment. It uses the same exact quadratic and convex piecewise
 linear generator cost representation as DC OPF. Select `socwr` in
 `solve_module_json`.
 
@@ -1028,7 +1027,7 @@ The recorded small and 300-bus comparisons agree with PowerModels across all
 five options. The 13,659-bus stress case still shows numerical discrepancies:
 matching DCP equations does **not** currently guarantee PGLib objective parity
 on that case. Tellegen's existing `optimal` status also includes Clarabel's
-reduced-accuracy termination, so inspect primal residuals when benchmarking.
+reduced-accuracy termination. Scenario metrics preserve Clarabel's native `Solved` or `AlmostSolved` termination. The CATS siting oracle also records the dual cost and absolute primal–dual gap. Inspect those quantities and the residuals when comparing close costs.
 The harness README records the objective gaps, residuals and AC convergence
 failures; this change does not retune the solver or change its status mapping.
 

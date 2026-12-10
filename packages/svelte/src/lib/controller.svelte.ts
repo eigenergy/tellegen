@@ -1,4 +1,5 @@
 import { NOTICES, caseLabel } from './controller/messages.js';
+import { SvelteMap } from 'svelte/reactivity';
 export { NOTICES, caseLabel } from './controller/messages.js';
 import type { DcFormula } from '@tellegen/engine';
 import {
@@ -26,7 +27,13 @@ import {
 	type ResolvedSettings,
 	type SensTarget
 } from '@tellegen/engine';
-import type { BranchRatingDeltas, Network, NetworkBus, Solution } from './api.js';
+import type {
+	BranchRatingDeltas,
+	Network,
+	NetworkBus,
+	SensitivityColumn,
+	Solution
+} from './api.js';
 import { ApiError, createApiClient, RATE_LIMITED, type TellegenApiClient } from './api.js';
 import { CollectionImport } from './collection-import.svelte.js';
 import { previewScaleFor, sensitivityDomain } from './colors.js';
@@ -259,7 +266,7 @@ export class Controller {
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
 	private readonly acOpfProbeAbort = new AbortController();
-	private readonly acOpfSolves = new Map<SolvableCase, AbortController>();
+	private readonly acOpfSolves = new SvelteMap<SolvableCase, AbortController>();
 	acOpfAvailable = $state(false);
 	/** The optional AC OPF asset was probed and did not load. */
 	acOpfFailed = $state(false);
@@ -516,13 +523,15 @@ export class Controller {
 		const sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
 		c.sensitivitySeq = sensitivitySeq;
 		this.app.error = null;
+		if (this.app.selectedBus !== busId || this.nearbyRangeAnchor?.caseId !== c.id) {
+			this.app.demandRangeMode = 'local';
+			this.setNearbyRangeAnchor(c, busId);
+		}
 		this.app.selectedBus = busId;
 		this.app.selectedBranch = null;
 		this.app.previewDeltaMw = null;
 		this.app.previewRatingMw = null;
 		this.app.previewActive = false;
-		this.app.demandRangeMode = 'local';
-		this.setNearbyRangeAnchor(c, busId);
 		this.ratingSlope = null;
 		this.app.sensitivityLoading = true;
 		c.sensitivity = null;
@@ -661,6 +670,30 @@ export class Controller {
 	disposeStudy = this.balancedSolve.disposeStudy;
 
 	acceptSensitivity = this.balancedSolve.acceptSensitivity;
+
+	clearPointSensitivity(c: SolvableCase) {
+		c.sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
+		c.sensitivity = null;
+		if (this.isActiveSolveCase(c) && !this.app.studyView) {
+			this.abort?.abort();
+			this.app.sensitivityLoading = false;
+		}
+	}
+
+	/** A newly published operating point owns the column for the current selection. */
+	refreshPointSensitivity(c: SolvableCase, column: SensitivityColumn | null = null) {
+		this.clearPointSensitivity(c);
+		if (!this.isActiveSolveCase(c) || this.app.studyView) return;
+		const target = this.selectionTarget;
+		if (!target) return;
+		this.acceptSensitivity(c, column, target);
+		if (c.sensitivity || !c.solution?.prices.length || this.app.mode === 'dynamics') return;
+		if ('bus' in target) {
+			if (this.isBackendCase(c)) void this.selectBus(c.id, target.bus);
+			else void this.selectLocalBus(c.id, target.bus);
+		} else if (this.isBackendCase(c)) void this.selectBranch(c.id, target.branch);
+		else void this.selectLocalBranch(c.id, target.branch);
+	}
 
 	finishSolve = this.balancedSolve.finishSolve;
 

@@ -10,6 +10,8 @@ export class CaseSettings {
 	/** Rust-normalized selections, including defaults inside nested options. */
 	resolved = $state<Record<string, ResolvedSettings>>({});
 	accepted = $state.raw<ResolvedSettings | null>(null);
+	/** Resolved controls of the settings run that failed while the accepted result stayed visible. */
+	failedAttempt = $state.raw<{ sequence: number; settings: ResolvedSettings } | null>(null);
 }
 
 export class UserPreferences {

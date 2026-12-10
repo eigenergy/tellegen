@@ -2384,6 +2384,7 @@ export async function exportNetworkCase(moduleJson: string, edits: import("./gen
 }
 
 export interface ScenarioMetrics {
+  solver_termination?: "Solved" | "AlmostSolved";
   generation_cost_per_hour: number | null;
   lmp_stddev: number | null;
   lmp_mean: number | null;

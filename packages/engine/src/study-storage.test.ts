@@ -169,6 +169,65 @@ describe("analysis manifests and immutable blobs", () => {
     writes.mockRestore(); db.close(); await store.close();
   });
 
+  it("preserves the exact source and geography text including a leading BOM", async () => {
+    const store = new IndexedDbStudyStore();
+    const saved = {
+      ...bundle,
+      artifacts: {
+        input: { kind: "powerio_ir" as const, text: "\uFEFF" + '{"name":"Δ"}' },
+        geography: { kind: "geo_layer" as const, text: "\uFEFF" + '{"type":"FeatureCollection","features":[]}' },
+      },
+    };
+    await store.create(saved);
+    await store.close();
+    const reopened = new IndexedDbStudyStore();
+    expect(await reopened.load(bundle.document.id)).toEqual(saved);
+    await reopened.close();
+  });
+
+  it("cancels an analysis save before commit and returns its ID once durable", async () => {
+    const store = new IndexedDbStudyStore();
+    const archive = {
+      input: "canonical base",
+      analysis: { version: 1 as const, case_id: "test", formulation: "dcopf", selected: [] },
+    };
+    const hashing = new AbortController();
+    const pending = store.saveComparison("Before transaction", archive, hashing.signal);
+    hashing.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(await store.listComparisons()).toEqual([]);
+
+    const put = IDBObjectStore.prototype.put;
+    for (const [event, committed] of [["success", false], ["complete", true]] as const) {
+      const abort = new AbortController();
+      const intercept = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
+        const request = put.apply(this, args);
+        if (this.name === "headers") {
+          const target = committed ? this.transaction : request;
+          target.addEventListener(event, () => abort.abort());
+        }
+        return request;
+      });
+      try {
+        const saving = store.saveComparison("Durable", archive, abort.signal);
+        if (committed) {
+          const id = await saving;
+          expect(await store.loadComparison(id)).toEqual(archive);
+        } else {
+          await expect(saving).rejects.toMatchObject({ name: "AbortError" });
+          expect(await store.listComparisons()).toEqual([]);
+          const db = await openRaw();
+          expect(await countArtifacts(db)).toBe(0);
+          db.close();
+        }
+        expect(abort.signal.aborted).toBe(true);
+      } finally {
+        intercept.mockRestore();
+      }
+    }
+    await store.close();
+  });
+
   it("reports the new bytes and rolls back if quota fails at transaction commit", async () => {
     const store = new IndexedDbStudyStore();
     await store.create(bundle);

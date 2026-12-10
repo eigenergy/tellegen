@@ -15,7 +15,8 @@ export function createTellegenWebMcpAdapter(
 		const id = await workspace.saveComparison(
 			String(input.title),
 			String(input.job_id),
-			input.scenario_ids as string[]
+			input.scenario_ids as string[],
+			signal
 		);
 		return { analysis_id: id };
 	};

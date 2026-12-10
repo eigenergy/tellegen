@@ -304,24 +304,8 @@ impl DcNetwork {
         }
         // The analysis sources index the network the preparation read.
         let prepared = instance.network();
-        let thermal_rated = prep
-            .branches
-            .analysis_sources
-            .iter()
-            .map(|source| match *source {
-                AnalysisBranchSource::Branch { row } => {
-                    !crate::ratings::unlimited(prepared.branches()[row].rate_a)
-                }
-                AnalysisBranchSource::ThreeWindingTransformerWinding {
-                    transformer_row,
-                    winding,
-                } => !crate::ratings::unlimited(
-                    prepared.transformers_3w()[transformer_row].windings[winding].rate_a,
-                ),
-                // A source kind this build does not know keeps its limit.
-                _ => true,
-            })
-            .collect();
+        let thermal_rated =
+            super::stated_thermal_ratings(prepared, &prep.branches.analysis_sources);
 
         let n = prep.n_buses;
         let m = prep.n_branches();

@@ -8,7 +8,7 @@ export async function exportStudy(page: Page, id?: string): Promise<StudyBundle>
 	if (!(await panel.isVisible()))
 		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
-	if (id && (await picker.inputValue()) !== id) await picker.selectOption(id);
+	if (id && (await picker.inputValue()) !== `study:${id}`) await picker.selectOption(`study:${id}`);
 	await expect(picker).not.toHaveValue('');
 	const pending = page.waitForEvent('download');
 	await panel.getByRole('button', { name: 'Export', exact: true }).click();

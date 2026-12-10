@@ -124,7 +124,7 @@ page, with the full API reference in the
 
 ## Demo
 
-Use **Compare scenarios** on the live case to compare independent edits or sweep candidate sites. Apply a selected result with Undo, save the analysis for later, or export its electrical network. Browser agents can run the same comparison through WebMCP. [Scenario comparison guide](docs/src/webmcp.md#compare-operating-points)
+Use **Compare scenarios** on the live case to compare independent edits or sweep candidate sites. Results identify the source case and explain why a site missed the ranking. Check sites across result pages to save them together, or apply one result to the live case and export its network. Undo is available until the next electrical change. Browser agents can run the same comparison through WebMCP. [Scenario comparison guide](docs/src/webmcp.md#compare-operating-points)
 
 The demo serves three TAMU ACTIVSg synthetic grids and the CATS California
 Test System. These are synthetic networks on geographic footprints, not

@@ -2,16 +2,20 @@ import { beforeEach, expect, it, vi } from 'vitest';
 vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	resolveSettings: vi.fn(),
-	createStudy: vi.fn()
+	createStudy: vi.fn(),
+	diagnoseLoadService: vi.fn()
 }));
 import {
 	resolveSettings,
 	createStudy,
+	diagnoseLoadService,
 	type ResolvedSettings,
 	type Solution
 } from '@tellegen/engine';
 import { Controller } from '../src/lib/controller.svelte.js';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
+import { diagnoseLiveCase } from '../src/lib/controller/diagnose.js';
+import { calculationSettings } from '../src/lib/controller/case-settings.js';
 const resolved: ResolvedSettings = {
 	version: 1,
 	calculation: 'acpf',
@@ -33,6 +37,27 @@ function setup() {
 	return { ctrl, c };
 }
 beforeEach(() => vi.resetAllMocks());
+it('forks a hosted DC result with its displayed convention while new controls are pending', async () => {
+	const c = new CaseState({ id: 'hosted', name: 'Hosted' } as ConstructorParameters<
+		typeof CaseState
+	>[0]);
+	c.solution = { objective: 42, branch_susceptance_formula: 'tap_adjusted_reactance' } as Solution;
+	c.settings.options = { dcopf: { angle_difference: false, branch_susceptance_formula: null } };
+	expect(c.settings.accepted).toBeNull();
+	await calculationSettings(c);
+	expect(resolveSettings).toHaveBeenCalledWith({
+		calculation: 'dcopf',
+		baseline: { branch_susceptance_formula: 'tap_adjusted_reactance' },
+		overrides: {}
+	});
+	c.settings.options.acpf = { start: 'case' };
+	await calculationSettings(c, 'acpf');
+	expect(resolveSettings).toHaveBeenLastCalledWith({
+		calculation: 'acpf',
+		baseline: {},
+		overrides: { start: 'case' }
+	});
+});
 it('an input change during asynchronous settings validation prevents a stale patch from committing', async () => {
 	const { ctrl, c } = setup();
 	let finish!: (value: ResolvedSettings) => void;
@@ -68,6 +93,32 @@ it('a failed candidate calculation retains the accepted result and its provenanc
 	expect(c.settings.accepted).toBe(accepted);
 	expect(c.formulation).toBe('dcopf');
 	expect(c.solving).toBe(false);
+	ctrl.dispose();
+});
+
+it('diagnoses a failed DC settings run using its attempted controls even after a draft changes', async () => {
+	const { ctrl, c } = setup();
+	c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
+	ctrl.app.addLocal(c);
+	const relaxed: ResolvedSettings = {
+		...resolved,
+		calculation: 'dcopf',
+		effective: { angle_difference: false }
+	};
+	const constrained: ResolvedSettings = { ...relaxed, effective: { angle_difference: true } };
+	c.settings.accepted = relaxed;
+	c.settings.calculation = 'dcopf';
+	vi.mocked(resolveSettings).mockResolvedValue(constrained);
+	vi.mocked(createStudy).mockRejectedValue(new Error('candidate is infeasible'));
+	await expect(ctrl.runSettings(c)).rejects.toThrow('infeasible');
+	c.settings.options.dcopf = { angle_difference: false };
+	c.settings.revision++;
+	vi.mocked(diagnoseLoadService).mockResolvedValue({ unserved_mw: 4 } as Awaited<
+		ReturnType<typeof diagnoseLoadService>
+	>);
+	await expect(diagnoseLiveCase(ctrl)).resolves.toMatchObject({ unserved_mw: 4 });
+	expect(vi.mocked(diagnoseLoadService).mock.calls[0][3]).toEqual(constrained);
+	expect(c.settings.accepted).toBe(relaxed);
 	ctrl.dispose();
 });
 

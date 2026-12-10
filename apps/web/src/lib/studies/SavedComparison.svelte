@@ -51,8 +51,7 @@
 	<article>
 		<h4>{row.id}</h4>
 		{#if row.metrics}
-			<Metrics metrics={row.metrics} units={archive.analysis.units} />
-			<p>{row.eligible ? 'Qualifies' : 'Outside limits'}</p>
+			<Metrics metrics={row.metrics} units={archive.analysis.units} {row} />
 			<button disabled={exporting} onclick={() => void exportRow(row.id)}>Export network</button>
 		{:else}<p>{row.error ?? row.status}</p>
 			{#if row.failure}<ScenarioFailure failure={row.failure} code={row.code} />{/if}

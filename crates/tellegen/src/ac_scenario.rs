@@ -72,6 +72,7 @@ pub fn solve_json(
             instance.network(),
             &result.response,
             result.objective_kind,
+            None,
         );
         serde_json::to_string(&metrics).code(ErrorCode::Internal)
     } else {

@@ -76,18 +76,12 @@ const annotations = (readOnlyHint: boolean) => ({
   untrustedContentHint: true,
 });
 
-function safeError(error: unknown): ToolResponse {
+function safeError(error: unknown, toolName: string): ToolResponse {
   if (error instanceof TellegenToolError) {
     return {
       ok: false,
       error: { code: error.code, message: cleanMessage(error.message) },
     };
-  }
-  // Domain errors already crossed the worker boundary. Preserve their stable
-  // code and stage while keeping the tool envelope compact.
-  if (error instanceof Error && "code" in error && typeof error.code === "string" &&
-      "stage" in error && typeof error.stage === "string") {
-    return {ok:false, error:{code:error.code, message:cleanMessage(`${error.stage}: ${error.message}`)}};
   }
   if (error instanceof DOMException && error.name === "AbortError") {
     return {
@@ -100,6 +94,47 @@ function safeError(error: unknown): ToolResponse {
       ok: false,
       error: { code: "TIMEOUT", message: "tool execution timed out" },
     };
+  }
+  if (error instanceof Error) {
+    const code =
+      "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    if (code && "stage" in error && typeof error.stage === "string") {
+      return {
+        ok: false,
+        error: {
+          code,
+          message: cleanMessage(`${error.stage}: ${error.message}`),
+        },
+      };
+    }
+    if (Object.hasOwn(comparisons, toolName)) {
+      const failure = "failure" in error ? error.failure : undefined;
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "operation" in failure &&
+        typeof failure.operation === "string" &&
+        "stage" in failure &&
+        typeof failure.stage === "string"
+      ) {
+        return {
+          ok: false,
+          error: {
+            code: code ?? "STUDY_ENGINE_FAILURE",
+            message: cleanMessage(
+              `${failure.operation} (${failure.stage}): ${error.message}`,
+            ),
+          },
+        };
+      }
+      if (code)
+        return {
+          ok: false,
+          error: { code, message: cleanMessage(error.message) },
+        };
+    }
   }
   const message =
     error instanceof Error ? error.message : "tool execution failed";
@@ -296,7 +331,7 @@ function execute<T>(
         response = committedSuccess(toolName, result, outputBudget);
       }
     } catch (error) {
-      response = withinBudget(safeError(error), outputBudget);
+      response = withinBudget(safeError(error, toolName), outputBudget);
     } finally {
       clearTimeout(timer);
       parentSignal?.removeEventListener("abort", relayAbort);

@@ -1,6 +1,20 @@
 <script lang="ts">
 	import type { ScenarioMetrics } from '@tellegen/engine';
-	let { metrics, units }: { metrics: ScenarioMetrics; units?: unknown } = $props();
+	import type { ComparisonRow } from '@tellegen/svelte/webmcp';
+	let { metrics, units, row }: { metrics: ScenarioMetrics; units?: unknown; row?: ComparisonRow } =
+		$props();
+	const reasons = {
+		unserved_demand: 'Some demand was unserved.',
+		missing_rank_metric: 'The ranking metric is unavailable.',
+		missing_bus_prices: 'The price-dispersion limit needs a price at every bus.',
+		price_dispersion_limit: 'Price dispersion exceeds the limit.'
+	};
+	const eligibility = $derived.by(() => {
+		if (row?.eligible) return 'Qualifies';
+		if (row?.ineligible_reason) return reasons[row.ineligible_reason];
+		if (!metrics.fully_served) return reasons.unserved_demand;
+		return row ? 'Outside limits' : null;
+	});
 	function unit(name: string, fallback: string) {
 		const value = units && typeof units === 'object' ? Reflect.get(units, name) : null;
 		return typeof value === 'string' && value ? value : fallback;
@@ -27,7 +41,10 @@
 		{number.format(metrics.min_voltage)}
 		{unit('min_voltage', 'pu')} minimum voltage
 	</small>{/if}
-{#if !metrics.fully_served}<p>Demand was unserved.</p>{/if}
+{#if eligibility}<p>{eligibility}</p>{/if}
+{#if metrics.solver_termination === 'AlmostSolved'}<small>
+		The solver returned a reduced-accuracy estimate.
+	</small>{/if}
 
 <style>
 	p,

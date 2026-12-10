@@ -13,7 +13,10 @@ export function randomId(prefix: string): string {
 
 export const SESSION_ID = randomId('session');
 let revisionSequence = 0;
-const revisions = new WeakMap<SolvableCase, { fingerprint: string; revision: string }>();
+const revisions = new WeakMap<
+	SolvableCase,
+	{ fingerprint: string; revision: string; solution: SolvableCase['solution'] }
+>();
 
 export function sortedEdits(edits: Record<number, number>): Array<[number, number]> {
 	return Object.entries(edits)
@@ -33,12 +36,13 @@ function caseFingerprint(c: SolvableCase): string {
 }
 
 /** An opaque session-scoped optimistic concurrency token. It advances whenever
- * the electrical input, accepted settings, or formulation changes. */
+ * electrical inputs, settings or the formulation change, or a new solution is published. */
 export function caseRevision(c: SolvableCase): string {
 	const fingerprint = caseFingerprint(c);
 	const current = revisions.get(c);
-	if (current?.fingerprint === fingerprint) return current.revision;
+	if (current?.fingerprint === fingerprint && current.solution === c.solution)
+		return current.revision;
 	const revision = `${SESSION_ID}:r${++revisionSequence}`;
-	revisions.set(c, { fingerprint, revision });
+	revisions.set(c, { fingerprint, revision, solution: c.solution });
 	return revision;
 }

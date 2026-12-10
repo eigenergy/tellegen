@@ -452,10 +452,17 @@ pub(crate) fn socwr_load_service(
     for (index, &(bus, load)) in loads.iter().enumerate() {
         shed[bus] = raw.x[layout.nvar + index] * load.p;
     }
+    // The canonical nonlinear AC model gives unrated equipment no thermal limit.
+    // An extra synthesized limit can exclude an actual AC-feasible point.
+    let bounds_ac = net
+        .thermal_limit_active
+        .iter()
+        .zip(&net.thermal_rated)
+        .all(|(&active, &stated)| !active || stated);
     Ok((
         read_socwr(net, &layout, &raw),
         shed,
-        (raw.optimal && policy.minimum()).then_some(raw.dual_objective),
+        (raw.optimal && policy.minimum() && bounds_ac).then_some(raw.dual_objective),
     ))
 }
 
@@ -466,6 +473,7 @@ pub(crate) fn socwr_load_service(
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SocWrSolution {
+    pub(crate) optimal: bool,
     /// Generator real and reactive dispatch (per unit), per generator.
     pub pg: Vec<f64>,
     pub qg: Vec<f64>,
@@ -503,6 +511,7 @@ fn read_socwr(net: &AcNetwork, lay: &SocWrLayout, raw: &RawSolution) -> SocWrSol
         _ => raw.objective,
     };
     SocWrSolution {
+        optimal: raw.optimal,
         pg: (0..k).map(|g| x[lay.col_pg(g)]).collect(),
         qg: (0..k).map(|g| x[lay.col_qg(g)]).collect(),
         w: (0..n).map(|i| x[lay.col_w(i)]).collect(),

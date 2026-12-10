@@ -12,6 +12,7 @@ import {
 import type { SensitivityColumn } from '../api.js';
 import {
 	acOpfSolveDetail,
+	optionalAcBaseSolution,
 	solveAcCasePoint,
 	defaultCalculationSettings,
 	hasCustomCalculationSettings,
@@ -27,6 +28,8 @@ type SolveHost = Pick<
 	| 'getStudy'
 	| 'disposeStudy'
 	| 'acceptSensitivity'
+	| 'clearPointSensitivity'
+	| 'refreshPointSensitivity'
 	| 'finishSolve'
 	| 'ensureStudyInputJson'
 	| 'runSolve'
@@ -249,21 +252,21 @@ export class BalancedSolveActions {
 				findings.map((d) => solveEntry(d, { subject: this.host.caseName(c) })),
 				{ repeat: false }
 			);
-		const selectionLive =
-			target !== null &&
-			this.host.isActiveSolveCase(c) &&
-			('bus' in target
-				? this.host.app.selectedBus === target.bus
-				: this.host.app.selectedBranch === target.branch);
-		if (selectionLive) {
-			this.host.app.previewActive = false;
-			this.host.app.previewDeltaMw = null;
-			this.host.app.previewRatingMw = null;
-			// The committed solution supersedes the live engine preview.
-			this.host.app.previewPrices = null;
-			this.host.previewObjective = null;
-		}
+		this.clearSolvePreview(c, target);
 	};
+	private clearSolvePreview(c: SolvableCase, target: SensTarget | null) {
+		if (!target || !this.host.isActiveSolveCase(c) || this.host.app.studyView) return;
+		const selected =
+			'bus' in target
+				? this.host.app.selectedBus === target.bus
+				: this.host.app.selectedBranch === target.branch;
+		if (!selected) return;
+		this.host.app.previewActive = false;
+		this.host.app.previewDeltaMw = null;
+		this.host.app.previewRatingMw = null;
+		this.host.app.previewPrices = null;
+		this.host.previewObjective = null;
+	}
 	ensureStudyInputJson = async (c: SolvableCase): Promise<string | null> => {
 		if (c.studyInputJson) return c.studyInputJson;
 		if (!this.host.isBackendCase(c)) return null;
@@ -283,7 +286,8 @@ export class BalancedSolveActions {
 	};
 	runSolve = (c: SolvableCase, target: SensTarget | null) => {
 		if (this.deps.disposed) return;
-		if (c.formulation === 'acpf' || c.formulation === 'acopf') target = null;
+		if (c.formulation === 'acpf') target = null;
+		if (c.formulation === 'acopf') this.host.clearPointSensitivity(c);
 		this.deps.acOpfSolves.get(c)?.abort();
 		this.deps.acOpfSolves.delete(c);
 		// Cancel this case's own previous server stream, if any (backend only).
@@ -309,6 +313,7 @@ export class BalancedSolveActions {
 				// calculation when its browser input cannot be loaded.
 				if (c.formulation !== 'dcopf') {
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.host.app.error = `${this.host.caseName(c)}: ${formulationLabel(c.formulation)} requires its PowerIO module; ${c.solveFallbackReason}`;
 					return;
 				}
@@ -326,6 +331,7 @@ export class BalancedSolveActions {
 			if (c.formulation === 'acopf') {
 				if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl) {
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.host.app.error = `${this.host.caseName(c)}: AC OPF unavailable`;
 					return;
 				}
@@ -334,31 +340,48 @@ export class BalancedSolveActions {
 				c.solveBackend = 'pounce-wasi';
 				try {
 					const accepted = c.settings.accepted;
+					const settings =
+						accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf');
 					const response = await solveAcCasePoint(
 						this.deps.acOpfWasmUrl,
 						studyInputJson,
 						this.host.caseDeltas(c),
 						this.host.caseRatings(c),
-						accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf'),
+						settings,
 						cancellation.signal
 					);
+					const solution = solveResponseToSolution(response);
 					const base =
-						!c.baseSolution && c.perturbed
-							? await solveAcOpfModule(this.deps.acOpfWasmUrl, studyInputJson, cancellation.signal)
-							: null;
+						c.baseSolution ??
+						(c.perturbed
+							? await optionalAcBaseSolution(
+									this.deps.acOpfWasmUrl,
+									studyInputJson,
+									settings,
+									cancellation.signal
+								)
+							: solution);
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
-					if (!c.baseSolution) c.baseSolution = solveResponseToSolution(base ?? response);
-					c.solution = solveResponseToSolution(response);
+					c.baseSolution = base;
+					c.solution = solution;
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
-					this.host.finishSolve(c, seq, null);
+					this.host.finishSolve(c, seq, target);
+					this.host.refreshPointSensitivity(c);
 				} catch (error) {
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
 						message: `${this.host.caseName(c)}: AC OPF failed in the isolated browser worker: ${errorText(error)}`
 					});
 				} finally {
+					if (seq === c.solveSeq && cancellation.signal.aborted) {
+						c.solving = false;
+						this.clearSolvePreview(c, target);
+						if (this.host.isActiveSolveCase(c) && !this.host.app.studyView)
+							this.host.app.error = 'AC OPF calculation cancelled.';
+					}
 					if (this.deps.acOpfSolves.get(c) === cancellation) this.deps.acOpfSolves.delete(c);
 				}
 				return;

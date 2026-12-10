@@ -12,7 +12,12 @@ export type SavedComparisonData = {
   case_id: string;
   formulation: string;
   selected: readonly unknown[];
-  history?: { at: string; action: string; scenario_id?: string; revision?: string }[];
+  history?: {
+    at: string;
+    action: string;
+    scenario_id?: string;
+    revision?: string;
+  }[];
   [key: string]: unknown;
 };
 export type ComparisonArchive = {
@@ -92,10 +97,22 @@ async function transact<T>(
   mode: IDBTransactionMode,
   stage: string,
   fn: (tx: IDBTransaction, write: { required_bytes?: number }) => Promise<T>,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   const tx = db.transaction(STORES, mode);
   const write: { required_bytes?: number } = {};
   let failure: unknown;
+  let cancelled = false;
+  const cancel = () => {
+    try {
+      tx.abort();
+      cancelled = true;
+    } catch {
+      // Once IndexedDB commits, report the saved ID even if the caller cancels.
+    }
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = (event) => {
@@ -113,6 +130,7 @@ async function transact<T>(
       /* already rolled back */
     }
     await done.catch(() => {});
+    if (cancelled) signal?.throwIfAborted();
     const cause = storageError(error, stage);
     if (write.required_bytes !== undefined)
       cause.details.required_bytes = write.required_bytes;
@@ -130,6 +148,8 @@ async function transact<T>(
         cause.message += ` Estimated browser quota: ${estimate.quota} bytes.`;
     }
     throw cause;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
@@ -289,8 +309,13 @@ export class AnalysisStorage {
     );
     if (!result.h) return result.legacy ?? null;
     const h = result.h;
-    // Blob.text() can outlive an IDB transaction.
-    const texts = await Promise.all(result.blobs.map((b) => b.text()));
+    // Keep the leading BOM in the hashed text, including when reading a migrated bundle.
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    const texts = await Promise.all(
+      result.blobs.map(async (blob) =>
+        decoder.decode(await blob.arrayBuffer()),
+      ),
+    );
     if (h.kind === "comparison") {
       try {
         const analysis: SavedComparisonData = JSON.parse(
@@ -344,7 +369,12 @@ export class AnalysisStorage {
     });
   }
 
-  async saveComparison(title: string, archive: ComparisonArchive) {
+  async saveComparison(
+    title: string,
+    archive: ComparisonArchive,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted();
     title = titleValue(title);
     const input: StudyArtifact = { kind: "powerio_ir", text: archive.input };
     const report: StudyArtifact = {
@@ -364,14 +394,19 @@ export class AnalysisStorage {
       report: reportKey,
       keys: [inputKey, reportKey],
     };
-    await transact(await this.db, "readwrite", "save_comparison", (tx, write) =>
-      replace(
-        tx,
-        write,
-        header,
-        { [inputKey]: input, [reportKey]: report },
-        undefined,
-      ),
+    await transact(
+      await this.db,
+      "readwrite",
+      "save_comparison",
+      (tx, write) =>
+        replace(
+          tx,
+          write,
+          header,
+          { [inputKey]: input, [reportKey]: report },
+          undefined,
+        ),
+      signal,
     );
     return header.id;
   }

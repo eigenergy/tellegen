@@ -272,6 +272,6 @@ pub(crate) fn exponential(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sensitivity"))]
 #[path = "load_voltage_tests.rs"]
 mod tests;

@@ -13,7 +13,11 @@ export type {
 import { solveAcScenario, solveResponseToSolution } from '@tellegen/engine';
 import { SESSION_ID, caseRevision, randomId, sortedEdits } from './controller/case-revision.js';
 export { caseRevision } from './controller/case-revision.js';
-import { acOpfSolveDetail, calculationSettings } from './controller/case-settings.js';
+import {
+	acOpfSolveDetail,
+	calculationSettings,
+	optionalAcBaseSolution
+} from './controller/case-settings.js';
 import { tick } from 'svelte';
 import { calculationAvailable, type ResolvedSettings } from '@tellegen/engine';
 import type {
@@ -73,10 +77,18 @@ export type {
 
 const OUTPUT_ID_LENGTH = 64;
 
-function availableFormulations(c: SolvableCase): Formulation[] {
+function availableFormulations(
+	ctrl: Controller,
+	c: SolvableCase,
+	ratingsEdited = c.ratingsEdited
+): Formulation[] {
 	const declared = c instanceof LocalCase ? c.declaredFormulation : undefined;
 	return FORMULATIONS.map((entry) => entry.id).filter((id) =>
-		calculationAvailable(id, { declared })
+		calculationAvailable(id, {
+			declared,
+			acOpf: ctrl.acOpfAvailable || (ctrl.acOpfConfigured && !ctrl.acOpfFailed),
+			ratingsEdited
+		})
 	);
 }
 
@@ -138,6 +150,33 @@ function withBudgetedRows(
 
 function finite(value: number | null | undefined): number | null {
 	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Measure the final cursor and counts with each row, including null on the last page. */
+function budgetedPage(
+	base: ToolPayload,
+	key: string,
+	rows: ToolPayload[],
+	offset: number,
+	total: number
+) {
+	const page = (count: number): ToolPayload => {
+		const end = offset + count;
+		return {
+			...base,
+			[key]: rows.slice(0, count),
+			returned: count,
+			next_offset: end < total ? end : null,
+			truncated: end < total
+		};
+	};
+	let result = page(0);
+	for (let count = 1; count <= rows.length; count++) {
+		const next = page(count);
+		if (JSON.stringify({ ok: true, data: next }).length > DEFAULT_OUTPUT_BUDGET) break;
+		result = next;
+	}
+	return result;
 }
 
 function elementId(element: { id: number; uid?: string | null }, kind: 'bus' | 'branch'): string {
@@ -662,7 +701,8 @@ async function inspect(
 		label: clip(ctrl.caseName(c), 80),
 		revision,
 		formulation: c.formulation,
-		available_formulations: availableFormulations(c),
+		available_formulations: availableFormulations(ctrl, c),
+		comparison_regions: scenarioComparisons(ctrl).regions(c.id),
 		solving: c.solving,
 		network: {
 			buses: c.network?.buses.length ?? 0,
@@ -708,12 +748,15 @@ async function inspect(
 	const edits = payload.edits as ToolPayload;
 	const demandSample = edits.demand_sample as ToolPayload[];
 	const ratingSample = edits.rating_sample as ToolPayload[];
-	while (
-		JSON.stringify({ ok: true, data: payload }).length > DEFAULT_OUTPUT_BUDGET &&
-		(demandSample.length || ratingSample.length)
-	) {
-		if (demandSample.length >= ratingSample.length) demandSample.pop();
-		else ratingSample.pop();
+	const regions = payload.comparison_regions as string[];
+	while (JSON.stringify({ ok: true, data: payload }).length > DEFAULT_OUTPUT_BUDGET) {
+		if (demandSample.length || ratingSample.length) {
+			if (demandSample.length >= ratingSample.length) demandSample.pop();
+			else ratingSample.pop();
+		} else if (regions.length) {
+			payload.comparison_region_count ??= regions.length;
+			regions.pop();
+		} else break;
 	}
 	return payload;
 }
@@ -820,50 +863,119 @@ function networkPage(
 	rows: ToolPayload[],
 	total: number
 ): ToolPayload {
-	const revision = displayedRevision(ctrl);
-	if (input.expectedRevision && input.expectedRevision !== revision)
-		throw new TellegenToolError(
-			'STALE_REVISION',
-			'The network changed between pages. Start at offset zero.'
-		);
+	checkPageRevision(ctrl, input);
 	const offset = input.offset ?? 0;
 	const fields = input.fields;
-	const page = rows.slice(offset, offset + input.limit).map((row) => {
-		if (!fields) return row;
-		for (const key of fields)
-			if (!Object.hasOwn(row, key) && !['name', 'area', 'zone'].includes(key))
-				throw new TellegenToolError(
-					'INVALID_INPUT',
-					`Unknown column ${key} for ${input.elementKind}.`
-				);
-		return Object.fromEntries(['element_id', ...fields].map((k) => [k, row[k] ?? null]));
-	});
-	const result = withBudgetedRows(
+	const page = rows
+		.slice(offset, offset + input.limit)
+		.map((row) =>
+			fields ? Object.fromEntries(['element_id', ...fields].map((k) => [k, row[k] ?? null])) : row
+		);
+	const result = budgetedPage(
 		{
 			...displayedContext(ctrl),
 			element_kind: input.elementKind,
 			total,
 			matched: rows.length,
-			returned: input.limit,
-			next_offset: offset + page.length
+			page_size: page.length
 		},
-		page,
 		'elements',
-		'page_size',
-		'truncated'
+		page,
+		offset,
+		rows.length
 	);
-	const count = (result.elements as ToolPayload[]).length;
-	if (!count && page.length)
+	if (!result.returned && page.length)
 		throw new TellegenToolError('OUTPUT_TOO_LARGE', 'Select fewer fields to fit one row.');
-	result.returned = count;
-	result.next_offset = offset + count < rows.length ? offset + count : null;
-	result.truncated = result.next_offset !== null;
 	return result;
 }
 
+const columns = {
+	balanced: {
+		bus: [
+			'element_id',
+			'legacy_id',
+			'name',
+			'area',
+			'zone',
+			'lon',
+			'lat',
+			'demand_mw',
+			'base_demand_mw',
+			'generation_capacity_mw',
+			'generation_mw',
+			'price',
+			'voltage_pu',
+			'editable'
+		],
+		branch: [
+			'element_id',
+			'legacy_id',
+			'from_bus',
+			'to_bus',
+			'rating_mw',
+			'flow_mw',
+			'loading',
+			'editable'
+		]
+	},
+	distribution: {
+		bus: [
+			'element_id',
+			'demand_mw',
+			'generation_capacity_mw',
+			'terminals',
+			'voltage_v',
+			'terminal_values',
+			'editable'
+		],
+		branch: ['element_id', 'from_bus', 'to_bus', 'kind', 'closed', 'editable']
+	}
+};
+const resultColumns = ['generation_mw', 'price', 'voltage_pu', 'flow_mw', 'loading'];
+
+function checkPageRevision(ctrl: Controller, input: QueryNetworkInput) {
+	if (input.expectedRevision && input.expectedRevision !== displayedRevision(ctrl))
+		throw new TellegenToolError(
+			'STALE_REVISION',
+			'The network changed between pages. Start at offset zero.'
+		);
+}
+
 function query(ctrl: Controller, input: QueryNetworkInput): ToolPayload | Promise<ToolPayload> {
-	if (ctrl.app.activeMulti && !ctrl.app.studyView) return queryDistribution(ctrl, input);
+	checkPageRevision(ctrl, input);
+	const distribution = ctrl.app.activeMulti && !ctrl.app.studyView;
+	const available = columns[distribution ? 'distribution' : 'balanced'][input.elementKind];
+	for (const key of input.fields ?? []) {
+		if (!available.includes(key))
+			throw new TellegenToolError(
+				'INVALID_INPUT',
+				`Unknown column ${key} for ${input.elementKind}.`
+			);
+	}
+	if (distribution) return queryDistribution(ctrl, input);
 	const c = displayedCase(ctrl, input.caseId);
+	const live = ctrl.app.studyView ? null : ctrl.activeSolvable;
+	const sortBy = input.sortBy ?? (input.elementKind === 'bus' ? 'demand_mw' : 'loading');
+	const needsResult =
+		resultColumns.includes(sortBy) ||
+		(input.fields ?? available).some((field) => resultColumns.includes(field));
+	if (needsResult && live?.solving)
+		throw new TellegenToolError(
+			'CASE_SOLVING',
+			'Wait for the active solve before reading electrical results.'
+		);
+	if (
+		needsResult &&
+		live &&
+		!live.failedCalculation &&
+		live.solveSeq > 0 &&
+		live.solveMs == null &&
+		(live.solveBackend != null || live.solveFallbackReason)
+	)
+		throw new TellegenToolError(
+			'METRIC_UNAVAILABLE',
+			'The current operating point has no solved electrical results.'
+		);
 	const lookup = caseLookup(c);
 	const requested = input.elementIds
 		? new Set(
@@ -872,7 +984,6 @@ function query(ctrl: Controller, input: QueryNetworkInput): ToolPayload | Promis
 				)
 			)
 		: null;
-	const sortBy = input.sortBy ?? (input.elementKind === 'bus' ? 'demand_mw' : 'loading');
 	if (sortBy === 'price' && lookup.prices.size === 0) {
 		throw new TellegenToolError(
 			'METRIC_UNAVAILABLE',
@@ -1180,9 +1291,7 @@ function setEdit(edits: Record<number, number>, id: number, value: number): void
 
 type CaseEditInput = Pick<PreviewCaseUpdateInput, 'mode' | 'demand' | 'ratings'>;
 
-/** Fly the map to the element a tool call works on, so people watching see
- * what the agent touched. Only the camera moves: a selection would advance the
- * case revision and invalidate the token the agent holds. */
+/** Fly the map to the element a tool call works on and preserve the current selection. */
 function frameElement(
 	ctrl: Controller,
 	caseId: string,
@@ -1314,7 +1423,7 @@ interface PreparedCaseSolve {
 	acDetail?: ReturnType<typeof acOpfSolveDetail>;
 	studyInputJson: string;
 	formulation: Formulation;
-	baseSolution: Solution;
+	baseSolution: Solution | null;
 	solution: Solution;
 	iterations: SolveIteration[];
 	sensitivity: SensitivityColumn | null;
@@ -1341,7 +1450,7 @@ async function prepareExactSolve(
 	try {
 		const settings = await calculationSettings(c, formulation);
 		if (formulation === 'acopf') {
-			if (!ctrl.acOpfWasmUrl)
+			if (!ctrl.acOpfWasmUrl || (!ctrl.acOpfAvailable && !(await ctrl.loadAcOpf())))
 				throw new TellegenToolError(
 					'FORMULATION_UNAVAILABLE',
 					'The nonlinear AC optimizer is unavailable in this browser build.'
@@ -1354,7 +1463,7 @@ async function prepareExactSolve(
 			if (!baseSolution)
 				baseSolution =
 					Object.keys(demand).length || Object.keys(ratings).length
-						? solveResponseToSolution((await solve({}, {})).response)
+						? await optionalAcBaseSolution(ctrl.acOpfWasmUrl, studyInputJson, settings, signal)
 						: solution;
 			return {
 				settings,
@@ -1417,7 +1526,6 @@ function publishExactSolve(
 	c.baseSolution = prepared.baseSolution;
 	c.solution = prepared.solution;
 	c.iterations = prepared.iterations;
-	c.sensitivity = null;
 	c.solving = false;
 	c.solveBackend = prepared.study ? 'clarabel-wasm' : 'pounce-wasi';
 	c.solveDetail = prepared.acDetail ?? null;
@@ -1425,6 +1533,9 @@ function publishExactSolve(
 	c.failedCalculation = null;
 	c.solveMs = prepared.solveMs;
 	c.predictedObjective = null;
+	ctrl.app.previewActive = false;
+	ctrl.app.previewDeltaMw = null;
+	ctrl.app.previewRatingMw = null;
 	ctrl.app.previewPrices = null;
 	ctrl.previewObjective = null;
 	ctrl.ratingSlope = null;
@@ -1434,13 +1545,11 @@ function publishExactSolve(
 			study: prepared.study,
 			studyInputJson: prepared.studyInputJson,
 			formulation: prepared.formulation,
-			baseSolution: prepared.baseSolution,
+			baseSolution: prepared.baseSolution!,
 			settings: prepared.settings
 		});
 	ctrl.studyUnavailable.delete(c);
-	if (prepared.sensitivity && ctrl.selectionTarget) {
-		ctrl.acceptSensitivity(c, prepared.sensitivity, ctrl.selectionTarget);
-	}
+	ctrl.refreshPointSensitivity(c, prepared.sensitivity);
 }
 
 async function update(
@@ -1456,22 +1565,21 @@ async function update(
 			'An exact solve is still running. Wait for it to finish, then retry.'
 		);
 	signal.throwIfAborted();
-	let formulation: Formulation | undefined;
-	if (input.formulation !== undefined) {
-		const option = FORMULATIONS.find((entry) => entry.id === input.formulation);
-		if (!option || !availableFormulations(c).includes(option.id)) {
-			throw new TellegenToolError(
-				'FORMULATION_UNAVAILABLE',
-				`Calculation ${clip(input.formulation)} is unavailable for this case. Call inspect_settings to list the available calculations.`
-			);
-		}
-		formulation = option.id;
-	}
-
 	const { demand, ratings } = proposedEdits(c, input);
+	const requestedFormulation = input.formulation ?? c.formulation;
+	const targetFormulation = availableFormulations(
+		ctrl,
+		c,
+		Object.values(ratings).some((mw) => mw !== 0)
+	).find((id) => id === requestedFormulation);
+	if (!targetFormulation) {
+		throw new TellegenToolError(
+			'FORMULATION_UNAVAILABLE',
+			`Calculation ${clip(requestedFormulation)} is unavailable for these case edits. Call inspect_settings to list the available calculations.`
+		);
+	}
 	frameEdits(ctrl, c, input);
 	const before = caseSnapshot(c);
-	const targetFormulation = formulation ?? c.formulation;
 	const prepared = await prepareExactSolve(ctrl, c, demand, ratings, targetFormulation, signal);
 	try {
 		signal.throwIfAborted();
@@ -2502,35 +2610,36 @@ export function createTellegenWebMcpAdapter(
 			}
 			if (name === 'scenario_results') {
 				const offset = Number(input.offset ?? 0);
-				const { rows, ...meta } = service.page(id, offset, Number(input.limit ?? 10));
+				const limit = Number(input.limit ?? 10);
+				const { rows, baseline, units, error, failure, ...meta } = service.page(id, offset, limit);
 				const coverage = (m: import('@tellegen/engine').ScenarioMetrics | null | undefined) =>
 					m ? { ...m, missing_price_count: m.bus_count - m.price_count } : null;
-				const page = withBudgetedRows(
-					{
-						...meta,
-						...(meta.error && { error: clip(meta.error, 120) }),
-						...(meta.failure && { failure: comparisonFailure(meta.failure) }),
-						baseline: coverage(meta.baseline),
-						job_id: id,
-						next_offset: offset + rows.length
-					},
-					rows.map((r) => ({
-						...r,
-						...(r.error && { error: clip(r.error, 120) }),
-						...(r.failure && { failure: comparisonFailure(r.failure) }),
-						metrics: coverage(r.metrics)
-					})) as ToolPayload[],
-					'rows',
-					'returned',
-					'truncated'
-				);
-				const end = offset + Number((page.returned = (page.rows as ToolPayload[]).length));
-				if (rows.length && end === offset)
+				const results = rows.map((r) => ({
+					...r,
+					...(r.error && { error: clip(r.error, 120) }),
+					...(r.failure && { failure: comparisonFailure(r.failure) }),
+					metrics: coverage(r.metrics)
+				})) as ToolPayload[];
+				const pack = (summary: ToolPayload) =>
+					budgetedPage(
+						{ ...meta, ...summary, job_id: id },
+						'rows',
+						results,
+						offset,
+						limit > 0 ? meta.completed : 0
+					);
+				let page = pack({
+					baseline: coverage(baseline),
+					units,
+					...(error && { error: clip(error, 120) }),
+					...(failure && { failure: comparisonFailure(failure) })
+				});
+				if (rows.length && !page.returned) page = pack({ summary_omitted: true });
+				if (rows.length && !page.returned)
 					throw new TellegenToolError(
 						'OUTPUT_TOO_LARGE',
 						'The result row exceeds the output budget. Inspect the local diagnostic log.'
 					);
-				page.next_offset = end < meta.completed ? end : null;
 				return page;
 			}
 			if (name === 'diagnose_scenario') {
@@ -2557,26 +2666,22 @@ export function createTellegenWebMcpAdapter(
 						}))
 					: buses.map((b) => ({ ...b }));
 				const key = details ? 'diagnostics' : 'buses';
-				const page = withBudgetedRows(
+				const page = budgetedPage(
 					{
 						...metrics,
 						diagnostic_count: diagnostics.length,
-						bus_count: buses.length,
-						next_offset: offset + 10
+						bus_count: buses.length
 					},
-					elements.slice(offset, offset + 10),
 					key,
-					'returned',
-					'truncated'
+					elements.slice(offset, offset + 10),
+					offset,
+					elements.length
 				);
-				const count = (page[key] as ToolPayload[]).length;
-				if (!count && offset < elements.length)
+				if (!page.returned && offset < elements.length)
 					throw new TellegenToolError(
 						'OUTPUT_TOO_LARGE',
 						'The diagnostic row exceeds the output budget.'
 					);
-				page.returned = count;
-				page.next_offset = offset + count < elements.length ? offset + count : null;
 				return page;
 			}
 			if (input.action === 'cancel') service.cancel(id);
@@ -2594,10 +2699,7 @@ export function createTellegenWebMcpAdapter(
 		},
 		async inspectCase(signal) {
 			signal.throwIfAborted();
-			return {
-				...(await inspect(ctrl, activities, signal)),
-				comparison_regions: scenarioComparisons(ctrl).regions(ctrl.activeSolvable?.id ?? '')
-			};
+			return inspect(ctrl, activities, signal);
 		},
 		queryNetwork(input, signal) {
 			signal.throwIfAborted();

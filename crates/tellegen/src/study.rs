@@ -169,6 +169,11 @@ trait SolvedState: Send + Sync {
         false
     }
 
+    /// Clarabel distinguishes full and reduced accuracy on its accepted iterates.
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        None
+    }
+
     /// What the committed OPF minimized; `None` for a power flow.
     fn objective_kind(&self) -> Option<crate::ObjectiveKind> {
         None
@@ -218,6 +223,9 @@ impl SolvedState for DcState {
     fn lmp(&self) -> Option<Vec<f64>> {
         self.has_economic_objective()
             .then(|| self.sol.nodal_marginal_values(self.net.base_mva))
+    }
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        Some(ConicSolverTermination::from_optimal(self.sol.optimal))
     }
     fn has_economic_objective(&self) -> bool {
         self.net.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost
@@ -296,6 +304,9 @@ impl SolvedState for ConicState {
         let base = self.net.base_mva;
         self.has_economic_objective()
             .then(|| self.sol.lmp.iter().map(|v| v / base).collect())
+    }
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        Some(ConicSolverTermination::from_optimal(self.sol.optimal))
     }
     fn has_economic_objective(&self) -> bool {
         self.net.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost
@@ -407,10 +418,31 @@ pub struct Study {
     last: SolveResponse,
 }
 
+/// Accepted Clarabel termination, preserving its native names on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ConicSolverTermination {
+    Solved,
+    AlmostSolved,
+}
+
+impl ConicSolverTermination {
+    fn from_optimal(optimal: bool) -> Self {
+        if optimal {
+            Self::Solved
+        } else {
+            Self::AlmostSolved
+        }
+    }
+}
+
 /// Exact comparisons over the source network. Missing metrics serialize as null.
 #[derive(Debug, serde::Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ScenarioMetrics {
+    /// Raw termination for convex DC and SOCWR solves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solver_termination: Option<ConicSolverTermination>,
     pub generation_cost_per_hour: Option<f64>,
     pub bus_count: usize,
     pub price_count: usize,
@@ -428,6 +460,7 @@ impl ScenarioMetrics {
         network: &BalancedNetwork,
         sol: &SolveResponse,
         objective: Option<crate::ObjectiveKind>,
+        solver_termination: Option<ConicSolverTermination>,
     ) -> Self {
         let ids: std::collections::HashSet<_> = network.buses().iter().map(|b| b.id.0).collect();
         let mut remaining = ids;
@@ -447,6 +480,7 @@ impl ScenarioMetrics {
         }
         let complete = count > 0 && count == bus_count;
         Self {
+            solver_termination,
             generation_cost_per_hour: sol
                 .objective
                 .filter(|x| x.is_finite() && objective == Some(crate::ObjectiveKind::Cost)),
@@ -460,6 +494,7 @@ impl ScenarioMetrics {
                 .flows
                 .iter()
                 .flatten()
+                .filter(|r| r.loading_info.is_some_and(|info| info.rating.is_some()))
                 .map(|r| r.loading)
                 .filter(|v| v.is_finite())
                 .reduce(f64::max),
@@ -470,10 +505,10 @@ impl ScenarioMetrics {
                 .map(|r| r.value)
                 .filter(|v| v.is_finite())
                 .reduce(f64::min),
-            fully_served: !sol
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "island_deenergized" && d.unserved_mw.is_none_or(|mw| mw > 0.0)),
+            fully_served: crate::model::islands::stated_isolated_demand(network).is_none()
+                && !sol.diagnostics.iter().any(|d| {
+                    d.code == "island_deenergized" && d.unserved_mw.is_none_or(|mw| mw > 0.0)
+                }),
         }
     }
 }
@@ -1044,6 +1079,26 @@ impl Study {
         &self.last
     }
 
+    /// Clarabel's termination and dual objective for the committed economic DC
+    /// OPF. The numerical dual estimate includes the same fixed generator cost
+    /// as the reported primal.
+    pub fn dc_cost_dual(&self) -> Option<(ConicSolverTermination, f64)> {
+        let (model, solution) = self.solved.dc_exact()?;
+        (model.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost).then(|| {
+            let fixed_cost: f64 = model
+                .cc
+                .iter()
+                .zip(&model.piecewise_costs)
+                .filter(|(_, piecewise)| piecewise.is_none())
+                .map(|(cost, _)| *cost)
+                .sum();
+            (
+                ConicSolverTermination::from_optimal(solution.optimal),
+                solution.dual_objective + fixed_cost,
+            )
+        })
+    }
+
     /// What the committed OPF minimized: a declared generator cost, or
     /// nothing (a feasibility problem). `None` for a power flow Study. Read
     /// from the solved problem, so it follows the Study's current case.
@@ -1210,6 +1265,7 @@ impl Study {
                 &self.base,
                 &self.last,
                 self.objective_kind(),
+                self.solved.solver_termination(),
             ));
         }
         let (state, response) = self.solve_log(edits, &[])?;
@@ -1217,6 +1273,7 @@ impl Study {
             &self.base,
             &response,
             state.objective_kind(),
+            state.solver_termination(),
         ))
     }
 
@@ -2023,6 +2080,47 @@ mod tests {
 
     fn case3_json() -> String {
         module_json(case3_network())
+    }
+
+    #[test]
+    fn dc_cost_dual_includes_polynomial_and_piecewise_cost_offsets() {
+        let case = crate::model::CASE3
+            .replace("0.11  5   0", "0.11  5   500")
+            .replace("2 0 0 3 0.085 1.2 0", "1 0 0 2 0 7 100 207");
+        let net = crate::model::parse_matpower(&case).unwrap();
+        let study = Study::from_network(&net, Problem::DcOpf).unwrap();
+        let (termination, dual_cost) = study.dc_cost_dual().unwrap();
+        let cost = study.solution().objective.unwrap();
+        assert_eq!(termination, ConicSolverTermination::Solved);
+        assert!(cost > 507.0);
+        assert!((dual_cost - cost).abs() < 1e-4, "{dual_cost} vs {cost}");
+    }
+
+    #[test]
+    fn scenario_metrics_require_an_available_loading_and_count_isolated_load() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        for branch in net.branches_mut() {
+            branch.rate_a = f64::INFINITY;
+        }
+        let study = Study::from_network(&net, Problem::AcPf).unwrap();
+        let metrics = study.scenario_metrics(&[]).unwrap();
+        assert!(metrics.max_loading.is_none());
+        assert_eq!(metrics.solver_termination, None);
+        assert!(metrics.fully_served);
+        let mut isolated = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
+        isolated.buses_mut()[6].kind = powerio::BusType::Isolated;
+        isolated.buses_mut()[7].kind = powerio::BusType::Isolated;
+        let study = Study::from_network(&isolated, Problem::DcOpf).unwrap();
+        let isolated_metrics = study.scenario_metrics(&[]).unwrap();
+        assert!(!isolated_metrics.fully_served);
+        assert_eq!(
+            isolated_metrics.solver_termination,
+            Some(ConicSolverTermination::Solved)
+        );
+        assert_eq!(
+            ConicSolverTermination::from_optimal(false),
+            ConicSolverTermination::AlmostSolved
+        );
     }
 
     #[test]

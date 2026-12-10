@@ -21,6 +21,12 @@ browser tests, and `npm audit`. Individual recipes are listed by `just`.
 The Python binding has its own gate (`gates-python.yml`); see
 [docs/src/python.md](docs/src/python.md) for how to build and test the wheel.
 
+When a Chromium test fails in CI, download the matching shard's
+`browser-failures` artifact from the workflow run. It includes the failed
+assertion's page snapshot and Playwright trace when available. Open a trace
+locally with `npx playwright show-trace path/to/trace.zip`. GitHub retains
+these artifacts for seven days.
+
 CI runs a gate only when the change can affect it
 (`.github/scripts/ci-scope.py`), on pull requests and pushes to `main` alike.
 The Python gate runs for a change to the engine, the binding, the workspace

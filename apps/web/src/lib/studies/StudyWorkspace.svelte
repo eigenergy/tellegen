@@ -228,7 +228,7 @@
 	}
 
 	onMount(() => {
-		void workspace.initialize().then(openLinkedStudy);
+		void workspace.refreshSavedList().then(openLinkedStudy);
 		return () => workspace.dispose();
 	});
 	async function attempt(run: () => Promise<unknown>) {
@@ -454,7 +454,9 @@
 								: ''
 							: creating
 								? ''
-								: (doc?.id ?? '')}
+								: doc
+									? `study:${doc.id}`
+									: ''}
 					disabled={workspace.busy}
 					onchange={(event) => {
 						const id = event.currentTarget.value;
@@ -466,9 +468,8 @@
 							void attempt(async () => {
 								if (id.startsWith('cmp:')) await workspace.showComparison(id.slice(4));
 								else {
-									workspace.openComparison = null;
 									if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
-									else await workspace.open(id);
+									else if (id.startsWith('study:')) await workspace.open(id.slice(6));
 								}
 								creating = false;
 								editingGoal = false;
@@ -482,7 +483,7 @@
 					{#each workspace.savedComparisons as record (record.id)}
 						<option value={`cmp:${record.id}`}>{record.title}, comparison</option>
 					{/each}
-					{#each workspace.saved as saved (saved.id)}<option value={saved.id}>
+					{#each workspace.saved as saved (saved.id)}<option value={`study:${saved.id}`}>
 							{saved.title}
 						</option>{/each}
 					{#each workspace.mcSaved as saved (saved.id)}<option value={`mc:${saved.id}`}>

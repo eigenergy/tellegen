@@ -11,11 +11,19 @@
 	const ctrl = getController();
 	const service = configuredComparisons(ctrl);
 	const observe = createSubscriber((update) => service.subscribe(update));
-	let offset = $state(0);
+	const job = $derived.by(() => {
+		observe();
+		return service.current;
+	});
+	function viewFor(jobId: string | null) {
+		const view = $state({ jobId, offset: 0, selected: [] as string[] });
+		return view;
+	}
+	const view = $derived(viewFor(job));
 	const size = 10;
 	const page = $derived.by(() => {
 		observe();
-		return service.current ? service.page(service.current, offset, size) : null;
+		return view.jobId ? service.page(view.jobId, view.offset, size) : null;
 	});
 	const active = $derived(ctrl.app.activeMulti || ctrl.app.studyView ? null : ctrl.activeSolvable);
 	let mode = $state<'sweep' | 'scenarios'>('sweep');
@@ -37,7 +45,6 @@
 	let message = $state('');
 	let error = $state('');
 	let working = $state(false);
-	let selection = $state<string[]>([]);
 	let analysisTitle = $state('Site comparison');
 	type Edit = { key: number; kind: 'bus' | 'branch'; target: string; delta: number };
 	type Draft = { key: number; name: string; edits: Edit[] };
@@ -85,8 +92,6 @@
 				}));
 			}
 			service.start(spec);
-			offset = 0;
-			selection = [];
 			message = '';
 			error = '';
 		} catch (cause) {
@@ -145,7 +150,7 @@
 								</select>
 							</label>
 							<label>
-								Change ({kind === 'branch' && active.formulation === 'socwr' ? 'MVA' : 'MW'})
+								Change ({kind === 'branch' && active.formulation !== 'dcopf' ? 'MVA' : 'MW'})
 								<input type="number" step="any" required bind:value={delta} />
 							</label>
 						</div>
@@ -200,7 +205,7 @@
 										</label>
 										<label>ID<input required bind:value={edit.target} /></label>
 										<label>
-											Change ({edit.kind === 'branch' && active.formulation === 'socwr'
+											Change ({edit.kind === 'branch' && active.formulation !== 'dcopf'
 												? 'MVA'
 												: 'MW'})
 											<input type="number" step="any" required bind:value={edit.delta} />
@@ -238,7 +243,9 @@
 						Rank by<select bind:value={rankBy}>
 							{#if hasCost}<option value="generation_cost">Lowest generation cost</option>{/if}
 							<option value="max_loading">Lowest maximum line loading</option>
-							<option value="min_voltage">Highest minimum voltage</option>
+							{#if active.formulation !== 'dcopf'}<option value="min_voltage">
+									Highest minimum voltage
+								</option>{/if}
 						</select>
 					</label>
 					{#if hasCost}<label class="inline">
@@ -247,19 +254,22 @@
 					{/if}{#if hasCost && useLimit}
 						<label>
 							Maximum increase in LMP standard deviation (%)
-							<input type="number" min="0" step="any" required bind:value={limit} />
+							<input type="number" min="-100" step="any" required bind:value={limit} />
 						</label>
 					{/if}
 					<button class="primary" type="submit">Run comparison</button>
 				</fieldset>
 			</form>
 		{/if}
-		{#if error}<p role="alert">{error}</p>
-			<button onclick={() => workspace.downloadDiagnostics()}>Download diagnostics</button>{/if}
+		{#if error}<p role="alert">{error}</p>{/if}
+		{#if error || page?.error || page?.failed || page?.infeasible || page?.rows.some((row) => row.ineligible_reason === 'unserved_demand')}
+			<button onclick={() => workspace.downloadDiagnostics()}>Download diagnostics</button>
+		{/if}
 		{#if message}<p role="status">{message}</p>{/if}
 		{#if page}
 			<section aria-label="Comparison results">
 				<h3>Results</h3>
+				<p class="case">{page.case_id} · {page.formulation.toUpperCase()}</p>
 				<p role="status">{page.completed} of {page.total} evaluated · {page.qualified} qualify</p>
 				{#if page.status === 'running'}
 					<progress aria-label="Scenarios evaluated" value={page.completed} max={page.total || 1}
@@ -286,14 +296,20 @@
 				{#each page.rows as row (row.id)}
 					<article>
 						<label class="inline">
-							<input type="checkbox" bind:group={selection} value={row.id} />
+							<input
+								type="checkbox"
+								checked={view.selected.includes(row.id)}
+								onchange={(event) => {
+									if (event.currentTarget.checked) view.selected.push(row.id);
+									else view.selected = view.selected.filter((id) => id !== row.id);
+								}}
+							/>
 							<strong>{row.id}</strong>
 						</label>
 						{#if row.metrics}
-							<Metrics metrics={row.metrics} units={page.units} />
-							<p class="muted">{row.eligible ? 'Qualifies' : 'Outside limits'}</p>
+							<Metrics metrics={row.metrics} units={page.units} {row} />
 							<button
-								disabled={working}
+								disabled={working || !page.can_apply}
 								onclick={() =>
 									void act(
 										() => service.apply(page.id, row.id),
@@ -305,17 +321,23 @@
 						{:else}
 							<p>{row.code ?? row.status}{row.error ? ` · ${row.error}` : ''}</p>
 							{#if row.failure}<ScenarioFailure failure={row.failure} />{/if}
-							{#key page.id}<LoadServiceDiagnosis
-									run={(signal) => service.diagnose(page.id, row.id, signal)}
-								/>{/key}
 						{/if}
+						{#if row.can_diagnose}{#key page.id}
+								<LoadServiceDiagnosis run={(signal) => service.diagnose(page.id, row.id, signal)} />
+							{/key}{/if}
 					</article>
 				{/each}
-				{#if offset > 0 || offset + size < page.completed}<div class="actions">
-						<button disabled={!offset} onclick={() => (offset = Math.max(0, offset - size))}>
+				{#if view.offset > 0 || view.offset + size < page.completed}<div class="actions">
+						<button
+							disabled={!view.offset}
+							onclick={() => (view.offset = Math.max(0, view.offset - size))}
+						>
 							Previous results
 						</button>
-						<button disabled={offset + size >= page.completed} onclick={() => (offset += size)}>
+						<button
+							disabled={view.offset + size >= page.completed}
+							onclick={() => (view.offset += size)}
+						>
 							Next results
 						</button>
 					</div>{/if}
@@ -330,16 +352,19 @@
 					<label>Analysis name<input required bind:value={analysisTitle} maxlength="200" /></label>
 					<div class="actions">
 						<button
-							disabled={working || !selection.length || !analysisTitle.trim()}
+							disabled={working || !view.selected.length || !analysisTitle.trim()}
 							onclick={() =>
 								void act(
-									() => workspace.saveComparison(analysisTitle.trim(), page.id, selection),
+									() => workspace.saveComparison(analysisTitle.trim(), page.id, view.selected),
 									'Saved in Saved analyses.'
 								)}
 						>
 							Save analysis
 						</button>
-						<button disabled={working || !active || active.solving} onclick={exportNetwork}>
+						<button
+							disabled={working || active?.id !== page.case_id || active.solving}
+							onclick={exportNetwork}
+						>
 							Export network
 						</button>
 					</div>

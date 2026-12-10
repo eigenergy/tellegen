@@ -19,6 +19,7 @@ const spec = object(
   {
     scenarios: {
       type: "array",
+      minItems: 1,
       items: object(
         { id, demand: edits("bus_id"), ratings: edits("branch_id") },
         ["id"],
@@ -30,7 +31,7 @@ const spec = object(
         delta_mw: number,
         ids: strings,
         area: { type: "integer" },
-        polygon: { type: "array", items: point },
+        polygon: { type: "array", items: point, minItems: 3 },
         region: id,
       },
       ["kind", "delta_mw"],
@@ -45,23 +46,28 @@ export const comparisons = {
   compare_scenarios: {
     title: "Compare scenarios",
     description:
-      "Start independent exact solves on the current case. Supply scenarios with additive MW edits or sweep one edit. Query scenario_results for rankings and progress. Positive ratios constrain whole-network population LMP standard deviation relative to baseline.",
-    schema: object({ ...context, spec }, [
-      "case_id",
-      "expected_revision",
-      "spec",
-    ]),
+      "Solve independent scenarios on the current case. Supply scenarios with additive edits or sweep one edit. Query scenario_results for rankings and progress. A nonnegative ratio caps whole-network population LMP standard deviation relative to baseline.",
+    schema: object(
+      {
+        ...context,
+        spec: {
+          ...spec,
+          oneOf: [{ required: ["scenarios"] }, { required: ["sweep"] }],
+        },
+      },
+      ["case_id", "expected_revision", "spec"],
+    ),
     readOnly: true,
   },
   scenario_results: {
     title: "Read scenario results",
     description:
-      "Ranked results and progress. Use next_offset for another page. For stable pages wait until the run finishes.",
+      "Ranked results and progress. Use next_offset for another page. For stable pages wait until the run finishes. Use limit 0 for the baseline, units and run failure when a page reports summary_omitted.",
     schema: object(
       {
         job_id: id,
         offset,
-        limit: { type: "integer", minimum: 1, maximum: 50 },
+        limit: { type: "integer", minimum: 0, maximum: 50 },
       },
       ["job_id"],
     ),
@@ -93,6 +99,7 @@ export const comparisons = {
         section: { enum: ["buses", "diagnostics"] },
         cost_per_mwh: {
           type: "number",
+          exclusiveMinimum: 0,
           description:
             "Optional positive value of lost load for an economic OPF. Omit to minimize unserved MW.",
         },

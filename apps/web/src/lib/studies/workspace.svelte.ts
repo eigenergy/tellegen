@@ -30,6 +30,11 @@ export type GoalDraft = Omit<
 	'input' | 'base_input' | 'id' | 'solution' | 'view' | 'display'
 >;
 
+function withSavedEntry<T extends { id: string }>(entries: T[], entry: T): T[] {
+	const index = entries.findIndex(({ id }) => id === entry.id);
+	return index < 0 ? [...entries, entry] : entries.with(index, entry);
+}
+
 /** One workspace session shared by browser controls and WebMCP. */
 export class StudyWorkspace {
 	bundle = $state.raw<StudyBundle | null>(null);
@@ -48,6 +53,7 @@ export class StudyWorkspace {
 	#baseNetwork: Network | null = null;
 	#controller: StudyDocumentController | null = null;
 	#store: IndexedDbStudyStore | null = null;
+	#listRequest = 0;
 	#cancel: AbortController | null = null;
 	#geometry = new Map<string, Network>();
 	#caseAnchor: { caseId: string; revision: string; state: string } | null = null;
@@ -62,6 +68,7 @@ export class StudyWorkspace {
 			throw new DOMException('Analysis workspace closed', 'AbortError');
 		}
 		this.#controller = next;
+		if (next) this.openComparison = null;
 	}
 	downloadDiagnostics() {
 		const report = {
@@ -114,6 +121,11 @@ export class StudyWorkspace {
 	get document() {
 		return this.bundle?.document ?? null;
 	}
+	#syncDocument() {
+		this.bundle = this.#controller!.bundle;
+		const { id, title, revision } = this.bundle.document;
+		this.saved = withSavedEntry(this.saved, { id, title, revision });
+	}
 	get goal() {
 		const d = this.document;
 		return d?.active_goal ? d.goals[d.active_goal] : null;
@@ -122,26 +134,37 @@ export class StudyWorkspace {
 	get activeMcDocument(): McStudySnapshot | null {
 		return this.grid.app.activeMulti?.mcSnapshot ?? null;
 	}
-	async refreshSaved() {
-		const [saved, mcSaved, comparisons] = await Promise.all([
+	async refreshSavedList() {
+		const request = ++this.#listRequest;
+		const results = await Promise.allSettled([
 			this.store.list(),
 			this.store.listDistribution(),
 			this.store.listComparisons()
 		]);
-		this.storageError = null;
-		this.saved = saved;
-		this.savedComparisons = comparisons;
-		this.mcSaved = mcSaved.map(({ id, title }) => ({ id, title }));
+		if (request !== this.#listRequest) return;
+		const [saved, distribution, comparisons] = results;
+		if (saved.status === 'fulfilled') this.saved = saved.value;
+		if (distribution.status === 'fulfilled')
+			this.mcSaved = distribution.value.map(({ id, title }) => ({ id, title }));
+		if (comparisons.status === 'fulfilled') this.savedComparisons = comparisons.value;
+		const failure = results.find((result) => result.status === 'rejected');
+		this.storageError = failure ? errorText(failure.reason) : null;
 	}
-	async saveComparison(title: string, job: string, selected: string[]) {
+	async saveComparison(title: string, job: string, selected: string[], signal?: AbortSignal) {
 		return this.#run(
-			async () => {
+			async (saving) => {
+				saving.throwIfAborted();
 				const archive = await scenarioComparisons(this.grid).archive(job, selected);
-				const id = await this.store.saveComparison(title, archive);
-				await this.refreshSaved();
+				const id = await this.store.saveComparison(title, archive, saving);
+				this.savedComparisons = withSavedEntry(this.savedComparisons, {
+					id,
+					title: title.trim(),
+					revision: 0
+				});
+				await this.refreshSavedList();
 				return id;
 			},
-			undefined,
+			signal,
 			'study.save'
 		);
 	}
@@ -161,9 +184,15 @@ export class StudyWorkspace {
 		return this.#run(async () => {
 			if (title === undefined) {
 				await this.store.delete(id, 'comparison');
+				this.savedComparisons = this.savedComparisons.filter((entry) => entry.id !== id);
 				this.openComparison = null;
-			} else await this.store.rename(id, title, 'comparison');
-			await this.refreshSaved();
+			} else {
+				await this.store.rename(id, title, 'comparison');
+				this.savedComparisons = this.savedComparisons.map((entry) =>
+					entry.id === id ? { ...entry, title: title.trim(), revision: entry.revision + 1 } : entry
+				);
+			}
+			await this.refreshSavedList();
 		});
 	}
 	async saveMulti() {
@@ -177,7 +206,8 @@ export class StudyWorkspace {
 					throw new Error('Already saved');
 				if (!stored) await this.store.saveDistribution(snapshot);
 				if (c.mcSnapshot === snapshot) c.mcSavedAt = new Date().toISOString();
-				await this.refreshSaved();
+				this.mcSaved = withSavedEntry(this.mcSaved, { id: snapshot.id, title: snapshot.title });
+				await this.refreshSavedList();
 				return snapshot;
 			},
 			undefined,
@@ -186,6 +216,7 @@ export class StudyWorkspace {
 	}
 	async #showMulti(snapshot: McStudySnapshot) {
 		await this.grid.restoreMultiSnapshot(snapshot);
+		this.openComparison = null;
 		this.comparison = null;
 	}
 	async openMulti(id: string) {
@@ -213,7 +244,8 @@ export class StudyWorkspace {
 				const snapshot = await replayMcStudy(text);
 				if (await this.store.loadDistribution(snapshot.id)) throw new Error('Already saved');
 				await this.store.saveDistribution(snapshot);
-				await this.refreshSaved();
+				this.mcSaved = withSavedEntry(this.mcSaved, { id: snapshot.id, title: snapshot.title });
+				await this.refreshSavedList();
 				await this.#showMulti(snapshot);
 			},
 			undefined,
@@ -223,20 +255,28 @@ export class StudyWorkspace {
 	async renameSaved(id: string, title: string, distribution = false) {
 		return this.#run(async () => {
 			await this.store.rename(id, title, distribution ? 'distribution' : 'study');
+			const name = title.trim();
+			if (distribution) this.mcSaved = withSavedEntry(this.mcSaved, { id, title: name });
+			else
+				this.saved = this.saved.map((entry) =>
+					entry.id === id ? { ...entry, title: name, revision: entry.revision + 1 } : entry
+				);
 			if (!distribution && this.document?.id === id) {
 				this.#setController(await StudyDocumentController.open(id, this.store));
-				this.bundle = this.#controller!.bundle;
+				this.#syncDocument();
 			}
 			for (const c of this.grid.app.multiCases)
 				if (distribution && c.mcSnapshot?.id === id) {
-					c.mcSnapshot = { ...c.mcSnapshot, title: title.trim() };
+					c.mcSnapshot = { ...c.mcSnapshot, title: name };
 				}
-			await this.refreshSaved();
+			await this.refreshSavedList();
 		});
 	}
 	async deleteSaved(id: string, distribution = false) {
 		return this.#run(async () => {
 			await this.store.delete(id, distribution ? 'distribution' : 'study');
+			if (distribution) this.mcSaved = this.mcSaved.filter((entry) => entry.id !== id);
+			else this.saved = this.saved.filter((entry) => entry.id !== id);
 			if (!distribution && this.document?.id === id) {
 				this.#setController(null);
 				this.bundle = null;
@@ -245,15 +285,8 @@ export class StudyWorkspace {
 			}
 			for (const c of this.grid.app.multiCases)
 				if (distribution && c.mcSnapshot?.id === id) c.mcSavedAt = null;
-			await this.refreshSaved();
+			await this.refreshSavedList();
 		});
-	}
-	async initialize() {
-		try {
-			await this.refreshSaved();
-		} catch (error) {
-			this.storageError = errorText(error);
-		}
 	}
 	async #run<T>(
 		run: (signal: AbortSignal) => Promise<T>,
@@ -490,7 +523,7 @@ export class StudyWorkspace {
 					abort
 				);
 				if (operation.kind === 'record_evidence') {
-					this.bundle = this.#controller!.bundle;
+					this.#syncDocument();
 				} else {
 					this.comparison = result.comparison ?? null;
 					await this.#publish(false, show);
@@ -534,7 +567,7 @@ export class StudyWorkspace {
 					{ expected_revision: this.document.revision, operation },
 					abort
 				);
-				this.bundle = this.#controller!.bundle;
+				this.#syncDocument();
 				const state = this.document!.recommended_state;
 				if (result.experiment && state && this.document!.states[state].solution) {
 					const token = this.#controller.recordUserApproval(result.experiment);
@@ -735,11 +768,11 @@ export class StudyWorkspace {
 		};
 	}
 	async #publish(frame: boolean, show = true) {
-		this.bundle = this.#controller!.bundle;
+		this.#syncDocument();
+		const listing = this.refreshSavedList();
 		// Persistence completed; display failures must not report a failed mutation.
 		try {
 			if (show) await this.#display(frame);
-			await this.refreshSaved();
 		} catch (error) {
 			this.grid.app.studyView = null;
 			this.#fail(
@@ -748,11 +781,15 @@ export class StudyWorkspace {
 				`Study saved, but the display could not refresh: ${String(error)}`
 			);
 		}
+		await listing;
 	}
 	async #display(frame: boolean) {
 		const b = this.bundle,
 			d = b?.document;
+		if (d) this.grid.app.activeMultiId = null;
 		if (!b || !d?.inspected_state) {
+			this.network = null;
+			this.#baseNetwork = null;
 			this.grid.app.studyView = null;
 			return;
 		}
@@ -773,7 +810,6 @@ export class StudyWorkspace {
 			geo
 		);
 		const solution = state.view ? (JSON.parse(b.artifacts[state.view].text) as StudyView) : null;
-		this.grid.app.activeMultiId = null;
 		this.grid.app.studyView = {
 			id: d.inspected_state,
 			label: state.label,

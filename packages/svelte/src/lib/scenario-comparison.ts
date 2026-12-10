@@ -69,6 +69,9 @@ export type ComparisonRow = {
 	id: string;
 	status: 'solved' | 'infeasible' | 'failed';
 	eligible: boolean;
+	ineligible_reason?:
+		'unserved_demand' | 'missing_rank_metric' | 'missing_bus_prices' | 'price_dispersion_limit';
+	can_diagnose?: boolean;
 	metrics?: ScenarioMetrics;
 	error?: string;
 	code?: string;
@@ -88,6 +91,9 @@ type Counts = {
 };
 export type ComparisonPage = Counts & {
 	id: string;
+	case_id: string;
+	formulation: Formulation;
+	can_apply: boolean;
 	status: Job['status'];
 	baseline: ScenarioMetrics | null;
 	rows: ComparisonRow[];
@@ -222,12 +228,34 @@ function sweepCases(
 		invalid('A requested sweep ID does not exist in the selected case.');
 	return { scenarios, missing };
 }
-function rank(row: ComparisonRow, metric: ComparisonSpec['rank_by']): number | null {
-	const m = row.metrics;
+function rank(m: ScenarioMetrics | undefined, metric: ComparisonSpec['rank_by']): number | null {
 	if (!m) return null;
 	if (metric === 'min_voltage') return m.min_voltage === null ? null : -m.min_voltage;
 	return metric === 'max_loading' ? m.max_loading : m.generation_cost_per_hour;
 }
+
+function rankedBy(metric: ComparisonSpec['rank_by']) {
+	return (a: ComparisonRow, b: ComparisonRow) =>
+		Number(b.eligible) - Number(a.eligible) ||
+		(rank(a.metrics, metric) ?? Infinity) - (rank(b.metrics, metric) ?? Infinity) ||
+		a.id.localeCompare(b.id);
+}
+
+function ineligibleReason(
+	metrics: ScenarioMetrics,
+	spec: ComparisonSpec,
+	baseline: ScenarioMetrics
+): ComparisonRow['ineligible_reason'] {
+	if (!metrics.fully_served) return 'unserved_demand';
+	if (rank(metrics, spec.rank_by) === null) return 'missing_rank_metric';
+	if (spec.max_lmp_stddev_ratio !== undefined) {
+		if (metrics.lmp_stddev === null || baseline.lmp_stddev === null) return 'missing_bus_prices';
+		if (metrics.lmp_stddev > spec.max_lmp_stddev_ratio * baseline.lmp_stddev)
+			return 'price_dispersion_limit';
+	}
+}
+
+const historyLimit = 4;
 
 export class ScenarioComparisons {
 	#jobs = new Map<string, Job>();
@@ -306,7 +334,7 @@ export class ScenarioComparisons {
 				});
 			}
 		}
-		if (!scenarios.length) invalid('No eligible equipment or scenarios matched.');
+		if (!scenarios.length && !spec.sweep) invalid('Provide at least one scenario.');
 		const job: Job = {
 			id: crypto.randomUUID(),
 			started_at: new Date().toISOString(),
@@ -329,12 +357,12 @@ export class ScenarioComparisons {
 			initial: { demand: { ...c.deltas }, ratings: { ...c.ratings } }
 		};
 		// Keep recent results pageable without retaining a case per historical run forever.
-		if (this.#jobs.size >= 4) {
-			const old = [...this.#jobs.values()].find(
-				(candidate) =>
-					!candidate.undoRevision || this.host.revision(candidate.source) !== candidate.undoRevision
+		if (this.#jobs.size >= historyLimit) {
+			const recent = [...this.#jobs.values()];
+			const old = recent.find(
+				(candidate) => candidate.source !== c || candidate.undoRevision !== job.revision
 			);
-			if (old) this.#jobs.delete(old.id);
+			this.#jobs.delete((old ?? recent[0]).id);
 		}
 		this.current = job.id;
 		job.history.push({ at: job.started_at, action: 'started', revision: job.revision });
@@ -389,17 +417,7 @@ export class ScenarioComparisons {
 					: job.baseline.min_voltage !== null
 						? 'min_voltage'
 						: 'max_loading';
-			if (
-				rank(
-					{
-						id: 'baseline',
-						status: 'solved',
-						eligible: false,
-						metrics: job.baseline
-					},
-					job.spec.rank_by
-				) === null
-			)
+			if (rank(job.baseline, job.spec.rank_by) === null)
 				throw new TellegenToolError(
 					'METRIC_UNAVAILABLE',
 					`The baseline does not supply ${job.spec.rank_by} for ranking.`
@@ -414,17 +432,14 @@ export class ScenarioComparisons {
 				let row: ComparisonRow;
 				try {
 					const metrics = await solve(item);
+					const reason = ineligibleReason(metrics, job.spec, job.baseline);
 					row = {
 						id: item.id,
 						status: 'solved',
-						eligible: metrics.fully_served,
+						eligible: !reason,
+						...(reason && { ineligible_reason: reason }),
 						metrics
 					};
-					row.eligible &&=
-						rank(row, job.spec.rank_by) !== null &&
-						(ratio === undefined ||
-							(metrics.lmp_stddev !== null &&
-								metrics.lmp_stddev <= ratio * job.baseline.lmp_stddev!));
 				} catch (error) {
 					signal.throwIfAborted();
 					const code = errorCode(error);
@@ -482,15 +497,16 @@ export class ScenarioComparisons {
 	}
 	page(id: string, offset = 0, limit = 20): ComparisonPage {
 		const job = this.#job(id);
-		const rows = [...job.results].sort(
-			(a, b) =>
-				Number(b.eligible) - Number(a.eligible) ||
-				(rank(a, job.spec.rank_by) ?? Infinity) - (rank(b, job.spec.rank_by) ?? Infinity) ||
-				a.id.localeCompare(b.id)
-		);
+		const rows = [...job.results].sort(rankedBy(job.spec.rank_by));
 		const currency = this.#geography.get(job.source.id)?.currency ?? 'case cost units';
+		const live =
+			this.ctrl.activeSolvable === job.source && !this.ctrl.app.studyView && !job.source.solving;
+		const revision = live ? this.host.revision(job.source) : null;
 		return {
 			id,
+			case_id: job.source.id,
+			formulation: job.formulation,
+			can_apply: revision === job.revision,
 			status: job.status,
 			baseline: job.baseline,
 			units: {
@@ -500,12 +516,15 @@ export class ScenarioComparisons {
 				min_voltage: 'pu'
 			},
 			...this.#counts(job),
-			rows: rows.slice(offset, offset + limit),
-			can_undo:
-				!!job.undoRevision &&
-				this.ctrl.activeSolvable === job.source &&
-				!this.ctrl.app.studyView &&
-				this.host.revision(job.source) === job.undoRevision,
+			rows: rows.slice(offset, offset + limit).map((row) => ({
+				...row,
+				can_diagnose:
+					!!job.input &&
+					!!job.settings &&
+					job.items.has(row.id) &&
+					(row.status !== 'solved' || row.ineligible_reason === 'unserved_demand')
+			})),
+			can_undo: !!job.undoRevision && revision === job.undoRevision,
 			...(job.error ? { error: job.error, failure: job.failure } : {})
 		};
 	}
@@ -513,7 +532,7 @@ export class ScenarioComparisons {
 		const job = this.#job(id);
 		this.#live(job, job.revision);
 		if (!job.results.some((r) => r.id === scenario && r.status === 'solved'))
-			invalid('Select an exactly solved scenario.');
+			invalid('Select a scenario with a solver result.');
 		job.undoRevision = await this.host.apply(
 			job.source,
 			job.revision,
@@ -533,6 +552,10 @@ export class ScenarioComparisons {
 		for (const [id, entry] of this.#applied)
 			if (entry.source === c || this.host.revision(entry.source) !== entry.revision)
 				this.#applied.delete(id);
+		if (this.#applied.size >= historyLimit) {
+			const [oldest] = this.#applied.keys();
+			this.#applied.delete(oldest);
+		}
 		const id = crypto.randomUUID();
 		this.#applied.set(id, {
 			source: c,
@@ -610,6 +633,14 @@ export class ScenarioComparisons {
 			error: job.error,
 			failure: job.failure,
 			...this.#counts(job),
+			unserved_trials: job.results
+				.filter((row) => row.ineligible_reason === 'unserved_demand')
+				.map((row) => ({
+					scenario_id: row.id,
+					duration_ms: row.duration_ms,
+					metrics: row.metrics
+				})),
+			diagnoses: [...job.diagnoses.values()],
 			failures: job.results
 				.filter((r) => r.status !== 'solved')
 				.map(({ id, status, code, error, duration_ms, failure }) => ({
@@ -627,10 +658,10 @@ export class ScenarioComparisons {
 		if (!job.input || !job.baseline || !selectedIds.length)
 			invalid('Select at least one completed trial.');
 		const ids = new Set(selectedIds);
-		const selected = [...ids].map((s) => {
-			const row = job.results.find((r) => r.id === s);
-			if (!row) invalid('A selected trial has no result.');
-			const item = job.items.get(s);
+		const selectedRows = job.results.filter((row) => ids.has(row.id));
+		if (selectedRows.length !== ids.size) invalid('A selected trial has no result.');
+		const selected = selectedRows.sort(rankedBy(job.spec.rank_by)).map((row) => {
+			const item = job.items.get(row.id);
 			return {
 				demand: item?.demand ?? {},
 				ratings: item?.ratings ?? {},

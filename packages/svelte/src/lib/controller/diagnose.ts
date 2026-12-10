@@ -32,9 +32,17 @@ export async function diagnoseLiveCase(
 	const source = ctrl.activeSolvable;
 	if (!source || ctrl.app.studyView)
 		throw diagnosisError('INVALID_INPUT', 'Select a live case to diagnose.');
+	if (source.solving) throw diagnosisError('CASE_SOLVING', 'Wait for the active solve to finish.');
 	const revision = caseRevision(source);
 	const formulation = source.failedCalculation ?? source.formulation;
-	const key = JSON.stringify([revision, formulation, policy]);
+	const attempt = source.settings.failedAttempt;
+	const failedSettings =
+		attempt &&
+		attempt.settings.calculation === source.failedCalculation &&
+		attempt.sequence === source.solveSeq
+			? attempt.settings
+			: null;
+	const key = JSON.stringify([revision, formulation, failedSettings?.effective, policy]);
 	const cached = diagnoses.get(source);
 	if (cached?.key === key) return cached.report;
 	const assertCurrent = () => {
@@ -42,14 +50,16 @@ export async function diagnoseLiveCase(
 		if (
 			ctrl.app.studyView ||
 			ctrl.activeSolvable !== source ||
+			source.solving ||
 			caseRevision(source) !== revision ||
+			source.settings.failedAttempt !== attempt ||
 			(source.failedCalculation ?? source.formulation) !== formulation
 		)
 			throw diagnosisError('STALE_REVISION', 'The case changed during diagnosis.');
 	};
 	const [input, settings] = await Promise.all([
 		ctrl.ensureStudyInputJson(source),
-		calculationSettings(source, formulation)
+		failedSettings ?? calculationSettings(source, formulation)
 	]);
 	assertCurrent();
 	if (!input) throw diagnosisError('INVALID_INPUT', 'The case input is unavailable.');

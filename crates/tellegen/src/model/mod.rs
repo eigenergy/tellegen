@@ -20,7 +20,8 @@ use powerio::{BalancedNetwork, BusType};
 use powerio_matrix::{AnalysisBranchSource, PiecewiseLinearCost};
 use powerio_tx::HvdcTreatment;
 
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 mod ac;
 #[cfg(feature = "acopf")]
 mod acopf;
@@ -28,12 +29,13 @@ mod acopf;
 mod cases;
 mod dc;
 pub(crate) mod islands;
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) mod load_voltage;
 #[cfg(all(test, feature = "sensitivity"))]
 mod powerio_parity;
 
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
 pub(crate) use ac::AcNetwork;
 #[cfg(all(feature = "acopf", feature = "sensitivity"))]
 pub(crate) use acopf::AcOpfDualPoint;
@@ -104,6 +106,28 @@ pub(crate) fn parse_matpower(text: &str) -> Result<powerio::BalancedNetwork, Str
         .map_err(|e| e.to_string())?;
     let module = powerio::parse(source).map_err(|e| e.to_string())?;
     Ok(crate::ir::balanced_module(module)?.into_value())
+}
+
+/// Whether the source equipment states a thermal rating for each prepared branch.
+pub(super) fn stated_thermal_ratings(
+    net: &BalancedNetwork,
+    sources: &[AnalysisBranchSource],
+) -> Vec<bool> {
+    sources
+        .iter()
+        .map(|source| match *source {
+            AnalysisBranchSource::Branch { row } => {
+                !crate::ratings::unlimited(net.branches()[row].rate_a)
+            }
+            AnalysisBranchSource::ThreeWindingTransformerWinding {
+                transformer_row,
+                winding,
+            } => !crate::ratings::unlimited(
+                net.transformers_3w()[transformer_row].windings[winding].rate_a,
+            ),
+            _ => true,
+        })
+        .collect()
 }
 
 /// Source branch row for each analysis branch column: `None` for a lowered

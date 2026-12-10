@@ -6,15 +6,19 @@
     "count": 31,
     "input_schemas": {
       "count": 31,
-      "bytes": 34854
+      "bytes": 34961
     },
     "output_schemas": {
       "count": 31,
       "bytes": 27195
     }
   },
+  "case_id": "cats",
+  "formulation": "dcopf",
+  "can_apply": true,
   "status": "complete",
   "baseline": {
+    "solver_termination": "Solved",
     "generation_cost_per_hour": 752160.5139561775,
     "bus_count": 8870,
     "price_count": 8870,
@@ -47,6 +51,7 @@
       "status": "solved",
       "eligible": true,
       "metrics": {
+        "solver_termination": "AlmostSolved",
         "generation_cost_per_hour": 753868.9320240427,
         "bus_count": 8870,
         "price_count": 8870,
@@ -59,13 +64,15 @@
         "fully_served": true,
         "missing_price_count": 0
       },
-      "duration_ms": 460.70000000298023
+      "duration_ms": 443.1000000014901,
+      "can_diagnose": false
     },
     {
       "id": "bus:1589",
       "status": "solved",
       "eligible": true,
       "metrics": {
+        "solver_termination": "Solved",
         "generation_cost_per_hour": 753869.65055203,
         "bus_count": 8870,
         "price_count": 8870,
@@ -78,13 +85,15 @@
         "fully_served": true,
         "missing_price_count": 0
       },
-      "duration_ms": 512.0999999940395
+      "duration_ms": 459.29999999701977,
+      "can_diagnose": false
     },
     {
       "id": "bus:3805",
       "status": "solved",
       "eligible": true,
       "metrics": {
+        "solver_termination": "Solved",
         "generation_cost_per_hour": 753871.717069154,
         "bus_count": 8870,
         "price_count": 8870,
@@ -97,13 +106,15 @@
         "fully_served": true,
         "missing_price_count": 0
       },
-      "duration_ms": 460.8999999985099
+      "duration_ms": 453.5,
+      "can_diagnose": false
     },
     {
       "id": "bus:1904",
       "status": "solved",
       "eligible": true,
       "metrics": {
+        "solver_termination": "Solved",
         "generation_cost_per_hour": 753871.7171663262,
         "bus_count": 8870,
         "price_count": 8870,
@@ -116,13 +127,15 @@
         "fully_served": true,
         "missing_price_count": 0
       },
-      "duration_ms": 470.79999999701977
+      "duration_ms": 460,
+      "can_diagnose": false
     },
     {
       "id": "bus:8426",
       "status": "solved",
       "eligible": true,
       "metrics": {
+        "solver_termination": "Solved",
         "generation_cost_per_hour": 753872.1284910764,
         "bus_count": 8870,
         "price_count": 8870,
@@ -135,7 +148,8 @@
         "fully_served": true,
         "missing_price_count": 0
       },
-      "duration_ms": 458.30000000447035
+      "duration_ms": 458.3999999985099,
+      "can_diagnose": false
     }
   ]
 }

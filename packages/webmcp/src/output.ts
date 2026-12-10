@@ -24,8 +24,8 @@ const described = (schema: Schema, description: string): Schema => ({
 
 /** Fields every tool's `data` can carry. */
 const COMMON: Record<string, Schema> = {
-  completed: {type:"boolean"},
-  output_truncated: {type:"boolean"},
+  completed: { type: "boolean" },
+  output_truncated: { type: "boolean" },
 };
 
 const CONTEXT: Record<string, Schema> = {
@@ -134,13 +134,31 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     failure: { type: "string" },
   },
   inspect_case: CONTEXT,
-  compare_scenarios: {job_id:{type:"string"},total:{type:"integer"},status:{type:"string"}},
-  scenario_results: {completed:{type:"integer",minimum:0},job_id:{type:"string"},rows:{type:"array"},next_offset:{type:["integer","null"]},qualified:{type:"integer"},unfinished:{type:"integer"}},
-  control_comparison: {job_id:{type:"string"},revision:{type:"string"}},
-  diagnose_scenario: {served_mw:{type:"number"},unserved_mw:{type:"number"},qualification:{type:"string"}},
-  save_analysis: {analysis_id:{type:"string"}},
+  compare_scenarios: {
+    job_id: { type: "string" },
+    total: { type: "integer" },
+    status: { type: "string" },
+  },
+  scenario_results: {
+    completed: { type: "integer", minimum: 0 },
+    job_id: { type: "string" },
+    rows: { type: "array" },
+    next_offset: { type: ["integer", "null"] },
+    qualified: { type: "integer" },
+    unfinished: { type: "integer" },
+  },
+  control_comparison: {
+    job_id: { type: "string" },
+    revision: { type: "string" },
+  },
+  diagnose_scenario: {
+    served_mw: { type: "number" },
+    unserved_mw: { type: "number" },
+    qualification: { type: "string" },
+  },
+  save_analysis: { analysis_id: { type: "string" } },
   query_network: {
-    next_offset:{type:["integer","null"]},
+    next_offset: { type: ["integer", "null"] },
     ...CONTEXT,
     element_kind: { type: "string", enum: ["bus", "branch"] },
     total: { type: "integer", minimum: 0 },
@@ -316,8 +334,8 @@ function typeMatches(type: string, value: unknown): boolean {
 /**
  * Check a value against the JSON Schema subset tellegen's input and output
  * schemas use (`type`, `const`, `enum`, `properties`, `required`,
- * `additionalProperties: false`, `items`, `oneOf`, `minimum`, `maximum`,
- * `minLength`, `maxLength`, `maxItems`, `pattern`). Returns one message per
+ * `additionalProperties: false`, `items`, `oneOf`, `minimum`, `maximum`, `exclusiveMinimum`,
+ * `minLength`, `maxLength`, `minItems`, `maxItems`, `pattern`). Returns one message per
  * violation, empty when the value conforms. Hosts can use it in tests to check
  * that their adapter's results match each tool's `outputSchema`.
  */
@@ -350,6 +368,11 @@ export function schemaErrors(
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum)
       errors.push(`${path}: must be at least ${schema.minimum}`);
+    if (
+      typeof schema.exclusiveMinimum === "number" &&
+      value <= schema.exclusiveMinimum
+    )
+      errors.push(`${path}: must be greater than ${schema.exclusiveMinimum}`);
     if (typeof schema.maximum === "number" && value > schema.maximum)
       errors.push(`${path}: must be at most ${schema.maximum}`);
   }
@@ -365,6 +388,8 @@ export function schemaErrors(
       errors.push(`${path}: must match ${schema.pattern}`);
   }
   if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems)
+      errors.push(`${path}: must have at least ${schema.minItems} items`);
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems)
       errors.push(`${path}: must have at most ${schema.maxItems} items`);
     if (schema.items && typeof schema.items === "object")

@@ -290,6 +290,41 @@ test('typed distribution case runs inside Studies and survives saved reopen', as
 	await openApp(page);
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(savedDistributionOptions(page)).toHaveCount(1);
+
+	// Import the deleted snapshot. The write completes even if listing feeders subsequently fails.
+	await page.evaluate(() => {
+		const getAll = IDBObjectStore.prototype.getAll;
+		IDBObjectStore.prototype.getAll = function (...args) {
+			if (this.name === 'distribution')
+				throw new DOMException('Feeder list unavailable', 'UnknownError');
+			return getAll.apply(this, args);
+		};
+	});
+	const panel = page.locator('[data-panel=studies]');
+	await panel.locator('input[type=file]').setInputFiles({
+		name: 'feeder-study.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(JSON.stringify(snapshot))
+	});
+	await expect(
+		panel.getByRole('status').filter({ hasText: 'Feeder list unavailable' })
+	).toBeVisible();
+	await expect(reopenedSaved).toHaveValue(firstSavedValue);
+	await expect(reopened.getByText('Converged', { exact: true })).toBeVisible();
+	await expect(panel.getByRole('alert')).toHaveCount(0);
+
+	await panel.locator('input[type=file]').setInputFiles({
+		name: 'historical-journal.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(
+			JSON.stringify({ schema: 'tellegen.experiment-journal', version: 1, records: [] })
+		)
+	});
+	await expect(reopenedSaved.locator('option:checked')).toHaveText('Imported journal evidence');
+	await expect(panel.getByRole('heading', { name: 'Imported journal evidence' })).toBeVisible();
+	await expect(reopened.getByText('Converged', { exact: true })).toHaveCount(0);
+	await panel.getByRole('button', { name: 'History', exact: true }).click();
+	await expect(panel.locator('summary').filter({ hasText: 'Imported activity' })).toBeVisible();
 });
 
 test('built-in four-wire demo solves and a three-wire case omits neutral-relative columns', async ({

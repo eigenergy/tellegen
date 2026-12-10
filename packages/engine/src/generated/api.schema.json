@@ -740,6 +740,14 @@
       ],
       "type": "object"
     },
+    "ConicSolverTermination": {
+      "description": "Accepted Clarabel termination, preserving its native names on the wire.",
+      "enum": [
+        "Solved",
+        "AlmostSolved"
+      ],
+      "type": "string"
+    },
     "ConstraintResult": {
       "description": "The solved state of one [`LinearConstraint`], in request order. `value`,\n`lower`, and `upper` are MW; `shadow_price` is in objective units per MW, the\nsame units as `lmp`.",
       "properties": {
@@ -3270,6 +3278,17 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "solver_termination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConicSolverTermination"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw termination for convex DC and SOCWR solves."
         }
       },
       "required": [

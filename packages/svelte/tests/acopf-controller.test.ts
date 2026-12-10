@@ -10,6 +10,7 @@ import {
 } from '@tellegen/engine';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
 import { Controller } from '../src/lib/controller.svelte.js';
+import { createTellegenWebMcpAdapter, caseRevision } from '../src/lib/webmcp.js';
 import type { TellegenApiClient } from '../src/lib/api.js';
 
 vi.mock('@tellegen/engine', async (importOriginal) => ({
@@ -190,6 +191,131 @@ describe('AC OPF controller boundary', () => {
 		expect(c.solveBackend).toBe('pounce-wasi');
 	});
 
+	it.each(['WebMCP', 'exact demand', 'demand slider', 'rating slider'])(
+		'publishes a %s edit and refreshes the selection from the edited AC point',
+		async (path) => {
+			const { ctrl, c, app } = host();
+			const rating = path === 'rating slider';
+			c.network = {
+				buses: [{ id: 1, demand_mw: 4 }],
+				branches: [{ id: 2, rate_mw: 30 }]
+			} as unknown as NonNullable<typeof c.network>;
+			c.solution = c.baseSolution = solveResponseToSolution({
+				...response,
+				lmp: [{ bus: 1, value: 2 }],
+				flows: [{ branch: 2, pf: 1, loading: 0.2 }]
+			});
+			const oldColumn = pending<SolveResponse>();
+			vi.mocked(solveAcOpfModule)
+				.mockReturnValueOnce(oldColumn.promise)
+				.mockResolvedValueOnce({
+					...response,
+					sensitivities: [
+						{
+							values: [[0.75]],
+							rows: [{ operand: { Price: 'Active' }, element: { Bus: 1 }, index: 0 }],
+							cols: [
+								rating
+									? { parameter: 'LineLimit', element: { Branch: 2 }, index: 0 }
+									: { parameter: { Demand: 'Active' }, element: { Bus: 1 }, index: 0 }
+							],
+							units: '($/MWh)/MW'
+						}
+					]
+				});
+			vi.mocked(solveAcScenario).mockResolvedValue({
+				response: {
+					...response,
+					lmp: [{ bus: 1, value: 3 }],
+					flows: [{ branch: 2, pf: 1, loading: 0.1 }]
+				},
+				moduleJson: 'edited network'
+			});
+			const selection = rating ? ctrl.selectLocalBranch(c.id, 2) : ctrl.selectLocalBus(c.id, 1);
+			if (!rating) ctrl.setDemandRangeMode('full');
+			const selectionSignal = vi.mocked(solveAcOpfModule).mock.calls[0][2]!;
+			if (path === 'WebMCP') {
+				const result = await createTellegenWebMcpAdapter(ctrl).updateCase(
+					{
+						caseId: c.id,
+						expectedRevision: caseRevision(c),
+						mode: 'increment',
+						formulation: 'acopf',
+						demand: [{ busId: '1', deltaMw: 1 }],
+						ratings: []
+					},
+					new AbortController().signal
+				);
+				expect(result.formulation).toBe('acopf');
+			} else if (rating) await ctrl.commitRating(1);
+			else if (path === 'exact demand') ctrl.commitExactDemand(1);
+			else ctrl.commitDelta(1);
+			expect(selectionSignal.aborted).toBe(true);
+			oldColumn.resolve(response);
+			await selection;
+			await vi.waitFor(() => expect(c.sensitivity?.values).toEqual([{ bus: 1, value: 0.75 }]));
+			expect(rating ? app.selectedBranch : app.selectedBus).toBe(rating ? 2 : 1);
+			expect(vi.mocked(solveAcOpfModule).mock.calls[1][5]).toEqual(
+				rating ? { deltas: {}, rates: { 2: 1 } } : { deltas: { 1: 1 }, rates: {} }
+			);
+			expect(app.previewActive).toBe(false);
+			if (!rating) expect(app.demandRangeMode).toBe('full');
+			expect(app.error).toBeNull();
+			ctrl.dispose();
+		}
+	);
+
+	it('cancels an edited AC calculation and releases the case for another run', async () => {
+		const { ctrl, c, app } = host();
+		app.selectedBus = 1;
+		app.previewActive = true;
+		app.previewDeltaMw = 5;
+		c.deltas = { 1: 5 };
+		vi.mocked(solveAcScenario).mockImplementation(
+			(_url, _input, _edits, _settings, signal) =>
+				new Promise((_resolve, reject) =>
+					signal!.addEventListener('abort', () => reject(signal!.reason))
+				)
+		);
+		ctrl.runSolve(c, { bus: 1 });
+		await vi.waitFor(() => expect(ctrl.canCancelSettings(c)).toBe(true));
+		ctrl.cancelSettings(c);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(ctrl.canCancelSettings(c)).toBe(false);
+		expect(app.previewActive).toBe(false);
+		expect(app.previewDeltaMw).toBeNull();
+		expect(c.solution).toBeNull();
+		ctrl.dispose();
+	});
+
+	it('offers a configured AC solver through WebMCP and loads it when selected', async () => {
+		const { ctrl, c } = host();
+		ctrl.acOpfAvailable = false;
+		c.formulation = 'dcopf';
+		c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
+		vi.mocked(probeAcOpfWorker).mockResolvedValue(true);
+		vi.mocked(solveAcScenario).mockResolvedValue({ response, moduleJson: 'solved' });
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const signal = new AbortController().signal;
+		const inspection = await adapter.inspectCase(signal);
+		expect(inspection.available_formulations).toContain('acopf');
+		await adapter.updateCase(
+			{
+				caseId: c.id,
+				expectedRevision: String(inspection.revision),
+				formulation: 'acopf',
+				mode: 'set',
+				demand: [],
+				ratings: []
+			},
+			signal
+		);
+		expect(probeAcOpfWorker).toHaveBeenCalledOnce();
+		expect(c.formulation).toBe('acopf');
+		expect(c.solution?.objective).toBe(42);
+		ctrl.dispose();
+	});
+
 	it.each([
 		{
 			name: 'recovered solve',
@@ -324,6 +450,25 @@ describe('AC OPF controller boundary', () => {
 		expect(ctrl.acOpfAvailable).toBe(true);
 		expect(start).toHaveBeenCalledWith(c.id);
 	});
+
+	it.each(['settings', 'edit'])(
+		'retains a feasible AC %s solve when the unedited point is infeasible',
+		async (path) => {
+			const { ctrl, c } = host();
+			c.deltas = { 1: -10 };
+			vi.mocked(solveAcScenario).mockResolvedValue({ response, moduleJson: 'edited network' });
+			vi.mocked(solveAcOpfModule).mockRejectedValue(new Error('Infeasible base'));
+			if (path === 'settings') await ctrl.runSettings(c);
+			else {
+				ctrl.runSolve(c, null);
+				await vi.waitFor(() => expect(c.solving).toBe(false));
+			}
+			expect(c.solution?.objective).toBe(42);
+			expect(c.baseSolution).toBeNull();
+			expect(c.failedCalculation).toBeNull();
+			ctrl.dispose();
+		}
+	);
 
 	it('preserves exporter errors and never builds a second optimizer for AC exports', async () => {
 		const { ctrl, c } = host();
