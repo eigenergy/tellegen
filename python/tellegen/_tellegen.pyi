@@ -6,7 +6,7 @@ Rust-side rename is caught by `mypy.stubtest` in CI rather than shipping as a
 stale stub.
 """
 
-from typing import Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 __all__ = [
     "ENGINE_VERSION",
@@ -24,6 +24,7 @@ __all__ = [
     "plan_capacity",
     "resolve_format",
     "solve_module",
+    "solve_module_controlled",
     "solve_module_to_solution",
     "solve_ots_module",
     "study_create",
@@ -62,6 +63,14 @@ class TellegenSolveError(TellegenError):
 
 def solve_module(module_json: str, request_json: str = ...) -> str:
     """Solve a stored PowerIO `pio-ir` module. Returns a SolveResponse as JSON."""
+
+def solve_module_controlled(
+    module_json: str,
+    request_json: str = ...,
+    callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+) -> Tuple[str, bool]:
+    """Solve under a progress callback and Ctrl-C. Returns the SolveOutcome
+    JSON and whether Ctrl-C stopped the solve."""
 
 def capabilities_json() -> str:
     """The formulation/operand/parameter support matrix of this build, as JSON."""

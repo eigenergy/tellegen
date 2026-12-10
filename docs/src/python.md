@@ -160,6 +160,34 @@ reports which start the solver used. Each solve defaults to a flat start.
 For a complete JSON request, `tellegen.solve(case.module_json, request_json)`
 returns a response dict and uses the same exception guard as `Case.solve`.
 
+## AC OPF progress, limits and stopping
+
+With `case.formulation = "acopf"`, `Case.solve` and `tellegen.solve` take:
+
+- `callback`: called with each iteration as a dict (`iteration`, `objective`,
+  `primal_infeasibility`, `dual_infeasibility`, `barrier`, `restoration`,
+  `elapsed_s`) and each phase. Returning `False` or raising `StopIteration`
+  stops the solve; any other exception is raised again.
+- `time_limit`: seconds.
+- `opf_start`: `"case"`, `"flat"`, `"power_flow"`, `"dc_opf"`, or a previous
+  solution as `{"from": "solution", "vm": ..., "va": ..., "dispatch": ...}`.
+- `soft_limits`: `True` or `{"penalty": ..., "thermal": ..., "voltage": ...,
+  "angle": ...}`; the response then lists each violated limit in
+  `limit_violations`.
+
+A solve stopped by its limits or its callback raises `SolveStopped` (a
+`TellegenSolveError` with `.reason`). Ctrl-C, or Jupyter's interrupt, stops
+the solve at its next iteration and raises `SolveInterrupted`, a
+`KeyboardInterrupt`, so a loop over cases stops too. Both carry the last
+point on `.result`, which is not a solution:
+
+```python
+try:
+    solution = case.solve(callback=print, time_limit=30)
+except tellegen.SolveStopped as stopped:
+    print(stopped.reason, stopped.result["max_violation"])
+```
+
 ## DC branch conventions
 
 ```python

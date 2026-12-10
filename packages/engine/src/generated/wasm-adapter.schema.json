@@ -4000,6 +4000,36 @@
         }
       ]
     },
+    "LimitKind": {
+      "description": "What kind of limit a soft-limit solve violated.",
+      "oneOf": [
+        {
+          "const": "thermal",
+          "description": "A branch's apparent power over its rating, MVA.",
+          "type": "string"
+        },
+        {
+          "const": "voltage_min",
+          "description": "A bus voltage below its band, pu.",
+          "type": "string"
+        },
+        {
+          "const": "voltage_max",
+          "description": "A bus voltage above its band, pu.",
+          "type": "string"
+        },
+        {
+          "const": "angle_min",
+          "description": "A branch angle difference below its band, radians.",
+          "type": "string"
+        },
+        {
+          "const": "angle_max",
+          "description": "A branch angle difference above its band, radians.",
+          "type": "string"
+        }
+      ]
+    },
     "LimitRound": {
       "description": "One solve of a DC OPF run under [`LimitOptions`]: the program it solved and\nhow the solution met the enforceable thermal limits. A run without lazy\nenforcement has one round.",
       "properties": {
@@ -4052,6 +4082,57 @@
         "variables",
         "rows",
         "ipm_iterations"
+      ],
+      "type": "object"
+    },
+    "LimitViolation": {
+      "description": "One limit a soft-limit AC OPF violated. `limit`, `value` and `amount`\n(how far past the limit) are in the kind's units: MVA, pu or radians.",
+      "properties": {
+        "amount": {
+          "format": "double",
+          "type": "number"
+        },
+        "branch": {
+          "description": "The branch, for a thermal or angle limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bus": {
+          "description": "The bus, for a voltage limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/LimitKind"
+        },
+        "limit": {
+          "format": "double",
+          "type": "number"
+        },
+        "uid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "limit",
+        "value",
+        "amount"
       ],
       "type": "object"
     },
@@ -6083,6 +6164,16 @@
             "null"
           ]
         },
+        "limit_violations": {
+          "description": "The limits a soft-limit AC OPF violated (`soft_limits` requests\nonly; empty when it met them all).",
+          "items": {
+            "$ref": "#/$defs/LimitViolation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "lmp": {
           "description": "Active nodal price when the solved OPF declares a network generator\ncost objective. Feasibility solves leave this absent.",
           "items": {
@@ -6127,6 +6218,14 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "violation_cost": {
+          "description": "What those violations cost in the objective; `objective` is the\ngeneration cost alone.",
+          "format": "double",
+          "type": [
+            "number",
             "null"
           ]
         },
