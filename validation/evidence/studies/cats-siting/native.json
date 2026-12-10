@@ -60,6 +60,7 @@
   "sha256": {
     "powerio_input": "5865bb4bb85b1ce0f6f71903b7aa10b317b3d0a3859a522c096db1a8f0cc53e8",
     "bus_csv": "41b968d9971e613c46069ae27393911ebe1b7434cda89df133d1b31aae0e2eac",
-    "county_polygons": "2932ed31c5e16d119725913e496701aec297e8fccd3e81bca801d7189d7e7ffd"
+    "county_polygons": "2932ed31c5e16d119725913e496701aec297e8fccd3e81bca801d7189d7e7ffd",
+    "candidate_ids": "1dd6869c1a1eb3626ac5d0b16b58ee7c95656eb72fc141dc2ceb64fff848af5f"
   }
 }

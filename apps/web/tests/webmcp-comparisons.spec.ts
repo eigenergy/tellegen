@@ -119,6 +119,7 @@ test('applied runs on other cases expire from the four-comparison history', asyn
 				'2 1 ' + (90 + i) + ' 30'
 			)
 		});
+		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 		const source = await invoke('inspect_case');
 		const context = { case_id: source.case_id, expected_revision: source.revision };
 		const result = await invoke('compare_scenarios', {

@@ -65,8 +65,9 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	// the bottom edge, and the zoom buttons step aside while it is open.
 	await expect
 		.poll(async () => {
-			const sheetBox = (await sheet.boundingBox())!;
-			const attribBox = (await page.locator('.maplibregl-ctrl-attrib').boundingBox())!;
+			const sheetBox = await sheet.boundingBox();
+			const attribBox = await page.locator('.maplibregl-ctrl-attrib').boundingBox();
+			if (!sheetBox || !attribBox) return false;
 			const opacity = await page
 				.locator('.maplibregl-ctrl-bottom-right')
 				.evaluate((el) => getComputedStyle(el).opacity);
