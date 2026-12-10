@@ -273,6 +273,14 @@ flow output as a constant-current injection; so does a plant whose `REECB1`
 or `REPCA1` regulates another bus (`IREG`), which the controllers do not
 measure. The notes say which.
 
+The `REPCA1` the model library adds to a unit regulates: its terminal
+voltage (`RefFlag = 1`, reactive droop `Kc = 0.02`, no voltage deadband) and
+its output at overfrequency (`fdbd1`, `fdbd2` = ∓0.0006 pu, `Ddn = 20`, i.e. a
+5 % droop; `Dup = 0`, since a plant at its available power has no reserve to
+raise). Its gains and limits are those of the WECC 240 case's plants. Those
+plants themselves have deadbands of ±1 pu and no droop, so they hold their
+P and Q through voltage and frequency events.
+
 Limits in the dynamic data must be ordered (each minimum at most its maximum,
 HYGOV's `VELM` not negative, REGCA1's `Zerox` below `Brkpt` and `Lvpnt0`
 below `Lvpnt1`): a generator's swapped limits refuse the case with the unit
@@ -313,6 +321,27 @@ A live session (`RmsSimulation::live`) advances on demand and takes events at
 its current time; it reproduces a batch run of its event log. It takes the
 same watch set (`set_record`) and gives any channel at its current time
 (`snapshot`).
+
+In the Live tab, select a disturbance in the Dynamics panel and follow its
+recorded channels in the plot dock. Select a unit on the map to open its
+models in that same panel. Live bus and rotor angles (`va:`, `delta:`) use the
+simulation reference. Beside them, the live session derives at every sample
+what the screening of a completed run derives, with the same code: the
+system frequency at the centre of inertia of the largest island (`coi:f`),
+each bus's frequency from its angle in the moving reference frame (`f:`),
+each machine's angle from the COI of its own island (`dcoi:`) and the largest
+rotor-angle separation within an island (`coi:sep`); machines in different
+islands are never compared. A batch run of the same events gives the same
+numbers from the same samples (`crates/tellegen/tests/rms_live_derived.rs`).
+
+The chart accepts sampled coordinates and an axis unit. A future EMT solver
+can use it to plot instantaneous phase currents in amperes or phase-to-ground
+voltages in volts at its own output times. The EMT solver would supply its
+own network and device equations. A first check is an initially unenergized
+series RL circuit switched onto a DC source at time $t_s$. Compare the
+computed current with $i(t)=(V/R)(1-\exp[-R(t-t_s)/L])$ for $t\geq t_s$,
+including a switch time between output samples. The RMS live view's 20 ms
+recording interval is specific to that view.
 
 <a id="rms-screening"></a>
 
