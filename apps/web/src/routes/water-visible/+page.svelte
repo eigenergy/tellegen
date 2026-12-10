@@ -30,7 +30,6 @@
 			</li>
 		{/each}
 	</ol>
-	<a class="slides" href="/water-visible/slides/">Slides</a>
 </main>
 
 <style>
@@ -72,8 +71,7 @@
 	.demos a:hover {
 		border-color: var(--accent);
 	}
-	.demos a:focus-visible,
-	.slides:focus-visible {
+	.demos a:focus-visible {
 		outline: 2px solid var(--focus-ring);
 		outline-offset: 2px;
 	}
@@ -89,9 +87,5 @@
 		margin: 0 4px;
 		font-size: 13px;
 		color: var(--text-secondary);
-	}
-	.slides {
-		color: var(--accent);
-		font-size: 16px;
 	}
 </style>
