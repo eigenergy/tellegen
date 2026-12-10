@@ -100,11 +100,11 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	await lookup.fill('2');
 	await page.locator('.bus-lookup li').first().tap();
 
-	const chip = page.getByTestId('sensitivity-title');
+	const chip = sheet.getByTestId('sensitivity-title');
 	await expect(chip).toBeVisible({ timeout: 30_000 });
 
-	// Above the fold: the readout sits inside the sheet's visible box with the
-	// body still unscrolled.
+	// The panel scrolls the new selection into view on the next animation frame.
+	await expect(chip).toBeInViewport({ ratio: 1 });
 	expect(await page.locator('.panel-body').evaluate((el) => el.scrollTop)).toBe(0);
 	const sheetBox = (await sheet.boundingBox())!;
 	const chipBox = (await chip.boundingBox())!;
