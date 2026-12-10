@@ -1,5 +1,11 @@
 # @tellegen/webmcp
 
+## 0.4.3
+
+### Patch Changes
+
+- [#533](https://github.com/eigenergy/tellegen/pull/533) [`0662274`](https://github.com/eigenergy/tellegen/commit/066227421f924e83fc5388cc9fb1d52d132ef1e1) Thanks [@samtalki](https://github.com/samtalki)! - Compare changes to a live case, rank the results by cost, branch loading, or voltage, and apply a result with Undo. Save selected scenarios and results for another session. Saved analyses reuse the starting network and keep the previous version if a save fails. When a calculation fails, inspect the error or run a separate calculation to estimate how much demand the network can serve.
+
 ## 0.4.2
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @tellegen/svelte
 
+## 0.11.1
+
+### Patch Changes
+
+- [#533](https://github.com/eigenergy/tellegen/pull/533) [`0662274`](https://github.com/eigenergy/tellegen/commit/066227421f924e83fc5388cc9fb1d52d132ef1e1) Thanks [@samtalki](https://github.com/samtalki)! - Compare changes to a live case, rank the results by cost, branch loading, or voltage, and apply a result with Undo. Save selected scenarios and results for another session. Saved analyses reuse the starting network and keep the previous version if a save fails. When a calculation fails, inspect the error or run a separate calculation to estimate how much demand the network can serve.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`f7b4f56`](https://github.com/eigenergy/tellegen/commit/f7b4f56f956b88fbcea3e0e8c712be3cce273ea3) Thanks [@samtalki](https://github.com/samtalki)! - Demand is coloured in about five steps of round numbers with no demand in grey, and the bus colour key shows the steps. `MapActionButton` passes `data-*` attributes to its button and takes an `ariaLabel`.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`4963d8c`](https://github.com/eigenergy/tellegen/commit/4963d8c374740ffa2c2167e11f5e37a73da4c021) Thanks [@samtalki](https://github.com/samtalki)! - `Tour` shows a short first-visit tour of a page's controls, with a "Show tour" command to replay it. A command with `menu: true` is also listed in the header's Menu, and the shell's main controls carry `data-tour` names for tours to point at.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`768d510`](https://github.com/eigenergy/tellegen/commit/768d510a462820e1c0846d05ce866c13a55b1614) Thanks [@samtalki](https://github.com/samtalki)! - Add a Learn more panel that shows the mathematics behind the calculation on screen, with a note for DC OPF. Equations are typeset ahead of time; pointing at a symbol shows what it means.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`e94401d`](https://github.com/eigenergy/tellegen/commit/e94401d896b78d97cacba4f62cf31dbae19d6241) Thanks [@samtalki](https://github.com/samtalki)! - Add a bus placement request (`app.busPlacement`) that snaps a click or tap to the nearest bus, `MapActionBar`, `MapActionButton` and `BusColorLegend` for a host's own map controls, and single-key command shortcuts. Demand is coloured with one green that follows the map's theme, and host layers no longer get a bus tooltip.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`2755fbf`](https://github.com/eigenergy/tellegen/commit/2755fbf4ab2e6f035cbca005affc75647991091a) Thanks [@samtalki](https://github.com/samtalki)! - `TellegenShell` takes `networkPanel: { open, followSelection }`, and `ControlPanel` takes `initiallyOpen` and `followSelection`, so a page can start the Network panel closed and keep it from opening when a bus or branch is selected. Both default to the current behaviour. The slider helpers `thumbAlignedPos` and `sliderKeyValue` are exported for a host's own sliders.
+
+- [#490](https://github.com/eigenergy/tellegen/pull/490) [`0309f36`](https://github.com/eigenergy/tellegen/commit/0309f36dcad4ed7ee12eb96c3a3e76c1a688ed56) Thanks [@samtalki](https://github.com/samtalki)! - `TellegenMap` takes an `offlineBasemap`, shown when no basemap can be loaded or none has arrived after `basemapTimeoutMs`, and `TellegenShell` passes one through for each theme. `plainBasemap` builds one from land the host serves itself.
+
+- [#484](https://github.com/eigenergy/tellegen/pull/484) [`058d827`](https://github.com/eigenergy/tellegen/commit/058d827c000bbf2bfa1a57925bd3e41d235d9780) Thanks [@samtalki](https://github.com/samtalki)! - `TellegenShell` accepts `extraLayers` and passes them to its map.
+- Updated dependencies [[`0662274`](https://github.com/eigenergy/tellegen/commit/066227421f924e83fc5388cc9fb1d52d132ef1e1)]:
+  - @tellegen/engine@0.11.1
+  - @tellegen/webmcp@0.4.3
+
 ## 0.11.0
 
 ### Minor Changes
