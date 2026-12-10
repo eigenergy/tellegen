@@ -161,11 +161,24 @@ export class Scenario {
 
 	/** Replace the list with one data center at `bus`, or none. */
 	only(bus: number | null, cooling?: Cooling) {
-		this.centers = [];
-		this.selectedId = null;
-		if (bus === null) return;
-		const center = this.add(bus);
-		if (cooling) center.cooling = cooling;
+		if (bus === null) {
+			if (this.centers.length) this.centers = [];
+			this.selectedId = null;
+			return;
+		}
+		const { itMw } = this.region.center;
+		const choice = cooling ?? this.region.center.cooling;
+		const current = this.centers[0];
+		this.selectedId = 1;
+		if (
+			this.centers.length === 1 &&
+			current.id === 1 &&
+			current.bus === bus &&
+			current.itMw === itMw &&
+			current.cooling === choice
+		)
+			return;
+		this.centers = [{ id: 1, bus, itMw, cooling: choice }];
 	}
 
 	/** The page's opening state: one data center at the region's site with public water

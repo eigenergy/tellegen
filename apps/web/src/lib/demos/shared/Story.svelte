@@ -340,7 +340,8 @@
 		void readyIds;
 		const far = dubai;
 		let live = true;
-		void (async () => {
+		// These costs describe fixed sites. The map's selected data center can change on every slide.
+		void untrack(async () => {
 			for (const d of demos) {
 				if (!d.ready) continue;
 				const home = d.region.center.bus;
@@ -359,13 +360,13 @@
 				];
 				for (const [key, bus, cooling] of order) {
 					if (bus === null) continue;
-					if (untrack(() => costs[d.region.id]?.[key]) !== undefined) continue;
+					if (costs[d.region.id]?.[key] !== undefined) continue;
 					const cost = await d.scenario.dayCost(bus, cooling, it).catch(() => null);
 					if (!live) return;
 					costs[d.region.id] = { ...costs[d.region.id], [key]: cost };
 				}
 			}
-		})();
+		});
 		return () => (live = false);
 	});
 	const here = $derived(costs[region.id] ?? {});

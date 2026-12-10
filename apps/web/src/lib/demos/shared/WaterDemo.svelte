@@ -199,7 +199,8 @@
 		const run = () => {
 			settled = sites + sizes;
 			scenario.apply();
-			void scenario.compare();
+			// The slides solve their fixed sites in Story. Outcomes and hourly prices belong to the panel.
+			if (!story) void scenario.compare();
 		};
 		// Only a changed size or assumption waits: placing, removing and choosing run at once.
 		const previous = untrack(() => settled);
