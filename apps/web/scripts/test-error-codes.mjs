@@ -26,6 +26,11 @@ for (const source of SOURCES)
 	for (const file of files(join(root, source)))
 		for (const match of readFileSync(file, 'utf8').matchAll(RAISED))
 			if (!IGNORED.has(match[1])) raised.add(match[1]);
+// Saved-analysis failures propagate through the adapter with their engine code.
+for (const source of ['analysis-storage.ts', 'saved-study-session.ts', 'study-document.ts']) {
+	const text = readFileSync(join(root, 'packages/engine/src', source), 'utf8');
+	for (const match of text.matchAll(/["']((?:STORAGE|STUDY)_[A-Z_]+)["']/g)) raised.add(match[1]);
+}
 const registered = new Set(Object.keys(TELLEGEN_ERROR_CODES));
 
 test('TELLEGEN_ERROR_CODES lists every code the tools raise', () => {

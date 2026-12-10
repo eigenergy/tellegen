@@ -8,8 +8,7 @@
 <SeoHead
 	path="/water-visible/uae/"
 	title="UAE water and power in tellegen"
-	description="Place a data center on the UAE grid and compare what each way of cooling it asks of power and water."
-	socialDescription="Place a data center on the UAE grid and compare what each way of cooling it asks of power and water."
+	description="Compare electricity costs and water use for data-center cooling on the UAE grid and at its desalination plants."
 />
 
 <UsageObserver />

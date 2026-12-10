@@ -1,3 +1,5 @@
+import { failureError, interruption, workerEvidence } from "./errors.js";
+export { diagnoseLoadService, optimizeLoadService, type LoadServiceReport, type LoadServicePolicy } from "./load-service.js";
 import { parseApiResult, validateApiResult } from "./result-validation.js";
 export {
   parseApiResult,
@@ -82,6 +84,9 @@ export type {
   RmsWorkerResponse,
 } from "./rms-protocol.js";
 export {
+  acScenarioMetrics,
+  solveAcScenario,
+  optimizeAcLoadService,
   probeAcOpfWorker,
   releaseAcOpfWorker,
   solveAcOpfModule,
@@ -222,6 +227,9 @@ export interface CaseFileSummary {
 
 export interface TopologyBus {
   id: number;
+  name?: string | null;
+  area?: number;
+  zone?: number;
   /** PowerIO row uid when the source carries one. */
   uid: string | null;
   /** False for a display-only row synthesized by analysis lowering. */
@@ -2076,7 +2084,7 @@ export async function applyMcStudyGeo(
   );
 }
 
-export { errorCode, errorText, type EngineError } from "./errors.js";
+export { errorCode, errorText, engineFailureContext, type EngineError, type EngineFailureContext } from "./errors.js";
 
 /** True when the engine wasm module has failed to load in a way it can never
  * recover from in this browser. Nothing solves client side when this is true;
@@ -2130,14 +2138,9 @@ function toEdits(
  * ids; `BrowserStudy` translates them to the engine's dense indices. */
 export type SensTarget = { bus: number } | { branch: number };
 
-/** The (operand, parameter) cells the UI drives: a study whose sensitivity column is
- * ∂(price, active) / ∂(demand, active) for a bus target, or ∂(price, active) /
- * ∂(line limit) for a branch target. The *formulation* is no longer fixed here — it is
- * a parameter threaded from the UI's selector through `createStudy` (every formulation the
- * default wasm Study carries returns nodal marginal values, so these columns apply to all of them).
- * Experimental AC OPF uses the separate one-shot WASI path and requests no sensitivities. The
- * operand/parameters stay centralized so `createStudy` and the Study's `commit`/`preview`
- * requests read one source. */
+/** For an economic OPF, the browser can request the derivative of a bus price
+ * with respect to active demand or a branch's thermal limit. The nonlinear AC
+ * calculation uses its own WASI solver. */
 const STUDY_CAPABILITY = {
   /** The watched operand: locational marginal price (active power). */
   operand: { Price: "Active" },
@@ -2189,14 +2192,14 @@ export interface CalculationContext {
 /** Whether a case can run calculation `id`: the one rule behind every
  * calculation menu. A case file that declares a calculation runs only that
  * one; AC power flow has no line limits, so it cannot solve edited ratings;
- * AC OPF needs its solver and solves the unedited case only. */
+ * AC OPF needs its optional nonlinear solver. */
 export function calculationAvailable(
   id: Formulation,
   context: CalculationContext = {},
 ): boolean {
   if (context.declared && context.declared !== id) return false;
   if (id === "acpf" && context.ratingsEdited) return false;
-  if (id === "acopf") return !!context.acOpf && !context.edited;
+  if (id === "acopf") return !!context.acOpf;
   return FORMULATIONS.some((entry) => entry.id === id && !entry.disabled);
 }
 
@@ -2369,6 +2372,29 @@ export function solveResponseToSolution(
   };
 }
 
+/** Write the exact active and rating edits through the same PowerIO formatter as
+ * a retained Study. A nonlinear solve is unnecessary for network export. */
+export async function exportNetworkCase(moduleJson: string, edits: import("./generated/api-types.js").Edits, format: string): Promise<ExportedCase> {
+  assertEngineInputLength(moduleJson.length);
+  return parseApiResult("exported_case", await engineHost().call({
+    op: "export_network_case", module_json: moduleJson, edits: JSON.stringify(edits), format,
+  }));
+}
+
+export interface ScenarioMetrics {
+  solver_termination?: "Solved" | "AlmostSolved";
+  generation_cost_per_hour: number | null;
+  lmp_stddev: number | null;
+  lmp_mean: number | null;
+  lmp_min: number | null;
+  lmp_max: number | null;
+  bus_count: number;
+  price_count: number;
+  fully_served: boolean;
+  max_loading: number | null;
+  min_voltage: number | null;
+}
+
 /** Browser transport for the reactive demand drag. The retained PowerIO module
  * is parsed and the model built when the Study is created; `commit` solves exactly
  * at the UI's absolute demand delta state and `preview` returns a first-order
@@ -2381,14 +2407,8 @@ export class BrowserStudy {
   #handle: number;
   #formulation: Formulation;
   #planningHost: () => EngineHost;
-  /** External bus id -> dense positional bus index, built once from the committed solution's
-   * nodal value ordering (each wire `lmp[i].bus` sits at dense index `i`). The engine keys `SensRequest`
-   * by this dense index, not the external bus id, so the selected bus must be translated
-   * before a sensitivity request. Null until first needed; the bus set is solve-invariant. */
-  #busToIndex: Map<number, number> | null = null;
-  /** External branch id -> dense positional branch index, from the committed solution's
-   * flows ordering — the branch-axis counterpart of `#busToIndex`. */
-  #branchToIndex: Map<number, number> | null = null;
+  /** External equipment IDs in the solver's sensitivity column order. */
+  #priceAxes: { buses: Map<number, number>; branches: Map<number, number> } | null = null;
   /** True while the committed point is the base case the Study solved when
    * it was built: no edits have been committed since. */
   #atBase = true;
@@ -2473,21 +2493,20 @@ export class BrowserStudy {
     target: SensTarget | null,
   ): Promise<{ kind: "bus" | "branch"; index: number } | null> {
     if (target === null || this.#formulation === "acpf") return null;
+    if (!this.#priceAxes) {
+      const sol = await this.#solution();
+      // A feasibility solve can return line flows without economic prices.
+      const prices = sol.objective_kind === "feasibility" ? [] : sol.lmp ?? [];
+      this.#priceAxes = {
+        buses: new Map(prices.map((p, i) => [p.bus, i])),
+        branches: new Map((prices.length ? sol.flows ?? [] : []).map((f, i) => [f.branch, i])),
+      };
+    }
     if ("bus" in target) {
-      if (!this.#busToIndex) {
-        const sol = await this.#solution();
-        this.#busToIndex = new Map((sol.lmp ?? []).map((e, i) => [e.bus, i]));
-      }
-      const index = this.#busToIndex.get(target.bus);
+      const index = this.#priceAxes.buses.get(target.bus);
       return index === undefined ? null : { kind: "bus", index };
     }
-    if (!this.#branchToIndex) {
-      const sol = await this.#solution();
-      this.#branchToIndex = new Map(
-        (sol.flows ?? []).map((f, i) => [f.branch, i]),
-      );
-    }
-    const index = this.#branchToIndex.get(target.branch);
+    const index = this.#priceAxes.branches.get(target.branch);
     return index === undefined ? null : { kind: "branch", index };
   }
 
@@ -2514,6 +2533,25 @@ export class BrowserStudy {
       sensitivity:
         target === null ? null : sensitivityColumn(caseId, out.sensitivities),
     };
+  }
+
+  /** Solve against the retained base; neither successful nor failed trials mutate it. */
+  async scenarioMetrics(demand: DemandDeltas, ratings: BranchRatingDeltas, signal?: AbortSignal): Promise<ScenarioMetrics> {
+    signal?.throwIfAborted();
+    const started = performance.now();
+    const stop = () => { if (this.ownedHost) this.#host.cancel?.(interruption(signal, "study_scenario", started, "Comparison cancelled")); };
+    signal?.addEventListener("abort", stop, {once: true});
+    try {
+      const value = await this.#host.call({op: "study_scenario", study: this.#handle, edits: JSON.stringify(toEdits(demand, ratings))});
+      signal?.throwIfAborted();
+      try {
+        return await parseApiResult<ScenarioMetrics>("scenario_metrics", value);
+      } catch (cause) {
+        throw failureError(cause, {kind:this.#host.kind === "worker" ? "worker" : "engine", operation:"study_scenario", stage:"validate", evidence:workerEvidence(cause, started)});
+      }
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   /** The nodal-value/parameter column at `target` for this study's formulation, computed by
@@ -2624,6 +2662,26 @@ export class BrowserStudy {
         }),
       ),
     );
+  }
+
+  /** Plan from live-case inputs and replacement edits on a disposable worker.
+   * The accepted formulation settings and current operating point stay together. */
+  static async planCapacity(
+    moduleJson: string,
+    deltas: DemandDeltas,
+    rates: BranchRatingDeltas,
+    settings: import("./settings.js").SettingsRequest,
+    spec: CapacityPlanSpecJson,
+    signal: AbortSignal,
+  ): Promise<CapacityPlanOutcomeJson> {
+    const study = await createStudy(moduleJson, "dcopf", { isolated: true, settings, signal });
+    try {
+      if (Object.keys(deltas).length || Object.keys(rates).length)
+        await study.#replaceEdits(deltas, rates, null, signal);
+      return await study.#planInPlace(spec, signal);
+    } finally {
+      study.free();
+    }
   }
 
   /** Run a bounded differentiable planning search over the committed
@@ -3422,6 +3480,9 @@ export {
   StudyDocumentController,
   studyBackend,
 } from "./study-document.js";
+export { studyDiagnostics } from "./saved-study-session.js";
+export { StudyFailure } from "./analysis-storage.js";
+export type { ComparisonArchive, SavedComparisonData } from "./analysis-storage.js";
 export type { StudyBackend, StudyStore } from "./study-document.js";
 export type {
   CreateStudy,

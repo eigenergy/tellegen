@@ -36,6 +36,11 @@ export const CASE3_COORDS = `bus_i,lat,lon
 
 export const BASE_TOOLS = [
 	'analyze_sensitivity',
+	'compare_scenarios',
+	'scenario_results',
+	'control_comparison',
+	'diagnose_scenario',
+	'save_analysis',
 	'export_case',
 	'focus_network',
 	'import_case',

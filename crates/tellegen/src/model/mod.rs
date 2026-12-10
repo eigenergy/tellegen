@@ -20,7 +20,8 @@ use powerio::{BalancedNetwork, BusType};
 use powerio_matrix::{AnalysisBranchSource, PiecewiseLinearCost};
 use powerio_tx::HvdcTreatment;
 
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 mod ac;
 #[cfg(feature = "acopf")]
 mod acopf;
@@ -28,23 +29,28 @@ mod acopf;
 mod cases;
 mod dc;
 pub(crate) mod islands;
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) mod load_voltage;
 #[cfg(all(test, feature = "sensitivity"))]
 mod powerio_parity;
 
-#[cfg(feature = "sensitivity")]
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
 pub(crate) use ac::AcNetwork;
 #[cfg(all(feature = "acopf", feature = "sensitivity"))]
 pub(crate) use acopf::AcOpfDualPoint;
 #[cfg(feature = "acopf")]
-pub(crate) use acopf::{solve_ac_opf_cancellable, solve_joint_ac_dc, AcOpfSolved};
+pub(crate) use acopf::{
+    solve_ac_load_service, solve_ac_opf_cancellable, solve_joint_ac_dc, AcOpfSolved,
+};
 #[cfg(feature = "ots")]
 pub(crate) use acopf::{solve_ots_dispatch, validate_supported};
 pub(crate) use dc::{csr_row, DcNetwork, LinearRow};
 
 #[cfg(all(test, feature = "sensitivity"))]
 pub(crate) use cases::parse_case3_ac;
+#[cfg(all(test, any(feature = "sensitivity", feature = "acopf")))]
+pub(crate) use cases::CASE3QLIM;
 #[cfg(test)]
 pub(crate) use cases::{parse_case3, CASE3, CASE3_TWIN, CASE_ISLANDS};
 #[cfg(all(test, feature = "sensitivity"))]
@@ -104,6 +110,28 @@ pub(crate) fn parse_matpower(text: &str) -> Result<powerio::BalancedNetwork, Str
     Ok(crate::ir::balanced_module(module)?.into_value())
 }
 
+/// Whether the source equipment states a thermal rating for each prepared branch.
+pub(super) fn stated_thermal_ratings(
+    net: &BalancedNetwork,
+    sources: &[AnalysisBranchSource],
+) -> Vec<bool> {
+    sources
+        .iter()
+        .map(|source| match *source {
+            AnalysisBranchSource::Branch { row } => {
+                !crate::ratings::unlimited(net.branches()[row].rate_a)
+            }
+            AnalysisBranchSource::ThreeWindingTransformerWinding {
+                transformer_row,
+                winding,
+            } => !crate::ratings::unlimited(
+                net.transformers_3w()[transformer_row].windings[winding].rate_a,
+            ),
+            _ => true,
+        })
+        .collect()
+}
+
 /// Source branch row for each analysis branch column: `None` for a lowered
 /// three winding transformer winding, which has no row in the branch table.
 pub(super) fn branch_source_rows(sources: &[AnalysisBranchSource]) -> Vec<Option<usize>> {
@@ -150,6 +178,7 @@ pub(super) fn hvdc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::Sol
                 Vec::new()
             };
             crate::api::SolveDiagnostic {
+                unserved_mw: None,
                 code: diagnostic.code().to_owned(),
                 message: diagnostic.message().to_owned(),
                 buses,
@@ -178,6 +207,7 @@ pub(super) fn voltage_control_diagnostics(
                     .any(|generator| generator.in_service && generator.bus == bus.id)
         })
         .map(|(bus, _)| crate::api::SolveDiagnostic {
+            unserved_mw: None,
             code: "TRANSFORM.INSTANCE.ASSUMPTION".to_owned(),
             message: format!(
                 "bus {} is coded PV but has no in service generator; its voltage is solved for",
@@ -326,6 +356,7 @@ pub(super) fn dc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::Solve
         .collect();
     if !buses.is_empty() {
         diagnostics.push(crate::api::SolveDiagnostic {
+                    unserved_mw: None,
             code: "dc_svc_reactive_omitted".into(),
             message: "DC formulation omits static VAR compensator reactive controls, as it omits all reactive quantities".into(),
             buses: buses.into_iter().collect(),

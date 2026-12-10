@@ -76,10 +76,15 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
     fd_prestat_get: () => ERRNO_BADF,
     fd_prestat_dir_name: () => ERRNO_BADF,
     fd_read: () => ERRNO_BADF,
+    fd_readdir: () => ERRNO_BADF,
+    fd_sync: () => ERRNO_BADF,
     fd_seek: () => ERRNO_BADF,
     path_create_directory: () => ERRNO_NOSYS,
     path_filestat_get: () => ERRNO_NOSYS,
     path_open: () => ERRNO_NOSYS,
+    path_link: () => ERRNO_NOSYS,
+    path_remove_directory: () => ERRNO_NOSYS,
+    path_unlink_file: () => ERRNO_NOSYS,
   };
 
   return {

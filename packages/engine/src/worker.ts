@@ -1,5 +1,5 @@
 /** Dedicated worker entry: owns the wasm instance and the live Study handles,
- * so solves, sensitivity columns, and previews run off the main thread. The
+ * so solver runs, sensitivity calculations, and previews run off the main thread. The
  * message handler attaches synchronously at module evaluation, so requests
  * posted while the wasm still loads queue instead of dropping. Handlers all
  * await the same init promise, so requests execute in arrival order.
@@ -8,7 +8,14 @@
  * engine use, so laziness buys nothing here, and a static graph keeps the
  * worker a single chunk (Vite's default worker format cannot code-split). */
 
-import { errorCode, errorText, isPermanentWasmLoadFailure } from "./errors.js";
+import {
+  errorCode,
+  errorText,
+  engineFailureContext,
+  workerEvidence,
+  isPermanentWasmLoadFailure,
+  type EngineFailureContext,
+} from "./errors.js";
 import type { WasmModule } from "./module.js";
 import {
   emptyHandles,
@@ -57,17 +64,33 @@ const wallClock = () => performance.timeOrigin + performance.now();
 
 scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   const req = ev.data;
-  if (req.op === "cancel_study_operation") { cancelledOperations.add(req.id); return; }
+  if (req.op === "cancel_study_operation") {
+    cancelledOperations.add(req.id);
+    return;
+  }
   const received_at = wallClock();
+  const began = performance.now();
+  let stage: EngineFailureContext["stage"] = "initialize";
   try {
     const mod = await wasmModule();
+    stage = "execute";
     const started = performance.now();
-    const value = await runRequest(mod, handles, req, () => cancelledOperations.has(req.id));
+    const value = await runRequest(mod, handles, req, () =>
+      cancelledOperations.has(req.id),
+    );
     const worker_ms = performance.now() - started;
     // Numeric arrays and every preview buffer move to the caller instead of
     // being copied.
+    stage = "send";
     scope.postMessage(
-      { id: req.id, ok: true, value, worker_ms, received_at, posted_at: wallClock() },
+      {
+        id: req.id,
+        ok: true,
+        value,
+        worker_ms,
+        received_at,
+        posted_at: wallClock(),
+      },
       transferables(value),
     );
   } catch (e) {
@@ -78,12 +101,24 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     // numbers that look fine. Answer this request, then take the worker down
     // so the host spawns a clean one.
     const fatal = e instanceof WebAssembly.RuntimeError;
-    const code = errorCode(e);
+    const kind = fatal || stage !== "execute" ? "worker" : "engine";
+    const failure: EngineFailureContext = engineFailureContext(e) ?? {
+      kind,
+      operation: req.op,
+      stage,
+      evidence: {
+        ...workerEvidence(e, began),
+        ...(fatal ? { event: "wasm_trap" } : {}),
+      },
+    };
+    const code =
+      errorCode(e) ?? (failure.kind === "worker" ? "internal" : undefined);
     scope.postMessage({
       id: req.id,
       ok: false,
       error: errorText(e),
       ...(code !== undefined ? { code } : {}),
+      failure,
       fatal,
     });
     if (fatal) {
@@ -98,3 +133,7 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     cancelledOperations.delete(req.id);
   }
 };
+
+// Distinguish a script the browser could never start from a crash during the
+// first request. The transport can fall back only in the former case.
+scope.postMessage({ type: "ready" });

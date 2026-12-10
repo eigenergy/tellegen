@@ -1,8 +1,8 @@
 # tellegen
 
-`tellegen` solves PowerIO problem instances and computes their implicit
-sensitivities. It supports DC OPF, AC power flow, and the SOCWR relaxation of AC
-OPF. Clarabel solves the convex problems. The same crate builds for native
+`tellegen` calculates power flow, optimal generation dispatch, and their
+implicit sensitivities from PowerIO problem instances. It supports DC OPF,
+AC power flow, and the SOCWR relaxation of AC OPF. Clarabel solves the convex problems. The same crate builds for native
 targets and WebAssembly.
 
 PowerIO modules are the portable input and persistence boundary. Tellegen
@@ -13,10 +13,10 @@ workspaces.
 
 DC OPF and AC power flow are included by default. The `conic` feature adds
 SOCWR. The `sensitivity` feature supplies the
-implicit derivative API and the retained `Study` runtime.
+implicit derivative API and the `Study` runtime for repeated edits to one case.
 
 The opt-in native `mc-opf` feature adds experimental unbalanced IVR AC OPF,
-retained `McOpfSession` edits and warm starts, complete physical reports, and
+a reusable `McOpfSession` for edits and warm starts, complete physical reports, and
 qualified local forward/adjoint sensitivities. These use separate Rust APIs;
 the generic `SolveRequest` and `Study` interfaces do not expose MC OPF.
 
@@ -50,8 +50,8 @@ let response_json = tellegen::solve_module_json(&module_json, request)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`Study` retains one module for repeated preview and commit calls. Each commit
-solves from the retained base module plus the complete current edit set.
+`Study` keeps one module for repeated preview and commit calls. Each commit
+recalculates the operating point from the original module and all current edits.
 
 ```rust,ignore
 use tellegen::{ElementKey, NetworkEdit, Problem, Study};
@@ -74,8 +74,9 @@ cargo run -p tellegen --no-default-features --features mc-opf --locked \
   --example mc_opf_workflow
 ```
 
-The example solves the bundled four-bus feeder, edits load power, warm-starts,
-round-trips the result and reuses one sensitivity factorization. It writes a
+The example runs multiconductor OPF on the bundled four-bus feeder, edits
+load power, then reruns OPF starting from the previous operating point. It
+exports and reimports the result and reuses one sensitivity factorization. It writes a
 summary to stdout without creating files. To use a declared PowerIO
 `McAcOpfInstance` module and a JSON array of `McOpfEdit` values, append
 `-- instance.module.json edits.json [result.module.json]`. The optional result
@@ -95,7 +96,7 @@ the [changelog](CHANGELOG.md).
 
 ```sh
 cargo test                          # native, with sensitivities (default features)
-cargo build --no-default-features   # solve only, no faer (smaller wasm core)
+cargo build --no-default-features   # DC calculations without faer (smaller wasm core)
 ```
 
 For all shipping numerical paths:

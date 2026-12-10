@@ -411,7 +411,7 @@ async def capabilities() -> Dict[str, Any]:
 
 
 @_tool(
-    title="Solve a power network",
+    title="Calculate power flow or optimal dispatch",
     output=SolveOutput,
     read_only=True,
     idempotent=True,
@@ -476,7 +476,7 @@ async def solve(
 
 
 @_tool(
-    title="Solve to a solution module",
+    title="Export the DC OPF solution as PowerIO IR",
     output=SolveModuleOutput,
     read_only=False,
     destructive=True,
@@ -521,7 +521,7 @@ async def plan(
     max_elements: int = DEFAULT_MAX_ELEMENTS,
     module: InlineModule = "auto",
 ) -> Dict[str, Any]:
-    """Search for branch rating increases that lower a weighted sum of LMPs, steered by implicit KKT gradients and verified by exact DC OPF solves. Returns every trial, the unapplied proposal, and the proposed solution module: written to out_path when given, otherwise inline as for solve_module's `module` argument. max_changed_lines may not exceed the number of candidates."""
+    """Use implicit KKT gradients to choose branch rating increases that lower the weighted sum of LMPs. Run DC OPF to verify each trial. Returns every trial, the unapplied proposal, and the proposed solution module: written to out_path when given, otherwise inline as for solve_module's `module` argument. max_changed_lines may not exceed the number of candidates."""
     destination = _out_path(out_path, overwrite)
     specification = parsed(spec, CapacityPlanSpec, "spec")
     if specification is None:

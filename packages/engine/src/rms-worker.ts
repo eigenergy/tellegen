@@ -4,7 +4,12 @@
  * A trap (a Rust panic or a failed allocation) leaves the instance
  * undefined, so the worker answers and closes itself, as worker.ts does. */
 
-import { errorText } from "./errors.js";
+import {
+  errorText,
+  errorCode,
+  workerEvidence,
+  type EngineFailureContext,
+} from "./errors.js";
 import type {
   RmsRunValue,
   RmsWorkerRequest,
@@ -126,17 +131,37 @@ async function execute(
 
 scope.onmessage = async (ev: MessageEvent<RmsWorkerRequest>) => {
   const req = ev.data;
+  const began = performance.now();
+  let stage: EngineFailureContext["stage"] = "initialize";
   try {
     const mod = await module(req.wasm_url);
+    stage = "execute";
     const started = performance.now();
     const { value, transfer } = await execute(mod, req);
+    stage = "send";
     scope.postMessage(
       { id: req.id, ok: true, value, worker_ms: performance.now() - started },
       transfer,
     );
   } catch (e) {
     const fatal = e instanceof WebAssembly.RuntimeError;
-    scope.postMessage({ id: req.id, ok: false, error: errorText(e), fatal });
+    const kind = fatal || stage !== "execute" ? "worker" : "engine";
+    scope.postMessage({
+      id: req.id,
+      ok: false,
+      error: errorText(e),
+      code: errorCode(e) ?? (kind === "worker" ? "internal" : undefined),
+      fatal,
+      failure: {
+        kind,
+        operation: `rms_${req.op}`,
+        stage,
+        evidence: {
+          ...workerEvidence(e, began),
+          ...(fatal ? { event: "wasm_trap" } : {}),
+        },
+      },
+    });
     if (fatal) {
       cases.clear();
       ready = null;

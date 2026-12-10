@@ -42,8 +42,8 @@ The facade has the same methods as the direct exports:
   and the payload's `input` holds a `BrowserMcInput` in place of `module_json`
   (see [Multiconductor PF](multiconductor-pf.md)). `ingestDistCaseBytes(bytes,
   format, { retain })` takes the same option.
-- `ingestCase(bytes, format)`: parses case bytes and returns a retained PowerIO
-  module plus derived display data, summary, and topology.
+- `ingestCase(bytes, format)`: parses case bytes and returns the PowerIO
+  module used for later calculations, plus display data, summary, and topology.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.
 
 `ingestJsonDrop` returns a discriminated `IngestedJsonDrop` union:
@@ -58,14 +58,16 @@ The facade has the same methods as the direct exports:
 Use the `kind` discriminant before reading `payload`. `format` carries the
 reader selected for transmission and distribution documents.
 
-## Solves And Studies
+<a id="solves-and-studies"></a>
+
+## Calculate from a module or edit a Study
 
 DC requests and Study options accept `branch_susceptance_formula`. See the
 [DC optimality compatibility matrix](formulations.md#dc-compatibility) for tokens, equations,
 benchmark assumptions and persistence semantics.
 
 - `capabilities()`: returns available formulations, operands, and parameters.
-- `solveModule(moduleJson, request)`: stateless solve from a PowerIO module. A
+- `solveModule(moduleJson, request)`: runs the requested power flow or OPF on the supplied PowerIO module. A
   `dcopf` request may carry `constraints`, linear limits on branch flows, bus
   net injections, and generator outputs; the response's `constraints` block
   reports each row's value and shadow price. See
@@ -77,8 +79,7 @@ benchmark assumptions and persistence semantics.
   including failed starts. A perturbed success also gives its one-based
   `restart` number. Compact browser and server solutions retain this block;
   older saved results may omit it.
-- `createStudy(moduleJson, formulation, options?)`: builds a browser `Study` from a
-  PowerIO module and solves its declared problem instance.
+- `createStudy(moduleJson, formulation, options?)`: prepares a browser `Study` for repeated edits and calculates its starting operating point.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`
   - `preview(deltas, rates?)`
@@ -92,10 +93,10 @@ benchmark assumptions and persistence semantics.
   - `free()`
 
 `deltas` are demand deltas in MW keyed by bus; `rates` are thermal rating
-deltas in MW keyed by branch. A key is the original numeric id (bus id, 1-based
+changes keyed by branch (MW for DC OPF and MVA for SOCWR). A key is the original numeric id (bus id, 1-based
 branch position) or a PowerIO row uid string when the source carries one.
 `ingestCase` returns `null` for topology and view UIDs when the source has none;
-solve responses omit absent UIDs.
+calculation results omit absent UIDs.
 Three-winding transformers remain typed in the retained module, while topology and
 view payloads include their lowered star rows so the rendered graph matches the
 solver. Those display-only rows have `editable: false`; persist edits only on
@@ -113,10 +114,10 @@ Call `free()` when a host app discards a study.
 
 `CapacityPlanSpecJson` accepts a weighted LMP objective, canonical
 candidate branch identities, MW bounds and increments, a final line count,
-and an exact solve budget. `BrowserStudy.plan` materializes the committed
-PowerIO module onto a disposable host, so the returned
-`CapacityPlanOutcomeJson` is an unapplied proposal and cancellation does not
-invalidate the retained interactive Study.
+and a maximum number of DC OPF runs. `BrowserStudy.plan` tests proposed
+ratings on a copy of the committed PowerIO module. The returned
+`CapacityPlanOutcomeJson` describes the proposal. Cancelling planning leaves
+the interactive Study ready for further edits.
 
 ## RMS Dynamic Simulation
 
@@ -232,17 +233,17 @@ The transport boundary is the line between a host app and the tellegen engine.
 `@tellegen/engine` ships the browser wasm transport today. It wraps the `wasm-pack` output from `crates/tellegen-wasm` and exposes direct functions plus `browserWasmTransport`.
 
 Use this transport when cases should stay local to the browser. Dropped case
-files are parsed in WebAssembly, and solves, `Study.preview`, `Study.commit`,
-and sensitivity requests run there as well. No case text or PowerIO module
+files are parsed in WebAssembly. Power flow, OPF, `Study.preview`,
+`Study.commit`, and sensitivity calculations run there too. No case text or PowerIO module
 leaves the browser unless the host app sends it.
 
-The wasm instance lives in a dedicated Web Worker, so a multi-second solve
-never blocks the page. When the browser cannot run a module worker the same
+The wasm instance lives in a dedicated Web Worker, so the page stays responsive during a calculation. When the browser cannot run a module worker the same
 requests execute on the calling thread instead; the API is identical either
 way.
 
-The transport has one wasm package carrying parsing, all solves, `Study`,
-capabilities, and generalized sensitivity requests.
+The standard WebAssembly module handles case parsing, power flow, DC OPF,
+SOCWR, `Study`, and sensitivity requests. Nonlinear AC OPF uses a separate
+[worker](formulations.md#acopf-pounce-decision-browser).
 
 The loader is lazy. Host apps can call `preloadEngine()` to control when the browser downloads and initializes wasm.
 
@@ -253,7 +254,7 @@ The loader is lazy. Host apps can call `preloadEngine()` to control when the bro
 The hosted demo also uses HTTP for bundled case metadata and native server fallback paths. That server is a demo consumer, not a requirement for using `@tellegen/engine`.
 
 An HTTP transport can implement the same shape as `EngineTransport`: parse or
-fetch a PowerIO module, call a native module solve endpoint, keep a server side
+fetch a PowerIO module, run the requested power flow or OPF on the server, keep a server-side
 study handle, and return the same generated TypeScript types.
 
 That transport is optional for apps that need server sized cases, audit logs, or native deployment.
@@ -300,7 +301,7 @@ counts equal those graph counts. `/case` retains the full module, including
 geometry and diagnostics. The browser builds the distribution view and runs
 supported AC power flow locally. Balanced-only `/network`, `/solution`,
 `/snapshot`, and enabled compute routes return 400 for distribution IDs.
-The global disabled-compute gate still returns 403 when compute is off.
+When server calculations are disabled, the compute routes return HTTP 403 for every case.
 
 <a id="http-api-compute"></a>
 
@@ -308,7 +309,7 @@ The global disabled-compute gate still returns 403 when compute is off.
 
 - `GET /api/cases/{id}/sensitivity/lmp/d/{bus}` — the ∂LMP/∂demand column at a bus.
 - `GET /api/cases/{id}/sensitivity/lmp/fmax/{branch}` — the ∂LMP/∂rating column at a branch.
-- `GET /api/cases/{id}/solve` — a DC OPF solve streamed over server-sent events:
+- `GET /api/cases/{id}/solve` — runs DC OPF and streams these server-sent events:
   `status`, `solution`, optional `sensitivity`, and `done`.
 
 The sensitivity and solve endpoints accept `?d=bus:mw,bus:mw`, each value a MW
@@ -321,7 +322,7 @@ constraints and the rest of the solve request go through the engine's
 
 ### Limits
 
-Solve work is bounded by `TELLEGEN_SOLVER_CONCURRENCY` (default 2) and
+The server limits concurrent calculations and their duration through `TELLEGEN_SOLVER_CONCURRENCY` (default 2) and
 `TELLEGEN_SOLVER_TIMEOUT_SECS` (default 30). Compute routes are rate limited
 per client: 5 solve and 25 sensitivity requests per 10 seconds by default,
 tuned with `TELLEGEN_RATE_LIMIT_WINDOW_SECS`,
@@ -334,8 +335,8 @@ HTTPS source URL, related transmission case ID, and PF option defaults. The
 
 ## Result validation
 
-The engine package checks imports, solves, studies, settings, layouts, generation
-and RMS responses against schemas generated from their Rust records. This includes
+The engine package checks responses from imports, power flow, OPF, studies,
+settings, layouts, synthetic grid generation and RMS simulation against schemas generated from their Rust records. This includes
 the separate AC OPF worker and the dimensions and indices of packed arrays.
 HTTP metadata, solutions, saved results and streamed sensitivities use the
 server's serialized types. Invalid results name the affected field; an invalid

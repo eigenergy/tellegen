@@ -153,11 +153,10 @@ export async function registerTellegenWebMcp(
     signal: lifecycle.signal,
     ...(exposedTo ? { exposedTo } : {}),
   };
-  // A host that gates dynamics registers `simulate_dynamics` on its own,
-  // only while dynamics is available.
-  const gateDynamics = !!adapter.simulateDynamics && !!adapter.dynamicsAvailable;
+  // Hosts that report availability expose simulate_dynamics only while it can run.
+  const trackDynamicsAvailability = !!adapter.simulateDynamics && !!adapter.dynamicsAvailable;
   const general = createTellegenTools(adapter, toolOptions);
-  const dynamicsTools = gateDynamics
+  const dynamicsTools = trackDynamicsAvailability
     ? general.filter((tool) => tool.name === "simulate_dynamics")
     : [];
   const tools = [

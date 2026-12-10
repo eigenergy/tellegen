@@ -22,7 +22,7 @@ use powerio::{BalancedNetwork, PioModule, PioValue};
 #[cfg(feature = "conic")]
 use powerio_prob::AcOpfInstance;
 use powerio_prob::{AcPfInstance, DcOpfInstance};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::api::{
     ac_pf_assemble, ac_pf_solved, dc_opf_assemble, dc_opf_solved, run_cells,
@@ -43,25 +43,8 @@ use crate::problem::SocWrSolution;
 #[cfg(feature = "conic")]
 use crate::sens::ConicKkt;
 
-/// A typed edit to the operating point: the continuous active-demand drag and the
-/// branch thermal-rating drag. The enum is `#[non_exhaustive]` and serde-tagged
-/// (`{"kind":"add_load","bus":2,"p_mw":50}` /
-/// `{"kind":"adjust_branch_rating","branch":3,"delta_mw":-25}`), so topology and
-/// other-parameter edits extend the wire format without breaking a client that knows
-/// only the demand edit. The element key is an [`ElementKey`] — the original numeric
-/// id, or the powerio row uid (`"bus":"buses:1"`) when the network carries uids —
-/// so a numeric client's wire shape is unchanged.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum NetworkEdit {
-    /// Add `p_mw` to the active demand at this bus. Repeated edits accumulate; the
-    /// committed operating point is the base case plus the whole log.
-    AddLoad { bus: ElementKey, p_mw: f64 },
-    /// Add `delta_mw` to the thermal rating of this branch. Accumulates like
-    /// `AddLoad`; the committed limit is the base rating plus the log.
-    AdjustBranchRating { branch: ElementKey, delta_mw: f64 },
-}
+use crate::network_edit::fold;
+pub use crate::network_edit::{apply_network_edits, NetworkEdit};
 
 impl NetworkEdit {
     /// The edited element's key, on the axis [`parameter`](Self::parameter) names.
@@ -187,6 +170,11 @@ trait SolvedState: Send + Sync {
         false
     }
 
+    /// Clarabel distinguishes full and reduced accuracy on its accepted iterates.
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        None
+    }
+
     /// What the committed OPF minimized; `None` for a power flow.
     fn objective_kind(&self) -> Option<crate::ObjectiveKind> {
         None
@@ -236,6 +224,9 @@ impl SolvedState for DcState {
     fn lmp(&self) -> Option<Vec<f64>> {
         self.has_economic_objective()
             .then(|| self.sol.nodal_marginal_values(self.net.base_mva))
+    }
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        Some(ConicSolverTermination::from_optimal(self.sol.optimal))
     }
     fn has_economic_objective(&self) -> bool {
         self.net.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost
@@ -314,6 +305,9 @@ impl SolvedState for ConicState {
         let base = self.net.base_mva;
         self.has_economic_objective()
             .then(|| self.sol.lmp.iter().map(|v| v / base).collect())
+    }
+    fn solver_termination(&self) -> Option<ConicSolverTermination> {
+        Some(ConicSolverTermination::from_optimal(self.sol.optimal))
     }
     fn has_economic_objective(&self) -> bool {
         self.net.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost
@@ -425,6 +419,101 @@ pub struct Study {
     last: SolveResponse,
 }
 
+/// Accepted Clarabel termination, preserving its native names on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ConicSolverTermination {
+    Solved,
+    AlmostSolved,
+}
+
+impl ConicSolverTermination {
+    fn from_optimal(optimal: bool) -> Self {
+        if optimal {
+            Self::Solved
+        } else {
+            Self::AlmostSolved
+        }
+    }
+}
+
+/// Exact comparisons over the source network. Missing metrics serialize as null.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScenarioMetrics {
+    /// Raw termination for convex DC and SOCWR solves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solver_termination: Option<ConicSolverTermination>,
+    pub generation_cost_per_hour: Option<f64>,
+    pub bus_count: usize,
+    pub price_count: usize,
+    pub lmp_mean: Option<f64>,
+    pub lmp_min: Option<f64>,
+    pub lmp_max: Option<f64>,
+    pub lmp_stddev: Option<f64>,
+    pub max_loading: Option<f64>,
+    pub min_voltage: Option<f64>,
+    pub fully_served: bool,
+}
+
+impl ScenarioMetrics {
+    pub(crate) fn from_solution(
+        network: &BalancedNetwork,
+        sol: &SolveResponse,
+        objective: Option<crate::ObjectiveKind>,
+        solver_termination: Option<ConicSolverTermination>,
+    ) -> Self {
+        let ids: std::collections::HashSet<_> = network.buses().iter().map(|b| b.id.0).collect();
+        let mut remaining = ids;
+        let bus_count = remaining.len();
+        let (mut count, mut mean, mut sum_sq) = (0, 0.0, 0.0);
+        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+        for entry in sol.lmp.iter().flatten() {
+            if !entry.value.is_finite() || !remaining.remove(&entry.bus) {
+                continue;
+            }
+            count += 1;
+            let delta = entry.value - mean;
+            mean += delta / count as f64;
+            sum_sq += delta * (entry.value - mean);
+            min = min.min(entry.value);
+            max = max.max(entry.value);
+        }
+        let complete = count > 0 && count == bus_count;
+        Self {
+            solver_termination,
+            generation_cost_per_hour: sol
+                .objective
+                .filter(|x| x.is_finite() && objective == Some(crate::ObjectiveKind::Cost)),
+            bus_count,
+            price_count: count,
+            lmp_mean: complete.then_some(mean),
+            lmp_min: complete.then_some(min),
+            lmp_max: complete.then_some(max),
+            lmp_stddev: complete.then(|| (sum_sq / count as f64).max(0.0).sqrt()),
+            max_loading: sol
+                .flows
+                .iter()
+                .flatten()
+                .filter(|r| r.loading_info.is_some_and(|info| info.rating.is_some()))
+                .map(|r| r.loading)
+                .filter(|v| v.is_finite())
+                .reduce(f64::max),
+            min_voltage: sol
+                .vm
+                .iter()
+                .flatten()
+                .map(|r| r.value)
+                .filter(|v| v.is_finite())
+                .reduce(f64::min),
+            fully_served: crate::model::islands::stated_isolated_demand(network).is_none()
+                && !sol.diagnostics.iter().any(|d| {
+                    d.code == "island_deenergized" && d.unserved_mw.is_none_or(|mw| mw > 0.0)
+                }),
+        }
+    }
+}
+
 impl Study {
     /// Read a retained PowerIO module and solve its declared network or problem
     /// instance. Bare model JSON is not a Study input.
@@ -452,6 +541,7 @@ impl Study {
         study.notices = notes
             .into_iter()
             .map(|message| SolveDiagnostic {
+                unserved_mw: None,
                 code: crate::settings::record::SETTINGS_IGNORED.into(),
                 message,
                 buses: Vec::new(),
@@ -801,10 +891,17 @@ impl Study {
             &mut expected,
             &crate::exploration::decision_edits(space, changes),
         )?;
-        if serde_json::to_value(expected).map_err(|e| e.to_string())?
-            != serde_json::to_value(self.materialized_network()?).map_err(|e| e.to_string())?
-        {
-            return Err("declared decisions do not reproduce the starting electrical state".into());
+        let mut expected = serde_json::to_value(expected).map_err(|e| e.to_string())?;
+        let selected =
+            serde_json::to_value(self.materialized_network()?).map_err(|e| e.to_string())?;
+        if expected != selected {
+            let base = serde_json::to_value(&self.base).map_err(|e| e.to_string())?;
+            crate::network_edit::align_edited_network(&base, &mut expected, &selected);
+            if expected != selected {
+                return Err(
+                    "declared decisions do not reproduce the starting electrical state".into(),
+                );
+            }
         }
         Ok(())
     }
@@ -990,6 +1087,26 @@ impl Study {
         &self.last
     }
 
+    /// Clarabel's termination and dual objective for the committed economic DC
+    /// OPF. The numerical dual estimate includes the same fixed generator cost
+    /// as the reported primal.
+    pub fn dc_cost_dual(&self) -> Option<(ConicSolverTermination, f64)> {
+        let (model, solution) = self.solved.dc_exact()?;
+        (model.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost).then(|| {
+            let fixed_cost: f64 = model
+                .cc
+                .iter()
+                .zip(&model.piecewise_costs)
+                .filter(|(_, piecewise)| piecewise.is_none())
+                .map(|(cost, _)| *cost)
+                .sum();
+            (
+                ConicSolverTermination::from_optimal(solution.optimal),
+                solution.dual_objective + fixed_cost,
+            )
+        })
+    }
+
     /// What the committed OPF minimized: a declared generator cost, or
     /// nothing (a feasibility problem). `None` for a power flow Study. Read
     /// from the solved problem, so it follows the Study's current case.
@@ -1144,6 +1261,28 @@ impl Study {
         let mut resp = solved.assemble(&req)?;
         resp.diagnostics.extend(self.notices.iter().cloned());
         Ok((solved, resp))
+    }
+
+    /// Solve an independent replacement edit set against the original network.
+    /// Only compact, source-bus metrics cross the worker boundary. The caller's
+    /// operating point and edit log stay available, including after a failed trial.
+    pub fn scenario_metrics(&self, edits: &[NetworkEdit]) -> Result<ScenarioMetrics, String> {
+        validate_network_edits(&self.base, edits)?;
+        if edits.is_empty() && self.log.is_empty() {
+            return Ok(ScenarioMetrics::from_solution(
+                &self.base,
+                &self.last,
+                self.objective_kind(),
+                self.solved.solver_termination(),
+            ));
+        }
+        let (state, response) = self.solve_log(edits, &[])?;
+        Ok(ScenarioMetrics::from_solution(
+            &self.base,
+            &response,
+            state.objective_kind(),
+            state.solver_termination(),
+        ))
     }
 
     /// First-order prediction of applying `edits` at the committed point, for each
@@ -1348,25 +1487,18 @@ impl Study {
                 .map(PioValue::DcOpfInstance),
             StudyInput::AcPf(instance) => {
                 // Bus specifications carry net injections independently of network demand.
-                // Apply the cumulative demand change to PQ and PV specifications.
+                // Apply the same cumulative MW change in the source network's power units.
                 let mut specifications = instance.specifications().to_vec();
+                let deltas =
+                    crate::network_edit::demand_deltas_by_bus(&self.base, &fold(&self.log).deltas)?;
+                let scale = network.per_unit_base() / network.base_mva();
                 for (row, bus) in network.buses().iter().enumerate() {
-                    let base_id = bus.id;
-                    let delta = self
-                        .log
-                        .iter()
-                        .filter_map(|edit| match edit {
-                            NetworkEdit::AddLoad { bus, p_mw } => Some((bus, *p_mw)),
-                            _ => None,
-                        })
-                        .try_fold(0.0, |sum, (key, amount)| -> Result<f64, String> {
-                            let id =
-                                crate::objective::source_element_id(&self.base, Axis::Bus, key)?;
-                            Ok(sum + if id == base_id.0 { amount } else { 0.0 })
-                        })?;
+                    let Some(&mw) = deltas.get(&bus.id.0) else {
+                        continue;
+                    };
                     match &mut specifications[row] {
                         powerio::AcBusSpecification::Pq { p, .. }
-                        | powerio::AcBusSpecification::Pv { p, .. } => *p -= delta,
+                        | powerio::AcBusSpecification::Pv { p, .. } => *p -= mw * scale,
                         _ => {}
                     }
                 }
@@ -1374,7 +1506,11 @@ impl Study {
                     .clone()
                     .with_network(network.clone())
                     .and_then(|rebound| {
-                        let mut exact = AcPfInstance::new(network, specifications)?;
+                        let mut exact = AcPfInstance::new_with_hvdc(
+                            network,
+                            specifications,
+                            instance.hvdc_treatment(),
+                        )?;
                         if let Some(initial) = rebound.initial_point() {
                             exact = exact.with_initial_point(initial.clone());
                         }
@@ -1554,52 +1690,96 @@ impl Study {
     pub fn export(&self, format: &str) -> Result<ExportedCase, String> {
         let balanced = self.materialized_network()?;
         let module = self.retained_module(PioValue::BalancedNetwork(balanced))?;
-        let format_info = powerio::resolve_format(format);
-        let destination_name = format_info.and_then(|info| info.extension).map_or_else(
-            || "case".to_owned(),
-            |extension| format!("case.{extension}"),
-        );
-        let emitted = powerio::emit(
-            &module,
-            format,
-            powerio::Destination::memory(destination_name).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        let diagnostics = emitted.diagnostics().to_vec();
-        let powerio::EmittedOutput::Memory { mut artifacts } = emitted.into_output() else {
-            return Err("PowerIO returned a path output for a memory destination".to_owned());
-        };
-        if artifacts.len() != 1 {
-            return Err(format!(
-                "PowerIO returned {} artifacts for a one file export",
-                artifacts.len()
-            ));
-        }
-        let artifact = artifacts.pop().expect("length checked");
-        let artifact_name = artifact
-            .name()
-            .as_str()
-            .rsplit('/')
-            .next()
-            .expect("artifact names are nonempty");
-        let extension = artifact_name
-            .strip_prefix("case.")
-            .ok_or_else(|| {
-                format!("PowerIO returned the unexpected artifact name {artifact_name:?}")
-            })?
-            .to_owned();
-        let text = String::from_utf8(artifact.into_bytes())
-            .map_err(|_| "PowerIO returned a non-UTF-8 text export".to_owned())?;
-        let normalized_format = format_info
-            .map(|info| info.token.to_owned())
-            .unwrap_or_else(|| format.to_ascii_lowercase());
-        Ok(ExportedCase {
-            diagnostics,
-            text,
-            format: normalized_format,
-            extension,
-        })
+        emit_network(&module, format)
     }
+}
+
+/// Write a balanced operating point independently of the solver that produced
+/// it. Preserve module history and remove source targets invalidated by edits.
+pub fn export_network_case(
+    module_json: &str,
+    edits: &Edits,
+    format: &str,
+) -> Result<ExportedCase, crate::EngineError> {
+    use crate::error::WithCode;
+    let source = crate::ir::deserialize_module(module_json).code(crate::ErrorCode::InvalidInput)?;
+    let mut module = source
+        .try_map_value(|value| {
+            let net = match value {
+                PioValue::BalancedNetwork(net) => net,
+                PioValue::AcOpfInstance(instance) => instance.network().clone(),
+                _ => {
+                    return Err(crate::EngineError::new(
+                        crate::ErrorCode::Unsupported,
+                        "Export requires a balanced network or AC OPF instance",
+                    ))
+                }
+            };
+            let net = if edits.deltas.is_empty() && edits.rates.is_empty() {
+                net
+            } else {
+                crate::network_edit::edited_network(&net, edits)?
+            };
+            Ok(PioValue::BalancedNetwork(net))
+        })?
+        .sever_source();
+    module.sever_value_targets();
+    if format == "pio-module" {
+        let text = crate::ir::serialize_module(&module).code(crate::ErrorCode::Internal)?;
+        return Ok(ExportedCase {
+            text,
+            diagnostics: vec![],
+            format: format.to_owned(),
+            extension: "pio.json".into(),
+        });
+    }
+    emit_network(&module, format).code(crate::ErrorCode::Unsupported)
+}
+
+fn emit_network(module: &PioModule<PioValue>, format: &str) -> Result<ExportedCase, String> {
+    let format_info = powerio::resolve_format(format);
+    let destination_name = format_info.and_then(|info| info.extension).map_or_else(
+        || "case".to_owned(),
+        |extension| format!("case.{extension}"),
+    );
+    let emitted = powerio::emit(
+        module,
+        format,
+        powerio::Destination::memory(destination_name).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let diagnostics = emitted.diagnostics().to_vec();
+    let powerio::EmittedOutput::Memory { mut artifacts } = emitted.into_output() else {
+        return Err("PowerIO returned a path output for a memory destination".to_owned());
+    };
+    if artifacts.len() != 1 {
+        return Err(format!(
+            "PowerIO returned {} artifacts for a one file export",
+            artifacts.len()
+        ));
+    }
+    let artifact = artifacts.pop().expect("length checked");
+    let artifact_name = artifact
+        .name()
+        .as_str()
+        .rsplit('/')
+        .next()
+        .expect("artifact names are nonempty");
+    let extension = artifact_name
+        .strip_prefix("case.")
+        .ok_or_else(|| format!("PowerIO returned the unexpected artifact name {artifact_name:?}"))?
+        .to_owned();
+    let text = String::from_utf8(artifact.into_bytes())
+        .map_err(|_| "PowerIO returned a non-UTF-8 text export".to_owned())?;
+    let normalized_format = format_info
+        .map(|info| info.token.to_owned())
+        .unwrap_or_else(|| format.to_ascii_lowercase());
+    Ok(ExportedCase {
+        diagnostics,
+        text,
+        format: normalized_format,
+        extension,
+    })
 }
 
 /// Validate every stateful edit against the canonical PowerIO payload before
@@ -1607,118 +1787,6 @@ impl Study {
 /// edit cannot use a display-only lowered row as a public target.
 fn validate_network_edits(net: &BalancedNetwork, edits: &[NetworkEdit]) -> Result<(), String> {
     validate_canonical_edits(net, &fold(edits)).map_err(String::from)
-}
-
-/// The numeric bus id for a bus edit key. A numeric key is the id itself; a uid
-/// resolves to its row's `id` field. Errors on an unresolved uid.
-fn bus_id_for_key(net: &BalancedNetwork, key: &ElementKey) -> Result<i64, String> {
-    match key {
-        ElementKey::Id(id) => Ok(*id),
-        ElementKey::Uid(uid) => net
-            .buses()
-            .iter()
-            .find(|b| b.uid.as_deref() == Some(uid))
-            .map(|b| b.id.0 as i64)
-            .ok_or_else(|| {
-                format!("demand edit names bus uid \"{uid}\", which is not in the network")
-            }),
-    }
-}
-
-/// The 1-based branch position for a branch edit key. A numeric key is the position
-/// itself; a uid resolves to its row index + 1. Errors on an unresolved uid.
-fn branch_id_for_key(net: &BalancedNetwork, key: &ElementKey) -> Result<i64, String> {
-    match key {
-        ElementKey::Id(id) => Ok(*id),
-        ElementKey::Uid(uid) => net
-            .branches()
-            .iter()
-            .position(|br| br.uid.as_deref() == Some(uid))
-            .map(|pos| (pos + 1) as i64)
-            .ok_or_else(|| {
-                format!("rating edit names branch uid \"{uid}\", which is not in the network")
-            }),
-    }
-}
-
-/// Materialize one edit batch onto the exported network, mirroring the
-/// solver's semantics on the dense model: a demand delta is constant-power
-/// demand and lands on the bus's first in service constant-power load (a new
-/// one appears when the bus has none, so a ZIP or exponential load at the bus
-/// keeps its stated parts), and a
-/// rating delta moves a stated `rate_a`. Both fail closed: a negative bus
-/// demand, a non positive resulting rating, an edit on a limit the source
-/// never stated (`rate_a == 0` means unlimited), or a key that resolves to
-/// no element rejects the export rather than writing a case that disagrees
-/// with what was solved.
-pub fn apply_network_edits(net: &mut BalancedNetwork, edits: &[NetworkEdit]) -> Result<(), String> {
-    for edit in edits {
-        match edit {
-            NetworkEdit::AddLoad { bus, p_mw } => {
-                let bus_id = bus_id_for_key(net, bus)?;
-                let id = usize::try_from(bus_id)
-                    .map_err(|_| format!("demand edit bus id {bus_id} out of range"))?;
-                if !net.buses().iter().any(|b| b.id.0 == id) {
-                    return Err(format!(
-                        "demand edit names bus {bus}, which is not in the network"
-                    ));
-                }
-                let total: f64 = net
-                    .loads()
-                    .iter()
-                    .filter(|load| load.in_service && load.bus.0 == id)
-                    .map(|load| load.p)
-                    .sum();
-                if total + p_mw < -1e-9 {
-                    return Err(format!(
-                        "demand delta for bus {bus} would make demand negative"
-                    ));
-                }
-                // The solver adds the delta as constant-power demand, so it lands
-                // on a constant-power load: one on a ZIP or exponential load would
-                // change its stated `p` but not the parts that set its power.
-                match net.loads_mut().iter_mut().find(|load| {
-                    load.in_service
-                        && load.bus.0 == id
-                        && matches!(
-                            load.voltage_model,
-                            None | Some(powerio::LoadVoltageModel::ConstantPower)
-                        )
-                }) {
-                    Some(load) => load.p += p_mw,
-                    None => {
-                        net.loads_mut()
-                            .push(powerio::Load::new(powerio::BusId(id), *p_mw, 0.0))
-                    }
-                }
-            }
-            NetworkEdit::AdjustBranchRating { branch, delta_mw } => {
-                let position = branch_id_for_key(net, branch)?;
-                let row = usize::try_from(position)
-                    .ok()
-                    .and_then(|position| position.checked_sub(1))
-                    .ok_or_else(|| format!("rating edit branch {branch} out of range"))?;
-                let Some(edited) = net.branches_mut().get_mut(row) else {
-                    return Err(format!(
-                        "rating edit names branch {branch}, which is not in the network"
-                    ));
-                };
-                if crate::ratings::unlimited(edited.rate_a) {
-                    return Err(format!(
-                        "rating edit on branch {branch} adjusts a limit the source does not \
-                         state (`rate_a` is unlimited); export cannot represent it"
-                    ));
-                }
-                if edited.rate_a + delta_mw <= 1e-9 {
-                    return Err(format!(
-                        "rating delta for branch {branch} would make the line limit non-positive"
-                    ));
-                }
-                edited.rate_a += delta_mw;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// A study state written to a target format: the serialized case text, this
@@ -1744,25 +1812,6 @@ impl std::fmt::Debug for Study {
             .field("edits", &self.log.len())
             .finish_non_exhaustive()
     }
-}
-
-/// Collapse the edit log to the cumulative delta maps the model builders consume.
-/// Keys fold as written — the id and uid forms of the same element stay distinct
-/// entries here and accumulate onto the same element when the model applies them.
-fn fold(log: &[NetworkEdit]) -> Edits {
-    let mut deltas: HashMap<ElementKey, f64> = HashMap::new();
-    let mut rates: HashMap<ElementKey, f64> = HashMap::new();
-    for e in log {
-        match e {
-            NetworkEdit::AddLoad { bus, p_mw } => {
-                *deltas.entry(bus.clone()).or_insert(0.0) += *p_mw
-            }
-            NetworkEdit::AdjustBranchRating { branch, delta_mw } => {
-                *rates.entry(branch.clone()).or_insert(0.0) += *delta_mw
-            }
-        }
-    }
-    Edits { deltas, rates }
 }
 
 /// Compute the incremental edits that move from `current` to `target`, both treated as
@@ -1994,18 +2043,7 @@ fn apply_calculation_options(
         &crate::settings::SettingsRequest::new(req.formulation.into())
             .with_overrides(options.clone()),
     )?;
-    match req.formulation {
-        Problem::DcOpf => {
-            req.branch_susceptance_formula = crate::settings::dc_formula(&resolved.effective)?;
-            req.limits = Some(crate::settings::dc_limits(&resolved.effective)?);
-        }
-        Problem::AcPf => {
-            req.start = serde_json::from_value(resolved.effective["start"].clone())
-                .map_err(|e| e.to_string())?
-        }
-        _ => {}
-    }
-    Ok(())
+    crate::settings::apply_balanced_settings(req, &resolved).map_err(String::from)
 }
 
 #[cfg(test)]
@@ -2028,6 +2066,47 @@ mod tests {
 
     fn case3_json() -> String {
         module_json(case3_network())
+    }
+
+    #[test]
+    fn dc_cost_dual_includes_polynomial_and_piecewise_cost_offsets() {
+        let case = crate::model::CASE3
+            .replace("0.11  5   0", "0.11  5   500")
+            .replace("2 0 0 3 0.085 1.2 0", "1 0 0 2 0 7 100 207");
+        let net = crate::model::parse_matpower(&case).unwrap();
+        let study = Study::from_network(&net, Problem::DcOpf).unwrap();
+        let (termination, dual_cost) = study.dc_cost_dual().unwrap();
+        let cost = study.solution().objective.unwrap();
+        assert_eq!(termination, ConicSolverTermination::Solved);
+        assert!(cost > 507.0);
+        assert!((dual_cost - cost).abs() < 1e-4, "{dual_cost} vs {cost}");
+    }
+
+    #[test]
+    fn scenario_metrics_require_an_available_loading_and_count_isolated_load() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        for branch in net.branches_mut() {
+            branch.rate_a = f64::INFINITY;
+        }
+        let study = Study::from_network(&net, Problem::AcPf).unwrap();
+        let metrics = study.scenario_metrics(&[]).unwrap();
+        assert!(metrics.max_loading.is_none());
+        assert_eq!(metrics.solver_termination, None);
+        assert!(metrics.fully_served);
+        let mut isolated = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
+        isolated.buses_mut()[6].kind = powerio::BusType::Isolated;
+        isolated.buses_mut()[7].kind = powerio::BusType::Isolated;
+        let study = Study::from_network(&isolated, Problem::DcOpf).unwrap();
+        let isolated_metrics = study.scenario_metrics(&[]).unwrap();
+        assert!(!isolated_metrics.fully_served);
+        assert_eq!(
+            isolated_metrics.solver_termination,
+            Some(ConicSolverTermination::Solved)
+        );
+        assert_eq!(
+            ConicSolverTermination::from_optimal(false),
+            ConicSolverTermination::AlmostSolved
+        );
     }
 
     #[test]
@@ -2611,6 +2690,94 @@ mod tests {
             assert!(v.value.abs() < 1e-9, "expected zero, got {}", v.value);
         }
         assert!(prev.objective_delta.unwrap().abs() < 1e-9);
+    }
+
+    #[test]
+    fn save_replays_partial_and_full_reversals_at_a_net_exporting_bus() {
+        let mut source = case3_network();
+        source.buses_mut()[2].uid = Some("exporter".into());
+        source
+            .loads_mut()
+            .push(powerio::Load::new(powerio::BusId(3), -40.0, 7.0));
+        for net in [source.clone(), source.to_normalized().unwrap()] {
+            let scale = net.per_unit_base() / net.base_mva();
+            let mut study = Study::from_network(&net, Problem::DcOpf).unwrap();
+            let by_uid = ElementKey::Uid("exporter".into());
+            for (key, change, added) in [
+                (3.into(), 30.0, 30.0),
+                (by_uid, -10.0, 20.0),
+                (3.into(), -20.0, 0.0),
+            ] {
+                study
+                    .commit(&[NetworkEdit::AddLoad {
+                        bus: key,
+                        p_mw: change,
+                    }])
+                    .unwrap();
+                let saved = study.materialized_network().unwrap();
+                let loads: Vec<_> = saved.loads().iter().filter(|l| l.bus.0 == 3).collect();
+                assert_eq!((loads[0].p, loads[0].q), (-40.0 * scale, 7.0 * scale));
+                assert_eq!(loads.len(), if added > 0.0 { 2 } else { 1 });
+                if added > 0.0 {
+                    assert_eq!((loads[1].p, loads[1].q), (added * scale, 0.0));
+                }
+                let reopened =
+                    Study::new(&study.save_instance_module().unwrap(), Problem::DcOpf).unwrap();
+                assert!(
+                    (reopened.solution().objective.unwrap() - study.solution().objective.unwrap())
+                        .abs()
+                        < 1e-6
+                );
+            }
+            study.replace_edits(&[]).unwrap();
+            assert!(study.edits().is_empty());
+            assert_eq!(study.materialized_network().unwrap().loads(), net.loads());
+        }
+    }
+
+    #[test]
+    fn normalized_ac_pf_save_preserves_edited_pq_and_pv_injections_and_controls() {
+        let net = case3_network().to_normalized().unwrap();
+        let pf =
+            AcPfInstance::from_network_with_hvdc(net, powerio_tx::HvdcTreatment::Ignore).unwrap();
+        let before = pf.specifications().to_vec();
+        let module =
+            crate::ir::serialize_module(&PioModule::new(PioValue::AcPfInstance(pf))).unwrap();
+        let mut study = Study::new(&module, Problem::AcPf).unwrap();
+        let edits = [(2, 3.0), (3, 10.0)].map(|(bus, p_mw)| NetworkEdit::AddLoad {
+            bus: bus.into(),
+            p_mw,
+        });
+        study.commit(&edits).unwrap();
+        let saved = study.save_instance_module().unwrap();
+        let PioValue::AcPfInstance(pf) =
+            crate::ir::deserialize_module(&saved).unwrap().into_value()
+        else {
+            panic!("saved AC PF instance");
+        };
+        assert_eq!(pf.hvdc_treatment(), powerio_tx::HvdcTreatment::Ignore);
+        let mut expected = before;
+        let powerio::AcBusSpecification::Pq { p, .. } = &mut expected[1] else {
+            panic!("PQ bus");
+        };
+        *p -= 0.03;
+        let powerio::AcBusSpecification::Pv { p, .. } = &mut expected[2] else {
+            panic!("PV bus");
+        };
+        *p -= 0.10;
+        assert_eq!(pf.specifications(), &expected);
+        let reopened = Study::new(&saved, Problem::AcPf).unwrap();
+        for (online, replayed) in study
+            .solution()
+            .vm
+            .as_ref()
+            .unwrap()
+            .iter()
+            .zip(reopened.solution().vm.as_ref().unwrap())
+        {
+            assert_eq!(online.bus, replayed.bus);
+            assert!((online.value - replayed.value).abs() < 1e-9);
+        }
     }
 
     #[test]

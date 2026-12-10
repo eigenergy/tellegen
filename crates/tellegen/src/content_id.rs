@@ -3,10 +3,14 @@
 use sha2::{Digest, Sha256};
 
 pub(crate) fn content_id(bytes: &[u8]) -> String {
+    format_sha256(&Sha256::digest(bytes))
+}
+
+pub(crate) fn format_sha256(hash: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut id = String::with_capacity(7 + 64);
     id.push_str("sha256:");
-    for byte in Sha256::digest(bytes) {
+    for &byte in hash {
         id.push(char::from(HEX[usize::from(byte >> 4)]));
         id.push(char::from(HEX[usize::from(byte & 0x0f)]));
     }

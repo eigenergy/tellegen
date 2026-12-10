@@ -11,11 +11,13 @@
 [![docs](https://img.shields.io/badge/docs-eigenergy.github.io%2Ftellegen-blue)](https://eigenergy.github.io/tellegen/)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Browser visualization for DC OPF, AC power flow, SOCWR, and their sensitivities.
-Demand and rating edits preview through KKT sensitivity columns and commit as
-fresh solves in WebAssembly. Case parsing uses
-[powerio](https://github.com/eigenergy/powerio). The project is named for
-Tellegen's theorem.
+Tellegen calculates power flow, generator dispatch, and locational marginal
+prices in the browser. In DC optimal power flow (DC OPF) and the SOCWR
+relaxation of AC OPF, dragging a demand or line-rating slider previews
+the effect using local sensitivities. Releasing the slider reruns the
+optimization with the new inputs.
+The engine runs in WebAssembly and reads cases with [PowerIO](https://github.com/eigenergy/powerio).
+The project is named for Tellegen's theorem.
 
 Live demo: [tellegen.dev](https://tellegen.dev). Documentation:
 [eigenergy.github.io/tellegen](https://eigenergy.github.io/tellegen/).
@@ -23,17 +25,18 @@ Live demo: [tellegen.dev](https://tellegen.dev). Documentation:
 ## Packages
 
 ```sh
-npm install @tellegen/engine   # case parsing and wasm solves, framework agnostic
+npm install @tellegen/engine   # read cases and run power flow or OPF in WebAssembly
 npm install @tellegen/webmcp   # WebMCP tools and host adapter
 npm install @tellegen/analytics # allowlisted, cookieless usage analytics
-# map, panels, and solve card as Svelte components, with the map libraries
+# map, panels, and calculation controls as Svelte components, with the map libraries
 # they take as peer dependencies
 npm install @tellegen/svelte maplibre-gl @deck.gl/core @deck.gl/layers @deck.gl/maplibre
 ```
 
-`@tellegen/engine` exports case parsing, browser solving, the `Study` preview
-and commit calls, sensitivities, and generated TypeScript types.
-`@tellegen/svelte` exports the map, panels, local file flow, and solve card.
+`@tellegen/engine` reads case files, calculates power flow and OPF, and returns
+sensitivities. It also exports the `Study` preview and commit calls and
+generated TypeScript types. `@tellegen/svelte` exports the map, panels,
+file import controls, and calculation controls.
 `@tellegen/webmcp` exports the general OPF tools and the conditionally
 registered `propose_capacity_plan` and `apply_capacity_plan` tools through an
 adapter that does not depend on a UI framework. The hosted demo connects the
@@ -107,11 +110,10 @@ stored PowerIO module. It accepts modules containing a balanced network or a
 declared problem instance; it does not accept bare network JSON. Default
 features carry the differentiable engine: DC OPF, AC power flow, and the KKT
 sensitivities. `conic` adds the SOCWR relaxation and its sensitivities.
-`--no-default-features` drops faer and num-complex and leaves the DC OPF solve
-on its own.
+`--no-default-features` builds the DC optimization engine without faer or num-complex.
 
 `tellegen-cli` wraps the same call for scripting: it reads a stored PowerIO
-module on stdin and writes the solve response to stdout. The request is
+module on stdin and writes the calculation result as JSON to stdout. The request is
 the first argument, or `@PATH` to read it from a file when it is larger than
 the operating system's argument limit (about 128 KB on Linux). Its `solve-module`
 command writes an exact PowerIO solution module.
@@ -123,6 +125,8 @@ page, with the full API reference in the
 [multiconductor reference](https://eigenergy.github.io/tellegen/multiconductor-reference.html).
 
 ## Demo
+
+Use **Compare scenarios** on the live case to compare independent edits or sweep candidate sites. Results identify the source case and explain why a site missed the ranking. Check sites across result pages to save them together, or apply one result to the live case and export its network. Undo is available until the next electrical change. Browser agents can run the same comparison through WebMCP. [Scenario comparison guide](docs/src/webmcp.md#compare-operating-points)
 
 The demo serves three TAMU ACTIVSg synthetic grids and the CATS California
 Test System. These are synthetic networks on geographic footprints, not
@@ -140,16 +144,15 @@ optional [`distribution-cases.json` manifest](docs/src/deployment.md#hosted-dist
 Portable PowerIO multiconductor modules open in the distribution viewer and
 can run supported AC power flow in the browser.
 
-Bus color is locational marginal price. Selecting a bus shows ∂LMP/∂demand at
-that bus; selecting a binding line shows ∂LMP/∂rating. Dragging a slider
-applies the sensitivity column live; releasing it re-solves exactly in
-WebAssembly. The calculation selector offers DC OPF (the default), AC power
+In DC OPF, bus color shows locational marginal price (LMP). Select a bus to
+see how prices respond to demand there, or a binding line to see how prices
+respond to its rating. The calculation selector offers DC OPF (the default), AC power
 flow, SOCWR, and experimental nonlinear AC OPF for balanced transmission cases.
 The website bundles the separate POUNCE WASI solver and enables AC OPF after
-its browser capability probe succeeds. AC OPF currently solves the unedited
-base case. It returns nodal prices and supports sensitivity requests through
-the engine API. Demand/rating edits and saving/exporting AC OPF results are
-not supported.
+the browser confirms it can load the worker. On balanced networks, the worker
+can recalculate AC OPF after demand or branch-rating edits, report nodal prices,
+and return sensitivities when the active constraints permit them. A comparison
+can save selected scenarios and export the edited network.
 
 Dropped `.m`, `.raw`, `.aux`, `.epc`, `.pwb`, `.dss`, and recognized JSON cases
 parse in the browser and never upload. Files with coordinates render in place;

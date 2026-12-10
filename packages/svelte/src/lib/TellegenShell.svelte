@@ -117,8 +117,7 @@
 
 	onMount(() => {
 		ctrl.probeAcOpf();
-		// The provider already marked the shell loaded when default cases are
-		// off, and load() itself is gated; this only frames whatever is there.
+		// If the host supplies its own cases, frame those cases on mount.
 		if (config.loadDefaultCases) {
 			if (!ctrl.casesLoaded) void ctrl.load();
 		} else {

@@ -19,11 +19,12 @@
 		supported,
 		registrationError,
 		browser = null,
-		pageToolCalls = true,
 		toolCount = 0,
 		unavailableTools = [],
 		activities,
 		planning,
+		changePlan,
+		canUndo,
 		experiments,
 		exportJournal
 	}: {
@@ -32,11 +33,12 @@
 		supported: boolean;
 		registrationError: string | null;
 		browser?: WebMcpBrowserState | null;
-		pageToolCalls?: boolean;
 		toolCount?: number;
 		unavailableTools?: readonly { name: string; reason: string }[];
 		activities: TellegenToolActivityEvent[];
 		planning: PlanningActivityStore;
+		changePlan: (entry: CapacityPlanActivity, action: 'apply' | 'undo') => Promise<void>;
+		canUndo: (entry: CapacityPlanActivity) => boolean;
 		experiments: ExperimentRecord[];
 		exportJournal: () => void;
 	} = $props();
@@ -108,9 +110,22 @@
 		return planning.proposal?.activityId === entry.id;
 	}
 
-	function isApproved(entry: CapacityPlanActivity): boolean {
-		const staged = planning.proposal;
-		return !!staged && staged.activityId === entry.id && planning.isApproved(staged);
+	let pendingPlan = $state<string | null>(null);
+	let actionError = $state<{ id: string; message: string } | null>(null);
+	async function change(entry: CapacityPlanActivity, action: 'apply' | 'undo') {
+		if (pendingPlan) return;
+		pendingPlan = entry.id;
+		actionError = null;
+		try {
+			await changePlan(entry, action);
+		} catch (error) {
+			actionError = {
+				id: entry.id,
+				message: error instanceof Error ? error.message : String(error)
+			};
+		} finally {
+			pendingPlan = null;
+		}
 	}
 
 	function finished(
@@ -198,7 +213,6 @@
 					{supported}
 					{registrationError}
 					{browser}
-					{pageToolCalls}
 					{toolCount}
 					{unavailableTools}
 					callCount={experiments.length}
@@ -262,27 +276,34 @@
 									{/if}
 									{#if isStaged(entry)}
 										<div class="review">
-											{#if isApproved(entry)}
-												<span class="approved mono" data-testid="capacity-plan-approved">
-													Approved
-												</span>
-											{:else}
-												<button
-													class="approve mono"
-													data-testid="capacity-plan-approve"
-													onclick={() => planning.approve()}
-												>
-													Approve
-												</button>
-											{/if}
+											<button
+												class="apply mono"
+												data-testid="capacity-plan-apply"
+												disabled={!!pendingPlan}
+												onclick={() => change(entry, 'apply')}
+											>
+												Apply
+											</button>
 											<button
 												class="reject mono"
 												data-testid="capacity-plan-reject"
+												disabled={!!pendingPlan}
 												onclick={() => planning.rejectStaged()}
 											>
 												Reject
 											</button>
 										</div>
+									{:else if canUndo(entry)}
+										<button
+											class="apply mono"
+											disabled={!!pendingPlan}
+											onclick={() => change(entry, 'undo')}
+										>
+											Undo
+										</button>
+									{/if}
+									{#if actionError?.id === entry.id}
+										<p class="error" role="alert">{actionError.message}</p>
 									{/if}
 								</li>
 							{/each}
@@ -585,7 +606,7 @@
 		margin: 9px 0 0 16px;
 	}
 
-	.approve,
+	.apply,
 	.reject {
 		padding: 5px 10px;
 		border: 1px solid var(--line);
@@ -596,20 +617,15 @@
 		cursor: pointer;
 	}
 
-	.approve {
+	.apply {
 		border-color: var(--accent);
 		color: var(--text-accent);
 	}
 
-	.approve:hover,
+	.apply:hover,
 	.reject:hover {
 		border-color: var(--accent);
 		color: var(--text-accent);
-	}
-
-	.approved {
-		color: var(--text-accent);
-		font-size: 12px;
 	}
 
 	ol {

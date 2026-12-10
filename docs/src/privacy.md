@@ -7,7 +7,7 @@ does not upload those files to the tellegen backend.
 
 - Dropped `.m`, `.raw`, `.aux`, `.epc`, `.pwb`, `.dss`, `.pwd`, `.csv`,
   `.json`, and `.geojson` files stay on your device.
-- The browser uses local file contents to draw the map and run DC solves.
+- The browser uses local file contents to draw the map and calculate power flow or optimal power flow.
 - The tellegen backend receives ordinary page and API requests for the bundled
   demo cases.
 - The public site (tellegen.dev and www.tellegen.dev) sends aggregate usage

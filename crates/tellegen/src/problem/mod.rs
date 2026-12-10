@@ -46,7 +46,7 @@ mod pf_dc;
 #[cfg(feature = "conic")]
 pub(crate) use conic::SocWrLayout;
 #[cfg(feature = "conic")]
-pub(crate) use conic::{build_conic_opf, socwr_opf, SocWrSolution};
+pub(crate) use conic::{build_conic_opf, socwr_load_service, socwr_opf, SocWrSolution};
 #[cfg(all(test, feature = "sensitivity"))]
 pub(crate) use dc::dc_opf;
 pub(crate) use dc::DcOpfSolution;

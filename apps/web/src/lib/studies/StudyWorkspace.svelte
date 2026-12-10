@@ -9,6 +9,7 @@
 		McNetworkScope,
 		McModelQualification,
 		McSolveControls,
+		download as downloadBlob,
 		downloadText
 	} from '@tellegen/svelte';
 	import type { StudyOperation } from '@tellegen/engine';
@@ -16,6 +17,8 @@
 	import { caseRevision } from '../webmcp/tellegen-adapter.js';
 	import { StudyWorkspace } from './workspace.svelte.js';
 	import GoalDetails from './GoalDetails.svelte';
+	import ScenarioComparison from './ScenarioComparison.svelte';
+	import SavedComparison from './SavedComparison.svelte';
 	import {
 		buildGoal,
 		defaultGoalForm,
@@ -35,7 +38,7 @@
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
 	let editingGoal = $state(false);
-	let title = $state('Grid study');
+	let title = $state('Grid analysis');
 	let form = $state(defaultGoalForm('dcopf'));
 	let formError = $state<string | null>(null);
 	let busSearch = $state('');
@@ -43,7 +46,7 @@
 	let busPage = $state(0);
 	let candidatePage = $state(0);
 	let historyLimit = $state(30);
-	let solveBudget = $state(12);
+	let maxSolverRuns = $state(12);
 	let demandBus = $state('');
 	let demandIncrement = $state(1);
 	let demandSearch = $state('');
@@ -51,10 +54,22 @@
 	let goalForComparison = $state('');
 	let content = $state<HTMLElement>();
 	let mcResultsStart = $state<HTMLDivElement>();
-	const revealedSolves = new WeakMap<object, number>();
+	const lastShownResultSequence = new WeakMap<object, number>();
 	const pageSize = 20;
 	const multi = $derived(ctrl.app.activeMulti);
 	const mcDoc = $derived(workspace.activeMcDocument);
+	const comparisonRecord = $derived(workspace.openComparison);
+	const selectedSaved = $derived(
+		comparisonRecord
+			? workspace.savedComparisons.find((record) => record.id === comparisonRecord.id)
+			: multi
+				? multi.mcSavedAt
+					? mcDoc
+					: null
+				: creating
+					? null
+					: workspace.document
+	);
 	const doc = $derived(workspace.document);
 	const goal = $derived(workspace.goal);
 	const modelDetails = $derived(
@@ -213,7 +228,7 @@
 	}
 
 	onMount(() => {
-		void workspace.initialize().then(openLinkedStudy);
+		void workspace.refreshSavedList().then(openLinkedStudy);
 		return () => workspace.dispose();
 	});
 	async function attempt(run: () => Promise<unknown>) {
@@ -229,9 +244,8 @@
 		await tick();
 		content?.scrollTo({ top: 0 });
 	}
-	// Covers solves launched from either panel, including when Network opens
-	// Studies after completion. Wait for the result DOM, then scroll only this
-	// panel. Load edits and unsuccessful attempts leave the reading position alone.
+	// Show each completed power flow once, even when the user starts it in Network
+	// and opens Studies afterwards. Wait until the result appears before scrolling.
 	$effect(() => {
 		const current = multi;
 		const sequence = current?.mcCompletedSolveSeq ?? 0;
@@ -243,7 +257,7 @@
 			current.solving ||
 			!container ||
 			!target ||
-			revealedSolves.get(current) === sequence
+			lastShownResultSequence.get(current) === sequence
 		)
 			return;
 		void tick().then(() => {
@@ -255,7 +269,7 @@
 				mcResultsStart !== target
 			)
 				return;
-			revealedSolves.set(current, sequence);
+			lastShownResultSequence.set(current, sequence);
 			const top =
 				container.scrollTop +
 				target.getBoundingClientRect().top -
@@ -282,10 +296,11 @@
 		await resetScroll();
 	}
 	function newStudy() {
+		workspace.openComparison = null;
 		creating = true;
 		tab = 'case';
 		goalForComparison = '';
-		title = network ? `${network.name} study` : 'Grid study';
+		title = network ? `${network.name} analysis` : 'Grid analysis';
 		formError = null;
 		void resetScroll();
 	}
@@ -416,29 +431,45 @@
 </script>
 
 <TellegenWebMcp {workspace} studyExpanded={expanded} closeStudy={() => (expanded = false)} />
-<PanelFrame id="studies" title="Studies" side="left" order={20} width={400} bind:open={expanded}>
+<ScenarioComparison {workspace} />
+<PanelFrame
+	id="studies"
+	title="Saved analyses"
+	side="left"
+	order={20}
+	width={400}
+	bind:open={expanded}
+>
 	<div class="study-workspace">
 		{#if workspace.storageError}<p role="status">{workspace.storageError}</p>{/if}
 		<div class="storage">
 			<label>
-				<span class="sr-only">Saved study</span><select
-					value={multi
-						? multi.mcSavedAt && mcDoc
-							? `mc:${mcDoc.id}`
-							: ''
-						: creating
-							? ''
-							: (doc?.id ?? '')}
+				<span class="sr-only">Saved analysis</span><select
+					value={comparisonRecord
+						? `cmp:${comparisonRecord.id}`
+						: multi
+							? multi.mcSavedAt && mcDoc
+								? `mc:${mcDoc.id}`
+								: ''
+							: creating
+								? ''
+								: doc
+									? `study:${doc.id}`
+									: ''}
 					disabled={workspace.busy}
 					onchange={(event) => {
 						const id = event.currentTarget.value;
 						if (id === EXAMPLE) {
+							workspace.openComparison = null;
 							event.currentTarget.value = '';
 							void attempt(loadMcExample);
 						} else if (id)
 							void attempt(async () => {
-								if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
-								else await workspace.open(id);
+								if (id.startsWith('cmp:')) await workspace.showComparison(id.slice(4));
+								else {
+									if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
+									else if (id.startsWith('study:')) await workspace.open(id.slice(6));
+								}
 								creating = false;
 								editingGoal = false;
 								goalForComparison = '';
@@ -447,8 +478,11 @@
 							});
 					}}
 				>
-					<option value="">Open a saved study</option>
-					{#each workspace.saved as saved (saved.id)}<option value={saved.id}>
+					<option value="">Open a saved analysis</option>
+					{#each workspace.savedComparisons as record (record.id)}
+						<option value={`cmp:${record.id}`}>{record.title}, comparison</option>
+					{/each}
+					{#each workspace.saved as saved (saved.id)}<option value={`study:${saved.id}`}>
 							{saved.title}
 						</option>{/each}
 					{#each workspace.mcSaved as saved (saved.id)}<option value={`mc:${saved.id}`}>
@@ -457,14 +491,19 @@
 					<option value={EXAMPLE}>Example: four-wire feeder</option>
 				</select>
 			</label>
-			{#if (multi?.mcSavedAt && mcDoc) || (doc && !creating && !multi)}
+			{#if selectedSaved}
 				<button
 					disabled={workspace.busy}
 					onclick={() => {
-						const saved = multi ? mcDoc : doc;
+						const saved = selectedSaved;
 						if (!saved) return;
-						const name = window.prompt('Study name', saved.title);
-						if (name !== null) void attempt(() => workspace.renameSaved(saved.id, name, !!multi));
+						const name = window.prompt('Analysis name', saved.title);
+						if (name !== null)
+							void attempt(() =>
+								comparisonRecord
+									? workspace.manageComparison(saved.id, name)
+									: workspace.renameSaved(saved.id, name, !!multi)
+							);
 					}}
 				>
 					Rename
@@ -472,17 +511,24 @@
 				<button
 					disabled={workspace.busy}
 					onclick={() => {
-						const saved = multi ? mcDoc : doc;
-						if (saved && window.confirm(`Delete saved study “${saved.title}”?`))
-							void attempt(() => workspace.deleteSaved(saved.id, !!multi));
+						const saved = selectedSaved;
+						if (saved && window.confirm(`Delete saved analysis “${saved.title}”?`))
+							void attempt(() =>
+								comparisonRecord
+									? workspace.manageComparison(saved.id)
+									: workspace.deleteSaved(saved.id, !!multi)
+							);
 					}}
 				>
 					Delete
 				</button>
 			{/if}
 
-			{#if doc && !creating && !multi}<button disabled={workspace.busy} onclick={newStudy}>
-					New study
+			{#if comparisonRecord || (doc && !creating && !multi)}<button
+					disabled={workspace.busy}
+					onclick={newStudy}
+				>
+					New analysis
 				</button>{/if}
 			<label class="file-button">
 				Import<input
@@ -508,7 +554,7 @@
 					}}
 				/>
 			</label>
-			{#if multi ? multi.result : doc}<button
+			{#if !comparisonRecord && (multi ? multi.result : doc)}<button
 					disabled={workspace.busy || !!multi?.solving}
 					onclick={() => {
 						if (multi) {
@@ -516,14 +562,14 @@
 								download(await workspace.exportMulti(), 'tellegen-study.json')
 							);
 						} else {
-							download(workspace.export(), 'tellegen-study.json');
+							void attempt(async () => downloadBlob(workspace.exportBlob(), 'tellegen-study.json'));
 						}
 					}}
 				>
 					Export
 				</button>{/if}
 		</div>
-		{#if doc && !creating && !multi}<nav aria-label="Study sections">
+		{#if !comparisonRecord && doc && !creating && !multi}<nav aria-label="Study sections">
 				{#each ['case', 'history', 'plan'] as section (section)}<button
 						class:active={tab === section}
 						aria-pressed={tab === section}
@@ -535,11 +581,17 @@
 						{{ case: 'Case', history: 'History', plan: 'Plan' }[section]}
 					</button>{/each}
 			</nav>{/if}
-		<section class="workspace-content" aria-label="Study workspace" bind:this={content}>
-			{#if formError}<p class="error" role="alert">
-					{formError}
-				</p>{/if}
-			{#if multi}
+		<section class="workspace-content" aria-label="Saved analysis workspace" bind:this={content}>
+			{#if formError || workspace.error}<p class="error" role="alert">
+					{formError ?? workspace.error}
+				</p>
+				<button onclick={() => workspace.downloadDiagnostics()}>Download diagnostics</button>{/if}
+			{#if comparisonRecord}
+				<SavedComparison
+					archive={comparisonRecord}
+					title={selectedSaved?.title ?? 'Saved comparison'}
+				/>
+			{:else if multi}
 				<h3>{multi.label}</h3>
 				<McNetworkScope scope={multi.mcPreparedScope} islands={multi.mcExcludedIslands} preview />
 				{#if multi.result}<McModelQualification model={multi.result.load_model} compact />{/if}
@@ -570,7 +622,7 @@
 				{#if multi.result}<div bind:this={mcResultsStart}></div>{/if}
 				<DistributionResults caseState={multi} />
 			{:else if !doc || creating}
-				<label>Study name<input bind:value={title} maxlength="200" /></label>
+				<label>Analysis name<input bind:value={title} maxlength="200" /></label>
 				{#if network}<p class="case-name">
 						{network.name}<span>{network.buses.length.toLocaleString()} buses</span>
 					</p>{/if}
@@ -580,8 +632,18 @@
 					title={ctrl.activeSolvable?.formulation === 'acopf' ? 'Not for AC OPF' : undefined}
 					onclick={() => void attempt(create)}
 				>
-					Save study
+					Save analysis
 				</button>
+				<button
+					disabled={workspace.busy || !ctrl.activeSolvable || ctrl.activeSolvable.solving}
+					onclick={() => void attempt(() => ctrl.writeCaseFile(ctrl.activeSolvable!, 'pio-module'))}
+				>
+					Export network
+				</button>
+				<p class="hint">
+					Save keeps the case, results, and history in this browser. Export downloads the current
+					electrical case.
+				</p>
 				{#if doc && creating}<button onclick={() => (creating = false)}>Cancel</button>{/if}
 			{:else if tab === 'case'}
 				<h3>{doc.title}</h3>
@@ -608,6 +670,17 @@
 						{network?.coordinate_space === 'diagram' ? 'Show diagram' : 'Show on map'}
 					</button>
 					<button onclick={() => workspace.closeView()}>Live case</button>
+					{#if inspectedState}
+						<button
+							onclick={() =>
+								download(
+									workspace.bundle!.artifacts[inspectedState.input].text,
+									'network.pio.json'
+								)}
+						>
+							Export network
+						</button>
+					{/if}
 				</div>
 				{#if ctrl.app.studyView}
 					{@const solved = ctrl.app.studyView.solution}
@@ -998,12 +1071,12 @@
 					<button class="text-button" onclick={startGoal}>Change goal</button>
 					<div class="toolbar">
 						<label>
-							Solve budget<input
+							Maximum solver runs<input
 								type="number"
 								min="1"
 								max="256"
 								step="1"
-								bind:value={solveBudget}
+								bind:value={maxSolverRuns}
 							/>
 						</label><button
 							class="primary"
@@ -1015,7 +1088,7 @@
 										state: doc!.inspected_state!,
 										goal: doc!.active_goal!,
 										options: {
-											max_solves: solveBudget,
+											max_solves: maxSolverRuns,
 											max_iterations: 12,
 											beam_width: 3,
 											min_improvement: 1e-7
@@ -1117,12 +1190,16 @@
 						doc.experiments[id]}
 					<details>
 						<summary>
-							{activityLabel(event.kind)}<span>{event.termination.replaceAll('_', ' ')}</span>
+							{activityLabel(event.kind)}<span>
+								{event.termination === 'solve_budget'
+									? 'solver run limit reached'
+									: event.termination.replaceAll('_', ' ')}
+							</span>
 						</summary>
 						<p>{event.rationale}</p>
 						<dl class="facts">
 							<div>
-								<dt>Solves</dt>
+								<dt>Solver runs</dt>
 								<dd>{event.solve_count}</dd>
 							</div>
 							<div>
@@ -1132,7 +1209,7 @@
 						</dl>
 						{#each event.trials as trial, index (index)}<p class="trial">
 								Trial {index + 1}: {trial.failure ??
-									(trial.accepted ? 'Retained' : 'Rejected')}{#if trial.exact_value != null},
+									(trial.accepted ? 'Accepted' : 'Rejected')}{#if trial.exact_value != null},
 									objective {number(trial.exact_value)}{/if}
 							</p>{/each}
 						{#each event.evidence as ref (ref)}<details>
@@ -1142,7 +1219,7 @@
 					</details>{/each}
 			{/if}
 		</section>
-		{#if doc && !multi}<footer class="workspace-status">
+		{#if !comparisonRecord && doc && !multi}<footer class="workspace-status">
 				<span>
 					{Object.keys(doc.states).length} saved {Object.keys(doc.states).length === 1
 						? 'state'

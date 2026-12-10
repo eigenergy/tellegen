@@ -9,14 +9,14 @@ import type { StudyWorkspace, GoalDraft } from './workspace.svelte.js';
 
 type Schema = Record<string, any>;
 const definitions = studySchema.$defs as Record<string, Schema>;
-function withDefinitions(root: Schema): Schema {
+function withDefinitions(root: Schema, local: Record<string, Schema> = {}): Schema {
 	const needed: Record<string, Schema> = {};
 	function visit(value: any) {
 		if (!value || typeof value !== 'object') return;
 		if (typeof value.$ref === 'string') {
 			const name = value.$ref.replace('#/$defs/', '');
 			if (!needed[name]) {
-				needed[name] = definitions[name];
+				needed[name] = local[name] ?? definitions[name];
 				visit(needed[name]);
 			}
 		}
@@ -46,28 +46,41 @@ const operationVariants = (definitions.StudyOperation.oneOf ??
 	definitions.StudyOperation.anyOf) as Schema[];
 function inputSchema(name: StudyToolName): Schema {
 	if (name === 'create_study') {
-		const create = structuredClone(definitions.CreateStudy);
-		delete create.properties.input;
-		delete create.properties.base_input;
-		delete create.properties.id;
-		create.required = create.required.filter(
-			(key: string) => !['input', 'base_input', 'id'].includes(key)
+		// Case capture supplies electrical inputs, views and geography. Their
+		// Rust schemas include all solver outputs and do not belong in a call.
+		const fields = definitions.CreateStudy.properties as Schema;
+		const names = [
+			'title',
+			'formulation',
+			'request',
+			'interpretation',
+			'objective',
+			'decisions',
+			'success_value',
+			'branch_susceptance_formula'
+		];
+		const create = object(Object.fromEntries(names.map((key) => [key, fields[key]])), [
+			'title',
+			'formulation'
+		]);
+		return withDefinitions(
+			{
+				...object(
+					{
+						case_id: string,
+						expected_case_revision: string,
+						study: { $ref: '#/$defs/StudyDraft' },
+						goal: { $ref: '#/$defs/StudyDraft', description: 'Legacy alias for study.' }
+					},
+					['case_id', 'expected_case_revision']
+				),
+				oneOf: [
+					{ required: ['study'], not: { required: ['goal'] } },
+					{ required: ['goal'], not: { required: ['study'] } }
+				]
+			},
+			{ StudyDraft: create }
 		);
-		return withDefinitions({
-			...object(
-				{
-					case_id: string,
-					expected_case_revision: string,
-					study: create,
-					goal: { ...create, description: 'Legacy alias for study.' }
-				},
-				['case_id', 'expected_case_revision']
-			),
-			oneOf: [
-				{ required: ['study'], not: { required: ['goal'] } },
-				{ required: ['goal'], not: { required: ['study'] } }
-			]
-		});
 	}
 	if (name === 'inspect_study')
 		return object(

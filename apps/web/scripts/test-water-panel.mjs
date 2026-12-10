@@ -76,6 +76,24 @@ const plants = sitePlants(
 	network.buses
 );
 
+test('revealing a slide keeps an unchanged electrical placement', async () => {
+	const { Scenario } = await loadScenario();
+	const scenario = new Scenario({}, {}, UAE_REGION);
+	const empty = scenario.centers;
+	scenario.only(null);
+	assert.equal(scenario.centers, empty);
+	scenario.only(96, 'evaporative');
+	const placement = scenario.centers;
+	scenario.only(96, 'evaporative');
+	assert.equal(scenario.centers, placement);
+	scenario.only(96, 'dry');
+	assert.equal(scenario.selected.cooling, 'dry');
+	scenario.only(140, 'dry');
+	assert.equal(scenario.selected.bus, 140);
+	scenario.only(null);
+	assert.equal(scenario.selected, null);
+});
+
 test('the page opens on a 400 kV substation in Abu Dhabi with public water cooling', async () => {
 	const bus = data.buses.find((b) => b.id === DEFAULT_CENTER.bus);
 	assert.equal(bus.base_kv, 400);

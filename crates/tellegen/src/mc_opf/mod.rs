@@ -261,8 +261,9 @@ pub fn solve_mc_ac_opf_instance(
 ) -> Result<McOpfResult, McOpfError> {
     solve_mc_ac_opf_instance_cancellable(instance, options, None)
 }
-/// As [`solve_mc_ac_opf_instance`], with cancellation before/after compilation
-/// and at POUNCE iteration boundaries. Browser hard termination is separate.
+/// Set the shared cancellation flag from another thread to stop before or
+/// after model compilation, or between POUNCE iterations. The browser can
+/// also terminate the worker.
 pub fn solve_mc_ac_opf_instance_cancellable(
     instance: Arc<McAcOpfInstance>,
     options: &McOpfOptions,
@@ -307,20 +308,16 @@ struct PreparedSolve {
     stage: Instant,
 }
 
-/// Both one-shot and retained solves use the same optimizer and acceptance gate.
-fn solve_prepared(
-    instance: Arc<McAcOpfInstance>,
+/// Optimize the current-voltage model for economic dispatch or load service.
+/// Each caller checks the returned operating point against the physical constraints.
+fn optimize_model(
+    model: &model::Model,
     options: &McOpfOptions,
-    cancel: Option<Arc<AtomicBool>>,
-    prepared: PreparedSolve,
-) -> Result<(McOpfResult, Vec<f64>), McOpfError> {
-    let PreparedSolve {
-        model,
-        fingerprint,
-        mut initial_diagnostics,
-        mut profile,
-        mut stage,
-    } = prepared;
+    cancel: &Option<Arc<AtomicBool>>,
+    profile: &mut Option<McOpfProfile>,
+    stage: &mut Instant,
+    initial_diagnostics: &mut Vec<McOpfDiagnostic>,
+) -> Result<(Rc<RefCell<CancellableNlTnlp>>, IpoptApplication), McOpfError> {
     cancelled(cancel.as_deref(), McOpfStage::Compilation)?;
     let tnlp = Rc::new(RefCell::new(CancellableNlTnlp::new(
         NlTnlp::try_new(model.problem.clone()).map_err(|e| {
@@ -328,7 +325,7 @@ fn solve_prepared(
         })?,
         cancel.clone(),
     )));
-    record_stage(&mut profile, &mut stage, "evaluator_setup");
+    record_stage(profile, stage, "evaluator_setup");
     let mut app = IpoptApplication::new();
     app.initialize_with_options_str(&format!("linear_solver feral\nhessian_approximation exact\nnlp_scaling_method none\nlinear_system_scaling none\nbound_relax_factor 0\ntol 1e-9\nconstr_viol_tol 1e-9\nacceptable_tol 1e-8\nmax_iter {}\nobj_scaling_factor {}\nprint_level 0\n",options.max_iterations,options.objective_scale)).map_err(|e| McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Solver, e.to_string()))?;
     if options.collect_profile {
@@ -349,9 +346,9 @@ fn solve_prepared(
             e.to_string(),
         )
     })?;
-    record_stage(&mut profile, &mut stage, "solver_setup");
+    record_stage(profile, stage, "solver_setup");
     let status = app.optimize_tnlp(Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>);
-    record_stage(&mut profile, &mut stage, "solve");
+    record_stage(profile, stage, "solve");
     cancelled(cancel.as_deref(), McOpfStage::Solver)?;
     if !matches!(
         status,
@@ -359,17 +356,48 @@ fn solve_prepared(
     ) {
         let mut error = McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Solver, format!("multiconductor OPF stopped with {status:?}; a local NLP failure is not an infeasibility proof"));
         error.solver_status = Some(format!("{status:?}"));
-        error.diagnostics.extend(initial_diagnostics);
+        error
+            .diagnostics
+            .extend(initial_diagnostics.iter().cloned());
         return Err(error);
     }
     if status == ApplicationReturnStatus::SolvedToAcceptableLevel {
         initial_diagnostics.push(McOpfDiagnostic {
             code: "MC_OPF.SOLVED_TO_ACCEPTABLE_LEVEL".into(),
             severity: powerio::DiagnosticSeverity::Warning,
-            message: "POUNCE reached its acceptable stopping level; independent physical validation still gates this result".into(),
+            message: "POUNCE met its acceptable stopping tolerance. The operating point still requires an independent check of the physical constraints.".into(),
             target: None,
         });
     }
+    Ok((tnlp, app))
+}
+
+mod service;
+pub use service::{optimize_mc_load_service, McLoadServiceDevice, McLoadServiceResult};
+
+/// Optimize the prepared multiconductor model and check its operating limits.
+/// Both a new calculation and a session that reuses the model call this function.
+fn solve_prepared(
+    instance: Arc<McAcOpfInstance>,
+    options: &McOpfOptions,
+    cancel: Option<Arc<AtomicBool>>,
+    prepared: PreparedSolve,
+) -> Result<(McOpfResult, Vec<f64>), McOpfError> {
+    let PreparedSolve {
+        model,
+        fingerprint,
+        mut initial_diagnostics,
+        mut profile,
+        mut stage,
+    } = prepared;
+    let (tnlp, app) = optimize_model(
+        &model,
+        options,
+        &cancel,
+        &mut profile,
+        &mut stage,
+        &mut initial_diagnostics,
+    )?;
     let t = tnlp.borrow();
     let x = t.inner.final_x().ok_or_else(|| {
         McOpfError::new(

@@ -84,11 +84,11 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
 	await canvas.press('ArrowLeft');
 	await canvas.press('+');
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name').waitFor();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name').waitFor();
 	const beforeSave = await viewNumbers();
-	await page.getByLabel('Study name').fill('Drawing comparison');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByLabel('Analysis name').fill('Drawing comparison');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Drawing comparison', exact: true })
 	).toBeVisible();
@@ -104,10 +104,10 @@ test('drawing coordinates remain separate from geography and support navigation'
 	expect(bundle.document.display?.diagram_camera?.scale).toBeGreaterThan(0);
 	const savedView = await viewNumbers();
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved study', exact: true })
-		.selectOption(bundle.document.id);
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${bundle.document.id}`);
 	await expect(canvas).toBeVisible();
 	await expect.poll(viewNumbers).not.toEqual(savedView);
 	const openedView = await viewNumbers();
@@ -123,10 +123,10 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(await noticeDetails(page)).toContainText('Already saved');
 	await expect.poll(viewNumbers).toEqual(changedView);
 	await page
-		.getByRole('combobox', { name: 'Saved study', exact: true })
-		.selectOption(bundle.document.id);
-	await expect(page.getByRole('combobox', { name: 'Saved study', exact: true })).toHaveValue(
-		bundle.document.id
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${bundle.document.id}`);
+	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toHaveValue(
+		`study:${bundle.document.id}`
 	);
 	const context = await browser.newContext({ viewport: page.viewportSize()! });
 	try {
@@ -135,7 +135,7 @@ test('drawing coordinates remain separate from geography and support navigation'
 		imported.on('pageerror', (error) => errors.push(error.message));
 		await imported.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 		await imported.goto(page.url());
-		await imported.getByRole('button', { name: 'Studies', exact: true }).click();
+		await imported.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 		await imported.locator('.file-button input[type="file"]').setInputFiles({
 			name: 'drawing-study.json',
 			mimeType: 'application/json',

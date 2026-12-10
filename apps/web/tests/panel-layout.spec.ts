@@ -65,10 +65,10 @@ test('narrow screens show one drawer and keep panel controls reachable', async (
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	for (const title of ['Studies', 'Agent', 'Network']) {
+	for (const title of ['Saved analyses', 'Agent', 'Network']) {
 		await page.getByRole('button', { name: title, exact: true }).click();
 		await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
-		const active = page.locator(`[data-panel="${title.toLowerCase()}"]`);
+		const active = page.getByRole('complementary', { name: title, exact: true });
 		await expect(active).toBeVisible();
 		const bounds = await box(active);
 		expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -137,7 +137,7 @@ test('short desktop windows use one drawer without covering map controls', async
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	const panel = page.locator('[data-panel="studies"]');
 	const bounds = await box(panel);
@@ -161,7 +161,7 @@ test('switching to a narrow window retains the most recently opened panel', asyn
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	await expect(page.locator('[data-panel="studies"]')).toBeVisible();

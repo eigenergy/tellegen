@@ -165,7 +165,9 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('mc-results-mobile.png') });
 	await page.getByRole('button', { name: 'Save result', exact: true }).click();
-	await expect(page.getByLabel('Saved study')).not.toHaveValue('');
+	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).not.toHaveValue(
+		''
+	);
 	const downloadPromise = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const stream = await (await downloadPromise).createReadStream();
@@ -184,7 +186,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 		const imported = await fresh.newPage();
 		await imported.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 		await imported.goto(new URL('/', page.url()).href);
-		await imported.getByRole('button', { name: 'Studies', exact: true }).click();
+		await imported.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 		await imported
 			.getByText('Import', { exact: true })
 			.locator('input')
@@ -201,7 +203,11 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 			.locator('input')
 			.setInputFiles({ name: 'same.json', mimeType: 'application/json', buffer: exported });
 		await expect(await noticeDetails(imported)).toContainText('Already saved');
-		await expect(imported.getByLabel('Saved study').locator('option[value^="mc:"]')).toHaveCount(1);
+		await expect(
+			imported
+				.getByRole('combobox', { name: 'Saved analysis', exact: true })
+				.locator('option[value^="mc:"]')
+		).toHaveCount(1);
 	} finally {
 		await fresh.close();
 	}

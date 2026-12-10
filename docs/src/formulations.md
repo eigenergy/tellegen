@@ -9,7 +9,7 @@ Supported implicit derivatives use the interface described in
 
 ## DC power flow and DC OPF (B–θ)
 
-The default is unchanged. Select an explicit branch convention to match
+Select an explicit branch convention to match
 PowerModels DCP/PGLib DC or MATPOWER/PowerModels DCMP; see the
 [optimality compatibility matrix](formulations.md#dc-compatibility).
 Phase-shifting variants include an affine branch flow and nodal injection term
@@ -113,10 +113,9 @@ tellegen '{"constraints":[{"id":"north-south","upper":400,"terms":[{"kind":"bran
 ### Limits at scale
 
 The program has no row for a limit it does not enforce, and no shedding
-variable for a bus that cannot shed. A portable solve never sheds, so that
-removes a column and a row pair per bus. These fixed pairs have no interior,
-and on PGLib's 78,484-bus case they kept the interior point solve from
-converging at all.
+variable for a bus that cannot shed. For a standard DC OPF request, this removes a column and two rows per bus
+where demand is fixed. These fixed pairs have no interior. Removing them
+allowed the interior-point method to converge on PGLib's 78,484-bus case.
 
 A DC OPF request may also choose which limits the program carries:
 
@@ -129,16 +128,16 @@ A DC OPF request may also choose which limits the program carries:
 - `thermal` keeps `all` declared thermal limits (the default), only the `rated`
   ones (an unrated branch's synthesized limit is dropped), or the limits of a
   list of `branches`.
-- `lazy` solves with no thermal limit enforced, adds every enforceable limit
-  the flows violate or meet together with those loaded at or above
-  `near_binding` (default 0.98), and solves again until every limit left out
-  is strictly slack, for at most `max_rounds` (default 20) solves. A solution
-  that violates none of the limits it was not held to is optimal for the
-  program with all of them, so prices and dispatch match the full solve.
+- `lazy` starts DC OPF without thermal limits. After each round it adds
+  enforceable limits whose flow reached or exceeded the rating or the
+  `near_binding` fraction (default 0.98). It reruns DC OPF until all omitted
+  limits are strictly slack or it reaches `max_rounds` (default 20). If the
+  optimum of this smaller program satisfies every omitted limit, it is also
+  optimal for the full problem.
 
-With `limits`, the response's `limit_rounds` reports each solve: the limits it
-enforced, the violations it found, the limits it added, its program size, and
-its interior point iterations. Keep the angle-difference rows with `lazy` when
+With `limits`, the response's `limit_rounds` records the limits enforced in
+each round, which ones were violated or added, the program size, and the
+interior-point iteration count. Keep the angle-difference rows with `lazy` when
 every generator cost is linear. Without them, the first round bounds no angle
 or flow, which can stall the interior point method on a degenerate linear
 program. The `dcopf-scale-bench` binary in `crates/benchmarks` measures each
@@ -165,8 +164,8 @@ terminal voltage bands. Explicit tighter source bounds are preserved.
 ## Islands
 
 A network may hold several islands: sets of buses joined by in-service
-branches and three-winding transformers but not by each other. Every
-formulation solves each supplied island on its own terms. The DC programs fix
+branches and three-winding transformers but not by each other. Each
+supplied island has its own power balance. The DC programs fix
 the angle at every reference bus. The AC power flow keeps one slack per island,
 and each island's slack absorbs that island's balance. With nothing to trade
 across islands, each island clears at its own price.
@@ -175,8 +174,8 @@ Two kinds of island need a decision first, and the response's `diagnostics`
 block reports each one:
 
 - `island_deenergized`: an island with no in-service generator cannot serve its
-  load, so it is left out of the solve. Its buses carry no results, and the
-  message states the unserved load in MW.
+  load, so the calculation excludes that island. Its buses carry no results. The
+  diagnostic reports the unserved load in MW.
 - `island_reference_designated`: a supplied island that states no reference bus
   gets one at the bus of its largest generator by `pmax`, the rule PowerIO
   applies to a network with no reference at all.
@@ -193,8 +192,8 @@ $$ S_i = V_i \sum_j \overline{Y_{ij}} \overline{V_j}, $$
 
 is solved by Newton–Raphson on the reduced system
 $\partial(P, Q)/\partial(\theta, V_m)$. Buses are typed slack / PV / PQ (PV and
-slack buses hold the generator voltage setpoint; PQ buses solve for both angle and
-magnitude), and the solve takes damped steps with a backtracking line search from
+slack buses hold the generator voltage setpoint, and at PQ buses both angle and
+magnitude are unknown). Newton’s method takes damped steps with a backtracking line search from
 the setpoint start plus a few perturbations, keeping the lowest-residual result.
 Each island's slack holds its stated reference angle (zero at a designated
 reference), and every other angle in the island is measured on it. Select `acpf`
@@ -206,24 +205,23 @@ reference bus. Star buses of three-winding transformers start from the transform
 stored star voltage, and a typed AC power flow instance's initial point
 overrides the stored values. A bus whose stored magnitude is not positive
 starts at its setpoint, and a stored state that does not converge falls back to
-the flat start. A case saved from a converged solve needs no Newton steps. The
+the flat start. A case saved with converged AC power-flow voltages needs no Newton steps. The
 default is `"start": "flat"`; other formulations refuse `"case"`, since none of
 them iterates from a start.
 
 The response reports the successful start in `initialization`. For example,
 `{"requested":"case","used":"flat","attempts":2}` means the stored-case
 attempt failed and the flat fallback converged. A perturbed success includes
-`restart` (1 through 4); `attempts` counts every attempted start. Unsuccessful
-solves still return an error with the best mismatch and the number of starts.
+`restart` (1 through 4). `attempts` counts every attempted start. If none
+converges, the error reports the best mismatch and the number of starts.
 The Newton iteration count describes the successful attempt's final Q-limit
 round, so it does not measure all work spent on failed attempts.
 
 ### Voltage-dependent loads
 
 A load may state a ZIP or exponential voltage model (PowerIO's
-`LoadVoltageModel`). The AC power flow solves it exactly: the load draws its
-power at the bus voltage at every Newton iterate, and the Jacobian carries the
-load's voltage derivative. With $x = V_m / V_n$, the bus voltage magnitude
+`LoadVoltageModel`). At each Newton iteration, AC power flow evaluates the load at the current
+bus voltage and includes its voltage derivative in the Jacobian. With $x = V_m / V_n$, the bus voltage magnitude
 against the load's nominal voltage,
 
 $$ P_L(V_m) = P_0 + P_1 x + P_2 x^2 + \sum_k P_k x^{\gamma_k}, $$
@@ -255,20 +253,38 @@ plausibly but unusually both ways, or neither way, is refused. For an exponent
 below one, $x^\gamma$ has an unbounded slope at zero voltage, so below
 $x = 10^{-3}$ the term follows its tangent. A load with no constant-power part
 and exponents of one or more draws nothing at zero voltage, so $V_m = 0$
-solves its bus at any loading, and past the maximum loadability it is the only
+satisfies that bus’s power-balance equation at any nominal loading, and past the maximum loadability it is the only
 solution. A solution with any voltage-dependent load below $x = 10^{-3}$ is
 therefore refused as a collapsed voltage (after the other starts have been
 tried).
 
-The solve reports `load_voltage_dependent` with the buses of such loads. The AC
+The AC power-flow result reports `load_voltage_dependent` with the buses of such loads. The AC
 sensitivities differentiate the same Newton system, load derivatives included.
 Their demand parameter, like a demand edit, is constant-power demand added at
 the bus: at a bus with a ZIP or exponential load it does not scale that load's
 nominal power. A saved or exported case writes the edit onto a constant-power
-load at the bus, adding one when the bus has none, so it re-solves to the
-committed point. A network with constant-power loads only solves exactly as it
-did before. SOCWR and AC OPF hold every load at constant power and refuse a
+load at the bus, adding one if necessary. Running AC power flow on the
+exported case reproduces the committed operating point. SOCWR and AC OPF hold every load at constant power and refuse a
 network with voltage-dependent loads.
+
+## Diagnose unserved load
+
+Ordinary OPF keeps demand fixed. **Diagnose failure** runs a separate optimization with the same network and physical limits. The solver chooses where to curtail eligible positive load and minimizes total unserved MW. For example, with 90 MW of demand, 80 MW of generation capacity and sufficient line capacity, lossless DC OPF requires 10 MW of curtailment. The report gives requested, served and unserved MW, affected buses, and available island evidence. A numerical failure gives a solver status. An island reported as de-energized includes its bus IDs and known unserved MW. Positive in-service demand on a bus already typed isolated also contributes to requested and unserved MW.
+
+The browser engine and Rust expose two explicit policies. `{"mode":"minimum_unserved"}` asks for the fewest unserved MW. `{"mode":"priced","cost_per_mwh":10000}` adds the specified cost per unserved MWh to the declared generation cost. Prices must use the same currency as the generator costs. The report lists generation and shedding costs separately. Diagnosis runs on a copy of the case.
+
+| Calculation | What the reported MW establish |
+| --- | --- |
+| DC OPF | A converged convex optimum gives the minimum under DC assumptions. The diagnostic includes its dual lower bound in MW. A point accepted at reduced solver accuracy is labeled feasible. |
+| SOCWR | A converged minimum-unserved dual objective gives a numerical lower bound for nonlinear AC when both models use the same thermal limits. The report omits the AC bound when SOCWR enforces a synthesized rating or a stated zero rating. The relaxed operating point may lack consistent AC voltage angles. |
+| Nonlinear AC OPF | The solver's point passed independent physical checks. Its unserved MW are achievable for that point. Local convergence supplies no global minimum certificate. |
+| Native multiconductor OPF | One fraction per eligible load scales all its coils, preserving phase connections, P/Q relationships and voltage-dependent behavior. Requested and unserved MW use nominal load. The result includes actual coil withdrawals at solved voltages. |
+
+For a fixed-injection power flow, each island's balancing generators can move within their operating limits. The other generators retain their active-power schedules. AC power flow keeps one slack per island. Other voltage-regulating buses, including additional generator-backed references, hold their setpoints until their generators reach an aggregate reactive-power limit. A bus at its reactive ceiling may fall below its voltage setpoint, and a bus at its reactive floor may rise above it. The diagnostic uses the same near-ideal jumper charging treatment as AC power flow. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
+
+Browser applications call `diagnoseLoadService(moduleJson, formulation, edits, resolvedSettings, acOpfWasmUrl)` to minimize unserved MW under the accepted calculation settings. Applications can use `optimizeLoadService` for DC OPF or SOCWR with a price for unserved energy and `optimizeAcLoadService` for the optional nonlinear AC worker.
+
+Rust callers can use `tellegen::load_service::optimize_json(module, request, policy)` for balanced inputs, or `tellegen::mc_opf::optimize_mc_load_service` for a native multiconductor OPF instance. The balanced request uses the same formulation, edits and applicable constraints as a regular calculation. The numeric `lower_bound_mw` appears only when minimizing unserved demand produces a converged dual bound.
 
 ## Conic SOCWR (Jabr)
 
@@ -278,8 +294,7 @@ $w^i_{ij} = \Im(V_i \overline{V_j})$, with the rotated cone coupling
 
 $$ (w^r_{ij})^2 + (w^i_{ij})^2 \le w_i w_j. $$
 
-The relaxation is a convex lower bound on AC OPF, solved with Clarabel's
-second-order cone support. It uses the same exact quadratic and convex piecewise
+Clarabel solves the convex SOCWR relaxation with second-order cones. Its dual objective gives a numerical lower bound on AC OPF with matching physical limits. The nonlinear AC model enforces positive stated thermal limits. SOCWR can also enforce a synthesized limit on unrated equipment or require zero flow on equipment with a stated zero rating. It uses the same exact quadratic and convex piecewise
 linear generator cost representation as DC OPF. Select `socwr` in
 `solve_module_json`.
 
@@ -301,8 +316,8 @@ result. BMOPFTools is an external reference for tests, not a runtime dependency.
 DELTA equipment and THREE_LEG inverters require phase-only terminal maps.
 PowerIO preparation rejects neutral and earth endpoints, honoring explicit
 terminal conventions. Tellegen reports `InvalidInput` at `Preparation` with
-`BUILD.MULTI.OPF_INVALID`, before optimization, for both one-shot solves and
-retained-session construction. Two-terminal DELTA remains one phase-to-phase
+`BUILD.MULTI.OPF_INVALID` before optimization. Both `solve_mc_ac_opf_instance`
+and `McOpfSession::new` check the terminal map. Two-terminal DELTA remains one phase-to-phase
 coil; WYE and SINGLE_PHASE return connections remain supported. Session edits
 change numerical values, not terminal roles or connection topology.
 
@@ -348,8 +363,8 @@ An edit file for the bundled feeder could contain:
 ```
 
 Names and coil order come from the canonical instance; powers are W and var.
-The workflow performs a physical solve, applies the edit batch, enables dual
-collection and warm-starts a second solve. It exports and imports the complete
+The example runs multiconductor OPF, checks the resulting operating point,
+applies the edits, and reruns OPF from that point with dual collection enabled. It exports and imports the complete
 `McOpfResult` PowerIO report, then reuses one sensitivity view for objective
 forward and adjoint queries. The JSON summary on stdout shows physical
 residuals, terminal voltages in V, result fingerprints, session counters,
@@ -360,7 +375,7 @@ versioned persistence format. The report remains the persistence boundary.
 
 The initial physical result has no duals, so its sensitivity query reports
 `MissingDuals`. Edits/options make current sensitivity access report
-`StaleResult` until another solve succeeds. Unavailable sensitivities remain
+`StaleResult` until the next OPF run succeeds. Unavailable sensitivities remain
 separate from physical rejection. Solve/import failures exit unsuccessfully;
 typed `McOpfError` failures are printed as JSON on stderr. A physically accepted
 result with unavailable sensitivities still exits successfully: inspect the
@@ -493,11 +508,13 @@ terminal power guesses incompatible with the seeded voltages/connection, and
 zero voltages in logarithmic load coordinates return
 `MC_OPF.INITIAL_POINT_INVALID` with a target. Capacitor steps and switch states
 return `MC_OPF.INITIAL_POINT_UNSUPPORTED`: equipment state belongs on the
-network. A seed need not satisfy operating limits or KCL and does not guarantee
-convergence; the usual physical acceptance gate still applies. Omitting the
-initial point preserves the existing cold start.
+network. The initial guess can violate operating limits or KCL. Before accepting
+a result, Tellegen independently checks the final voltages, currents, powers,
+and limits. Omitting the initial point uses the default cold start.
 
-### Retained sessions and edits
+<a id="retained-sessions-and-edits"></a>
+
+### Reuse a compiled model across edits
 
 `McOpfSession::new(instance, options)` prepares and compiles a native MC OPF
 instance without solving it. `solve()` uses the last accepted primal when
@@ -551,8 +568,8 @@ satisfy `0 < |pf| <= 1`. Invalid edits reject the entire batch.
 
 A nonempty edit batch is applied to a candidate instance, prepared and compiled
 before committing one new revision. Rejected batches leave the session intact.
-The compiled model is reused for repeated solves and solver/acceptance option
-changes. Physical edits always recompile because coefficients are embedded in
+The session reuses its compiled model for repeated OPF runs and changes
+to solver options or acceptance tolerances. Physical edits always recompile because coefficients are embedded in
 expressions and zero ratings can change the reduced equations. Numerical base
 changes also recompile. Topology, connection maps and other unsupported edits
 require a new session. `compilation_count()` makes this cache policy observable.
@@ -572,9 +589,9 @@ Results carry the input `revision`, solve `attempt`, and `compilation` counters.
 cancelled attempt. `last_accepted()` explicitly exposes the historical result
 with its original revision and instance. Failed attempts never replace that
 result or its warm-start primal. Empty edit batches, identical options and
-rejected changes leave the current result intact. Accepted results use the same
-independent physical validation and portable result format as one-shot solves;
-session counters and cache state are native, in-memory metadata.
+rejected changes leave the current result intact. Whether you call `solve_mc_ac_opf_instance` or use a session, Tellegen
+checks the same physical equations and writes the same portable result format.
+The session keeps its counters and cache in memory.
 
 ### Results
 
@@ -626,8 +643,8 @@ Reading does not rerun the solver or certify an external result. A canonical sol
 without the extension remains readable through PowerIO, but cannot be imported
 as a complete `McOpfResult`.
 
-Accepted solves pass the [physical validation gate](validation.md#multiconductor-ivr-opf).
-They establish local numerical success, without a global-optimality certificate.
+Tellegen accepts an operating point after [independent physical checks](validation.md#multiconductor-ivr-opf)
+confirm the residuals are within tolerance. The result establishes local numerical success.
 [Local forward and adjoint sensitivities](sensitivity-interface.md#native-multiconductor-opf)
 are available for a verified regular dual point and supported physical parameters.
 
@@ -797,8 +814,8 @@ license. See [licenses](third-party-notices.md) and
 [release instructions](deployment.md#release-architecture-separate-ac-opf-download).
 The app must finish loading that file before AC OPF is available.
 
-The worker and compiled module are reused between calls. Each solve gets fresh
-WebAssembly memory; cancellation terminates the active worker, and the next
+The worker and compiled module are reused between calls. Each AC OPF run gets fresh
+WebAssembly memory. Cancellation terminates the active worker, and the next
 call creates another. `releaseAcOpfWorker()` releases an idle worker.
 
 Large or difficult cases may take substantially longer than a power flow or
@@ -811,7 +828,7 @@ are different measurements.
 ### Native Rust
 
 Enable the `acopf` feature. This example accepts a stored PowerIO AC OPF
-instance and returns the solve result:
+instance and returns its AC OPF result.
 
 ```rust,no_run
 # extern crate tellegen;
@@ -933,8 +950,9 @@ reference, not a certified global optimum.
 ### Selecting and retaining a variant
 
 The browser's **Calculation → DC variant** control validates the common
-calculation settings and builds a replacement study. A successful solve replaces
-the displayed result and sensitivities; a failed solve retains the accepted result. An imported typed instance owns
+calculation settings and builds a replacement study. If DC OPF succeeds, the
+browser updates the displayed result and sensitivities. If it fails, the
+previous result stays on screen. An imported typed instance owns
 its convention; its selector is read-only. A nondefault variant cannot fall
 back silently to the legacy-only HTTP calculation service.
 
@@ -1009,7 +1027,7 @@ The recorded small and 300-bus comparisons agree with PowerModels across all
 five options. The 13,659-bus stress case still shows numerical discrepancies:
 matching DCP equations does **not** currently guarantee PGLib objective parity
 on that case. Tellegen's existing `optimal` status also includes Clarabel's
-reduced-accuracy termination, so inspect primal residuals when benchmarking.
+reduced-accuracy termination. Scenario metrics preserve Clarabel's native `Solved` or `AlmostSolved` termination. The CATS siting oracle also records the dual cost and absolute primal–dual gap. Inspect those quantities and the residuals when comparing close costs.
 The harness README records the objective gaps, residuals and AC convergence
 failures; this change does not retune the solver or change its status mapping.
 
@@ -1092,10 +1110,10 @@ failure leaves that topology unresolved.
 `restore_ac` replays the chosen dispatch against $S=V\overline{YV}$,
 holds the branch statuses and all loads fixed, and starts nonlinear AC OPF
 from the predicted dispatch. For a DC plan the replay uses unit voltage and
-scheduled reactive generation. A failed warm solve gets one retry from the
-case initialization. A successful restoration carries the PowerIO
+scheduled reactive generation. If nonlinear AC OPF fails from the predicted dispatch, it retries once from
+the case’s initial point. A successful restoration carries the PowerIO
 `AcOtsSolution`, active and reactive mismatch in physical units, and
-$\sum_g |P_g^{\mathrm{AC}}-P_g^{\mathrm{plan}}|$ in MW. The AC solve
+$\sum_g |P_g^{\mathrm{AC}}-P_g^{\mathrm{plan}}|$ in MW. The AC OPF calculation
 checks generation and bus bounds, angle differences and terminal ratings.
 Voltage-dependent loads, storage dispatch and terminal ratings on a folded
 self-loop are outside the supported AC model.

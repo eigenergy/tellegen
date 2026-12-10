@@ -1,7 +1,7 @@
-name: Gates (python)
+name: Python checks
 
-# CI calls this. Add a Python gate here, not in a caller. Concurrency comes from
-# the caller: do not add a group here, or a release will queue behind a CI run.
+# CI and the Python release share these wheel builds and checks. Callers
+# manage concurrency so a release can run alongside CI.
 #
 # CI's scope job (.github/scripts/ci-scope.py) decides whether this runs at all:
 # when a change reaches what goes into the wheel or what lints, type-checks or
@@ -79,9 +79,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Exact versions, so a new release of a test or lint tool cannot turn
-      # this gate red on a change that did not touch Python. Raise them here,
-      # in a pull request of their own.
+      # Pin the test and lint tools so unrelated Python checks are reproducible.
+      # Update those versions in a separate pull request.
       - name: Install build and lint tooling
         run: python -m pip install --upgrade "maturin>=1.9.3,<2.0" pytest==9.2.0 ruff==0.17.5 mypy==2.4.1
 

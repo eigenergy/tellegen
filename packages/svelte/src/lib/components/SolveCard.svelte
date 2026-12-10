@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { diagnoseLiveCase } from '../controller/diagnose.js';
+	import { caseRevision } from '../controller/case-revision.js';
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
@@ -10,6 +12,7 @@
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
 	import Sparkline from '../Sparkline.svelte';
+	import LoadServiceDiagnosis from './LoadServiceDiagnosis.svelte';
 	import PanelFrame from './PanelFrame.svelte';
 
 	/** Render inside another panel (the shell puts it in the Network panel)
@@ -99,6 +102,11 @@
 		<!-- In the Network panel the Calculation row already says "Solving…". -->
 		{#if verdict && !(embedded && verdict.tone === 'pending' && !saved)}
 			<p class={['verdict', verdict.tone]} role="status">{verdict.text}</p>
+		{/if}
+		{#if failed && active && !saved}
+			{#key caseRevision(active) + ':' + (attempted ?? active.formulation)}
+				<LoadServiceDiagnosis run={(signal) => diagnoseLiveCase(ctrl, signal)} />
+			{/key}
 		{/if}
 		{#if hasDetails && !active?.solving}
 			<details class="internals">

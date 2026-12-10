@@ -9,13 +9,11 @@ type DropFileDescriptor = {
 	readonly size: number;
 };
 
-/** One-at-a-time admission for browser ingestion. A second drop is refused
- * while the first still owns its release callback, so independently valid
- * batches cannot queue enough worker copies to bypass the aggregate limit. */
-export class DropBatchGate {
+/** Allow one file import at a time so pending batches cannot exceed the total byte limit. */
+export class FileImportLock {
 	#active = false;
 
-	enter(): (() => void) | null {
+	tryAcquire(): (() => void) | null {
 		if (this.#active) return null;
 		this.#active = true;
 		let released = false;
@@ -27,14 +25,12 @@ export class DropBatchGate {
 	}
 }
 
-/** Return bytes retained by an earlier routing pass, or read the file once when
- * no retained buffer exists. Keeping this decision here makes the no-reread
- * guarantee independently testable. */
+/** Reuse the bytes read while identifying the file type, or read the file now. */
 export async function readDropFileBytes(
 	file: { arrayBuffer(): Promise<ArrayBuffer> },
-	retained?: Uint8Array
+	cachedBytes?: Uint8Array
 ): Promise<Uint8Array> {
-	return retained ?? new Uint8Array(await file.arrayBuffer());
+	return cachedBytes ?? new Uint8Array(await file.arrayBuffer());
 }
 
 /** Validate and materialize an array-like browser file batch without calling

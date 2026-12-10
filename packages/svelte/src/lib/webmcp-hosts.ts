@@ -34,6 +34,7 @@ export interface CapacityPlanActivity {
 	decision: 'pending' | 'applied' | 'rejected' | 'expired' | 'no_change';
 	startedAt: number;
 	durationMs: number;
+	undo?: { jobId: string; revision: string };
 }
 
 export interface StagedCapacityProposal {
@@ -50,10 +51,11 @@ export interface StagedCapacityProposal {
 export interface WebMcpPlanningHost {
 	readonly entries: readonly CapacityPlanActivity[];
 	readonly proposal: StagedCapacityProposal | null;
-	isApproved(proposal: StagedCapacityProposal): boolean;
+	/** Supplying this hook opts into a host-owned approval step before Apply. */
+	isApproved?(proposal: StagedCapacityProposal): boolean;
 	stage(proposal: StagedCapacityProposal): void;
 	append(activity: CapacityPlanActivity): void;
-	commitApplied(proposal: StagedCapacityProposal): void;
+	commitApplied(proposal: StagedCapacityProposal, undo?: CapacityPlanActivity['undo']): void;
 	subscribe(listener: () => void): () => void;
 }
 
@@ -76,7 +78,7 @@ export interface WebMcpStudyHost {
 	): Promise<{ outcome: CapacityPlanOutcomeJson; binding: CapacityStudyBinding }>;
 	applyCapacity(
 		binding: CapacityStudyBinding,
-		publish: () => boolean,
+		applyToLiveCase: () => boolean,
 		signal: AbortSignal
 	): Promise<unknown>;
 }

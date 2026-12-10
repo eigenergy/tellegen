@@ -964,7 +964,7 @@ describe('multiconductor calculation and coordinates', () => {
 		expect(app.activeMultiId).toBeNull();
 		expect(apply).toHaveBeenCalledTimes(1);
 	});
-	it('retains one snapshot and updates its coordinates atomically without another solve', async () => {
+	it('updates all coordinates on the saved network without recalculating power flow', async () => {
 		const { ctrl, c, solve } = host();
 		const snapshot: McStudySnapshot = {
 			schema: 'tellegen-mc-pf-study',

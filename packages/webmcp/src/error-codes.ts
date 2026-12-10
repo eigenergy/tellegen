@@ -59,7 +59,7 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Wait a moment, then call `inspect_case` again.",
   },
   CASE_SOLVING: {
-    when: "A solve is still running.",
+    when: "The current case calculation is still running.",
     next: "Wait for it to finish, then call again.",
   },
   CASE_DATA_UNAVAILABLE: {
@@ -71,7 +71,7 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Call `inspect_case` and use the new `case_id`.",
   },
   STALE_REVISION: {
-    when: "The case, its settings or the display changed since the revision was read.",
+    when: "The electrical case changed, or a settings update used an older settings revision.",
     next: "Read the state again with the tool the message names and use the new revision.",
   },
   SAVED_STATE_READ_ONLY: {
@@ -110,7 +110,7 @@ export const TELLEGEN_ERROR_CODES = {
   },
   PREVIEW_UNAVAILABLE: {
     when: "The calculation shown cannot predict the effect of an edit.",
-    next: "Apply the edit with `update_case`, which solves it exactly.",
+    next: "Use `update_case` to apply the edit and recalculate the case.",
   },
   DYNAMICS_OFF: {
     when: "Dynamic simulation is turned off in Settings.",
@@ -135,6 +135,16 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Choose a format the `export_case` schema lists for this case.",
   },
 
+  // Saved analyses and the browser-local archive.
+  STORAGE_QUOTA: { when: "Browser storage has insufficient space for new artifacts.", next: "Free space, then retry the save. The last committed revision is available." },
+  STORAGE_FAILURE: { when: "IndexedDB could not finish an analysis read or write.", next: "Inspect the reported browser error and retry. A failed transaction rolls back." },
+  STORAGE_CORRUPT: { when: "A saved analysis references a missing or unreadable artifact.", next: "Import a previously exported copy of the analysis." },
+  STORAGE_UNAVAILABLE: { when: "Browser-local analysis storage is unavailable.", next: "Open a browser context with IndexedDB enabled." },
+  STORAGE_BLOCKED: { when: "An older tab is holding the analysis database open during an upgrade.", next: "Close or reload the other tab and retry." },
+  STUDY_SIZE_LIMIT: { when: "A portable Study exceeds its artifact or import size limit.", next: "Use Save analysis on the selected comparison results or export individual networks." },
+  STUDY_INVALID_RESPONSE: { when: "An analysis worker response cannot be decoded or validated.", next: "Download diagnostics and retry from the last saved revision." },
+  STUDY_ENGINE_FAILURE: { when: "A saved analysis operation failed inside the worker without a more specific engine code.", next: "Inspect the operation and worker message in local diagnostics." },
+
   // Capacity planning
   PLANNING_UNAVAILABLE: {
     when: "Capacity planning cannot run on this case or this branch.",
@@ -149,8 +159,8 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Call `propose_capacity_plan` again.",
   },
   APPROVAL_REQUIRED: {
-    when: "The person has not approved the proposal in the Agent panel.",
-    next: "Ask them to review it and press Approve, then call again.",
+    when: "The embedding host requires a separate approval for this proposal.",
+    next: "Use the host’s approval control, then call Apply again.",
   },
 } as const satisfies Record<string, { when: string; next: string }>;
 

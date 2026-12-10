@@ -160,8 +160,19 @@ pub fn complete_coords_and_stacks(
     aux_text: Option<&str>,
     source: &str,
 ) -> Result<(Coords, Stacks), String> {
-    let mut coords = network_coords(aux, aux_text);
+    let mut coords = complete_source_coords(case, aux, aux_text, source)?;
     let stacks = spread_stacks(&mut coords);
+    Ok((coords, stacks))
+}
+
+/// Complete, original geographic positions before separating map markers.
+pub fn complete_source_coords(
+    case: &BalancedNetwork,
+    aux: &BalancedNetwork,
+    aux_text: Option<&str>,
+    source: &str,
+) -> Result<Coords, String> {
+    let coords = network_coords(aux, aux_text);
     let missing: Vec<_> = case
         .buses()
         .iter()
@@ -175,7 +186,7 @@ pub fn complete_coords_and_stacks(
             missing[0]
         ));
     }
-    Ok((coords, stacks))
+    Ok(coords)
 }
 
 /// Bus ids that shared one coordinate exactly, each group ascending.

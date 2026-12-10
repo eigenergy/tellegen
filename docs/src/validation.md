@@ -1,12 +1,10 @@
 # Validation
 
-tellegen is checked against the published PGLib reference solves. For each case and
-variant, `$PGLIB_OPF_PATH/BASELINE.md` tabulates the PowerModels.jl with IPOPT
-reference: `DC ($/h)`, `AC ($/h)`, `QC Gap (%)`, and `SOC Gap (%)`. The
-[Methodology](validation.md#methodology) chapter describes how the harness produces the
-comparison; this chapter records what each comparison asserts. The measured figures are in
-[benchmark results](benchmark-results.md), a committed snapshot of a full
-harness run with its source information.
+The benchmark compares Tellegen’s DC OPF costs and SOCWR relaxation bounds
+with PGLib’s published results from PowerModels.jl and IPOPT. For each case
+and variant, `$PGLIB_OPF_PATH/BASELINE.md` lists `DC ($/h)`, `AC ($/h)`,
+`QC Gap (%)`, and `SOC Gap (%)`. See the [benchmark results](benchmark-results.md)
+for measured values and the [methodology](validation.md#methodology) for the comparison procedure.
 
 ## DC objective
 
@@ -59,7 +57,7 @@ Lossless representation-change remarks, such as capacitor-to-shunt lowering,
 are permitted. External comparisons also inspect original input bounds, including
 scalar inverter availability and zero available active power.
 
-The experimental MC solve APIs return `McOpfError`, which implements
+The experimental multiconductor OPF APIs return `McOpfError`, which implements
 `std::error::Error` and serializes to JSON. Callers match `kind` and `stage`
 rather than parsing its display message. Kinds distinguish invalid input,
 unsupported input, cancellation, numerical failure, physical-validation failure
@@ -86,7 +84,7 @@ Regression coverage combines:
   limits, rotated source phasors and both-end shunts. A grounded terminal may
   carry nonzero current under a zero apparent-power limit; fixed nonzero voltage
   makes that same rating require zero current.
-- Frozen BMOPFTools component and unbalanced-network solves, comparing objectives
+- Recorded BMOPFTools results for components and unbalanced networks, comparing objectives
   and complex physical voltages, currents, powers and taps with explicit
   per-fixture tolerances.
 - Complete result export/import across delta devices, neutral returns,
@@ -99,12 +97,13 @@ Regression coverage combines:
   check that seeds preserve objective/constraint evaluations, bounds and the
   physical fingerprint, survive canonical JSON round trips, and reject invalid
   or unsupported fields with structured diagnostics.
-- Retained sessions versus fresh solves after load, availability, cost and limit
-  edits, including zero-rating transitions, reordered tables and changed bases.
-  Tests verify atomic batch rejection, current/historical result revisions,
-  explicit declared-start selection, compiled-cache reuse, and preservation of
-  the accepted primal across cancellation, numerical/physical-validation failure
-  and infeasible edits.
+- After changing a load, availability, cost, or limit in an existing session,
+  the tests compare its OPF result with a new calculation from the edited inputs.
+  Cases include zero ratings, reordered tables, and changed bases. An invalid
+  edit rejects the entire batch. Tests check result revisions, selection of
+  the declared starting point, reuse of the compiled model, and preservation
+  of the last accepted operating point after cancellation, failed checks, or
+  infeasible edits.
 - Opt-in dual reports, analytic load and generator-bound marginal signs/units,
   numerical-base and objective-scale invariance, and centered cost perturbations
   for lossy P/Q loads, delta coils, both-end branch ratings and voltage floors.
@@ -151,15 +150,17 @@ Regression coverage combines:
   includes forward/adjoint agreement, cost envelopes, unit/base/scale invariance,
   session freshness, unsupported axes/fixed taps, zero-rating diagnostic refusal,
   unchanged physical graphs and version 5 reports with verified legacy upgrades.
-- Shared inverter control-profile marginals and sensitivities. Centered solves
-  check every volt-var/volt-watt breakpoint and endpoint fraction across all
+- Shared inverter control-profile marginals and sensitivities. OPF runs on
+  either side of the nominal parameter value check every volt-var/volt-watt
+  breakpoint and endpoint fraction across all
   power references, leading/lagging power factors, multiple assigned inverters,
   delta/four-leg coils and averaged phase-ground/neutral/phase monitors. Direct
   residual/Jacobian differences at knots and saturated voltages check exact
   mixed derivatives, including smoothing-width changes and flat curves. Further
   cases check interior dispatch, forward/adjoint agreement, cost envelopes,
-  units and numerical scaling, atomic profile edits, unity-PF/unused-profile
-  refusals, and version 6 round trips with verified legacy upgrades.
+  units and numerical scaling, rejection of the whole profile update if
+  any edit is invalid, refusals for unity power factor and unused profiles,
+  and version 6 round trips with verified legacy upgrades.
 - Sparse rank qualification agrees with the dense pivoted reference on small
   matrices and covers large diagonal and connected sparse cases, numerical
   dependence, rescaling/permutations, and explicit fill/work/nonfinite refusals.
@@ -178,8 +179,8 @@ Regression coverage combines:
   near-unity and tiny nonzero PF; original-profile validation checks wrong Q and
   explicit relative-accuracy diagnostics. A one-bus case requires P = 400 W and
   Q = -300 var at PF 0.8, with an analytic marginal checked by forward/adjoint
-  queries and two perturbed solves (three solves total, 50-iteration ceilings).
-  Retained edits invalidate sensitivities, and legacy PF reports cannot reuse
+  queries and two OPF runs at perturbed inputs (three OPF runs in total, up
+  to 50 iterations each). Editing the session invalidates its sensitivities, and legacy PF reports cannot reuse
   multipliers from the old scaling.
 
 ### Feeder validation and runtime budgets
@@ -188,19 +189,21 @@ Regression coverage combines:
 two coupled four-wire lines, ZIP wye/delta loads and a controlled four-leg
 inverter. Its recorded BMOPFTools reference checks rectangular voltages, line
 currents and P/Q, losses, dispatch and original inverter bounds. The test then
-checks a nominal-load sensitivity direction against centered solves, reuses one
-factorization for forward/adjoint queries, and compares a warm demand/availability/
-control edit with a fresh solve. It checks stale access and rejected-edit rollback.
+checks a nominal-load sensitivity against the effects of increasing and
+decreasing the load, reusing one factorization for forward and adjoint queries.
+It compares a warm-started OPF after demand, availability, and control edits
+with an OPF initialized from the edited inputs. It also checks that an edit
+invalidates earlier sensitivities and that rejected edits leave the case intact.
 The reference records the exact input hash, oracle revision, Julia/JuMP/Ipopt
 versions, solver options, units and explicit tolerances. Objective comparison is
 specific to this fixture and matching formulation, not a global-optimality claim.
 
-The CI budget is **one fixture, five solves and one sensitivity factorization**,
-with at most 100 iterations per solve. Structural guards keep it at four buses
-and a KKT dimension below 600. Perturbed and fresh comparison solves skip dual
-collection. A local unoptimized run took about 3.1 seconds;
+The CI budget is **one fixture, five multiconductor OPF runs and one sensitivity
+factorization**, with at most 100 iterations per OPF run. Structural checks
+keep it at four buses and a KKT dimension below 600. The runs with perturbed
+inputs and the independently initialized comparison skip dual collection. A local unoptimized run took about 3.1 seconds;
 elapsed time is printed for observation, not asserted against a machine-dependent
-deadline. A separate generated **30-bus rank regression adds one solve and one
+deadline. A separate generated **30-bus rank regression adds one OPF run and one
 sensitivity factorization**, capped at 100 iterations, fewer than 1,000 variables,
 five million rank work units and 50,000 peak coefficients. It took about 1.7
 seconds locally in an unoptimized build (352 active rows, 3,120,827 work units,
@@ -221,8 +224,8 @@ python3 scripts/test_enwl_ivr_study.py
 
 The public `mc_opf_workflow` example is also registered as a test target, so its
 external-consumer API imports compile and its three contract tests run in the
-ordinary `mc-opf` suite. It reuses the same four-bus fixture for **two solves and
-one sensitivity factorization**, capped at 100 iterations per solve. A local
+ordinary `mc-opf` suite. It reuses the same four-bus fixture for **two OPF runs and
+one sensitivity factorization**, capped at 100 iterations per OPF run. A local
 debug run took about 3.3 seconds. It checks physical results, edit invalidation,
 warm starts, complete report persistence, forward/adjoint agreement with a local
 marginal, and typed unavailable/stale diagnostics. Rejected edit rollback,
@@ -244,8 +247,8 @@ In an opt-in check of ENWL LN snapshot `t12_1330`, the 30-bus case completed all
 and adjoint queries were available. The 99- and 538-bus cases still exhausted the
 unchanged 100-million-work budget and explicitly refused qualification. This
 is evidence for the selected snapshots, not a guarantee for every feeder size
-or operating point. The runner records those refusals even when the physical
-solve is accepted; its successful exit alone does not establish rank eligibility.
+or operating point. The runner records those refusals even when the OPF result passes the physical checks. Read the rank
+report to determine whether derivatives are available.
 The runner records the executable hash and supports explicit case selection,
 case limits and per-process timeouts. Relative paths in a case list resolve
 against the list's directory. Duplicate output filenames are rejected; failed
@@ -311,7 +314,7 @@ drives the same typed facade available to downstream consumers:
 - DC OPF: `solve_instance` (objective, dispatch, LMPs);
 - conic SOCWR: `solve_ac_instance` (objective, gap, W-space primals);
 - AC power flow: `solve_ac_pf_instance` (convergence, residual);
-- sensitivities: the same typed solve entries in forward and adjoint modes.
+- sensitivities: the same typed entry points with forward and adjoint derivative requests.
 
 <a id="methodology-timing"></a>
 
@@ -319,7 +322,7 @@ drives the same typed facade available to downstream consumers:
 
 The engine exposes iteration traces and residuals rather than wall time, so the
 harness times the public calls itself, per stage (parse / build / solve /
-sensitivity). Solves run on one thread for clean timing.
+sensitivity). Each power flow or optimization runs on one thread.
 
 <a id="methodology-metrics"></a>
 
@@ -343,7 +346,7 @@ sensitivity). Solves run on one thread for clean timing.
 
 Correctness is checked against two independent baselines:
 
-- the published PGLib reference solves (PowerModels.jl with IPOPT), tabulated per
+- the published PGLib reference results (PowerModels.jl with IPOPT), tabulated per
   case and variant in `$PGLIB_OPF_PATH/BASELINE.md`; and
 - finite differences, which validate the analytic sensitivity columns by
   perturbing the public network fields.
@@ -374,8 +377,8 @@ revision `52b8da905bffa41bcae8c1c5c2ce25fc54b2a424`; the inputs identify reducti
 via PMD and generation through VVWO and declare CC BY 4.0. Keep the dataset and
 generated study outputs outside the source tree.
 
-Build with the published dependencies in the lockfile, then run fresh native and
-external reference solves from the repository root:
+Build with the dependency versions in the lockfile, then run multiconductor
+OPF for the same cases with Tellegen and BMOPFTools from the repository root.
 
 ```sh
 cargo build -p tellegen --example mc_opf_case_probe --features mc-opf \
@@ -400,9 +403,9 @@ The comparator checks input hashes, objective, complex terminal voltages,
 both-end line currents, inverter coil powers and original active-power bounds.
 Checking the original bounds matters: a dropped scalar availability bound can
 leave a physically different optimization problem with excellent solver
-residuals. Historical dataset objective summaries use different conventions and
-are not current golden files; compare explicit SI quantities and currency/hour
-against fresh solves instead.
+residuals. Historical dataset summaries use different objective conventions. Compare
+results from the same inputs and options, using SI units for the electrical
+quantities and currency per hour for cost.
 
 <a id="methodology-controlled-timing-and-profiling"></a>
 
@@ -460,8 +463,6 @@ ratios. Current performance claims require a fresh run on the stated revisions.
 
 ### PGLib-OPF
 
-The benchmark corpus and the reference solves.
-
 - **IEEE PES Power Grid Library — Optimal Power Flow**, v23.07.
   <https://github.com/power-grid-lib/pglib-opf>
 - Archive report: S. Babaeinejadsarookolaee et al., *The Power Grid Library for
@@ -469,7 +470,7 @@ The benchmark corpus and the reference solves.
 - **License:** the PGLib data is **CC BY 4.0**; the software is MIT. The corpus is
   read from `$PGLIB_OPF_PATH` and never vendored. Per-file header attribution is
   preserved for any case quoted in these docs.
-- Reference solves: `$PGLIB_OPF_PATH/BASELINE.md` (PowerModels.jl with IPOPT).
+- Reference results: `$PGLIB_OPF_PATH/BASELINE.md` (PowerModels.jl with IPOPT).
 
 <a id="references-formulation-references"></a>
 

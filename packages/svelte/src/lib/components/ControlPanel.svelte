@@ -61,9 +61,7 @@
 	const branchReadout = $derived(
 		app.selectedBranch !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
-	/** A resolved selection comes right after the result sentence, so it opens in
-	 * view instead of at the foot of a long panel. Gated on networkStats because
-	 * that is what renders the readout. */
+	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
 			(busReadout ||

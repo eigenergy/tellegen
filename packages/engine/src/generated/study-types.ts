@@ -114,7 +114,7 @@ export type SearchOptions = { "beam_width": number; "max_iterations": number; "m
 
 export type SensitivityMatrix = { "cols": Array<ColMeta>; "rows": Array<RowMeta>; "units": string; "values": Array<Array<number>>; };
 
-export type SolveDiagnostic = { "buses": Array<number>; "code": string; "message": string; };
+export type SolveDiagnostic = { "buses": Array<number>; "code": string; "message": string; "unserved_mw"?: number | null; };
 
 export type SolveIteration = { "inf_du": number; "inf_pr": number; "iter": number; "objective": number; };
 

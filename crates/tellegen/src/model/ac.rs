@@ -32,7 +32,7 @@ use crate::api::SolveDiagnostic;
 /// Tellegen's CATS stability policy: a near-ideal jumper, a branch with
 /// `|z|^2` at most this, keeps its series admittance but loses its terminal
 /// charging (PowerIO's `AcBranchData::clear_jumper_charging`).
-const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
+pub(super) const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
 
 /// AC network data in the vectorized pi-model admittance form.
 ///
@@ -203,6 +203,7 @@ fn island_slacks(
 /// Report the references beyond the first in their islands.
 fn extra_reference_diagnostic(bus_ids: &[usize], extra: &[usize]) -> Option<SolveDiagnostic> {
     (!extra.is_empty()).then(|| SolveDiagnostic {
+        unserved_mw: None,
         code: "island_extra_reference".to_owned(),
         message: format!(
             "{} reference bus(es) share an island with an earlier reference; the AC power \
@@ -466,12 +467,7 @@ impl AcNetwork {
             m,
             branches: prep.branches.clone(),
             rate_a: prep.branches.s_max.clone(),
-            thermal_rated: prep
-                .branches
-                .s_max
-                .iter()
-                .map(|rate| rate.is_finite() && *rate > 0.0)
-                .collect(),
+            thermal_rated: super::stated_thermal_ratings(raw, &prep.branches.analysis_sources),
             angmin: prep.branches.angle_min.clone(),
             angmax: prep.branches.angle_max.clone(),
             gs: prep.buses.g_s.clone(),

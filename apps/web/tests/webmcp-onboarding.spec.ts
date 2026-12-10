@@ -125,38 +125,24 @@ test('a phone hears that agent tools are not available', async ({ page }) => {
 	);
 });
 
-async function copyPrompt(page: Page) {
+test('the comparison demonstration opens on request and can be played with captions', async ({
+	page
+}) => {
+	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
-	await expect(page.getByTestId('webmcp-status')).toContainText('Connected');
-	await page.getByRole('button', { name: 'Copy prompt', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
-	return page.evaluate(() => navigator.clipboard.readText());
-}
-
-test('with getTools and executeTool, the prompt says how to call the page tools', async ({
-	page,
-	context
-}) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-	await installWebMcpHarness(page, null, { pageToolCalls: true });
-	const text = await copyPrompt(page);
-	expect(text).toMatch(
-		/^Open http:\/\/127\.0\.0\.1:\d+ in Chrome\. .*getTools\(\).*executeTool\(tools\.find\(/
-	);
-	expect(text).toContain('Start with inspect_case');
-});
-
-test('without getTools and executeTool, the prompt only names the tools', async ({
-	page,
-	context
-}) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-	await installWebMcpHarness(page);
-	const text = await copyPrompt(page);
-	expect(text).toMatch(/^Use the WebMCP tools in this Tellegen tab/);
-	expect(text).not.toContain('getTools');
+	const guide = page.getByRole('region', { name: 'Use Tellegen with an agent' });
+	const video = guide.locator('video');
+	await expect(video).toBeHidden();
+	await guide.getByText('Watch two sites compared').press('Enter');
+	await expect(video).toBeVisible();
+	await expect(video).toHaveAttribute('preload', 'none');
+	await expect(video.locator('track[kind="captions"]')).toHaveCount(1);
+	await video.evaluate((element) => (element as HTMLVideoElement).play());
+	await expect
+		.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime))
+		.toBeGreaterThan(0);
 });
 
 test('the introduction opens Connect and stays dismissed', async ({ page }) => {
@@ -194,11 +180,11 @@ test('a browser with WebMCP sees a loading card while the tools register', async
 	const status = page.getByTestId('webmcp-status');
 	await expect(status).toContainText('Loading…');
 	await expect(status).toContainText('Connected');
-	// Once ready, the prompt to copy and the docs; nothing else.
+	// The guide offers one short demonstration and the reference.
 	const guide = page.getByRole('region', { name: 'Use Tellegen with an agent' });
-	await expect(guide.getByRole('button', { name: 'Copy prompt', exact: true })).toBeVisible();
+	await expect(guide.getByText('Watch two sites compared')).toBeVisible();
 	await expect(guide.getByRole('link', { name: 'Docs', exact: true })).toBeVisible();
-	await expect(guide.locator('h3, details')).toHaveCount(0);
+	await expect(guide.locator('details[open]')).toHaveCount(0);
 });
 
 test('a refused registration shows the error card', async ({ page }) => {

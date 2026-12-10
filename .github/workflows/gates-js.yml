@@ -1,8 +1,7 @@
-name: Gates (js)
+name: JavaScript checks
 
-# CI and the npm release call this. Add a JavaScript gate here, not in a caller.
-# Concurrency comes from the caller: do not add a group here, or a release will
-# queue behind a CI run.
+# CI and the npm release share these JavaScript checks. Callers manage
+# concurrency so a release can run alongside CI.
 #
 # `static` needs no build and starts at once. `build` compiles the two wasm
 # modules, the packages and the demo once and passes them on; `checks` and the
@@ -14,17 +13,15 @@ on:
     inputs:
       needed:
         description: >-
-          False when CI's scope job (.github/scripts/ci-scope.py) found that the
-          change cannot affect these gates. The release workflows leave it
-          unset, so a release always runs every gate.
+          CI sets this to false when changed files cannot affect the JavaScript checks.
+          Release workflows use the default and run all checks.
         type: boolean
         default: true
 
 permissions: {}
 
 jobs:
-  # The gates that need neither wasm module, so a formatting error does not
-  # wait for a build.
+  # Run static checks while the WebAssembly modules build.
   static:
     if: inputs.needed
     runs-on: ubuntu-latest
@@ -150,9 +147,20 @@ jobs:
       # servers that compile the fixtures on request need it.
       - run: npm --workspace tellegen-frontend exec -- svelte-kit sync
       - run: npm --workspace tellegen-frontend exec playwright install --with-deps chromium
-      - run: npm --workspace tellegen-frontend run test:browser -- --shard=${{ matrix.shard }}/4
+      - id: browser_tests
+        run: npm --workspace tellegen-frontend run test:browser -- --shard=${{ matrix.shard }}/4
         env:
           TELLEGEN_STUDY_CLI: ${{ github.workspace }}/target/debug/tellegen
+      - name: Keep failed browser traces
+        if: ${{ failure() && steps.browser_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-failures-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: |
+            apps/web/test-results/**/trace.zip
+            apps/web/test-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The required `js / js` check. Skip here, not in the caller: a skipped job
   # still reports the check, and a skipped caller reports nothing.
@@ -162,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Every JavaScript gate passed
+      - name: Verify that all JavaScript checks passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

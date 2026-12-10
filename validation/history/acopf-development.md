@@ -1,33 +1,46 @@
 # AC OPF solver decision
 
-Status: accepted for feasibility work. Recorded 24 September 2026. On 29 October
-2026 the release owner approved EPL-2.0 distribution of the WASI asset, and the
-website serves it as an experimental, base-case-only calculation. Release gates
-2 to 5 below remain open.
+Tellegen selected POUNCE for AC OPF feasibility work on 24 September 2026.
+On 29 October 2026 the release owner approved EPL-2.0 distribution of the WASI
+asset. The website then offered experimental AC OPF on the base case. Items
+2 to 5 in the [release checklist](#release-requirements-at-website-launch)
+were still open at launch. For the browser and native APIs available today,
+see the [AC OPF guide](../../docs/src/formulations.md#ac-optimal-power-flow).
+
+## POUNCE 0.20.0 — 10 December 2026
+
+Tellegen merged the dependency update from POUNCE 0.17.0 to 0.20.0, including
+updated source checksums and the Python wheel notice. Upstream fixed a
+cancellation problem in its optimizer for problems with complementarity
+constraints. During the L1 penalty stage the optimizer now checks the caller’s
+callback, so a stop request or deadline can interrupt that stage. The AC OPF
+timings and objectives below were measured with the versions named in each
+section. [Tellegen dependency update](https://github.com/eigenergy/tellegen/pull/515) ·
+[Upstream cancellation issue](https://github.com/jkitchin/pounce/issues/1279)
 
 ## Backend update — 4 November 2026
 
-The native and dedicated WASI paths now pin the published, checksummed
-`pounce-nl = pounce-rs = 0.15.0` release, with FERAL 0.22.0. The release and
-source-manifest guard checks all 16 POUNCE crates. The two new transitive
+The native and WASI builds in this update pinned the crates.io releases of
+`pounce-nl = pounce-rs = 0.15.0`, with FERAL 0.22.0. The release and source-manifest checks covered
+all 16 POUNCE crates. The two new transitive
 crates, `pounce-convex` and `pounce-sens-core`, have explicit EPL-2.0 exceptions
 alongside the existing POUNCE crates in `deny.toml`.
 
 [POUNCE 0.15.0](https://github.com/jkitchin/pounce/releases/tag/v0.15.0) adds
 complementarity support, which Tellegen does not use. Four upstream changes
-can move Tellegen's solves:
+could change the convergence, retry, or cancellation behavior of Tellegen’s AC OPF.
 
 - `perturb_slack_max_rows` (new in 0.15.0, default 1000) caps the inertia
-  correction's slack-block perturbation. A model with at most 1000 inequality
-  rows solves exactly as before; above that, solves that hit inertia
-  correction can take a different path.
+  correction’s slack-block perturbation. Up to 1000 inequality rows, the
+  correction behaves as before. On larger models it can change the sequence
+  of iterations when the optimizer needs an inertia correction.
 - Restoration's release test now uses the outer filter's own quantities
-  (0.14.0). A failed base solve can end with a different status, which
-  changes which second-opinion rungs follow.
+  (0.14.0). If the first optimization attempt fails, its final status can
+  change, which determines which recovery strategies run next.
 - The second-opinion ladder gained a saddle-escape rung after an
   infeasibility verdict (0.14.0).
 - A stop requested from the intermediate callback is now honoured during
-  POUNCE's automatic re-solves (0.15.0). The ladder itself still runs its
+  POUNCE's automatic retries (0.15.0). The ladder itself still runs its
   remaining rungs after `UserRequestedStop`, so Tellegen keeps refusing
   their initialization once cancelled.
 
@@ -44,13 +57,15 @@ the HS071 probe, release/source-manifest checks, and the EPL isolation guard.
 The release `wasm32-wasip1` build also solved the existing three-bus planning
 fixture using the production WASI host under Node: objective
 `631.5334170921521`, 12 iterations, and active/reactive balance residuals below
-`5e-12` MW/MVAr. This was a reactor smoke test; the browser UI was not rerun.
+`5e-12` MW/MVAr. This smoke test exercised the reactor under Node. The browser UI results
+were from the earlier run.
 
-The engine tests solve only three- and four-bus cases, below the 1000-row
+The engine tests ran AC OPF on three- and four-bus cases, below the 1000-row
 threshold, so the native `acopf_benchmark` example compared 0.13.0 and 0.15.0
 on 14 PGLib v23.07 cases (`case14_ieee` to `case4661_sdet`). Both versions
-solve the same 13 cases, and every objective agrees within `1e-12` relative.
-Nine solve identically: same status, iterations and objective. The rest:
+returned accepted AC OPF results for the same 13 cases, with objectives
+agreeing within `1e-12` relative. Nine cases matched in status, iteration
+count, and objective. The other five had the following outcomes.
 
 | Case | 0.13.0 | 0.15.0 | Cause |
 | --- | --- | --- | --- |
@@ -66,9 +81,9 @@ Times are single serial runs. A third build, 0.15.0 with
 On `case4661_sdet` it was slower still: 2076 iterations in 360 s. Tellegen
 therefore keeps the upstream default. `case4661_sdet` fails in both versions
 with a small constraint violation and a KKT error of `1.35e4`. Under 0.15.0
-its base solve ends in `Restoration_Failed` rather than
-`Error_In_Step_Computation`, so the ladder tries three rungs instead of one
-and failure takes about twice as long. Every attempt keeps the per-attempt
+the first attempt ends in `Restoration_Failed`. Under 0.13.0 it ended in
+`Error_In_Step_Computation`. The new status sends the recovery ladder through three rungs instead of one.
+Reporting failure takes about twice as long. Every attempt keeps the per-attempt
 `max_iter 1000`.
 
 Two generator-free variants (`case14_ieee` and `case300_ieee` with every
@@ -78,10 +93,10 @@ versions: `InfeasibleProblemDetected` after the same three rungs and 114 and
 
 ## Released backend integration — 22 October 2026
 
-The native and dedicated WASI paths were updated to the published, checksummed
-`pounce-nl = pounce-rs = 0.13.0` release (FERAL 0.21.0). Both exact dependency
-pins and every transitive POUNCE lockfile entry are checked by
-`scripts/acopf-release.py`, also invoked by the build and EPL isolation gate.
+The native and WASI builds adopted the checksummed crates.io release
+`pounce-nl = pounce-rs = 0.13.0` (FERAL 0.21.0). The build and the EPL
+dependency check both invoked `scripts/acopf-release.py` to verify the exact
+versions and every transitive POUNCE entry in the lockfile.
 The former Git-source exception has been removed.
 
 Tellegen installs POUNCE's multi-pass restoration factory and invokes the
@@ -95,11 +110,11 @@ selected status. POUNCE 0.13.0 may still visit later retry rungs after
 before they can rebuild or evaluate the model. Browser cancellation terminates
 the entire worker.
 
-Responses retain the selected solve's iteration count and residuals, and add
+Responses kept the chosen optimization attempt’s iteration count and residuals and added
 `base_solver_status`, `total_nlp_iterations`, `base_restoration_calls`, `restoration_calls`,
 `recovery_attempts`, and `recovered_by`. The restoration count belongs to the
-selected solve; the total iteration count includes rejected attempts. The solve
-card uses that total and marks recovered solves. Older responses remain
+chosen attempt. The total iteration count includes rejected attempts. The
+solver panel showed that total and identified results recovered by a retry. Older responses remain
 readable. The engine's TypeScript contract now includes the NLP diagnostic
 variant, which previously existed only in the Rust and Study schemas. Each
 attempt uses the configured POUNCE iteration limit; the total across retries
@@ -109,9 +124,9 @@ A canonical full-pi regression forces entry into restoration, requires
 `restoration_calls > 0`, and checks electrical feasibility and objective
 agreement. A genuinely unserviceable instance exercises the retry ladder and
 must still return an error. Small exact-expression regressions additionally
-prove that a failed base solve can be rescued, rejected retries retain the
-base point and verdict, total work includes every attempt, and cancellation
-during the ladder returns a cancellation error. Existing finite-difference,
+verified that a retry could recover a result after the initial attempt failed, rejected retries retained the
+initial point and verdict, total work included every attempt, and cancelling
+during recovery returned a cancellation error. Existing finite-difference,
 corrupt-result, portable-emission, cancellation and worker-lifecycle checks
 remain in place.
 
@@ -162,10 +177,11 @@ additional center-tap reference cases. The `just ci` aggregate retains both
 `acopf-probe` and `mc-pf-regression`, matching the Rust workflow. The existing
 multiconductor PF sessions remain independent of this opt-in NLP boundary.
 
-The POUNCE revision and release/restoration/distribution gates are unchanged.
-The latest tagged release checked for this refresh is v0.12.0; the pinned
-revision is 35 commits ahead of that tag. Native AC OPF compilation/solve and
-the unpublished multiconductor IVR work remain separate layers of the stack.
+This check kept the same POUNCE revision and the same requirements for a
+release, restoration after failure, and distribution. The latest tag checked
+was v0.12.0. The pinned revision was 35 commits ahead of that tag. The native
+polar AC OPF implementation and the unreleased multiconductor IVR work were
+developed separately.
 
 Local validation for this refresh passed the HS071 probe (`17.014017274`,
 maximum source-equation violation `2.484e-8`), PowerIO source check, EPL feature
@@ -204,10 +220,11 @@ installs the restoration factory and calls the released recovery driver.
 ## Feasibility boundary
 
 The non-default `tellegen/acopf` feature enables `pounce-nl` and `pounce-rs`.
-No shipping adapter forwards it; the unpublished development WASI adapter does.
+At this stage only the development WASI adapter enabled that feature,
+and the adapter had not been released.
 The native `acopf_hs071_probe` example constructs
 HS071 with `NlProblem::from_expressions`, builds `NlTnlp`, verifies the sparse
-Jacobian and Lagrangian-Hessian structures, solves with exact derivatives, and
+Jacobian and Lagrangian-Hessian structures, optimizes HS071 using exact derivatives, and
 checks the result independently.
 
 Run it with:
@@ -246,8 +263,8 @@ epigraph column for each active convex piecewise generator cost. Constraint
 maps retain P/Q balance rows, zero reference angles, selected angle bounds,
 both terminal thermal margins, and exact piecewise segments. Balance rows use
 generation minus branch withdrawals, shunt consumption, and demand equal to
-zero. Thermal and epigraph rows use nonnegative remaining margin. No dual is
-published until these signs and unit conversions are independently validated.
+zero. Thermal and epigraph rows use nonnegative remaining margin. At this stage Tellegen withheld dual values from the result pending independent
+checks of these signs and unit conversions.
 
 The tests evaluate the full pi model at a non-flat point with taps, phase
 shifts, charging and bus shunts, compare both-end flows and nodal balances to a
@@ -277,12 +294,14 @@ The latest scaled J/H errors were `3.478e-9` / `2.418e-9`, `1.791e-9` /
 `2.239e-10`, and `9.095e-7` / `2.966e-9` for cases 14, 30, and 300
 respectively.
 
-## Typed native solve boundary
+<a id="typed-native-solve-boundary"></a>
+
+## Native AC OPF API and result checks
 
 The opt-in native API now exposes `solve_ac_opf_instance` and
-`solve_ac_opf_instance_to_solution` plus cancellable counterparts. The
-cancellable paths poll an atomic flag before model construction and at every
-iteration of the base solve and recovery attempts. They run POUNCE with FERAL,
+`solve_ac_opf_instance_to_solution` plus cancellable counterparts. A caller can set the cancellation flag
+from another thread. The engine checks it before model construction and at
+every iteration of the first optimization attempt and any retries. They run POUNCE with FERAL,
 exact Hessians, identity NLP and linear-system scaling, a `1e-8`
 solver/constraint tolerance, `1e-7` acceptable tolerance, and a 1,000-iteration
 ceiling. The returned `AcOpfSolution` is scattered through PowerIO's source
@@ -304,8 +323,8 @@ Native `solve_module_json` promotes a balanced network or consumes a stored
 only `vm`, `va`, `injections`, `flows`, and `dispatch`. Request edits currently
 fail with an instruction to amend the canonical instance, rather than being
 silently dropped, and every sensitivity request fails until the NLP KKT
-contract exists. A successful nonlinear solve is reported as `feasible`, not
-globally `optimal`, and its response includes the POUNCE status, iteration
+contract exists. A nonlinear AC OPF result that passes the checks is reported
+as `feasible`. The optimizer does not certify global optimality. Its response includes the POUNCE status, iteration
 count, solver constraint/KKT residuals, independently checked primal residual,
 and model fingerprint. Failure and cancellation errors include the available
 iteration and residual diagnostics.
@@ -336,7 +355,7 @@ let json = tellegen::ir::serialize_module(&stored)?;
 # }
 ```
 
-These are alternative entry points; calling both performs two solves. Inactive
+These are alternative entry points. Calling both runs AC OPF twice. Inactive
 source rows, including three-winding transformer terminals, remain unavailable
 (`NaN` in Rust, the PowerIO unavailable representation in serialized modules).
 
@@ -368,27 +387,25 @@ POUNCE's proven browser target is a separate `wasm32-wasip1` module with its
 WASI clock/random/output shim. A direct `wasm32-unknown-unknown`/wasm-bindgen
 probe compiles and loads but traps when the solver first calls
 `std::time::Instant::now()`. Therefore `tellegen-wasm` does not forward
-`acopf`, and a browser AC OPF solve must use a dedicated, terminable worker with
+`acopf`. Running nonlinear AC OPF in the browser therefore required a dedicated worker with
 a small typed message boundary and one POUNCE memory. There must be no
 synchronous main-thread fallback.
 
-The development integration now implements that boundary as the unpublished
-`tellegen-acopf-wasi` crate. Its raw ABI accepts one PowerIO module and one
-solve request, then returns a length-prefixed `SolveResponse`. The JavaScript
-host instantiates it with a minimal WASI Preview 1 clock/random/output shim in a
-fresh worker for every solve. Cancelling or superseding a solve terminates that
-worker; there is deliberately no synchronous or main-thread fallback.
+The prototype used the private `tellegen-acopf-wasi` crate. Its raw ABI
+accepted one PowerIO module and one AC OPF request and returned a
+length-prefixed `SolveResponse`. For each request, the JavaScript host started
+a new worker with a minimal WASI Preview 1 clock/random/output shim. Cancelling
+or superseding the request terminated its worker. The prototype ran AC OPF
+only in that worker.
 
 The hosted UI defaults `PUBLIC_TELLEGEN_ACOPF_WASM_URL` to the bundled
 `/experimental-acopf/tellegen_acopf_wasi.wasm` asset. It probes that URL through
 the worker before enabling the AC OPF selector. Website builds now include the
 EPL-bearing asset and its notices; the Docker build compiles the reactor, while
-local builds and CI prepare it with `npm run wasm:acopf`. CI runs the three-bus
-browser solve against the ordinary website build. This integration prepares
-website enablement; it does not waive the release gates below.
-The current UI path is intentionally base-case only because the
-canonical AC OPF API rejects request edits and sensitivities rather than
-silently dropping them.
+local builds and CI prepare it with `npm run wasm:acopf`. CI ran three-bus AC OPF against the ordinary website build. The release
+requirements recorded below still applied. This version of the interface could
+optimize the base case only. Its AC OPF API rejected requests for edits or
+sensitivities.
 
 For a local development preview from the repository root:
 
@@ -406,15 +423,15 @@ The app copies the asset and notices during every website build. The Vite
 development server also serves them after `npm run wasm:acopf`.
 These commands are for local development and do not authorize distribution.
 
-| Browser operation | Experimental AC OPF support |
+| Browser operation | AC OPF support at website launch |
 | --- | --- |
-| Balanced network / MATPOWER input | Promoted to a canonical instance for the base solve |
-| Stored `AcOpfInstance` | Imported without replacing its objective or constraints; requires the worker to solve |
+| Balanced network / MATPOWER input | Converted to a canonical instance for AC OPF on the original input |
+| Stored `AcOpfInstance` | Kept its objective and constraints on import. The worker ran AC OPF. |
 | Geographic sidecars / layout | Supported while retaining the instance |
 | Demand or rating edits | Rejected; reset edits before selecting AC OPF |
 | LMPs / sensitivities | Unavailable |
-| Save case / Export as | Disabled; the one-shot path has no retained Study |
-| Save exact AC OPF solution in the UI | Unavailable; portable solution emission is currently a native API |
+| Save case / Export as | Disabled. The worker returned the result of one calculation without keeping a Study for export. |
+| Save exact AC OPF solution in the UI | Unavailable; only the native API could write a portable AC OPF solution at this stage |
 | Server fallback / WebMCP calculations | Unavailable for AC OPF |
 
 `tellegen-acopf-wasi` requires its own explicit `acopf` feature. Default
@@ -449,16 +466,17 @@ Canonical JSON exports retain the full report in a versioned PowerIO module
 extension; the MC APIs expose typed `McOpfError` diagnostics.
 Explicit canonical initial points and the `mc_opf_initial_point_from_pf` helper
 seed numerical variables without changing the declared physical problem; see
-[initial points](formulations.md#explicit-initial-points) for supported fields
+[initial points](../../docs/src/formulations.md#explicit-initial-points) for supported fields
 and projection rules.
 `McOpfOptions.collect_profile` enables optional
-stage and KKT diagnostics. Native `McOpfSession` retains a compiled model and
-accepted primal for [repeated solves and atomic edits](formulations.md#retained-sessions-and-edits).
+stage and KKT diagnostics. A native `McOpfSession` keeps the compiled model
+and the last accepted operating point for subsequent OPF runs. It validates
+a batch of edits before applying any of them. [Session edits](../../docs/src/formulations.md#reuse-a-compiled-model-across-edits)
 `McOpfOptions.collect_duals` separately enables original-scale multipliers, KKT
-residuals, and [conditional local marginal values](formulations.md#dual-diagnostics-and-local-marginal-values)
+residuals, and [conditional local marginal values](../../docs/src/formulations.md#dual-diagnostics-and-local-marginal-values)
 for supported load and limit parameters. Raw IVR KCL multipliers are not nodal
 prices. `McOpfResult::sensitivities()` and `McOpfSession::sensitivities()` provide
-[conditional local forward and adjoint derivatives](sensitivity-interface.md#native-multiconductor-opf)
+[conditional local forward and adjoint derivatives](../../docs/src/sensitivity-interface.md#native-multiconductor-opf)
 from a verified current dual point, reusing one sparse active-KKT factorization.
 Nominal load P/Q mappings include constant-current, constant-impedance, ZIP and
 exponential laws, including coefficients hidden by zero nominal powers. Their
@@ -476,7 +494,7 @@ per-query residual diagnostics exposed by sensitivity views. Version 7 reports
 retain these claims; version 2–6 reports are verified with their original maps
 and dense rank audit before upgrade.
 
-The feature builds against published POUNCE 0.13.0 and PowerIO 0.11.8.
+The recorded build used POUNCE 0.13.0 and PowerIO 0.11.8 from crates.io.
 Build and test the native feature from the repository root:
 
 ```sh
@@ -490,24 +508,26 @@ dependencies. Its optional PowerIO checkout argument is for companion developmen
 it patches all eight PowerIO crates only in the temporary archive and does not
 rewrite either checkout's lockfile. A companion checkout is not required.
 
-See [Formulations](formulations.md#experimental-native-multiconductor-ivr-opf)
+See [Formulations](../../docs/src/formulations.md#experimental-native-multiconductor-ivr-opf)
 for the electrical profile and derivative strategy,
-[Validation](validation.md#multiconductor-ivr-opf) for acceptance and regression
-coverage, and [Methodology](validation.md#methodology-external-multiconductor-ivr-studies)
+[Validation](../../docs/src/validation.md#multiconductor-ivr-opf) for acceptance and regression
+coverage, and [Methodology](../../docs/src/validation.md#methodology-external-multiconductor-ivr-studies)
 for optional external studies. Ordinary frozen-reference tests need neither
 Julia nor the large ENWL dataset.
-The existing solver release and distribution gates below also apply to MC OPF.
+The same requirements for releasing and distributing the solver also applied to MC OPF.
 
-## License and release gate
+<a id="license-and-release-gate"></a>
+
+## EPL-2.0 distribution approval
 
 POUNCE is EPL-2.0 while Tellegen is MIT. `deny.toml` admits EPL-2.0 only for the
 named POUNCE crates, and `scripts/epl-guard.sh` proves POUNCE is absent from the
 default engine and all shipping adapters while present in the opt-in probe.
 
-That mechanical boundary is not legal approval. Before distributing a native
-binary or WASI asset containing POUNCE, the release owner must approve the
-EPL-2.0 obligations, include its license/notices, and provide a reasonable
-corresponding-source location. `Problem::Acopf` remains unavailable in the
+The check verified which builds included POUNCE. Distribution of a native
+binary or WASI asset containing it also required the release owner’s approval
+of the EPL-2.0 obligations, inclusion of its license and notices, and a
+reasonable location for the corresponding source. `Problem::Acopf` remains unavailable in the
 default native engine and shipping adapters; the website uses the separate
 worker reactor.
 
@@ -525,11 +545,13 @@ obligations as follows:
   `"development_only": false`; local builds still record `true`.
 - The `/credits` page links all three files.
 
-## Remaining release gates
+<a id="remaining-release-gates"></a>
 
-The released dependency and restoration-driver gates are implemented. Gate 1
-is complete. The release owner enabled the experimental calculation on the
-public website with gates 2 to 5 still open; they are not complete:
+## Release requirements at website launch
+
+The project integrated the released solver dependency and its restoration
+driver. Distribution approval completed item 1. The release owner enabled
+experimental AC OPF on the public website while items 2 to 5 remained open.
 
 1. Release-owner approval of EPL-2.0 distribution obligations. Approved on
    29 October 2026; see the section above.
@@ -586,10 +608,10 @@ Portable solutions retain the caller's producer and append POUNCE's exact final
 status, including `Solved_To_Acceptable_Level`.
 
 The benchmark emits compact objective/status/iteration records, input and
-artifact hashes, `parse_ms`, `solve_ms`, and `total_elapsed_ms`. Solve timing
-includes model construction and independent validation but excludes parsing,
-file hashing and JSON serialization. Earlier `elapsed_ms` records measured the
-full input/JSON/solve path and must not be compared directly with `solve_ms`.
+artifact hashes, `parse_ms`, `solve_ms`, and `total_elapsed_ms`. The `solve_ms` interval covered model construction, AC OPF,
+and independent validation. Parsing, file hashing, and JSON serialization
+fell outside that interval. Earlier `elapsed_ms` records also included input
+and JSON processing, so the two timings measure different work.
 
 The base restoration count survives retry promotion; `restoration_calls` remains
 the selected attempt's count. Neither field claims to total all retries.

@@ -1,7 +1,9 @@
 import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
@@ -18,8 +20,8 @@ async function bundle(page: Page): Promise<StudyBundle> {
 async function create(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible({ timeout: 60_000 });
 	const saved = await bundle(page);
 	expect(saved.document.revision).toBe(0);
@@ -27,7 +29,7 @@ async function create(page: Page) {
 	await page.getByRole('button', { name: 'Plan', exact: true }).click();
 	await page.getByRole('button', { name: 'Set a goal', exact: true }).click();
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	return bundle(page);
 }
 
@@ -88,8 +90,10 @@ test('Study proposal, branching, durable reload and explicit application', async
 	expect(viewed.document.inspected_state).toBe(proposed.document.recommended_state);
 	expect(viewed.document.applied_state).toBe(d.applied_state);
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Saved study').selectOption(d.id);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${d.id}`);
 	await expect(page.getByRole('button', { name: 'Show on map' })).toBeVisible();
 	const restored = await bundle(page);
 	expect(restored).toEqual(viewed);
@@ -166,6 +170,23 @@ test('Study import rejects tampered artifacts and goal revisions invalidate reco
 test('cancelled Study proposal saves its completed planning record', async ({ page }) => {
 	test.setTimeout(120_000);
 	const initial = await create(page);
+	// Hold this very small proposal at the worker boundary until the real Cancel
+	// control sends its cooperative stop. Its solve can finish within one frame.
+	await page.evaluate(() => {
+		const post = Worker.prototype.postMessage;
+		let resume: (() => void) | undefined;
+		Worker.prototype.postMessage = function (message: { op?: string }) {
+			if (message.op === 'saved_document_run') {
+				resume = () => post.call(this, message);
+				return;
+			}
+			post.call(this, message);
+			if (message.op === 'cancel_study_operation' && resume) {
+				Worker.prototype.postMessage = post;
+				resume();
+			}
+		};
+	});
 	await page.getByRole('button', { name: 'Find a proposal' }).click();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Find a proposal' })).toBeEnabled({
@@ -178,9 +199,225 @@ test('cancelled Study proposal saves its completed planning record', async ({ pa
 	expect(record.kind).toBe('planning');
 	expect(record.termination).toBe('cancelled');
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Saved study').selectOption(saved.document.id);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${saved.document.id}`);
 	expect(await bundle(page)).toEqual(saved);
+});
+
+test('a saved comparison keeps its ranking and an imported Study can use its prefixed ID', async ({
+	page
+}) => {
+	await installWebMcpHarness(page);
+	const { caseId, revision } = await congestCase(page);
+	const invoke = async (name: string, args: Record<string, unknown>) => {
+		const result = await callTool(page, name, args);
+		if (!result.ok) throw new Error(result.error.message);
+		return result.data;
+	};
+	const { job_id } = await invoke('compare_scenarios', {
+		case_id: caseId,
+		expected_revision: revision,
+		spec: {
+			scenarios: [
+				{ id: 'missing', demand: [{ bus_id: 'missing', delta_mw: 1 }] },
+				{ id: 'qualified', demand: [{ bus_id: '2', delta_mw: 1 }] }
+			]
+		}
+	});
+	await expect
+		.poll(async () => (await invoke('scenario_results', { job_id })).status)
+		.toBe('complete');
+	// The unrelated distribution list can fail after the comparison transaction commits.
+	await page.evaluate(() => {
+		const original = IDBObjectStore.prototype.getAll;
+		IDBObjectStore.prototype.getAll = function (...args: Parameters<IDBObjectStore['getAll']>) {
+			if (this.name === 'distribution') {
+				IDBObjectStore.prototype.getAll = original;
+				throw new DOMException('Distribution list unavailable', 'UnknownError');
+			}
+			return original.apply(this, args);
+		};
+	});
+	const saved = await invoke('save_analysis', {
+		job_id,
+		scenario_ids: ['missing', 'qualified'],
+		title: 'Ranked sites'
+	});
+	const comparisonId = `cmp:${saved.analysis_id}`;
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	const panel = page.locator('[data-panel=studies]');
+	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await picker.selectOption(comparisonId);
+	await expect(panel.locator('article h4')).toHaveText(['qualified', 'missing']);
+
+	await picker.selectOption('example:four-wire');
+	await expect(panel.getByRole('button', { name: 'Run power flow' })).toBeEnabled();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+
+	// Feeder navigation supersedes a comparison, including a same-case selection and View results.
+	const feederControls = panel.getByRole('button', { name: 'Run power flow', exact: true });
+	await page
+		.locator('header input[type=file][accept*=".dss"]')
+		.setInputFiles(
+			fileURLToPath(new URL('../static/examples/four-wire.bmopf.json', import.meta.url))
+		);
+	await expect(page.getByTestId('distribution-case-chip')).toHaveCount(2);
+	await expect(feederControls).toBeEnabled();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await page.getByTitle('Choose or open a case').click();
+	await page
+		.getByTestId('distribution-case-chip')
+		.last()
+		.locator('button[aria-current=true]')
+		.click();
+	await expect(feederControls).toBeEnabled();
+	await feederControls.click();
+	await expect(panel.getByText('Converged', { exact: true })).toBeVisible();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	await page.getByRole('button', { name: 'View results', exact: true }).click();
+	await expect(panel.getByText('Converged', { exact: true })).toBeVisible();
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toHaveCount(0);
+
+	const imported: StudyBundle = {
+		document: {
+			id: comparisonId,
+			title: 'Imported study',
+			revision: 0,
+			schema: 'tellegen-study',
+			version: 2,
+			states: {},
+			goals: {},
+			decisions: {},
+			experiments: {},
+			experiment_order: []
+		},
+		artifacts: {}
+	};
+	await panel.locator('input[type=file]').setInputFiles({
+		name: 'portable-study.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(JSON.stringify(imported))
+	});
+	await expect(panel.getByRole('heading', { name: 'Imported study' })).toBeVisible();
+	await picker.selectOption(comparisonId);
+	await expect(panel.getByRole('heading', { name: 'Ranked sites' })).toBeVisible();
+	await picker.selectOption({ label: 'Imported study' });
+	await expect(panel.getByRole('heading', { name: 'Imported study' })).toBeVisible();
+});
+
+test('a saved transmission study yields to feeder navigation and preserves the feeder on display failure', async ({
+	page
+}) => {
+	const saved = await create(page);
+	const panel = page.locator('[data-panel=studies]');
+	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await picker.selectOption('example:four-wire');
+	const runFeeder = panel.getByRole('button', { name: 'Run power flow', exact: true });
+	await expect(runFeeder).toBeEnabled();
+	const feeder = await callTool(page, 'inspect_case', {});
+	if (!feeder.ok) throw new Error(feeder.error.message);
+	const feederView = {
+		ok: true,
+		data: { case_id: feeder.data.case_id, calculation: 'multiconductor_ac_pf', view: 'live_case' }
+	};
+
+	// Hold a real projection until the user has selected the feeder again.
+	await page.evaluate(() => {
+		const post = Worker.prototype.postMessage;
+		Worker.prototype.postMessage = function (message: { op?: string }) {
+			if (message.op !== 'apply_geo') return post.call(this, message);
+			Worker.prototype.postMessage = post;
+			document.addEventListener('resume-study-projection', () => post.call(this, message), {
+				once: true
+			});
+			document.documentElement.dataset.studyProjection = 'waiting';
+		};
+	});
+	await picker.selectOption(`study:${saved.document.id}`);
+	await expect(page.locator('html')).toHaveAttribute('data-study-projection', 'waiting');
+	await page.getByTitle('Choose or open a case').click();
+	await page.getByTestId('distribution-case-chip').last().getByRole('button').first().click();
+	await page.evaluate(() => document.dispatchEvent(new Event('resume-study-projection')));
+	await expect(picker).toBeEnabled();
+	await expect(runFeeder).toBeEnabled();
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
+
+	await importUnsupportedStudy(page);
+	await expect(picker.locator('option[value="study:unsupported-display"]')).toBeAttached();
+	await expect(panel.getByRole('alert')).toContainText('Unsupported calculation');
+	await expect(runFeeder).toBeEnabled();
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
+});
+
+async function importUnsupportedStudy(page: Page) {
+	// A portable unsolved DC power-flow state is valid, although the browser cannot display it.
+	const artifact = {
+		kind: 'powerio_ir' as const,
+		text: await readFile(
+			new URL('../../../crates/tellegen/tests/data/transmission-mtdc.pio.json', import.meta.url),
+			'utf8'
+		)
+	};
+	const input = 'sha256:' + createHash('sha256').update(JSON.stringify(artifact)).digest('hex');
+	const state = {
+		formulation: 'dcpf' as const,
+		input,
+		label: 'Unsolved DC power flow',
+		parent: null,
+		solution: null,
+		view: null
+	};
+	// Study record IDs hash JSON with lexically ordered object keys.
+	const stateId = 'sha256:' + createHash('sha256').update(JSON.stringify(state)).digest('hex');
+	const unsupported: StudyBundle = {
+		document: {
+			schema: 'tellegen-study',
+			version: 2,
+			id: 'unsupported-display',
+			title: 'Unsolved DC power flow',
+			revision: 0,
+			inspected_state: stateId,
+			applied_state: stateId,
+			base_input: input,
+			states: { [stateId]: state },
+			goals: {},
+			decisions: {},
+			experiments: {},
+			experiment_order: []
+		},
+		artifacts: { [input]: artifact }
+	};
+	await page.locator('[data-panel=studies] input[type=file]').setInputFiles({
+		name: 'unsolved-dcpf.json',
+		mimeType: 'application/json',
+		buffer: Buffer.from(JSON.stringify(unsupported))
+	});
+}
+
+test('a failed Study projection clears the previous document’s bus demands', async ({ page }) => {
+	const saved = await create(page);
+	const panel = page.locator('[data-panel=studies]');
+	await panel.getByRole('button', { name: 'Case', exact: true }).click();
+	await panel.locator('.demand-editor summary').click();
+	const rows = panel.locator('.demand-editor tbody tr');
+	await expect(rows).toHaveCount(3);
+
+	await importUnsupportedStudy(page);
+	await expect(panel.getByRole('heading', { name: 'Unsolved DC power flow' })).toBeVisible();
+	await expect(panel.getByRole('alert')).toContainText('Unsupported calculation');
+	await expect(rows).toHaveCount(0);
+	await expect(panel.locator('#study-bus-ids option')).toHaveCount(0);
+
+	await panel
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption(`study:${saved.document.id}`);
+	await expect(rows).toHaveCount(3);
 });
 
 test('storage exhaustion leaves the saved Study intact and permits recovery', async ({ page }) => {
@@ -302,17 +539,36 @@ test('WebMCP demand edits accumulate and a base reset preserves history until ex
 	expect((await bundle(page)).document.applied_state).toBe(resetBundle.document.recommended_state);
 });
 
-test('saved studies can be renamed and deleted without changing the page address', async ({
+test('a saved transmission view and its management controls survive a library read failure', async ({
 	page
 }) => {
 	test.setTimeout(120_000);
-	const initial = await create(page);
+	await installWebMcpHarness(page);
+	await congestCase(page);
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.evaluate(() => {
+		const open = IDBIndex.prototype.openKeyCursor;
+		IDBIndex.prototype.openKeyCursor = function (...args) {
+			if (this.objectStore.name === 'headers' && this.name === 'summary')
+				throw new DOMException('Saved analysis list unavailable', 'UnknownError');
+			return open.apply(this, args);
+		};
+	});
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	const panel = page.locator('[data-panel=studies]');
+	await expect(panel.getByRole('status')).toContainText('Saved analysis list unavailable');
+	await expect(panel.getByRole('alert')).toHaveCount(0);
+	const initial = await bundle(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { study_id: initial.document.id, editable: false }
+	});
 	const url = page.url();
 	page.once('dialog', (dialog) => dialog.accept('Renamed transmission'));
 	await page.getByRole('button', { name: 'Rename', exact: true }).click();
-	await expect(page.getByLabel('Saved study').locator('option:checked')).toHaveText(
-		'Renamed transmission'
-	);
+	await expect(
+		page.getByRole('combobox', { name: 'Saved analysis', exact: true }).locator('option:checked')
+	).toHaveText('Renamed transmission');
 	const renamed = await bundle(page);
 	expect(renamed.document.title).toBe('Renamed transmission');
 	expect(renamed.document.revision).toBe(initial.document.revision + 1);
@@ -321,12 +577,16 @@ test('saved studies can be renamed and deleted without changing the page address
 	page.once('dialog', (dialog) => dialog.accept());
 	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(
-		page.getByLabel('Saved study').locator(`option[value="${initial.document.id}"]`)
+		page
+			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 	await page.reload();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(
-		page.getByLabel('Saved study').locator(`option[value="${initial.document.id}"]`)
+		page
+			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 });
 
@@ -338,7 +598,7 @@ test('unavailable storage is quiet at startup and reports the actual problem', a
 	});
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(
 		page.getByText('Storage blocked by browser settings', { exact: false })
 	).toBeVisible();

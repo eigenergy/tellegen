@@ -8,8 +8,7 @@
 <SeoHead
 	path="/water-visible/texas/"
 	title="Texas water and power in tellegen"
-	description="Place a data center on the Texas7k grid and compare what each way of cooling it asks of power and water."
-	socialDescription="Place a data center on the Texas7k grid and compare what each way of cooling it asks of power and water."
+	description="Compare electricity costs and water use for data-center cooling on the Texas7k grid and the Austin water network."
 />
 
 <UsageObserver />

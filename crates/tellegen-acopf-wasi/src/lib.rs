@@ -145,9 +145,32 @@ pub unsafe extern "C" fn tellegen_acopf_solve(
                 ErrorCode::InvalidRequest,
             )
         }?;
-        let value: serde_json::Value = serde_json::from_str(request)
+        let mut value: serde_json::Value = serde_json::from_str(request)
             .map_err(|e| EngineError::new(ErrorCode::InvalidRequest, e.to_string()))?;
-        if value.get("ac_dc").is_some() {
+        if let Some(scenario) = value.as_object_mut().and_then(|v| v.remove("scenario")) {
+            let metrics = match scenario.as_str() {
+                Some("metrics") => true,
+                Some("solve") => false,
+                _ => {
+                    return Err(EngineError::new(
+                        ErrorCode::InvalidRequest,
+                        "Expected scenario metrics or solve",
+                    ))
+                }
+            };
+            tellegen::ac_scenario::solve_json(module, &value.to_string(), metrics)
+        } else if let Some(policy) = value.as_object_mut().and_then(|v| v.remove("load_service")) {
+            if !matches!(
+                value.get("formulation").and_then(|v| v.as_str()),
+                Some("acopf" | "acpf")
+            ) {
+                return Err(EngineError::new(
+                    ErrorCode::InvalidRequest,
+                    "AC load-service solve requires formulation acopf or acpf",
+                ));
+            }
+            tellegen::load_service::optimize_json(module, &value.to_string(), &policy.to_string())
+        } else if value.get("ac_dc").is_some() {
             if value.get("ac_dc") != Some(&serde_json::Value::Bool(true))
                 || value.get("formulation").and_then(|v| v.as_str()) != Some("acopf")
                 || value.as_object().is_none_or(|o| o.len() != 2)

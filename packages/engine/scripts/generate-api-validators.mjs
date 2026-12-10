@@ -46,7 +46,7 @@ const optionalLegacyFields = {
     "n_analysis_branch",
   ],
   NetworkPayload: ["equipment", "model_details", "substations"],
-  NetworkBus: ["name", "area", "zone", "editable", "base_kv", "substation"],
+  NetworkBus: ["name", "area", "zone", "editable", "base_kv", "substation", "source_position"],
   NetworkBranch: ["editable", "transformer"],
   Equipment: [
     "three_winding",
@@ -101,6 +101,8 @@ function adapterResults(family, prefix) {
   // Omission stays compatible; supplied detail must satisfy its Rust record.
   if (family === "wasm" && adapter.$defs.EquipmentOutput?.required)
     adapter.$defs.EquipmentOutput.required = adapter.$defs.EquipmentOutput.required.filter(field => field !== "node_breaker");
+  if (family === "wasm" && adapter.$defs.ViewBus?.required)
+    adapter.$defs.ViewBus.required = adapter.$defs.ViewBus.required.filter(field => field !== "source_position");
   ajv.addSchema(adapter, `tellegen-${family}-adapter`);
   for (const name of Object.keys(adapter.properties))
     extraResults.push([
@@ -166,6 +168,8 @@ const familyRules = [
         "settings",
         "settings_catalog",
         "solve",
+        "load_service",
+        "scenario_metrics",
         "study_bundle",
         "study_result",
         "study_summary",

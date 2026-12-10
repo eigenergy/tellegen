@@ -3,6 +3,7 @@ import {
 	resolveSettings,
 	settingsCatalog,
 	solveAcOpfModule,
+	solveAcScenario,
 	solveResponseToSolution,
 	type BrowserStudy,
 	type Calculation,
@@ -26,6 +27,39 @@ export function sameSettings(a: unknown, b: unknown): boolean {
 		);
 	}
 	return Object.is(a, b);
+}
+
+/** Run the accepted AC physics at the active demand and ratings. */
+export async function solveAcCasePoint(
+	url: string,
+	input: string,
+	deltas: Record<number, number>,
+	rates: Record<number, number>,
+	settings: ResolvedSettings,
+	signal: AbortSignal
+): Promise<SolveResponse> {
+	if (
+		!Object.keys(deltas).length &&
+		!Object.keys(rates).length &&
+		!Object.keys(settings.effective).length
+	)
+		return solveAcOpfModule(url, input, signal);
+	return (await solveAcScenario(url, input, { deltas, rates }, settings, signal)).response;
+}
+
+/** The unedited case can be infeasible even when the requested edited point is feasible. */
+export async function optionalAcBaseSolution(
+	url: string,
+	input: string,
+	settings: ResolvedSettings,
+	signal: AbortSignal
+) {
+	try {
+		return solveResponseToSolution(await solveAcCasePoint(url, input, {}, {}, settings, signal));
+	} catch {
+		signal.throwIfAborted();
+		return null;
+	}
 }
 
 export function acOpfSolveDetail(response: SolveResponse): string {
@@ -64,6 +98,29 @@ export function withoutIgnoredSettings<T extends Solution>(solution: T): T {
 		diagnostics: diagnostics.filter((d) => d.code !== 'settings_ignored')
 	};
 }
+/** Prefer the accepted settings for the requested formulation. */
+export async function calculationSettings(
+	c: SolvableCase,
+	formulation = c.formulation
+): Promise<ResolvedSettings> {
+	if (c.settings.accepted?.calculation === formulation) return c.settings.accepted;
+	// The nonlinear optimizer has its own WASI build and no public numerical overrides.
+	if (formulation === 'acopf') return defaultCalculationSettings(formulation);
+	const current = formulation === c.formulation;
+	const baseline = { ...c.settings.baselines[formulation] };
+	const formula =
+		current && formulation === 'dcopf' ? c.solution?.branch_susceptance_formula : null;
+	if (formula && (formula !== 'series_susceptance' || baseline.branch_susceptance_formula != null))
+		baseline.branch_susceptance_formula = formula;
+	return resolveSettings({
+		calculation: formulation,
+		baseline,
+		// The displayed point may have come from a precomputed server result.
+		// Only a deliberate formulation switch takes options staged for the next run.
+		overrides: current ? {} : (c.settings.options[formulation] ?? {})
+	});
+}
+
 export function hasCustomCalculationSettings(c: SolvableCase): boolean {
 	const accepted = c.settings.accepted;
 	return !!accepted && !sameSettings(accepted.effective, accepted.engine_defaults);
@@ -90,7 +147,7 @@ export class CaseSettingsActions {
 		private readonly host: SettingsHost,
 		private readonly backend: {
 			url: () => string | null;
-			solves: Map<SolvableCase, AbortController>;
+			calculationAbortControllers: Map<SolvableCase, AbortController>;
 		}
 	) {}
 	/** Read selected next-run settings without changing a result or starting work. */
@@ -145,7 +202,7 @@ export class CaseSettingsActions {
 		};
 	};
 
-	/** Validate the complete candidate in Rust, then commit all fields atomically. */
+	/** Validate all requested values in Rust before applying any settings. */
 	updateSettings = async (
 		c: SolvableCase | MulticonductorCase,
 		calculation: string,
@@ -213,10 +270,10 @@ export class CaseSettingsActions {
 	};
 
 	canCancelSettings = (c: SolvableCase | MulticonductorCase) =>
-		c instanceof MulticonductorCase ? !!c.solveAbort : this.backend.solves.has(c);
+		c instanceof MulticonductorCase ? !!c.solveAbort : this.backend.calculationAbortControllers.has(c);
 	cancelSettings = (c: SolvableCase | MulticonductorCase) => {
 		if (c instanceof MulticonductorCase) c.solveAbort?.abort();
-		else this.backend.solves.get(c)?.abort();
+		else this.backend.calculationAbortControllers.get(c)?.abort();
 	};
 
 	/** Explicit solve. A candidate Study replaces the accepted Study only after success. */
@@ -275,7 +332,7 @@ export class CaseSettingsActions {
 		const cancellation = new AbortController();
 		const cancel = () => cancellation.abort();
 		signal?.addEventListener('abort', cancel, { once: true });
-		this.backend.solves.set(c, cancellation);
+		this.backend.calculationAbortControllers.set(c, cancellation);
 		c.solving = true;
 		let study: BrowserStudy | null = null;
 		try {
@@ -287,12 +344,22 @@ export class CaseSettingsActions {
 			let solveDetail: string | null = null;
 			if (formulation === 'acopf') {
 				const wasmUrl = this.backend.url();
-				if (!this.host.acOpfAvailable || !wasmUrl || c.perturbed)
-					throw new Error('AC OPF requires its isolated backend and the unedited base case.');
-				const response = await solveAcOpfModule(wasmUrl, input, cancellation.signal);
+				if (!this.host.acOpfAvailable || !wasmUrl)
+					throw new Error('AC OPF requires its isolated browser solver.');
+				const response = await solveAcCasePoint(
+					wasmUrl,
+					input,
+					this.host.caseDeltas(c),
+					this.host.caseRatings(c),
+					resolved,
+					cancellation.signal
+				);
 				solution = solveResponseToSolution(response);
 				solveDetail = acOpfSolveDetail(response);
-				baseSolution = solution;
+				baseSolution = c.perturbed
+					? ((c.formulation === formulation ? c.baseSolution : null) ??
+						(await optionalAcBaseSolution(wasmUrl, input, resolved, cancellation.signal)))
+					: solution;
 			} else {
 				study = await createStudy(input, formulation, {
 					isolated: true,
@@ -348,13 +415,19 @@ export class CaseSettingsActions {
 			return solution;
 		} catch (error) {
 			// The result on screen stays; the status line names the calculation that failed.
-			if (sequence === c.solveSeq && (error as Error)?.name !== 'AbortError')
+			if (
+				sequence === c.solveSeq &&
+				!cancellation.signal.aborted &&
+				(error as Error)?.name !== 'AbortError'
+			) {
 				c.failedCalculation = formulation;
+				c.settings.failedAttempt = { sequence, settings: resolved };
+			}
 			throw error;
 		} finally {
 			study?.free();
 			if (sequence === c.solveSeq) c.solving = false;
-			if (this.backend.solves.get(c) === cancellation) this.backend.solves.delete(c);
+			if (this.backend.calculationAbortControllers.get(c) === cancellation) this.backend.calculationAbortControllers.delete(c);
 			signal?.removeEventListener('abort', cancel);
 		}
 	};

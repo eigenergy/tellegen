@@ -197,8 +197,9 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 });
 
 test('the slides drive the live grid', async ({ page }) => {
-	// Five days of solves, and every key press waits on a map drawn without a GPU.
 	test.setTimeout(240_000);
+	// The software-rendered map shares the test runner's CPU with the hourly solves.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	// Tours on, as for a first visit: the slides still open without one.
 	await page.addInitScript(() => localStorage.removeItem('tellegen.tours'));
 	await page.goto('/water-visible/uae/slides/');
@@ -244,10 +245,14 @@ test('the slides drive the live grid', async ({ page }) => {
 	// The costs come from the day's solves.
 	await page.keyboard.press('ArrowRight');
 	await expect(status).toHaveText('5 / 7');
-	// Five choices of 24 hours each: give the solves time.
-	await expect(page.getByText(/cheaper only when water costs more than \$\d+\.\d{2}/)).toBeVisible({
-		timeout: 60_000
-	});
+	const costs = page.getByRole('table', { name: /Added to the cost of running the grid/ });
+	for (const cooling of ['Public water', 'Air cooled']) {
+		const row = costs.getByRole('row', { name: new RegExp(`^${cooling} `) });
+		await expect(row.getByRole('cell').first()).toHaveText(/^\s*\$[\d,]+\s*$/, { timeout: 60_000 });
+	}
+	await expect(
+		page.getByText(/cheaper only when water costs more than \$2\.38 a cubic meter/)
+	).toBeVisible();
 	await expect(page.getByRole('row', { name: /^Air cooled \$[\d,]+ No water$/ })).toBeVisible();
 
 	await page.keyboard.press('ArrowRight');

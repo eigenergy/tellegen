@@ -83,7 +83,14 @@ test('7. switch to the schematic and between layouts, keeping the selection', as
 	await toolbar.getByRole('combobox', { name: 'Schematic arrangement' }).selectOption('leaf-order');
 	await toolbar.getByRole('combobox', { name: 'Schematic arrangement' }).selectOption('tidy');
 	await toolbar.getByRole('combobox', { name: 'Color by' }).selectOption('loading-heat');
-	await expect(page.getByText('≥ 100%')).toBeVisible();
+	const scale = page.getByText('≥ 100%');
+	await expect(scale).toBeVisible();
+	await expect
+		.poll(async () => {
+			const [tools, legend] = await Promise.all([toolbar.boundingBox(), scale.boundingBox()]);
+			return !!tools && !!legend && legend.y >= tools.y + tools.height;
+		})
+		.toBe(true);
 	await own.click();
 	await expect(own).toHaveAttribute('aria-pressed', 'true');
 	await expect(overview.getByRole('heading', { name: 'Phases at lb' })).toBeVisible();

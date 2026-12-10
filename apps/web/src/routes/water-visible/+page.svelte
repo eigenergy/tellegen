@@ -3,7 +3,6 @@
 	import { TEXAS } from '#lib/demos/texas/region.js';
 	import { UAE } from '#lib/demos/uae/region.js';
 
-	/** Texas first, then the UAE. */
 	const DEMOS = [
 		{ region: TEXAS, title: 'Texas', grid: 'Texas7k grid, Austin water network' },
 		{ region: UAE, title: 'United Arab Emirates', grid: 'UAE grid and water plants' }
@@ -12,9 +11,8 @@
 
 <SeoHead
 	path="/water-visible/"
-	title="Water and power in tellegen"
-	description="Place a data center on a power grid and compare what each way of cooling it asks of power and water, in Texas and in the UAE."
-	socialDescription="Place a data center on a power grid and compare what each way of cooling it asks of power and water, in Texas and in the UAE."
+	title="Water and power in Texas and the UAE | Tellegen"
+	description="Compare how data-center cooling changes electricity costs and water use in Texas and the United Arab Emirates."
 />
 
 <main class="landing">

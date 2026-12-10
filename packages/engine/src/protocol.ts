@@ -38,6 +38,17 @@ export type EngineRequest =
   | { op: "settings_describe" }
   | { op: "settings_resolve"; request: string }
   | { op: "settings_calculate"; request: string }
+  | { op: "export_network_case"; module_json: string; edits: string; format: string }
+  | { op: "load_service"; module_json: string; request: string; policy: string }
+  | { op: "study_scenario"; study: number; edits: string }
+  | { op: "saved_document_restore"; document: string }
+  | { op: "saved_document_put"; id_key: string; kind: string; text: string }
+  | { op: "saved_document_finish" }
+  | { op: "saved_document_open"; source: "create" | "bundle"; text: string }
+  | { op: "saved_document_run"; request: string }
+  | { op: "saved_document_manifest" }
+  | { op: "saved_document_close" }
+  | { op: "saved_document_artifact"; key: string }
   | { op: "study_document_create"; request: string }
   | { op: "study_document_import"; bundle: string }
   | { op: "study_document_run"; bundle: string; request: string }
@@ -219,6 +230,9 @@ export function transferables(value: EngineValue): Transferable[] {
 }
 
 export type WorkerResponse =
+  /** The script can accept calls. If the worker crashes during its first solve,
+   * the host reports the failure to the caller. */
+  | { type: "ready" }
   /** `worker_ms` is the time the worker spent running the request, so a
    * caller can separate engine time from transfer and parsing. `received_at`
    * and `posted_at` are when the worker took the request and posted this
@@ -240,12 +254,15 @@ export type WorkerResponse =
       id: number;
       ok: false;
       error: string;
+      failure?: import("./errors.js").EngineFailureContext;
       /** The engine's error code, when the thrown error carried one. */
       code?: EngineErrorCode;
       fatal?: boolean;
     };
 
 export interface EngineHandles {
+  savedLoader?: WasmModule["SavedStudyLoader"]["prototype"];
+  savedDocument?: WasmModule["SavedStudySession"]["prototype"];
   collections: Map<number, WasmCaseCollection>;
   studies: Map<number, WasmStudy>;
   mcPfSessions: Map<number, WasmMcPfSession>;
@@ -342,6 +359,44 @@ export function runRequest(
       handles.collections.get(req.collection)?.free();
       handles.collections.delete(req.collection);
       return null;
+    case "saved_document_restore":
+      handles.savedLoader?.free();
+      handles.savedLoader = new mod.SavedStudyLoader(req.document);
+      return "";
+    case "saved_document_put":
+      if (!handles.savedLoader) throw new Error("Saved analysis loader is unavailable");
+      handles.savedLoader.add(req.id_key, req.kind, req.text);
+      return "";
+    case "saved_document_finish": {
+      const loader = handles.savedLoader;
+      if (!loader) throw new Error("Saved analysis loader is unavailable");
+      delete handles.savedLoader;
+      const opened = loader.finish();
+      handles.savedDocument?.free();
+      handles.savedDocument = opened;
+      return opened.manifest();
+    }
+    case "saved_document_open": {
+      const opened = req.source === "create" ? mod.SavedStudySession.create(req.text) : mod.SavedStudySession.open(req.text);
+      handles.savedDocument?.free();
+      handles.savedDocument = opened;
+      return opened.manifest();
+    }
+    case "saved_document_close":
+      handles.savedLoader?.free();
+      delete handles.savedLoader;
+      handles.savedDocument?.free();
+      delete handles.savedDocument;
+      return null;
+    case "saved_document_manifest":
+    case "saved_document_artifact":
+    case "saved_document_run": {
+      const session = handles.savedDocument;
+      if (!session) throw new Error("Saved analysis worker session is unavailable");
+      if (req.op === "saved_document_manifest") return session.manifest();
+      if (req.op === "saved_document_artifact") return session.artifact_text(req.key);
+      return session.run(req.request, cancelled);
+    }
     case "study_document_create":
       return mod.study_document_create(req.request);
     case "study_document_import":
@@ -508,6 +563,12 @@ export function runRequest(
       return study(req.study).replace_edits(req.edits, req.sensitivities);
     case "study_preview":
       return study(req.study).preview_replacement(req.edits, req.operands);
+    case "export_network_case":
+      return mod.export_network_case(req.module_json, req.edits, req.format);
+    case "load_service":
+      return mod.optimize_load_service(req.module_json, req.request, req.policy);
+    case "study_scenario":
+      return study(req.study).scenario_metrics(req.edits);
     case "study_solution":
       return study(req.study).solution();
     case "study_plan":

@@ -1,4 +1,13 @@
-import { engineError, errorCode } from "./errors.js";
+import {
+  engineError,
+  errorCode,
+  engineFailureContext,
+  failureError,
+  interruption,
+  workerEvidence,
+  type EngineFailureContext,
+} from "./errors.js";
+import { acWorkerOperation } from "./acopf-protocol.js";
 import { validateApiResult } from "./result-validation.js";
 import type { SensRequest, SolveResponse } from "./generated/api-types.js";
 import type {
@@ -53,17 +62,40 @@ function workerCall(
   signal?: AbortSignal,
   workerFactory: AcOpfWorkerFactory = defaultWorkerFactory,
 ): Promise<AcOpfWorkerResponse> {
+  const operation = acWorkerOperation(request);
+  const started = performance.now();
+  const workerError = (
+    e: unknown,
+    stage: EngineFailureContext["stage"],
+    event?: string,
+  ) =>
+    failureError(e, {
+      kind: "worker",
+      operation,
+      stage,
+      evidence: { ...workerEvidence(e, started), ...(event ? { event } : {}) },
+    });
   signal?.throwIfAborted();
   if (typeof Worker === "undefined" && workerFactory === defaultWorkerFactory) {
     return Promise.reject(
-      new Error("AC OPF requires a browser with dedicated Worker support"),
+      workerError(
+        engineError(
+          "AC OPF requires a browser with dedicated Worker support",
+          "unsupported",
+        ),
+        "start",
+      ),
     );
   }
   return new Promise((resolve, reject) => {
     // Reuse the idle kept worker when it came from the same factory, and
     // replace it when it came from another. A call made while it is busy runs
     // in a worker of its own, which is terminated when that call ends.
-    if (keptWorker && !keptWorker.busy && keptWorker.factory !== workerFactory) {
+    if (
+      keptWorker &&
+      !keptWorker.busy &&
+      keptWorker.factory !== workerFactory
+    ) {
       releaseAcOpfWorker();
     }
     let kept: KeptWorker | null = null;
@@ -75,7 +107,7 @@ function workerCall(
       try {
         worker = workerFactory();
       } catch (error) {
-        reject(error);
+        reject(workerError(error, "start"));
         return;
       }
       if (!keptWorker) {
@@ -104,7 +136,9 @@ function workerCall(
     };
     const abort = () => {
       finish(false);
-      reject(new DOMException("AC OPF solve cancelled", "AbortError"));
+      reject(
+        interruption(signal, operation, started, "AC OPF solve cancelled"),
+      );
     };
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) {
@@ -121,41 +155,82 @@ function workerCall(
           case "result":
             await validateApiResult<SolveResponse>("solve", data.response);
             break;
+          case "scenario_solve":
+            if (typeof data.moduleJson !== "string" || !data.moduleJson.length)
+              throw new Error("AC worker returned no case module");
+            await validateApiResult("solve", data.response);
+            break;
+          case "scenario_metrics":
+            await validateApiResult("scenario_metrics", data.response);
+            break;
+          case "service_result":
+            await validateApiResult("load_service", data.response);
+            break;
           case "joint_result":
             await validateApiResult("ac_dc", data.response);
             break;
           case "ready":
             break;
           case "error":
-            if (typeof data.message !== "string" ||
-                (data.code !== undefined && errorCode(data) === undefined))
+            if (
+              typeof data.message !== "string" ||
+              (data.code !== undefined && errorCode(data) === undefined)
+            )
               throw new Error("AC OPF worker returned an invalid error");
             break;
           default:
             throw new Error("AC OPF worker returned an unknown message type");
         }
       } catch (error) {
-        if (finish(false)) reject(error);
+        if (finish(false)) reject(workerError(error, "validate"));
         return;
       }
-      if (!finish(true)) return;
-      if (data.type === "error") reject(engineError(data.message, data.code));
-      else resolve(data);
+      const failure =
+        data.type === "error" ? engineFailureContext(data) : undefined;
+      if (!finish(failure?.kind !== "worker")) return;
+      if (data.type === "error") {
+        const context: EngineFailureContext = failure ?? {
+          kind: "engine",
+          operation,
+          stage: "execute",
+        };
+        reject(
+          failureError(engineError(data.message, data.code), {
+            ...context,
+            evidence: {
+              elapsed_ms: performance.now() - started,
+              ...context.evidence,
+            },
+          }),
+        );
+      } else resolve(data);
     };
     worker.onmessage = ({ data }) => void settle(data);
-    worker.onerror = () => {
+    worker.onerror = (ev) => {
       finish(false);
-      reject(new Error("AC OPF worker failed"));
+      reject(
+        workerError(
+          ev.error ?? new Error(ev.message || "AC OPF worker failed"),
+          "execute",
+          "error",
+        ),
+      );
     };
     worker.onmessageerror = () => {
       finish(false);
-      reject(new Error("AC OPF worker returned an unreadable message"));
+      reject(
+        workerError(
+          new Error("AC OPF worker returned an unreadable message"),
+          "receive",
+          "messageerror",
+        ),
+      );
     };
     try {
       worker.postMessage(request);
     } catch (error) {
       finish(false);
-      reject(error);
+      reject(workerError(error, "send"));
     }
   });
 }
@@ -183,15 +258,15 @@ export async function probeAcOpfWorker(
   return false;
 }
 
-/** Run one nonlinear AC OPF in a dedicated worker, which is kept for later
- * solves. Cancellation always terminates that worker, and the next solve
- * starts a fresh one; there is deliberately no main-thread fallback. */
+/** Run nonlinear AC OPF in a dedicated worker and reuse it across calls.
+ * Cancellation terminates the worker. The next call starts another worker. */
 export async function solveAcOpfModule(
   wasmUrl: string,
   moduleJson: string,
   signal?: AbortSignal,
   workerFactory?: AcOpfWorkerFactory,
   sensitivities?: SensRequest[],
+  edits?: import("./generated/api-types.js").Edits,
 ): Promise<SolveResponse> {
   assertEngineInputLength(moduleJson.length);
   const response = await workerCall(
@@ -199,7 +274,11 @@ export async function solveAcOpfModule(
       type: "solve",
       wasmUrl,
       moduleJson,
-      requestJson: JSON.stringify({ formulation: "acopf", sensitivities }),
+      requestJson: JSON.stringify({
+        formulation: "acopf",
+        sensitivities,
+        edits,
+      }),
     },
     signal,
     workerFactory,
@@ -221,6 +300,7 @@ export async function solveJointAcDcModule(
   const response = await workerCall(
     {
       type: "solve",
+      operation: "ac_dc",
       wasmUrl,
       moduleJson,
       requestJson: JSON.stringify({ formulation: "acopf", ac_dc: true }),
@@ -231,4 +311,105 @@ export async function solveJointAcDcModule(
   if (response.type !== "joint_result")
     throw new Error("AC/DC worker returned no joint result");
   return response.response;
+}
+
+/** Use the optional nonlinear AC worker for a physically checked load-service
+ * solve. The edited case and the ordinary solve's economic outputs stay intact. */
+export async function optimizeAcLoadService(
+  wasmUrl: string,
+  moduleJson: string,
+  request: import("./load-service.js").LoadServiceRequest,
+  policy: import("./load-service.js").LoadServicePolicy,
+  signal?: AbortSignal,
+  workerFactory?: AcOpfWorkerFactory,
+): Promise<import("./load-service.js").LoadServiceReport> {
+  assertEngineInputLength(moduleJson.length);
+  const response = await workerCall(
+    {
+      type: "solve",
+      operation: "load_service",
+      wasmUrl,
+      moduleJson,
+      requestJson: JSON.stringify({ ...request, load_service: policy }),
+    },
+    signal,
+    workerFactory,
+  );
+  if (response.type !== "service_result")
+    throw new Error("AC optimizer returned no load-service result");
+  return response.response;
+}
+
+async function acScenario(
+  scenario: "metrics" | "solve",
+  wasmUrl: string,
+  moduleJson: string,
+  edits: import("./generated/api-types.js").Edits,
+  settings: import("./generated/settings-types.js").ResolvedSettings,
+  signal?: AbortSignal,
+) {
+  assertEngineInputLength(moduleJson.length);
+  if (settings.calculation !== "acopf")
+    throw engineError(
+      "The settings belong to a different calculation",
+      "invalid_request",
+    );
+  return workerCall(
+    {
+      type: "solve",
+      operation:
+        scenario === "metrics" ? "ac_scenario_metrics" : "ac_scenario_solve",
+      wasmUrl,
+      moduleJson,
+      requestJson: JSON.stringify({
+        formulation: "acopf",
+        scenario,
+        edits,
+        settings: settings.effective,
+      }),
+    },
+    signal,
+  );
+}
+
+/** Exact full-network metrics, reduced in the nonlinear solver worker. */
+export async function acScenarioMetrics(
+  wasmUrl: string,
+  moduleJson: string,
+  edits: import("./generated/api-types.js").Edits,
+  settings: import("./generated/settings-types.js").ResolvedSettings,
+  signal?: AbortSignal,
+): Promise<import("./index.js").ScenarioMetrics> {
+  const result = await acScenario(
+    "metrics",
+    wasmUrl,
+    moduleJson,
+    edits,
+    settings,
+    signal,
+  );
+  if (result.type !== "scenario_metrics")
+    throw new Error("AC optimizer returned no scenario metrics");
+  return result.response;
+}
+
+/** Solve and materialize exactly the requested edits, preserving typed case constraints. */
+export async function solveAcScenario(
+  wasmUrl: string,
+  moduleJson: string,
+  edits: import("./generated/api-types.js").Edits,
+  settings: import("./generated/settings-types.js").ResolvedSettings,
+  signal?: AbortSignal,
+): Promise<{ response: SolveResponse; moduleJson: string }> {
+  const result = await acScenario(
+    "solve",
+    wasmUrl,
+    moduleJson,
+    edits,
+    settings,
+    signal,
+  );
+  if (result.type !== "scenario_solve")
+    throw new Error("AC optimizer returned no scenario result");
+  return { response: result.response, moduleJson: result.moduleJson };
 }

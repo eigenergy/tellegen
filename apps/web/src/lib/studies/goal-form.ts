@@ -6,8 +6,12 @@ import type {
 	StudyObjective
 } from '@tellegen/engine';
 
-export type GoalBus = NetworkBus & { name?: string | null; area?: string | number | null };
-export type GoalBranch = NetworkBranch & { name?: string | null };
+export type GoalBus = Omit<NetworkBus, 'lon' | 'lat' | 'area'> & { area?: string | number | null };
+export type GoalBranch = Omit<NetworkBranch, 'path'> & { name?: string | null };
+export type GoalNetwork = Pick<Network, 'name' | 'coordinate_space'> & {
+	buses: GoalBus[];
+	branches: GoalBranch[];
+};
 export type EquipmentScope = 'network' | 'area' | 'selected';
 export type GoalForm = {
 	objective: 'price' | 'voltage';
@@ -54,8 +58,8 @@ export function defaultGoalForm(formulation: string): GoalForm {
 }
 
 /** All eligible elements participate; table pagination only limits rendered rows. */
-export function resolveEquipment(network: Network, form: GoalForm) {
-	const allBuses = network.buses as GoalBus[];
+export function resolveEquipment(network: GoalNetwork, form: GoalForm) {
+	const allBuses = network.buses;
 	const inArea = new Set(
 		allBuses.filter((b) => String(b.area ?? '') === form.area).map((b) => b.id)
 	);
@@ -102,7 +106,7 @@ export function candidateBounds(element: GoalBus | GoalBranch, form: GoalForm) {
 	};
 }
 
-export function buildGoal(network: Network, form: GoalForm, formulation: string) {
+export function buildGoal(network: GoalNetwork, form: GoalForm, formulation: string) {
 	if (form.objective === 'price' && formulation === 'acpf')
 		throw new Error('AC power flow has no prices');
 	if (form.objective === 'voltage' && formulation === 'dcopf')

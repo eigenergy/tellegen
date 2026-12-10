@@ -56,6 +56,9 @@ export interface QueryNetworkInput {
     | "flow_mw"
     | "rating_mw";
   direction: SortDirection;
+  offset?: number;
+  expectedRevision?: string;
+  fields?: string[];
   limit: number;
 }
 
@@ -109,6 +112,7 @@ export interface CapacityPlanBusWeight {
 }
 
 export interface ProposeCapacityPlanInput {
+  studyId?: string;
   caseId: string;
   expectedRevision: string;
   objective: {
@@ -255,6 +259,8 @@ export interface SimulateDynamicsInput {
 }
 
 export interface TellegenWebMcpAdapter {
+  comparison?(name:import("./comparisons.js").ComparisonToolName,input:Record<string,unknown>,signal:AbortSignal): MaybePromise<ToolPayload>;
+  saveAnalysis?(input:Record<string,unknown>,signal:AbortSignal):MaybePromise<ToolPayload>;
   /** RMS dynamic simulation of the displayed case with its .dyr data. */
   simulateDynamics?(
     input: SimulateDynamicsInput,

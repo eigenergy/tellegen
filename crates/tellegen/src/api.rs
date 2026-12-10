@@ -171,7 +171,7 @@ pub struct Edits {
 /// The operand/parameter are the public serde-tagged enums verbatim
 /// (`{"Price":"Active"}` / `{"Demand":"Active"}`).
 #[cfg(feature = "sensitivity")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SensRequest {
     pub operand: Operand,
@@ -381,7 +381,7 @@ pub struct AcPfInitialization {
 ///   ]
 /// }
 /// ```
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SolveRequest {
@@ -894,9 +894,12 @@ pub struct ConstraintResult {
 /// A finding about how the solve treated the network, such as an island left out
 /// because nothing supplies it. `code` is stable for programs; `message` is for
 /// people. `buses` names the original ids of the buses concerned.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SolveDiagnostic {
+    /// Known unserved active load in MW, for an island the model de-energized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unserved_mw: Option<f64>,
     /// `island_deenergized`: an island with no in-service generator was left
     /// out of the solve; its buses carry no results and its load is unserved.
     /// The message is PowerIO's finding; for an island an HVDC line fed, it
@@ -1374,12 +1377,17 @@ pub fn solve_ac_opf_instance_output_cancellable(
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
     validate_canonical_edits(instance.network(), &req.edits)?;
-    if !req.edits.deltas.is_empty() || !req.edits.rates.is_empty() {
-        return Err(coded(
-            ErrorCode::Unsupported,
-            "acopf request edits are not yet supported; amend the canonical AcOpfInstance instead",
-        ));
-    }
+    let materialized;
+    let instance = if !req.edits.deltas.is_empty() || !req.edits.rates.is_empty() {
+        let net = crate::network_edit::edited_network(instance.network(), &req.edits)?;
+        materialized = instance
+            .clone()
+            .with_network(net)
+            .code(ErrorCode::InvalidInput)?;
+        &materialized
+    } else {
+        instance
+    };
     let solved = super::model::solve_ac_opf_cancellable(instance, cancel.clone())
         .map_err(|message| coded(ac_opf_failure_code(&message, cancel.as_ref()), message))?;
     #[cfg_attr(not(feature = "sensitivity"), allow(unused_mut))]
@@ -1631,6 +1639,14 @@ pub(crate) fn dc_opf_solved(
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
     dc.allow_shed = false;
+    dispatch_dc(dc, req, cancel)
+}
+
+fn dispatch_dc(
+    mut dc: DcNetwork,
+    req: &SolveRequest,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
     reject_case_start(req, "dcopf")?;
     apply_demand_deltas(&mut dc, &req.edits.deltas)?;
     apply_rating_deltas(&mut dc, &req.edits.rates)?;
@@ -1652,6 +1668,9 @@ pub(crate) fn dc_opf_solved(
     };
     Ok((dc, sol))
 }
+
+#[path = "load_service.rs"]
+pub mod load_service;
 
 /// Apply a request's [`LimitOptions`] to the model's constraint masks, and
 /// return the thermal limits it allows the program to enforce.
@@ -1720,7 +1739,9 @@ fn limit_round(
     let mut violated = 0;
     let mut max_loading = 0.0_f64;
     for (e, _) in enforceable.iter().enumerate().filter(|&(_, &on)| on) {
-        if dc.fmax[e] <= 0.0 {
+        if dc.fmax[e] == 0.0 {
+            // Zero capacity has no loading ratio. Test its flow in per unit.
+            violated += usize::from(sol.f[e].abs() > LIMIT_VIOLATION_TOL);
             continue;
         }
         let loading = sol.f[e].abs() / dc.fmax[e];
@@ -1770,13 +1791,13 @@ fn solve_with_lazy_limits(
             error.map_message(|message| format!("lazy limit round {}: {message}", rounds.len() + 1))
         })?;
         let mut round = limit_round(dc, &sol, enforceable);
-        let unenforced_loading = |e: usize| {
-            (enforceable[e] && !dc.thermal_limit_active[e] && dc.fmax[e] > 0.0)
-                .then(|| sol.f[e].abs() / dc.fmax[e])
+        let unenforced_at = |e: usize, threshold: f64| {
+            // A zero-flow limit is always either binding or violated.
+            enforceable[e]
+                && !dc.thermal_limit_active[e]
+                && (dc.fmax[e] == 0.0 || sol.f[e].abs() / dc.fmax[e] >= threshold)
         };
-        let met_unenforced = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= met))
-            .count();
+        let met_unenforced = (0..dc.m).filter(|&e| unenforced_at(e, met)).count();
         if round.violated == 0 && met_unenforced == 0 {
             rounds.push(round);
             sol.limit_rounds = Some(rounds);
@@ -1798,9 +1819,7 @@ fn solve_with_lazy_limits(
             return Err(coded(ErrorCode::NotConverged, message));
         }
         let threshold = lazy.near_binding.min(met);
-        let added: Vec<usize> = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= threshold))
-            .collect();
+        let added: Vec<usize> = (0..dc.m).filter(|&e| unenforced_at(e, threshold)).collect();
         for e in added {
             dc.thermal_limit_active[e] = true;
             round.added += 1;
@@ -2598,7 +2617,7 @@ fn apply_demand_deltas(
     let base = dc.base_mva;
     let idx = KeyIndex::new(&dc.bus_ids, &dc.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if dc.prep.p_d[i] * base + mw < -1e-9 {
+        if mw < 0.0 && dc.prep.p_d[i] * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),
@@ -2620,7 +2639,7 @@ fn apply_demand_deltas_ac(
     let base = acnet.base_mva;
     let idx = KeyIndex::new(&acnet.bus_ids, &acnet.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if acnet.nominal_pd(i) * base + mw < -1e-9 {
+        if mw < 0.0 && acnet.nominal_pd(i) * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),
@@ -3912,7 +3931,7 @@ mod tests {
 
     #[cfg(feature = "acopf")]
     #[test]
-    fn typed_ac_opf_module_dispatches_and_request_edits_fail_closed() {
+    fn typed_ac_opf_module_dispatches_and_edits_apply_to_an_independent_case() {
         let network = crate::model::parse_matpower(CASE3).expect("parse");
         let instance = AcOpfInstance::from_network(network).expect("instance");
         let module = powerio::PioModule::new(powerio::PioValue::AcOpfInstance(instance));
@@ -3932,8 +3951,16 @@ mod tests {
             &text,
             r#"{"formulation":"acopf","edits":{"deltas":{"2":1.0}}}"#,
         )
-        .expect_err("unapplied edit must reject");
-        assert!(edited.contains("amend the canonical AcOpfInstance"));
+        .expect("edited AC OPF");
+        let edited: SolveResponse = serde_json::from_str(&edited).unwrap();
+        assert!(edited.objective.unwrap() > response["objective"].as_f64().unwrap());
+        let original = solve_module_json(&text, r#"{"formulation":"acopf"}"#).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&original).unwrap(), response);
+        assert!(solve_module_json(
+            &text,
+            r#"{"formulation":"acopf","edits":{"deltas":{"999999":1.0}}}"#
+        )
+        .is_err());
     }
 
     #[cfg(feature = "acopf")]

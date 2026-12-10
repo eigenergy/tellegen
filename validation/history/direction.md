@@ -1,8 +1,8 @@
 # Direction
 
-Where the project is going and why. [Architecture](architecture.md) describes
-the boundary as shipped; this page describes the intent behind it. The
-ecosystem claims date from a June 2026 review; sources at the end.
+The June 2026 ecosystem review informed this roadmap. Its sources are listed
+below. The [architecture guide](../../docs/src/architecture.md) describes the
+implementation.
 
 ## Landscape
 
@@ -14,25 +14,25 @@ closest tools:
   server side, and it reports no locational marginal prices.
 - RTE's GridSuite (PowSyBl) is the most mature browser grid application in the
   field: closed operator software without a reactive price map.
-- GridStatus.io has a polished nodal price map of ISO published prices the
-  user cannot recompute.
+- GridStatus.io maps nodal prices reported by independent system operators.
+  The user cannot recompute those prices in the map.
 - PowerPlots.jl is hover to inspect, driven from Julia.
 
-None of them let a user load a case, click a bus, drag demand, and watch
-prices and flows re-solve live against exact KKT sensitivities. tellegen
-ships that interaction.
+The June review found no comparable tool that let a user load a case, select
+a bus, and drag demand to preview nodal prices. Tellegen uses KKT sensitivities
+for that preview and recalculates the operating point on release.
 [PowerDiff.jl](https://github.com/grid-opt-alg-lab/PowerDiff.jl) worked out
 the sensitivity columns behind it; tellegen exposes them as a framework, and
 the demo is one application built on it.
 
 ## The boundary
 
-Sensitivity columns give an immediate matrix vector preview during a drag;
-the exact solve fires on release and reconciles the preview. Around that
-loop:
+During a drag, Tellegen estimates the change in nodal prices and operating
+cost. Releasing the slider reruns DC OPF with the edited demand and updates
+the displayed prices, dispatch, and branch flows.
 
 - **powerio** (Rust): parsing, encoding, the formats, the network data model,
-  and the canonical display format ([display-data.md](local-case-files.md#display-data)).
+  and the canonical display format ([display data](../../docs/src/local-case-files.md#display-data)).
 - **tellegen** (browser): interaction, the fast math, rendering. Its Rust is
   built in this repository against powerio and compiled to WebAssembly.
 - **tellegen backend** (Rust): the same numerical core compiled native. It
@@ -50,22 +50,23 @@ since 2021, and the function level compilers cannot reach BLAS or JuMP. The
 numerics are therefore written in Rust and compiled to wasm.
 
 - **DC OPF (sparse LP/QP): shipped.** Clarabel.rs, a pure Rust interior point
-  solver with no BLAS dependency, solves 200 to 7000 bus cases in the browser
-  as the exact commit.
+  solver with no BLAS dependency, runs DC OPF on 200 to 7000 bus cases when
+  the user commits an edit in the browser.
 - **DC sensitivities (the dLMP/dd columns): shipped.** One linear solve
   against the KKT factorization at the active set, reimplemented in Rust on
   faer.
 - **AC power flow (Newton with sparse LU): shipped.** The browser package runs
-  the same polar Newton formulation as the native engine and exposes exact
-  commit plus Newton sensitivities.
+  the same polar Newton formulation as the native engine. Applying an edit
+  recalculates bus voltages, and the engine can return Newton sensitivities.
 - **AC OPF (nonconvex): native development capability.** The non-default
   `acopf` feature now compiles and solves PowerIO's exact polar model through
   POUNCE, validates the primal solution independently, and emits a portable
   solution. An opt-in development build now runs it in a dedicated WASI worker
   with hard cancellation, but no shipping adapter or deployment enables it.
-  Distribution awaits solver, license, benchmark, and release gates.
+  At this stage, distribution still required solver validation, license
+  approval, benchmark results, and a review of the release build.
 
-The browser owns the whole DC pipeline: parse, solve, differentiate, render
+The browser reads the case, runs DC OPF, computes sensitivities, and displays the result
 ([issue #2](https://github.com/eigenergy/tellegen/issues/2)).
 
 ## Decisions
@@ -92,10 +93,11 @@ the Safari sensitivity gap
 ([issue #8](https://github.com/eigenergy/tellegen/issues/8)).
 
 Long term: graduate the native AC OPF feature and experimental browser WASI
-worker after their solver, distribution, and benchmark gates. The worker
+worker once the solver passes validation, distribution is approved, and the
+benchmark measurements are complete. The worker
 already supports hard cancellation. WebGPU follows when deck.gl's backend
 gains picking and basemap support. Synthetic grid generation already runs in the browser through `tellegen-synth`
-([Synthetic Grid Generation](synthetic-generation.md)).
+([Synthetic Grid Generation](../../docs/src/synthetic-generation.md)).
 
 ## Sources
 

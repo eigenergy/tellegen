@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.733
+Open Compare scenarios on the live three-bus grid.
+
+00:00:01.733 --> 00:00:03.557
+Add ten megawatts at Bus 1 or Bus 2, one site per trial.
+
+00:00:03.557 --> 00:00:04.226
+Run both cases from the same baseline.
+
+00:00:04.226 --> 00:00:06.428
+Read the first-ranked site’s generation cost and network-wide price dispersion.
+
+00:00:06.428 --> 00:00:08.259
+Apply the first result to the live network.
+
+00:00:08.259 --> 00:00:10.134
+Undo restores the electrical case used for the comparison.

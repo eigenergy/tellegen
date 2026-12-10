@@ -12,6 +12,8 @@ import {
 import type { SensitivityColumn } from '../api.js';
 import {
 	acOpfSolveDetail,
+	optionalAcBaseSolution,
+	solveAcCasePoint,
 	defaultCalculationSettings,
 	hasCustomCalculationSettings,
 	withoutIgnoredSettings
@@ -26,6 +28,8 @@ type SolveHost = Pick<
 	| 'getStudy'
 	| 'disposeStudy'
 	| 'acceptSensitivity'
+	| 'clearPointSensitivity'
+	| 'refreshPointSensitivity'
 	| 'finishSolve'
 	| 'ensureStudyInputJson'
 	| 'runSolve'
@@ -49,7 +53,7 @@ type SolveHost = Pick<
 type SolveDependencies = {
 	readonly disposed: boolean;
 	readonly acOpfWasmUrl: string | null;
-	readonly acOpfSolves: Map<SolvableCase, AbortController>;
+	readonly calculationAbortControllers: Map<SolvableCase, AbortController>;
 	computeOffNotice: (c: SolvableCase) => string;
 	ratingEditsFallbackError: (c: SolvableCase) => string;
 	fail: (message: string, retry?: (() => void) | null, known?: ErrorContext) => void;
@@ -57,7 +61,10 @@ type SolveDependencies = {
 		title: string | undefined,
 		stage: string | undefined,
 		cause: unknown,
-		known?: Omit<ErrorContext, 'retry'> & { quiet?: boolean; retry?: (() => void) | null }
+		known?: Omit<ErrorContext, 'retry'> & {
+			quiet?: boolean;
+			retry?: (() => void) | null;
+		}
 	) => void;
 };
 /** True when a failed solve reports that the operating point has no solution.
@@ -67,6 +74,37 @@ function isInfeasible(e: unknown): boolean {
 	const code = errorCode(e);
 	if (code !== undefined) return code === 'infeasible';
 	return /infeasible/i.test(errorText(e));
+}
+/** The WASI solver indexes a sensitivity parameter by its position in the solved AC arrays. */
+export async function acPointSensitivity(
+	wasmUrl: string,
+	studyInputJson: string,
+	caseId: string,
+	solution: SolvableCase['solution'],
+	target: SensTarget,
+	edits?: Parameters<typeof solveAcOpfModule>[5],
+	signal?: AbortSignal
+): Promise<SensitivityColumn | null> {
+	const index =
+		'bus' in target
+			? solution?.prices.findIndex((entry) => entry.bus === target.bus)
+			: solution?.flows.findIndex((entry) => entry.branch === target.branch);
+	if (index === undefined || index < 0) return null;
+	const response = await solveAcOpfModule(
+		wasmUrl,
+		studyInputJson,
+		signal,
+		undefined,
+		[
+			{
+				operand: { Price: 'Active' },
+				parameter: 'bus' in target ? { Demand: 'Active' } : 'LineLimit',
+				indices: [index]
+			}
+		],
+		edits
+	);
+	return sensitivityColumn(caseId, response.sensitivities ?? []);
 }
 /** Owns browser Study creation, cancellation, sensitivity and the server fallback. */
 export class BalancedSolveActions {
@@ -125,7 +163,10 @@ export class BalancedSolveActions {
 				// Settings are always explicit, so the engine never reads a module's
 				// record made for another calculation and warns on every solve.
 				const study = await createStudy(studyInputJson, formulation, {
-					settings: { calculation: formulation, overrides: accepted?.effective ?? {} }
+					settings: {
+						calculation: formulation,
+						overrides: accepted?.effective ?? {}
+					}
 				});
 				const baseSolution = await study.currentSolution();
 				// The case may have switched formulation or been disposed (removed, or its
@@ -171,27 +212,19 @@ export class BalancedSolveActions {
 		signal?: AbortSignal
 	): Promise<SensitivityColumn | null> => {
 		if (c.formulation === 'acopf') {
-			if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl || c.perturbed)
-				throw new Error('AC OPF sensitivity needs the available solver and an unedited case');
-			const index =
-				'bus' in target
-					? c.solution?.prices.findIndex((entry) => entry.bus === target.bus)
-					: c.solution?.flows.findIndex((entry) => entry.branch === target.branch);
-			if (index === undefined || index < 0) return null;
-			const response = await solveAcOpfModule(
+			if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl)
+				throw new Error('AC OPF sensitivity requires the nonlinear browser solver');
+			return acPointSensitivity(
 				this.deps.acOpfWasmUrl,
 				studyInputJson,
-				signal,
-				undefined,
-				[
-					{
-						operand: { Price: 'Active' },
-						parameter: 'bus' in target ? { Demand: 'Active' } : 'LineLimit',
-						indices: [index]
-					}
-				]
+				c.id,
+				c.solution,
+				target,
+				c.perturbed
+					? { deltas: this.host.caseDeltas(c), rates: this.host.caseRatings(c) }
+					: undefined,
+				signal
 			);
-			return sensitivityColumn(c.id, response.sensitivities ?? []);
 		}
 		const study = await this.host.getStudy(c, studyInputJson);
 		return study
@@ -199,8 +232,8 @@ export class BalancedSolveActions {
 			: null;
 	};
 	disposeStudy = (c: SolvableCase) => {
-		this.deps.acOpfSolves.get(c)?.abort();
-		this.deps.acOpfSolves.delete(c);
+		this.deps.calculationAbortControllers.get(c)?.abort();
+		this.deps.calculationAbortControllers.delete(c);
 		const cached = this.host.caseStudies.get(c);
 		if (cached) {
 			cached.study.free();
@@ -239,21 +272,21 @@ export class BalancedSolveActions {
 				findings.map((d) => solveEntry(d, { subject: this.host.caseName(c) })),
 				{ repeat: false }
 			);
-		const selectionLive =
-			target !== null &&
-			this.host.isActiveSolveCase(c) &&
-			('bus' in target
-				? this.host.app.selectedBus === target.bus
-				: this.host.app.selectedBranch === target.branch);
-		if (selectionLive) {
-			this.host.app.previewActive = false;
-			this.host.app.previewDeltaMw = null;
-			this.host.app.previewRatingMw = null;
-			// The committed solution supersedes the live engine preview.
-			this.host.app.previewPrices = null;
-			this.host.previewObjective = null;
-		}
+		this.clearSolvePreview(c, target);
 	};
+	private clearSolvePreview(c: SolvableCase, target: SensTarget | null) {
+		if (!target || !this.host.isActiveSolveCase(c) || this.host.app.studyView) return;
+		const selected =
+			'bus' in target
+				? this.host.app.selectedBus === target.bus
+				: this.host.app.selectedBranch === target.branch;
+		if (!selected) return;
+		this.host.app.previewActive = false;
+		this.host.app.previewDeltaMw = null;
+		this.host.app.previewRatingMw = null;
+		this.host.app.previewPrices = null;
+		this.host.previewObjective = null;
+	}
 	ensureStudyInputJson = async (c: SolvableCase): Promise<string | null> => {
 		if (c.studyInputJson) return c.studyInputJson;
 		if (!this.host.isBackendCase(c)) return null;
@@ -273,9 +306,10 @@ export class BalancedSolveActions {
 	};
 	runSolve = (c: SolvableCase, target: SensTarget | null) => {
 		if (this.deps.disposed) return;
-		if (c.formulation === 'acpf' || c.formulation === 'acopf') target = null;
-		this.deps.acOpfSolves.get(c)?.abort();
-		this.deps.acOpfSolves.delete(c);
+		if (c.formulation === 'acpf') target = null;
+		if (c.formulation === 'acopf') this.host.clearPointSensitivity(c);
+		this.deps.calculationAbortControllers.get(c)?.abort();
+		this.deps.calculationAbortControllers.delete(c);
 		// Cancel this case's own previous server stream, if any (backend only).
 		if (this.host.isBackendCase(c)) {
 			c.closeStream?.();
@@ -299,6 +333,7 @@ export class BalancedSolveActions {
 				// calculation when its browser input cannot be loaded.
 				if (c.formulation !== 'dcopf') {
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.host.app.error = `${this.host.caseName(c)}: ${formulationLabel(c.formulation)} requires its PowerIO module; ${c.solveFallbackReason}`;
 					return;
 				}
@@ -316,36 +351,58 @@ export class BalancedSolveActions {
 			if (c.formulation === 'acopf') {
 				if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl) {
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.host.app.error = `${this.host.caseName(c)}: AC OPF unavailable`;
 					return;
 				}
-				if (c.perturbed) {
-					c.solving = false;
-					this.host.app.error = `${this.host.caseName(c)}: AC OPF needs the unedited case`;
-					return;
-				}
 				const cancellation = new AbortController();
-				this.deps.acOpfSolves.set(c, cancellation);
+				this.deps.calculationAbortControllers.set(c, cancellation);
 				c.solveBackend = 'pounce-wasi';
 				try {
-					const response = await solveAcOpfModule(
+					const accepted = c.settings.accepted;
+					const settings =
+						accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf');
+					const response = await solveAcCasePoint(
 						this.deps.acOpfWasmUrl,
 						studyInputJson,
+						this.host.caseDeltas(c),
+						this.host.caseRatings(c),
+						settings,
 						cancellation.signal
 					);
+					const solution = solveResponseToSolution(response);
+					const base =
+						c.baseSolution ??
+						(c.perturbed
+							? await optionalAcBaseSolution(
+									this.deps.acOpfWasmUrl,
+									studyInputJson,
+									settings,
+									cancellation.signal
+								)
+							: solution);
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
-					c.solution = solveResponseToSolution(response);
+					c.baseSolution = base;
+					c.solution = solution;
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
-					this.host.finishSolve(c, seq, null);
+					this.host.finishSolve(c, seq, target);
+					this.host.refreshPointSensitivity(c);
 				} catch (error) {
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
 					c.solving = false;
+					this.clearSolvePreview(c, target);
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
 						message: `${this.host.caseName(c)}: AC OPF failed in the isolated browser worker: ${errorText(error)}`
 					});
 				} finally {
-					if (this.deps.acOpfSolves.get(c) === cancellation) this.deps.acOpfSolves.delete(c);
+					if (seq === c.solveSeq && cancellation.signal.aborted) {
+						c.solving = false;
+						this.clearSolvePreview(c, target);
+						if (this.host.isActiveSolveCase(c) && !this.host.app.studyView)
+							this.host.app.error = 'AC OPF calculation cancelled.';
+					}
+					if (this.deps.calculationAbortControllers.get(c) === cancellation) this.deps.calculationAbortControllers.delete(c);
 				}
 				return;
 			}

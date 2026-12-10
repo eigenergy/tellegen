@@ -23,6 +23,8 @@ use super::{build_opf, OpfFormulation, OpfProgram, ProgramBuilder};
 #[derive(Clone)]
 #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub struct DcOpfSolution {
+    pub(crate) optimal: bool,
+    pub(crate) dual_objective: f64,
     pub va: Vec<f64>,
     pub pg: Vec<f64>,
     pub f: Vec<f64>,
@@ -306,16 +308,14 @@ impl OpfFormulation for Dc {
         let mut prog = ProgramBuilder::new(lay.nvar(), lay.ncon());
         let fixed_withdrawal = dc.current_fixed_withdrawal();
 
-        // Objective Hessian P (diagonal): 2 cq on pg.
-        for j in 0..dc.k {
-            prog.quad(lay.col_pg(j), 2.0 * dc.cq[j]);
-        }
-
-        // Linear objective q: cl on pg, c_shed on psh.
-        for j in 0..dc.k {
-            prog.lin(lay.col_pg(j), dc.cl[j]);
-            if let Some(column) = lay.col_cost(j) {
-                prog.lin(column, 1.0);
+        // An MW-minimizing diagnostic has no generation-cost term.
+        if !dc.service_only_objective {
+            for j in 0..dc.k {
+                prog.quad(lay.col_pg(j), 2.0 * dc.cq[j]);
+                prog.lin(lay.col_pg(j), dc.cl[j]);
+                if let Some(column) = lay.col_cost(j) {
+                    prog.lin(column, 1.0);
+                }
             }
         }
         for i in 0..dc.n {
@@ -479,6 +479,8 @@ fn read_dc_solution(dc: &DcNetwork, raw: &RawSolution) -> DcOpfSolution {
         .map(|index| dual(index.equality) + dual(index.upper) - dual(index.lower))
         .collect();
     DcOpfSolution {
+        optimal: raw.optimal,
+        dual_objective: raw.dual_objective,
         va: (0..n).map(|i| x[lay.col_va(i)]).collect(),
         pg,
         f,

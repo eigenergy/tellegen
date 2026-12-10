@@ -326,6 +326,24 @@
       ],
       "type": "object"
     },
+    "BusShedding": {
+      "properties": {
+        "bus": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unserved_mw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "unserved_mw"
+      ],
+      "type": "object"
+    },
     "BusWeight": {
       "description": "One bus term of a weighted objective, addressed by PowerIO bus ID.",
       "properties": {
@@ -721,6 +739,14 @@
         "right"
       ],
       "type": "object"
+    },
+    "ConicSolverTermination": {
+      "description": "Accepted Clarabel termination, preserving its native names on the wire.",
+      "enum": [
+        "Solved",
+        "AlmostSolved"
+      ],
+      "type": "string"
     },
     "ConstraintResult": {
       "description": "The solved state of one [`LinearConstraint`], in request order. `value`,\n`lower`, and `upper` are MW; `shadow_price` is in objective units per MW, the\nsame units as `lmp`.",
@@ -1709,6 +1735,111 @@
         "variables",
         "rows",
         "ipm_iterations"
+      ],
+      "type": "object"
+    },
+    "LoadServicePolicy": {
+      "description": "An ordinary economic OPF can price unserved load. The diagnostic instead\nminimizes its physical amount, regardless of the declared generation cost.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "const": "minimum_unserved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cost_per_mwh": {
+              "format": "double",
+              "type": "number"
+            },
+            "mode": {
+              "const": "priced",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "cost_per_mwh"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LoadServiceResult": {
+      "properties": {
+        "buses": {
+          "items": {
+            "$ref": "#/$defs/BusShedding"
+          },
+          "type": "array"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/SolveDiagnostic"
+          },
+          "type": "array"
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem"
+        },
+        "generation_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_bound_mw": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "policy": {
+          "$ref": "#/$defs/LoadServicePolicy"
+        },
+        "qualification": {
+          "$ref": "#/$defs/Qualification"
+        },
+        "requested_mw": {
+          "format": "double",
+          "type": "number"
+        },
+        "served_mw": {
+          "format": "double",
+          "type": "number"
+        },
+        "shedding_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unserved_mw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "formulation",
+        "policy",
+        "qualification",
+        "requested_mw",
+        "served_mw",
+        "unserved_mw",
+        "buses",
+        "diagnostics"
       ],
       "type": "object"
     },
@@ -2989,6 +3120,16 @@
         }
       ]
     },
+    "Qualification": {
+      "description": "Strength of the numerical claim under the stated physics and objective.",
+      "enum": [
+        "minimum",
+        "economic_optimum",
+        "feasible_point",
+        "relaxation"
+      ],
+      "type": "string"
+    },
     "RatingChange": {
       "description": "One branch rating change of a proposal, MW, by canonical PowerIO identity.",
       "properties": {
@@ -3070,6 +3211,90 @@
         "operand",
         "element",
         "index"
+      ],
+      "type": "object"
+    },
+    "ScenarioMetrics": {
+      "description": "Exact comparisons over the source network. Missing metrics serialize as null.",
+      "properties": {
+        "bus_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fully_served": {
+          "type": "boolean"
+        },
+        "generation_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_max": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_mean": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_min": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_stddev": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_loading": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_voltage": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "solver_termination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConicSolverTermination"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw termination for convex DC and SOCWR solves."
+        }
+      },
+      "required": [
+        "bus_count",
+        "price_count",
+        "fully_served"
       ],
       "type": "object"
     },
@@ -3252,6 +3477,14 @@
         },
         "message": {
           "type": "string"
+        },
+        "unserved_mw": {
+          "description": "Known unserved active load in MW, for an island the model de-energized.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4269,6 +4502,9 @@
     "edits": {
       "$ref": "#/$defs/Edits"
     },
+    "load_service": {
+      "$ref": "#/$defs/LoadServiceResult"
+    },
     "mc_detail": {
       "$ref": "#/$defs/McPfDetail"
     },
@@ -4324,6 +4560,9 @@
     "preview": {
       "$ref": "#/$defs/Preview"
     },
+    "scenario_metrics": {
+      "$ref": "#/$defs/ScenarioMetrics"
+    },
     "sensitivity": {
       "$ref": "#/$defs/SensRequest"
     },
@@ -4348,6 +4587,8 @@
   },
   "required": [
     "solve",
+    "load_service",
+    "scenario_metrics",
     "commit",
     "edits",
     "sensitivity",

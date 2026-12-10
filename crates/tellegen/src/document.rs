@@ -11,6 +11,10 @@ pub const STUDY_VERSION: u32 = 2;
 const MAX_RECORDS: usize = 100_000;
 const MAX_BUNDLE_BYTES: usize = 512 * 1024 * 1024;
 
+fn limit_error(subject: &str, bytes: impl std::fmt::Display) -> String {
+    format!("{subject} exceed the 512 MiB limit: required {bytes} bytes, limit {MAX_BUNDLE_BYTES} bytes")
+}
+
 pub fn content_id(bytes: &[u8]) -> String {
     crate::content_id::content_id(bytes)
 }
@@ -38,6 +42,32 @@ pub enum ArtifactKind {
 pub struct StudyArtifact {
     pub kind: ArtifactKind,
     pub text: String,
+}
+
+// The artifact object has exactly two keys, declared in lexical order. Stream
+// its canonical JSON into the hash instead of building a second JSON tree and
+// a second potentially hundreds-of-megabytes buffer.
+impl StudyArtifact {
+    fn id(&self) -> Result<String, String> {
+        use sha2::{Digest, Sha256};
+        use std::io::{BufWriter, Write};
+        struct HashWriter(Sha256);
+        impl Write for HashWriter {
+            fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+                self.0.update(buffer);
+                Ok(buffer.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut hash = HashWriter(Sha256::new());
+        let mut writer = BufWriter::new(&mut hash);
+        serde_json::to_writer(&mut writer, self).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())?;
+        drop(writer);
+        Ok(crate::content_id::format_sha256(&hash.0.finalize()))
+    }
 }
 
 /// An immutable electrical state. Inspection never implies application.
@@ -263,7 +293,7 @@ impl StudyBundle {
 
     pub fn import(text: &str) -> Result<Self, String> {
         if text.len() > MAX_BUNDLE_BYTES {
-            return Err("Study bundle exceeds the 512 MiB import limit".into());
+            return Err(limit_error("Study bundle", text.len()));
         }
         #[derive(Deserialize)]
         struct Header {
@@ -287,12 +317,15 @@ impl StudyBundle {
 
     pub fn export(&self) -> Result<String, String> {
         self.validate()?;
+        self.serialize_validated()
+    }
+
+    /// Serialize the result of a successful create/import transaction. Callers
+    /// accepting unvalidated or externally modified bundles must use export().
+    pub fn serialize_validated(&self) -> Result<String, String> {
         let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
         if text.len() > MAX_BUNDLE_BYTES {
-            return Err(
-                "Study exceeds 512 MiB; export a branch or remove unneeded artifacts in a copy"
-                    .into(),
-            );
+            return Err(limit_error("Study bundle", text.len()));
         }
         Ok(text)
     }
@@ -326,7 +359,13 @@ impl StudyBundle {
     pub fn add_artifact(&mut self, kind: ArtifactKind, text: String) -> Result<String, String> {
         let artifact = StudyArtifact { kind, text };
         validate_artifact(&artifact)?;
-        let id = record_id(&artifact)?;
+        self.insert_artifact(artifact)
+    }
+
+    // Used during initial capture, where validate() checks all payloads and
+    // cross-references before the constructed document is returned.
+    pub(crate) fn insert_artifact(&mut self, artifact: StudyArtifact) -> Result<String, String> {
+        let id = artifact.id()?;
         self.artifacts.entry(id.clone()).or_insert(artifact);
         Ok(id)
     }
@@ -557,12 +596,19 @@ impl StudyBundle {
         {
             return Err("Study contains more than 100000 records".into());
         }
-        if self.artifacts.values().map(|a| a.text.len()).sum::<usize>() > MAX_BUNDLE_BYTES {
-            return Err("Study artifacts exceed 512 MiB".into());
+        let bytes = self
+            .artifacts
+            .values()
+            .map(|a| a.text.len() as u64)
+            .sum::<u64>();
+        if bytes > MAX_BUNDLE_BYTES as u64 {
+            return Err(limit_error("Study artifacts", bytes));
         }
         let mut electrical = BTreeMap::new();
         for (id, a) in &self.artifacts {
-            verify_record(id, a)?;
+            if a.id()? != *id {
+                return Err(format!("Study hash mismatch for {id}"));
+            }
             if let Some(identity) = validate_artifact(a)? {
                 electrical.insert(id, identity);
             }
@@ -796,7 +842,7 @@ fn require<T>(records: &BTreeMap<String, T>, id: &str, kind: &str) -> Result<(),
 /// Solution identities include the entire embedded instance, including costs and constraints.
 fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<(Problem, bool, String)>, String> {
     if artifact.text.len() > MAX_BUNDLE_BYTES {
-        return Err("Study artifact exceeds 512 MiB".into());
+        return Err(limit_error("Study artifact", artifact.text.len()));
     }
     if matches!(artifact.kind, ArtifactKind::GeoLayer) {
         let parsed = powerio::GeoLayer::parse(&artifact.text, Some("study.geo.json"))
@@ -907,6 +953,15 @@ mod tests {
             );
             assert_eq!(reopened.export().unwrap(), before);
         }
+    }
+
+    #[test]
+    fn streamed_artifact_ids_match_portable_studies() {
+        let a = super::StudyArtifact {
+            kind: super::ArtifactKind::Evidence,
+            text: "bus \"4\" λ\n".repeat(50_000),
+        };
+        assert_eq!(a.id().unwrap(), super::record_id(&a).unwrap());
     }
 
     #[test]

@@ -325,7 +325,7 @@ describe("registration options and errors", () => {
   });
 });
 
-describe("gated dynamics registration", () => {
+describe("dynamics tool availability", () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   function liveContext() {
@@ -342,7 +342,7 @@ describe("gated dynamics registration", () => {
     return { context, live };
   }
 
-  it("registers simulate_dynamics whenever the host does not gate it", async () => {
+  it("registers simulate_dynamics when the host supplies no availability check", async () => {
     const { context, live } = liveContext();
     const handle = await registerTellegenWebMcp(context, {
       ...adapter,

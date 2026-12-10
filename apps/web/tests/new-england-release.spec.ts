@@ -1,7 +1,7 @@
+import { exportStudy } from './fixtures/export-study.js';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
 import { callTool, installWebMcpHarness } from './fixtures/planning-case.js';
 
@@ -98,27 +98,12 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 	});
 	expect(saved.ok, JSON.stringify(saved)).toBe(true);
 	if (!saved.ok) throw new Error(saved.error.message);
-	const layers = await page.evaluate(async (id) => {
-		const db = await new Promise<IDBDatabase>((resolve, reject) => {
-			const req = indexedDB.open('tellegen-studies', 1);
-			req.onsuccess = () => resolve(req.result);
-			req.onerror = () => reject(req.error);
-		});
-		try {
-			const bundle = await new Promise<StudyBundle>((resolve, reject) => {
-				const req = db.transaction('studies', 'readonly').objectStore('studies').get(id);
-				req.onsuccess = () => resolve(req.result);
-				req.onerror = () => reject(req.error);
-			});
-			const display = bundle.document.display!;
-			return [...new Set([display.geography, ...(display.layers ?? [])])].map((hash) => {
-				const layer = JSON.parse(bundle.artifacts[hash].text);
-				return { space: layer.powerio_geo?.space ?? 'geographic', features: layer.features.length };
-			});
-		} finally {
-			db.close();
-		}
-	}, String(saved.data.id));
+	const bundle = await exportStudy(page, String(saved.data.id));
+	const display = bundle.document.display!;
+	const layers = [...new Set([display.geography, ...(display.layers ?? [])])].map((hash) => {
+		const layer = JSON.parse(bundle.artifacts[hash].text);
+		return { space: layer.powerio_geo?.space ?? 'geographic', features: layer.features.length };
+	});
 	expect(layers.some((layer) => layer.space === 'geographic' && layer.features > 0)).toBe(true);
 	expect(layers.some((layer) => layer.space === 'diagram' && layer.features > 0)).toBe(true);
 	await expect(canvas).toBeVisible();

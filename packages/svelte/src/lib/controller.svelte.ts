@@ -1,4 +1,5 @@
 import { NOTICES, caseLabel } from './controller/messages.js';
+import { SvelteMap } from 'svelte/reactivity';
 export { NOTICES, caseLabel } from './controller/messages.js';
 import type { DcFormula } from '@tellegen/engine';
 import {
@@ -9,6 +10,7 @@ import {
 	COLLECTION_UNAVAILABLE,
 	collectionSupported,
 	extractGeo,
+	exportNetworkCase,
 	formatPowerIoDiagnostic,
 	ingestDistCaseBytes,
 	ingestJsonDrop,
@@ -25,11 +27,18 @@ import {
 	type ResolvedSettings,
 	type SensTarget
 } from '@tellegen/engine';
-import type { BranchRatingDeltas, Network, NetworkBus, Solution } from './api.js';
+import type {
+	BranchRatingDeltas,
+	Network,
+	NetworkBus,
+	SensitivityColumn,
+	Solution
+} from './api.js';
 import { ApiError, createApiClient, RATE_LIMITED, type TellegenApiClient } from './api.js';
 import { CollectionImport } from './collection-import.svelte.js';
 import { previewScaleFor, sensitivityDomain } from './colors.js';
 import { BalancedSolveActions } from './controller/balanced-solve.js';
+import { electricalInventory } from './controller/electrical-network.js';
 import {
 	CaseImportActions,
 	type DisplayFile,
@@ -66,6 +75,7 @@ import {
 	type AppState,
 	type DemandRangeMode,
 	type FallbackTarget,
+	type StudyNetwork,
 	type SolvableCase
 } from './state.svelte.js';
 import { placeSyntheticTopology } from './synthetic-layout.js';
@@ -95,6 +105,11 @@ function previewUnits(sensitivityUnits: string): string {
 
 /** A lowered analysis row is view-only only when a current producer says so;
  * absence keeps payloads from older compatible engine/server versions editable. */
+/** Numeric inputs accept any finite increase and can remove existing positive demand. */
+export function validDemandDelta(base: number, delta: number): boolean {
+	return Number.isFinite(delta) && Number.isFinite(base + delta) && delta >= -Math.max(0, base);
+}
+
 export function isDisplayOnlyElement(element: { editable?: boolean } | null | undefined): boolean {
 	return element?.editable === false;
 }
@@ -249,11 +264,12 @@ export class Controller {
 	// deploy, so later fallbacks show the notice instead of firing doomed requests.
 	serverComputeOff = false;
 	/** The optional EPL-bearing WASI asset is never inferred or bundled. */
-	private readonly acOpfWasmUrl: string | null;
+	readonly acOpfWasmUrl: string | null;
 	private acOpfProbe: Promise<boolean> | null = null;
 	acOpfLoading = $state(false);
-	private readonly acOpfProbeAbort = new AbortController();
-	private readonly acOpfSolves = new Map<SolvableCase, AbortController>();
+	private readonly lifetime = new AbortController();
+	readonly disposalSignal = this.lifetime.signal;
+	private readonly calculationAbortControllers = new SvelteMap<SolvableCase, AbortController>();
 	acOpfAvailable = $state(false);
 	/** The optional AC OPF asset was probed and did not load. */
 	acOpfFailed = $state(false);
@@ -407,9 +423,8 @@ export class Controller {
 		return sharedCaseRatings(c);
 	}
 
-	/** True when the case carries any nonzero committed rating delta. Rating edits
-	 * solve only through the browser Study; the server fallback would silently
-	 * drop them, so callers gate on this before falling back. */
+	/** The server solver uses the original ratings. Use the browser Study whenever
+	 * the case includes a nonzero rating change. */
 	hasRatingEdits(c: SolvableCase): boolean {
 		return Object.values(this.caseRatings(c)).some((mw) => mw !== 0);
 	}
@@ -453,7 +468,7 @@ export class Controller {
 		if (this.acOpfAvailable) return Promise.resolve(true);
 		if (this.acOpfProbe) return this.acOpfProbe;
 		this.acOpfLoading = true;
-		this.acOpfProbe = probeAcOpfWorker(this.acOpfWasmUrl, undefined, this.acOpfProbeAbort.signal)
+		this.acOpfProbe = probeAcOpfWorker(this.acOpfWasmUrl, undefined, this.disposalSignal)
 			.then((available) => {
 				if (this.disposed) return false;
 				this.acOpfAvailable = available;
@@ -483,8 +498,8 @@ export class Controller {
 	};
 
 	caseExportUnavailableReason(c: SolvableCase): string | null {
-		return c.formulation === 'acopf'
-			? 'Saving and exporting AC OPF cases is not supported yet.'
+		return !c.studyInputJson && !this.isBackendCase(c)
+			? 'The electrical case input is unavailable.'
 			: null;
 	}
 
@@ -505,19 +520,20 @@ export class Controller {
 		busId: number
 	): { ac: AbortController; sensitivitySeq: number } {
 		this.abort?.abort();
-		this.bumpRevision(c);
 		const ac = new AbortController();
 		this.abort = ac;
 		const sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
 		c.sensitivitySeq = sensitivitySeq;
 		this.app.error = null;
+		if (this.app.selectedBus !== busId || this.nearbyRangeAnchor?.caseId !== c.id) {
+			this.app.demandRangeMode = 'local';
+			this.setNearbyRangeAnchor(c, busId);
+		}
 		this.app.selectedBus = busId;
 		this.app.selectedBranch = null;
 		this.app.previewDeltaMw = null;
 		this.app.previewRatingMw = null;
 		this.app.previewActive = false;
-		this.app.demandRangeMode = 'local';
-		this.setNearbyRangeAnchor(c, busId);
 		this.ratingSlope = null;
 		this.app.sensitivityLoading = true;
 		c.sensitivity = null;
@@ -531,7 +547,6 @@ export class Controller {
 		branchId: number
 	): { ac: AbortController; sensitivitySeq: number } {
 		this.abort?.abort();
-		this.bumpRevision(c);
 		const ac = new AbortController();
 		this.abort = ac;
 		const sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
@@ -606,8 +621,8 @@ export class Controller {
 			get acOpfWasmUrl() {
 				return controller.acOpfWasmUrl;
 			},
-			get acOpfSolves() {
-				return controller.acOpfSolves;
+			get calculationAbortControllers() {
+				return controller.calculationAbortControllers;
 			},
 			computeOffNotice: (...args) => this.computeOffNotice(...args),
 			ratingEditsFallbackError: (...args) => this.ratingEditsFallbackError(...args),
@@ -637,9 +652,9 @@ export class Controller {
 		this.loadingHostedDistribution = null;
 		this.abort?.abort();
 		this.abort = null;
-		this.acOpfProbeAbort.abort();
-		for (const cancellation of this.acOpfSolves.values()) cancellation.abort();
-		this.acOpfSolves.clear();
+		this.lifetime.abort();
+		for (const cancellation of this.calculationAbortControllers.values()) cancellation.abort();
+		this.calculationAbortControllers.clear();
 		for (const c of [...this.app.cases, ...this.app.localCases]) {
 			c.solveSeq = (c.solveSeq ?? 0) + 1;
 			this.disposeStudy(c);
@@ -657,6 +672,30 @@ export class Controller {
 	disposeStudy = this.balancedSolve.disposeStudy;
 
 	acceptSensitivity = this.balancedSolve.acceptSensitivity;
+
+	clearPointSensitivity(c: SolvableCase) {
+		c.sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
+		c.sensitivity = null;
+		if (this.isActiveSolveCase(c) && !this.app.studyView) {
+			this.abort?.abort();
+			this.app.sensitivityLoading = false;
+		}
+	}
+
+	/** Refresh the selected sensitivity column after the operating point changes. */
+	refreshPointSensitivity(c: SolvableCase, column: SensitivityColumn | null = null) {
+		this.clearPointSensitivity(c);
+		if (!this.isActiveSolveCase(c) || this.app.studyView) return;
+		const target = this.selectionTarget;
+		if (!target) return;
+		this.acceptSensitivity(c, column, target);
+		if (c.sensitivity || !c.solution?.prices.length || this.app.mode === 'dynamics') return;
+		if ('bus' in target) {
+			if (this.isBackendCase(c)) void this.selectBus(c.id, target.bus);
+			else void this.selectLocalBus(c.id, target.bus);
+		} else if (this.isBackendCase(c)) void this.selectBranch(c.id, target.branch);
+		else void this.selectLocalBranch(c.id, target.branch);
+	}
 
 	finishSolve = this.balancedSolve.finishSolve;
 
@@ -681,8 +720,8 @@ export class Controller {
 		// Floor, not ceil: -ceil(demand) can push base + delta below zero for
 		// non-integer demand, which the server rejects (400) and which is
 		// physically meaningless (demand cannot go negative).
-		const physicalMin = -Math.floor(bus.demand_mw);
-		const physicalMax = Math.max(Math.ceil(bus.demand_mw), 50);
+		const physicalMin = -Math.floor(Math.max(0, bus.demand_mw));
+		const physicalMax = Math.max(Math.ceil(bus.demand_mw), Math.ceil(center), 100);
 		if (mode === 'full')
 			return {
 				min: physicalMin,
@@ -813,16 +852,24 @@ export class Controller {
 		return this.committedDelta;
 	});
 
-	sliderBounds = $derived.by(() =>
-		this.demandBounds(this.app.demandRangeMode, this.selectedBusData, this.nearbyRangeCenter)
-	);
+	sliderBounds = $derived.by(() => {
+		const bounds = this.demandBounds(
+			this.app.demandRangeMode,
+			this.selectedBusData,
+			this.nearbyRangeCenter
+		);
+		if (this.sliderDisabled) return bounds;
+		// Exact and scenario edits can fall outside the anchored range. Keep the
+		// native thumb on the accepted value when the user next focuses it.
+		return {
+			...bounds,
+			min: Math.min(bounds.min, this.committedDelta),
+			max: Math.max(bounds.max, this.committedDelta)
+		};
+	});
 	sliderMin = $derived(this.sliderBounds.min);
 	sliderMax = $derived(this.sliderBounds.max);
-	sliderDisabled = $derived(
-		this.activeFormulation === 'acopf' ||
-			!this.selectedBusData ||
-			isDisplayOnlyElement(this.selectedBusData)
-	);
+	sliderDisabled = $derived(!this.selectedBusData || isDisplayOnlyElement(this.selectedBusData));
 
 	committedRating = $derived.by(() =>
 		this.activeSolvable && this.app.selectedBranch !== null
@@ -838,12 +885,11 @@ export class Controller {
 	// to perturb.
 	ratingBounds = $derived.by(() => {
 		const b = this.selectedBranchData;
-		if (this.activeFormulation === 'acopf' || !b || isDisplayOnlyElement(b) || b.rate_mw <= 0)
-			return { min: 0, max: 0, disabled: true };
+		if (!b || isDisplayOnlyElement(b) || b.rate_mw <= 0) return { min: 0, max: 0, disabled: true };
 		const span = Math.min(50, Math.max(5, 0.2 * b.rate_mw));
 		return {
-			min: Math.max(-(b.rate_mw - 1), -span),
-			max: span,
+			min: Math.min(0, this.committedRating, Math.max(1 - b.rate_mw, -span)),
+			max: Math.max(span, this.committedRating),
 			disabled: false
 		};
 	});
@@ -976,10 +1022,9 @@ export class Controller {
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
 			this.probeAcOpf();
-			// Learn the deploy's compute gate up front so fallback paths pick honest
-			// copy and skip doomed requests (the SSE stream cannot see a 403). On
-			// failure assume enabled; the 403 latch in fetchServerColumn still
-			// catches a disabled deploy.
+			// Check whether the server accepts solver requests before opening the event
+			// stream, which cannot read HTTP error codes. If this request fails,
+			// fetchServerColumn can still detect a 403.
 			void api
 				.getComputeStatus()
 				.then((s) => {
@@ -1216,7 +1261,7 @@ export class Controller {
 		if ((options.frame ?? true) && (c.view || c.diagram || c.substations))
 			this.app.requestFrame(c.id);
 		// Prepare the visible network even for import-only cases so settings and
-		// explicit calculations are available immediately. autoSolve gates work.
+		// explicit calculations are available immediately. autoSolve controls whether to start one.
 		this.maybeStartLocalSolve(c.id);
 	};
 
@@ -1433,30 +1478,7 @@ export class Controller {
 			};
 			copy.coordsKind = source.network.synthetic_coords ? 'synthetic' : 'file';
 			if (!source.network.synthetic_coords && source.network.coordinate_space !== 'diagram') {
-				const layer = JSON.stringify({
-					type: 'FeatureCollection',
-					powerio_geo: { space: 'geographic' },
-					features: [
-						...source.network.buses.map((bus) => ({
-							type: 'Feature',
-							properties: { target: 'bus', id: String(bus.id) },
-							geometry: { type: 'Point', coordinates: [bus.lon, bus.lat] }
-						})),
-						...source.network.branches
-							.filter((branch) => branch.path.length > 1)
-							.map((branch) => ({
-								type: 'Feature',
-								properties: {
-									target: 'branch',
-									branch_id: String(branch.id),
-									from: String(branch.from),
-									to: String(branch.to)
-								},
-								geometry: { type: 'LineString', coordinates: branch.path }
-							}))
-					]
-				});
-				const placed = await applyGeo(copy.studyInputJson!, layer);
+				const placed = await applyGeo(copy.studyInputJson!, this.caseDisplayLayer(source));
 				copy.studyInputJson = placed.module_json;
 				copy.view = placed.view;
 			}
@@ -1958,13 +1980,11 @@ export class Controller {
 		this.abort?.abort();
 		const c = this.app.active;
 		if (c) {
-			this.bumpRevision(c);
 			c.sensitivitySeq++;
 			c.sensitivity = null;
 		}
 		const lc = this.app.activeLocal;
 		if (lc) {
-			this.bumpRevision(lc);
 			lc.sensitivitySeq = (lc.sensitivitySeq ?? 0) + 1;
 			lc.sensitivity = null;
 		}
@@ -2004,6 +2024,24 @@ export class Controller {
 		this.app.previewDeltaMw = value;
 		this.app.previewActive = true;
 		this.runSolve(c, { bus });
+	};
+
+	commitExactDemand = (value: number) => {
+		const c = this.activeSolvable,
+			bus = this.selectedBusData;
+		if (!c || !bus || this.sliderDisabled) return;
+		if (!validDemandDelta(bus.demand_mw, value)) {
+			this.fail(`Enter a finite demand change of at least ${-Math.max(0, bus.demand_mw)} MW.`);
+			return;
+		}
+		if ((c.deltas[bus.id] ?? 0) === value) return;
+		const deltas = { ...c.deltas };
+		if (value === 0) delete deltas[bus.id];
+		else deltas[bus.id] = value;
+		c.deltas = deltas;
+		this.bumpRevision(c);
+		c.predictedObjective = null;
+		this.runSolve(c, { bus: bus.id });
 	};
 
 	finishDemandInput = (value: number) => {
@@ -2101,7 +2139,7 @@ export class Controller {
 
 	private readonly settingsActions = new CaseSettingsActions(this, {
 		url: () => this.acOpfWasmUrl,
-		solves: this.acOpfSolves
+		calculationAbortControllers: this.calculationAbortControllers
 	});
 	inspectSettings = this.settingsActions.inspectSettings;
 	updateSettings = this.settingsActions.updateSettings;
@@ -2194,7 +2232,7 @@ export class Controller {
 	multiFullResult = this.distributionResults.multiFullResult;
 	multiTerminalTable = this.distributionResults.multiTerminalTable;
 
-	/** Apply coordinates atomically to the explicitly selected conductor-resolved case. */
+	/** Validate all coordinates before updating the selected multiconductor case. */
 	applyMultiGeoLayers = async (c: MulticonductorCase, layers: GeoLayerFile[]) => {
 		if (!layers.length) return;
 		if (this.app.studyView || this.app.activeMulti !== c)
@@ -2277,8 +2315,8 @@ export class Controller {
 		this.app.requestFrame(c.id);
 	};
 
-	/** Stage an absolute load-branch P/Q edit and coalesce rapid UI changes into
-	 * one retained-factor warm solve. */
+	/** Group rapid changes to a load branch’s active and reactive power into one
+	 * power flow calculation using the existing matrix factorization. */
 	queueMultiLoadPower = (
 		c: MulticonductorCase,
 		load: string,
@@ -2523,7 +2561,53 @@ export class Controller {
 		else this.placeLocalCase(lon, lat);
 	};
 
-	async projectStudyInput(input: string, layer?: string): Promise<Network> {
+	/** Geometry retained by saved studies and detached cases. Separating geographic
+	 * markers for picking is a display operation that the next ingest repeats. */
+	caseDisplayLayer(c: SolvableCase): string {
+		const geometry = c.network!;
+		const geographic = !geometry.synthetic_coords && geometry.coordinate_space !== 'diagram';
+		const inventory = geographic ? electricalInventory(c) : null;
+		return JSON.stringify({
+			type: 'FeatureCollection',
+			powerio_geo: {
+				space: geometry.coordinate_space ?? 'geographic',
+				kind: geometry.synthetic_coords ? 'synthetic' : 'source'
+			},
+			features: [
+				...geometry.buses.flatMap((bus) => {
+					const coordinates = inventory ? inventory.position(bus) : [bus.lon, bus.lat];
+					return coordinates
+						? [
+								{
+									type: 'Feature',
+									properties: {
+										target: 'bus',
+										id: String(bus.id),
+										...(bus.uid ? { uid: bus.uid } : {})
+									},
+									geometry: { type: 'Point', coordinates }
+								}
+							]
+						: [];
+				}),
+				...geometry.branches
+					.filter((b) => b.path.length >= 2)
+					.map((b) => ({
+						type: 'Feature',
+						properties: {
+							target: 'branch',
+							branch_id: String(b.id),
+							...(b.uid ? { uid: b.uid } : {}),
+							from: String(b.from),
+							to: String(b.to)
+						},
+						geometry: { type: 'LineString', coordinates: b.path }
+					}))
+			]
+		});
+	}
+
+	async projectStudyInput(input: string, layer?: string): Promise<StudyNetwork> {
 		const parsed = layer
 			? { payload: await applyGeo(input, layer) }
 			: await ingestJsonDrop(new TextEncoder().encode(input));
@@ -2538,7 +2622,11 @@ export class Controller {
 			id: 'study',
 			name: c.name,
 			base_mva: c.base_mva,
-			synthetic_coords: !c.view,
+			synthetic_coords: !c.view || c.coords_kind === 'synthetic',
+			...(view.buses.length < c.topology.buses.length ||
+			view.branches.length < c.topology.branches.length
+				? { topology: c.topology }
+				: {}),
 			...view
 		};
 	}
@@ -2873,15 +2961,8 @@ export class Controller {
 
 	/** Save the materialized case as a retained PowerIO module. */
 	saveCaseModule = async (c: SolvableCase): Promise<void> => {
-		const study = await this.syncedStudy(c);
-		if (!study) return;
 		try {
-			downloadText(
-				await study.saveModule(),
-				`${this.caseFileStem(c)}.pio.json`,
-				'application/json'
-			);
-			this.app.error = null;
+			await this.writeCaseFile(c, PIO_MODULE_EXPORT.token);
 		} catch (e) {
 			this.failed('Could not save the PowerIO module', 'Export', e, {
 				message: `${this.caseName(c)}: could not save PowerIO module: ${errorText(e)}`
@@ -2922,28 +3003,47 @@ export class Controller {
 		bytes: number;
 		diagnostics: PowerIoDiagnostic[];
 	}> => {
-		const study = await this.syncedStudy(c);
-		if (!study)
-			throw new CaseFileUnavailable(this.app.error ?? `${this.caseName(c)}: export is unavailable`);
 		const stem = this.caseFileStem(c);
-		let text: string;
-		let fileName: string;
-		let diagnostics: PowerIoDiagnostic[] = [];
-		if (format === PIO_MODULE_EXPORT.token) {
-			text = await study.saveModule();
-			fileName = `${stem}.pio.json`;
-			downloadText(text, fileName, 'application/json');
-		} else {
-			const exported = await study.export(format);
-			text = exported.text;
-			fileName = `${stem}.${exported.extension}`;
-			diagnostics = exported.diagnostics ?? [];
-			downloadText(text, fileName, 'text/plain');
-			this.app.log.record(
-				diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
-				{ repeat: false }
+		let file: {
+			text: string;
+			extension: string;
+			diagnostics?: PowerIoDiagnostic[];
+		};
+		if (c.formulation === 'acopf') {
+			const revision = c.revisionGeneration;
+			const input = await this.ensureStudyInputJson(c);
+			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');
+			file = await exportNetworkCase(
+				input,
+				{ deltas: this.caseDeltas(c), rates: this.caseRatings(c) },
+				format
 			);
+			if (revision !== c.revisionGeneration)
+				throw new CaseFileUnavailable(
+					'Case changed during export. Export the selected point again.'
+				);
+		} else {
+			const study = await this.syncedStudy(c);
+			if (!study)
+				throw new CaseFileUnavailable(
+					this.app.error ?? `${this.caseName(c)}: export is unavailable`
+				);
+			file =
+				format === PIO_MODULE_EXPORT.token
+					? { text: await study.saveModule(), extension: 'pio.json' }
+					: await study.export(format);
 		}
+		const { text, extension, diagnostics = [] } = file;
+		const fileName = `${stem}.${extension}`;
+		downloadText(
+			text,
+			fileName,
+			format === PIO_MODULE_EXPORT.token ? 'application/json' : 'text/plain'
+		);
+		this.app.log.record(
+			diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
+			{ repeat: false }
+		);
 		this.app.error = null;
 		return {
 			fileName,

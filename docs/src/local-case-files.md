@@ -6,45 +6,40 @@ or `.geojson` files.
 
 MATPOWER `.m`, PSS/E `.raw`, PowerWorld `.aux`/`.pwb`, and PSLF `.epc` files
 describe balanced network topology; OpenDSS `.dss` opens the multiconductor
-viewer. If a balanced case includes complete coordinates, tellegen draws it
-directly. Otherwise it creates a local synthetic layout and asks the user to
-place it on the map. PowerIO classifies dropped JSON by content. A stored
+viewer. Tellegen uses the case's geographic coordinates or an accompanying
+drawing when available. A balanced case with topology but no positions opens
+as a network diagram. PowerIO classifies dropped JSON by content. A stored
 PowerIO IR (`pio-ir`) document opens by its value type: a balanced network or
 DC OPF instance becomes a case, while supported multiconductor networks,
 instances, and solutions open in the viewer. AC PF and AC OPF instance modules
 retain their declared calculation and original problem definition. AC PF is
-available in the ordinary browser build; AC OPF solving requires the
+available in the ordinary browser build. Running AC OPF requires the
 [experimental worker](formulations.md#acopf-pounce-decision-browser).
-Without that worker, AC OPF instances can be viewed but cannot be solved.
+Without that worker, AC OPF instances open for inspection only.
 Transmission exchange JSON opens as a balanced case, and BMOPF or
 PowerModelsDistribution documents open the multiconductor viewer. The retired
 bare model-JSON shape is unrecognized; regenerate it from source data as
 `pio-ir`. Tellegen does not define a separate saved case format. Other
 unrecognized JSON falls through to the geographic reader.
 
-After a parsed local case has coordinates, either from the file, a geographic
-file, or manual placement, tellegen solves the selected formulation in browser
-WebAssembly. Local case files do not call the tellegen backend solve endpoints.
+A supported balanced case opened as an individual file runs its selected
+power flow or OPF in browser WebAssembly, including when it opens as a diagram.
 
 Builds with PowerIO collection support also offer ZIP and folder imports. The
 chooser preserves shared paths, lets you select independent cases, and retains
 completed imports if another selection fails. Imported collection cases keep
-their saved calculation settings and wait for an explicit calculation. Switching
-tabs does not start a solve. The standard build hides these optional
-controls; individual case files continue to open normally.
+their saved settings and wait for you to run a calculation, even when you
+switch tabs. Custom builds without collection support still open individual
+case files.
 
-## Manual Placement
+<a id="manual-placement"></a>
 
-For case files with no coordinates, such as a plain `case14.m`, tellegen
-computes a deterministic topology layout from buses and in-service branches. The user then
-clicks the map to center that synthetic layout at the chosen location.
+## Cases without geographic coordinates
 
-The placed local case can be moved later with the case panel move action. The
-first version uses explicit click placement rather than drag movement.
-
-After placement, the local case enters the same bus selection and demand slider
-workflow as the bundled demo cases. The solve card reports the browser solve
-time and does not show backend iterations.
+For a balanced case such as a plain `case14.m`, Tellegen lays out the buses and
+branches from the topology. You can select a bus and change its demand directly
+in the diagram. To show the case on the geographic map, attach a file with bus
+coordinates.
 
 ## Geographic Files
 
@@ -113,9 +108,9 @@ polylines instead of straight segments.
 
 ## Piecewise Costs
 
-A dropped case with MATPOWER model 1 piecewise linear generator costs solves
-the declared convex curve exactly ([formulations](formulations.md)). Malformed
-rows and rows with decreasing segment slopes are rejected before a solve.
+For MATPOWER model 1 costs, DC OPF and SOCWR use the declared convex
+piecewise linear curve directly. Malformed rows or decreasing segment slopes
+cause an error before optimization. See [formulations](formulations.md).
 
 ## Display Files
 
@@ -130,8 +125,8 @@ neither replaces the other. A later attachment to a demo case creates a local
 copy and preserves its current edits and result.
 
 Supported New England PWB files include geographic bus locations. Their RAW
-revision 33 companions lack those records and need a matching geographic
-sidecar. Arbitrary drawing positions are never treated as latitude/longitude.
+revision 33 companions can open as diagrams. Attach a matching geographic
+sidecar to show them on the map.
 
 
 <a id="collection-import"></a>
@@ -140,8 +135,8 @@ sidecar. Arbitrary drawing positions are never treated as latitude/longitude.
 
 ## ZIP and folder case collections
 
-The published browser package includes ZIP and folder imports. Custom builds can
-omit the `powerio-collections` feature; hosts can query `collectionSupported()`
+The browser package on npm supports ZIP and folder imports. Custom builds can
+omit the `powerio-collections` feature. Hosts can check `collectionSupported()`
 before offering these controls.
 
 Drop a ZIP onto Tellegen, choose it with **Open a case file**, or use **Open
@@ -206,7 +201,7 @@ and restoring a module does not restore an original-ZIP download.
 
 ### OpenDSS snapshot power flow
 
-Qualified OpenDSS imports can run **Studies → Run power flow** after import.
+For a supported OpenDSS import, choose **Run power flow** in **Saved analyses**. If the case has unsupplied islands, review the exclusions and choose **Solve energized network**.
 Existing typed module and BMOPF solving remain available under the same
 validation rules.
 The initial profile covers normalized ideal sources with grounded references,
@@ -219,7 +214,7 @@ does not remove the source model's own voltage bounds.
 Passive definitions, profiles and monitoring records remain in the module.
 A disabled line also remains as a record and is left out of the circuit.
 This is a fixed equipment snapshot: daily/yearly simulation, control execution,
-and an OpenDSS script's sequence of solves are not run. For retained regulator
+and power-flow commands in an OpenDSS script are skipped. For retained regulator
 controls, capacitor controls and fuses, **Use written equipment settings** creates a separate
 case using the written taps and capacitor values, with every fuse closed. The action is available only
 when all other electrical checks pass. It preserves the original
@@ -320,8 +315,8 @@ when the quadratic fit is nonconvex or singular. Other demo cases keep their
 declared costs. Model details retain the source and prepared cost rows and
 report RMS and maximum errors at the source breakpoints.
 
-All four configured cases must load and solve for the deployment health check
-to pass. Unavailable cases remain in the catalogue with an explanation.
+The deployment health check requires all four transmission cases to load and
+produce a base DC OPF result. Unavailable cases remain in the catalogue with an explanation.
 
 <a id="data-sources-synthetic-generation-inputs"></a>
 

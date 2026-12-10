@@ -22,11 +22,12 @@ describe("calculationAvailable", () => {
     expect(offered({ declared: "acpf", acOpf: true })).toEqual(["acpf"]);
   });
 
-  it("drops AC OPF for an edited case and AC power flow for edited ratings", () => {
+  it("offers the installed AC optimizer on edited cases and omits power flow for edited ratings", () => {
     expect(offered({ acOpf: true, edited: true })).toEqual([
       "dcopf",
       "acpf",
       "socwr",
+      "acopf",
     ]);
     expect(offered({ edited: true, ratingsEdited: true })).toEqual([
       "dcopf",

@@ -51,8 +51,8 @@ enabling the workflow.
 generator locations; the current map does not draw a separate generator layer.
 
 Treat every staged case as public. The browser fetches the full staged network
-JSON through `/api/cases/{id}/case` so it can build browser studies and exact
-solves locally.
+from `/api/cases/{id}/case` so it can build Studies and recalculate power flow
+or OPF locally.
 
 ## Hosted Distribution Cases
 
@@ -125,26 +125,27 @@ AC OPF in the native server. Pass `--build-arg TELLEGEN_SOURCE_REVISION=$(git re
 when manually building an image to record the source commit; CI and deployment
 workflows supply it automatically.
 
-DC OPF remains the default calculation. The AC OPF dropdown option enables
-only after the browser successfully probes the solver, and only for an
-unedited balanced case. The browser runs each AC OPF solve in a dedicated,
-terminable worker, reused between solves. There is no server fallback. AC OPF
-returns nodal prices and supports sensitivity requests through the engine API;
-edits and saving/exporting results remain unavailable.
+DC OPF is the default. For a supported balanced case, the AC OPF option
+becomes available once the browser confirms it can load the solver. The
+browser reuses a dedicated AC OPF worker between calculations and can
+terminate it to cancel a run. The worker supports nodal prices,
+sensitivities, independent scenarios with multiple edits, and load-service
+diagnosis. Applying a scenario returns its solved result and the edited
+PowerIO input that produced it.
 
 Local website builds require `npm run wasm:acopf` before `npm run build:web`
 or the Vite development server. `PUBLIC_TELLEGEN_ACOPF_WASM_URL` can override
 the bundled solver URL; an unset or empty value uses the bundled asset.
-Public distribution still requires the release review recorded in
-[the POUNCE decision](deployment.md#release-architecture-separate-ac-opf-download).
+For the license, source manifest and checksums that accompany the asset, see
+[the release instructions](deployment.md#release-architecture-separate-ac-opf-download).
 
 The compute endpoints (`/api/cases/{id}/solve` over SSE and the
 `/api/cases/{id}/sensitivity/...` routes) ship disabled and answer 403
 `server compute is disabled`. Set `TELLEGEN_SERVER_COMPUTE=1` to enable them as
 the fallback for browsers that cannot run the WebAssembly engine; the rate
-limits and solver concurrency caps then apply. `/api/compute` reports the gate
-(`{"enabled": bool}`) so the frontend picks honest fallback copy and skips
-requests that would 403. The data endpoints, including the cached base
+limits and solver concurrency caps then apply. `/api/compute` reports whether server calculations are enabled
+(`{"enabled": bool}`). The frontend uses that value to explain availability
+and skip requests the server would refuse. The data endpoints, including the cached base
 `/solution`, are always served.
 
 ## Local Build Deploy
@@ -199,8 +200,8 @@ for Docker health and `/api/health`. It does not use `--remove-orphans`; the
 shared edge proxy is owned by a separate stack.
 
 Before changing the container, the script records a pending snapshot containing
-the digest, data path, and exact two Compose files. Promotion atomically makes
-that snapshot the last known good state. Rollback therefore restores the prior
+the digest, data path, and both Compose files. After the health checks pass,
+promotion switches the last-known-good pointer to the complete snapshot in a single rename. Rollback therefore restores the prior
 Compose configuration as well as its image, and a later invocation recovers an
 unpromoted candidate left by runner cancellation or SSH loss. The first run
 migrates a healthy existing deployment from Docker's Compose file labels.
@@ -208,8 +209,7 @@ migrates a healthy existing deployment from Docker's Compose file labels.
 ## GitHub Actions Deploy
 
 `.github/workflows/deploy.yml` runs after a successful `CI` workflow for a push
-to `main`, or by `workflow_dispatch` from `main`. Every job is gated by the
-repository variable:
+to `main`, or by `workflow_dispatch` from `main`. Every job requires this repository setting.
 
 ```text
 TELLEGEN_DEPLOY_ENABLED=true
@@ -218,9 +218,9 @@ TELLEGEN_DEPLOY_ENABLED=true
 Leave that variable unset until the host has staged data and an `edge` network.
 Once enabled, the workflow builds and smoke-tests the
 exact commit whose CI passed, then checks that it is still the latest successful
-CI push for `main`. Superseded runs stop without publishing; a newer failing or
-in-progress commit does not suppress the last green deployment. The current run
-pushes the already smoke-tested local image, resolves its immutable registry
+CI push for `main`. A superseded run stops before pushing its image. A newer
+commit with failing or unfinished checks leaves the last successful commit
+eligible. The current run pushes the already smoke-tested local image, resolves its immutable registry
 digest, and repeats the latest-green check after any environment wait. It then
 copies the deploy files into a unique per-run bundle, invokes the locked
 host deploy with that bundle and digest, and checks
@@ -228,11 +228,10 @@ host deploy with that bundle and digest, and checks
 commit. It checks latest-green state again immediately before promotion; a
 candidate superseded during health checks is rolled back.
 
-All demo runs share one non-canceling workflow mutex with the maximum pending
-queue. Dispatch and start order are not a publication guarantee, so the
-repeated latest-green checks remain the source of truth for which commit may
-publish or reach the host. Per-run bundles keep an interrupted remote process
-from observing files uploaded by its successor; the host lock serializes their
+Demo deployments share a single workflow queue with cancellation disabled and
+the maximum pending queue length. Before pushing an image or promoting it on
+the host, the workflow checks which commit most recently passed CI. Per-run
+bundles keep an interrupted remote process from observing files uploaded by its successor; the host lock serializes their
 use. After a healthy deploy, bundles older than seven days are removed.
 
 Required repository secrets:
@@ -358,8 +357,8 @@ timeouts on `/api/cases/*/solve`.
 ## Capacity
 
 Staged cases are parsed at boot, and the base DC OPF solution is cached for
-each case. Browser WebAssembly handles the normal exact solve path; the
-tellegen backend recomputes fallback solves on demand. Read endpoints serve
+each case. The browser normally recalculates edited cases in WebAssembly. When the
+DC OPF server fallback is enabled, the backend reruns the optimization on demand. Read endpoints serve
 prebuilt case payloads.
 
 ## Public Hardening
@@ -408,15 +407,16 @@ rounds no electrical values. It requires Python 3 and Node and does not download
 data. The historical full-pilot path remains available through
 `TELLEGEN_BMOPF_REPO` and is used only when no main-island path is supplied.
 
-The script preserves other distribution entries and atomically registers an
-immutable bundle under `data/distribution/`. Each bundle contains license and
+The script first writes the complete bundle under `data/distribution/`, then
+replaces the manifest with a new copy that includes its entry. Other entries
+keep their existing bundles. Each bundle contains license and
 source notices, reduction source information, solver options, source revision/checksums,
 and validation evidence. The case appears in the demo once the complete bundle
 and `distribution-cases.json` are staged under the deployment data directory and
 readable by the container user (uid 10001); restart the server after staging.
-Deploys do not wait for it: the public deployment gate requires only the four
-transmission cases. A manifest whose bundle is missing or unreadable makes the
-case unavailable and fails that gate, so stage the bundle before the manifest.
+The deployment health check requires the four transmission cases. Distribution
+cases are optional, but if the manifest lists one, its bundle must be readable
+for the check to pass. Stage the bundle before the manifest.
 Data is an operator staging step; the image deployment workflow does not upload
 it. Retain the old manifest and bundle for data rollback.
 
@@ -426,8 +426,8 @@ HTTPS `source_url`, a built-in transmission `related_case_id`, and `pf_options`.
 [Settings](settings.md), checked by the same Rust resolver as every other
 caller. Unknown `metadata` fields fail manifest parsing; an unknown or invalid
 `pf_options` entry makes the case unavailable. Missing values retain engine
-defaults. Explicit solve options override case defaults, and successful solves
-retain their effective options for later runs and Study export/reopen. Hosted
+defaults. Explicit power-flow options override case defaults. A successful calculation
+records the effective options for later runs and for saving and reopening Studies. Hosted
 distribution cases appear in WebMCP with the same solver defaults as the UI.
 
 The pilot uses constant-power loads without the bounded-voltage envelope,
@@ -451,12 +451,12 @@ TELLEGEN_DATA=data TELLEGEN_FRONTEND_BUILD=apps/web/build \
 TELLEGEN_TEXAS7K=1 npm run test:browser -- texas7k-distribution.spec.ts --workers=1
 ```
 
-The test checks actual API metadata, geography, UI/WebMCP solves, study round-trip
-options/results, and a load edit. It writes timing, transfer-size and screenshot
-artifacts. Routine browser CI uses small fixtures; run this full-data check
+The test checks API metadata, geography, power flow from the UI and WebMCP,
+settings and results in reopened Studies, and a load edit. It writes timing,
+transfer-size and screenshot artifacts. Routine browser CI uses small fixtures; run this full-data check
 before changing the recorded source, converter, solver or demo bundle.
 
-The historical full-pilot desktop acceptance run loaded in 5.34 s and solved in 1.78 s over
+The historical full-pilot desktop acceptance run loaded in 5.34 s and completed power flow in 1.78 s over
 loopback. Combined Chromium RSS was about 1.65 GB after solving and 4.80 GB after
 the export/reopen/rerun workflow (checkpoint samples, not exclusive allocation
 or a continuous peak). Those timings were not rerun for the main-island bundle.
@@ -520,7 +520,7 @@ Root scripts define the package order:
 - `npm run build:analytics` builds `@tellegen/analytics`;
 - `npm run build:svelte` builds `@tellegen/svelte`;
 - `npm run build:example` builds both downstream examples;
-- `npm run check:web`, `npm run build:web`, and `npm run smoke:web` gate the
+- `npm run check:web`, `npm run build:web`, and `npm run smoke:web` type-check, build, and smoke-test the
   hosted demo;
 - `npm run pack:engine` previews the engine npm package contents;
 - `npm run pack:webmcp` previews the WebMCP npm package contents;
@@ -573,15 +573,14 @@ instance that was solved.
 
 ### Releasing
 
-Package versions and the crate version move independently, so two release bots
-drive the pipeline. A release that touches one surface publishes that surface
-only.
+The npm packages and the Rust crate have separate version pull requests.
+Merging an npm version pull request starts the checks and uploads for npm.
+Merging the crate version pull request starts the Rust checks and the upload
+to crates.io. A successful stable crate release also starts the Python release
+to PyPI and attaches the AC OPF WebAssembly files to the GitHub release.
 
-Nobody cuts a tag by hand. This repository stores no registry token. Both
-registries authenticate with OIDC, and each exchange runs in a deployment
-environment (`crates-io`, `npm`). Reviewing and merging the generated version
-pull request is the final human publication gate. Publication after that merge
-is unattended.
+The workflows create release tags automatically. Registry uploads authenticate
+with OIDC through the `npm`, `crates-io` and `pypi` deployment environments.
 
 Each environment allows deployments from `main` only and has no required
 reviewer. Set the same environment on the registry's trusted publisher, along
@@ -603,7 +602,7 @@ variable after you make all of these:
 3. an npm trusted publisher for `@tellegen/engine`, `@tellegen/svelte`,
    `@tellegen/webmcp` and `@tellegen/analytics`, each set to this repository,
    `release-npm.yml`, **and the `npm` environment**. The publisher binds to the workflow filename. If you
-   rename the workflow, publishing stops until you change the publisher;
+   rename the workflow, update the publisher or npm will refuse uploads;
 4. a GitHub App on this repository with `contents: write` and
    `pull-requests: write`. Put its id in the `RELEASE_PLZ_APP_ID` variable and
    its private key in the `release-bot` environment's
@@ -621,8 +620,8 @@ The current `main` ruleset requires pull requests, merge commits and CI checks;
 it blocks force pushes and deletion. It does not require the branch to be
 up to date before merging. It requires zero
 approvals and does not require approval of the last push, so a sole maintainer
-can release after reviewing the final changes and checks. The version
-pull-request merge is the publication gate. If independent approval becomes
+can release after reviewing the final changes and checks. Merging the version
+pull request authorizes the registry upload. If independent approval becomes
 required, set at least one approval and dismiss stale approvals or require
 approval of the last reviewable push. Do not give the Release App a ruleset bypass.
 
@@ -631,12 +630,11 @@ trusted publisher. PyPI supports a pending publisher that creates the project
 on the first OIDC upload; its setup is described below.
 
 Check all four npm publishers with `npm trust list @tellegen/<name>`. A package
-previously published by hand still needs its own publisher; configuring the
-engine does not configure WebMCP. After `npm login`, the command is
+first uploaded by hand still needs its own trusted publisher. Configure it
+separately for each package. After `npm login`, the command is
 `npm trust github @tellegen/<name> --file release-npm.yml --repo eigenergy/tellegen --env npm --allow-publish`.
-It requires npm's interactive two-factor confirmation. A partial publish can
-be retried: already published versions are retained, and remaining packages
-publish through the same workflow.
+It requires npm's interactive two-factor confirmation. If some uploads fail, rerun the same workflow. It skips versions already on
+npm and uploads the remaining packages.
 
 <a id="release-architecture-separate-ac-opf-download"></a>
 
@@ -673,60 +671,60 @@ and commit the file it writes. See `.changeset/README.md`.
 On a push to `main`, `.github/workflows/release-npm.yml` keeps a "Release
 packages" pull request open. That pull request applies every pending changeset:
 version bumps, changelog entries, the engine `ENGINE_VERSION`, and the
-lockfile. Merge it to run the gates and publish. Tags take the form
+lockfile. Merging it runs the Rust and JavaScript checks and uploads the new
+package versions to npm. Tags take the form
 `@tellegen/<name>@X.Y.Z`.
 
-The workflow selects version or publish mode before it requests privileged
-permissions. Only publish mode runs the Rust and JavaScript gates; version mode
-refreshes the pull request, whose CI runs them. Versioning runs without the GitHub App, validates an exact output
-allowlist, and passes a SHA-256-verified patch to a fresh runner. That runner
+The workflow decides whether to update versions or release packages before
+it requests privileged permissions. A release runs the Rust and JavaScript
+checks. A version update refreshes the pull request, which runs its own CI.
+Versioning runs without the GitHub App, validates an exact output allowlist, and passes a SHA-256-verified patch to a fresh runner. That runner
 revalidates and commits the patch before minting the App token; only `git` and
-`gh` run afterward. Publishing builds immutable tarballs in an unprivileged
+`gh` run afterward. The release workflow builds immutable tarballs in an unprivileged
 job, then gives only the final npm job the `npm` environment and OIDC
 permission. Merging the version pull request is therefore the only manual
 release action.
 
 `@tellegen/svelte` resolves `@tellegen/engine` from the registry, so a release
-that moves both publishes the engine first.
+that updates both uploads the engine to npm first.
 
 <a id="release-architecture-crate"></a>
 
 #### Crate
 
-`tellegen` is the only crate that publishes to crates.io. `tellegen-wasm`,
+`tellegen` is the only workspace crate released to crates.io. `tellegen-wasm`,
 `tellegen-server`, `tellegen-cli`, `tellegen-py`, and `benchmarks` carry
 `publish = false`, and the release-plz workspace defaults to `release = false`.
 A new crate needs an explicit package opt-in.
 
 On a push to `main`, `.github/workflows/release-crate.yml` keeps a pull request
-open that bumps the version. Merge it to run the gates, continue the existing
-`vX.Y.Z` tag series, make the GitHub release, and publish. The configuration
-sets `release_always = false`, limiting publication to a merged release-plz pull
-request. The unprivileged gate runs `cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema`, so every
-shipping numerical feature builds against crates.io; the OIDC-enabled
-release skips build verification because those unprivileged gates have already
-verified the package against that exact commit. release-plz obtains its
-short-lived crates.io credential directly from OIDC.
+open that bumps the version. Merging it runs the Rust checks, creates the next
+`vX.Y.Z` tag and GitHub release, and uploads the crate to crates.io.
+`release_always = false` limits uploads to merged release-plz pull requests.
+Before requesting a registry credential, the workflow runs
+`cargo package -p tellegen --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema`
+to build the packaged crate with those features and its registry dependencies.
+The upload skips the build already verified at that commit. release-plz obtains
+its short-lived crates.io credential directly from OIDC.
 
 While the workspace resolves PowerIO from a temporary Git dependency (a
 `[patch.crates-io]` section, used only until a PowerIO release reaches
 crates.io), this packaging check fails, because packaging ignores `[patch]`;
-that keeps the crate from publishing ahead of its PowerIO dependency. The
+the crate release waits until crates.io has the required PowerIO version. The
 `powerio-012` feature is a no-op and is not in the list.
 The release API comparison also uses `--only-explicit-features` with that list:
 `cargo-semver-checks` otherwise enables non-default features heuristically.
-`release-plz` itself has `semver_check = false` because this read-only gate owns
-API comparison. Ordinary Cargo publication and docs builds use default features.
+`release-plz` itself has `semver_check = false` because the read-only CI check
+compares public APIs. Ordinary Cargo release and documentation builds use default features.
 
-The workflow's first job decides whether the push can publish: its engine
-version has no `v<version>` tag yet, and the push writes
+For a push to trigger a crate release, its engine version must have no
+`v<version>` tag yet and the push must write
 `crates/tellegen/CHANGELOG.md`, which only the release pull request does. Only
-then do the Rust gates and the publish job run. Any other push, including every
+then do the Rust checks and registry upload job run. Any other push, including every
 push between a version raised by hand and its release, only refreshes the
 version pull request, which runs CI itself. A manual run, or a tag list or diff
-that cannot be read, plans a publish and leaves the decision to release-plz.
-While a release publishes, the version update waits for the gates, as it always
-has.
+that cannot be read, defers the release decision to release-plz.
+During a release, the version update waits for the Rust checks.
 
 The crate update uses the same sealed-patch privilege boundary as package
 versioning. After `release-plz update`, an unprivileged step
@@ -743,26 +741,23 @@ is minted. A wheel already on the new version needs no edit, and an update with
 no release stays a no-op.
 
 After a crate release succeeds, `release-crate.yml` dispatches
-`release-python.yml` on main with the published tag. It resolves the tag to an
-immutable commit, confirms it belongs to main and has a published GitHub
-release, and runs the Python gates against that source. The gates check the
-installed extension's type stubs, test Python 3.11 and 3.13, build five platform
-wheels, and build and solve a case from the source archive. Test fixtures are
+`release-python.yml` on `main` with the release tag. It verifies that the tagged
+commit belongs to `main` and has a GitHub release, then checks the installed
+extension's type stubs, tests Python 3.11 and 3.13, builds five platform
+wheels, and installs the source archive to run a test case. Test fixtures are
 excluded from the source archive; the package includes its MIT licence and
 all solver build inputs.
 
 Only the final, checkout-free job has `id-token: write`. Its `pypi` environment
 is restricted to main, and its trusted publisher is `eigenergy/tellegen`,
-workflow `release-python.yml`, environment `pypi`. PyPI does not support a
-reusable publishing workflow, so the crate workflow dispatches this standalone
-workflow instead of calling it. A pending publisher configured at
+workflow `release-python.yml`, environment `pypi`. PyPI requires the named upload workflow to run directly. The crate workflow
+starts it on `main` and supplies the release tag as an input. A pending publisher configured at
 <https://pypi.org/manage/account/publishing/> creates the project on its first
 OIDC upload; no bootstrap API token or manual first upload is necessary.
 
-To retry an interrupted publication, dispatch `release-python.yml` on main
-with the same stable tag. Existing distributions are skipped; published
-versions and their source commits are never replaced. Add the public install
-command to the README and Python guide only after the first upload is verified.
+To retry an interrupted PyPI upload, dispatch `release-python.yml` on main
+with the same stable tag. The workflow skips distributions already on PyPI
+and preserves their original source commits.
 
 Its fixed `release-plz-main` branch is intentional: with
 `release_always = false`, release-plz recognizes a release commit by the
@@ -780,7 +775,7 @@ merged release commit.
 
 `.github/workflows/package-inspect.yml` is a manual run. It builds the artifacts
 a release would upload, `cargo package` and all four `npm pack` tarballs, and
-attaches them to the run. It publishes nothing.
+attaches them to the run for inspection.
 
 <a id="release-architecture-changelogs"></a>
 
@@ -800,7 +795,7 @@ pull request #N", and it walks the history along one parent at a time, which
 can miss a pull request. So the crate release workflow then runs
 `.github/scripts/write-crate-changelog.py`, which replaces that section's body.
 It reads first-parent merges since the last `v*` tag and includes changes to
-the published crate, the Python wheel, or a workspace dependency the crate uses.
+the crate distributed on crates.io, the Python wheel, or a workspace dependency the crate uses.
 The PR title supplies the entry. If a one-commit PR has an empty merge message,
 the generator uses that commit’s subject. It records both solver versions when
 Dependabot updates the paired POUNCE pins. Other Dependabot updates and version
@@ -811,37 +806,36 @@ Fixed. The section itself must stay, because
 
 <a id="release-architecture-ci-gates"></a>
 
-### CI Gates
+<a id="ci-gates"></a>
+
+### Continuous integration checks
 
 `.github/workflows/gates-rust.yml` and `.github/workflows/gates-js.yml` define
-what green means. CI calls both on every pull request and every push to `main`.
-The crate release calls the Rust gates, and the npm release calls both before
-it publishes. Add a gate to those files, not to a caller.
+the Rust and JavaScript checks used for pull requests and pushes to `main`.
+Before uploading packages, the crate release runs the Rust checks and the npm
+release runs both. Add shared checks to those workflow files.
 
-CI runs only the gates a change can affect. Its scope job runs
+CI selects checks by the paths a change affects. Its scope job runs
 `.github/scripts/ci-scope.py` on the changed paths: a pull request's against
 the branch it merges into, a push's against the last `main` commit whose CI
-passed. The Rust and JavaScript gates and the image build run unless every
+passed. The Rust and JavaScript checks and the image build run unless every
 changed path is one the script names as unable to affect them; a path it does
 not name runs them. A version bump that only moves `tellegen` and `tellegen-py`
-in their manifests and `Cargo.lock` runs only the Rust gates. A missing base, a
-failed or empty diff, or a change to the scoping itself runs every gate. A gate
-that does not apply still reports its required check, as skipped. The release
-workflows call the gates without this scope, so a release always runs them in
-full. `.github/scripts/test-ci-scope.py` pins the rules, and checks them
-against the files the gates and the Dockerfile read. Change both when a gate
-starts reading a new path.
+in their manifests and `Cargo.lock` runs only the Rust checks. CI runs every
+check if it cannot identify the base commit, the diff fails or is empty, or
+the path-selection rules change. Excluded checks report a skipped status.
+Release workflows run their full checks. `.github/scripts/test-ci-scope.py`
+compares the selection rules with the paths the workflows and Dockerfile read.
+Update the rules and tests when a check starts reading a new path.
 
-The Rust gates are `cargo fmt --check`, clippy with warnings denied on the
-shipping crates, `cargo-deny`, the EPL guard, the workspace tests, the engine's
-`conic` path, `tellegen-wasm` built with `conic` and `synth`, and
-`cargo package --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,schema` for the published crate. The wasm test matters
-because `tellegen-wasm` declares `default = []`, so the workspace run skips the
-tests that assert an untrusted package or case rejects rather than panicking.
+The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
+shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
+`conic` tests. It tests `tellegen-wasm` separately with `conic,synth,rms,rms-experimental,powerio-collections`
+because the adapter's default feature list is empty. It also builds the crates.io
+archive with the [crate packaging command](#release-architecture-crate).
 
-The JavaScript gates install once from the root lockfile, check and pack
-`packages/webmcp` and `packages/analytics`, build and check `packages/engine`
-before `packages/svelte`,
-run the engine import smoke test, check the Svelte package through a packed
-temporary consumer, build the hosted demo, and run its browser tests. `just ci`
+The JavaScript workflow installs dependencies once from the root lockfile. It checks and packs
+`packages/webmcp` and `packages/analytics`, then builds and checks `packages/engine`
+before `packages/svelte`. It tests engine imports, installs the packed Svelte
+package in a temporary app, builds the hosted demo, and runs its browser tests. `just ci`
 runs everything locally.

@@ -1,7 +1,7 @@
 {
   "name": "@tellegen/svelte",
   "version": "0.11.0",
-  "description": "Svelte components for tellegen power system maps, local case files, and browser solves.",
+  "description": "Svelte components for mapping power systems, opening local case files, and running power flow and optimal power flow in the browser.",
   "keywords": [
     "svelte",
     "sveltekit",

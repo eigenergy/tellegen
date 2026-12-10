@@ -16,8 +16,7 @@ import type { SitedPlant } from './plants.js';
 import type { Precomputed, Region } from './region.js';
 import { localSite, type WaterNetwork, type WaterSite } from './water.js';
 
-/** The day's hours: each one's dispatch cost before any data center, and a solve of it with
- * demand changes. */
+/** Hourly dispatch costs before adding data centers and a solver for changes in demand. */
 interface Hours {
 	baseCost: number[];
 	get(hour: number, deltas: Record<number, number>): Promise<HourSolution | null>;
@@ -161,11 +160,24 @@ export class Scenario {
 
 	/** Replace the list with one data center at `bus`, or none. */
 	only(bus: number | null, cooling?: Cooling) {
-		this.centers = [];
-		this.selectedId = null;
-		if (bus === null) return;
-		const center = this.add(bus);
-		if (cooling) center.cooling = cooling;
+		if (bus === null) {
+			if (this.centers.length) this.centers = [];
+			this.selectedId = null;
+			return;
+		}
+		const { itMw } = this.region.center;
+		const choice = cooling ?? this.region.center.cooling;
+		const current = this.centers[0];
+		this.selectedId = 1;
+		if (
+			this.centers.length === 1 &&
+			current.id === 1 &&
+			current.bus === bus &&
+			current.itMw === itMw &&
+			current.cooling === choice
+		)
+			return;
+		this.centers = [{ id: 1, bus, itMw, cooling: choice }];
 	}
 
 	/** The page's opening state: one data center at the region's site with public water
@@ -320,13 +332,13 @@ export class Scenario {
 			centerId: center.id
 		}));
 		const prices: (ReadonlyMap<number, number> | null)[] = Array(count).fill(null);
-		const publish = () => {
+		const updateOutcomes = () => {
 			if (seq !== this.#seq) return;
 			this.outcomes = outcomes;
 		};
 		this.comparing = true;
 		this.totalCostPerDay = null;
-		publish();
+		updateOutcomes();
 		try {
 			const hours = await this.#source();
 			if (!hours) return;
@@ -367,7 +379,7 @@ export class Scenario {
 							: o
 					);
 					// The chosen choice reports each hour as it arrives; the others once each is done.
-					if (rank === 0 || done === count) publish();
+					if (rank === 0 || done === count) updateOutcomes();
 				}
 				if (rank === 0 && seq === this.#seq) {
 					this.prices = [...prices];
@@ -382,10 +394,9 @@ export class Scenario {
 		}
 	}
 
-	/** What one data center alone, `itMw` of computing at `bus` with `cooling`, adds to
-	 * the day's dispatch cost, $/day: summed over the 24 hourly solves. Null when some
-	 * hour cannot serve it or the case is not attached. Hours already solved come from
-	 * the cache. */
+	/** Sum the 24 hourly dispatch cost increases ($/day) for a data center at `bus`
+	 * with `itMw` of computing and the selected cooling system. Reuse cached hourly
+	 * results. Return null if the case is unavailable or any hour cannot serve demand. */
 	async dayCost(bus: number, cooling: Cooling, itMw: number): Promise<number | null> {
 		if (!this.valid) return null;
 		const { deltas } = footprint(cooling, bus, itMw, this.assumptions, this.#plants, this.supply);

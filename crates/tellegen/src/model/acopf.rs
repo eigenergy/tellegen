@@ -12,6 +12,7 @@ pub(crate) use hybrid::solve_joint_ac_dc;
 pub(crate) use switching::solve_ots_dispatch;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -103,6 +104,8 @@ pub(crate) struct AcOpfSolved {
     pub(crate) p_to: Vec<f64>,
     pub(crate) q_to: Vec<f64>,
     pub(crate) objective: f64,
+    pub(crate) service_shed_pu: Vec<f64>,
+    pub(crate) generation_cost: Option<f64>,
     pub(crate) residuals: AcOpfResidualCheck,
     pub(crate) iterations: i32,
     pub(crate) recovery: AcOpfRecovery,
@@ -221,6 +224,23 @@ pub(super) struct CanonicalAcOpfModel {
     pub(super) rows: AcOpfRows,
     pub(super) fingerprint: String,
     problem: NlProblem,
+    service: Option<(crate::load_service::LoadServicePolicy, Vec<ServiceColumn>)>,
+    pv_regulators: Vec<PvRegulator>,
+}
+
+#[derive(Clone, Debug)]
+struct PvRegulator {
+    bus: usize,
+    setpoint: f64,
+    qmin: f64,
+    qmax: f64,
+}
+
+#[derive(Clone, Debug)]
+struct ServiceColumn {
+    bus: usize,
+    column: usize,
+    load: crate::load_service::Load,
 }
 
 impl CanonicalAcOpfModel {
@@ -464,10 +484,32 @@ fn compile_ac_opf_model_with(
         &mut NlProblemParts,
     ) -> Result<(), String>,
 ) -> Result<CanonicalAcOpfModel, String> {
+    compile_ac_model(instance, augment, None, None)
+}
+
+fn compile_ac_model(
+    instance: &AcOpfInstance,
+    augment: impl FnOnce(
+        &AcOpfPreparation,
+        &AcOpfColumns,
+        &AcOpfRows,
+        &mut NlProblemParts,
+    ) -> Result<(), String>,
+    service: Option<(
+        crate::load_service::LoadServicePolicy,
+        &BTreeMap<usize, crate::load_service::Load>,
+    )>,
+    pf_setpoints: Option<&BTreeMap<usize, f64>>,
+) -> Result<CanonicalAcOpfModel, String> {
     validate_supported(instance)?;
     let policy = AcOpfAssemblyPolicy::CANONICAL;
-    let prep = build_ac_opf_preparation(instance, &policy.options())
+    let mut prep = build_ac_opf_preparation(instance, &policy.options())
         .map_err(|error| format!("{}: {error}", error.code().code))?;
+    if pf_setpoints.is_some() {
+        // The AC power flow clears terminal charging on near-ideal jumpers.
+        prep.branches
+            .clear_jumper_charging(super::ac::JUMPER_IMPEDANCE_SQUARED);
+    }
     let n = prep.n_buses;
     let k = prep.n_generators();
     let m = prep.n_branches();
@@ -744,6 +786,43 @@ fn compile_ac_opf_model_with(
             }
         }
     }
+    let mut pv_regulators = Vec::new();
+    if let Some(setpoints) = pf_setpoints.filter(|points| !points.is_empty()) {
+        let mut generators = vec![Vec::new(); n];
+        for (g, &bus) in prep.generators.bus_of_gen.iter().enumerate() {
+            generators[bus].push(g);
+        }
+        for (bus, id) in prep.bus_ids.iter().enumerate() {
+            let Some(&setpoint) = setpoints.get(&id.0) else {
+                continue;
+            };
+            let units = &generators[bus];
+            let qmin: f64 = units.iter().map(|&g| prep.generators.qmin[g]).sum();
+            let qmax: f64 = units.iter().map(|&g| prep.generators.qmax[g]).sum();
+            // With fixed aggregate Q, the generator bounds already impose PQ operation.
+            if qmin == qmax {
+                continue;
+            }
+            let q = cse(sum(units
+                .iter()
+                .map(|&g| variable(columns.qg[g]))
+                .collect()));
+            let voltage_error = subtract(variable(columns.vm[bus]), constant(setpoint));
+            // clamp(V - Vset, Q - Qmax, Q - Qmin) = 0 holds the setpoint
+            // in the interior and releases V below it at Qmax or above it at Qmin.
+            let projected = Expr::MinList(vec![
+                Expr::MaxList(vec![voltage_error, subtract(q.clone(), constant(qmax))]),
+                subtract(q, constant(qmin)),
+            ]);
+            rows_builder.push(format!("pv_regulation[{}]", id.0), projected, 0.0, 0.0);
+            pv_regulators.push(PvRegulator {
+                bus,
+                setpoint,
+                qmin,
+                qmax,
+            });
+        }
+    }
     let rows = AcOpfRows {
         p_balance,
         q_balance,
@@ -768,9 +847,55 @@ fn compile_ac_opf_model_with(
         con_names: rows_builder.names,
     };
     augment(&prep, &columns, &rows, &mut parts)?;
+    let service = service.map(|(policy, loads)| {
+        if policy.minimum() {
+            parts.objective = constant(0.0);
+            parts.obj_constant = 0.0;
+        }
+        let mut extra = Vec::new();
+        for (bus, id) in prep.bus_ids.iter().enumerate() {
+            let Some(load) = loads.get(&id.0).filter(|l| l.p > 0.0) else {
+                continue;
+            };
+            let column = parts.x_l.len();
+            parts.var_names.push(format!("unserved_fraction[{}]", id.0));
+            parts.x0.push(0.0);
+            parts.x_l.push(0.0);
+            parts.x_u.push(1.0);
+            for (row, power) in [(rows.p_balance[bus], load.p), (rows.q_balance[bus], load.q)] {
+                let original = std::mem::replace(&mut parts.constraints[row], constant(0.0));
+                parts.constraints[row] = add(original, scaled(power, variable(column)));
+            }
+            parts.objective = add(
+                std::mem::replace(&mut parts.objective, constant(0.0)),
+                scaled(
+                    policy.coefficient() * load.p * prep.base_mva,
+                    variable(column),
+                ),
+            );
+            extra.push(ServiceColumn {
+                bus,
+                column,
+                load: *load,
+            });
+        }
+        (policy, extra)
+    });
     let problem = NlProblem::from_expressions(parts)?;
     let mut hasher = Sha256::new();
     hasher.update(FORMULATION_TAG);
+    if let Some(setpoints) = pf_setpoints {
+        hasher.update(b"acpf");
+        hasher.update(serde_json::to_vec(setpoints).map_err(|e| e.to_string())?);
+    }
+    if let Some((policy, columns)) = &service {
+        hasher.update(serde_json::to_vec(policy).map_err(|e| e.to_string())?);
+        for col in columns {
+            hasher.update(col.bus.to_le_bytes());
+            hasher.update(col.load.p.to_le_bytes());
+            hasher.update(col.load.q.to_le_bytes());
+        }
+    }
     hasher.update(
         serde_json::to_vec(&prep)
             .map_err(|error| format!("could not fingerprint AC OPF preparation: {error}"))?,
@@ -789,6 +914,8 @@ fn compile_ac_opf_model_with(
         rows,
         fingerprint,
         problem,
+        service,
+        pv_regulators,
     })
 }
 
@@ -866,11 +993,30 @@ fn validate_primal(
     let bus_of_gen = &prep.generators.bus_of_gen;
     let p_generated = powerio_matrix::calc_bus_totals(n, bus_of_gen, &pg);
     let q_generated = powerio_matrix::calc_bus_totals(n, bus_of_gen, &qg);
+    for control in &model.pv_regulators {
+        let q = q_generated[control.bus];
+        let v = vm[control.bus];
+        let regulated_q = (q + control.setpoint - v).clamp(control.qmin, control.qmax);
+        if (q - regulated_q).abs() > PRIMAL_TOLERANCE {
+            return Err(format!(
+                "AC power flow voltage control failed the independent check at bus {}",
+                prep.bus_ids[control.bus].0
+            ));
+        }
+    }
+    let mut service_shed_pu = vec![0.0; n];
+    let mut shed_q = vec![0.0; n];
+    if let Some((_, columns)) = &model.service {
+        for col in columns {
+            service_shed_pu[col.bus] = x[col.column] * col.load.p;
+            shed_q[col.bus] = x[col.column] * col.load.q;
+        }
+    }
     let p_balance: Vec<f64> = (0..n)
-        .map(|bus| p_generated[bus] - prep.buses.p_d[bus] - p_network[bus])
+        .map(|bus| p_generated[bus] + service_shed_pu[bus] - prep.buses.p_d[bus] - p_network[bus])
         .collect();
     let q_balance: Vec<f64> = (0..n)
-        .map(|bus| q_generated[bus] - prep.buses.q_d[bus] - q_network[bus])
+        .map(|bus| q_generated[bus] + shed_q[bus] - prep.buses.q_d[bus] - q_network[bus])
         .collect();
 
     let variable_bounds = x
@@ -924,6 +1070,15 @@ fn validate_primal(
                     + prep.generators.c0[generator];
             }
         }
+    }
+    let generation_cost = (prep.objective == PreparedObjective::NetworkGeneratorCost)
+        .then_some(independent_objective);
+    if let Some((policy, _)) = &model.service {
+        if policy.minimum() {
+            independent_objective = 0.0;
+        }
+        independent_objective +=
+            policy.coefficient() * prep.base_mva * service_shed_pu.iter().sum::<f64>();
     }
     let all_derived_finite = va
         .iter()
@@ -979,6 +1134,8 @@ fn validate_primal(
         p_to,
         q_to,
         objective: independent_objective,
+        service_shed_pu,
+        generation_cost,
         residuals,
         iterations,
         recovery,
@@ -1041,6 +1198,21 @@ pub(crate) fn solve_ac_opf_cancellable(
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<AcOpfSolved, String> {
     solve_ac_opf_with_options(instance, cancel, POUNCE_OPTIONS)
+}
+
+pub(crate) fn solve_ac_load_service(
+    instance: &AcOpfInstance,
+    policy: crate::load_service::LoadServicePolicy,
+    loads: &BTreeMap<usize, crate::load_service::Load>,
+    pf_setpoints: Option<&BTreeMap<usize, f64>>,
+) -> Result<AcOpfSolved, String> {
+    let model = compile_ac_model(
+        instance,
+        |_, _, _, _| Ok(()),
+        Some((policy, loads)),
+        pf_setpoints,
+    )?;
+    solve_compiled(model, None, POUNCE_OPTIONS, |_, _| Ok(()))
 }
 
 fn solve_ac_opf_with_options(

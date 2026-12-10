@@ -1,0 +1,152 @@
+{
+  "powerio_sha256": "5865bb4bb85b1ce0f6f71903b7aa10b317b3d0a3859a522c096db1a8f0cc53e8",
+  "candidate_ids": [
+    1130,
+    1799,
+    8080,
+    1238,
+    3889,
+    3901,
+    3894,
+    3888,
+    3896
+  ],
+  "policy": {
+    "thermal": "all",
+    "angle_difference": true,
+    "max_rounds": 50,
+    "maximum_thermal_violation_tolerance": 1e-06,
+    "maximum_omitted_loading": 0.999999
+  },
+  "attempts": [
+    {
+      "bus": 1130,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.469323371,
+      "lmp_population_sd": 1.5986062460765702,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.9999999999997912,
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4692264232,
+      "absolute_gap_per_hour": 9.694776963442564e-05
+    },
+    {
+      "bus": 1799,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.4691753841,
+      "lmp_population_sd": 1.5986064916890945,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.999999999999342,
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4690554775,
+      "absolute_gap_per_hour": 0.00011990661732852459
+    },
+    {
+      "bus": 8080,
+      "near_binding": 0.98,
+      "error": {
+        "code": "infeasible",
+        "message": "lazy limit round 2: DC OPF solve infeasible: PrimalInfeasible"
+      }
+    },
+    {
+      "bus": 1238,
+      "near_binding": 0.98,
+      "error": {
+        "code": "infeasible",
+        "message": "lazy limit round 2: DC OPF solve infeasible: PrimalInfeasible"
+      }
+    },
+    {
+      "bus": 3889,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.4693387778,
+      "lmp_population_sd": 1.5986064324948184,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.9999999999998616,
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4691798512,
+      "absolute_gap_per_hour": 0.00015892658848315477
+    },
+    {
+      "bus": 3901,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.6431571079,
+      "lmp_population_sd": 1.5983268584954324,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.9999999934394044,
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753873.1498360259,
+      "absolute_gap_per_hour": 2.493321081972681
+    },
+    {
+      "bus": 3894,
+      "near_binding": 0.98,
+      "error": {
+        "code": "not_converged",
+        "message": "lazy limit round 2: DC OPF solve did not converge: InsufficientProgress"
+      }
+    },
+    {
+      "bus": 3888,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.4707153642,
+      "lmp_population_sd": 1.5985997251573243,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.9999999999571053,
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753875.4527718851,
+      "absolute_gap_per_hour": 0.017943479120731354
+    },
+    {
+      "bus": 3896,
+      "near_binding": 0.98,
+      "generation_cost_per_hour": 753875.4696215459,
+      "lmp_population_sd": 1.598606933700944,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 103,
+      "final_max_loading": 0.9999999999993768,
+      "final_violated_limits": 0,
+      "solver_termination": "AlmostSolved",
+      "dual_cost_per_hour": 753875.4690893055,
+      "absolute_gap_per_hour": 0.0005322403740137815
+    },
+    {
+      "bus": 3894,
+      "near_binding": 0.9,
+      "generation_cost_per_hour": 753875.4695812794,
+      "lmp_population_sd": 1.5986054843842834,
+      "price_count": 8870,
+      "rounds": 3,
+      "final_enforced_thermal_limits": 277,
+      "final_max_loading": 0.9999999999999474,
+      "final_violated_limits": 0,
+      "solver_termination": "Solved",
+      "dual_cost_per_hour": 753875.4695579329,
+      "absolute_gap_per_hour": 2.3346510715782642e-05
+    }
+  ],
+  "combined_counts": {
+    "total": 1166,
+    "fully_served_within_price_limit": 561,
+    "infeasible": 576,
+    "unresolved": 0,
+    "accepted_with_full_or_reduced_accuracy": 590
+  }
+}
