@@ -126,7 +126,21 @@ with tempfile.TemporaryDirectory() as directory:
     )
     selected_version, selected_crates = pin.candidate_configuration(candidate)
     assert selected_version == version
-    assert "powerio-archive" in selected_crates
+    assert {"powerio-archive", "powerio-water"} <= set(selected_crates)
+
+    # Pre-bump candidates can emit a newer schema than the crate release.
+    writer = root / "powerio/src/lib.rs"
+    writer.parent.mkdir(parents=True)
+    writer.write_text('pub const IR_VERSION: &str = "0.12.1";\n')
+    rejects(lambda: pin.candidate_ir_version(candidate))
+    schema = root / "docs/schema/pio-ir/0.12.1/schema.json"
+    schema.parent.mkdir(parents=True)
+    schema.write_text('{"$id":"https://powerio.dev/schema/pio-ir/0.12.0/schema.json"}')
+    rejects(lambda: pin.candidate_ir_version(candidate))
+    schema.write_text('{"$id":"https://powerio.dev/schema/pio-ir/0.12.1/schema.json"}')
+    assert pin.candidate_ir_version(candidate) == "0.12.1"
+    writer.write_text('pub const IR_VERSION: &str = "0.13.0";\n')
+    rejects(lambda: pin.candidate_ir_version(candidate))
     published = (
         '[workspace.dependencies]\npowerio = { version = "0.12", default-features = false }\n'
         'powerio-prob = "0.12"\nserde = "1"\n'
@@ -151,6 +165,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert "powerio-archive" in pin.read_toml(manifest_path)['patch']['crates-io']
     pin.set_manifest_revision(manifest_path, OLD, version='0.12.1')
     assert pin.manifest_revision(manifest_path) == OLD
+    assert "powerio-water" not in pin.read_toml(manifest_path)['patch']['crates-io']
     assert "powerio-archive" not in pin.read_toml(manifest_path)['patch']['crates-io']
 
     # Final releases and prereleases of the series are both candidates.
@@ -162,17 +177,17 @@ with tempfile.TemporaryDirectory() as directory:
     rejects(lambda: pin.set_manifest_revision(manifest_path, NEW, version='0.11.9'))
     assert manifest_path.read_text() == before
 
-    # Check a newly introduced component too; otherwise the candidate could
-    # accidentally mix its archive acquisition with a registry implementation.
-    extended_lock = lock() + (
-        '[[package]]\nname = "powerio-archive"\nversion = "0.11.0"\n'
-        f'source = "git+{pin.POWERIO_REPOSITORY}?rev={OLD}#{OLD}"\n'
-    )
-    lock_path.write_text(extended_lock)
-    pin.check_lock(lock_path, OLD)
-    lock_path.write_text(extended_lock.rsplit('source = ', 1)[0]
-                         + 'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
-    rejects(lambda: pin.check_lock(lock_path, OLD))
+    # Every optional component must come from the same source too.
+    for crate in pin.OPTIONAL_POWERIO_CRATES:
+        extended_lock = lock() + (
+            f'[[package]]\nname = "{crate}"\nversion = "0.11.0"\n'
+            f'source = "git+{pin.POWERIO_REPOSITORY}?rev={OLD}#{OLD}"\n'
+        )
+        lock_path.write_text(extended_lock)
+        pin.check_lock(lock_path, OLD)
+        lock_path.write_text(extended_lock.rsplit('source = ', 1)[0]
+                             + 'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+        rejects(lambda: pin.check_lock(lock_path, OLD))
 
     before = manifest_path.read_text()
     rejects(lambda: pin.set_manifest_revision(manifest_path, NEW, version='0.13.0'))

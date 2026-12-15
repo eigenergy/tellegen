@@ -67,12 +67,12 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
     assert "0.13.0" not in readers[0].specifier
 
 
-def test_versions_separates_the_binding_from_the_engine():
+def test_versions_separates_the_binding_from_the_engine(expected_ir_version):
     versions = tellegen.versions()
     assert set(versions) == {"tellegen", "engine", "powerio_ir"}
     # The two can drift: nothing bumps the binding automatically, so they are
     # reported separately rather than conflated into one number.
-    assert versions["powerio_ir"] == "pio-ir/0.12.5"
+    assert versions["powerio_ir"] == f"pio-ir/{expected_ir_version}"
 
 
 def test_wheel_exposes_acopf_capabilities():
@@ -85,11 +85,11 @@ def test_wheel_exposes_acopf_capabilities():
 # -- loading -----------------------------------------------------------------
 
 
-def test_load_infers_the_format_from_the_extension(case3_path: Path):
+def test_load_infers_the_format_from_the_extension(case3_path: Path, expected_ir_version):
     case = tellegen.load(case3_path)
     module = json.loads(case.module_json)
     assert module["schema"] == "pio-ir"
-    assert module["version"] == "0.12.5"
+    assert module["version"] == expected_ir_version
     assert module["value"]["type"] == "powerio.BalancedNetwork"
 
 
