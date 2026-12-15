@@ -22,14 +22,18 @@ assertion's page snapshot and Playwright trace when available. Open a trace
 locally with `npx playwright show-trace path/to/trace.zip`. GitHub retains
 these artifacts for seven days.
 
-On pull requests and pushes to `main`, `.github/scripts/ci-scope.py` selects
-checks from the changed paths. Python tests run for changes to the engine,
-binding, workspace manifests, Python files, or test configuration. CI builds
-the macOS wheels when a change affects the wheel. Most edits under `docs/src/`
-skip the Rust checks, JavaScript checks and image build. Editing `docs/src/webmcp.md`
-runs the JavaScript checks, which verify its tool tables. Crate READMEs trigger the Rust
-checks, and npm package READMEs trigger the JavaScript checks and image build.
-Changes confined to the web app skip the Rust checks.
+On same-repository pull requests and pushes to `main`, CI combines the checks
+each changed file needs. Web-only edits run JavaScript and image checks.
+App fixtures shared with Rust also run Rust tests. The WebMCP page and
+challenge media run static JavaScript checks. Python test and lint changes
+run the installed-wheel tests on both Python versions. Package changes,
+including the root README, also build every platform wheel and the source
+distribution. Forks and uncertain comparisons run all CI checks.
+See the [CI selection rules](docs/src/deployment.md#ci-gates).
+
+Run `python3 .github/scripts/test-ci-scope.py` after changing any workflow
+or the inputs it reads. To preview the checks for committed changes, run
+`python3 .github/scripts/ci-scope.py --base <ancestor>`.
 
 ## Rules CI checks on every pull request
 

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -20,7 +22,11 @@ assert SPEC is not None and SPEC.loader is not None
 scope = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(scope)
 
-CI = ("rust", "js", "python", "macos", "image")
+RUST = ("rust", "rust_tests")
+JS = ("js", "js_build")
+PYTHON = ("python", "wheels")
+IMAGE = ("image", "docker")
+CI = (*RUST, *JS, *PYTHON, *IMAGE)
 
 
 def gates(*names: str) -> dict:
@@ -60,13 +66,33 @@ CASES = {
             "packages/svelte/tests/markers.test.ts",
             ".changeset/svelte-declutter-markers.md",
         ],
-        gates("js", "image"),
+        gates(*JS, *IMAGE),
     ),
-    "web-app-only PR": (["apps/web/src/routes/+page.svelte"], gates("js", "image")),
+    "web-app-only PR": (["apps/web/src/routes/+page.svelte"], gates(*JS, *IMAGE)),
+    "web data": (["apps/web/static/examples/uae/grid.json", "scripts/datasets/uae-source.json"], gates(*JS, *IMAGE)),
+    "web test fixture": (["scripts/datasets/uae-source.json"], gates(*JS)),
+    "Rust parity case": (["apps/web/static/examples/europe3809.m"], gates(*RUST, *JS, *IMAGE)),
+    "Rust CLI module": (
+        ["apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.pio.json"],
+        gates(*RUST, *JS, *IMAGE),
+    ),
+    "Rust CLI BMOPF case": (
+        ["apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.bmopf.json"],
+        gates(*RUST, *JS, *IMAGE),
+    ),
+    "Web demo source notice": (
+        ["crates/tellegen/tests/data/rms_examples/wecc240/SOURCES.md"], gates(*RUST, *JS, *IMAGE),
+    ),
+    "worker": (["packages/engine/src/acopf-worker.ts"], gates(*JS, *IMAGE)),
+    "WASI build": (["scripts/build-acopf-wasi.sh"], gates(*JS, *IMAGE)),
+    "browser fixture": (["validation/evidence/studies/native-webmcp/input.pio.json"], gates(*JS)),
+    "WASM source": (["crates/tellegen-wasm/src/collection.rs"], gates(*RUST, *JS, *IMAGE)),
     "docs-only PR": (
-        ["docs/src/architecture.md", "docs/assets/hero.svg", "README.md", "CONTRIBUTING.md"],
+        ["docs/src/architecture.md", "docs/assets/hero.svg", "CONTRIBUTING.md"],
         gates("docs"),
     ),
+    "root README is Python metadata": (["README.md"], gates(*PYTHON)),
+    "hashed challenge media": (["docs/assets/challenge/plan-applied.png"], gates("js", "docs")),
     "evidence data": (["validation/evidence/synth/README.md", "validation/evidence/synth/cats/runs.json"], gates()),
     "evidence script": (["validation/evidence/synth/run.py"], gates()),
     "capacity plan evidence harness": (
@@ -74,6 +100,9 @@ CASES = {
         gates("js"),
     ),
     "the WebMCP page": (["docs/src/webmcp.md"], gates("js", "docs")),
+    "docs and app": (["docs/src/webmcp.md", "apps/web/src/app.d.ts"], gates(*JS, *IMAGE, "docs")),
+    "ACOPF packaging script": (["scripts/pack-acopf-release.py"], gates("js")),
+    "tests and Dockerfile": ([".github/scripts/test-ci-scope.py", "Dockerfile"], gates(*IMAGE)),
     "validation harness": (
         ["validation/dc-variants/compare.py", "validation/mc-opf/mc_opf_oracle.jl"],
         gates(),
@@ -83,47 +112,61 @@ CASES = {
         gates(),
     ),
     "pull request rules script": ([".github/scripts/pr-rules.py"], gates("image")),
-    "the wheel's test case": (["validation/evidence/studies/case3.m"], gates("python", "macos")),
+    "the wheel's test case": (["validation/evidence/studies/case3.m"], gates(*RUST, *JS, *PYTHON)),
+    "shared example": (["python/tellegen/mcp/examples/case3.m"], gates(*RUST, *JS, *PYTHON)),
     "python-only PR": (
         ["python/tellegen/__init__.py", "python/tests/test_tellegen.py"],
-        gates("python", "macos"),
+        gates(*PYTHON),
     ),
     "shared generated schema": (
-        ["python/tellegen/mcp/_engine_schema.json"], gates("js", "python", "macos", "image"),
+        ["python/tellegen/mcp/_engine_schema.json"], gates(*JS, *PYTHON, *IMAGE),
     ),
     "committed engine schema": (
-        ["packages/engine/src/generated/api.schema.json"], gates("rust", "js", "image"),
+        ["packages/engine/src/generated/api.schema.json"], gates(*RUST, *JS, *IMAGE),
     ),
+    "schema check": (["scripts/schemas.sh"], gates(*RUST)),
+    "OPF regression": (["scripts/test_enwl_ivr_study.py"], gates(*RUST)),
     "python lint config": (["ruff.toml"], gates("python")),
-    "binding crate": (["crates/tellegen-py/src/lib.rs"], gates("rust", "python", "macos")),
+    "python tests": (["python/tests/test_mcp.py", "mypy.ini"], gates("python")),
+    "Python distribution check": (["scripts/check-python-sdist.py"], gates(*PYTHON)),
+    "binding crate": (["crates/tellegen-py/src/lib.rs"], gates("rust", *PYTHON)),
     "engine crate": (["crates/tellegen/src/lib.rs"], gates(*CI)),
-    "synth crate": (["crates/tellegen-synth/src/site.rs"], gates("rust", "js", "image")),
-    "benchmarks crate": (["crates/benchmarks/src/main.rs"], gates("rust")),
-    "crate readme": (["crates/tellegen/README.md"], gates("rust")),
+    "synth crate": (["crates/tellegen-synth/src/site.rs"], gates(*RUST, *JS, *IMAGE)),
+    "benchmarks crate": (["crates/benchmarks/src/main.rs"], gates(*RUST)),
+    "crate readme": (["crates/tellegen/README.md"], gates(*RUST)),
     "lockfile-only dependency bump": (["Cargo.lock"], gates(*CI)),
+    "workspace manifest": (["Cargo.toml"], gates(*CI)),
+    "adapter manifest": (["crates/tellegen-server/Cargo.toml"], gates(*CI)),
     "toolchain": (["rust-toolchain.toml"], gates(*CI)),
     "move out of crates/": (["crates/tellegen/src/old.rs", "docs/src/old.rs"], gates(*CI, "docs")),
-    "npm lockfile": (["package-lock.json"], gates("js", "image")),
-    "changeset-release PR": (CHANGESET_RELEASE, gates("js", "image")),
-    "Dockerfile": (["Dockerfile"], gates("image")),
+    "npm lockfile": (["package-lock.json"], gates(*JS, *IMAGE)),
+    "changeset-release PR": (CHANGESET_RELEASE, gates(*JS, *IMAGE)),
+    "Dockerfile": (["Dockerfile"], gates(*IMAGE)),
     "deploy script": (["deploy/remote-deploy.sh"], gates("image")),
-    "POUNCE notices": (["licenses/POUNCE-NOTICE.txt"], gates("js", "image")),
-    "Python POUNCE notice": (["licenses/POUNCE-PYTHON-NOTICE.txt"], gates("js", "python", "macos", "image")),
+    "POUNCE notices": (["licenses/POUNCE-NOTICE.txt"], gates(*JS, *IMAGE)),
+    "Python POUNCE notice": (["licenses/POUNCE-PYTHON-NOTICE.txt"], gates(*JS, *PYTHON, *IMAGE)),
     "cargo-deny config": (["deny.toml"], gates("rust")),
     "release script": ([".github/scripts/write-crate-changelog.py"], gates("image")),
     "PowerIO pin guard": ([".github/scripts/powerio-pin.py"], gates("rust", "image")),
     "npm audit script": ([".github/scripts/npm-audit.sh"], gates("js", "image")),
-    "js setup action": ([".github/actions/js-setup/action.yml"], gates("js")),
-    "rust gate workflow": ([".github/workflows/gates-rust.yml"], gates("rust")),
-    "js gate workflow": ([".github/workflows/gates-js.yml"], gates("js")),
-    "python gate workflow": ([".github/workflows/gates-python.yml"], gates("python", "macos")),
-    "docs workflow": ([".github/workflows/docs-pages.yml"], gates("docs")),
+    "js setup action": ([".github/actions/js-setup/action.yml"], gates(*JS)),
+    "rust gate workflow": ([".github/workflows/gates-rust.yml"], gates(*RUST, "image")),
+    "js gate workflow": ([".github/workflows/gates-js.yml"], gates(*JS, "image")),
+    "python gate workflow": ([".github/workflows/gates-python.yml"], gates(*PYTHON, "image")),
+    "docs workflow": ([".github/workflows/docs-pages.yml"], gates("docs", "image")),
+    "audit workflow": ([".github/workflows/dependency-audit.yml"], gates("image")),
     "release workflow": ([".github/workflows/release-crate.yml"], gates()),
     "ci.yml": ([".github/workflows/ci.yml"], gates(*CI)),
     "the scope script": ([".github/scripts/ci-scope.py"], gates(*CI)),
     "the scope test": ([".github/scripts/test-ci-scope.py"], gates("image")),
-    "unknown path": (["tools/lint.sh"], gates("rust", "js", "image")),
-    "unknown root file": ([".gitattributes"], gates("rust", "js", "image")),
+    "unknown path": (["tools/lint.sh"], gates(*CI)),
+    "unknown root file": ([".gitattributes"], gates(*CI)),
+    "unknown plus docs": (["docs/src/intro.md", "tools/unknown"], gates(*CI, "docs")),
+    "unknown crate": (["crates/new-adapter/src/lib.rs"], gates(*CI)),
+    "mixed script changes": (
+        [".github/scripts/powerio-pin.py", "docs/src/webmcp.md", "python/tests/test_mcp.py"],
+        gates("rust", "js", "python", "image", "docs"),
+    ),
 }
 
 
@@ -134,12 +177,12 @@ class Rules(unittest.TestCase):
                 self.assertEqual(scope.decide(paths)[0], expected)
 
     def test_release_plz_pr(self) -> None:
-        self.assertEqual(scope.decide(RELEASE_PLZ, BUMPED)[0], gates("rust"))
+        self.assertEqual(scope.decide(RELEASE_PLZ, BUMPED)[0], gates(*RUST))
         # A version raised by hand on main leaves release-plz only the changelog.
-        self.assertEqual(scope.decide(["crates/tellegen/CHANGELOG.md"])[0], gates("rust"))
+        self.assertEqual(scope.decide(["crates/tellegen/CHANGELOG.md"])[0], gates(*RUST))
         # The Python job refuses a wheel whose version is not the engine's.
         self.assertEqual(
-            scope.decide(RELEASE_PLZ, BUMPED, versions_agree=False)[0], gates("rust", "python")
+            scope.decide(RELEASE_PLZ, BUMPED, versions_agree=False)[0], gates(*RUST, "python")
         )
         # A version bump among other changes is just a change.
         self.assertEqual(
@@ -157,17 +200,25 @@ class Rules(unittest.TestCase):
         self.assertEqual(listed, scope.DOCS_PATHS)
 
 
-def tracked() -> list:
-    out = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+def source_files() -> list:
+    # Include new workflows and fixtures when running locally before staging.
+    out = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=ROOT
+    )
     return [path.decode() for path in out.split(b"\0") if path]
+
+
+def workflow(name: str, job: str | None = None) -> str:
+    text = (ROOT / ".github/workflows" / name).read_text()
+    if job is not None:
+        text = re.search(rf"(?ms)^  {re.escape(job)}:\n.*?(?=^  [\w-]+:\n|\Z)", text).group(0)
+    return text
 
 
 def commands(name: str, job: str | None = None) -> str:
     """What a workflow (or one of its jobs) runs: its `run` scripts and the
     `uses` lines, without comments, descriptions or messages around them."""
-    text = (ROOT / ".github/workflows" / name).read_text()
-    if job is not None:
-        text = re.search(rf"(?ms)^  {re.escape(job)}:\n.*?(?=^  [\w-]+:\n|\Z)", text).group(0)
+    text = workflow(name, job)
     out = []
     block = None
     for line in text.splitlines():
@@ -200,7 +251,7 @@ class Drift(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.files = tracked()
+        cls.files = source_files()
 
     def check(self, rules, paths, label: str) -> None:
         self.assertTrue(paths, f"{label}: found nothing to check")
@@ -208,9 +259,9 @@ class Drift(unittest.TestCase):
             with self.subTest(label, path=path):
                 self.assertTrue(rules(path), f"{label} reads {path}, which the scope skips")
 
-    def test_every_pattern_matches_a_tracked_file(self) -> None:
+    def test_every_pattern_matches_a_source_file(self) -> None:
         # A typo in a rule would silently change what it decides.
-        for name in ("RUST", "JS", "IMAGE", "WHEEL", "PYTHON_LINT", "DOCS"):
+        for name in ("RUST", "RUST_TESTS", "JS", "JS_BUILD", "IMAGE", "DOCKER", "WHEEL", "PYTHON_LINT", "DOCS"):
             for glob, _ in getattr(scope, name).rules:
                 with self.subTest(name, glob=glob):
                     pattern = scope._glob(glob)
@@ -219,21 +270,43 @@ class Drift(unittest.TestCase):
     def test_rust_gate_inputs(self) -> None:
         self.check(scope.RUST, referenced(commands("gates-rust.yml"), self.files), "gates-rust.yml")
         self.check(scope.RUST, [f for f in self.files if f.startswith("crates/")], "the workspace")
+        for job in ("workspace", "rms", "opf", "schemas"):
+            named = referenced(commands("gates-rust.yml", job), self.files)
+            for path in named:
+                with self.subTest(job=job, path=path):
+                    self.assertIn("rust_tests", scope.affected(path))
+
+    def test_rust_cases_outside_the_workspace(self) -> None:
+        # Include both repository-relative reads and include_str!/include_bytes!
+        # paths relative to the Rust file.
+        cases = set()
+        for path in self.files:
+            if path.startswith("crates/") and path.endswith(".rs"):
+                cases.update(re.findall(
+                    r'"(?:\.\./)*((?:apps|python|tests|validation)/[^"\s{}]+)"',
+                    (ROOT / path).read_text(),
+                ))
+        self.check(lambda path: "rust_tests" in scope.affected(path),
+                   cases.intersection(self.files), "Rust fixtures")
 
     def test_js_gate_inputs(self) -> None:
         scripts = (ROOT / "package.json").read_text()
         self.check(scope.JS, referenced(commands("gates-js.yml"), self.files), "gates-js.yml")
         self.check(scope.JS, referenced(scripts, self.files), "package.json scripts")
         workspaces = [f for f in self.files if f.split("/")[0] in ("apps", "packages", "examples")]
-        self.check(scope.JS, workspaces, "the npm workspaces")
+        self.check(lambda path: "js_build" in scope.affected(path), workspaces, "the npm workspaces")
+        native = json.loads((ROOT / "validation/evidence/capacity-plan/native/in-app-browser.json").read_text())
+        media = [item["path"] for item in (*native["screenshots"], native["video"])]
+        self.check(scope.JS, media, "test:evidence")
+        self.assertIn("npm run test:evidence", commands("gates-js.yml", "static"))
 
     def test_image_inputs(self) -> None:
         job = commands("ci.yml", "image")
         self.check(scope.IMAGE, referenced(job, self.files), "ci.yml's image job")
-        # Everything the Dockerfile copies, except what no stage compiles:
-        # crate markdown and the two crates the image never builds.
+        # The WECC demo goes into the web build, including its source notice.
         unbuilt = scope.Rules(
-            False, scope.run("crates/**/*.md", "crates/tellegen-py/src/**", "crates/benchmarks/src/**")
+            False, scope.skip("crates/tellegen/tests/data/rms_examples/wecc240/**"),
+            scope.run("crates/**/*.md", "crates/tellegen-py/src/**", "crates/benchmarks/src/**")
         )
         copied = set()
         for line in (ROOT / "Dockerfile").read_text().splitlines():
@@ -243,13 +316,128 @@ class Drift(unittest.TestCase):
             sources = [w for w in words[1:-1] if not w.startswith("--")]
             copied |= referenced(" ".join(f"./{s}" for s in sources), self.files)
             copied |= {s for s in sources if s in self.files}
-        self.check(scope.IMAGE, {f for f in copied if not unbuilt(f)}, "the Dockerfile")
+        self.check(lambda path: "docker" in scope.affected(path),
+                   {f for f in copied if not unbuilt(f)}, "the Dockerfile")
 
     def test_wheel_inputs(self) -> None:
+        metadata = (ROOT / "pyproject.toml").read_text()
+        self.check(scope.WHEEL, re.findall(r'(?m)^readme = "([^"]+)"$', metadata), "Python README")
         # The version check names crates/tellegen as a directory, which brings
         # its markdown along; no build reads that.
-        named = referenced(commands("gates-python.yml"), self.files)
+        named = referenced(commands("gates-python.yml", "wheels") + "\n" +
+                           commands("gates-python.yml", "sdist"), self.files)
         self.check(scope.WHEEL, {f for f in named if not f.endswith(".md")}, "gates-python.yml")
+        installed = referenced(commands("gates-python.yml", "python"), self.files)
+        self.check(lambda path: "python" in scope.affected(path),
+                   {f for f in installed if not f.endswith(".md")}, "Python tests")
+
+
+class Workflows(unittest.TestCase):
+    def test_daily_audit_only_checks_dependencies(self) -> None:
+        audit = workflow("dependency-audit.yml")
+        self.assertRegex(audit, r'(?m)^on:\n  schedule:\n    - cron: "\d+ \d+ \* \* \*"\n\npermissions:')
+        self.assertIn("permissions:\n  contents: read\n", audit)
+        self.assertNotRegex(audit, r": write|workflow_dispatch|secrets\.|continue-on-error")
+        self.assertIn("runs-on: ubuntu-latest\n    timeout-minutes: 15", audit)
+        self.assertIn("persist-credentials: false", audit)
+        self.assertIn("!cancelled() && steps.checkout.outcome == 'success'", audit)
+        self.assertIn('npm_config_package_lock_only: "true"', audit)
+        self.assertIn("command: check advisories\n", audit)
+        steps = commands("dependency-audit.yml").splitlines()
+        self.assertEqual([step.split("@")[0] for step in steps], [
+            "actions/checkout", "actions/setup-node", ".github/scripts/npm-audit.sh",
+            "EmbarkStudios/cargo-deny-action",
+        ])
+        for step in steps:
+            if "@" in step:
+                self.assertRegex(step, r"@[0-9a-f]{40}\b")
+
+    def test_monitored_workflows_run_drift_tests(self) -> None:
+        for name in ("ci", "gates-js", "gates-rust", "gates-python", "docs-pages", "dependency-audit"):
+            with self.subTest(workflow=name):
+                selected = scope.affected(f".github/workflows/{name}.yml")
+                self.assertIn("image", selected)
+                self.assertEqual("docker" in selected, name == "ci")
+
+    def test_js_checks_omit_only_repeated_webmcp_builds(self) -> None:
+        scripts = json.loads((ROOT / "package.json").read_text())["scripts"]
+
+        def expand(command: str) -> list:
+            if not command.startswith("npm run "):
+                return [command]
+            script = scripts[command.removeprefix("npm run ")]
+            return [step for part in script.split(" && ") for step in expand(part)]
+
+        checks = [line.strip() for line in commands("gates-js.yml", "checks").splitlines()]
+        steps = checks[checks.index("npm run check:svelte"):checks.index("npm run test:svelte-packed")]
+        expected = []
+        for name in ("check:svelte", "test:svelte", "check:web"):
+            for step in expand("npm run " + name):
+                if step != "npm --workspace @tellegen/webmcp run build" or step not in expected:
+                    expected.append(step)
+        self.assertEqual([step for command in steps for step in expand(command)], expected)
+
+    def test_forks_and_failed_scope_run_full_checks(self) -> None:
+        # No PR head or branch name can stand in for a matching repository.
+        selector = workflow("ci.yml", "scope")
+        self.assertIn("if: github.event_name != 'pull_request' || "
+                      "github.event.pull_request.head.repo.full_name == github.repository\n", selector)
+        for gate in CI:
+            with self.subTest(gate=gate):
+                self.assertIn(f"{gate}: ${{{{ steps.scope.outputs.{gate} }}}}", selector)
+                self.assertIn(f"needs.scope.result != 'success' || needs.scope.outputs.{gate} != 'false'",
+                              workflow("ci.yml"))
+        for name in ("rust", "js"):
+            caller = workflow("ci.yml", name)
+            self.assertIn("if: ${{ !cancelled() }}\n", caller)
+            self.assertIn(f"uses: ./.github/workflows/gates-{name}.yml", caller)
+        image = workflow("ci.yml", "image")
+        self.assertIn("!cancelled() && github.event_name == 'pull_request'", image)
+        self.assertEqual(image.count("env.BUILD_IMAGE == 'true'"), 4)
+        self.assertLess(image.index("test-ci-scope.py"), image.index("env.BUILD_IMAGE"))
+
+    def test_release_defaults_and_wheel_targets(self) -> None:
+        for filename, inputs in (("gates-rust.yml", ("needed", "tests")),
+                                 ("gates-js.yml", ("needed", "build")),
+                                 ("gates-python.yml", ("wheels",))):
+            for name in inputs:
+                with self.subTest(filename=filename, name=name):
+                    self.assertRegex(workflow(filename),
+                                     rf"(?m)^      {name}:\n(?:        .*\n)+?        default: true$")
+        python = workflow("gates-python.yml")
+        self.assertNotIn("if: inputs.wheels", workflow("gates-python.yml", "python"))
+        self.assertEqual(python.count("if: inputs.wheels"), 2)
+        self.assertCountEqual(re.findall(r"os: ([\w-]+), target: (\w+), native: (\w+)", python), [
+            ("ubuntu-latest", "x86_64", "true"), ("ubuntu-latest", "aarch64", "false"),
+            ("macos-15", "aarch64", "true"), ("macos-15", "x86_64", "false"),
+            ("windows-latest", "x64", "true"),
+        ])
+
+    def test_required_checks_reject_failures_and_unexpected_skips(self) -> None:
+        for gate, flag, variable, jobs in (
+            ("rust", "tests", "TEST", ["lint", "workspace", "rms", "opf", "schemas"]),
+            ("js", "build", "BUILD", ["static", "build", "checks", "browser"]),
+        ):
+            filename = f"gates-{gate}.yml"
+            required = workflow(filename, gate)
+            self.assertIn("if: ${{ always() && inputs.needed }}", required)
+            self.assertIn(f"inputs.{flag} && 'success' || 'skipped'", required)
+            self.assertEqual(re.findall(r"needs\.(\w+)\.result", required), jobs)
+            for job in jobs[1:]:
+                self.assertIn(f"if: inputs.needed && inputs.{flag}", workflow(filename, job))
+            script = commands(filename, gate)
+            for expected in ("success", "skipped"):
+                good = ["success"] + [expected] * (len(jobs) - 1)
+                for index, job in enumerate(jobs):
+                    for status in ("success", "skipped", "failure", "cancelled"):
+                        result = good.copy()
+                        result[index] = status
+                        with self.subTest(gate=gate, job=job, status=status, expected=expected):
+                            run = subprocess.run(
+                                ["bash", "-ec", script], stdout=subprocess.PIPE,
+                                env={**os.environ, "RESULTS": " ".join(result), variable: expected},
+                            )
+                            self.assertEqual(run.returncode == 0, result == good)
 
 
 # --- the command, against a throwaway repository -----------------------------
@@ -355,12 +543,12 @@ class Command(unittest.TestCase):
     def test_release_plz_pr(self) -> None:
         self.release("0.6.1", "0.6.1", changelog="\n## 0.6.1\n")
         self.commit("Release tellegen")
-        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates("rust"))
+        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates(*RUST))
 
     def test_version_bump_that_leaves_the_wheel_behind(self) -> None:
         self.release("0.6.1", "0.6.0")
         self.commit("Bump the engine alone")
-        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates("rust", "python"))
+        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates(*RUST, "python"))
 
     def test_lockfile_dependency_bump(self) -> None:
         self.release("0.6.1", "0.6.1", serde="1.0.1")
@@ -380,13 +568,13 @@ class Command(unittest.TestCase):
         self.commit("Merge the svelte change")
         self.write("docs/src/intro.md", "# Introduction\n")
         self.commit("Merge the docs change")
-        self.assertEqual(self.run_scope("--base", self.green), gates("js", "image", "docs"))
+        self.assertEqual(self.run_scope("--base", self.green), gates(*JS, *IMAGE, "docs"))
         self.assertEqual(self.run_scope("--base", "HEAD^1"), gates("docs"))
 
     def test_rename_counts_both_sides(self) -> None:
         self.git("mv", "crates/tellegen/CHANGELOG.md", "docs/src/changelog.md")
         self.commit("Move the changelog")
-        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates("rust", "docs"))
+        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates(*RUST, "docs"))
 
     def test_uncertainty_runs_everything(self) -> None:
         everything = gates(*scope.GATES)
@@ -394,6 +582,46 @@ class Command(unittest.TestCase):
         self.assertEqual(self.run_scope("--base", "HEAD"), everything)
         self.assertEqual(self.run_scope("--base", "0" * 40), everything)
         self.assertEqual(self.run_scope("--base", "HEAD^5"), everything)
+
+    def test_unrelated_base_and_missing_manifest(self) -> None:
+        unrelated = self.git("commit-tree", f"{self.green}^{{tree}}", "-m", "other history")
+        self.write("docs/src/intro.md", "# Updated\n")
+        self.commit("Update docs")
+        self.assertEqual(self.run_scope("--base", unrelated), gates(*scope.GATES))
+        self.git("rm", "-q", "crates/tellegen/Cargo.toml")
+        self.commit("Drop a manifest")
+        self.assertEqual(self.run_scope("--base", "HEAD^1"), gates(*scope.GATES))
+
+    def test_workflow_base_selection(self) -> None:
+        self.write("python/tests/test_mcp.py", "def test_example(): pass\n")
+        parent = self.commit("Merge a test change")
+        self.write("docs/src/intro.md", "# Intro revised\n")
+        head = self.commit("Merge docs")
+        self.write(".github/scripts/ci-scope.py", SCRIPT.read_text())
+        selector = workflow("ci.yml", "scope").split("        run: |\n", 1)[1]
+        output = self.repo / ".git/outputs"
+        all_checks = gates(*scope.GATES)
+        for event, base, expected in (
+            ("pull_request", parent, gates("docs")),
+            ("pull_request", self.green, all_checks),  # unexpected merge parent
+            ("pull_request", "", all_checks),
+            ("push", self.green, gates("python", "docs")),
+            ("push", parent, gates("docs")),
+            ("push", "invalid-sha", all_checks),
+            ("push", "", all_checks),  # API failure
+            ("push", "0" * 40, all_checks),  # missing commit and fetch failure
+        ):
+            with self.subTest(event=event, base=base):
+                output.write_text("")
+                # Stand in for the API and use a repository without a remote.
+                subprocess.run(
+                    ["bash", "-ec", 'gh() { test -n "$GREEN" && echo "$GREEN"; }\n' + textwrap.dedent(selector)],
+                    cwd=self.repo, check=True, stderr=subprocess.PIPE,
+                    env=dict(os.environ, EVENT=event, PR_BASE=base, GREEN=base, GITHUB_SHA=head,
+                             GITHUB_OUTPUT=str(output), GITHUB_REPOSITORY="test/repo"),
+                )
+                self.assertEqual(dict(line.split("=") for line in output.read_text().splitlines()),
+                                 {key: str(value).lower() for key, value in expected.items()})
 
 
 if __name__ == "__main__":

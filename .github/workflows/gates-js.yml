@@ -6,7 +6,7 @@ name: JavaScript checks
 # `static` needs no build and starts at once. `build` compiles the two wasm
 # modules, the packages and the demo once and passes them on; `checks` and the
 # four `browser` jobs then run side by side on that one build. `js` at the end
-# is the required check and passes only when all of them did.
+# is the required check and verifies each selected job.
 
 on:
   workflow_call:
@@ -15,6 +15,10 @@ on:
         description: >-
           CI sets this to false when changed files cannot affect the JavaScript checks.
           Release workflows use the default and run all checks.
+        type: boolean
+        default: true
+      build:
+        description: Build both wasm modules and run downstream checks and every browser shard.
         type: boolean
         default: true
 
@@ -44,6 +48,11 @@ jobs:
       # The WebMCP challenge evidence harness (validation/evidence/capacity-plan) has its own
       # unit tests and nothing else runs them.
       - run: npm run test:evidence
+      # These two normally run in check:web. Neither needs a wasm build.
+      - if: ${{ !inputs.build }}
+        run: |
+          npm run test:webmcp-docs
+          npm run test:learn-math
       # The npm counterpart of cargo-deny. Keep this mandatory, but run it
       # after deterministic checks: a registry outage must not conceal their
       # results. The line is `high`. Below it sit a SvelteKit request handling
@@ -55,7 +64,7 @@ jobs:
         run: .github/scripts/npm-audit.sh
 
   build:
-    if: inputs.needed
+    if: inputs.needed && inputs.build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -92,7 +101,7 @@ jobs:
 
   checks:
     needs: build
-    if: inputs.needed
+    if: inputs.needed && inputs.build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -110,9 +119,17 @@ jobs:
       - run: tar --zstd -xf /tmp/js-build.tar.zst
       - run: npm run check:engine
       - run: npm run test:import
+      # check:svelte builds WebMCP. Reuse that fresh output for test:svelte
+      # and check:web. test-ci-scope.py checks these steps against the root
+      # scripts so a new check there cannot silently disappear here.
       - run: npm run check:svelte
-      - run: npm run test:svelte
-      - run: npm run check:web
+      - run: npm --workspace tellegen-frontend exec -- svelte-kit sync
+      - run: npm --workspace @tellegen/svelte run test
+      - run: npm run build:analytics
+      - run: npm --workspace @tellegen/svelte run build
+      - run: npm --workspace tellegen-frontend run check
+      - run: npm run test:webmcp-docs
+      - run: npm run test:learn-math
       - run: npm run test:svelte-packed
       # The README presents both examples as working integrations; build them
       # against the workspace packages so a public API change cannot break
@@ -122,7 +139,7 @@ jobs:
 
   browser:
     needs: build
-    if: inputs.needed
+    if: inputs.needed && inputs.build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -172,7 +189,10 @@ jobs:
     steps:
       - name: Verify that all JavaScript checks passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: >-
+            ${{ needs.static.result }} ${{ needs.build.result }}
+            ${{ needs.checks.result }} ${{ needs.browser.result }}
+          BUILD: ${{ inputs.build && 'success' || 'skipped' }}
         run: |
           echo "static, build, checks, browser: $RESULTS"
-          [ "$RESULTS" = "success success success success" ]
+          [ "$RESULTS" = "success $BUILD $BUILD $BUILD" ]
