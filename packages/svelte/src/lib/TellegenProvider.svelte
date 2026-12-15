@@ -35,6 +35,7 @@
 		dynamicsExample,
 		theme,
 		cartoApiKey,
+		externalMaps = true,
 		children
 	}: Props = $props();
 
@@ -81,6 +82,9 @@
 		},
 		get cartoApiKey() {
 			return resolveCartoApiKey(cartoApiKey);
+		},
+		get externalMaps() {
+			return externalMaps;
 		}
 	};
 	const app = createAppState();
@@ -95,11 +99,13 @@
 		} catch {
 			// Browsers may deny access to the storage object itself.
 		}
+		app.mapPrivacy.initialize(storage, () => config.externalMaps === true);
 		const previousRevision = app.preferences.revision;
 		app.preferences.initialize(storage);
 		// Host initialization may already have changed preferences. Only a restored
 		// record advances this revision and should replace the host's display mode.
 		if (app.preferences.revision > previousRevision) app.displayMode = app.preferences.coloring;
+		return app.mapPrivacy.listen(window);
 	});
 	const ctrl = createController(app, {
 		apiBase: config.apiBase,
@@ -164,6 +170,8 @@
 	// worker; release them with the provider.
 	onDestroy(() => ctrl.dispose());
 </script>
+
+<svelte:window onstorage={app.mapPrivacy.onStorage} />
 
 <div class="tellegen" data-theme={themeAttribute} bind:this={element}>
 	{@render children?.()}

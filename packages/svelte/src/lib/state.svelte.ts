@@ -36,6 +36,7 @@ import {
 	type Topology
 } from '@tellegen/engine';
 import type { MultiView } from './multiconductor.js';
+import { MapPrivacy } from './map-privacy.svelte.js';
 import { errorEntry, type ErrorContext, type LogEntryInput, MessageLog } from './log.svelte.js';
 import { graphInputs, type GraphInputs } from './diagram/graph-inputs.js';
 import { buildSearchIndex, type SearchIndex } from './diagram/search.js';
@@ -541,11 +542,26 @@ export interface StudyDisplaySnapshot {
 export class AppState {
 	preferences = new UserPreferences();
 	settingsOpen = $state(false);
-	camera: CameraSnapshot | null = $state.raw<CameraSnapshot | null>(null);
+	readonly mapPrivacy = new MapPrivacy(this);
+	// A private view's last position or pending saved camera must never become
+	// the starting position for external tiles on a later example.
+	#camera = $state.raw<{ view: MapPrivacy['view']; value: CameraSnapshot } | null>(null);
+	get camera(): CameraSnapshot | null {
+		return this.#camera?.view === this.mapPrivacy.view ? this.#camera.value : null;
+	}
+	set camera(value: CameraSnapshot | null) {
+		this.#camera = value && { view: this.mapPrivacy.view, value };
+	}
 	/** Set when a view hands its camera to the map it returns to (the diagram closing from
 	 * geographic positions): the re-created map starts at `camera` instead of framing the case. */
 	cameraHandoff = false;
-	cameraRequest: CameraSnapshot | null = $state.raw<CameraSnapshot | null>(null);
+	#cameraRequest = $state.raw<{ view: MapPrivacy['view']; value: CameraSnapshot } | null>(null);
+	get cameraRequest(): CameraSnapshot | null {
+		return this.#cameraRequest?.view === this.mapPrivacy.view ? this.#cameraRequest.value : null;
+	}
+	set cameraRequest(value: CameraSnapshot | null) {
+		this.#cameraRequest = value && { view: this.mapPrivacy.view, value };
+	}
 	cameraSeq = $state(0);
 	diagramCamera: DiagramCameraSnapshot | null = $state.raw<DiagramCameraSnapshot | null>(null);
 	diagramCameraRequest: DiagramCameraSnapshot | null = $state.raw<DiagramCameraSnapshot | null>(

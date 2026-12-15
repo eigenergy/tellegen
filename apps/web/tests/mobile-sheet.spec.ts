@@ -1,3 +1,4 @@
+import { openSettings } from './fixtures/chrome.js';
 import { devices, expect, test } from './fixtures/page-errors.js';
 
 test.use({ ...devices['iPhone 13'], browserName: 'chromium' });
@@ -35,6 +36,21 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	await page.route('**/api/cases', (route) => {
 		void route.fulfill({ json: [] });
 	});
+	await page.route('https://tiles.openfreemap.org/styles/*', (route) =>
+		route.fulfill({
+			json: {
+				version: 8,
+				sources: {
+					land: {
+						type: 'geojson',
+						attribution: '© OpenStreetMap contributors',
+						data: { type: 'FeatureCollection', features: [] }
+					}
+				},
+				layers: [{ id: 'land', type: 'fill', source: 'land' }]
+			}
+		})
+	);
 
 	await page.goto('/');
 	// Touch sizing keys off the pointer, so a run without one silently skips half
@@ -55,6 +71,12 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	// Compact panels share one drawer.
 	const sheet = page.locator('[data-panel="network"].mobile');
 	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await openSettings(page);
+	await page.getByRole('button', { name: 'Allow external maps for this case' }).tap();
+	await page.locator('.panel-toolbar').getByRole('button', { name: 'Back' }).tap();
+	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
 
 	// The grab bar has to be worth aiming a thumb at.
 	const headBox = await page.locator('[data-panel="network"] > header').boundingBox();
@@ -163,7 +185,7 @@ test('the map draws again after the diagram and the other tabs', async ({ page }
 	await page.getByRole('button', { name: 'Show map', exact: true }).first().click();
 	await strip.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await strip.getByRole('button', { name: /^Agent/ }).click();
-	// The map fills the screen behind the sheet and has drawn its basemap and network.
+	// The map fills the screen behind the sheet and has drawn its local background and network.
 	const canvas = page.locator('.maplibregl-canvas');
 	await expect(canvas).toBeVisible();
 	const box = (await canvas.boundingBox())!;

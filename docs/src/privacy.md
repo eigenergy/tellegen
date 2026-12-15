@@ -27,15 +27,24 @@ does not upload those files to the tellegen backend.
   Global Privacy Control are respected, local and preview addresses send
   nothing, and the in-app privacy page has a switch to turn the counts off in
   your browser.
-- The map basemap comes from CARTO (`*.basemaps.cartocdn.com`) when the
+- Files and saved studies open with external maps off. The map and geographic
+  diagrams still show the network. In **Settings**, allow external maps for
+  the current case or study, or turn them off again. Switching cases,
+  opening a file, replacing coordinates, inspecting another saved state or
+  reloading ends permission. When several files share the map, close the
+  others before allowing external maps for one.
+- Public examples use external maps by default. Select **Disable external
+  maps for all cases** in **Settings** to turn them off in this browser.
+  Only that opt-out persists. An empty map needs no external provider.
+- When enabled, the basemap comes from CARTO (`*.basemaps.cartocdn.com`) when the
   deployment has a CARTO basemap key, with OpenFreeMap
   (`tiles.openfreemap.org`) as the fallback. Without a key, OpenFreeMap leads
   and CARTO is the fallback. Your browser requests the style, tiles, fonts
   and sprites directly from whichever provider is on screen, so that provider
-  receives your IP address, your user agent, and the map area you view. Your
-  case file is never sent, but the map area shows where a locally parsed case
-  sits. Apart from the analytics above, nothing else on the page loads from a
-  third party.
+  receives your IP address, your user agent, and the map area you view.
+  This can reveal where the case sits. The requests exclude your case
+  files and equipment data. Turning maps off stops new requests. It cannot
+  recall requests already sent.
 
 ## Future Opt In Sharing
 

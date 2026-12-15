@@ -68,9 +68,10 @@ operating gauges and result context.
 - `dynamicsExample`, default `false`; enables the bundled example command
 - `theme`, `light` or `dark` (otherwise follows the host or operating system)
 - `cartoApiKey`, the basemap key (see [Basemap](#basemap))
+- `externalMaps={false}` disables remote maps, including public examples
 
-`theme` and `cartoApiKey` follow their props. The others are read once, when
-the viewer mounts; remount it to change them.
+`theme`, `cartoApiKey` and `externalMaps` follow their props. The viewer reads
+the other props once when it mounts. Remount it to change them.
 
 Use `TellegenProvider` and `TellegenShell` when state should survive route changes:
 
@@ -311,6 +312,24 @@ getAppState().log.record({
 ```
 
 ## Basemap
+
+Files and saved studies start with a plain background. The viewer can allow
+external maps for the current case or study in **Settings**. Providers see
+the area viewed, IP address and browser details. Permission ends when
+the case, open files, coordinates or saved state change. Mixed views with
+several private files stay local. An empty viewer makes no tile requests.
+The same policy covers geographic diagrams, custom styles and fallbacks.
+Host code that loads its own resources or adds deck.gl layers remains
+responsible for those requests.
+
+Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
+disable external maps for everyone. Inside a provider, `getMapPrivacy()`
+returns the live policy. Its `setDisabled(true)` method stores an opt-out
+in this browser. `setDisabled(false)` clears that opt-out and leaves files
+and saved studies private. A host serving its own public example can mark
+that geometry with `openBalancedModule({ publicExample: true, ... })`.
+Reserve this option for known public inputs. Replacing the coordinates
+removes that designation.
 
 CARTO's vector styles suit a network overlay best: quiet roads, flat land and
 clear water. CARTO's basemap terms ask for an API key, which you can get from

@@ -433,6 +433,7 @@
 	const landmarksPref = new StoredFlag('tellegen.schematic.landmarks', ['on', 'off'], true);
 	const fieldPref = new StoredFlag('tellegen.transmission.field', ['on', 'off'], true);
 	const underlay = new BasemapUnderlay(() => ({
+		allowed: app.mapPrivacy.allowed,
 		wanted: basemapPref.value && geographic && !!geometry.mercatorOrigin,
 		container: mapBox,
 		spec: basemapSpec,
@@ -1962,9 +1963,10 @@
 						<label class="check"
 							><input
 								type="checkbox"
-								checked={basemapPref.value}
+								disabled={!app.mapPrivacy.allowed}
+								checked={app.mapPrivacy.allowed && basemapPref.value}
 								onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-							/> Basemap</label
+							/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
 						>
 					{/if}
 					<!-- Only the views with a shaded field (Voltage, Prices) offer it. -->
@@ -2195,7 +2197,7 @@
 			{/each}
 		</div>
 	{/if}
-	{#if underlay.opacity > 0}
+	{#if app.mapPrivacy.allowed && underlay.opacity > 0}
 		<p
 			class="attribution"
 			style:opacity={underlay.opacity}

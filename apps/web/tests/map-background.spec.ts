@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { mockDataRoutes } from './fixtures/backend-case.js';
 import { paintedFraction } from './fixtures/painted-fraction.js';
 import { expect, test } from './fixtures/page-errors.js';
 
@@ -44,8 +45,8 @@ const keyedUrl = `http://127.0.0.1:${
 const CARTO_STYLE = /^https:\/\/basemaps\.cartocdn\.com\/gl\/[^/]+\/style\.json/;
 
 async function stubApi(page: Page) {
-	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	await mockDataRoutes(page);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 }
 
 test('the production map worker renders geographic background features', async ({ page }) => {
@@ -120,14 +121,17 @@ test('with a CARTO key, OpenFreeMap paints, with its credit, when CARTO cannot b
 // Headless Chromium culls a WebGL canvas under an opaque plain-colour layer in flipped rows, so
 // the header once left a blank band across the bottom of the map. With no case loaded nothing
 // repaints over it, so the band stayed; the whole viewport, as a person sees it, shows the map.
-test('with no case loaded, the map paints to the bottom edge', async ({ page }) => {
-	await stubApi(page);
-	await page.route('https://tiles.openfreemap.org/styles/*', (route: Route) =>
-		route.fulfill({ json: stubStyle('#14a0c8') })
-	);
+test('with no case loaded, a local background paints to the bottom edge', async ({ page }) => {
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	const external: string[] = [];
+	await page.route('https://**', (route) => {
+		external.push(route.request().url());
+		return route.abort();
+	});
 	await page.goto('/');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
+	await expect.poll(() => paintedFraction(page, [212, 218, 221])).toBeGreaterThan(0.25);
 	const viewport = page.viewportSize()!;
 	const png = await page.screenshot();
 	const painted = await page.evaluate(
@@ -143,9 +147,9 @@ test('with no case loaded, the map paints to the bottom edge', async ({ page }) 
 			let hits = 0;
 			for (let i = 0; i < data.length; i += 4)
 				if (
-					Math.abs(data[i] - 20) < 3 &&
-					Math.abs(data[i + 1] - 160) < 3 &&
-					Math.abs(data[i + 2] - 200) < 3
+					Math.abs(data[i] - 212) < 3 &&
+					Math.abs(data[i + 1] - 218) < 3 &&
+					Math.abs(data[i + 2] - 221) < 3
 				)
 					hits++;
 			image.close();
@@ -154,4 +158,5 @@ test('with no case loaded, the map paints to the bottom edge', async ({ page }) 
 		{ base64: png.toString('base64'), y: viewport.height - 12 }
 	);
 	expect(painted).toBeGreaterThan(0.9);
+	expect(external).toEqual([]);
 });

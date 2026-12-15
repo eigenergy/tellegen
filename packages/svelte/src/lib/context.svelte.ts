@@ -32,6 +32,8 @@ export interface TellegenUiConfig {
 	 * none. See `TellegenMap`'s `cartoApiKey`. The provider keeps it in step
 	 * with its prop. */
 	cartoApiKey: string;
+	/** Set false to disable all external maps, including public examples. */
+	externalMaps?: boolean;
 }
 
 export type TellegenUiOptions = Partial<TellegenUiConfig>;
@@ -48,7 +50,8 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	distributionResultsPanel: null,
 	dynamicsExample: false,
 	theme: 'light',
-	cartoApiKey: ''
+	cartoApiKey: '',
+	externalMaps: true
 };
 
 export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): TellegenUiConfig {
@@ -64,7 +67,8 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		distributionResultsPanel: options.distributionResultsPanel ?? null,
 		dynamicsExample: options.dynamicsExample ?? false,
 		theme: resolveTheme(options.theme),
-		cartoApiKey: resolveCartoApiKey(options.cartoApiKey)
+		cartoApiKey: resolveCartoApiKey(options.cartoApiKey),
+		externalMaps: options.externalMaps ?? true
 	};
 }
 
@@ -84,6 +88,7 @@ export const getAppState = (): AppState => {
 	if (!app) throw new Error('getAppState() called outside a tellegen provider');
 	return app;
 };
+export const getMapPrivacy = () => getAppState().mapPrivacy;
 
 export const getController = (): Controller => {
 	const ctrl = getContext<Controller | undefined>(CTRL);
