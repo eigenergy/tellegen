@@ -87,25 +87,30 @@ impl StopReason {
 pub struct SolverSettings {
     /// Stop after this many seconds (wall clock), keeping the last point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub time_limit_s: Option<f64>,
     /// Stop after this many interior point iterations in total, across the
     /// base solve and every recovery attempt (default 2000; at most
     /// 2147483647). Each solve alone runs at most 1000, so recovery attempts
     /// still follow a base solve that runs out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 2147483647)))]
     pub max_iterations: Option<u32>,
     /// The convergence tolerance on the scaled problem (POUNCE's `tol`,
     /// default 1e-8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub tolerance: Option<f64>,
     /// The largest constraint violation accepted, per unit (POUNCE's
     /// `constr_viol_tol`, default 1e-8). The independent check of the
     /// answer uses the larger of this and 1e-6.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub constraint_tolerance: Option<f64>,
     /// The tolerance a solve that cannot reach `tolerance` may stop at
     /// (POUNCE's `acceptable_tol`, default 1e-7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub acceptable_tolerance: Option<f64>,
 }
 
@@ -231,6 +236,13 @@ impl SolveControl {
         self.stop
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+
+    /// Seconds left for the nonlinear solver, including all its recovery attempts.
+    #[cfg(feature = "acopf")]
+    pub(crate) fn remaining(&self) -> Option<Duration> {
+        self.deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
     }
 
     /// Why the solve should stop now, if it should: the flag, then the

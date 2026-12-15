@@ -131,6 +131,12 @@ pub(crate) struct AcOpfSolved {
     pub(crate) dual: Option<AcOpfDualPoint>,
 }
 
+impl AcOpfSolved {
+    pub(crate) fn physically_feasible(&self) -> bool {
+        self.residuals.max_violation() <= PRIMAL_TOLERANCE && self.violations.is_empty()
+    }
+}
+
 /// The compiled program, the accepted point and POUNCE's multipliers at it.
 ///
 /// The multipliers follow the Lagrangian `f + lambda' g - z_lower' (x - x_l)
@@ -492,6 +498,7 @@ pub(crate) enum StartPoint {
 /// (MVAr).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct StartValues {
+    pub(crate) from_solution: bool,
     pub(crate) vm: std::collections::HashMap<usize, f64>,
     pub(crate) va: std::collections::HashMap<usize, f64>,
     pub(crate) pg: std::collections::HashMap<usize, f64>,
@@ -742,12 +749,11 @@ fn soft_violations(
     va: &[f64],
     s_from: &[f64],
     s_to: &[f64],
-    tolerance: f64,
 ) -> Vec<Violation> {
     let prep = &model.preparation;
     let mut out = Vec::new();
     let mut push = |kind, index, limit, value, amount: f64| {
-        if amount > tolerance {
+        if amount > 0.0 {
             out.push(Violation {
                 kind,
                 index,
@@ -1472,7 +1478,7 @@ fn validate_primal_with(
         );
     }
     let objective_scale = independent_objective.abs().max(1.0);
-    let residuals = AcOpfResidualCheck {
+    let mut residuals = AcOpfResidualCheck {
         active_balance: p_balance
             .iter()
             .map(|value| value.abs())
@@ -1496,16 +1502,36 @@ fn validate_primal_with(
         ));
     }
 
-    let violations = soft.map_or_else(Vec::new, |soft| {
+    let mut violations: Vec<Violation> = soft.map_or_else(Vec::new, |soft| {
         let s_from: Vec<f64> = p_from
             .iter()
             .zip(&q_from)
             .map(|(p, q)| p.hypot(*q))
             .collect();
         let s_to: Vec<f64> = p_to.iter().zip(&q_to).map(|(p, q)| p.hypot(*q)).collect();
-        soft_violations(model, soft, &vm, &va, &s_from, &s_to, tolerance)
+        soft_violations(model, soft, &vm, &va, &s_from, &s_to)
     });
+    // The relaxed constraints determine whether the program solved. Report
+    // physical residuals to callers, including stops with nonzero slack.
+    for violation in &violations {
+        let residual = match violation.kind {
+            ViolationKind::Thermal => &mut residuals.thermal_limits,
+            ViolationKind::VoltageMin | ViolationKind::VoltageMax => &mut residuals.variable_bounds,
+            ViolationKind::AngleMin | ViolationKind::AngleMax => &mut residuals.angle_limits,
+        };
+        *residual = residual.max(violation.amount);
+    }
+    violations.retain(|v| v.amount > PRIMAL_TOLERANCE);
 
+    // The optimizer can relax a slack bound, and an
+    // interrupted iterate can carry unused slack. Bill only the physical
+    // amounts above the fixed reporting threshold, in the same units as
+    // the program. The raw slack cost above checks the solver objective.
+    let violation_cost = soft
+        .map(|columns| columns.penalty * violations.iter().fold(0.0, |cost, v| cost + v.amount));
+    if violation_cost.is_some_and(|cost| !cost.is_finite()) {
+        return Err("soft limit cost is outside the representable range".into());
+    }
     Ok(AcOpfSolved {
         preparation: prep.clone(),
         va,
@@ -1699,6 +1725,30 @@ pub(crate) fn solve_ac_load_service(
     solve_compiled(model, None, POUNCE_OPTIONS, |_, _| Ok(()))
 }
 
+/// A stop before the first usable iterate is distinguishable from a
+/// numerical failure. Legacy entry points keep returning their usual error.
+#[derive(Debug)]
+pub(crate) enum AcOpfFailure {
+    NoPoint(StopReason, usize),
+    InvalidStart(String),
+    Failed(String),
+}
+
+impl From<String> for AcOpfFailure {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<AcOpfFailure> for String {
+    fn from(failure: AcOpfFailure) -> Self {
+        match failure {
+            AcOpfFailure::NoPoint(reason, steps) => stopped_message(reason, steps),
+            AcOpfFailure::InvalidStart(message) | AcOpfFailure::Failed(message) => message,
+        }
+    }
+}
+
 /// As [`solve_ac_opf_cancellable`], under a caller's `control` and
 /// `settings`. A solve stopped by the control, its deadline, or its
 /// iteration limit returns its last point, marked `stopped` and with its
@@ -1710,9 +1760,9 @@ pub(crate) fn solve_ac_opf_controlled(
     start: &StartPoint,
     soft: Option<SoftLimitPolicy>,
     keep_stopped: bool,
-) -> Result<AcOpfSolved, String> {
+) -> Result<AcOpfSolved, AcOpfFailure> {
     if let Some(reason) = control.should_stop() {
-        return Err(stopped_message(reason, 0));
+        return Err(AcOpfFailure::NoPoint(reason, 0));
     }
     let mut run = Run::with_settings(control, settings)?.keeping_dual();
     if keep_stopped {
@@ -1724,6 +1774,31 @@ pub(crate) fn solve_ac_opf_controlled(
         Some(policy) => compile_soft_ac_opf_model(instance, policy)?,
         None => compile_ac_opf_model(instance)?,
     };
+    if let StartPoint::Values(values) = start {
+        if values.from_solution {
+            let prep = &model.preparation;
+            let ids: std::collections::HashSet<_> = prep.bus_ids.iter().map(|id| id.0).collect();
+            for (name, entries) in [("vm", &values.vm), ("va", &values.va)] {
+                if let Some(id) = entries.keys().filter(|id| !ids.contains(*id)).min() {
+                    return Err(AcOpfFailure::InvalidStart(format!(
+                        "opf_start contains an unknown {name} bus {id}"
+                    )));
+                }
+            }
+            let rows: std::collections::HashSet<_> = prep
+                .generators
+                .source_rows
+                .iter()
+                .flatten()
+                .map(|i| i + 1)
+                .collect();
+            if let Some(id) = values.pg.keys().filter(|id| !rows.contains(*id)).min() {
+                return Err(AcOpfFailure::InvalidStart(format!(
+                    "opf_start contains an unknown generator {id}"
+                )));
+            }
+        }
+    }
     apply_start(&mut model, start);
     solve_compiled_with(model, run, |_, _| Ok(()))
 }
@@ -1742,7 +1817,7 @@ fn solve_ac_opf_with_options(
     let model = compile_ac_opf_model(instance)?;
     let mut run = Run::new(cancel).keeping_dual();
     run.options = std::borrow::Cow::Owned(options.to_owned());
-    solve_compiled_with(model, run, |_, _| Ok(()))
+    solve_compiled_with(model, run, |_, _| Ok(())).map_err(String::from)
 }
 
 fn solve_compiled(
@@ -1753,7 +1828,7 @@ fn solve_compiled(
 ) -> Result<AcOpfSolved, String> {
     let mut run = Run::new(cancel);
     run.options = std::borrow::Cow::Owned(options.to_owned());
-    solve_compiled_with(model, run, qualify)
+    solve_compiled_with(model, run, qualify).map_err(String::from)
 }
 
 /// The message of a solve stopped before converging.
@@ -1775,7 +1850,7 @@ fn solve_compiled_with(
     mut model: CanonicalAcOpfModel,
     run: Run<'_>,
     mut qualify: impl FnMut(&mut CanonicalAcOpfModel, &[f64]) -> Result<(), String>,
-) -> Result<AcOpfSolved, String> {
+) -> Result<AcOpfSolved, AcOpfFailure> {
     let Run {
         control,
         options,
@@ -1785,9 +1860,21 @@ fn solve_compiled_with(
         keep_stopped,
     } = run;
     if let Some(reason) = control.should_stop() {
-        return Err(stopped_message(reason, 0));
+        return Err(AcOpfFailure::NoPoint(reason, 0));
     }
     let cancel = control.stop_flag();
+    // Pass the remaining wall budget into POUNCE so that expensive inner
+    // work can also honor it between progress callbacks.
+    let options = match control.remaining() {
+        Some(time) if time.is_zero() => {
+            return Err(AcOpfFailure::NoPoint(StopReason::TimeLimit, 0))
+        }
+        Some(time) => std::borrow::Cow::Owned(format!(
+            "{options}\nmax_wall_time {:e}\n",
+            time.as_secs_f64()
+        )),
+        None => options,
+    };
     let mut decorated =
         CancellableNlTnlp::new(model.tnlp()?, control).with_iteration_budget(budget);
     if keep_stopped {
@@ -1811,13 +1898,14 @@ fn solve_compiled_with(
     );
     let (outcome, base_restoration_calls) = match ladder {
         Ok(found) => found,
-        Err(message) if keep_stopped => {
+        Err(_) if keep_stopped => {
             // Stopped through the flag (or the deadline or budget first):
             // keep the point the solve reached, with the reason recorded.
             let reason = tnlp.borrow().stop_reason().unwrap_or(StopReason::Requested);
-            return stopped_point(&model, &tnlp, reason, tolerance).ok_or(message);
+            return stopped_point(&model, &tnlp, reason, tolerance)
+                .ok_or_else(|| AcOpfFailure::NoPoint(reason, tnlp.borrow().total_iterations()));
         }
-        Err(message) => return Err(message),
+        Err(message) => return Err(message.into()),
     };
     let status = outcome.status;
     let statistics = &outcome.statistics;
@@ -1828,11 +1916,14 @@ fn solve_compiled_with(
     );
     // A stop by the control or the budget ends the run, whatever verdict the
     // ladder kept from an earlier attempt.
-    if let (false, Some(reason)) = (converged, stopped_early(&tnlp)) {
+    let stop = stopped_early(&tnlp).or_else(|| {
+        (status == ApplicationReturnStatus::MaximumWallTimeExceeded)
+            .then_some(StopReason::TimeLimit)
+    });
+    if let (false, Some(reason)) = (converged, stop) {
         if keep_stopped {
-            if let Some(point) = stopped_point(&model, &tnlp, reason, tolerance) {
-                return Ok(point);
-            }
+            return stopped_point(&model, &tnlp, reason, tolerance)
+                .ok_or_else(|| AcOpfFailure::NoPoint(reason, tnlp.borrow().total_iterations()));
         }
         if reason != StopReason::IterationLimit {
             return Err(format!(
@@ -1840,7 +1931,8 @@ fn solve_compiled_with(
                 stopped_message(reason, total_iterations),
                 statistics.final_unscaled_constr_viol,
                 statistics.final_unscaled_kkt_error,
-            ));
+            )
+            .into());
         }
     }
     if !converged {
@@ -1861,13 +1953,13 @@ fn solve_compiled_with(
             outcome.tried,
             statistics.final_unscaled_constr_viol,
             statistics.final_unscaled_kkt_error,
-        ));
+        ).into());
     }
     let solved = tnlp.borrow();
     let x = solved
         .inner
         .final_x()
-        .ok_or("POUNCE reported AC OPF convergence without a primal point")?;
+        .ok_or_else(|| "POUNCE reported AC OPF convergence without a primal point".to_string())?;
     let recovery = AcOpfRecovery {
         base_restoration_calls,
         base_status: outcome.base_status.upstream_name().to_owned(),

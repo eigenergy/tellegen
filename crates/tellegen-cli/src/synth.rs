@@ -4,7 +4,7 @@
 //! measured identically.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -105,13 +105,15 @@ fn write(dir: &Path, name: &str, text: &str, files: &mut Vec<String>) -> Result<
     Ok(())
 }
 
+type InstallCancellation = fn(Arc<AtomicBool>) -> Result<(), String>;
+
 /// Generate a grid and write `network.pio.json`, `report.json`,
 /// `network.geo.json`, each requested export and the GridFM document into the
 /// output directory. Returns a JSON summary. `cancel` stops the run between
 /// stages and inside a DC OPF.
 pub fn generate_command(
     args: &GenerateArgs,
-    cancel: Option<&dyn Fn(Arc<std::sync::atomic::AtomicBool>)>,
+    cancel: Option<InstallCancellation>,
 ) -> Result<String, String> {
     if let Some(path) = &args.tuning {
         let tuning: tellegen_synth::tuning::Tuning = serde_json::from_str(&read_text(path)?)
@@ -132,7 +134,7 @@ pub fn generate_command(
     let mut session = Generator::new(request, Arc::new(places), osm).map_err(|e| e.to_string())?;
     session.set_clock(clock_ms);
     if let Some(install) = cancel {
-        install(session.cancel_flag());
+        install(session.cancel_flag())?;
     }
     while !session.is_done() {
         session.step().map_err(|e| e.to_string())?;
@@ -242,12 +244,6 @@ pub fn parse_stats_args(args: &[String]) -> Result<(Option<PathBuf>, Option<Path
         }
     }
     Ok((case, targets))
-}
-
-/// Install a Ctrl-C handler that sets the session's cancel flag.
-pub fn ctrlc_cancel(flag: Arc<std::sync::atomic::AtomicBool>) {
-    // A second handler in one process is refused; the first one stays in force.
-    let _ = ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed));
 }
 
 #[cfg(test)]

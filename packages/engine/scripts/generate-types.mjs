@@ -44,6 +44,7 @@ function snakeTag(name) {
 
 const formulationIds = rustEnumVariants("Problem").map(lowerTag);
 const solveStatuses = rustEnumVariants("SolveStatus").map(lowerTag);
+const limitKinds = rustEnumVariants("LimitKind").map(snakeTag);
 const objectiveKinds = rustEnumVariants("ObjectiveKind").map(snakeTag);
 const engineErrorCodes = rustEnumVariants("ErrorCode", errorSource).map(snakeTag);
 
@@ -155,6 +156,25 @@ export interface LimitOptions {
 
 export type DcFormula = 'series_susceptance' | 'tap_adjusted_reactance' | 'reactance_only' | 'tap_adjusted_series_susceptance' | 'series_susceptance_no_phase_shift';
 export interface StudyOptions { branch_susceptance_formula?: DcFormula; }
+export interface SolverSettings {
+\ttime_limit_s?: number;
+\tmax_iterations?: number;
+\ttolerance?: number;
+\tconstraint_tolerance?: number;
+\tacceptable_tolerance?: number;
+}
+
+export type OpfStart =
+\t| { from: 'case' | 'flat' | 'power_flow' | 'dc_opf' }
+\t| { from: 'solution'; vm?: BusScalar[]; va?: BusScalar[]; dispatch?: GenDispatch[] };
+
+export interface SoftLimits {
+\tpenalty?: number;
+\tthermal?: boolean;
+\tvoltage?: boolean;
+\tangle?: boolean;
+}
+
 export interface SolveRequest {
     branch_susceptance_formula?: DcFormula;
 \tformulation?: FormulationId;
@@ -165,6 +185,10 @@ export interface SolveRequest {
 \tconstraints?: LinearConstraint[];
 \t/** DC OPF only. */
 \tlimits?: LimitOptions;
+\t/** Nonlinear AC OPF controls. */
+\tsolver?: SolverSettings;
+\topf_start?: OpfStart;
+\tsoft_limits?: SoftLimits;
 \tsensitivities?: SensRequest[];
 }
 
@@ -347,6 +371,23 @@ export interface SolveResponse {
 \tdiagnostics?: SolveDiagnostic[];
 \tlimit_rounds?: LimitRound[];
 \tsensitivities?: SensitivityMatrix[];
+\tlimit_violations?: LimitViolation[];
+\t/** Cost of physical violations. Objective carries generation cost alone. */
+\tviolation_cost?: number;
+}
+
+export const LIMIT_KINDS = ${JSON.stringify(limitKinds)} as const;
+export type LimitKind = (typeof LIMIT_KINDS)[number];
+
+/** Amounts in MVA for thermal, pu for voltage, radians for angle. */
+export interface LimitViolation {
+\tkind: LimitKind;
+\tbus?: number;
+\tbranch?: number;
+\tuid?: string;
+\tlimit: number;
+\tvalue: number;
+\tamount: number;
 }
 
 export interface ProblemCaps {

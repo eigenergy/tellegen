@@ -850,35 +850,48 @@ fn solve(module_json: &str) -> Result<(), String> {
 }
 ```
 
-### Starts, soft limits, limits and stopping
+### Start, limit and stop an AC OPF solve
 
-Four request fields shape an AC OPF solve. Other formulations refuse them.
+Use these optional fields on a nonlinear AC OPF request.
 
-| Field | What it does |
+| Field | Effect |
 | --- | --- |
-| `opf_start` | Where the solve starts: `{"from": "case"}` (the default: the case's stored voltages and dispatch), `"flat"` (1 pu, angle zero, every generator at the middle of its range), `"power_flow"` (the voltages of an AC power flow of the case), `"dc_opf"` (the dispatch and angles of a DC OPF), or `"solution"` with the `vm`, `va` and `dispatch` blocks of an earlier response. |
-| `soft_limits` | `{}` lets thermal ratings, voltage bands and angle difference limits be violated at a cost, `penalty` per per unit of violation (default 1e5 in the objective's units); `thermal`, `voltage` and `angle` turn each off. The response lists each violation in `limit_violations` (MVA, pu or radians) and its cost in `violation_cost`; `objective` stays the generation cost. A case whose hard limits cannot all hold then returns the nearest operating point instead of a solver failure. |
-| `solver` | `time_limit_s`, `max_iterations` (across the base solve and every recovery attempt; default 2000), `tolerance`, `constraint_tolerance` and `acceptable_tolerance`. |
+| `opf_start` | Set `from` to `case` for stored values, `flat` for unit magnitudes and zero angles, `power_flow` for solved voltages, or `dc_opf` for dispatch and angles. With `solution`, include `vm`, `va` or `dispatch` from a previous result. Omitted entries keep their case values. |
+| `soft_limits` | An empty object adds penalties for exceeding thermal ratings, voltage bounds and angle limits. Set `thermal`, `voltage` or `angle` to false to keep those limits hard. |
+| `solver` | Set `time_limit_s`, `max_iterations`, `tolerance`, `constraint_tolerance` or `acceptable_tolerance`. The iteration limit covers retries and defaults to 2,000. The deadline covers initialization. Each preparatory solve checks for expiry on return. |
 
-A solve stopped by its time limit, its iteration limit, or its caller ends
-with the last point it reached. The entry points that return a
-`SolveOutcome` (`solve_ac_opf_instance_controlled`, `solve_module_controlled`)
-return it as `SolveOutcome::Stopped`: the reason, the iterations, the point's
-largest residual, and its voltages, flows and dispatch, without prices. The
-other entry points report the stop as a `cancelled` or `not_converged` error.
+The objective minimizes generation cost plus the price of excess MVA per
+system base, voltage deviation in per unit and angle deviation in radians.
+The default `penalty` is 100,000 per unit of excess. A local optimum can
+still violate physical limits. A softened problem can still fail.
 
-A `SolveControl` passed to a controlled entry point carries a stop flag that
-any thread may set, a deadline, and an observer that receives progress
-events (the phase, and per iteration the objective, the primal and dual
-infeasibility, the barrier parameter and the elapsed time) and may itself ask
-to stop:
+Read `objective` for generation cost and `violation_cost` for the penalty
+on the reported physical excesses. `limit_violations` lists amounts above
+1e-6 per unit or radians, in MVA, per unit or radians. Changing the
+solver tolerance leaves this reporting threshold unchanged. Prices measure
+the marginal cost of demand including penalties. Sensitivity requests
+require hard limits.
+
+Controlled solves return `SolveOutcome::Stopped` with the reason, iteration
+count and last available point. A stopped point carries no prices. Check
+`feasible` separately before interpreting the voltages, flows or dispatch.
+Physical residuals include excesses over the original limits even when
+the optimizer can pay to exceed them. The maximum uses per-unit powers
+and voltages, with angle errors in radians.
+A stop before the first point leaves `response`, `max_violation` and
+`feasible` null. The original entry points return `cancelled` or
+`not_converged` errors on a stop.
+
+Use `ControlledRequest::from(request)` with a native `SolveRequest`.
+The JSON request keeps all fields at the top level. A progress observer
+can request a stop during an iteration.
 
 ```rust,no_run
 # extern crate tellegen;
 # extern crate powerio;
-use tellegen::{Flow, SolveControl, SolveEvent, SolveOutcome, SolveRequest};
+use tellegen::{Flow, SolveControl, SolveEvent, SolveOutcome, ControlledRequest};
 
-fn solve(instance: &powerio::AcOpfInstance, request: &SolveRequest) -> Result<(), String> {
+fn solve(instance: &powerio::AcOpfInstance, request: &ControlledRequest) -> Result<(), String> {
     let control = SolveControl::new()
         .with_time_limit(std::time::Duration::from_secs(30))
         .with_observer(|event| {
@@ -889,16 +902,18 @@ fn solve(instance: &powerio::AcOpfInstance, request: &SolveRequest) -> Result<()
         });
     match tellegen::solve_ac_opf_instance_controlled(instance, request, control)? {
         SolveOutcome::Solved(output) => println!("{:?}", output.response.objective),
-        SolveOutcome::Stopped(stopped) => println!("{:?}: {}", stopped.reason, stopped.max_violation),
+        SolveOutcome::Stopped(stopped) => println!("{:?}  residual {:?}", stopped.reason, stopped.max_violation),
         _ => {}
     }
     Ok(())
 }
 ```
 
-The CLI solves under the same control: `--progress` writes each event to
-stderr as a JSON line, the first Ctrl-C stops the solve and prints its last
-point (exit code 130), and a second quits at once.
+With `--progress`, the CLI writes one JSON event per line to stderr.
+Diagnostics, including interrupt messages, may also appear on stderr.
+Read the result from stdout. During AC OPF the first Ctrl-C requests
+a stop and returns the last available point (exit code 130). A second
+Ctrl-C exits immediately.
 
 With the `sensitivity` feature, `SolveRequest.sensitivities` can request local
 AC OPF derivatives with respect to active/reactive demand, branch ratings and

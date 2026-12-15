@@ -324,8 +324,10 @@ def test_a_callback_stops_a_solve_and_keeps_its_last_point(case: tellegen.Case, 
     assert stopped.reason == "requested"
     assert stopped.code == "SOLVE.CANCELLED"
     assert stopped.result["iterations"] >= 2
-    assert len(stopped.result["response"]["vm"]) == 3
-    assert "lmp" not in stopped.result["response"]
+    point = stopped.result["response"]
+    assert point["status"] == "stopped"
+    assert len(point["vm"]) == 3 and point["flows"] and point["dispatch"]
+    assert {"lmp", "kkt", "sensitivities"}.isdisjoint(point)
 
 
 def test_a_callbacks_own_error_is_raised_again(case: tellegen.Case):
@@ -338,15 +340,39 @@ def test_a_callbacks_own_error_is_raised_again(case: tellegen.Case):
         case.solve(callback=callback)
 
 
+@pytest.mark.parametrize("exception", [RuntimeError, StopIteration, KeyboardInterrupt])
+def test_event_conversion_preserves_python_exceptions(case, monkeypatch, exception):
+    case.formulation = "acopf"
+    decode = json.loads
+    error = exception("decoding an iteration")
+
+    def fail_on_iteration(text):
+        value = decode(text)
+        if value.get("event") == "iteration":
+            raise error
+        return value
+
+    events = []
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", fail_on_iteration)
+        with pytest.raises(exception) as caught:
+            case.solve(callback=events.append)
+    assert [event["event"] for event in events] == ["phase"]
+    if exception is KeyboardInterrupt:
+        assert isinstance(caught.value, tellegen.SolveInterrupted)
+        assert caught.value.result["reason"] == "requested"
+    else:
+        assert caught.value is error
+
+
 def test_limits_raise_with_their_reason(case: tellegen.Case):
     request = json.dumps({"formulation": "acopf", "solver": {"max_iterations": 3}})
     with pytest.raises(tellegen.SolveStopped) as caught:
         tellegen.solve(case.module_json, request)
     assert caught.value.reason == "iteration_limit"
     assert caught.value.code == "SOLVE.NOT_CONVERGED"
-    # POUNCE tests an iterate for convergence one step after reporting it, so
-    # a limit of 3 stops at the fourth reported iteration.
-    assert caught.value.result["iterations"] == 4
+    assert caught.value.result["iterations"] == 3
+    assert caught.value.result["feasible"] is False
 
     def slow(event):
         if event["event"] == "iteration":
@@ -356,6 +382,32 @@ def test_limits_raise_with_their_reason(case: tellegen.Case):
         case.formulation = "acopf"
         case.solve(callback=slow, time_limit=0.2)
     assert caught.value.reason == "time_limit"
+
+
+def test_deadline_before_first_point_has_no_residual_or_cached_result(case):
+    case.formulation = "acopf"
+    previous = case.solve(soft_limits=True)
+    with pytest.raises(tellegen.SolveStopped, match="no point available") as caught:
+        case.solve(time_limit=1e-15)
+    assert caught.value.result == {
+        "reason": "time_limit", "iterations": 0, "max_violation": None,
+        "feasible": None, "response": None,
+    }
+    assert case.solution is not previous
+    assert "limit_violations" not in case.solution
+
+
+def test_a_callback_can_change_the_case_without_caching_a_stale_result(case):
+    case.formulation = "acopf"
+
+    def change_case(event):
+        if event["event"] == "phase":
+            case.formulation = "dcopf"
+            case.update(demand={2: 5.0})
+
+    assert case.solve(callback=change_case)["formulation"] == "acopf"
+    assert case.solution["formulation"] == "dcopf"
+    assert case.edits["demand"] == {"2": 5.0}
 
 
 def test_ctrl_c_raises_a_keyboard_interrupt_with_the_last_point(case: tellegen.Case):
@@ -387,6 +439,49 @@ def test_a_callback_stops_only_on_false(case: tellegen.Case):
     case.formulation = "acopf"
     assert case.solve(callback=lambda event: 0)["objective"] > 0
     assert case.solve(soft_limits={})["limit_violations"] == []
+
+
+@pytest.mark.parametrize("buses", [[999], [1, 1]])
+def test_unknown_or_duplicate_solution_seed_is_an_input_error(case, buses):
+    case.formulation = "acopf"
+    start = {"from": "solution", "vm": [{"bus": bus, "value": 1.0} for bus in buses]}
+    with pytest.raises(tellegen.TellegenInputError, match="opf_start") as caught:
+        case.solve(opf_start=start)
+    assert caught.value.code == "REQUEST.MALFORMED"
+
+
+def test_public_solve_overrides_json_controls_and_preserves_other_settings(case):
+    request = json.dumps({
+        "formulation": "acopf", "opf_start": {"from": "unknown"},
+        "solver": {"max_iterations": 2, "time_limit_s": 1e-15},
+    })
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        tellegen.solve(
+            case.module_json, request, time_limit=60, opf_start="flat",
+            solver={"tolerance": 1e-8},
+        )
+    assert caught.value.reason == "iteration_limit"
+    assert caught.value.result["iterations"] == 2
+    soft = tellegen.solve(
+        case.module_json, '{"formulation":"acopf"}',
+        opf_start={"from": "dc_opf"}, soft_limits={"angle": False},
+    )
+    assert soft["limit_violations"] == []
+    hard = tellegen.solve(
+        case.module_json, '{"formulation":"acopf","soft_limits":{}}', soft_limits=False,
+    )
+    assert "limit_violations" not in hard
+    case.formulation = "acopf"
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        case.solve(solver={"max_iterations": 1})
+    assert caught.value.result["iterations"] == 1
+
+
+@pytest.mark.parametrize("request_json", ["{", "[]", '{"solver":0}'])
+def test_control_overrides_preserve_malformed_request_errors(case, request_json):
+    with pytest.raises(tellegen.TellegenInputError) as caught:
+        tellegen.solve(case.module_json, request_json, time_limit=5)
+    assert caught.value.code == "REQUEST.MALFORMED"
 
 
 def test_solver_settings_reach_only_acopf(case: tellegen.Case):
