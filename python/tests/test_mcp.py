@@ -278,13 +278,13 @@ def test_plan_names_every_missing_spec_field(case3):
         assert f"{field}: Field required" in str(caught.value)
 
 
-def test_solve_module_returns_a_solution_module(case3):
+def test_solve_module_returns_a_solution_module(case3, expected_ir_version):
     result = asyncio.run(server.solve_module(path=case3))
     assert result["value_type"] == "powerio.DcOpfSolution"
     assert result["termination"] == "converged"
     assert result["objective"] == pytest.approx(626.9487, abs=1e-3)
     module = json.loads(result["powerio_ir"])
-    assert module["schema"] == "pio-ir" and module["version"] == "0.12.5"
+    assert module["schema"] == "pio-ir" and module["version"] == expected_ir_version
 
 
 def test_solve_module_writes_to_a_checked_path_and_refuses_overwrite(
