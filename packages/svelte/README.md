@@ -574,11 +574,11 @@ queries, settings, revision checks, previews, edits, and resets. Its factories
 perform no registration or network request; the host controls tool registration.
 Normal viewer imports do not load or require the optional peer.
 
-The second and third factory arguments optionally provide `WebMcpPlanningHost`
-and `WebMcpStudyHost`. They keep approval, activity state, and persisted evidence
-under the host's control. A planning host can opt into a separate approval
-control by implementing `isApproved(proposal)`. Without this hook the explicit,
-revision-checked Apply commits the proposal. Capacity planning persists trials
+The second and third factory arguments accept a planning host and a
+`WebMcpStudyHost`. Both are optional. A `WebMcpPlanningHost` implements
+`isApproved(proposal)` to require separate approval. The factory also accepts
+a planning host without this hook. In that case the explicit, revision-checked
+Apply commits the proposal. Capacity planning persists trials
 only when the caller supplies the ID of a bound Study. Omitting the planning
 host leaves capacity planning disabled. Hosts exposing
 only a subset can select those methods from the returned adapter. `caseRevision`

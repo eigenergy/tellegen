@@ -25,7 +25,7 @@ import { tick } from 'svelte';
 import { calculationAvailable, type ResolvedSettings } from '@tellegen/engine';
 import type {
 	WebMcpStudyHost as StudyWorkspace,
-	WebMcpPlanningHost as PlanningActivityStore,
+	PlanningActivityStore,
 	StagedCapacityProposal
 } from './webmcp-hosts.js';
 import {

@@ -97,7 +97,7 @@ pub(super) fn solve_ots_module(
         report["branch_ids"] = json!(ots.branch_order().collect::<Vec<_>>());
         report["ac_solution_ir"] = serde_json::Value::Null;
         report["restoration"] = serde_json::Value::Null;
-        if let Some(plan) = &result.best {
+        if let Some(plan) = &result.search.best {
             if let Some(solution) = &plan.ac_solution {
                 report["ac_solution_ir"] = json!(solution_ir(instance, solution)?);
             } else if restore {

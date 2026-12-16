@@ -272,12 +272,20 @@ export default defineConfig({
     join(consumerDir, "src/main.ts"),
     `import { mount } from "svelte";
 import { AppFooter } from "@tellegen/svelte/components";
+import type { TellegenUiConfig } from "@tellegen/svelte";
 import engineWasmUrl from "@tellegen/engine/wasm?url";
 import placesUrl from "@tellegen/engine/places?url";
 import App from "./App.svelte";
 import "@tellegen/svelte/styles.css";
 
 void AppFooter;
+// A host without water assets can still supply a complete configuration.
+const config: TellegenUiConfig = {
+  apiBase: null, acOpfWasmUrl: null, loadDefaultCases: false,
+  docsHref: "/docs", orgHref: "/", orgLabel: "Grid", showFooter: false,
+  theme: "dark", cartoApiKey: ""
+};
+void config;
 // A host that preloads the engine's assets names them by export, not by path.
 for (const url of [engineWasmUrl, placesUrl]) {
   if (typeof url !== "string") throw new Error("asset export is not a URL");
@@ -474,6 +482,11 @@ try {
   await writeFile(mainPath, (await readFile(mainPath, "utf8")) + `
 import { createTellegenWebMcpAdapter } from "@tellegen/svelte/webmcp";
 import type { Controller } from "@tellegen/svelte";
+import type { StagedCapacityProposal, WebMcpPlanningHost } from "@tellegen/svelte/webmcp";
+function approved(host: WebMcpPlanningHost, proposal: StagedCapacityProposal): boolean {
+  return host.isApproved(proposal);
+}
+void approved;
 import type { TellegenWebMcpAdapter } from "@tellegen/webmcp";
 const adapterFactory: (controller: Controller) => TellegenWebMcpAdapter = createTellegenWebMcpAdapter;
 if (typeof adapterFactory !== "function") throw new Error("WebMCP adapter export is unavailable");

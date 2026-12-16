@@ -104,19 +104,29 @@ pub struct OtsSearch {
     /// Includes local AC failures and unsupported or unresolved subproblems.
     pub failed: usize,
     pub first_failure: Option<String>,
-    /// Why a controlled search stopped before visiting every topology it
-    /// would have; `best` is the incumbent at that point. A topology whose
-    /// AC dispatch ran out of `solver.max_iterations` is counted in `failed`
-    /// and does not stop the search.
+}
+
+/// A switching search and the reason it stopped, if interrupted.
+/// The search fields and optional stop reason share the top level in JSON.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub struct ControlledOtsSearch {
+    #[serde(flatten)]
+    pub search: OtsSearch,
+    /// Set only when the control or deadline interrupts the search.
+    /// The incumbent remains in `search.best`. An AC dispatch that reaches
+    /// its iteration limit increments `search.failed` and the search continues.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<StopReason>,
 }
 
 impl OtsSearch {
-    fn stop(mut self, reason: StopReason) -> Self {
+    fn stop(mut self, reason: StopReason) -> ControlledOtsSearch {
         self.exhausted = false;
-        self.stopped = Some(reason);
-        self
+        ControlledOtsSearch {
+            search: self,
+            stopped: Some(reason),
+        }
     }
 }
 
@@ -223,23 +233,24 @@ pub fn solve_ots(
         SolveControl::new(),
         &SolverSettings::default(),
     )
+    .map(|outcome| outcome.search)
 }
 
 /// As [`solve_ots`], under `control` (stop flag, deadline, progress
 /// observer) and `settings`. The control and `settings.time_limit_s` cover
-/// the whole search: once either stops it, the search returns what it has,
-/// with `stopped` set and `exhausted` false. The observer receives a phase
-/// event per topology and, for ACOTS, each dispatch's events (its phases
-/// prefixed with the topology). The iteration limit and tolerances apply to
-/// each ACOTS dispatch alone; a dispatch that runs out is counted in
-/// `failed`. The linear models poll the control between topologies.
+/// the whole search. An interruption returns the incumbent in `search.best`,
+/// with `stopped` set and `search.exhausted` false. The observer receives a
+/// phase event per topology and, for ACOTS, each dispatch's events (its
+/// phases prefixed with the topology). The iteration limit and tolerances
+/// apply to each ACOTS dispatch alone. A dispatch that runs out increments
+/// `search.failed`. The linear models poll the control between topologies.
 pub fn solve_ots_controlled(
     ots: Arc<AcOtsInstance>,
     model: OtsModel,
     topology_limit: usize,
     control: SolveControl,
     settings: &SolverSettings,
-) -> Result<OtsSearch, String> {
+) -> Result<ControlledOtsSearch, String> {
     if topology_limit == 0 {
         return Err("topology_limit must be positive".into());
     }
@@ -270,14 +281,13 @@ pub fn solve_ots_controlled(
         first_failure: None,
         best: None,
         initial_objective: None,
-        stopped: None,
     };
-    for changes in 0..=budget {
+    'search: for changes in 0..=budget {
         let mut combination: Vec<_> = (0..changes).collect();
         loop {
             if result.visited == topology_limit {
                 result.exhausted = false;
-                return Ok(result);
+                break 'search;
             }
             let mut closed = initial.clone();
             for &i in &combination {
@@ -345,7 +355,10 @@ pub fn solve_ots_controlled(
             }
         }
     }
-    Ok(result)
+    Ok(ControlledOtsSearch {
+        search: result,
+        stopped: None,
+    })
 }
 
 #[derive(Debug)]

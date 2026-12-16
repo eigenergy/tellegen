@@ -48,7 +48,7 @@ export interface StagedCapacityProposal {
 	createdAt: number;
 }
 
-export interface WebMcpPlanningHost {
+export interface PlanningActivityStore {
 	readonly entries: readonly CapacityPlanActivity[];
 	readonly proposal: StagedCapacityProposal | null;
 	/** Supplying this hook opts into a host-owned approval step before Apply. */
@@ -57,6 +57,11 @@ export interface WebMcpPlanningHost {
 	append(activity: CapacityPlanActivity): void;
 	commitApplied(proposal: StagedCapacityProposal, undo?: CapacityPlanActivity['undo']): void;
 	subscribe(listener: () => void): () => void;
+}
+
+/** Planning hosts with a separate approval step can check it directly. */
+export interface WebMcpPlanningHost extends PlanningActivityStore {
+	isApproved(proposal: StagedCapacityProposal): boolean;
 }
 
 export interface WebMcpStudyHost {

@@ -223,7 +223,8 @@ fn loose_solver_tolerances_cannot_relax_terminal_limits() {
         SolveControl::new(),
         &settings,
     )
-    .unwrap();
+    .unwrap()
+    .search;
     assert!(ac.best.is_none());
     assert_eq!(ac.failed, 1);
     assert!(ac.first_failure.unwrap().contains("terminal power"));
@@ -253,10 +254,20 @@ fn recording() -> (SolveControl, Arc<std::sync::Mutex<Vec<SolveEvent>>>) {
     (control, events)
 }
 
-fn search(model: OtsModel, control: SolveControl, settings: &SolverSettings) -> OtsSearch {
+fn search(
+    model: OtsModel,
+    control: SolveControl,
+    settings: &SolverSettings,
+) -> ControlledOtsSearch {
     let result = solve_ots_controlled(one_switch(), model, 4, control, settings).unwrap();
-    let classified = result.solved + result.failed + result.infeasible + result.policy_rejected;
-    assert_eq!(result.visited, classified);
+    let search = &result.search;
+    let classified = search.solved + search.failed + search.infeasible + search.policy_rejected;
+    assert_eq!(search.visited, classified);
+    let mut report = serde_json::to_value(search).unwrap();
+    if let Some(reason) = result.stopped {
+        report["stopped"] = serde_json::json!(reason);
+    }
+    assert_eq!(serde_json::to_value(&result).unwrap(), report);
     result
 }
 
@@ -265,9 +276,9 @@ fn a_controlled_search_reports_each_topology_and_its_ac_iterations() {
     for model in [OtsModel::Acots, OtsModel::Lacots] {
         let (control, events) = recording();
         let result = search(model, control, &SolverSettings::default());
-        let old = solve_ots(one_switch(), model, 4).unwrap();
-        assert!(result.exhausted && result.stopped.is_none());
-        assert_eq!(result.best.unwrap().closed, old.best.unwrap().closed);
+        let old: OtsSearch = solve_ots(one_switch(), model, 4).unwrap();
+        assert!(result.search.exhausted && result.stopped.is_none());
+        assert_eq!(result.search.best.unwrap().closed, old.best.unwrap().closed);
         let events = events.lock().unwrap();
         let mut phases = Vec::new();
         let mut elapsed = Vec::new();
@@ -303,9 +314,9 @@ fn a_requested_stop_returns_the_incumbent() {
         });
         let result = search(model, control, &SolverSettings::default());
         assert_eq!(result.stopped, Some(StopReason::Requested));
-        assert!(!result.exhausted);
-        assert_eq!((result.visited, result.solved), (1, 1));
-        assert!(result.best.unwrap().closed.iter().all(|c| *c));
+        assert!(!result.search.exhausted);
+        assert_eq!((result.search.visited, result.search.solved), (1, 1));
+        assert!(result.search.best.unwrap().closed.iter().all(|c| *c));
     }
 }
 
@@ -326,8 +337,8 @@ fn a_flag_set_before_or_at_the_only_linear_topology_prevents_dispatch() {
         let result =
             solve_ots_controlled(ots.clone(), OtsModel::Dcots, 1, control, &settings).unwrap();
         assert_eq!(result.stopped, Some(StopReason::Requested));
-        assert_eq!(result.visited, 0);
-        assert!(!result.exhausted && result.best.is_none());
+        assert_eq!(result.search.visited, 0);
+        assert!(!result.search.exhausted && result.search.best.is_none());
     }
 }
 
@@ -345,9 +356,9 @@ fn a_deadline_during_a_phase_skips_that_dispatch() {
     });
     let result = search(OtsModel::Acots, control, &settings);
     assert_eq!(result.stopped, Some(StopReason::TimeLimit));
-    assert!(!result.exhausted);
-    assert_eq!(result.visited, 0);
-    assert!(result.first_failure.is_none());
+    assert!(!result.search.exhausted);
+    assert_eq!(result.search.visited, 0);
+    assert!(result.search.first_failure.is_none());
 }
 
 #[test]
@@ -358,16 +369,17 @@ fn the_deadline_stops_the_search_and_iterations_limit_each_dispatch() {
     };
     let result = search(OtsModel::Acots, SolveControl::new(), &settings);
     assert_eq!(result.stopped, Some(StopReason::TimeLimit));
-    assert!(!result.exhausted && result.visited == 0);
+    assert!(!result.search.exhausted && result.search.visited == 0);
     let mut settings = SolverSettings {
         max_iterations: Some(1),
         ..Default::default()
     };
     let result = search(OtsModel::Acots, SolveControl::new(), &settings);
-    assert!(result.exhausted && result.stopped.is_none());
-    assert_eq!((result.visited, result.failed), (4, 4));
-    assert!(result.best.is_none());
+    assert!(result.search.exhausted && result.stopped.is_none());
+    assert_eq!((result.search.visited, result.search.failed), (4, 4));
+    assert!(result.search.best.is_none());
     assert!(result
+        .search
         .first_failure
         .unwrap()
         .contains("budget of 1 iterations"));
