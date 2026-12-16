@@ -5,7 +5,6 @@ use crate::contingency::ac::controls::{requirement, QLimit, NO_SHUNT};
 use crate::contingency::ac::model::{AcModel, C};
 use crate::contingency::ac::newton::{AcState, Aux};
 
-#[cfg(test)]
 pub(crate) use super::model::ORPHAN;
 
 pub(crate) fn leads(state: &AcState, l: usize) -> bool {

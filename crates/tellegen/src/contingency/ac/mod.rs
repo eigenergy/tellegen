@@ -9,10 +9,7 @@ pub use model::{
 mod chord;
 pub mod closure;
 pub mod controls;
-#[cfg(test)]
 pub mod cpf;
-#[cfg(test)]
-mod limits;
 pub mod newton;
 pub(crate) mod share;
 pub mod solution;
@@ -21,7 +18,6 @@ pub(crate) mod system;
 
 pub use closure::{Closure, HeldBus, CLOSURE_MVA};
 pub use controls::{QLimit, QLimits, Switching};
-#[cfg(test)]
 pub use cpf::{CpfOptions, CpfPoint, CpfStop, CpfTrace, WeakBus};
 pub use newton::{Adjust, ControlCap, Controls, PfOptions, PfStatus, Slack, Start, Step};
 pub use stages::{staged_power_flow, StageReport};
@@ -74,17 +70,21 @@ pub fn stored_state_mismatch(model: &AcModel, basis: &Basis) -> Result<Vec<(f64,
         .collect())
 }
 
-#[cfg(test)]
 pub mod screen;
-#[cfg(test)]
 pub use screen::{
     AcScreenOptions, AcViolation, FlowChange, Loading, VoltageBand, VoltageIssue, VoltageViolation,
 };
 
-#[cfg(test)]
+mod limits;
+pub use limits::LimitRow;
+pub mod base;
+pub mod engine;
 pub mod report;
-#[cfg(test)]
+pub use base::{AcBase, AcSetup, BaseFailure, BringUp, STAGE_TOLERANCE};
+pub use engine::{AcContingencyDetail, AcContinuation, AcFlowRow, AcScreener};
 pub use report::{
     AcBaseSummary, AcCaseRow, AcLineRow, AcListReport, AcOutageRow, AcResult, AcScreenReport,
     AcViolationRow, BaseVoltageRow, BranchIdentity, VoltageViolationRow,
 };
+
+mod oracle;

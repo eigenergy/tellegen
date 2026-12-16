@@ -100,7 +100,6 @@ pub(crate) struct ResolvedList {
     pub dialect: Option<String>,
 }
 
-#[cfg(test)]
 impl ResolvedList {
     pub(crate) fn for_ac(mut self) -> Self {
         let mut dropped = Vec::new();

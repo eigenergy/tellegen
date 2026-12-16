@@ -1,17 +1,12 @@
 //! Reuse a factored base Jacobian for small changes in network state.
 //! Reject an unusable update so a fresh factorization can take over.
 
-#[cfg(test)]
-use faer::dyn_stack::StackReq;
-use faer::dyn_stack::{MemBuffer, MemStack};
+use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::perm::PermRef;
-use faer::sparse::linalg::lu::simplicial::SimplicialLu;
-#[cfg(test)]
 use faer::sparse::linalg::lu::simplicial::{
     factorize_simplicial_numeric_lu, factorize_simplicial_numeric_lu_scratch,
-    solve_in_place_scratch,
+    solve_in_place_scratch, SimplicialLu,
 };
-#[cfg(test)]
 use faer::sparse::SparseColMatRef;
 use faer::{Conj, Mat, Par};
 
@@ -32,7 +27,6 @@ pub(crate) struct BaseFactor {
 }
 
 impl BaseFactor {
-    #[cfg(test)]
     pub fn new(sys: &AcSystem, model: &AcModel, base: &AcState) -> Option<BaseFactor> {
         let dim = 2 * sys.n;
         let mut s = vec![(0.0, 0.0); sys.n];
@@ -107,7 +101,6 @@ pub(crate) struct Chord {
 }
 
 impl Chord {
-    #[cfg(test)]
     pub fn new(sys: &AcSystem) -> Chord {
         let dim = 2 * sys.n;
         Chord {

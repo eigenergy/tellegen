@@ -6,7 +6,7 @@ use powerio::{MonitorStatement, MonitoredSet, SubsystemSet};
 use serde::{Deserialize, Serialize};
 
 use crate::contingency::binding::{Bound, FileElement};
-use crate::contingency::list::Note;
+use crate::contingency::list::{Note, ResolvedList};
 use crate::contingency::model::DcModel;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,6 +487,36 @@ impl Monitored {
 
     pub fn deviation(&self, k: usize) -> Option<(f64, Option<f64>)> {
         self.deviations.get(k).copied().flatten()
+    }
+    pub(crate) fn quiet_cases(&self, resolved: &mut ResolvedList) {
+        if self.case_buses.is_empty() {
+            return;
+        }
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, head) in resolved.heads.iter().enumerate() {
+            by_name.entry(head.name.as_str()).or_default().push(i);
+        }
+        let mut missing: Vec<&str> = Vec::new();
+        for (name, k) in &self.case_buses {
+            match by_name.get(name.as_str()) {
+                Some(cases) => {
+                    for &i in cases {
+                        let quiet = &mut resolved.cases[i].quiet_buses;
+                        if !quiet.contains(k) {
+                            quiet.push(*k);
+                        }
+                    }
+                }
+                None if !missing.contains(&name.as_str()) => missing.push(name),
+                None => {}
+            }
+        }
+        for name in missing {
+            resolved.notes.push(Note::new(
+                "TARA.EXC.CASE_UNKNOWN",
+                format!("an exclusion names case '{name}', which the list does not hold"),
+            ));
+        }
     }
 }
 

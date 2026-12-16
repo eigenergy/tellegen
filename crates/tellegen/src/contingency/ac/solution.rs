@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::contingency::ac::controls::QLimit;
+use crate::contingency::ac::controls::{QLimit, NO_SHUNT};
 use crate::contingency::ac::model::{AcModel, C};
 use crate::contingency::ac::newton::{injections, AcState, Aux, ControlCap, Outcome, PfStatus};
 use crate::contingency::ac::share;
@@ -67,7 +67,17 @@ impl AcSolution {
             qg,
             s_from,
             s_to,
-            q_limit: state.limit.clone(),
+            // A continuous shunt uses the same equation switch as a PV
+            // machine. Report its stop separately from machine limits.
+            q_limit: state
+                .limit
+                .iter()
+                .zip(&state.regulator)
+                .map(|(&limit, &regulator)| match regulator {
+                    NO_SHUNT => limit,
+                    _ => QLimit::Free,
+                })
+                .collect(),
             tap: state.tap.clone(),
             shift: state.shift.clone(),
             shunt_b: state.shunt_b.clone(),
