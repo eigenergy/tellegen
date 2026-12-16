@@ -336,6 +336,9 @@ impl Screener {
         let mut work = self.cache.workspace(options.block);
         let mut out = ScreenChunk::empty(self.model.m, total);
         batches(total, chunk, progress, |start, len| {
+            if start == 0 {
+                out.table.reserve_exact(point.table.len() * total);
+            }
             let mut block = ScreenChunk::empty(self.model.m, total);
             self.cache.batch(
                 point,
