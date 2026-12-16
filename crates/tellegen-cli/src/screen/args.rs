@@ -2,6 +2,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use tellegen::contingency::{
+    ac::{
+        AcBase, AcScreenOptions, Adjust, FlowChange, Loading, QLimits, Slack, Start, VoltageBand,
+        CLOSURE_MVA,
+    },
     engine::{BranchKey, DcSetup, Susceptance},
     report::{IslandPolicy, ScreenOptions, DEFAULT_CHUNK},
     BranchFilter, FlowBase, Hvdc, IslandChoice, KvRange, Losses, MergeRule, Rating,
@@ -12,8 +16,8 @@ tellegen screen CASE [OPTIONS]
 
 Screen one outage per branch or a named contingency list. CASE is a balanced
 PowerIO input or a .pio.json module. Use - for a stored module on stdin.
-The default writes one JSON report to stdout. Power is in MW, angles in
-radians and loading in fractions of the selected limit.
+The default writes one JSON report to stdout. DC power is in MW. Loading
+is a fraction of the selected limit. AC quantities use the units below.
 
 Study files
   --con FILE [--sub FILE]     Named cases and optional subsystems
@@ -23,7 +27,7 @@ Study files
   --include NAME=FILE         Supply one named exclusion include, repeatable
   --dispatch FILE             JSON object mapping prepared generator rows
                               (one-based) to active power in MW
-  --formulation dc            Lossless DC screening unless losses are enabled
+  --formulation dc|ac         DC by default
 
 Preparation
   --merge none|exact|psse|psse=X   Zero-impedance rule, X in per unit
@@ -35,12 +39,12 @@ Preparation
 
 Coverage
   --threshold X                Loading fraction (default 1)
-  --rating a|b|c               Branch limit set (default a)
+  --rating a|b|c               DC default A, AC contingency default B
   --islands drop|report        Treatment of post-outage splits
   --monitor-kv LOW:HIGH        Inclusive range for both ends in kV
   --monitor-areas A,B          Keep lines touching a listed area
-  --contingency-kv LOW:HIGH    Apply the kV filter to single outages
-  --contingency-areas A,B      Apply the area filter to single outages
+  --contingency-kv LOW:HIGH    Filter single DC outages by kV
+  --contingency-areas A,B      Filter single DC outages by area
   --range START:COUNT          Zero-based slice of the filtered outages
   --branch ROW | --uid ID      One outage by prepared row (one-based) or UID
   --case-index N               One case in the expanded list (zero-based)
@@ -50,13 +54,54 @@ Coverage
 Execution and outputs
   --threads N  --block N  --chunk N  --repeats N
   --progress                   Emit progress as JSON lines on stderr
-  --flow-table[=on|off]        Post-outage MW table (bounded, on with --mon)
-  --flow-csv FILE              Long-form MW table with blank missing values
+  --flow-table[=on|off]        DC post-outage MW table, on with --mon
+  --flow-csv FILE              DC table with blank missing values
   --max-violations N           Keep at most N rows per violation list
   --out FILE                   Write the JSON report to a new file
   --timing-json FILE           Write elapsed times in milliseconds separately
   --emit-matpower FILE         Export the original network through PowerIO
   --help  --version";
+
+pub(super) const AC_HELP: &str = "\
+tellegen pf CASE [OPTIONS]
+tellegen screen CASE --formulation ac [OPTIONS]
+
+Power flow and AC screen
+  --dispatch FILE       JSON object mapping one-based generator rows to MW
+  --tolerance X         Positive per-unit mismatch tolerance
+  --max-iterations N    Newton iteration budget, zero checks the initial state
+  --start auto|case|flat|solved   Initial voltage profile
+  --slack single|distributed      Active-power balancing
+  --q-limits ignore|immediately|after:X   X in per unit
+  --taps MODE  --switched-shunts MODE  --phase-shifters MODE
+    Each MODE is case, locked, enabled or continuous.
+  --rating a|b|c        Default A for pf, B for AC contingency results
+  --merge none|exact|psse|psse=X  --island reference|largest|whole|BUS
+  --hvdc inject|ignore  --threads N  --repeats N  --progress
+  --out FILE  --timing-json FILE  --emit-matpower FILE
+
+AC screen only
+  --ac-base case|stored[:MVA]   Optional stored-state closure tolerance
+  --base-rating a|b|c           Default A
+  --prefilter X                 DC loading fraction for prescreening
+  --voltage emergency|normal|off|LOW:HIGH   Bus limits in per unit
+  --line-loading mva|current    --transformer-loading mva|current
+  --min-flow-change MVA:FRACTION  Minimum change for an overload
+  --min-voltage-change PU       Minimum change for a voltage violation
+  --max-voltage-change PU       Maximum allowed voltage change
+  --continuation                Trace the named case selected by --case-index
+
+Power flow reports use MW, MVAr, MVA, per-unit voltages and angles in degrees.
+A stored module on stdin uses CASE -. A completed solve reports its status
+and any unsettled controls. See tellegen screen --help for the study files.";
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum Mode {
+    #[default]
+    Dc,
+    Ac,
+    Pf,
+}
 
 #[derive(Default)]
 pub(super) struct Files {
@@ -86,6 +131,10 @@ pub(super) enum Selection {
 
 #[derive(Default)]
 pub(super) struct Args {
+    pub mode: Mode,
+    pub ac: AcScreenOptions,
+    pub ac_base: AcBase,
+    pub continuation: bool,
     pub files: Files,
     pub setup: DcSetup,
     pub options: ScreenOptions,
@@ -122,7 +171,7 @@ fn areas(flag: &str, s: &str) -> Result<Vec<usize>, String> {
 fn kv(flag: &str, s: &str) -> Result<KvRange, String> {
     let (lo, hi) = s
         .split_once(':')
-        .ok_or_else(|| format!("{flag} expects LOW:HIGH in kV"))?;
+        .ok_or_else(|| format!("{flag} expects LOW:HIGH"))?;
     let (low, high) = (nonnegative(flag, lo)?, nonnegative(flag, hi)?);
     if low > high {
         return Err(format!("{flag} lower bound exceeds its upper bound"));
@@ -130,8 +179,9 @@ fn kv(flag: &str, s: &str) -> Result<KvRange, String> {
     Ok(KvRange { low, high })
 }
 
-pub(super) fn parse(raw: &[String]) -> Result<Args, String> {
+pub(super) fn parse(raw: &[String], power_flow: bool) -> Result<Args, String> {
     let mut args = Args {
+        mode: if power_flow { Mode::Pf } else { Mode::Dc },
         threads: std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(256),
@@ -193,11 +243,115 @@ pub(super) fn parse(raw: &[String]) -> Result<Args, String> {
                     _ => return Err(invalid()),
                 }
             }
-            "--formulation" => {
-                if value()? != "dc" {
-                    return Err("this build supports --formulation dc".into());
+            "--formulation" if !power_flow => {
+                args.mode = match value()? {
+                    "dc" => Mode::Dc,
+                    "ac" => Mode::Ac,
+                    _ => return Err(invalid()),
                 }
             }
+            "--tolerance" => args.ac.pf.tolerance = nonnegative(flag, value()?)?,
+            "--max-iterations" => {
+                args.ac.pf.max_iterations = value()?.parse().map_err(|_| invalid())?
+            }
+            "--start" => {
+                args.ac.pf.start = match value()? {
+                    "auto" => Start::Auto,
+                    "case" => Start::Case,
+                    "flat" => Start::Flat,
+                    "solved" => Start::Solved,
+                    _ => return Err(invalid()),
+                }
+            }
+            "--slack" => {
+                args.ac.pf.slack = match value()? {
+                    "single" => Slack::Single,
+                    "distributed" => Slack::Distributed,
+                    _ => return Err(invalid()),
+                }
+            }
+            "--q-limits" => {
+                args.ac.pf.q_limits = match value()? {
+                    "ignore" => QLimits::Ignore,
+                    "immediately" => QLimits::Immediately,
+                    x if x.starts_with("after:") => {
+                        QLimits::AfterMismatch(nonnegative(flag, &x[6..])?)
+                    }
+                    _ => return Err(invalid()),
+                }
+            }
+            "--taps" | "--phase-shifters" | "--switched-shunts" => {
+                let mode = match value()? {
+                    "case" => Adjust::Case,
+                    "locked" => Adjust::Locked,
+                    "enabled" => Adjust::Enabled,
+                    "continuous" => Adjust::Continuous,
+                    _ => return Err(invalid()),
+                };
+                match flag {
+                    "--taps" => args.ac.pf.controls.taps = mode,
+                    "--phase-shifters" => args.ac.pf.controls.phase_shifters = mode,
+                    _ => args.ac.pf.controls.switched_shunts = mode,
+                }
+            }
+            "--ac-base" => {
+                args.ac_base = match value()? {
+                    "case" => AcBase::Case,
+                    "stored" => AcBase::Stored {
+                        min_mva: CLOSURE_MVA,
+                    },
+                    v if v.starts_with("stored:") => AcBase::Stored {
+                        min_mva: nonnegative(flag, &v[7..])?,
+                    },
+                    _ => return Err(invalid()),
+                }
+            }
+            "--voltage" => {
+                args.ac.voltage = match value()? {
+                    "off" => VoltageBand::Off,
+                    "normal" => VoltageBand::Normal,
+                    "emergency" => VoltageBand::Emergency,
+                    v => {
+                        let KvRange { low, high } = kv(flag, v)?;
+                        VoltageBand::Fixed { low, high }
+                    }
+                }
+            }
+            "--base-rating" => {
+                args.ac.base_rating = match value()?.to_ascii_lowercase().as_str() {
+                    "a" => Rating::A,
+                    "b" => Rating::B,
+                    "c" => Rating::C,
+                    _ => return Err(invalid()),
+                }
+            }
+            "--prefilter" => args.ac.prefilter = Some(nonnegative(flag, value()?)?),
+            "--line-loading" | "--transformer-loading" => {
+                let mode = match value()? {
+                    "mva" => Loading::Power,
+                    "current" => Loading::Current,
+                    _ => return Err(invalid()),
+                };
+                if flag == "--line-loading" {
+                    args.ac.line_loading = mode;
+                } else {
+                    args.ac.transformer_loading = mode;
+                }
+            }
+            "--max-voltage-change" => {
+                args.ac.max_voltage_change = Some(nonnegative(flag, value()?)?)
+            }
+            "--min-voltage-change" => {
+                args.ac.min_voltage_change = Some(nonnegative(flag, value()?)?)
+            }
+            "--min-flow-change" => {
+                let (mw, f) = value()?.split_once(':').ok_or_else(invalid)?;
+                args.ac.min_flow_change = Some(FlowChange {
+                    mva: nonnegative(flag, mw)?,
+                    of_rating: nonnegative(flag, f)?,
+                });
+            }
+            "--continuation" if inline.is_none() => args.continuation = true,
             "--threshold" => opts.threshold = nonnegative(flag, value()?)?,
             "--threads" => args.threads = count(flag, value()?, 1, 256)?,
             "--block" => opts.block = count(flag, value()?, 1, 4096)?,
@@ -351,6 +505,124 @@ pub(super) fn parse(raw: &[String]) -> Result<Args, String> {
         return Err(
             "outage filters, table output and violation caps require a batch or range".into(),
         );
+    }
+    let refuse = |flags: &[&str], scope: &str| -> Result<(), String> {
+        if let Some(flag) = flags.iter().find(|&&f| used.contains(f)) {
+            return Err(format!("{flag} applies to {scope}"));
+        }
+        Ok(())
+    };
+    if args.mode != Mode::Dc {
+        refuse(
+            &[
+                "--block",
+                "--flow-table",
+                "--flow-csv",
+                "--contingency-kv",
+                "--contingency-areas",
+                "--dc-base",
+                "--dc-susceptance",
+                "--losses",
+            ],
+            "a DC screen",
+        )?;
+        args.ac.pf.validate().map_err(|e| e.to_string())?;
+        args.ac.monitor = opts.monitor.clone();
+        args.ac.islands = opts.islands;
+        args.ac.threshold = opts.threshold;
+        if used.contains("--rating") {
+            args.ac.rating = opts.rating;
+        }
+    } else {
+        if args.ac.pf.slack == Slack::Distributed {
+            return Err("--slack distributed requires AC power flow or screening".into());
+        }
+        refuse(
+            &[
+                "--tolerance",
+                "--max-iterations",
+                "--start",
+                "--q-limits",
+                "--taps",
+                "--switched-shunts",
+                "--phase-shifters",
+            ],
+            "AC power flow and AC screening",
+        )?;
+    }
+    if args.mode != Mode::Ac {
+        refuse(
+            &[
+                "--ac-base",
+                "--base-rating",
+                "--prefilter",
+                "--voltage",
+                "--line-loading",
+                "--transformer-loading",
+                "--min-flow-change",
+                "--min-voltage-change",
+                "--max-voltage-change",
+                "--continuation",
+            ],
+            "an AC screen",
+        )?;
+    }
+    if power_flow {
+        refuse(
+            &[
+                "--con",
+                "--sub",
+                "--mon",
+                "--dialect",
+                "--threshold",
+                "--islands",
+                "--range",
+                "--chunk",
+                "--branch",
+                "--uid",
+                "--case-index",
+                "--brute-force",
+                "--operating-point",
+                "--max-violations",
+                "--monitor-kv",
+                "--monitor-areas",
+            ],
+            "contingency screening",
+        )?;
+    }
+    if files.mon.is_some() {
+        refuse(
+            &["--voltage", "--max-voltage-change"],
+            "AC screening without --mon, which defines its own voltage limits",
+        )?;
+    }
+    if matches!(args.selection, Selection::Point) {
+        refuse(&["--threshold", "--islands"], "post-outage results")?;
+        if args.mode == Mode::Ac {
+            refuse(
+                &[
+                    "--mon",
+                    "--monitor-areas",
+                    "--monitor-kv",
+                    "--voltage",
+                    "--line-loading",
+                    "--transformer-loading",
+                    "--min-flow-change",
+                    "--min-voltage-change",
+                    "--max-voltage-change",
+                    "--rating",
+                ],
+                "post-outage AC results. Use --base-rating for the operating point",
+            )?;
+        }
+    }
+    if args.continuation && (!matches!(args.selection, Selection::Case(_)) || args.brute) {
+        return Err("--continuation requires --case-index and excludes --brute-force".into());
+    }
+    if args.ac.prefilter.is_some()
+        && !matches!(args.selection, Selection::All | Selection::Range(..))
+    {
+        return Err("--prefilter requires a batch or range".into());
     }
     Ok(args)
 }

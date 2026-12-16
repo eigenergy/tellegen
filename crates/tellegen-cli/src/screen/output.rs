@@ -3,7 +3,12 @@ use std::path::Path;
 
 use powerio::{BalancedNetwork, Destination, DiagnosticSeverity, EmittedOutput, PioModule};
 use serde::Serialize;
-use tellegen::contingency::report::MonitoredRow;
+use tellegen::contingency::{
+    engine::Susceptance,
+    report::{IslandPolicy, MonitoredRow},
+    screener::FactorStats,
+    BaseFlows, BusNumbering, DcModel, Prepare, PrepareReport,
+};
 
 use super::args::Files;
 use super::{invalid, Result};
@@ -99,13 +104,64 @@ pub(super) fn matpower(module: &PioModule<BalancedNetwork>) -> Result<Vec<u8>> {
 
 #[derive(Default, Serialize)]
 pub(super) struct Timing {
-    pub read_ms: f64,
-    pub prepare_ms: f64,
-    pub solve_ms: Vec<f64>,
+    pub tool: &'static str,
+    pub version: &'static str,
+    pub formulation: &'static str,
+    pub workload: &'static str,
+    pub threshold: Option<f64>,
+    pub islands: Option<IslandPolicy>,
+    pub base: Option<BaseFlows>,
+    pub prepare: Prepare,
+    pub dc_susceptance: Option<Susceptance>,
+    pub preparation: Option<PrepareReport>,
+    pub buses: usize,
+    pub branches: usize,
+    pub reference_bus: usize,
+    pub bus_numbering: BusNumbering,
+    pub base_mva: f64,
+    pub contingencies: usize,
+    pub violations: Option<usize>,
+    pub base_iterations: Option<u32>,
+    pub factor: Option<FactorStats>,
+    pub parse_ms: f64,
+    pub setup_ms: f64,
+    pub screen_ms: Vec<f64>,
     pub serialize_ms: f64,
     pub threads: usize,
     pub block: usize,
     pub chunk: usize,
+    pub peak_rss_bytes: Option<u64>,
+}
+
+impl Timing {
+    pub fn model(&mut self, model: &DcModel, enabled: bool) {
+        if enabled {
+            self.buses = model.n;
+            self.branches = model.m;
+            self.base_mva = model.base_mva;
+            self.bus_numbering = model.bus_numbering();
+            self.reference_bus = model.report_bus(model.ref_bus);
+            self.preparation = Some(model.preparation.clone());
+        }
+    }
+
+    pub fn batch(&mut self, count: usize, thermal: usize, interfaces: usize, voltage: usize) {
+        self.contingencies = count;
+        self.violations = Some(thermal + interfaces + voltage);
+    }
+}
+
+// Linux reports the process high-water mark in KiB. Keep a missing sample
+// distinct from a measured zero on hosts without procfs.
+pub(super) fn peak_rss_bytes() -> Option<u64> {
+    let data = std::fs::read_to_string("/proc/self/status").ok()?;
+    let sample = data.lines().find_map(|s| s.strip_prefix("VmHWM:"))?;
+    sample
+        .split_whitespace()
+        .next()?
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(1024)
 }
 
 pub(super) struct Output {

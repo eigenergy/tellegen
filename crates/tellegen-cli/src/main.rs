@@ -97,7 +97,7 @@ fn main() -> ExitCode {
 
     match arg.as_str() {
         #[cfg(feature = "contingency")]
-        "screen" => return screen::command(std::env::args().skip(2).collect()),
+        "screen" | "pf" => return screen::command(std::env::args().skip(2).collect(), arg == "pf"),
         #[cfg(feature = "ots")]
         "ots-compare" => return run(|| ots::compare(std::env::args().skip(2))),
         "settings" => {
@@ -139,7 +139,7 @@ fn main() -> ExitCode {
         "-h" | "--help" => {
             println!("{USAGE}");
             #[cfg(feature = "contingency")]
-            println!("tellegen screen CASE [OPTIONS]  Screen branch outages or named cases. See tellegen screen --help.");
+            println!("tellegen screen CASE [OPTIONS]  Screen branch outages or named cases.\ntellegen pf CASE [OPTIONS]      Solve one AC operating point.");
             #[cfg(feature = "ots")]
             println!("{}", ots::USAGE);
             return ExitCode::SUCCESS;

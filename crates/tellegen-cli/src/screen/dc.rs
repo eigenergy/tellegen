@@ -27,9 +27,32 @@ pub(super) fn run(
     if args.setup.susceptance == Susceptance::Stated {
         model.scale_to_stated_voltages()?;
     }
-    super::notes("preparation", &model.preparation.notes);
+    super::preparation(&model.preparation);
+    super::coverage(&model, args.options.rating);
     let mut screen = Screener::with_base(model, basis, args.setup.base)?;
     screen.restrict_outages(&args.outages)?;
+    timing.model(screen.model(), args.files.timing.is_some());
+    if args.files.timing.is_some() {
+        timing.factor = Some(screen.factor_stats());
+    }
+    if let Some(check) = screen.stated_check() {
+        let model = screen.model();
+        let ties = check
+            .loop_ties
+            .iter()
+            .take(20)
+            .map(|&e| model.branch_ids[e])
+            .collect::<Vec<_>>();
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "event":"stated_flows", "ties":check.ties, "star_points":check.star_points,
+                "loop_ties": check.loop_ties.len(), "zeroed_branches": ties,
+                "bus":check.worst.map(|(k,_)| model.report_bus(k)),
+                "mismatch_mw":check.worst.map(|(_,p)| p * model.base_mva),
+            })
+        );
+    }
     let study = input::study(
         &args.files,
         |mon, sub| screen.monitored(mon, sub),
@@ -41,7 +64,7 @@ pub(super) fn run(
     let list = study.list.as_ref();
     let csv = args.files.csv.is_some();
     let parallel = args.threads > 1;
-    timing.prepare_ms = elapsed(start);
+    timing.setup_ms = elapsed(start);
     let serialize;
     let output = match (&args.selection, list) {
         (Selection::All, Some(list)) => {
@@ -62,6 +85,12 @@ pub(super) fn run(
                 }
             })?;
             serialize = Instant::now();
+            timing.batch(
+                report.total,
+                report.violations.len(),
+                report.interface_violations.len(),
+                0,
+            );
             truncate(&mut report.violations, args.cap, "violations");
             truncate(
                 &mut report.interface_violations,
@@ -93,6 +122,12 @@ pub(super) fn run(
                 }
             })?;
             serialize = Instant::now();
+            timing.batch(
+                report.len,
+                report.violations.len(),
+                report.interface_violations.len(),
+                0,
+            );
             truncate(&mut report.violations, args.cap, "violations");
             truncate(
                 &mut report.interface_violations,
