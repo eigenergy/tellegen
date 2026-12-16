@@ -414,3 +414,30 @@ The calculation solves a block of unit transfers and a small coupled
 system for the opened columns. An unstable division returns a numerical
 error. Large simultaneous openings use a fresh sparse solve to limit
 dense workspace.
+
+## Choose circuits and signed interfaces
+
+Pass the source monitor and subsystem files to PowerIO through `parse_mon`
+and `parse_sub`. Resolve each selection against the prepared model used by
+the study. A circuit retains its source identity through a bus merge or an
+island selection. Closed switches are selectable alongside parallel lines.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{parse_mon, parse_sub, DcModel, Monitored};
+
+fn select(model: &DcModel, mon: &str, sub: &str) -> Result<Monitored, String> {
+    let (monitor, monitor_notes) = parse_mon(mon)?;
+    let (subsystems, subsystem_notes) = parse_sub(sub)?;
+    let mut selected = Monitored::resolve_dc(model, &monitor, &subsystems)?;
+    selected.notes.extend(monitor_notes);
+    selected.notes.extend(subsystem_notes);
+    Ok(selected)
+}
+```
+
+An interface sums the flow at the first terminal named for each member.
+A missing member prevents the sum from being evaluated. An explicit zero MW
+rating constrains the transfer. An omitted rating leaves the transfer
+unconstrained. Check `unmonitored` for selected equipment that preparation
+removed. Resolve the files again if equipment order or network topology changes.

@@ -5,6 +5,7 @@
 
 pub mod assembly;
 pub mod basis;
+mod binding;
 pub mod bridges;
 pub mod devices;
 pub mod equipment;
@@ -13,6 +14,7 @@ pub mod identity;
 pub mod impedance;
 pub mod list;
 pub mod model;
+pub mod monitor;
 pub mod pi;
 pub mod prepare;
 pub mod screener;
@@ -26,6 +28,7 @@ pub use list::{
 pub use basis::{BaseFlows, Basis, FlowBase, Losses};
 pub use identity::BranchIdentity;
 pub use model::DcModel;
+pub use monitor::{parse_mon, BranchFilter, KvRange, Monitored, MonitoredInterface, Rating};
 pub use prepare::{
     prepare, BusNumbering, Hvdc, IslandChoice, MergeRule, Origin, Placed, Prepare, PrepareReport,
     Prepared,
