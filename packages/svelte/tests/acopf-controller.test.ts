@@ -542,8 +542,9 @@ describe('AC OPF controller boundary', () => {
 		}
 	);
 
-	it.each(['aborted', 'solved'])('cancels an %s export before download', async (reason) => {
+	it.each(['aborted', 'solved'])('checks for a %s request before downloading', async (reason) => {
 		const { ctrl, c } = host();
+		c.network = { buses: [{ id: 1 }], branches: [] } as unknown as NonNullable<typeof c.network>;
 		const ac = new AbortController();
 		const adapter = createTellegenWebMcpAdapter(ctrl);
 		const input = { caseId: c.id, expectedRevision: caseRevision(c), format: 'psse' };
