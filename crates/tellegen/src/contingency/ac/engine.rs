@@ -213,9 +213,14 @@ impl AcScreener {
             .filter(|c| c.is_cap())
             .collect();
         if !unsettled.is_empty() {
+            let reason = match outcome.device_stop {
+                Some(newton::DeviceStop::RetryLimit) => "device controls reached their retry limit",
+                Some(newton::DeviceStop::Stalled) => "device controls stalled during backoff",
+                None => "controls reached their round cap",
+            };
             return Err(unconverged(format!(
-                "the AC base case does not settle: it converged after {} iterations with \
-                 {unsettled:?} stopped at their round cap; power_flow returns it for diagnosis",
+                "the AC base case does not settle. The power flow converged after {} iterations, \
+                 but {reason}. Use power_flow to inspect the unsettled controls {unsettled:?}",
                 outcome.iterations
             )));
         }
@@ -633,10 +638,11 @@ impl AcScreener {
                 },
             )
             .collect();
-        let mut out = AcChunk::concat(chunks);
-        if out.line_worst_loading.is_empty() {
-            out = AcChunk::empty(self.model.dc.m, resolved.cases.len());
-        }
+        let out = if chunks.is_empty() {
+            AcChunk::empty(self.model.dc.m, 0)
+        } else {
+            AcChunk::concat(chunks)
+        };
         Ok(AcListReport::from_chunk(
             &self.model,
             &self.base,

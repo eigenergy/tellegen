@@ -666,12 +666,19 @@ fn lu_solve(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum DeviceStop {
+    RetryLimit,
+    Stalled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Outcome {
     pub status: PfStatus,
     pub iterations: u32,
     pub max_mismatch: f64,
     pub share_rounds: u32,
     pub unsettled: Unsettled,
+    pub(super) device_stop: Option<DeviceStop>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,6 +687,7 @@ pub(crate) struct Outcome {
 pub enum ControlCap {
     Shares,
     Limits,
+    /// A device adjustment reached its round limit or could not be retried.
     Devices,
     /// A device stopped after a failed move or repeated reversals and
     /// still misses its control band at the final operating point.
@@ -1447,7 +1455,8 @@ fn solve_controls(
     let mut segment = 0u32;
     let mut retreat: Option<Retreat> = None;
     let (mut scale, mut halvings) = (1.0f64, 0u32);
-    let (mut retaking, mut devices_held) = (false, false);
+    let mut retaking = false;
+    let mut device_stop = None;
 
     let (mut move_cap, mut check_steps) = (None::<usize>, false);
 
@@ -1456,13 +1465,14 @@ fn solve_controls(
     let mut failed: Option<PfStatus> = None;
     loop {
         if let Some(status) = failed.take() {
-            let Some(back) = retreat.as_ref().filter(|_| !devices_held) else {
+            let Some(back) = retreat.as_ref().filter(|_| device_stop.is_none()) else {
                 return Outcome {
                     status,
                     iterations,
                     max_mismatch: worst,
                     share_rounds,
                     unsettled: Unsettled::default(),
+                    device_stop,
                 };
             };
             state.clone_from(&back.state);
@@ -1476,7 +1486,7 @@ fn solve_controls(
             ) = back.counts;
             takebacks += 1;
             if takebacks > MAX_TAKEBACKS {
-                devices_held = true;
+                device_stop = Some(DeviceStop::RetryLimit);
             } else if status == PfStatus::Converged {
                 let worse = std::mem::take(&mut worse);
                 if back.devices.len() == 1 {
@@ -1503,7 +1513,7 @@ fn solve_controls(
             } else if let Some(&d) = back.devices.first() {
                 crate::contingency::ac::controls::freeze(state, d);
             } else {
-                devices_held = true;
+                device_stop = Some(DeviceStop::Stalled);
             }
             segment = iterations;
             factored = false;
@@ -1636,7 +1646,7 @@ fn solve_controls(
                     suspects.retain(|s| !back.devices.contains(s));
                 }
             }
-            if control_rounds < MAX_DEVICE_ROUNDS && !devices_held && {
+            if control_rounds < MAX_DEVICE_ROUNDS && device_stop.is_none() && {
                 if !retaking {
                     (scale, halvings) = (1.0, 0);
                 }
@@ -1689,7 +1699,9 @@ fn solve_controls(
                     check_steps = true;
                 }
 
-                devices_held |= retaking && round.moved == 0;
+                if retaking && round.moved == 0 {
+                    device_stop = Some(DeviceStop::Stalled);
+                }
                 retaking = false;
                 round.moved > 0
             } {
@@ -1734,8 +1746,7 @@ fn solve_controls(
             let unsettled = Unsettled {
                 shares: share_budget >= MAX_SHARE_ROUNDS,
                 limits: settle_rounds >= MAX_SETTLE_ROUNDS,
-                devices: control_rounds >= MAX_DEVICE_ROUNDS || devices_held,
-
+                devices: control_rounds >= MAX_DEVICE_ROUNDS || device_stop.is_some(),
                 frozen: crate::contingency::ac::controls::frozen_outside(model, state),
             };
             return Outcome {
@@ -1748,6 +1759,7 @@ fn solve_controls(
                 max_mismatch: worst,
                 share_rounds,
                 unsettled,
+                device_stop,
             };
         }
         if iterations - segment >= opts.max_iterations {

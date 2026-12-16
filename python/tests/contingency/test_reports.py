@@ -92,6 +92,19 @@ def test_csv_quotes_names_and_preserves_absolute_case_positions(triangle, named)
         report.to_csv(table="unknown")
 
 
+@pytest.mark.parametrize("screener", [Screener, AcScreener])
+def test_tara_includes_require_an_exclusion_file(triangle, screener):
+    study = screener(triangle)
+    text = "MONITOR BRANCH FROM BUS 1 TO BUS 2\nMONITOR BRANCH FROM BUS 2 TO BUS 3\nEND"
+    files = {"skip.exc": "EXCLUDE LINE FROM BUS 1 TO BUS 2 CKT 1"}
+    with pytest.raises(tellegen.TellegenInputError, match="require an exclusion file"):
+        study.screen(monitoring=Monitoring(text, dialect="tara", includes=files))
+    monitor = Monitoring(
+        text, dialect="tara", exc="%include 'skip.exc'", includes=files
+    )
+    assert [row["branch"] for row in study.screen(monitoring=monitor).lines] == [2]
+
+
 def test_tara_include_text_participates_in_monitor_cache_identity(triangle):
     study = Screener(triangle)
     text = "MONITOR BRANCH FROM BUS 1 TO BUS 2 CKT 1\nMONITOR BRANCH FROM BUS 2 TO BUS 3 CKT 1\nEND"

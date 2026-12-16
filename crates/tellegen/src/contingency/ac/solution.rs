@@ -18,8 +18,8 @@ pub struct AcSolution {
     pub iterations: u32,
     /// Largest physical mismatch at the last iterate, per unit.
     pub max_mismatch: f64,
-    /// The outer loops that stopped at their cap: the iterate converged, but
-    /// their controls may not have settled. Empty when every one settled.
+    /// Controls that hit a limit or stalled during retries, and frozen
+    /// devices that still miss their band. Check solver status separately.
     pub unsettled: Vec<ControlCap>,
     /// Times the converged iterate reopened to split groups' reactive output
     /// again.
