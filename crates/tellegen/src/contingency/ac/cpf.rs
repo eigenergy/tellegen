@@ -632,7 +632,11 @@ fn refine_peak(
         gain = gain.max(pair[1].abs());
         sensitive |= pair[1].powi(4) * f64::EPSILON * scale >= 1.;
     }
-    if !sensitive {
+    // Even without roundoff, an accepted arc point can carry the full
+    // mismatch tolerance. Near a simple fold a residual of order tol can
+    // perturb the relative slope by order gain² * tol. Refine once this
+    // estimate reaches sqrt(tol), before it consumes half the digits.
+    if !sensitive && gain.powi(4) * tol < 1. {
         return 0;
     }
     let mut iterations = 0;
