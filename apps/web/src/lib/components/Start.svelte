@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { localSolverReady } from '../offline.js';
 	import { onMount } from 'svelte';
-	import { getAppState, getPanelLayout } from '@tellegen/svelte';
+	import { errorText, getAppState, getPanelLayout } from '@tellegen/svelte';
 	import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 
 	let {
@@ -25,14 +25,38 @@
 	const inset = (side: 'left' | 'right') =>
 		panels.compact || app.zen ? 0 : panels.dockWidth(side);
 	const saved = $derived([
-		...workspace.saved.map((s) => ({ id: 'study:' + s.id, title: s.title, kind: 'Transmission' })),
-		...workspace.mcSaved.map((s) => ({ id: 'mc:' + s.id, title: s.title, kind: 'Distribution' })),
-		...workspace.savedComparisons.map((s) => ({
-			id: 'cmp:' + s.id,
-			title: s.title,
+		...workspace.saved.map(({ id, title }) => ({
+			id,
+			title,
+			key: 'study:' + id,
+			kind: 'Transmission'
+		})),
+		...workspace.mcSaved.map(({ id, title }) => ({
+			id,
+			title,
+			key: 'mc:' + id,
+			kind: 'Distribution'
+		})),
+		...workspace.savedComparisons.map(({ id, title }) => ({
+			id,
+			title,
+			key: 'cmp:' + id,
 			kind: 'Comparison'
 		}))
 	]);
+	let showAll = $state(false);
+	let deleteError = $state('');
+	async function remove(study: (typeof saved)[number]) {
+		if (workspace.busy || !window.confirm('Delete “' + study.title + '” from this browser?'))
+			return;
+		deleteError = '';
+		try {
+			if (study.kind === 'Comparison') await workspace.manageComparison(study.id);
+			else await workspace.deleteSaved(study.id, study.kind === 'Distribution');
+		} catch (error) {
+			deleteError = errorText(error);
+		}
+	}
 
 	let ready = $state(false);
 	let folders = $state(false);
@@ -152,28 +176,36 @@
 				<svg viewBox="0 0 24 24" aria-hidden="true">
 					<path d="M3 5H7V20H3ZM10 5H14V20H10ZM16 5L20 4L23 19L19 20Z" />
 				</svg>
-				<span>Examples<small id="examples-hint">Synthetic ACTIVSg and CATS</small></span>
+				<span>Examples<small id="examples-hint">Power and water networks</small></span>
 			</button>
 		</div>
 
 		{#if saved.length}
 			<section aria-labelledby="saved-title" class="saved">
 				<h3 id="saved-title">Saved in this browser</h3>
-				{#each saved.slice(0, 3) as study (study.id)}
-					<button disabled={workspace.busy} onclick={() => openSaved(study.id)}>
-						<span>{study.title}</span> <small>{study.kind}</small>
-					</button>
+				{#each showAll ? saved : saved.slice(0, 3) as study (study.key)}
+					<div class="entry">
+						<button disabled={workspace.busy} onclick={() => openSaved(study.key)}>
+							<span>{study.title}</span> <small>{study.kind}</small>
+						</button>
+						<button
+							class="remove"
+							disabled={workspace.busy}
+							aria-label={'Delete ' + study.kind.toLowerCase() + ' “' + study.title + '”'}
+							onclick={() => remove(study)}
+						>
+							Delete
+						</button>
+					</div>
 				{/each}
 				{#if saved.length > 3}
-					<button onclick={() => openSaved()}>
-						View all {saved.length} saved analyses
+					<button aria-expanded={showAll} onclick={() => (showAll = !showAll)}>
+						{showAll ? 'Show fewer' : 'View all ' + saved.length + ' saved analyses'}
 					</button>
 				{/if}
+				{#if deleteError}<p role="alert">{deleteError}</p>{/if}
 			</section>
 		{/if}
-		<a data-sveltekit-reload href="/water-visible/">
-			Power and water examples <span aria-hidden="true">→</span>
-		</a>
 	</div>
 </div>
 
@@ -215,15 +247,13 @@
 	}
 	p,
 	.privacy,
-	small,
-	a {
+	small {
 		margin: 0;
 		color: var(--text-secondary);
 	}
 	.pick,
 	button,
 	.privacy,
-	a,
 	.alternatives {
 		display: flex;
 		align-items: center;
@@ -318,6 +348,11 @@
 		font-size: inherit;
 		margin: 0 0 8px;
 	}
+	.entry {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 6px;
+	}
 	.saved button {
 		margin-top: 4px;
 		width: 100%;
@@ -328,15 +363,22 @@
 	.saved span {
 		overflow-wrap: anywhere;
 	}
-	a {
-		display: inline-flex;
-		min-height: 44px;
-		font-size: var(--fs-body);
-		text-underline-offset: 3px;
+	.saved .remove {
+		color: var(--ink-dim);
+		background: transparent;
+		font-weight: 400;
 	}
-	a:hover {
-		color: var(--text-accent);
+	.saved .remove:hover {
+		color: var(--ink);
 	}
+	@container (max-width: 420px) {
+		.entry button:first-child {
+			flex-direction: column;
+			align-items: start;
+			gap: 2px;
+		}
+	}
+
 	@media (max-width: 960px), (max-height: 499px) {
 		.canvas {
 			bottom: var(--bottom);

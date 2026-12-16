@@ -89,10 +89,7 @@ test.describe('first visit', () => {
 		await expect(picker(page)).toBeEnabled();
 		await expect(page.locator('header input[type=file]')).toHaveAttribute('accept', /\.zip/);
 		await expect(page.getByRole('heading', { name: 'Drop your case here' })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Power and water examples' })).toHaveAttribute(
-			'href',
-			'/water-visible/'
-		);
+		await expect(page.getByRole('link', { name: 'Power and water examples' })).toHaveCount(0);
 		await expect(page.locator('.case-chip, .solvecard, .map, .tour')).toHaveCount(0);
 		await expect(page.getByText('Saved in this browser')).toHaveCount(0);
 		await expectStartHeader(page);
@@ -181,6 +178,66 @@ test('the picker recovers from errors and reopens the same files', async ({ page
 		await page.keyboard.press('Escape');
 		await expect(picker(page)).toBeEnabled();
 	}
+});
+
+test('Home can remove a migrated result without opening it or copying it back on reload', async ({
+	page
+}) => {
+	// An older snapshot may no longer replay. The list needs only the title and id.
+	await page.goto('/credits/');
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve, reject) => {
+				const request = indexedDB.open('tellegen-multiconductor-studies-v1', 1);
+				request.onupgradeneeded = () =>
+					request.result.createObjectStore('snapshots', { keyPath: 'id' });
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const db = request.result;
+					const tx = db.transaction('snapshots', 'readwrite');
+					tx.onabort = () => reject(tx.error);
+					tx.oncomplete = () => {
+						db.close();
+						resolve();
+					};
+					tx.objectStore('snapshots').add({ id: 'old-feeder', title: 'Stored feeder' });
+				};
+			})
+	);
+	await page.goto('/');
+	const remove = page.getByRole('button', { name: 'Delete distribution “Stored feeder”' });
+	page.once('dialog', (dialog) => dialog.dismiss());
+	await remove.click();
+	await expect(remove).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
+	await remove.click();
+	await expect(remove).toHaveCount(0);
+	await page.reload();
+	await expect(picker(page)).toBeEnabled();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toBeVisible();
+	await expect(page.getByText('Stored feeder', { exact: true })).toHaveCount(0);
+	const stores = await page.evaluate(async () => {
+		const keys = (name: string, store: string) =>
+			new Promise<IDBValidKey[]>((resolve, reject) => {
+				const request = indexedDB.open(name);
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const db = request.result;
+					const rows = db.transaction(store).objectStore(store).getAllKeys();
+					rows.onerror = () => reject(rows.error);
+					rows.onsuccess = () => {
+						db.close();
+						resolve(rows.result);
+					};
+				};
+			});
+		return Promise.all([
+			keys('tellegen-studies', 'distribution'),
+			keys('tellegen-multiconductor-studies-v1', 'snapshots')
+		]);
+	});
+	expect(stores).toEqual([[], ['old-feeder']]);
 });
 
 test('a saved network reopens from the list or a study link', async ({ page }, info) => {
@@ -341,7 +398,9 @@ test('example links retry the catalog, network and solution in place', async ({ 
 test('the water landing starts a separate provider without default cases', async ({ page }) => {
 	await page.goto('/');
 	await expect(picker(page)).toBeEnabled();
-	await page.getByRole('link', { name: 'Power and water examples' }).click();
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.getByRole('button', { name: 'Examples', exact: true }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Power and water examples' }).click();
 	await page.getByRole('link', { name: /United Arab Emirates/ }).click();
 	await expect(page.getByRole('button', { name: /UAE/ })).toBeVisible({ timeout: 30000 });
 	await page.goBack();

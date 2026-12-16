@@ -87,9 +87,14 @@ before download. It never restores approval tokens
 or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
-Use **Rename** or **Delete** beside the saved-study list to manage a saved study.
-Transmission and distribution saves share one browser database. Existing distribution
-saves are copied automatically; their original database is left intact. Reopening a
+Opening or solving an example does not save it. **Save result** and **Import**
+in **Saved analyses** store a distribution result in this browser. The offline
+cache is separate. Use **Delete** on Home to remove a saved item without opening it,
+or **Rename** or **Delete** in **Saved analyses**.
+
+Transmission and distribution saves share one browser database. Earlier distribution
+saves are copied once. The old database stays intact and deleting a migrated result
+keeps it out of the list on later visits. Reopening a
 study preserves the camera, display mode, and page address. Reopening distribution
 results again reuses the same case. **Copy view link** creates a link without changing
 the current page address.

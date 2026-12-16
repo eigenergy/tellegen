@@ -228,6 +228,39 @@ describe("analysis manifests and immutable blobs", () => {
     await store.close();
   });
 
+  it("explains a rejected Blob write without replacing earlier saves or retrying", async () => {
+    const store = new IndexedDbStudyStore();
+    const archive = {
+      input: "shared",
+      analysis: { version: 1 as const, case_id: "test", formulation: "dcopf", selected: [] },
+    };
+    const id = await store.saveComparison("First", archive);
+    const analysis = { ...archive.analysis, selected: ["Δ"] };
+    const blocked = new DOMException("Error preparing Blob/File data to be stored in object store", "UnknownError");
+    const add = vi.spyOn(IDBObjectStore.prototype, "add");
+    try {
+      add.mockImplementationOnce(() => { throw blocked; });
+      await expect(store.saveComparison("Second", { ...archive, analysis })).rejects.toMatchObject({
+        code: "STORAGE_FAILURE", stage: "save_comparison", cause: blocked,
+        message: expect.stringContaining("before leaving this page"),
+        details: { required_bytes: new Blob([JSON.stringify(analysis)]).size },
+      });
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(await store.listComparisons()).toEqual([{ id, title: "First", revision: 0 }]);
+      expect(await store.loadComparison(id)).toEqual(archive);
+
+      const unrelated = new DOMException("Disk error", "UnknownError");
+      add.mockImplementationOnce(() => { throw unrelated; });
+      await expect(store.create(bundle)).rejects.toMatchObject({
+        code: "STORAGE_FAILURE", stage: "write", cause: unrelated,
+        message: expect.stringContaining("Disk error"),
+      });
+    } finally {
+      add.mockRestore();
+      await store.close();
+    }
+  });
+
   it("reports the new bytes and rolls back if quota fails at transaction commit", async () => {
     const store = new IndexedDbStudyStore();
     await store.create(bundle);
