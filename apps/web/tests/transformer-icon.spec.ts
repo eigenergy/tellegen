@@ -97,7 +97,7 @@ test('the multiconductor map draws transformer symbols under the CSP', async ({ 
 	});
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
-	await page.route('https://tiles.openfreemap.org/styles/*', (route) =>
+	await page.route('https://basemaps.cartocdn.com/gl/**/style.json*', (route) =>
 		route.fulfill({ json: blankStyle })
 	);
 	await page.goto('/');

@@ -14,7 +14,7 @@ for (const compact of [false, true]) {
 			(route) => {
 				const url = new URL(route.request().url());
 				remote.push(url.origin);
-				if (url.origin === 'https://tiles.openfreemap.org' && url.pathname.startsWith('/styles/'))
+				if (url.origin === 'https://basemaps.cartocdn.com' && url.pathname.startsWith('/gl/'))
 					return route.fulfill({ json: stubStyle('#2864c8', 'Example tiles') });
 				return route.abort();
 			}
@@ -26,7 +26,7 @@ for (const compact of [false, true]) {
 		const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
 		const preview = dialog.getByRole('img', { name: /Geographic preview.*Michigan, north up/ });
 		await expect(preview).toBeInViewport();
-		await expect(preview.locator('circle')).toHaveCount(60);
+		await expect(dialog.getByRole('status')).toContainText('60 buses');
 		await expect(dialog).toContainText('Southern Michigan');
 		await expect(dialog.locator('.maplibregl-ctrl-attrib')).toContainText('Example tiles');
 		const painted: [number, number, number] = [40, 100, 200];
@@ -46,24 +46,26 @@ for (const compact of [false, true]) {
 		const download = page.waitForEvent('download');
 		await save.click();
 		const buffer = await readFile(await (await download).path());
-		const buses: { name: string; location: { kind: string } }[] = JSON.parse(buffer.toString())
-			.value.data.buses;
-		const markers = await preview
-			.locator('circle')
-			.evaluateAll((nodes) =>
-				nodes.map((node) => [Number(node.getAttribute('cx')), Number(node.getAttribute('cy'))])
-			);
-		// The cities are real. All exported buses must retain synthetic provenance.
-		const city = (name: string) => markers[buses.findIndex((b) => b.name === name)];
-		const [west, north] = city('Grand Rapids');
-		const [east, south] = city('Detroit');
-		expect(west).toBeLessThan(east);
-		// North-up, with longitude scaled by cos(latitude) at the midpoint.
-		expect((south - north) / (east - west)).toBeCloseTo(
-			(42.963 - 42.331) / ((85.668 - 83.046) * Math.cos((42.647 * Math.PI) / 180)),
-			3
-		);
+		const buses: { name: string; location: { kind: string; x: number; y: number } }[] = JSON.parse(
+			buffer.toString()
+		).value.data.buses;
+		expect(buses).toHaveLength(60);
 		expect(buses.every((b) => b.location.kind === 'synthetic')).toBe(true);
+		expect(buses.find((b) => b.name === 'Detroit')?.location).toMatchObject({
+			x: -83.046,
+			y: 42.331
+		});
+		expect(buses.find((b) => b.name === 'Grand Rapids')?.location).toMatchObject({
+			x: -85.668,
+			y: 42.963
+		});
+		// The same coordinates must stay in frame when the preview changes size.
+		const color: [number, number, number] = compact ? [143, 166, 255] : [39, 71, 184];
+		await expect.poll(() => paintedFraction(page, color)).toBeGreaterThan(0.002);
+		const size = page.viewportSize()!;
+		await page.setViewportSize({ width: size.width - 36, height: size.height - 30 });
+		await expect.poll(() => paintedFraction(page, color)).toBeGreaterThan(0.002);
+		await page.setViewportSize(size);
 		await dialog.getByRole('button', { name: 'Open grid' }).click();
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 		// Exercise the actual map canvas. A blank backdrop also has a healthy DOM.
@@ -104,6 +106,9 @@ for (const compact of [false, true]) {
 			const reading = page.locator('dl[aria-label="Selection values"]');
 			await expect(reading).toContainText(/Flow.*\d+ to \d+/);
 			await expect(reading).toContainText(/Margin to rating.*MW/);
+			// A short route shows its arrow first. Zoom in to leave room for the flow label.
+			await expect(page.locator('.transfer-cues.selected path')).toHaveAttribute('d', /^M/);
+			await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 			const label = page.locator('.transfer-cues text');
 			await expect(label).toBeVisible();
 			await expect(reading).toContainText((await label.textContent())!.trim());
@@ -111,8 +116,7 @@ for (const compact of [false, true]) {
 			await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 		}
-		// Even the same bytes and filename reopened as a file must not inherit
-		// the preset's map. Keep the generated case open to exercise mixed views.
+		// A reopened file uses the same tiles without inheriting the preset's commands.
 		await page.locator('header input[type=file]').setInputFiles({
 			name: 'Synthetic grid · seed 42.pio.json',
 			mimeType: 'application/json',
@@ -122,10 +126,10 @@ for (const compact of [false, true]) {
 		await expect(geographic).toHaveCount(0);
 		await expect(fit).toHaveCount(0);
 		await expect(compare).toHaveCount(0);
-		await expect.poll(() => paintedFraction(page, painted)).toBeLessThan(0.005);
+		await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 		expect(remote.length).toBeGreaterThanOrEqual(2);
-		expect(new Set(remote)).toEqual(new Set(['https://tiles.openfreemap.org']));
-		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+		expect(new Set(remote)).toEqual(new Set(['https://basemaps.cartocdn.com']));
+		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Example tiles');
 	});
 }
 
@@ -152,7 +156,7 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	const panel = page.locator('[data-panel=comparisons]');
 	const change = panel.getByLabel('Change (MW)', { exact: true });
 	const run = button('Run comparison');
-	await expect(change).toHaveValue('250');
+	await expect(change).toHaveValue('140');
 	for (const name of [/Grand Rapids/, /Kalamazoo/])
 		await expect(panel.getByRole('checkbox', { name })).toBeChecked();
 	await run.click();
@@ -167,6 +171,7 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	await expect(costs.nth(1)).toHaveText(await costs.nth(2).innerText());
 	const peak = Number(await loads.nth(2).getAttribute('title'));
 	expect(peak).toBeGreaterThan(Number(await loads.nth(1).getAttribute('title')));
+	expect(peak).toBeCloseTo(98.01583, 2);
 	await expect(table).toContainText('Near rating');
 	const near = panel.locator('article').filter({ hasText: 'Kalamazoo' });
 	await near.getByRole('button', { name: /^Apply / }).click();
@@ -174,10 +179,7 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	await expect(button('Undo applied scenario')).toBeEnabled();
 	await button('Network').click();
 	const legend = page.locator('[data-panel=network] .bus-color-legend');
-	await expect(legend).not.toContainText('at every bus');
-	const [low, high] = (await legend.locator('.observed').innerText()).split(' – ').map(Number);
-	expect(high - low).toBeGreaterThan(0);
-	expect(high - low).toBeLessThan(1);
+	await expect(legend).toContainText('at every bus');
 	await button('Compare scenarios').click();
 	await button('Inspect peak line').press('Enter');
 	await expect(page.getByTestId('sensitivity-title')).toBeFocused();
@@ -191,9 +193,9 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	await button('Undo applied scenario').click();
 	await expect(panel.getByText('Restored the previous live case.')).toBeVisible();
 	await button('Edit comparison').click();
-	await expect(change).toHaveValue('250');
+	await expect(change).toHaveValue('140');
 	await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
-	await change.fill('260');
+	await change.fill('150');
 	await run.click();
 	await expect(table).toContainText('Infeasible');
 	await expect(panel.getByRole('status')).toHaveText('2 of 2 evaluated · 1 solved · 1 qualifies');

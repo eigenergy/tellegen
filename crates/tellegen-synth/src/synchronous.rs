@@ -2,7 +2,7 @@
 //! The geographic rules approximate published regional divisions; they are
 //! not surveyed operating boundaries or a catalogue of real equipment.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -133,10 +133,9 @@ pub(crate) fn partition(buses: &mut [DraftBus], data: &ContextData) -> Vec<Synch
         .max_by(|a, b| a.1.total_cmp(b.1))
         .filter(|(_, demand)| total > 0.0 && **demand >= 0.95 * total)
         .map(|(&country, _)| country);
-    let mut keys = BTreeMap::<(usize, String), usize>::new();
-    let mut areas = Vec::<SynchronousArea>::new();
-    let mut sites = BTreeMap::<usize, usize>::new();
-    for (row, bus) in buses.iter_mut().enumerate() {
+    let mut divisions = BTreeMap::<usize, BTreeSet<Option<String>>>::new();
+    let mut labels = Vec::with_capacity(buses.len());
+    for bus in buses.iter() {
         let nearest = data.cities.iter().min_by(|a, b| {
             haversine_km(bus.lon, bus.lat, a.lon, a.lat)
                 .total_cmp(&haversine_km(bus.lon, bus.lat, b.lon, b.lat))
@@ -150,10 +149,24 @@ pub(crate) fn partition(buses: &mut [DraftBus], data: &ContextData) -> Vec<Synch
             bus.lat,
             bus.polygon,
         );
-        // For countries without a table, polygons still joined by the
-        // context stage retain that grouping. Named regions stay within an
-        // existing group, so this cannot reconnect a deliberately kept island.
-        let key_name = if source.is_none() {
+        divisions
+            .entry(bus.island)
+            .or_default()
+            .insert(source.map(|_| name.clone()));
+        labels.push((name, source));
+    }
+
+    let mut keys = BTreeMap::<(usize, String), usize>::new();
+    let mut areas = Vec::<SynchronousArea>::new();
+    let mut sites = BTreeMap::<usize, usize>::new();
+    for (row, (bus, (name, source))) in buses.iter_mut().zip(labels).enumerate() {
+        // A missing table does not establish a second electrical region.
+        // Keep the geographic group intact if it has just one modeled
+        // division alongside unclassified sites. Where several divisions
+        // exist, preserve them without guessing which one to extend.
+        let group = &divisions[&bus.island];
+        let mixed = group.len() == 2 && group.contains(&None);
+        let key_name = if mixed || source.is_none() {
             String::new()
         } else {
             name.clone()
@@ -161,12 +174,19 @@ pub(crate) fn partition(buses: &mut [DraftBus], data: &ContextData) -> Vec<Synch
         let next = areas.len();
         let area = *sites.entry(bus.site).or_insert_with(|| {
             *keys.entry((bus.island, key_name)).or_insert_with(|| {
+                let (name, source) = if mixed {
+                    (format!("Synthetic AC area {}", next + 1), None)
+                } else {
+                    (name, source)
+                };
                 areas.push(SynchronousArea {
                     id: next,
                     name,
                     bus_ids: Vec::new(),
                     demand_mw: 0.0,
-                    basis: if source.is_some() {
+                    basis: if mixed {
+                        "One modeled division and sites without regional data share this geographic group. No operating boundary is inferred.".to_owned()
+                    } else if source.is_some() {
                         "Approximate geographic division for a synthetic network; not an operating boundary".to_owned()
                     } else {
                         "Landmass and distance grouping from the generation request".to_owned()
@@ -400,15 +420,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn continuous_longitudes_and_minor_border_towns_do_not_merge_or_split_regions() {
+    fn placed_sites(locations: &[(&str, f64, f64, f64)]) -> (ContextData, Vec<DraftBus>) {
         use crate::places::{Place, PlacedCity};
-        let locations = [
-            ("USA", -118.2, 34.1, 1000.0),
-            ("USA", -97.7, 30.3, 1000.0),
-            ("USA", -74.0, 40.7, 1000.0),
-            ("CAN", -84.3, 46.5, 1.0),
-        ];
         let data = ContextData {
             shape: crate::geom::region::RegionShape::from_geometry(
                 &crate::Region::bbox(-125.0, 25.0, -68.0, 49.0, "arbitrary label").geometry,
@@ -435,7 +448,7 @@ mod tests {
             polygon_group: vec![Some(0)],
             group_count: 1,
         };
-        let mut buses: Vec<_> = locations
+        let buses: Vec<_> = locations
             .iter()
             .enumerate()
             .map(|(i, &(_, lon, lat, _))| {
@@ -445,6 +458,40 @@ mod tests {
                 b
             })
             .collect();
+        (data, buses)
+    }
+
+    #[test]
+    fn one_unclassified_site_cannot_bridge_explicit_divisions_or_kept_islands() {
+        let (data, mut buses) = placed_sites(&[
+            ("USA", -118.0, 35.0, 100.0),
+            ("USA", -80.0, 40.0, 100.0),
+            ("ZZZ", -81.0, 40.0, 100.0),
+            ("USA", -82.0, 40.0, 100.0),
+            ("ZZZ", -83.0, 40.0, 100.0),
+        ]);
+        // The first group already has two modeled divisions. The second
+        // shares a country with the first but is kept electrically separate.
+        buses[3].island = 1;
+        buses[4].island = 1;
+        let areas = partition(&mut buses, &data);
+        assert_eq!(areas.len(), 4);
+        assert_eq!(areas[0].name, "USA Western");
+        assert_eq!(areas[1].name, "USA Eastern");
+        assert_eq!(areas[2].bus_ids, [3]);
+        assert_eq!(areas[3].bus_ids, [4, 5]);
+        assert!(areas[3].source_url.is_none());
+    }
+
+    #[test]
+    fn continuous_longitudes_and_minor_border_towns_do_not_merge_or_split_regions() {
+        let locations = [
+            ("USA", -118.2, 34.1, 1000.0),
+            ("USA", -97.7, 30.3, 1000.0),
+            ("USA", -74.0, 40.7, 1000.0),
+            ("CAN", -84.3, 46.5, 1.0),
+        ];
+        let (data, mut buses) = placed_sites(&locations);
         let areas = partition(&mut buses, &data);
         assert_eq!(areas.len(), 3);
         assert_eq!(areas[buses[0].island].name, "USA Western");

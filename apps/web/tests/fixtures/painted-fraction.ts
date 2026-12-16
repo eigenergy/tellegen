@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 /** Fraction of the map canvas within a few units of `rgb`. */
 export async function paintedFraction(page: Page, rgb: [number, number, number]) {
 	const canvas = page.locator('.maplibregl-canvas');
-	// Changing the visible case or its map permission replaces the canvas.
+	// Changing the visible case can replace the canvas.
 	// Let expect.poll sample the new canvas if the old one just detached.
 	const png = await canvas.screenshot().catch((error: unknown) => {
 		if (error instanceof Error && error.message.includes('Element is not attached to the DOM'))

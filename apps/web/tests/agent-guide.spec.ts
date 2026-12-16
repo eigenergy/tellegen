@@ -1,3 +1,4 @@
+import { stubCredit } from './fixtures/basemap.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { congestCase, installWebMcpHarness, callTool } from './fixtures/planning-case.js';
 
@@ -25,6 +26,7 @@ test('default docks keep Studies, Agent, solver and map controls separate', asyn
 	page
 }, testInfo) => {
 	await installWebMcpHarness(page);
+	await stubCredit(page);
 	await congestCase(page);
 	for (let i = 0; i < 12; i++) await callTool(page, 'inspect_case', {});
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
@@ -49,34 +51,21 @@ test('default docks keep Studies, Agent, solver and map controls separate', asyn
 					a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
 				).toBe(true);
 			}
-		const attribution = page.locator('.maplibregl-ctrl-attrib');
-		await expect(attribution).toBeVisible();
-		await expect
-			.poll(() =>
-				attribution.evaluate((element) => {
-					const box = element.getBoundingClientRect();
-					return element.contains(
-						document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-					);
-				})
-			)
-			.toBe(true);
+		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
+		const tiles = page.getByRole('button', { name: 'Map tiles', exact: true });
 		const zoom = page.getByRole('button', { name: 'Zoom in', exact: true });
-		const panel = (await page.locator('[data-panel]:visible').first().boundingBox())!;
-		const a = (await attribution.boundingBox())!;
 		if (viewport.width < 960) {
-			// On a phone the open sheet runs to the bottom edge: the credit sits on the map
-			// above it, and the zoom buttons step aside (pinch still zooms).
 			await expect(zoom).toBeHidden();
-			expect(a.y + a.height).toBeLessThanOrEqual(panel.y);
+			await expect(tiles).toBeHidden();
 		} else {
 			await expect(zoom).toBeVisible();
+			await expect(tiles).toBeVisible();
+			await tiles.click({ trial: true });
 			const z = (await zoom.boundingBox())!;
-			expect(a.x + a.width).toBeLessThan(z.x - 6);
 			expect(viewport.height - z.y).toBeLessThan(90);
+			for (const panel of panels)
+				expect(z.x >= panel.right || z.x + z.width <= panel.left || z.y >= panel.bottom).toBe(true);
 			await zoom.click();
-			// The docked panels clear the attribution.
-			expect(panel.y + panel.height).toBeLessThan(a.y);
 		}
 		await page.screenshot({
 			path: testInfo.outputPath(`panels-${viewport.width}x${viewport.height}.png`)

@@ -550,7 +550,7 @@ describe('the experimental gate', () => {
 		expect(app.activeWater).toBe(c);
 	});
 
-	it('requires a new map grant after a geometry change and blocks mixed cases', async () => {
+	it('keeps the tile preference through water geometry changes and mixed views', async () => {
 		const { AppState, LocalCase } = await import('../src/lib/state.svelte.js');
 		const app = new AppState();
 		const maps = app.mapPrivacy;
@@ -570,8 +570,6 @@ describe('the experimental gate', () => {
 		});
 		app.addWater(c);
 		expect(maps.view).toEqual({ kind: 'case', label: 'Hill' });
-		expect(maps.allowed).toBe(false);
-		maps.setAllowed(maps.offer, true);
 		expect(maps.allowed).toBe(true);
 		c.reproject(
 			network([
@@ -580,8 +578,7 @@ describe('the experimental gate', () => {
 				[-86.2, 34]
 			])
 		);
-		expect(maps.allowed).toBe(false);
-		maps.setAllowed(maps.offer, true);
+		expect(maps.allowed).toBe(true);
 		const example = new LocalCase({
 			id: 'x',
 			label: 'public',
@@ -592,8 +589,7 @@ describe('the experimental gate', () => {
 		app.activeWaterId = null;
 		app.addLocal(example);
 		expect(maps.view.kind).toBe('mixed');
-		expect(maps.offer).toBeNull();
-		expect(maps.allowed).toBe(false);
+		expect(maps.allowed).toBe(true);
 		app.removeWater(c.id);
 		expect(maps.allowed).toBe(true);
 	});

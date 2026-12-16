@@ -11,16 +11,16 @@
 
 	import { StudyWorkspace as Workspace } from '#lib/studies/workspace.svelte.js';
 	import Start from '#lib/components/Start.svelte';
-	import { michiganMap } from '#lib/michigan/map.js';
+	import { generatedGrid } from '#lib/generated-grid.js';
 	import CaseDialog from '#lib/components/CaseDialog.svelte';
 
 	const ctrl = getController();
 	const panels = getPanelLayout();
-	const michigan = michiganMap();
-	const grid = $derived(michigan.scene());
+	const generated = generatedGrid();
+	const grid = $derived(generated.visible());
 	const workspace = new Workspace(ctrl);
 	let studies = $state<StudyWorkspace>();
-	const suggestion = $derived(michigan.suggestion());
+	const suggestion = $derived(generated.suggestion());
 	let dialog: CaseDialog;
 	let defaultMap = $state(false);
 
@@ -78,7 +78,7 @@
 				onclick={async () => {
 					prepare();
 					await tick();
-					requestAnimationFrame(() => michigan.fit());
+					requestAnimationFrame(() => generated.fit());
 				}}
 			>
 				<strong>Compare two sites</strong>
@@ -94,7 +94,6 @@
 	networkPanel={{ caseNote }}
 	flowDirections
 	onhome={home}
-	extraLayers={grid?.layers}
 	start={defaultMap ? undefined : start}
 />
 {#if grid}
@@ -103,7 +102,7 @@
 		type="button"
 		style:top={panels.top + 'px'}
 		style:right={(panels.compact ? 12 : panels.dockWidth('right') + 16) + 'px'}
-		onclick={michigan.fit}
+		onclick={generated.fit}
 		title="Fit the synthetic grid to the visible map"
 	>
 		<svg
@@ -120,12 +119,11 @@
 		Fit grid
 	</button>
 	<p class="sr-only" role="status">
-		Geographic map of the synthetic grid in southern Michigan and nearby Ontario. The single-line
-		diagram also offers a schematic layout.
+		Geographic map of the synthetic grid. The single-line diagram also offers a schematic layout.
 	</p>
 {/if}
 <StudyWorkspace {workspace} bind:this={studies} />
-<CaseDialog bind:this={dialog} openGenerated={michigan.open} />
+<CaseDialog bind:this={dialog} openGenerated={generated.open} />
 {#if ctrl.activeSolvable?.network && !ctrl.app.studyView && !ctrl.app.activeMulti}
 	{#key ctrl.activeSolvable}
 		<ContingencyPanel c={ctrl.activeSolvable} />

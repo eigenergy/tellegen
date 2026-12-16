@@ -37,7 +37,7 @@ export function stubStyle(fill: string, attribution?: string) {
 
 // Keep attribution checks independent of remote style and tile availability.
 export function stubCredit(page: Page) {
-	return page.route('https://tiles.openfreemap.org/styles/*', (route) =>
+	return page.route('https://basemaps.cartocdn.com/gl/**/style.json*', (route) =>
 		route.fulfill({ json: stubStyle('#efefef', '© OpenStreetMap contributors') })
 	);
 }

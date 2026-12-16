@@ -98,7 +98,7 @@ async function openCase(page: Page, projection: 'mercator' | 'globe') {
 	await page.route('**/api/cases/case1/case', (route) =>
 		route.fulfill({ status: 500, json: { error: 'case text unavailable' } })
 	);
-	await page.route('https://tiles.openfreemap.org/styles/*', (route) =>
+	await page.route('https://basemaps.cartocdn.com/gl/**/style.json*', (route) =>
 		route.fulfill({ json: blankStyle })
 	);
 	await page.goto(`http://127.0.0.1:${port}/antimeridian.html?projection=${projection}`);

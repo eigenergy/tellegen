@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
 	import SeoHead from '#lib/components/SeoHead.svelte';
 </script>
 
@@ -164,29 +163,11 @@
 				include the source archive locations and checksums.
 			</li>
 			<li>
-				{#if PUBLIC_CARTO_BASEMAP_KEY}
-					The basemap is
-					<a href="https://carto.com/" target="_blank" rel="noreferrer">CARTO</a>'s, with data from
-					<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-						OpenStreetMap contributors
-					</a>. When that style cannot be loaded the map falls back to
-					<a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>, which
-					uses the
-					<a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-					schema.
-				{:else}
-					The basemap is served by
-					<a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>, using
-					the <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-					schema and data from
-					<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-						OpenStreetMap contributors
-					</a>. When that style cannot be loaded the map falls back to
-					<a href="https://carto.com/" target="_blank" rel="noreferrer">CARTO</a>.
-				{/if}
-				The app adjusts OpenFreeMap's styles: roads start at zoom 8, and in the dark theme water and land
-				are recoloured. Your browser requests tiles directly from the provider on screen; the attribution
-				control names it.
+				<a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>
+				provides the basemap using data from
+				<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+					OpenStreetMap contributors
+				</a>.
 			</li>
 		</ul>
 	</section>

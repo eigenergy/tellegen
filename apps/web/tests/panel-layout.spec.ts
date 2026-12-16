@@ -137,9 +137,9 @@ test('panel content takes keyboard focus only while it overflows', async ({ page
 test('short desktop windows use one drawer without covering map controls', async ({ page }) => {
 	await stubCredit(page);
 	await page.setViewportSize({ width: 1280, height: 450 });
-	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await mockDataRoutes(page);
 	await page.goto('/?case=default');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: /Case One/ })).toBeVisible();
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	const panel = page.locator('[data-panel="studies"]');

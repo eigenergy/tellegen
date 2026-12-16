@@ -135,23 +135,21 @@ describe('style URLs', () => {
 		expect(defaultBasemap('dark', { hideLabels: false, cartoApiKey: 'k' }).primary).toBe(
 			`${CARTO_STYLES.dark}?key=k`
 		);
-		expect(resolveBasemap({ theme: 'light', hideBasemapLabels: true, cartoApiKey: 'k' })).toEqual(
-			defaultBasemap('light', { cartoApiKey: 'k' })
-		);
+
 	});
 
-	it('always defaults to one CARTO and one OpenFreeMap URL, never custom or without a fallback', () => {
+	it('uses only CARTO in the viewer, with and without a key', () => {
 		for (const theme of ['light', 'dark'] as const) {
 			for (const cartoApiKey of [undefined, '', 'k']) {
-				for (const hideLabels of [true, false]) {
-					const spec = defaultBasemap(theme, { cartoApiKey, hideLabels });
-					expect(typeof spec.primary).toBe('string');
-					expect(typeof spec.fallback).toBe('string');
-					expect(new Set([spec.primaryProvider, spec.fallbackProvider])).toEqual(
-						new Set(['carto', 'openfreemap'])
-					);
-					const cartoUrl = spec.primaryProvider === 'carto' ? spec.primary : spec.fallback;
-					expect(cartoUrl.startsWith('https://basemaps.cartocdn.com/')).toBe(true);
+				for (const hideBasemapLabels of [true, false]) {
+					const spec = resolveBasemap({ theme, cartoApiKey, hideBasemapLabels });
+					expect(spec).toEqual({
+						primary: cartoBasemap(theme, { hideLabels: hideBasemapLabels, cartoApiKey }).primary,
+						hideLabels: hideBasemapLabels,
+						primaryProvider: 'carto',
+						fallback: null,
+						fallbackProvider: null
+					});
 				}
 			}
 		}
@@ -162,7 +160,7 @@ describe('style URLs', () => {
 			expect(defaultBasemap('light', { cartoApiKey: blank })).toEqual(defaultBasemap('light'));
 			expect(
 				resolveBasemap({ theme: 'dark', hideBasemapLabels: true, cartoApiKey: blank })
-			).toEqual(defaultBasemap('dark'));
+			).toEqual(cartoBasemap('dark'));
 			expect(cartoStyleUrl(CARTO_STYLES.dark, blank)).toBe(CARTO_STYLES.dark);
 			expect(resolveTellegenUiConfig({ cartoApiKey: blank }).cartoApiKey).toBe('');
 		}
@@ -174,7 +172,7 @@ describe('style URLs', () => {
 		});
 		expect(
 			resolveBasemap({ theme: 'light', hideBasemapLabels: true, cartoApiKey: ' abc ' })
-		).toEqual(keyed);
+		).toEqual({ ...keyed, fallback: null, fallbackProvider: null });
 		expect(cartoStyleUrl(CARTO_STYLES.dark, ' abc ')).toBe(`${CARTO_STYLES.dark}?key=abc`);
 		expect(resolveTellegenUiConfig({ cartoApiKey: ' abc ' }).cartoApiKey).toBe('abc');
 	});
@@ -182,14 +180,14 @@ describe('style URLs', () => {
 	it('lets explicit styles win, as custom providers, and null switch the fallback off', () => {
 		const inline = { version: 8 as const, sources: {}, layers: [] };
 		expect(resolveBasemap({ theme: 'dark', hideBasemapLabels: true })).toEqual(
-			defaultBasemap('dark')
+			cartoBasemap('dark')
 		);
 		expect(resolveBasemap({ mapStyle: inline, theme: 'light', hideBasemapLabels: false })).toEqual({
 			primary: inline,
-			fallback: CARTO_STYLES.light,
+			fallback: null,
 			hideLabels: false,
 			primaryProvider: 'custom',
-			fallbackProvider: 'carto'
+			fallbackProvider: null
 		});
 		expect(
 			resolveBasemap({
@@ -875,9 +873,7 @@ describe('applyBasemapTuning', () => {
 		const calls: unknown[][] = [];
 		const map: TunableMap = {
 			getStyle: () => style,
-			setLayoutProperty: (...args) => calls.push(['layout', ...args]),
-			setPaintProperty: (...args) => calls.push(['paint', ...args]),
-			setLayerZoomRange: (...args) => calls.push(['zoom', ...args])
+			setLayoutProperty: (...args) => calls.push(['layout', ...args])
 		};
 		return { map, calls };
 	};
@@ -885,10 +881,10 @@ describe('applyBasemapTuning', () => {
 	it('hides the text labels of a CARTO style and leaves the rest of it alone', () => {
 		for (const theme of ['light', 'dark'] as const) {
 			const { map, calls } = tunable(cartoStyle());
-			applyBasemapTuning(map, cartoBasemap(theme, { hideLabels: false, cartoApiKey: 'k' }), theme);
+			applyBasemapTuning(map, cartoBasemap(theme, { hideLabels: false, cartoApiKey: 'k' }));
 			expect(calls).toEqual([]);
 			const hidden = tunable(cartoStyle());
-			applyBasemapTuning(hidden.map, { ...cartoBasemap(theme), hideLabels: true }, theme);
+			applyBasemapTuning(hidden.map, { ...cartoBasemap(theme), hideLabels: true });
 			expect(hidden.calls).toEqual([
 				['layout', 'place_city', 'visibility', 'none'],
 				['layout', 'roadname', 'visibility', 'none']

@@ -8,6 +8,9 @@
 	const app = getAppState();
 	const ctrl = getController();
 	let status = $state('Ready');
+	const plan = $derived(
+		JSON.parse(app.activeLocal?.studyInputJson ?? '{}').extensions?.['tellegen.synchronous_areas']
+	);
 	async function generate() {
 		status = 'Generating';
 		try {
@@ -63,5 +66,5 @@
 
 <button onclick={generate}>Generate USA fixture</button>
 <p data-testid="generation-status">{status}</p>
-<p data-testid="selected-bus">Selected bus: {app.selectedBus ?? 'none'}</p>
+<p data-testid="planning-summary">{plan?.areas.length} areas, {plan?.links.length} links</p>
 <LocalCaseDetails />

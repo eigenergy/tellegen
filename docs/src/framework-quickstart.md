@@ -542,70 +542,29 @@ integration contract.
 
 #### Basemap
 
-Files and saved studies start with a plain background. The viewer can allow
-external maps for the current case or study in **Settings**. Providers see
-the area viewed, IP address and browser details. Permission ends when
-the case, open files, coordinates or saved state change. Mixed views with
-several private files stay local. An empty viewer makes no tile requests.
-The same policy covers geographic diagrams, custom styles and fallbacks.
-Host code that loads its own resources or adds deck.gl layers remains
-responsible for those requests.
+Geographic views, including files and saved studies, use CARTO Positron in
+the light theme and Dark Matter in the dark theme. The browser sends CARTO
+the area in view and its IP address. **Map tiles** beside the zoom controls
+turns the background off or on. The browser remembers the choice.
 
 Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
-disable external maps for everyone. Inside a provider, `getMapPrivacy()`
-returns the live policy. Its `setDisabled(true)` method stores an opt-out
-in this browser. `setDisabled(false)` clears that opt-out and leaves files
-and saved studies private. A host serving its own public example can mark
-that geometry with `openBalancedModule({ publicExample: true, ... })`.
-Reserve this option for known public inputs. Replacing the coordinates
-removes that designation.
+disable external maps. `getMapPrivacy().allowed` reflects whether the
+current view can request tiles. Hosts are responsible for any requests
+from layers they add. The `publicExample` option on `openBalancedModule`
+identifies a trusted example independently of map visibility.
 
-CARTO's vector styles suit a network overlay best: quiet roads, flat land and
-clear water. CARTO's basemap terms ask for an API key, which you can get from
-[carto.com/basemaps/apikey](https://carto.com/basemaps/apikey). No account is
-needed, and non-commercial use (personal projects, research, teaching,
-non-profits) is free up to 5 million requests a month. The browser sends the
-key with every style, tile, glyph and sprite request as `?key=`, so it is
-public by design: restrict it to the hosts that serve your app in CARTO's key
-dashboard, and use one key per project.
-
-The default order depends on the key:
-
-- **With `cartoApiKey`:** the map loads the CARTO style. That is
-  `positron-nolabels` for the light theme and `dark-matter-nolabels` for the
-  dark theme, or the labelled styles with `hideBasemapLabels={false}`. It
-  falls back to the matching [OpenFreeMap](https://openfreemap.org/) style.
-- **Without a key:** the map loads the OpenFreeMap style (`positron` or
-  `dark`) and falls back to the keyless CARTO style.
-
-The map switches to the fallback in three cases:
-
-- the primary style cannot be fetched;
-- its tiles answer 401, 403 or 429;
-- tile fetches keep failing with nothing arriving.
-
-Only the basemap style's own sources count. A source the host adds to the map
-never triggers the switch, and its errors are logged to the console.
-
-Whenever an OpenFreeMap style renders, as primary or as fallback,
-`openFreeMapEdits` tunes it towards CARTO's look. Road lines start at zoom 8.
-In the dark theme, water and waterways take Dark Matter's colours and land
-fills take one tone. The edits match layers by `source-layer`, not by id.
-
-Label layers are hidden by default. The attribution control is always on and
-shows the credits of the style on screen.
+`TellegenMap` shows credits for the active style. Restrict your
+[CARTO key](https://carto.com/basemaps/apikey) to the hosts that serve your
+app because it is visible to the browser. If you omit the key, the viewer
+uses the same style without a key parameter. It never switches providers
+unless the host supplies a fallback.
 
 `TellegenMap` (also exported from `@tellegen/svelte/map`) accepts these props
 besides its click callbacks:
 
-- `mapStyle`: a style URL or inline `StyleSpecification`. Default: the CARTO
-  style for `theme` with a key, else the OpenFreeMap style.
-- `fallbackMapStyle`: the style used when the primary fails; `null` disables
-  the switch. Default: whichever of the two is not the primary.
-- `basemap`: a whole spec, such as `cartoBasemap(theme, { cartoApiKey })`
-  returns. It replaces `mapStyle`, `fallbackMapStyle`, `hideBasemapLabels`
-  and `cartoApiKey`, and its provider names reach the fallback and failure
-  reasons.
+- `mapStyle` accepts a style URL or inline `StyleSpecification`.
+- `fallbackMapStyle` supplies an optional style to try when the primary fails.
+- `basemap` supplies a complete spec and takes precedence over individual style props.
 - `cartoApiKey`: the CARTO key. It is trimmed, and an empty, blank or
   absent key means none.
 - `theme`: `'light'` (default) or `'dark'`. Picks the default styles and the
@@ -639,7 +598,7 @@ besides its click callbacks:
   still draw. `reason.from` names the provider that failed last, and
   `reason.to` is `null`.
 
-A basemap that needs no other host can stand in when neither style loads, or
+A basemap that needs no other host can stand in when the configured styles fail, or
 when none has arrived after `basemapTimeoutMs` (default 8000) on a slow
 network. `plainBasemap(theme, land)` draws sea and, from a GeoJSON file the
 host serves, land:
@@ -702,34 +661,14 @@ needs the variable defined at build time, even if empty.
 Changing `mapStyle`, `fallbackMapStyle`, `theme`, `hideBasemapLabels`,
 `cartoApiKey` or `attribution` rebuilds the map in place and keeps the camera.
 
-The helpers behind the defaults are exported too:
+`resolveBasemap(props)` returns the viewer’s style, provider and optional
+fallback. `CARTO_STYLES` and `cartoStyleUrl(url, apiKey)` expose the styles
+and key handling. For hosts that explicitly request it, `cartoBasemap`
+builds a CARTO spec that can retry a keyed request without its key.
+`attachBasemapFallback(map, spec, handlers)` handles host-supplied fallbacks.
 
-- `OPENFREEMAP_STYLES` and `CARTO_STYLES`;
-- `cartoStyleUrl(url, apiKey)`;
-- `defaultBasemap(theme, { cartoApiKey })` and `resolveBasemap(props)`,
-  where a whole `basemap` spec wins over the other props;
-- `cartoBasemap(theme, { cartoApiKey, hideLabels })`, which uses CARTO
-  alone: with a key, the keyed style leads and the keyless style is the
-  fallback; without one, the keyless style has no fallback. The keyless
-  styles, tiles, glyphs and sprites answer without a key;
-- `attachBasemapFallback(map, spec, handlers)`;
-- `isOpenFreeMapStyle(style)` and `openFreeMapEdits(style, theme)`.
-
-`defaultBasemap` and `resolveBasemap` also say who serves each style, so a
-host can word its credits and fallback notice without reading URLs. Their
-`primaryProvider` and `fallbackProvider` are `'carto'`, `'openfreemap'`, or
-`'custom'` for a style the host passed, and `fallbackProvider` is `null` when
-the fallback is off. `defaultBasemap` is typed `DefaultBasemap`: two style
-URLs, one CARTO and one OpenFreeMap, so its providers are never `'custom'` and
-its fallback is never `null`. The fallback reasons use the same names in
-`from` and `to`.
-
-Label hiding works on every style: `hideLabels` hides the style's `symbol`
-layers after each style load, CARTO's included.
-
-A Content Security Policy must allow `https://tiles.openfreemap.org` and
-`https://*.cartocdn.com` in `connect-src` and `img-src`. The style, vector
-tiles, fonts and sprites are all fetched. The engine underneath also needs
+Allow `https://*.cartocdn.com` in `connect-src` and `img-src` for CARTO.
+The engine underneath also needs
 `script-src 'wasm-unsafe-eval'` (never `'unsafe-eval'`) and `worker-src
 'self'`, since its workers are same-origin.
 

@@ -10,7 +10,7 @@ import {
 	confirmTool
 } from './fixtures/planning-case.js';
 
-const tileHost = 'https://tiles.openfreemap.org';
+const tileHost = 'https://basemaps.cartocdn.com';
 const transparentPixel = Buffer.from(
 	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 	'base64'
@@ -27,7 +27,7 @@ async function recordRequests(page: Page) {
 		(route) => {
 			const url = route.request().url();
 			remote.push(url);
-			if (url.startsWith(tileHost + '/styles/'))
+			if (url.startsWith(tileHost + '/gl/'))
 				return route.fulfill({
 					json: {
 						version: 8,
@@ -65,9 +65,7 @@ async function mapPainted(page: Page) {
 	);
 }
 
-// Public example and camera start in the western hemisphere. The local
-// test file is far to the east. A single old-source tile at the new camera
-// would reveal its location, even if the next frame already looked local.
+// A tile in the eastern hemisphere proves the file's coordinates were fitted.
 function easternTile(url: string) {
 	const tile = new URL(url).pathname.split('/');
 	return (
@@ -81,8 +79,10 @@ async function openFile(page: Page, name = 'private') {
 		{ name: name + '.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
 	]);
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
 }
+const tiles = (page: Page) => page.getByRole('button', { name: 'Map tiles', exact: true });
+const optOut = () => localStorage.setItem('tellegen.externalMaps.disabled', '1');
+
 async function noExamples(page: Page) {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
@@ -110,15 +110,17 @@ test('blocked local storage still allows a file to open privately', async ({ pag
 	expect(remote).toEqual([]);
 });
 
-test('a late example style failure cannot start the fallback for a file', async ({ page }) => {
+test('turning off tiles cancels a pending style before fitting a file', async ({ page }) => {
 	const remote = await recordRequests(page);
 	await mockDataRoutes(page);
 	let hold!: (route: Route) => void;
 	const pending = new Promise<Route>((resolve) => (hold = resolve));
-	await page.route(tileHost + '/styles/*', hold, { times: 1 });
+	await page.route(tileHost + '/gl/**/style.json*', hold, { times: 1 });
 	await page.goto('/?case=default');
 	const style = await pending;
 	try {
+		await tiles(page).click();
+		await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
 		await openFile(page);
 	} finally {
 		await style.abort('failed');
@@ -127,48 +129,40 @@ test('a late example style failure cannot start the fallback for a file', async 
 	await openSettings(page);
 	await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
 	await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', 'dark');
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
 	await mapPainted(page);
 	expect(remote).toEqual([]);
 });
 
-test('switching from an example detaches tiles before fitting, including on the way back', async ({
-	page
-}) => {
+test('a file uses CARTO by default and the map button persists both choices', async ({ page }) => {
 	const remote = await recordRequests(page);
-	await mockDataRoutes(page);
-	await page.goto('/?case=default');
-	await expect(page.getByRole('heading', { name: /Case One/ })).toBeVisible();
-	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
-	await mapPainted(page);
-	remote.length = 0;
+	await noExamples(page);
 	await openFile(page);
-	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-	await openSettings(page);
-	const allow = page.getByRole('button', { name: 'Allow external maps for this case' });
-	await expect(allow).toHaveAccessibleDescription(/providers can see the area you view/);
-	expect(remote).toEqual([]);
-	await allow.press('Enter');
 	await expect.poll(() => remote.some(easternTile)).toBe(true);
-	expect(remote.some((url) => url.includes('/sprite'))).toBe(true);
-	await page.getByRole('button', { name: 'Turn off external maps for this case' }).press('Enter');
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
-	remote.length = 0;
-	await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
-	await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-	const menu = await openCaseMenu(page);
-	await menu.getByRole('button', { name: /Case One/ }).click();
-	await expect(page.getByText(/External maps stay off while files share the map/)).toBeVisible();
-	await expect(allow).toHaveCount(0);
-	await openCaseMenu(page);
-	await menu.locator('.local .case-activate').click();
-	await expect(allow).toBeVisible();
-	expect(remote).toEqual([]);
-	await openCaseMenu(page);
-	await menu.locator('.local .case-remove').click();
-	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Synthetic provider');
+	expect(remote.every((url) => new URL(url).origin === tileHost)).toBe(true);
+	expect(remote.join(' ')).not.toMatch(/private|coords|case3/i);
+	await expect(tiles(page)).toHaveAttribute('aria-pressed', 'true');
+	await tiles(page).click();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
+	await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
+	expect(await page.evaluate(() => localStorage.getItem('tellegen.externalMaps.disabled'))).toBe(
+		'1'
+	);
 	await mapPainted(page);
-	expect(remote.filter(easternTile)).toEqual([]);
+	remote.length = 0;
+	await page.reload();
+	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await openFile(page);
+	await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
+	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+	await mapPainted(page);
+	expect(remote).toEqual([]);
+	await tiles(page).click();
+	await expect.poll(() => remote.some(easternTile)).toBe(true);
+	expect(
+		await page.evaluate(() => localStorage.getItem('tellegen.externalMaps.disabled'))
+	).toBeNull();
 });
 
 test('agent settings, a saved diagram preference and a second file cannot enable maps', async ({
@@ -176,13 +170,14 @@ test('agent settings, a saved diagram preference and a second file cannot enable
 }) => {
 	const remote = await recordRequests(page);
 	await installWebMcpHarness(page);
+	await page.addInitScript(optOut);
 	await page.addInitScript(() => localStorage.setItem('tellegen.schematic.basemap', 'on'));
 	await noExamples(page);
 	await openFile(page);
 	await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 	const diagram = page.getByRole('application', { name: 'Single-line diagram' });
 	await expect(diagram).toHaveAttribute('data-renderer-ready', 'true');
-	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeDisabled();
+	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toHaveCount(0);
 	await grantCaseAccess(page, 'Modify');
 	const settings = await callTool(page, 'inspect_settings', { scope: 'display' });
 	if (!settings.ok) throw new Error(settings.error.message);
@@ -197,81 +192,61 @@ test('agent settings, a saved diagram preference and a second file cannot enable
 	await expect(diagram.locator('.maplibregl-canvas')).toHaveCount(0);
 	await openSettings(page);
 	expect(remote).toEqual([]);
-	await page.getByRole('button', { name: 'Allow external maps for this case' }).click();
-	await expect.poll(() => remote.some(easternTile)).toBe(true);
+	await expect(page.getByText(/external maps/i)).toHaveCount(0);
 	await openFile(page, 'second');
-	await expect(page.getByText(/External maps stay off while files share the map/)).toBeVisible();
-	await expect(page.getByRole('button', { name: /Allow external maps/ })).toHaveCount(0);
-	remote.length = 0;
+	await expect(page.getByText(/external maps/i)).toHaveCount(0);
+	expect(remote).toEqual([]);
 	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 	await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
 	await mapPainted(page);
 	expect(remote).toEqual([]);
 });
 
-test('saving and reopening a study with a camera requires fresh permission', async ({ page }) => {
+test('saved geographic studies use tiles and follow the same opt-out after a reload', async ({
+	page
+}) => {
 	const remote = await recordRequests(page);
 	await noExamples(page);
 	await openFile(page);
-	await openSettings(page);
-	await page.getByRole('button', { name: 'Allow external maps for this case' }).click();
-	await expect.poll(() => remote.some(easternTile)).toBe(true);
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
 	const picker = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
 	const id = await picker.inputValue();
 	expect(id).toMatch(/^study:/);
-	const allow = page.getByRole('button', { name: 'Allow external maps for this study' });
-	await allow.click();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Synthetic provider');
-	await mapPainted(page);
-	remote.length = 0;
 	await page.reload();
+	remote.length = 0;
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await picker.selectOption(id);
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible();
-	await openSettings(page);
-	await expect(allow).toBeVisible();
+	await expect.poll(() => remote.some(easternTile)).toBe(true);
+	await tiles(page).click();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
+	await mapPainted(page);
+	remote.length = 0;
 	await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
 	await mapPainted(page);
 	expect(remote).toEqual([]);
 });
 
-test('disabling external maps persists across reloads and includes public examples', async ({
-	page
-}) => {
+test('an existing opt-out covers examples, mixed files and display resets', async ({ page }) => {
 	const remote = await recordRequests(page);
-	await noExamples(page);
-	await openSettings(page);
-	const off = page.getByRole('checkbox', { name: 'Disable external maps for all cases' });
-	await off.check();
-	await page.getByRole('button', { name: 'Restore defaults', exact: true }).click();
-	await expect(off).toBeChecked();
+	await page.addInitScript(() => {
+		localStorage.setItem('tellegen.externalMaps.disabled', '1');
+		localStorage.setItem('tellegen.schematic.basemap', 'on');
+	});
 	await mockDataRoutes(page);
-	await page.reload();
-	await expect(page.getByRole('heading', { name: /Case One/ })).toBeVisible();
+	await page.goto('/?case=default');
+	await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
+	await openFile(page);
 	await openSettings(page);
-	await expect(off).toBeChecked();
-	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+	await expect(page.getByText(/external maps/i)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Restore defaults', exact: true }).click();
 	await mapPainted(page);
 	expect(remote).toEqual([]);
-	await off.uncheck();
-	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
-	await openFile(page);
-	await off.check();
-	await off.uncheck();
-	await expect(
-		page.getByRole('button', { name: 'Allow external maps for this case' })
-	).toBeVisible();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
-	expect(remote.filter(easternTile)).toEqual([]);
 });
 
-test('a water file keeps tiles off when the public example becomes active again', async ({
-	page
-}) => {
+test('a water file and a public example share the same tile preference', async ({ page }) => {
 	const remote = await recordRequests(page);
 	await mockDataRoutes(page);
 	await page.goto('/?case=default');
@@ -305,13 +280,17 @@ UNITS DEGREES
 		buffer: Buffer.from(inp)
 	});
 	await expect(page.getByTestId('water-simulate')).toBeVisible();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await expect.poll(() => remote.some(easternTile)).toBe(true);
+	await tiles(page).click();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
+	await mapPainted(page);
+	remote.length = 0;
 	await openSettings(page);
 	const menu = await openCaseMenu(page);
 	await menu.getByRole('button', { name: /Case One/ }).click();
-	await expect(page.getByText(/External maps stay off while files share the map/)).toBeVisible();
+	await expect(page.getByText(/external maps/i)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 	await mapPainted(page);
 	expect(remote.some(easternTile)).toBe(false);
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
 });

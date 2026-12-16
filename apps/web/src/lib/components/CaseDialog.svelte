@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { prioritizeCase } from '../public-cache.js';
-	import MichiganPreview from '../michigan/MichiganPreview.svelte';
-	import type { Generated } from '../michigan/geography.js';
+	import GridPreview from './GridPreview.svelte';
+	import { gridPreset } from '../demos/grid.js';
 	import { onDestroy, tick } from 'svelte';
 	import type { CaseSummary } from '@tellegen/engine';
-	import { generateMichigan } from '../michigan/generate.js';
-	import { defaultSeed } from '../michigan/request.js';
+	import { generateGrid, type Generated } from '../generated-grid.js';
 	import { downloadText, errorText, getCommandRegistry, getController } from '@tellegen/svelte';
 
 	let {
@@ -22,7 +21,7 @@
 	let mode = $state<'examples' | 'generate'>('examples');
 	let error = $state('');
 	let busy = $state(false);
-	let seed = $state(defaultSeed);
+	let seed = $state(gridPreset.request.seed);
 	let grid = $state.raw<Generated>();
 	let opening = $state(false);
 	let request: AbortController | undefined;
@@ -97,7 +96,7 @@
 
 	export async function generate() {
 		busy = false;
-		seed = generatedSeed ?? defaultSeed;
+		seed = generatedSeed ?? gridPreset.request.seed;
 		await show('generate');
 		close.focus();
 		dialog.scrollTop = 0;
@@ -110,7 +109,7 @@
 		busy = true;
 		error = '';
 		try {
-			const result = await generateMichigan(seed, !grid, controller.signal);
+			const result = await generateGrid(seed, !grid, controller.signal);
 			if (!controller.signal.aborted) grid = result;
 		} catch (cause) {
 			if (!controller.signal.aborted) error = errorText(cause);
@@ -179,7 +178,7 @@
 				<p role="status">No hosted examples are available.</p>
 				<button class="choice" onclick={generate}>
 					<span>Generate a synthetic grid</span>
-					<small>Southern Michigan</small>
+					<small>{gridPreset.request.region.label}</small>
 				</button>
 			{/each}
 		{/if}
@@ -199,7 +198,7 @@
 		</a>
 	{:else}
 		<p>
-			A fictional grid in southern Michigan and nearby Ontario. Use the same seed to reproduce it.
+			{gridPreset.description} Use the same seed to reproduce it.
 		</p>
 		<form
 			onsubmit={(event) => {
@@ -238,7 +237,9 @@
 		{#if current}
 			{@const view = current.ingest.view}
 			{#if visible && view}
-				<div class="map-preview"><MichiganPreview {view} report={current.report} /></div>
+				<div class="map-preview">
+					<GridPreview {view} label={gridPreset.request.region.label} />
+				</div>
 			{/if}
 			{#if current.report.warnings.length}
 				<details>

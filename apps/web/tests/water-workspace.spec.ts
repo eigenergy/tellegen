@@ -1,3 +1,4 @@
+import { stubCredit } from './fixtures/basemap.js';
 import { callTool, installWebMcpHarness, listTools } from './fixtures/planning-case';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -204,9 +205,8 @@ test('water tools require a grant and a review for each visible change', async (
 	await expect.poll(() => listTools(page)).not.toContain('inspect_water_network');
 });
 
-test('water diagram uses the shown run and requires permission for geographic tiles', async ({
-	page
-}) => {
+test('the water diagram uses the shown run and the geographic basemap', async ({ page }) => {
+	await stubCredit(page);
 	const input = await enable(page);
 	await input.setInputFiles(file);
 	await page.getByTestId('water-diagram-toggle').click();
@@ -219,8 +219,7 @@ test('water diagram uses the shown run and requires permission for geographic ti
 
 	const tool = page.getByRole('toolbar', { name: 'Water diagram' });
 	const basemap = tool.getByRole('checkbox', { name: /Basemap/ });
-	await expect(basemap).toBeDisabled();
-	await expect(basemap).not.toBeChecked();
+	await expect(basemap).toBeChecked();
 	await tool.getByRole('radio', { name: 'Pressure' }).click();
 	await expect(legend).toContainText('Simulate');
 	await page.getByTestId('water-simulate').click();
@@ -241,7 +240,7 @@ test('water diagram uses the shown run and requires permission for geographic ti
 	await tool.getByRole('radio', { name: 'Flow' }).click();
 	await expect(legend).toContainText('Velocity');
 	await page.getByTestId('water-diagram-close').click();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
 });
 
 test('the compact legend leaves room for the diagram', async ({ page }) => {
@@ -263,9 +262,9 @@ test('the compact legend leaves room for the diagram', async ({ page }) => {
 	await expect(legend.getByRole('checkbox', { name: 'Worst over the run' })).toBeInViewport();
 	await legend.getByRole('button', { name: 'Hide legend' }).click();
 	await page.locator('summary[aria-label="More diagram options"]').click();
-	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeInViewport();
+	await expect(page.getByRole('checkbox', { name: 'Labels', exact: true })).toBeInViewport();
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeHidden();
+	await expect(page.getByRole('checkbox', { name: 'Labels', exact: true })).toBeHidden();
 	await page.setViewportSize({ width: 844, height: 390 });
 	const diagram = page.getByRole('application', { name: /Water network diagram/ });
 	await diagram.press('Escape');

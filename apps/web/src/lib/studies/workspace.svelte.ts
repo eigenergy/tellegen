@@ -803,7 +803,7 @@ export class StudyWorkspace {
 			branches
 		};
 		if (feederView !== this.grid.app.distributionViewSeq) return;
-		// Replacing the snapshot starts a new map permission scope. Carry only the
+		// Replacing the snapshot starts a new camera scope. Carry only the
 		// current camera through a save or an edit of the study already on screen.
 		const keepView =
 			update === 'create' || (update === 'edit' && this.grid.app.studyView?.studyId === d.id);

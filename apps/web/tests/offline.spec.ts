@@ -12,7 +12,6 @@ import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
 test.use({ serviceWorkers: 'allow', reducedMotion: 'reduce' });
 test.beforeEach(async ({ context }) => {
 	await context.addInitScript(() => {
-		localStorage.setItem('tellegen.externalMaps.disabled', '1');
 		localStorage.setItem('tellegen.tours', 'off');
 	});
 	await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
@@ -136,6 +135,7 @@ test('one online visit prepares the local solver, then a file and a used example
 	page,
 	context
 }) => {
+	await context.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 	const requests: URL[] = [];
 	context.on('request', (request) => requests.push(new URL(request.url())));
 	await page.goto('/?PRIVATE_INPUT#PRIVATE_CASE');

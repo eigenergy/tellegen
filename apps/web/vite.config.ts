@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
-import { defaultSeed, michiganRequest } from './src/lib/michigan/request.js';
+import { gridPreset } from './src/lib/demos/grid.js';
 
 const configDir = fileURLToPath(new URL('.', import.meta.url));
 // Hash just the pre-paint script. SvelteKit hashes its own bootstrap separately.
@@ -139,30 +139,39 @@ function integrity(path: string) {
 
 // Build the default grid with the browser's own WASM, places table and validator.
 // The page needs only the digest and URL until someone asks to generate a grid.
-async function michiganPreset() {
+async function buildGridPreset() {
 	const wasm = new URL(import.meta.resolve('@tellegen/engine/wasm'));
 	const { initSync } = await import(new URL('./tellegen.js', wasm).href);
 	const engine = readFileSync(wasm);
 	initSync({ module: engine });
 	const { generateSynthetic, createStudy } = await import('@tellegen/engine');
 	const places = readFileSync(new URL(import.meta.resolve('@tellegen/engine/places')));
-	const { ingest, report, moduleJson } = await generateSynthetic(michiganRequest(defaultSeed), {
+	const { ingest, report, moduleJson } = await generateSynthetic(gridPreset.request, {
 		places
 	});
-	if (ingest.module_json !== moduleJson || !ingest.view || report.provenance.seed !== defaultSeed)
-		throw new Error('Inconsistent Michigan preset');
+	if (
+		ingest.module_json !== moduleJson ||
+		!ingest.view ||
+		report.provenance.seed !== gridPreset.request.seed
+	)
+		throw new Error('Inconsistent synthetic grid preset');
 	// Use the same unedited operating point and DC defaults as the browser.
 	const study = await createStudy(moduleJson, 'dcopf', {
 		settings: { calculation: 'dcopf', overrides: {} }
 	});
 	const solution = await study.currentSolution().finally(() => study.free());
 	if (solution.status !== 'optimal' || solution.formulation !== 'dcopf')
-		throw new Error('Michigan DC optimal power flow did not converge');
+		throw new Error('Grid preset DC optimal power flow did not converge');
 	const source = JSON.stringify({ ingest, report, solution });
 	const hash = createHash('sha256').update(source).digest();
 	return {
 		engineIntegrity: digest(engine),
-		path: '/_app/immutable/assets/michigan-default.' + hash.toString('base64url') + '.json',
+		path:
+			'/_app/immutable/assets/' +
+			gridPreset.id +
+			'-default.' +
+			hash.toString('base64url') +
+			'.json',
 		integrity: 'sha256-' + hash.toString('base64'),
 		source
 	};
@@ -173,13 +182,13 @@ async function michiganPreset() {
 // that neither such a response nor a file from a later deployment can enter a cache.
 function offlineIntegrity(): Plugin {
 	const module = 'virtual:offline-integrity';
-	let preset: Awaited<ReturnType<typeof michiganPreset>> | undefined;
+	let preset: Awaited<ReturnType<typeof buildGridPreset>> | undefined;
 	return {
 		name: 'tellegen-offline-integrity',
 		async config(_, { command }) {
 			const examples: Record<string, string> = {};
 			if (command === 'build') {
-				preset ??= await michiganPreset();
+				preset ??= await buildGridPreset();
 				examples[preset.path] = preset.integrity;
 				const root = join(configDir, 'static/examples');
 				for (const file of readdirSync(root, { encoding: 'utf8', recursive: true })) {
@@ -195,7 +204,7 @@ function offlineIntegrity(): Plugin {
 				define: {
 					__TELLEGEN_ENGINE_INTEGRITY__: JSON.stringify(preset?.engineIntegrity ?? null),
 					__TELLEGEN_EXAMPLES__: JSON.stringify(examples),
-					__TELLEGEN_MICHIGAN__: JSON.stringify(preset?.path ?? null)
+					__TELLEGEN_GRID_PRESET__: JSON.stringify(preset?.path ?? null)
 				}
 			};
 		},
@@ -259,20 +268,10 @@ export default defineConfig({
 					'script-src': ['self', 'wasm-unsafe-eval', `sha256-${themeHash}`],
 					// Svelte and maplibre both write inline style attributes.
 					'style-src': ['self', 'unsafe-inline'],
-					// Basemap: CARTO leads when the build has PUBLIC_CARTO_BASEMAP_KEY and
-					// OpenFreeMap otherwise, each the other's fallback. Style, vector tiles,
-					// glyphs and sprites all come over fetch, so connect-src carries both
-					// hosts; img-src lists both for any image the styles may request.
-					'img-src': [
-						'self',
-						'data:',
-						'blob:',
-						'https://tiles.openfreemap.org',
-						'https://*.cartocdn.com'
-					],
+					// CARTO serves the basemap style, tiles, glyphs and sprites.
+					'img-src': ['self', 'data:', 'blob:', 'https://*.cartocdn.com'],
 					'connect-src': [
 						'self',
-						'https://tiles.openfreemap.org',
 						'https://*.cartocdn.com',
 						// Usage counts go straight to Umami Cloud's collection address from this
 						// site's own code (@tellegen/analytics); no script loads from a third party.

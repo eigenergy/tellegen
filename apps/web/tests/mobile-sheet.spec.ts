@@ -1,3 +1,4 @@
+import { mockDataRoutes } from './fixtures/backend-case.js';
 import { stubCredit } from './fixtures/basemap.js';
 import { openSettings } from './fixtures/chrome.js';
 import { devices, expect, test } from './fixtures/page-errors.js';
@@ -33,57 +34,15 @@ const CASE3_COORDS = `bus_i,lat,lon
 3,34.0,-80.9
 `;
 
-test('compact sheet: attribution stays clear and a selection leads the body', async ({ page }) => {
+test('the compact public map keeps attribution above the sheet', async ({ page }) => {
 	await stubCredit(page);
-	await page.route('**/api/cases', (route) => {
-		void route.fulfill({ json: [] });
-	});
-	await page.route('https://tiles.openfreemap.org/styles/*', (route) =>
-		route.fulfill({
-			json: {
-				version: 8,
-				sources: {
-					land: {
-						type: 'geojson',
-						attribution: '© OpenStreetMap contributors',
-						data: { type: 'FeatureCollection', features: [] }
-					}
-				},
-				layers: [{ id: 'land', type: 'fill', source: 'land' }]
-			}
-		})
-	);
-
-	await page.goto('/');
-	// Touch sizing keys off the pointer, so a run without one silently skips half
-	// of what this file covers.
-	expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
-	await page.locator('input[type="file"]').setInputFiles([
-		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
-		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }
-	]);
-	// The solver's result is part of the Network panel.
+	await mockDataRoutes(page);
+	await page.goto('/?case=default');
 	const networkTab = page.getByRole('button', { name: 'Network', exact: true });
 	if ((await networkTab.getAttribute('aria-pressed')) !== 'true') await networkTab.click();
-	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
-		timeout: 60_000
-	});
-
-	// Compact panels share one drawer.
 	const sheet = page.locator('[data-panel="network"].mobile');
 	await expect(sheet).toBeVisible();
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
-	await openSettings(page);
-	await page.getByRole('button', { name: 'Allow external maps for this case' }).tap();
-	await page.locator('.panel-toolbar').getByRole('button', { name: 'Back' }).tap();
-	await expect(sheet).toBeVisible();
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
-
-	// The grab bar has to be worth aiming a thumb at.
-	const headBox = await page.locator('[data-panel="network"] > header').boundingBox();
-	expect(headBox!.height).toBeGreaterThanOrEqual(44);
-
 	// Basemap attribution is a licensing requirement: on screen, opaque, and on
 	// the map above the sheet, never over the sheet's content. The sheet runs to
 	// the bottom edge, and the zoom buttons step aside while it is open.
@@ -117,6 +76,42 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	await credit.locator('.maplibregl-ctrl-attrib-button').tap();
 	await expect(credit).toHaveClass(/maplibregl-compact-show/);
 	await expect(credit).toContainText('OpenStreetMap');
+});
+
+test('a local selection leads the compact sheet without a map permission control', async ({
+	page
+}) => {
+	await stubCredit(page);
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.goto('/');
+	// Touch sizing keys off the pointer, so a run without one silently skips half
+	// of what this file covers.
+	expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	await page.locator('input[type="file"]').setInputFiles([
+		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
+		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }
+	]);
+	// The solver's result is part of the Network panel.
+	const networkTab = page.getByRole('button', { name: 'Network', exact: true });
+	if ((await networkTab.getAttribute('aria-pressed')) !== 'true') await networkTab.click();
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
+		timeout: 60_000
+	});
+
+	// Compact panels share one drawer.
+	const sheet = page.locator('[data-panel="network"].mobile');
+	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
+	await openSettings(page);
+	await expect(page.getByText(/external maps/i)).toHaveCount(0);
+	await page.locator('.panel-toolbar').getByRole('button', { name: 'Back' }).tap();
+	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
+
+	// The grab bar has to be worth aiming a thumb at.
+	const headBox = await page.locator('[data-panel="network"] > header').boundingBox();
+	expect(headBox!.height).toBeGreaterThanOrEqual(44);
 
 	// Select a bus through the lookup the sheet mounts inline.
 	const lookup = page.locator('.bus-lookup input');
@@ -164,6 +159,7 @@ async function colourCount(page: import('@playwright/test').Page, png: Buffer): 
 }
 
 test('the map draws again after the diagram and the other tabs', async ({ page }) => {
+	await stubCredit(page);
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();

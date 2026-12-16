@@ -17,9 +17,7 @@ async function stubApi(page: Page) {
 
 test('the production map worker renders geographic background features', async ({ page }) => {
 	await stubApi(page);
-	await page.route('https://tiles.openfreemap.org/styles/*', (route: Route) =>
-		route.fulfill({ json: stubStyle('#14a0c8') })
-	);
+	await page.route(CARTO_STYLE, (route: Route) => route.fulfill({ json: stubStyle('#14a0c8') }));
 
 	await page.goto('/?case=default');
 	const canvas = page.locator('.maplibregl-canvas');
@@ -27,23 +25,25 @@ test('the production map worker renders geographic background features', async (
 	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
 });
 
-test('the CARTO fallback paints, with its credit, when OpenFreeMap cannot be fetched', async ({
-	page
-}) => {
+test('the public map credits CARTO without a key', async ({ page }) => {
 	await stubApi(page);
-	await page.route('https://tiles.openfreemap.org/**', (route: Route) => route.abort('failed'));
-	await page.route('https://basemaps.cartocdn.com/**/style.json', (route: Route) =>
-		route.fulfill({
-			json: stubStyle('#c81432', '© <a href="https://carto.com/attributions">CARTO</a>')
-		})
-	);
-
+	const requested: URL[] = [];
+	await page.context().route(/^https:\/\//, (route) => {
+		const url = new URL(route.request().url());
+		requested.push(url);
+		if (!CARTO_STYLE.test(url.href)) return route.abort();
+		return route.fulfill({
+			json: stubStyle('#c81432', '© CARTO © OpenStreetMap contributors')
+		});
+	});
 	await page.goto('/?case=default');
-	const canvas = page.locator('.maplibregl-canvas');
-	await expect(canvas).toBeVisible();
 	await expect.poll(() => paintedFraction(page, [200, 20, 50])).toBeGreaterThan(0.25);
-	// Attribution follows the style that is actually on screen.
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CARTO');
+	expect(requested.length).toBeGreaterThan(0);
+	for (const url of requested) {
+		expect(url.hostname).toBe('basemaps.cartocdn.com');
+		expect(url.searchParams.has('key')).toBe(false);
+	}
 });
 
 test('the Michigan preview and workspace both ask CARTO for labelled maps', async ({ page }) => {
@@ -52,7 +52,6 @@ test('the Michigan preview and workspace both ask CARTO for labelled maps', asyn
 		requested.push(new URL(route.request().url()));
 		return route.fulfill({ json: stubStyle('#2864c8', 'CARTO') });
 	});
-	await page.context().route('https://tiles.openfreemap.org/**', (route) => route.abort());
 	await page.goto(new URL('/', keyedUrl).href);
 	await page.getByRole('button', { name: 'Generate', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
@@ -70,7 +69,7 @@ test('the Michigan preview and workspace both ask CARTO for labelled maps', asyn
 	}
 });
 
-test('with a CARTO key, the keyed CARTO style leads', async ({ page }) => {
+test('a configured CARTO key reaches the style request', async ({ page }) => {
 	await stubApi(page);
 	const requested: string[] = [];
 	await page.route(CARTO_STYLE, (route: Route) => {
@@ -79,7 +78,6 @@ test('with a CARTO key, the keyed CARTO style leads', async ({ page }) => {
 			json: stubStyle('#2864c8', '© <a href="https://carto.com/attributions">CARTO</a>')
 		});
 	});
-	await page.route('https://tiles.openfreemap.org/**', (route: Route) => route.abort('failed'));
 
 	await page.goto(keyedUrl);
 	await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 60_000 });
@@ -91,22 +89,30 @@ test('with a CARTO key, the keyed CARTO style leads', async ({ page }) => {
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CARTO');
 });
 
-test('with a CARTO key, OpenFreeMap paints, with its credit, when CARTO cannot be fetched', async ({
-	page
-}) => {
-	await stubApi(page);
-	await page.route(CARTO_STYLE, (route: Route) => route.abort('failed'));
-	await page.route('https://tiles.openfreemap.org/styles/*', (route: Route) =>
-		route.fulfill({ json: stubStyle('#14c864', '© OpenFreeMap') })
+for (const keyed of [false, true]) {
+	test(
+		'a failed CARTO style uses no alternate service or key mode (' +
+			(keyed ? 'keyed' : 'keyless') +
+			')',
+		async ({ page }) => {
+			await stubApi(page);
+			const requested: URL[] = [];
+			await page.context().route(/^https:\/\//, (route) => {
+				requested.push(new URL(route.request().url()));
+				return route.abort('failed');
+			});
+			await page.goto(keyed ? keyedUrl : '/?case=default');
+			await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 60_000 });
+			await expect.poll(() => requested.length).toBeGreaterThan(0);
+			await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+			await expect(page.getByRole('heading', { name: /Case One/ })).toBeVisible();
+			for (const url of requested) {
+				expect(url.href).toMatch(CARTO_STYLE);
+				expect(url.searchParams.get('key')).toBe(keyed ? 'e2e-key' : null);
+			}
+		}
 	);
-
-	await page.goto(keyedUrl);
-	await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 60_000 });
-	await expect
-		.poll(() => paintedFraction(page, [20, 200, 100]), { timeout: 60_000 })
-		.toBeGreaterThan(0.25);
-	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenFreeMap');
-});
+}
 
 // Headless Chromium culls a WebGL canvas under an opaque plain-colour layer in flipped rows, so
 // the header once left a blank band across the bottom of the map. With no case loaded nothing
@@ -115,7 +121,7 @@ test('with no case loaded, a local background paints to the bottom edge', async 
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	const external: string[] = [];
-	await page.route('https://**', (route) => {
+	await page.route(/^https:\/\//, (route) => {
 		external.push(route.request().url());
 		return route.abort();
 	});

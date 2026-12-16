@@ -5,7 +5,7 @@ import { CASE_SUMMARY, NETWORK, SOLUTION, mockDataRoutes } from './fixtures/back
 
 test('Cmd+K opens the palette and Hide panels hides the panels until Escape', async ({ page }) => {
 	await stubCredit(page);
-	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await mockDataRoutes(page);
 	await page.goto('/?case=default');
 	const dialog = page.getByRole('dialog', { name: 'Command palette' });
 	const pill = page.getByRole('button', { name: 'Show panels', exact: true });
@@ -17,7 +17,10 @@ test('Cmd+K opens the palette and Hide panels hides the panels until Escape', as
 	// The introduction note is chrome too: hiding panels hides it and brings it back.
 	await expect(welcome).toBeVisible();
 	await expect(zoom).toBeVisible();
+	await expect(attribution).toContainText('OpenStreetMap');
 	await expect(attribution).toHaveClass(/maplibregl-compact-show/);
+	const credit = (await attribution.boundingBox())!;
+	expect(credit.x + credit.width).toBeLessThan((await zoom.boundingBox())!.x - 6);
 	const info = attribution.locator('.maplibregl-ctrl-attrib-button');
 	await expect(info).toBeVisible();
 	const infoBefore = await info.boundingBox();
