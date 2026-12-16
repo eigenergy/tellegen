@@ -1,0 +1,241 @@
+import { createSubscriber } from 'svelte/reactivity';
+import {
+	LocalCase,
+	MulticonductorCase,
+	type Controller,
+	type SolvableCase
+} from '@tellegen/svelte';
+import { caseRevision, scenarioComparisons } from '@tellegen/svelte/webmcp';
+import type { TellegenAuthorizationRequest } from '@tellegen/webmcp';
+import type { StudyWorkspace } from '../studies/workspace.svelte.js';
+import type { PlanningActivityStore } from './planning-activity.svelte.js';
+import { OperationReview } from './operation-review.svelte.js';
+
+type Summary = import('@tellegen/engine').CaseSummary;
+type Live = SolvableCase | MulticonductorCase;
+type Selection = { call: AbortSignal; start: symbol; target: string; permit: AbortController };
+
+const reads = new Set([
+	'inspect_webmcp_registration',
+	'inspect_case',
+	'list_cases',
+	'query_network',
+	'inspect_settings',
+	'focus_network',
+	'analyze_sensitivity',
+	'preview_case_update',
+	'compare_scenarios',
+	'scenario_results',
+	'diagnose_scenario',
+	'propose_capacity_plan',
+	'inspect_study'
+]);
+
+/** Each controller owns its offer. No IDs, grants or receipts go to browser storage. */
+export class CaseAccess {
+	readonly review: OperationReview;
+	constructor(
+		readonly ctrl: Controller,
+		readonly workspace: () => StudyWorkspace,
+		planning: PlanningActivityStore
+	) {
+		this.review = new OperationReview(this, planning);
+	}
+
+	// Ignore comparison progress updates. Only a newly submitted user
+	// scenario should end the grant for the example it belongs to.
+	#subscribe = createSubscriber((update) => scenarioComparisons(this.ctrl).subscribe(update));
+	#manualRuns = $derived.by(() => {
+		this.#subscribe();
+		const c = this.ctrl.activeSolvable;
+		return c ? scenarioComparisons(this.ctrl).manualRuns(c) : 0;
+	});
+
+	#example(c: Live): boolean {
+		if (c instanceof MulticonductorCase) {
+			return (
+				c.hosted &&
+				this.ctrl.app.mapPrivacy.isExampleGeometry(c) &&
+				!c.mcEditRevision &&
+				!c.mcLoadEdits.length &&
+				!c.settings.revision
+			);
+		}
+		if (c instanceof LocalCase) {
+			if (
+				!this.ctrl.app.mapPrivacy.isExampleGeometry(c) ||
+				c.diagram ||
+				c.substations ||
+				this.ctrl.dynamics.attachments[c.id]
+			)
+				return false;
+		} else if (!this.ctrl.isBackendCase(c)) return false;
+		const manual =
+			c === this.ctrl.activeSolvable
+				? this.#manualRuns
+				: scenarioComparisons(this.ctrl).manualRuns(c);
+		return !manual && !c.revisionGeneration && !c.settings.revision && !c.perturbed;
+	}
+
+	// Object identity distinguishes reopenings, including a saved view that
+	// has the same ID as a public example. A switch back gets a new token.
+	readonly offer = $derived.by(() => {
+		const { app } = this.ctrl;
+		const token = Symbol();
+		const study = app.studyView;
+		if (study) {
+			const current = this.workspace().document;
+			return {
+				token,
+				study,
+				live: null,
+				id: study.caseId,
+				revision: study.revision,
+				example: false,
+				current: current?.id === study.studyId && current.revision === study.revision
+			};
+		}
+		const live = app.activeMulti ?? app.activeLocal ?? app.active;
+		if (live instanceof LocalCase) {
+			void live.view;
+			void live.diagram;
+			void live.substations;
+			void live.studyInputJson;
+			void this.ctrl.dynamics.attachments[live.id];
+		} else if (live instanceof MulticonductorCase) {
+			void app.mapPrivacy.isExampleGeometry(live);
+			void live.view;
+			void live.mcLoadEdits;
+			void live.settings.revision;
+			void live.mcSnapshot;
+		}
+		return {
+			token,
+			live,
+			study: null,
+			id: live?.id,
+			revision:
+				live instanceof MulticonductorCase
+					? `mc:${live.id}:${live.revisionGeneration}`
+					: live && caseRevision(live),
+			example: !!live && this.#example(live),
+			current: true
+		};
+	});
+
+	#decision = $state.raw<{ token: symbol; read: boolean } | null>(null);
+	readonly allowed = $derived(
+		this.offer.current &&
+			(this.#decision?.token === this.offer.token
+				? this.#decision.read
+				: this.offer.example || (!this.offer.live && !this.offer.study))
+	);
+	readonly authority = $derived.by(() => {
+		void this.offer;
+		void this.#decision;
+		return new AbortController();
+	});
+
+	#selection?: Selection;
+
+	#stopSelection() {
+		this.#selection?.permit.abort();
+		this.#selection = undefined;
+	}
+
+	setRead(token: symbol, read: boolean, event?: MouseEvent) {
+		if (token !== this.offer.token) return;
+		if (read && (!event?.isTrusted || !navigator.userActivation.isActive || window !== window.top))
+			return;
+		this.#stopSelection();
+		this.review.revoke();
+		this.authority.abort();
+		this.#decision = { token, read };
+	}
+
+	revoke = () => this.setRead(this.offer.token, false);
+
+	// Expire in-flight calls on every identity or revision change. Selection
+	// may cross once, and only to its named public target.
+	watch() {
+		const authority = this.authority;
+		this.review.check(this.offer);
+		const selection = this.#selection;
+		if (selection && !this.#validDestination(selection)) this.#stopSelection();
+		return () => authority.abort();
+	}
+
+	visible = (c: Live | Summary) =>
+		'settings' in c
+			? (this.allowed && this.offer.live === c) || this.#example(c)
+			: this.ctrl.app.hostedDistributionCases.includes(c);
+
+	#validDestination(selection: Selection) {
+		return (
+			selection.start === this.offer.token ||
+			(this.offer.example && this.offer.id === selection.target)
+		);
+	}
+
+	#select({ input, phase, signal }: TellegenAuthorizationRequest) {
+		if (phase === 'start') {
+			const target = String(input.case_id);
+			const { app } = this.ctrl;
+			const candidate =
+				app.byId(target) ??
+				app.multiCases.find((c) => c.id === target) ??
+				app.localCases.find((c) => c.id === target);
+			if (
+				candidate
+					? !this.visible(candidate)
+					: !app.hostedDistributionCases.some((c) => c.id === target)
+			)
+				return false;
+			this.#stopSelection();
+			this.#selection = {
+				call: signal,
+				start: this.offer.token,
+				target,
+				permit: new AbortController()
+			};
+		}
+		const selection = this.#selection;
+		return (
+			selection?.call === signal && this.#validDestination(selection) && selection.permit.signal
+		);
+	}
+
+	authorize = (request: TellegenAuthorizationRequest) => {
+		const { input, toolName } = request;
+		const write =
+			(toolName !== 'select_case' && !reads.has(toolName)) ||
+			(toolName === 'propose_capacity_plan' && input.study_id !== undefined);
+		if (write && request.phase === 'finish') return this.review.finish(request);
+		if (!this.allowed) return false;
+		if (write) return this.review.start(request);
+		const { study, current, id } = this.offer;
+		if (toolName === 'select_case') return this.#select(request);
+		if (!reads.has(toolName) || (input.case_id !== undefined && input.case_id !== id)) return false;
+		if (toolName === 'inspect_study') {
+			// The unscoped adapter can enumerate saved documents or open one
+			// by ID. Only the currently displayed Study is in this grant.
+			if (!study || !current || (input.study_id !== undefined && input.study_id !== study.studyId))
+				return false;
+		} else if (input.study_id !== undefined) return false;
+		if (
+			study &&
+			['diagnose_scenario', 'compare_scenarios', 'propose_capacity_plan'].includes(toolName)
+		)
+			return false;
+		if (input.job_id !== undefined) {
+			const jobs = scenarioComparisons(this.ctrl);
+			const job = String(input.job_id);
+			if (
+				!jobs.belongsToActiveCase(job) &&
+				!(toolName === 'scenario_results' && jobs.belongsToActiveCase(job, true))
+			)
+				return false;
+		}
+		return this.authority.signal;
+	};
+}

@@ -3043,7 +3043,8 @@ export class Controller {
 	 * cannot be written; the error banner then names the reason. */
 	writeCaseFile = async (
 		c: SolvableCase,
-		format: string
+		format: string,
+		signal?: AbortSignal
 	): Promise<{
 		fileName: string;
 		bytes: number;
@@ -3081,6 +3082,7 @@ export class Controller {
 		}
 		const { text, extension, diagnostics = [] } = file;
 		const fileName = `${stem}.${extension}`;
+		signal?.throwIfAborted();
 		downloadText(
 			text,
 			fileName,

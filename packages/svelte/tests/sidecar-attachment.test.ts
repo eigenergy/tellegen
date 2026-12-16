@@ -74,6 +74,29 @@ const files = () => [
 
 beforeEach(() => vi.clearAllMocks());
 
+it('activates only the one approved case and checks cancellation after reading it', async () => {
+	const { app, ctrl } = host();
+	const permit = new AbortController();
+	const guard = { signal: permit.signal, opened: vi.fn() };
+	await ctrl.ingestFiles(files(), undefined, guard);
+	await ctrl.ingestFiles([files()[1]], undefined, guard);
+	expect(guard.opened).not.toHaveBeenCalled();
+	const file = files()[0];
+	const read = file.arrayBuffer.bind(file);
+	vi.spyOn(file, 'arrayBuffer').mockImplementation(async () => {
+		const bytes = await read();
+		permit.abort();
+		return bytes;
+	});
+	await ctrl.ingestFiles([file], undefined, guard);
+	expect(guard.opened).not.toHaveBeenCalled();
+	expect(app.activeLocal).toBeNull();
+	guard.signal = new AbortController().signal;
+	await ctrl.ingestFiles([files()[0]], undefined, guard);
+	expect(guard.opened).toHaveBeenCalledExactlyOnceWith(app.activeLocal);
+	expect(app.localCases).toHaveLength(1);
+});
+
 it('keeps actions and later imports working when optional host observers throw', async () => {
 	const { app, ctrl } = host();
 	const fail = () => { throw Error('host observer'); };

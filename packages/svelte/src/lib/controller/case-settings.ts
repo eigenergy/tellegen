@@ -208,8 +208,10 @@ export class CaseSettingsActions {
 		calculation: string,
 		patch: Record<string, unknown>,
 		expectedRevision: number,
-		reset = false
+		reset = false,
+		signal?: AbortSignal
 	) => {
+		signal?.throwIfAborted();
 		if (c.solving) throw new Error('Settings cannot change during a calculation.');
 		if (c.settings.revision !== expectedRevision) throw new Error('Settings changed; run again');
 		if (
@@ -252,6 +254,7 @@ export class CaseSettingsActions {
 				effective: {}
 			};
 		} else resolved = await resolveSettings({ calculation, baseline, overrides });
+		signal?.throwIfAborted();
 		if (
 			c.solving ||
 			c.revisionGeneration !== caseRevision ||

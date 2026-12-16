@@ -25,6 +25,7 @@ import { placeSyntheticTopology } from '../synthetic-layout.js';
 
 import type { Controller } from '../controller.svelte.js';
 import { caseLabel, NOTICES } from '../controller.svelte.js';
+import { releaseMcInput } from './distribution-solve.js';
 type ImportHost = Pick<
 	Controller,
 	| 'activateLocal'
@@ -80,6 +81,12 @@ type JsonDropRoute =
 	| { outcome: 'failed' }
 	| { outcome: 'unrouted'; bytes: Uint8Array | null };
 type OnFileImport = TellegenUiConfig['onFileImport'];
+/** Bind one reviewed case import to its own activation. Sidecars, collections
+ * and dynamic attachments are separate operations, never fallbacks here. */
+type CaseImportGuard = {
+	signal: AbortSignal;
+	opened: (c: LocalCase | MulticonductorCase) => void;
+};
 type Progress = ReturnType<NonNullable<OnFileImport>>;
 const waitingForResult = new WeakMap<LocalCase | MulticonductorCase, NonNullable<Progress>>();
 
@@ -131,7 +138,8 @@ export class CaseImportActions {
 	 * files (.m, .raw, .aux, .epc, .pwb) become local networks; geographic files can
 	 * place those networks; a PowerWorld .pwd becomes a substation point
 	 * preview. Files run serially; nothing uploads. */
-	ingestFiles = async (files: FileList | File[], report?: OnFileImport) => {
+	ingestFiles = async (files: FileList | File[], report?: OnFileImport, guard?: CaseImportGuard) => {
+		if (guard && (files.length !== 1 || guard.signal.aborted)) return;
 		if (this.host.collectionImport.open) {
 			this.host.app.error = NOTICES.collectionOpen;
 			return;
@@ -151,16 +159,16 @@ export class CaseImportActions {
 				return;
 			}
 			if (list.some((f) => /\.zip$/i.test(f.name) || !!f.webkitRelativePath)) {
-				await this.deps.openCollection(async () => namedFiles(list));
+				if (!guard) await this.deps.openCollection(async () => namedFiles(list));
 			} else if (
 				list.length > 1 &&
 				list.some((f) => /\.dss$/i.test(f.name)) &&
 				(await this.host.probeCollections())
 			) {
 				await this.deps.openCollection(async () => namedFiles(list));
-			} else await this.ingestFileBatch(list);
+			} else await this.ingestFileBatch(list, guard);
 		} catch (e) {
-			this.deps.failed('Could not open the files', 'Open', e);
+			if (!guard?.signal.aborted) this.deps.failed('Could not open the files', 'Open', e);
 		} finally {
 			this.host.app.parsingFile = false;
 			release();
@@ -223,7 +231,7 @@ export class CaseImportActions {
 		}
 	};
 
-	ingestFileBatch = async (all: File[]) => {
+	ingestFileBatch = async (all: File[], guard?: CaseImportGuard) => {
 		const sidecarTarget =
 			this.host.app.activeMulti ?? this.host.app.activeLocal ?? this.host.app.active;
 		let parsedCaseCount = 0;
@@ -240,7 +248,8 @@ export class CaseImportActions {
 			if (dyr) dyrFiles.push(file);
 			else list.push(file);
 		}
-		const localsBefore = new Set(this.host.app.localCases.map((c) => c.id));
+		if (guard && dyrFiles.length) return;
+		const localsBefore = new Set(dyrFiles.length ? this.host.app.localCases.map((c) => c.id) : []);
 
 		// Routable `.json` content (saved packages, model JSON, and transmission or
 		// distribution documents) shares the extension with geographic files. Route
@@ -258,13 +267,14 @@ export class CaseImportActions {
 					routedJson.push({ file, route });
 					continue;
 				}
-				if (route.outcome === 'failed') continue;
+				if (route.outcome === 'failed' || guard) continue;
 				if (route.bytes) jsonBytes.set(file, route.bytes);
 			}
 			rest.push(file);
 		}
 
 		const geoLayers: GeoLayerFile[] = [];
+		if (guard && rest.some((f) => isGeoFileName(f.name) || isDisplayFile(f.name))) return;
 		for (const file of rest.filter((f) => isGeoFileName(f.name))) {
 			this.host.app.parsingFile = true;
 			try {
@@ -314,8 +324,7 @@ export class CaseImportActions {
 		try {
 			for (const { file, route } of routedJson) {
 				if (route.outcome === 'multiconductor') {
-					const multi = this.deps.addMultiCase(file.name, route.payload);
-					this.opened(multi);
+					const multi = this.openDistribution(file.name, route.payload, guard);
 					if (geoLayers.length) {
 						try {
 							await this.host.applyMultiGeoLayers(multi, geoLayers);
@@ -328,7 +337,9 @@ export class CaseImportActions {
 				if (route.outcome !== 'balanced') continue;
 				const local = this.deps.localFromBalancedPayload(file.name, route.payload);
 				const placement = await this.prepareDroppedLocal(local, geoLayers, displays);
+				if (guard?.signal.aborted) return;
 				this.host.addAndActivateLocal(local);
+				guard?.opened(local);
 				this.opened(local);
 				this.host.app.error = placement.error;
 			}
@@ -340,7 +351,7 @@ export class CaseImportActions {
 			// OpenDSS routes by extension into the multiconductor viewing path.
 			const distFormat = distExtensionFormat(file.name);
 			if (distFormat) {
-				if (await this.ingestDistFile(file, distFormat)) {
+				if (await this.ingestDistFile(file, distFormat, guard)) {
 					parsedCaseCount++;
 					if (geoLayers.length && this.host.app.activeMulti) {
 						try {
@@ -361,6 +372,7 @@ export class CaseImportActions {
 			try {
 				const bytes = new Uint8Array(await file.arrayBuffer());
 				const { module_json, topology, view, ...summary } = await ingestCase(bytes, format);
+				if (guard?.signal.aborted) return;
 				if (format === 'aux' && (summary.n_branch === 0 || summary.n_gen === 0)) {
 					this.host.app.error = `${file.name}: incomplete network`;
 					continue;
@@ -384,7 +396,9 @@ export class CaseImportActions {
 					view
 				});
 				const placement = await this.prepareDroppedLocal(local, geoLayers, displays);
+				if (guard?.signal.aborted) return;
 				this.host.addAndActivateLocal(local);
+				guard?.opened(local);
 				this.opened(local);
 				parsedCaseCount++;
 				this.host.app.error = placement.error; // a successful parse clears a prior file's error
@@ -596,22 +610,29 @@ export class CaseImportActions {
 		}
 	};
 
+	private openDistribution(name: string, payload: IngestedDistCase, guard?: CaseImportGuard) {
+		if (guard?.signal.aborted) {
+			releaseMcInput(payload.input);
+			guard.signal.throwIfAborted();
+		}
+		const multi = this.deps.addMultiCase(name, payload);
+		guard?.opened(multi);
+		this.opened(multi);
+		return multi;
+	}
+
 	/** Parse a dropped OpenDSS `.dss` file into a multiconductor viewing case.
 	 * Returns true when a case landed; a parse failure sets the panel error. */
-	ingestDistFile = async (file: File, format: string): Promise<boolean> => {
+	ingestDistFile = async (file: File, format: string, guard?: CaseImportGuard): Promise<boolean> => {
 		this.host.app.parsingFile = true;
 		try {
 			const bytes = new Uint8Array(await file.arrayBuffer());
-			this.opened(
-				this.deps.addMultiCase(
-					file.name,
-					await ingestDistCaseBytes(bytes, format, { retain: true })
-				)
-			);
+			const payload = await ingestDistCaseBytes(bytes, format, { retain: true });
+			this.openDistribution(file.name, payload, guard);
 			this.host.app.error = null;
 			return true;
 		} catch (e) {
-			this.deps.openFailed(file.name, e);
+			if (!guard?.signal.aborted) this.deps.openFailed(file.name, e);
 			return false;
 		} finally {
 			this.host.app.parsingFile = false;
