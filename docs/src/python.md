@@ -1,27 +1,33 @@
 # Python
 
-The `tellegen` Python package binds the engine through PyO3 and ships as a
-`cp311-abi3` wheel built with maturin. One wheel per platform covers Python
-3.11 and newer. The base package has no runtime dependencies: case parsing and
-the solvers are compiled in, so `import tellegen` never reaches for numpy,
-scipy, or the `powerio` wheel.
+Read a network with PowerIO and pass it to Tellegen.
 
-```python
-import tellegen
-
-case = tellegen.load("case30.m")              # parsed in Rust
-solution = case.solve()                        # dcpf | dcopf | acpf | socwr | acopf
-solution = case.update(demand={2: 50.0})       # rerun with 50 MW more demand at bus 2
-column = case.sensitivity({"Price": "Active"}, {"Demand": "Active"})
+```sh
+python -m pip install tellegen powerio
 ```
 
-Demand and rating edits are absolute deltas from the base case, the same
-convention the browser protocol uses: `update(demand={2: 50})` twice is the
-same state as once. `reset()` returns to the base case. Engine errors arrive as
-`TellegenError` subclasses with a stable `.code` such as `SOLVE.INFEASIBLE` or
-`EDIT.UNKNOWN_ELEMENT`; a panic that crosses the boundary is converted to a
-`TellegenError` with code `BIND.PY.PANIC` rather than escaping as a
-`BaseException`.
+```python
+import powerio
+import tellegen
+
+network = powerio.parse("case30.m")
+case = tellegen.Case(network)
+base = case.solve()
+changed = case.update(demand={2: 50.0})
+print(base["objective"], changed["objective"])
+```
+
+The default calculation is DC optimal power flow. The edit adds 50 MW at
+bus 2 relative to the original network. Repeating the same edit gives the
+same demand. Use `case.reset()` to return to the base case.
+
+For a single calculation, call `tellegen.solve(network)`. If you have only
+the Tellegen wheel, `tellegen.load("case30.m")` opens the file with its
+bundled PowerIO reader.
+
+Catch `tellegen.TellegenError` and check its `code` to distinguish an
+invalid edit (`EDIT.UNKNOWN_ELEMENT`) from an infeasible solve
+(`SOLVE.INFEASIBLE`).
 
 ## Optimal transmission switching
 
@@ -31,18 +37,16 @@ import powerio
 import tellegen
 
 module = powerio.parse("case.m").to_ac_ots_instance()
-report = tellegen.solve_ots(powerio.serialize(module).text, model="lacots")
+report = tellegen.solve_ots(module, model="lacots")
 if report["best"]:
     print(dict(zip(report["branch_ids"], report["best"]["closed"])))
 if report["ac_solution_ir"]:
     solution = powerio.deserialize(io.StringIO(report["ac_solution_ir"])).value
     print(solution.objective, solution.branches_open)
-    # PowerIO 0.12.5 exposes the fixed-topology dispatch and stable branch IDs.
     print(solution.instance.branch_order, solution.ac_solution)
 ```
 
 Use `model="dcots"` for DC dispatch or `model="acots"` for nonlinear AC dispatch.
-With a plain case, `tellegen.load("case.m").module_json` works directly.
 A typed PowerIO instance supplies the switchable branch IDs, any opening
 budget and switching costs. The default permits multiple openings. The native
 solver enumerates candidate status vectors and minimizes dispatch cost plus
@@ -63,7 +67,7 @@ formulation against the same model with each line status in [0, 1]. This extra
 uses SCIP through PySCIPOpt. The native `solve_ots` API requires only Tellegen.
 
 ```python
-gap = tellegen.solve_lacots_gap(powerio.serialize(module).text, time_limit=120)
+gap = tellegen.solve_lacots_gap(module, time_limit=120)
 print(gap["integer"]["status"], gap["relaxed"]["status"])
 print(gap["gap_percent"], gap["gap_interval"])
 ```
@@ -89,88 +93,37 @@ come from the typed instance.
 
 ## Installing
 
-Install the package from PyPI.
+The Tellegen wheel supports Python 3.11 or newer on Linux x86_64 and
+aarch64, macOS arm64 and x86_64, and Windows x64. Install `tellegen[mcp]`
+for the [MCP server](python.md#mcp).
+
+To build a wheel from source, run these commands in the repository root.
 
 ```sh
-python -m pip install tellegen
-```
-
-Wheels are provided for Linux x86_64/aarch64, macOS arm64/x86_64, and Windows
-x64. A wheel installation needs no Rust toolchain. To build from a checkout
-instead:
-
-```sh
-python -m pip install "maturin>=1.7,<2.0"
+python -m pip install "maturin>=1.9.3,<2.0"
 maturin build --profile release-py --out dist
 python -m pip install dist/tellegen-*.whl
 ```
-
-Install the wheel rather than running `maturin develop`: `python/tellegen`
-holds no compiled extension, so a develop install on `sys.path` would shadow
-the wheel with a source tree that cannot import its own extension.
-
-The `release-py` profile builds the engine at `opt-level = 3`. The workspace
-`release` profile is `opt-level = "s"` for the browser bundle, which is the
-wrong trade for a native solver.
-
-## MCP server
-
-The optional `mcp` extra adds the `mcp` SDK and the `powerio` wheel. It runs
-capability, solve, plan, and Study tools in process over stdio, with a case
-index resource and a congestion prompt. [MCP server](python.md#mcp) covers setup in
-Claude Code and Claude Desktop, the tools, and an example session.
-
-```sh
-python -m pip install "tellegen[mcp]"
-tellegen-mcp                 # or: python -m tellegen.mcp
-```
-
-The MCP extra uses the PowerIO 0.12 series of the Python wheel, the line the
-compiled engine is built on, so it reads the IR documents the engine writes
-(a 0.11 wheel refuses them). Installing the base package does not install or require
-the Python PowerIO package.
-
-Case and Study paths are confined to `POWERIO_MCP_ALLOWED_ROOTS`, the policy
-shared with PowerMCP. Proposals stay unapplied; applying one is a human action, and
-there is no tool for it.
-
-## Versions
-
-`crates/tellegen-py/Cargo.toml` carries the same version as the `tellegen`
-crate so that `pip install tellegen==X` and `cargo add tellegen@X` name the
-same solver. The release version job updates both manifests together, and
-CI checks that both versions match. After a crate release, the workflow
-starts the PyPI release for the same tag. It uploads the wheels and source
-archive that passed the Python build and installation tests.
-
-## Source layout
-
-- `crates/tellegen-py/`: the PyO3 extension, a JSON-in/JSON-out seam that
-  mirrors `crates/tellegen-wasm` and releases the GIL while the engine calculates power flow or OPF.
-- `python/tellegen/`: the pure-Python `load`, `Case`, and error layer, plus
-  the optional `tellegen.mcp` server.
-- `python/tests/`: pytest suites run against the installed wheel in CI on
-  Python 3.11 and 3.13, with wheels built for Linux, macOS, and Windows.
 
 ## AC power flow starts
 
 `Case.solve(start="case")` uses the stored voltages to initialize AC power
 flow when `case.formulation = "acpf"`. The response's `initialization` field
 reports which start the solver used. AC power flow defaults to a flat start.
-For a complete JSON request, `tellegen.solve(case.module_json, request_json)`
+For a complete JSON request, `tellegen.solve(network, request_json)`
 returns a response dict and uses the same exception guard as `Case.solve`.
 
 ## DC branch conventions
 
 ```python
-case = tellegen.load("case.m", branch_susceptance_formula="series_susceptance_no_phase_shift")
+case = tellegen.Case(network, branch_susceptance_formula="series_susceptance_no_phase_shift")
 result = case.solve()
 assert result["branch_susceptance_formula"] == "series_susceptance_no_phase_shift"
 case.branch_susceptance_formula = "tap_adjusted_reactance"
 ```
 
-Changing the property invalidates the cached solution; demand/rating edits and
-reset retain it. `None` inherits a typed instance's convention or the legacy
+Changing the property clears the cached solution. Demand and rating edits
+keep the selected convention, as does reset. `None` inherits a typed instance's convention or the legacy
 network default. The engine rejects conflicts with typed instances and rejects
 DC options for AC calculations. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
 
@@ -185,7 +138,7 @@ DC options for AC calculations. See the [optimality compatibility matrix](formul
 or Claude Desktop, over stdio. It reads case files from disk, runs power flow or OPF in the
 Python process, and saves Studies to disk. It offers nine tools, two kinds of
 resource, and one prompt. The browser's [WebMCP](webmcp.md) tools work on the
-case open in a tab; this server works on files.
+case open in a tab. This server works on files.
 
 <a id="mcp-install"></a>
 
@@ -200,11 +153,10 @@ python -m venv ~/.venvs/tellegen
 ls ~/.venvs/tellegen/bin/tellegen-mcp
 ```
 
-From a checkout, build the wheel and install it with the extra
-([Python](python.md#installing) explains why `maturin develop` is not used):
+To install the MCP server from a checkout, install the wheel with the extra.
 
 ```sh
-python -m pip install "maturin>=1.7,<2.0"
+python -m pip install "maturin>=1.9.3,<2.0"
 maturin build --profile release-py --out dist
 python -m pip install "$(ls dist/tellegen-*.whl)[mcp]"
 ```

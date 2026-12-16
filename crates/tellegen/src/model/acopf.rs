@@ -379,18 +379,11 @@ pub(crate) fn validate_supported(instance: &AcOpfInstance) -> Result<(), String>
             element_name("load", row, load.uid.as_deref())
         ));
     }
-    if let Some((row, generator)) =
-        network
-            .generators()
-            .iter()
-            .enumerate()
-            .find(|(_, generator)| {
-                generator.in_service
-                    && generator.voltage_regulation_on
-                    && generator
-                        .regulated_bus
-                        .is_some_and(|regulated| regulated != generator.bus)
-            })
+    if let Some((row, generator)) = network
+        .generators()
+        .iter()
+        .enumerate()
+        .find(|(_, generator)| super::regulates_remote(generator))
     {
         return Err(format!(
             "{} regulates a remote bus; canonical AC OPF supports local voltage control only",

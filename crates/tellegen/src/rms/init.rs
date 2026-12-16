@@ -71,7 +71,7 @@ pub(crate) fn build(
     let remote = network
         .generators()
         .iter()
-        .filter(|g| g.in_service && g.regulated_bus.is_some_and(|r| r != g.bus))
+        .filter(|g| crate::model::regulates_remote(g))
         .count();
     if remote > 0 {
         report.notes.push(format!(
@@ -737,10 +737,11 @@ pub(crate) fn hold_remote_regulators(net: &BalancedNetwork, ac: &mut AcNetwork) 
     let mut held = 0;
     // Built on the first remote regulator: most cases have none.
     let mut index = None;
-    for g in net.generators().iter().filter(|g| g.in_service) {
-        if g.regulated_bus.is_none_or(|r| r == g.bus) {
-            continue;
-        }
+    for g in net
+        .generators()
+        .iter()
+        .filter(|g| crate::model::regulates_remote(g))
+    {
         let (dense, rows) = index.get_or_insert_with(|| {
             let ids: Vec<usize> = net.buses().iter().map(|b| b.id.0).collect();
             (

@@ -37,6 +37,12 @@ mod powerio_parity;
 
 #[cfg(any(feature = "sensitivity", feature = "acopf"))]
 pub(crate) use ac::AcNetwork;
+
+/// A stored target survives when automatic voltage regulation is switched off.
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+pub(crate) fn regulates_remote(g: &powerio::Generator) -> bool {
+    g.in_service && g.voltage_regulation_on && g.regulated_bus.is_some_and(|r| r != g.bus)
+}
 #[cfg(all(feature = "acopf", feature = "sensitivity"))]
 pub(crate) use acopf::AcOpfDualPoint;
 #[cfg(feature = "acopf")]

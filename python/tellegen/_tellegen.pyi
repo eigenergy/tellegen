@@ -66,7 +66,7 @@ def solve_module(module_json: str, request_json: str = ...) -> str:
 def capabilities_json() -> str:
     """The formulation/operand/parameter support matrix of this build, as JSON."""
 
-def parse_case(bytes: bytes, format: str) -> str:
+def parse_case(bytes: bytes, format: Optional[str] = ..., *, suffix: str = ...) -> str:
     """Parse case-file bytes into a stored PowerIO `pio-ir` module."""
 
 def resolve_format(token: str) -> Optional[str]:

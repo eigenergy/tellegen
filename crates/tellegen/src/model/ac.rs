@@ -455,12 +455,7 @@ impl AcNetwork {
         for &slack in &slacks {
             pf_pv[slack] = false;
         }
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
 
         Ok(AcNetwork {
             n,
@@ -640,12 +635,7 @@ impl AcNetwork {
     }
 
     fn build(raw: &BalancedNetwork, hvdc: HvdcLines) -> Result<AcNetwork, String> {
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
         super::reject_active_svcs(raw)?;
         validate_model_network(raw, hvdc)?;
 
@@ -993,6 +983,21 @@ mod tests {
         let ac = AcNetwork::from_network(&net).expect("SOCWR model remains constructible");
         assert!(ac.has_remote_voltage_control);
 
+        // Disabling the regulator leaves the target recorded on the unit.
+        net.generators_mut()[0].voltage_regulation_on = false;
+        assert!(
+            !AcNetwork::from_network(&net)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+        let pf = AcPfInstance::from_network(net.clone()).unwrap();
+        assert!(
+            !AcNetwork::from_pf_instance(&pf)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+
+        net.generators_mut()[0].voltage_regulation_on = true;
         net.generators_mut()[0].regulated_bus = None;
         let ac = AcNetwork::from_network(&net).expect("terminal regulation");
         assert!(!ac.has_remote_voltage_control);
