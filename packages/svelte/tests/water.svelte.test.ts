@@ -7,11 +7,19 @@ import {
 	looksProjected,
 	placeWaterView,
 	waterCoordsKind,
+	waterHead,
 	waterRunScale,
+	waterStepAt,
 	type WaterRun
 } from '../src/lib/water.svelte.js';
 import { scheduleProblem } from '../src/lib/controller/water-actions.svelte.js';
-import { waterShown } from '../src/lib/water-style.js';
+import {
+	NO_PRESSURE,
+	UNDEFINED_PRESSURE,
+	waterLinkTip,
+	waterNodeTip,
+	waterShown
+} from '../src/lib/water-style.js';
 
 const node = (id: string, kind: 'junction' | 'reservoir' | 'tank', x: number, y: number) => ({
 	id,
@@ -82,15 +90,34 @@ describe('elapsedLabel', () => {
 		expect(elapsedLabel(0)).toBe('Day 1 00:00');
 		expect(elapsedLabel(6 * 3600 + 30 * 60)).toBe('Day 1 06:30');
 		expect(elapsedLabel(86_400 + 3600)).toBe('Day 2 01:00');
+		expect(elapsedLabel(45)).toBe('Day 1 00:00:45');
+		expect(elapsedLabel(86_400 + 3601)).toBe('Day 2 01:00:01');
 	});
 });
 
 describe('durationLabel', () => {
+	it('preserves individual seconds and short final steps', () => {
+		expect(durationLabel(0)).toBe('0 s');
+		expect(durationLabel(1)).toBe('1 s');
+		expect(durationLabel(45)).toBe('45 s');
+		expect(durationLabel(225)).toBe('3 min 45 s');
+		expect(durationLabel(3661)).toBe('1 h 1 min 1 s');
+	});
+
 	it('reads minutes, hours, and whole days', () => {
 		expect(durationLabel(1800)).toBe('30 min');
 		expect(durationLabel(86_400)).toBe('24 h');
 		expect(durationLabel(7 * 86_400)).toBe('7 days');
 		expect(durationLabel(2.5 * 86_400)).toBe('60 h');
+	});
+});
+
+describe('waterStepAt', () => {
+	it('uses the timestamps of events and partial periods', () => {
+		const steps = [0, 45, 47, 90, 105].map((t) => step(t, [], []));
+		expect([0, 44, 45, 46, 47, 88, 90, 104, 105, 108].map((t) => waterStepAt(steps, t))).toEqual([
+			0, 0, 1, 1, 2, 2, 3, 3, 4, 4
+		]);
 	});
 });
 
@@ -240,6 +267,71 @@ describe('the case run scale', () => {
 });
 
 describe('waterRunScale', () => {
+	it('excludes only masked heads in run order and restores them on reconnection', () => {
+		const net = network([
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		]);
+		const j2 = net.nodes[2]!;
+		j2.demand = 0;
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const disconnected = { ...step(45, [10, 50, 10], [0, 0]), undefined_heads: [0, 2] };
+		const run: WaterRun = {
+			kind: 'simulation',
+			nodes: ['J2', 'R', 'J1'],
+			links: ['P1', 'P2'],
+			steps: [disconnected],
+			events: [],
+			duration: 105,
+			status: 'running',
+			notes: [],
+			detail: null
+		};
+		c.setRun(run);
+		expect(c.runScale).toEqual({ minPressure: null, maxPressure: null, maxFlow: 0 });
+		const shown = waterShown(c)!;
+		expect(shown.head('J1')).toBeNull();
+		expect(shown.head('R')).toBe(50);
+		expect(shown.pressure('J2', j2.elevation)).toBeNull();
+		expect(shown.pressureColor('J2', j2.elevation)).toEqual(UNDEFINED_PRESSURE);
+		expect(waterNodeTip(c, j2).lines.join('\n')).toContain('Head undefined\nPressure undefined');
+
+		c.setRun({ ...run, steps: [disconnected, step(90, [30, 50, 40], [0.01, -0.02])] });
+		c.stepIndex = 1;
+		expect(c.runScale).toEqual({ minPressure: 20, maxPressure: 30, maxFlow: 0.02 });
+		expect(waterShown(c)?.pressure('J2', j2.elevation)).toBe(20);
+		expect(waterNodeTip(c, j2).lines.join('\n')).toContain('Pressure 20');
+		c.stepIndex = 0;
+		expect(waterShown(c)?.head('J2')).toBeNull();
+	});
+
+	it('preserves real zero head and zero pressure in older runs', () => {
+		const net = network([
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		]);
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const instant = step(0, [0, 10, 20], [0, 0]);
+		expect(waterHead(instant, 0)).toBe(0);
+		expect(waterHead({ ...instant, undefined_heads: [] }, 0)).toBe(0);
+		c.setRun({
+			kind: 'simulation',
+			nodes: ['R', 'J1', 'J2'],
+			links: ['P1', 'P2'],
+			steps: [instant],
+			events: [],
+			duration: 0,
+			status: 'done',
+			notes: [],
+			detail: null
+		});
+		expect(waterShown(c)?.pressure('J1', 10)).toBe(0);
+		expect(waterShown(c)?.pressureColor('J1', 10)).toEqual(NO_PRESSURE);
+		expect(waterNodeTip(c, net.nodes[1]!).lines.join('\n')).toContain('Pressure 0');
+	});
+
 	it('spans junction pressure and the largest flow over every step', () => {
 		const net = network([
 			[0, 0],
@@ -260,6 +352,15 @@ describe('waterRunScale', () => {
 		// Junctions sit at 10 m; the reservoir's head is not a pressure.
 		expect(waterRunScale(run, net)).toEqual({ minPressure: -5, maxPressure: 35, maxFlow: 0.03 });
 	});
+});
+
+it('keeps names as plain text in shared tooltips', () => {
+	const text = waterNodeTip(null, node('<node & "J">', 'junction', 0, 0));
+	expect(text.title).toContain('<node & "J">');
+	const pump = { ...link('P', 'R', '<J>'), kind: 'pump' as const, curve: '<curve>' };
+	const detail = waterLinkTip(null, pump);
+	expect(detail.lines.join(' ')).toContain('<J>');
+	expect(detail.lines.join(' ')).toContain('<curve>');
 });
 
 describe('switching between a simulation and a schedule', () => {

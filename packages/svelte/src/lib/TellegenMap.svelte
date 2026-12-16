@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
 	import type { Layer, LayerExtension, PickingInfo } from '@deck.gl/core';
@@ -62,8 +63,8 @@
 	import {
 		WATER_NODE_FILL,
 		waterLinkColor,
-		waterLinkTooltip,
-		waterNodeTooltip,
+		waterLinkTip,
+		waterNodeTip,
 		waterShown
 	} from './water-style.js';
 	import type { WaterLink, WaterNode } from '@tellegen/engine';
@@ -945,6 +946,28 @@
 			.replace(/"/g, '&quot;')
 			.replace(/'/g, '&#39;');
 
+	// Track the selected object so scrubbing time updates a stationary tip.
+	let waterHover = $state.raw<PickingInfo | null>(null);
+	function onWaterHover(info: PickingInfo) {
+		waterHover = info.object && info.layer?.id.startsWith('water-') ? info : null;
+	}
+	const waterTip = $derived.by(() => {
+		if (!waterHover || !map || !app.waterEnabled || app.studyView) return null;
+		const { object, x, y } = waterHover;
+		const layer = waterHover.layer?.id ?? '';
+		const node = layer.startsWith('water-nodes-');
+		if (node ? !multiBusesVisible : !showBranches) return null;
+		const c = app.waterCases.find((w) => layer === (node ? 'water-nodes-' : 'water-links-') + w.id);
+		if (!c?.view) return null;
+		const tip = node ? waterNodeTip(c, object as WaterNode) : waterLinkTip(c, object as WaterLink);
+		const el = map.getContainer();
+		const left = x > el.clientWidth / 2;
+		const above = y > el.clientHeight - app.dockInset - 110;
+		const translate =
+			(left ? 'calc(-100% - 10px)' : '10px') + ' ' + (above ? 'calc(-100% - 10px)' : '10px');
+		return { ...tip, x, y, translate };
+	});
+
 	function tooltip(info: PickingInfo): { html: string } | null {
 		const { object } = info;
 		if (!object) return null;
@@ -982,14 +1005,7 @@
 				html: `<div class="tt"><b>${esc(e.kind)} ${esc(e.from)}&#8201;&ndash;&#8201;${esc(e.to)}</b><br>${wiresLabel(e.n_phases, e.conductors.length > e.n_phases)}${state}</div>`
 			};
 		}
-		if (layerId?.startsWith('water-links-')) {
-			const c = app.waterCases.find((w) => layerId.endsWith(w.id));
-			return { html: waterLinkTooltip(c ?? null, object as WaterLink) };
-		}
-		if (layerId?.startsWith('water-nodes-')) {
-			const c = app.waterCases.find((w) => layerId.endsWith(w.id));
-			return { html: waterNodeTooltip(c ?? null, object as WaterNode) };
-		}
+		if (layerId?.startsWith('water-')) return null;
 		if (layerId?.startsWith('multi-buses-')) {
 			const b = object as PlacedMultiBus;
 			const roles = b.attachmentKinds.length ? b.attachmentKinds.join(', ') : 'None';
@@ -1094,6 +1110,7 @@
 			},
 			// a touch tooltip opens under the finger and stays until the next tap
 			getTooltip: touch ? undefined : tooltip,
+			onHover: touch ? undefined : onWaterHover,
 			getCursor: ({ isHovering, isDragging }: CursorState) =>
 				app.placingId || app.busPlacement
 					? 'crosshair'
@@ -1307,6 +1324,9 @@
 				// 'move' fires for every camera change, including zooms.
 				m.on('load', syncCues);
 				m.on('move', syncCues);
+				m.on('movestart', () => {
+					waterHover = null;
+				});
 				m.on('resize', syncCues);
 				// 'zoom' does not fire while the camera only pans.
 				m.on('zoom', sampleZoom);
@@ -1336,6 +1356,7 @@
 					detachReady?.();
 					app.settleFrame();
 					m.remove();
+					waterHover = null;
 					mountedMap = null;
 					mountedOverlay = null;
 					lastCaseFit = null;
@@ -2186,6 +2207,7 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
+			{#if waterTip}<WaterTooltip tooltip={waterTip} />{/if}
 			{#if selectedBusCue}
 				{#key selectedBusCue.key}
 					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true"></div>

@@ -5,51 +5,57 @@
 import type { WaterLink, WaterNode } from '@tellegen/engine';
 import { ramp, type RGBA } from './colors.js';
 import { quantity } from './format.js';
-import type { WaterCase } from './water.svelte.js';
+import { waterHead, type WaterCase } from './water.svelte.js';
 
-/** HTML-escape text from a dropped file before it goes into a tooltip. */
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+/** Text fields are escaped by the shared Svelte tooltip. */
+export type WaterTip = { title: string; lines: string[] };
 
-/** A link's tooltip (deck.gl renders it as HTML): what it is, and its flow
- * (and pump power) at `c`'s shown instant when there is one. */
-export function waterLinkTooltip(c: WaterCase | null, l: WaterLink): string {
+/** A link's properties, flow and pump power at the shown instant. */
+export function waterLinkTip(c: WaterCase | null, l: WaterLink): WaterTip {
 	const detail =
 		l.kind === 'pipe'
 			? `${quantity(l.length ?? 0, 'm')} long, ${quantity((l.diameter ?? 0) * 1000, 'mm')} across`
 			: l.kind === 'pump'
 				? l.curve
-					? `Curve ${esc(l.curve)}`
+					? `Curve ${l.curve}`
 					: l.power
 						? `Power ${Number(l.power)}`
 						: 'Pump'
-				: `${esc(l.valve ?? 'valve')}${l.setting ? ` at ${esc(l.setting)}` : ''}`;
+				: `${l.valve ?? 'valve'}${l.setting ? ` at ${l.setting}` : ''}`;
+	const lines = [`${l.from}\u2009–\u2009${l.to}`, detail];
 	const shown = c ? waterShown(c) : null;
-	const power = c?.step?.pump_power?.find(([id]) => id === l.id)?.[1];
-	const speed = c?.step?.speeds?.find(([id]) => id === l.id)?.[1];
-	const pump =
-		power === undefined
-			? ''
-			: `<br>Power ${quantity(power / 1000, 'kW')}${speed === undefined ? '' : `, speed ${speed.toFixed(2)}`}`;
-	const now = shown
-		? `<br>Flow ${quantity(shown.flow(l.id) * 1000, 'L/s')}${pump}`
-		: l.closed
-			? '<br>Closed'
-			: '';
-	return `<div class="tt"><b>${esc(l.kind)} ${esc(l.id)}</b><br>${esc(l.from)}&#8201;&ndash;&#8201;${esc(l.to)}<br>${detail}${now}</div>`;
+	if (shown) {
+		lines.push(`Flow ${quantity(shown.flow(l.id) * 1000, 'L/s')}`);
+		const power = c?.step?.pump_power?.find(([id]) => id === l.id)?.[1];
+		if (power !== undefined) {
+			const speed = c?.step?.speeds?.find(([id]) => id === l.id)?.[1];
+			lines.push(
+				`Power ${quantity(power / 1000, 'kW')}${speed === undefined ? '' : `, speed ${speed.toFixed(2)}`}`
+			);
+		}
+	} else if (l.closed) lines.push('Closed');
+	return { title: `${l.kind} ${l.id}`, lines };
 }
 
 /** A node's tooltip: its head and pressure (or level) at the shown instant,
  * else its demand and elevation or fixed head. */
-export function waterNodeTooltip(c: WaterCase | null, n: WaterNode): string {
-	const head = (c ? waterShown(c) : null)?.head(n.id) ?? null;
-	const title = `<b>${esc(n.kind)} ${esc(n.id)}</b>`;
-	if (head !== null)
-		return `<div class="tt">${title}<br>Head ${quantity(head, 'm')}<br>${n.kind === 'tank' ? 'Level' : 'Pressure'} ${quantity(head - n.elevation, 'm')}</div>`;
-	const detail =
+export function waterNodeTip(c: WaterCase | null, n: WaterNode): WaterTip {
+	const shown = c ? waterShown(c) : null;
+	const title = `${n.kind} ${n.id}`;
+	if (shown) {
+		const head = shown.head(n.id);
+		const label = n.kind === 'tank' ? 'Level' : 'Pressure';
+		if (head === null) return { title, lines: ['Head undefined', `${label} undefined`] };
+		return {
+			title,
+			lines: [`Head ${quantity(head, 'm')}`, `${label} ${quantity(head - n.elevation, 'm')}`]
+		};
+	}
+	const lines =
 		n.kind === 'junction'
-			? `Demand ${quantity(n.demand * 1000, 'L/s')}<br>Elevation ${quantity(n.elevation, 'm')}`
-			: `Head ${quantity(n.fixed_head ?? n.elevation, 'm')}`;
-	return `<div class="tt">${title}<br>${detail}</div>`;
+			? [`Demand ${quantity(n.demand * 1000, 'L/s')}`, `Elevation ${quantity(n.elevation, 'm')}`]
+			: [`Head ${quantity(n.fixed_head ?? n.elevation, 'm')}`];
+	return { title, lines };
 }
 
 /** The pressure ramp as a CSS gradient, for legends. */
@@ -72,6 +78,7 @@ export function waterLinkColor(kind: string, closed: boolean): RGBA {
 // Junction pressure: red at or below zero; otherwise light to dark blue
 // over the run's positive range, so the variation within a network reads.
 export const NO_PRESSURE: RGBA = [215, 38, 30, 245];
+export const UNDEFINED_PRESSURE: RGBA = [145, 148, 154, 235];
 export const PRESSURE_STOPS: RGBA[] = [
 	[214, 234, 246, 235],
 	[120, 175, 220, 240],
@@ -103,7 +110,7 @@ export function waterShown(c: WaterCase) {
 	};
 	const head = (id: string) => {
 		const i = index.nodes.get(id);
-		return i === undefined ? null : (step.heads[i] ?? null);
+		return i === undefined ? null : waterHead(step, i);
 	};
 	return {
 		// The run, its length (the scale grows with it), and the instant.
@@ -117,11 +124,11 @@ export function waterShown(c: WaterCase) {
 		},
 		pressureColor: (id: string, elevation: number): RGBA => {
 			const h = head(id);
-			if (h === null) return WATER_NODE_FILL.junction!;
+			if (h === null) return UNDEFINED_PRESSURE;
 			const p = h - elevation;
 			if (p <= 0) return NO_PRESSURE;
-			const lo = Math.max(scale.minPressure, 0);
-			const span = scale.maxPressure - lo;
+			const lo = Math.max(scale.minPressure ?? 0, 0);
+			const span = (scale.maxPressure ?? 0) - lo;
 			return ramp(PRESSURE_STOPS, span > 0 ? Math.min(1, Math.max(0, (p - lo) / span)) : 1);
 		}
 	};

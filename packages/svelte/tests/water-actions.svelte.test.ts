@@ -6,11 +6,13 @@ const engine = vi.hoisted(() => ({
 	boundSignal: null as AbortSignal | null,
 	schedule: vi.fn(),
 	simulate: vi.fn(),
+	parse: vi.fn(),
 	bound: vi.fn()
 }));
 vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	scheduleWaterPumps: engine.schedule,
+	parseWaterInp: engine.parse,
 	simulateWater: engine.simulate,
 	waterScheduleBound: engine.bound
 }));
@@ -112,6 +114,54 @@ describe('water runs', () => {
 		await water.simulate(c);
 		expect(engine.boundSignal?.aborted).toBe(true);
 		await scheduling;
+	});
+
+	it('retains the partial period and original options when the panel changes', async () => {
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		const changed = { ...form, bound: false, speeds: [{ pump: 'PU', min: 0.5, max: 1.2 }] };
+		engine.schedule.mockResolvedValue({
+			...solution,
+			duration: 900,
+			periods: [{ time: 0, duration: 900 }]
+		});
+		const pending = actions().schedule(c, changed);
+		changed.speeds[0]!.min = 0.75;
+		changed.minPressure = 25;
+		await pending;
+		expect(c.schedule?.duration).toBe(900);
+		expect(c.schedule?.options).toEqual({ ...form, bound: false });
+	});
+
+	it('stops outstanding bounds when Experimental is switched off', async () => {
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		const water = actions();
+		const pending = water.schedule(c, form);
+		await vi.waitFor(() => expect(c.schedule?.status).toBe('done'));
+		water.pause();
+		await pending;
+		expect(engine.boundSignal?.aborted).toBe(true);
+		expect(c.schedule?.schedule?.bound).toBeNull();
+	});
+
+	it('keeps the previous case when a dropped coordinate file has no matches', async () => {
+		const app = { parsingFile: false, activeWaterId: 'existing' };
+		const openFailed = vi.fn();
+		const water = new WaterActions({ app } as never, {
+			disposed: false,
+			wasmUrl: 'water.wasm',
+			hydrateFallback: async () => {},
+			logImport: () => {},
+			openFailed,
+			leaveMulti: () => {}
+		});
+		water.available = true;
+		engine.parse.mockRejectedValueOnce(new Error('no matching elements'));
+		expect(
+			await water.ingest(new File(['test'], 'w.inp'), [{ name: 'other.csv', layer: '{}' }])
+		).toBe(false);
+		expect(engine.parse).toHaveBeenCalledTimes(1);
+		expect(app.activeWaterId).toBe('existing');
+		expect(openFailed).toHaveBeenCalledWith('w.inp + other.csv', expect.any(Error));
 	});
 
 	it('frees the bound of a schedule that fails', async () => {

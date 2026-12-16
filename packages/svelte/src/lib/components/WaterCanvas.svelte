@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WaterTooltip from './WaterTooltip.svelte';
 	/** The water diagram (experimental): the network in its own drawing or a
 	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
 	 * selection, and the shown instant of a run, in place of the map. */
@@ -28,8 +29,8 @@
 		WATER_NODE_FILL,
 		pressureGradient,
 		waterLinkColor,
-		waterLinkTooltip,
-		waterNodeTooltip,
+		waterLinkTip,
+		waterNodeTip,
 		waterShown
 	} from '../water-style.js';
 	import { quantity } from '../format.js';
@@ -59,11 +60,14 @@
 	/** Layout progress (0 to 1) while a schematic is laid out. */
 	let layingOut = $state<number | null>(null);
 	let layoutError = $state<string | null>(null);
+	/** Draw geographic coordinates in metres. A whole network can span only
+	 * a few hundredths of a degree. */
+	const geographic = $derived(c.coordsKind === 'geographic');
 	$effect(() => {
 		const network = c.network;
 		const which = layout;
 		if (which === 'drawing') {
-			geometry = waterDiagram(network, which);
+			geometry = waterDiagram(network, which, undefined, { geographic });
 			layingOut = null;
 			return;
 		}
@@ -100,6 +104,7 @@
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let width = $state(0);
 	let height = $state(0);
+	let toolbarHeight = $state(0);
 	let deck = $state.raw<Deck<OrthographicView> | null>(null);
 	let modules: {
 		core: typeof import('@deck.gl/core');
@@ -126,22 +131,29 @@
 		const pad = {
 			top: free.top + 96,
 			right: free.right + 32,
-			bottom: free.bottom + app.dockInset + 24,
+			// On a phone the sheet inset already includes the dock below it.
+			bottom: panels.compact
+				? Math.max(free.bottom, app.dockInset) + 8
+				: free.bottom + app.dockInset + 24,
 			left: free.left + 32
 		};
 		const bounds = geometry?.bounds ?? [0, 0, 1, 1];
 		return fitBounds(bounds, { width, height }, pad, maxZoomFor(bounds));
 	};
 
+	/** deck.gl ignores an initial view identical to the previous request,
+	 * even after the user has panned or zoomed away from it. */
+	let cameraSeq = 0;
 	function setCamera(next: DiagramCamera) {
+		hover = null;
 		camera = next;
-		deck?.setProps({
-			initialViewState: {
-				...next,
-				minZoom: MIN_ZOOM,
-				maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
-			}
-		});
+		const view: OrthographicViewState & { seq: number } = {
+			...next,
+			seq: ++cameraSeq,
+			minZoom: MIN_ZOOM,
+			maxZoom: maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1])
+		};
+		deck?.setProps({ initialViewState: view });
 	}
 
 	/** Whether junction labels fit at this zoom: flips rarely, so the label
@@ -299,14 +311,15 @@
 				data: labelled,
 				getPosition: (n) => [n.px, n.py],
 				getText: (n) => n.id,
-				getSize: (n) => (n.kind === 'junction' ? 10 : 12),
+				getSize: (n) => (n.kind === 'junction' ? 12 : 13),
 				sizeUnits: 'pixels',
 				getColor: ink,
 				getPixelOffset: (n) => [0, n.kind === 'junction' ? -11 : -18],
 				getTextAnchor: 'middle',
 				getAlignmentBaseline: 'bottom',
 				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
-				outlineWidth: 3,
+				fontWeight: 600,
+				outlineWidth: 2,
 				outlineColor: paper,
 				fontSettings: { sdf: true },
 				updateTriggers: { getColor: theme, outlineColor: theme }
@@ -316,9 +329,9 @@
 				data: linkLabels,
 				getPosition: (l) => l.mid,
 				getText: (l) => l.id,
-				getSize: 10,
+				getSize: 12,
 				sizeUnits: 'pixels',
-				getColor: (l) => (l.kind === 'pipe' ? [100, 110, 122, 255] : linkColor(l)),
+				getColor: (l) => (l.kind === 'pipe' ? ink : linkColor(l)),
 				// Beside the link, on its normal, so a label never sits on the line.
 				getPixelOffset: (l) => {
 					const d = l.kind === 'pipe' ? 6 : 13;
@@ -328,7 +341,8 @@
 				getAlignmentBaseline: (l) =>
 					l.dir[0] > 0.5 ? 'top' : l.dir[0] < -0.5 ? 'bottom' : 'center',
 				fontFamily: 'IBM Plex Sans, system-ui, sans-serif',
-				outlineWidth: 3,
+				fontWeight: 600,
+				outlineWidth: 2,
 				outlineColor: paper,
 				fontSettings: { sdf: true },
 				updateTriggers: { getColor: key, outlineColor: theme }
@@ -349,6 +363,28 @@
 
 	const nodeById = $derived(c.nodeById);
 	const linkById = $derived(c.linkById);
+	// deck.gl's built-in tooltip only refreshes on a pointer move. Keep the
+	// pick, so a stationary pointer follows playback and keyboard scrubbing.
+	let hover = $state.raw<{ hit: Hit; x: number; y: number } | null>(null);
+	const tooltip = $derived.by(() => {
+		if (!hover) return null;
+		const { hit, x, y } = hover;
+		const tip =
+			hit.kind === 'node'
+				? nodeById.get(hit.id) && waterNodeTip(c, nodeById.get(hit.id)!)
+				: linkById.get(hit.id) && waterLinkTip(c, linkById.get(hit.id)!);
+		if (!tip) return null;
+		const free = freeArea();
+		const left = x > (width + free.left - free.right) / 2;
+		const above = y > height - Math.max(free.bottom, app.dockInset) - 110;
+		const translate = `${left ? 'calc(-100% - 10px)' : '10px'} ${above ? 'calc(-100% - 10px)' : '10px'}`;
+		return { ...tip, x, y, translate };
+	});
+
+	function onHover(info: PickingInfo) {
+		const hit = hitOf(info);
+		hover = hit ? { hit, x: info.x, y: info.y } : null;
+	}
 
 	// Build the renderer once the canvas exists.
 	$effect(() => {
@@ -374,6 +410,7 @@
 				getCursor: ({ isDragging, isHovering }) =>
 					isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
 				onViewStateChange: ({ viewState }) => {
+					hover = null;
 					const v = viewState as OrthographicViewState;
 					camera = { target: v.target as [number, number, number], zoom: v.zoom as number };
 				},
@@ -383,15 +420,7 @@
 					if (hit.kind === 'node') ctrl.water.selectNode(c.id, hit.id);
 					else ctrl.water.selectLink(c.id, hit.id);
 				},
-				getTooltip: (info: PickingInfo) => {
-					const hit = hitOf(info);
-					if (!hit) return null;
-					const html =
-						hit.kind === 'node'
-							? nodeById.get(hit.id) && waterNodeTooltip(c, nodeById.get(hit.id)!)
-							: linkById.get(hit.id) && waterLinkTooltip(c, linkById.get(hit.id)!);
-					return html ? { html } : null;
-				},
+				onHover,
 				layers: layers()
 			});
 		});
@@ -478,9 +507,13 @@
 		{onkeydown}
 	>
 		<canvas bind:this={canvas}></canvas>
+		{#if tooltip}
+			<WaterTooltip {tooltip} />
+		{/if}
 	</div>
 	<div
 		class="toolbar"
+		bind:offsetHeight={toolbarHeight}
 		style:top="{panels.top + 8}px"
 		style:left={toolLeft}
 		role="toolbar"
@@ -513,11 +546,28 @@
 		<button onclick={onclose} data-testid="water-diagram-close">Close</button>
 	</div>
 	{#if shown && c.runScale}
-		<div class="legend" style:top="{panels.top + 50}px" style:left={toolLeft}>
-			Pressure <span>{quantity(Math.max(0, c.runScale.minPressure), 'm')}</span><i
-				style:background={pressureGradient()}
-			></i><span>{quantity(c.runScale.maxPressure, 'm')}</span>
-			<span class="grey">Red: none · width: flow</span>
+		{@const scale = c.runScale}
+		<div
+			class="water-legend"
+			data-testid="water-legend"
+			style:top="{panels.top + toolbarHeight + 13}px"
+			style:left={toolLeft}
+		>
+			{#if scale.minPressure !== null && scale.maxPressure !== null}
+				Pressure
+				{#if scale.maxPressure > 0}
+					{#if scale.minPressure < scale.maxPressure}
+						<span>{quantity(Math.max(0, scale.minPressure), 'm')}</span>
+						<i style:background={pressureGradient()}></i>
+					{/if}
+					<span>{quantity(scale.maxPressure, 'm')}</span>
+				{/if}
+				{#if scale.minPressure <= 0}<span class="grey">Red ≤ 0 m</span>{/if}
+			{/if}
+			{#if c.step?.undefined_heads?.length}<span class="grey">
+					Grey means undefined pressure
+				</span>{/if}
+			<span class="grey">Width shows flow</span>
 		</div>
 	{/if}
 </div>
@@ -540,8 +590,9 @@
 		outline: 2px solid var(--accent-fill);
 		outline-offset: -2px;
 	}
+
 	.toolbar,
-	.legend {
+	.water-legend {
 		position: absolute;
 		display: flex;
 		flex-wrap: wrap;
@@ -567,6 +618,11 @@
 	.toolbar button:disabled {
 		opacity: 0.45;
 		cursor: default;
+	}
+	@media (max-width: 360px) {
+		.toolbar button {
+			padding-inline: 4px;
+		}
 	}
 	.segmented {
 		display: flex;
@@ -596,7 +652,7 @@
 		color: var(--text-secondary);
 		padding: 0 4px;
 	}
-	.legend i {
+	.water-legend i {
 		display: inline-block;
 		width: 90px;
 		height: 8px;

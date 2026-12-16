@@ -3,7 +3,7 @@
 	 * and a running simulation's progress, with control and tank events as
 	 * ticks on the track. */
 	import { getAppState, getController } from '../context.svelte.js';
-	import { durationLabel, elapsedLabel } from '../water.svelte.js';
+	import { durationLabel, elapsedLabel, waterStepAt } from '../water.svelte.js';
 
 	let {
 		dockHeight = $bindable(0),
@@ -20,13 +20,18 @@
 	const run = $derived(c?.run ?? null);
 	const steps = $derived(run?.steps ?? []);
 	const step = $derived(c?.step ?? null);
-	const duration = $derived(Math.max(run?.duration ?? 0, 1));
+	const duration = $derived(run?.duration ?? 0);
 	const reached = $derived(steps.at(-1)?.time ?? 0);
+	const percent = (t: number) => (duration > 0 ? Math.min(100, (100 * t) / duration) : 0);
+	const progress = $derived(
+		run?.kind === 'schedule' && run.status === 'done' ? 100 : percent(reached)
+	);
 	const marks = $derived(
 		(run?.events ?? []).map((e) =>
 			'Control' in e
-				? { t: e.Control.time, kind: 'control', label: `Control on ${e.Control.link}` }
+				? { key: e, t: e.Control.time, kind: 'control', label: `Control on ${e.Control.link}` }
 				: {
+						key: e,
 						t: e.TankLimit.time,
 						kind: 'tank',
 						label: `Tank ${e.TankLimit.tank} ${e.TankLimit.full ? 'full' : 'empty'}`
@@ -34,23 +39,12 @@
 		)
 	);
 
-	/** Simulated hours per second of playback. */
+	/** Use a slower time scale for short runs so playback spans multiple frames. */
 	const SPEEDS = [1, 3, 6, 12, 24] as const;
+	const unit = $derived(duration < 600 ? 1 : duration < 3600 ? 60 : 3600);
 	let speed = $state<number>(6);
 	let playing = $state(false);
 	let frame = 0;
-
-	/** The last step at or before `t` seconds. */
-	function indexAt(t: number): number {
-		let lo = 0;
-		let hi = steps.length - 1;
-		while (lo < hi) {
-			const mid = (lo + hi + 1) >> 1;
-			if (steps[mid]!.time <= t) lo = mid;
-			else hi = mid - 1;
-		}
-		return lo;
-	}
 
 	function play() {
 		if (!c || steps.length < 2) return;
@@ -59,16 +53,16 @@
 		let t = step?.time ?? 0;
 		let last = performance.now();
 		const tick = (now: number) => {
-			if (!playing || !c) return;
-			t += ((now - last) / 1000) * speed * 3600;
+			if (!playing || !c || !steps.length) return;
+			t += ((now - last) / 1000) * speed * unit;
 			last = now;
 			const end = steps.at(-1)!.time;
-			if (t >= end && !c.running) {
+			if (t >= end && run?.status !== 'running') {
 				ctrl.water.seek(c, steps.length - 1);
 				playing = false;
 				return;
 			}
-			ctrl.water.seek(c, indexAt(Math.min(t, end)));
+			ctrl.water.seek(c, waterStepAt(steps, t));
 			frame = requestAnimationFrame(tick);
 		};
 		frame = requestAnimationFrame(tick);
@@ -93,27 +87,50 @@
 
 	const valueText = $derived(
 		step
-			? `${elapsedLabel(step.time)} of ${durationLabel(duration)}${c?.running ? ', still simulating' : ''}`
+			? `${elapsedLabel(step.time)} of ${durationLabel(duration)}${runStatus === 'running' ? ', still simulating' : ''}`
 			: 'No instants yet'
 	);
 
+	/** Keep the range in elapsed seconds. Keyboard moves land on a reported
+	 * instant even across an event or a short final period. */
 	function onkey(e: KeyboardEvent) {
-		const target = e.target as HTMLElement | null;
-		if (!c || !target?.closest('[data-water-timeline]')) return;
-		if (target.closest('input:not([type=range]), select, textarea')) return;
-		if (e.key === ' ') {
-			e.preventDefault();
-			if (playing) pause();
-			else play();
-		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-			e.preventDefault();
-			pause();
-			ctrl.water.seek(c, c.stepIndex + (e.key === 'ArrowLeft' ? -1 : 1));
+		if (!c || !step || e.altKey || e.ctrlKey || e.metaKey) return;
+		const index = c.stepIndex;
+		let next: number;
+		switch (e.key) {
+			case ' ':
+				e.preventDefault();
+				if (playing) pause();
+				else play();
+				return;
+			case 'Home':
+				next = 0;
+				break;
+			case 'End':
+				next = steps.length - 1;
+				break;
+			case 'ArrowLeft':
+			case 'ArrowDown':
+				next = index - 1;
+				break;
+			case 'ArrowRight':
+			case 'ArrowUp':
+				next = index + 1;
+				break;
+			case 'PageUp':
+				next = Math.max(index + 1, waterStepAt(steps, step.time + reached / 10));
+				break;
+			case 'PageDown':
+				next = Math.min(index - 1, waterStepAt(steps, step.time - reached / 10));
+				break;
+			default:
+				return;
 		}
+		e.preventDefault();
+		pause();
+		ctrl.water.seek(c, next);
 	}
 </script>
-
-<svelte:window onkeydown={onkey} />
 
 {#if c && run}
 	<section
@@ -135,16 +152,18 @@
 			<label class="speed">
 				<span class="sr-only">Playback speed</span>
 				<select bind:value={speed}>
-					{#each SPEEDS as s (s)}<option value={s}>{s} h/s</option>{/each}
+					{#each SPEEDS as s (s)}
+						<option value={s}>{s}{unit === 1 ? '×' : unit === 60 ? ' min/s' : ' h/s'}</option>
+					{/each}
 				</select>
 			</label>
 			<output class="time" data-testid="water-time">
 				<span>{step ? elapsedLabel(step.time) : '–'}</span><span class="dim">
 					{#if run.status === 'running' && run.kind === 'schedule'}Optimising{run.detail
 							? ` · ${run.detail}`
-							: ''}{:else if run.status === 'running'}Simulating {Math.round(
-							(100 * reached) / duration
-						)}%{run.detail
+							: ''}{:else if run.status === 'running'}Simulating {progress > 0 && progress < 1
+							? '<1'
+							: Math.floor(progress)}%{run.detail
 							? ` · ${run.detail}`
 							: ''}{:else if run.status === 'stopped'}Stopped{steps.length
 							? ` at ${elapsedLabel(reached)}`
@@ -154,33 +173,38 @@
 						{c.stepIndex + 1} of {steps.length}{/if}
 				</span>
 			</output>
-			<div class="scrub">
-				<!-- The simulated part of the track while a run goes on. -->
-				<div class="reached" style:width="{(100 * reached) / duration}%" aria-hidden="true"></div>
-				<input
-					type="range"
-					min="0"
-					max={duration}
-					step="1"
-					value={step?.time ?? 0}
-					disabled={!steps.length}
-					aria-label="Simulation time"
-					aria-valuetext={valueText}
-					data-testid="water-scrubber"
-					oninput={(e) => {
-						pause();
-						const t = Math.min(Number(e.currentTarget.value), reached);
-						ctrl.water.seek(c, indexAt(t));
-					}}
-				/>
-				<div class="marks" aria-hidden="true">
-					{#each marks as m, i (i)}
-						<span class={['mark', m.kind]} style:left="{(100 * m.t) / duration}%" title={m.label}
-						></span>
-					{/each}
+			<div class="track">
+				<div class="scrub">
+					<!-- The simulated part of the track while a run goes on. -->
+					<div class="reached" style:width="{progress}%" aria-hidden="true"></div>
+					<input
+						type="range"
+						min="0"
+						max={duration}
+						step="1"
+						value={step?.time ?? 0}
+						disabled={steps.length < 2}
+						aria-label="Simulation time"
+						aria-valuetext={valueText}
+						data-testid="water-scrubber"
+						onkeydown={onkey}
+						oninput={(e) => {
+							pause();
+							const input = e.currentTarget;
+							const index = waterStepAt(steps, input.valueAsNumber);
+							// Even when the step is unchanged, snap the native thumb back.
+							input.valueAsNumber = steps[index]!.time;
+							ctrl.water.seek(c, index);
+						}}
+					/>
+					<div class="marks" aria-hidden="true">
+						{#each marks as m (m.key)}
+							<span class={['mark', m.kind]} style:left="{percent(m.t)}%" title={m.label}></span>
+						{/each}
+					</div>
 				</div>
+				<span class="end">{durationLabel(duration)}</span>
 			</div>
-			<span class="end">{durationLabel(duration)}</span>
 			{#if run.status === 'running'}
 				<button class="toggle" onclick={() => ctrl.water.stop(c)} data-testid="water-stop">
 					Stop
@@ -198,6 +222,7 @@
 		bottom: 12px;
 		z-index: var(--z-dock);
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 6px;
 		padding: 8px 12px 10px;
 		border: 1px solid var(--border-default);
@@ -211,7 +236,7 @@
 	.timeline.compact {
 		left: 8px;
 		right: 8px;
-		bottom: 40px;
+		bottom: 8px;
 		padding: 4px 8px;
 	}
 	.timeline.compact.flush {
@@ -223,10 +248,24 @@
 		box-shadow: none;
 		backdrop-filter: none;
 	}
-	.controls {
+	.controls,
+	.track {
 		display: flex;
 		align-items: center;
 		gap: 10px;
+	}
+	.track {
+		flex: 1;
+		min-width: 0;
+	}
+	.compact .controls {
+		display: grid;
+		grid-template-columns: auto auto minmax(0, 1fr) auto;
+		gap: 6px;
+	}
+	.compact .track {
+		grid-row: 2;
+		grid-column: 1 / -1;
 	}
 	.play {
 		width: 34px;
@@ -252,12 +291,16 @@
 	}
 	.time {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		flex: none;
 		width: 26ch;
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
 		line-height: 1.2;
 		white-space: nowrap;
+	}
+	.compact .time {
+		width: auto;
 	}
 	.dim {
 		overflow: hidden;
@@ -268,11 +311,14 @@
 	.scrub {
 		position: relative;
 		flex: 1;
-		min-width: 120px;
+		min-width: 0;
 	}
 	.scrub input {
 		position: relative;
+		display: block;
+		margin: 0;
 		width: 100%;
+		height: 28px;
 		accent-color: var(--accent-fill);
 	}
 	.reached {
@@ -288,8 +334,8 @@
 	}
 	.marks {
 		position: absolute;
-		inset: -10px 7px auto 7px;
-		height: 12px;
+		inset: -4px 7px auto 7px;
+		height: 10px;
 		pointer-events: none;
 	}
 	/* A control action is an ink tick; a tank at a limit a teal one. */

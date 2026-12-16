@@ -3,8 +3,19 @@
 	 * selected node or link. */
 	import { getAppState, getController } from '../context.svelte.js';
 	import { MISSING, quantity, type QuantityUnit } from '../format.js';
-	import { durationLabel, elapsedLabel, looksProjected, type WaterCase } from '../water.svelte.js';
-	import { rememberedCrs } from '../controller/water-actions.svelte.js';
+	import {
+		durationLabel,
+		elapsedLabel,
+		looksProjected,
+		waterHead,
+		type WaterCase
+	} from '../water.svelte.js';
+	import {
+		rememberedCrs,
+		scheduleOptions,
+		sameOptions,
+		scheduleError
+	} from '../controller/water-actions.svelte.js';
 
 	/** Codes offered in the coordinate system field; any code the engine
 	 * converts may be typed. */
@@ -73,51 +84,61 @@
 		}
 	}
 
-	const hours = (s: number) =>
-		`${(s / 3600).toLocaleString('en-US', { maximumFractionDigits: 2 })} h`;
 	/** The bound and how far above it the cost is, relative to the cost. A
 	 * bound at or below zero says nothing about a positive cost. */
 	function boundLabel(cost: number, bound: number, prices: 'Unit' | 'Network'): string {
 		const unit = prices === 'Unit' ? ' kWh' : '';
-		if (bound <= 1e-9 * Math.max(1, Math.abs(cost)))
-			return `0${unit} (the relaxation allows no pumping; no useful bound)`;
-		const gap = Math.max(0, (cost - bound) / cost);
-		const shown = bound.toLocaleString('en-US', { maximumFractionDigits: 2 });
-		return `${shown}${unit} (within ${(100 * gap).toLocaleString('en-US', { maximumFractionDigits: gap < 0.01 ? 2 : 1 })}% of optimal)`;
+		const shown = bound.toLocaleString('en-US', { maximumFractionDigits: 3 }) + unit;
+		if (bound > cost + 1e-7 * Math.max(1, Math.abs(cost)))
+			return shown + ' (exceeds this schedule, check solver tolerances)';
+		if (Math.abs(cost) < 1e-9) return shown;
+		const gap = Math.max(0, (cost - bound) / Math.abs(cost));
+		return (
+			shown +
+			' (gap of ' +
+			(100 * gap).toLocaleString('en-US', { maximumFractionDigits: gap < 0.01 ? 2 : 1 }) +
+			'% of the schedule ' +
+			(prices === 'Unit' ? 'energy' : 'cost') +
+			')'
+		);
 	}
 
-	/** A node's head or a link's flow over the run, scaled for display. */
+	/** Keep the trace independent of the current step. Scrubbing only moves
+	 * the cursor. Missing heads split the line and do not set its range. */
 	function series(c: WaterCase, kind: 'node' | 'link', id: string, scale = 1, offset = 0) {
 		const run = c.run;
 		const i = kind === 'node' ? c.runIndex?.nodes.get(id) : c.runIndex?.links.get(id);
 		if (!run || i === undefined || !run.steps.length) return null;
-		return run.steps.map((s) => ({
-			t: s.time,
-			v: ((kind === 'node' ? s.heads[i] : s.flows[i]) ?? 0) * scale - offset
-		}));
-	}
-
-	/** A sparkline path over the run's duration, and the shown instant's x. */
-	function spark(points: { t: number; v: number }[], duration: number, now: number) {
-		const w = 240;
-		const h = 44;
-		// A loop: spreading a long run's points into Math.min overflows the
-		// call stack.
 		let lo = Infinity;
 		let hi = -Infinity;
-		for (const p of points) {
-			if (p.v < lo) lo = p.v;
-			if (p.v > hi) hi = p.v;
-		}
-		const span = hi - lo || 1;
-		const x = (t: number) => (w * t) / Math.max(duration, 1);
-		const y = (v: number) => h - 3 - ((h - 6) * (v - lo)) / span;
-		// Steps hold until the next instant, so the line is a staircase.
-		let d = '';
-		points.forEach((p, k) => {
-			d += k === 0 ? `M${x(p.t)},${y(p.v)}` : `H${x(p.t)}V${y(p.v)}`;
+		let gaps = false;
+		const values = run.steps.map((s) => {
+			const value = kind === 'node' ? waterHead(s, i) : s.flows[i];
+			if (value == null || !Number.isFinite(value)) {
+				gaps = true;
+				return null;
+			}
+			const v = value * scale - offset;
+			lo = Math.min(lo, v);
+			hi = Math.max(hi, v);
+			return v;
 		});
-		return { d, w, h, now: x(now), lo, hi };
+		if (lo === Infinity) return null;
+		const w = 240;
+		const h = 44;
+		const x = (t: number) => (run.duration ? 2 + ((w - 4) * t) / run.duration : w / 2);
+		const y = (v: number) => (hi > lo ? h - 3 - ((h - 6) * (v - lo)) / (hi - lo) : h / 2);
+		let d = '';
+		values.forEach((v, k) => {
+			if (v === null) return;
+			const start = run.steps[k]!.time;
+			// Hold until the next event, including the start of a gap. A
+			// schedule's last period lasts through the end of the horizon.
+			const end = run.steps[k + 1]?.time ?? (run.kind === 'schedule' ? run.duration : start);
+			d += values[k - 1] == null ? `M${x(start)},${y(v)}` : `V${y(v)}`;
+			d += `H${x(end)}`;
+		});
+		return { d, w, h, x, lo, hi, gaps };
 	}
 
 	const num = (v: number | null, unit: QuantityUnit, scale = 1) =>
@@ -134,6 +155,27 @@
 		return parts.length ? `Solved by ${parts.join(', ')}.` : '';
 	}
 </script>
+
+{#snippet trace(
+	g: NonNullable<ReturnType<typeof series>>,
+	c: WaterCase,
+	label: string,
+	unit: QuantityUnit
+)}
+	{@const now = g.x(c.step?.time ?? 0)}
+	<figure class="spark">
+		<svg viewBox="0 0 {g.w} {g.h}" role="img" aria-label="{label} over the {c.shown}">
+			<path d={g.d} />
+			<line class="now" x1={now} x2={now} y1="0" y2={g.h} />
+		</svg>
+		<figcaption class="footnote">
+			{label}
+			{quantity(g.lo, unit)} – {quantity(g.hi, unit)}
+			{#if g.gaps}
+				· Gaps indicate undefined values{/if}
+		</figcaption>
+	</figure>
+{/snippet}
 
 {#if app.activeWater}
 	{@const c = app.activeWater}
@@ -164,7 +206,7 @@
 			</div>
 			<div>
 				<dt>Duration / hydraulic step</dt>
-				<dd class="mono">{hours(n.duration)} / {hours(n.hydraulic_step)}</dd>
+				<dd class="mono">{durationLabel(n.duration)} / {durationLabel(n.hydraulic_step)}</dd>
 			</div>
 			<div>
 				<dt>Headloss / flow units</dt>
@@ -297,6 +339,9 @@
 
 	<div class="section run">
 		<h3>Simulation</h3>
+		{#if c.simulation?.method && c.simulation.method !== c.simulationMethod}
+			<p role="status">Method changed. Simulate again to update the results.</p>
+		{/if}
 		{#if c.simulation?.status === 'running'}
 			{@const sim = c.simulation}
 			{@const reached = sim.steps.at(-1)?.time ?? 0}
@@ -307,22 +352,27 @@
 				({sim.steps.length} instants){sim.detail ? ` · ${sim.detail}` : ''}
 			</p>
 			<p class="sr-only" aria-live="polite">
-				Simulating, {sim.duration > 0
-					? Math.floor((10 * reached) / sim.duration) * 10
-					: 0}% of the horizon done
+				{#if reached > 0 && sim.duration > 10 * reached}
+					Simulation in progress, less than 10% complete
+				{:else}
+					Simulating, {sim.duration > 0 ? Math.floor((10 * reached) / sim.duration) * 10 : 0}%
+					complete
+				{/if}
 			</p>
 			<button class="reset" onclick={() => ctrl.water.stop(c)}>Stop</button>
 		{:else}
 			{@const sim = c.simulation}
 			{#if sim?.status === 'done'}
 				<p class="dim">
-					{sim.steps.length} instants over {durationLabel(sim.duration)}, {sim.events.length}
+					{sim.steps.length}
+					{sim.steps.length === 1 ? 'instant' : 'instants'} over {durationLabel(sim.duration)}, {sim
+						.events.length}
 					control and tank {sim.events.length === 1 ? 'event' : 'events'}.
 				</p>
 				<p class="footnote" data-testid="water-sim-solvers">{solverSummary(sim.steps)}</p>
 			{:else if sim?.status === 'stopped'}
 				<p class="dim">
-					Stopped after {sim.steps.length} instants; the map shows what was simulated.
+					Stopped after {sim.steps.length} instants.
 				</p>
 			{:else if sim?.status === 'failed'}
 				<p role="alert">The simulation failed: {sim.notes.join('; ')}</p>
@@ -347,7 +397,11 @@
 				data-testid="water-simulate"
 				onclick={() => ctrl.water.simulate(c)}
 			>
-				{sim ? 'Simulate again' : `Simulate ${durationLabel(n.duration)}`}
+				{sim
+					? 'Simulate again'
+					: n.duration
+						? `Simulate ${durationLabel(n.duration)}`
+						: 'Simulate steady state'}
 			</button>
 		{/if}
 	</div>
@@ -355,8 +409,16 @@
 	{#if n.pumps.length}
 		{@const f = c.scheduleForm}
 		{@const sch = c.schedule}
+		{@const options = scheduleOptions(c)}
+		{@const error = scheduleError(options)}
 		<div class="section run">
 			<h3>Pump schedule</h3>
+			{#if sch?.options && !sameOptions(options, sch.options)}
+				<p role="status" data-testid="water-options-changed">
+					Options changed. The last run used a {sch.options.minPressure} m pressure floor. Optimise again
+					to apply the new settings.
+				</p>
+			{/if}
 			{#if sch?.status === 'running'}
 				<p class="dim">Optimising{sch.detail ? `: ${sch.detail}` : '…'}</p>
 				<!-- Phases only: iterations would flood a screen reader. -->
@@ -402,9 +464,11 @@
 						{/each}
 					</dl>
 					<p class="footnote">
-						{r.formulation === 'Ncd' ? 'NCD' : 'NC'}, {sch.steps.length} periods, {r.iterations} iterations{r.refits
+						{r.formulation === 'Ncd' ? 'NCD' : 'NC'} local solve over {durationLabel(sch.duration)}, {sch
+							.steps.length}
+						{sch.steps.length === 1 ? 'period' : 'periods'}, {r.iterations} iterations{r.refits
 							? `, ${r.refits} refits`
-							: ''}. A locally optimal schedule; the bound shows how far from optimal it can be.
+							: ''}.
 					</p>
 					{#if typeof r.bound === 'object' && r.bound}
 						<p class="footnote">The bound failed: {r.bound.error}</p>
@@ -415,12 +479,12 @@
 					<p role="alert">The optimisation failed: {sch.notes.join('; ')}</p>
 					{#if sch.notes.some((m) => m.includes('infeasible'))}
 						<p class="footnote">
-							No schedule meets these options. A lower pressure floor, wider speed ranges, or
-							letting the tanks end lower may make one possible.
+							The solver did not find a feasible schedule. Check pressure floors, speed ranges and
+							terminal tank levels.
 						</p>
 					{/if}
 				{/if}
-				<details class="schedule-form" open={!sch}>
+				<details class="schedule-form" open={!sch && n.duration > 0}>
 					<summary>Options</summary>
 					<fieldset>
 						<legend>Variable-speed pumps</legend>
@@ -446,7 +510,7 @@
 								/>
 							</div>
 						{/each}
-						<p class="footnote">Relative speeds; other pumps follow the file's controls.</p>
+						<p class="footnote">Other pumps follow the file's controls.</p>
 					</fieldset>
 					<label class="row">
 						Minimise
@@ -460,7 +524,8 @@
 						<input type="number" step="1" bind:value={f.minPressure} />
 					</label>
 					<label class="row">
-						<input type="checkbox" bind:checked={f.tanksRecover} /> Tanks end at their starting level
+						<input type="checkbox" bind:checked={f.tanksRecover} /> Tanks end at or above their starting
+						levels
 					</label>
 					<label class="row">
 						Formulation
@@ -473,23 +538,32 @@
 						<input type="checkbox" bind:checked={f.bound} /> Lower bound (convex relaxation)
 					</label>
 				</details>
+				{#if error && n.duration > 0}<p role="alert" id="water-options-error">{error}</p>{/if}
+				{#if n.duration === 0}
+					<p class="footnote" id="water-schedule-duration">
+						Pump scheduling requires a duration greater than zero.
+					</p>
+				{/if}
 				<button
 					class="reset"
-					disabled={!!n.unsupported || !ctrl.water.available || c.running}
+					disabled={!!error ||
+						n.duration === 0 ||
+						!!n.unsupported ||
+						!ctrl.water.available ||
+						c.running}
+					aria-describedby={n.duration === 0
+						? 'water-schedule-duration'
+						: error
+							? 'water-options-error'
+							: undefined}
 					data-testid="water-schedule"
-					onclick={() =>
-						ctrl.water.schedule(c, {
-							speeds: f.speeds
-								.filter((p) => p.on)
-								.map(({ pump, min, max }) => ({ pump, min, max })),
-							prices: f.prices,
-							minPressure: Number(f.minPressure) || 0,
-							tanksRecover: f.tanksRecover,
-							formulation: f.formulation,
-							bound: f.bound
-						})}
+					onclick={() => ctrl.water.schedule(c, options)}
 				>
-					{sch ? 'Optimise again' : `Optimise ${durationLabel(n.duration)}`}
+					{sch
+						? 'Optimise again'
+						: n.duration
+							? `Optimise ${durationLabel(n.duration)}`
+							: 'Optimise'}
 				</button>
 			{/if}
 		</div>
@@ -497,7 +571,8 @@
 
 	{#if c.selectedNode}
 		{@const s = c.selectedNode}
-		{@const pts = series(c, 'node', s.id, 1, s.elevation)}
+		{@const g = series(c, 'node', s.id, 1, s.elevation)}
+		{@const label = s.kind === 'tank' ? 'Level' : 'Pressure'}
 		<div class="section">
 			<h3>{s.kind} {s.id}</h3>
 			<dl>
@@ -518,14 +593,14 @@
 				{/if}
 				{#if c.step}
 					{@const i = c.runIndex?.nodes.get(s.id)}
-					{@const h = i === undefined ? null : (c.step.heads[i] ?? null)}
+					{@const h = i === undefined ? null : waterHead(c.step, i)}
 					<div>
 						<dt>Head at {elapsedLabel(c.step.time)}</dt>
-						<dd class="mono">{num(h, 'm')}</dd>
+						<dd class="mono">{h === null ? 'Undefined' : quantity(h, 'm')}</dd>
 					</div>
 					<div>
-						<dt>{s.kind === 'tank' ? 'Level' : 'Pressure'}</dt>
-						<dd class="mono">{num(h === null ? null : h - s.elevation, 'm')}</dd>
+						<dt>{label}</dt>
+						<dd class="mono">{h === null ? 'Undefined' : quantity(h - s.elevation, 'm')}</dd>
 					</div>
 				{/if}
 				{#if s.kind === 'tank'}
@@ -542,27 +617,11 @@
 					{/if}
 				{/if}
 			</dl>
-			{#if pts && c.run && c.step}
-				{@const g = spark(pts, c.run.duration, c.step.time)}
-				<figure class="spark">
-					<svg
-						viewBox="0 0 {g.w} {g.h}"
-						role="img"
-						aria-label="{s.kind === 'tank' ? 'Level' : 'Pressure'} over the simulation"
-					>
-						<path d={g.d} />
-						<line class="now" x1={g.now} x2={g.now} y1="0" y2={g.h} />
-					</svg>
-					<figcaption class="footnote">
-						{s.kind === 'tank' ? 'Level' : 'Pressure'}
-						{quantity(g.lo, 'm')} – {quantity(g.hi, 'm')}
-					</figcaption>
-				</figure>
-			{/if}
+			{#if g && c.step}{@render trace(g, c, label, 'm')}{/if}
 		</div>
 	{:else if c.selectedLink}
 		{@const l = c.selectedLink}
-		{@const pts = series(c, 'link', l.id, 1000)}
+		{@const g = series(c, 'link', l.id, 1000)}
 		<div class="section">
 			<h3>{l.kind} {l.id}</h3>
 			<dl>
@@ -642,18 +701,7 @@
 					</div>
 				{/if}
 			</dl>
-			{#if pts && c.run && c.step}
-				{@const g = spark(pts, c.run.duration, c.step.time)}
-				<figure class="spark">
-					<svg viewBox="0 0 {g.w} {g.h}" role="img" aria-label="Flow over the simulation">
-						<path d={g.d} />
-						<line class="now" x1={g.now} x2={g.now} y1="0" y2={g.h} />
-					</svg>
-					<figcaption class="footnote">
-						Flow {quantity(g.lo, 'L/s')} – {quantity(g.hi, 'L/s')}
-					</figcaption>
-				</figure>
-			{/if}
+			{#if g && c.step}{@render trace(g, c, 'Flow', 'L/s')}{/if}
 		</div>
 	{:else}
 		<p class="dim">Select a node or link on the map or the diagram to inspect it.</p>
@@ -761,6 +809,7 @@
 	.spark path {
 		fill: none;
 		stroke: var(--accent-fill);
+		stroke-linecap: round;
 		stroke-width: 1.5;
 		vector-effect: non-scaling-stroke;
 	}

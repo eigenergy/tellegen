@@ -21,6 +21,7 @@ import type {
 	WaterLink,
 	WaterNode
 } from '@tellegen/engine';
+import type { WaterScheduleForm } from './controller/water-actions.svelte.js';
 import { planarFit } from './multiconductor.js';
 import { placeSyntheticTopology, type PlacementCenter } from './synthetic-layout.js';
 
@@ -160,16 +161,47 @@ export function placeWaterView(
 	return viewFrom(network, at, fit);
 }
 
-/** A simulation, finished or still running. Steps arrive as the worker
- * reports them, so a run shows on the map while it goes and keeps what it
- * reported when it is stopped. */
 /** One shown instant: a simulation step, or a schedule period with its
  * pump decisions. */
 export interface WaterStep extends SimulationStep {
+	/** Sorted node indices whose stored heads are placeholders at this instant. */
+	undefined_heads?: number[];
 	/** Relative speed of each variable-speed pump (schedules). */
 	speeds?: [string, number][];
 	/** Power of every pump, W (schedules). */
 	pump_power?: [string, number][];
+}
+
+/** Keep genuine zero heads while excluding disconnected nodes. Indices refer
+ * to the run's node order, which need not match the drawing's. */
+export function waterHead(step: WaterStep, i: number): number | null {
+	const missing = step.undefined_heads;
+	if (missing?.length) {
+		let lo = 0;
+		let hi = missing.length - 1;
+		while (lo <= hi) {
+			const mid = (lo + hi) >>> 1;
+			const index = missing[mid]!;
+			if (index === i) return null;
+			if (index < i) lo = mid + 1;
+			else hi = mid - 1;
+		}
+	}
+	const h = step.heads[i];
+	return Number.isFinite(h) ? h : null;
+}
+
+/** The last reported instant at or before a time, clamped to the first
+ * available instant. A hydraulic event can split a regular time step. */
+export function waterStepAt(steps: readonly WaterStep[], time: number): number {
+	let lo = 0;
+	let hi = steps.length - 1;
+	while (lo < hi) {
+		const mid = (lo + hi + 1) >>> 1;
+		if (steps[mid]!.time <= time) lo = mid;
+		else hi = mid - 1;
+	}
+	return lo;
 }
 
 /** What an optimised schedule adds to its periods. */
@@ -192,8 +224,12 @@ export interface WaterScheduleSummary {
 
 export type WaterRunKind = 'simulation' | 'schedule';
 
+/** A simulation or schedule, finished or still running. */
 export interface WaterRun {
 	kind: WaterRunKind;
+	/** Settings captured at the start of this run. */
+	method?: InstantMethod;
+	options?: WaterScheduleForm;
 	/** Node and link order of every step. */
 	nodes: string[];
 	links: string[];
@@ -214,28 +250,34 @@ export interface WaterRun {
 
 /** Ranges over every step of a run, so colours hold still while scrubbing. */
 export interface WaterRunScale {
-	/** Junction pressure, m. */
-	minPressure: number;
-	maxPressure: number;
+	/** Junction pressure, m, or null when no junction has a defined head. */
+	minPressure: number | null;
+	maxPressure: number | null;
 	/** Largest |flow| on any link, m³/s. */
 	maxFlow: number;
 }
 
-/** Elapsed simulation time: `Day 2 06:30` (days counted from 1). */
+/** Elapsed simulation time (days counted from 1), including nonzero seconds. */
 export function elapsedLabel(seconds: number): string {
 	const day = Math.floor(seconds / 86_400) + 1;
 	const rest = seconds % 86_400;
 	const h = Math.floor(rest / 3600);
 	const m = Math.floor((rest % 3600) / 60);
-	return `Day ${day} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+	const s = rest % 60;
+	const clock = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+	return `Day ${day} ${clock}${s ? `:${String(s).padStart(2, '0')}` : ''}`;
 }
 
-/** A span of simulation time: `24 h`, `90 min`, `7 days`. */
+/** A span of simulation time, exact to the second. */
 export function durationLabel(seconds: number): string {
-	if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-	if (seconds < 2 * 86_400 || seconds % 86_400 !== 0)
-		return `${(seconds / 3600).toLocaleString('en-US', { maximumFractionDigits: 1 })} h`;
-	return `${seconds / 86_400} days`;
+	if (seconds < 60) return `${seconds} s`;
+	if (seconds >= 2 * 86_400 && seconds % 86_400 === 0) return `${seconds / 86_400} days`;
+	const h = Math.floor(seconds / 3600);
+	const m = Math.floor((seconds % 3600) / 60);
+	const s = seconds % 60;
+	return [h && `${h.toLocaleString('en-US')} h`, m && `${m} min`, s && `${s} s`]
+		.filter(Boolean)
+		.join(' ');
 }
 
 /** A link with less flow than this, m³/s, counts as carrying none. */
@@ -294,7 +336,9 @@ class RunScale {
 		for (let k = this.count; k < run.steps.length; k++) {
 			const s = run.steps[k]!;
 			for (let j = 0; j < at.length; j++) {
-				const p = s.heads[at[j]!]! - z[j]!;
+				const head = waterHead(s, at[j]!);
+				if (head === null) continue;
+				const p = head - z[j]!;
 				if (p < this.#min) this.#min = p;
 				if (p > this.#max) this.#max = p;
 			}
@@ -311,8 +355,8 @@ class RunScale {
 	get scale(): WaterRunScale {
 		const empty = !Number.isFinite(this.#min);
 		return {
-			minPressure: empty ? 0 : this.#min,
-			maxPressure: empty ? 0 : this.#max,
+			minPressure: empty ? null : this.#min,
+			maxPressure: empty ? null : this.#max,
 			maxFlow: this.#flow
 		};
 	}
@@ -452,10 +496,7 @@ export class WaterCase {
 		if (this.shown === kind) return;
 		const t = this.step?.time ?? 0;
 		this.shown = kind;
-		const steps = this.run?.steps ?? [];
-		let i = 0;
-		while (i + 1 < steps.length && steps[i + 1]!.time <= t) i++;
-		this.stepIndex = i;
+		this.stepIndex = waterStepAt(this.run?.steps ?? [], t);
 		this.followLatest = false;
 	}
 

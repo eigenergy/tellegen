@@ -41,6 +41,46 @@ export interface WaterScheduleForm {
 	bound: boolean;
 }
 
+/** The exact controls sent to the engine, independent of future panel edits. */
+export function scheduleOptions(c: WaterCase): WaterScheduleForm {
+	const f = c.scheduleForm;
+	return {
+		speeds: f.speeds.filter((p) => p.on).map(({ pump, min, max }) => ({ pump, min, max })),
+		prices: f.prices,
+		minPressure: f.minPressure,
+		tanksRecover: f.tanksRecover,
+		formulation: f.formulation,
+		bound: f.bound
+	};
+}
+
+export function sameOptions(a: WaterScheduleForm, b: WaterScheduleForm) {
+	return (
+		a.minPressure === b.minPressure &&
+		a.prices === b.prices &&
+		a.tanksRecover === b.tanksRecover &&
+		a.formulation === b.formulation &&
+		a.bound === b.bound &&
+		a.speeds.length === b.speeds.length &&
+		a.speeds.every(({ pump, min, max }, i) => {
+			const p = b.speeds[i];
+			return p && p.pump === pump && p.min === min && p.max === max;
+		})
+	);
+}
+
+export function scheduleError(f: WaterScheduleForm): string | null {
+	if (!Number.isFinite(f.minPressure)) return 'Enter a pressure floor in metres.';
+	const bad = f.speeds.find(
+		(p) => !Number.isFinite(p.min) || !Number.isFinite(p.max) || p.min <= 0 || p.min > p.max
+	);
+	return bad
+		? 'Check the speed range for ' +
+				bad.pump +
+				'. Both speeds must be positive and the minimum cannot exceed the maximum.'
+		: null;
+}
+
 export function scheduleProblem(form: WaterScheduleForm): PumpScheduleProblem {
 	return {
 		energy: { min_pressure: form.minPressure, speeds: form.speeds },
@@ -110,7 +150,7 @@ export class WaterActions {
 	/** The asset was probed and did not load. */
 	failed = $state(false);
 	#probe: Promise<boolean> | null = null;
-	readonly #probeAbort = new AbortController();
+	#session = new AbortController();
 	/** The running simulation of each case. */
 	readonly #runs = new Map<string, AbortController>();
 
@@ -131,27 +171,37 @@ export class WaterActions {
 		if (this.available) return Promise.resolve(true);
 		if (this.#probe) return this.#probe;
 		this.loading = true;
-		this.#probe = probeWaterWorker(url, { signal: this.#probeAbort.signal })
+		const { signal } = this.#session;
+		this.#probe = probeWaterWorker(url, { signal })
 			.then((ok) => {
-				if (this.deps.disposed) return false;
+				if (signal.aborted || this.deps.disposed) return false;
 				this.available = ok;
 				this.failed = !ok;
 				return ok;
 			})
 			.catch(() => {
-				if (!this.deps.disposed) this.failed = true;
+				if (!signal.aborted && !this.deps.disposed) this.failed = true;
 				return false;
 			})
 			.finally(() => {
+				if (signal.aborted) return;
 				this.loading = false;
 				if (!this.available) this.#probe = null;
 			});
 		return this.#probe;
 	};
 
-	dispose() {
-		this.#probeAbort.abort();
+	/** Stop the pending reads, simulations and bounds owned by this controller. */
+	pause() {
+		this.#session.abort();
+		this.#session = new AbortController();
+		this.#probe = null;
+		this.loading = false;
 		for (const a of this.#runs.values()) a.abort();
+	}
+
+	dispose() {
+		this.pause();
 		this.#runs.clear();
 		releaseWaterWorker();
 	}
@@ -169,22 +219,17 @@ export class WaterActions {
 			return false;
 		}
 		app.parsingFile = true;
+		const { signal } = this.#session;
 		try {
 			if (!(await this.load())) throw new Error('the water engine did not load');
 			const text = await file.text();
 			const names = layers.map((l) => l.name);
-			const geoNotes: string[] = [];
-			let network;
-			let joined = false;
-			try {
-				network = await parseWaterInp(url, text, { layers: layers.map((l) => l.layer) });
-				joined = layers.length > 0;
-			} catch (e) {
-				// A geographic file that does not fit still lets the network open.
-				if (!layers.length) throw e;
-				geoNotes.push(`${names.join(' + ')}: ${errorText(e)}`);
-				network = await parseWaterInp(url, text);
-			}
+			if (signal.aborted) return false;
+			const network = await parseWaterInp(url, text, {
+				signal,
+				layers: layers.map((l) => l.layer)
+			});
+			if (signal.aborted || this.deps.disposed) return false;
 			const c = new WaterCase({
 				id: `water-${++this.host.localSeq}`,
 				label: caseLabel(network.title[0], file.name),
@@ -192,10 +237,9 @@ export class WaterActions {
 				text,
 				network
 			});
-			if (joined) c.geo = { names, layers: layers.map((l) => l.layer) };
+			if (layers.length) c.geo = { names, layers: layers.map((l) => l.layer) };
 			const notes = [
 				...network.diagnostics.map((d) => d.message),
-				...geoNotes,
 				...geoReportNotes(network, names)
 			];
 			if (network.unsupported) notes.push(`cannot be simulated: ${network.unsupported}`);
@@ -214,7 +258,8 @@ export class WaterActions {
 			app.error = null;
 			return true;
 		} catch (e) {
-			this.deps.openFailed(file.name, e);
+			if (!signal.aborted)
+				this.deps.openFailed([file.name, ...layers.map((l) => l.name)].join(' + '), e);
 			return false;
 		} finally {
 			app.parsingFile = false;
@@ -314,10 +359,14 @@ export class WaterActions {
 		if (!url) return 'this build has no water engine';
 		const app = this.host.app;
 		try {
+			const { signal } = this.#session;
 			const network = await parseWaterInp(url, c.text, {
+				signal,
 				crs: next.namedCrs ?? undefined,
 				layers: next.geo?.layers
 			});
+			if (signal.aborted || this.deps.disposed || this.#case(c.id) !== c)
+				return 'The water case is no longer open.';
 			c.namedCrs = next.namedCrs;
 			c.geo = next.geo;
 			c.reproject(network);
@@ -358,6 +407,7 @@ export class WaterActions {
 		const steps: SimulationStep[] = [];
 		c.setRun({
 			kind: 'simulation',
+			method,
 			nodes,
 			links,
 			steps,
@@ -413,6 +463,11 @@ export class WaterActions {
 			if (pending) clearTimeout(pending);
 			pending = null;
 			if (!live()) return;
+			if (abort.signal.aborted && !sim.stopped) {
+				flush();
+				update({ status: 'stopped', detail: null });
+				return;
+			}
 			update({
 				nodes: sim.nodes,
 				links: sim.links,
@@ -441,7 +496,9 @@ export class WaterActions {
 								// The gradient method alone stops at an instant it cannot
 								// solve; the slower fallbacks may still solve it.
 								...(method === 'Gga'
-									? ['Try “Global gradient, with fallbacks”: the content model and NC take over where the gradient method does not converge.']
+									? [
+											'Try “Global gradient, with fallbacks”: the content model and NC take over where the gradient method does not converge.'
+										]
 									: [])
 							]
 						}
@@ -454,7 +511,7 @@ export class WaterActions {
 	/** Optimise `c`'s pump schedule over its horizon, and its lower bound
 	 * when `form.bound`. The solve reports POUNCE's iterations; stopping it
 	 * keeps nothing, since a schedule is only meaningful once solved. */
-	schedule = async (c: WaterCase, form: WaterScheduleForm) => {
+	schedule = async (c: WaterCase, requested: WaterScheduleForm) => {
 		const url = this.deps.wasmUrl;
 		if (!url || c.running) return;
 		const abort = new AbortController();
@@ -462,9 +519,14 @@ export class WaterActions {
 		// as done; the new run replaces it, so stop it rather than orphan it.
 		this.#runs.get(c.id)?.abort();
 		this.#runs.set(c.id, abort);
+		const form = {
+			...requested,
+			speeds: requested.speeds.map(({ pump, min, max }) => ({ pump, min, max }))
+		};
 		const problem = scheduleProblem(form);
 		c.setRun({
 			kind: 'schedule',
+			options: form,
 			nodes: [],
 			links: [],
 			steps: [],
@@ -516,6 +578,7 @@ export class WaterActions {
 				}
 			);
 			if (!live()) return;
+			abort.signal.throwIfAborted();
 			const summary: WaterScheduleSummary = {
 				formulation: sol.formulation,
 				energy_kwh: sol.energy_kwh,
@@ -542,7 +605,7 @@ export class WaterActions {
 					speeds: p.speeds,
 					pump_power: p.pump_power
 				})),
-				duration: sol.periods.length * sol.step,
+				duration: sol.duration || sol.periods.length * sol.step,
 				status: 'done',
 				detail: null,
 				schedule: summary

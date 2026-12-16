@@ -7,6 +7,8 @@ import {
 	nodeSymbol,
 	waterDiagram
 } from '../src/lib/water-diagram.js';
+import { lngLatToMercator } from '../src/lib/diagram/basemap.js';
+import { fitBounds, maxZoomFor, toScreen } from '../src/lib/diagram/camera.js';
 
 const node = (
 	id: string,
@@ -79,12 +81,34 @@ describe('waterDiagram', () => {
 		const d = waterDiagram(net, 'drawing');
 		const t = d.nodes.find((n) => n.id === 'T')!;
 		expect([t.px, t.py]).toEqual([100, -100]);
-		expect(d.bounds).toEqual([0, -100, 100, 0]);
+		expect(d.bounds).toEqual([0, -100, 150, 0]);
 		expect(d.links.find((l) => l.id === 'P')!.path).toEqual([
 			[100, 0],
 			[150, -50],
 			[100, -100]
 		]);
+	});
+
+	it('draws longitude and latitude in Web Mercator metres about the centre', () => {
+		const geo = network(
+			[node('R', 'reservoir', 146.8, -19.26), node('J', 'junction', 146.81, -19.25)],
+			[link('P', 'pipe', 'R', 'J', [[146.805, -19.255]])]
+		);
+		const d = waterDiagram(geo, 'drawing', undefined, { geographic: true });
+		const [ox, oy] = d.mercatorOrigin!;
+		const [rx, ry] = lngLatToMercator(146.8, -19.26);
+		const r = d.nodes.find((n) => n.id === 'R')!;
+		expect(r.px).toBeCloseTo(rx - ox, 6);
+		expect(r.py).toBeCloseTo(ry - oy, 6);
+		// North is up (y down), and the centre is the origin.
+		const j = d.nodes.find((n) => n.id === 'J')!;
+		expect(j.py).toBeLessThan(r.py);
+		expect(r.px + j.px).toBeCloseTo(0, 6);
+		// About 1.1 km east per 0.01° here, in metres, not degrees.
+		expect(j.px - r.px).toBeGreaterThan(1000);
+		expect(d.links[0]!.path).toHaveLength(3);
+		// A planar drawing keeps its units and has no origin.
+		expect(waterDiagram(geo, 'drawing').mercatorOrigin).toBeUndefined();
 	});
 
 	it('puts a pump symbol halfway, pointing from → to', () => {
@@ -101,6 +125,22 @@ describe('waterDiagram', () => {
 				10
 			)
 		).toEqual([]);
+	});
+
+	it('fills the free width of a phone with a small geographic drawing', () => {
+		const geo = network(
+			[node('R', 'reservoir', -101.53, 34.51), node('J', 'junction', -101.51, 34.51)],
+			[link('P', 'pipe', 'R', 'J', [[-101.52, 34.5]])]
+		);
+		const d = waterDiagram(geo, 'drawing', undefined, { geographic: true });
+		const view = { width: 390, height: 844 };
+		const free = { left: 60, right: 60, top: 200, bottom: 450 };
+		const camera = fitBounds(d.bounds, view, free, maxZoomFor(d.bounds));
+		const [a, bend, b] = d.links[0]!.path.map((p) => toScreen(p, camera, view));
+		expect(a![0]).toBeCloseTo(free.left);
+		expect(b![0]).toBeCloseTo(view.width - free.right);
+		expect(bend![0]).toBeCloseTo(view.width / 2);
+		expect(bend![1]).toBeLessThanOrEqual(view.height - free.bottom);
 	});
 
 	it('fills a tank from the bottom', () => {
