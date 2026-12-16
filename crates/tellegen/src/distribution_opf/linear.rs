@@ -1,7 +1,7 @@
 //! Run PowerIO's sparse standard form on Clarabel and preserve solver row
 //! identity and scaling for physical limit readout.
 use super::*;
-use crate::{control::SharedControl, Flow, SolveControl, SolveEvent, StopReason};
+use crate::{control::SharedControl, Flow, SolveControl, SolveEvent};
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
     DefaultInfo, DefaultSettings, DefaultSolver, IPSolver, SolverStatus, SupportedConeT,
@@ -82,27 +82,63 @@ impl LinearStudy {
     }
 }
 
-fn stopped(control: &SharedControl) -> Result<()> {
-    if let Some(reason) = control.should_stop() {
-        let code = if reason == StopReason::Requested {
-            ErrorCode::Cancelled
-        } else {
-            ErrorCode::NotConverged
-        };
-        return Err(EngineError::new(
-            code,
-            format!("Distribution study {}", reason.describe()),
-        ));
-    }
-    Ok(())
-}
-
 fn phase(control: &SharedControl, label: &str) -> Result<()> {
-    stopped(control)?;
+    check_stop(control.should_stop())?;
     control.emit(&SolveEvent::Phase {
         label: label.to_owned(),
     });
-    stopped(control)
+    check_stop(control.should_stop())
+}
+
+// The IVR selector identifies branches by equipment kind and name. Linear
+// preparation checks the names of the lines it actually created, including
+// synthetic lines representing closed switches.
+fn linear_selection(instance: McAcOpfInstance, policy: Policy) -> Result<McAcOpfInstance> {
+    use powerio_prob::ConstraintSelection::{All, Only};
+    let mut selected = instance.constraints().clone();
+    let net = instance.network();
+    if let Only(ids) = &selected.conductor_limits {
+        let (_, changes) = powerio_dist::prepare_lindist3flow_network(net, policy)
+            .map_err(|e| unsupported(e.to_string()))?
+            .into_parts();
+        let mut names = BTreeMap::new();
+        for line in net.lines() {
+            names.insert(format!("line:{}", line.name), Some(&line.name[..]));
+        }
+        for action in &changes.actions {
+            if matches!(
+                action.kind,
+                Action::ClosedSwitchLowered | Action::OpenSwitchOmitted
+            ) {
+                let Some(sw) = action.source.strip_prefix("switch.") else {
+                    return Err(invalid("Missing switch identity"));
+                };
+                let target = action
+                    .target
+                    .as_deref()
+                    .and_then(|t| t.strip_prefix("line."));
+                if target.is_none() && action.kind == Action::ClosedSwitchLowered {
+                    return Err(invalid("Missing prepared contact identity"));
+                }
+                names.insert(format!("switch:{sw}"), target);
+            }
+        }
+        let mut chosen = vec![];
+        for id in ids {
+            if let Some(name) = names.get(id).ok_or_else(|| {
+                invalid(format!(
+                    "Expected a line or switch identity in the conductor selection. Received {id}"
+                ))
+            })? {
+                chosen.push((*name).to_owned());
+            }
+        }
+        selected.conductor_limits = Only(chosen);
+    }
+    // The dispatch plan checks that every generator and inverter is selected.
+    // Reapply these limits to every output channel, even after a rename.
+    selected.generator_capability = All;
+    Ok(instance.with_constraints(selected))
 }
 
 fn prepare(
@@ -140,7 +176,8 @@ fn prepare(
         .with_reference_policy(policy)
         .with_unsupported(options.preparation)
         .with_required_neutral_provenance(options.require_neutral_provenance);
-    Model::from_mc_ac(instance, build).map_err(|e| unsupported(e.to_string()))
+    Model::from_mc_ac(linear_selection(instance, options.preparation)?, build)
+        .map_err(|e| unsupported(e.to_string()))
 }
 
 fn sparse(matrix: &SparseMatrix) -> CscMatrix<f64> {
@@ -246,7 +283,7 @@ fn solve(
         }) == Flow::Stop
     });
     solver.solve();
-    stopped(control)?;
+    check_stop(control.should_stop())?;
     let output = solver.solution;
     let status = output.status;
     if status != SolverStatus::Solved {
@@ -447,7 +484,7 @@ impl DispatchPlan {
             .collect();
         phase(&control, "AC check at fixed setpoints")?;
         let checked = self.ac_check(&dispatch, control.child("AC check"));
-        stopped(&control)?;
+        check_stop(control.should_stop())?;
         Ok(LinearStudy {
             baseline,
             estimate,

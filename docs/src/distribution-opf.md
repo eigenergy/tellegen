@@ -90,3 +90,29 @@ tolerance is weakly active if the absolute marginal times that scale is at
 most 1e-7. Interior rows within two percent of the same scale are near
 their limit. The findings identify omitted controls, approximations,
 representation changes and voltage restrictions outside this formulation.
+
+## Solve the full AC equations
+
+`DispatchPlan::nonlinear` runs the current and voltage formulation with
+POUNCE. The default `case` start uses the supplied initial point when
+present. Choose `baseline` to start from the baseline power flow or
+`refine` to solve the linear dispatch and seed IVR with its measured AC
+phasors and generator terminal powers. The latter two modes require a
+successful power flow. Each solve uses the same explicit channel limits.
+
+Pass the supported tolerance, iteration and wall-clock settings through
+`NonlinearOptions.solver`. The time limit includes the preliminary solves.
+A stopped iterate carries its stop reason, has no prices and receives no
+verification. An interrupted preliminary solve can leave no point to inspect.
+
+`NonlinearStudy::analyze` measures conductor peaks across both ends and
+reports terminal voltage, device and transformer limits. PowerIO branch
+selectors use `line:<name>` or `switch:<name>` in both formulations.
+Enable `options.collect_duals` for conditional local sensitivities.
+A reported value requires a qualified multiplier and parameter mapping.
+Inspect the active limits and residuals before using these derivatives.
+A converged IVR point can be a local solution.
+
+The independent replay fixes injections. It cannot verify a variable
+transformer tap, so the report identifies missing checks. Inverter control
+laws are enforced by IVR and their operating point is held fixed in replay.

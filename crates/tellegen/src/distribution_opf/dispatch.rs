@@ -1,5 +1,7 @@
 use super::{invalid, unsupported, McAcOpfInstance, Result};
-use powerio_dist::{calc_element_connection, IbrPrimeMover, MulticonductorNetwork};
+use powerio_dist::{
+    calc_element_connection, Configuration, ConnectionChannel, IbrPrimeMover, MulticonductorNetwork,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -197,6 +199,13 @@ impl DispatchPlan {
     /// An inverter has no stated nominal output in this model. Its baseline
     /// allocates available power in proportion to its phase ratings, at zero Q.
     pub fn inventory(source: &McAcOpfInstance) -> Result<Vec<Channel>> {
+        Ok(Self::rated_channels(source)?
+            .into_iter()
+            .map(|(channel, _)| channel)
+            .collect())
+    }
+
+    pub(super) fn rated_channels(source: &McAcOpfInstance) -> Result<Vec<(Channel, usize)>> {
         let net = source.network();
         let mut names = BTreeSet::new();
         let mut rows = vec![];
@@ -221,7 +230,9 @@ impl DispatchPlan {
                 if !g.p_nom[k].is_finite() || !g.q_nom[k].is_finite() {
                     return Err(invalid(format!("Nonfinite baseline dispatch for {name}")));
                 }
-                rows.push(Channel {
+                let (rating_a, axis) =
+                    current(g.i_max.as_deref(), n, k, name, g.configuration, coil)?;
+                let channel = Channel {
                     target,
                     bus: g.bus.clone(),
                     terminals: std::iter::once(coil.from)
@@ -233,8 +244,9 @@ impl DispatchPlan {
                     active_w: interval(g.p_min.as_deref(), g.p_max.as_deref(), n, k, name)?,
                     reactive_var: interval(g.q_min.as_deref(), g.q_max.as_deref(), n, k, name)?,
                     rating_va: member(g.s_max.as_deref(), n, k, name)?,
-                    rating_a: current(g.i_max.as_deref(), n, k, name)?,
-                });
+                    rating_a,
+                };
+                rows.push((channel, axis));
             }
         }
         for g in net.ibrs() {
@@ -276,7 +288,15 @@ impl DispatchPlan {
                         active[0] = Some(0.0);
                     }
                 }
-                rows.push(Channel {
+                let (rating_a, axis) = current(
+                    g.i_max.as_deref(),
+                    n,
+                    k,
+                    name,
+                    g.topology.configuration(),
+                    coil,
+                )?;
+                let channel = Channel {
                     target,
                     bus: g.bus.clone(),
                     terminals: std::iter::once(coil.from)
@@ -288,8 +308,9 @@ impl DispatchPlan {
                     active_w: active,
                     reactive_var: interval(g.q_min.as_deref(), g.q_max.as_deref(), n, k, name)?,
                     rating_va: Some(g.s_max[k]),
-                    rating_a: current(g.i_max.as_deref(), n, k, name)?,
-                });
+                    rating_a,
+                };
+                rows.push((channel, axis));
             }
         }
         Ok(rows)
@@ -374,9 +395,36 @@ impl DispatchPlan {
     }
 }
 
-fn current(values: Option<&[f64]>, n: usize, k: usize, name: &str) -> Result<Option<f64>> {
-    // An explicit neutral can have an additional return-current limit. Retain
-    // that row in the source instance without presenting it as a power channel.
-    let coils = values.map(|row| if row.len() == n + 1 { &row[..n] } else { row });
-    member(coils, n, k, name)
+// Current limits use terminal positions except on delta circuits. Return the
+// physical parameter axis with the rating so a price addresses that same limit.
+fn current(
+    values: Option<&[f64]>,
+    n: usize,
+    k: usize,
+    name: &str,
+    configuration: Configuration,
+    coil: ConnectionChannel,
+) -> Result<(Option<f64>, usize)> {
+    let (phase, ret) = if configuration == Configuration::Delta {
+        (k, None)
+    } else {
+        (coil.from, coil.to)
+    };
+    let Some(row) = values else {
+        return Ok((None, phase));
+    };
+    if row.len() != n + usize::from(ret.is_some())
+        || [Some(phase), ret]
+            .into_iter()
+            .flatten()
+            .any(|i| row[i].is_nan() || row[i] < 0.)
+    {
+        return Err(invalid(format!("Check current ratings on {name}")));
+    }
+    // Both wires carry the same current in a two-wire circuit. A shared
+    // neutral is constrained separately on the phasor sum.
+    let axis = ret
+        .filter(|&r| n == 1 && row[r] < row[phase])
+        .unwrap_or(phase);
+    Ok((row[axis].is_finite().then_some(row[axis]), axis))
 }

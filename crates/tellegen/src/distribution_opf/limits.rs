@@ -27,6 +27,7 @@ pub enum Quantity {
     ApparentVa,
     CurrentA,
     VoltageV,
+    AngleRad,
     Tap,
 }
 
@@ -38,6 +39,7 @@ pub enum Location {
     Both,
     Terminal,
     Coil,
+    DcLink,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -68,7 +70,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn device(row: &Channel) -> Self {
+    pub(super) fn device(row: &Channel) -> Self {
         Self {
             owner: match row.target.kind {
                 DeviceKind::Generator => Owner::Generator,

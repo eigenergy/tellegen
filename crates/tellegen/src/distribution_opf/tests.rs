@@ -230,8 +230,7 @@ fn replay_rejects_incomplete_or_ambiguous_channels_and_pre_cancel() {
     assert_eq!(error.code, crate::ErrorCode::Cancelled);
 }
 
-#[test]
-fn closed_switch_replay_preserves_ideal_voltage_and_current() {
+fn switched_plan() -> DispatchPlan {
     let mut net = feeder();
     net.buses_mut().push(DistBus::new("meter", phase()));
     net.loads_mut()[0].bus = "meter".into();
@@ -244,7 +243,12 @@ fn closed_switch_replay_preserves_ideal_voltage_and_current() {
         false,
     ));
     let source = McAcOpfInstance::from_network(net).unwrap();
-    let plan = DispatchPlan::new(&source, &request()).unwrap();
+    DispatchPlan::new(&source, &request()).unwrap()
+}
+
+#[test]
+fn closed_switch_replay_preserves_ideal_voltage_and_current() {
+    let plan = switched_plan();
     let point = plan
         .ac_check(&plan.baseline(), crate::SolveControl::new())
         .unwrap();
@@ -623,4 +627,276 @@ fn physical_current_price_accounts_for_both_rotated_cone_rows() {
     assert_eq!(to.state, LimitState::AtLimit);
     assert!(d < 0.);
     assert!((d - to.marginal.unwrap()).abs() < 2e-5);
+}
+
+#[test]
+fn each_nonlinear_start_respects_dispatch_limits_and_replays_the_measured_ac_point() {
+    let plan = DispatchPlan::new(&instance(), &request()).unwrap();
+    for start in [
+        NonlinearStart::Case,
+        NonlinearStart::Baseline,
+        NonlinearStart::Refine,
+    ] {
+        let options = NonlinearOptions {
+            start,
+            options: crate::McOpfOptions {
+                collect_duals: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let study = plan
+            .nonlinear(&options, crate::SolveControl::new())
+            .unwrap();
+        assert_eq!(study.stopped, None);
+        assert!((study.dispatch[0].active_w - 1100.).abs() < 1e-4);
+        assert!((study.point.source_kw - 1.113106688).abs() < 1e-6);
+        assert!((study.point.source_kw - study.result.solution.objective()).abs() < 1e-6);
+        assert_eq!(
+            study.result.solution.instance().initial_point().is_some(),
+            start != NonlinearStart::Case
+        );
+        let pf = study.checked.unwrap();
+        assert!((pf.source_kw - study.point.source_kw).abs() < 1e-6);
+        assert!(study.result.duals.is_some());
+    }
+}
+
+#[test]
+fn a_stop_during_fixed_ivr_replay_ends_the_dispatch() {
+    use crate::{Flow, SolveControl, SolveEvent, StopReason};
+    let plan = switched_plan();
+    for (phase, start) in [
+        ("Baseline:", NonlinearStart::Case),
+        ("AC check:", NonlinearStart::Case),
+        ("Refine: AC check:", NonlinearStart::Refine),
+        ("IVR:", NonlinearStart::Case),
+    ] {
+        let mut requested = false;
+        let control = SolveControl::new().with_observer(move |event| {
+            if !requested
+                && matches!(event, SolveEvent::Phase { label } if label.starts_with(phase))
+            {
+                requested = true;
+                return Flow::Stop;
+            }
+            Flow::Continue
+        });
+        let result = plan.nonlinear(
+            &NonlinearOptions {
+                start,
+                ..Default::default()
+            },
+            control,
+        );
+        if phase == "IVR:" {
+            let last = result.unwrap();
+            assert_eq!(last.stopped, Some(StopReason::Requested));
+            assert!(last.checked.is_err());
+        } else {
+            assert_eq!(result.unwrap_err().code, ErrorCode::Cancelled, "{phase}");
+        }
+    }
+}
+
+#[test]
+fn solver_limits_leave_an_unpriced_nonlinear_iterate() {
+    let plan = DispatchPlan::new(&instance(), &request()).unwrap();
+    let options = NonlinearOptions {
+        options: crate::McOpfOptions {
+            collect_duals: true,
+            ..Default::default()
+        },
+        solver: crate::SolverSettings {
+            max_iterations: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let stopped = plan
+        .nonlinear(&options, crate::SolveControl::new())
+        .unwrap();
+    assert_eq!(stopped.stopped, Some(crate::StopReason::IterationLimit));
+    assert!(!stopped.point.nodes.is_empty());
+    assert!(stopped.result.duals.is_none());
+    assert!(stopped.checked.is_err());
+    let unpriced = stopped.analyze().unwrap();
+    assert!(unpriced
+        .device_bounds
+        .iter()
+        .chain(&unpriced.network_limits)
+        .all(|row| row.marginal.is_none() && row.checked.is_none()));
+    let early = crate::SolveControl::new().with_time_limit(std::time::Duration::ZERO);
+    assert_eq!(
+        plan.nonlinear(&options, early).unwrap_err().code,
+        ErrorCode::NotConverged
+    );
+    let cancelled = crate::SolveControl::new().with_stop(std::sync::Arc::new(
+        std::sync::atomic::AtomicBool::new(true),
+    ));
+    assert_eq!(
+        plan.nonlinear(&options, cancelled).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+}
+
+#[test]
+fn return_current_uses_the_mapped_neutral_and_the_phasor_sum() {
+    let mut net = split_feeder();
+    net.ibrs_mut().clear();
+    let bus = &mut net.buses_mut()[1];
+    bus.terminals.insert(0, "n".into());
+    bus.grounded.push("n".into());
+    let mut g = DistGenerator::new(
+        "roof",
+        "inland",
+        vec!["n".into(), "a".into(), "b".into()],
+        Configuration::Wye,
+        vec![250., 750.],
+        vec![0., 0.],
+    );
+    g.i_max = Some(vec![3., 10., 12.]);
+    net.generators_mut()[0] = g;
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let plan = DispatchPlan::new(&source, &Dispatch::default()).unwrap();
+    let study = plan
+        .nonlinear(&NonlinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    let device = study
+        .result
+        .devices
+        .iter()
+        .find(|d| d.identity == "roof")
+        .unwrap();
+    let [x, y] = device.coil_current_a[0];
+    let [u, v] = device.coil_current_a[1];
+    let expected = (x + u).hypot(y + v);
+    assert!(expected < 3. && u.hypot(v) > 3.);
+    let analysis = study.analyze().unwrap();
+    let neutral = analysis
+        .device_bounds
+        .iter()
+        .find(|b| b.target.location == Location::Terminal)
+        .unwrap();
+    assert_eq!(neutral.target.terminals, ["n"]);
+    assert_eq!(neutral.target.channel, 0);
+    assert!((neutral.value - expected).abs() < 1e-7);
+    assert!((neutral.checked.unwrap() - expected).abs() < 1e-5);
+    assert!(!neutral.checked_violation);
+    assert_eq!(plan.channels()[0].rating_a, Some(10.));
+    assert_eq!(plan.channels()[1].rating_a, Some(12.));
+}
+
+#[test]
+fn return_current_price_tracks_the_tighter_two_wire_limit() {
+    let solve = |cap| {
+        let mut net = feeder();
+        net.generators_mut().clear();
+        let bus = &mut net.buses_mut()[1];
+        bus.terminals.push("n".into());
+        bus.grounded.push("n".into());
+        let mut inv = DistIbr::new(
+            "roof",
+            "inland",
+            vec!["a".into(), "n".into()],
+            IbrTopology::SinglePhase,
+            IbrPrimeMover::Pv,
+            vec![1500.],
+        );
+        inv.p_avail = Some(1400.);
+        inv.i_max = Some(vec![6., cap]);
+        net.ibrs_mut().push(inv);
+        let source = McAcOpfInstance::from_network(net).unwrap();
+        let mut input = request();
+        input.controls[0].target.kind = DeviceKind::Inverter;
+        input.controls[0].active_w = [0., 1400.];
+        let plan = DispatchPlan::new(&source, &input).unwrap();
+        let mut options = NonlinearOptions::default();
+        options.options.collect_duals = true;
+        let study = plan
+            .nonlinear(&options, crate::SolveControl::new())
+            .unwrap();
+        (study, plan.channels()[0].rating_a)
+    };
+    let (study, rating) = solve(3.);
+    let analysis = study.analyze().unwrap();
+    let row = analysis
+        .device_bounds
+        .iter()
+        .find(|b| b.quantity == Quantity::CurrentA)
+        .unwrap();
+    let cost = |cap| solve(cap).0.result.solution.objective();
+    let slope = (cost(3.001) - cost(2.999)) / 0.002;
+    assert!(slope < -0.2);
+    assert!((row.marginal.unwrap() - slope).abs() < 1e-5);
+    assert_eq!(row.state, LimitState::AtLimit);
+    assert_eq!(rating, Some(3.));
+}
+
+#[test]
+fn ivr_bound_price_is_a_conditional_physical_derivative() {
+    let solve = |upper| {
+        let mut input = request();
+        input.controls[0].active_w[1] = upper;
+        let plan = DispatchPlan::new(&instance(), &input).unwrap();
+        let mut options = NonlinearOptions::default();
+        options.options.collect_duals = true;
+        plan.nonlinear(&options, crate::SolveControl::new())
+            .unwrap()
+    };
+    let study = solve(1100.);
+    let analysis = study.analyze().unwrap();
+    let d = solve(1100.5).result.solution.objective() - solve(1099.5).result.solution.objective();
+    let active = analysis
+        .device_bounds
+        .iter()
+        .find(|r| r.quantity == Quantity::ActiveW && r.side == Side::Upper)
+        .unwrap();
+    assert_eq!(active.state, LimitState::AtLimit);
+    assert!((active.marginal.unwrap() - d).abs() < 1e-7);
+    assert!(active.marginal.unwrap() < -0.001);
+    assert!(analysis
+        .device_bounds
+        .iter()
+        .filter(|r| r.quantity == Quantity::ReactiveVar)
+        .all(|r| r.marginal.is_none()));
+    assert!(analysis.max_voltage_error_v.unwrap() < 1e-5);
+    assert!(analysis.max_current_error_a.unwrap() < 1e-5);
+}
+
+#[test]
+fn both_solvers_understand_typed_conductor_selectors() {
+    use powerio_prob::ConstraintSelection;
+    let mut net = feeder();
+    net.lines_mut()[0].s_max = Some(vec![250.]);
+    let mut source = McAcOpfInstance::from_network(net).unwrap();
+    let mut selected = source.constraints().clone();
+    selected.conductor_limits = ConstraintSelection::Only(vec!["line:pier".into()]);
+    source = source.with_constraints(selected.clone());
+    let limited = DispatchPlan::new(&source, &request()).unwrap();
+    assert_eq!(
+        limited
+            .linear(&LinearOptions::default(), crate::SolveControl::new())
+            .unwrap_err()
+            .code,
+        ErrorCode::Infeasible
+    );
+    let attempt = limited.nonlinear(&NonlinearOptions::default(), crate::SolveControl::new());
+    assert!(attempt.map_or(true, |s| s.stopped.is_some()));
+    selected.conductor_limits = ConstraintSelection::None;
+    let relaxed = DispatchPlan::new(&source.with_constraints(selected), &request()).unwrap();
+    let solved = relaxed
+        .nonlinear(&NonlinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    assert_eq!(solved.stopped, None);
+    let analysis = solved.analyze().unwrap();
+    let overload = analysis
+        .network_limits
+        .iter()
+        .find(|r| r.quantity == Quantity::ApparentVa)
+        .unwrap();
+    assert_eq!(overload.state, LimitState::NotEnforced);
+    assert!(
+        overload.checked_violation && !overload.hidden_violation && overload.marginal.is_none()
+    );
 }

@@ -3,6 +3,9 @@
 
 mod compare;
 mod dispatch;
+mod ivr;
+mod ivr_limits;
+pub use ivr::{NonlinearOptions, NonlinearStart, NonlinearStudy};
 mod limits;
 pub use compare::{Analysis, Finding, FindingGroup, LineError, VoltageError};
 pub use limits::{Limit, LimitState, Location, Owner, Quantity, Side, Target};
@@ -76,7 +79,11 @@ fn ivr_error(e: crate::McOpfError) -> EngineError {
 }
 
 fn check_control(control: &crate::SolveControl) -> Result<()> {
-    if let Some(reason) = control.should_stop() {
+    check_stop(control.should_stop())
+}
+
+fn check_stop(reason: Option<crate::StopReason>) -> Result<()> {
+    if let Some(reason) = reason {
         let code = if reason == crate::StopReason::Requested {
             ErrorCode::Cancelled
         } else {
