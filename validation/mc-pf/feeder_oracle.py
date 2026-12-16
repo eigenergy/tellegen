@@ -99,6 +99,12 @@ def errors(ctx, data):
             pu = abs(v[load["bus"], phase] - v[load["bus"], labels[-1]]) / base
             assert 0.95 <= pu <= 1.05, (load["name"], pu)
 
+        if len(labels) == 4:
+            for i, a in enumerate(labels[:3]):
+                for b in labels[i + 1 : 3]:
+                    pu = abs(v[load["bus"], a] - v[load["bus"], b]) / 480
+                    assert 0.95 <= pu <= 1.05, (load["name"], a, b, pu)
+
     current = ports(ctx, net)
     # Sum power at the station end of feeder elements, excluding the
     # equivalent ideal source circuit introduced by the writer.
@@ -164,7 +170,7 @@ def main():
             check=True,
         )
         cases = sorted(Path(directory).glob("*.json"))
-        assert len(cases) == 12, cases
+        assert len(cases) == 15, cases
         for case in cases:
             compare(case)
 

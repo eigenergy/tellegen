@@ -146,8 +146,8 @@ impl Cable {
     pub fn connect(
         self,
         net: &mut MulticonductorNetwork,
-        from: &str,
-        to: &str,
+        (from, to): (&str, &str),
+        upgrades: &super::Upgrades,
         metres: f64,
         amps: f64,
         mut record: Value,
@@ -163,6 +163,10 @@ impl Cable {
         };
         // Screen secondary runs for 2% resistive drop as well as ampacity.
         let runs = (HEADROOM * amps / wire.amps).max(min_runs).ceil().max(1.);
+        let doublings = upgrades.lines.get(to).copied().unwrap_or(0);
+        let runs = runs * f64::from(1u32 << doublings);
+        record["parallel_doublings"] = json!(doublings);
+        record["runs"] = json!(runs);
         // Six runs cover even a 30 kW split service at the 250 m limit.
         if runs > 6. {
             record["warning"] = json!(format!(

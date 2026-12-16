@@ -12,7 +12,7 @@ use powerio::{
 use serde_json::json;
 use tellegen::{solve_mc_ac_pf_instance, McPfOptions, McPfResult};
 use tellegen_synth::{
-    distribution::{plan, Request},
+    distribution::{Demand, Request, Session},
     Region,
 };
 
@@ -29,14 +29,27 @@ fn street_feeder_exports() -> Result<(), Box<dyn std::error::Error>> {
         voltage_envelope: false,
         ..Default::default()
     };
-    for (case, limit, count) in [("mixed", 5000., 1), ("separate", 100., 3)] {
+    let weak = include_str!("../src/distribution/design/weak-street.json");
+    for (case, input, limit, count, customers) in [
+        ("mixed", streets, 5000., 1, 12),
+        ("separate", streets, 100., 3, 12),
+        ("revised", weak, 5000., 1, 1),
+    ] {
         request.settings.feeder_kw = limit;
-        let p = plan(request.clone(), streets, None)?;
-        assert_eq!(p.buildings.len(), 12);
-        assert_eq!(p.feeders.len(), count);
-        for i in 0..p.feeders.len() {
+        let mut session = Session::new(request.clone(), input, None)?;
+        let report = session.finish()?;
+        assert!(report.passed);
+        assert_eq!(
+            report.feeders.iter().map(|f| f.customers).sum::<usize>(),
+            customers
+        );
+        assert_eq!(report.feeders.len(), count);
+        if case == "revised" {
+            assert_eq!(report.feeders[0].corrections.len(), 1);
+        }
+        for i in 0..count {
             for (label, loading) in [("peak", 1.), ("light", 0.3), ("idle", 0.)] {
-                let net = p.circuit(i, loading)?;
+                let net = session.snapshot(i, Demand::Fraction(loading))?;
                 let result =
                     solve_mc_ac_pf_instance(&McAcPfInstance::from_network(net.clone())?, &options)?;
                 assert!(result.converged && result.load_model_changes.is_empty());

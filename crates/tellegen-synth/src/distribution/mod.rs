@@ -1,7 +1,11 @@
 //! Road-constrained radial feeder planning and circuit generation from a caller-supplied Overpass extract.
 //! Every position is a (longitude, latitude) pair in WGS84 degrees.
 
+#[cfg(feature = "distribution-pf")]
+mod check;
 mod circuit;
+#[cfg(feature = "distribution-pf")]
+mod design;
 mod input;
 mod profiles;
 mod roads;
@@ -9,6 +13,10 @@ mod territories;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "distribution-pf")]
+pub use check::{Check, Limit, Quantity, Voltage, SERVICE_RANGE};
+#[cfg(feature = "distribution-pf")]
+pub use design::{Correction, FeederReport, Progress, Reason, Report, Session};
 pub use profiles::{Demand, LoadClass};
 
 use powerio::BalancedNetwork;

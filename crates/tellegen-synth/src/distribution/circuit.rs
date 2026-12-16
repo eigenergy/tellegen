@@ -2,6 +2,7 @@
 mod layout;
 mod lines;
 
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 use powerio::dist::{
@@ -51,6 +52,14 @@ fn bus(net: &mut MulticonductorNetwork, id: &str, (x, y): Point, cable: Cable, d
     net.buses_mut().push(b);
 }
 
+#[derive(Default)]
+pub(super) struct Upgrades {
+    /// Number of doublings for each incoming line, by receiving bus.
+    pub lines: BTreeMap<String, u8>,
+    /// Number of steps up the catalogue, by service group.
+    pub transformers: BTreeMap<usize, usize>,
+}
+
 impl Plan {
     /// Build just one typed network, with zero-based feeder index and
     /// constant-power demand scaled by `loading` in [0, 1]. Equipment,
@@ -77,6 +86,15 @@ impl Plan {
         &self,
         feeder: usize,
         demand: Demand,
+    ) -> Result<MulticonductorNetwork, SynthError> {
+        self.build(feeder, demand, &Upgrades::default())
+    }
+
+    pub(super) fn build(
+        &self,
+        feeder: usize,
+        demand: Demand,
+        upgrades: &Upgrades,
     ) -> Result<MulticonductorNetwork, SynthError> {
         demand.validate()?;
         let f = self
@@ -113,6 +131,7 @@ impl Plan {
             f,
             station,
             taps,
+            upgrades,
         };
         tree.primary(&mut net)?;
         for (g, group) in groups.iter().enumerate() {
@@ -195,6 +214,7 @@ struct Tree<'a> {
     f: &'a Feeder,
     station: &'a Station,
     taps: Vec<Tap>,
+    upgrades: &'a Upgrades,
 }
 
 impl Tree<'_> {
@@ -238,8 +258,8 @@ impl Tree<'_> {
             );
             Cable::Trunk.connect(
                 net,
-                id,
-                &root,
+                (id, &root),
+                self.upgrades,
                 lead,
                 amps(&self.taps[0]),
                 json!({"rule":"station_lead","vertex":vertex}),
@@ -273,8 +293,8 @@ impl Tree<'_> {
             );
             cable.connect(
                 net,
-                &format!("p{}", span.from),
-                &to,
+                (&format!("p{}", span.from), &to),
+                self.upgrades,
                 span.length_m,
                 amps(tap),
                 json!({"rule": rule, "span": span, "phase_kw": tap.phase_kw}),
@@ -307,7 +327,14 @@ impl Tree<'_> {
             cable,
             json!({"rule":"transformer_secondary","vertex":vertex,"group":g}),
         );
-        let xf = transformer(g, group, self.station.primary_kv * 1000., vertex, &id)?;
+        let xf = transformer(
+            g,
+            group,
+            self.station.primary_kv * 1000.,
+            vertex,
+            &id,
+            self.upgrades,
+        )?;
         net.transformers_mut().push(xf);
         let mut previous = first;
 
@@ -336,8 +363,8 @@ impl Tree<'_> {
                 );
                 cable.connect(
                     net,
-                    &id,
-                    &to,
+                    (&id, &to),
+                    self.upgrades,
                     span.length_m,
                     split_amps(downstream),
                     json!({"rule":"street_triplex","span":span,"group":g}),
@@ -356,8 +383,8 @@ impl Tree<'_> {
             };
             cable.connect(
                 net,
-                &id,
-                &meter,
+                (&id, &meter),
+                self.upgrades,
                 distance(self.plan.vertices[b.vertex], b.position),
                 amps,
                 data,
@@ -379,6 +406,7 @@ fn transformer(
     line_v: f64,
     vertex: usize,
     secondary: &str,
+    upgrades: &Upgrades,
 ) -> Result<DistTransformer, SynthError> {
     let sizes: &[f64] = if group.phase.is_some() {
         &[10., 15., 25., 37.5, 50.]
@@ -399,7 +427,9 @@ fn transformer(
         })?;
     let choice =
         first + usize::from(group.sizing_draw >= SMALLEST_SHARE && first + 1 < sizes.len());
-    let kva = sizes[choice];
+    let steps = upgrades.transformers.get(&g).copied().unwrap_or(0);
+    let selected = (choice + steps).min(sizes.len() - 1);
+    let kva = sizes[selected];
     let coil = |bus: &str, map: Vec<String>, v: f64, r: f64| {
         let mut w = DistWinding::new(bus, map, DistWindingConn::Wye, v, 1000. * kva);
         w.r_pct = r;
@@ -447,7 +477,9 @@ fn transformer(
         "phase_changed":group.phase != group.balanced,
         "noncoincident_kva": group.kw / PF, "headroom":HEADROOM,
         "smallest_kva":sizes[first], "next_kva":sizes.get(first+1),
-        "assumed_smallest_share":SMALLEST_SHARE, "draw":group.sizing_draw
+        "assumed_smallest_share":SMALLEST_SHARE, "draw":group.sizing_draw,
+        "selected_kva":sizes[choice], "upgrades":selected-choice,
+        "upgrade_available":selected+1<sizes.len()
     }));
     // PowerIO places current limits on each coil and divides the winding
     // VA limit among the phases. Only the two 120 V legs share a rating.

@@ -227,9 +227,8 @@ and capacity. Large or remote customers may need a closer transformer or
 multiple services.
 
 These are synthetic planning assumptions. Check convergence, the solved load
-model, customer voltages and actual loading before using a case. The generator
-does not calibrate the feeder, model upstream impedance or infer installed
-equipment. Keep the original plan for replay. The network and equipment
+model, customer voltages and actual loading before using a case. A `Plan` holds the initial design. Use the checked session below to
+revise it. Neither mode models upstream impedance or infers installed equipment. Keep the original plan for replay. The network and equipment
 carry `extras["synth"]` with the design rule and its inputs, including building
 indices and ways on loads. The station bus records source provenance. The
 voltage source itself carries only its base kV and per-unit magnitude.
@@ -238,7 +237,7 @@ voltage source itself carries only its base kV and per-unit magnitude.
 
 Run `python3 validation/mc-pf/feeder_oracle.py` with the pinned packages in
 the script. CI uses the synthetic street extract at peak, 30% and zero demand
-on one combined feeder and three separate feeders. The check runs the
+on one combined feeder, three separate feeders and a revised long feeder. The check runs the
 PowerIO circuit and its coordinates unchanged through OpenDSS with controls
 disabled. It compares every terminal voltage, currents summed at each device
 port and total station injection against the native power flow. Maximum
@@ -255,3 +254,70 @@ The generator supplies explicit DSS load thresholds of 0.5, 0.85 and 1.15 pu
 for `Vlowpu`, `Vminpu` and `Vmaxpu`. Its native constant-power law and the
 DSS continuation agree in the 0.85–1.15 pu band. Outside that band, expect
 different behavior. The native OPF input keeps the constant-power law.
+
+## Check the initial design
+
+With the `distribution-pf` feature, call
+`plan.check(feeder, Demand::Fraction(1.0))` at peak and repeat with
+`Demand::Fraction(0.3)` at light load. The method verifies that the built
+network is a single-source tree reaching every planned customer, then solves
+with the original constant-power laws. Check `passed()` before treating a
+reported operating point as feasible. A result includes convergence, the
+load-law check, iteration count and physical current residual.
+
+The ANSI C84.1 Range A planning screen uses 0.95–1.05 pu at service meters.
+It checks 120 V legs and 240 V across the split, and each 480 V phase pair
+and corresponding phase-to-neutral voltage. It does not certify compliance
+over time or evaluate premises wiring. Thermal gates cover both ends of each
+conductor including neutrals, and current and VA for each transformer coil.
+A split winding uses its own hot terminal current. Its shared midpoint carries
+the combined return. Reports identify the most heavily loaded equipment and
+the minimum and maximum voltage pairs.
+
+Head-current unbalance is the largest absolute deviation from the mean of
+the three source current magnitudes, divided by that mean and expressed as a
+percentage. A zero mean has no reported percentage. The 5–15% target
+describes a synthetic scenario and does not determine feasibility.
+
+
+## Revise and qualify a feeder
+
+Use `distribution::Session` with the `distribution-pf` feature. It owns the
+same planner, then checks each feeder in turn. Each `step()` runs one planner
+stage, routes one feeder or solves one operating point. Inspect `progress()`
+for the next stage. Drop the session between steps to stop. Calling `finish()`
+runs all remaining steps.
+
+```rust
+# extern crate tellegen_synth;
+use tellegen_synth::{distribution::{Demand, Request, Session}, SynthError};
+
+fn design(request: Request, overpass: &str) -> Result<(), SynthError> {
+    let mut session = Session::new(request, overpass, None)?;
+    let report = session.finish()?;
+    for result in report.feeders {
+        if result.passed {
+            let net = session.snapshot(result.feeder, Demand::Fraction(1.0))?;
+            println!("feeder {} has {} customers", result.feeder, result.customers);
+            drop(net);
+        } else {
+            eprintln!("feeder {} stopped at {:?}", result.feeder, result.stopped);
+        }
+    }
+    Ok(())
+}
+```
+
+After a conductor overload, the session doubles that line’s parallel runs.
+After a winding overload it tries the next transformer size. For low service
+voltage it follows the worst meter back to the station, doubles the parallel
+runs on that path and increases its transformer size if possible. It rebuilds
+the electrical model after every change, including impedances, charging and
+ratings. Peak and light load must both pass on the same revision.
+
+A feeder gets at most three revisions. An unresolved violation, unsupported
+change or failed power flow stops that feeder. The report preserves the
+checks, each correction with its zero-based check index, and any stopping
+reason. Only passing feeders can return a snapshot. The session retains the
+plan and upgrades, rebuilding one requested feeder at a time. Check other
+load fractions or local hours separately.
