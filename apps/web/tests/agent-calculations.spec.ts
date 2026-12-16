@@ -124,7 +124,8 @@ test('the balanced workflow ranks overloaded branches and retrieves one by stabl
 	const overloaded = CASE3_PLANNING.replace('60 60 60 0 0 1', '30 30 30 0 0 1');
 	const chooser = page.waitForEvent('filechooser');
 	await page.getByRole('button', { name: 'Choose files' }).click();
-	await (await chooser).setFiles([
+	const picker = await chooser;
+	await picker.setFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3pf.m', mimeType: 'text/plain', buffer: Buffer.from(overloaded) }
 	]);
