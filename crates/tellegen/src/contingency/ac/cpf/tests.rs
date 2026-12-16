@@ -580,3 +580,103 @@ fn a_stiff_leaf_keeps_the_forward_tangent_at_the_same_fraction() {
         }
     }
 }
+// Place the analytical turn just past a natural step, so the equations
+// can meet the mismatch tolerance before the voltage settles.
+fn near_limit(lambda: f64, budget: u32, arc_steps: u32) -> (CpfTrace, Option<AcState>) {
+    let p = (2. - lambda - 3e-5) / (2. * X);
+    let (model, sys, base, mut pf) = parallel(p);
+    pf.tolerance = 1e-8;
+    let opts = CpfOptions {
+        step_iterations: budget,
+        max_arc_steps: arc_steps,
+        ..Default::default()
+    };
+    let event = Outage::new(&model, &sys, &base, &[0]);
+    trace(&model, &sys, &base, &event, &pf, &opts)
+}
+
+fn check_last(path: &CpfTrace, lambda: f64) {
+    let p = (2. - lambda - 3e-5) / (2. * X);
+    let last = path.controlled.last().unwrap();
+    let (v, slope) = voltage(p, lambda);
+    assert_eq!(last.lambda, lambda);
+    assert_eq!(last.vmin_bus, 42);
+    assert_eq!(path.weak_at, Some(lambda));
+    assert_eq!(path.weakest[0].vm, last.vmin);
+    assert!((last.vmin - v).abs() < 2e-7);
+    assert!((slope / path.weakest[0].dv_dlambda - 1.).abs() < 1e-4);
+}
+
+#[test]
+fn the_controlled_endpoint_and_its_slope_share_the_same_voltage() {
+    let (path, end) = near_limit(1., 12, 0);
+    assert_eq!(path.stop, CpfStop::ReachedTarget);
+    check_last(&path, 1.);
+    let last = path.controlled.last().unwrap();
+    assert_eq!(end.unwrap().vm[1], last.vmin);
+    // The final segment uses its entire budget at ten corrections.
+    // Prior chord updates are included in the step total.
+    let (limited, _) = near_limit(1., 10, 0);
+    let capped = limited.controlled.last().unwrap();
+    assert_eq!(capped.lambda, last.lambda);
+    assert_eq!(capped.iterations + 1, last.iterations);
+    assert_eq!(
+        limited.controlled_iterations + 1,
+        path.controlled_iterations
+    );
+}
+
+#[test]
+fn the_last_controlled_point_can_be_the_initial_forward_peak() {
+    let (path, end) = near_limit(0.75, 12, 120);
+    assert_eq!(path.controlled_stop, CpfStop::MinimumStep);
+    assert_eq!(path.stop, CpfStop::Fold);
+    assert!(end.is_none());
+    check_last(&path, 0.75);
+    let (natural, end) = near_limit(0.75, 12, 0);
+    assert!(end.is_none());
+    assert_eq!(natural.stop, path.controlled_stop);
+    assert_eq!(natural.controlled_iterations, path.controlled_iterations);
+    assert_eq!(
+        natural.controlled.last().unwrap().vmin,
+        path.controlled.last().unwrap().vmin
+    );
+}
+
+#[test]
+fn a_terminal_correction_cannot_release_a_reactive_limit() {
+    let p = (1. - 3e-5) / (2. * X);
+    let (model, sys, base, mut pf) = parallel(p);
+    pf.tolerance = 1e-8;
+    let event = Outage::new(&model, &sys, &base, &[0]);
+    let (mut path, end) = near_limit(1., 10, 0);
+    let mut state = end.unwrap();
+    // A controller at its lower bound supplies zero Q. Its setpoint
+    // lies between the accepted voltage and the proposed correction.
+    let v = state.vm[1];
+    let exact = voltage(p, 1.).0;
+    assert!(v > exact);
+    state.hold[1] = Some((1, (v + exact) / 2.));
+    state.limit[1] = crate::contingency::ac::QLimit::Min;
+    state.q_max[1] = 1.;
+    let mut work = AcWorkspace::new(&sys);
+    let mut d = slope(&sys, &model, &event, &state, &mut work).unwrap();
+    let original = d.clone();
+    let last = *path.controlled.last().unwrap();
+    let count = path.controlled_iterations;
+    refine_controlled(
+        &sys,
+        &model,
+        &event,
+        &pf,
+        &mut work,
+        &mut path,
+        (&mut state, &mut d),
+    );
+    assert_eq!(path.controlled_iterations, count + 1);
+    assert_eq!(path.controlled.last().unwrap().iterations, last.iterations);
+    assert_eq!(path.controlled.last().unwrap().vmin, v);
+    assert_eq!(state.vm[1], v);
+    assert_eq!(state.limit[1], crate::contingency::ac::QLimit::Min);
+    assert_eq!(d, original);
+}

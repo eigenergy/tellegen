@@ -675,6 +675,8 @@ pub(super) enum DeviceStop {
 pub(crate) struct Outcome {
     pub status: PfStatus,
     pub iterations: u32,
+    /// Whether the final segment still permits a Newton correction.
+    pub(super) can_correct: bool,
     pub max_mismatch: f64,
     pub share_rounds: u32,
     pub unsettled: Unsettled,
@@ -1469,6 +1471,7 @@ fn solve_controls(
                 return Outcome {
                     status,
                     iterations,
+                    can_correct: false,
                     max_mismatch: worst,
                     share_rounds,
                     unsettled: Unsettled::default(),
@@ -1756,6 +1759,7 @@ fn solve_controls(
                     PfStatus::Diverged
                 },
                 iterations,
+                can_correct: iterations < u32::MAX && iterations - segment < opts.max_iterations,
                 max_mismatch: worst,
                 share_rounds,
                 unsettled,

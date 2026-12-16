@@ -90,7 +90,8 @@ impl Default for CpfOptions {
 #[non_exhaustive]
 pub struct CpfPoint {
     pub lambda: f64,
-    /// Newton corrections at this accepted step.
+    /// Newton corrections at this accepted step, including any accepted
+    /// fixed-fraction correction at the end of the controlled path.
     pub iterations: u32,
     pub vmin: f64,
     pub vmin_bus: usize,
@@ -139,6 +140,7 @@ pub struct CpfTrace {
     #[serde(default)]
     pub controlled_status: Option<PfStatus>,
     #[serde(default)]
+    /// Attempted Newton corrections, including rejected trials.
     pub controlled_iterations: u64,
     /// Total Newton corrections, including rejected arclength steps and
     /// any fixed-fraction sensitivity corrections after a confirmed fold.
@@ -295,6 +297,7 @@ pub(crate) fn trace(
     let mut lambda = 0.0f64;
     let mut h = opts.first_step;
     let mut seen = newton::Unsettled::default();
+    let mut can_correct = false;
 
     let steps = PfOptions {
         max_iterations: pf.max_iterations.min(opts.step_iterations),
@@ -339,6 +342,7 @@ pub(crate) fn trace(
         }
 
         if converged && !outcome.unsettled.capped() {
+            can_correct = outcome.can_correct && outcome.max_mismatch > 0.;
             at = trial;
             factor = None;
             lambda = target;
@@ -364,19 +368,40 @@ pub(crate) fn trace(
     }
     out.lambda = lambda;
     out.unsettled = seen.caps();
-    if lambda >= 1.0 {
-        out.stop = CpfStop::ReachedTarget;
-        if let Some(d) = slope(sys, model, outage, &at, &mut work) {
-            rank_buses(model, sys, opts, pf, &mut out, (lambda, &d, &at));
-        }
-        return (out, Some(at));
-    }
-    if opts.max_arc_steps == 0 {
+    if lambda >= 1.0 || opts.max_arc_steps == 0 {
         out.stop = out.controlled_stop;
-        return (out, None);
+        if lambda < 1.0 && !can_correct {
+            return (out, None);
+        }
+        if let Some(mut d) = slope(sys, model, outage, &at, &mut work) {
+            if can_correct {
+                refine_controlled(
+                    sys,
+                    model,
+                    outage,
+                    pf,
+                    &mut work,
+                    &mut out,
+                    (&mut at, &mut d),
+                );
+            }
+            if lambda >= 1.0 {
+                rank_buses(model, sys, opts, pf, &mut out, (lambda, &d, &at));
+            }
+        }
+        return (out, (lambda >= 1.0).then_some(at));
     }
     arclength(
-        model, sys, &at, lambda, outage, pf, opts, &mut work, &mut out,
+        model,
+        sys,
+        &at,
+        lambda,
+        outage,
+        pf,
+        opts,
+        &mut work,
+        &mut out,
+        can_correct,
     );
     (out, None)
 }
@@ -392,6 +417,7 @@ fn arclength(
     opts: &CpfOptions,
     work: &mut AcWorkspace,
     out: &mut CpfTrace,
+    can_correct: bool,
 ) {
     let n = sys.n;
     let dim = 2 * n;
@@ -427,6 +453,19 @@ fn arclength(
     out.stop = CpfStop::StepLimit;
     let mut sigma = opts.arc_step;
     let mut peak = (lambda, dvdl, st.clone());
+    // Keep the accepted predictor and tangent for the frozen arc. Its
+    // initial point can also be the final forward sensitivity sample.
+    if can_correct {
+        refine_controlled(
+            sys,
+            model,
+            outage,
+            pf,
+            work,
+            out,
+            (&mut peak.2, &mut peak.1),
+        );
+    }
     let mut turned = 0u32;
 
     let mut path = vec![(0.0f64, lambda)];
@@ -608,6 +647,87 @@ fn arclength(
         out.arc_iterations += refine_peak(sys, model, outage, work, st, &mut peak, pf.tolerance);
     }
     rank_buses(model, sys, opts, pf, out, (peak.0, &peak.1, &peak.2));
+}
+
+// A small mismatch can still leave a large voltage error near a turn.
+// Estimate it with the tangent's exact factor at the last natural point.
+// Try at most one remaining correction, without restarting the search.
+fn refine_controlled(
+    sys: &AcSystem,
+    model: &AcModel,
+    outage: &Outage<'_>,
+    pf: &PfOptions,
+    work: &mut AcWorkspace,
+    out: &mut CpfTrace,
+    (at, d): (&mut AcState, &mut Vec<f64>),
+) {
+    let Some(last) = out.controlled.last_mut() else {
+        return;
+    };
+    let tol = pf.tolerance;
+    let before = newton::mismatch_from_power(sys, model, at, &at.va, &at.vm, &work.s, &mut work.f);
+    if before == 0. || before > tol || !newton::factored_step(sys, work) {
+        return;
+    }
+    let step = column(&work.rhs, 0);
+    // At a simple fold the leading residual varies quadratically in
+    // voltage. Skip motion below the per-unit roundoff scale or within
+    // the requested tolerance. Keep the same local bound as the fold.
+    let floor = tol.max(f64::EPSILON.sqrt());
+    if step.iter().skip(1).step_by(2).all(|x| x.abs() <= floor)
+        || step.iter().any(|x| x.abs() > tol.sqrt())
+    {
+        return;
+    }
+    let mut trial = at.clone();
+    out.controlled_iterations += 1;
+    for k in 0..sys.n {
+        trial.va[k] += step[2 * k];
+        trial.vm[k] += step[2 * k + 1];
+    }
+    let balance = terminal_balance(sys, model, outage, at, last.lambda, work);
+    if balance > tol {
+        return;
+    }
+    // Validate the actual controls with no further Newton updates.
+    let check = PfOptions {
+        max_iterations: 0,
+        ..pf.clone()
+    };
+    let result = newton::solve(sys, model, &mut trial, work, &check);
+    if result.status != PfStatus::Converged
+        || result.unsettled.capped()
+        || result.max_mismatch >= before
+        || trial.aux != at.aux
+        || trial.limit != at.limit
+        || trial.hold != at.hold
+        || trial.qg != at.qg
+        || trial.assigned != at.assigned
+        || trial.regulator != at.regulator
+        || trial.shunt_b != at.shunt_b
+        || trial.tap != at.tap
+        || trial.shift != at.shift
+        || terminal_balance(sys, model, outage, &trial, last.lambda, work) >= balance
+    {
+        return;
+    }
+    let Some(next) = slope(sys, model, outage, &trial, work) else {
+        return;
+    };
+    // Preserve the dominant voltage tangent across the correction.
+    let mut gain = 0.0_f64;
+    let mut change = 0.0_f64;
+    for (a, b) in d.iter().zip(&next).skip(1).step_by(2) {
+        gain = gain.max(a.abs());
+        change = change.max((b - a).abs());
+    }
+    if change >= 0.5 * gain {
+        return;
+    }
+    (last.vmin, last.vmin_bus) = lowest(model, &trial);
+    last.iterations += 1;
+    *at = trial;
+    *d = next;
 }
 
 // Improve the diagnostic at fixed λ without changing any accepted arc point.
