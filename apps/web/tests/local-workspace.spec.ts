@@ -11,6 +11,13 @@ const files = [
 	{ name: 'coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) }
 ];
 
+async function expectStartHeader(page: Page) {
+	const panel = await page
+		.locator('.canvas:has(#start-title)')
+		.evaluate((el) => getComputedStyle(el).backgroundColor);
+	await expect(page.locator('header:has(.case-button)')).toHaveCSS('background-color', panel);
+}
+
 async function unobscured(control: Locator) {
 	await expect(control).toBeInViewport({ ratio: 1 });
 	await expect
@@ -42,6 +49,36 @@ test.describe('before hydration', () => {
 	});
 });
 
+for (const theme of ['dark', 'light'] as const) {
+	test(`first paint uses the saved ${theme} theme before hydration`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' });
+		await page.addInitScript((theme) => {
+			localStorage.setItem(
+				'tellegen.preferences.v1',
+				JSON.stringify({ version: 1, values: { theme } })
+			);
+		}, theme);
+		let resume!: () => void;
+		const loading = new Promise<void>((resolve) => (resume = resolve));
+		await page.route('**/_app/**/*.js', async (route) => {
+			await loading;
+			await route.continue();
+		});
+		try {
+			await page.goto('/', { waitUntil: 'commit' });
+			await expect(picker(page)).toBeVisible();
+			await expect(picker(page)).toBeDisabled();
+			await expect(page.locator('.tellegen')).toHaveCSS('color-scheme', theme);
+			await expectStartHeader(page);
+		} finally {
+			resume();
+		}
+		await expect(picker(page)).toBeEnabled();
+		await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', theme);
+		await expectStartHeader(page);
+	});
+}
+
 test.describe('first visit', () => {
 	test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' });
 
@@ -58,6 +95,7 @@ test.describe('first visit', () => {
 		);
 		await expect(page.locator('.case-chip, .solvecard, .map, .tour')).toHaveCount(0);
 		await expect(page.getByText('Saved in this browser')).toHaveCount(0);
+		await expectStartHeader(page);
 		await page.screenshot({ path: info.outputPath('workspace-desktop.png') });
 		expect(requests.filter((path) => /\/api\/|\.wasm$|populated_places/.test(path))).toEqual([]);
 		await page.getByRole('button', { name: 'Generate' }).press('Enter');
@@ -146,6 +184,7 @@ test('the picker recovers from errors and reopens the same files', async ({ page
 });
 
 test('a saved network reopens from the list or a study link', async ({ page }, info) => {
+	await page.emulateMedia({ colorScheme: 'dark' });
 	await page.goto('/');
 	await expect(picker(page)).toBeEnabled();
 	const transfer = await page.evaluateHandle(
@@ -173,6 +212,8 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await page.reload();
 	const saved = page.getByRole('button', { name: /West line.*Transmission/ });
 	await expect(saved).toBeVisible();
+	await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', 'dark');
+	await expectStartHeader(page);
 	await page.screenshot({ path: info.outputPath('workspace-saved.png') });
 	await saved.click();
 	await expect(title).toBeVisible();

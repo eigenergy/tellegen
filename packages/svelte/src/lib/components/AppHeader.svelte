@@ -289,7 +289,11 @@
 	}}
 />
 
-<header {@attach trackHeaderHeight} style:--header-height="{app.headerInset}px">
+<header
+	class={{ 'over-map': !start }}
+	{@attach trackHeaderHeight}
+	style:--header-height="{app.headerInset}px"
+>
 	<div class="brand">
 		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 			<path class="brand-stroke" d="M4 18 L12 6 L20 18" stroke-width="1.6" fill="none" />
@@ -603,12 +607,15 @@
 		gap: 12px;
 		height: 48px;
 		padding: 0 12px 0 16px;
-		/* A gradient, not a plain colour: Chromium treats a plain-colour layer as an occluder and
-		   skips the map canvas under it in flipped rows, which blanked the bottom 48 px of a map
-		   that nothing else repaints (the no-case state). */
-		background: linear-gradient(var(--panel), var(--panel));
+		background: var(--panel);
 		border-bottom: 1px solid var(--line);
 		font-family: var(--font-sans);
+	}
+
+	/* Only the map needs a gradient. An opaque layer above its canvas can
+	   make Chromium skip the bottom 48 px in flipped rows. */
+	header.over-map {
+		background: linear-gradient(var(--panel), var(--panel));
 	}
 
 	.brand {
