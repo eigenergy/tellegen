@@ -21,7 +21,6 @@ pub enum Rating {
     C,
 }
 
-#[cfg(test)]
 impl Rating {
     pub(crate) fn index(self) -> usize {
         match self {
@@ -56,6 +55,13 @@ pub struct BranchFilter {
 }
 
 impl BranchFilter {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if let Some(KvRange { low, high }) = self.kv {
+            ordered(low, high, "monitor kV")?;
+        }
+        Ok(())
+    }
+
     pub fn new(kv: Option<KvRange>, areas: Option<Vec<usize>>) -> Self {
         BranchFilter { kv, areas }
     }

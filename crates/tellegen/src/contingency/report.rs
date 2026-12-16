@@ -291,6 +291,7 @@ impl ScreenChunk {
         }
     }
 
+    #[cfg(test)]
     pub fn concat(mut chunks: Vec<ScreenChunk>) -> ScreenChunk {
         chunks.sort_by_key(|c| c.start);
         let table_len = chunks.iter().map(|c| c.table.len()).sum::<usize>();
@@ -406,6 +407,7 @@ pub(crate) fn enumerate(net: &DcModel) -> ScreenSet {
     enumerate_mask(net, &crate::contingency::bridges::dc_closed(net))
 }
 
+#[cfg(test)]
 pub(crate) fn enumerate_ac(net: &DcModel) -> ScreenSet {
     let mask: Vec<_> = net.sw.iter().map(|&sw| sw > 0.).collect();
     enumerate_mask(net, &mask)

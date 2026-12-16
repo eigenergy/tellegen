@@ -1,6 +1,5 @@
 //! Translate original equipment rows to the prepared model and then to dense columns.
 
-#[cfg(test)]
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
@@ -17,7 +16,6 @@ pub(crate) struct Binder<'a> {
     rows: HashMap<usize, usize>,
 
     buses: HashMap<usize, usize>,
-    #[cfg(test)]
     generators: OnceCell<HashMap<usize, usize>>,
 }
 
@@ -62,7 +60,6 @@ impl<'a> Binder<'a> {
             index: dc.equipment_index(),
             rows,
             buses,
-            #[cfg(test)]
             generators: OnceCell::new(),
         }
     }
@@ -91,7 +88,6 @@ impl<'a> Binder<'a> {
         self.buses.get(&id).copied()
     }
 
-    #[cfg(test)]
     pub(crate) fn dense_generator(&self, row: usize) -> Option<usize> {
         self.generators
             .get_or_init(|| {

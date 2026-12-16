@@ -340,10 +340,8 @@ impl ContingencyList {
     }
 }
 
-#[cfg(test)]
 pub(crate) mod resolve;
+pub(crate) use resolve::{expand_list, resolve_list, ResolvedCase};
 
-#[cfg(test)]
 pub use rows::*;
-#[cfg(test)]
 mod rows;

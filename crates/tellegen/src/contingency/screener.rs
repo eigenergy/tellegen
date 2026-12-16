@@ -5,7 +5,9 @@
 //! numerical order and map the analysis rows once.
 
 mod factor;
+mod island;
 mod outage;
+mod scan;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +17,7 @@ use faer::Mat;
 use super::assembly::{check_solution, electrical_edges, failed, grounded_rhs, Edge};
 use super::basis::{operating_point_using, OperatingPoint};
 use super::error::Result;
+use super::report::{enumerate, ScreenSet};
 use super::{BaseFlows, Basis, DcModel};
 use factor::Factor;
 pub(crate) use factor::{column, column_mut};
@@ -63,6 +66,13 @@ pub(crate) struct FactorCache {
     pto: Vec<u32>,
     pref: u32,
     w: Vec<f64>,
+    from: Vec<usize>,
+    to: Vec<usize>,
+    closed: Vec<bool>,
+    zero_slope: Vec<usize>,
+    live: Vec<bool>,
+    n_source: usize,
+    pub(crate) set: ScreenSet,
     m: usize,
     n: usize,
     ref_bus: usize,
@@ -124,6 +134,15 @@ impl FactorCache {
                 .collect(),
             m: model.m,
             factor,
+            from: model.br_from.clone(),
+            to: model.br_to.clone(),
+            closed: super::bridges::dc_closed(model),
+            zero_slope: (0..model.m)
+                .filter(|&e| model.sw[e] > 0. && model.b[e] == 0.)
+                .collect(),
+            live: model.live.clone(),
+            n_source: model.n_source_buses,
+            set: enumerate(model),
             n: model.n,
             ref_bus: model.ref_bus,
         })

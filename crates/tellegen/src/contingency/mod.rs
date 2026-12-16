@@ -8,6 +8,7 @@ pub mod basis;
 mod binding;
 pub mod bridges;
 pub mod devices;
+pub mod engine;
 pub mod equipment;
 mod error;
 pub mod identity;
@@ -17,7 +18,6 @@ pub mod model;
 pub mod monitor;
 pub mod pi;
 pub mod prepare;
-#[cfg(test)]
 pub mod report;
 pub mod screener;
 pub mod stated;

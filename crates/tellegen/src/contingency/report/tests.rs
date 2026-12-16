@@ -68,3 +68,39 @@ fn outage_sets_and_empty_reports_keep_source_dimensions() {
     let recovered: ContingencyListReport = serde_json::from_str(&json).unwrap();
     assert!(recovered.cases.is_empty());
 }
+
+#[test]
+fn every_connected_outage_agrees_with_a_new_factorization() {
+    use crate::contingency::{
+        engine::{BranchKey, Screener},
+        Basis,
+    };
+    let source = parse_matpower(CASE3).unwrap();
+    let screen = Screener::from_network(&source, Basis::Setpoints).unwrap();
+    let opts = ScreenOptions {
+        flow_table: Some(true),
+        ..Default::default()
+    };
+    let report = screen.screen_all(&opts).unwrap();
+    assert!(report.screened > 0);
+    for row in &report.outages {
+        let key = BranchKey::Row(row.branch);
+        let post = screen.outage_detail(&key, &opts).unwrap();
+        let full = screen.outage_brute_force(&key, &opts).unwrap();
+        assert_eq!(post.status, row.status);
+        assert_eq!(post.flows.len(), full.len());
+        for (a, b) in post.flows.iter().zip(full.iter()) {
+            assert_eq!(a.branch, b.branch);
+            assert!((a.post_mw - b.post_mw).abs() < 1e-8);
+        }
+    }
+    let mut done = Vec::new();
+    let err = screen
+        .screen_all_with(&opts, 1, |n, _| {
+            done.push(n);
+            n < 1
+        })
+        .unwrap_err();
+    assert_eq!(err.code, crate::ErrorCode::Cancelled);
+    assert_eq!(done, [0, 1]);
+}
