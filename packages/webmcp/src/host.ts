@@ -29,6 +29,8 @@ const methods = {
   inspect_case: "inspectCase",
   query_network: "queryNetwork",
   analyze_sensitivity: "analyzeSensitivity",
+  screen_contingencies: "contingency",
+  inspect_contingency: "contingency",
   focus_network: "focusNetwork",
   preview_case_update: "previewCaseUpdate",
   update_case: "updateCase",

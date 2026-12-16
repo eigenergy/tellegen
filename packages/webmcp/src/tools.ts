@@ -1,3 +1,4 @@
+import { contingencyInput, contingencyTools } from "./contingency.js";
 import { comparisons, comparisonInput, type ComparisonToolName } from "./comparisons.js";
 import type {
   TellegenFileAdapter,
@@ -941,6 +942,18 @@ export function createTellegenTools(
       ),
       annotations: annotations(true),
     },
+    ...(adapter.contingency
+      ? contingencyTools.map((tool) => ({
+          ...tool,
+          execute: tracked(
+            tool.name,
+            tool.title,
+            (input) => contingencyInput(tool, input),
+            (input, signal) => adapter.contingency!(input, signal),
+          ),
+          annotations: annotations(true),
+        }))
+      : []),
     {
       name: "analyze_sensitivity",
       title: "Analyze sensitivity",

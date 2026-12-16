@@ -459,6 +459,21 @@ mutation requires the active case ID and revision. The package rejects unknown
 fields, nonfinite values, duplicate edits, excessive arrays, and unsupported
 enum values at the execute boundary as well as in its schemas.
 
+## Grant read access to contingency tools
+
+A host can supply the optional `contingency(input, signal)` adapter and
+select `screen_contingencies`, `inspect_contingency` or both in
+`registerTellegenHost`. The screen action reads one bounded range. The
+detail action reads one branch or one named case by position. Both are
+read-only and can return untrusted data.
+
+Bind the case ID, revision and any attached file revision to the same
+grant for the entire call. Abort that grant when the person changes or
+closes the case, replaces the files or revokes access. Read case data
+only after approval. Pass the call signal to the solver and check the
+revision before returning results. The wire schema accepts a deck
+revision and rejects filenames, file text and edits.
+
 ## Register a subset of tools in your own page
 
 Use `registerTellegenHost` to publish only the tools your page needs. Pass
