@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+	import { onDestroy, tick, type Snippet } from 'svelte';
 	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import { splitName } from '../format.js';
 	import { FORMULATIONS } from '@tellegen/engine';
@@ -205,9 +205,6 @@
 	// Two menus share one pattern: a button that opens a list below it; Escape or
 	// a click outside closes it and focus returns to the button.
 	let caseMenuOpen = $state(false);
-	$effect(() => {
-		if (!start || caseMenuOpen) untrack(() => void ctrl.probeCollections());
-	});
 	let appMenuOpen = $state(false);
 	let caseButton = $state.raw<HTMLButtonElement | undefined>(undefined);
 	let caseList = $state.raw<HTMLElement | undefined>(undefined);
@@ -218,6 +215,9 @@
 		caseMenuOpen = !caseMenuOpen;
 		appMenuOpen = false;
 		if (caseMenuOpen) {
+			// Only the menu needs to discover the folder action. A case with
+			// precomputed results can open without starting a solver worker.
+			void ctrl.probeCollections();
 			await tick();
 			caseList
 				?.querySelector<HTMLElement>('.case-chip.active .case-activate, .case-activate')
@@ -607,7 +607,7 @@
 	</div>
 	<input
 		type="file"
-		accept={`${start || ctrl.collectionsAvailable ? '.zip,' : ''}${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
+		accept={`.zip,${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
 		multiple
 		hidden
 		bind:this={fileInput}

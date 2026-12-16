@@ -1,65 +1,98 @@
 <script lang="ts">
 	import {
-		borders,
-		cities,
-		lakes,
-		region,
-		transfers,
-		type Generated,
-		type View
-	} from './geography.js';
+		getMapPrivacy,
+		getUiConfig,
+		defaultBasemap,
+		attachBasemapFallback
+	} from '@tellegen/svelte';
+	import { transfers, type Generated, type View } from './geography.js';
 
 	let { view, report }: { view: View; report: Generated['report'] } = $props();
 
-	// North-up Web Mercator, with the same extent and aspect as the map.
-	const [west, south, east, north] = region;
-	const radians = Math.PI / 180;
-	const mercator = (lat: number) => Math.asinh(Math.tan(lat * radians)) / radians;
-	const scale = 500 / (east - west);
-	const x = (lon: number) => (lon - west) * scale;
-	const y = (lat: number) => (mercator(north) - mercator(lat)) * scale;
+	const ui = getUiConfig();
+	const maps = getMapPrivacy();
+	const enabled = $derived(
+		!maps.disabled && (maps.view.kind === 'empty' || maps.view.kind === 'example')
+	);
+	const links = $derived(transfers(view, report));
+
+	// Keep the network visible immediately, including offline and without WebGL.
+	// The non-interactive map and its overlay use the same Mercator bounds.
+	const west = -86.35,
+		south = 41.91,
+		east = -82.65,
+		north = 43.59;
+	const mercator = (lat: number) => Math.asinh(Math.tan((lat * Math.PI) / 180));
+	const x = (lon: number) => ((lon - west) * 500) / (east - west);
+	const y = (lat: number) =>
+		((mercator(north) - mercator(lat)) * 500) / (((east - west) * Math.PI) / 180);
 	const points = (path: [number, number][]) =>
 		path.map(([lon, lat]) => [x(lon), y(lat)].join(',')).join(' ');
-	const links = $derived(transfers(view, report));
+
+	function backdrop(container: HTMLDivElement) {
+		$effect(() => {
+			if (!enabled) return;
+			const spec = defaultBasemap(ui.theme, { cartoApiKey: ui.cartoApiKey, hideLabels: false });
+			let stopped = false;
+			let remove: (() => void) | undefined;
+			Promise.all([import('maplibre-gl'), import('@tellegen/svelte/maplibre-worker')])
+				.then(async ([gl, worker]) => {
+					const url = await worker.maplibreWorkerUrl();
+					if (stopped || !enabled) return;
+					gl.setWorkerUrl(url);
+					const bounds: [number, number, number, number] = [west, south, east, north];
+					const map = new gl.Map({
+						container,
+						interactive: false,
+						style: spec.primary,
+						bounds,
+						attributionControl: { compact: true },
+						transformRequest: (url) =>
+							!stopped && enabled
+								? { url }
+								: Promise.reject(new DOMException('Map closed', 'AbortError'))
+					});
+					// The SVG refits its viewBox on resize. Keep the map at that same scale.
+					const resize = map.on('resize', () => map.fitBounds(bounds, { duration: 0 }));
+					const detach = attachBasemapFallback(map, spec);
+					remove = () => {
+						resize.unsubscribe();
+						detach();
+						map.remove();
+					};
+				})
+				.catch(() => {
+					/* The network is usable without a basemap. */
+				});
+			return () => {
+				stopped = true;
+				remove?.();
+			};
+		});
+	}
 </script>
 
 <figure>
-	<svg
-		viewBox={`0 0 500 ${y(south)}`}
-		aria-label="Geographic preview of the fictional grid in southern Michigan, north up"
-		role="img"
-	>
-		{#each borders as path (path)}
-			<polyline class="border" points={points(path)} />
-		{/each}
-		{#each lakes as path (path)}
-			<polygon class="lake" points={points(path)} />
-		{/each}
-		<text class="region" x={x(-84.6)} y={y(43.54)}>MICHIGAN</text>
-		<text class="water" transform="translate(31 139) rotate(-82)">Lake Michigan</text>
-		<text class="water" x={x(-82.8)} y={y(41.82)}>Lake Erie</text>
-		{#each view.branches as branch (branch.id)}
-			<polyline class="branch" points={points(branch.path)} />
-		{/each}
-		{#each view.buses as bus (bus.id)}
-			<circle cx={x(bus.lon)} cy={y(bus.lat)} r="3.4" />
-		{/each}
-		{#each links as path (path)}
-			<polyline class="transfer" points={points(path)} />
-		{/each}
-		{#each cities as place (place.name)}
-			<text class="city" x={x(place.lon) + place.dx} y={y(place.lat) + place.dy}>{place.name}</text>
-		{/each}
-		<g transform="translate(469 30)" fill="var(--ink)">
-			<text>N</text>
-			<path d="M0 4 7 24 0 20 -7 24Z" />
-		</g>
-	</svg>
+	<div class="preview">
+		<div class="map" use:backdrop></div>
+		<svg
+			viewBox={`0 0 500 ${y(south)}`}
+			aria-label="Geographic preview of the fictional grid in southern Michigan, north up"
+			role="img"
+		>
+			{#each view.branches as branch (branch.id)}
+				<polyline points={points(branch.path)} />
+			{/each}
+			{#each links as path (path)}
+				<polyline class="transfer" points={points(path)} />
+			{/each}
+			{#each view.buses as bus (bus.id)}
+				<circle cx={x(bus.lon)} cy={y(bus.lat)} r="3.2" />
+			{/each}
+		</svg>
+	</div>
 	<figcaption>
-		<span>Geographic<span class="suffix">&nbsp;view</span></span>
-		{#if links.length}<span class="link">
-				{links.length} planned HVDC {links.length === 1 ? 'link' : 'links'}
-			</span>{/if}
+		Southern Michigan
 		<a href="/credits/#geography" target="_blank" rel="noreferrer" aria-label="Map credits">
 			Credits
 		</a>
@@ -69,94 +102,49 @@
 <style>
 	figure {
 		margin: 10px 0;
-		--dc: color-mix(in srgb, var(--ink) 20%, #e6781b);
 	}
-	svg {
-		--land: color-mix(in srgb, var(--panel) 84%, #8ca978);
-		--water: color-mix(in srgb, var(--panel) 44%, #549ed1);
-		display: block;
-		width: 100%;
-		max-height: 38dvh;
-		@media (max-height: 670px) {
-			max-height: 28dvh;
-		}
-		@media (min-width: 560px) and (max-height: 540px) {
-			max-height: 60dvh;
-		}
-		background: var(--land);
+	.preview {
+		position: relative;
+		height: min(38dvh, 290px);
+		background: var(--bg);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
+		overflow: hidden;
+	}
+	.map,
+	svg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+	svg {
+		pointer-events: none;
 	}
 	polyline {
 		fill: none;
-	}
-	.border {
-		stroke: var(--ink-dim);
-		stroke-dasharray: 4 3;
-	}
-	.lake {
-		fill: var(--water);
-		stroke: color-mix(in srgb, var(--water) 75%, var(--ink));
-	}
-	.region {
-		fill: var(--ink-dim);
-		letter-spacing: 3px;
-	}
-	.branch {
-		stroke: color-mix(in srgb, var(--ink) 80%, var(--accent));
+		stroke: var(--ink);
 		stroke-width: 1.6;
 	}
 	.transfer {
-		stroke: var(--dc);
-		stroke-width: 3.5;
-		stroke-linecap: round;
+		stroke: #de7611;
+		stroke-width: 2.8;
 	}
 	circle {
 		fill: var(--accent);
 		stroke: var(--panel);
-		stroke-width: 0.9;
-	}
-	text {
-		font: 600 16px var(--font-sans);
-		text-anchor: middle;
-		fill: var(--ink);
-	}
-	.city {
-		stroke: var(--land);
-		stroke-width: 4;
-		paint-order: stroke;
-	}
-	.water {
-		font-weight: 400;
-		font-style: italic;
+		stroke-width: 1.1;
 	}
 	figcaption {
 		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 2px 8px;
-		font-size: 12px;
-		color: var(--text-secondary);
+		justify-content: space-between;
+		margin-top: 4px;
+		color: var(--ink-dim);
+		font-size: var(--fs-meta);
 	}
-	.link::before {
-		content: '';
-		display: inline-block;
-		vertical-align: middle;
-		width: 13px;
-		border-bottom: 3px solid var(--dc);
-		margin-right: 4px;
-	}
-	a {
-		margin-left: auto;
-		padding-block: 6px;
-		color: var(--text-accent);
-	}
-	@media (max-width: 360px), (max-width: 620px) and (max-height: 540px) {
-		figure {
-			margin-block: 4px;
-		}
-		.suffix {
-			display: none;
+	@media (max-height: 670px) {
+		.preview {
+			height: 28dvh;
 		}
 	}
 </style>

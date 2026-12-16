@@ -111,6 +111,18 @@
 
 {#if app.activeLocal}
 	{@const lc = app.activeLocal}
+	{@const plan = readModuleText(lc.studyInputJson)}
+	{#snippet areaDetails()}
+		{#if plan.synchronousAreas?.areas.length}
+			<SynchronousAreas
+				moduleJson={lc.studyInputJson}
+				selectedBus={app.selectedBus}
+				onselect={(bus) => {
+					void ctrl.selectLocalBus(lc.id, bus);
+				}}
+			/>
+		{/if}
+	{/snippet}
 	<h2>{lc.label}</h2>
 	<OutcomeVerdict />
 	{@render lead?.()}
@@ -172,6 +184,7 @@
 						<dd class="mono">{lc.fileName}</dd>
 					</div>
 				</dl>
+				{@render areaDetails()}
 			</details>
 		</div>
 		{#if lc.displayMode === 'diagram' && lc.diagram?.warnings.length}
@@ -184,25 +197,10 @@
 		{/if}
 	{/if}
 
-	{@const plan = readModuleText(lc.studyInputJson)}
 	{#if plan.synchronousAreasInvalid}
 		<SynchronousAreas moduleJson={lc.studyInputJson} />
-	{:else if plan.synchronousAreas?.areas.length}
-		{@const n = plan.synchronousAreas.areas.length}
-		{@const ties = plan.synchronousAreas.links.length}
-		<details class="areas">
-			<summary>
-				{n} synchronous {n === 1 ? 'area' : 'areas'}{#if ties}
-					· {ties} fixed HVDC {ties === 1 ? 'link' : 'links'}{/if}
-			</summary>
-			<SynchronousAreas
-				moduleJson={lc.studyInputJson}
-				selectedBus={app.selectedBus}
-				onselect={(bus) => {
-					void ctrl.selectLocalBus(lc.id, bus);
-				}}
-			/>
-		</details>
+	{:else if lc.substations || !lc.summary}
+		{@render areaDetails()}
 	{/if}
 	{@render note?.(lc)}
 	{@const exportUnavailable =
@@ -347,10 +345,6 @@
 	.case-data[open] {
 		width: 100%;
 	}
-	.areas {
-		margin-top: var(--space-xs);
-	}
-	.areas summary,
 	.case-data summary {
 		color: var(--text-secondary);
 		cursor: pointer;

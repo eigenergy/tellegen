@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures/page-errors.js';
+import { stubStyle } from './fixtures/basemap.js';
 import { paintedFraction } from './fixtures/painted-fraction.js';
 
 for (const compact of [false, true]) {
-	test(`southern Michigan opens with local geography in ${compact ? 'compact dark' : 'desktop light'} mode`, async ({
+	test(`southern Michigan uses the standard map in ${compact ? 'compact dark' : 'desktop light'} mode`, async ({
 		page,
 		context
 	}) => {
@@ -11,7 +12,10 @@ for (const compact of [false, true]) {
 		await context.route(
 			(url) => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',
 			(route) => {
-				remote.push(route.request().url());
+				const url = new URL(route.request().url());
+				remote.push(url.origin);
+				if (url.origin === 'https://tiles.openfreemap.org' && url.pathname.startsWith('/styles/'))
+					return route.fulfill({ json: stubStyle('#2864c8', 'Example tiles') });
 				return route.abort();
 			}
 		);
@@ -23,10 +27,10 @@ for (const compact of [false, true]) {
 		const preview = dialog.getByRole('img', { name: /Geographic preview.*Michigan, north up/ });
 		await expect(preview).toBeInViewport();
 		await expect(preview.locator('circle')).toHaveCount(60);
-		for (const text of ['Detroit', 'Grand Rapids', 'Lake Michigan', 'Lake Erie']) {
-			await expect(preview.getByText(text, { exact: true })).toBeVisible();
-		}
-		await expect(dialog).toContainText('1 planned HVDC link');
+		await expect(dialog).toContainText('Southern Michigan');
+		await expect(dialog.locator('.maplibregl-ctrl-attrib')).toContainText('Example tiles');
+		const painted: [number, number, number] = [40, 100, 200];
+		await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 		await expect(dialog.getByRole('link', { name: 'Map credits' })).toHaveAttribute(
 			'href',
 			'/credits/#geography'
@@ -63,7 +67,9 @@ for (const compact of [false, true]) {
 		await dialog.getByRole('button', { name: 'Open grid' }).click();
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 		// Exercise the actual map canvas. A blank backdrop also has a healthy DOM.
-		const lake: [number, number, number] = compact ? [42, 88, 122] : [141, 197, 227];
+		await expect(page.getByText('USA Eastern', { exact: true })).toBeHidden();
+		await expect(page.getByRole('heading', { name: 'Planned HVDC links' })).toHaveCount(0);
+		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('Example tiles');
 		const geographic = page
 			.getByRole('status')
 			.filter({ hasText: 'Geographic map of the synthetic grid' });
@@ -74,7 +80,7 @@ for (const compact of [false, true]) {
 		});
 		await expect(fit).toBeVisible();
 		await expect(compare).toBeVisible();
-		await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.02);
+		await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 		if (!compact) {
 			await expect(page.locator('.transfer-cues path')).toHaveAttribute('d', /^M/);
 			const search = page.getByRole('combobox', { name: 'Bus lookup' });
@@ -93,7 +99,7 @@ for (const compact of [false, true]) {
 				'true'
 			);
 			await page.getByRole('button', { name: 'Show map' }).click();
-			await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.01);
+			await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 			await page.getByRole('button', { name: /Peak loading/ }).click();
 			const reading = page.locator('dl[aria-label="Selection values"]');
 			await expect(reading).toContainText(/Flow.*\d+ to \d+/);
@@ -102,7 +108,7 @@ for (const compact of [false, true]) {
 			await expect(label).toBeVisible();
 			await expect(reading).toContainText((await label.textContent())!.trim());
 			await fit.click();
-			await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.01);
+			await expect.poll(() => paintedFraction(page, painted)).toBeGreaterThan(0.25);
 			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 		}
 		// Even the same bytes and filename reopened as a file must not inherit
@@ -116,8 +122,10 @@ for (const compact of [false, true]) {
 		await expect(geographic).toHaveCount(0);
 		await expect(fit).toHaveCount(0);
 		await expect(compare).toHaveCount(0);
-		await expect.poll(() => paintedFraction(page, lake)).toBeLessThan(0.005);
-		expect(remote).toEqual([]);
+		await expect.poll(() => paintedFraction(page, painted)).toBeLessThan(0.005);
+		expect(remote.length).toBeGreaterThanOrEqual(2);
+		expect(new Set(remote)).toEqual(new Set(['https://tiles.openfreemap.org']));
+		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
 	});
 }
 
@@ -134,6 +142,7 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 			return route.abort();
 		}
 	);
+	await page.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.goto('/');
 	const button = (name: string) => page.getByRole('button', { name, exact: true });

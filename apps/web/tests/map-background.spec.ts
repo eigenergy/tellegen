@@ -46,6 +46,30 @@ test('the CARTO fallback paints, with its credit, when OpenFreeMap cannot be fet
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CARTO');
 });
 
+test('the Michigan preview and workspace both ask CARTO for labelled maps', async ({ page }) => {
+	const requested: URL[] = [];
+	await page.context().route(CARTO_STYLE, (route) => {
+		requested.push(new URL(route.request().url()));
+		return route.fulfill({ json: stubStyle('#2864c8', 'CARTO') });
+	});
+	await page.context().route('https://tiles.openfreemap.org/**', (route) => route.abort());
+	await page.goto(new URL('/', keyedUrl).href);
+	await page.getByRole('button', { name: 'Generate', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
+	await expect(dialog.locator('.maplibregl-ctrl-attrib')).toContainText('CARTO', {
+		timeout: 60_000
+	});
+	await dialog.getByRole('button', { name: 'Open grid' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('CARTO');
+	await expect.poll(() => paintedFraction(page, [40, 100, 200])).toBeGreaterThan(0.25);
+	expect(requested.length).toBeGreaterThanOrEqual(2);
+	for (const url of requested) {
+		expect(url.searchParams.get('key')).toBe('e2e-key');
+		expect(url.pathname).toMatch(/^\/gl\/(positron|dark-matter)-gl-style\/style\.json$/);
+	}
+});
+
 test('with a CARTO key, the keyed CARTO style leads', async ({ page }) => {
 	await stubApi(page);
 	const requested: string[] = [];

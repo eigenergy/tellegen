@@ -921,7 +921,7 @@
 	}
 
 	/** Camera framing reserves the dock columns and the active compact drawer. */
-	function framePadding(width: number, height: number, kind: 'case' | 'branch' | 'water') {
+	function framePadding(width: number, height: number, kind: 'case' | 'branch') {
 		const clearance = kind === 'branch' ? 16 : 28;
 		if (panels.compact) {
 			return {
@@ -936,13 +936,13 @@
 		}
 		const left = panels.dockWidth('left') + 44;
 		const right = panels.dockWidth('right') + 44;
-		// Reserve the open docks when framing a water route. Shrink the
-		// margins together if they would leave no central map.
+		// Reserve both docks. Shrink the margins together only when the
+		// remaining map would be narrower than 96 pixels.
 		const scale = Math.max(0, Math.min(1, (width - 96) / (left + right)));
 		return {
 			top: panels.top + 16,
-			left: kind === 'water' ? left * scale : Math.min(left, width * 0.34),
-			right: kind === 'water' ? right * scale : Math.min(right, width * 0.34),
+			left: left * scale,
+			right: right * scale,
 			// The dynamics dock covers the bottom of the map during playback.
 			bottom: Math.min(Math.max(80, app.dockInset + clearance), Math.round(height * 0.6))
 		};
@@ -2186,7 +2186,7 @@
 			app.waterEnabled &&
 			app.waterCases.some((c) => (target === 'all' || c.id === target) && c.view);
 		m.fitBounds(bounds, {
-			padding: framePadding(w, h, water ? 'water' : 'case'),
+			padding: framePadding(w, h, 'case'),
 			duration:
 				prefersReducedMotion() ||
 				(water && app.waterCases.some((c) => c.view && denseWater(c.view)))
