@@ -115,6 +115,11 @@ wasm-acopf:
     rustup target add wasm32-wasip1
     npm run wasm:acopf
 
+# Build the optional water reactor for the worker integration tests.
+wasm-water:
+    rustup target add wasm32-wasip1
+    npm run wasm:water
+
 # CI gate: source manifests work in the Git-free container build context.
 acopf-release-test:
     python3 scripts/test-acopf-release.py
@@ -257,4 +262,4 @@ changeset-status:
 # ---- aggregate ----
 
 # Everything CI enforces locally, in order (gates-rust.yml, then gates-js.yml).
-ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test water-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit
+ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test water-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf wasm-water engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit

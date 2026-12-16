@@ -31,7 +31,7 @@ export type LinkStatus = ("Open" | "Closed") | ("CheckValve");
 export type NlpFormulation = ("Nc") | ("Ncd");
 
 /** The hydraulic state of one period. */
-export type PeriodState = { "emitter_flows": Array<number>; "flows": Array<number>; "heads": Array<number>; "pump_power": Array<[string, number]>; "residuals": HydraulicResiduals; "speeds": Array<[string, number]>; "time": number; };
+export type PeriodState = { "duration": number; "emitter_flows": Array<number>; "flows": Array<number>; "heads": Array<number>; "pump_power": Array<[string, number]>; "residuals": HydraulicResiduals; "speeds": Array<[string, number]>; "time": number; };
 
 /** One progress report. */
 export type Progress = ({ "Phase": string; }) | ({ "Iteration": { "barrier": number; "dual_infeasibility": number; "iteration": number; "objective": number; "primal_infeasibility": number; "restoration": boolean; }; }) | ({ "Refit": { "refit": number; }; }) | ({ "Layout": { "links": Array<string>; "nodes": Array<string>; }; }) | ({ "Instant": { "duration": number; "events": number; "solver": StepSolver; "step": SimulationStep; "time": number; }; });
@@ -49,7 +49,7 @@ export type PumpEnergySolution = { "fit_errors": Array<[string, number]>; "pump_
 export type PumpScheduleProblem = { "energy"?: PumpEnergyProblem; "periods"?: number | null; "prices"?: EnergyPrices; "resistance"?: ResistanceOptions; "tanks_recover"?: boolean; "water_costs"?: Array<[string, number]>; };
 
 /** An optimised schedule. */
-export type PumpScheduleSolution = { "cost": number; "energy_kwh": number; "fit_errors": Array<[string, number]>; "formulation": NlpFormulation; "iterations": number; "links": Array<string>; "max_tank_residual": number; "nodes": Array<string>; "pairs": number; "periods": Array<PeriodState>; "refits": number; "stage": string | null; "step": number; "tanks": Array<TankTrajectory>; "water_cost": number; };
+export type PumpScheduleSolution = { "cost": number; "duration": number; "energy_kwh": number; "fit_errors": Array<[string, number]>; "formulation": NlpFormulation; "iterations": number; "links": Array<string>; "max_tank_residual": number; "nodes": Array<string>; "pairs": number; "periods": Array<PeriodState>; "refits": number; "stage": string | null; "step": number; "tanks": Array<TankTrajectory>; "water_cost": number; };
 
 /** The speed range of a variable-speed pump, relative to the speed the
  * snapshot already applies (its `[PUMPS]` speed and pattern). */
@@ -68,7 +68,7 @@ export type SimulationEvent = ({ "Control": { "action": StatusOverride; "index":
 export type SimulationOptions = { "content"?: WaterFlowOptions; "duration"?: number | null; "gga"?: GgaOptions; "max_steps"?: number | null; "method"?: InstantMethod; "nlp"?: WaterNlpOptions; "resistance"?: ResistanceOptions; };
 
 /** The hydraulic state at one instant. */
-export type SimulationStep = { "emitter_flows": Array<number>; "flows": Array<number>; "heads": Array<number>; "residuals": HydraulicResiduals; "solver": StepSolver; "tank_closed": Array<string>; "time": number; };
+export type SimulationStep = { "emitter_flows": Array<number>; "flows": Array<number>; "heads": Array<number>; "residuals": HydraulicResiduals; "solver": StepSolver; "tank_closed": Array<string>; "time": number; "undefined_heads"?: Array<number>; };
 
 /** An initial status or setting override from `[STATUS]`. */
 export type StatusOverride = ({ "Status": LinkStatus; }) | ({ "Setting": number; });

@@ -304,6 +304,13 @@
     "PeriodState": {
       "description": "The hydraulic state of one period.",
       "properties": {
+        "duration": {
+          "default": 0,
+          "description": "Actual length of this period, s. Zero on older saved schedules,\nwhere every period lasted the nominal `step`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "emitter_flows": {
           "description": "Emitter outflow at each node, m³/s.",
           "items": {
@@ -377,6 +384,7 @@
       },
       "required": [
         "time",
+        "duration",
         "flows",
         "heads",
         "emitter_flows",
@@ -696,7 +704,7 @@
         },
         "periods": {
           "default": null,
-          "description": "Number of periods. `None` takes the network's duration over its\nhydraulic time step, and at least one.",
+          "description": "`None` covers the network's duration exactly, including a short\nfinal step. `Some(n)` overrides that duration with `n` full hydraulic\nsteps. A zero-duration network requires an explicit positive count.",
           "format": "uint",
           "minimum": 0,
           "type": [
@@ -750,6 +758,13 @@
           "description": "Energy cost plus water cost.",
           "format": "double",
           "type": "number"
+        },
+        "duration": {
+          "default": 0,
+          "description": "Total time covered by the schedule, s. Zero on older saved\nschedules, where the duration was `periods.len() * step`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "energy_kwh": {
           "description": "Pump energy over the horizon, kWh.",
@@ -824,7 +839,7 @@
           ]
         },
         "step": {
-          "description": "The hydraulic time step, s.",
+          "description": "The nominal hydraulic time step, s.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -844,6 +859,7 @@
       "required": [
         "formulation",
         "step",
+        "duration",
         "nodes",
         "links",
         "periods",
@@ -1143,6 +1159,15 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "undefined_heads": {
+          "description": "Sorted node indices with no hydraulic reference. Ignore the stored\nhead at these positions when reading pressure or applying controls.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
         }
       },
       "required": [

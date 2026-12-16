@@ -182,6 +182,34 @@ describe.skipIf(
     expect(phases.some((p) => p.includes("POUNCE MPCC"))).toBe(true);
   });
 
+  it("returns the exact final period through the reactor", async () => {
+    const w = await water();
+    const sol = w.call("schedule", {
+      text: NETWORK.replace("4:00", "1:23"),
+      problem: { energy: { speeds: [{ pump: "PU", min: 0.5, max: 1.5 }] } },
+    }) as PumpScheduleSolution;
+    expect(sol.duration).toBe(4980);
+    expect(sol.periods.map((p) => [p.time, p.duration])).toEqual([
+      [0, 3600],
+      [3600, 1380],
+    ]);
+  });
+
+  it("includes isolated nodes in the instant report and final state", async () => {
+    const w = await water();
+    const text =
+      "[JUNCTIONS]\nJ 10 2\nK 10 1\n[RESERVOIRS]\nR 100\n[PIPES]\nP R J 300 200 100 0 Closed\nQ R K 300 200 100 0 Open\n[OPTIONS]\nUNITS LPS\n[END]";
+    const reports: string[] = [];
+    const sim = w.call("simulate", { text }, (r) => {
+      if (r.startsWith('{"Instant"')) reports.push(r);
+    }) as WaterSimulation;
+    const expected = [sim.nodes.indexOf("J")];
+    expect(sim.steps[0]?.undefined_heads).toEqual(expected);
+    expect(JSON.parse(reports[0]!).Instant.step.undefined_heads).toEqual(
+      expected,
+    );
+  });
+
   it("stops when the listener says so, and reports errors", async () => {
     const w = await water();
     expect(() =>

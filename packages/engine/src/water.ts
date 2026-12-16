@@ -132,6 +132,45 @@ export function releaseWaterWorker(): boolean {
   return true;
 }
 
+function coversHorizon({
+  step,
+  duration,
+  periods,
+}: Record<string, unknown>): boolean {
+  if (
+    typeof step !== "number" ||
+    !Number.isSafeInteger(step) ||
+    step <= 0 ||
+    typeof duration !== "number" ||
+    !Number.isSafeInteger(duration) ||
+    duration <= 0 ||
+    !Array.isArray(periods) ||
+    periods.length !== Math.ceil(duration / step)
+  )
+    return false;
+  return periods.every(
+    (p, i) =>
+      p?.time === i * step &&
+      p.duration === Math.min(step, duration - i * step),
+  );
+}
+
+function validHeadMask(step: SimulationStep): boolean {
+  const ids = step.undefined_heads;
+  return (
+    ids === undefined ||
+    (Array.isArray(step.heads) &&
+      Array.isArray(ids) &&
+      ids.every(
+        (i, k) =>
+          Number.isSafeInteger(i) &&
+          i >= 0 &&
+          i < step.heads.length &&
+          (k === 0 || i > ids[k - 1]!),
+      ))
+  );
+}
+
 // Reject an unrelated or stale reply before reusing the worker. These are
 // the distinguishing fields of each operation, not a second schema.
 function matchesOperation(op: string, value: unknown): boolean {
@@ -152,7 +191,7 @@ function matchesOperation(op: string, value: unknown): boolean {
         typeof v.stopped === "boolean"
       );
     case "schedule":
-      return topology && Array.isArray(v.periods) && Number.isFinite(v.cost);
+      return topology && coversHorizon(v) && Number.isFinite(v.cost);
     case "energy":
       return (
         Number.isFinite(v.total_power) && Array.isArray(v.speeds) && !!v.state
@@ -366,6 +405,7 @@ export async function simulateWater(
       duration ??= instant?.duration;
       if (
         !step ||
+        !validHeadMask(step) ||
         !Number.isSafeInteger(instant.duration) ||
         duration !== instant.duration ||
         instant.time !== step.time ||

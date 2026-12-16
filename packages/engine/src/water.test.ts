@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   parseWaterInp,
   probeWaterWorker,
@@ -33,7 +33,14 @@ class FakeWorker {
 }
 
 const parsed = { nodes: [], links: [], pumps: [], duration: 0 };
-const schedule = { nodes: [], links: [], periods: [], cost: 2 };
+const schedule = {
+  nodes: [],
+  links: [],
+  step: 3600,
+  duration: 900,
+  periods: [{ time: 0, duration: 900 }],
+  cost: 2,
+};
 
 // The kept worker is module state; no test may leave one behind.
 afterEach(() => {
@@ -254,6 +261,65 @@ describe("experimental water worker host", () => {
     idle.reply({ type: "result", value: parsed });
     await first;
     expect(releaseWaterWorker()).toBe(true);
+  });
+
+  it("rejects a schedule that extends or drops a partial period", async () => {
+    for (const periods of [
+      [{ time: 0, duration: 3600 }],
+      [{ time: 1, duration: 899 }],
+      [],
+    ]) {
+      const worker = new FakeWorker();
+      const pending = scheduleWaterPumps(
+        "x",
+        "x",
+        {},
+        "nc",
+        {},
+        { workerFactory: () => worker },
+      );
+      worker.reply({ type: "result", value: { ...schedule, periods } });
+      await expect(pending).rejects.toThrow(/invalid water worker result/);
+    }
+  });
+
+  it("withholds a step whose disconnected nodes cannot be looked up", async () => {
+    for (const mask of [[1, 0], [0, 0], [-1], [0.5], [2], "J"]) {
+      const worker = new FakeWorker();
+      const onProgress = vi.fn();
+      const pending = simulateWater(
+        "x",
+        "x",
+        {},
+        { workerFactory: () => worker, onProgress },
+      );
+      const step = {
+        time: 0,
+        heads: [1, 0],
+        flows: [],
+        emitter_flows: [0, 0],
+        solver: "Gga",
+        undefined_heads: mask,
+      };
+      worker.reply({
+        type: "progress",
+        report: JSON.stringify({
+          Instant: { step, time: 0, solver: "Gga", duration: 0 },
+        }),
+      });
+      worker.reply({
+        type: "result",
+        value: {
+          nodes: ["R", "J"],
+          links: [],
+          steps: [],
+          steps_streamed: 1,
+          stopped: false,
+        },
+      });
+      await expect(pending).rejects.toThrow(/water simulation/);
+      expect(onProgress).not.toHaveBeenCalled();
+    }
   });
 
   it("rejects duplicate, reversed, incomplete or corrupt simulation steps", async () => {
