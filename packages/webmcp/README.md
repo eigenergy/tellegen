@@ -9,7 +9,13 @@ adapter interface. It has no dependency on Svelte or `@tellegen/engine`.
 npm install @tellegen/webmcp
 ```
 
-Provide a `TellegenWebMcpAdapter`, then register it in a browser component:
+Use [`registerTellegenHost`](https://eigenergy.github.io/tellegen/webmcp.html#register-a-subset-of-tools-in-your-own-page)
+to choose built-ins, add schema-checked custom tools and authorize calls with
+a revocable grant. The host can supply only the adapter methods its selected
+tools use. A registered tool checks the same grant before access and delivery.
+
+To offer the full set of tools supported by a `TellegenWebMcpAdapter`, register
+it in a browser component. Both registration helpers also accept `authorize`.
 
 ```ts
 import { registerDocumentTellegenWebMcp } from "@tellegen/webmcp";
