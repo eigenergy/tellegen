@@ -186,6 +186,39 @@ For individual bus prices, call `query_network` with `element_kind: "bus"`, `fie
 
 For balanced networks, use the returned `element_id` in queries, edits and sweep selections. A source UID takes precedence over an alias on another row. A bus whose UID is its own number keeps the public ID `bus:<number>` when that ID is available. Long source UIDs receive a short, unique `element_id` that also identifies their sweep result. Request `legacy_id` for the bus number or branch position. The optional `source_uid` column contains the UID returned by the network view. It is null when an older or hosted view omits the UID.
 
+## Screen a balanced network
+
+Call `inspect_case` on the live case. Pass its `case_id` and `revision`
+as `case_id` and `expected_revision` to `screen_contingencies`. Choose
+`mode` as `dc` or `ac`. The calculation uses the case dispatch and
+committed demand and rating edits. Keep the same choices when paging or
+checking a single event. DC uses rating A by default. AC uses A for the
+base and B after the event.
+
+Attaching local study files makes even an example private. Each file
+replacement requires another read grant. Only after approval can
+`inspect_case` return the opaque `deck_revision`. Include that value to
+use the attachments. Omitting it requests an automatic sweep that ignores
+the files. Neither tool accepts file contents. Numeric results can be
+visible to the agent provider.
+
+`outage_kv` and `outage_areas` restrict automatic outages. Choose
+`monitor_kv` and `monitor_areas` separately. Read `coverage` and the
+violation counts together. Skipped AC checks, unresolved events, islands
+and partial ranges can all leave work incomplete. A zero limit can
+produce a violation without a loading multiple.
+
+Each call ranks one range, by violation count unless you change `rank_by`.
+Use `next_offset` as `offset` to continue that ranking. Once the page
+ends, use `next_start` as `start` and reset `offset` to zero. A null
+cursor marks the end. Loading rankings omit rows with no defined multiple.
+
+For `inspect_contingency`, supply one returned study `branch` (one-based)
+or list `case` (zero-based, absolute across ranges). Set `verify` to true
+for a fresh rebuild. Read the differences only when
+`verification.compared` is true. Flow rows identify the equipment and
+terminals by number. Choose `section` as `voltages` for AC bus results.
+
 ## Tools
 
 | Tool                          | Behavior                                                                                                                             |
@@ -196,6 +229,8 @@ For balanced networks, use the returned `element_id` in queries, edits and sweep
 | `export_case`                 | Write the displayed case through PowerIO to an exchange format or a `.pio.json` module, download it, and report conversion findings. |
 | `inspect_case`                | Read the displayed case or saved state, formulation, result summary, IDs, units, and revision.                                       |
 | `query_network`               | Return a bounded set of buses or branches by stable identity or solved metric.                                                       |
+| `screen_contingencies`        | Rank one range of automatic outages or attached cases and report which checks ran.                                                   |
+| `inspect_contingency`         | Read one event and optionally compare its results against a rebuild.                                                                  |
 | `analyze_sensitivity`         | Compute an LMP sensitivity column for the displayed state under its formulation (not AC power flow).                                 |
 | `focus_network`               | Select a bus or branch in the visible interface.                                                                                     |
 | `preview_case_update`         | Estimate the effects of edits for DC OPF or SOCWR. For AC OPF, use `analyze_sensitivity` or `compare_scenarios`.                     |

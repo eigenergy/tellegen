@@ -54,6 +54,8 @@ export const BASE_TOOLS = [
 	'solve_multiconductor_pf',
 	'preview_case_update',
 	'query_network',
+	'screen_contingencies',
+	'inspect_contingency',
 	'reset_case',
 	'update_case',
 	'branch_study',
