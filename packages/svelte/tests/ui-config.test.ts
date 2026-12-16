@@ -5,6 +5,8 @@ describe('host configuration', () => {
 	it('has no demo backend, organization, routes, or example by default', () => {
 		expect(resolveTellegenUiConfig()).toMatchObject({
 			apiBase: null,
+			waterWasmUrl: null,
+			waterExamples: [],
 			loadDefaultCases: false,
 			orgLabel: '',
 			orgHref: '',

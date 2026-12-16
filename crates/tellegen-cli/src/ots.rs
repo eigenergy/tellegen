@@ -80,7 +80,7 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
         let elapsed = started.elapsed().as_secs_f64();
         let mut row = serde_json::to_value(&result).map_err(|e| e.to_string())?;
         row["search_seconds"] = json!(elapsed);
-        if let Some(plan) = &result.best {
+        if let Some(plan) = &result.search.best {
             row["changed_branches"] = json!(ots
                 .branches()
                 .iter()

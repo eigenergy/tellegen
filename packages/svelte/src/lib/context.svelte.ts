@@ -17,9 +17,9 @@ export interface TellegenUiConfig {
 	/** URL of the separately built, development-only AC OPF WASI asset. */
 	acOpfWasmUrl: string | null;
 	/** The experimental water engine asset; null when this host has none. */
-	waterWasmUrl: string | null;
+	waterWasmUrl?: string | null;
 	/** Water networks the host bundles, offered in the case menu. */
-	waterExamples: readonly WaterExample[];
+	waterExamples?: readonly WaterExample[];
 	loadDefaultCases: boolean;
 	docsHref: string;
 	orgHref: string;
