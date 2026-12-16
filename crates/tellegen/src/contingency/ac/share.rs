@@ -1,8 +1,8 @@
 //! Reactive output sharing. The leader supplies the residual requirement.
 //! Followers contribute fixed injections until the next sharing round.
 
-use crate::contingency::ac::controls::{QLimit, NO_SHUNT};
-use crate::contingency::ac::model::AcModel;
+use crate::contingency::ac::controls::{requirement, QLimit, NO_SHUNT};
+use crate::contingency::ac::model::{AcModel, C};
 use crate::contingency::ac::newton::{AcState, Aux};
 
 pub(crate) use super::model::ORPHAN;
@@ -216,4 +216,96 @@ pub(crate) fn pin_followers(model: &AcModel, state: &mut AcState, l: usize, limi
         }
     }
     changed
+}
+
+pub(crate) fn restore_followers(model: &AcModel, state: &mut AcState, s: &[C], l: usize) -> bool {
+    let Some((_, members)) = groups(model, state).into_iter().find(|g| g.0 == l) else {
+        return false;
+    };
+    let followers: f64 = members
+        .iter()
+        .filter(|&&j| model.gens.bus[j] != l)
+        .map(|&j| state.assigned[j])
+        .sum();
+    let x = requirement(model, state, s, l) + followers;
+    if !x.is_finite() {
+        return false;
+    }
+    state.share_x[l] = x;
+    let mut changed = false;
+    for (&j, q) in members
+        .iter()
+        .zip(allocate(model, &members, x, &state.gen_p, true))
+    {
+        if model.gens.bus[j] == l {
+            continue;
+        }
+        let q = q.clamp(model.gens.qmin[j], model.gens.qmax[j]);
+        if q != state.assigned[j] {
+            state.assigned[j] = q;
+            changed = true;
+        }
+    }
+    changed
+}
+
+pub(crate) fn reshare(model: &AcModel, state: &mut AcState, s: &[C], tol: f64) -> bool {
+    let mut changed = false;
+    for (l, members) in groups(model, state) {
+        let reference = matches!(state.aux[l], Aux::Ref { .. });
+        if !reference && state.limit[l] != QLimit::Free {
+            continue;
+        }
+        if members.iter().all(|&j| model.gens.bus[j] == l) {
+            continue;
+        }
+        let followers: f64 = members
+            .iter()
+            .filter(|&&j| model.gens.bus[j] != l)
+            .map(|&j| state.assigned[j])
+            .sum();
+        let given = requirement(model, state, s, l) + followers;
+        let (x, r) = (state.share_x[l], given - state.share_x[l]);
+        let total = next_total(x, given, state.share_prev[l]);
+        state.share_prev[l] = r.is_finite().then_some((x, r));
+        state.share_x[l] = total;
+        for (&j, q) in
+            members
+                .iter()
+                .zip(allocate(model, &members, total, &state.gen_p, state.limits))
+        {
+            if model.gens.bus[j] == l {
+                continue;
+            }
+
+            let q = if state.limits {
+                q.clamp(model.gens.qmin[j], model.gens.qmax[j])
+            } else {
+                q
+            };
+            if (q - state.assigned[j]).abs() > tol {
+                state.assigned[j] = q;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        state.refresh_injections(model);
+    }
+    changed
+}
+
+fn next_total(x: f64, given: f64, prev: Option<(f64, f64)>) -> f64 {
+    let r = given - x;
+    let Some((x0, r0)) = prev else {
+        return given;
+    };
+    if !r.is_finite() || (r - r0).abs() <= 1e-12 * r.abs().max(r0.abs()).max(1.0) {
+        return given;
+    }
+    let step = x - r * (x - x0) / (r - r0);
+    if !step.is_finite() || (step - x).abs() > 10.0 * r.abs() {
+        return given;
+    }
+    step
 }
