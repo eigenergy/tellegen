@@ -1,7 +1,7 @@
 //! Raw BMOPF entry points and loss checks for the multiconductor PF.
 //!
 //! PowerIO remains the sole BMOPF reader.  The small preflight below only
-//! rejects source fields whose v0.11 reader deliberately collapses or ignores;
+//! rejects source fields the reader collapses or ignores;
 //! it does not recreate the BMOPF schema or duplicate its normalization.
 
 use powerio::{McAcPfInstance, PioValue};
@@ -346,6 +346,25 @@ fn validate_transformer_terminal_order(
         let Some(windings) = record.get("windings").and_then(Value::as_array) else {
             return Ok(());
         };
+        // PowerIO infers a one-phase transformer when every winding is
+        // an ordered two-terminal coil. In a split secondary the second
+        // coil starts at the neutral, preserving the anti-series polarity.
+        if windings.iter().all(|w| {
+            w.get("terminal_map")
+                .and_then(Value::as_array)
+                .is_some_and(|t| t.len() == 2)
+        }) {
+            for (idx, winding) in windings.iter().enumerate() {
+                validate_distinct_terminal_map(
+                    "transformer",
+                    name,
+                    &format!("windings[{idx}].terminal_map"),
+                    winding.get("terminal_map"),
+                    2,
+                )?;
+            }
+            return Ok(());
+        }
         for (idx, winding) in windings.iter().enumerate() {
             let Some(winding) = winding.as_object() else {
                 continue;
@@ -418,7 +437,7 @@ fn validate_distinct_terminal_map<'a>(
         ));
     };
     let names: Vec<&str> = map.iter().filter_map(Value::as_str).collect();
-    if names.len() != expected {
+    if names.len() != expected || map.len() != expected {
         return Err(format!(
             "{kind} `{name}` field `{field}` must contain exactly {expected} terminal names"
         ));
@@ -630,6 +649,8 @@ fn validate_transformer_record(subtype: &str, name: &str, raw: &Value) -> Result
         "connection",
         "delta_roll",
         "i_max",
+        "s_max",
+        "tap_ratio",
         "tap_ratio_min",
         "tap_ratio_max",
     ];
@@ -642,6 +663,18 @@ fn validate_transformer_record(subtype: &str, name: &str, raw: &Value) -> Result
                 return Err(format!(
                     "transformer `{name}` winding {idx} field `{key}` is not accepted by the raw BMOPF import"
                 ));
+            }
+        }
+        // PowerIO retains the winding thermal limit separately from its
+        // impedance base and reads a scalar fixed tap on this winding.
+        for key in ["s_max", "tap_ratio"] {
+            if let Some(v) = winding.get(key) {
+                if !v
+                    .as_f64()
+                    .is_some_and(|x| x.is_finite() && x >= 0. && (key == "s_max" || x > 0.))
+                {
+                    return Err(format!("transformer `{name}` winding {idx} needs scalar {key} (nonnegative VA or a positive tap)"));
+                }
             }
         }
         if let Some(roll) = winding.get("delta_roll") {
@@ -1133,6 +1166,35 @@ mod tests {
             }}
         });
         validate_bmopf_json(&raw.to_string()).unwrap();
+    }
+
+    #[test]
+    fn n_winding_accepts_ordered_split_coils_and_retained_scalars() {
+        let mut raw = json!({
+            "terminal_conventions":{"phase":["1","2","3"],"neutral":["4"],"earth":[]},
+            "transformer":{"n_winding":{"t":{"windings":[
+                {"terminal_map":["1","4"],"s_max":10000,"tap_ratio":1.025},
+                {"terminal_map":["1","4"],"s_max":5000},
+                {"terminal_map":["4","2"],"s_max":5000}
+            ]}}}
+        });
+        validate_bmopf_json(&raw.to_string()).unwrap();
+        for (key, value) in [
+            ("s_max", json!(-1.)),
+            ("s_max", json!([100.])),
+            ("tap_ratio", json!([1., 1.05])),
+            ("tap_ratio", json!(0.)),
+            ("unsupported", json!(1.)),
+            ("terminal_map", json!(["4", "4"])),
+            ("terminal_map", json!(["4", 1, "2"])),
+            ("terminal_map", json!(["1", "2", "3", "4"])),
+        ] {
+            let winding = &mut raw["transformer"]["n_winding"]["t"]["windings"][2];
+            let original = winding.clone();
+            winding[key] = value;
+            assert!(validate_bmopf_json(&raw.to_string()).is_err(), "{raw}");
+            raw["transformer"]["n_winding"]["t"]["windings"][2] = original;
+        }
     }
 
     #[test]

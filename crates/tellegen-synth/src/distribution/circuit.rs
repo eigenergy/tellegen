@@ -14,7 +14,7 @@ use powerio::dist::{
 };
 use serde_json::{json, Value};
 
-use super::{Building, Feeder, Plan, Point, Station, SynthError};
+use super::{profiles, Building, Demand, Feeder, Plan, Point, Station, SynthError};
 use crate::geom::haversine_km;
 use layout::{Group, Tap};
 use lines::Cable;
@@ -25,6 +25,8 @@ const SERVICE_V: f64 = 480.;
 const PF: f64 = 0.95;
 const HZ: f64 = 60.;
 const HEADROOM: f64 = 1.2;
+// Explicit OpenDSS continuation outside the native power flow's nominal band.
+const DSS_BANDS: [(&str, f64); 3] = [("vlowpu", 0.5), ("vminpu", 0.85), ("vmaxpu", 1.15)];
 const LEG1: f64 = 0.35;
 const LEG2: f64 = 0.25;
 const ACROSS: f64 = 0.4;
@@ -64,11 +66,19 @@ impl Plan {
         feeder: usize,
         loading: f64,
     ) -> Result<MulticonductorNetwork, SynthError> {
-        if !(0.0..=1.0).contains(&loading) {
-            return Err(SynthError::InvalidRequest(
-                "loading must be in [0, 1]".into(),
-            ));
-        }
+        self.snapshot(feeder, Demand::Fraction(loading))
+    }
+
+    /// Build a feeder with uniform or hourly loads and the same peak design.
+    ///
+    /// # Errors
+    /// Returns the errors of [Self::circuit] and rejects hours outside 0–23.
+    pub fn snapshot(
+        &self,
+        feeder: usize,
+        demand: Demand,
+    ) -> Result<MulticonductorNetwork, SynthError> {
+        demand.validate()?;
         let f = self
             .feeders
             .get(feeder)
@@ -88,7 +98,7 @@ impl Plan {
         });
         *net.extras_mut() = extras(json!({
             "rule":"radial_street_feeder", "feeder":feeder, "station":f.station,
-            "loading":loading, "peak_kw":f.peak_kw, "phase_kw":taps[0].phase_kw,
+            "demand":demand, "profiles":profiles::attribution(), "peak_kw":f.peak_kw, "phase_kw":taps[0].phase_kw,
             "request":self.request, "osm":self.osm, "upstream_sites_sha256":self.upstream_sites_sha256,
             "synth_version":crate::VERSION, "powerio_version":powerio::VERSION,
             "max_split_kw":layout::MAX_SPLIT_KW, "max_street_m":layout::MAX_STREET_M,
@@ -106,7 +116,7 @@ impl Plan {
         };
         tree.primary(&mut net)?;
         for (g, group) in groups.iter().enumerate() {
-            tree.service(&mut net, g, group, loading)?;
+            tree.service(&mut net, g, group, demand)?;
         }
         // PowerIO checks electrical readiness and source coverage of every island.
         powerio::McAcPfInstance::from_network(net.clone())
@@ -147,6 +157,14 @@ fn opf(mut net: MulticonductorNetwork, kv: f64) -> Result<powerio::McAcOpfInstan
     }
     for load in net.loads_mut() {
         keep(&mut load.extras);
+        for (key, v) in DSS_BANDS {
+            if load.extras.remove(key).and_then(|x| x.as_f64()) != Some(v) {
+                return Err(SynthError::Build(format!(
+                    "{} has inconsistent {key}",
+                    load.name
+                )));
+            }
+        }
     }
     for t in net.transformers_mut() {
         keep(&mut t.extras);
@@ -270,7 +288,7 @@ impl Tree<'_> {
         net: &mut MulticonductorNetwork,
         g: usize,
         group: &Group,
-        loading: f64,
+        demand: Demand,
     ) -> Result<(), SynthError> {
         let first = group.members[0].0;
         let vertex = self.taps[first].vertex;
@@ -344,7 +362,7 @@ impl Tree<'_> {
                 amps,
                 data,
             )?;
-            customer(net, &meter, i, b, split, loading);
+            customer(net, &meter, i, b, split, demand.factor(b));
         }
         Ok(())
     }
@@ -370,13 +388,18 @@ fn transformer(
             5000., 7500.,
         ]
     };
-    let kva = sizes
+    // Conditional shipment mix prior: four units at the smallest
+    // qualifying size per one at the next. This is a modeling assumption.
+    const SMALLEST_SHARE: f64 = 0.8;
+    let first = sizes
         .iter()
-        .copied()
-        .find(|&s| s >= HEADROOM * group.kw / PF)
+        .position(|&s| s >= HEADROOM * group.kw / PF)
         .ok_or_else(|| {
             SynthError::Build(format!("service {g} exceeds the transformer catalogue"))
         })?;
+    let choice =
+        first + usize::from(group.sizing_draw >= SMALLEST_SHARE && first + 1 < sizes.len());
+    let kva = sizes[choice];
     let coil = |bus: &str, map: Vec<String>, v: f64, r: f64| {
         let mut w = DistWinding::new(bus, map, DistWindingConn::Wye, v, 1000. * kva);
         w.r_pct = r;
@@ -419,7 +442,12 @@ fn transformer(
         "rule": if group.phase.is_some() { "center_tap" } else { "three_phase" },
         "vertex":vertex, "buildings":group.members.iter().map(|m| m.1).collect::<Vec<_>>(),
         "peak_kw":group.kw,"unit_kva":kva, "leg_kva":group.phase.map(|_| kva / 2.),
-        "primary_phase":group.phase.map(|p| p + 1)
+        "primary_phase":group.phase.map(|p| p + 1),
+        "balanced_phase":group.balanced.map(|p| p + 1),
+        "phase_changed":group.phase != group.balanced,
+        "noncoincident_kva": group.kw / PF, "headroom":HEADROOM,
+        "smallest_kva":sizes[first], "next_kva":sizes.get(first+1),
+        "assumed_smallest_share":SMALLEST_SHARE, "draw":group.sizing_draw
     }));
     // PowerIO places current limits on each coil and divides the winding
     // VA limit among the phases. Only the two 120 V legs share a rating.
@@ -467,8 +495,12 @@ fn customer(
         load.extras = extras(json!({
             "rule":rule,"building":i,"way":b.way,"kind":b.kind,"levels":b.levels,
             "floor_m2":b.floor_m2,"watts_per_m2":b.watts_per_m2,
-            "peak_kw":b.peak_kw,"fraction":fraction,"pf":PF,"loading":loading
+            "peak_kw":b.peak_kw,"fraction":fraction,"pf":PF,"loading":loading,
+            "shape_class":b.load_class()
         }));
+        for (key, v) in DSS_BANDS {
+            load.extras.insert(key.into(), v.into());
+        }
         net.loads_mut().push(load);
     };
     if split {

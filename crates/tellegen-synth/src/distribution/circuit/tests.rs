@@ -84,7 +84,10 @@ fn radial_street_paths_reach_every_customer_once() {
         let kw = xf.extras["synth"]["peak_kw"].as_f64().unwrap();
         assert!(w[0].s_rating >= kw * 1000. / PF);
         if xf.phases == 1 {
-            let p = w[0].terminal_map[0].parse::<usize>().unwrap() - 1;
+            let p = xf.extras["synth"]["balanced_phase"].as_u64().unwrap() as usize - 1;
+            let actual = w[0].terminal_map[0].parse::<usize>().unwrap() - 1;
+            assert_eq!(xf.extras["synth"]["primary_phase"], actual + 1);
+            assert_eq!(xf.extras["synth"]["phase_changed"], actual != p);
             assert_eq!(
                 phase_kw[p],
                 phase_kw.into_iter().fold(f64::INFINITY, f64::min)
@@ -440,7 +443,7 @@ fn sharing_at_one_tap_stops_at_the_customer_and_peak_limits() {
     let vertex = p.buildings[0].vertex;
     p.stations[0].vertex = vertex;
     p.feeders[0].spans.clear();
-    for (loads, expected) in [(vec![1.; 7], 6), (vec![15., 15., 1.], 2)] {
+    for (loads, expected) in [(vec![1.; 7], [4, 3]), (vec![15., 15., 1.], [2, 1])] {
         p.feeders[0].buildings = (0..loads.len()).collect();
         p.feeders[0].peak_kw = loads.iter().sum();
         for (b, kw) in p.buildings.iter_mut().zip(loads) {
@@ -456,10 +459,99 @@ fn sharing_at_one_tap_stops_at_the_customer_and_peak_limits() {
                 .unwrap()
                 .len()
         };
-        assert_eq!([members(0), members(1)], [expected, 1]);
+        assert_eq!([members(0), members(1)], expected);
         assert!(n
             .lines()
             .iter()
             .all(|l| l.extras["synth"]["rule"] != "street_triplex"));
     }
+}
+
+#[test]
+fn class_profiles_use_building_use_before_area() {
+    use crate::distribution::LoadClass::{Industrial, Office, Residential};
+    let mut b = sample().buildings[0].clone();
+    b.floor_m2 = 1000.;
+    for (kind, class) in [
+        ("house", Residential),
+        ("apartments", Residential),
+        ("retail", Office),
+        ("INDUSTRIAL", Industrial),
+        ("warehouse", Industrial),
+        ("yes", Office),
+    ] {
+        b.kind = kind.to_string();
+        assert_eq!(b.load_class(), class);
+    }
+    b.floor_m2 = 999.;
+    assert_eq!(b.load_class(), Residential);
+    for (class, hour, midnight) in [
+        (Residential, 17, 0.454732),
+        (Office, 11, 0.302077),
+        (Industrial, 13, 0.640087),
+    ] {
+        let values = class.profile();
+        assert!(values.into_iter().all(|v| v > 0. && v <= 1.));
+        assert_eq!(values[hour], 1.);
+        assert_eq!(values[0], midnight);
+    }
+}
+
+#[test]
+fn hourly_demand_changes_only_power_and_its_provenance() {
+    let mut plan = sample();
+    plan.buildings[0].kind = "industrial".into();
+    plan.buildings[1].kind = "office".into();
+    let peak = plan.circuit(0, 1.).unwrap();
+    assert!(plan.snapshot(0, Demand::Hour(24)).is_err());
+    for hour in 0..24 {
+        let net = plan.snapshot(0, Demand::Hour(hour)).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&net).unwrap(),
+            serde_json::to_vec(&plan.snapshot(0, Demand::Hour(hour)).unwrap()).unwrap()
+        );
+        assert_eq!(net.lines(), peak.lines());
+        assert_eq!(net.transformers(), peak.transformers());
+        let meta = &net.extras()["synth"];
+        assert_eq!(meta["demand"]["hour"], hour);
+        assert_eq!(
+            meta["profiles"]["license"],
+            "https://creativecommons.org/licenses/by/4.0/"
+        );
+        for (load, rated) in net.loads().iter().zip(peak.loads()) {
+            let data = &load.extras["synth"];
+            let i = data["building"].as_u64().unwrap() as usize;
+            let class = plan.buildings[i].load_class();
+            let k = class.profile()[usize::from(hour)];
+            assert_eq!(data["shape_class"], json!(class));
+            assert_eq!(data["loading"], k);
+            for j in 0..load.p_nom.len() {
+                assert!((load.p_nom[j] - rated.p_nom[j] * k).abs() < 1e-8);
+                assert!((load.q_nom[j] - rated.q_nom[j] * k).abs() < 1e-8);
+            }
+        }
+    }
+}
+
+#[test]
+fn shipment_mix_never_undersizes_or_rebases_split_coils() {
+    let mut p = sample();
+    let mut choices = BTreeSet::new();
+    for seed in 0..12 {
+        p.request.seed = seed;
+        let n = p.circuit(0, 1.).unwrap();
+        for t in n.transformers() {
+            let info = &t.extras["synth"];
+            let large = info["draw"].as_f64().unwrap() >= 0.8 && !info["next_kva"].is_null();
+            let kva = info[if large { "next_kva" } else { "smallest_kva" }]
+                .as_f64()
+                .unwrap();
+            choices.insert(large);
+            assert!(kva >= HEADROOM * info["noncoincident_kva"].as_f64().unwrap());
+            for w in &t.windings {
+                assert_eq!(w.s_rating, kva * 1000.);
+            }
+        }
+    }
+    assert_eq!(choices.len(), 2);
 }

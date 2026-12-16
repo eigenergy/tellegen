@@ -3,10 +3,13 @@
 
 mod circuit;
 mod input;
+mod profiles;
 mod roads;
 mod territories;
 #[cfg(test)]
 mod tests;
+
+pub use profiles::{Demand, LoadClass};
 
 use powerio::BalancedNetwork;
 use serde::{Deserialize, Serialize};
