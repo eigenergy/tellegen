@@ -4,15 +4,19 @@ import {
 	diagnoseLoadService,
 	createStudy,
 	probeAcOpfWorker,
+	resolveSettings,
 	solveAcOpfModule,
 	solveAcScenario,
 	exportNetworkCase,
+	solveAcOpfModuleControlled,
 	solveResponseToSolution,
+	type ResolvedSettings,
 	type SolveResponse
 } from '@tellegen/engine';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
 import { Controller } from '../src/lib/controller.svelte.js';
 import { diagnoseLiveCase } from '../src/lib/controller/diagnose.js';
+import { stoppedWords } from '../src/lib/controller/acopf-progress.js';
 import {
 	createTellegenWebMcpAdapter,
 	caseRevision,
@@ -28,8 +32,40 @@ vi.mock('@tellegen/engine', async (importOriginal) => ({
 	probeAcOpfWorker: vi.fn(),
 	solveAcScenario: vi.fn(),
 	exportNetworkCase: vi.fn(),
-	solveAcOpfModule: vi.fn()
+	resolveSettings: vi.fn(),
+	solveAcOpfModule: vi.fn(),
+	solveAcOpfModuleControlled: vi.fn()
 }));
+
+/** The controller solves through the controlled client; these tests script the
+ * plain one and check its calls, so the controlled mock forwards to it. AC OPF
+ * settings resolve to the case's own (the engine's wasm is not loaded here). */
+function forwardMocks() {
+	vi.mocked(solveAcOpfModuleControlled).mockImplementation(async (url, input, options = {}) => ({
+		kind: 'solved',
+		response: options.sensitivities
+			? await solveAcOpfModule(
+					url,
+					input,
+					options.signal,
+					undefined,
+					options.sensitivities,
+					options.edits
+				)
+			: await solveAcOpfModule(url, input, options.signal)
+	}));
+	vi.mocked(resolveSettings).mockImplementation(
+		async (request) =>
+			({
+				version: 1,
+				calculation: request.calculation,
+				engine_defaults: {},
+				baseline: request.baseline ?? {},
+				overrides: request.overrides ?? {},
+				effective: { ...request.baseline, ...request.overrides }
+			}) as ResolvedSettings
+	);
+}
 
 function pending<T>() {
 	let resolve!: (value: T) => void;
@@ -69,7 +105,104 @@ const response: SolveResponse = {
 	vm: [{ bus: 1, value: 1.01 }]
 };
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+	vi.resetAllMocks();
+	forwardMocks();
+});
+
+describe('AC OPF progress, stops and soft limits', () => {
+	const point = {
+		reason: 'requested' as const,
+		iterations: 9,
+		max_violation: 0.003,
+		feasible: false,
+		response: {
+			formulation: 'acopf' as const,
+			status: 'stopped' as const,
+			objective: 42,
+			vm: [{ bus: 1, value: 1.01 }],
+			va: null,
+			dispatch: null,
+			injections: null,
+			flows: null,
+			residuals: null
+		}
+	};
+
+	it('records progress while a solve runs, and soft-limit violations after', async () => {
+		const { ctrl, c } = host();
+		const done = pending<SolveResponse>();
+		vi.mocked(solveAcOpfModule).mockReturnValue(done.promise);
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(solveAcOpfModuleControlled).toHaveBeenCalledOnce());
+		const report = vi.mocked(solveAcOpfModuleControlled).mock.calls[0][2]!.onProgress!;
+		report({ event: 'phase', label: 'recovery attempt 1' });
+		report({
+			event: 'iteration',
+			iteration: 4,
+			objective: 10,
+			primal_infeasibility: 0.5,
+			dual_infeasibility: 2,
+			barrier: 0.1,
+			restoration: false,
+			elapsed_s: 1.5
+		});
+		expect(c.acOpfProgress).toMatchObject({
+			phase: 'Retrying (attempt 1)',
+			iteration: 4,
+			primal: 0.5,
+			elapsed: 1.5
+		});
+		expect(c.iterations).toHaveLength(0);
+		done.resolve({
+			...response,
+			limit_violations: [{ kind: 'thermal', branch: 7, limit: 50, value: 60, amount: 10 }]
+		});
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.acOpfProgress).toBeNull();
+		expect(c.solution?.limit_violations?.[0]).toMatchObject({ branch: 7, amount: 10 });
+		expect(c.solution?.objective).toBe(42);
+	});
+
+	it('keeps the last checkpoint when the user stops a solve, and the previous result', async () => {
+		const { ctrl, c } = host();
+		c.solution = solveResponseToSolution({ ...response, objective: 7 });
+		c.solveBackend = 'pounce-wasi';
+		c.solveMs = 123;
+		c.solveDetail = '12 NLP iterations';
+		vi.mocked(solveAcOpfModuleControlled).mockImplementation((_url, _input, options) => {
+			options!.onProgress!({ event: 'checkpoint', point });
+			const signal = options!.signal!;
+			return new Promise((_resolve, reject) =>
+				signal.addEventListener('abort', () => reject(signal.reason))
+			);
+		});
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(solveAcOpfModuleControlled).toHaveBeenCalledOnce());
+		expect(ctrl.canCancelSettings(c)).toBe(true);
+		ctrl.cancelSettings(c);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(c.acOpfStopped).toEqual(point);
+		expect(stoppedWords(point, true)).toContain('Largest residual 3.0e-3');
+		expect(c.solution?.objective).toBe(7);
+		expect(c).toMatchObject({
+			solveBackend: 'pounce-wasi',
+			solveMs: 123,
+			solveDetail: '12 NLP iterations'
+		});
+	});
+
+	it('clears stopped and violation notices when the calculation changes', async () => {
+		const { ctrl, c } = host();
+		c.acOpfStopped = point;
+		c.solution = solveResponseToSolution({ ...response, limit_violations: [] });
+		vi.spyOn(ctrl, 'runSolve').mockImplementation(() => {});
+		ctrl.changeFormulation(c, 'dcopf');
+		expect(c.acOpfStopped).toBeNull();
+		expect(c.solution).toBeNull();
+	});
+
+});
 
 describe('AC OPF controller boundary', () => {
 	it('cancels an isolated scenario sweep when the provider disposes its controller', async () => {
@@ -147,6 +280,10 @@ describe('AC OPF controller boundary', () => {
 				],
 				flows: [{ branch: 88, pf: 1, loading: 0.2 }]
 			});
+			c.settings.accepted = await resolveSettings({
+				calculation: 'acopf',
+				overrides: { opf_start: 'flat' }
+			});
 			const parameter = kind === 'bus' ? { Demand: 'Active' as const } : ('LineLimit' as const);
 			const element = kind === 'bus' ? { Bus: 205 } : { Branch: 88 };
 			vi.mocked(solveAcOpfModule).mockResolvedValue({
@@ -193,6 +330,9 @@ describe('AC OPF controller boundary', () => {
 				},
 				signal
 			);
+			expect(
+				vi.mocked(solveAcOpfModuleControlled).mock.calls.map((call) => call[2]?.settings)
+			).toEqual([{ opf_start: 'flat' }, { opf_start: 'flat' }]);
 			expect(result.responses).toMatchObject([
 				{ legacy_id: 205, value: 0.5 },
 				{ legacy_id: 101, value: 0.25 }
@@ -270,7 +410,7 @@ describe('AC OPF controller boundary', () => {
 		ctrl.dispose();
 	});
 
-	it.each(['WebMCP', 'exact demand', 'demand slider', 'rating slider'])(
+	it.each(['WebMCP', 'exact demand', 'demand slider', 'rating slider', 'stopped demand'])(
 		'applies a %s edit and updates the sensitivity for the selected equipment',
 		async (path) => {
 			const { ctrl, c, app } = host();
@@ -302,15 +442,32 @@ describe('AC OPF controller boundary', () => {
 						}
 					]
 				});
+			const edited = {
+				...response,
+				lmp: [{ bus: 1, value: 3 }],
+				flows: [{ branch: 2, pf: 1, loading: 0.1 }]
+			};
 			vi.mocked(solveAcScenario).mockResolvedValue({
-				response: {
-					...response,
-					lmp: [{ bus: 1, value: 3 }],
-					flows: [{ branch: 2, pf: 1, loading: 0.1 }]
-				},
+				response: edited,
 				moduleJson: 'edited network'
 			});
 			const selection = rating ? ctrl.selectLocalBranch(c.id, 2) : ctrl.selectLocalBus(c.id, 1);
+			if (path === 'stopped demand') {
+				vi.mocked(solveAcOpfModuleControlled).mockResolvedValueOnce({
+					kind: 'stopped',
+					stopped: {
+						reason: 'requested',
+						iterations: 0,
+						response: null,
+						max_violation: null,
+						feasible: null
+					}
+				});
+			} else if (path !== 'WebMCP')
+				vi.mocked(solveAcOpfModuleControlled).mockResolvedValueOnce({
+					kind: 'solved',
+					response: edited
+				});
 			if (!rating) ctrl.setDemandRangeMode('full');
 			const selectionSignal = vi.mocked(solveAcOpfModule).mock.calls[0][2]!;
 			if (path === 'WebMCP') {
@@ -334,9 +491,15 @@ describe('AC OPF controller boundary', () => {
 			await selection;
 			await vi.waitFor(() => expect(c.sensitivity?.values).toEqual([{ bus: 1, value: 0.75 }]));
 			expect(rating ? app.selectedBranch : app.selectedBus).toBe(rating ? 2 : 1);
-			expect(vi.mocked(solveAcOpfModule).mock.calls[1][5]).toEqual(
-				rating ? { deltas: {}, rates: { 2: 1 } } : { deltas: { 1: 1 }, rates: {} }
-			);
+			if (path === 'stopped demand') {
+				expect(c.acOpfStopped?.reason).toBe('requested');
+				expect(c.deltas).toEqual({});
+				expect(c.predictedObjective).toBeNull();
+				expect(vi.mocked(solveAcOpfModule).mock.calls[1][5]?.deltas ?? {}).toEqual({});
+			} else
+				expect(vi.mocked(solveAcOpfModule).mock.calls[1][5]).toEqual(
+					rating ? { deltas: {}, rates: { 2: 1 } } : { deltas: { 1: 1 }, rates: {} }
+				);
 			expect(app.previewActive).toBe(false);
 			if (!rating) expect(app.demandRangeMode).toBe('full');
 			expect(app.error).toBeNull();
@@ -344,25 +507,32 @@ describe('AC OPF controller boundary', () => {
 		}
 	);
 
-	it('cancels an edited AC calculation and releases the case for another run', async () => {
+	it.each(['edited', 'base'])('can stop the %s AC OPF solve', async (stage) => {
 		const { ctrl, c, app } = host();
 		app.selectedBus = 1;
 		app.previewActive = true;
 		app.previewDeltaMw = 5;
 		c.deltas = { 1: 5 };
-		vi.mocked(solveAcScenario).mockImplementation(
-			(_url, _input, _edits, _settings, signal) =>
+		vi.mocked(solveAcOpfModuleControlled).mockImplementation(
+			(_url, _input, { signal } = {}) =>
 				new Promise((_resolve, reject) =>
 					signal!.addEventListener('abort', () => reject(signal!.reason))
 				)
 		);
+		if (stage === 'base')
+			vi.mocked(solveAcOpfModuleControlled).mockResolvedValueOnce({ kind: 'solved', response });
 		ctrl.runSolve(c, { bus: 1 });
-		await vi.waitFor(() => expect(ctrl.canCancelSettings(c)).toBe(true));
+		await vi.waitFor(() =>
+			expect(solveAcOpfModuleControlled).toHaveBeenCalledTimes(stage === 'base' ? 2 : 1)
+		);
+		expect(ctrl.canCancelSettings(c)).toBe(true);
 		ctrl.cancelSettings(c);
 		await vi.waitFor(() => expect(c.solving).toBe(false));
 		expect(ctrl.canCancelSettings(c)).toBe(false);
 		expect(app.previewActive).toBe(false);
 		expect(app.previewDeltaMw).toBeNull();
+		expect(c.acOpfStopped).toMatchObject({ reason: 'requested', response: null });
+		expect(app.error).toBeNull();
 		expect(c.solution).toBeNull();
 		ctrl.dispose();
 	});
@@ -416,6 +586,7 @@ describe('AC OPF controller boundary', () => {
 			expect(c.ratings).toEqual({ 2: 3 });
 			expect(c.solution).toBe(accepted);
 			expect(c.sensitivity).toBe(column);
+			expect(c.predictedObjective).toBeNull();
 			expect(c.solveDetail).toBe('12 NLP iterations');
 			expect(c.solveMs).toBe(20);
 			expect(c.failedCalculation).toBeNull();
@@ -698,22 +869,21 @@ describe('AC OPF controller boundary', () => {
 		const { ctrl, c } = host();
 		c.deltas = { 1: 5 };
 		c.ratings = { 3: 2 };
-		vi.mocked(solveAcScenario).mockResolvedValue({
-			response,
-			moduleJson: 'edited network'
-		});
+		vi.mocked(solveAcOpfModuleControlled).mockResolvedValueOnce({ kind: 'solved', response });
 		vi.mocked(solveAcOpfModule).mockResolvedValue({
 			...response,
 			objective: 30
 		});
 		ctrl.runSolve(c, null);
 		await vi.waitFor(() => expect(c.solving).toBe(false));
-		expect(solveAcScenario).toHaveBeenCalledWith(
+		expect(solveAcOpfModuleControlled).toHaveBeenNthCalledWith(
+			1,
 			expect.any(String),
 			'canonical-instance',
-			{ deltas: { 1: 5 }, rates: { 3: 2 } },
-			expect.objectContaining({ calculation: 'acopf' }),
-			expect.any(AbortSignal)
+			expect.objectContaining({
+				edits: { deltas: { 1: 5 }, rates: { 3: 2 } },
+				signal: expect.any(AbortSignal)
+			})
 		);
 		expect(c.solution?.objective).toBe(42);
 		expect(c.baseSolution?.objective).toBe(30);
@@ -741,7 +911,7 @@ describe('AC OPF controller boundary', () => {
 		async (path) => {
 			const { ctrl, c } = host();
 			c.deltas = { 1: -10 };
-			vi.mocked(solveAcScenario).mockResolvedValue({ response, moduleJson: 'edited network' });
+			vi.mocked(solveAcOpfModuleControlled).mockResolvedValueOnce({ kind: 'solved', response });
 			vi.mocked(solveAcOpfModule).mockRejectedValue(new Error('Infeasible base'));
 			if (path === 'settings') await ctrl.runSettings(c);
 			else {

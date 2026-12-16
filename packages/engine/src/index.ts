@@ -87,9 +87,13 @@ export {
   acScenarioMetrics,
   solveAcScenario,
   optimizeAcLoadService,
+  acOpfRequest,
   probeAcOpfWorker,
   releaseAcOpfWorker,
   solveAcOpfModule,
+  solveAcOpfModuleControlled,
+  type AcOpfOutcome,
+  type AcOpfSolveOptions,
   type AcOpfWorkerFactory,
 } from "./acopf.js";
 import { isPermanentWasmLoadFailure } from "./errors.js";
@@ -148,10 +152,13 @@ export type {
   ConstraintTerm,
   ConstraintTermKind,
   DemandDeltas,
+  Edits,
   EngineErrorCode,
   LazyLimits,
+  LimitKind,
   LimitOptions,
   LimitRound,
+  LimitViolation,
   LinearConstraint,
   Network,
   NetworkTransformer,
@@ -170,14 +177,17 @@ export type {
   SensitivityMatrix,
   Solution,
   SolveDiagnostic,
+  SolveEvent,
   SolveIteration,
+  SolveOutcome,
   SolveRequest,
   SolveResponse,
   SolverSettings,
   SoftLimits,
   OpfStart,
-  LimitViolation,
-  LimitKind,
+  StoppedPoint,
+  StoppedSolve,
+  StopReason,
   ThermalLimits,
 } from "./generated/api-types.js";
 
@@ -2322,6 +2332,8 @@ export interface SolutionResponseProjection {
   diagnostics?: SolveDiagnostic[] | null;
   constraints?: Solution["constraints"] | null;
   branch_constraints?: Solution["branch_constraints"] | null;
+  limit_violations?: Solution["limit_violations"] | null;
+  violation_cost?: number | null;
 }
 
 /** Project the formulation-agnostic wire response onto the compact map result. */
@@ -2369,6 +2381,8 @@ export function solveResponseToSolution(
       bus: d.bus ?? undefined,
       mw: d.pg,
     })),
+    ...(out.limit_violations != null ? { limit_violations: out.limit_violations } : {}),
+    ...(out.violation_cost != null ? { violation_cost: out.violation_cost } : {}),
     ...(out.diagnostics?.length ? { diagnostics: out.diagnostics } : {}),
     ...(out.constraints != null ? { constraints: out.constraints } : {}),
     ...(out.branch_constraints != null

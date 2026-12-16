@@ -829,6 +829,21 @@ The worker and compiled module are reused between calls. Each AC OPF run gets fr
 WebAssembly memory. Cancellation terminates the active worker, and the next
 call creates another. `releaseAcOpfWorker()` releases an idle worker.
 
+The worker receives phase changes, iteration updates up to ten times per
+second and a checkpoint every two seconds. Controlled solves with progress
+enabled use WASI `fd_write` on virtual descriptor `0x7fff_fffe`. Older hosts
+can call the original entry point without installing a progress handler.
+After one second, the app shows the phase, iteration, infeasibility and
+elapsed time. **Stop** terminates the worker immediately. The app reports
+the last checkpoint and keeps the previous solution on screen. The browser
+sets no iteration limit.
+
+Settings lists AC OPF's starting point and "Allow limit violations at a
+cost" with its penalty. With soft limits on, the solve card lists each
+violated limit, worst first; selecting one selects its line or bus.
+`solveAcOpfModuleControlled(url, module, { settings, onProgress, signal })`
+gives other pages the same progress and outcome.
+
 Large or difficult cases may take substantially longer than a power flow or
 DC OPF. Compare timings for the same case,
 settings and initial state; browser startup time and numerical solve time

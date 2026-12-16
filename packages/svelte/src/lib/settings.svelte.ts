@@ -19,6 +19,7 @@ export class CaseSettings {
 	request = $state.raw<{ calculation: string; current: () => boolean } | null>(null);
 	/** Automatic edits use the accepted model, even when another calculation is staged. */
 	explicitRun = $state.raw<ResolvedSettings | null>(null);
+	stoppedEdit?: CaseEdits;
 	/** A failed candidate can be diagnosed without replacing the accepted point. */
 	failedAttempt = $state.raw<{
 		sequence: number;

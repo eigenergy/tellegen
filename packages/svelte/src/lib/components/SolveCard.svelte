@@ -4,6 +4,7 @@
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
+		costPerHour,
 		duration,
 		iterationCount,
 		savedVerdict,
@@ -13,6 +14,8 @@
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
 	import Sparkline from '../Sparkline.svelte';
 	import LoadServiceDiagnosis from './LoadServiceDiagnosis.svelte';
+	import { stoppedWords } from '../controller/acopf-progress.js';
+	import type { LimitViolation } from '@tellegen/engine';
 	import PanelFrame from './PanelFrame.svelte';
 
 	/** Render inside another panel (the shell puts it in the Network panel)
@@ -36,7 +39,11 @@
 	/** A solve started (it picked a backend) but ended without a time: it failed. */
 	const failed = $derived(
 		!!attempted ||
-			(!!active && !active.solving && active.solveBackend !== null && active.solveMs == null)
+			(!!active &&
+				!active.solving &&
+				!active.acOpfStopped &&
+				active.solveBackend !== null &&
+				active.solveMs == null)
 	);
 	const verdict = $derived(
 		saved
@@ -83,6 +90,49 @@
 			active.solveMs == null
 	);
 	const failure = $derived(failed ? app.error : null);
+	/** A running AC OPF's progress, shown once it has run for a second. */
+	const live = $derived(
+		!saved && active?.solving && active.acOpfProgress && active.acOpfProgress.elapsed >= 1
+			? active.acOpfProgress
+			: null
+	);
+	const stopped = $derived(!saved && !active?.solving ? (active?.acOpfStopped ?? null) : null);
+	const violations = $derived(
+		!saved && !active?.solving ? active?.solution?.limit_violations : null
+	);
+	/** Amounts are in their kind's units (MVA, pu, radians), so they rank
+	 * within a kind: ratings first, then voltage, then angle. */
+	const group = (v: LimitViolation) =>
+		v.kind === 'thermal' ? 0 : v.kind.startsWith('voltage') ? 1 : 2;
+	const rankedViolations = $derived(
+		[...(violations ?? [])].sort((a, b) => group(a) - group(b) || b.amount - a.amount)
+	);
+	const VIOLATION_WORDS: Record<string, [string, string, number]> = {
+		thermal: ['over its rating', 'MVA', 1],
+		voltage_min: ['below its band', 'pu', 3],
+		voltage_max: ['above its band', 'pu', 3],
+		angle_min: ['angle below its band', '°', 2],
+		angle_max: ['angle above its band', '°', 2]
+	};
+	function violationText(v: LimitViolation): string {
+		const [words, unit, digits] = VIOLATION_WORDS[v.kind] ?? [v.kind, '', 3];
+		const amount = v.amount * (unit === '°' ? 180 / Math.PI : 1);
+		const size = amount < 10 ** -digits ? amount.toExponential(1) : amount.toFixed(digits);
+		const where = v.branch !== undefined ? `Line ${v.uid ?? v.branch}` : `Bus ${v.uid ?? v.bus}`;
+		return `${where} ${words} by ${size} ${unit}`;
+	}
+	function selectViolation(v: LimitViolation) {
+		if (!active) return;
+		// As the binding-lines list does: hosted and local cases select apart.
+		const hosted = ctrl.isBackendCase(active);
+		if (v.branch !== undefined) {
+			if (hosted) ctrl.selectBranch(active.id, v.branch, { focus: true });
+			else void ctrl.selectLocalBranch(active.id, v.branch, { focus: true });
+		} else if (v.bus !== undefined) {
+			if (hosted) ctrl.selectBus(active.id, v.bus);
+			else void ctrl.selectLocalBus(active.id, v.bus);
+		}
+	}
 	const hasDetails = $derived(
 		!!failure ||
 			trace.length > 1 ||
@@ -107,6 +157,63 @@
 			{#key caseRevision(active) + ':' + (attempted ?? active.formulation)}
 				<LoadServiceDiagnosis run={(signal) => diagnoseLiveCase(ctrl, signal)} />
 			{/key}
+		{/if}
+		{#if live && active}
+			<div class="live">
+				<div class="live-head">
+					<!-- Only the phase is announced; the numbers change ten times a second. -->
+					<span role="status">{live.phase}</span>
+					{#if ctrl.canCancelSettings(active)}
+						<button type="button" class="text" onclick={() => ctrl.cancelSettings(active)}>
+							Stop
+						</button>
+					{/if}
+				</div>
+				<dl>
+					<div>
+						<dt>Iteration</dt>
+						<dd class="num">{live.iteration}</dd>
+					</div>
+					<div>
+						<dt>Infeasibility</dt>
+						<dd class="num">{Number.isFinite(live.primal) ? live.primal.toExponential(1) : '–'}</dd>
+					</div>
+					<div>
+						<dt>Elapsed</dt>
+						<dd class="num">{live.elapsed.toFixed(1)} s</dd>
+					</div>
+				</dl>
+			</div>
+		{/if}
+		{#if stopped && active}
+			<p class="stopped" role="status">{stoppedWords(stopped, !!active.solution)}</p>
+			<button type="button" class="text" onclick={() => ctrl.retryAcOpf(active)}>
+				Run again
+			</button>
+		{/if}
+		{#if violations}
+			<div class="violations" role="group" aria-label="Limit violations">
+				<p class="violations-head">
+					{#if failed || stopped}Previous result · {/if}
+					{#if violations.length}
+						{violations.length} limit{violations.length === 1 ? '' : 's'} exceeded
+						{#if active?.solution?.violation_cost != null}
+							· {costPerHour(active.solution.violation_cost)} penalty
+						{/if}
+					{:else}All limits satisfied{/if}
+				</p>
+				{#if violations.length}
+					<ul>
+						{#each rankedViolations as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
+							<li>
+								<button type="button" class="text" onclick={() => selectViolation(v)}>
+									{violationText(v)}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
 		{/if}
 		{#if hasDetails && !active?.solving}
 			<details class="internals">
@@ -186,7 +293,7 @@
 	</div>
 {/snippet}
 
-{#if saved || (active && (active.solving || hasDetails))}
+{#if saved || (active && (active.solving || hasDetails || !!active.acOpfStopped))}
 	{#if embedded}
 		<section class="embedded" aria-label="Solver">{@render card()}</section>
 	{:else}
@@ -297,5 +404,81 @@
 
 	.internals[open] summary {
 		margin-bottom: var(--space-xs);
+	}
+
+	.live {
+		margin-bottom: var(--space-sm);
+	}
+
+	.live-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-md);
+		font-size: var(--fs-body);
+		font-weight: 600;
+	}
+
+	.stopped {
+		margin: 0 0 var(--space-sm);
+		font-size: var(--fs-label);
+		line-height: var(--lh-snug);
+		color: var(--text-secondary);
+		text-wrap: pretty;
+	}
+
+	.violations {
+		margin-bottom: var(--space-sm);
+		font-size: var(--fs-label);
+	}
+
+	.violations-head {
+		margin: 0 0 var(--space-3xs);
+		font-weight: 600;
+	}
+
+	.violations ul {
+		max-height: 13.5rem;
+		overflow: auto;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	button.text {
+		border: 0;
+		background: none;
+		font: inherit;
+		font-weight: 600;
+		color: var(--text-link, var(--accent));
+		cursor: pointer;
+		min-height: 2.25rem;
+		min-width: 3rem;
+		padding: 0 var(--space-2xs, 4px);
+	}
+
+	.violations button {
+		display: block;
+		width: 100%;
+		font-weight: 400;
+		color: var(--text-primary);
+		text-align: left;
+		padding: var(--space-2xs, 4px) 0;
+	}
+
+	button.text:hover {
+		color: var(--text-link, var(--accent));
+		text-decoration: underline;
+	}
+
+	button.text:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: -2px;
+	}
+
+	@media (hover: none), (pointer: coarse) {
+		button.text {
+			min-height: 44px;
+		}
 	}
 </style>

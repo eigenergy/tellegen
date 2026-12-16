@@ -9,7 +9,13 @@ import {
 } from "./errors.js";
 import { acWorkerOperation } from "./acopf-protocol.js";
 import { validateApiResult } from "./result-validation.js";
-import type { SensRequest, SolveResponse } from "./generated/api-types.js";
+import type {
+  Edits,
+  SensRequest,
+  SolveEvent,
+  SolveResponse,
+  StoppedSolve,
+} from "./generated/api-types.js";
 import type {
   AcOpfWorkerRequest,
   AcOpfWorkerResponse,
@@ -61,6 +67,7 @@ function workerCall(
   request: AcOpfWorkerRequest,
   signal?: AbortSignal,
   workerFactory: AcOpfWorkerFactory = defaultWorkerFactory,
+  onProgress?: (event: SolveEvent) => void,
 ): Promise<AcOpfWorkerResponse> {
   const operation = acWorkerOperation(request);
   const started = performance.now();
@@ -152,6 +159,15 @@ function workerCall(
         if (!data || typeof data !== "object")
           throw new Error("AC OPF worker returned an invalid message");
         switch (data.type) {
+          case "progress":
+            await validateApiResult("solve_event", data.event);
+            if (ended) return;
+            try {
+              onProgress?.(data.event);
+            } catch (error) {
+              console.error("AC OPF progress listener failed", error);
+            }
+            return;
           case "result":
             await validateApiResult<SolveResponse>("solve", data.response);
             break;
@@ -165,6 +181,12 @@ function workerCall(
             break;
           case "service_result":
             await validateApiResult("load_service", data.response);
+            break;
+          case "stopped":
+            await validateApiResult("solve_outcome", {
+              ...data.stopped,
+              outcome: "stopped",
+            });
             break;
           case "joint_result":
             await validateApiResult("ac_dc", data.response);
@@ -205,7 +227,11 @@ function workerCall(
         );
       } else resolve(data);
     };
-    worker.onmessage = ({ data }) => void settle(data);
+    // A terminal reply must not overtake an event awaiting its validator.
+    let messages = Promise.resolve();
+    worker.onmessage = ({ data }) => {
+      messages = messages.then(() => (ended ? undefined : settle(data)));
+    };
     worker.onerror = (ev) => {
       finish(false);
       reject(
@@ -256,6 +282,73 @@ export async function probeAcOpfWorker(
   }
   releaseAcOpfWorker();
   return false;
+}
+
+/** A stopped solve can end before the first usable iterate. */
+export type AcOpfOutcome =
+  | { kind: "solved"; response: SolveResponse }
+  | { kind: "stopped"; stopped: StoppedSolve };
+
+export interface AcOpfSolveOptions {
+  signal?: AbortSignal;
+  workerFactory?: AcOpfWorkerFactory;
+  sensitivities?: SensRequest[];
+  edits?: Edits;
+  /** Effective AC OPF settings from the settings catalogue. */
+  settings?: Record<string, unknown>;
+  /** Receive phases, iterations and periodic checkpoints until the call ends. */
+  onProgress?: (event: SolveEvent) => void;
+}
+
+/** Apply the resolved settings and use POUNCE's largest iteration budget. */
+export function acOpfRequest(
+  settings: Record<string, unknown> = {},
+  sensitivities?: SensRequest[],
+  edits?: Edits,
+): Record<string, unknown> {
+  const request: Record<string, unknown> = {
+    formulation: "acopf",
+    sensitivities,
+    edits,
+    solver: { max_iterations: 2_147_483_647 },
+  };
+  const start = settings.opf_start;
+  if (typeof start === "string" && start !== "case")
+    request.opf_start = { from: start };
+  if (settings.soft_limits === true) {
+    const penalty = settings.soft_limit_penalty;
+    request.soft_limits = typeof penalty === "number" ? { penalty } : {};
+  }
+  return request;
+}
+
+/** Aborting terminates the worker and rejects with AbortError. A caller
+ * can retain the last checkpoint delivered through onProgress. */
+export async function solveAcOpfModuleControlled(
+  wasmUrl: string,
+  moduleJson: string,
+  options: AcOpfSolveOptions = {},
+): Promise<AcOpfOutcome> {
+  assertEngineInputLength(moduleJson.length);
+  const response = await workerCall(
+    {
+      type: "solve",
+      wasmUrl,
+      moduleJson,
+      requestJson: JSON.stringify(
+        acOpfRequest(options.settings, options.sensitivities, options.edits),
+      ),
+      progress: options.onProgress !== undefined,
+    },
+    options.signal,
+    options.workerFactory,
+    options.onProgress,
+  );
+  if (response.type === "stopped")
+    return { kind: "stopped", stopped: response.stopped };
+  if (response.type !== "result")
+    throw new Error("AC OPF worker returned no solve result");
+  return { kind: "solved", response: response.response };
 }
 
 /** Run nonlinear AC OPF in a dedicated worker and reuse it across calls.

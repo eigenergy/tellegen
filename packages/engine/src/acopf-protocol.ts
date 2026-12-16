@@ -1,4 +1,9 @@
-import type { EngineErrorCode, SolveResponse } from "./generated/api-types.js";
+import type {
+  EngineErrorCode,
+  SolveEvent,
+  SolveResponse,
+  StoppedSolve,
+} from "./generated/api-types.js";
 
 export type AcOpfWorkerRequest =
   | { type: "probe"; wasmUrl: string }
@@ -13,6 +18,8 @@ export type AcOpfWorkerRequest =
       wasmUrl: string;
       moduleJson: string;
       requestJson: string;
+      /** Set this for controlled solves. True also streams events. */
+      progress?: boolean;
     };
 
 export type AcOpfWorkerResponse =
@@ -24,6 +31,8 @@ export type AcOpfWorkerResponse =
       type: "service_result";
       response: import("./load-service.js").LoadServiceReport;
     }
+  | { type: "stopped"; stopped: StoppedSolve }
+  | { type: "progress"; event: SolveEvent }
   | { type: "joint_result"; response: import("./dc-grid.js").AcDcSolution }
   | {
       type: "error";

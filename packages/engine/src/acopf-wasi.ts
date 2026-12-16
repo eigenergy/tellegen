@@ -4,8 +4,12 @@ const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
 const ERRNO_NOSYS = 52;
 
+/** Return `false` from a JSON progress listener to stop the solve. */
+export type AcOpfProgressListener = (eventJson: string) => boolean | void;
+
 export function createAcOpfWasi(onOutput: (text: string) => void) {
   let memory: WebAssembly.Memory | null = null;
+  let listener: AcOpfProgressListener | undefined;
   const decoder = new TextDecoder();
   const view = () => {
     if (!memory) throw new Error("AC OPF WASI memory is not bound");
@@ -25,6 +29,9 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
         }
         written += len;
       }
+      // The reactor sends one UTF-8 event per write. A short write
+      // requests a stop. Events never go to stdout or stderr.
+      if (fd === 0x7fff_fffe && listener?.(output) === false) written = 0;
       data.setUint32(nwritten, written, true);
       if (output && (fd === 1 || fd === 2)) onOutput(output);
       return ERRNO_SUCCESS;
@@ -89,6 +96,10 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
 
   return {
     imports: { wasi_snapshot_preview1 },
+    /** Send the progress events of the next calls to `next`. */
+    listen(next: AcOpfProgressListener | undefined) {
+      listener = next;
+    },
     bind(instance: WebAssembly.Instance) {
       memory = instance.exports.memory as WebAssembly.Memory;
       if (!(memory instanceof WebAssembly.Memory)) {

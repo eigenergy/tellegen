@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { type StoppedSolve } from "./index.js";
 import {
+  acOpfRequest,
   probeAcOpfWorker,
   optimizeAcLoadService,
   releaseAcOpfWorker,
   solveAcOpfModule,
+  solveAcOpfModuleControlled,
   solveJointAcDcModule,
   type AcOpfWorkerFactory,
 } from "./acopf.js";
@@ -40,6 +43,78 @@ const result: AcOpfWorkerResponse = {
 // The kept worker is module state; no test may leave one behind.
 afterEach(() => {
   releaseAcOpfWorker();
+});
+
+describe("controlled AC OPF", () => {
+  const point: StoppedSolve = {
+    reason: "requested", iterations: 7, max_violation: 0.02, feasible: false,
+    response: {
+      formulation: "acopf", status: "stopped", objective: 250,
+      vm: null, va: null, dispatch: null, injections: null, flows: null, residuals: null,
+    },
+  };
+
+  it("maps settings and requests the largest iteration budget", () => {
+    expect(acOpfRequest({ opf_start: "dc_opf", soft_limits: true, soft_limit_penalty: 500 })).toEqual({
+      formulation: "acopf",
+      sensitivities: undefined,
+      solver: { max_iterations: 2_147_483_647 },
+      opf_start: { from: "dc_opf" },
+      soft_limits: { penalty: 500 },
+    });
+    expect(acOpfRequest({ opf_start: "case", soft_limits: false })).toEqual({
+      formulation: "acopf",
+      sensitivities: undefined,
+      solver: { max_iterations: 2_147_483_647 },
+    });
+  });
+
+  it("streams progress, then resolves with the solution", async () => {
+    const worker = new FakeWorker();
+    const events: string[] = [];
+    const edits = { deltas: { 2: 10 }, rates: { 3: 5 } };
+    const pending = solveAcOpfModuleControlled("/acopf.wasm", "{}", {
+      workerFactory: () => worker,
+      edits,
+      onProgress: (event) => events.push(event.event),
+    });
+    expect(worker.request).toMatchObject({ type: "solve", progress: true });
+    expect(worker.request?.type === "solve" && JSON.parse(worker.request.requestJson).edits).toEqual(edits);
+    worker.reply({ type: "progress", event: { event: "phase", label: "base solve" } });
+    worker.reply({ type: "progress", event: { event: "checkpoint", point } });
+    worker.reply(result);
+    await expect(pending).resolves.toEqual({ kind: "solved", response: result.response });
+    expect(events).toEqual(["phase", "checkpoint"]);
+    expect(worker.terminated).toBe(false);
+  });
+
+  it.each([point, { ...point, iterations: 0, response: null, feasible: null, max_violation: null }])(
+    "distinguishes a stopped solve after $iterations iterations from a solution", async (stopped) => {
+      const worker = new FakeWorker();
+      const pending = solveAcOpfModuleControlled("/acopf.wasm", "{}", { workerFactory: () => worker });
+      worker.reply({ type: "stopped", stopped: { ...stopped, reason: "time_limit" } });
+      await expect(pending).resolves.toEqual({ kind: "stopped", stopped: { ...stopped, reason: "time_limit" } });
+    },
+  );
+
+  it("stops by terminating the worker, after the last checkpoint arrived", async () => {
+    const worker = new FakeWorker();
+    const stop = new AbortController();
+    let last: unknown = null;
+    const pending = solveAcOpfModuleControlled("/acopf.wasm", "{}", {
+      workerFactory: () => worker,
+      signal: stop.signal,
+      onProgress: (event) => {
+        if (event.event === "checkpoint") last = event.point;
+        stop.abort();
+      },
+    });
+    worker.reply({ type: "progress", event: { event: "checkpoint", point } });
+    worker.reply(result);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(worker.terminated).toBe(true);
+    expect(last).toEqual(point);
+  });
 });
 
 describe("experimental AC OPF worker host", () => {
