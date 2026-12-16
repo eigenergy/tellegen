@@ -381,9 +381,10 @@ number, ...). Example: {...}``.
 
 ### Resources
 
-Use `tellegen://cases` to list up to 200 case paths under the allowed
-roots, four directories deep. Try `tellegen://cases/case3` as a tool’s
-`path` to run the bundled three-bus example.
+Read `tellegen://cases` to find candidate files by name. The index lists
+up to 200 paths within four directory levels of an allowed root. You
+can pass any permitted case path directly to `solve`, including an
+unlisted file. To try the bundled example, use `tellegen://cases/case3`.
 
 In Claude Code, `@tellegen:tellegen://cases` attaches the index to a message.
 
