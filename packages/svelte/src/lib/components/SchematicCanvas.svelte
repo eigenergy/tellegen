@@ -102,6 +102,7 @@
 	import { DEAD, HALO, SCHEMATIC_PALETTES } from './schematic/palette.js';
 	import PickCard from './schematic/PickCard.svelte';
 	import { SchematicText, tooltip } from './schematic/text.js';
+	import { fitSchematic } from './schematic/fit.js';
 	import { quantity } from '../format.js';
 	import {
 		available,
@@ -397,7 +398,7 @@
 	const live = $derived(energisation(graph));
 	const names = $derived(shortNames(graph.buses.map((b) => b.id)));
 	/** Whether the symbol key is expanded; remembered per viewer. */
-	const keyPref = new StoredFlag('tellegen.schematic.key', ['open', 'closed'], true);
+	const keyPref = new StoredFlag('tellegen.schematic.key', ['open', 'closed'], !panels.compact);
 	/** Keyboard cursor: the bus the arrow keys walk from, distinct from the selection. */
 	let cursor = $state(-1);
 	let announcement = $state('');
@@ -666,8 +667,12 @@
 		});
 
 	function fitCamera(g: SchematicGeometry) {
-		// Schematic units are sized for about 1:1 to 2:1; closer, a small network's symbols balloon.
-		return fitBounds(g.bounds, { width, height }, freeArea(), g.attachmentGap ? 1 : 4);
+		const free = freeArea();
+		// The toolbar wraps, and a scale sits below it when colouring by a result.
+		free.top = Math.max(free.top, panels.top + toolbarHeight + (colour === 'none' ? 32 : 64));
+		return fitSchematic(g, equipment, { width, height }, free, (item) =>
+			text.itemValue(item, true)
+		);
 	}
 
 	let morph: Morph | null = null;
@@ -684,6 +689,7 @@
 			snapshot,
 			powers,
 			valuesOn,
+			wrapSource: panels.compact && equipment?.items.some((item) => item.below),
 			edgeMv,
 			zoneMv,
 			inferred: layout === 'source' ? (geometry.inferred ?? null) : null,
@@ -1126,7 +1132,11 @@
 			[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
 		}
 		const pad = (equipment?.unit ?? 1) * 3;
-		setCamera(fitCamera({ ...geometry, bounds: [x0 - pad, y0 - pad, x1 + pad, y1 + pad] }), true);
+		const bounds: SchematicGeometry['bounds'] = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+		setCamera(
+			fitBounds(bounds, { width, height }, freeArea(), geometry.attachmentGap ? 1 : 4),
+			true
+		);
 	}
 
 	/** Centre `p` in the uncovered view when it is outside it or drawn too small to read. */
@@ -1676,6 +1686,8 @@
 
 {#if editingDrawing && mc.view}<EngineeringDrawing
 		network={networkWithDrawingGeometry(multiDiagramNetwork(mc.id, mc.label, mc.view), geometry)}
+		mercatorOrigin={layout === 'source' && mc.coordsKind === 'geographic'
+			? source?.mercatorOrigin : undefined}
 		distributionGraph={mc.graph ?? undefined}
 		label={mc.label}
 		onselectbus={(id) => {

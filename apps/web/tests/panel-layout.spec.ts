@@ -1,3 +1,4 @@
+import { mockDataRoutes } from './fixtures/backend-case.js';
 import { stubCredit } from './fixtures/basemap.js';
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
@@ -167,4 +168,34 @@ test('switching to a narrow window retains the most recently opened panel', asyn
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	await expect(page.locator('[data-panel="studies"]')).toBeVisible();
+});
+
+test('network tabs stay clear of the panel controls on desktop and phones', async ({ page }) => {
+	await mockDataRoutes(page);
+	await page.goto('/?case=default');
+	await expect(page.getByRole('heading', { name: 'Case One' })).toBeVisible();
+	for (const width of [1280, 1024, 961, 390, 320]) {
+		await page.setViewportSize({ width, height: 800 });
+		const toolbar = page.locator('.panel-toolbar');
+		const compare = toolbar.getByRole('button', { name: 'Compare scenarios' });
+		await expect(compare).toHaveText('Compare');
+		const close = page.getByRole('button', { name: 'Close network panel' });
+		await expect(close).toBeVisible();
+		await expect
+			.poll(() =>
+				toolbar.locator('.tabs button').evaluateAll((nodes) =>
+					nodes.every((node) => {
+						const rect = node.getBoundingClientRect();
+						return [rect.left + 2, rect.right - 2].every((x) =>
+							node.contains(document.elementFromPoint(x, rect.top + rect.height / 2))
+						);
+					})
+				)
+			)
+			.toBe(true);
+		await compare.press('Enter');
+		await expect(page.locator('[data-panel="comparisons"]')).toBeVisible();
+		await toolbar.getByRole('button', { name: 'Network', exact: true }).press('Enter');
+		await expect(close).toBeVisible();
+	}
 });

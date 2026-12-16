@@ -103,5 +103,5 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 	}
 	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
 	await page.getByRole('button', { name: 'Close imported case' }).click();
-	await expect(page.getByRole('heading', { name: 'Drop your case here' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Open a network' })).toBeVisible();
 });

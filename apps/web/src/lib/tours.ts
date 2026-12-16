@@ -15,7 +15,7 @@ export const WORKSPACE_TOUR: readonly TourStep[] = [
 	{
 		target: '[data-tour="map"]',
 		title: 'Read the map',
-		body: 'Each circle is a place where power lines meet, coloured by the price of power there.'
+		body: 'Circles mark buses where equipment connects. Use the network key to read their colors.'
 	},
 	{
 		target: '[data-tour="bus-lookup"]',

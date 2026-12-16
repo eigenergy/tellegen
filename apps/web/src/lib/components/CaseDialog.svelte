@@ -51,7 +51,7 @@
 		error = '';
 		mode = next;
 		await tick();
-		dialog.showModal();
+		if (!dialog.open) dialog.showModal();
 		visible = true;
 	}
 
@@ -96,6 +96,8 @@
 		busy = false;
 		seed = generatedSeed ?? 42;
 		await show('generate');
+		close.focus();
+		dialog.scrollTop = 0;
 		if (!grid) await build();
 	}
 
@@ -173,7 +175,9 @@
 		<button bind:this={close} onclick={() => dialog.close()}>Close</button>
 	</div>
 	{#if mode === 'examples'}
-		<p>ACTIVSg and CATS are synthetic test grids. Select an example to load it.</p>
+		{#if choices?.length}<p>
+				ACTIVSg and CATS are synthetic test grids. Select an example to load it.
+			</p>{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if retry}<button onclick={() => examples(requested)}>Retry</button>{/if}
 		{#if busy}
@@ -193,6 +197,10 @@
 				</button>
 			{:else}
 				<p role="status">No hosted examples are available.</p>
+				<button class="choice" onclick={generate}>
+					<span>Generate a synthetic grid</span>
+					<small>Southern Michigan</small>
+				</button>
 			{/each}
 		{/if}
 		<a
@@ -210,7 +218,9 @@
 			Power and water examples →
 		</a>
 	{:else}
-		<p>Reuse the seed to reproduce this fictional grid in southern Michigan and nearby Ontario.</p>
+		<p>
+			A fictional grid in southern Michigan and nearby Ontario. Use the same seed to reproduce it.
+		</p>
 		<form
 			onsubmit={(event) => {
 				event.preventDefault();
@@ -235,6 +245,8 @@
 		<div role="status">
 			{#if busy}
 				Generating locally…
+			{:else if opening}
+				Opening the grid and solving DC optimal power flow…
 			{:else if current}
 				Seed {generatedSeed} · {current.ingest.n_bus} buses · {current.ingest.n_branch} lines · {Math.round(
 					current.ingest.load_mw
@@ -414,12 +426,12 @@
 			padding-inline: 10px;
 		}
 	}
-	@media (min-width: 560px) and (max-height: 540px) {
+	@media (min-width: 830px), (min-width: 560px) and (max-height: 540px) {
 		dialog.generator[open] {
 			width: min(846px, 94vw);
 			display: grid;
-			grid-template-columns: minmax(235px, 1fr) minmax(0, 1.45fr);
-			column-gap: 16px;
+			grid-template-columns: minmax(270px, 1fr) minmax(0, 1.45fr);
+			column-gap: 24px;
 		}
 		.generator > * {
 			grid-column: 1;
@@ -429,7 +441,7 @@
 		}
 		.generator > .map-preview {
 			grid-column: 2;
-			grid-row: 2 / span 5;
+			grid-row: 2 / span 7;
 			align-self: center;
 		}
 		.generator [role='status'] {
@@ -439,6 +451,23 @@
 		.generator form,
 		.generator .actions {
 			margin-block: 4px;
+		}
+	}
+	@media (min-width: 830px) and (min-height: 541px) {
+		.generator > .heading {
+			margin-bottom: 12px;
+		}
+		.generator form {
+			margin-block: 14px;
+		}
+		.generator .actions {
+			margin-top: 18px;
+		}
+		.generator .actions button {
+			padding-inline: 12px;
+		}
+		.generator input {
+			min-width: 88px;
 		}
 	}
 </style>

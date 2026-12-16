@@ -19,7 +19,8 @@
 	const michigan = michiganMap();
 	const layers = $derived(michigan.layers());
 	const workspace = new Workspace(ctrl);
-	let studies: StudyWorkspace;
+	let studies = $state<StudyWorkspace>();
+	const suggestion = $derived(michigan.suggestion());
 	let dialog: CaseDialog;
 	let defaultMap = $state(false);
 
@@ -60,13 +61,64 @@
 		{chooseFiles}
 		{chooseFolder}
 		{workspace}
-		openSaved={(id) => studies.openSaved(id)}
+		openSaved={(id) => studies!.openSaved(id)}
 		generate={() => dialog.generate()}
 		examples={() => dialog.examples()}
 	/>
 {/snippet}
-<TellegenShell onhome={home} extraLayers={layers} start={defaultMap ? undefined : start} />
+
+{#snippet caseNote()}
+	{#if suggestion}
+		{@const example = suggestion}
+		{@const prepare = studies?.siteSuggestion(example.sites, example.delta)}
+		{#if prepare}
+			<button
+				class="example"
+				type="button"
+				onclick={async () => {
+					prepare();
+					await tick();
+					requestAnimationFrame(() => michigan.fit());
+				}}
+			>
+				<strong>Compare two sites</strong>
+				<span>+{example.delta} MW in {example.sites.join(' or ')}</span>
+				<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+					<path d="M2 7h10m-5-5 5 5-5 5" stroke="currentColor" fill="none" stroke-width="1.4" />
+				</svg>
+			</button>
+		{/if}
+	{/if}
+{/snippet}
+<TellegenShell
+	networkPanel={{ caseNote }}
+	flowDirections
+	onhome={home}
+	extraLayers={layers}
+	start={defaultMap ? undefined : start}
+/>
 {#if layers.length}
+	<button
+		class="fit"
+		type="button"
+		style:top={panels.top + 'px'}
+		style:right={(panels.compact ? 12 : panels.dockWidth('right') + 16) + 'px'}
+		onclick={michigan.fit}
+		title="Fit the synthetic grid to the visible map"
+	>
+		<svg
+			width="14"
+			height="14"
+			viewBox="0 0 14 14"
+			aria-hidden="true"
+			stroke="currentColor"
+			fill="none"
+			stroke-width="1.4"
+		>
+			<path d="M1 5V1h4m4 0h4v4m0 4v4H9m-4 0H1V9" />
+		</svg>
+		Fit grid
+	</button>
 	<p class="sr-only" role="status">
 		Geographic map of the synthetic grid in southern Michigan and nearby Ontario. The single-line
 		diagram also offers a schematic layout.
@@ -79,6 +131,70 @@
 		<ContingencyPanel c={ctrl.activeSolvable} />
 	{/key}
 {/if}
-<Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />
+<Tour
+	id="workspace"
+	steps={WORKSPACE_TOUR}
+	autoStart={defaultMap}
+	ready={!!ctrl.activeSolvable?.network}
+/>
 <LearnMore />
 <WaterExampleLink />
+
+<style>
+	.example {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		width: 100%;
+		margin: var(--space-sm) 0;
+		padding: var(--space-sm) 0;
+		background: none;
+		color: var(--accent);
+		border: 0;
+		border-block: 1px solid var(--line);
+		text-align: left;
+		cursor: pointer;
+	}
+	.example strong {
+		font-size: var(--fs-body);
+		font-weight: 600;
+	}
+	.example span {
+		grid-column: 1;
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
+	}
+	.example svg {
+		grid-column: 2;
+		grid-row: 1/3;
+		align-self: center;
+		margin-right: var(--space-xs);
+	}
+	.example:hover strong {
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.fit {
+		position: fixed;
+		z-index: calc(var(--z-chrome) - 1);
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xs);
+		padding: 6px 10px;
+		border: 1px solid var(--line);
+		background: var(--paper);
+		color: var(--ink);
+		border-radius: var(--radius-sm);
+		cursor: pointer;
+		font-size: var(--fs-label);
+		font-weight: 500;
+	}
+	.fit:hover {
+		color: var(--accent);
+		border-color: var(--accent);
+	}
+	@media (hover: none), (pointer: coarse) {
+		.fit {
+			min-height: 44px;
+		}
+	}
+</style>

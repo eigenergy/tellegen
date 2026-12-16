@@ -287,6 +287,8 @@ export interface EquipmentItem {
 	/** An attachment's terminals in its own order and its connection, where the graph has them. */
 	terminals?: string[];
 	connection?: DistConnection;
+	/** Adjacent attachments on the last rail have space for readings below the symbols. */
+	below?: boolean;
 	/** A transformer's vector group and rating, such as "Dyn · 500 kVA". */
 	label?: string;
 }
@@ -606,6 +608,7 @@ export function schematicEquipment(
 					ids: v.ids,
 					x: x0 + unit * 1.2,
 					y,
+					...(list.length > 1 && slot === slots.length - 1 ? { below: true } : {}),
 					...(v.terminals ? { terminals: v.terminals, connection: v.connection } : {})
 				});
 			});
@@ -771,6 +774,6 @@ export function elementPowers(
 }
 
 /** `12.30 kW 4.100 kvar` for a power in W and var. */
-export function formatPower(p: number, q: number): string {
-	return `${quantity(p / 1000, 'kW')} ${quantity(q / 1000, 'kvar')}`;
+export function formatPower(p: number, q: number, separator = ' '): string {
+	return [quantity(p / 1000, 'kW'), quantity(q / 1000, 'kvar')].join(separator);
 }

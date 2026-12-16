@@ -12,7 +12,7 @@ export const NOTICES = {
 } as const;
 
 export function caseLabel(name: string | null | undefined, fileName: string): string {
-	const stem = fileName.replace(/\.[^.]+$/, '');
+	const stem = fileName.replace(/(?:\.pio\.json|\.[^.]+)$/i, '');
 	const given = name?.trim();
 	if (!given || given === 'case') return stem;
 	// RAW and RAWX headers hold a free-text line cut at its field width, not a name.

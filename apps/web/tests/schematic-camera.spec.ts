@@ -121,3 +121,48 @@ test('a geographic diagram requests tiles only with permission and follows theme
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
 	expect(requests).toEqual([]);
 });
+
+test('Fit keeps the four-wire feeder and its load rail on screen', async ({ page }, info) => {
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page
+		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.selectOption('example:four-wire');
+	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await study.getByRole('button', { name: 'Run power flow' }).click({ timeout: 60_000 });
+	await expect(study.getByText('Converged', { exact: true })).toBeVisible({ timeout: 60_000 });
+	await page.getByRole('button', { name: 'Phase results', exact: true }).click();
+	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
+	await expect(toolbar).toBeVisible();
+	const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
+	// The notice can expire between a visibility check and a separate click.
+	await dismiss.evaluateAll(([button]) => {
+		if (button instanceof HTMLButtonElement) button.click();
+	});
+	await expect(dismiss).toBeHidden();
+	await expect(page.locator('details.key')).not.toHaveAttribute('open', '');
+	for (const viewport of [
+		{ width: 390, height: 844 },
+		{ width: 1280, height: 800 }
+	]) {
+		await page.setViewportSize(viewport);
+		await toolbar.getByRole('button', { name: 'Fit', exact: true }).click();
+		const downloaded = page.waitForEvent('download');
+		await toolbar.getByRole('button', { name: 'SVG', exact: true }).click();
+		const svg = await readFile(await (await downloaded).path(), 'utf8');
+		const xs = Array.from(svg.matchAll(/[ML]([\d.-]+) [\d.-]+/g), (point) => Number(point[1]));
+		const buses = Array.from(svg.matchAll(/<circle cx="([\d.-]+)" cy="[\d.-]+" r="2\.6"/g), (bus) =>
+			Number(bus[1])
+		);
+		expect(buses).toHaveLength(2);
+		// The drops extend beyond the last bus and need room for the widest half-label.
+		expect(Math.max(...xs)).toBeGreaterThan(Math.max(...buses) + 100);
+		expect(Math.max(...xs)).toBeLessThan(viewport.width - 30);
+		await page.screenshot({ path: info.outputPath('phase-fit-' + viewport.width + '.png') });
+	}
+});

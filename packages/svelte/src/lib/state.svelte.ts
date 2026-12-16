@@ -803,10 +803,8 @@ export class AppState {
 	 * Read by the map's camera padding and by chrome anchored above the sheet.
 	 * `PanelHost` writes it, with or without its tab strip; hosts read it. */
 	sheetInset = $state(0);
-	/** Height in px the header covers at the top of the map, measured by
-	 * `AppHeader`. Wrapping the case tabs onto their own row roughly doubles it,
-	 * so callers that need to clear the header read this rather than a constant. */
-	headerInset = $state(64);
+	/** Match the initial height of `AppHeader` before it can measure itself. */
+	headerInset = $state(48);
 	/** Height in px the dynamics playback dock covers at the bottom of the
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */

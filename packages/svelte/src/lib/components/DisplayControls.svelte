@@ -3,6 +3,7 @@
 	import { lineLoadingKey } from '../map-legend.js';
 	import BusColorLegend from './BusColorLegend.svelte';
 
+	let { flowDirections = false }: { flowDirections?: boolean } = $props();
 	const app = getAppState();
 	const ctrl = getController();
 	/** The single-line diagram replaces the map: these colours then apply only to its Map display
@@ -45,7 +46,9 @@
 	<!-- The diagram carries its own key. -->
 {:else if ctrl.activeDisplay && ctrl.displayStats}
 	<BusColorLegend />
-	<p class="legend-title">Lines</p>
+	<p class="legend-title">
+		Lines{#if flowDirections}<span>Arrows show MW direction</span>{/if}
+	</p>
 	<ul class="line-key" aria-label="Line colors">
 		{#each LINE_KEY as item (item.key)}
 			<li><i style:background={rgb(item.color)}></i>{item.label}</li>
@@ -58,6 +61,11 @@
 {/if}
 
 <style>
+	.legend-title span {
+		margin-left: var(--space-sm);
+		color: var(--text-secondary);
+		font-weight: 400;
+	}
 	.legend-title {
 		margin: 10px 0 0;
 		font-size: 12px;

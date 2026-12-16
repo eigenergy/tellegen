@@ -28,6 +28,7 @@
 <PanelFrame
 	id="contingencies"
 	title="N−1 analysis"
+	tabLabel="N−1"
 	side="left"
 	width={400}
 	order={15}

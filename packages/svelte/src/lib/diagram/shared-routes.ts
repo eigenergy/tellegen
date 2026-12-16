@@ -30,20 +30,30 @@ export function fanRoute(
 	const b: [number, number] = [geometry.targets[s * 3], geometry.targets[s * 3 + 1]];
 	const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
 	if (!(len > 0)) return [];
-	const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+	return members.map((edge, i) => ({
+		edge,
+		...taperedLane(a, b, (i - (members.length - 1) / 2) * spread, taperMax)
+	}));
+}
+
+/** Offset a straight run while keeping its two physical terminals fixed. */
+export function taperedLane(
+	a: [number, number],
+	b: [number, number],
+	off: number,
+	taperMax: number
+): Omit<FannedBranch, 'edge'> {
+	const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+	const [ux, uy] = [(b[0] - a[0]) / (len || 1), (b[1] - a[1]) / (len || 1)];
 	const [nx, ny] = [-uy, ux];
 	const taper = Math.min(taperMax, len / 5);
-	return members.map((edge, i) => {
-		const off = (i - (members.length - 1) / 2) * spread;
-		const p1: [number, number] = [a[0] + ux * taper + nx * off, a[1] + uy * taper + ny * off];
-		const p2: [number, number] = [b[0] - ux * taper + nx * off, b[1] - uy * taper + ny * off];
-		return {
-			edge,
-			path: [a, p1, p2, b],
-			mid: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2],
-			dir: [ux, uy]
-		};
-	});
+	const p1: [number, number] = [a[0] + ux * taper + nx * off, a[1] + uy * taper + ny * off];
+	const p2: [number, number] = [b[0] - ux * taper + nx * off, b[1] - uy * taper + ny * off];
+	return {
+		path: [a, p1, p2, b],
+		mid: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2],
+		dir: [ux, uy]
+	};
 }
 
 /** The middle of a shared route, for its count badge and its member card. */

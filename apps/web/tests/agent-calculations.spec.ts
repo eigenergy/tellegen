@@ -45,6 +45,7 @@ test('the four-wire guide leads to a reviewed solve and a bounded terminal query
 		ratio: 0.99
 	});
 	await expect(permissions).toContainText('Access off');
+	await expect(page.getByRole('button', { name: 'Phase diagram', exact: true })).toBeVisible();
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject(needsPermission);
 	await permissions.getByRole('button', { name: 'Allow read access' }).click();
 	const inspection = await callTool(page, 'inspect_case', {});
@@ -114,6 +115,13 @@ test('the four-wire guide leads to a reviewed solve and a bounded terminal query
 	).toBeVisible();
 	await permissions.getByRole('button', { name: 'Revoke access' }).click();
 	expect(await callTool(page, 'query_network', query)).toMatchObject(needsPermission);
+	await expect(page.getByRole('region', { name: 'Limits', exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Phase results', exact: true }).press('Enter');
+	await expect(page.getByRole('application', { name: 'Schematic diagram' })).toBeFocused();
+	const schematic = page.getByRole('toolbar', { name: 'Schematic' });
+	await expect(schematic).toBeVisible();
+	await schematic.getByRole('combobox', { name: 'Color by' }).selectOption('loading-heat');
+	await expect(page.locator('.colour-key')).toContainText('Loading');
 });
 
 test('the balanced workflow ranks overloaded branches and retrieves one by stable ID', async ({

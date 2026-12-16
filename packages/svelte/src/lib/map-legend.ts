@@ -16,7 +16,7 @@ import {
 } from './colors.js';
 import { limitWords } from './diagram/verdict.js';
 import type { DisplayOption } from './display.js';
-import { extent } from './format.js';
+import { displayFmt, extent } from './format.js';
 import type { DisplayMode } from './state.svelte.js';
 
 /** One step of the line loading key. */
@@ -58,7 +58,7 @@ export interface ScaleEnd {
 
 /** The domain the map colours buses over for `values` in `mode`, with its
  * clamped ends, or `null` without a finite value. `uniform` is the value when
- * every bus has the same one, to within display noise. */
+ * every input is finite and its displayed value agrees. */
 export function displayRange(
 	mode: DisplayMode,
 	values: readonly number[]
@@ -67,11 +67,21 @@ export function displayRange(
 	if (finite.length === 0) return null;
 	const domain = scalarDomain(mode, finite);
 	const { min, max } = extent(finite);
-	const flatThreshold = mode === 'price' || mode === 'demand' ? 1 : 1e-5;
+	// A deliberately padded colour scale is independent of the measured
+	// range. Even a sub-cent spread can straddle a display rounding boundary.
+	const tolerance = mode === 'demand' ? 1 : 1e-5;
+	const same =
+		finite.length === values.length &&
+		(mode === 'price' || max - min < tolerance) &&
+		displayFmt(mode, min) === displayFmt(mode, max);
+	const clamped = (a: number, b: number) =>
+		mode === 'price'
+			? a < b && displayFmt(mode, a) !== displayFmt(mode, b)
+			: a < b - tolerance / 20;
 	return {
-		lo: { value: domain.lo, clamped: min < domain.lo - flatThreshold / 20 },
-		hi: { value: domain.hi, clamped: max > domain.hi + flatThreshold / 20 },
-		uniform: max - min < flatThreshold ? finite[0] : null
+		lo: { value: domain.lo, clamped: clamped(min, domain.lo) },
+		hi: { value: domain.hi, clamped: clamped(domain.hi, max) },
+		uniform: same ? finite[0] : null
 	};
 }
 

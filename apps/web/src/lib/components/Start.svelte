@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OneLine from './OneLine.svelte';
 	import { localSolverReady } from '../offline.js';
 	import { onMount } from 'svelte';
 	import { errorText, getAppState, getPanelLayout } from '@tellegen/svelte';
@@ -77,27 +78,9 @@
 >
 	<div class="workspace">
 		<section class="drop" aria-labelledby="start-title">
-			<svg
-				width="130"
-				height="52"
-				viewBox="0 0 130 52"
-				stroke="currentColor"
-				stroke-width="1.6"
-				fill="none"
-				aria-hidden="true"
-			>
-				<circle cx="15" cy="26" r="11" />
-				<path d="M8 26q3.5-8 7 0t7 0M26 26H39M39 13H91M39 39H91M91 26H115V40" />
-				<path d="M39 6V46M91 6V46" stroke-width="3.5" />
-				<g fill="var(--accent)" stroke="var(--accent)">
-					<circle cx="65" cy="13" r="3" />
-					<circle cx="65" cy="39" r="3" />
-					<path d="M109 39H121L115 48Z" />
-				</g>
-			</svg>
-			<h2 id="start-title" tabindex="-1">Drop your case here</h2>
+			<h2 id="start-title" tabindex="-1">Open a network</h2>
 			<p id="file-types">
-				Open MATPOWER, PSS/E, OpenDSS{app.waterEnabled ? ', EPANET' : ''} or PowerIO files in your browser.
+				Drop a MATPOWER, PSS/E, OpenDSS{app.waterEnabled ? ', EPANET' : ''} or PowerIO case here.
 			</p>
 			<div class="pick">
 				<button
@@ -123,10 +106,7 @@
 					<button onclick={chooseFolder} disabled={app.parsingFile}>Choose folder</button>
 				{/if}
 			</div>
-			<p id="companions">
-				Select companion files together. Use a {folders ? 'folder or ' : ''}ZIP to keep paths
-				intact.
-			</p>
+			<p id="companions">Select related files together or open a ZIP.</p>
 			<div class="privacy" role="status">
 				{#if app.parsingFile}
 					Opening files…
@@ -164,7 +144,10 @@
 					<circle cx="4" cy="17" r="2.5" /><circle cx="10" cy="5" r="2.5" />
 					<circle cx="20" cy="12" r="2.5" /><circle cx="14" cy="20" r="2" />
 				</svg>
-				<span>Generate<small id="gen-hint">Build a synthetic grid</small></span>
+				<span>Generate<small id="gen-hint">Explore a synthetic power grid in Michigan</small></span>
+				<svg class="arrow" viewBox="0 0 20 20" aria-hidden="true">
+					<path d="M2 10H17M10 3L17 10L10 17" />
+				</svg>
 			</button>
 			<button
 				onclick={examples}
@@ -176,10 +159,14 @@
 				<svg viewBox="0 0 24 24" aria-hidden="true">
 					<path d="M3 5H7V20H3ZM10 5H14V20H10ZM16 5L20 4L23 19L19 20Z" />
 				</svg>
-				<span>Examples<small id="examples-hint">Power and water networks</small></span>
+				<span>Examples<small id="examples-hint">Browse power and water networks</small></span>
+				<svg class="arrow" viewBox="0 0 20 20" aria-hidden="true">
+					<path d="M2 10H17M10 3L17 10L10 17" />
+				</svg>
 			</button>
 		</div>
 
+		<OneLine />
 		{#if saved.length}
 			<section aria-labelledby="saved-title" class="saved">
 				<h3 id="saved-title">Saved in this browser</h3>
@@ -216,29 +203,26 @@
 		display: flex;
 		flex-direction: column;
 		overflow: auto;
-		padding: 64px calc(var(--right) + 24px) max(64px, calc(var(--bottom) + 12px))
-			calc(var(--left) + 24px);
-		background: radial-gradient(circle, rgb(var(--ink-rgb) / 0.09) 0.8px, transparent 1px) center /
-			20px 20px var(--panel);
+		padding: 64px calc(var(--right) + 32px) max(64px, calc(var(--bottom) + 12px))
+			calc(var(--left) + 32px);
+		background: var(--panel);
 		container-type: inline-size;
 	}
 	.workspace {
-		width: min(100%, 600px);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr);
+		align-items: center;
+		gap: 32px clamp(32px, 6cqi, 72px);
+		width: min(100%, 920px);
 		margin: auto;
-		text-align: center;
 		color: var(--ink);
-		font: 14px/1.5 var(--font-sans);
-	}
-	.drop {
-		padding: 40px 20px 26px;
-		border: 1.5px dashed var(--border-strong);
-		background: var(--raised);
-		border-radius: var(--radius-panel);
+		font: var(--fs-title)/var(--lh-normal) var(--font-sans);
 	}
 	h2 {
-		font-size: var(--fs-display-lg);
-		margin: 14px 0 6px;
-		letter-spacing: -0.02em;
+		font-size: clamp(28px, 3.6cqi, 36px);
+		margin: 0 0 12px;
+		line-height: var(--lh-tight);
+		letter-spacing: -0.035em;
 	}
 	h2,
 	h3,
@@ -251,6 +235,9 @@
 		margin: 0;
 		color: var(--text-secondary);
 	}
+	#file-types {
+		max-width: 34ch;
+	}
 	.pick,
 	button,
 	.privacy,
@@ -261,7 +248,8 @@
 		gap: 10px;
 	}
 	.pick {
-		margin: 24px 0 16px;
+		margin: 24px 0 14px;
+		justify-content: start;
 		flex-wrap: wrap;
 	}
 	button {
@@ -274,6 +262,10 @@
 		font-size: inherit;
 		padding: 8px 18px;
 		cursor: pointer;
+		transition:
+			color var(--dur-fast),
+			border-color var(--dur-fast),
+			background var(--dur-fast);
 	}
 	button:hover {
 		color: var(--text-accent);
@@ -297,54 +289,64 @@
 		font-size: var(--fs-body);
 	}
 	.privacy {
-		gap: 6px;
-		margin-top: 6px;
+		justify-content: start;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+		margin-top: 4px;
 	}
 	.local {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
 	}
-	.offline::before {
-		content: '·';
-		margin-right: 6px;
+	.offline {
+		color: var(--status-ok);
 	}
-	@container (max-width: 360px) {
-		.privacy {
-			flex-direction: column;
-			gap: 0;
-		}
-		.offline::before {
-			display: none;
-		}
+	.alternatives,
+	.saved {
+		grid-column: 1/-1;
 	}
 	.alternatives {
-		margin: 12px 0;
+		display: grid;
+		grid-template-columns: inherit;
+		column-gap: inherit;
 	}
 	.alternatives button {
-		flex: 1;
 		align-self: stretch;
 		justify-content: start;
 		text-align: left;
-		padding: 14px 20px;
+		padding: 16px 0;
 		gap: 14px;
+		border: 0;
+		border-top: 1px solid var(--line);
+		border-radius: 0;
+		background: none;
+	}
+	.alternatives button:hover,
+	.alternatives button:focus-visible {
+		border-color: var(--accent);
 	}
 	.alternatives svg {
+		flex: none;
 		width: 24px;
 		stroke-width: 1.5;
 		stroke: var(--accent);
-		fill: var(--raised);
+		fill: var(--panel);
+	}
+	.alternatives .arrow {
+		width: 18px;
+		margin-left: auto;
+		transition: transform var(--dur-fast) var(--ease-out);
+	}
+	.alternatives button:is(:hover, :focus-visible) .arrow {
+		transform: translateX(3px);
 	}
 	small {
 		display: block;
 		font-size: var(--fs-body);
 		font-weight: 400;
 	}
-	.saved {
-		text-align: left;
-		margin: 20px 0 8px;
-	}
-	h3 {
+	.saved h3 {
 		font-size: inherit;
 		margin: 0 0 8px;
 	}
@@ -352,95 +354,127 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		gap: 6px;
+		border-top: 1px solid var(--line);
 	}
 	.saved button {
-		margin-top: 4px;
 		width: 100%;
 		text-align: left;
 		justify-content: space-between;
 		color: var(--text-accent);
+		background: none;
+		border-color: transparent;
+		padding-inline: 4px;
+		font-size: var(--fs-body);
+	}
+	.saved button:hover {
+		background: var(--surface-hover);
 	}
 	.saved span {
 		overflow-wrap: anywhere;
 	}
 	.saved .remove {
-		color: var(--ink-dim);
-		background: transparent;
+		color: var(--text-secondary);
 		font-weight: 400;
+		padding-inline: 12px;
 	}
 	.saved .remove:hover {
-		color: var(--ink);
+		color: var(--text-danger);
 	}
-	@container (max-width: 420px) {
+	.saved [role='alert'] {
+		color: var(--text-danger);
+	}
+	@media (max-width: 960px), (max-height: 499px) {
+		.canvas {
+			padding: 20px 22px calc(var(--bottom) + 20px);
+			scroll-padding-bottom: var(--bottom);
+		}
+	}
+	@container (max-width:790px) {
+		.workspace {
+			grid-template-columns: minmax(0, 1fr);
+			max-width: 530px;
+			row-gap: 20px;
+		}
+		.drop {
+			text-align: center;
+		}
+		.pick,
+		.privacy {
+			justify-content: center;
+		}
+		#file-types {
+			margin: auto;
+		}
+		.pick {
+			margin: 16px 0 12px;
+		}
+		.alternatives {
+			row-gap: 0;
+		}
+		.alternatives button {
+			padding: 12px 0;
+		}
 		.entry button:first-child {
 			flex-direction: column;
 			align-items: start;
 			gap: 2px;
 		}
 	}
-
-	@media (max-width: 960px), (max-height: 499px) {
-		.canvas {
-			bottom: var(--bottom);
-			padding: 20px 14px;
-		}
-	}
-	@container (max-width: 490px) {
-		.drop {
-			padding: clamp(12px, 5vh, 30px) 14px 18px;
+	@container (max-width:380px) {
+		.workspace {
+			font-size: 14px;
 		}
 		.pick {
 			gap: 6px;
 		}
 		button {
-			padding-inline: 12px;
-		}
-		.alternatives {
-			flex-direction: column;
-			gap: 6px;
+			padding-inline: 10px;
 		}
 		.alternatives button {
-			padding: 10px 16px;
+			gap: 10px;
 		}
 	}
-	@media (max-width: 490px) and (max-height: 670px) {
-		.drop > svg {
-			width: 86px;
-			height: 34px;
+	@media (max-height: 670px) and (max-width: 960px) {
+		.canvas {
+			padding: 14px 14px calc(var(--bottom) + 14px);
 		}
-		h2 {
-			margin-top: 6px;
-			font-size: 22px;
+		.workspace {
+			row-gap: 12px;
 		}
 		.pick {
-			margin-block: 14px 10px;
+			margin: 10px 0 8px;
 		}
-		.canvas {
-			padding-block-start: 10px;
-		}
-		.alternatives small {
-			display: none;
-		}
-		.alternatives {
-			flex-direction: row;
+		.alternatives button {
+			padding: 8px 0;
 		}
 	}
 	@media (max-height: 460px) {
 		.canvas {
-			padding-block: 6px;
+			padding-block: 10px calc(var(--bottom) + 10px);
 		}
-		.drop {
-			padding: 8px 10px;
-		}
-		.drop > svg {
-			display: none;
+		.workspace {
+			row-gap: 8px;
+			font-size: 14px;
 		}
 		h2 {
-			margin: 0;
-			font-size: 20px;
+			font-size: 22px;
+			margin-bottom: 4px;
+		}
+		#file-types {
+			max-width: none;
 		}
 		.pick {
 			margin-block: 8px;
+		}
+		.privacy {
+			margin-top: 0;
+		}
+		.alternatives {
+			grid-template-columns: 1fr 1fr;
+			gap: 20px;
+		}
+		.alternatives small {
+			display: none;
 		}
 	}
 </style>

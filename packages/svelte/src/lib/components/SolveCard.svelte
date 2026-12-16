@@ -134,9 +134,13 @@
 		}
 	}
 	/** The AC OPF solver log, shown under Details. */
-	const solverLog = $derived(!saved && !attempted && !active?.solving
-			? (active?.acOpfStopped ? active.acOpfStopped.response?.solver_log : active?.solution?.solver_log)
-			: null);
+	const solverLog = $derived(
+		!saved && !attempted && !active?.solving
+			? active?.acOpfStopped
+				? active.acOpfStopped.response?.solver_log
+				: active?.solution?.solver_log
+			: null
+	);
 	const hasDetails = $derived(
 		!!failure ||
 			!!solverLog ||
@@ -188,10 +192,7 @@
 						<dd class="num">{live.elapsed.toFixed(1)} s</dd>
 					</div>
 				</dl>
-				<IterationChart
-					iterations={live.samples}
-					constraintTolerance={live.constraintTolerance}
-				/>
+				<IterationChart iterations={live.samples} constraintTolerance={live.constraintTolerance} />
 			</div>
 		{/if}
 		{#if stopped && active}
@@ -203,7 +204,8 @@
 		{#if violations}
 			<div class="violations" role="group" aria-label="Limit violations">
 				<p class="violations-head">
-					{#if failed || stopped}Previous result · {/if}
+					{#if failed || stopped}Previous result ·
+					{/if}
 					{#if violations.length}
 						{violations.length} limit{violations.length === 1 ? '' : 's'} exceeded
 						{#if active?.solution?.violation_cost != null}
@@ -226,7 +228,19 @@
 		{/if}
 		{#if hasDetails && !active?.solving}
 			<details class="internals">
-				<summary>Details</summary>
+				<summary>
+					<span>Details</span>
+					{#if embedded && calculation && (active?.solution || saved?.solution)}
+						<span class="result-state">
+							{#if failed || stopped}Previous result ·
+							{/if}
+							{formulationLabel(
+								calculation
+							)}{#if status && !failed && !stopped && cleanStatus(status)}
+								&nbsp;· {statusText}{/if}
+						</span>
+					{/if}
+				</summary>
 				{#if trace.length > 1}
 					{#key trace}
 						<IterationChart iterations={trace} />
@@ -427,6 +441,11 @@
 		color: var(--text-primary);
 	}
 
+	.result-state {
+		margin-left: var(--space-sm);
+		color: var(--text-primary);
+		font-weight: 500;
+	}
 	.internals[open] summary {
 		margin-bottom: var(--space-xs);
 	}

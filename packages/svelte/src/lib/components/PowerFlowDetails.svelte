@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LineReading from './LineReading.svelte';
 	import { getController } from '../context.svelte.js';
 	import { caseDeltas } from '../display.js';
 	import { fmt, quantity } from '../format.js';
@@ -9,7 +10,6 @@
 	const branch = $derived(ctrl.selectedBranchData);
 	const voltage = $derived(active?.solution?.vm?.find((value) => value.bus === bus?.id)?.value);
 	const angle = $derived(active?.solution?.va.find((value) => value.bus === bus?.id)?.value);
-	const flow = $derived(active?.solution?.flows.find((value) => value.branch === branch?.id));
 	const demand = $derived.by(() => {
 		if (!bus || !active) return null;
 		const deltas = caseDeltas(active);
@@ -19,10 +19,16 @@
 
 {#if bus || branch}
 	<section class="equipment" aria-label="Power-flow equipment results">
+		<div class="mode header">
+			{#if bus}<h3 tabindex="-1" data-selection-title>
+					Bus {bus.id}{#if bus.name}<span>{bus.name}</span>{/if}
+				</h3>
+			{:else if branch}<h3 tabindex="-1" data-selection-title>
+					Line {branch.id}<span>Bus {branch.from} to bus {branch.to}</span>
+				</h3>{/if}
+			<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
+		</div>
 		{#if bus}
-			<h3>
-				Bus {bus.id}{#if bus.name}<span>{bus.name}</span>{/if}
-			</h3>
 			<dl>
 				{#if demand !== null}<div>
 						<dt>Demand</dt>
@@ -37,29 +43,20 @@
 						<dd>{quantity((angle * 180) / Math.PI, '°', { decimals: 2 })}</dd>
 					</div>{/if}
 			</dl>
-		{:else if branch}
-			<h3>Line {branch.id}<span>Bus {branch.from} to bus {branch.to}</span></h3>
-			<dl>
-				<div>
-					<dt>Capacity</dt>
-					<dd>{branch.rate_mw > 0 ? `${fmt.format(branch.rate_mw)} MVA` : 'Unlimited'}</dd>
-				</div>
-				{#if flow}
-					<div>
-						<dt>Active power</dt>
-						<dd>{fmt.format(flow.mw)} MW</dd>
-					</div>
-					{#if branch.rate_mw > 0}<div>
-							<dt>Loading</dt>
-							<dd>{fmt.format(flow.loading * 100)}%</dd>
-						</div>{/if}
-				{/if}
-			</dl>
+		{:else if branch}<LineReading />
 		{/if}
 	</section>
 {/if}
 
 <style>
+	.header {
+		justify-content: space-between;
+		align-items: flex-start;
+		flex-wrap: nowrap;
+	}
+	.header h3 {
+		overflow-wrap: anywhere;
+	}
 	.equipment {
 		border-top: 1px solid var(--line);
 		margin-top: var(--space-xl);

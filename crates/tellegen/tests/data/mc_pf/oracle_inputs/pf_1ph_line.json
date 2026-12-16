@@ -603,7 +603,7 @@
         "objects_with_extras": 6,
         "source_format": "dss"
       },
-      "powerio_source": "/Users/uqfgeth/Documents/GitHub/BMOPFTools.jl/test/data/pf_comparison/pf_1ph_line.dss"
+      "powerio_source": "pf_1ph_line.dss"
     },
     "case_study_generator": {
       "version": "0.11.0",

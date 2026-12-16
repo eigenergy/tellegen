@@ -174,7 +174,7 @@ test('node-breaker objects retain edits through saved drawings and SVG export', 
 	expect(text).not.toContain('data-edit-only');
 });
 
-for (const topology of ['radial', 'meshed'])
+for (const topology of ['radial', 'meshed', 'bushy'])
 	test(`large ${topology} drawings keep selection, edits and SVG export responsive`, async ({
 		page
 	}, testInfo) => {
@@ -183,7 +183,7 @@ for (const topology of ['radial', 'meshed'])
 		);
 		const started = Date.now();
 		await page.goto(
-			`http://127.0.0.1:${port}/drawing.html?count=1000${topology === 'meshed' ? '&mesh' : ''}`
+			`http://127.0.0.1:${port}/drawing.html?count=1000${topology === 'meshed' ? '&mesh' : topology === 'bushy' ? '&bushy' : ''}`
 		);
 		await expect(page.getByRole('region', { name: 'Engineering drawing' })).toBeVisible();
 		const renderMs = Date.now() - started;
@@ -198,6 +198,10 @@ for (const topology of ['radial', 'meshed'])
 		const layingOut = Date.now();
 		await page.getByRole('button', { name: 'Arrange unlocked objects', exact: true }).click();
 		const layoutMs = Date.now() - layingOut;
+		const compacting = Date.now();
+		await page.getByRole('button', { name: 'Compact feeder', exact: true }).click();
+		await expect(page.getByRole('status')).toContainText('Connections routed');
+		const compactMs = Date.now() - compacting;
 		const results = Date.now();
 		await page.getByLabel('Show active power and arrows', { exact: true }).check();
 		await expect(page.locator('svg text').filter({ hasText: '10.00 MW' }).first()).toBeVisible();
@@ -211,7 +215,17 @@ for (const topology of ['radial', 'meshed'])
 		await writeFile(
 			timingFile,
 			JSON.stringify(
-				{ buses: 1000, topology, renderMs, selectionMs, editMs, layoutMs, resultMs, exportMs },
+				{
+					buses: 1000,
+					topology,
+					renderMs,
+					selectionMs,
+					editMs,
+					layoutMs,
+					compactMs,
+					resultMs,
+					exportMs
+				},
 				null,
 				2
 			)
@@ -223,6 +237,7 @@ for (const topology of ['radial', 'meshed'])
 		expect(selectionMs).toBeLessThan(5000);
 		expect(editMs).toBeLessThan(5000);
 		expect(layoutMs).toBeLessThan(5000);
+		expect(compactMs).toBeLessThan(5000);
 		expect(resultMs).toBeLessThan(5000);
 		expect(exportMs).toBeLessThan(10000);
 	});
@@ -315,7 +330,7 @@ for (const viewport of [
 	{ width: 1280, height: 900 },
 	{ width: 390, height: 844 }
 ]) {
-	for (const scenario of ['station', 'radial', 'meshed']) {
+	for (const scenario of ['station', 'radial', 'meshed', 'bushy']) {
 		test(`drawing visual check ${scenario} ${viewport.width}`, async ({ browser }, testInfo) => {
 			const context = await browser.newContext({
 				viewport,
@@ -328,10 +343,16 @@ for (const viewport of [
 					Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 1
 			);
 			const query =
-				scenario === 'station' ? '' : `?count=12${scenario === 'meshed' ? '&mesh' : ''}`;
+				scenario === 'station'
+					? ''
+					: scenario === 'bushy'
+						? '?count=25&bushy&parallel'
+						: `?count=12${scenario === 'meshed' ? '&mesh' : ''}`;
 			await page.goto(`http://127.0.0.1:${port}/drawing.html${query}`);
 			await expect(page.getByRole('region', { name: 'Engineering drawing' })).toBeVisible();
 			if (viewport.width < 700) await page.getByText('Drawing controls', { exact: true }).click();
+			if (scenario === 'bushy')
+				await page.getByRole('button', { name: 'Compact feeder', exact: true }).click();
 			if (scenario !== 'station')
 				await page.getByLabel('Show active power and arrows', { exact: true }).check();
 			await page.getByRole('button', { name: 'Fit drawing', exact: true }).click();
@@ -340,6 +361,26 @@ for (const viewport of [
 				path: testInfo.outputPath(`drawing-${scenario}-${viewport.width}.png`),
 				fullPage: true
 			});
+			if (scenario === 'meshed') {
+				const flows = page
+					.locator('[data-drawing-content] > text')
+					.filter({ hasText: /^10\.00 MW$/ });
+				// The twelve-bus grid has eleven consecutive lines and eight verticals.
+				await expect(flows).toHaveCount(19);
+				const margins = await flows.evaluateAll((nodes) =>
+					nodes.flatMap((node) => {
+						const box = node.getBoundingClientRect();
+						const frame = node.closest('svg')!.getBoundingClientRect();
+						return [
+							box.left - frame.left,
+							frame.right - box.right,
+							box.top - frame.top,
+							frame.bottom - box.bottom
+						];
+					})
+				);
+				expect(Math.min(...margins)).toBeGreaterThan(0);
+			}
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 			).toBe(true);

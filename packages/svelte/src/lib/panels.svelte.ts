@@ -11,6 +11,7 @@ export interface PanelBounds {
 export interface PanelRegistration {
 	id: string;
 	title: string;
+	tabLabel?: string;
 	side: PanelSide;
 	order: number;
 	width: number;
@@ -144,13 +145,15 @@ export class PanelLayout {
 		width: number,
 		badge?: number,
 		activeWidth?: number,
-		picking?: PanelRegistration['picking']
+		picking?: PanelRegistration['picking'],
+		tabLabel?: string
 	) {
 		const previous = this.panels.find((p) => p.id === id);
 		if (
 			!previous ||
 			(previous.open === open &&
 				previous.title === title &&
+				previous.tabLabel === tabLabel &&
 				previous.width === width &&
 				previous.activeWidth === activeWidth &&
 				previous.picking === picking &&
@@ -158,7 +161,7 @@ export class PanelLayout {
 		)
 			return;
 		this.panels = this.panels.map((p) =>
-			p.id === id ? { ...p, open, title, width, badge, activeWidth, picking } : p
+			p.id === id ? { ...p, open, title, width, badge, activeWidth, picking, tabLabel } : p
 		);
 		if (open && !previous.open) {
 			this.#rememberOpener(id);

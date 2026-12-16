@@ -67,7 +67,10 @@
 		waterNodeTip,
 		waterShown
 	} from './water-style.js';
-	import type { WaterLink, WaterNode } from '@tellegen/engine';
+	import { lineReading } from './diagram/line-reading.js';
+	import { isDc } from './diagram/transmission-results.js';
+	import { projectTransfers, transferSegments } from './flow-directions.js';
+	import type { SolutionFlow, WaterLink, WaterNode } from '@tellegen/engine';
 	import {
 		TRANSFORMER_ICON,
 		transformerIconAtlas,
@@ -82,7 +85,7 @@
 	import { getPanelLayout } from './panels.svelte.js';
 	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
-	import { solveResponseToSolution } from '@tellegen/engine';
+	import { studyDiagramSolution } from './diagram/study-solution.js';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
 	import TransmissionCanvas from './components/TransmissionCanvas.svelte';
 	import WaterCanvas from './components/WaterCanvas.svelte';
@@ -112,6 +115,7 @@
 		dynamicsTooltip,
 		attribution = 'compact',
 		declutterMarkers = true,
+		flowDirections = false,
 		onMapReady,
 		onBasemapFallback,
 		onBasemapError,
@@ -179,6 +183,9 @@
 		 * shows the rest, and a selected bus always draws. `false` draws every
 		 * marker at every zoom. */
 		declutterMarkers?: boolean;
+		/** Show solved active-power directions on long segments, or on the selected
+		 * line alone in large networks. Mercator maps only. Defaults to false. */
+		flowDirections?: boolean;
 		/** Called once the map and overlay exist, with an optional cleanup. It
 		 * fires again after a context-loss or basemap remount, after the previous
 		 * cleanup ran. It runs before the first style loads, and a switch to the
@@ -376,7 +383,7 @@
 		scalarMode: DisplayMode;
 		scalarLabel: string;
 		scalarUnit: string;
-		loading: Map<number, number>;
+		flows: Map<number, SolutionFlow>;
 		mode: 'price' | 'sens' | 'preview';
 		sens: Map<number, number>;
 		sensDomain: SensitivityDomain | null;
@@ -438,7 +445,7 @@
 		const addCase = (c: CaseState | LocalCase) => {
 			if (!c.network || !c.solution) return;
 			const prices = new Map<number, number>();
-			for (const e of c.solution.prices) prices.set(e.bus, e.value);
+			for (const e of c.solution.prices) if (Number.isFinite(e.value)) prices.set(e.bus, e.value);
 			// Resolve the active display mode against what this case can show, falling
 			// back to LMPs when the chosen mode doesn't apply (e.g. |V| under DC OPF).
 			const meta = displayMetaFor(c);
@@ -446,13 +453,13 @@
 			const scalarMode = activeMeta?.mode ?? 'price';
 			const seriesValues = displaySeriesFor(c, scalarMode);
 			const scalar = new Map<number, number>();
-			for (const e of seriesValues) scalar.set(e.bus, e.value);
+			for (const e of seriesValues) if (Number.isFinite(e.value)) scalar.set(e.bus, e.value);
 			const { lo: scalarLo, hi: scalarHi } = scalarDomain(
 				scalarMode,
 				seriesValues.map((e) => e.value)
 			);
-			const loading = new Map<number, number>();
-			for (const f of c.solution.flows) loading.set(f.branch, f.loading);
+			const flows = new Map<number, SolutionFlow>();
+			for (const f of c.solution.flows) flows.set(f.branch, f);
 
 			const sens = new Map<number, number>();
 			const preview = new Map<number, number>();
@@ -514,7 +521,7 @@
 				scalarMode,
 				scalarLabel: activeMeta?.label ?? 'Price',
 				scalarUnit: activeMeta?.unit ?? '$/MWh',
-				loading,
+				flows,
 				mode,
 				sens,
 				sensDomain: domain,
@@ -551,12 +558,9 @@
 			}
 			if (d.scalarMode === 'demand')
 				return demandStepColor(d.scalar.get(bus.id) ?? 0, d.demandEdges, theme);
-			const mid = (d.scalarLo + d.scalarHi) / 2;
-			return scalarColor(
-				d.scalarMode,
-				((d.scalar.get(bus.id) ?? mid) - d.scalarLo) / (d.scalarHi - d.scalarLo),
-				theme
-			);
+			const value = d.scalar.get(bus.id);
+			if (value === undefined) return busNeutral;
+			return scalarColor(d.scalarMode, (value - d.scalarLo) / (d.scalarHi - d.scalarLo), theme);
 		};
 	}
 
@@ -676,6 +680,52 @@
 				}
 			: null;
 	});
+
+	const transfers = $derived.by(() => {
+		const c = diagramCase;
+		if (
+			!flowDirections ||
+			projection !== 'mercator' ||
+			!showBranches ||
+			ctrl.previewing ||
+			dynamicsView ||
+			c?.schematic ||
+			!c?.solution ||
+			c.solving ||
+			c.failedCalculation ||
+			c.acOpfStopped ||
+			(c.solveBackend && c.solveMs == null) ||
+			(c.solution.formulation && c.solution.formulation !== c.formulation)
+		)
+			return [];
+		const geometry = displayedGeometry(c.id);
+		return geometry
+			? transferSegments(geometry, c.solution.flows, isDc(c.formulation), app.selectedBranch)
+			: [];
+	});
+	let transferPath = $state.raw<SVGPathElement>();
+	let transferLabel = $state.raw<SVGTextElement>();
+
+	function syncTransfers() {
+		const active = map;
+		if (!active || !transferPath || !transfers.length) return;
+		const { clientWidth, clientHeight } = active.getContainer();
+		const { path, label } = projectTransfers(
+			transfers,
+			(p) => active.project(p),
+			active.getCenter().lng,
+			clientWidth,
+			clientHeight
+		);
+		transferPath.setAttribute('d', path);
+		if (transferLabel) {
+			transferLabel.style.display = label ? 'block' : 'none';
+			if (label) {
+				transferLabel.setAttribute('x', String(label.x));
+				transferLabel.setAttribute('y', String(label.y));
+			}
+		}
+	}
 	let selectedCueEl = $state.raw<HTMLDivElement | null>(null);
 	let selectedBranchCueEl = $state.raw<SVGSVGElement | null>(null);
 	let selectedBranchHaloPath = $state.raw<SVGPathElement | null>(null);
@@ -865,6 +915,7 @@
 			cueSyncScheduled = false;
 			syncSelectedCue();
 			syncSelectedBranchCue();
+			syncTransfers();
 			syncMultiDetail();
 		});
 	}
@@ -974,7 +1025,26 @@
 		return { ...tip, x, y, translate };
 	});
 
-	function tooltip(info: PickingInfo): { html: string } | null {
+	// Deck anchors the tip at the picked pixel. Place it on the side with
+	// room for its contents, taking the visible docks and drawer into account.
+	// CSS translate works alongside Deck's transform without measuring the tip.
+	function tooltip(info: PickingInfo) {
+		const content = tooltipContent(info);
+		if (!content || !map) return content;
+		const { clientWidth, clientHeight } = map.getContainer();
+		const left = info.x - (panels.compact ? 0 : panels.dockWidth('left'));
+		const right = clientWidth - info.x - (panels.compact ? 0 : panels.dockWidth('right'));
+		const below = clientHeight - info.y - Math.max(app.sheetInset, app.dockInset);
+		const horizontal = left > right && right < 280 ? 'calc(-100% - 10px)' : '10px';
+		const vertical = info.y - panels.top > below && below < 160 ? 'calc(-100% - 10px)' : '10px';
+		const width = Math.max(80, Math.min(260, Math.max(left, right) - 20));
+		return {
+			...content,
+			style: { translate: horizontal + ' ' + vertical, maxWidth: width + 'px' }
+		};
+	}
+
+	function tooltipContent(info: PickingInfo): { html: string } | null {
 		const { object } = info;
 		if (!object) return null;
 		if (info.layer?.id.startsWith('dyn-') && dynamicsTooltip) return dynamicsTooltip(info);
@@ -1023,19 +1093,28 @@
 		const d = c ? display.get(c.id) : undefined;
 		if ('path' in object) {
 			const b = object as NetworkBranch;
-			const flow = d
-				? `${((d.loading.get(b.id) ?? 0) * 100).toFixed(0)}% of ${b.rate_mw.toFixed(0)} MW`
-				: `Rating ${b.rate_mw.toFixed(0)} MW`;
+
+			const r = lineReading(
+				b,
+				d?.flows.get(b.id),
+				isDc(c?.solution?.formulation ?? c?.formulation ?? '')
+			);
+			const power =
+				r.transfer.magnitude === undefined
+					? ''
+					: '<br>' + esc(r.power.text) + ' · ' + esc(r.direction);
+			const load = r.load === undefined ? r.loading : r.loading + ' of ' + r.rating.text;
 			return {
-				html: `<div class="tt"><b>Line ${b.from}&#8201;&ndash;&#8201;${b.to}</b><br>${flow}</div>`
+				html: `<div class="tt"><b>Line ${b.id} (${b.from}&#8201;&ndash;&#8201;${b.to})</b>${power}<br>${esc(load)}</div>`
 			};
 		}
 		// A host's own layer (`extraLayers`) gets no bus tooltip.
 		if (typeof (object as Partial<NetworkBus>).demand_mw !== 'number') return null;
 		const bus = object as NetworkBus;
+		const named = bus.name ? ' · ' + esc(bus.name) : '';
 		if (!c) {
 			return {
-				html: `<div class="tt"><b>Bus ${bus.id}</b><br>Load ${bus.demand_mw.toFixed(0)} MW<br>Generation ${bus.gen_mw.toFixed(0)} MW</div>`
+				html: `<div class="tt"><b>Bus ${bus.id}${named}</b><br>Load ${bus.demand_mw.toFixed(0)} MW<br>Generation ${bus.gen_mw.toFixed(0)} MW</div>`
 			};
 		}
 		const price = d?.prices.get(bus.id);
@@ -1063,7 +1142,7 @@
 						scalar === undefined ? '&mdash;' : displayFmt(d.scalarMode, scalar)
 					} ${d.scalarUnit}<br>Price ${price === undefined ? '&mdash;' : priceText(price)} $/MWh`;
 		return {
-			html: `<div class="tt"><b>Bus ${bus.id}</b><br>${scalarRow}<br>${loadRow}<br>Generation ${bus.gen_mw.toFixed(0)} MW${sensRow}${previewRow}</div>`
+			html: `<div class="tt"><b>Bus ${bus.id}${named}</b><br>${scalarRow}<br>${loadRow}<br>Generation ${bus.gen_mw.toFixed(0)} MW${sensRow}${previewRow}</div>`
 		};
 	}
 
@@ -1505,7 +1584,7 @@
 					radiusScale: busScale,
 					getFillColor: (b) => {
 						const value = values.get(b.id);
-						return value === undefined
+						return value === undefined || !Number.isFinite(value)
 							? palette.grey
 							: scalarColor(
 									mode,
@@ -1544,11 +1623,11 @@
 					getColor: (b) =>
 						c.id === app.activeCaseId && b.id === app.selectedBranch
 							? [39, 71, 184, 255]
-							: branchColor(d?.loading.get(b.id) ?? 0, b.status === 1),
+							: branchColor(d?.flows.get(b.id)?.loading ?? 0, b.status === 1),
 					getWidth: (b) =>
 						c.id === app.activeCaseId && b.id === app.selectedBranch
-							? Math.max(branchWidth(d?.loading.get(b.id) ?? 0) + 2, 4.5)
-							: branchWidth(d?.loading.get(b.id) ?? 0),
+							? Math.max(branchWidth(d?.flows.get(b.id)?.loading ?? 0) + 2, 4.5)
+							: branchWidth(d?.flows.get(b.id)?.loading ?? 0),
 					widthUnits: 'pixels',
 					widthMinPixels: 1.5,
 					capRounded: true,
@@ -1626,13 +1705,13 @@
 							c.id === app.activeLocalId && b.id === app.selectedBranch
 								? [39, 71, 184, 255]
 								: d
-									? branchColor(d.loading.get(b.id) ?? 0, b.status === 1)
+									? branchColor(d.flows.get(b.id)?.loading ?? 0, b.status === 1)
 									: palette.greyLine,
 						getWidth: (b) =>
 							c.id === app.activeLocalId && b.id === app.selectedBranch
-								? Math.max((d ? branchWidth(d.loading.get(b.id) ?? 0) : 1.5) + 2, 4.5)
+								? Math.max((d ? branchWidth(d.flows.get(b.id)?.loading ?? 0) : 1.5) + 2, 4.5)
 								: d
-									? branchWidth(d.loading.get(b.id) ?? 0)
+									? branchWidth(d.flows.get(b.id)?.loading ?? 0)
 									: 1.5,
 						widthUnits: 'pixels',
 						widthMinPixels: 1.2,
@@ -1991,6 +2070,7 @@
 		void mapGen;
 		void selectedBusCue?.key;
 		void selectedBranchCue?.key;
+		void transfers;
 		void selectedMultiDetail?.key;
 		void tick().then(scheduleCueSync);
 	});
@@ -2212,24 +2292,7 @@
 				(diagramCase && ('label' in diagramCase ? diagramCase.label : diagramCase.name)) ??
 				'Drawing'}
 			solution={app.studyView?.solution
-				? solveResponseToSolution({
-						formulation: app.studyView.solution.formulation,
-						status: app.studyView.solution.status,
-						objective: app.studyView.solution.objective,
-						lmp: app.studyView.solution.lmp,
-						vm: app.studyView.solution.vm,
-						va: app.studyView.solution.va,
-						w: app.studyView.solution.w,
-						flows: app.studyView.solution.flows?.map((f) => ({
-							branch: f.branch,
-							pf: f.pf,
-							loading: f.loading,
-							qf: f.qf ?? undefined,
-							pt: f.pt ?? undefined,
-							qt: f.qt ?? undefined
-						})),
-						dispatch: app.studyView.solution.dispatch
-					})
+				? studyDiagramSolution(app.studyView.solution)
 				: diagramCase?.solution}
 			onselectbus={selectDiagramBus}
 			onselectbranch={selectDiagramBranch}
@@ -2261,6 +2324,14 @@
 						<path class="selected-branch-line" bind:this={selectedBranchLinePath}></path>
 					</svg>
 				{/key}
+			{/if}
+			{#if transfers.length}
+				<svg class={['transfer-cues', { selected: !!transfers[0].label }]} aria-hidden="true">
+					<path bind:this={transferPath}></path>
+					{#if transfers[0].label}<text bind:this={transferLabel} text-anchor="middle">
+							{transfers[0].label}
+						</text>{/if}
+				</svg>
 			{/if}
 			{#if selectedMultiDetail}
 				<!-- Content is built imperatively in syncMultiDetail (screen-space
@@ -2312,6 +2383,29 @@
 		animation: selected-bus-pop 320ms var(--ease-out);
 	}
 
+	.transfer-cues {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		z-index: calc(var(--z-chrome) - 1);
+		pointer-events: none;
+		fill: var(--ink);
+		stroke: var(--paper);
+		stroke-linejoin: round;
+		stroke-width: 1.5px;
+		paint-order: stroke;
+	}
+	.transfer-cues.selected {
+		fill: var(--accent);
+		stroke-width: 3px;
+	}
+	.transfer-cues text {
+		display: none;
+		font: 600 13px var(--font-sans);
+		font-variant-numeric: tabular-nums;
+		stroke-width: 4px;
+	}
 	.selected-branch-cue {
 		position: absolute;
 		inset: 0;
@@ -2566,6 +2660,8 @@
 	}
 
 	.map :global(.deck-tooltip) {
+		box-sizing: border-box;
+		overflow-wrap: anywhere;
 		background: var(--panel) !important;
 		border: 1px solid var(--line);
 		color: var(--ink) !important;

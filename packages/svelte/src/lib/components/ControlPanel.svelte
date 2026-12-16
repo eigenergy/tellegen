@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Component, type Snippet } from 'svelte';
 	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import type { LocalCase } from '../state.svelte.js';
 	import PanelFrame from './PanelFrame.svelte';
@@ -12,8 +12,6 @@
 	import FormulationSelector from './FormulationSelector.svelte';
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import LocalCaseDetails from './LocalCaseDetails.svelte';
-	import MulticonductorDetails from './MulticonductorDetails.svelte';
-	import WaterDetails from './WaterDetails.svelte';
 	import NetworkStats from './NetworkStats.svelte';
 	import PowerFlowDetails from './PowerFlowDetails.svelte';
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
@@ -26,11 +24,13 @@
 
 	let {
 		caseNote,
+		flowDirections = false,
 		initiallyOpen = true,
 		followSelection = true
 	}: {
 		/** Optional host content rendered under a local case's stats. */
 		caseNote?: Snippet<[LocalCase]>;
+		flowDirections?: boolean;
 		/** Open when it first mounts. */
 		initiallyOpen?: boolean;
 		/** Open and bring the panel forward when a bus or branch is selected. Off, a
@@ -54,13 +54,24 @@
 	const layout = getPanelLayout();
 	let open = $state(untrack(() => initiallyOpen));
 	let bodyEl = $state.raw<HTMLElement>();
+	let attempt = $state(0);
+
+	// A compact sheet remounts its controls when a diagram closes. Return the
+	// loaded component synchronously so focus can return to the opener on tick.
+	function detailsFor(load: () => Promise<{ default: Component }>) {
+		let component: Component | undefined;
+		return () => component ?? load().then((module) => (component = module.default));
+	}
+	const distributionDetails = detailsFor(() => import('./MulticonductorDetails.svelte'));
+	const waterDetails = detailsFor(() => import('./WaterDetails.svelte'));
 
 	/** A selection whose readout has resolved (or is resolving). */
 	const busReadout = $derived(
 		app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
-		app.selectedBranch !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
+		app.selectedBranch !== null &&
+			(ctrl.selectedBranchData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
@@ -118,6 +129,19 @@
 	});
 </script>
 
+{#snippet details(label: string, load: () => Component | Promise<Component>)}
+	{#key attempt}
+		{#await load()}
+			<p class="dim" role="status">Loading {label} details…</p>
+		{:then Details}
+			<Details />
+		{:catch}
+			<p class="load-failed" role="alert">Could not load {label} details</p>
+			<button class="reset" onclick={() => attempt++}>Retry</button>
+		{/await}
+	{/key}
+{/snippet}
+
 <PanelFrame id="network" title="Network" side="left" order={10} width={320} bind:open>
 	<div class="panel-body" id="control-panel-body" bind:this={bodyEl}>
 		{#snippet selectionBlock()}
@@ -127,8 +151,8 @@
 			{:else if dynamicsKey}
 				<DynamicsLegend theme={config.theme} />
 			{:else if ctrl.activeFormulation === 'acpf'}
-				{#if !mapKeyOnly}<DisplayControls />{/if}
 				<PowerFlowDetails />
+				{#if !mapKeyOnly}<DisplayControls {flowDirections} />{/if}
 			{:else if busReadout}
 				<SensitivityReadout />
 
@@ -140,13 +164,13 @@
 			{:else if branchReadout}
 				<SensitivityReadout />
 
-				<RatingSlider />
+				{#if ctrl.selectedSensitivity || app.sensitivityLoading}<RatingSlider />{/if}
 
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
 				{/if}
 			{:else if !mapKeyOnly}
-				<DisplayControls />
+				<DisplayControls {flowDirections} />
 			{/if}
 		{/snippet}
 
@@ -158,6 +182,8 @@
 			{/if}
 
 			{#snippet lead()}
+				<!-- Keep the calculation behind the numbers and any previous-result warning together. -->
+				<SolveCard embedded />
 				{#if selectionLeads}
 					<div class="selection-lead">{@render selectionBlock()}</div>
 				{/if}
@@ -168,12 +194,16 @@
 					<div class="view-mode" aria-label="Coordinate display">
 						<button
 							aria-pressed={app.activeLocal.displayMode === 'geographic'}
-							onclick={() => ctrl.setCaseDisplayMode(app.activeLocal!, 'geographic')}>Map</button
+							onclick={() => ctrl.setCaseDisplayMode(app.activeLocal!, 'geographic')}
 						>
+							Map
+						</button>
 						<button
 							aria-pressed={app.activeLocal.displayMode === 'diagram'}
-							onclick={() => ctrl.setCaseDisplayMode(app.activeLocal!, 'diagram')}>Diagram</button
+							onclick={() => ctrl.setCaseDisplayMode(app.activeLocal!, 'diagram')}
 						>
+							Diagram
+						</button>
 					</div>
 				{/if}
 				<LocalCaseDetails note={caseNote} {lead} />
@@ -189,10 +219,10 @@
 				</button>
 			{/each}
 			{#if app.activeMulti}
-				<MulticonductorDetails />
+				{@render details('distribution', distributionDetails)}
 			{/if}
 			{#if app.activeWater}
-				<WaterDetails />
+				{@render details('water', waterDetails)}
 			{/if}
 			{#if !ctrl.networkStats}
 				{#if !app.activeLocal && !app.activeMulti && !app.activeWater}
@@ -207,8 +237,9 @@
 									: 'Drop a case file'}
 						</p>
 						{#if config.loadDefaultCases}
-							<button class="reset" onclick={ctrl.restoreDefaultCases}>Restore default cases</button
-							>
+							<button class="reset" onclick={ctrl.restoreDefaultCases}>
+								Restore default cases
+							</button>
 						{/if}
 					{:else if ctrl.casesFailed}
 						<p class="load-failed" role="alert">Could not load the case list</p>
@@ -219,7 +250,15 @@
 							</details>
 						{/if}
 						<div class="load-actions">
-							<button class="reset" onclick={() => { config.onAction?.('retry'); void ctrl.load(); }}>Retry</button>
+							<button
+								class="reset"
+								onclick={() => {
+									config.onAction?.('retry');
+									void ctrl.load();
+								}}
+							>
+								Retry
+							</button>
 							<button class="reset" onclick={openFile}>Open case file</button>
 						</div>
 					{:else}
@@ -240,8 +279,10 @@
 							c.schematic = !c.schematic;
 							// On a phone, the sheet would cover the diagram it opens.
 							if (c.schematic && layout.compact) layout.drawer = null;
-						}}>{c.schematic ? 'Show map' : 'Show diagram'}</button
+						}}
 					>
+						{c.schematic ? 'Show map' : 'Show diagram'}
+					</button>
 				{/if}
 
 				<!-- On a phone the sheet is short: the key to the map's colours comes right after the
@@ -251,11 +292,11 @@
 				{/if}
 
 				{#if ctrl.activeSolvable}
-					<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
-					<div class="learn"><LearnMoreButton /></div>
+					<div class="solve-controls">
+						<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
+						<div class="learn"><LearnMoreButton /></div>
+					</div>
 				{/if}
-				<!-- The steady-state solve keeps its Details in both modes, so the panel does not jump. -->
-				<SolveCard embedded />
 
 				<ModelDetails details={ctrl.activeSolvable?.network?.model_details} />
 				<BusPicker inline />
@@ -299,14 +340,22 @@
 	}
 
 	/* The display key under the case stats on a phone: a gap, not touching. */
+	.solve-controls {
+		display: flex;
+		align-items: start;
+		flex-wrap: wrap;
+		gap: var(--space-sm);
+		margin-top: var(--space-md);
+	}
 	.calculation {
-		margin-top: 10px;
+		flex: 1 1 205px;
+		min-width: 0;
 	}
 	.compact-key {
 		margin-top: 12px;
 	}
 	.learn {
-		margin-top: 8px;
+		align-self: center;
 	}
 	.learn:not(:has(> *)) {
 		display: none;

@@ -337,7 +337,14 @@ export class ScenarioComparisons {
 				? undefined
 				: (spec.scenarios?.find((s) => s.id === trialId) ?? job.items.get(trialId)?.scenario);
 		const key = (target: string | number) => (typeof target === 'number' ? trialId! : target);
+		// Only a sweep ID names one site. An authored scenario label can look
+		// like an ID without identifying that equipment.
+		const site =
+			spec.sweep && trial && trialId && job.source.network
+				? electricalInventory(job.source)[spec.sweep.kind].byId.get(trialId)
+				: undefined;
 		return {
+			siteName: site && ('from' in site ? site.from + ' to ' + site.to : site.name?.trim()),
 			name: job.source.network?.name ?? job.source.id,
 			rankBy: spec.rank_by ?? 'generation_cost',
 			priceRatio: spec.max_lmp_stddev_ratio,

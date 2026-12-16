@@ -679,9 +679,9 @@
 	h1 {
 		flex: none;
 		margin: 0;
-		font-size: var(--fs-title);
-		font-weight: 600;
-		letter-spacing: 0;
+		font-size: 16px;
+		font-weight: 650;
+		letter-spacing: -0.02em;
 	}
 
 	button {

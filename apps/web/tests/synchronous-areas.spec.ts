@@ -7,6 +7,7 @@ test('generated areas and planned HVDC transfers reach the viewer and linked sel
 	await page.goto(`http://127.0.0.1:${port}/synchronous-areas.html`);
 	await page.getByRole('button', { name: 'Generate USA fixture' }).click();
 	await expect(page.getByTestId('generation-status')).toHaveText('Generated', { timeout: 90_000 });
+	await page.getByText(/3 synchronous areas\s*· 2 fixed HVDC links/).click();
 	const panel = page.getByRole('region', { name: 'Synchronous areas', exact: true });
 	await expect(panel).toBeVisible();
 	for (const name of ['Western', 'Eastern', 'Texas']) {

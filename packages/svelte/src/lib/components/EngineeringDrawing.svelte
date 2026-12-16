@@ -8,7 +8,6 @@
 		createDrawing,
 		arrangeDrawing,
 		deleteDrawing,
-		drawingLabel,
 		drawingBounds,
 		restoreDrawing,
 		drawingPaths,
@@ -18,11 +17,35 @@
 		type DrawingDocument,
 		type DrawingObject
 	} from '../diagram/drawing.js';
+	import DrawingBusFields from './DrawingBusFields.svelte';
+	import DrawingPreferences from './DrawingPreferences.svelte';
+	import {
+		branchFields,
+		connectionFields,
+		connectionLabel,
+		connectionStroke,
+		drawingResults,
+		objectFields,
+		objectStroke,
+		resultLines,
+		showConnection,
+		showObject
+	} from '../diagram/drawing-presentation.js';
+	import {
+		drawingGeography,
+		geographicPositionsUnchanged,
+		localBasemapPath,
+		maxBasemapBytes
+	} from '../diagram/drawing-basemap.js';
+	import { compactDrawing } from '../diagram/drawing-layout.js';
+	import { drawingRunMiddle, routeDrawing } from '../diagram/drawing-routing.js';
 	import { downloadText } from '../format.js';
 
 	const onAction = getActionHandler();
+	const editorId = $props.id();
 	let {
 		network,
+		mercatorOrigin,
 		distributionGraph,
 		solution = null,
 		label,
@@ -30,6 +53,8 @@
 		onselectbus
 	}: {
 		network: Network;
+		/** Present for source diagrams in Web Mercator metres relative to this point. */
+		mercatorOrigin?: [number, number];
 		distributionGraph?: DistGraph;
 		solution?: Solution | null;
 		label: string;
@@ -38,9 +63,19 @@
 	} = $props();
 	let reference = $state.raw(untrack(() => createDrawing(network, label, distributionGraph)));
 	let drawing = $state<DrawingDocument>(untrack(() => structuredClone(reference)));
+	let mapOwner = untrack(() => network);
+	let mapOwnerId = untrack(() => network.id);
 	$effect(() => {
 		const next = createDrawing(network, label, distributionGraph);
+		const sourceId = network.id;
 		untrack(() => {
+			// Hosts may reuse both the topology and case ID. A replacement input
+			// must discard the local file, its pending read and the SVG opt-in.
+			if (network !== mapOwner || sourceId !== mapOwnerId) {
+				clearBasemap();
+				mapOwner = network;
+				mapOwnerId = sourceId;
+			}
 			if (next.network !== reference.network) {
 				drawing = next;
 				selected = null;
@@ -81,6 +116,7 @@
 	let snap = $state(true);
 	let showPorts = $state(false);
 	let viewportWidth = $state(1024);
+	let viewportHeight = $state(768);
 	let toolsOpen = $state(false);
 	const compact = $derived(viewportWidth <= 700);
 	const couplers = $derived(busCouplers(network.equipment?.node_breaker));
@@ -93,32 +129,70 @@
 	);
 	const object = $derived(drawing.objects.find((o) => o.id === selected));
 	const route = $derived(drawing.connections.find((c) => c.id === selectedRoute));
-	const shownObjects = $derived(
-		new Set(
-			drawing.objects
-				.filter(
-					(o) => !o.hidden && (!drawing.station || o.station === drawing.station || !o.sourceId)
-				)
-				.map((o) => o.id)
-		)
+	const settings = $derived(drawing.presentation ?? {});
+	const values = $derived(drawingResults(distributionGraph ? null : solution, network));
+	const groups = $derived(
+		[...new Set(drawing.objects.filter((o) => o.sourceId && o.group).map((o) => o.group))].sort()
 	);
-	const flows = $derived(new Map(solution?.flows.map((f) => [f.branch, f]) ?? []));
+	const labels = $derived(
+		new Map(drawing.objects.map((o) => [o.id, resultLines(o, settings, values)]))
+	);
+	const shownObjects = $derived(
+		new Set(drawing.objects.filter((o) => showObject(o, drawing)).map((o) => o.id))
+	);
 	const paths = $derived(
-		drawingPaths(drawing).filter(
-			(p) => shownObjects.has(p.connection.from) && shownObjects.has(p.connection.to)
-		)
+		drawingPaths(drawing).flatMap(({ connection, points }) => {
+			const flow = connection.branch === undefined ? undefined : values.flows.get(connection.branch);
+			if (
+				!shownObjects.has(connection.from) ||
+				!shownObjects.has(connection.to) ||
+				!showConnection(connection, settings, flow)
+			)
+				return [];
+			const text = distributionGraph ? '' : connectionLabel(drawing, connection, flow);
+			return [{ connection, points, flow, text }];
+		})
 	);
 	const visible = (layer: string) => drawing.layers.find((l) => l.id === layer)?.visible !== false;
-	const bounds = $derived(drawingBounds(drawing, solution));
-	const labelSize = $derived(
-		Math.max(
-			13,
-			Math.min(50, (bounds[2] * 10) / (Math.max(200, viewportWidth - (compact ? 32 : 280)) * zoom))
+	const contentBounds = $derived(
+		drawingBounds(
+			{
+				...drawing,
+				objects: drawing.objects.filter((o) => shownObjects.has(o.id)),
+				connections: paths.map(({ connection }) => connection)
+			},
+			solution,
+			labels
 		)
 	);
+	function flowFontSize(scale: number) {
+		const width = Math.max(200, viewportWidth - (compact ? 32 : 280));
+		const height = Math.max(400, viewportHeight * 0.65);
+		const unitsPerPixel = Math.max(contentBounds[2] / width, contentBounds[3] / height) / scale;
+		return Math.max(13, Math.min(50, unitsPerPixel * 11));
+	}
+	const labelSize = $derived(flowFontSize(zoom));
+	// A vertical wire can put the entire reading outside the equipment bounds.
+	// Fit at 1× so zooming never changes the underlying viewBox.
+	const bounds = $derived.by(() => {
+		const size = flowFontSize(1);
+		let [left, top, width, height] = contentBounds;
+		let right = left + width;
+		let bottom = top + height;
+		for (const { text, points, connection } of paths) {
+			if (!text || !visible(connection.layer)) continue;
+			const [x, y] = drawingRunMiddle(points, size, text.length);
+			const halfWidth = text.length * size * 0.35 + 3;
+			left = Math.min(left, x - halfWidth);
+			right = Math.max(right, x + halfWidth);
+			top = Math.min(top, y - size - 3);
+			bottom = Math.max(bottom, y + size * 0.25 + 3);
+		}
+		return [left, top, right - left, bottom - top];
+	});
 	const visibleFlowLabels = $derived.by(() => {
-		const labels = new Set<string>();
-		if (!drawing.showFlows) return labels;
+		const visibleLabels = new Set<string>();
+		if (!paths.some((path) => path.text)) return visibleLabels;
 		type Box = [number, number, number, number];
 		const cells = new Map<string, Box[]>();
 		const size = labelSize * 12;
@@ -136,20 +210,25 @@
 			y + 3
 		];
 		const add = (box: Box) => {
-			for (const key of keys(box)) cells.set(key, [...(cells.get(key) ?? []), box]);
+			for (const key of keys(box)) {
+				const entries = cells.get(key);
+				if (entries) entries.push(box);
+				else cells.set(key, [box]);
+			}
 		};
 		for (const o of drawing.objects)
-			if (shownObjects.has(o.id) && visible(o.layer))
-				add(boxFor(drawingLabel(o, solution), o.x + o.labelOffset[0], o.y + o.labelOffset[1]));
+			if (shownObjects.has(o.id) && visible(o.layer)) {
+				const rows = labels.get(o.id)!;
+				for (const [i, row] of rows.entries()) {
+					const y = o.y + o.labelOffset[1] - (rows.length - 1 - i) * labelSize * 1.15;
+					add(boxFor(row, o.x + o.labelOffset[0], y));
+				}
+			}
 		for (const path of paths) {
-			const flow =
-				path.connection.branch === undefined ? undefined : flows.get(path.connection.branch);
-			if (!flow || !Number.isFinite(flow.mw) || !visible(path.connection.layer)) continue;
-			const box = boxFor(
-				`${flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW`,
-				(path.points[0][0] + path.points.at(-1)![0]) / 2,
-				(path.points[0][1] + path.points.at(-1)![1]) / 2 + labelSize * 1.5
-			);
+			const text = path.text;
+			if (!text || !visible(path.connection.layer)) continue;
+			const [x, y] = drawingRunMiddle(path.points, labelSize, text.length);
+			const box = boxFor(text, x, y);
 			const overlaps = keys(box).some((key) =>
 				cells
 					.get(key)
@@ -159,12 +238,46 @@
 					)
 			);
 			if (!overlaps || selectedRoute === path.connection.id) {
-				labels.add(path.connection.id);
+				visibleLabels.add(path.connection.id);
 				add(box);
 			}
 		}
-		return labels;
+		return visibleLabels;
 	});
+
+	// The map belongs only to this editor session. Keep it out of localStorage,
+	// drawing JSON and undo history, even when explicitly included in the SVG.
+	const geography = $derived(drawingGeography(network, mercatorOrigin));
+	const mapKey = $derived(JSON.stringify([drawing.network, drawing.id, geography?.key]));
+	let basemap = $state.raw<{ key: string; path: string } | null>(null);
+	let mapCredit = $state('');
+	let includeMap = $state(false);
+	let mapRequest = 0;
+	const aligned = $derived(!!geography && geographicPositionsUnchanged(drawing, reference));
+	const currentMap = $derived(basemap?.key === mapKey ? basemap : null);
+	function clearBasemap() {
+		mapRequest++;
+		basemap = null;
+		mapCredit = '';
+		includeMap = false;
+	}
+	async function readBasemap(input: HTMLInputElement) {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || !geography) return;
+		clearBasemap();
+		const key = mapKey, source = geography, request = mapRequest;
+		try {
+			if (file.size > maxBasemapBytes) throw new Error('Choose a GeoJSON file up to 5 MB.');
+			const text = await file.text();
+			if (key !== mapKey || request !== mapRequest) return;
+			basemap = { key, path: localBasemapPath(text, source) };
+			error = '';
+		} catch (e) {
+			if (key === mapKey && request === mapRequest)
+				error = e instanceof Error ? e.message : 'Could not open local basemap.';
+		}
+	}
 
 	function numeric(
 		input: HTMLInputElement,
@@ -255,14 +368,24 @@
 			selected = id;
 		});
 	}
+	// A host can replace the network or open another drawing before a local
+	// file finishes reading, even when the topology and case ID are reused.
+	function fileTarget() {
+		const owner = network,
+			target = drawing,
+			id = drawing.id;
+		return () => network === owner && drawing === target && drawing.id === id;
+	}
 	async function addImage(file?: File) {
 		if (!file) return;
 		if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5_000_000) {
 			error = 'Choose a PNG, JPEG or WebP image under 5 MB';
 			return;
 		}
+		const current = fileTarget();
 		const reader = new FileReader();
-		reader.onload = () =>
+		reader.onload = () => {
+			if (!current()) return;
 			change(() => {
 				const id = crypto.randomUUID();
 				drawing.objects.push({
@@ -284,13 +407,23 @@
 				});
 				selected = id;
 			});
+		};
 		reader.onerror = () => {
-			error = 'Could not read reference image';
+			if (current()) error = 'Could not read reference image';
 		};
 		reader.readAsDataURL(file);
 	}
 	function relayout() {
 		change(() => arrangeDrawing(drawing));
+	}
+	function routeConnections(compactLayout: boolean) {
+		let blocked = 0;
+		change(() => {
+			blocked = compactLayout ? compactDrawing(drawing) : routeDrawing(drawing);
+		});
+		notice = blocked
+			? `Kept existing bends on ${blocked} blocked connections. Move overlapping symbols and try again.`
+			: 'Connections routed. Undo restores the previous bends.';
 	}
 	function restorePositions() {
 		const originals = new Map(reference.objects.map((o) => [o.id, o]));
@@ -346,16 +479,21 @@
 		selectedRoute = null;
 		notice = 'Drawing opened';
 	}
+	let drawingRequest = 0;
 	async function importFile(file?: File) {
 		if (!file) return;
+		const current = fileTarget();
+		const request = ++drawingRequest;
 		try {
-			const next = restoreDrawing(parseDrawing(await file.text(), drawing.network), reference);
+			const text = await file.text();
+			if (!current() || request !== drawingRequest) return;
+			const next = restoreDrawing(parseDrawing(text, drawing.network), reference);
 			change(() => {
 				drawing = next;
 			});
 			error = '';
 		} catch (e) {
-			error = String(e);
+			if (current() && request === drawingRequest) error = String(e);
 		}
 	}
 	function exportSvg() {
@@ -392,6 +530,10 @@
 		}))
 			background?.setAttribute(name, String(value));
 		copy.querySelector('[data-drawing-content]')?.removeAttribute('transform');
+		const underlay = copy.querySelector('[data-drawing-basemap]');
+		if (includeMap && aligned) underlay?.removeAttribute('transform');
+		else underlay?.remove();
+		copy.querySelectorAll('.selected-wire').forEach((node) => node.classList.remove('selected-wire'));
 		copy.querySelectorAll('[data-edit-only]').forEach((node) => node.remove());
 		downloadText(
 			new XMLSerializer().serializeToString(copy),
@@ -432,7 +574,7 @@
 	}
 </script>
 
-<svelte:window bind:innerWidth={viewportWidth} />
+<svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
 <dialog
 	class="drawing-dialog"
@@ -556,7 +698,16 @@
 					onclick={redo}
 					disabled={!future.length}>Redo</button
 				>
-				<button onclick={relayout}>Arrange unlocked objects</button><button
+				<button onclick={relayout}>Arrange unlocked objects</button>
+				<button
+					onclick={() => routeConnections(true)}
+					title="Pack unlocked equipment and replace route bends">Compact feeder</button
+				>
+				<button
+					onclick={() => routeConnections(false)}
+					title="Replace route bends without moving equipment">Route connections</button
+				>
+				<button
 					onclick={restorePositions}>Restore initial positions</button
 				><button onclick={() => add('text')}>Add text</button><button onclick={() => add('frame')}
 					>Add frame</button
@@ -586,7 +737,7 @@
 				<label
 					><input
 						type="checkbox"
-						disabled={!!distributionGraph || !solution?.flows.length}
+						disabled={!!distributionGraph || (!values.available.active && !drawing.showFlows)}
 						bind:checked={drawing.showFlows}
 					/>Show active power and arrows</label
 				>
@@ -615,6 +766,32 @@
 						><input type="checkbox" bind:checked={layer.visible} />{layer.id}</label
 					>{/each}
 			</div>
+			<DrawingPreferences
+				{settings}
+				{groups}
+				available={values.available}
+				onchange={(p) => change(() => (drawing.presentation = p))}
+			/>
+			{#if geography}
+				<details class="local-map">
+					<summary>Local basemap</summary>
+					<p>Preview lines and polygon boundaries from a local GeoJSON file up to 5 MB.
+						The map stays in this session. Only SVG exports can include it.</p>
+					<div class="toolbar">
+						<label>Basemap GeoJSON <input type="file" accept=".geojson,application/geo+json"
+							disabled={!aligned} onchange={(e) => void readBasemap(e.currentTarget)} /></label>
+						{#if currentMap}
+							<label>Map credit <input maxlength="120" bind:value={mapCredit} /></label>
+							<label><input type="checkbox" disabled={!aligned} bind:checked={includeMap} />
+								Include local basemap in SVG</label>
+							<button onclick={clearBasemap}>Remove basemap</button>
+						{/if}
+					</div>
+					{#if !aligned}
+						<p>Restore initial bus positions to align the local basemap.</p>
+					{/if}
+				</details>
+			{/if}
 		</details>
 		{#if error}<p role="alert">{error}</p>{/if}
 		<p role="status">{notice}</p>
@@ -646,6 +823,23 @@
 					height={bounds[3]}
 					fill="white"
 				/>
+				{#if currentMap && aligned}
+					<g
+						data-drawing-basemap
+						transform={`translate(${offset.join(' ')}) scale(${zoom})`}
+						pointer-events="none"
+						aria-label="Local basemap"
+						role="img"
+					>
+						<path d={currentMap.path} stroke="#9aafb7" stroke-width={bounds[2] / 900} fill="none" />
+						{#if mapCredit}
+							<text x={bounds[0] + 12} y={bounds[1] + bounds[3] - 12}
+								font-family="sans-serif" fill="#405965"
+								font-size={Math.min(Math.max(12, bounds[2] / 90), (bounds[2] - 24) / mapCredit.length)}
+							>{mapCredit}</text>
+						{/if}
+					</g>
+				{/if}
 				<g
 					data-drawing-content
 					transform={`translate(${offset.join(' ')}) scale(${zoom})`}
@@ -654,26 +848,21 @@
 					stroke-width="2"
 				>
 					{#each paths as path (path.connection.id)}
-						{@const flow =
-							path.connection.branch === undefined ? undefined : flows.get(path.connection.branch)}
-						{@const flowVisible = drawing.showFlows && flow && Number.isFinite(flow.mw)}
-						{@const middle = [
-							(path.points[0][0] + path.points.at(-1)![0]) / 2,
-							(path.points[0][1] + path.points.at(-1)![1]) / 2
-						]}
+						{@const flow = path.flow}
+						{@const showPower = path.connection.resultFields?.includes('active') ?? drawing.showFlows}
+						{@const flowVisible = path.connection.connected && showPower && flow && Number.isFinite(flow.mw)}
+						{@const text = path.text}
+						{@const middle = drawingRunMiddle(path.points, labelSize, text.length)}
 						{#if visible(path.connection.layer)}<polyline
 								points={path.points.map((p) => p.join(',')).join(' ')}
-								stroke={selectedRoute === path.connection.id
-									? '#005bbb'
-									: flowVisible && flow.loading > 1
-										? '#c0392b'
-										: '#273746'}
+								class={selectedRoute === path.connection.id ? 'selected-wire' : undefined}
+								stroke={connectionStroke(path.connection, drawing, flow)}
 								marker-end={flowVisible && flow.mw > 0 ? 'url(#drawing-flow-arrow)' : undefined}
 								marker-start={flowVisible && flow.mw < 0 ? 'url(#drawing-flow-arrow)' : undefined}
 								stroke-dasharray={path.connection.connected ? undefined : '6 5'}
 								role="button"
 								tabindex="0"
-								aria-label={`${path.connection.label || path.connection.id}${flowVisible ? `; ${flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW` : ''}`}
+								aria-label={`${path.connection.label || path.connection.id}${text ? `, ${text}` : ''}`}
 								onclick={() => {
 									selectedRoute = path.connection.id;
 									selected = null;
@@ -685,21 +874,27 @@
 									}
 								}}
 							/>
-							{#if flowVisible && visibleFlowLabels.has(path.connection.id)}<text
+							{#if text && visibleFlowLabels.has(path.connection.id)}<text
 									x={middle[0]}
-									y={middle[1] + labelSize * 1.5}
+									y={middle[1]}
 									text-anchor="middle"
-									stroke="none"
+									stroke="white"
+									stroke-width="3"
+									paint-order="stroke"
 									fill="#273746"
 									font-family="sans-serif"
-									font-size={labelSize}>{flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW</text
+									font-size={labelSize}>{text}</text
 								>{/if}{/if}
 					{/each}
-					{#each orderedObjects as o (o.id)}
+					{#each orderedObjects as o, index (o.id)}
+						{@const description = `${editorId}-label-${index}`}
+						{@const stroke = objectStroke(o, settings, values)}
+						{@const rows = labels.get(o.id)!}
 						{#if shownObjects.has(o.id) && visible(o.layer)}
 							<g
 								transform={`translate(${o.x} ${o.y}) rotate(${o.rotation})`}
-								stroke={o.colour || '#273746'}
+								{stroke}
+								aria-describedby={rows.length > 1 || rows[0] !== o.label ? description : undefined}
 								role="button"
 								tabindex="0"
 								aria-label={`${equipmentKind(o)} ${o.label}${o.open === undefined ? '' : o.open ? ' open' : ' closed'}`}
@@ -711,6 +906,9 @@
 									}
 								}}
 							>
+								{#if rows.length > 1 || rows[0] !== o.label}
+									<desc id={description}>{rows.join(', ')}</desc>
+								{/if}
 								<rect
 									data-edit-only
 									x={-Math.max(30, o.width / 2)}
@@ -738,7 +936,7 @@
 										y="-12"
 										width="24"
 										height="24"
-										fill={o.open ? 'white' : '#273746'}
+										fill={o.open ? 'white' : stroke}
 									/>
 									{#if couplers.has(o.id)}
 										<text
@@ -767,7 +965,7 @@
 										text-anchor="middle"
 										font-size="15">G</text
 									>
-								{:else if o.kind === 'node'}<circle r="5" fill="#273746" />
+								{:else if o.kind === 'node'}<circle r="5" fill={stroke} />
 								{:else if o.kind === 'image'}<image
 										href={o.image}
 										x={-o.width / 2}
@@ -793,11 +991,20 @@
 									x={o.labelOffset[0]}
 									y={o.labelOffset[1]}
 									fill={o.colour || '#273746'}
-									stroke="none"
+									stroke="white"
+									stroke-width="3"
+									paint-order="stroke"
 									font-family="sans-serif"
 									font-size={labelSize}
 									text-anchor="middle"
-									>{drawingLabel(o, solution)}{o.kind === 'switch'
+									>{#if rows.length === 1}{rows[0]}{:else}
+										{#each rows as row, i (i)}
+											<tspan
+												x={o.labelOffset[0]}
+												y={o.labelOffset[1] - (rows.length - 1 - i) * labelSize * 1.15}
+											>{row}</tspan>
+										{/each}
+									{/if}{o.kind === 'switch'
 										? o.open
 											? ' (open)'
 											: ' (closed)'
@@ -913,17 +1120,23 @@
 								)}
 						/></label
 					>
-					<label
-						>Label value <select bind:value={object.field}
-							><option value="name">Name</option><option
-								value="voltage"
-								disabled={!!distributionGraph || !(solution?.vm?.length || solution?.w.length)}
-								>Voltage (pu)</option
-							><option value="price" disabled={!!distributionGraph || !solution?.prices.length}
-								>Price ($/MWh)</option
-							></select
-						></label
-					>
+					{#if object.bus !== undefined && !distributionGraph}
+						<DrawingBusFields
+							heading="Bus label"
+							fields={objectFields(object) ?? settings.busFields ?? []}
+							available={values.available}
+							onchange={(fields) => change(() => {
+								object.field = 'name';
+								object.resultFields = fields;
+							})}
+						/>
+						<button disabled={objectFields(object) === undefined}
+							onclick={() => change(() => {
+								object.field = 'name';
+								delete object.resultFields;
+							})}>Use default bus labels</button
+						>
+					{/if}
 					<label
 						>Decimal places <input
 							type="number"
@@ -985,6 +1198,30 @@
 				{:else if route}
 					<p>{route.label || route.id}</p>
 					<p>{route.connected ? 'Connected' : 'Disconnected in source'}</p>
+					{#if !distributionGraph && route.branch !== undefined}
+						{@const fields = connectionFields(drawing, route)}
+						<p>{connectionLabel(drawing, route, values.flows.get(route.branch))}</p>
+						<div role="group" aria-label="Connection label">
+							<strong>Connection label</strong>
+							{#each branchFields as field (field)}
+								<label>
+									<input type="checkbox" checked={fields.includes(field)}
+										disabled={!values.available[field] && !fields.includes(field)}
+										onchange={(e) => change(() => {
+											route.resultFields = branchFields.filter((key) =>
+												key === field ? e.currentTarget.checked : fields.includes(key)
+											);
+										})}
+									/>
+									{field === 'active' ? 'Active power' : field === 'reactive' ? 'Reactive power' : 'Loading'}
+								</label>
+							{/each}
+							<button disabled={!route.resultFields}
+								onclick={() => change(() => { delete route.resultFields; })}
+								>Use default connection labels</button
+							>
+						</div>
+					{/if}
 					<button
 						onclick={() =>
 							change(() => {
@@ -1079,6 +1316,9 @@
 		border: 1px solid #aaa;
 		touch-action: none;
 	}
+	svg polyline.selected-wire {
+		stroke: #005bbb;
+	}
 	svg [role='button'] {
 		cursor: pointer;
 	}
@@ -1099,6 +1339,13 @@
 	}
 	.drawing-tools > summary {
 		display: none;
+	}
+	.local-map > summary {
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 600;
+		width: fit-content;
+		padding: 6px 0;
 	}
 	@media (max-width: 700px) {
 		.drawing-tools > summary {

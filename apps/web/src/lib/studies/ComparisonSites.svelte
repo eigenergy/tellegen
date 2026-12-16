@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { getController } from '@tellegen/svelte';
-	import { format, siteName, type Site, type Kind } from './comparison-format.js';
+	import { readout, siteName, type Site, type Kind } from './comparison-format.js';
 
 	let {
 		sites,
@@ -26,7 +26,7 @@
 	const mapId = $derived(buses ? app.selectedBus : app.selectedBranch);
 	const mapSite = $derived(mapId == null ? null : sites.find((s) => s.number === mapId));
 	let search = $state('');
-	let selectedOnly = $state(false);
+	let selectedOnly = $state(untrack(() => !single && chosen.length > 0));
 	const selected = $derived(new Set(chosen));
 	const found = $derived.by(() => {
 		const term = search.trim().toLowerCase();
@@ -70,7 +70,10 @@
 				type="search"
 				placeholder={buses ? 'Name or ID' : 'Endpoints or ID'}
 				bind:value={search}
-				oninput={() => (start = 0)}
+				oninput={() => {
+					start = 0;
+					selectedOnly = false;
+				}}
 				onkeydown={(event) => {
 					if (event.key !== 'Enter') return;
 					event.preventDefault();
@@ -122,8 +125,8 @@
 							{/if}
 						</span>
 					</span>
-					<span>{format(site.current)}</span>
-					<strong>{format(site.current + delta)}</strong>
+					<span title={String(site.current)}>{readout(site.current)}</span>
+					<strong title={String(site.current + delta)}>{readout(site.current + delta)}</strong>
 				</label>
 			{/each}
 		</div>

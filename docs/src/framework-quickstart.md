@@ -241,6 +241,9 @@ Network panel offer associated distribution cases. Pass an `AbortSignal` as
 the third argument to cancel the selection while it loads. The previous case
 stays open if the new example fails to load.
 
+Pass a snippet as `networkPanel.caseNote` to add a host action below a local
+case’s statistics. The snippet receives that `LocalCase`.
+
 The Network panel opens with the shell and comes forward whenever a bus or
 branch is selected. A page that leads with its own panel can start it closed
 and keep it closed on selection; the panel still updates, and opens from its
@@ -481,6 +484,11 @@ height the sheet covers, with or without the tab strip; hosts read it and do
 not write it. `layout.hide(panel)` closes one panel; `layout.close(panel)` on
 the front panel of a dock also closes the panels behind it.
 
+Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
+toolbar. For example, `title="Saved analyses" tabLabel="Saved"` keeps the full
+name in the command palette and the accessible label. The strip scrolls
+independently of the panel controls.
+
 When a panel closes, focus moves to its toolbar button. Without the toolbar,
 focus goes back to the control that had focus when the panel opened. If there
 is none, it goes to the panel's dock, a region named "Left panels" or "Right
@@ -605,6 +613,10 @@ besides its click callbacks:
   branches, or all bus markers, keeps the layer's data; showing only buses or
   only substations filters the markers. While one bus kind is shown, a
   selected bus keeps its marker.
+- Enable `flowDirections` on `TellegenMap` or `TellegenShell` to draw active
+  power arrows on long, visible Mercator line segments. Select a line for its
+  direction and larger terminal MW magnitude. Large networks show the selection
+  alone. A missing or ambiguous direction leaves the line unmarked.
 - `extraLayers`: deck.gl layers drawn after tellegen's own, in the same
   overlay. `TellegenShell` takes the same prop and passes it to its map.
 - `attribution`: `'compact'` (default) or `'full'`. There is no off switch.
@@ -746,7 +758,9 @@ instead of copying them:
   variable and its values, such as the controller's `activeDisplay`. It gives
   `stops` (offset and RGBA, demand on its square-root scale), `gradient`,
   `label`, `unit`, the `lo` and `hi` ends with `clamped` set when buses lie
-  beyond them, and `uniform` when every bus has one value.
+  beyond them, and `uniform` when all inputs are finite and agree at display
+  precision. The Network panel reports the actual bus price range separately
+  from the colour scale, which trims outliers and spans at least one unit.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
 - Demand is drawn in steps: `demandSteps(values)` gives the edges between

@@ -2,6 +2,7 @@
 	import { CASE_EXPORT_FORMATS } from '../export-formats.js';
 	import type { Snippet } from 'svelte';
 	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
+	import { readModuleText } from '../module-text.js';
 	import { fmt } from '../format.js';
 	import type { LocalCase } from '../state.svelte.js';
 	import type { PowerIoDiagnostic } from '@tellegen/engine';
@@ -129,49 +130,50 @@
 			</div>
 		</dl>
 	{:else if lc.summary}
-		<!-- The same two rows as a hosted case; the rest of the file's data folds away. -->
-		<dl>
-			<div>
-				<dt>Buses</dt>
-				<dd class="mono">{lc.summary.n_bus.toLocaleString('en-US')}</dd>
-			</div>
-			<div>
-				<dt>Lines</dt>
-				<dd class="mono">{lc.summary.n_branch.toLocaleString('en-US')}</dd>
-			</div>
-		</dl>
-		<details class="case-data">
-			<summary>Case details</summary>
-			<dl>
+		<div class="summary">
+			<dl class="counts">
 				<div>
-					<dt>Generators</dt>
-					<dd class="mono">{lc.summary.n_gen}</dd>
+					<dt>Buses</dt>
+					<dd class="mono">{lc.summary.n_bus.toLocaleString('en-US')}</dd>
 				</div>
 				<div>
-					<dt>Load</dt>
-					<dd class="mono">{fmt.format(lc.summary.load_mw)} MW</dd>
-				</div>
-				<div>
-					<dt>Generation capacity</dt>
-					<dd class="mono">{fmt.format(lc.summary.gen_mw)} MW</dd>
-				</div>
-				{#if lc.displayMode === 'diagram' && lc.diagram}
-					<div>
-						<dt>Drawing</dt>
-						<dd>{lc.diagram.name}</dd>
-					</div>
-				{:else}
-					<div>
-						<dt>Coordinates</dt>
-						<dd>{coordinateSource(lc)}</dd>
-					</div>
-				{/if}
-				<div>
-					<dt>File</dt>
-					<dd class="mono">{lc.fileName}</dd>
+					<dt>Lines</dt>
+					<dd class="mono">{lc.summary.n_branch.toLocaleString('en-US')}</dd>
 				</div>
 			</dl>
-		</details>
+			<details class="case-data">
+				<summary>Case details</summary>
+				<dl>
+					<div>
+						<dt>Generators</dt>
+						<dd class="mono">{lc.summary.n_gen}</dd>
+					</div>
+					<div>
+						<dt>Load</dt>
+						<dd class="mono">{fmt.format(lc.summary.load_mw)} MW</dd>
+					</div>
+					<div>
+						<dt>Generation capacity</dt>
+						<dd class="mono">{fmt.format(lc.summary.gen_mw)} MW</dd>
+					</div>
+					{#if lc.displayMode === 'diagram' && lc.diagram}
+						<div>
+							<dt>Drawing</dt>
+							<dd>{lc.diagram.name}</dd>
+						</div>
+					{:else}
+						<div>
+							<dt>Coordinates</dt>
+							<dd>{coordinateSource(lc)}</dd>
+						</div>
+					{/if}
+					<div>
+						<dt>File</dt>
+						<dd class="mono">{lc.fileName}</dd>
+					</div>
+				</dl>
+			</details>
+		</div>
 		{#if lc.displayMode === 'diagram' && lc.diagram?.warnings.length}
 			<details>
 				<summary>Drawing details</summary>
@@ -181,11 +183,27 @@
 			</details>
 		{/if}
 	{/if}
-	<SynchronousAreas
-		moduleJson={lc.studyInputJson}
-		selectedBus={app.selectedBus}
-		onselect={(bus) => { void ctrl.selectLocalBus(lc.id, bus); }}
-	/>
+
+	{@const plan = readModuleText(lc.studyInputJson)}
+	{#if plan.synchronousAreasInvalid}
+		<SynchronousAreas moduleJson={lc.studyInputJson} />
+	{:else if plan.synchronousAreas?.areas.length}
+		{@const n = plan.synchronousAreas.areas.length}
+		{@const ties = plan.synchronousAreas.links.length}
+		<details class="areas">
+			<summary>
+				{n} synchronous {n === 1 ? 'area' : 'areas'}{#if ties}
+					· {ties} fixed HVDC {ties === 1 ? 'link' : 'links'}{/if}
+			</summary>
+			<SynchronousAreas
+				moduleJson={lc.studyInputJson}
+				selectedBus={app.selectedBus}
+				onselect={(bus) => {
+					void ctrl.selectLocalBus(lc.id, bus);
+				}}
+			/>
+		</details>
+	{/if}
 	{@render note?.(lc)}
 	{@const exportUnavailable =
 		lc.summary && lc.studyInputJson ? ctrl.caseExportUnavailableReason(lc) : 'Not available'}
@@ -207,35 +225,41 @@
 				fileOpen = !fileOpen;
 				exportOpen = false;
 			}}
-			>File<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-				><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
-			></button
 		>
+			File<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+				<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
+			</svg>
+		</button>
 		<div class="file-list" id="case-file-menu" role="group" aria-label="File" hidden={!fileOpen}>
 			{#if canSave}
 				<button
 					disabled={busy || !!exportUnavailable}
 					title={exportUnavailable ?? undefined}
-					onclick={() => pick(() => saveCase(lc))}>Save case</button
+					onclick={() => pick(() => saveCase(lc))}
 				>
+					Save case
+				</button>
 				{#if lc.formulation === 'dcopf' && lc.solution}
-					<button disabled={busy} onclick={() => pick(() => saveSolution(lc))}>Save solution</button
-					>
+					<button disabled={busy} onclick={() => pick(() => saveSolution(lc))}>
+						Save solution
+					</button>
 				{/if}
 				<button
 					disabled={busy || !!exportUnavailable}
 					title={exportUnavailable ?? undefined}
 					aria-expanded={exportOpen}
 					aria-controls="case-export-formats"
-					onclick={() => (exportOpen = !exportOpen)}>Export as</button
+					onclick={() => (exportOpen = !exportOpen)}
 				>
+					Export as
+				</button>
 				{#if exportOpen && !exportUnavailable}
 					<ul id="case-export-formats" aria-label="Export formats">
 						{#each EXPORT_FORMATS as f (f.token)}
 							<li>
-								<button disabled={busy} onclick={() => pick(() => exportCase(lc, f.token))}
-									>{f.label}</button
-								>
+								<button disabled={busy} onclick={() => pick(() => exportCase(lc, f.token))}>
+									{f.label}
+								</button>
 							</li>
 						{/each}
 					</ul>
@@ -254,9 +278,9 @@
 		</div>
 	</span>
 	{#if exportDiagnostics.length > 0}
-		<button class="link" onclick={() => layout.show('log')}
-			>Export notes in Log ({exportDiagnostics.length})</button
-		>
+		<button class="link" onclick={() => layout.show('log')}>
+			Export notes in Log ({exportDiagnostics.length})
+		</button>
 	{/if}
 {/if}
 
@@ -265,6 +289,7 @@
 		margin: 0 0 var(--space-lg);
 		font-size: var(--fs-heading);
 		font-weight: 600;
+		overflow-wrap: anywhere;
 	}
 
 	dl {
@@ -297,10 +322,35 @@
 		font-size: var(--fs-label);
 	}
 
-	.case-data {
-		margin-bottom: var(--space-md);
+	.counts {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+	}
+	.counts div {
+		gap: 5px;
+	}
+	.counts dd {
+		font-weight: 600;
 	}
 
+	.summary {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		align-items: baseline;
+		justify-content: space-between;
+	}
+	.case-data {
+		margin-top: 0;
+	}
+	.case-data[open] {
+		width: 100%;
+	}
+	.areas {
+		margin-top: var(--space-xs);
+	}
+	.areas summary,
 	.case-data summary {
 		color: var(--text-secondary);
 		cursor: pointer;
@@ -328,7 +378,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		margin-right: var(--space-sm);
+		margin: var(--space-md) var(--space-sm) 0 0;
 	}
 
 	.file-list[hidden] {

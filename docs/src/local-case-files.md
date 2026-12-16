@@ -4,13 +4,24 @@ The public app opens an empty workspace. Drop a case or use **Choose files**.
 Tellegen reads the files and runs the calculation in your browser. Select a
 network and its companion files together, such as `case14.m` and a CSV of bus
 coordinates. For relative paths, use **Choose folder** where supported or open
-a ZIP.
+a ZIP. The switch in the home screen drawing connects or disconnects
+the upper of two parallel lines. It changes only the illustration.
+
+After opening a case, press **/** to find a bus by name or number. When
+no lines bind, **Peak loading** opens the most heavily loaded line with
+a stated rating. Choose **Menu → Show tour** for a guide to the controls.
 
 **Generate** builds a fictional 60-bus grid in southern Michigan from a local
 dataset. Enter a seed and press **Regenerate** to reproduce the preview. Leave
 the seed unchanged to advance to the next one. **Open grid** runs DC OPF.
 **Export .pio.json** saves a PowerIO module. Reopening the exported network
 with **Choose files** runs the default AC power flow.
+
+On the default seed (42), choose **Compare two sites**. Review 250 MW of
+additional demand in Grand Rapids or Kalamazoo, then **Run comparison**.
+Check how close the DC generation costs are and compare peak line loading.
+Apply one trial to inspect the live flows. **Fit grid** brings the region
+back into view. Return to **Compare** to **Undo applied scenario**.
 
 **Examples** lists hosted cases, including synthetic ACTIVSg and CATS grids.
 Only selecting a case opens its network. Use `/?examples` to open the list,
@@ -28,8 +39,10 @@ Open [tellegen.dev](https://tellegen.dev/) while connected and wait for
 **Local solver ready offline**. You can then reload the workspace, open a
 file and run the local solver without a connection. To try a bundled case,
 open **Saved analyses** and choose **Example: four-wire feeder** while
-online. You can reopen it and run power flow offline. Power and water
-examples also need a first online visit.
+online. You can reopen it and run power flow offline. On the drawing,
+choose **Phase diagram** to follow the conductors or **Phase results**
+after a solve to inspect the operating point. Power and water examples
+also need a first online visit.
 
 The hosted **Examples** list, external map backgrounds and server calculations
 need a connection. To use a bundled AC OPF or water solver offline, run it

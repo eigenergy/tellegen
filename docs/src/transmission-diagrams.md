@@ -273,21 +273,58 @@ transformer is one object with separate terminal connections. The overview
 continues to aggregate equipment where that makes a large network easier to read.
 
 Use **Keep position during layout** to preserve manual placement during
-**Arrange unlocked objects**. Groups can be aligned horizontally or vertically;
-grid snapping, undo and redo apply to drawing edits. Add text, frames or a local
+**Arrange unlocked objects**. For a bushy feeder, **Compact feeder** packs
+branches into rows and columns, folds long lines and routes the connections.
+In meshed networks it reorders neighbouring layers to reduce crossings.
+**Route connections** keeps every object in place. Both routing actions replace
+existing bends, separate parallel circuits and look for paths around symbols.
+If no clear path is found, the editor reports how many connections kept their
+previous bends. Move overlapping symbols and try again. **Undo** restores the
+entire previous layout in one step. Opening a drawing preserves its saved bends.
+
+Groups can be aligned horizontally or vertically. Grid snapping, undo and redo
+apply to drawing edits. Add text, frames or a local
 PNG, JPEG or WebP image as annotations. Layers control which content is visible.
-For balanced cases with results, bus labels can display voltage or price with a
-chosen number of decimal places; branch overlays show active power and flow
-direction. Unavailable result controls are disabled. Multiconductor terminal
-results remain in the conductor inspector.
+Open **Labels, colours and filters** to choose the bus and connection defaults
+for a balanced case. Label a bus with any combination of voltage (pu or kV),
+angle (rad or °) and price ($/MWh or ¢/kWh). Each bus can override these fields
+and its own decimal places. Values in kV require a positive nominal bus voltage.
+The drawing derives relaxed voltage from the solver’s squared magnitude.
+
+**Show active power and arrows** displays power at the source end in MW or kW.
+Arrows follow its sign. Reactive power at that end (MVAr or kVAr) and loading
+(% or pu) can be shown independently. Select a wire to override its fields or
+read a label hidden because it would overlap another. Loading requires a stated
+rating. Missing results are marked unavailable. Multiconductor results remain
+in the conductor inspector.
+
+Use **Colour by** to highlight open switches and disconnected wires or to flag
+voltage and loading limits. **Show group** restricts equipment to one group
+while keeping annotations. **Show connections** can hide disconnected wires or
+show only wires over their stated rating. These choices, the line colour, units
+and individual label overrides travel with each drawing. The numerical values
+come from the current solve.
 
 **Save drawing** stores the drawing in this browser. **Duplicate drawing** creates
 a separate drawing for the same network. Export a `.drawing.json` file to retain
-objects, ports, routes, annotations and presentation settings outside the browser;
-import it after reopening the same network. SVG export includes the visible
-objects, labels, annotations and result overlays. It does not include a geographic
-basemap. Saving a drawing does not save an electrical case: use the study controls
-for that.
+objects, ports, routes, annotations and presentation settings outside the browser.
+Import it after reopening the same network. SVG export includes the visible
+objects, labels, annotations and result overlays. Use the study controls to save
+the electrical case.
+
+For a drawing opened at its original geographic bus positions, **Local basemap**
+previews a local GeoJSON file in longitude and latitude. Use lines or polygon
+boundaries with at most 100,000 positions and a file size up to 5 MB. Add the
+map credit, then check **Include local basemap in SVG**. The editor clips the
+linework to the original drawing extent and makes no map requests. It ignores
+file properties, styles and point features. Moving a bus hides the map until
+you restore its original position. The file and credit stay out of saved
+drawings and JSON. Select the file again in a new session.
+
+Tellegen owns the editable drawing format. Label overrides, groups, locks,
+layers and display filters describe how one user views an electrical case.
+PowerIO remains the interchange format for the electrical data and the bus
+positions and line routes supported by its GeoJSON diagram layers.
 
 Drawings cannot change electrical connections or switch states. On reload, those
 values come from the current case; an imported drawing with different source

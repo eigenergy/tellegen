@@ -68,6 +68,25 @@ A maintainer can lift a rule with a label.
 - **Docs describe the code as it is.** Update the page under `docs/src/` in the
   same pull request, in plain words, without version numbers typed by hand.
 
+## Interface conventions
+
+- Start with the selected network, the calculation and its result. Keep the
+  main action beside the reading it changes. Put settings and diagnostics
+  within reach of that action. Keep failed, stale and partial results visible.
+- Use `PanelFrame` for a workspace tool. Keep `title` descriptive and
+  `tabLabel` short. Request `activeWidth` when alternatives need to sit
+  side by side. Leave space to select equipment on the map or diagram.
+- Use the type, spacing and surface tokens in
+  `packages/svelte/src/lib/styles.css`. Use `--accent` for selection and
+  focus. Reserve amber and red marks for limits and warnings, with a text
+  label in `--text-warning` or `--text-danger`.
+- Align numbers with tabular figures. State units and the reference for each
+  change. Label missing values and keep precise values available. Use the
+  same quantity and scale for the map, its key and the inspector.
+- Check a narrow screen, both themes and reduced motion. Follow a selection
+  with the keyboard. When a control disappears, move focus to the result or
+  back to the control that opened it. Keep actions usable without hover.
+
 ## Changesets
 
 A pull request that changes `packages/engine`, `packages/svelte`,

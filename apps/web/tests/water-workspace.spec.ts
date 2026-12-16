@@ -47,7 +47,7 @@ test('water loads on demand and uses the last 23 minutes in both runs', async ({
 		if (req.url().endsWith('/tellegen_water_wasi.wasm')) assets.push(req.url());
 	});
 	const input = await enable(page);
-	const start = page.getByRole('heading', { name: 'Drop your case here' });
+	const start = page.getByRole('heading', { name: 'Open a network' });
 	await expect(start).toBeVisible();
 	await expect(page.locator('#file-types')).toContainText('EPANET');
 	expect(assets).toEqual([]);

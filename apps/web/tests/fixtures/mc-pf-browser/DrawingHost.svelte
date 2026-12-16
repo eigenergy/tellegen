@@ -34,7 +34,7 @@
 						})),
 						branches: Array.from({ length: count - 1 }, (_, i) => ({
 							id: i,
-							from: i,
+							from: query.has('bushy') ? Math.floor(i / 3) : i,
 							to: i + 1,
 							rate_mw: 100,
 							status: 1,
@@ -45,6 +45,21 @@
 							uid: null
 						}))
 					};
+					if (query.has('geo')) {
+						network.synthetic_coords = false;
+						network.coordinate_space = 'geographic';
+						for (const b of network.buses) {
+							b.lon = -83 + b.lon / 1600;
+							b.lat = 35 + b.lat / 1600;
+						}
+					}
+					if (query.has('parallel')) {
+						const first = network.branches[0];
+						network.branches.push(
+							{ ...first, id: count },
+							{ ...first, id: count + 1, from: first.to, to: first.from }
+						);
+					}
 					if (query.has('mesh'))
 						network.branches.push(
 							...network.branches
@@ -60,6 +75,22 @@
 						dispatch: [],
 						flows: network.branches.map((b) => ({ branch: b.id, mw: 10, loading: 0.1 }))
 					};
+					if (query.has('results')) {
+						for (const b of network.buses) {
+							b.vmax_pu = 1.05;
+							b.vmin_pu = 0.95;
+							b.substation = b.id < 2 ? 1 : 2;
+						}
+						if (network.branches[1]) network.branches[1].status = 0;
+						solution.vm![0].value = 1.08;
+						solution.va = network.buses.map((b) => ({ bus: b.id, value: Math.PI / 6 }));
+						solution.prices = network.buses.map((b) => ({ bus: b.id, value: 45 }));
+						for (const f of solution.flows) {
+							f.qf = -2;
+							f.loading = f.branch === 0 ? 1.1 : 0.5;
+							f.loading_info = { basis: 'mva', rating: 100, rating_source: 'stated' };
+						}
+					}
 					return;
 				}
 				const bytes = new Uint8Array(await (await fetch('/node-breaker.zip')).arrayBuffer());
@@ -113,5 +144,13 @@
 		}}
 	>
 		Change switch states
+	</button>
+{:else if showChange && network}
+	<button
+		onclick={() => {
+			if (network) network = { ...network };
+		}}
+	>
+		Replace network with same ID
 	</button>
 {/if}

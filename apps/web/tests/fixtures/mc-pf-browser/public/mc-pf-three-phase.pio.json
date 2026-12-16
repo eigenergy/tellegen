@@ -429,7 +429,7 @@
 									"source_records": [1, 2, 4]
 								}
 							],
-							"powerio_source": "/Users/uqfgeth/Documents/GitHub/BMOPFTools.jl/test/data/pf_comparison/pf_3ph_line.dss",
+							"powerio_source": "pf_3ph_line.dss",
 							"powerio_source_mapped_fields": [
 								"angle",
 								"basekv",

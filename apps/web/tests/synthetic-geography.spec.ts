@@ -68,8 +68,22 @@ for (const compact of [false, true]) {
 			.getByRole('status')
 			.filter({ hasText: 'Geographic map of the synthetic grid' });
 		await expect(geographic).toHaveCount(1);
+		const fit = page.getByRole('button', { name: 'Fit grid' });
+		const compare = page.getByRole('button', {
+			name: /Compare two sites.*Grand Rapids or Kalamazoo/
+		});
+		await expect(fit).toBeVisible();
+		await expect(compare).toBeVisible();
 		await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.02);
 		if (!compact) {
+			await expect(page.locator('.transfer-cues path')).toHaveAttribute('d', /^M/);
+			const search = page.getByRole('combobox', { name: 'Bus lookup' });
+			await expect(search).toBeInViewport();
+			await search.fill('lansing');
+			await expect(page.getByRole('option', { name: /Lansing/ })).toBeVisible();
+			await search.press('Enter');
+			await expect(page.getByTestId('sensitivity-title')).toContainText('Bus 7');
+			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 			await page.getByRole('button', { name: 'Show diagram' }).click();
 			await expect(geographic).toHaveCount(0);
 			const layout = page.getByRole('group', { name: 'Layout', exact: true });
@@ -80,6 +94,16 @@ for (const compact of [false, true]) {
 			);
 			await page.getByRole('button', { name: 'Show map' }).click();
 			await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.01);
+			await page.getByRole('button', { name: /Peak loading/ }).click();
+			const reading = page.locator('dl[aria-label="Selection values"]');
+			await expect(reading).toContainText(/Flow.*\d+ to \d+/);
+			await expect(reading).toContainText(/Margin to rating.*MW/);
+			const label = page.locator('.transfer-cues text');
+			await expect(label).toBeVisible();
+			await expect(reading).toContainText((await label.textContent())!.trim());
+			await fit.click();
+			await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.01);
+			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 		}
 		// Even the same bytes and filename reopened as a file must not inherit
 		// the preset's map. Keep the generated case open to exercise mixed views.
@@ -90,7 +114,80 @@ for (const compact of [false, true]) {
 		});
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acpf');
 		await expect(geographic).toHaveCount(0);
+		await expect(fit).toHaveCount(0);
+		await expect(compare).toHaveCount(0);
 		await expect.poll(() => paintedFraction(page, lake)).toBeLessThan(0.005);
 		expect(remote).toEqual([]);
 	});
 }
+
+test('a two-site trial connects the comparison to a live line and a reversible edit', async ({
+	page,
+	context
+}) => {
+	test.setTimeout(120000);
+	const remote: string[] = [];
+	await context.route(
+		(url) => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+		(route) => {
+			remote.push(route.request().url());
+			return route.abort();
+		}
+	);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.goto('/');
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	await button('Generate').click();
+	await button('Open grid').click();
+	await page.getByRole('button', { name: /Compare two sites/ }).click();
+	const panel = page.locator('[data-panel=comparisons]');
+	const change = panel.getByLabel('Change (MW)', { exact: true });
+	const run = button('Run comparison');
+	await expect(change).toHaveValue('250');
+	for (const name of [/Grand Rapids/, /Kalamazoo/])
+		await expect(panel.getByRole('checkbox', { name })).toBeChecked();
+	await run.click();
+	await expect(panel.getByText(/2 of 2 evaluated/)).toBeVisible();
+	const table = panel.getByRole('table');
+	await expect(table.getByRole('columnheader', { name: /Grand Rapids/ })).toBeVisible();
+	await expect(table.getByRole('columnheader', { name: /Kalamazoo/ })).toBeVisible();
+	const cells = (label: string) =>
+		table.getByRole('row').filter({ hasText: label }).getByRole('cell');
+	const costs = cells('Generation cost');
+	const loads = cells('Peak line loading');
+	await expect(costs.nth(1)).toHaveText(await costs.nth(2).innerText());
+	const peak = Number(await loads.nth(2).getAttribute('title'));
+	expect(peak).toBeGreaterThan(Number(await loads.nth(1).getAttribute('title')));
+	await expect(table).toContainText('Near rating');
+	const near = panel.locator('article').filter({ hasText: 'Kalamazoo' });
+	await near.getByRole('button', { name: /^Apply / }).click();
+	// Leave the comparison only once the solver has accepted the applied trial.
+	await expect(button('Undo applied scenario')).toBeEnabled();
+	await button('Network').click();
+	const legend = page.locator('[data-panel=network] .bus-color-legend');
+	await expect(legend).not.toContainText('at every bus');
+	const [low, high] = (await legend.locator('.observed').innerText()).split(' – ').map(Number);
+	expect(high - low).toBeGreaterThan(0);
+	expect(high - low).toBeLessThan(1);
+	await button('Compare scenarios').click();
+	await button('Inspect peak line').press('Enter');
+	await expect(page.getByTestId('sensitivity-title')).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(button('Clear')).toBeFocused();
+	const reading = page.locator('dl[aria-label="Selection values"]');
+	await expect(reading).toContainText(peak.toFixed(1) + '%');
+	await expect(reading).toContainText(/Base .*%.*pp/);
+	await button('Clear').click();
+	await button('Compare scenarios').click();
+	await button('Undo applied scenario').click();
+	await expect(panel.getByText('Restored the previous live case.')).toBeVisible();
+	await button('Edit comparison').click();
+	await expect(change).toHaveValue('250');
+	await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
+	await change.fill('260');
+	await run.click();
+	await expect(table).toContainText('Infeasible');
+	await expect(panel.getByRole('status')).toHaveText('2 of 2 evaluated · 1 solved · 1 qualifies');
+	await expect(near.getByRole('button', { name: /^Apply / })).toHaveCount(0);
+	expect(remote).toEqual([]);
+});

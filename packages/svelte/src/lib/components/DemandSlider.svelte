@@ -64,7 +64,7 @@
 			<div class="segment" role="group" aria-label="Demand range">
 				<button
 					type="button"
-					class:active={app.demandRangeMode === 'local'}
+					class={{ active: app.demandRangeMode === 'local' }}
 					aria-pressed={app.demandRangeMode === 'local'}
 					{disabled}
 					onclick={() => ctrl.setDemandRangeMode('local')}
@@ -73,7 +73,7 @@
 				</button>
 				<button
 					type="button"
-					class:active={app.demandRangeMode === 'full'}
+					class={{ active: app.demandRangeMode === 'full' }}
 					aria-pressed={app.demandRangeMode === 'full'}
 					{disabled}
 					onclick={() => ctrl.setDemandRangeMode('full')}
@@ -163,14 +163,57 @@
 	.exact-demand label {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: var(--space-xs);
+		flex-wrap: wrap;
 	}
 	.exact-demand {
-		margin: 6px 0;
-		font-size: 12px;
+		margin: var(--space-sm) 0;
+		font-size: var(--fs-label);
+	}
+	.exact-demand label {
+		flex: 1 1 11em;
+		justify-content: space-between;
+		color: var(--text-secondary);
+	}
+	.exact-demand input,
+	.exact-demand button {
+		font: inherit;
+		color: var(--ink);
+		background: var(--paper);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+		padding: 4px 7px;
+		min-height: 30px;
 	}
 	.exact-demand input {
 		width: 6.5em;
+		min-width: 0;
+		flex: 1 1 5.5em;
+		font-variant-numeric: tabular-nums;
+		text-align: right;
+	}
+	.exact-demand button {
+		color: var(--accent);
+		font-weight: 500;
+	}
+	.exact-demand button:not(:disabled):hover {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+	}
+	.exact-demand :disabled {
+		opacity: 0.5;
+	}
+	@media (hover: none), (pointer: coarse) {
+		.exact-demand button,
+		.exact-demand input {
+			min-height: 44px;
+		}
+		.exact-demand input {
+			font-size: 16px;
+		}
+	}
+	.range-mode {
+		flex-wrap: wrap;
 	}
 	.slider-track {
 		position: relative;

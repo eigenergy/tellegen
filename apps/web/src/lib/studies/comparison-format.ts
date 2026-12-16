@@ -1,4 +1,4 @@
-import { plain, signed } from '@tellegen/svelte';
+import { LOADING_AT_LIMIT, LOADING_ATTENTION, plain, signed } from '@tellegen/svelte';
 import type { ComparisonPage, ComparisonRow, ComparisonSpec } from '@tellegen/svelte/webmcp';
 import type { configuredComparisons } from './comparisons.js';
 
@@ -23,6 +23,20 @@ export function format(n: number, delta = false) {
 	if (n && Math.abs(n) < 0.00001) return (delta && n > 0 ? '+' : '') + n.toExponential(2);
 	return (delta ? signed : plain)(n, precision);
 }
+// Match the line key and the inspector on either side of the rating.
+// A solved binding constraint can be slightly above or below 100%.
+const loadTolerance = 1 - LOADING_AT_LIMIT;
+export function loadingStatus(load: number | null | undefined) {
+	if (load == null || !Number.isFinite(load) || load < LOADING_ATTENTION) return null;
+	if (load < LOADING_AT_LIMIT) return 'near';
+	return load > 1 + loadTolerance ? 'over' : 'at';
+}
+
+export function loadingChange(delta: number) {
+	if (delta !== 0 && Math.abs(delta) < loadTolerance) return '≈0 pp';
+	return readout(delta * 100, false, true) + ' pp';
+}
+
 export function resultStatus(row: ComparisonRow) {
 	if (row.status === 'infeasible') return 'Infeasible';
 	if (row.status === 'failed') return 'Failed';
@@ -41,15 +55,17 @@ export function resultStatus(row: ComparisonRow) {
 	}
 }
 
+export function trialChange(kind: Kind, delta: number, formulation: string) {
+	return (
+		format(delta, true) + ' ' + unit(kind, formulation) + (kind === 'bus' ? ' demand' : ' rating')
+	);
+}
+
 export function changeText(service: Service, job: string, row: string, formulation: string) {
 	return service
 		.description(job, row)
 		.changes.map(({ kind, id, delta }) => {
-			const change =
-				format(delta, true) +
-				' ' +
-				unit(kind, formulation) +
-				(kind === 'bus' ? ' demand' : ' rating');
+			const change = trialChange(kind, delta, formulation);
 			return row === id ? change : change + ' at ' + id;
 		})
 		.join(' · ');

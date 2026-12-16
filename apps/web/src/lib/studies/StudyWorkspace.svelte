@@ -36,6 +36,10 @@
 
 	const ctrl = getController();
 	let { workspace = new StudyWorkspace(ctrl) }: { workspace?: StudyWorkspace } = $props();
+	let comparison = $state<ScenarioComparison>();
+	export function siteSuggestion(names: string[], delta: number) {
+		return comparison?.siteSuggestion(names, delta);
+	}
 	let expanded = $state(false);
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
@@ -453,11 +457,12 @@
 
 <TellegenWebMcp {workspace} studyExpanded={expanded} closeStudy={() => (expanded = false)} />
 {#if ctrl.app.active || ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.studyView}
-	<ScenarioComparison {workspace} />
+	<ScenarioComparison {workspace} bind:this={comparison} />
 {/if}
 <PanelFrame
 	id="studies"
 	title="Saved analyses"
+	tabLabel="Saved"
 	side="left"
 	order={20}
 	width={400}
