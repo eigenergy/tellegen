@@ -31,6 +31,17 @@ test.beforeEach(async ({ context }) => {
 	await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
 });
 
+test.describe('before hydration', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('opening controls wait for their handlers', async ({ page }) => {
+		await page.goto('/');
+		await expect(picker(page)).toBeDisabled();
+		await expect(page.locator('header .case-button')).toBeDisabled();
+		await expect(page.locator('header button[aria-controls="tellegen-app-menu"]')).toBeDisabled();
+	});
+});
+
 test.describe('first visit', () => {
 	test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' });
 

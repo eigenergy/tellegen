@@ -289,6 +289,7 @@
 			class="case-button"
 			data-tour="case-menu"
 			bind:this={caseButton}
+			disabled={!caseButton}
 			aria-expanded={caseMenuOpen}
 			aria-controls="tellegen-case-list"
 			aria-haspopup="true"
@@ -450,6 +451,7 @@
 			<button
 				class="tool"
 				bind:this={appButton}
+				disabled={!appButton}
 				data-tour="app-menu"
 				aria-expanded={appMenuOpen}
 				aria-haspopup="menu"
