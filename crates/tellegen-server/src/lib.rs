@@ -37,7 +37,7 @@ use tower_http::{
 };
 
 use tellegen::geo::{
-    complete_coords_and_stacks, lowered_coords, spread_stacks, synthetic_layout, Coords, Stacks,
+    complete_source_coords, lowered_coords, spread_stacks, synthetic_layout, Coords,
 };
 use tellegen::substations::{group_for_display, Substation};
 use tellegen::{solve_instance_cancellable, Iterations, SolveRequest, SolveResponse};
@@ -47,6 +47,13 @@ use tellegen::{ElementId, Mode, Operand, Parameter, Power, SensRequest, Sensitiv
 const DEFAULT_PORT: u16 = 8000;
 const DEFAULT_SOLVER_CONCURRENCY: usize = 2;
 const DEFAULT_SOLVER_TIMEOUT_SECS: u64 = 30;
+/// The longest an AC OPF solve on the stream may run, and its time limit when
+/// a request names none; `TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS` overrides it.
+const DEFAULT_SOLVER_MAX_TIME_LIMIT_SECS: u64 = 30;
+/// How long past its time limit an AC OPF solve may take to stop before the
+/// stream gives up on it.
+#[cfg(feature = "acopf")]
+const ACOPF_STOP_GRACE: Duration = Duration::from_secs(10);
 const DEFAULT_RATE_LIMIT_WINDOW_SECS: u64 = 10;
 const DEFAULT_SOLVE_RATE_LIMIT_EVENTS: usize = 5;
 const DEFAULT_SENSITIVITY_RATE_LIMIT_EVENTS: usize = 25;
@@ -188,12 +195,13 @@ pub struct AppState {
     unavailable: Arc<Vec<UnavailableCase>>,
     solver_permits: Arc<Semaphore>,
     solver_timeout: Duration,
+    /// The cap on an AC OPF stream's `solver.time_limit_s`, and its limit when
+    /// a request names none.
+    max_time_limit: Duration,
     expensive_rate_limits: RateLimitConfig,
     expensive_requests: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
-    /// Gate on the compute endpoints (solve stream and sensitivities). Off by
-    /// default so a public deploy serves data and the cached base solutions
-    /// without exposing a path for on-demand solver load; `TELLEGEN_SERVER_COMPUTE`
-    /// turns it on. The cases, network views, and `/solution` stay served.
+    /// Whether clients can run the solver on demand. Enable with `TELLEGEN_SERVER_COMPUTE`.
+    /// By default, the server provides case data and cached results.
     compute_enabled: bool,
 }
 
@@ -373,11 +381,16 @@ pub struct NetworkPayload {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NetworkBus {
     pub id: usize,
+    /// UID returned by the source network for this bus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     pub name: Option<String>,
     pub area: usize,
     pub zone: usize,
     pub lon: f64,
     pub lat: f64,
+    /// Geographic position before colocated map markers are separated.
+    pub source_position: Option<[f64; 2]>,
     pub demand_mw: f64,
     pub gen_mw: f64,
     /// Nominal voltage in kV (0 when the source gives none).
@@ -397,6 +410,9 @@ pub struct NetworkBus {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NetworkBranch {
     pub id: usize,
+    /// UID returned by the source network for this branch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     pub from: usize,
     pub to: usize,
     pub rate_mw: f64,
@@ -441,6 +457,8 @@ pub struct DispatchValue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bus: Option<usize>,
     pub mw: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mvar: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -471,6 +489,8 @@ pub struct SolutionPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initialization: Option<tellegen::AcPfInitialization>,
     pub prices: Vec<PriceValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vm: Option<Vec<ScalarValue>>,
     pub va: Vec<ScalarValue>,
     pub w: Vec<ScalarValue>,
     pub flows: Vec<FlowValue>,
@@ -505,6 +525,25 @@ struct StreamSolution<'a> {
     iterations: &'a [tellegen::SolveIteration],
 }
 
+/// A stopped AC OPF stream includes the last iterate when one was available.
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(not(feature = "acopf"), allow(dead_code))]
+struct StreamStopped<'a> {
+    case: &'a str,
+    solve_ms: f64,
+    reason: tellegen::StopReason,
+    /// Interior point iterations across every attempt.
+    iterations: usize,
+    /// Largest physical residual. Powers use per unit and angles use radians.
+    max_violation: Option<f64>,
+    /// Independent primal checks on the last point, when available.
+    feasible: Option<bool>,
+    /// The stop in words.
+    message: String,
+    point: Option<tellegen::StoppedPoint>,
+}
+
 /// The serialized HTTP result records, also consumed by browser validation.
 #[cfg(feature = "schema")]
 pub fn http_result_schema() -> serde_json::Value {
@@ -516,6 +555,8 @@ pub fn http_result_schema() -> serde_json::Value {
         http_compute: ComputeStatus,
         http_solution: SolutionPayload,
         http_stream_solution: StreamSolution<'static>,
+        http_stream_progress: tellegen::SolveEvent,
+        http_stream_stopped: StreamStopped<'static>,
         http_sensitivity: SensitivityPayload,
         http_saved_case: SavedCase,
     }
@@ -531,7 +572,20 @@ pub fn http_result_schema() -> serde_json::Value {
 #[derive(Debug, Deserialize)]
 struct DemandQuery {
     d: Option<String>,
+}
+
+/// The solve stream's query: the demand edits and sensitivity column of
+/// [`DemandQuery`], the formulation (`dcopf` by default, or `acopf` in a build
+/// with the `acopf` feature) and, for AC OPF, a time limit in seconds that the
+/// server caps at its maximum.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolveQuery {
+    d: Option<String>,
     sens: Option<usize>,
+    formulation: Option<tellegen::Problem>,
+    #[serde(rename = "solver.time_limit_s")]
+    time_limit_s: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -669,6 +723,7 @@ impl AppState {
             unavailable: Arc::new(unavailable),
             solver_permits: Arc::new(Semaphore::new(solver_concurrency())),
             solver_timeout: solver_timeout(),
+            max_time_limit: max_time_limit(),
             expensive_rate_limits: rate_limit_config(),
             expensive_requests: Arc::new(Mutex::new(HashMap::new())),
             compute_enabled: false,
@@ -765,9 +820,8 @@ pub async fn run_from_env() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn router(state: Arc<AppState>, frontend_build: Option<PathBuf>) -> Router {
-    // Every route that runs the solver on demand lives on this sub-router, so
-    // the compute gate holds by construction: a new compute endpoint added here
-    // is gated without remembering a per-handler check.
+    // Register every endpoint that runs the solver on this router so
+    // require_compute checks the server setting for all of them.
     let compute_routes = Router::new()
         .route(
             "/api/cases/{id}/sensitivity/lmp/d/{bus}",
@@ -851,8 +905,7 @@ pub fn router(state: Arc<AppState>, frontend_build: Option<PathBuf>) -> Router {
     ))
 }
 
-/// The compute gate for every route on the compute sub-router: 403 unless
-/// `TELLEGEN_SERVER_COMPUTE` enabled the on-demand solver endpoints.
+/// Return HTTP 403 if `TELLEGEN_SERVER_COMPUTE` disables on-demand calculations.
 async fn require_compute(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     if state.compute_enabled {
         next.run(req).await
@@ -1123,11 +1176,40 @@ async fn solve_stream(
     headers: HeaderMap,
     connect_info: ConnectInfo<SocketAddr>,
     AxumPath(id): AxumPath<String>,
-    Query(query): Query<DemandQuery>,
+    query: Result<Query<SolveQuery>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<Sse<ReceiverStream<Result<Event, Infallible>>>> {
     let client = expensive_client_key(&headers, &connect_info);
     state.check_expensive_rate_limit(ExpensiveEndpoint::Solve, &client)?;
+    let Query(query) = query.map_err(|error| ApiError::bad_request(error.body_text()))?;
     let entry = state.case(&id)?;
+    match query.formulation.unwrap_or_default() {
+        tellegen::Problem::DcOpf => {}
+        tellegen::Problem::Acopf => {
+            if query.sens.is_some() {
+                return Err(ApiError::bad_request(
+                    "the AC OPF stream computes no sensitivities",
+                ));
+            }
+            if query.d.is_some() {
+                return Err(ApiError::bad_request(
+                    "the AC OPF stream requires an unedited case without d",
+                ));
+            }
+            let time_limit = stream_time_limit(query.time_limit_s, state.max_time_limit)?;
+            return ac_opf_stream(state, entry, time_limit);
+        }
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "the solve stream runs dcopf or acopf, not {}",
+                problem_name(other)
+            )));
+        }
+    }
+    if query.time_limit_s.is_some() {
+        return Err(ApiError::bad_request(
+            "solver.time_limit_s applies to formulation=acopf",
+        ));
+    }
     if let Some(bus) = query.sens {
         if !entry.network.buses().iter().any(|b| b.id.0 == bus) {
             return Err(ApiError::not_found(format!("unknown bus {bus}")));
@@ -1169,23 +1251,7 @@ async fn solve_stream(
         };
         match result {
             Ok(output) => {
-                let solve_ms = start.elapsed().as_secs_f64() * 1000.0;
-                let solution = solution_payload(&output, objective_kind);
-                let iterations = match &output.iterations {
-                    Some(Iterations::Ipm(trace)) => trace.as_slice(),
-                    _ => &[][..],
-                };
-                send_event(
-                    &tx,
-                    "solution",
-                    &StreamSolution {
-                        case: id_for_task.as_str(),
-                        solve_ms: (solve_ms * 10.0).round() / 10.0,
-                        solution: &solution,
-                        iterations,
-                    },
-                )
-                .await;
+                send_solution(&tx, &id_for_task, start, &output, objective_kind).await;
                 #[cfg(feature = "sensitivity")]
                 if let Some(m) = output.sensitivities.first() {
                     send_event(&tx, "sensitivity", &sensitivity_payload(&id_for_task, m)).await;
@@ -1198,6 +1264,225 @@ async fn solve_stream(
         }
     });
     Ok(Sse::new(ReceiverStream::new(rx)))
+}
+
+/// The formulation's wire name.
+fn problem_name(problem: tellegen::Problem) -> String {
+    serde_json::to_value(problem)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| format!("{problem:?}"))
+}
+
+/// An AC OPF stream's time limit: the request's, capped at the server's
+/// maximum, or the maximum when the request names none.
+fn stream_time_limit(requested: Option<f64>, max: Duration) -> ApiResult<Duration> {
+    let settings = tellegen::SolverSettings {
+        time_limit_s: requested,
+        ..Default::default()
+    };
+    settings.validate().map_err(ApiError::bad_request)?;
+    if requested.is_some_and(|seconds| seconds < 1e-9) {
+        return Err(ApiError::bad_request(
+            "time_limit_s must be at least one nanosecond",
+        ));
+    }
+    Ok(match requested {
+        Some(seconds) if seconds < max.as_secs_f64() => Duration::from_secs_f64(seconds),
+        _ => max,
+    })
+}
+
+async fn send_solution(
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    case: &str,
+    start: Instant,
+    output: &SolveResponse,
+    objective_kind: Option<tellegen::ObjectiveKind>,
+) {
+    let solution = solution_payload(output, objective_kind);
+    let iterations = match &output.iterations {
+        Some(Iterations::Ipm(trace)) => trace.as_slice(),
+        _ => &[][..],
+    };
+    send_event(
+        tx,
+        "solution",
+        &StreamSolution {
+            case,
+            solve_ms: elapsed_ms(start),
+            solution: &solution,
+            iterations,
+        },
+    )
+    .await;
+}
+
+/// Milliseconds since `start`, to a tenth.
+fn elapsed_ms(start: Instant) -> f64 {
+    (start.elapsed().as_secs_f64() * 10_000.0).round() / 10.0
+}
+
+#[cfg(not(feature = "acopf"))]
+fn ac_opf_stream(
+    _state: Arc<AppState>,
+    _entry: Arc<CaseEntry>,
+    _time_limit: Duration,
+) -> ApiResult<Sse<ReceiverStream<Result<Event, Infallible>>>> {
+    Err(ApiError::service_unavailable(
+        "AC OPF is not built into this server (the acopf feature)",
+    ))
+}
+
+/// Stream an AC OPF solve: `status`, a `progress` event per solver event
+/// (phase changes, and iterations at most ten times a second), then either
+/// `solution` or `stopped`, and `done`; `fail` on an error. The solve stops at
+/// `time_limit` (reported as `stopped`) or when the client hangs up.
+#[cfg(feature = "acopf")]
+fn ac_opf_stream(
+    state: Arc<AppState>,
+    entry: Arc<CaseEntry>,
+    time_limit: Duration,
+) -> ApiResult<Sse<ReceiverStream<Result<Event, Infallible>>>> {
+    let mut request = build_request(&entry, HashMap::new(), None);
+    request.formulation = tellegen::Problem::Acopf;
+    let mut request = tellegen::ControlledRequest::from(request);
+    request.solver = Some(tellegen::SolverSettings {
+        time_limit_s: Some(time_limit.as_secs_f64()),
+        ..Default::default()
+    });
+    // Progress is lossy: an event that finds the channel full is dropped
+    // rather than holding up the solver thread.
+    let (tx, rx) = mpsc::channel(32);
+    tokio::spawn(async move {
+        let case = entry.id.clone();
+        send_event(
+            &tx,
+            "status",
+            &serde_json::json!({
+                "phase": "solving",
+                "case": case.as_str(),
+                "formulation": "acopf",
+                "time_limit_s": time_limit.as_secs_f64(),
+            }),
+        )
+        .await;
+        let start = Instant::now();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = tokio::select! {
+            biased;
+            _ = tx.closed() => {
+                cancel.store(true, Ordering::Relaxed);
+                return;
+            }
+            r = run_ac_opf_limited(state, entry, request, time_limit, cancel.clone(), tx.clone()) => r,
+        };
+        send_ac_opf_outcome(&tx, &case, start, result).await;
+    });
+    Ok(Sse::new(ReceiverStream::new(rx)))
+}
+
+/// Send the events that end an AC OPF stream: `solution` or `stopped`, then
+/// `done`; or `fail`.
+#[cfg(feature = "acopf")]
+async fn send_ac_opf_outcome(
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    case: &str,
+    start: Instant,
+    result: ApiResult<tellegen::SolveOutcome>,
+) {
+    match result {
+        Ok(tellegen::SolveOutcome::Solved(output)) => {
+            send_solution(tx, case, start, &output.response, output.objective_kind).await;
+            send_event(tx, "done", &serde_json::json!({ "ok": true })).await;
+        }
+        Ok(tellegen::SolveOutcome::Stopped(stopped)) => {
+            send_event(
+                tx,
+                "stopped",
+                &StreamStopped {
+                    case,
+                    solve_ms: elapsed_ms(start),
+                    reason: stopped.reason,
+                    iterations: stopped.iterations,
+                    max_violation: stopped.max_violation,
+                    feasible: stopped.feasible,
+                    message: stopped.to_error().message,
+                    point: stopped.response,
+                },
+            )
+            .await;
+            send_event(tx, "done", &serde_json::json!({ "ok": false })).await;
+        }
+        Ok(_) => {
+            send_event(
+                tx,
+                "fail",
+                &serde_json::json!({ "error": "the engine returned an unknown outcome" }),
+            )
+            .await;
+        }
+        Err(error) => {
+            send_event(tx, "fail", &serde_json::json!({ "error": error.message })).await;
+        }
+    }
+}
+
+/// Run one AC OPF solve under the solver permits: the wait for a permit is
+/// bounded by the solver timeout, the solve by its own time limit (which it
+/// reports as a stop), and a solve that has not stopped `ACOPF_STOP_GRACE`
+/// after that limit is abandoned with its cancel flag set.
+#[cfg(feature = "acopf")]
+async fn run_ac_opf_limited(
+    state: Arc<AppState>,
+    entry: Arc<CaseEntry>,
+    request: tellegen::ControlledRequest,
+    time_limit: Duration,
+    cancel: Arc<AtomicBool>,
+    progress: mpsc::Sender<Result<Event, Infallible>>,
+) -> ApiResult<tellegen::SolveOutcome> {
+    let permit = tokio::time::timeout(
+        state.solver_timeout,
+        state.solver_permits.clone().acquire_owned(),
+    )
+    .await
+    .map_err(|_| ApiError::service_unavailable("solve timed out waiting for a solver"))?
+    .map_err(|_| ApiError::service_unavailable("solver unavailable"))?;
+    let control = tellegen::SolveControl::new()
+        .with_stop(cancel.clone())
+        .with_observer(move |event| progress_flow(&progress, event));
+    let solve = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let instance = powerio::AcOpfInstance::from_network(entry.network.clone())
+            .map_err(|e| format!("AC OPF instance: {e}"))?;
+        tellegen::solve_ac_opf_instance_controlled(&instance, &request, control)
+            .map_err(String::from)
+    });
+    match tokio::time::timeout(time_limit + ACOPF_STOP_GRACE, solve).await {
+        Ok(joined) => joined
+            .map_err(|e| ApiError::internal(format!("solve task failed: {e}")))?
+            .map_err(ApiError::internal),
+        Err(_) => {
+            cancel.store(true, Ordering::Relaxed);
+            Err(ApiError::service_unavailable("solve timed out"))
+        }
+    }
+}
+
+/// Forward a solver event as an SSE `progress` event; stop the solve once
+/// the client has gone.
+#[cfg(feature = "acopf")]
+fn progress_flow(
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    event: &tellegen::SolveEvent,
+) -> tellegen::Flow {
+    let Ok(data) = serde_json::to_string(event) else {
+        return tellegen::Flow::Continue;
+    };
+    match tx.try_send(Ok(Event::default().event("progress").data(data))) {
+        Err(mpsc::error::TrySendError::Closed(_)) => tellegen::Flow::Stop,
+        _ => tellegen::Flow::Continue,
+    }
 }
 
 /// Build a DC OPF [`SolveRequest`] for the cached case: the operating-point demand
@@ -1312,13 +1597,13 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
     let case_path = data_dir.join(spec.casefile);
     let (case_module, _) = parse_balanced_file(&case_path, "m")?;
     let case = case_module.value();
-    let (coords, stacks) = match spec.coords {
+    let coords = match spec.coords {
         CoordSpec::Aux(auxfile) => {
             let aux_path = data_dir.join(auxfile);
             let (aux_module, aux_text) = parse_balanced_file(&aux_path, "aux")?;
             // The substation table rides in the aux text itself. PowerIO retains
             // the source on the module rather than the network value.
-            complete_coords_and_stacks(case, aux_module.value(), Some(&aux_text), auxfile)?
+            complete_source_coords(case, aux_module.value(), Some(&aux_text), auxfile)?
         }
         CoordSpec::BusCsv(csvfile) => load_bus_csv_coords(&data_dir.join(csvfile), case)?,
     };
@@ -1338,7 +1623,6 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
         spec.name,
         PioModule::new(prepared),
         coords,
-        &stacks,
         branch_paths,
         false,
     )?;
@@ -1346,7 +1630,7 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
     Ok(entry)
 }
 
-fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, Stacks), String> {
+fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<Coords, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines = text.lines();
     let header = lines
@@ -1396,7 +1680,6 @@ fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, S
             coords.insert(bus, (lon, lat));
         }
     }
-    let stacks = spread_stacks(&mut coords);
     for bus in case.buses() {
         if !coords.contains_key(&bus.id.0) {
             return Err(format!(
@@ -1406,7 +1689,7 @@ fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<(Coords, S
             ));
         }
     }
-    Ok((coords, stacks))
+    Ok(coords)
 }
 
 /// Branch geometry with one stored copy per feature: `index` maps every id or
@@ -1554,15 +1837,7 @@ fn build_fallback_entry(spec: &FallbackSpec) -> Result<CaseEntry, String> {
     let case_module = parse_balanced(spec.text, "<fallback>", "m")
         .map_err(|e| format!("{} fallback parse failed: {e}", spec.id))?;
     let coords = synthetic_layout(case_module.value(), spec.bbox);
-    build_entry(
-        spec.id,
-        spec.name,
-        case_module,
-        coords,
-        &Stacks::new(),
-        None,
-        true,
-    )
+    build_entry(spec.id, spec.name, case_module, coords, None, true)
 }
 
 fn retain_geometry(
@@ -1610,7 +1885,6 @@ fn build_entry(
     name: &str,
     module: PioModule<BalancedNetwork>,
     coords: Coords,
-    stacks: &Stacks,
     branch_paths: Option<BranchPaths>,
     synthetic_coords: bool,
 ) -> Result<CaseEntry, String> {
@@ -1651,7 +1925,6 @@ fn build_entry(
         name,
         &network,
         &coords,
-        stacks,
         branch_paths.as_ref(),
         synthetic_coords,
     )?;
@@ -1674,7 +1947,6 @@ fn network_payload(
     name: &str,
     net: &BalancedNetwork,
     coords: &Coords,
-    stacks: &Stacks,
     branch_paths: Option<&BranchPaths>,
     synthetic_coords: bool,
 ) -> Result<NetworkPayload, String> {
@@ -1697,8 +1969,14 @@ fn network_payload(
     let editable_branch_rows: HashSet<usize> = (0..net.branches().len())
         .filter(|&row| indexed.is_analysis_branch(row))
         .collect();
-    let coords = lowered_coords(net, coords);
-    let grouping = group_for_display(analysis, stacks, Some(&coords), synthetic_coords);
+    let mut display_coords = coords.clone();
+    let stacks = if synthetic_coords {
+        Vec::new()
+    } else {
+        spread_stacks(&mut display_coords)
+    };
+    let display_coords = lowered_coords(net, &display_coords);
+    let grouping = group_for_display(analysis, &stacks, Some(&display_coords), synthetic_coords);
     let mut demand = BTreeMap::<usize, f64>::new();
     for load in analysis.loads().iter().filter(|load| load.in_service) {
         *demand.entry(load.bus.0).or_default() += load.p * power_scale;
@@ -1712,16 +1990,21 @@ fn network_payload(
         .iter()
         .enumerate()
         .map(|(i, bus)| {
-            let &(lon, lat) = coords
+            let &(lon, lat) = display_coords
                 .get(&bus.id.0)
                 .ok_or_else(|| format!("{}: missing coordinates for bus {}", id, bus.id.0))?;
             Ok(NetworkBus {
                 id: bus.id.0,
+                uid: net.buses().get(i).and_then(|source| source.uid.clone()),
                 name: bus.name.clone(),
                 area: bus.area,
                 zone: bus.zone,
                 lon,
                 lat,
+                source_position: coords
+                    .get(&bus.id.0)
+                    .filter(|_| !synthetic_coords)
+                    .map(|&(x, y)| [x, y]),
                 demand_mw: demand.get(&bus.id.0).copied().unwrap_or(0.0),
                 gen_mw: generation.get(&bus.id.0).copied().unwrap_or(0.0),
                 base_kv: bus.base_kv,
@@ -1738,17 +2021,18 @@ fn network_payload(
         .enumerate()
         .map(|(i, br)| {
             let source_paths = branch_paths.filter(|_| i < net.branches().len());
-            let &(from_lon, from_lat) = coords.get(&br.from.0).ok_or_else(|| {
+            let &(from_lon, from_lat) = display_coords.get(&br.from.0).ok_or_else(|| {
                 format!(
                     "{}: missing coordinates for branch from bus {}",
                     id, br.from.0
                 )
             })?;
-            let &(to_lon, to_lat) = coords.get(&br.to.0).ok_or_else(|| {
+            let &(to_lon, to_lat) = display_coords.get(&br.to.0).ok_or_else(|| {
                 format!("{}: missing coordinates for branch to bus {}", id, br.to.0)
             })?;
             Ok(NetworkBranch {
                 id: i + 1,
+                uid: net.branches().get(i).and_then(|source| source.uid.clone()),
                 from: br.from.0,
                 to: br.to.0,
                 rate_mw: tellegen::ratings::rate_mw(br.rate_a, power_scale),
@@ -1802,6 +2086,7 @@ fn solution_payload(
                 value: s.value,
             })
             .collect(),
+        vm: resp.vm.as_deref().map(|values| scalar_values(Some(values))),
         va: scalar_values(resp.va.as_deref()),
         w: scalar_values(resp.w.as_deref()),
         flows: resp
@@ -1828,6 +2113,7 @@ fn solution_payload(
                 gen: g.gen,
                 bus: g.bus,
                 mw: g.pg,
+                mvar: g.qg,
             })
             .collect(),
     }
@@ -1933,7 +2219,7 @@ fn validate_deltas(entry: &CaseEntry, deltas: &HashMap<usize, f64>) -> ApiResult
                 "demand delta bus {bus} is isolated and excluded from the model"
             )));
         }
-        if base + delta < -1e-9 {
+        if delta < 0.0 && base + delta < -1e-9 {
             return Err(ApiError::bad_request(format!(
                 "demand delta for bus {bus} would make demand negative"
             )));
@@ -2026,6 +2312,16 @@ fn solver_timeout() -> Duration {
             .and_then(|s| s.parse::<u64>().ok())
             .filter(|&n| n > 0)
             .unwrap_or(DEFAULT_SOLVER_TIMEOUT_SECS),
+    )
+}
+
+fn max_time_limit() -> Duration {
+    Duration::from_secs(
+        env::var("TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(DEFAULT_SOLVER_MAX_TIME_LIMIT_SECS),
     )
 }
 
@@ -2668,16 +2964,7 @@ mod tests {
             panic!("balanced fixture");
         };
         let coords = synthetic_layout(net, FALLBACK_SPECS[0].bbox);
-        let view = network_payload(
-            "station",
-            "Station",
-            net,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .unwrap();
+        let view = network_payload("station", "Station", net, &coords, None, true).unwrap();
         let output = network_output(&view, net).unwrap();
         let mut legacy = output.clone();
         legacy["equipment"]
@@ -2713,18 +3000,10 @@ mod tests {
             .into_value();
         let coords = synthetic_layout(&raw, FALLBACK_SPECS[0].bbox);
         let normalized = raw.to_normalized().expect("normalize fallback");
-        let source = network_payload("raw", "raw", &raw, &coords, &Stacks::new(), None, true)
-            .expect("raw network payload");
-        let derived = network_payload(
-            "normalized",
-            "normalized",
-            &normalized,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .expect("normalized network payload");
+        let source =
+            network_payload("raw", "raw", &raw, &coords, None, true).expect("raw network payload");
+        let derived = network_payload("normalized", "normalized", &normalized, &coords, None, true)
+            .expect("normalized network payload");
 
         assert_eq!(
             source.equipment.shunts.len(),
@@ -2758,6 +3037,8 @@ mod tests {
         let mut net = parse_balanced(FALLBACK_SPECS[0].text, "<fallback>", "m")
             .expect("parse fallback")
             .into_value();
+        net.buses_mut()[0].uid = Some("bus:2".into());
+        net.branches_mut()[0].uid = Some("branch:2".into());
         let terminals = [net.buses()[0].id, net.buses()[1].id, net.buses()[2].id];
         let windings = terminals.map(powerio::Winding::new);
         let impedance = powerio::Impedance::new(0.02, 0.2, net.base_mva());
@@ -2770,10 +3051,19 @@ mod tests {
             .map(|(i, bus)| (bus.id.0, (-90.0 + i as f64 * 0.001, 40.0)))
             .collect();
 
-        let payload = network_payload("3w", "3w", &net, &coords, &Stacks::new(), None, false)
-            .expect("3W network payload");
+        let payload =
+            network_payload("3w", "3w", &net, &coords, None, false).expect("3W network payload");
         assert_eq!(payload.buses.len(), net.buses().len() + 1);
         assert_eq!(payload.branches.len(), net.branches().len() + 3);
+        let output = network_output(&payload, &net).unwrap();
+        assert_eq!(output["buses"][0]["uid"], "bus:2");
+        assert_eq!(output["buses"][0]["id"], net.buses()[0].id.0);
+        assert_eq!(output["branches"][0]["uid"], "branch:2");
+        assert_eq!(output["branches"][0]["id"], 1);
+        assert!(output["buses"][net.buses().len()].get("uid").is_none());
+        assert!(output["branches"][net.branches().len()]
+            .get("uid")
+            .is_none());
         assert!(!payload.buses.last().unwrap().editable);
         assert!(payload.buses.last().unwrap().vmin_pu.is_none());
         assert!(payload.buses.last().unwrap().vmax_pu.is_none());
@@ -2808,9 +3098,14 @@ mod tests {
             .collect();
         let (a, b) = (net.buses()[0].id.0, net.buses()[1].id.0);
         coords.insert(b, coords[&a]);
-        let stacks = spread_stacks(&mut coords);
-        let payload = network_payload("co", "co", &net, &coords, &stacks, None, false)
+        let payload = network_payload("co", "co", &net, &coords, None, false)
             .expect("co-located network payload");
+        assert_eq!(payload.buses[0].source_position, Some([-90.0, 40.0]));
+        assert_eq!(
+            payload.buses[0].source_position,
+            payload.buses[1].source_position
+        );
+        assert_ne!(payload.buses[0].lon, payload.buses[1].lon);
         assert_eq!(payload.buses[0].substation, payload.buses[1].substation);
         assert!(payload.buses[0].base_kv > 0.0);
     }
@@ -2825,16 +3120,8 @@ mod tests {
         let self_loop_from = net.branches()[1].from;
         net.branches_mut()[1].to = self_loop_from;
         let coords = synthetic_layout(&net, FALLBACK_SPECS[0].bbox);
-        let payload = network_payload(
-            "filtered",
-            "filtered",
-            &net,
-            &coords,
-            &Stacks::new(),
-            None,
-            true,
-        )
-        .expect("filtered payload");
+        let payload = network_payload("filtered", "filtered", &net, &coords, None, true)
+            .expect("filtered payload");
         assert!(!payload.buses[0].editable);
         assert!(!payload.branches[0].editable);
         assert!(!payload.branches[1].editable);
@@ -2907,7 +3194,7 @@ mod tests {
             assert_eq!(body["error"], "server compute is disabled", "{path}");
         }
         // Data endpoints stay served, including the cached base solution, and
-        // /api/compute reports the gate to the frontend.
+        // /api/compute tells the frontend whether it can request calculations.
         let (status, _) =
             get_with_state(compute_disabled_state(), "/api/cases/case200/solution").await;
         assert_eq!(status, StatusCode::OK);
@@ -2995,7 +3282,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_deltas_rejects_isolated_bus_delta() {
+    fn validate_deltas_checks_isolated_and_net_exporting_buses() {
         // Patch an isolated (type 4) bus onto the case200 fixture: it exists in
         // the full network view but PowerIO's DC preparation excludes it from
         // the analysis axis, so a delta there must return 400 instead of failing
@@ -3010,7 +3297,14 @@ mod tests {
         );
         patched.push_str(&spec.text[end..]);
 
-        let case = parse_balanced(&patched, "<fallback>", "m").unwrap();
+        let mut case = parse_balanced(&patched, "<fallback>", "m").unwrap();
+        let exporter = 1;
+        case.value_mut()
+            .loads_mut()
+            .retain(|load| load.bus.0 != exporter);
+        case.value_mut()
+            .loads_mut()
+            .push(powerio::Load::new(powerio::BusId(exporter), -4.0, 0.0));
         let coords: Coords = case
             .value()
             .buses()
@@ -3018,13 +3312,14 @@ mod tests {
             .enumerate()
             .map(|(i, b)| (b.id.0, (i as f64, 0.0)))
             .collect();
-        let entry = build_entry("iso", "iso", case, coords, &Stacks::new(), None, true).unwrap();
+        let entry = build_entry("iso", "iso", case, coords, None, true).unwrap();
 
         let err = validate_deltas(&entry, &HashMap::from([(201usize, 1.0)])).unwrap_err();
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert!(err.message.contains("isolated"), "got: {}", err.message);
 
-        validate_deltas(&entry, &HashMap::from([(1usize, 1.0)])).unwrap();
+        validate_deltas(&entry, &HashMap::from([(exporter, 1.0)])).unwrap();
+        assert!(validate_deltas(&entry, &HashMap::from([(exporter, -1.0)])).is_err());
     }
 
     #[tokio::test]
@@ -3075,6 +3370,231 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("sensitivity disabled"));
+    }
+
+    #[cfg(feature = "acopf")]
+    fn stream_events(body: &str) -> Vec<&str> {
+        body.lines()
+            .filter_map(|line| line.strip_prefix("event:"))
+            .map(str::trim)
+            .collect()
+    }
+
+    #[cfg(feature = "acopf")]
+    /// The JSON data of every event named `name`.
+    fn stream_data(body: &str, name: &str) -> Vec<serde_json::Value> {
+        let mut current = None;
+        let mut out = Vec::new();
+        for line in body.lines() {
+            if let Some(event) = line.strip_prefix("event:") {
+                current = Some(event.trim().to_owned());
+            } else if let Some(data) = line.strip_prefix("data:") {
+                if current.as_deref() == Some(name) {
+                    out.push(serde_json::from_str(data.trim()).unwrap());
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn stream_time_limit_is_capped_at_the_server_maximum() {
+        let max = Duration::from_secs(30);
+        assert_eq!(stream_time_limit(None, max).unwrap(), max);
+        assert_eq!(stream_time_limit(Some(600.0), max).unwrap(), max);
+        assert_eq!(
+            stream_time_limit(Some(2.5), max).unwrap(),
+            Duration::from_secs_f64(2.5)
+        );
+        assert_eq!(
+            stream_time_limit(Some(1e-9), max).unwrap(),
+            Duration::from_nanos(1)
+        );
+        for bad in [0.0, 1e-12, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                stream_time_limit(Some(bad), max).unwrap_err().status,
+                StatusCode::BAD_REQUEST,
+                "{bad}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn solve_stream_refuses_options_outside_its_formulation() {
+        for (path, expect) in [
+            (
+                "/api/cases/case200/solve?solver.time_limit_s=5",
+                "applies to formulation=acopf",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&d=",
+                "unedited case",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&solver.max_iterations=1",
+                "unknown field",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&soft_limits=true",
+                "unknown field",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=socwr",
+                "runs dcopf or acopf, not socwr",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&solver.time_limit_s=0",
+                "time_limit_s must be a positive number",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&solver.time_limit_s=1e-12",
+                "time_limit_s must be at least one nanosecond",
+            ),
+        ] {
+            let (status, body) = get(path).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+            assert!(
+                body["error"].as_str().unwrap().contains(expect),
+                "{path}: {body}"
+            );
+        }
+    }
+
+    #[cfg(not(feature = "acopf"))]
+    #[tokio::test]
+    async fn solve_stream_reports_ac_opf_missing_from_the_build() {
+        let (status, body) = get("/api/cases/case200/solve?formulation=acopf").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body["error"].as_str().unwrap().contains("acopf feature"));
+    }
+
+    #[cfg(feature = "acopf")]
+    #[tokio::test]
+    async fn ac_opf_stream_sends_progress_then_the_solution() {
+        let (status, _headers, body) = get_raw("/api/cases/case200/solve?formulation=acopf").await;
+        assert_eq!(status, StatusCode::OK);
+        let events = stream_events(&body);
+        assert_eq!(events.first(), Some(&"status"), "{events:?}");
+        assert_eq!(&events[events.len() - 2..], ["solution", "done"], "{body}");
+        assert!(events[1..events.len() - 2].iter().all(|e| *e == "progress"));
+        let progress = stream_data(&body, "progress");
+        assert_eq!(progress[0]["event"], "phase", "{progress:?}");
+        assert!(progress
+            .iter()
+            .all(|p| p["event"] == "phase" || p["event"] == "iteration"));
+        let status = &stream_data(&body, "status")[0];
+        assert_eq!(status["formulation"], "acopf");
+        assert_eq!(status["time_limit_s"], 30.0);
+        let solution = &stream_data(&body, "solution")[0];
+        assert_eq!(solution["formulation"], "acopf");
+        let vm = solution["vm"].as_array().unwrap();
+        assert!(!vm.is_empty());
+        assert_eq!(vm.len(), solution["va"].as_array().unwrap().len());
+        assert!(vm.iter().all(|v| v["value"].as_f64().unwrap() > 0.0));
+        let dispatch = solution["dispatch"].as_array().unwrap();
+        assert!(!dispatch.is_empty());
+        assert!(dispatch.iter().all(|g| g["mvar"].is_number()));
+        assert_eq!(solution["case"], "case200");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[tokio::test]
+    async fn ac_opf_stream_refuses_edits_and_sensitivities() {
+        for path in [
+            "/api/cases/case200/solve?formulation=acopf&d=1:5",
+            "/api/cases/case200/solve?formulation=acopf&sens=1",
+        ] {
+            let (status, _) = get(path).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        }
+    }
+
+    /// A stop is reported as its own event with the point, never as a
+    /// solution. The observer stops the solve at its first iteration, so the
+    /// stop does not depend on the runner's speed (a time limit too short to
+    /// reach an iteration leaves no point).
+    #[cfg(feature = "acopf")]
+    #[tokio::test]
+    async fn a_stopped_ac_opf_solve_is_its_own_event() {
+        let entry = fallback_state().case("case200").unwrap();
+        let instance = powerio::AcOpfInstance::from_network(entry.network.clone()).unwrap();
+        let request = SolveRequest {
+            formulation: tellegen::Problem::Acopf,
+            ..Default::default()
+        };
+        let control = tellegen::SolveControl::new()
+            .with_min_interval(Duration::ZERO)
+            .with_observer(|event| match event {
+                tellegen::SolveEvent::Iteration { .. } => tellegen::Flow::Stop,
+                _ => tellegen::Flow::Continue,
+            });
+        let outcome = tokio::task::spawn_blocking(move || {
+            tellegen::solve_ac_opf_instance_controlled(&instance, &request.into(), control)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let stopped = stopped_event(outcome).await;
+        assert_eq!(stopped["reason"], "requested");
+        assert!(stopped["iterations"].is_u64());
+        assert!(stopped["max_violation"].as_f64().unwrap() >= 0.0);
+        assert!(stopped["message"].as_str().unwrap().contains("cancelled"));
+        assert_eq!(stopped["point"]["formulation"], "acopf");
+        assert_eq!(stopped["point"]["status"], "stopped");
+        assert!(stopped["feasible"].is_boolean());
+        assert!(stopped["point"].get("lmp").is_none());
+    }
+
+    #[cfg(feature = "acopf")]
+    #[tokio::test]
+    async fn a_stop_before_the_first_iterate_leaves_the_point_unavailable() {
+        let entry = fallback_state().case("case200").unwrap();
+        let instance = powerio::AcOpfInstance::from_network(entry.network.clone()).unwrap();
+        let request = SolveRequest {
+            formulation: tellegen::Problem::Acopf,
+            ..Default::default()
+        };
+        let control = tellegen::SolveControl::new().with_stop(Arc::new(AtomicBool::new(true)));
+        let outcome =
+            tellegen::solve_ac_opf_instance_controlled(&instance, &request.into(), control)
+                .unwrap();
+        let stopped = stopped_event(outcome).await;
+        assert_eq!(stopped["reason"], "requested");
+        for key in ["point", "max_violation", "feasible"] {
+            assert_eq!(stopped.get(key), Some(&serde_json::Value::Null));
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    async fn stopped_event(outcome: tellegen::SolveOutcome) -> serde_json::Value {
+        let (tx, mut rx) = mpsc::channel(8);
+        send_ac_opf_outcome(&tx, "case200", Instant::now(), Ok(outcome)).await;
+        drop(tx);
+        let mut body = String::new();
+        while let Some(Ok(event)) = rx.recv().await {
+            let sse = Sse::new(tokio_stream::iter([Ok::<_, Infallible>(event)]));
+            let bytes = to_bytes(sse.into_response().into_body(), usize::MAX)
+                .await
+                .unwrap();
+            body.push_str(std::str::from_utf8(&bytes).unwrap());
+        }
+        assert_eq!(stream_events(&body), ["stopped", "done"], "{body}");
+        assert_eq!(stream_data(&body, "done")[0]["ok"], false);
+        stream_data(&body, "stopped").remove(0)
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn progress_stops_the_solve_once_the_client_has_gone() {
+        let (tx, rx) = mpsc::channel(1);
+        let event = tellegen::SolveEvent::Phase {
+            label: "base solve".into(),
+        };
+        assert_eq!(progress_flow(&tx, &event), tellegen::Flow::Continue);
+        // A full channel drops the event and carries on.
+        assert_eq!(progress_flow(&tx, &event), tellegen::Flow::Continue);
+        drop(rx);
+        assert_eq!(progress_flow(&tx, &event), tellegen::Flow::Stop);
     }
 
     #[tokio::test]

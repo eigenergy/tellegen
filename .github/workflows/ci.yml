@@ -16,13 +16,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which gates this change needs: .github/scripts/ci-scope.py decides from the
-  # changed paths. A pull request diffs its merge commit against the branch it
-  # merges into. A push to main diffs against the last main commit whose CI
-  # passed, so a change whose own run failed, or was replaced by a newer push
-  # while it waited, is still counted. With no base, a failed diff, or a
-  # failure of this job, every gate runs.
+  # Select CI jobs from changed paths. For a pull request, compare the merge
+  # commit to its first parent. For a push to main, compare to the latest main
+  # commit that passed CI so changes from failed or superseded runs still count.
+  # Run all checks if the base, the diff, or this job is unavailable.
   scope:
+    # A fork (including a deleted head repository) gets the full checks.
+    # Do not evaluate its copy of the selector with the Actions token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,10 +31,13 @@ jobs:
       actions: read
     outputs:
       rust: ${{ steps.scope.outputs.rust }}
+      rust_tests: ${{ steps.scope.outputs.rust_tests }}
       js: ${{ steps.scope.outputs.js }}
+      js_build: ${{ steps.scope.outputs.js_build }}
       python: ${{ steps.scope.outputs.python }}
-      macos: ${{ steps.scope.outputs.macos }}
+      wheels: ${{ steps.scope.outputs.wheels }}
       image: ${{ steps.scope.outputs.image }}
+      docker: ${{ steps.scope.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,33 +45,40 @@ jobs:
           # base it merges into.
           fetch-depth: 2
           persist-credentials: false
-      - name: Choose the gates
+      - name: Select jobs for changed files
         id: scope
         env:
           EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: |
           base=
           if [ "$EVENT" = pull_request ]; then
-            base=HEAD^1
+            if [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]] &&
+              [ "$(git rev-parse --verify HEAD^1)" = "$PR_BASE" ]; then
+              base=HEAD^1
+            fi
           elif [ "$EVENT" = push ]; then
             green=$(gh api --method GET \
               "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f branch=main -f event=push -f status=success -f per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty') || green=
-            if [[ "$green" =~ ^[0-9a-f]{40}$ ]] &&
-              git fetch --quiet --no-tags --depth=1 origin "$green"; then
-              base=$green
-            else
-              echo "::warning::no passing main commit to diff against; running every gate"
+            if [[ "$green" =~ ^[0-9a-f]{40}$ ]]; then
+              # The usual case (green first parent) needs no second fetch.
+              # If CI fell behind, deepen once. The selector requires a
+              # proven ancestor, including on reruns of older commits.
+              if git merge-base --is-ancestor "$green" HEAD 2>/dev/null ||
+                git fetch --quiet --no-tags --deepen=32 origin "$GITHUB_SHA"; then
+                base=$green
+              fi
             fi
           fi
           python3 .github/scripts/ci-scope.py ${base:+--base "$base"} >> "$GITHUB_OUTPUT"
 
   # `rust / rust` and `js / js` are required checks. Only a called workflow
   # that starts can report them, so these callers always run, even when
-  # `scope` fails, and the gate inside skips itself when `needed` is false.
-  # An empty output (a failed `scope`) counts as needed.
+  # `scope` fails. Jobs in the called workflow skip when `needed` is false.
+  # Only a successful scope with an explicit false can exclude a job.
   rust:
     needs: scope
     if: ${{ !cancelled() }}
@@ -75,7 +86,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/gates-rust.yml
     with:
-      needed: ${{ needs.scope.outputs.rust != 'false' }}
+      needed: ${{ needs.scope.result != 'success' || needs.scope.outputs.rust != 'false' }}
+      tests: ${{ needs.scope.result != 'success' || needs.scope.outputs.rust_tests != 'false' }}
 
   js:
     needs: scope
@@ -84,17 +96,18 @@ jobs:
       contents: read
     uses: ./.github/workflows/gates-js.yml
     with:
-      needed: ${{ needs.scope.outputs.js != 'false' }}
+      needed: ${{ needs.scope.result != 'success' || needs.scope.outputs.js != 'false' }}
+      build: ${{ needs.scope.result != 'success' || needs.scope.outputs.js_build != 'false' }}
 
   # Not a required check, so the whole call can skip.
   python:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.python != 'false' }}
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.python != 'false') }}
     permissions:
       contents: read
     uses: ./.github/workflows/gates-python.yml
     with:
-      macos: ${{ needs.scope.outputs.macos != 'false' }}
+      wheels: ${{ needs.scope.result != 'success' || needs.scope.outputs.wheels != 'false' }}
 
   # deploy.yml builds the image only on a push to main. Without this job, a
   # Dockerfile break passes PR CI and fails after the merge. A skipped job
@@ -103,8 +116,10 @@ jobs:
     needs: scope
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
-      needs.scope.outputs.image != 'false' }}
+      (needs.scope.result != 'success' || needs.scope.outputs.image != 'false') }}
     runs-on: ubuntu-latest
+    env:
+      BUILD_IMAGE: ${{ needs.scope.result != 'success' || needs.scope.outputs.docker != 'false' }}
     permissions:
       contents: read
     steps:
@@ -118,6 +133,7 @@ jobs:
       - name: Test generated-version allowlists
         run: |
           python3 .github/scripts/test-validate-version-changes.py
+          python3 .github/scripts/test-release-receipts.py
           python3 .github/scripts/test-sync-python-version.py
           python3 .github/scripts/test-write-crate-changelog.py
       - name: Test the PowerIO pin guard
@@ -125,8 +141,10 @@ jobs:
       - name: Test the CI scope rules
         run: python3 .github/scripts/test-ci-scope.py
       - name: Set up Docker Buildx
+        if: env.BUILD_IMAGE == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build image (load locally for the smoke test)
+        if: env.BUILD_IMAGE == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -137,6 +155,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke test image
+        if: env.BUILD_IMAGE == 'true'
         run: |
           docker rm -f tellegen-smoke >/dev/null 2>&1 || true
           docker run \
@@ -151,7 +170,7 @@ jobs:
             --pids-limit 512 \
             tellegen:ci
           for attempt in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:8000/api/health && curl -fsS http://127.0.0.1:8000/ | grep -q 'tellegen'; then
+            if curl -fsS http://127.0.0.1:8000/api/health && curl -fsS http://127.0.0.1:8000/ | grep 'tellegen' >/dev/null; then
               exit 0
             fi
             echo "waiting for container health ($attempt/90)"
@@ -160,5 +179,5 @@ jobs:
           docker logs --tail=200 tellegen-smoke
           exit 1
       - name: Stop smoke container
-        if: always()
+        if: always() && env.BUILD_IMAGE == 'true'
         run: docker rm -f tellegen-smoke >/dev/null 2>&1 || true

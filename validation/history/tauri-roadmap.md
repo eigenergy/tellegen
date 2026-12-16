@@ -1,15 +1,15 @@
 # Desktop and mobile (planned)
 
-None of this is built yet. This page records the plan for native desktop and mobile builds.
-
-tellegen runs in the browser today. A native build adds three things the browser cannot:
+This roadmap proposed a Tauri build for desktop and mobile. Tellegen ran in
+the browser at the time and the native applications had yet to be built.
 
 - **Cross-platform reach.** Tauri 2 builds desktop (macOS, Windows, Linux) and mobile (iOS, Android) from one Rust and web codebase. Phones and tablets get an installable app, not a tab.
-- **The full nonlinear AC OPF.** The browser solves DC OPF, AC power flow, and
-  the SOCWR relaxation. The engine now has a non-default, development-only
-  native AC OPF backend; a Tauri product would expose it on the device after
-  its solver, licensing, and distribution gates are complete.
-- **Offline and local.** Cases stay on the device and solve in process.
+- **The full nonlinear AC OPF.** At the time, the browser ran DC OPF, AC power flow,
+  and the SOCWR relaxation. The planned Tauri app would run the experimental
+  native nonlinear AC OPF implementation on the device after solver validation
+  and approval of the licensing and distribution arrangements.
+- **Offline and local.** The native app would keep case files on the device and run power flow or
+  OPF in its own process.
 
 The pieces already fit. The SvelteKit app is a static single-page app and the engine is a Rust crate, so the native build reuses both:
 

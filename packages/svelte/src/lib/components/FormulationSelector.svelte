@@ -15,9 +15,11 @@
 
 <script lang="ts">
 	import { formulationLabel } from '../format.js';
-	import { getController } from '../context.svelte.js';
+	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { SolvableCase } from '../state.svelte.js';
 	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
+
+	const onAction = getActionHandler();
 
 	let {
 		currentCase,
@@ -38,7 +40,9 @@
 	let focused = $state<Formulation | null>(null);
 
 	function choose(target: SolvableCase, value: Formulation) {
-		if (target.solving || value === target.formulation) return;
+		onAction?.('analysis');
+		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
+			return;
 		if (!ctrl.calculationOffered(target, value)) return;
 		void ctrl.chooseCalculation(target, value);
 	}
@@ -69,8 +73,8 @@
 {#if c}
 	{@const target = c}
 	{@const chosen = target.solving
-		? (target.settings.calculation ?? target.formulation)
-		: target.formulation}
+		? (target.settings.explicitRun?.calculation ?? target.formulation)
+		: (target.settings.request?.calculation ?? target.formulation)}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
 	<div class="formulation">
@@ -130,8 +134,8 @@
 					{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button class="cancel" onclick={() => ctrl.cancelSettings(target)}>
-						{target.formulation === 'acopf' ? 'Stop' : 'Cancel'}
+					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>
+						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}
 			</p>

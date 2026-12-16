@@ -54,7 +54,6 @@ impl Calculation {
     }
 
     /// The balanced formulation this calculation runs, if it is one.
-    #[cfg(feature = "sensitivity")]
     pub(crate) fn problem(self) -> Option<crate::Problem> {
         match self {
             Calculation::McAcPf => None,
@@ -245,6 +244,35 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
     Ok(options)
 }
 
+/// The same resolved physical and numerical settings drive normal, retained,
+/// and load-service calculations.
+pub(crate) fn apply_balanced_settings(
+    req: &mut crate::SolveRequest,
+    settings: &ResolvedSettings,
+) -> Result<(), EngineError> {
+    let effective = &settings.effective;
+    if settings.calculation != req.formulation.into() {
+        return Err(coded(
+            ErrorCode::InvalidRequest,
+            "Settings belong to a different calculation",
+        ));
+    }
+    if matches!(
+        req.formulation,
+        crate::Problem::DcOpf | crate::Problem::DcPf
+    ) {
+        req.branch_susceptance_formula = dc_formula(effective).code(ErrorCode::InvalidRequest)?;
+    }
+    if req.formulation == crate::Problem::DcOpf {
+        req.limits = Some(dc_limits(effective).code(ErrorCode::InvalidRequest)?);
+    }
+    if req.formulation == crate::Problem::AcPf {
+        req.start =
+            serde_json::from_value(effective["start"].clone()).code(ErrorCode::InvalidRequest)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn dc_formula(options: &Options) -> Result<Option<crate::DcFormula>, String> {
     serde_json::from_value(
         options
@@ -285,10 +313,10 @@ pub(crate) struct AcOpfSettings {
 
 impl AcOpfSettings {
     /// Write these settings into `req`, over its own `solver` settings.
-    pub(crate) fn apply(self, req: &mut crate::SolveRequest) {
+    pub(crate) fn apply(self, req: &mut crate::ControlledRequest) {
         req.opf_start = self.start;
         req.soft_limits = self.soft;
-        req.limits = self.limits;
+        req.request.limits = self.limits;
         req.objective = self.objective;
         if self.accuracy.is_some() || self.recovery.is_some() {
             let solver = req.solver.get_or_insert_with(Default::default);
@@ -298,6 +326,7 @@ impl AcOpfSettings {
     }
 
     /// The same fields in a JSON request.
+    #[cfg(test)]
     fn write_json(&self, req: &mut Value) -> Result<(), String> {
         if let Some(start) = &self.start {
             req["opf_start"] = to_json(start)?;
@@ -323,6 +352,7 @@ impl AcOpfSettings {
     }
 }
 
+#[cfg(test)]
 fn to_json(value: &impl Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
@@ -359,7 +389,7 @@ pub(crate) fn acopf_options(options: &Options) -> Result<AcOpfSettings, String> 
         .transpose()?;
     let soft = flag(options, "soft_limits", false)?;
     let penalty = match options.get("soft_limit_penalty") {
-        None | Some(Value::Null) => None,
+        None => None,
         Some(value) => match value.as_f64() {
             Some(p) if p.is_finite() && p > 0.0 => Some(p),
             _ => {
@@ -389,7 +419,7 @@ pub(crate) fn acopf_options(options: &Options) -> Result<AcOpfSettings, String> 
     };
     let recovery = (!flag(options, "recovery", true)?).then_some(false);
     Ok(AcOpfSettings {
-        start: start.filter(|start| !matches!(start, crate::OpfStart::Case)),
+        start: start.filter(|start| !matches!(start, crate::OpfStart::Case {})),
         soft: soft.then(|| crate::SoftLimits {
             penalty,
             ..crate::SoftLimits::default()
@@ -846,28 +876,26 @@ pub fn calculate_coded(
                 "energized_only is supported only by mc_ac_pf",
             ));
         }
-        let mut req = json!({"formulation":settings.calculation,"edits":request.edits});
-        if settings.calculation == Calculation::DcOpf {
-            req["limits"] = serde_json::to_value(
-                dc_limits(&settings.effective).code(ErrorCode::InvalidRequest)?,
-            )
-            .code(ErrorCode::Internal)?;
-        }
-        if matches!(settings.calculation, Calculation::DcOpf | Calculation::DcPf) {
-            req["branch_susceptance_formula"] =
-                settings.effective["branch_susceptance_formula"].clone();
-        }
-        if settings.calculation == Calculation::AcPf {
-            req["start"] = settings.effective["start"].clone();
-        }
+        let mut req = crate::SolveRequest {
+            formulation: settings.calculation.problem().ok_or_else(|| {
+                coded(
+                    ErrorCode::Unsupported,
+                    "Balanced network calculation required",
+                )
+            })?,
+            edits: request.edits.clone(),
+            ..Default::default()
+        };
+        apply_balanced_settings(&mut req, &settings)?;
+        let mut req = crate::ControlledRequest::from(req);
         if settings.calculation == Calculation::AcOpf {
             acopf_options(&settings.effective)
-                .and_then(|acopf| acopf.write_json(&mut req))
-                .code(ErrorCode::InvalidRequest)?;
+                .code(ErrorCode::InvalidRequest)?
+                .apply(&mut req);
         }
         crate::api::solve_module_output_json_cancellable(
             &request.module_json,
-            &req.to_string(),
+            &serde_json::to_string(&req).code(ErrorCode::Internal)?,
             cancel.clone(),
         )?
     };
@@ -946,7 +974,7 @@ mod tests {
         assert!(mapped.start.is_none() && mapped.soft.is_none());
         assert!(mapped.limits.is_none() && mapped.objective.is_none());
         assert!(mapped.accuracy.is_none() && mapped.recovery.is_none());
-        let mut req = crate::SolveRequest::default();
+        let mut req = crate::ControlledRequest::default();
         mapped.apply(&mut req);
         assert!(req.solver.is_none());
 
@@ -972,7 +1000,7 @@ mod tests {
                 "solver": {"accuracy": "tight", "recovery": false},
             })
         );
-        let mut req = crate::SolveRequest {
+        let mut req = crate::ControlledRequest {
             solver: Some(crate::SolverSettings {
                 print_level: Some(5),
                 ..Default::default()

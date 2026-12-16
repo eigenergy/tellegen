@@ -37,7 +37,7 @@
 		voltageGradient,
 		VOLTAGE_DOMAIN
 	} from '../diagram/transmission-results.js';
-	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import { docsLink } from '../diagram/transmission-explain.js';
 	import { displayFmt, extent, formulationLabel } from '../format.js';
 	import { limitWords } from '../diagram/verdict.js';
@@ -126,6 +126,8 @@
 		CASING_SHADE,
 		type TxScene
 	} from './schematic/tx-layers.js';
+
+	const onAction = getActionHandler();
 
 	const DEFAULT_BASEMAP: BasemapSpec = {
 		primary: BASEMAP_STYLE,
@@ -433,6 +435,7 @@
 	const landmarksPref = new StoredFlag('tellegen.schematic.landmarks', ['on', 'off'], true);
 	const fieldPref = new StoredFlag('tellegen.transmission.field', ['on', 'off'], true);
 	const underlay = new BasemapUnderlay(() => ({
+		allowed: app.mapPrivacy.allowed,
 		wanted: basemapPref.value && geographic && !!geometry.mercatorOrigin,
 		container: mapBox,
 		spec: basemapSpec,
@@ -1610,6 +1613,7 @@
 		layout === 'schematic' ? 'Schematic' : geographic ? 'Geographic' : 'Drawing'
 	);
 	async function exportPng() {
+		onAction?.('export');
 		if (!deck || !canvas) return;
 		const title = titleBlock({
 			dataset: label,
@@ -1962,9 +1966,10 @@
 						<label class="check"
 							><input
 								type="checkbox"
-								checked={basemapPref.value}
+								disabled={!app.mapPrivacy.allowed}
+								checked={app.mapPrivacy.allowed && basemapPref.value}
 								onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-							/> Basemap</label
+							/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
 						>
 					{/if}
 					<!-- Only the views with a shaded field (Voltage, Prices) offer it. -->
@@ -2195,7 +2200,7 @@
 			{/each}
 		</div>
 	{/if}
-	{#if underlay.opacity > 0}
+	{#if app.mapPrivacy.allowed && underlay.opacity > 0}
 		<p
 			class="attribution"
 			style:opacity={underlay.opacity}

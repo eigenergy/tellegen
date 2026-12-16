@@ -14,22 +14,26 @@
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(feature = "ots")]
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// One progress report from a running solve.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "event", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolveEvent {
-    /// A phase begins: the base solve, or a recovery attempt after it.
+    /// A new solve or recovery attempt has started. A switching search
+    /// also emits this event for each topology.
     Phase {
         /// What the phase is, in words.
         label: String,
     },
     /// One interior point iteration.
     Iteration {
-        /// Iterations so far in this solve, every phase included.
+        /// Iterations so far in this solve, every phase included. In a
+        /// switching search, within the current topology's solve.
         iteration: usize,
         /// The objective at the iterate, in the solver's scaling.
         objective: f64,
@@ -41,14 +45,14 @@ pub enum SolveEvent {
         barrier: f64,
         /// POUNCE is in its feasibility restoration phase.
         restoration: bool,
-        /// Seconds since the solve started.
+        /// Seconds since the solve (or switching search) started.
         elapsed_s: f64,
     },
     /// The point the solve has reached (see
     /// [`SolveControl::with_checkpoints`]). Not a solution. Its response is
     /// compact: voltages, dispatch and the residual summary, without flows,
-    /// injections, line states or prices; a stopped solve's final report
-    /// carries those.
+    /// injections or prices. A stopped solve's final report also includes
+    /// flows and injections.
     Checkpoint { point: Box<crate::StoppedSolve> },
 }
 
@@ -85,9 +89,8 @@ impl StopReason {
     }
 }
 
-/// How accurate an accepted AC OPF point must be. Each level sets the
-/// solver's tolerances and the independent check every accepted point
-/// passes; an explicit tolerance in [`SolverSettings`] overrides the level's.
+/// AC OPF accuracy sets the maximum bus mismatch and the default POUNCE
+/// tolerances. Overriding those tolerances leaves the mismatch limit in force.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -167,7 +170,8 @@ pub const POUNCE_OPTION_ALLOWLIST: [&str; 21] = [
 /// The most detailed solver log: every iteration and every phase.
 pub const MAX_PRINT_LEVEL: u8 = 12;
 
-/// A caller's limits and tolerances for a nonlinear solve (AC OPF). Every
+/// A caller's limits and tolerances for a nonlinear solve (AC OPF,
+/// multiconductor OPF, and the AC dispatches of a switching search). Every
 /// field is optional; an omitted one keeps the engine's default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -175,29 +179,36 @@ pub const MAX_PRINT_LEVEL: u8 = 12;
 pub struct SolverSettings {
     /// Stop after this many seconds (wall clock), keeping the last point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub time_limit_s: Option<f64>,
-    /// Stop after this many interior point iterations in total, across the
-    /// base solve and every recovery attempt (default 2000; at most
-    /// 2147483647). Each solve alone runs at most 1000, so recovery attempts
-    /// still follow a base solve that runs out.
+    /// Total interior point iterations across all attempts, up to 2147483647.
+    /// AC OPF allows 2000 by default and at most 1000 per attempt. Each AC
+    /// switching dispatch gets its own budget. Multiconductor OPF defaults
+    /// to the budget in McOpfOptions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 2147483647)))]
     pub max_iterations: Option<u32>,
-    /// How accurate an accepted point must be (default `standard`). The
-    /// tolerances below override the level's.
+    /// Bus mismatch limit and default POUNCE tolerances for AC OPF
+    /// (default `standard`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accuracy: Option<Accuracy>,
     /// The convergence tolerance on the scaled problem (POUNCE's `tol`,
-    /// default 1e-8).
+    /// default 1e-8 for AC OPF and 1e-9 for multiconductor OPF).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub tolerance: Option<f64>,
-    /// The largest constraint violation accepted, per unit (POUNCE's
-    /// `constr_viol_tol`, default 1e-8). The independent check of the
-    /// answer uses the larger of this and the accuracy's mismatch.
+    /// POUNCE's constraint violation tolerance in per unit. The default
+    /// is 1e-8 for AC OPF and 1e-9 for multiconductor OPF. The independent
+    /// physical check uses the selected AC accuracy, 1e-6 in switching or
+    /// the multiconductor acceptance tolerance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub constraint_tolerance: Option<f64>,
     /// The tolerance a solve that cannot reach `tolerance` may stop at
-    /// (POUNCE's `acceptable_tol`, default 1e-7).
+    /// (POUNCE's `acceptable_tol`, default 1e-7 for AC OPF and 1e-8 for
+    /// multiconductor OPF).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub acceptable_tolerance: Option<f64>,
     /// Re-solve along other trajectories when the first solve fails
     /// (default true). Off, a failed base solve is the answer.
@@ -219,8 +230,44 @@ pub struct SolverSettings {
     /// Raw POUNCE options, by name, from [`POUNCE_OPTION_ALLOWLIST`]. They
     /// are applied after every other setting and echoed in the response's
     /// `pounce_options`.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_pounce_options",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
     pub pounce_options: std::collections::BTreeMap<String, PounceValue>,
+}
+
+// Serde rejects repeated struct fields, but a map would keep only the last
+// value. Check the names before validating and echoing the raw options.
+fn deserialize_pounce_options<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<String, PounceValue>, D::Error> {
+    use serde::de::{Error, MapAccess, Visitor};
+    use std::collections::BTreeMap;
+
+    struct Options;
+    impl<'de> Visitor<'de> for Options {
+        type Value = BTreeMap<String, PounceValue>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object of POUNCE options")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut options = BTreeMap::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if options.contains_key(&name) {
+                    return Err(M::Error::custom(format!(
+                        "duplicate solver.pounce_options.{name}"
+                    )));
+                }
+                options.insert(name, map.next_value()?);
+            }
+            Ok(options)
+        }
+    }
+    deserializer.deserialize_map(Options)
 }
 
 impl SolverSettings {
@@ -278,6 +325,7 @@ impl SolverSettings {
                 PounceValue::Number(v) => v.is_finite(),
                 PounceValue::Word(word) => {
                     !word.is_empty()
+                        && !word.parse::<f64>().is_ok_and(|number| !number.is_finite())
                         && word
                             .chars()
                             .all(|c| c.is_ascii_alphanumeric() || "_.+-".contains(c))
@@ -286,6 +334,30 @@ impl SolverSettings {
             if !fine {
                 return Err(format!(
                     "solver.pounce_options.{name} must be a finite number or one word"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate the limits and tolerances shared by multiconductor OPF
+    /// and switching. Even an explicitly chosen default must be supported.
+    #[cfg(any(feature = "mc-opf", feature = "ots"))]
+    pub fn validate_for_mc_or_ots(&self) -> Result<(), crate::EngineError> {
+        use crate::{EngineError, ErrorCode};
+        self.validate()
+            .map_err(|message| EngineError::new(ErrorCode::OutOfRange, message))?;
+        for (field, set) in [
+            ("accuracy", self.accuracy.is_some()),
+            ("recovery", self.recovery.is_some()),
+            ("threads", self.threads.is_some()),
+            ("print_level", self.print_level.is_some()),
+            ("pounce_options", !self.pounce_options.is_empty()),
+        ] {
+            if set {
+                return Err(EngineError::new(
+                    ErrorCode::Unsupported,
+                    format!("solver.{field} applies only to standalone AC OPF"),
                 ));
             }
         }
@@ -376,6 +448,22 @@ impl SolveControl {
         }
     }
 
+    /// Start the wall clock once. Inner solves inherit the resulting deadline.
+    #[cfg(any(feature = "mc-opf", feature = "ots"))]
+    pub(crate) fn apply_time_limit(
+        mut self,
+        mut settings: SolverSettings,
+    ) -> (Self, SolverSettings) {
+        if let Some(limit) = settings
+            .time_limit_s
+            .take()
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+        {
+            self = self.with_time_limit(limit);
+        }
+        (self, settings)
+    }
+
     /// Send progress events to `observer`; its [`Flow::Stop`] stops the solve.
     pub fn with_observer(
         mut self,
@@ -431,6 +519,13 @@ impl SolveControl {
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
 
+    /// Seconds left for the nonlinear solver, including all its recovery attempts.
+    #[cfg(feature = "acopf")]
+    pub(crate) fn remaining(&self) -> Option<Duration> {
+        self.deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+    }
+
     /// Why the solve should stop now, if it should: the flag, then the
     /// deadline.
     #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
@@ -462,6 +557,73 @@ impl SolveControl {
     pub(crate) fn stop_flag(&self) -> Option<Arc<AtomicBool>> {
         self.stop.clone()
     }
+
+    /// Share the observer, flag and deadline across a sequence of dispatches.
+    #[cfg(feature = "ots")]
+    pub(crate) fn into_shared(self) -> Arc<SharedControl> {
+        Arc::new(SharedControl {
+            inner: Mutex::new(self),
+            observer_stopped: AtomicBool::new(false),
+            started: Instant::now(),
+        })
+    }
+}
+
+#[cfg(feature = "ots")]
+pub(crate) struct SharedControl {
+    inner: Mutex<SolveControl>,
+    observer_stopped: AtomicBool,
+    started: Instant,
+}
+
+#[cfg(feature = "ots")]
+impl SharedControl {
+    fn control(&self) -> MutexGuard<'_, SolveControl> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn should_stop(&self) -> Option<StopReason> {
+        if self.observer_stopped.load(Ordering::Relaxed) {
+            Some(StopReason::Requested)
+        } else {
+            self.control().should_stop()
+        }
+    }
+
+    pub(crate) fn emit(&self, event: &SolveEvent) -> Flow {
+        let flow = self.control().emit(event);
+        if flow == Flow::Stop {
+            self.observer_stopped.store(true, Ordering::Relaxed);
+        }
+        flow
+    }
+
+    /// Iterations count within each solve and elapsed time spans the sequence.
+    pub(crate) fn child(self: &Arc<Self>, prefix: &str) -> SolveControl {
+        let parent = self.control();
+        let child = SolveControl {
+            stop: parent.stop_flag(),
+            deadline: parent.deadline,
+            min_interval: parent.min_interval,
+            ..SolveControl::default()
+        };
+        if !parent.has_observer() {
+            return child;
+        }
+        let sequence = Arc::clone(self);
+        let prefix = prefix.to_owned();
+        child.with_observer(move |event| {
+            let mut event = event.clone();
+            match &mut event {
+                SolveEvent::Phase { label } => *label = format!("{prefix}: {label}"),
+                SolveEvent::Iteration { elapsed_s, .. } => {
+                    *elapsed_s = sequence.started.elapsed().as_secs_f64()
+                }
+                _ => {}
+            }
+            sequence.emit(&event)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -488,6 +650,15 @@ mod tests {
             .with_deadline(soon)
             .with_time_limit(Duration::from_secs(60));
         assert_eq!(control.deadline, Some(soon));
+    }
+
+    #[test]
+    fn duplicate_raw_options_do_not_silently_override_each_other() {
+        let json = r#"{"pounce_options":{"bound_push":-1,"bound_push":0.01}}"#;
+        let error = serde_json::from_str::<SolverSettings>(json).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("duplicate solver.pounce_options.bound_push"));
     }
 
     #[test]

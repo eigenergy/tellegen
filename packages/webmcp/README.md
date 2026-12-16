@@ -9,7 +9,16 @@ adapter interface. It has no dependency on Svelte or `@tellegen/engine`.
 npm install @tellegen/webmcp
 ```
 
-Provide a `TellegenWebMcpAdapter`, then register it in a browser component:
+Use [`registerTellegenHost`](https://eigenergy.github.io/tellegen/webmcp.html#register-a-subset-of-tools-in-your-own-page)
+to choose built-ins, add schema-checked custom tools and authorize calls with
+a revocable grant. The host can supply only the adapter methods its selected
+tools use. A registered tool checks the same grant before access and delivery.
+
+Try the [three-bus example](https://github.com/eigenergy/tellegen/tree/main/examples/webmcp-host)
+in a browser or run its standalone check with Node.js.
+
+To offer the full set of tools supported by a `TellegenWebMcpAdapter`, register
+it in a browser component. Both registration helpers also accept `authorize`.
 
 ```ts
 import { registerDocumentTellegenWebMcp } from "@tellegen/webmcp";
@@ -23,6 +32,8 @@ const registration = await registerDocumentTellegenWebMcp(document, adapter, {
 lifecycle.abort();
 registration.dispose();
 ```
+
+Hosts with a comparison adapter expose `compare_scenarios`, `scenario_results`, `control_comparison`, and `diagnose_scenario`. Runs are local to the current tab. Each trial runs the selected power flow or OPF on its own copy of the starting case. The result reports coverage and ranks qualifying trials. Hosts can implement `saveAnalysis` to let users store selected trials. Result pages and `query_network` expose `next_offset`; network queries accept selected fields and an expected electrical revision. See the [comparison and pagination reference](https://eigenergy.github.io/tellegen/webmcp.html#compare-operating-points).
 
 `createTellegenTools(adapter)` returns the general OPF descriptors. Hosts that
 provide `adapter.cases` also register `list_cases` and `select_case`. Listing

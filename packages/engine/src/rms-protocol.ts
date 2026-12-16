@@ -38,4 +38,11 @@ export interface RmsRunValue {
 export type RmsWorkerResponse =
   | { id: number; progress: { t: number } }
   | { id: number; ok: true; value: unknown; worker_ms: number }
-  | { id: number; ok: false; error: string; fatal?: boolean };
+  | {
+      id: number;
+      ok: false;
+      error: string;
+      code?: import("./generated/api-types.js").EngineErrorCode;
+      failure?: import("./errors.js").EngineFailureContext;
+      fatal?: boolean;
+    };

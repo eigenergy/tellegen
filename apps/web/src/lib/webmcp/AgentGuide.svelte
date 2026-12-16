@@ -1,14 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { StatBoxes } from '@tellegen/svelte';
-	import { WEBMCP_TRIAL_ORIGIN, type WebMcpBrowserState } from './browser-support.js';
+	import type { WebMcpBrowserState } from './browser-support.js';
 	import { connectStatus } from './connect-status.js';
 
 	let {
 		supported,
 		registrationError,
 		browser = null,
-		pageToolCalls = true,
 		toolCount = 0,
 		callCount = 0,
 		unavailableTools = []
@@ -17,8 +15,6 @@
 		registrationError: string | null;
 		/** Null until the page has checked the browser. */
 		browser?: WebMcpBrowserState | null;
-		/** Whether this browser has getTools and executeTool, which Claude in Chrome uses. */
-		pageToolCalls?: boolean;
 		toolCount?: number;
 		callCount?: number;
 		/** Tools this tab does not offer right now, each with the reason. */
@@ -26,35 +22,6 @@
 	} = $props();
 
 	const docs = 'https://eigenergy.github.io/tellegen';
-	const prompt = [
-		'Use the WebMCP tools in this Tellegen tab to work with the power grid it shows.',
-		'Start with inspect_case, then use query_network to look up buses and lines; focus_network shows an element on the map.',
-		'Switch networks with list_cases and select_case.',
-		'Before you change demand or line ratings, call preview_case_update and tell me the predicted effect. Apply a change with update_case only when I ask.',
-		'A capacity proposal needs my approval in the Agent panel before you apply it. Save a Study only when I ask.',
-		'If the tools are unavailable, tell me so instead of asking to record the screen.'
-	].join(' ');
-
-	let origin = $state(WEBMCP_TRIAL_ORIGIN);
-	// Claude in Chrome does not list page tools by itself yet, so where the browser
-	// has getTools and executeTool the prompt says how to call them: executeTool
-	// takes the tool object from getTools and a plain input object (Chrome's
-	// Imperative API). Agents that list page tools themselves ignore the lead-in.
-	const copiedPrompt = $derived(
-		pageToolCalls
-			? `Open ${origin} in Chrome. The page offers WebMCP tools; use them instead of clicking. ` +
-					'List them by running `const tools = await document.modelContext.getTools()` in the page ' +
-					'(each has a name, description and inputSchema). Call one with ' +
-					"`await document.modelContext.executeTool(tools.find((t) => t.name === '<name>'), { ...args })`, " +
-					'passing the tool object and a plain object of arguments, not a name or a JSON string. ' +
-					prompt
-			: prompt
-	);
-
-	onMount(() => {
-		origin = location.origin;
-	});
-
 	let copied = $state<string | null>(null);
 	let copyError = $state(false);
 	async function copy(text: string) {
@@ -88,10 +55,6 @@
 		<div class="actions">
 			{#if status.id === 'error'}
 				<button class="secondary" onclick={() => location.reload()}>Reload</button>
-			{:else if ready}
-				<button class="secondary" onclick={() => copy(copiedPrompt)}>
-					{copied === copiedPrompt ? 'Copied' : 'Copy prompt'}
-				</button>
 			{/if}
 			<a href="{docs}/webmcp.html#getting-started" target="_blank" rel="noreferrer">Docs</a>
 		</div>
@@ -113,6 +76,20 @@
 		{/if}
 		{#if copyError}<p role="status" class="hint">Copy failed</p>{/if}
 	</div>
+	<details class="demo">
+		<summary>Watch two sites compared</summary>
+		<video controls playsinline preload="none" aria-label="Compare two sites and apply a result">
+			<source src="/examples/compare-sites.webm" type="video/webm" />
+			<track
+				kind="captions"
+				src="/examples/compare-sites.vtt"
+				label="English"
+				srclang="en"
+				default
+			/>
+		</video>
+		<p>Compare the same load at two buses, inspect the costs, then apply one result or undo it.</p>
+	</details>
 	{#if ready}
 		<div class="counts">
 			<StatBoxes
@@ -142,6 +119,18 @@
 	}
 	p {
 		margin: 0;
+	}
+	.demo {
+		margin-top: 12px;
+	}
+	.demo video {
+		display: block;
+		width: 100%;
+		margin: 8px 0;
+	}
+	.demo p {
+		color: var(--text-secondary);
+		font-size: 12px;
 	}
 	/* Status on the left, its actions on the right, in one card. */
 	.card {

@@ -6,7 +6,7 @@ Rust-side rename is caught by `mypy.stubtest` in CI rather than shipping as a
 stale stub.
 """
 
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 __all__ = [
     "ENGINE_VERSION",
@@ -18,6 +18,7 @@ __all__ = [
     "_PanicException",
     "__version__",
     "_classify",
+    "_grid_extensions",
     "capabilities_json",
     "lacots_perspective_data",
     "parse_case",
@@ -45,6 +46,7 @@ POWERIO_IR_VERSION: str
 """The PowerIO IR `version` this build writes, e.g. `0.12.3`."""
 
 PANIC_CODE: str
+_grid_extensions: List[str]
 """The `.code` value carried by a TellegenError raised from a Rust panic."""
 
 _PanicException: type[BaseException]
@@ -75,7 +77,7 @@ def solve_module_controlled(
 def capabilities_json() -> str:
     """The formulation/operand/parameter support matrix of this build, as JSON."""
 
-def parse_case(bytes: bytes, format: str) -> str:
+def parse_case(bytes: bytes, format: Optional[str] = ..., *, suffix: str = ...) -> str:
     """Parse case-file bytes into a stored PowerIO `pio-ir` module."""
 
 def resolve_format(token: str) -> Optional[str]:
@@ -111,6 +113,15 @@ def study_run(
 def _classify(message: str) -> str:
     """The `.code` an engine message without a coded error would carry. Diagnostics only."""
 
-def solve_ots_module(module_json: str, model: str, topology_limit: int, restore: bool) -> str: ...
+def solve_ots_module(
+    module_json: str,
+    model: str,
+    topology_limit: int,
+    restore: bool,
+    callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+    solver_json: str = ...,
+) -> Tuple[str, bool]:
+    """Search for a switching plan under a progress callback, solver settings
+    and Ctrl-C. Returns the report JSON and whether Ctrl-C stopped it."""
 
 def lacots_perspective_data(module_json: str) -> str: ...

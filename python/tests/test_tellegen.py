@@ -16,6 +16,7 @@ import sys
 import time
 from importlib.metadata import requires
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 import tellegen
@@ -47,7 +48,7 @@ def test_the_base_import_pulls_in_no_numeric_stack():
     """`import tellegen` must stay dependency free; arrays are an extra."""
     subprocess.run(
         [sys.executable, "-I", "-c", "import sys, tellegen; "
-         "assert 'numpy' not in sys.modules and 'scipy' not in sys.modules"],
+         "assert all(name not in sys.modules for name in ('numpy', 'scipy', 'powerio'))"],
         check=True,
     )
 
@@ -65,17 +66,17 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
         and item.marker.evaluate({"extra": "mcp"})
     ]
     assert len(readers) == 1
-    assert "0.12.5" in readers[0].specifier
+    assert "0.12.6" in readers[0].specifier
     assert "0.12.2" not in readers[0].specifier
     assert "0.13.0" not in readers[0].specifier
 
 
-def test_versions_separates_the_binding_from_the_engine():
+def test_versions_separates_the_binding_from_the_engine(expected_ir_version):
     versions = tellegen.versions()
     assert set(versions) == {"tellegen", "engine", "powerio_ir"}
     # The two can drift: nothing bumps the binding automatically, so they are
     # reported separately rather than conflated into one number.
-    assert versions["powerio_ir"] == "pio-ir/0.12.5"
+    assert versions["powerio_ir"] == f"pio-ir/{expected_ir_version}"
 
 
 def test_wheel_exposes_acopf_capabilities():
@@ -88,19 +89,95 @@ def test_wheel_exposes_acopf_capabilities():
 # -- loading -----------------------------------------------------------------
 
 
-def test_load_infers_the_format_from_the_extension(case3_path: Path):
+def test_load_infers_the_format_from_the_extension(case3_path: Path, expected_ir_version):
     case = tellegen.load(case3_path)
     module = json.loads(case.module_json)
     assert module["schema"] == "pio-ir"
-    assert module["version"] == "0.12.5"
+    assert module["version"] == expected_ir_version
     assert module["value"]["type"] == "powerio.BalancedNetwork"
 
 
-def test_an_unknown_extension_asks_for_an_explicit_format(tmp_path: Path):
+def test_powerio_module_solves_without_manual_serialization(case3_path: Path):
+    powerio = pytest.importorskip("powerio")
+    module = powerio.parse(case3_path)
+    case = tellegen.Case(module)
+    expected = tellegen.load(case3_path).solve()
+    assert case.solve() == tellegen.solve(module) == expected
+    case.update(demand={2: 5.0})
+    assert tellegen.solve(module) == expected
+
+
+def test_controlled_solve_accepts_powerio_networks(case3_path: Path):
+    powerio = pytest.importorskip("powerio")
+    network = powerio.parse(case3_path)
+    request = '{"formulation":"acopf"}'
+    with pytest.raises(tellegen.SolveStopped) as error:
+        tellegen.solve(network, request, solver={"max_iterations": 1})
+    assert error.value.reason == "iteration_limit"
+    events = []
+    result = tellegen.solve(
+        network, request, callback=events.append, opf_start="dc_opf",
+        soft_limits={"voltage": False, "angle": False}, time_limit=30,
+    )
+    assert any(event["event"] == "iteration" for event in events)
+    assert result["objective"] > 0
+    assert result["limit_violations"] == []
+
+
+def test_open_a_saved_case_with_the_same_file_api(case, tmp_path: Path):
+    path = tmp_path / "saved.pio.json"
+    path.write_text(case.module_json)
+    assert tellegen.load(path).solve() == case.solve()
+    assert tellegen.load_ir(case.module_json).solve() == case.solve()
+
+
+def test_open_a_typed_powerio_case(case3_path: Path, tmp_path: Path):
+    powerio = pytest.importorskip("powerio")
+    module = powerio.parse(case3_path).to_dc_opf_instance()
+    path = tmp_path / "dispatch.pio.json"
+    text = powerio.serialize(module).text
+    path.write_bytes(text.encode())
+    case = tellegen.load(path)
+    assert case.module_json == text
+    assert case.solve() == tellegen.solve(module)
+
+
+@pytest.mark.parametrize("function", [
+    tellegen.solve, tellegen.Case.__init__, tellegen.solve_ots, tellegen.solve_lacots_gap,
+])
+def test_module_argument_annotations_resolve(function):
+    assert "module_json" in get_type_hints(function)
+
+
+def test_powerio_infers_the_reader_without_the_local_name(case3_path: Path, tmp_path: Path):
+    path = tmp_path / "site-identifier.M"
+    path.write_bytes(case3_path.read_bytes())
+    case = tellegen.load(path)
+    assert "site-identifier" not in case.module_json
+    assert case.solve() == tellegen.load(path, format="matpower").solve()
+    assert case.solve() == tellegen.load(case3_path).solve()
+
+
+def test_explicit_reader_does_not_receive_a_filename(case3_path: Path, tmp_path: Path):
+    path = tmp_path / "local.site-identifier"
+    path.write_bytes(case3_path.read_bytes())
+    case = tellegen.load(path, format="matpower")
+    assert "site-identifier" not in case.module_json
+    assert case.solve() == tellegen.load(case3_path).solve()
+
+
+def test_wrong_module_type_without_the_optional_reader(monkeypatch):
+    monkeypatch.setitem(sys.modules, "powerio", None)
+    with pytest.raises(TypeError, match="PowerIO"):
+        tellegen.solve({})
+
+
+def test_unknown_input_preserves_the_powerio_diagnostic(tmp_path: Path):
     stray = tmp_path / "case.unknown"
     stray.write_bytes(b"not a case")
-    with pytest.raises(tellegen.TellegenInputError, match="cannot infer"):
+    with pytest.raises(tellegen.TellegenInputError, match="cannot infer") as error:
         tellegen.load(stray)
+    assert error.value.code == "FORMAT.UNKNOWN"
 
 
 def test_load_ir_refuses_a_non_string():
@@ -264,8 +341,10 @@ def test_a_callback_stops_a_solve_and_keeps_its_last_point(case: tellegen.Case, 
     assert stopped.reason == "requested"
     assert stopped.code == "SOLVE.CANCELLED"
     assert stopped.result["iterations"] >= 2
-    assert len(stopped.result["response"]["vm"]) == 3
-    assert "lmp" not in stopped.result["response"]
+    point = stopped.result["response"]
+    assert point["status"] == "stopped"
+    assert len(point["vm"]) == 3 and point["flows"] and point["dispatch"]
+    assert {"lmp", "kkt", "sensitivities"}.isdisjoint(point)
 
 
 def test_a_callbacks_own_error_is_raised_again(case: tellegen.Case):
@@ -278,15 +357,39 @@ def test_a_callbacks_own_error_is_raised_again(case: tellegen.Case):
         case.solve(callback=callback)
 
 
+@pytest.mark.parametrize("exception", [RuntimeError, StopIteration, KeyboardInterrupt])
+def test_event_conversion_preserves_python_exceptions(case, monkeypatch, exception):
+    case.formulation = "acopf"
+    decode = json.loads
+    error = exception("decoding an iteration")
+
+    def fail_on_iteration(text):
+        value = decode(text)
+        if value.get("event") == "iteration":
+            raise error
+        return value
+
+    events = []
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", fail_on_iteration)
+        with pytest.raises(exception) as caught:
+            case.solve(callback=events.append)
+    assert [event["event"] for event in events] == ["phase"]
+    if exception is KeyboardInterrupt:
+        assert isinstance(caught.value, tellegen.SolveInterrupted)
+        assert caught.value.result["reason"] == "requested"
+    else:
+        assert caught.value is error
+
+
 def test_limits_raise_with_their_reason(case: tellegen.Case):
     request = json.dumps({"formulation": "acopf", "solver": {"max_iterations": 3}})
     with pytest.raises(tellegen.SolveStopped) as caught:
         tellegen.solve(case.module_json, request)
     assert caught.value.reason == "iteration_limit"
     assert caught.value.code == "SOLVE.NOT_CONVERGED"
-    # POUNCE tests an iterate for convergence one step after reporting it, so
-    # a limit of 3 stops at the fourth reported iteration.
-    assert caught.value.result["iterations"] == 4
+    assert caught.value.result["iterations"] == 3
+    assert caught.value.result["feasible"] is False
 
     def slow(event):
         if event["event"] == "iteration":
@@ -296,6 +399,32 @@ def test_limits_raise_with_their_reason(case: tellegen.Case):
         case.formulation = "acopf"
         case.solve(callback=slow, time_limit=0.2)
     assert caught.value.reason == "time_limit"
+
+
+def test_deadline_before_first_point_has_no_residual_or_cached_result(case):
+    case.formulation = "acopf"
+    previous = case.solve(soft_limits=True)
+    with pytest.raises(tellegen.SolveStopped, match="no point available") as caught:
+        case.solve(time_limit=1e-15)
+    assert caught.value.result == {
+        "reason": "time_limit", "iterations": 0, "max_violation": None,
+        "feasible": None, "response": None,
+    }
+    assert case.solution is not previous
+    assert "limit_violations" not in case.solution
+
+
+def test_a_callback_can_change_the_case_without_caching_a_stale_result(case):
+    case.formulation = "acopf"
+
+    def change_case(event):
+        if event["event"] == "phase":
+            case.formulation = "dcopf"
+            case.update(demand={2: 5.0})
+
+    assert case.solve(callback=change_case)["formulation"] == "acopf"
+    assert case.solution["formulation"] == "dcopf"
+    assert case.edits["demand"] == {"2": 5.0}
 
 
 def test_ctrl_c_raises_a_keyboard_interrupt_with_the_last_point(case: tellegen.Case):
@@ -344,6 +473,9 @@ def test_an_ac_opf_takes_its_limits_objective_and_solver_settings(case: tellegen
     assert logged["objective"] == pytest.approx(base["objective"], rel=1e-6)
     assert "inf_pr" in logged["solver_log"]
     assert logged["pounce_options"] == {"bound_push": "1e-3"}
+    default = case.solve()
+    assert "solver_log" not in default
+    assert "pounce_options" not in default
     with pytest.raises(tellegen.TellegenInputError, match="not an option a request may set"):
         case.solve(solver={"pounce_options": {"linear_solver": "ma57"}})
     case.formulation = "dcopf"
@@ -355,6 +487,80 @@ def test_a_callback_stops_only_on_false(case: tellegen.Case):
     case.formulation = "acopf"
     assert case.solve(callback=lambda event: 0)["objective"] > 0
     assert case.solve(soft_limits={})["limit_violations"] == []
+
+
+@pytest.mark.parametrize("buses", [[999], [1, 1]])
+def test_unknown_or_duplicate_solution_seed_is_an_input_error(case, buses):
+    case.formulation = "acopf"
+    start = {"from": "solution", "vm": [{"bus": bus, "value": 1.0} for bus in buses]}
+    with pytest.raises(tellegen.TellegenInputError, match="opf_start") as caught:
+        case.solve(opf_start=start)
+    assert caught.value.code == "REQUEST.MALFORMED"
+
+
+@pytest.mark.parametrize("overrides", [{"solver": {}}, {"soft_limits": False}])
+def test_controls_do_not_hide_malformed_requests(case, overrides):
+    for request in (
+        '{"formulation":"acpf","formulation":"acopf"}',
+        '{"formulation":"acopf","solver":{"max_iterations":-1,"max_iterations":10}}',
+    ):
+        with pytest.raises(tellegen.TellegenInputError, match="duplicate") as exc:
+            tellegen.solve(case.module_json, request, **overrides)
+        assert exc.value.code == "REQUEST.MALFORMED"
+
+
+@pytest.mark.parametrize("option", ["solver", "limits", "soft_limits", "opf_start"])
+@pytest.mark.parametrize("value", [[], [("wrong", 1)]])
+def test_ac_opf_rejects_sequences_in_place_of_control_mappings(case, option, value):
+    case.formulation = "acopf"
+    with pytest.raises(tellegen.TellegenInputError, match=option) as exc:
+        case.solve(**{option: value})
+    assert exc.value.code == "REQUEST.MALFORMED"
+
+
+def test_invalid_python_control_values_use_the_input_error_contract(case):
+    for kwargs in (
+        {"solver": {"tolerance": object()}},
+        {"sensitivities": [{"operand": object()}]},
+        {"time_limit": float("nan")},
+    ):
+        with pytest.raises(tellegen.TellegenInputError) as exc:
+            case.solve(**kwargs)
+        assert exc.value.code == "REQUEST.MALFORMED"
+
+
+def test_public_solve_overrides_json_controls_and_preserves_other_settings(case):
+    request = json.dumps({
+        "formulation": "acopf", "opf_start": {"from": "unknown"},
+        "solver": {"max_iterations": 2, "time_limit_s": 1e-15},
+    })
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        tellegen.solve(
+            case.module_json, request, time_limit=60, opf_start="flat",
+            solver={"tolerance": 1e-8},
+        )
+    assert caught.value.reason == "iteration_limit"
+    assert caught.value.result["iterations"] == 2
+    soft = tellegen.solve(
+        case.module_json, '{"formulation":"acopf"}',
+        opf_start={"from": "dc_opf"}, soft_limits={"angle": False},
+    )
+    assert soft["limit_violations"] == []
+    hard = tellegen.solve(
+        case.module_json, '{"formulation":"acopf","soft_limits":{}}', soft_limits=False,
+    )
+    assert "limit_violations" not in hard
+    case.formulation = "acopf"
+    with pytest.raises(tellegen.SolveStopped) as caught:
+        case.solve(solver={"max_iterations": 1})
+    assert caught.value.result["iterations"] == 1
+
+
+@pytest.mark.parametrize("request_json", ["{", "[]", '{"solver":0}'])
+def test_control_overrides_preserve_malformed_request_errors(case, request_json):
+    with pytest.raises(tellegen.TellegenInputError) as caught:
+        tellegen.solve(case.module_json, request_json, time_limit=5)
+    assert caught.value.code == "REQUEST.MALFORMED"
 
 
 def test_solver_settings_reach_only_acopf(case: tellegen.Case):

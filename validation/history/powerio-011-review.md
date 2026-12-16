@@ -29,9 +29,9 @@ reach Tellegen:
   payloads still state an unrated branch as `0`.
 - **SOCWR solution columns.** The SOCWR result's branch power columns are named
   `*_flow`, with identical row order, units and values.
-- **OpenDSS snapshots.** PowerIO 0.12's distribution readiness checks let a raw
-  OpenDSS import solve as a multiconductor power flow snapshot instead of
-  remaining view-only.
+- **OpenDSS snapshots.** PowerIO 0.12's distribution readiness checks identify raw
+  OpenDSS inputs with the source and equipment data needed for a
+  multiconductor snapshot power flow.
 - **Document version.** See below.
 
 The `powerio-012` Cargo feature selected these paths while the shipping build
@@ -81,7 +81,7 @@ Run the complete numerical checks with this explicit list:
 cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,schema --locked
 ```
 
-The Rust gate, `just mc-opf-test`, `just crate-package`, package inspection,
+The Rust CI checks, `just mc-opf-test`, `just crate-package`, package inspection,
 and release API comparison use this shipping list. The API comparison disables
 cargo-semver-checks' feature heuristic with `--only-explicit-features`. Add new
 shipping features to those lists together. `powerio-012` is a no-op and need
@@ -102,23 +102,22 @@ transmission and distribution models, is always part of the facade.
 Since PowerIO 0.11.7, an AC power flow instance built from a network adds each
 in-service HVDC line's terminal powers to its buses' stated injections, and the
 DC OPF preparation states the same transfers as `p_hvdc`. A stored instance
-without `hvdc_treatment` reads as `ignore`, so earlier documents solve as
-before.
+without `hvdc_treatment` reads as `ignore`, preserving the original
+treatment of HVDC transfers for earlier documents.
 
 Tellegen's DC OPF, DC power flow and AC power flow carry each in-service HVDC
 line as these fixed injections. The DC models subtract `p_hvdc` from the fixed
 withdrawal, so the balance is `p_d + g_s + p_shift - p_hvdc`, and an emitted DC
-OPF solution restates the same bus injections. The AC power flow solves the
-instance's stated injections; a network solved directly goes through that
-instance when it has in-service HVDC lines. A line with a terminal bus outside
-the solve, for example in an island with no generator, injects at neither end.
-Each solve reports PowerIO's `BUILD.HVDC.FIXED_INJECTION` and
+OPF solution restates the same bus injections. The AC power flow uses the instance’s stated injections. If the input is a
+network with in-service HVDC lines, Tellegen constructs that instance first.
+A link with a terminal outside the modeled network, for example on an island
+with no generator, contributes no injection at either end. The results report PowerIO's `BUILD.HVDC.FIXED_INJECTION` and
 `BUILD.HVDC.TERMINAL_INACTIVE` diagnostics. The AC OPF and the SOC relaxation
 have no HVDC term yet and still refuse a network with an in-service HVDC line.
 
 `tellegen-synth` validates on a copy that replaces each HVDC link with a fixed
-transfer, so its verdicts do not change; the viewer and the CLI now solve the
-generated network as written.
+transfer. This preserves the generator’s validation verdicts. The viewer and
+CLI can calculate DC OPF or power flow on the generated network as written.
 
 OpenDSS imports carry the circuit's source impedance: PowerIO places the
 Vsource EMF on an internal bus behind a series impedance line to the source

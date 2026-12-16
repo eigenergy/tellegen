@@ -15,6 +15,7 @@ import {
 } from '@tellegen/engine';
 import { AppState, MulticonductorCase } from '../src/lib/state.svelte.js';
 import { Controller } from '../src/lib/controller.svelte.js';
+import { createTellegenWebMcpAdapter } from '../src/lib/webmcp.js';
 import { createApiClient } from '../src/lib/api.js';
 import { buildDiagramView, buildGeographicView } from '../src/lib/multiconductor.js';
 
@@ -175,6 +176,79 @@ function hosted() {
 }
 
 describe('hosted distribution catalogue', () => {
+	it.each(['fetch', 'ingest'])(
+		'revokes a tool selection during %s and discards late results',
+		async (phase) => {
+			const { app, ctrl, local, summary, ingest } = hosted();
+			app.hostedDistributionCases = [summary];
+			const grant = new AbortController();
+			const input = { free: vi.fn(), moduleJson: vi.fn() } as unknown as BrowserMcInput;
+			let proceed!: () => void;
+			const delayed = new Promise<void>((resolve) => {
+				proceed = resolve;
+			});
+			let request: AbortSignal | undefined;
+			ctrl.api!.getCaseModuleJson = async (_, signal) => {
+				request = signal;
+				if (phase === 'fetch') await delayed;
+				return 'hosted-input';
+			};
+			ingest.mockImplementation(async () => {
+				await delayed;
+				return { ...payload(), module_json: undefined, input_retained: true, input };
+			});
+			const cases = createTellegenWebMcpAdapter(ctrl).cases!;
+			const pending = cases.selectCase({ caseId: summary.id }, grant.signal);
+			await vi.waitFor(() =>
+				expect(phase === 'fetch' ? request : ingest.mock.calls[0]).toBeDefined()
+			);
+			expect(ctrl.loadingHostedDistribution).toBe(summary.id);
+			grant.abort();
+			expect(request?.aborted).toBe(true);
+			expect(ctrl.loadingHostedDistribution).toBeNull();
+			proceed();
+			await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+			expect(ingest).toHaveBeenCalledTimes(phase === 'fetch' ? 0 : 1);
+			expect(input.free).toHaveBeenCalledTimes(phase === 'fetch' ? 0 : 1);
+			expect(app.activeMulti).toBe(local);
+			expect(app.multiCases).toEqual([local]);
+			expect(app.error).toBeNull();
+			expect(app.errorRetry).toBeNull();
+		}
+	);
+
+	it('does not clear a newer hosted load when an aborted request settles late', async () => {
+		const { app, ctrl, local, summary, getCaseModuleJson } = hosted();
+		app.hostedDistributionCases = [summary, { ...summary, id: 'other' }];
+		let first!: (text: string) => void;
+		let next!: (text: string) => void;
+		getCaseModuleJson
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						first = resolve;
+					})
+			)
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						next = resolve;
+					})
+			);
+		const grant = new AbortController();
+		const obsolete = ctrl.activateHostedDistribution(summary.id, grant.signal);
+		grant.abort();
+		const current = ctrl.activateHostedDistribution('other');
+		first('old');
+		await obsolete;
+		expect(ctrl.loadingHostedDistribution).toBe('other');
+		expect(app.activeMulti).toBe(local);
+		next('new');
+		await current;
+		expect(app.activeMulti?.id).toBe('other');
+		expect(ctrl.loadingHostedDistribution).toBeNull();
+	});
+
 	it('opens a distribution-only catalogue and calculates through the existing browser path', async () => {
 		const { app, ctrl, solve, getCaseModuleJson, ingest, getNetwork } = hosted();
 		await ctrl.load();
@@ -255,6 +329,7 @@ describe('hosted distribution catalogue', () => {
 		const pending = ctrl.activateHostedDistribution(summary.id);
 		await vi.waitFor(() => expect(ingest).toHaveBeenCalled());
 		ctrl.activateMulti(local);
+		expect(ctrl.loadingHostedDistribution).toBeNull();
 		const input = { free: vi.fn(), moduleJson: vi.fn() } as unknown as BrowserMcInput;
 		complete({ ...payload(), module_json: undefined, input_retained: true, input });
 		await pending;
@@ -964,7 +1039,7 @@ describe('multiconductor calculation and coordinates', () => {
 		expect(app.activeMultiId).toBeNull();
 		expect(apply).toHaveBeenCalledTimes(1);
 	});
-	it('retains one snapshot and updates its coordinates atomically without another solve', async () => {
+	it('updates all coordinates on the saved network without recalculating power flow', async () => {
 		const { ctrl, c, solve } = host();
 		const snapshot: McStudySnapshot = {
 			schema: 'tellegen-mc-pf-study',

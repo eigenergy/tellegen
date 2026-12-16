@@ -61,9 +61,7 @@
 	const branchReadout = $derived(
 		app.selectedBranch !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
-	/** A resolved selection comes right after the result sentence, so it opens in
-	 * view instead of at the foot of a long panel. Gated on networkStats because
-	 * that is what renders the readout. */
+	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
 			(busReadout ||
@@ -85,7 +83,7 @@
 		input.type = 'file';
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFiles(input.files);
+			if (input.files) void ctrl.ingestFiles(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -216,7 +214,7 @@
 							</details>
 						{/if}
 						<div class="load-actions">
-							<button class="reset" onclick={() => void ctrl.load()}>Retry</button>
+							<button class="reset" onclick={() => { config.onAction?.('retry'); void ctrl.load(); }}>Retry</button>
 							<button class="reset" onclick={openFile}>Open case file</button>
 						</div>
 					{:else}
@@ -267,6 +265,11 @@
 					<div class="section"><SizeLegend /></div>
 				{/if}
 			{/if}
+		{/if}
+		{#if app.mapPrivacy.view.kind !== 'example' && app.mapPrivacy.view.kind !== 'empty'}
+			<button type="button" class="reset" onclick={() => layout.show('settings')}>
+				External maps {app.mapPrivacy.allowed ? 'on' : 'off'} · Settings
+			</button>
 		{/if}
 	</div>
 </PanelFrame>

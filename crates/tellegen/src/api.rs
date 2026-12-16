@@ -172,7 +172,7 @@ pub struct Edits {
 /// The operand/parameter are the public serde-tagged enums verbatim
 /// (`{"Price":"Active"}` / `{"Demand":"Active"}`).
 #[cfg(feature = "sensitivity")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SensRequest {
     pub operand: Operand,
@@ -347,21 +347,20 @@ pub enum PowerFlowStart {
 }
 
 /// Where an AC OPF starts. Each variant names its source in `from`.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "from", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum OpfStart {
     /// The case's stored voltages and dispatch.
-    #[default]
-    Case,
+    Case {},
     /// Every voltage at 1 pu and angle zero, every generator at the middle
     /// of its range.
-    Flat,
+    Flat {},
     /// The voltages of an AC power flow of the case, with its dispatch.
-    PowerFlow,
+    PowerFlow {},
     /// The dispatch and angles of a DC OPF of the case, voltages at 1 pu.
-    DcOpf,
+    DcOpf {},
     /// A previous solution: the `vm`, `va` and `dispatch` blocks of a
     /// response, as it returned them. Anything left out keeps the case's
     /// value.
@@ -375,6 +374,12 @@ pub enum OpfStart {
     },
 }
 
+impl Default for OpfStart {
+    fn default() -> Self {
+        Self::Case {}
+    }
+}
+
 /// Which limits an AC OPF may violate at a cost.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -384,6 +389,7 @@ pub struct SoftLimits {
     /// system base of MVA over a rating, 1 pu outside a voltage band, or one
     /// radian outside an angle difference band. Default 1e5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
     pub penalty: Option<f64>,
     /// Soften branch thermal ratings (default true).
     #[serde(default = "yes")]
@@ -508,7 +514,7 @@ pub struct AcPfInitialization {
 ///   ]
 /// }
 /// ```
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SolveRequest {
@@ -533,6 +539,23 @@ pub struct SolveRequest {
     /// formulations refuse it; omitted, every declared limit is enforced.
     #[serde(default)]
     pub limits: Option<LimitOptions>,
+    /// Zero or more sensitivity cells, computed against the solved system in request
+    /// order. Ignored by a build without the `sensitivity` feature.
+    #[cfg(feature = "sensitivity")]
+    #[serde(default)]
+    pub sensitivities: Vec<SensRequest>,
+}
+
+/// A request with optional nonlinear solver controls. Its JSON fields share
+/// the top level with the base request. Native callers can keep constructing
+/// the original [`SolveRequest`] and add controls only when needed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct ControlledRequest {
+    #[serde(flatten)]
+    pub request: SolveRequest,
     /// What an AC OPF minimizes (AC OPF only). Omitted, the generation cost.
     #[serde(default)]
     pub objective: Option<OpfObjective>,
@@ -548,11 +571,15 @@ pub struct SolveRequest {
     /// (AC OPF only). Omitted, every limit is hard.
     #[serde(default)]
     pub soft_limits: Option<SoftLimits>,
-    /// Zero or more sensitivity cells, computed against the solved system in request
-    /// order. Ignored by a build without the `sensitivity` feature.
-    #[cfg(feature = "sensitivity")]
-    #[serde(default)]
-    pub sensitivities: Vec<SensRequest>,
+}
+
+impl From<SolveRequest> for ControlledRequest {
+    fn from(request: SolveRequest) -> Self {
+        Self {
+            request,
+            ..Self::default()
+        }
+    }
 }
 
 /// Validate edit keys against the caller's canonical PowerIO tables before any
@@ -794,6 +821,22 @@ pub struct SolveOutput {
     pub response: SolveResponse,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objective_kind: Option<ObjectiveKind>,
+    /// The limits a soft-limit AC OPF violated (`soft_limits` requests
+    /// only; empty when it met them all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_violations: Option<Vec<LimitViolation>>,
+    /// What those violations cost in the objective; `objective` is the
+    /// generation cost alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub violation_cost: Option<f64>,
+    /// The solver log, when the request's `solver.print_level` asked for
+    /// one (AC OPF only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver_log: Option<String>,
+    /// The raw POUNCE options the request set (`solver.pounce_options`), as
+    /// the solver read them: part of the result's provenance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pounce_options: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl SolveOutput {
@@ -801,6 +844,10 @@ impl SolveOutput {
         Self {
             response,
             objective_kind,
+            limit_violations: None,
+            violation_cost: None,
+            solver_log: None,
+            pounce_options: None,
         }
     }
 }
@@ -850,7 +897,7 @@ pub enum Iterations {
 
 /// Independent AC OPF checks, with units stated per family. Objective agreement
 /// is separate from primal feasibility. Bounds are evaluated only when selected.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AcOpfResiduals {
     pub active_balance_mw: f64,
@@ -868,7 +915,7 @@ pub struct AcOpfResiduals {
 /// A scalar keyed by original bus id (LMP, voltage, angle, squared magnitude).
 /// `uid` is the bus's powerio row uid when the solved network carried one, so an
 /// overlay can re-key on stable identity instead of the positional id.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BusScalar {
     pub bus: usize,
@@ -879,7 +926,7 @@ pub struct BusScalar {
 
 /// A nodal net injection (MW / MVAr), keyed by original bus id (plus the row uid
 /// when carried, as in [`BusScalar`]). Injections describe the net nodal power balance.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BusInjection {
     pub bus: usize,
@@ -942,7 +989,7 @@ pub struct BranchLoading {
 /// [`BusScalar`]). `pf` (from-end active, MW) and `loading` (|S|/limit,
 /// dimensionless) are present on every formulation that has flows; the reactive
 /// and to-end legs are `None` on the DC paths.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BranchFlow {
     pub branch: usize,
@@ -961,7 +1008,7 @@ pub struct BranchFlow {
 }
 
 /// Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GenDispatch {
     pub gen: usize,
@@ -1042,9 +1089,12 @@ pub struct ConstraintResult {
 /// A finding about how the solve treated the network, such as an island left out
 /// because nothing supplies it. `code` is stable for programs; `message` is for
 /// people. `buses` names the original ids of the buses concerned.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SolveDiagnostic {
+    /// Known unserved active load in MW, for an island the model de-energized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unserved_mw: Option<f64>,
     /// `island_deenergized`: an island with no in-service generator was left
     /// out of the solve; its buses carry no results and its load is unserved.
     /// The message is PowerIO's finding; for an island an HVDC line fed, it
@@ -1133,22 +1183,6 @@ pub struct SolveResponse {
     /// every island is supplied and referenced as stated.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub diagnostics: Vec<SolveDiagnostic>,
-    /// The limits a soft-limit AC OPF violated (`soft_limits` requests
-    /// only; empty when it met them all).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit_violations: Option<Vec<LimitViolation>>,
-    /// What those violations cost in the objective; `objective` is the
-    /// generation cost alone.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub violation_cost: Option<f64>,
-    /// The solver log, when the request's `solver.print_level` asked for
-    /// one (AC OPF only).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub solver_log: Option<String>,
-    /// The raw POUNCE options the request set (`solver.pounce_options`), as
-    /// the solver read them: part of the result's provenance.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pounce_options: Option<std::collections::BTreeMap<String, String>>,
     /// The solves a DC OPF ran under the request's `limits` (dcopf with
     /// `limits` only).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1172,12 +1206,23 @@ pub(crate) fn solve_test_network_json(
     request_json: &str,
 ) -> Result<String, String> {
     let net: BalancedNetwork = serde_json::from_str(network_json).map_err(|e| e.to_string())?;
-    let req: SolveRequest = if request_json.trim().is_empty() {
-        SolveRequest::default()
+    let request: ControlledRequest = if request_json.trim().is_empty() {
+        ControlledRequest::default()
     } else {
         serde_json::from_str(request_json).map_err(|e| format!("bad request JSON: {e}"))?
     };
-    let resp = solve_network(&net, &req)?;
+    let req = &request.request;
+    if req.formulation != Problem::Acopf {
+        reject_solver_settings(&request, &format!("{:?}", req.formulation))
+            .map_err(String::from)?;
+    }
+    #[cfg(feature = "acopf")]
+    if req.formulation == Problem::Acopf {
+        let instance = AcOpfInstance::from_network(net).map_err(|error| error.to_string())?;
+        let output = solve_ac_opf_with_settings(&instance, &request).map_err(String::from)?;
+        return serde_json::to_string(&output).map_err(|e| e.to_string());
+    }
+    let resp = solve_network(&net, req)?;
     serde_json::to_string(&resp).map_err(|e| e.to_string())
 }
 
@@ -1213,7 +1258,7 @@ pub(crate) fn solve_module_output_json_cancellable(
     request_json: &str,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<String, EngineError> {
-    match solve_module_controlled(module_json, request_json, SolveControl::from(cancel))? {
+    match solve_module_with(module_json, request_json, SolveControl::from(cancel), false)? {
         SolveOutcome::Solved(output) => serde_json::to_string(&output).code(ErrorCode::Internal),
         SolveOutcome::Stopped(stopped) => Err(stopped.to_error()),
     }
@@ -1243,15 +1288,24 @@ pub fn solve_module_controlled(
     request_json: &str,
     control: SolveControl,
 ) -> Result<SolveOutcome, EngineError> {
-    if control.stop_requested() {
+    solve_module_with(module_json, request_json, control, true)
+}
+
+fn solve_module_with(
+    module_json: &str,
+    request_json: &str,
+    control: SolveControl,
+    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] keep_stopped: bool,
+) -> Result<SolveOutcome, EngineError> {
+    if !keep_stopped && control.stop_requested() {
         return Err(coded(ErrorCode::Cancelled, "calculation cancelled"));
     }
     let cancel = control.stop_flag();
     #[cfg_attr(not(feature = "acopf"), allow(unused_variables))]
     let control = control;
     let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
-    let req: SolveRequest = if request_json.trim().is_empty() {
-        SolveRequest::default()
+    let request: ControlledRequest = if request_json.trim().is_empty() {
+        ControlledRequest::default()
     } else {
         serde_json::from_str(request_json).map_err(|error| {
             coded(
@@ -1260,6 +1314,13 @@ pub fn solve_module_controlled(
             )
         })?
     };
+    let req = &request.request;
+    if req.formulation != Problem::Acopf {
+        reject_solver_settings(&request, &format!("{:?}", req.formulation))?;
+    }
+    if control.stop_requested() && req.formulation != Problem::Acopf {
+        return Err(coded(ErrorCode::Cancelled, "calculation cancelled"));
+    }
     let output = match module.into_value() {
         powerio::PioValue::BalancedNetwork(network) => match req.formulation {
             Problem::DcOpf => {
@@ -1268,38 +1329,38 @@ pub fn solve_module_controlled(
                     .with_branch_susceptance_formula(
                         req.branch_susceptance_formula.unwrap_or_default().into(),
                     );
-                solve_instance_output_cancellable(&instance, &req, cancel.clone())?
+                solve_instance_output_cancellable(&instance, req, cancel.clone())?
             }
             #[cfg(feature = "sensitivity")]
             Problem::AcPf => {
                 let instance = AcPfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                solve_ac_pf_instance_output(&instance, &req)?
+                solve_ac_pf_instance_output(&instance, req)?
             }
             #[cfg(feature = "conic")]
             Problem::Socwr => {
                 let instance =
                     AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                solve_ac_instance_output(&instance, &req)?
+                solve_ac_instance_output(&instance, req)?
             }
             #[cfg(feature = "acopf")]
             Problem::Acopf => {
                 let instance =
                     AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                return solve_ac_opf_instance_controlled(&instance, &req, control);
+                return ac_opf_controlled(&instance, &request, control, keep_stopped);
             }
-            _ => solve_network_output(&network, &req)?,
+            _ => solve_network_output(&network, req)?,
         },
         powerio::PioValue::DcOpfInstance(instance) => {
-            solve_instance_output_cancellable(&instance, &req, cancel.clone())?
+            solve_instance_output_cancellable(&instance, req, cancel.clone())?
         }
         #[cfg(feature = "sensitivity")]
-        powerio::PioValue::AcPfInstance(instance) => solve_ac_pf_instance_output(&instance, &req)?,
+        powerio::PioValue::AcPfInstance(instance) => solve_ac_pf_instance_output(&instance, req)?,
         #[cfg(any(feature = "conic", feature = "acopf"))]
         powerio::PioValue::AcOpfInstance(instance) => match req.formulation {
             #[cfg(feature = "conic")]
-            Problem::Socwr => solve_ac_instance_output(&instance, &req)?,
+            Problem::Socwr => solve_ac_instance_output(&instance, req)?,
             #[cfg(feature = "acopf")]
-            Problem::Acopf => return solve_ac_opf_instance_controlled(&instance, &req, control),
+            Problem::Acopf => return ac_opf_controlled(&instance, &request, control, keep_stopped),
             _ => {
                 return Err(coded(
                     ErrorCode::Unsupported,
@@ -1559,7 +1620,12 @@ pub fn solve_ac_opf_instance_output_cancellable(
 ) -> Result<SolveOutput, EngineError> {
     // This entry point reports a stop as an error, so the solve need not
     // keep the stopped point.
-    match ac_opf_controlled(instance, req, SolveControl::from(cancel), false)? {
+    match ac_opf_controlled(
+        instance,
+        &req.clone().into(),
+        SolveControl::from(cancel),
+        false,
+    )? {
         SolveOutcome::Solved(output) => Ok(*output),
         SolveOutcome::Stopped(stopped) => Err(stopped.to_error()),
     }
@@ -1576,27 +1642,73 @@ pub enum SolveOutcome {
     Stopped(Box<StoppedSolve>),
 }
 
-/// A solve stopped before it converged, with the last point it reached.
-///
-/// The point is not a solution: `max_violation` is its largest residual
-/// (balance, bounds, limits) from the same independent check an accepted
-/// point passes, and `response` carries its voltages, flows and dispatch
-/// with no prices or sensitivities. Its `status` is not a verdict.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// A partial iterate can be inspected without being accepted as a solution.
+/// It contains only primal values and independently evaluated residuals.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct StoppedPoint {
+    pub status: PointStatus,
+    pub formulation: Problem,
+    pub objective: Option<f64>,
+    pub vm: Option<Vec<BusScalar>>,
+    pub va: Option<Vec<BusScalar>>,
+    pub dispatch: Option<Vec<GenDispatch>>,
+    pub injections: Option<Vec<BusInjection>>,
+    pub flows: Option<Vec<BranchFlow>>,
+    pub residuals: Option<Box<AcOpfResiduals>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_violations: Option<Vec<LimitViolation>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub violation_cost: Option<f64>,
+    /// The solver log, when the request's `solver.print_level` asked for
+    /// one (AC OPF only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver_log: Option<String>,
+    /// The raw POUNCE options the request set (`solver.pounce_options`), as
+    /// the solver read them: part of the result's provenance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pounce_options: Option<std::collections::BTreeMap<String, String>>,
+}
+
+/// A separate wire status prevents interpreting an iterate as a solution.
+#[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PointStatus {
+    Stopped,
+}
+
+/// A stop may precede the first usable iterate. In that case the point,
+/// residual and independent feasibility assessment are all absent.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct StoppedSolve {
     pub reason: StopReason,
-    /// Interior point iterations across every attempt.
     pub iterations: usize,
-    /// The point's largest residual, per unit.
-    pub max_violation: f64,
-    pub response: SolveResponse,
+    /// Largest independent residual, including physical limits before
+    /// relaxation. Powers are per unit and angles are radians.
+    pub max_violation: Option<f64>,
+    /// Whether the point passes the fixed primal checks and physical limits.
+    /// A feasible iterate has no optimality or price guarantee.
+    pub feasible: Option<bool>,
+    pub response: Option<StoppedPoint>,
 }
 
 impl StoppedSolve {
-    /// The error the uncontrolled entry points report for this stop:
-    /// `cancelled` for a requested stop, `not_converged` for a limit.
+    #[cfg(feature = "acopf")]
+    fn without_point(reason: StopReason, iterations: usize) -> SolveOutcome {
+        SolveOutcome::Stopped(Box::new(Self {
+            reason,
+            iterations,
+            max_violation: None,
+            feasible: None,
+            response: None,
+        }))
+    }
+
+    /// Convert a stop to the error reported by the original entry points.
     pub fn to_error(&self) -> EngineError {
         let code = match self.reason {
             StopReason::Requested => ErrorCode::Cancelled,
@@ -1606,13 +1718,29 @@ impl StoppedSolve {
             StopReason::Requested => "AC OPF solve cancelled".to_owned(),
             reason => format!("AC OPF solve {}", reason.describe()),
         };
+        let residual = self.max_violation.map_or_else(
+            || "before a point was available".to_string(),
+            |value| format!("(largest residual {value:.3e} per unit)"),
+        );
         coded(
             code,
             format!(
-                "{opening} after {} total iterations (largest residual {:.3e} per unit)",
-                self.iterations, self.max_violation
+                "{opening} after {} total iterations {residual}",
+                self.iterations
             ),
         )
+    }
+}
+
+/// Solve a native request with settings, reporting a stop as an error.
+#[cfg(feature = "acopf")]
+pub fn solve_ac_opf_with_settings(
+    instance: &AcOpfInstance,
+    req: &ControlledRequest,
+) -> Result<SolveOutput, EngineError> {
+    match ac_opf_controlled(instance, req, SolveControl::new(), false)? {
+        SolveOutcome::Solved(output) => Ok(*output),
+        SolveOutcome::Stopped(stopped) => Err(stopped.to_error()),
     }
 }
 
@@ -1623,7 +1751,7 @@ impl StoppedSolve {
 #[cfg(feature = "acopf")]
 pub fn solve_ac_opf_instance_controlled(
     instance: &AcOpfInstance,
-    req: &SolveRequest,
+    req: &ControlledRequest,
     control: SolveControl,
 ) -> Result<SolveOutcome, EngineError> {
     ac_opf_controlled(instance, req, control, true)
@@ -1634,32 +1762,39 @@ pub fn solve_ac_opf_instance_controlled(
 #[cfg(feature = "acopf")]
 fn ac_opf_controlled(
     instance: &AcOpfInstance,
-    req: &SolveRequest,
+    options: &ControlledRequest,
     control: SolveControl,
     keep_stopped: bool,
 ) -> Result<SolveOutcome, EngineError> {
+    let req = &options.request;
     if req.formulation != Problem::Acopf {
         return Err(wrong_formulation("an ac_opf_instance", req.formulation));
     }
     reject_case_start(req, "acopf")?;
     reject_linear_constraints(&req.constraints, "acopf")?;
-    let program = ac_opf_program(instance.network(), req)?;
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
     validate_canonical_edits(instance.network(), &req.edits)?;
-    if !req.edits.deltas.is_empty() || !req.edits.rates.is_empty() {
-        return Err(coded(
-            ErrorCode::Unsupported,
-            "acopf request edits are not yet supported; amend the canonical AcOpfInstance instead",
-        ));
-    }
-    let settings = req.solver.clone().unwrap_or_default();
+    let materialized;
+    let instance = if !req.edits.deltas.is_empty() || !req.edits.rates.is_empty() {
+        let net = crate::network_edit::edited_network(instance.network(), &req.edits)?;
+        materialized = instance
+            .clone()
+            .with_network(net)
+            .code(ErrorCode::InvalidInput)?;
+        &materialized
+    } else {
+        instance
+    };
+    let program = ac_opf_program(instance.network(), options)?;
+    let settings = options.solver.clone().unwrap_or_default();
+    let spelled = (!settings.pounce_options.is_empty()).then(|| settings.pounce_options_spelled());
     settings
         .validate()
         .and_then(|()| super::model::check_solver_settings(&settings))
         .map_err(|message| coded(ErrorCode::OutOfRange, message))?;
     #[cfg(feature = "sensitivity")]
-    if req.soft_limits.is_some() && !req.sensitivities.is_empty() {
+    if options.soft_limits.is_some() && !req.sensitivities.is_empty() {
         // The KKT sensitivities differentiate the hard program; a softened
         // limit row has other derivatives.
         return Err(coded(
@@ -1667,8 +1802,27 @@ fn ac_opf_controlled(
             "sensitivities are not available with soft_limits",
         ));
     }
-    let start = ac_opf_start(instance, req.opf_start.as_ref().unwrap_or(&OpfStart::Case))?;
-    let soft = req
+    let control = match settings
+        .time_limit_s
+        .and_then(|s| std::time::Duration::try_from_secs_f64(s).ok())
+    {
+        Some(limit) => control.with_time_limit(limit),
+        None => control,
+    };
+    if let Some(reason) = control.should_stop() {
+        return Ok(StoppedSolve::without_point(reason, 0));
+    }
+    let start = ac_opf_start(
+        instance,
+        options.opf_start.as_ref().unwrap_or(&OpfStart::Case {}),
+        req.limits.as_ref(),
+        &control,
+    );
+    if let Some(reason) = control.should_stop() {
+        return Ok(StoppedSolve::without_point(reason, 0));
+    }
+    let start = start?;
+    let soft = options
         .soft_limits
         .map(|limits| {
             let penalty = limits.penalty.unwrap_or(SoftLimits::DEFAULT_PENALTY);
@@ -1690,19 +1844,17 @@ fn ac_opf_controlled(
     let checkpoint = control.checkpoint_interval().map(|_| {
         let network = instance.network().clone();
         Box::new(move |point: &super::model::AcOpfSolved| {
-            ac_opf_assemble(&network, point)
-                .ok()
-                .map(|response| crate::SolveEvent::Checkpoint {
-                    point: Box::new(StoppedSolve {
-                        reason: StopReason::Requested,
-                        iterations: point.recovery.total_iterations,
-                        max_violation: point.residuals.max_violation(),
-                        response: compact_point(response),
-                    }),
-                })
+            let response = ac_opf_assemble(&network, point).ok()?;
+            let mut checkpoint = stopped_report(point, response, None, StopReason::Requested);
+            let response = checkpoint.response.as_mut()?;
+            response.flows = None;
+            response.injections = None;
+            Some(crate::SolveEvent::Checkpoint {
+                point: Box::new(checkpoint),
+            })
         }) as super::model::CheckpointEvent
     });
-    let solved = super::model::solve_ac_opf_controlled(
+    let solved = match super::model::solve_ac_opf_controlled(
         instance,
         control,
         &settings,
@@ -1711,25 +1863,33 @@ fn ac_opf_controlled(
         soft,
         checkpoint,
         keep_stopped,
-    )
-    .map_err(|message| coded(ac_opf_failure_code(&message, cancel.as_ref()), message))?;
+    ) {
+        Ok(solved) => solved,
+        Err(super::model::AcOpfFailure::NoPoint(reason, iterations)) => {
+            return Ok(StoppedSolve::without_point(reason, iterations));
+        }
+        Err(super::model::AcOpfFailure::InvalidStart(message)) => {
+            return Err(coded(ErrorCode::InvalidRequest, message));
+        }
+        Err(super::model::AcOpfFailure::Failed(message)) => {
+            return Err(coded(
+                ac_opf_failure_code(&message, cancel.as_ref()),
+                message,
+            ));
+        }
+    };
+    #[cfg_attr(not(feature = "sensitivity"), allow(unused_mut))]
     let mut response = ac_opf_assemble(instance.network(), &solved).code(ErrorCode::Internal)?;
-    response.solver_log = solved.log.clone();
-    if !settings.pounce_options.is_empty() {
-        response.pounce_options = Some(settings.pounce_options_spelled());
-    }
-    if soft.is_some() {
-        response.limit_violations =
-            Some(limit_violations(instance.network(), &solved).code(ErrorCode::Internal)?);
-        response.violation_cost = solved.violation_cost;
-    }
+    let violations = soft
+        .map(|_| limit_violations(instance.network(), &solved))
+        .transpose()
+        .code(ErrorCode::Internal)?;
     if let Some(reason) = solved.stopped {
-        return Ok(SolveOutcome::Stopped(Box::new(StoppedSolve {
-            reason,
-            iterations: solved.recovery.total_iterations,
-            max_violation: solved.residuals.max_violation(),
-            response,
-        })));
+        let mut stopped = stopped_report(&solved, response, violations, reason);
+        if let Some(point) = &mut stopped.response {
+            point.pounce_options = spelled;
+        }
+        return Ok(SolveOutcome::Stopped(Box::new(stopped)));
     }
     #[cfg(feature = "sensitivity")]
     if !req.sensitivities.is_empty() {
@@ -1740,10 +1900,12 @@ fn ac_opf_controlled(
         super::model::AcOpfGoal::Losses => Some(ObjectiveKind::Losses),
         super::model::AcOpfGoal::Feasibility => Some(ObjectiveKind::Feasibility),
     };
-    Ok(SolveOutcome::Solved(Box::new(SolveOutput::new(
-        response,
-        objective_kind,
-    ))))
+    let mut output = SolveOutput::new(response, objective_kind);
+    output.solver_log = solved.log.clone();
+    output.pounce_options = spelled;
+    output.limit_violations = violations;
+    output.violation_cost = solved.violation_cost;
+    Ok(SolveOutcome::Solved(Box::new(output)))
 }
 
 /// The program an AC OPF request asks for: its objective and the limits
@@ -1751,10 +1913,11 @@ fn ac_opf_controlled(
 #[cfg(feature = "acopf")]
 fn ac_opf_program(
     network: &BalancedNetwork,
-    req: &SolveRequest,
+    options: &ControlledRequest,
 ) -> Result<super::model::ProgramOptions, EngineError> {
     use super::model::{AcOpfGoal, ProgramOptions};
-    let goal = match req.objective.unwrap_or_default() {
+    let req = &options.request;
+    let goal = match options.objective.unwrap_or_default() {
         OpfObjective::Cost => AcOpfGoal::Declared,
         OpfObjective::Losses => AcOpfGoal::Losses,
         OpfObjective::Feasibility => AcOpfGoal::Feasibility,
@@ -1806,24 +1969,40 @@ fn ac_opf_program(
     })
 }
 
-/// A checkpoint's response: the point itself (voltages and dispatch) and the
-/// small summaries, without the per-element blocks derived from it (flows,
-/// injections, line states, prices), which are most of a large case's
-/// response and which a stopped solve's final report carries in full.
 #[cfg(feature = "acopf")]
-fn compact_point(mut response: SolveResponse) -> SolveResponse {
-    response.flows = None;
-    response.injections = None;
-    response.branch_constraints = None;
-    response.constraints = None;
-    response.lmp = None;
-    response.lmp_q = None;
-    response.w = None;
-    response.wr = None;
-    response.wi = None;
-    response.diagnostics = Vec::new();
-    response.solver_log = None;
-    response
+fn stopped_report(
+    solved: &super::model::AcOpfSolved,
+    response: SolveResponse,
+    violations: Option<Vec<LimitViolation>>,
+    reason: StopReason,
+) -> StoppedSolve {
+    let residual = solved.residuals.max_violation();
+    let feasible = solved.physically_feasible();
+    let point = StoppedPoint {
+        status: PointStatus::Stopped,
+        formulation: response.formulation,
+        objective: response.objective,
+        vm: response.vm,
+        va: response.va,
+        dispatch: response.dispatch,
+        injections: response.injections,
+        flows: response.flows,
+        residuals: match response.iterations {
+            Some(Iterations::Nlp { residuals, .. }) => residuals,
+            _ => None,
+        },
+        limit_violations: violations,
+        violation_cost: solved.violation_cost,
+        solver_log: solved.log.clone(),
+        pounce_options: None,
+    };
+    StoppedSolve {
+        reason,
+        iterations: solved.recovery.total_iterations,
+        max_violation: Some(residual),
+        feasible: Some(feasible),
+        response: Some(point),
+    }
 }
 
 /// The model's starting point for `start`, solving the power flow or DC OPF
@@ -1832,17 +2011,18 @@ fn compact_point(mut response: SolveResponse) -> SolveResponse {
 fn ac_opf_start(
     instance: &AcOpfInstance,
     start: &OpfStart,
+    limits: Option<&LimitOptions>,
+    control: &SolveControl,
 ) -> Result<super::model::StartPoint, EngineError> {
     use super::model::{StartPoint, StartValues};
     let by_bus = |values: &[BusScalar]| values.iter().map(|v| (v.bus, v.value)).collect();
     let values = match start {
-        OpfStart::Case => return Ok(StartPoint::Case),
-        OpfStart::Flat => return Ok(StartPoint::Flat),
-        OpfStart::PowerFlow => {
+        OpfStart::Case {} => return Ok(StartPoint::Case),
+        OpfStart::Flat {} => return Ok(StartPoint::Flat),
+        OpfStart::PowerFlow {} => {
             #[cfg(feature = "sensitivity")]
             {
-                let pf = AcPfInstance::from_network(instance.network().clone())
-                    .code(ErrorCode::InvalidInput)?;
+                let (pf, _) = instance.to_ac_pf().code(ErrorCode::InvalidInput)?;
                 let response = solve_ac_pf_instance_output(
                     &pf,
                     &SolveRequest {
@@ -1868,15 +2048,17 @@ fn ac_opf_start(
                 ));
             }
         }
-        OpfStart::DcOpf => {
-            let dc = DcOpfInstance::from_network(instance.network().clone())
-                .code(ErrorCode::InvalidInput)?;
-            let response = solve_instance_output(
+        OpfStart::DcOpf {} => {
+            // Preserve the instance selections and apply the same request limits.
+            let (dc, _) = instance.to_dc_opf();
+            let response = solve_instance_output_cancellable(
                 &dc,
                 &SolveRequest {
                     formulation: Problem::DcOpf,
+                    limits: limits.cloned(),
                     ..SolveRequest::default()
                 },
+                control.stop_flag(),
             )
             .map_err(|error| error.map_message(|m| format!("the DC OPF start did not solve: {m}")))?
             .response;
@@ -1898,15 +2080,62 @@ fn ac_opf_start(
                 ..StartValues::default()
             }
         }
-        OpfStart::Solution { vm, va, dispatch } => StartValues {
-            vm: by_bus(vm),
-            va: by_bus(va),
-            pg: dispatch.iter().map(|d| (d.gen, d.pg)).collect(),
-            qg: dispatch
+        OpfStart::Solution { vm, va, dispatch } => {
+            let network = instance.network();
+            let buses: HashMap<_, _> = network
+                .buses()
                 .iter()
-                .filter_map(|d| d.qg.map(|q| (d.gen, q)))
-                .collect(),
-        },
+                .map(|bus| (bus.id.0, bus.uid.as_deref()))
+                .collect();
+            let invalid = |what: &str, id| {
+                coded(
+                    ErrorCode::InvalidRequest,
+                    format!("opf_start contains a repeated, unknown or inconsistent {what} {id}"),
+                )
+            };
+            for (name, items) in [("vm bus", vm), ("va bus", va)] {
+                let mut seen = std::collections::HashSet::new();
+                for item in items {
+                    // A three-winding transformer can add a star bus with no
+                    // source UID. Check membership after preparing the model.
+                    let uid = buses.get(&item.bus).copied().flatten();
+                    if !item.value.is_finite()
+                        || !seen.insert(item.bus)
+                        || (item.uid.is_some() && item.uid.as_deref() != uid)
+                    {
+                        return Err(invalid(name, item.bus));
+                    }
+                }
+            }
+            let mut seen = std::collections::HashSet::new();
+            for item in dispatch {
+                let Some(generator) = item
+                    .gen
+                    .checked_sub(1)
+                    .and_then(|i| network.generators().get(i))
+                else {
+                    return Err(invalid("generator", item.gen));
+                };
+                if !generator.in_service
+                    || !item.pg.is_finite()
+                    || item.qg.is_some_and(|q| !q.is_finite())
+                    || item.bus.is_some_and(|b| b != generator.bus.0)
+                    || !seen.insert(item.gen)
+                {
+                    return Err(invalid("generator", item.gen));
+                }
+            }
+            StartValues {
+                from_solution: true,
+                vm: by_bus(vm),
+                va: by_bus(va),
+                pg: dispatch.iter().map(|d| (d.gen, d.pg)).collect(),
+                qg: dispatch
+                    .iter()
+                    .filter_map(|d| d.qg.map(|q| (d.gen, q)))
+                    .collect(),
+            }
+        }
     };
     Ok(StartPoint::Values(values))
 }
@@ -1956,7 +2185,7 @@ fn limit_violations(
 }
 
 /// The code for a failed AC OPF solve. The nonlinear solver reports failures
-/// as messages, so this reads the cancel flag first and then the two fixed
+/// as messages, so this reads the cancel flag first and then the fixed
 /// openings that solver writes; anything else is the model refusing the
 /// instance before the solve started.
 #[cfg(feature = "acopf")]
@@ -1965,6 +2194,7 @@ fn ac_opf_failure_code(message: &str, cancel: Option<&Arc<AtomicBool>>) -> Error
     if cancelled || message.starts_with("AC OPF solve cancelled") {
         ErrorCode::Cancelled
     } else if message.starts_with("POUNCE AC OPF stopped with")
+        || message.starts_with("POUNCE returned ")
         || message.starts_with("AC OPF solve stopped at")
     {
         // A local solver's infeasibility report is not a proof, so it is
@@ -2085,7 +2315,7 @@ pub(crate) fn ac_opf_assemble(
             .branches
             .s_max
             .iter()
-            .map(|rate| rate.is_finite() && *rate > 0.0)
+            .map(|rate| rate.is_finite())
             .collect::<Vec<_>>(),
         base,
     );
@@ -2104,10 +2334,6 @@ pub(crate) fn ac_opf_assemble(
         })
         .collect();
     Ok(SolveResponse {
-        limit_violations: None,
-        violation_cost: None,
-        solver_log: None,
-        pounce_options: None,
         branch_susceptance_formula: None,
         initialization: None,
         formulation: Problem::Acopf,
@@ -2170,7 +2396,22 @@ pub(crate) fn ac_opf_assemble(
         injections: Some(injections),
         flows: Some(flows),
         dispatch: Some(dispatch),
-        diagnostics: Vec::new(),
+        diagnostics: if solved.stopped.is_none()
+            && prep.objective == powerio_matrix::PreparedObjective::NetworkGeneratorCost
+            && solved.dual.is_none()
+        {
+            vec![SolveDiagnostic {
+                code: "acopf_prices_unavailable".into(),
+                message: format!(
+                    "The dispatch passed the physical checks. Prices and sensitivities require finite multipliers and an unscaled KKT error at most 1e-6 (observed {:.3e}).",
+                    solved.solver_kkt_error
+                ),
+                buses: Vec::new(),
+                unserved_mw: None,
+            }]
+        } else {
+            Vec::new()
+        },
         constraints: None,
         branch_constraints: None,
         limit_rounds: None,
@@ -2198,8 +2439,15 @@ pub(crate) fn dc_opf_solved(
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
     dc.allow_shed = false;
+    dispatch_dc(dc, req, cancel)
+}
+
+fn dispatch_dc(
+    mut dc: DcNetwork,
+    req: &SolveRequest,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
     reject_case_start(req, "dcopf")?;
-    reject_solver_settings(req, "dcopf")?;
     apply_demand_deltas(&mut dc, &req.edits.deltas)?;
     apply_rating_deltas(&mut dc, &req.edits.rates)?;
     apply_linear_constraints(&mut dc, &req.constraints)?;
@@ -2220,6 +2468,9 @@ pub(crate) fn dc_opf_solved(
     };
     Ok((dc, sol))
 }
+
+#[path = "load_service.rs"]
+pub mod load_service;
 
 /// Apply a request's [`LimitOptions`] to the model's constraint masks, and
 /// return the thermal limits it allows the program to enforce.
@@ -2288,7 +2539,9 @@ fn limit_round(
     let mut violated = 0;
     let mut max_loading = 0.0_f64;
     for (e, _) in enforceable.iter().enumerate().filter(|&(_, &on)| on) {
-        if dc.fmax[e] <= 0.0 {
+        if dc.fmax[e] == 0.0 {
+            // Zero capacity has no loading ratio. Test its flow in per unit.
+            violated += usize::from(sol.f[e].abs() > LIMIT_VIOLATION_TOL);
             continue;
         }
         let loading = sol.f[e].abs() / dc.fmax[e];
@@ -2338,13 +2591,13 @@ fn solve_with_lazy_limits(
             error.map_message(|message| format!("lazy limit round {}: {message}", rounds.len() + 1))
         })?;
         let mut round = limit_round(dc, &sol, enforceable);
-        let unenforced_loading = |e: usize| {
-            (enforceable[e] && !dc.thermal_limit_active[e] && dc.fmax[e] > 0.0)
-                .then(|| sol.f[e].abs() / dc.fmax[e])
+        let unenforced_at = |e: usize, threshold: f64| {
+            // A zero-flow limit is always either binding or violated.
+            enforceable[e]
+                && !dc.thermal_limit_active[e]
+                && (dc.fmax[e] == 0.0 || sol.f[e].abs() / dc.fmax[e] >= threshold)
         };
-        let met_unenforced = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= met))
-            .count();
+        let met_unenforced = (0..dc.m).filter(|&e| unenforced_at(e, met)).count();
         if round.violated == 0 && met_unenforced == 0 {
             rounds.push(round);
             sol.limit_rounds = Some(rounds);
@@ -2366,9 +2619,7 @@ fn solve_with_lazy_limits(
             return Err(coded(ErrorCode::NotConverged, message));
         }
         let threshold = lazy.near_binding.min(met);
-        let added: Vec<usize> = (0..dc.m)
-            .filter(|&e| unenforced_loading(e).is_some_and(|loading| loading >= threshold))
-            .collect();
+        let added: Vec<usize> = (0..dc.m).filter(|&e| unenforced_at(e, threshold)).collect();
         for e in added {
             dc.thermal_limit_active[e] = true;
             round.added += 1;
@@ -2413,10 +2664,6 @@ pub(crate) fn dc_opf_assemble(
     });
 
     Ok(SolveResponse {
-        limit_violations: None,
-        violation_cost: None,
-        solver_log: None,
-        pounce_options: None,
         branch_susceptance_formula: Some(dc.formula),
         initialization: None,
         formulation: Problem::DcOpf,
@@ -2471,7 +2718,6 @@ fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
     reject_case_start(req, "dcpf")?;
     reject_linear_constraints(&req.constraints, "dcpf")?;
     reject_limit_options(req, "dcpf")?;
-    reject_solver_settings(req, "dcpf")?;
     // The DC power flow has no sensitivity system here. Refuse a request for
     // one instead of returning an empty list as if it had been answered.
     if !req.sensitivities.is_empty() {
@@ -2504,10 +2750,6 @@ fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
     let sol = super::problem::dc_pf(&dc, &generation).code(ErrorCode::NotConverged)?;
 
     let response = SolveResponse {
-        limit_violations: None,
-        violation_cost: None,
-        solver_log: None,
-        pounce_options: None,
         branch_susceptance_formula: Some(dc.formula),
         initialization: None,
         formulation: Problem::DcPf,
@@ -2572,7 +2814,6 @@ pub(crate) fn ac_pf_solved(
     reject_rating_deltas(&req.edits.rates, "acpf")?;
     reject_linear_constraints(&req.constraints, "acpf")?;
     reject_limit_options(req, "acpf")?;
-    reject_solver_settings(req, "acpf")?;
     apply_demand_deltas_ac(&mut acnet, &req.edits.deltas)?;
     let start = match req.start {
         PowerFlowStart::Flat => super::problem::AcStart::Flat,
@@ -2595,10 +2836,6 @@ pub(crate) fn ac_pf_assemble(
     let sensitivities = run_cells(&super::sens::AcNewton::new(acnet, sol), &req.sensitivities)?;
 
     Ok(SolveResponse {
-        limit_violations: None,
-        violation_cost: None,
-        solver_log: None,
-        pounce_options: None,
         branch_susceptance_formula: None,
         initialization: Some(sol.initialization),
         formulation: Problem::AcPf,
@@ -2666,7 +2903,6 @@ pub(crate) fn socwr_solved(
     reject_case_start(req, "socwr")?;
     reject_linear_constraints(&req.constraints, "socwr")?;
     reject_limit_options(req, "socwr")?;
-    reject_solver_settings(req, "socwr")?;
     apply_demand_deltas_ac(&mut acnet, &req.edits.deltas)?;
     apply_rating_deltas_ac(&mut acnet, &req.edits.rates)?;
     let sol = super::problem::socwr_opf(&acnet)?;
@@ -2702,10 +2938,6 @@ pub(crate) fn socwr_assemble(
     };
 
     Ok(SolveResponse {
-        limit_violations: None,
-        violation_cost: None,
-        solver_log: None,
-        pounce_options: None,
         branch_susceptance_formula: None,
         initialization: None,
         formulation: Problem::Socwr,
@@ -3185,7 +3417,7 @@ fn apply_demand_deltas(
     let base = dc.base_mva;
     let idx = KeyIndex::new(&dc.bus_ids, &dc.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if dc.prep.p_d[i] * base + mw < -1e-9 {
+        if mw < 0.0 && dc.prep.p_d[i] * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),
@@ -3207,7 +3439,7 @@ fn apply_demand_deltas_ac(
     let base = acnet.base_mva;
     let idx = KeyIndex::new(&acnet.bus_ids, &acnet.bus_uids, deltas);
     for (i, (bus, mw)) in aggregate_demand_deltas(deltas, &idx)? {
-        if acnet.nominal_pd(i) * base + mw < -1e-9 {
+        if mw < 0.0 && acnet.nominal_pd(i) * base + mw < -1e-9 {
             return Err(coded(
                 ErrorCode::OutOfRange,
                 format!("demand delta for bus {bus} would make demand negative"),
@@ -3301,7 +3533,7 @@ fn apply_rating_deltas_ac(
 
 /// Solver settings reach only the nonlinear AC OPF solve; refuse them
 /// elsewhere instead of solving without them.
-fn reject_solver_settings(req: &SolveRequest, formulation: &str) -> Result<(), EngineError> {
+fn reject_solver_settings(req: &ControlledRequest, formulation: &str) -> Result<(), EngineError> {
     let refuse = |what: &str| {
         Err(coded(
             ErrorCode::Unsupported,
@@ -3321,7 +3553,7 @@ fn reject_solver_settings(req: &SolveRequest, formulation: &str) -> Result<(), E
     if req
         .opf_start
         .as_ref()
-        .is_some_and(|start| !matches!(start, OpfStart::Case))
+        .is_some_and(|start| !matches!(start, OpfStart::Case {}))
     {
         return refuse("opf_start values");
     }
@@ -3784,7 +4016,7 @@ fn ac_branch_flows(
                 loading,
                 loading_info: Some(BranchLoading {
                     basis: LoadingBasis::Mva,
-                    rating: (thermal_rated[e] && rate_a[e].is_finite() && rate_a[e] > 0.0)
+                    rating: (thermal_rated[e] && rate_a[e].is_finite() && rate_a[e] >= 0.0)
                         .then_some(rate_a[e] * base),
                     rating_source: thermal_rated[e].then_some(RatingSource::Stated),
                     limiting_end: (s_from.is_finite() && s_to.is_finite()).then_some(
@@ -4531,7 +4763,7 @@ mod tests {
 
     #[cfg(feature = "acopf")]
     #[test]
-    fn typed_ac_opf_module_dispatches_and_request_edits_fail_closed() {
+    fn typed_ac_opf_module_dispatches_and_edits_apply_to_an_independent_case() {
         let network = crate::model::parse_matpower(CASE3).expect("parse");
         let instance = AcOpfInstance::from_network(network).expect("instance");
         let module = powerio::PioModule::new(powerio::PioValue::AcOpfInstance(instance));
@@ -4551,8 +4783,16 @@ mod tests {
             &text,
             r#"{"formulation":"acopf","edits":{"deltas":{"2":1.0}}}"#,
         )
-        .expect_err("unapplied edit must reject");
-        assert!(edited.contains("amend the canonical AcOpfInstance"));
+        .expect("edited AC OPF");
+        let edited: SolveResponse = serde_json::from_str(&edited).unwrap();
+        assert!(edited.objective.unwrap() > response["objective"].as_f64().unwrap());
+        let original = solve_module_json(&text, r#"{"formulation":"acopf"}"#).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&original).unwrap(), response);
+        assert!(solve_module_json(
+            &text,
+            r#"{"formulation":"acopf","edits":{"deltas":{"999999":1.0}}}"#
+        )
+        .is_err());
     }
 
     #[cfg(feature = "acopf")]
@@ -4580,11 +4820,14 @@ mod tests {
     }
 
     #[cfg(feature = "acopf")]
-    fn acopf_request(solver: Option<SolverSettings>) -> SolveRequest {
-        SolveRequest {
-            formulation: Problem::Acopf,
+    fn acopf_request(solver: Option<SolverSettings>) -> ControlledRequest {
+        ControlledRequest {
+            request: SolveRequest {
+                formulation: Problem::Acopf,
+                ..SolveRequest::default()
+            },
             solver,
-            ..SolveRequest::default()
+            ..ControlledRequest::default()
         }
     }
 
@@ -4635,12 +4878,13 @@ mod tests {
                 if let crate::SolveEvent::Checkpoint { point } = event {
                     seen.lock()
                         .unwrap()
-                        .push((point.iterations, point.max_violation));
-                    assert_eq!(point.response.vm.as_ref().map(Vec::len), Some(3));
-                    assert_eq!(point.response.dispatch.as_ref().map(Vec::len), Some(2));
+                        .push((point.iterations, point.max_violation.unwrap()));
+                    let response = point.response.as_ref().unwrap();
+                    assert_eq!(response.vm.as_ref().map(Vec::len), Some(3));
+                    assert_eq!(response.dispatch.as_ref().map(Vec::len), Some(2));
                     // Compact: the derived per-element blocks are left out.
-                    assert!(point.response.flows.is_none());
-                    assert!(point.response.injections.is_none());
+                    assert!(response.flows.is_none());
+                    assert!(response.injections.is_none());
                 }
                 crate::control::Flow::Continue
             });
@@ -4655,6 +4899,35 @@ mod tests {
         assert!(points.len() > 2, "{points:?}");
         // The residual falls as the solve converges.
         assert!(points.last().unwrap().1 < points[0].1, "{points:?}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_checkpoint_stop_is_the_final_observer_call() {
+        let mut stopped = false;
+        let control = SolveControl::new()
+            .with_checkpoints(std::time::Duration::ZERO)
+            .with_min_interval(std::time::Duration::ZERO)
+            .with_observer(move |event| {
+                assert!(!stopped, "event after checkpoint stop: {event:?}");
+                if let crate::SolveEvent::Checkpoint { .. } = event {
+                    stopped = true;
+                    return crate::Flow::Stop;
+                }
+                crate::Flow::Continue
+            });
+        let outcome = solve_ac_opf_instance_controlled(
+            &case3_acopf_instance(),
+            &acopf_request(None),
+            control,
+        )
+        .unwrap();
+        let SolveOutcome::Stopped(point) = outcome else {
+            panic!("expected a stopped solve");
+        };
+        assert_eq!(point.reason, StopReason::Requested);
+        assert_eq!(point.iterations, 1);
+        assert!(point.response.is_some());
     }
 
     #[cfg(feature = "acopf")]
@@ -4679,10 +4952,16 @@ mod tests {
         };
         assert_eq!(stopped.reason, StopReason::Requested);
         assert_eq!(stopped.iterations, 2);
-        assert!(stopped.max_violation.is_finite());
-        assert_eq!(stopped.response.vm.as_ref().map(Vec::len), Some(3));
+        assert!(stopped.max_violation.unwrap().is_finite());
+        assert_eq!(
+            stopped.response.as_ref().unwrap().vm.as_ref().map(Vec::len),
+            Some(3)
+        );
         assert!(
-            stopped.response.lmp.is_none(),
+            serde_json::to_value(&stopped.response)
+                .unwrap()
+                .get("lmp")
+                .is_none(),
             "a stopped point has no prices"
         );
         let error = stopped.to_error();
@@ -4691,6 +4970,176 @@ mod tests {
             error.message.starts_with("AC OPF solve cancelled after 2"),
             "{error}"
         );
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn iteration_caps_retain_the_same_point_as_an_observer_stop() {
+        let instance = case3_acopf_instance();
+        for cap in [1, 3, 5, 10] {
+            let capped = solve_ac_opf_instance_controlled(
+                &instance,
+                &acopf_request(Some(SolverSettings {
+                    max_iterations: Some(cap),
+                    ..Default::default()
+                })),
+                SolveControl::new(),
+            )
+            .unwrap();
+            let control = SolveControl::new()
+                .with_min_interval(std::time::Duration::ZERO)
+                .with_observer(move |event| match event {
+                    crate::SolveEvent::Iteration { iteration, .. }
+                        if *iteration == cap as usize =>
+                    {
+                        crate::Flow::Stop
+                    }
+                    _ => crate::Flow::Continue,
+                });
+            let observed =
+                solve_ac_opf_instance_controlled(&instance, &acopf_request(None), control).unwrap();
+            let json = serde_json::to_value(&capped).unwrap();
+            assert_eq!(json["outcome"], "stopped");
+            assert_eq!(json["iterations"], cap);
+            assert_eq!(json["reason"], "iteration_limit");
+            assert_eq!(json["response"]["status"], "stopped");
+            for key in ["lmp", "lmp_q", "sensitivities", "iterations"] {
+                assert!(json["response"].get(key).is_none());
+            }
+            let value = serde_json::to_value(&observed).unwrap();
+            assert_eq!(json["response"], value["response"]);
+            assert_eq!(json["max_violation"], value["max_violation"]);
+            serde_json::from_value::<SolveOutcome>(json).expect("round trip the stopped point");
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn dc_warm_start_keeps_the_active_ac_constraints() {
+        use powerio_prob::ConstraintSelection;
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        for branch in network.branches_mut() {
+            branch.rate_a = 5.;
+        }
+        let constrained = AcOpfInstance::from_network(network).unwrap();
+        let start = OpfStart::DcOpf {};
+        assert!(ac_opf_start(&constrained, &start, None, &SolveControl::new()).is_err());
+        let mut selection = constrained.constraints().clone();
+        selection.thermal_limits = ConstraintSelection::None;
+        let instance = constrained.with_constraints(selection);
+        let expected = solved_output(&instance, &acopf_request(None));
+        let actual = solved_output(
+            &instance,
+            &ControlledRequest {
+                opf_start: Some(start),
+                ..acopf_request(None)
+            },
+        );
+        let difference = actual.response.objective.unwrap() - expected.response.objective.unwrap();
+        assert!(difference.abs() < 1e-4, "objective changed by {difference}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn dc_start_of_a_feasibility_problem_needs_no_generator_cost() {
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        network.generators_mut()[1].cost = None;
+        let instance = AcOpfInstance::from_network(network)
+            .unwrap()
+            .with_objective(powerio_prob::Objective::none());
+        ac_opf_start(&instance, &OpfStart::DcOpf {}, None, &SolveControl::new())
+            .expect("DC feasibility start");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_solved_iteration_count_matches_the_budget_including_restoration() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        network.branches_mut()[2].rate_a = 40.;
+        let instance = AcOpfInstance::from_network(network).unwrap();
+        let mut req = ControlledRequest {
+            opf_start: Some(OpfStart::Flat {}),
+            soft_limits: Some(SoftLimits {
+                penalty: Some(5.),
+                ..SoftLimits::default()
+            }),
+            ..acopf_request(None)
+        };
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&count);
+        let control = SolveControl::new()
+            .with_min_interval(std::time::Duration::ZERO)
+            .with_observer(move |event| {
+                if let crate::SolveEvent::Iteration { iteration, .. } = event {
+                    observed.store(*iteration, Ordering::Relaxed);
+                }
+                crate::control::Flow::Continue
+            });
+        let SolveOutcome::Solved(output) =
+            solve_ac_opf_instance_controlled(&instance, &req, control).unwrap()
+        else {
+            panic!("uncapped solve should converge");
+        };
+        let Some(Iterations::Nlp {
+            total_nlp_iterations: Some(total),
+            ..
+        }) = output.response.iterations
+        else {
+            panic!("missing total");
+        };
+        assert_eq!(total, count.load(Ordering::Relaxed));
+        req.solver = Some(SolverSettings {
+            max_iterations: Some(total.try_into().unwrap()),
+            ..Default::default()
+        });
+        let repeated = solved_output(&instance, &req);
+        assert_eq!(repeated.response.objective, output.response.objective);
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn stop_before_start_has_no_invented_iterate() {
+        let instance = case3_acopf_instance();
+        for reason in [StopReason::TimeLimit, StopReason::Requested] {
+            let control = SolveControl::new()
+                .with_stop(Arc::new(AtomicBool::new(reason == StopReason::Requested)));
+            let req = ControlledRequest {
+                opf_start: Some(OpfStart::DcOpf {}),
+                ..acopf_request(Some(SolverSettings {
+                    time_limit_s: Some(1e-15),
+                    ..Default::default()
+                }))
+            };
+            let SolveOutcome::Stopped(stop) =
+                solve_ac_opf_instance_controlled(&instance, &req, control).unwrap()
+            else {
+                panic!("expected a stop");
+            };
+            assert_eq!(stop.reason, reason);
+            assert_eq!(stop.iterations, 0);
+            assert!(
+                stop.response.is_none() && stop.max_violation.is_none() && stop.feasible.is_none()
+            );
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn warm_starts_refuse_stale_and_duplicate_identities() {
+        for data in [
+            r#""vm":[{"bus":9999,"value":1.0}]"#,
+            r#""va":[{"bus":1,"uid":"other","value":0.0}]"#,
+            r#""vm":[{"bus":1,"value":1.0},{"bus":1,"value":0.98}]"#,
+            r#""dispatch":[{"gen":0,"pg":10.0}]"#,
+            r#""dispatch":[{"gen":1,"bus":3,"pg":10.0}]"#,
+        ] {
+            let json =
+                format!(r#"{{"formulation":"acopf","opf_start":{{"from":"solution",{data}}}}}"#);
+            let error = solve_module_output_json(&case3_module_json(), &json).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidRequest, "{error}");
+            assert!(error.message.contains("opf_start"));
+        }
     }
 
     #[cfg(feature = "acopf")]
@@ -4711,7 +5160,9 @@ mod tests {
             panic!("expected a stopped solve: {outcome:?}");
         };
         assert_eq!(stopped.reason, StopReason::IterationLimit);
-        let error = solve_ac_opf_instance_output(&instance, &acopf_request(Some(settings)))
+        assert_eq!(stopped.iterations, 3);
+        assert_eq!(stopped.feasible, Some(false));
+        let error = solve_ac_opf_with_settings(&instance, &acopf_request(Some(settings)))
             .expect_err("the uncontrolled entry point reports the stop as an error");
         // The uncontrolled entry point keeps its earlier report of a spent
         // budget.
@@ -4767,7 +5218,7 @@ mod tests {
             max_iterations: Some(u32::MAX),
             ..SolverSettings::default()
         };
-        let error = solve_ac_opf_instance_output(&instance, &acopf_request(Some(too_many)))
+        let error = solve_ac_opf_with_settings(&instance, &acopf_request(Some(too_many)))
             .expect_err("POUNCE takes 32-bit iteration limits");
         assert_eq!(error.code, ErrorCode::OutOfRange);
     }
@@ -4775,12 +5226,12 @@ mod tests {
     #[cfg(all(feature = "acopf", feature = "sensitivity"))]
     #[test]
     fn sensitivities_are_refused_under_soft_limits() {
-        let request: SolveRequest = serde_json::from_str(
+        let request: ControlledRequest = serde_json::from_str(
             r#"{"formulation":"acopf","soft_limits":{},
                 "sensitivities":[{"operand":{"Price":"Active"},"parameter":"LineLimit"}]}"#,
         )
         .expect("request");
-        let error = solve_ac_opf_instance_output(&case3_acopf_instance(), &request)
+        let error = solve_ac_opf_with_settings(&case3_acopf_instance(), &request)
             .expect_err("soft-limit sensitivities");
         assert_eq!(error.code, ErrorCode::Unsupported);
     }
@@ -4831,9 +5282,8 @@ mod tests {
             time_limit_s: Some(-1.0),
             ..SolverSettings::default()
         };
-        let error =
-            solve_ac_opf_instance_output(&case3_acopf_instance(), &acopf_request(Some(bad)))
-                .expect_err("a negative time limit is refused");
+        let error = solve_ac_opf_with_settings(&case3_acopf_instance(), &acopf_request(Some(bad)))
+            .expect_err("a negative time limit is refused");
         assert_eq!(error.code, ErrorCode::OutOfRange);
         let error = solve_test_network_json(
             &case3_json(),
@@ -4844,7 +5294,7 @@ mod tests {
     }
 
     #[cfg(feature = "acopf")]
-    fn solved_output(instance: &AcOpfInstance, request: &SolveRequest) -> SolveOutput {
+    fn solved_output(instance: &AcOpfInstance, request: &ControlledRequest) -> SolveOutput {
         match solve_ac_opf_instance_controlled(instance, request, SolveControl::new())
             .expect("solve")
         {
@@ -4865,14 +5315,14 @@ mod tests {
             dispatch: base.dispatch.clone().unwrap(),
         };
         for start in [
-            OpfStart::Case,
-            OpfStart::Flat,
-            OpfStart::PowerFlow,
-            OpfStart::DcOpf,
+            OpfStart::Case {},
+            OpfStart::Flat {},
+            OpfStart::PowerFlow {},
+            OpfStart::DcOpf {},
             previous,
         ] {
             let label = format!("{start:?}");
-            let request = SolveRequest {
+            let request = ControlledRequest {
                 opf_start: Some(start),
                 ..acopf_request(None)
             };
@@ -4888,15 +5338,53 @@ mod tests {
     #[cfg(feature = "acopf")]
     #[test]
     fn a_start_from_a_solution_parses_from_a_response() {
-        let request: SolveRequest = serde_json::from_str(
+        for from in ["case", "flat", "power_flow", "dc_opf"] {
+            let input = serde_json::json!({"opf_start": {"from": from, "vm": []}});
+            assert!(serde_json::from_value::<ControlledRequest>(input).is_err());
+        }
+        let request: ControlledRequest = serde_json::from_str(
             r#"{"formulation":"acopf","opf_start":{"from":"solution",
                 "vm":[{"bus":1,"value":1.0}],"dispatch":[{"gen":1,"pg":30.0,"qg":5.0}]}}"#,
         )
         .expect("request");
         assert!(matches!(request.opf_start, Some(OpfStart::Solution { .. })));
         assert!(
-            serde_json::from_str::<SolveRequest>(r#"{"opf_start":{"from":"nowhere"}}"#).is_err()
+            serde_json::from_str::<ControlledRequest>(r#"{"opf_start":{"from":"nowhere"}}"#)
+                .is_err()
         );
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn three_winding_star_voltages_round_trip_as_a_solution_start() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        let mut windings = [1, 2, 3].map(|bus| powerio::Winding::new(powerio::BusId(bus)));
+        for winding in &mut windings {
+            winding.rate_a = net.base_mva();
+        }
+        let z = powerio::Impedance::new(0.02, 0.2, net.base_mva());
+        net.transformers_3w_mut()
+            .push(powerio::Transformer3W::new(windings, [z; 3]));
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let point = solved_output(&instance, &acopf_request(None)).response;
+        assert_eq!(point.vm.as_ref().unwrap().len(), 4);
+        let request = ControlledRequest {
+            opf_start: Some(OpfStart::Solution {
+                vm: point.vm.unwrap(),
+                va: point.va.unwrap(),
+                dispatch: point.dispatch.unwrap(),
+            }),
+            ..acopf_request(None)
+        };
+        let warm = solved_output(&instance, &request).response;
+        assert!((warm.objective.unwrap() - point.objective.unwrap()).abs() < 1e-3);
+        let error = solve_ac_opf_instance_controlled(
+            &case3_acopf_instance(),
+            &request,
+            SolveControl::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
     }
 
     #[cfg(feature = "acopf")]
@@ -4906,12 +5394,12 @@ mod tests {
             serde_json::from_str(&case3_line_1_2_rated_json(1)).expect("network");
         let instance = AcOpfInstance::from_network(network).expect("instance");
         // A 1 MVA rating no dispatch can meet: the hard program fails.
-        assert!(solve_ac_opf_instance_output(&instance, &acopf_request(None)).is_err());
-        let request = SolveRequest {
+        assert!(solve_ac_opf_with_settings(&instance, &acopf_request(None)).is_err());
+        let request = ControlledRequest {
             soft_limits: Some(SoftLimits::default()),
             ..acopf_request(None)
         };
-        let response = solved_output(&instance, &request).response;
+        let response = solved_output(&instance, &request);
         let violations = response.limit_violations.as_ref().expect("violations");
         let thermal: Vec<_> = violations
             .iter()
@@ -4923,6 +5411,167 @@ mod tests {
         assert!(thermal[0].amount > 0.0);
         assert!((thermal[0].value - thermal[0].limit - thermal[0].amount).abs() < 1e-6);
         assert!(response.violation_cost.unwrap() > 0.0);
+        let capped = ControlledRequest {
+            soft_limits: request.soft_limits,
+            ..acopf_request(Some(SolverSettings {
+                max_iterations: Some(10),
+                ..Default::default()
+            }))
+        };
+        let SolveOutcome::Stopped(stop) =
+            solve_ac_opf_instance_controlled(&instance, &capped, SolveControl::new()).unwrap()
+        else {
+            panic!("early stop expected")
+        };
+        let point = stop.response.as_ref().unwrap();
+        let thermal = point
+            .limit_violations
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|v| v.kind == LimitKind::Thermal)
+            .unwrap();
+        assert!(
+            (point.residuals.as_ref().unwrap().thermal_limits_mva - thermal.amount).abs() < 1e-7
+        );
+        assert!(
+            stop.max_violation.unwrap() >= thermal.amount / instance.network().base_mva() - 1e-12
+        );
+        assert_eq!(stop.feasible, Some(false));
+        let relaxed = solved_output(
+            &instance,
+            &ControlledRequest {
+                solver: Some(SolverSettings {
+                    constraint_tolerance: Some(0.5),
+                    ..Default::default()
+                }),
+                ..request
+            },
+        );
+        let overloads = relaxed.limit_violations.unwrap();
+        assert_eq!(overloads.len(), 1);
+        let overload = &overloads[0];
+        let flows = relaxed.response.flows.unwrap();
+        let flow = flows.iter().find(|f| f.branch == 1).unwrap();
+        let largest = flow
+            .pf
+            .hypot(flow.qf.unwrap())
+            .max(flow.pt.unwrap().hypot(flow.qt.unwrap()));
+        assert!((overload.amount - (largest - 1.0)).abs() < 1e-8);
+        let expected = overload.amount / 100.0 * SoftLimits::DEFAULT_PENALTY;
+        assert!((relaxed.violation_cost.unwrap() - expected).abs() < 1e-6);
+    }
+
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn soft_start_does_not_buy_whole_turns_of_angle_slack() {
+        for limit in [40., 41., 45., 52.] {
+            let mut network = crate::model::parse_matpower(CASE3).unwrap();
+            network.branches_mut()[2].rate_a = limit;
+            let instance = AcOpfInstance::from_network(network).unwrap();
+            for start in [
+                OpfStart::PowerFlow {},
+                OpfStart::Case {},
+                OpfStart::Flat {},
+                OpfStart::DcOpf {},
+                OpfStart::Solution {
+                    vm: vec![],
+                    dispatch: vec![],
+                    va: vec![BusScalar {
+                        bus: 3,
+                        uid: None,
+                        value: 30. * std::f64::consts::PI,
+                    }],
+                },
+            ] {
+                let output = solved_output(
+                    &instance,
+                    &ControlledRequest {
+                        opf_start: Some(start.clone()),
+                        soft_limits: Some(SoftLimits {
+                            penalty: Some(5.0),
+                            ..SoftLimits::default()
+                        }),
+                        ..acopf_request(None)
+                    },
+                );
+                // An independent reduction of the 3-bus equations gives
+                // 52.71992 MVA and V1 = 1.10135845 pu throughout this range.
+                let cost = output.violation_cost.unwrap();
+                let expected = 5.0 * ((52.71992 - limit) / 100.0 + 0.00135845);
+                assert!((cost - expected).abs() < 1e-4, "{start:?}: {cost}");
+                assert!((output.response.objective.unwrap() - 631.536064).abs() < 1e-4);
+                assert!(output
+                    .response
+                    .va
+                    .unwrap()
+                    .iter()
+                    .all(|row| row.value.abs() < 0.05));
+            }
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn soft_angle_periods_keep_transformer_loops_and_asymmetric_bands() {
+        // A no-load radial feeder has zero current, so angle differences
+        // equal transformer shifts modulo a turn. A 360 degree loop must
+        // have one edge outside the principal period.
+        for (n, angle, first_min, max, expected) in [
+            (3, 120., -30., 30., 390_f64),
+            (3, -120., -30., 30., 390.),
+            (2, 179., -30., -10., 151.),
+            (2, -179., 10., 30., 151.),
+            // One wider band on a 12-transformer loop. Putting the
+            // unavoidable extra turn on any other edge costs 45° more.
+            (12, 30., -75., 30., 255.),
+            // A wider band on the opposite side must not attract the turn.
+            (18, 20., -10., 85., 310.),
+            // Three full turns reach the minimum on three distinct edges.
+            (36, 30., -30., 30., 900.),
+        ] {
+            let mut rows = String::new();
+            let mut branches = String::new();
+            for bus in 1..=n {
+                let kind = if bus == 1 { 3 } else { 1 };
+                let va = -f64::from(bus - 1) * angle;
+                rows.push_str(&format!(" {bus} {kind} 0 0 0 0 1 1 {va} 230 1 1.1 0.9;\n"));
+                if n == 2 && bus == n {
+                    break;
+                }
+                let next = bus % n + 1;
+                let min = if bus == 1 { first_min } else { -30. };
+                let max = if bus == 1 { max } else { 30. };
+                branches.push_str(&format!(
+                    " {bus} {next} 0.002 0.02 0 250 0 0 0 {angle} 1 {min} {max};\n"
+                ));
+            }
+            let text = format!(
+                "function mpc = shift\nmpc.version = '2';\nmpc.baseMVA = 100;\n\
+                 mpc.bus = [\n{rows}];\nmpc.gen = [\n 1 0 0 300 -300 1 100 1 250 0;\n];\n\
+                 mpc.branch = [\n{branches}\n];\nmpc.gencost = [\n 2 0 0 3 0.11 5 0;\n];\n"
+            );
+            let instance =
+                AcOpfInstance::from_network(crate::model::parse_matpower(&text).unwrap()).unwrap();
+            let output = solved_output(
+                &instance,
+                &ControlledRequest {
+                    opf_start: Some(OpfStart::Case {}),
+                    soft_limits: Some(SoftLimits {
+                        penalty: Some(5.),
+                        thermal: false,
+                        voltage: false,
+                        angle: true,
+                    }),
+                    ..acopf_request(None)
+                },
+            );
+            let cost = output.violation_cost.unwrap();
+            assert!(
+                (cost - 5. * expected.to_radians()).abs() < 1e-4,
+                "{angle}: {cost}"
+            );
+        }
     }
 
     #[cfg(feature = "acopf")]
@@ -4930,22 +5579,34 @@ mod tests {
     fn soft_limits_change_nothing_where_every_limit_holds() {
         let instance = case3_acopf_instance();
         let hard = solved_output(&instance, &acopf_request(None)).response;
-        let request = SolveRequest {
+        let request = ControlledRequest {
             soft_limits: Some(SoftLimits::default()),
             ..acopf_request(None)
         };
-        let soft = solved_output(&instance, &request).response;
+        let soft = solved_output(&instance, &request);
         assert_eq!(soft.limit_violations.as_deref().map(<[_]>::len), Some(0));
-        let (a, b) = (hard.objective.unwrap(), soft.objective.unwrap());
+        assert_eq!(soft.violation_cost, Some(0.0));
+        let expensive = solved_output(
+            &instance,
+            &ControlledRequest {
+                soft_limits: Some(SoftLimits {
+                    penalty: Some(1e10),
+                    ..SoftLimits::default()
+                }),
+                ..request
+            },
+        );
+        assert_eq!(expensive.violation_cost, Some(0.0));
+        let (a, b) = (hard.objective.unwrap(), soft.response.objective.unwrap());
         assert!((a - b).abs() <= 1e-5 * a.abs(), "{a} against {b}");
-        let bad = SolveRequest {
+        let bad = ControlledRequest {
             soft_limits: Some(SoftLimits {
                 penalty: Some(0.0),
                 ..SoftLimits::default()
             }),
             ..acopf_request(None)
         };
-        let error = solve_ac_opf_instance_output(&instance, &bad).expect_err("zero penalty");
+        let error = solve_ac_opf_with_settings(&instance, &bad).expect_err("zero penalty");
         assert_eq!(error.code, ErrorCode::OutOfRange);
         let error =
             solve_test_network_json(&case3_json(), r#"{"formulation":"dcopf","soft_limits":{}}"#)
@@ -4961,7 +5622,7 @@ mod tests {
     }
 
     #[cfg(feature = "acopf")]
-    fn acopf_json(extra: Value) -> SolveRequest {
+    fn acopf_json(extra: Value) -> ControlledRequest {
         let mut request = serde_json::json!({ "formulation": "acopf" });
         for (key, value) in extra.as_object().expect("object") {
             request[key] = value.clone();
@@ -4974,10 +5635,10 @@ mod tests {
     fn ac_opf_limit_choices_keep_only_the_limits_they_name() {
         // Line 1-2 has a 1 MVA rating no dispatch can meet.
         let instance = tight_line_instance();
-        assert!(solve_ac_opf_instance_output(&instance, &acopf_request(None)).is_err());
+        assert!(solve_ac_opf_with_settings(&instance, &acopf_request(None)).is_err());
         let rated = acopf_json(serde_json::json!({"limits": {"thermal": "rated"}}));
         assert!(
-            solve_ac_opf_instance_output(&instance, &rated).is_err(),
+            solve_ac_opf_with_settings(&instance, &rated).is_err(),
             "the tight rating is a stated one"
         );
         for thermal in [
@@ -4993,14 +5654,152 @@ mod tests {
             );
         }
         let unknown = acopf_json(serde_json::json!({"limits": {"thermal": {"branches": [9]}}}));
-        let error = solve_ac_opf_instance_output(&instance, &unknown).expect_err("unknown branch");
+        let error = solve_ac_opf_with_settings(&instance, &unknown).expect_err("unknown branch");
         assert!(
             error.message.contains("unknown thermal limit branch 9"),
             "{error}"
         );
         let lazy = acopf_json(serde_json::json!({"limits": {"lazy": {}}}));
-        let error = solve_ac_opf_instance_output(&instance, &lazy).expect_err("lazy");
+        let error = solve_ac_opf_with_settings(&instance, &lazy).expect_err("lazy");
         assert_eq!(error.code, ErrorCode::Unsupported);
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_opf_distinguishes_a_matpower_placeholder_from_a_zero_mva_limit() {
+        use serde_json::json;
+        let source = CASE3.replace("1 2 0.01 0.1 0 250 250 250", "1 2 0.01 0.1 0 0 0 0");
+        let mut net = crate::model::parse_matpower(&source).unwrap();
+        net.branches_mut().pop(); // Branch 1 is the only path to 90 MW at bus 2.
+        let rated = acopf_json(json!({"limits": {"thermal": "rated"}}));
+        assert_eq!(net.branches()[0].rate_a, f64::INFINITY);
+        let unlimited = AcOpfInstance::from_network(net.clone()).unwrap();
+        let free = solved_output(&unlimited, &rated).response;
+        let flow = &free.flows.unwrap()[0];
+        assert!(flow.pf > 90.0);
+        assert_eq!(flow.loading_info.unwrap().rating, None);
+
+        net.branches_mut()[0].rate_a = 0.0;
+        net.branches_mut()[0].uid = Some("feeder".into());
+        let module = crate::ir::serialize_module(&powerio::PioModule::new(net)).unwrap();
+        let round =
+            crate::ir::balanced_module(crate::ir::deserialize_module(&module).unwrap()).unwrap();
+        assert_eq!(round.value().branches()[0].rate_a, 0.0);
+        let instance = AcOpfInstance::from_network(round.into_value()).unwrap();
+        for thermal in [
+            json!("all"),
+            json!("rated"),
+            json!({"branches":[1]}),
+            json!({"branches":["feeder"]}),
+        ] {
+            let request = acopf_json(
+                json!({"limits": {"thermal": thermal}, "solver": {"recovery":false, "max_iterations":100}}),
+            );
+            let error = solve_ac_opf_with_settings(&instance, &request).unwrap_err();
+            assert_eq!(error.code, ErrorCode::NotConverged);
+        }
+        let drop = acopf_json(json!({"limits":{"thermal":{"branches":[2]}}}));
+        let free = solved_output(&instance, &drop).response;
+        let flow = &free.flows.unwrap()[0];
+        assert!(flow.pf > 90.0);
+        assert_eq!(flow.loading_info.unwrap().rating, Some(0.0));
+
+        let soft = acopf_json(json!({"soft_limits":{"voltage":false, "angle":false}}));
+        let result = solved_output(&instance, &soft);
+        let violations = result.limit_violations.unwrap();
+        assert_eq!(violations.len(), 1);
+        let excess = &violations[0];
+        assert_eq!(excess.kind, LimitKind::Thermal);
+        assert_eq!(excess.uid.as_deref(), Some("feeder"));
+        assert_eq!(excess.limit, 0.0);
+        assert!(excess.amount > 90.0);
+        assert_eq!(excess.amount, excess.value);
+        assert!((result.violation_cost.unwrap() - 1000.0 * excess.amount).abs() < 1e-6);
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_zero_mva_limit_can_bind_without_a_soft_penalty() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.branches_mut()[1].rate_a = 0.0;
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        for accuracy in ["standard", "tight"] {
+            let soft = acopf_json(serde_json::json!({
+                "soft_limits":{"voltage":false,"angle":false},
+                "solver":{"accuracy":accuracy, "recovery":false}
+            }));
+            let result = solved_output(&instance, &soft);
+            let flow = &result.response.flows.unwrap()[1];
+            assert!(flow.pf.hypot(flow.qf.unwrap()) < 1e-6);
+            assert!(flow.pt.unwrap().hypot(flow.qt.unwrap()) < 1e-6);
+            assert!(result.limit_violations.unwrap().is_empty());
+            assert_eq!(result.violation_cost, Some(0.0));
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn parallel_zero_mva_lines_share_their_voltage_drop() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.branches_mut()[1].rate_a = 0.0;
+        net.branches_mut()[1].tap = 1.015;
+        net.branches_mut()[1].shift = 1.0;
+        net.buses_mut()[0].vmin = 0.0;
+        net.buses_mut()[2].vmin = 0.0;
+        let mut parallel = net.branches()[1].clone();
+        parallel.uid = Some("parallel".into());
+        net.branches_mut().push(parallel);
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let flows = solved_output(&instance, &acopf_request(None))
+            .response
+            .flows
+            .unwrap();
+        for flow in [&flows[1], &flows[3]] {
+            assert!(flow.pf.hypot(flow.qf.unwrap()) < 1e-4);
+            assert!(flow.pt.unwrap().hypot(flow.qt.unwrap()) < 1e-4);
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_opf_can_dispatch_around_a_zero_mva_limit() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.branches_mut()[1].rate_a = 0.0;
+        // One upper bound binds. A tie would make the sensitivity KKT system singular.
+        net.buses_mut()[2].vmax = 1.2;
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let output = solved_output(&instance, &acopf_request(None)).response;
+        let flow = &output.flows.unwrap()[1];
+        assert!(flow.pf.hypot(flow.qf.unwrap()) < 1e-4);
+        assert!(flow.pt.unwrap().hypot(flow.qt.unwrap()) < 1e-4);
+        #[cfg(feature = "sensitivity")]
+        {
+            let request = acopf_json(serde_json::json!({"sensitivities":[
+                {"operand":{"Dispatch":"Active"},"parameter":"LineLimit","indices":[1]}
+            ]}));
+            let error = solve_ac_opf_with_settings(&instance, &request).unwrap_err();
+            assert!(error.message.contains("zero rating"), "{error}");
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn dc_warm_start_uses_the_request_limit_selection() {
+        let instance = tight_line_instance();
+        // The first rating makes even the DC start infeasible.
+        let start = serde_json::json!({"from": "dc_opf"});
+        let default_limits = acopf_json(serde_json::json!({"opf_start": start}));
+        let error = solve_ac_opf_with_settings(&instance, &default_limits).unwrap_err();
+        assert!(error.message.contains("DC OPF start"), "{error}");
+        for branches in [vec![], vec![2, 3]] {
+            let request = acopf_json(serde_json::json!({
+                "limits": {"thermal": {"branches": branches}},
+                "opf_start": start,
+            }));
+            let result = solved_output(&instance, &request);
+            let flow = &result.response.flows.as_ref().unwrap()[0];
+            assert!(flow.pf.hypot(flow.qf.unwrap()) > 1.);
+        }
     }
 
     #[cfg(feature = "acopf")]
@@ -5091,16 +5890,36 @@ mod tests {
     #[test]
     fn recovery_off_leaves_a_failed_base_solve_as_the_answer() {
         let instance = tight_line_instance();
-        let with = solve_ac_opf_instance_output(&instance, &acopf_request(None))
+        let with = solve_ac_opf_with_settings(&instance, &acopf_request(None))
             .expect_err("infeasible rating");
         assert!(!with.message.contains("recovery attempts []"), "{with}");
         let request = acopf_json(serde_json::json!({"solver": {"recovery": false}}));
         let without =
-            solve_ac_opf_instance_output(&instance, &request).expect_err("infeasible rating");
+            solve_ac_opf_with_settings(&instance, &request).expect_err("infeasible rating");
         assert!(
             without.message.contains("recovery attempts []"),
             "{without}"
         );
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn recovery_off_disables_internal_scaling_retries() {
+        // A small objective triggers a scaled re-solve inside POUNCE,
+        // before Tellegen has a chance to inspect the base verdict.
+        let case = include_str!("../tests/data/dc_variants/case3_variants.m")
+            .replace("0.02 5 3;", "2e-7 5e-5 0;")
+            .replace("0.04 10 7;", "4e-7 1e-4 0;");
+        let network = crate::model::parse_matpower(&case).unwrap();
+        let instance = AcOpfInstance::from_network(network).unwrap();
+        let log = |recovery: bool| {
+            let request = acopf_json(serde_json::json!({"solver": {
+                "recovery": recovery, "print_level": 5
+            }}));
+            solved_output(&instance, &request).solver_log.unwrap()
+        };
+        assert!(log(true).contains("recovery attempt 1"));
+        assert!(!log(false).contains("recovery attempt"));
     }
 
     #[cfg(feature = "acopf")]
@@ -5113,7 +5932,7 @@ mod tests {
         let (a, b) = (base.objective.unwrap(), response.objective.unwrap());
         assert!((a - b).abs() <= 1e-9 * a.abs(), "{a} against {b}");
         let four = acopf_json(serde_json::json!({"solver": {"threads": 4}}));
-        let error = solve_ac_opf_instance_output(&instance, &four).expect_err("four threads");
+        let error = solve_ac_opf_with_settings(&instance, &four).expect_err("four threads");
         assert_eq!(error.code, ErrorCode::OutOfRange);
     }
 
@@ -5123,13 +5942,11 @@ mod tests {
         let instance = case3_acopf_instance();
         let log_at = |level: u8| {
             let request = acopf_json(serde_json::json!({"solver": {"print_level": level}}));
-            solved_output(&instance, &request).response.solver_log
+            solved_output(&instance, &request).solver_log
         };
         assert_eq!(log_at(0), None);
         assert_eq!(
-            solved_output(&instance, &acopf_request(None))
-                .response
-                .solver_log,
+            solved_output(&instance, &acopf_request(None)).solver_log,
             None
         );
         let summary = log_at(1).expect("a level 1 log");
@@ -5143,7 +5960,7 @@ mod tests {
             .filter(|line| line.trim_start().starts_with(|c: char| c.is_ascii_digit()))
             .count();
         assert!(rows > 3, "{full}");
-        let error = solve_ac_opf_instance_output(
+        let error = solve_ac_opf_with_settings(
             &instance,
             &acopf_json(serde_json::json!({"solver": {"print_level": 13}})),
         )
@@ -5166,8 +5983,82 @@ mod tests {
         let SolveOutcome::Stopped(stopped) = outcome else {
             panic!("expected a stopped solve: {outcome:?}");
         };
-        let log = stopped.response.solver_log.expect("log");
+        let log = stopped
+            .response
+            .expect("stopped point")
+            .solver_log
+            .expect("log");
         assert!(log.contains("stopped at its iteration limit"), "{log}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_loose_solver_stop_cannot_certify_a_generation_shortfall() {
+        let source = CASE3
+            .replace(
+                "1 0  0 300 -300 1 100 1 250 10",
+                "1 1 0 300 -300 1 100 1 2 0",
+            )
+            .replace(
+                "3 60 0 300 -300 1 100 1 270 10",
+                "3 1 0 300 -300 1 100 1 2 0",
+            );
+        assert_eq!(source.matches("300 -300 1 100 1 2 0").count(), 2);
+        let instance =
+            AcOpfInstance::from_network(crate::model::parse_matpower(&source).unwrap()).unwrap();
+        for accuracy in ["standard", "tight"] {
+            let request = acopf_json(serde_json::json!({"solver": {
+                "accuracy": accuracy,
+                "tolerance": 1e6,
+                "constraint_tolerance": 1e6,
+                "acceptable_tolerance": 1e6,
+                "pounce_options": {
+                    "acceptable_iter": 1, "acceptable_dual_inf_tol": 1e12,
+                    "acceptable_constr_viol_tol": 1e12, "acceptable_compl_inf_tol": 1e12,
+                    "dual_inf_tol": 1e12, "compl_inf_tol": 1e12
+                }
+            }}));
+            let error = solve_ac_opf_with_settings(&instance, &request)
+                .expect_err("four MW of generation cannot serve 90 MW");
+            assert_eq!(error.code, ErrorCode::NotConverged);
+            assert!(
+                error.message.contains("independent AC validation failed"),
+                "{error}"
+            );
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_balanced_but_nonstationary_start_has_no_prices() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        *net.loads_mut() = vec![
+            powerio::Load::new(powerio::BusId(1), 60., 0.),
+            powerio::Load::new(powerio::BusId(3), 30., 0.),
+        ];
+        // The marginal costs at the starting point are 18.2 and 6.3.
+        net.generators_mut()[0].pg = 60.;
+        net.generators_mut()[1].pg = 30.;
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let default = solved_output(&instance, &acopf_request(None));
+        assert!(default.response.lmp.is_some());
+        for accuracy in ["standard", "tight"] {
+            let request = acopf_json(serde_json::json!({"solver": {
+                "accuracy": accuracy, "tolerance": 1e6,
+                "pounce_options": {
+                    "acceptable_iter": 1, "acceptable_dual_inf_tol": 1e12,
+                    "acceptable_constr_viol_tol": 1e12, "acceptable_compl_inf_tol": 1e12,
+                    "dual_inf_tol": 1e12, "compl_inf_tol": 1e12
+                }
+            }}));
+            let point = solved_output(&instance, &request).response;
+            assert!(point.objective.unwrap() > default.response.objective.unwrap() + 1.);
+            assert!(point.lmp.is_none() && point.lmp_q.is_none());
+            assert!(point
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "acopf_prices_unavailable"));
+        }
     }
 
     #[cfg(feature = "acopf")]
@@ -5177,12 +6068,11 @@ mod tests {
         let request = acopf_json(serde_json::json!({
             "solver": {"pounce_options": {"bound_push": 0.001, "max_soc": 2}}
         }));
-        let response = solved_output(&instance, &request).response;
+        let response = solved_output(&instance, &request);
         let echoed = response.pounce_options.expect("echoed options");
         assert_eq!(echoed["bound_push"], "1e-3");
         assert_eq!(echoed["max_soc"], "2");
         assert!(solved_output(&instance, &acopf_request(None))
-            .response
             .pounce_options
             .is_none());
         for (options, why) in [
@@ -5195,6 +6085,9 @@ mod tests {
                 "hidden option",
             ),
             (serde_json::json!({"print_level": 5}), "not on the list"),
+            (serde_json::json!({"bound_push": "inf"}), "infinite word"),
+            (serde_json::json!({"bound_push": "1e9999"}), "overflow"),
+            (serde_json::json!({"dual_inf_tol": "NaN"}), "not a number"),
             (
                 serde_json::json!({"bound_push": -1.0}),
                 "out of POUNCE's range",
@@ -5205,7 +6098,7 @@ mod tests {
             ),
         ] {
             let request = acopf_json(serde_json::json!({"solver": {"pounce_options": options}}));
-            let error = solve_ac_opf_instance_output(&instance, &request).expect_err(why);
+            let error = solve_ac_opf_with_settings(&instance, &request).expect_err(why);
             assert_eq!(error.code, ErrorCode::OutOfRange, "{why}: {error}");
         }
     }

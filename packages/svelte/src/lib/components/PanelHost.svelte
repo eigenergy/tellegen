@@ -154,13 +154,16 @@
 	// The sheet's handle: drag to resize, drag down to close, or tap to switch
 	// between a low and a tall sheet. Arrow keys do the same from the keyboard.
 	let drag: { y: number; height: number; moved: boolean } | null = null;
+	function showTab(id: string) {
+		if (!layout.show(id) && dockTabs[0]) layout.show(dockTabs[0].id);
+	}
 	function setSheet(height: number) {
 		if (height < 90) {
 			layout.drawer = null;
 			sheetSize = null;
 			return;
 		}
-		if (!layout.drawer) layout.drawer = layout.lastActive ?? 'network';
+		if (!drawer) showTab(layout.lastActive);
 		sheetSize = Math.max(SHEET_MIN, Math.min(sheetMax, height));
 	}
 	function handleDown(event: PointerEvent) {
@@ -281,7 +284,7 @@
 	>
 		{#if away && drawer}
 			<div class="away">
-				<button class="back" onclick={() => layout.show(lastTab)}
+				<button class="back" onclick={() => showTab(lastTab)}
 					><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
 						><path
 							d="M7.5 2.5 4 6l3.5 3.5"

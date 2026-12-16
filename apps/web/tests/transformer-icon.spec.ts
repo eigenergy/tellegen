@@ -102,7 +102,7 @@ test('the multiconductor map draws transformer symbols under the CSP', async ({ 
 	);
 	await page.goto('/');
 	// The input exists before hydration attaches its listener; a file set earlier is lost.
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles([
 		{ name: 'xfmr.json', mimeType: 'application/json', buffer: await readFile(fixture) },
 		{ name: 'xfmr.geojson', mimeType: 'application/json', buffer: Buffer.from(coordinates) }

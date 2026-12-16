@@ -197,7 +197,7 @@ export function validateQueryNetwork(input: unknown): QueryNetworkInput {
   const value = object(input, "input");
   exactKeys(
     value,
-    ["case_id", "element_kind", "element_ids", "sort_by", "direction", "limit"],
+    ["case_id", "element_kind", "element_ids", "sort_by", "direction", "limit", "fields", "offset", "expected_revision"],
     "input",
   );
   let elementIds: string[] | undefined;
@@ -211,6 +211,12 @@ export function validateQueryNetwork(input: unknown): QueryNetworkInput {
     elementIds = value.element_ids.map((id, index) =>
       string(id, `element_ids[${index}]`),
     );
+  }
+  let fields: string[] | undefined;
+  if (value.fields !== undefined) {
+    if (!Array.isArray(value.fields) || value.fields.length > 24)
+      throw new TellegenToolError("INVALID_INPUT","fields must be an array of at most 24 column names");
+    fields = value.fields.map(field => string(field,"field"));
   }
   let sortBy: QueryNetworkInput["sortBy"];
   if (value.sort_by !== undefined) {
@@ -235,6 +241,9 @@ export function validateQueryNetwork(input: unknown): QueryNetworkInput {
     caseId: string(value.case_id, "case_id"),
     elementKind: kind(value.element_kind),
     elementIds,
+    ...(fields ? {fields}:{}),
+    ...(value.offset === undefined ? {}:{offset:integer(value.offset,"offset",0,Number.MAX_SAFE_INTEGER)}),
+    ...(value.expected_revision === undefined ? {}:{expectedRevision:string(value.expected_revision,"expected_revision")}),
     sortBy,
     direction,
     limit: value.limit === undefined ? 5 : integer(value.limit, "limit", 1, 10),
@@ -402,6 +411,7 @@ export function validateProposeCapacityPlan(
       "case_id",
       "expected_revision",
       "objective",
+      "study_id",
       "candidates",
       "max_increase_per_branch_mw",
       "budget_mw",
@@ -505,6 +515,7 @@ export function validateProposeCapacityPlan(
   return {
     caseId: string(value.case_id, "case_id"),
     expectedRevision: string(value.expected_revision, "expected_revision"),
+    ...(value.study_id === undefined ? {} : { studyId: string(value.study_id, "study_id") }),
     objective: { kind: "weighted_lmp", weights },
     candidates,
     maxIncreasePerBranchMw,

@@ -214,8 +214,7 @@ and Control*, Table 6.1:
 ## Planning before validation
 
 A generated grid is planned so that it is feasible by construction, not
-repaired after a solver refuses it. No number in a report is adjusted after
-a solve.
+repaired after a solver refuses it. The report records the results returned by the power flow and OPF calculations.
 
 - **Planning case.** The planning case is peak load under the least-cost
   dispatch of the generators (equal incremental cost) on a lossless DC power
@@ -310,7 +309,7 @@ count (`circuits`) and the branch's 1-based place among them
   - objective: DC infeasibility, worst loading above target,
     under-utilisation, binding fraction, reserve margin, plus the structural
     terms the parameters cannot move.
-- **Calibration steps.** Every candidate is an exact DC OPF re-solve; a step
+- **Calibration steps.** The engine reruns DC OPF for every candidate. A step
   that does not improve the objective is rejected and undone. The status
   says `Unchanged` when nothing improved, and the final objective is the
   measured one.

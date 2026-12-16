@@ -13,7 +13,7 @@ test('first-visit introduction dismisses persistently and agent help stays avail
 	await expect(page.getByRole('complementary', { name: 'About AI agents' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	await expect(page.getByRole('region', { name: 'Use Tellegen with an agent' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Copy prompt', exact: true })).toBeVisible();
+	await expect(page.getByText('Watch two sites compared', { exact: true })).toBeVisible();
 	const status = page.getByTestId('webmcp-status');
 	await expect(status).toContainText('Connected');
 	const counts = page.locator('dl[aria-label="Agent tools"]');
@@ -31,7 +31,7 @@ test('default docks keep Studies, Agent, solver and map controls separate', asyn
 	await congestCase(page);
 	for (let i = 0; i < 12; i++) await callTool(page, 'inspect_case', {});
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	for (const viewport of [
 		{ width: 1380, height: 1042 },
 		{ width: 390, height: 844 }

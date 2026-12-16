@@ -24,6 +24,10 @@ The CATS declarations require the unmodified `CaliforniaTestSystem.m` identified
 by their source hashes. The Texas7k declarations similarly identify
 `Texas7k_20210804.m`. Large third-party datasets are not vendored here.
 
+For the 100 MW data center, Chromium tested 1,166 Bay Area buses. A separate Rust
+program checked the costs and the spread of electricity prices across all 8,870 buses.
+The [CATS siting results](cats-siting/README.md) list the five lowest-cost sites and the measurements from saving the case in Chromium.
+
 ## Explicit Texas7k economic scenario
 
 The original Texas7k input has 124 generator cost curves with decreasing

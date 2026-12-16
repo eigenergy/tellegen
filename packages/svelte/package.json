@@ -1,7 +1,7 @@
 {
   "name": "@tellegen/svelte",
   "version": "0.11.0",
-  "description": "Svelte components for tellegen power system maps, local case files, and browser solves.",
+  "description": "Svelte components for mapping power systems, opening local case files, and running power flow and optimal power flow in the browser.",
   "keywords": [
     "svelte",
     "sveltekit",
@@ -84,17 +84,17 @@
     "svelte": ">=5.30 <6"
   },
   "devDependencies": {
-    "@deck.gl/core": "^9.4.1",
-    "@deck.gl/layers": "^9.4.1",
-    "@deck.gl/maplibre": "^9.4.1",
+    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/layers": "^9.4.2",
+    "@deck.gl/maplibre": "^9.4.2",
     "@sveltejs/package": "^3.0.3",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "maplibre-gl": "^6.19.0",
-    "svelte": "^5.59.1",
-    "svelte-check": "^4.7.8",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "maplibre-gl": "^6.21.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
     "typescript": "^6.0.3",
     "vite": "^8.3.1",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "peerDependenciesMeta": {
     "@tellegen/webmcp": {

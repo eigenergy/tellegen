@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { hourModule } from '../src/lib/water/day.ts';
+import { hourModule } from '../src/lib/demos/shared/hour.ts';
 
 const asset = (name) => new URL(`../static/examples/uae/${name}`, import.meta.url);
 const moduleJson = gunzipSync(readFileSync(asset('module.json.gz'))).toString('utf8');

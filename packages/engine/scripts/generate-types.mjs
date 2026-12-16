@@ -161,8 +161,33 @@ export interface LimitOptions {
 
 export type DcFormula = 'series_susceptance' | 'tap_adjusted_reactance' | 'reactance_only' | 'tap_adjusted_series_susceptance' | 'series_susceptance_no_phase_shift';
 export interface StudyOptions { branch_susceptance_formula?: DcFormula; }
+export interface SolverSettings {
+\ttime_limit_s?: number;
+\tmax_iterations?: number;
+\ttolerance?: number;
+\tconstraint_tolerance?: number;
+\tacceptable_tolerance?: number;
+\taccuracy?: 'standard' | 'tight';
+\trecovery?: boolean;
+\tprint_level?: number;
+\tthreads?: 1;
+\tpounce_options?: Record<string, string | number>;
+}
+
+export type OpfStart =
+\t| { from: 'case' | 'flat' | 'power_flow' | 'dc_opf' }
+\t| { from: 'solution'; vm?: BusScalar[]; va?: BusScalar[]; dispatch?: GenDispatch[] };
+
+export interface SoftLimits {
+\tpenalty?: number;
+\tthermal?: boolean;
+\tvoltage?: boolean;
+\tangle?: boolean;
+}
+
 export interface SolveRequest {
-    branch_susceptance_formula?: DcFormula;
+\tobjective?: 'cost' | 'losses' | 'feasibility';
+\tbranch_susceptance_formula?: DcFormula;
 \tformulation?: FormulationId;
 \tedits?: Edits;
 \t/** \`acpf\` only; other formulations refuse \`'case'\`. Defaults to \`'flat'\`. */
@@ -171,6 +196,10 @@ export interface SolveRequest {
 \tconstraints?: LinearConstraint[];
 \t/** DC OPF only. */
 \tlimits?: LimitOptions;
+\t/** Nonlinear AC OPF controls. */
+\tsolver?: SolverSettings;
+\topf_start?: OpfStart;
+\tsoft_limits?: SoftLimits;
 \tsensitivities?: SensRequest[];
 }
 
@@ -314,6 +343,7 @@ export interface ConstraintResult {
  * 'island_deenergized', 'island_reference_designated', or
  * 'island_extra_reference'; \`buses\` are original bus ids. */
 export interface SolveDiagnostic {
+\tunserved_mw?: number | null;
 \tcode: string;
 \tmessage: string;
 \tbuses: number[];
@@ -380,13 +410,30 @@ export interface LimitViolation {
 export const STOP_REASONS = ${JSON.stringify(stopReasons)} as const;
 export type StopReason = (typeof STOP_REASONS)[number];
 
-/** A solve stopped before it converged, with the last point it reached. The
- * point is not a solution: max_violation is its largest residual, per unit. */
+/** A partial AC OPF iterate, with physical residuals and no prices. */
+export interface StoppedPoint {
+\tstatus: "stopped";
+\tformulation: "acopf";
+\tobjective: number | null;
+\tvm: BusScalar[] | null;
+\tva: BusScalar[] | null;
+\tdispatch: GenDispatch[] | null;
+\tinjections: BusInjection[] | null;
+\tflows: BranchFlow[] | null;
+\tresiduals: AcOpfResiduals | null;
+\tlimit_violations?: LimitViolation[];
+\tviolation_cost?: number;
+\tsolver_log?: string;
+\tpounce_options?: Record<string, string>;
+}
+
+/** A stop before the first usable point has no response or residual. */
 export interface StoppedSolve {
 \treason: StopReason;
 \titerations: number;
-\tmax_violation: number;
-\tresponse: SolveResponse;
+\tmax_violation: number | null;
+\tfeasible: boolean | null;
+\tresponse: StoppedPoint | null;
 }
 
 /** What a controlled solve returned. */
@@ -430,6 +477,8 @@ export interface NetworkBus {
 \teditable?: boolean;
 \tlon: number;
 \tlat: number;
+\t/** Recorded geographic position before separating colocated markers. Older views omit it. */
+\tsource_position?: [number, number] | null;
 \tdemand_mw: number;
 \tgen_mw: number;
 \t/** Nominal voltage in kV; 0 when the source gives none. Older payloads omit the field. */
@@ -554,6 +603,10 @@ export interface SolutionFlow extends Omit<BranchFlow, 'pf'> {
 }
 
 export interface Solution {
+\tsolver_log?: string;
+\tpounce_options?: Record<string, string>;
+\tlimit_violations?: LimitViolation[];
+\tviolation_cost?: number;
     branch_susceptance_formula?: DcFormula;
 \t/** Solver context, absent in legacy display payloads. */
 \tformulation?: string;
@@ -567,7 +620,7 @@ export interface Solution {
 \tva: { bus: number; value: number }[];
 \tw: { bus: number; value: number }[];
 \tflows: SolutionFlow[];
-\tdispatch: { gen: number; bus?: number; mw: number }[];
+\tdispatch: { gen: number; bus?: number; mw: number; mvar?: number }[];
 \tconstraints?: ConstraintResult[];
 \tbranch_constraints?: BranchConstraintResult[];
 \t/** How the solve treated the network: islands, HVDC transfers. Absent when it

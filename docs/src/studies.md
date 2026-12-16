@@ -1,9 +1,18 @@
-# Saved Studies
+# Saved analyses
 
-A Study is **a saved case with its changes and results**. Open **Studies**, give
-the current case a name, and select **Save study**. A planning goal is optional.
-Saving keeps the current result when it matches the case; an unsolved case can
-also be saved. Saving does not move the network or reset the camera.
+Use **Compare scenarios** on the live case to test independent changes. **Save analysis**
+keeps the baseline input, settings, comparison request, trial counts, and the
+results, edits and diagnoses for the selected sites. The analysis record keeps
+the run history, including Apply and Undo with their electrical revisions.
+Select sites on as many result pages as needed. Reopen the analysis from
+**Saved analyses** to review the ranking and history or export a
+selected network. **Export network** creates a case file
+for the chosen operating point.
+
+A **Study** saves electrical states, results, branches, observations, and
+planning history. Save the current case in **Saved analyses** to start one.
+A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
+You can also save the inputs before running a calculation.
 
 ## Case, History, and Plan
 
@@ -11,9 +20,8 @@ also be saved. Saving does not move the network or reset the camera.
   demand, and the accumulated change in MW. Edits at different buses remain
   part of one cumulative set of changes.
 - **History** holds saved states and activity. Select a state to inspect it or
-  branch from it to explore another option. Observations, edits, solves,
-  planning trials, and decisions have distinct labels. An observation adds
-  evidence without inventing an electrical state.
+  branch from it to explore another option. History labels each observation, edit, calculation, planning trial, and
+  decision. Recording an observation adds evidence to the selected state.
 - **Plan** is optional. Choose a goal, then explicitly choose the whole network,
   an area, or selected equipment. Searchable tables show bus names and IDs,
   line endpoints, weights, limits, and units. The displayed counts include
@@ -42,13 +50,13 @@ increments apply to the cumulative changes from the goal's starting state.
 Demand placement allocates a stated additional total; redistribution preserves
 the total through paired transfers.
 
-**Find a proposal** uses the objective gradient to choose candidate edits,
-solves each candidate, and retains verified improvements. Every attempted solve
-counts against **Solve budget**, including failed trials and any required
-starting-point solve. The result is the best verified candidate found within
-that budget. It does not establish a global optimum. Expand the evidence for
-prediction error, active-constraint changes, failed trials, and numerical
-settings.
+**Find a proposal** uses the goal’s gradient to choose candidate edits. For
+each trial it reruns the selected power flow or OPF and keeps changes that
+improve the goal. **Maximum solver runs** limits how many calculations the planner
+may attempt. **Solver runs** counts these attempts, including failed trials
+and any calculation needed for the starting state. The proposal is the best
+candidate verified within that budget. Expand its evidence to see prediction
+errors, active-constraint changes, failed trials, and numerical settings.
 
 The derivative uses a combined adjoint calculation, including direct penalties,
 without constructing a dense observable-by-decision matrix. Changing the goal
@@ -57,11 +65,20 @@ or starting state invalidates its approval.
 
 ## Save, reopen, and continue
 
-The browser stores completed operations atomically in IndexedDB. **Export**
+The browser saves each revision in one IndexedDB transaction. Small headers
+index the list by name and revision. Case inputs, geography, and results are
+separate content-addressed blobs. An edit writes the new blobs and header
+together. Deleting an analysis frees data once its last reference is removed.
+A pre-existing Study keeps its original contents and moves to this format on
+its next write.
+
+**Export**
 creates a portable bundle containing PowerIO IR inputs and solutions,
 deduplicated SHA-256 artifacts, goals, states, and activity. Geographic layers,
 line paths, drawings, and the selected view travel with it. **Import** checks
-versions, hashes, identities, and references. It never restores approval tokens
+versions, hashes, identities, and references. Portable Study JSON has a 512 MiB
+UTF-8 limit including escaping and metadata. The browser checks its exact size
+before download. It never restores approval tokens
 or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
@@ -72,10 +89,13 @@ study preserves the camera, display mode, and page address. Reopening distributi
 results again reuses the same case. **Copy view link** creates a link without changing
 the current page address.
 
-A failed save reports the problem instead of discarding history. If browser
-storage is full, free space or export the saved study before retrying.
-Cancellation retains completed trials
-and the best candidate after the running solve finishes.
+If a comparison save is cancelled before the browser commits it, the transaction
+rolls back. Once the save commits, WebMCP returns its analysis ID even if
+cancellation arrives while the library list is refreshing. If browser
+storage is full, the error includes the new artifact bytes and the browser quota when
+available. Free space or export a saved Study before retrying.
+Cancelling a planning run lets the current trial finish and keeps the
+completed trials and best candidate.
 
 ## Native and agent access
 
@@ -100,10 +120,10 @@ PowerIO to read. Applying a proposal is left to an explicit user action:
 `study_run` refuses `apply`. PowerMCP's Tellegen server
 (`powermcp run tellegen`) offers the same tool names over the native CLI.
 
-WebMCP `list_cases` and `select_case` change the visible case without proposal
-approval. Network queries identify the displayed case and saved state, so an
+WebMCP `list_cases` lists the available cases. Use `select_case` to switch the
+visible case. Network queries identify the displayed case and saved state, so an
 LMP question refers to the same result shown on screen. Creating a Study is
-needed only when saving or planning is requested.
+optional for live comparisons and needed to retain a Study history.
 
 Supported calculations are DC OPF, AC power flow, and, with the `conic` build
 option, SOCWR. Unsupported objective and solver combinations are rejected

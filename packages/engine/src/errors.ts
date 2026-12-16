@@ -16,6 +16,77 @@ export function errorText(e: unknown): string {
  * engine knows it; branch on it instead of matching the message text. */
 export interface EngineError extends Error {
   code?: EngineErrorCode;
+  failure?: EngineFailureContext;
+}
+
+export interface EngineFailureContext {
+  kind: "worker" | "engine";
+  operation: string;
+  stage: "start" | "initialize" | "send" | "execute" | "receive" | "validate";
+  evidence?: Record<string, string | number | boolean>;
+}
+
+/** Plain data that survives worker messages and diagnostic downloads. */
+export function engineFailureContext(
+  e: unknown,
+): EngineFailureContext | undefined {
+  if (typeof e !== "object" || e === null) return undefined;
+  const context = (e as EngineError).failure;
+  if (
+    !context ||
+    (context.kind !== "worker" && context.kind !== "engine") ||
+    typeof context.operation !== "string" ||
+    !["start", "initialize", "send", "execute", "receive", "validate"].includes(
+      context.stage,
+    )
+  )
+    return undefined;
+  return context;
+}
+
+/** Keep the solver's status and message, and separately describe the boundary
+ * where the failure was observed. Never infer unserved load from an exception. */
+export function failureError(
+  cause: unknown,
+  context: EngineFailureContext,
+): EngineError {
+  const error = engineError(
+    errorText(cause),
+    errorCode(cause) ?? (context.kind === "worker" ? "internal" : undefined),
+    { cause },
+  );
+  if (cause instanceof Error) error.name = cause.name;
+  error.failure = context;
+  return error;
+}
+
+export function workerEvidence(
+  error: unknown,
+  started: number,
+): EngineFailureContext["evidence"] {
+  return {
+    elapsed_ms: Math.max(0, performance.now() - started),
+    ...(error instanceof Error ? { error_name: error.name } : {}),
+  };
+}
+
+/** A caller may impose a deadline with AbortSignal.timeout. Ordinary
+ * cancellation stays distinguishable from a worker that exceeded a deadline. */
+export function interruption(
+  signal: AbortSignal | undefined,
+  operation: string,
+  started: number,
+  message: string,
+): Error {
+  const reason = signal?.reason;
+  return reason instanceof Error && reason.name === "TimeoutError"
+    ? failureError(reason, {
+        kind: "worker",
+        operation,
+        stage: "receive",
+        evidence: { ...workerEvidence(reason, started), event: "timeout" },
+      })
+    : new DOMException(message, "AbortError");
 }
 
 /** The engine's code on a thrown value, or undefined when it carries none
@@ -34,8 +105,9 @@ export function errorCode(e: unknown): EngineErrorCode | undefined {
 export function engineError(
   message: string,
   code?: EngineErrorCode,
+  options?: ErrorOptions,
 ): EngineError {
-  const error: EngineError = new Error(message);
+  const error: EngineError = new Error(message, options);
   if (code !== undefined) error.code = code;
   return error;
 }

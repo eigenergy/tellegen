@@ -6,6 +6,7 @@ import math
 
 from . import _tellegen
 from ._guard import guard
+from ._module import ModuleInput, module_text
 
 _COST_SCALE = 1000.0
 
@@ -232,7 +233,7 @@ def _solve(data, intervals, bridges, discrete, seconds):
 
 
 @guard
-def solve_lacots_gap(module_json: str, *, time_limit: float = 120.0) -> dict:
+def solve_lacots_gap(module_json: ModuleInput, *, time_limit: float = 120.0) -> dict:
     """Compare integer switching with z in [0,1] using SCIP, in cost units.
 
     Each solve gets time_limit seconds. The interval bounds the absolute
@@ -247,7 +248,7 @@ def solve_lacots_gap(module_json: str, *, time_limit: float = 120.0) -> dict:
         raise ImportError("Install tellegen[switching] to compute LACOTS gaps") from exc
     if not math.isfinite(time_limit) or time_limit <= 0:
         raise ValueError("time_limit must be finite and positive")
-    data = json.loads(_tellegen.lacots_perspective_data(module_json))
+    data = json.loads(_tellegen.lacots_perspective_data(module_text(module_json)))
     graph = nx.MultiGraph()
     graph.add_nodes_from(range(len(data["buses"])))
     for k, line in enumerate(data["branches"]):

@@ -1,3 +1,5 @@
+import { stubCredit } from './fixtures/basemap.js';
+import { openSettings } from './fixtures/chrome.js';
 import { devices, expect, test } from './fixtures/page-errors.js';
 
 test.use({ ...devices['iPhone 13'], browserName: 'chromium' });
@@ -32,15 +34,31 @@ const CASE3_COORDS = `bus_i,lat,lon
 `;
 
 test('compact sheet: attribution stays clear and a selection leads the body', async ({ page }) => {
+	await stubCredit(page);
 	await page.route('**/api/cases', (route) => {
 		void route.fulfill({ json: [] });
 	});
+	await page.route('https://tiles.openfreemap.org/styles/*', (route) =>
+		route.fulfill({
+			json: {
+				version: 8,
+				sources: {
+					land: {
+						type: 'geojson',
+						attribution: '© OpenStreetMap contributors',
+						data: { type: 'FeatureCollection', features: [] }
+					}
+				},
+				layers: [{ id: 'land', type: 'fill', source: 'land' }]
+			}
+		})
+	);
 
 	await page.goto('/');
 	// Touch sizing keys off the pointer, so a run without one silently skips half
 	// of what this file covers.
 	expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }
@@ -55,6 +73,12 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	// Compact panels share one drawer.
 	const sheet = page.locator('[data-panel="network"].mobile');
 	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await openSettings(page);
+	await page.getByRole('button', { name: 'Allow external maps for this case' }).tap();
+	await page.locator('.panel-toolbar').getByRole('button', { name: 'Back' }).tap();
+	await expect(sheet).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
 
 	// The grab bar has to be worth aiming a thumb at.
 	const headBox = await page.locator('[data-panel="network"] > header').boundingBox();
@@ -65,8 +89,9 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	// the bottom edge, and the zoom buttons step aside while it is open.
 	await expect
 		.poll(async () => {
-			const sheetBox = (await sheet.boundingBox())!;
-			const attribBox = (await page.locator('.maplibregl-ctrl-attrib').boundingBox())!;
+			const sheetBox = await sheet.boundingBox();
+			const attribBox = await page.locator('.maplibregl-ctrl-attrib').boundingBox();
+			if (!sheetBox || !attribBox) return false;
 			const opacity = await page
 				.locator('.maplibregl-ctrl-bottom-right')
 				.evaluate((el) => getComputedStyle(el).opacity);
@@ -99,11 +124,11 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	await lookup.fill('2');
 	await page.locator('.bus-lookup li').first().tap();
 
-	const chip = page.getByTestId('sensitivity-title');
+	const chip = sheet.getByTestId('sensitivity-title');
 	await expect(chip).toBeVisible({ timeout: 30_000 });
 
-	// Above the fold: the readout sits inside the sheet's visible box with the
-	// body still unscrolled.
+	// The panel scrolls the new selection into view on the next animation frame.
+	await expect(chip).toBeInViewport({ ratio: 1 });
 	expect(await page.locator('.panel-body').evaluate((el) => el.scrollTop)).toBe(0);
 	const sheetBox = (await sheet.boundingBox())!;
 	const chipBox = (await chip.boundingBox())!;
@@ -141,7 +166,7 @@ async function colourCount(page: import('@playwright/test').Page, png: Buffer): 
 test('the map draws again after the diagram and the other tabs', async ({ page }) => {
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }
@@ -150,7 +175,7 @@ test('the map draws again after the diagram and the other tabs', async ({ page }
 		timeout: 60_000
 	});
 	const strip = page.locator('.panel-toolbar');
-	// Settings, the diagram's Limits view, back to the map, then Studies and Agent.
+	// Settings, the diagram's Limits view, back to the map, then Saved analyses and Agent.
 	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	await strip.getByRole('button', { name: 'Back' }).click();
@@ -160,9 +185,9 @@ test('the map draws again after the diagram and the other tabs', async ({ page }
 	else await page.getByRole('radio', { name: 'Limits' }).click();
 	await strip.getByRole('button', { name: 'Network', exact: true }).click();
 	await page.getByRole('button', { name: 'Show map', exact: true }).first().click();
-	await strip.getByRole('button', { name: /^Studies/ }).click();
+	await strip.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await strip.getByRole('button', { name: /^Agent/ }).click();
-	// The map fills the screen behind the sheet and has drawn its basemap and network.
+	// The map fills the screen behind the sheet and has drawn its local background and network.
 	const canvas = page.locator('.maplibregl-canvas');
 	await expect(canvas).toBeVisible();
 	const box = (await canvas.boundingBox())!;

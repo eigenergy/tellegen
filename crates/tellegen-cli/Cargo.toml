@@ -23,6 +23,12 @@ schemars.workspace = true
 tellegen-synth = { path = "../tellegen-synth", features = ["embedded-places"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# AC OPF handles SIGINT alone. Study and generate also cancel on SIGTERM and SIGHUP.
+signal-hook = "0.3.18"
+
+[target.'cfg(not(unix))'.dependencies]
 ctrlc = { version = "3.4", features = ["termination"] }
 
 [features]

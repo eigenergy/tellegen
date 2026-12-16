@@ -137,6 +137,7 @@ fn admittance(v: &[Pair], nodes: &[usize], g: &[Vec<f64>], b: &[Vec<f64>], k: us
 }
 #[derive(Clone, Debug)]
 pub(super) struct DeviceColumns {
+    pub shed: Option<(usize, f64)>, // fraction column and nominal active load in MW
     pub current: Vec<Pair>,
     pub power: Vec<[usize; 2]>,
 }
@@ -150,6 +151,7 @@ pub(super) enum StartLift {
 }
 #[derive(Clone, Debug)]
 pub(super) struct Model {
+    pub service: Option<crate::load_service::LoadServicePolicy>,
     pub dual_map: super::duals::CompilerMap,
     pub start_lifts: Vec<StartLift>,
     pub zero_columns: Vec<usize>,
@@ -233,7 +235,7 @@ impl Builder {
             }
         }
         // Drop only identically zero rows whose original bounds include zero.
-        // Inconsistent rows remain for the solver and independent acceptance gate.
+        // The optimizer and the independent constraint checks both see inconsistent rows.
         let rows = std::mem::take(&mut self.rows);
         let names = std::mem::take(&mut self.row_names);
         let lower = std::mem::take(&mut self.lo);
@@ -277,6 +279,24 @@ impl Builder {
                 0.0,
             );
             self.dual_map.origins[origin].synthetic = true;
+        }
+    }
+    fn fixed_service(
+        &mut self,
+        name: String,
+        power: usize,
+        target: f64,
+        shed: Option<usize>,
+    ) -> usize {
+        if let Some(col) = shed {
+            self.row(
+                name,
+                sum(vec![Expr::Var(power), scale(target, Expr::Var(col))]),
+                target,
+                target,
+            )
+        } else {
+            self.row(name, Expr::Var(power), target, target)
         }
     }
     fn var(&mut self, name: String, start: f64) -> usize {
@@ -400,41 +420,60 @@ impl Builder {
 }
 pub(super) fn compile(prep: McAcOpfPreparation) -> Result<Model, String> {
     // Version 1/2 reports predate canonical voltage-dependent parameter maps.
-    compile_inner(prep, None, false, false, false)
+    compile_inner(prep, None, false, false, false, None)
 }
 pub(super) fn compile_with_load_parameters(
     prep: McAcOpfPreparation,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 3 reports include load mappings but predate inverter mappings.
-    compile_inner(prep, Some(network), false, false, false)
+    compile_inner(prep, Some(network), false, false, false, None)
 }
 pub(super) fn compile_with_inverter_parameters(
     prep: McAcOpfPreparation,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 4 predates transformer mappings.
-    compile_inner(prep, Some(network), true, false, false)
+    compile_inner(prep, Some(network), true, false, false, None)
 }
 pub(super) fn compile_with_transformer_parameters(
     prep: McAcOpfPreparation,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 5 predates shared control-profile parameter mappings.
-    compile_inner(prep, Some(network), true, true, false)
+    compile_inner(prep, Some(network), true, true, false, None)
 }
 pub(super) fn compile_with_parameters(
     prep: McAcOpfPreparation,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
-    compile_inner(prep, Some(network), true, true, true)
+    compile_inner(prep, Some(network), true, true, true, None)
 }
+pub(super) fn compile_service(
+    prep: McAcOpfPreparation,
+    policy: crate::load_service::LoadServicePolicy,
+) -> Result<Model, String> {
+    compile_inner(prep, None, false, false, false, Some(policy))
+}
+
+fn served(target: Expr, shed: Option<usize>) -> Expr {
+    match shed {
+        Some(col) => bin(
+            BinOp::Mul,
+            bin(BinOp::Sub, Expr::Const(1.0), Expr::Var(col)),
+            target,
+        ),
+        None => target,
+    }
+}
+
 fn compile_inner(
     prep: McAcOpfPreparation,
     network: Option<&powerio::MulticonductorNetwork>,
     inverter_parameters: bool,
     transformer_parameters: bool,
     control_parameters: bool,
+    service: Option<crate::load_service::LoadServicePolicy>,
 ) -> Result<Model, String> {
     let canonical_loads = network.map(|n| {
         n.loads()
@@ -744,7 +783,40 @@ fn compile_inner(
         } else {
             None
         };
+        // One disconnected fraction per device preserves its connection and
+        // the relative service of its coils. Voltage-dependent demand is
+        // measured at nameplate voltage, so the MW denominator stays fixed.
+        let shed = service
+            .filter(|_| dev.kind == McOpfDeviceKind::Load)
+            .and_then(|policy| {
+                let powers: Vec<_> = dev
+                    .coils
+                    .iter()
+                    .map(|coil| {
+                        coil.load_law
+                            .as_ref()
+                            .map(|law| law.calc_power(law.nominal)[0].0)
+                            .or_else(|| coil.prescribed.map(|v| v[0]))
+                            .unwrap_or(0.0)
+                    })
+                    .collect();
+                let nominal_mw = powers.iter().sum::<f64>() * prep.bases.power_base_va / 1e6;
+                if nominal_mw <= 0.0 || powers.iter().any(|&p| p < 0.0) {
+                    return None;
+                }
+                let column = b.var(format!("unserved_fraction:{}", dev.identity), 0.0);
+                b.row(
+                    format!("service_bounds:{}", dev.identity),
+                    Expr::Var(column),
+                    0.0,
+                    1.0,
+                );
+                objective.push(scale(policy.coefficient() * nominal_mw, Expr::Var(column)));
+                Some((column, nominal_mw))
+            });
+        let column = shed.map(|(col, _)| col);
         let mut cols = DeviceColumns {
+            shed,
             current: Vec::new(),
             power: Vec::new(),
         };
@@ -813,16 +885,24 @@ fn compile_inner(
                     // I = Y U with Y = g - j q from PowerIO's one rule.
                     let (g, q) = (admittance.re, -admittance.im);
                     let real_origin = b.dual_map.origins.len();
-                    b.affine_row(
-                        format!("{name}:impedance:r"),
-                        &i[0].sub(&u[0].scale(g)).sub(&u[1].scale(q)),
-                    )?;
-                    let imaginary_origin = b.dual_map.origins.len();
-                    b.affine_row(
-                        format!("{name}:impedance:i"),
-                        &i[1].sub(&u[1].scale(g)).add(&u[0].scale(q)),
-                    )?;
-                    for (part, origin) in [real_origin, imaginary_origin].into_iter().enumerate() {
+                    let targets = [
+                        u[0].scale(g).add(&u[1].scale(q)),
+                        u[1].scale(g).sub(&u[0].scale(q)),
+                    ];
+                    for (j, suffix) in ["r", "i"].into_iter().enumerate() {
+                        let label = format!("{name}:impedance:{suffix}");
+                        if column.is_some() {
+                            b.row(
+                                label,
+                                bin(BinOp::Sub, i[j].expr(), served(targets[j].expr(), column)),
+                                0.0,
+                                0.0,
+                            );
+                        } else {
+                            b.affine_row(label, &i[j].sub(&targets[j]))?;
+                        }
+                    }
+                    for (part, origin) in [real_origin, real_origin + 1].into_iter().enumerate() {
                         for j in 0..2 {
                             map_parameter(
                                 &mut b,
@@ -838,11 +918,11 @@ fn compile_inner(
                 } else if law.terms.iter().flatten().all(|t| t[1] == 0.0) {
                     for (j, &power_column) in pq.iter().enumerate() {
                         let target: f64 = law.terms[j].iter().map(|t| t[0]).sum();
-                        let origin = b.row(
+                        let origin = b.fixed_service(
                             format!("{name}:constant:{j}"),
-                            Expr::Var(power_column),
+                            power_column,
                             target,
-                            target,
+                            column,
                         );
                         map_parameter(
                             &mut b,
@@ -892,7 +972,7 @@ fn compile_inner(
                             .collect());
                         let origin = b.row(
                             format!("{name}:voltage_law:{j}"),
-                            bin(BinOp::Sub, Expr::Var(power_column), rhs),
+                            bin(BinOp::Sub, Expr::Var(power_column), served(rhs, column)),
                             0.0,
                             0.0,
                         );
@@ -908,12 +988,8 @@ fn compile_inner(
                 }
             } else if let Some(pq0) = coil.prescribed {
                 for j in 0..2 {
-                    let origin = b.row(
-                        format!("{name}:prescribed:{j}"),
-                        Expr::Var(pq[j]),
-                        pq0[j],
-                        pq0[j],
-                    );
+                    let origin =
+                        b.fixed_service(format!("{name}:prescribed:{j}"), pq[j], pq0[j], column);
                     if dev.kind == McOpfDeviceKind::Load {
                         b.dual_map.term(
                             Parameter::new(
@@ -1052,7 +1128,9 @@ fn compile_inner(
                     inv.apparent(&mut b.dual_map, k, origin, cap);
                 }
             }
-            objective.push(scale(coil.cost, Expr::Var(pq[0])));
+            if !service.is_some_and(|policy| policy.minimum()) {
+                objective.push(scale(coil.cost, Expr::Var(pq[0])));
+            }
             kcl[coil.positive] = pair_add(&kcl[coil.positive], &pair_scale(&i, sign));
             if let Some(n) = coil.negative {
                 kcl[n] = pair_add(&kcl[n], &pair_scale(&i, -sign));
@@ -1257,6 +1335,7 @@ fn compile_inner(
         con_names: b.row_names,
     })?;
     Ok(Model {
+        service,
         dual_map: b.dual_map,
         start_lifts: b.start_lifts,
         zero_columns: b.zero_columns,

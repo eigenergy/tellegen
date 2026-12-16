@@ -1,10 +1,12 @@
+import { stubCredit } from './fixtures/basemap.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { openCaseMenu } from './fixtures/chrome.js';
 import { CASE_SUMMARY, NETWORK, SOLUTION, mockDataRoutes } from './fixtures/backend-case.js';
 
 test('Cmd+K opens the palette and Hide panels hides the panels until Escape', async ({ page }) => {
+	await stubCredit(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const dialog = page.getByRole('dialog', { name: 'Command palette' });
 	const pill = page.getByRole('button', { name: 'Show panels', exact: true });
 	const welcome = page.getByRole('complementary', { name: 'About AI agents' });
@@ -87,7 +89,7 @@ test('Hide panels keeps the case menu, which still lists every case', async ({ p
 	);
 	await page.route('**/api/cases/case2/solution', (route) => route.fulfill({ json: SOLUTION }));
 	await page.route('**/api/cases/case2/case', (route) => route.fulfill({ status: 500, json: {} }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const button = page.locator('header .case-button');
 	await expect(button).toContainText('Case One');
 
@@ -115,7 +117,7 @@ test('Hide panels keeps the case menu, which still lists every case', async ({ p
 
 test('the palette can reset the panel layout', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	await page.getByRole('button', { name: 'Agent panel options' }).click();
 	await page.getByRole('button', { name: 'Dock right', exact: true }).click();
@@ -132,8 +134,8 @@ test('the palette can reset the panel layout', async ({ page }) => {
 test('Hide panels hides the compact drawer and Show panels restores it', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.goto('/?case=default');
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	await page.keyboard.press('ControlOrMeta+k');
 	const dialog = page.getByRole('dialog', { name: 'Command palette' });
@@ -158,7 +160,7 @@ test('the palette switches cases, opens panels and is reachable from the header'
 	);
 	await page.route('**/api/cases/case2/solution', (route) => route.fulfill({ json: SOLUTION }));
 	await page.route('**/api/cases/case2/case', (route) => route.fulfill({ status: 500, json: {} }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const button = page.locator('header .case-button');
 	await expect(page.locator('#tellegen-case-list .cname', { hasText: 'Case Two' })).toBeAttached();
 
@@ -193,7 +195,7 @@ test('the palette switches cases, opens panels and is reachable from the header'
 
 test('hidden panels stay hidden after a reload until shown', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const toolbar = page.locator('.panel-toolbar');
 	await expect(toolbar).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+k');

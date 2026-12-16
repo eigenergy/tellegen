@@ -1,0 +1,302 @@
+{
+  "powerio_sha256": "5865bb4bb85b1ce0f6f71903b7aa10b317b3d0a3859a522c096db1a8f0cc53e8",
+  "initial_termination_counts": {
+    "Solved": 468,
+    "AlmostSolved": 115
+  },
+  "initial_dual_estimates_at_or_below_fifth_cost_outside_top_five": [
+    1242,
+    3131,
+    3288,
+    4625,
+    4626,
+    8100,
+    8716
+  ],
+  "constraint_generation_retries_by_near_binding": {
+    "0.995": [
+      3156
+    ],
+    "0.98": [
+      22,
+      80,
+      1130,
+      1238,
+      1242,
+      1258,
+      1262,
+      1615,
+      1799,
+      2116,
+      2117,
+      2980,
+      3074,
+      3107,
+      3117,
+      3125,
+      3134,
+      3152,
+      3166,
+      3168,
+      3174,
+      3288,
+      3429,
+      3889,
+      3893,
+      3934,
+      3955,
+      4308,
+      7788,
+      7840,
+      8080,
+      8100,
+      8112,
+      8490,
+      8517,
+      8716,
+      8718,
+      8780
+    ],
+    "0.95": [
+      3900,
+      8469
+    ],
+    "0.9": [
+      19,
+      1197,
+      1244,
+      1760,
+      2250,
+      2400,
+      2967,
+      2972,
+      2973,
+      3046,
+      3073,
+      3096,
+      3106,
+      3109,
+      3144,
+      3163,
+      3176,
+      3194,
+      3217,
+      3273,
+      3275,
+      3291,
+      3347,
+      3354,
+      3358,
+      3360,
+      3489,
+      3894,
+      3901,
+      4000,
+      4411,
+      4625,
+      4626,
+      7821,
+      8033,
+      8284
+    ],
+    "0.85": [
+      3373,
+      7678
+    ],
+    "0.75": [
+      92,
+      1320,
+      1605,
+      1798,
+      2149,
+      2375,
+      3052,
+      3053,
+      3099,
+      3140,
+      3147,
+      3157,
+      3207,
+      3351,
+      3888,
+      3896,
+      3947,
+      3995,
+      4464,
+      4627,
+      7839,
+      7865,
+      8182,
+      8646,
+      8845
+    ],
+    "0.6": [
+      303,
+      1229,
+      1255,
+      1603,
+      2374,
+      2979,
+      3097,
+      3126,
+      3206,
+      3270,
+      3369,
+      3398,
+      8511,
+      8699
+    ],
+    "0.5": [
+      3131,
+      3997,
+      8148
+    ],
+    "0.3": [
+      3996
+    ]
+  },
+  "full_model_retries_with_source_bus_rows_reversed": [
+    3042,
+    3089
+  ],
+  "final_counts": {
+    "Solved": 590,
+    "PrimalInfeasible": 576,
+    "qualified_by_lmp_limit": 561
+  },
+  "baseline": {
+    "absolute_gap": 5.9498357586562634e-05,
+    "cost": 752160.5139561775,
+    "dual_cost": 752160.5138966792,
+    "lmp_stddev": 1.6197041833503112,
+    "price_count": 8870,
+    "termination": "Solved"
+  },
+  "lmp_population_sd_limit": 1.7816746016853424,
+  "largest_qualified_lmp_population_sd": 1.7555032944014748,
+  "smallest_disqualified_lmp_population_sd": 1.8204788327254942,
+  "largest_winning_primal_cost": 753872.1284910764,
+  "lowest_nonwinning_dual_cost": {
+    "bus": 4414,
+    "dual_cost": 753873.0360736316
+  },
+  "selected_full_accuracy_results": [
+    {
+      "bus": 2117,
+      "absolute_gap": 3.6280835047364235e-06,
+      "cost": 753868.9209917809,
+      "dual_cost": 753868.9209881529,
+      "lmp_stddev": 1.6032753705064495,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 1589,
+      "absolute_gap": 0.00030320254154503345,
+      "cost": 753869.65055203,
+      "dual_cost": 753869.6502488274,
+      "lmp_stddev": 1.6040989235124197,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 3805,
+      "absolute_gap": 0.0001419550972059369,
+      "cost": 753871.717069154,
+      "dual_cost": 753871.7169271989,
+      "lmp_stddev": 1.5976258607881786,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 1904,
+      "absolute_gap": 8.09929333627224e-05,
+      "cost": 753871.7171663262,
+      "dual_cost": 753871.7170853333,
+      "lmp_stddev": 1.597625994523145,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 8426,
+      "absolute_gap": 0.00023145938757807016,
+      "cost": 753872.1284910764,
+      "dual_cost": 753872.128259617,
+      "lmp_stddev": 1.5976837643013777,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 4414,
+      "absolute_gap": 0.00026171025820076466,
+      "cost": 753873.0363353419,
+      "dual_cost": 753873.0360736316,
+      "lmp_stddev": 1.5980045160615481,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 1242,
+      "absolute_gap": 1.2792996130883694e-05,
+      "cost": 753875.4174091903,
+      "dual_cost": 753875.4173963973,
+      "lmp_stddev": 1.5986167702130207,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 3131,
+      "absolute_gap": 0.00027657952159643173,
+      "cost": 753875.4901573542,
+      "dual_cost": 753875.4898807746,
+      "lmp_stddev": 1.5985584192687783,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 3288,
+      "absolute_gap": 0.00014151702634990215,
+      "cost": 753875.5261767507,
+      "dual_cost": 753875.5260352336,
+      "lmp_stddev": 1.5986034262986997,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 4625,
+      "absolute_gap": 0.00014335592277348042,
+      "cost": 753875.4946050615,
+      "dual_cost": 753875.4944617056,
+      "lmp_stddev": 1.5985343870411215,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 4626,
+      "absolute_gap": 3.418501000851393e-05,
+      "cost": 753875.4951321034,
+      "dual_cost": 753875.4950979184,
+      "lmp_stddev": 1.5985342755142347,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 8100,
+      "absolute_gap": 0.0001041970681399107,
+      "cost": 753875.3420372385,
+      "dual_cost": 753875.3419330415,
+      "lmp_stddev": 1.5985099427661469,
+      "price_count": 8870,
+      "termination": "Solved"
+    },
+    {
+      "bus": 8716,
+      "absolute_gap": 0.00013148784637451172,
+      "cost": 753875.1293115051,
+      "dual_cost": 753875.1291800173,
+      "lmp_stddev": 1.5984539438253373,
+      "price_count": 8870,
+      "termination": "Solved"
+    }
+  ]
+}

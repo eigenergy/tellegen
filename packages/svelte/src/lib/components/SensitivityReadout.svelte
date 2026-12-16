@@ -13,15 +13,16 @@
 		app.selectedBus == null ? undefined :
 			readModuleText(ctrl.activeSolvable?.studyInputJson).synchronousAreas?.byBus.get(app.selectedBus)
 	);
-	/** The engine's units, read out: ($/MWh)/MW becomes "$/MWh per MW". A rating's
-	 * ($/MWh)/MVA is read per MW too, the unit the rating slider beside it moves in. */
-	const perMw = (units: string) =>
-		dollarUnits(units).replace(/\(\$\/MWh\)\/(MW|MVA)\b/, '$$/MWh per MW');
-	const reportedUnits = $derived(perMw(ctrl.selectedSensitivity?.units ?? '($/MWh)/MW'));
+	const ratingUnit = $derived(ctrl.activeFormulation === 'dcopf' ? 'MW' : 'MVA');
 
 	// Branch mode: the selection is a line and the column is price/rating; the
 	// legend and preview pipeline are identical (both columns are bus-keyed).
 	const branchMode = $derived(app.selectedBranch !== null);
+	const reportedUnits = $derived(
+		dollarUnits(ctrl.selectedSensitivity?.units ?? '($/MWh)/MW').replace(
+			/\(\$\/MWh\)\/(MW|MVA)\b/, () => `$/MWh per ${branchMode ? ratingUnit : 'MW'}`
+		)
+	);
 	const previewUnits = $derived(dollarUnits(app.previewPrices?.units ?? '$/MWh'));
 
 	const previewStep = $derived(
@@ -40,7 +41,7 @@
 				['Flow', readable(flow ? Math.abs(flow.mw) : null, 'MW').text],
 				// One decimal, as in the list of lines at their limit.
 				['Loading', flow && b && b.rate_mw > 0 ? gaugeText(flow.loading) : '—'],
-				['Rating', readable(b && b.rate_mw > 0 ? b.rate_mw : null, 'MW').text]
+				['Rating', readable(b && b.rate_mw > 0 ? b.rate_mw + ctrl.committedRating : null, ratingUnit).text]
 			] as const;
 		}
 		const bus = ctrl.selectedBusData;

@@ -1,4 +1,12 @@
-import { engineError, errorCode, errorText } from "./errors.js";
+import { acWorkerOperation, canUseLegacyAcOpf } from "./acopf-protocol.js";
+import {
+  engineError,
+  errorCode,
+  errorText,
+  engineFailureContext,
+  workerEvidence,
+  type EngineFailureContext,
+} from "./errors.js";
 import type {
   AcOpfWorkerRequest,
   AcOpfWorkerResponse,
@@ -23,40 +31,10 @@ interface AcOpfExports extends WebAssembly.Exports {
   ): number;
 }
 
-/** The controlled solve export; absent from assets built before progress
- * reporting, which then solve through \`tellegen_acopf_solve\`. */
+/** Older downloads expose only the original solve entry. */
 type ControlledSolve = (
-  modulePtr: number,
-  moduleLen: number,
-  requestPtr: number,
-  requestLen: number,
-  withProgress: number,
+  ...args: [...Parameters<AcOpfExports["tellegen_acopf_solve"]>, withProgress: number]
 ) => number;
-
-/** A request for an asset built before progress reporting, whose engine
- * refuses the newer fields: the iteration limit is dropped (that engine keeps
- * its own), and a start or soft limits it cannot honour are refused. */
-function legacyRequest(request: Record<string, unknown>): string {
-  if (request.opf_start !== undefined || request.soft_limits !== undefined) {
-    throw new Error(
-      "This AC OPF download predates starting points and soft limits; update it, or clear those settings",
-    );
-  }
-  const { solver: _, ...rest } = request;
-  return JSON.stringify(rest);
-}
-
-function controlledSolve(exports: AcOpfExports): ControlledSolve | undefined {
-  const candidate = exports["tellegen_acopf_solve_controlled"];
-  return typeof candidate === "function"
-    ? (candidate as ControlledSolve)
-    : undefined;
-}
-
-interface Instantiated {
-  exports: AcOpfExports;
-  listen(next: ((eventJson: string) => boolean | void) | undefined): void;
-}
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<AcOpfWorkerRequest>) => void) | null;
@@ -98,7 +76,7 @@ function compiled(url: string): Promise<WebAssembly.Module> {
 
 /** A fresh instance of the compiled module. Each solve gets its own memory, so
  * a solve that trapped or grew the heap leaves nothing behind for the next. */
-async function instantiate(url: string): Promise<Instantiated> {
+async function instantiate(url: string) {
   const wasi = createAcOpfWasi((text) =>
     console.debug("[acopf]", text.trimEnd()),
   );
@@ -144,22 +122,51 @@ function readPayload(exports: AcOpfExports, ptr: number): unknown {
 }
 
 scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
+  const started = performance.now();
+  let stage: EngineFailureContext["stage"] = "initialize";
   try {
     const { exports, listen } = await instantiate(data.wasmUrl);
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;
     }
+    stage = "execute";
     const request = JSON.parse(data.requestJson) as Record<string, unknown>;
-    const jointRequest = request.ac_dc === true;
-    const solveControlled = jointRequest ? undefined : controlledSolve(exports);
-    const controlled = solveControlled !== undefined;
-    const requestJson =
-      controlled || jointRequest ? data.requestJson : legacyRequest(request);
+    const candidate = exports.tellegen_acopf_solve_controlled;
+    const solveControlled =
+      data.progress !== undefined && typeof candidate === "function"
+        ? (candidate as ControlledSolve)
+        : undefined;
+    let requestJson = data.requestJson;
+    if (typeof candidate !== "function" && request.formulation === "acopf" && request.settings) {
+      const effective = request.settings as Record<string, unknown>;
+      const defaults = effective.opf_start === undefined || effective.opf_start === "case";
+      if (!defaults || effective.soft_limits || Object.keys(effective).some(
+        (key) => !["opf_start", "soft_limits", "soft_limit_penalty"].includes(key)
+      )) {
+        scope.postMessage({ type: "error", code: "unsupported", message: "Update the AC OPF download to use these settings." });
+        return;
+      }
+      delete request.settings;
+      requestJson = JSON.stringify(request);
+    }
+    if (data.progress !== undefined && !solveControlled) {
+      if (!canUseLegacyAcOpf(request)) {
+        scope.postMessage({
+          type: "error",
+          code: "unsupported",
+          message: "Update the AC OPF download to use these settings.",
+        });
+        return;
+      }
+      // Older assets reject the browser's iteration budget and log level.
+      delete request.solver;
+      requestJson = JSON.stringify(request);
+    }
     const moduleInput = copyInput(exports, data.moduleJson);
     const requestInput = copyInput(exports, requestJson);
     try {
-      if (controlled && data.progress) {
+      if (solveControlled && data.progress) {
         listen((eventJson) => {
           scope.postMessage({
             type: "progress",
@@ -167,20 +174,25 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
           });
         });
       }
-      const value = readPayload(
-        exports,
-        solveControlled
-          ? solveControlled(
-              ...moduleInput,
-              ...requestInput,
-              data.progress ? 1 : 0,
-            )
-          : exports.tellegen_acopf_solve(...moduleInput, ...requestInput),
-      ) as { error?: unknown; outcome?: unknown };
-      listen(undefined);
-      if (typeof value?.error === "string")
-        throw engineError(value.error, errorCode(value));
-      if (controlled && value.outcome === "stopped") {
+      const output = solveControlled
+        ? solveControlled(...moduleInput, ...requestInput, data.progress ? 1 : 0)
+        : exports.tellegen_acopf_solve(...moduleInput, ...requestInput);
+      stage = "receive";
+      const value = readPayload(exports, output) as { error?: unknown; outcome?: unknown };
+      if (typeof value?.error === "string") {
+        stage = "execute";
+        const reason = engineError(value.error, errorCode(value));
+        reason.failure = {
+          kind: "engine",
+          operation: acWorkerOperation(data),
+          stage,
+        };
+        throw reason;
+      }
+      if (solveControlled && value.outcome !== "solved" && value.outcome !== "stopped")
+        throw new Error("AC OPF worker received an invalid solve outcome");
+      stage = "send";
+      if (solveControlled && value.outcome === "stopped") {
         const { outcome: _, ...stopped } = value;
         scope.postMessage({
           type: "stopped",
@@ -188,8 +200,28 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
         });
         return;
       }
-      if (controlled) delete value.outcome;
-      if (jointRequest) {
+      if (solveControlled) delete value.outcome;
+      if (request.scenario === "metrics") {
+        scope.postMessage({
+          type: "scenario_metrics",
+          response: value as import("./index.js").ScenarioMetrics,
+        });
+      } else if (request.scenario === "solve") {
+        const scenario = value as {
+          response: SolveResponse;
+          moduleJson: string;
+        };
+        scope.postMessage({
+          type: "scenario_solve",
+          response: scenario.response,
+          moduleJson: scenario.moduleJson,
+        });
+      } else if (request.load_service) {
+        scope.postMessage({
+          type: "service_result",
+          response: value as import("./load-service.js").LoadServiceReport,
+        });
+      } else if (request.ac_dc === true) {
         scope.postMessage({
           type: "joint_result",
           response: value as import("./dc-grid.js").AcDcSolution,
@@ -198,6 +230,7 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
         scope.postMessage({ type: "result", response: value as SolveResponse });
       }
     } finally {
+      listen(undefined);
       exports.tellegen_acopf_dealloc(...moduleInput);
       exports.tellegen_acopf_dealloc(...requestInput);
     }
@@ -205,7 +238,20 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
     scope.postMessage({
       type: "error",
       message: errorText(error),
-      code: errorCode(error),
+      code: errorCode(error) ?? "internal",
+      failure: {
+        ...(engineFailureContext(error) ?? {
+          kind: "worker",
+          operation: acWorkerOperation(data),
+          stage,
+        }),
+        evidence: {
+          ...workerEvidence(error, started),
+          ...(error instanceof WebAssembly.RuntimeError
+            ? { event: "wasm_trap" }
+            : {}),
+        },
+      },
     });
   }
 };

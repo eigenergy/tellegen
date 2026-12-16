@@ -1,6 +1,6 @@
 # @tellegen/svelte
 
-Svelte components for tellegen maps, case panels, local case files, and browser solves.
+Svelte components for maps, case panels, file imports, and power flow and OPF in the browser.
 
 ```sh
 npm install @tellegen/svelte maplibre-gl @deck.gl/core @deck.gl/layers @deck.gl/maplibre
@@ -68,9 +68,10 @@ operating gauges and result context.
 - `dynamicsExample`, default `false`; enables the bundled example command
 - `theme`, `light` or `dark` (otherwise follows the host or operating system)
 - `cartoApiKey`, the basemap key (see [Basemap](#basemap))
+- `externalMaps={false}` disables remote maps, including public examples
 
-`theme` and `cartoApiKey` follow their props. The others are read once, when
-the viewer mounts; remount it to change them.
+`theme`, `cartoApiKey` and `externalMaps` follow their props. The viewer reads
+the other props once when it mounts. Remount it to change them.
 
 Use `TellegenProvider` and `TellegenShell` when state should survive route changes:
 
@@ -95,7 +96,7 @@ belongs in a layout that stays mounted.
 A development host can pass `acOpfWasmUrl="/experimental-acopf/tellegen_acopf_wasi.wasm"`
 to `TellegenViewer` or `TellegenProvider`. The asset must be built and served
 separately; the selector enables AC OPF only after a worker probe succeeds.
-See the [local setup and release gates](../../docs/src/formulations.md#acopf-pounce-decision-experimental-browser-abi).
+See the [AC OPF asset and release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download).
 
 Balanced networks support demand and branch-rating edits through the AC OPF
 worker. The selected bus or branch can request local result derivatives when
@@ -103,8 +104,7 @@ the solved system supports them; degenerate systems report that derivatives are
 unavailable. Superseded requests are cancelled. Imported canonical AC OPF
 instances retain their objective and constraints, and refuse unsupported edits.
 Geographic sidecars and layout downloads remain available.
-Without the optional worker, imported AC OPF instances remain viewable but
-cannot be solved. No server solve is substituted for AC OPF.
+Without the optional worker, imported AC OPF instances open for inspection only.
 
 ## Embedded calculation controls
 
@@ -118,10 +118,9 @@ or omit the prop to follow the active case. Pass `null` to show the empty state.
 ```
 
 Option names, defaults, limits, and validation come from the engine's settings
-contract. **Run calculation** applies the draft and accepts the new result only
-after success. **Apply settings** can stage options without solving. Map colors,
-subsequent edits, and exports use that accepted Study; failures and cancellation
-preserve the previous result. Regenerating a case resets its draft controls.
+contract. Changing a valid setting starts the calculation. Map colors,
+subsequent edits, and exports use the last successful result. If the calculation
+fails or is cancelled, that result stays available.
 
 A supplied `acOpfWasmUrl` enables on-demand AC OPF loading on its first run.
 Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` and
@@ -129,8 +128,9 @@ Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` an
 
 ## Panel layout
 
-The shell docks Network and Studies on the left, and Solver and Agent on the
-right. The most recently opened panel gets more room in its dock; click another
+The shell docks Network on the left and Solver on the right. The hosted app
+adds Compare scenarios, Saved analyses and Agent to the left dock.
+The most recently opened panel gets more room in its dock; click another
 heading to expand it. Drag a panel heading to detach it; use the corner handle to resize it.
 Panel options dock it on either side, and **Reset layout** restores the default
 positions. Focus a heading or resize handle and use arrow keys for keyboard
@@ -286,7 +286,7 @@ entries: severity (error, warning or note), the step (`Open`, `Coordinates`,
 `Solve`, `Export`), who reported it (`PowerIO` or `tellegen`), the code, the
 message, the file or case it belongs to, the element and buses it names, and
 PowerIO's suggested action and details. The controller records what PowerIO
-reported while reading a case or a geographic layer, what each solve reported
+reported while reading a case or a geographic layer, what the power flow or OPF reported
 (islands, HVDC transfers), what each export's writer reported, and every
 `app.error`. A finding reported again counts up in place.
 
@@ -312,6 +312,24 @@ getAppState().log.record({
 ```
 
 ## Basemap
+
+Files and saved studies start with a plain background. The viewer can allow
+external maps for the current case or study in **Settings**. Providers see
+the area viewed, IP address and browser details. Permission ends when
+the case, open files, coordinates or saved state change. Mixed views with
+several private files stay local. An empty viewer makes no tile requests.
+The same policy covers geographic diagrams, custom styles and fallbacks.
+Host code that loads its own resources or adds deck.gl layers remains
+responsible for those requests.
+
+Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
+disable external maps for everyone. Inside a provider, `getMapPrivacy()`
+returns the live policy. Its `setDisabled(true)` method stores an opt-out
+in this browser. `setDisabled(false)` clears that opt-out and leaves files
+and saved studies private. A host serving its own public example can mark
+that geometry with `openBalancedModule({ publicExample: true, ... })`.
+Reserve this option for known public inputs. Replacing the coordinates
+removes that designation.
 
 CARTO's vector styles suit a network overlay best: quiet roads, flat land and
 clear water. CARTO's basemap terms ask for an API key, which you can get from
@@ -521,8 +539,7 @@ await ctrl.replaceLocalCase(local, { name, payload });
 Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
-case's formulation, which the first solve then uses instead of building its
-own), `activate` (default `true`; `false` returns the prepared case
+case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
 without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
@@ -539,7 +556,7 @@ byte input: pass `Uint8Array` to `ingestCase`, await
 was removed; stored PowerIO documents report `kind === "module"`.
 `JsonDropKind` also includes `transmission`, `distribution`, `ambiguous`, and
 `unknown`; BMOPF and PMD are distribution `format` values rather than separate
-kinds. Every solvable ingest payload carries the retained module in
+kinds. A balanced case import returns its PowerIO module in
 `module_json`; the viewer uses that PowerIO IR for Study construction and
 geographic edits without keeping a second serialized network.
 
@@ -557,9 +574,27 @@ Normal viewer imports do not load or require the optional peer.
 
 The second and third factory arguments optionally provide `WebMcpPlanningHost`
 and `WebMcpStudyHost`. They keep approval, activity state, and persisted evidence
-under the host's control. Omitting them leaves planning disabled. Hosts exposing
+under the host's control. A planning host can opt into a separate approval
+control by implementing `isApproved(proposal)`. Without this hook the explicit,
+revision-checked Apply commits the proposal. Capacity planning persists trials
+only when the caller supplies the ID of a bound Study. Omitting the planning
+host leaves capacity planning disabled. Hosts exposing
 only a subset can select those methods from the returned adapter. `caseRevision`
 and `webMcpSessionId` let host evidence use the same concurrency tokens.
+
+The fourth argument filters open cases and unopened distribution summaries
+before listing or selection. When the display is outside the filter, use the
+opaque revision returned by `list_cases` for `select_case`.
+For example, this adapter lists only the case stored in `shared`.
+
+```ts
+const adapter = createTellegenWebMcpAdapter(
+  controller, undefined, undefined, (candidate) => candidate === shared
+);
+```
+
+Use a host grant for each tool call as well. The filter covers discovery and
+selection. A tool that reads the active case needs its own permission check.
 
 ## Build a different app
 
@@ -590,11 +625,11 @@ npm run test:svelte-packed
 `@tellegen/svelte` declares its compatible `@tellegen/engine` version in its
 package dependencies. The package ships only `dist`, the README, the MIT license text, and
 package metadata. The packed smoke test installs the generated tarballs into a
-temporary Svelte consumer and builds it so missing exports, styles, or wasm
-assets fail before publish.
+temporary Svelte app and builds it to catch missing exports, styles, or
+WebAssembly assets before release to npm.
 
 Unmounting `TellegenProvider` (including through `TellegenViewer`) disposes its
-controller and terminates pending AC OPF probes and solves, including background
+controller and terminates pending AC OPF worker checks and calculations, including background
 cases. Custom hosts that construct a `Controller` directly must call
 `controller.dispose()` when their owning view is destroyed.
 

@@ -1,7 +1,7 @@
 import {
   createTellegenDebugTool,
   createTellegenPlanningTools,
-  createTellegenStudyTools,
+  selectedStudyTools,
   createTellegenTools,
   DEFAULT_OUTPUT_BUDGET,
   DEFAULT_TOOL_TIMEOUT_MS,
@@ -10,14 +10,17 @@ import {
 import {
   TellegenRegistrationError,
   type ModelContextLike,
-  type RegisterToolOptions,
   type RegistrationHandle,
   type TellegenToolDefinition,
   type TellegenWebMcpAdapter,
 } from "./types.js";
+import { follow, interruptible, observe, snapshot, type TellegenAuthorization } from "./guard.js";
+import { hostTools, type TellegenHostOptions } from "./host.js";
 
 export interface RegisterOptions extends CreateTellegenToolsOptions {
   signal?: AbortSignal;
+  /** Check the same live grant before adapter access and response delivery. */
+  authorize?: TellegenAuthorization;
   /** Reports a dynamic registration error, then `null` after a later retry succeeds. */
   onRegistrationError?: (error: Error | null) => void;
   /** Reports the registered tool names whenever a tool that registers on its own (dynamics,
@@ -42,25 +45,10 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-async function registerOne(
-  modelContext: ModelContextLike,
-  tool: TellegenToolDefinition,
-  options: RegisterToolOptions,
-): Promise<void> {
-  try {
-    await modelContext.registerTool(tool, options);
-  } catch (error) {
-    throw new TellegenRegistrationError(tool.name, error);
-  }
-}
-
 /** The optional WebMCP features a model context offers. */
-export function modelContextFeatures(
-  modelContext: ModelContextLike,
-): Record<string, boolean> {
+export function modelContextFeatures(modelContext: ModelContextLike): Record<string, boolean> {
   const has = (name: string) =>
-    typeof (modelContext as unknown as Record<string, unknown>)[name] ===
-    "function";
+    typeof (modelContext as unknown as Record<string, unknown>)[name] === "function";
   return {
     register_tool: has("registerTool"),
     get_tools: has("getTools"),
@@ -69,216 +57,178 @@ export function modelContextFeatures(
   };
 }
 
-/**
- * One dynamically registered tool group: registered while `available()` is
- * true, dropped (its per-group signal aborted) while it is false. The
- * lifecycle signal ends the group either way.
- */
-class DynamicGroup {
-  private controller: AbortController | null = null;
-  private abortLifecycle: (() => void) | null = null;
-  private registered = false;
+const unavailable = () =>
+  Promise.resolve({
+    ok: false as const,
+    error: { code: "CANCELLED", message: "Tool is unavailable." },
+  });
 
-  constructor(
-    private readonly modelContext: ModelContextLike,
-    private readonly tools: TellegenToolDefinition[],
-    private readonly lifecycle: AbortSignal,
-    private readonly exposedTo: string[] | undefined,
-  ) {}
-
-  async sync(available: boolean): Promise<void> {
-    if (this.lifecycle.aborted) return;
-    if (available && !this.registered) {
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      this.lifecycle.addEventListener("abort", abort, { once: true });
-      this.controller = controller;
-      this.abortLifecycle = abort;
-      this.registered = true;
-      try {
-        for (const tool of this.tools) {
-          await registerOne(this.modelContext, tool, {
-            signal: controller.signal,
-            ...(this.exposedTo ? { exposedTo: this.exposedTo } : {}),
-          });
-        }
-      } catch (error) {
-        // The group signal removes any tools registered before the failure.
-        controller.abort();
-        this.lifecycle.removeEventListener("abort", abort);
-        this.registered = false;
-        this.controller = null;
-        this.abortLifecycle = null;
-        throw asError(error);
-      }
-    } else if (!available && this.registered) {
-      this.controller?.abort();
-      if (this.abortLifecycle) {
-        this.lifecycle.removeEventListener("abort", this.abortLifecycle);
-      }
-      this.controller = null;
-      this.abortLifecycle = null;
-      this.registered = false;
-    }
-  }
-
-  names(): string[] {
-    return this.registered ? this.tools.map((tool) => tool.name) : [];
-  }
+// A browser may retain the descriptor after withdrawal. Release the adapter,
+// policy and activity callbacks held by its invocation closure.
+function revocable(
+  signal: AbortSignal,
+  invoke: TellegenToolDefinition["execute"] | undefined,
+): TellegenToolDefinition["execute"] {
+  signal.addEventListener(
+    "abort",
+    () => {
+      invoke = undefined;
+    },
+    { once: true },
+  );
+  return (input, options) => invoke?.(input, options) ?? unavailable();
 }
 
-/**
- * Register the tellegen tools with one lifecycle signal. The general
- * inspection and edit tools register unconditionally. When the adapter carries
- * the planning capability, `propose_capacity_plan` registers while planning is
- * available and `apply_capacity_plan` only while a current proposal is staged.
- */
+interface DynamicGroup {
+  tools: TellegenToolDefinition[];
+  available: () => boolean;
+  controller?: AbortController;
+  live?: boolean;
+  error?: Error;
+  pending?: Promise<void>;
+}
+
+/** Register only the named built-ins and additional host tools. */
+export async function registerTellegenHost(
+  context: ModelContextLike | null,
+  options: TellegenHostOptions,
+): Promise<RegistrationHandle> {
+  if (!context) return unsupported();
+  const settings = { ...options };
+  const { adapter, custom, selection } = hostTools(settings);
+  return register(context, adapter, settings, selection, custom);
+}
+
+/** Preserve the complete adapter-driven tool set for existing hosts. */
 export async function registerTellegenWebMcp(
-  modelContext: ModelContextLike,
+  context: ModelContextLike,
   adapter: TellegenWebMcpAdapter,
   options: RegisterOptions = {},
 ): Promise<RegistrationHandle> {
+  return register(context, adapter, options);
+}
+
+async function register(
+  context: ModelContextLike,
+  adapter: TellegenWebMcpAdapter,
+  options: RegisterOptions,
+  selection?: Set<string>,
+  custom: TellegenToolDefinition[] = [],
+): Promise<RegistrationHandle> {
   const lifecycle = new AbortController();
-  const abort = () => lifecycle.abort(options.signal?.reason);
-  if (options.signal?.aborted) abort();
-  else options.signal?.addEventListener("abort", abort, { once: true });
-  const toolOptions = {
-    outputBudget: options.outputBudget,
-    timeoutMs: options.timeoutMs,
-    onActivity: options.onActivity,
-    recordValidatedInput: options.recordValidatedInput,
-  };
+  const { authorize } = options;
+  const signal = follow(options.signal);
   const exposedTo = options.exposedTo ? [...options.exposedTo] : undefined;
-  const registration: RegisterToolOptions = {
-    signal: lifecycle.signal,
-    ...(exposedTo ? { exposedTo } : {}),
-  };
-  // A host that gates dynamics registers `simulate_dynamics` on its own,
-  // only while dynamics is available.
-  const gateDynamics = !!adapter.simulateDynamics && !!adapter.dynamicsAvailable;
-  const general = createTellegenTools(adapter, toolOptions);
-  const dynamicsTools = gateDynamics
-    ? general.filter((tool) => tool.name === "simulate_dynamics")
-    : [];
-  const tools = [
-    ...general.filter((tool) => !dynamicsTools.includes(tool)),
-    ...(adapter.studies
-      ? createTellegenStudyTools(adapter.studies, toolOptions)
-      : []),
-  ];
-  let dynamicNames: () => string[] = () => [];
-  let dynamicsNames: () => string[] = () => [];
-  let unsubscribe: () => void = () => {};
-  let unsubscribeDynamics: () => void = () => {};
+  const groups: DynamicGroup[] = [];
+  const unsubscribers: (() => void)[] = [];
+  const tools: TellegenToolDefinition[] = [];
   let registrationError: Error | null = null;
-  const reportRegistrationError = (error: unknown) => {
-    registrationError = asError(error);
-    options.onRegistrationError?.(registrationError);
-  };
-  const allNames = () => [
-    ...tools.map((tool) => tool.name),
-    ...dynamicsNames(),
-    ...dynamicNames(),
-  ];
-  if (options.debugTool) {
-    tools.push(
-      createTellegenDebugTool(
-        () => ({
-          tools: allNames(),
-          registration_error: registrationError?.message ?? null,
-          exposed_to: exposedTo ?? [],
-          output_budget: toolOptions.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-          timeout_ms: toolOptions.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
-          model_context: modelContextFeatures(modelContext),
+  const allNames = () =>
+    lifecycle.signal.aborted
+      ? []
+      : [...tools, ...groups.filter((group) => group.live).flatMap((group) => group.tools)].map(
+          (tool) => tool.name,
+        );
+
+  function drop(group: DynamicGroup) {
+    const old = group.controller;
+    group.controller = undefined;
+    group.live = false;
+    group.error = undefined;
+    group.pending = undefined;
+    old?.abort();
+  }
+
+  function dispose() {
+    if (lifecycle.signal.aborted) return;
+    lifecycle.abort();
+    signal?.removeEventListener("abort", dispose);
+    for (const group of groups) drop(group);
+    for (const unsubscribe of unsubscribers) {
+      try {
+        unsubscribe();
+      } catch {
+        /* Continue cleaning up the other listeners. */
+      }
+    }
+  }
+
+  // An incomplete batch must never expose a callable descriptor. Capture each
+  // registration's signal in the closure so a retained tool stays withdrawn.
+  async function publish(batch: TellegenToolDefinition[], registration: AbortSignal) {
+    let ready = false;
+    for (const tool of batch) {
+      if (registration.aborted || lifecycle.signal.aborted) return;
+      const schemas = { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
+      const scope = {
+        lifecycle: lifecycle.signal,
+        registration,
+        authorize,
+        strict: !!selection,
+        ...(authorize ? snapshot(schemas, "INVALID_CONFIGURATION") : schemas),
+      };
+      const descriptor: TellegenToolDefinition = {
+        ...tool,
+        execute: revocable(registration, (input, options) => {
+          if (!ready || registration.aborted || lifecycle.signal.aborted) return unavailable();
+          const call = { signal: options?.signal, scope };
+          return tool.execute(input, call);
         }),
-        toolOptions,
-      ),
-    );
-  }
-  try {
-    for (const tool of tools) {
-      await registerOne(modelContext, tool, registration);
-    }
-    const dynamicsAvailable = adapter.dynamicsAvailable?.bind(adapter);
-    if (dynamicsAvailable && dynamicsTools.length > 0) {
-      const dynamicsGroup = new DynamicGroup(
-        modelContext,
-        dynamicsTools,
-        lifecycle.signal,
-        exposedTo,
-      );
-      dynamicsNames = () => dynamicsGroup.names();
-      let tail: Promise<void> = Promise.resolve();
-      const sync = () => {
-        tail = tail
-          .catch(() => undefined)
-          .then(() => dynamicsGroup.sync(dynamicsAvailable()))
-          .then(() => options.onToolsChange?.(allNames()));
-        return tail;
       };
-      await sync().catch(reportRegistrationError);
-      unsubscribeDynamics =
-        adapter.onDynamicsAvailabilityChange?.(() => {
-          void sync().catch(reportRegistrationError);
-        }) ?? (() => {});
-      lifecycle.signal.addEventListener("abort", () => unsubscribeDynamics(), {
-        once: true,
-      });
+      try {
+        await interruptible(
+          registration,
+          context.registerTool(descriptor, {
+            signal: registration,
+            ...(exposedTo ? { exposedTo: [...exposedTo] } : {}),
+          }),
+        );
+      } catch (error) {
+        if (registration.aborted || lifecycle.signal.aborted) return;
+        throw new TellegenRegistrationError(tool.name, error);
+      }
     }
-    const planning = adapter.planning;
-    if (planning) {
-      const groups = createTellegenPlanningTools(planning, toolOptions);
-      const planningGroup = new DynamicGroup(
-        modelContext,
-        groups.planning,
-        lifecycle.signal,
-        exposedTo,
-      );
-      const proposalGroup = new DynamicGroup(
-        modelContext,
-        groups.proposal,
-        lifecycle.signal,
-        exposedTo,
-      );
-      dynamicNames = () => [...planningGroup.names(), ...proposalGroup.names()];
-      // Serialize syncs: availability can change while a registration is in
-      // flight, and interleaved register/abort calls on one group would race.
-      let tail: Promise<void> = Promise.resolve();
-      const sync = () => {
-        tail = tail
-          .catch(() => undefined)
-          .then(async () => {
-            await planningGroup.sync(planning.planningAvailable());
-            await proposalGroup.sync(
-              planning.planningAvailable() && planning.proposalAvailable(),
-            );
-            if (registrationError) {
-              registrationError = null;
-              options.onRegistrationError?.(null);
-            }
-            options.onToolsChange?.(allNames());
-          });
-        return tail;
-      };
-      // A host can reject a conditional tool even though the general tools
-      // registered. Keep those tools alive and retry on the next availability
-      // pulse instead of failing the whole WebMCP lifecycle.
-      await sync().catch(reportRegistrationError);
-      unsubscribe = planning.onAvailabilityChange(() => {
-        void sync().catch(reportRegistrationError);
-      });
-      lifecycle.signal.addEventListener("abort", () => unsubscribe(), {
-        once: true,
-      });
-    }
-  } catch (error) {
-    lifecycle.abort(error);
-    options.signal?.removeEventListener("abort", abort);
-    unsubscribe();
-    unsubscribeDynamics();
-    throw error;
+    ready = true;
   }
-  return {
+
+  function notify() {
+    if (lifecycle.signal.aborted) return;
+    const next = groups.find((group) => group.error)?.error ?? null;
+    if (next !== registrationError) {
+      registrationError = next;
+      void observe(options.onRegistrationError, next);
+    }
+    if (!lifecycle.signal.aborted) void observe(options.onToolsChange, allNames());
+  }
+
+  async function update(group: DynamicGroup) {
+    if (lifecycle.signal.aborted) return;
+    let current: AbortController | undefined;
+    try {
+      if (!group.available()) {
+        if (!group.controller && !group.error) return;
+        drop(group);
+      } else {
+        // The first update owns failure handling. Later availability pulses
+        // wait for it without reporting the same rejection twice.
+        if (group.controller || lifecycle.signal.aborted) return group.pending?.catch(() => {});
+        current = group.controller = new AbortController();
+        group.pending = publish(group.tools, current.signal);
+        await group.pending;
+        if (current.signal.aborted || lifecycle.signal.aborted) return;
+        group.pending = undefined;
+        group.live = true;
+        group.error = undefined;
+      }
+    } catch (error) {
+      if (current?.signal.aborted || lifecycle.signal.aborted) return;
+      drop(group);
+      group.error = asError(error);
+    }
+    notify();
+  }
+
+  const handle: RegistrationHandle = {
     supported: true,
     get toolNames() {
       return allNames();
@@ -286,22 +236,71 @@ export async function registerTellegenWebMcp(
     get registrationError() {
       return registrationError;
     },
-    dispose() {
-      lifecycle.abort();
-      options.signal?.removeEventListener("abort", abort);
-    },
+    dispose,
   };
+  if (signal?.aborted) {
+    dispose();
+    return handle;
+  }
+  signal?.addEventListener("abort", dispose, { once: true });
+
+  try {
+    const selected = (tool: TellegenToolDefinition) => !selection || selection.has(tool.name);
+    const general = createTellegenTools(adapter, options).filter(selected);
+    const dynamics = general.filter((tool) => tool.name === "simulate_dynamics" && adapter.dynamicsAvailable);
+    tools.push(...general.filter((tool) => !dynamics.includes(tool)));
+    if (adapter.studies) tools.push(...selectedStudyTools(adapter.studies, options, selection));
+    tools.push(...custom);
+    if (!selection && options.debugTool)
+      tools.push(
+        createTellegenDebugTool(
+          () => ({
+            tools: allNames(),
+            registration_error: registrationError?.message ?? null,
+            exposed_to: exposedTo ?? [],
+            output_budget: options.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
+            timeout_ms: options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
+            model_context: modelContextFeatures(context),
+          }),
+          options,
+        ),
+      );
+
+    if (dynamics.length) groups.push({ tools: dynamics, available: () => adapter.dynamicsAvailable!() });
+    const planning = adapter.planning;
+    if (planning) {
+      const { planning: plan, proposal } = createTellegenPlanningTools(planning, options);
+      if (plan.some(selected)) groups.push({ tools: plan, available: () => planning.planningAvailable() });
+      if (proposal.some(selected))
+        groups.push({
+          tools: proposal,
+          available: () => planning.planningAvailable() && planning.proposalAvailable(),
+        });
+    }
+    await publish(tools, lifecycle.signal);
+    const refresh = () => Promise.all(groups.map(update));
+    const subscribe = (listen?: (listener: () => void) => () => void) => {
+      if (!listen || lifecycle.signal.aborted) return;
+      const unsubscribe = listen(() => {
+        void refresh();
+      });
+      if (lifecycle.signal.aborted) unsubscribe();
+      else unsubscribers.push(unsubscribe);
+    };
+    if (dynamics.length) subscribe(adapter.onDynamicsAvailabilityChange?.bind(adapter));
+    if (planning && groups.length > dynamics.length) subscribe(planning.onAvailabilityChange.bind(planning));
+    await refresh();
+    return handle;
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 }
 
 /** Feature-detect the current document without adding a browser-global fallback. */
-export function documentModelContext(
-  document: Document,
-): ModelContextLike | null {
-  const candidate = (document as Document & { modelContext?: ModelContextLike })
-    .modelContext;
-  return candidate && typeof candidate.registerTool === "function"
-    ? candidate
-    : null;
+export function documentModelContext(document: Document): ModelContextLike | null {
+  const candidate = (document as Document & { modelContext?: ModelContextLike }).modelContext;
+  return candidate && typeof candidate.registerTool === "function" ? candidate : null;
 }
 
 /** Progressive enhancement helper. Unsupported browsers receive a no-op handle. */
@@ -311,13 +310,10 @@ export async function registerDocumentTellegenWebMcp(
   options: RegisterOptions = {},
 ): Promise<RegistrationHandle> {
   const modelContext = documentModelContext(document);
-  if (!modelContext) {
-    return {
-      supported: false,
-      toolNames: [],
-      registrationError: null,
-      dispose() {},
-    };
-  }
+  if (!modelContext) return unsupported();
   return registerTellegenWebMcp(modelContext, adapter, options);
+}
+
+function unsupported(): RegistrationHandle {
+  return { supported: false, toolNames: [], registrationError: null, dispose() {} };
 }

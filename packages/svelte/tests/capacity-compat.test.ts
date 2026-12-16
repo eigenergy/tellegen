@@ -30,12 +30,12 @@ describe('capacity tool adaptation', () => {
 				recommended_state: 'result',
 				states: { base: { view: 'base-view' }, result: { view: 'result-view' } },
 				experiments: {
-					save: { solve_count: setupSolves },
+					previous: { solve_count: 23 },
 					plan: {
 						start_state: 'base',
 						goal: 'goal',
 						evidence: [],
-						solve_count: 1,
+						solve_count: setupSolves + 1,
 						trials: [
 							{
 								evidence: ['trial'],

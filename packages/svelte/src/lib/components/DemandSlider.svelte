@@ -30,6 +30,36 @@
 			<span>Demand change</span>
 			<span class="val mono">{signed(ctrl.sliderValue)} MW</span>
 		</div>
+		{#key c.id + ':' + app.selectedBus}
+			<form
+				class="exact-demand"
+				onsubmit={(event) => {
+					event.preventDefault();
+					const field = event.currentTarget.elements.namedItem('delta') as HTMLInputElement;
+					try {
+						ctrl.commitExactDemand(field.valueAsNumber);
+					} catch (error) {
+						field.setCustomValidity(error instanceof Error ? error.message : String(error));
+						field.reportValidity();
+					}
+				}}
+			>
+				<label>
+					Exact change (MW)
+					<input
+						name="delta"
+						type="number"
+						min={-Math.max(0, ctrl.selectedBusData?.demand_mw ?? 0)}
+						step="any"
+						required
+						{disabled}
+						value={ctrl.committedDelta}
+						oninput={(event) => event.currentTarget.setCustomValidity('')}
+					/>
+				</label>
+				<button type="submit" {disabled}>Set demand</button>
+			</form>
+		{/key}
 		<div class="range-mode">
 			<div class="segment" role="group" aria-label="Demand range">
 				<button
@@ -37,15 +67,19 @@
 					class:active={app.demandRangeMode === 'local'}
 					aria-pressed={app.demandRangeMode === 'local'}
 					{disabled}
-					onclick={() => ctrl.setDemandRangeMode('local')}>Nearby</button
+					onclick={() => ctrl.setDemandRangeMode('local')}
 				>
+					Nearby
+				</button>
 				<button
 					type="button"
 					class:active={app.demandRangeMode === 'full'}
 					aria-pressed={app.demandRangeMode === 'full'}
 					{disabled}
-					onclick={() => ctrl.setDemandRangeMode('full')}>Full range</button
+					onclick={() => ctrl.setDemandRangeMode('full')}
 				>
+					Wider range
+				</button>
 			</div>
 			{#if disabled}
 				<span class="dim">Not adjustable</span>
@@ -125,6 +159,19 @@
 		font-size: 13px;
 	}
 
+	.exact-demand,
+	.exact-demand label {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.exact-demand {
+		margin: 6px 0;
+		font-size: 12px;
+	}
+	.exact-demand input {
+		width: 6.5em;
+	}
 	.slider-track {
 		position: relative;
 		margin: 6px 0;

@@ -99,6 +99,21 @@
       ],
       "type": "string"
     },
+    "Accuracy": {
+      "description": "AC OPF accuracy sets the maximum bus mismatch and the default POUNCE\ntolerances. Overriding those tolerances leaves the mismatch limit in force.",
+      "oneOf": [
+        {
+          "const": "standard",
+          "description": "Every bus balanced to 1e-6 per unit (0.0001 MW and Mvar at a 100 MVA\nbase), the solver at `tol` 1e-8.",
+          "type": "string"
+        },
+        {
+          "const": "tight",
+          "description": "Every bus balanced to 1e-8 per unit (0.000001 MW and Mvar at a 100\nMVA base), the solver at `tol` 1e-10. Takes a few more iterations, and\na badly conditioned case may fail where Standard succeeds.",
+          "type": "string"
+        }
+      ]
+    },
     "ArtifactKind": {
       "enum": [
         "powerio_ir",
@@ -323,6 +338,24 @@
       "required": [
         "bus",
         "value"
+      ],
+      "type": "object"
+    },
+    "BusShedding": {
+      "properties": {
+        "bus": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unserved_mw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "unserved_mw"
       ],
       "type": "object"
     },
@@ -722,6 +755,14 @@
       ],
       "type": "object"
     },
+    "ConicSolverTermination": {
+      "description": "Accepted Clarabel termination, preserving its native names on the wire.",
+      "enum": [
+        "Solved",
+        "AlmostSolved"
+      ],
+      "type": "string"
+    },
     "ConstraintResult": {
       "description": "The solved state of one [`LinearConstraint`], in request order. `value`,\n`lower`, and `upper` are MW; `shadow_price` is in objective units per MW, the\nsame units as `lmp`.",
       "properties": {
@@ -774,6 +815,159 @@
         "value",
         "binding"
       ],
+      "type": "object"
+    },
+    "ConstraintTerm": {
+      "additionalProperties": false,
+      "description": "One weighted term of a [`LinearConstraint`]: `coefficient` times the MW\nquantity `kind` names at `element`. Terms naming the same quantity add.",
+      "properties": {
+        "coefficient": {
+          "format": "double",
+          "type": "number"
+        },
+        "element": {
+          "$ref": "#/$defs/ElementKey"
+        },
+        "kind": {
+          "$ref": "#/$defs/ConstraintTermKind"
+        }
+      },
+      "required": [
+        "kind",
+        "element",
+        "coefficient"
+      ],
+      "type": "object"
+    },
+    "ConstraintTermKind": {
+      "description": "The quantity a [`ConstraintTerm`] weights, as the snake_case JSON tags\n`\"branch_flow\"`, `\"bus_injection\"`, and `\"generator\"`. Every quantity is\nactive power in MW.",
+      "oneOf": [
+        {
+          "const": "branch_flow",
+          "description": "A branch's from-end active flow, positive from its `from` bus toward its\n`to` bus. Keyed like a rating edit: the 1-based branch position or the\nbranch uid.",
+          "type": "string"
+        },
+        {
+          "const": "bus_injection",
+          "description": "A bus's net active injection: generation minus demand and shunt\nconductance withdrawal, which equals the flow leaving the bus on its\nbranches. Keyed like a demand edit: the bus id or the bus uid.",
+          "type": "string"
+        },
+        {
+          "const": "generator",
+          "description": "A generator's active output. Keyed by the 1-based generator position or\nthe generator uid.",
+          "type": "string"
+        }
+      ]
+    },
+    "ControlledRequest": {
+      "additionalProperties": false,
+      "description": "A request with optional nonlinear solver controls. Its JSON fields share\nthe top level with the base request. Native callers can keep constructing\nthe original [`SolveRequest`] and add controls only when needed.",
+      "properties": {
+        "branch_susceptance_formula": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DcFormula"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DC branch convention. Omitted: inherit the instance, or use the legacy default."
+        },
+        "constraints": {
+          "default": [],
+          "description": "Caller-supplied linear constraints, enforced by the DC OPF only. Every\nother formulation refuses a request that carries any. Sensitivity cells\ndifferentiate the program with them, and `ConstraintLimit` differentiates\nwith respect to their limits.",
+          "items": {
+            "$ref": "#/$defs/LinearConstraint"
+          },
+          "type": "array"
+        },
+        "edits": {
+          "$ref": "#/$defs/Edits",
+          "default": {
+            "deltas": {},
+            "rates": {}
+          }
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem",
+          "default": "dcopf"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LimitOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which limits the DC OPF or AC OPF carries, and whether a DC OPF finds\nthe binding thermal limits lazily (an AC OPF refuses `lazy`). Other\nformulations refuse it; omitted, every declared limit is enforced."
+        },
+        "objective": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpfObjective"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What an AC OPF minimizes (AC OPF only). Omitted, the generation cost."
+        },
+        "opf_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpfStart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where an AC OPF starts (AC OPF only). Omitted, the case's stored\nvoltages and dispatch."
+        },
+        "sensitivities": {
+          "default": [],
+          "description": "Zero or more sensitivity cells, computed against the solved system in request\norder. Ignored by a build without the `sensitivity` feature.",
+          "items": {
+            "$ref": "#/$defs/SensRequest"
+          },
+          "type": "array"
+        },
+        "soft_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoftLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Let an AC OPF violate limits at a cost and report each violation\n(AC OPF only). Omitted, every limit is hard."
+        },
+        "solver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolverSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limits and tolerances of the nonlinear solve (AC OPF only; other\nformulations refuse a request that sets any). Omitted, the defaults."
+        },
+        "start": {
+          "$ref": "#/$defs/PowerFlowStart",
+          "default": "flat",
+          "description": "The AC power flow start; `flat` when omitted."
+        }
+      },
       "type": "object"
     },
     "CostApproximation": {
@@ -1657,6 +1851,26 @@
       ],
       "description": "The convergence record. OPF paths carry the full interior-point trace (for the\nsolve-card sparkline); the AC power flow carries its Newton count and final\nmismatch. Untagged: the OPF arm serializes to the same bare array the DC OPF\nalways returned."
     },
+    "LazyLimits": {
+      "additionalProperties": false,
+      "description": "Lazy thermal limit enforcement settings.",
+      "properties": {
+        "max_rounds": {
+          "default": 20,
+          "description": "The most solves to run (default 20). A solution that still violates or\nmeets a limit left out after the last one is an error.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "near_binding": {
+          "default": 0.98,
+          "description": "Loading, as a fraction of the limit, at which a limit not yet enforced\njoins the next round alongside the violated ones (default 0.98).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "LimitKind": {
       "description": "What kind of limit a soft-limit solve violated.",
       "oneOf": [
@@ -1686,6 +1900,34 @@
           "type": "string"
         }
       ]
+    },
+    "LimitOptions": {
+      "additionalProperties": false,
+      "description": "Which limits the DC OPF program carries. Omitted from a request, the program\ncarries every limit the instance declares, as before.\n\n```json\n{ \"angle_difference\": false, \"thermal\": \"rated\", \"lazy\": { \"near_binding\": 0.98 } }\n```",
+      "properties": {
+        "angle_difference": {
+          "default": true,
+          "description": "Keep the branch angle-difference rows (default `true`). Each branch\ncosts two rows, and at the default +-60 degree window they rarely bind.\nThey also keep the angles bounded: a lazy first round without them has\nno inequality on any angle or flow, which an interior point method can\nfail to make progress on when every cost is linear.",
+          "type": "boolean"
+        },
+        "lazy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LazyLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Enforce the thermal limits lazily: solve with none, add the violated ones\nand the near-binding ones, and re-solve until every limit left out is\nstrictly slack."
+        },
+        "thermal": {
+          "$ref": "#/$defs/ThermalLimits",
+          "default": "all",
+          "description": "Which thermal limits the program may enforce (default `all`)."
+        }
+      },
+      "type": "object"
     },
     "LimitRound": {
       "description": "One solve of a DC OPF run under [`LimitOptions`]: the program it solved and\nhow the solution met the enforceable thermal limits. A run without lazy\nenforcement has one round.",
@@ -1790,6 +2032,148 @@
         "limit",
         "value",
         "amount"
+      ],
+      "type": "object"
+    },
+    "LinearConstraint": {
+      "additionalProperties": false,
+      "description": "A caller-supplied linear constraint on the DC OPF, such as an interface or\ntransfer limit: `lower <= sum(coefficient * quantity) <= upper`, in MW. Either\nlimit may be omitted, not both; equal limits state an equality. The row is\nenforced alongside the network's own limits, and the response reports its\nvalue and shadow price in [`SolveResponse::constraints`].\n\n```json\n{ \"id\": \"north-south\", \"upper\": 400.0,\n  \"terms\": [ { \"kind\": \"branch_flow\", \"element\": 3, \"coefficient\": 1.0 },\n             { \"kind\": \"branch_flow\", \"element\": 7, \"coefficient\": -1.0 } ] }\n```",
+      "properties": {
+        "id": {
+          "description": "The caller's name for the row, unique within a request and echoed in the\nresponse.",
+          "type": "string"
+        },
+        "lower": {
+          "description": "Lower limit in MW.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "terms": {
+          "items": {
+            "$ref": "#/$defs/ConstraintTerm"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper limit in MW.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "terms"
+      ],
+      "type": "object"
+    },
+    "LoadServicePolicy": {
+      "description": "An ordinary economic OPF can price unserved load. The diagnostic instead\nminimizes its physical amount, regardless of the declared generation cost.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "const": "minimum_unserved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cost_per_mwh": {
+              "format": "double",
+              "type": "number"
+            },
+            "mode": {
+              "const": "priced",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "cost_per_mwh"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LoadServiceResult": {
+      "properties": {
+        "buses": {
+          "items": {
+            "$ref": "#/$defs/BusShedding"
+          },
+          "type": "array"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/SolveDiagnostic"
+          },
+          "type": "array"
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem"
+        },
+        "generation_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_bound_mw": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "policy": {
+          "$ref": "#/$defs/LoadServicePolicy"
+        },
+        "qualification": {
+          "$ref": "#/$defs/Qualification"
+        },
+        "requested_mw": {
+          "format": "double",
+          "type": "number"
+        },
+        "served_mw": {
+          "format": "double",
+          "type": "number"
+        },
+        "shedding_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unserved_mw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "formulation",
+        "policy",
+        "qualification",
+        "requested_mw",
+        "served_mw",
+        "unserved_mw",
+        "buses",
+        "diagnostics"
       ],
       "type": "object"
     },
@@ -2823,6 +3207,122 @@
         }
       ]
     },
+    "OpfObjective": {
+      "description": "What an AC OPF minimizes, as `\"cost\"`, `\"losses\"` or `\"feasibility\"`.",
+      "oneOf": [
+        {
+          "const": "cost",
+          "description": "The generation cost the case declares (a case without cost data has\nnone, and is solved for feasibility).",
+          "type": "string"
+        },
+        {
+          "const": "losses",
+          "description": "Total active generation less the fixed demand: the network's series\nand shunt losses, in MW. Generation costs are ignored, and the\nresponse carries no prices.",
+          "type": "string"
+        },
+        {
+          "const": "feasibility",
+          "description": "Nothing: any point that meets every limit. The response carries no\nprices.",
+          "type": "string"
+        }
+      ]
+    },
+    "OpfStart": {
+      "description": "Where an AC OPF starts. Each variant names its source in `from`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The case's stored voltages and dispatch.",
+          "properties": {
+            "from": {
+              "const": "case",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every voltage at 1 pu and angle zero, every generator at the middle\nof its range.",
+          "properties": {
+            "from": {
+              "const": "flat",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The voltages of an AC power flow of the case, with its dispatch.",
+          "properties": {
+            "from": {
+              "const": "power_flow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The dispatch and angles of a DC OPF of the case, voltages at 1 pu.",
+          "properties": {
+            "from": {
+              "const": "dc_opf",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A previous solution: the `vm`, `va` and `dispatch` blocks of a\nresponse, as it returned them. Anything left out keeps the case's\nvalue.",
+          "properties": {
+            "dispatch": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/GenDispatch"
+              },
+              "type": "array"
+            },
+            "from": {
+              "const": "solution",
+              "type": "string"
+            },
+            "va": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/BusScalar"
+              },
+              "type": "array"
+            },
+            "vm": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/BusScalar"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Parameter": {
       "description": "What a sensitivity is taken *with respect to* — the parameter whose hand-derived\n`dK/dp` column drives the solve.",
       "oneOf": [
@@ -2945,6 +3445,25 @@
           "type": "string"
         }
       ]
+    },
+    "PointStatus": {
+      "description": "A separate wire status prevents interpreting an iterate as a solution.",
+      "enum": [
+        "stopped"
+      ],
+      "type": "string"
+    },
+    "PounceValue": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "One raw POUNCE option value: a number or a word."
     },
     "Power": {
       "description": "Active or reactive power. The orthogonal P/Q sub-axis shared by prices,\ndispatch, flows, and demand.",
@@ -3075,6 +3594,16 @@
         }
       ]
     },
+    "Qualification": {
+      "description": "Strength of the numerical claim under the stated physics and objective.",
+      "enum": [
+        "minimum",
+        "economic_optimum",
+        "feasible_point",
+        "relaxation"
+      ],
+      "type": "string"
+    },
     "RatingChange": {
       "description": "One branch rating change of a proposal, MW, by canonical PowerIO identity.",
       "properties": {
@@ -3156,6 +3685,90 @@
         "operand",
         "element",
         "index"
+      ],
+      "type": "object"
+    },
+    "ScenarioMetrics": {
+      "description": "Exact comparisons over the source network. Missing metrics serialize as null.",
+      "properties": {
+        "bus_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fully_served": {
+          "type": "boolean"
+        },
+        "generation_cost_per_hour": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_max": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_mean": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_min": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lmp_stddev": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_loading": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_voltage": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "solver_termination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConicSolverTermination"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw termination for convex DC and SOCWR solves."
+        }
+      },
+      "required": [
+        "bus_count",
+        "price_count",
+        "fully_served"
       ],
       "type": "object"
     },
@@ -3321,6 +3934,37 @@
       ],
       "type": "object"
     },
+    "SoftLimits": {
+      "additionalProperties": false,
+      "description": "Which limits an AC OPF may violate at a cost.",
+      "properties": {
+        "angle": {
+          "default": true,
+          "description": "Soften branch angle difference limits (default true).",
+          "type": "boolean"
+        },
+        "penalty": {
+          "description": "Cost of one per unit of violation in the objective's units: one\nsystem base of MVA over a rating, 1 pu outside a voltage band, or one\nradian outside an angle difference band. Default 1e5.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thermal": {
+          "default": true,
+          "description": "Soften branch thermal ratings (default true).",
+          "type": "boolean"
+        },
+        "voltage": {
+          "default": true,
+          "description": "Soften bus voltage bands (default true).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "SolveDiagnostic": {
       "description": "A finding about how the solve treated the network, such as an island left out\nbecause nothing supplies it. `code` is stable for programs; `message` is for\npeople. `buses` names the original ids of the buses concerned.",
       "properties": {
@@ -3338,6 +3982,14 @@
         },
         "message": {
           "type": "string"
+        },
+        "unserved_mw": {
+          "description": "Known unserved active load in MW, for an island the model de-energized.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3351,7 +4003,7 @@
       "description": "One progress report from a running solve.",
       "oneOf": [
         {
-          "description": "A phase begins: the base solve, or a recovery attempt after it.",
+          "description": "A new solve or recovery attempt has started. A switching search\nalso emits this event for each topology.",
           "properties": {
             "event": {
               "const": "phase",
@@ -3382,7 +4034,7 @@
               "type": "number"
             },
             "elapsed_s": {
-              "description": "Seconds since the solve started.",
+              "description": "Seconds since the solve (or switching search) started.",
               "format": "double",
               "type": "number"
             },
@@ -3391,7 +4043,7 @@
               "type": "string"
             },
             "iteration": {
-              "description": "Iterations so far in this solve, every phase included.",
+              "description": "Iterations so far in this solve, every phase included. In a\nswitching search, within the current topology's solve.",
               "format": "uint",
               "minimum": 0,
               "type": "integer"
@@ -3424,7 +4076,7 @@
           "type": "object"
         },
         {
-          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections, line states or prices; a stopped solve's final report\ncarries those.",
+          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections or prices. A stopped solve's final report also includes\nflows and injections.",
           "properties": {
             "event": {
               "const": "checkpoint",
@@ -3848,16 +4500,6 @@
             "null"
           ]
         },
-        "limit_violations": {
-          "description": "The limits a soft-limit AC OPF violated (`soft_limits` requests\nonly; empty when it met them all).",
-          "items": {
-            "$ref": "#/$defs/LimitViolation"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
         "lmp": {
           "description": "Active nodal price when the solved OPF declares a network generator\ncost objective. Feasibility solves leave this absent.",
           "items": {
@@ -3885,29 +4527,12 @@
             "null"
           ]
         },
-        "pounce_options": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
-          "type": [
-            "object",
-            "null"
-          ]
-        },
         "sensitivities": {
           "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",
           "items": {
             "$ref": "#/$defs/SensitivityMatrix"
           },
           "type": "array"
-        },
-        "solver_log": {
-          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "status": {
           "$ref": "#/$defs/SolveStatus"
@@ -3919,14 +4544,6 @@
           },
           "type": [
             "array",
-            "null"
-          ]
-        },
-        "violation_cost": {
-          "description": "What those violations cost in the objective; `objective` is the\ngeneration cost alone.",
-          "format": "double",
-          "type": [
-            "number",
             "null"
           ]
         },
@@ -3991,6 +4608,103 @@
         }
       ]
     },
+    "SolverSettings": {
+      "additionalProperties": false,
+      "description": "A caller's limits and tolerances for a nonlinear solve (AC OPF,\nmulticonductor OPF, and the AC dispatches of a switching search). Every\nfield is optional; an omitted one keeps the engine's default.",
+      "properties": {
+        "acceptable_tolerance": {
+          "description": "The tolerance a solve that cannot reach `tolerance` may stop at\n(POUNCE's `acceptable_tol`, default 1e-7 for AC OPF and 1e-8 for\nmulticonductor OPF).",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "accuracy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Accuracy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bus mismatch limit and default POUNCE tolerances for AC OPF\n(default `standard`)."
+        },
+        "constraint_tolerance": {
+          "description": "POUNCE's constraint violation tolerance in per unit. The default\nis 1e-8 for AC OPF and 1e-9 for multiconductor OPF. The independent\nphysical check uses the selected AC accuracy, 1e-6 in switching or\nthe multiconductor acceptance tolerance.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_iterations": {
+          "description": "Total interior point iterations across all attempts, up to 2147483647.\nAC OPF allows 2000 by default and at most 1000 per attempt. Each AC\nswitching dispatch gets its own budget. Multiconductor OPF defaults\nto the budget in McOpfOptions.",
+          "format": "uint32",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pounce_options": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PounceValue"
+          },
+          "description": "Raw POUNCE options, by name, from [`POUNCE_OPTION_ALLOWLIST`]. They\nare applied after every other setting and echoed in the response's\n`pounce_options`.",
+          "type": "object"
+        },
+        "print_level": {
+          "description": "Capture a solver log in the response's `solver_log` (default 0, none;\nat most 12). 1 to 4 record each phase, every recovery attempt and the\nverdict; 5 and above add one line per iteration.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recovery": {
+          "description": "Re-solve along other trajectories when the first solve fails\n(default true). Off, a failed base solve is the answer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "threads": {
+          "description": "Threads for the sparse factorisation. `1` keeps every factorisation\non the solving thread; omitted, the linear solver hands large ones to\na pool over the machine's cores. The triangular solves of a large\nfactor may still use that pool. POUNCE has no option to size it, so\nother counts are refused (the `RAYON_NUM_THREADS` environment\nvariable sizes it for a whole process).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "time_limit_s": {
+          "description": "Stop after this many seconds (wall clock), keeping the last point.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tolerance": {
+          "description": "The convergence tolerance on the scaled problem (POUNCE's `tol`,\ndefault 1e-8 for AC OPF and 1e-9 for multiconductor OPF).",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "StateNode": {
       "additionalProperties": false,
       "description": "An immutable electrical state. Inspection never implies application.",
@@ -4050,32 +4764,157 @@
         }
       ]
     },
-    "StoppedSolve": {
-      "description": "A solve stopped before it converged, with the last point it reached.\n\nThe point is not a solution: `max_violation` is its largest residual\n(balance, bounds, limits) from the same independent check an accepted\npoint passes, and `response` carries its voltages, flows and dispatch\nwith no prices or sensitivities. Its `status` is not a verdict.",
+    "StoppedPoint": {
+      "description": "A partial iterate can be inspected without being accepted as a solution.\nIt contains only primal values and independently evaluated residuals.",
       "properties": {
+        "dispatch": {
+          "items": {
+            "$ref": "#/$defs/GenDispatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "flows": {
+          "items": {
+            "$ref": "#/$defs/BranchFlow"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem"
+        },
+        "injections": {
+          "items": {
+            "$ref": "#/$defs/BusInjection"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "limit_violations": {
+          "items": {
+            "$ref": "#/$defs/LimitViolation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "objective": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pounce_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "residuals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcOpfResiduals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "solver_log": {
+          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PointStatus"
+        },
+        "va": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "violation_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "formulation"
+      ],
+      "type": "object"
+    },
+    "StoppedSolve": {
+      "description": "A stop may precede the first usable iterate. In that case the point,\nresidual and independent feasibility assessment are all absent.",
+      "properties": {
+        "feasible": {
+          "description": "Whether the point passes the fixed primal checks and physical limits.\nA feasible iterate has no optimality or price guarantee.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "iterations": {
-          "description": "Interior point iterations across every attempt.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "max_violation": {
-          "description": "The point's largest residual, per unit.",
+          "description": "Largest independent residual, including physical limits before\nrelaxation. Powers are per unit and angles are radians.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "reason": {
           "$ref": "#/$defs/StopReason"
         },
         "response": {
-          "$ref": "#/$defs/SolveResponse"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoppedPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "reason",
-        "iterations",
-        "max_violation",
-        "response"
+        "iterations"
       ],
       "type": "object"
     },
@@ -4524,6 +5363,37 @@
       ],
       "type": "string"
     },
+    "ThermalLimits": {
+      "description": "The thermal limits a DC OPF may enforce, as `\"all\"`, `\"rated\"`, or\n`{\"branches\": [keys]}`.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Every limit the instance declares, including those synthesized for\nunrated branches.",
+          "type": "string"
+        },
+        {
+          "const": "rated",
+          "description": "Only limits from a stated rating; an unrated branch's synthesized limit\nis dropped.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Only the limits of these branches, keyed like rating edits.",
+          "properties": {
+            "branches": {
+              "items": {
+                "$ref": "#/$defs/ElementKey"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "branches"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "TrialRecord": {
       "additionalProperties": false,
       "properties": {
@@ -4600,6 +5470,9 @@
     "edits": {
       "$ref": "#/$defs/Edits"
     },
+    "load_service": {
+      "$ref": "#/$defs/LoadServiceResult"
+    },
     "mc_detail": {
       "$ref": "#/$defs/McPfDetail"
     },
@@ -4655,6 +5528,9 @@
     "preview": {
       "$ref": "#/$defs/Preview"
     },
+    "scenario_metrics": {
+      "$ref": "#/$defs/ScenarioMetrics"
+    },
     "sensitivity": {
       "$ref": "#/$defs/SensRequest"
     },
@@ -4673,6 +5549,9 @@
     "solve_outcome": {
       "$ref": "#/$defs/SolveOutcome"
     },
+    "solve_request": {
+      "$ref": "#/$defs/ControlledRequest"
+    },
     "study_bundle": {
       "$ref": "#/$defs/StudyBundle"
     },
@@ -4685,8 +5564,11 @@
   },
   "required": [
     "solve",
+    "solve_request",
     "solve_outcome",
     "solve_event",
+    "load_service",
+    "scenario_metrics",
     "commit",
     "edits",
     "sensitivity",

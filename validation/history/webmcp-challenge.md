@@ -2,8 +2,8 @@
 
 Tellegen is a power-system laboratory shared by a user and an agent. The network
 stays central while a persistent Study records the goal, alternatives explored,
-exact results and recommendation. OPF supplies the operating point; an outer
-Study objective describes what the user wants to improve.
+calculated results and recommendation. OPF supplies the operating point.
+The Study objective describes what the user wants to improve across cases.
 
 For example:
 
@@ -12,8 +12,8 @@ For example:
 
 The goal interpretation resolves the region to equipment identities and weights.
 The user can inspect and edit that interpretation before exploration. A combined
-implicit derivative ranks feasible interventions, and exact solves determine
-whether a trial improves the objective. The Study preserves accepted, rejected
+implicit derivative ranks feasible interventions. The planner runs the selected
+power flow or OPF on each trial to check whether it improves the objective. The Study preserves accepted, rejected
 and failed trials, constraint changes and the reason exploration stopped.
 Prediction error belongs in the expandable evidence beside those trials.
 
@@ -33,7 +33,9 @@ proposal expires that approval.
 
 Electrical inputs, instances and solutions use PowerIO IR. Study
 semantics live in a separate document with hashed, deduplicated artifacts.
-Browser IndexedDB and atomic filesystem storage preserve completed operations.
+The browser commits each completed operation in an IndexedDB transaction.
+On disk, the native engine writes and syncs a temporary file before renaming
+it over the Study file, so readers see a complete revision.
 A portable bundle can move from a browser to a headless agent and back. Import
 validates identities, hashes and references, and restores no approvals.
 
@@ -50,17 +52,17 @@ validates identities, hashes and references, and restores no approvals.
 
 A small AC power-flow example instead minimizes squared voltage-target error
 through demand transfers. This uses the existing AC power-flow solver.
-Nonlinear AC OPF is outside the shipping WebMCP calculations; it exists only
-behind a non-default native development feature. Multiconductor AC power flow
+At the time of this demonstration, nonlinear AC OPF required a non-default
+native development feature. The browser’s WebMCP tools did not offer it. Multiconductor AC power flow
 is available through `solve_multiconductor_pf`, but the Study objectives cover
 balanced networks only.
 
 ## Reproducible evidence
 
-[Studies](studies.md) describes the document and operations. The checked-in
+[Studies](../../docs/src/studies.md) describes the document and operations. The checked-in
 [Study declarations and runner](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/studies)
-record executable and input hashes, exact trial outcomes, solve budgets and
-numerical tolerances. Browser tests run the same declared Study through native
+record executable and input hashes, trial outcomes, limits on the number of
+calculations, and numerical tolerances. Browser tests run the same declared Study through native
 and WASM implementations and compare semantic results.
 
 The Texas7k example explicitly records a lower-convex-cost scenario because the
@@ -79,7 +81,7 @@ include the declared tolerances and all attempted trials. The values below are
 the outer objectives specified by each declaration; capacity and demand examples
 sum selected nodal prices, while the AC example measures squared voltage error.
 
-| Study | Starting objective | Recommended objective | Planning solves |
+| Study | Starting objective | Recommended objective | Power flow or OPF runs during planning |
 |---|---:|---:|---:|
 | CATS capacity | 76.11900127 | 53.61631934 | 6 |
 | CATS demand redistribution | 76.11900127 | 74.25936675 | 5 |
@@ -87,7 +89,7 @@ sum selected nodal prices, while the AC example measures squared voltage error.
 | Texas7k convex-cost scenario, redistribution | 87.08117943 | 87.08117943 | 3 |
 | Three-bus AC voltage target | 0.00043750235 | 0.00040678296 | 6 |
 
-Each Study also has one creation solve. The Texas7k redistribution search
+Creating each Study also required one power flow or OPF run at its starting point. The Texas7k redistribution search
 retains its starting state: the tested changes are below its recorded improvement
 tolerance. The planner reports that limit instead of presenting numerical noise
 as a gain. None of these searches applies its recommendation automatically.
@@ -101,11 +103,11 @@ bus. A second goal explores demand transfers from the original starting state.
 The inspected capacity choice, demand recommendation and applied starting
 point remain distinct.
 
-![Native Study comparison showing the target improvement and prices elsewhere](assets/challenge/study-comparison.png)
+![Native Study comparison showing the target improvement and prices elsewhere](../../docs/assets/challenge/study-comparison.png)
 
 ## References
 
-- [WebMCP tools](webmcp.md)
+- [WebMCP tools](../../docs/src/webmcp.md)
 - [WebMCP specification](https://github.com/webmachinelearning/webmcp)
 - [Chrome WebMCP documentation](https://developer.chrome.com/docs/ai/webmcp)
 - [Chrome WebMCP evaluations](https://developer.chrome.com/docs/ai/webmcp/evals)

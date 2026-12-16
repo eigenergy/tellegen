@@ -29,6 +29,7 @@
 	function openResults() {
 		const panel = panels.panels.find((p) => p.id === config.distributionResultsPanel);
 		if (panel) {
+			app.requestDistributionView();
 			const network = panels.panels.find((p) => p.id === 'network');
 			if (network) panels.close(network);
 			panel.setOpen(true);

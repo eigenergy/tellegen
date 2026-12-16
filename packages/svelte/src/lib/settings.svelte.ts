@@ -1,6 +1,11 @@
 import { settingsCatalog, type ResolvedSettings } from '@tellegen/engine';
 import { readModuleText } from './module-text.js';
 
+export interface CaseEdits {
+	deltas: Record<number, number>;
+	ratings: Record<number, number>;
+}
+
 /** Selected next-run settings and accepted-result provenance have separate lives. */
 export class CaseSettings {
 	revision = $state(0);
@@ -10,6 +15,17 @@ export class CaseSettings {
 	/** Rust-normalized selections, including defaults inside nested options. */
 	resolved = $state<Record<string, ResolvedSettings>>({});
 	accepted = $state.raw<ResolvedSettings | null>(null);
+	/** The latest choice owns this case's controls while loading and validating. */
+	request = $state.raw<{ calculation: string; current: () => boolean } | null>(null);
+	/** Automatic edits use the accepted model, even when another calculation is staged. */
+	explicitRun = $state.raw<ResolvedSettings | null>(null);
+	stoppedEdit?: CaseEdits;
+	/** A failed candidate can be diagnosed without replacing the accepted point. */
+	failedAttempt = $state.raw<{
+		sequence: number;
+		settings: ResolvedSettings;
+		edit?: CaseEdits;
+	} | null>(null);
 }
 
 export class UserPreferences {

@@ -1,5 +1,5 @@
-//! Revisioned native sessions. Numerical edits recompile embedded constants;
-//! the compiled model is retained between solves of unchanged physical inputs.
+//! A native session reuses the compiled model while physical inputs stay the same.
+//! Numerical edits recompile the constants embedded in the model.
 use super::*;
 use num_complex::Complex64;
 use powerio_prob::{MulticonductorActiveConstraints, MulticonductorOperatingPointBuilder};
@@ -9,7 +9,7 @@ use powerio_prob::{MulticonductorActiveConstraints, MulticonductorOperatingPoint
 mod tests;
 
 /// Physical edits, addressed by canonical identity. Vectors follow the named
-/// equipment's canonical order. A batch is validated and committed atomically.
+/// equipment's canonical order. If any edit fails validation, the session keeps its previous values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -92,6 +92,15 @@ pub enum McOpfStartUsed {
     PreviousPrimal,
     /// SI voltages/taps projected after a numerical base change.
     PreviousOperatingPoint,
+}
+
+/// What a controlled session solve returned: the accepted result it stored,
+/// or the last point of a solve stopped before it converged.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum McOpfSessionOutcome<'a> {
+    Solved(&'a McOpfSessionResult),
+    Stopped(Box<McOpfStopped>),
 }
 
 /// An accepted result labelled with the input revision and solve attempt.
@@ -232,7 +241,33 @@ impl McOpfSession {
         start: McOpfStart,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<&McOpfSessionResult, McOpfError> {
+        match self.solve_run(start, Ok(McRun::new(cancel)))? {
+            McOpfSessionOutcome::Solved(result) => Ok(result),
+            McOpfSessionOutcome::Stopped(stopped) => Err(stopped.to_error()),
+        }
+    }
+
+    /// As [`Self::solve_cancellable`], under `control` and `settings` (see
+    /// [`super::solve_mc_ac_opf_instance_controlled`]). Overrides apply only
+    /// to this attempt. Even invalid settings count as an unsuccessful
+    /// attempt, preserving the last accepted result and its warm start.
+    pub fn solve_controlled(
+        &mut self,
+        start: McOpfStart,
+        control: crate::SolveControl,
+        settings: &crate::SolverSettings,
+    ) -> Result<McOpfSessionOutcome<'_>, McOpfError> {
+        self.solve_run(start, McRun::controlled(control, settings))
+    }
+
+    fn solve_run(
+        &mut self,
+        start: McOpfStart,
+        run: Result<McRun, McOpfError>,
+    ) -> Result<McOpfSessionOutcome<'_>, McOpfError> {
         self.attempts = increment(self.attempts)?;
+        let run = run?;
+        let cancel = run.control.stop_flag();
         cancelled(cancel.as_deref(), McOpfStage::Input)?;
         let mut profile = self.options.collect_profile.then(McOpfProfile::default);
         let mut stage = Instant::now();
@@ -240,10 +275,10 @@ impl McOpfSession {
         record_stage(&mut profile, &mut stage, "session_model_clone");
         let (used, diagnostics) = self.initialize(&mut model, start)?;
         record_stage(&mut profile, &mut stage, "initial_point");
-        let (result, x) = solve_prepared(
+        let (outcome, x) = solve_prepared(
             self.instance.clone(),
             &self.options,
-            cancel.clone(),
+            run,
             PreparedSolve {
                 model,
                 fingerprint: self.fingerprint.clone(),
@@ -252,6 +287,10 @@ impl McOpfSession {
                 stage,
             },
         )?;
+        let result = match outcome {
+            McOpfOutcome::Solved(result) => *result,
+            McOpfOutcome::Stopped(stopped) => return Ok(McOpfSessionOutcome::Stopped(stopped)),
+        };
         cancelled(cancel.as_deref(), McOpfStage::Validation)?;
         self.primal = self
             .model
@@ -269,7 +308,9 @@ impl McOpfSession {
             start: used,
             result,
         });
-        Ok(self.accepted.as_ref().expect("just stored accepted result"))
+        Ok(McOpfSessionOutcome::Solved(
+            self.accepted.as_ref().expect("just stored accepted result"),
+        ))
     }
 
     fn initialize(

@@ -19,7 +19,7 @@ declare global {
 test.beforeEach(async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 });
 
 test.describe('PowerIO collection build', () => {
@@ -333,8 +333,8 @@ test.describe('PowerIO collection build', () => {
 		await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 		await openCaseMenu(page);
 		await page.getByRole('button', { name: /snapshots.zip \/ four-wire.dss Distribution/ }).click();
-		await page.getByRole('button', { name: 'Studies', exact: true }).click();
-		const study = page.getByRole('region', { name: 'Study workspace' });
+		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+		const study = page.getByRole('region', { name: 'Saved analysis workspace' });
 		await expect(study.getByRole('button', { name: 'Run power flow' })).toBeEnabled();
 		await study.getByRole('button', { name: 'Run power flow' }).click();
 		await expect(study.getByText('Converged', { exact: true })).toBeVisible();

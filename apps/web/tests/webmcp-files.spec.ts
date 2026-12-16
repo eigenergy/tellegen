@@ -1,6 +1,12 @@
 import { expect, test } from './fixtures/page-errors.js';
 import { CASE14 } from '../../../examples/browser-minimal/src/case14';
-import { callTool, describeTool, installWebMcpHarness } from './fixtures/planning-case';
+import {
+	callTool,
+	confirmTool,
+	describeTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case';
 
 test('agents open case text, export it through PowerIO, and inspect the registration', async ({
 	page
@@ -37,9 +43,13 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 	).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
 	expect(
 		await callTool(page, 'import_case', { file_name: 'broken.m', text: 'not a matpower case' })
+	).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await grantCaseAccess(page, 'Import');
+	expect(
+		await confirmTool(page, 'import_case', { file_name: 'broken.m', text: 'not a matpower case' })
 	).toMatchObject({ ok: false, error: { code: 'IMPORT_FAILED' } });
 
-	const opened = await callTool(page, 'import_case', { file_name: 'case14.m', text: CASE14 });
+	const opened = await confirmTool(page, 'import_case', { file_name: 'case14.m', text: CASE14 });
 	expect(opened, JSON.stringify(opened)).toMatchObject({
 		ok: true,
 		data: { opened: [{ kind: 'local', calculation: 'balanced' }], view: 'live_case' }
@@ -47,11 +57,17 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 	if (!opened.ok) throw new Error('unreachable');
 	const caseId = (opened.data.opened as { case_id: string }[])[0].case_id;
 	expect(opened.data.case_id).toBe(caseId);
+	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page, 'Export');
 
 	await expect
 		.poll(async () => {
 			const inspected = await callTool(page, 'inspect_case', {});
-			return inspected.ok ? inspected.data.case_id : inspected.error.code;
+			return inspected.ok && !inspected.data.solving ? inspected.data.case_id : null;
 		})
 		.toBe(caseId);
 	const inspected = await callTool(page, 'inspect_case', {});
@@ -64,14 +80,14 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 			expected_revision: 'stale',
 			format: 'matpower'
 		})
-	).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+	).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 
 	for (const [format, extension] of [
 		['psse', '.raw'],
 		['pio-module', '.pio.json']
 	] as const) {
 		const download = page.waitForEvent('download');
-		const exported = await callTool(page, 'export_case', {
+		const exported = await confirmTool(page, 'export_case', {
 			case_id: caseId,
 			expected_revision: revision,
 			format
@@ -85,4 +101,7 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 		expect(exported.data.bytes).toBeGreaterThan(100);
 		expect((await download).suggestedFilename()).toBe(exported.data.file_name);
 	}
+	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
+	await page.getByRole('button', { name: 'Close imported case' }).click();
+	await expect(page.getByRole('heading', { name: 'Drop your case here' })).toBeVisible();
 });

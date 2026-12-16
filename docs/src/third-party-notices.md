@@ -35,7 +35,7 @@ archives.
 The non-default native `tellegen/acopf` feature depends on
 [POUNCE](https://github.com/jkitchin/pounce), a pure-Rust nonlinear solver
 licensed under EPL-2.0. `Cargo.lock` records its exact crates.io versions and checksums.
-The published Python wheel enables `tellegen/ots`, which uses this backend for
+The wheel on PyPI enables `tellegen/ots`, which uses this backend for
 nonlinear AC dispatch and feasibility restoration. Its `licenses/` directory
 contains the EPL-2.0 license and `POUNCE-PYTHON-NOTICE.txt`, with a source
 archive URL and SHA-256 checksum for each linked POUNCE crate. After updating
@@ -157,8 +157,7 @@ license, with the bus coordinates of
 `LICENSE-wecc240-coordinates`); its `psid_reference.json` holds output of
 PowerSimulationsDynamics.jl and the load values of the WECC 240 system of
 PowerSystemCaseBuilder.jl (BSD 3-Clause, `LICENSE-PowerSystemCaseBuilder.jl`).
-It is test data, excluded from the published crate and not compiled into any
-tellegen artifact. The hosted web app serves `case.raw`, `case.dyr`,
+The crates.io archive and compiled binaries exclude this test data. The hosted web app serves `case.raw`, `case.dyr`,
 `case.geo.csv` and their licence files as its dynamics demo, with
 `case-validation.raw`, the same raw file with the PowerSystemCaseBuilder.jl
 load values of the validation study, written at build time. Please cite:

@@ -3,8 +3,8 @@
 The checked in harness under `validation/evidence/capacity-plan` produces the large case records.
 CATS and Texas7k each have one complete invocation spec. The runner parses the
 named MATPOWER source through the PowerIO revision in `Cargo.lock`, invokes
-`tellegen plan`, checks its solve accounting, and writes one machine readable
-result.
+`tellegen plan`, checks the recorded number of DC OPF runs, and writes one
+machine-readable result.
 
 Each result records:
 
@@ -16,7 +16,7 @@ Each result records:
   digest of the final PowerIO IR (`pio-ir`) solution on the amended instance.
 
 A spec can name one enumerated preparation failure. A matching clean run
-records a typed error, its preparation stage, and zero completed exact solves.
+records a typed error, its preparation stage, and zero completed DC OPF runs.
 Any other failure exits nonzero and writes nothing.
 
 Run from a clean repository checkout:
@@ -32,12 +32,12 @@ JSON files in `results/`, and it refuses to replace an existing result.
 `reproducible: false` and is not submission evidence. A clean run can write
 only the named result path for its case.
 
-During review, the lock resolves every PowerIO component from one Git commit.
-After publication, it records the common version and each registry checksum;
+During review, the lockfile resolves every PowerIO component from one Git commit.
+After release to crates.io, it records the common version and each registry checksum.
 `validation/evidence/capacity-plan/powerio-releases.json` then supplies the checked release tag to
 commit mapping. Both paths retain `powerio_revision` in the result.
 
-Publish a numerical case claim only when its result file comes from a clean run
+Report a numerical result for a case only when its result file comes from a clean run
 and validates against `validation/evidence/capacity-plan/result.schema.json`.
 
 ## Native browser record

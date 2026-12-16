@@ -1,0 +1,276 @@
+[TITLE]
+Synthetic trunk network, not Austin Water's model
+Austin, Texas trunk water network, built by scripts/datasets/texas-water.mjs from Austin Water's published documents.
+Positions (C) OpenStreetMap contributors, ODbL. Elevations: USGS 3DEP 1/3 arc-second via OpenTopoData.
+
+[JUNCTIONS]
+;ID                           Elev      Demand    Pattern
+J-NORTH-AUSTIN                217.42    0.000     	;pump outlet
+J-EAST-AUSTIN                 207.26    0.000     	;pump outlet
+J-CENTER-STREET               206.06    0.000     	;pump outlet
+J-PILOT-KNOB                  207.28    0.000     	;pump outlet
+J-SPICEWOOD                   263.36    0.000     	;pump outlet
+J-HOWARD-LANE                 253.04    0.000     	;pump outlet
+J-DAVIS-LANE                  246.47    0.000     	;pump outlet
+J-FOREST-RIDGE                284.58    0.000     	;pump outlet
+J-JOLLYVILLE                  289.28    0.000     	;pump outlet
+J-FOUR-POINTS                 330.90    0.000     	;pump outlet
+J-ANDERSON-MILL               311.02    0.000     	;pump outlet
+J-LEUTHAN-SWB                 297.94    0.000     	;pump outlet
+J-LEUTHAN-SWC                 297.94    0.000     	;pump outlet
+J-SLAUGHTER-SWB               298.67    0.000     	;pump outlet
+J-SLAUGHTER-SWC               298.67    0.000     	;pump outlet
+J-DAVIS-MEDIUM                174.42    0.000     	;pump outlet
+J-DAVIS-HIGH                  174.42    0.000     	;pump outlet
+J-ULLRICH-MEDIUM              216.99    0.000     	;pump outlet
+J-ULLRICH-MEDIUM-V            206.06    0.000     	;valve inlet
+J-ULLRICH-HIGH                216.99    0.000     	;pump outlet
+J-HANDCOX                     316.94    0.000     	;pump outlet
+J-HANDCOX-V                   289.28    0.000     	;valve inlet
+D-NORTH-AUSTIN                206.41    493.574   DAY	;delivery: Central, North Austin Reservoir and Pump Station
+D-EAST-AUSTIN                 207.19    740.360   DAY	;delivery: Central, East Austin Reservoir and Pump Station
+D-CENTER-STREET               201.47    493.574   DAY	;delivery: Central, Center Street Reservoir and Pump Station
+D-PILOT-KNOB                  188.54    616.967   DAY	;delivery: Central, Pilot Knob Reservoir and Pump Station
+D-HOWARD-LANE                 251.77    1233.934  DAY	;delivery: North, Howard Lane Reservoirs and Pump Station
+D-SPICEWOOD                   257.39    616.967   DAY	;delivery: North, Spicewood Springs Reservoir and Pump Station
+D-DAVIS-LANE-1                242.87    616.967   DAY	;delivery: South, Davis Lane Reservoirs and Pump Station
+D-DAVIS-LANE-2                242.87    616.967   DAY	;delivery: South, Davis Lane Reservoirs and Pump Station
+D-FOREST-RIDGE                269.80    185.090   DAY	;delivery: Northwest A, Forest Ridge Reservoir and Pump Station
+D-JOLLYVILLE                  290.59    678.664   DAY	;delivery: Northwest A, Jollyville Reservoir and Pump Station
+D-MARTIN-HILL                 266.56    2097.688  DAY	;delivery: Northwest A, Martin Hill Reservoir
+D-LEUTHAN-LANE                294.01    185.090   DAY	;delivery: Southwest A, Leuthan Lane Reservoir and Pump Station
+D-SLAUGHTER-LANE              295.31    370.180   DAY	;delivery: Southwest A, Slaughter Lane Reservoir and Pump Station
+D-FOUR-POINTS                 328.60    561.440   DAY	;delivery: Northwest B, Four Points Reservoir and Pump Station
+D-ANDERSON-MILL               314.82    240.617   DAY	;delivery: Northwest B, Anderson Mill Pump Station
+D-LACROSSE                    294.82    185.090   DAY	;delivery: Southwest B, LaCrosse Reservoir
+D-FOUR-POINTS-NWC             329.04    61.697    DAY	;delivery: Northwest C, Four Points Reservoir and Pump Station
+D-ANDERSON-MILL-NWC           314.86    92.545    DAY	;delivery: Northwest C, Anderson Mill Pump Station
+D-THOMAS-SPRINGS              329.86    77.121    DAY	;delivery: Southwest C, Thomas Springs elevated tank
+
+[RESERVOIRS]
+;ID                           Head
+R-DAVIS                       174.42	;Davis WTP clearwell
+R-ULLRICH                     216.99	;Ullrich WTP clearwell
+R-HANDCOX                     316.94	;Handcox WTP clearwell
+
+[TANKS]
+;ID                           Elev      InitLvl   MinLvl    MaxLvl    Diam      MinVol
+T-NORTH-AUSTIN                215.80    1.25      0.00      3.66      102.7     0	;North Austin Reservoir and Pump Station, Central, 8 MG
+T-EAST-AUSTIN                 202.08    14.48     0.00      17.37     57.7      0	;East Austin Reservoir and Pump Station, Central, 12 MG
+T-CENTER-STREET               202.69    14.86     0.00      16.76     48.0      0	;Center Street Reservoir and Pump Station, Central, 8 MG
+T-PILOT-KNOB                  207.26    8.91      0.00      12.19     62.9      0	;Pilot Knob Reservoir and Pump Station, Central, 10 MG
+T-HOWARD-LANE                 252.68    7.52      0.00      9.45      101.0     0	;Howard Lane Reservoirs and Pump Station, North, 20 MG
+T-SPICEWOOD                   258.17    1.66      0.00      3.96      110.3     0	;Spicewood Springs Reservoir and Pump Station, North, 10 MG
+T-DAVIS-LANE-1                246.89    7.62      0.00      15.24     56.2      0	;Davis Lane Reservoirs and Pump Station, South, 10 MG
+T-DAVIS-LANE-2                245.36    8.92      0.00      16.76     53.6      0	;Davis Lane Reservoirs and Pump Station, South, 10 MG
+T-FOREST-RIDGE                284.99    13.92     0.00      24.38     24.4      0	;Forest Ridge Reservoir and Pump Station, Northwest A, 3 MG
+T-JOLLYVILLE                  289.26    10.06     0.00      20.12     51.3      0	;Jollyville Reservoir and Pump Station, Northwest A, 11 MG
+T-MARTIN-HILL                 283.77    15.14     0.00      25.60     80.0      0	;Martin Hill Reservoir, Northwest A, 34 MG
+T-LEUTHAN-LANE                298.70    5.18      0.00      10.67     36.8      0	;Leuthan Lane Reservoir and Pump Station, Southwest A, 3 MG
+T-SLAUGHTER-LANE              298.70    5.49      0.00      10.67     52.1      0	;Slaughter Lane Reservoir and Pump Station, Southwest A, 6 MG
+T-FOUR-POINTS                 331.32    6.70      0.00      13.11     50.7      0	;Four Points Reservoir and Pump Station, Northwest B, 7 MG
+T-ANDERSON-MILL               332.54    5.94      0.00      11.89     34.9      0	;Anderson Mill Pump Station, Northwest B, 3 MG
+T-LACROSSE                    336.80    7.62      0.00      10.67     36.8      0	;LaCrosse Reservoir, Southwest B, 3 MG
+T-FOUR-POINTS-NWC             364.24    5.42      0.00      10.67     21.3      0	;Four Points Reservoir and Pump Station, Northwest C, 1 MG
+T-ANDERSON-MILL-NWC           364.24    5.25      0.00      10.67     26.0      0	;Anderson Mill Pump Station, Northwest C, 1.5 MG
+T-THOMAS-SPRINGS              367.28    8.38      0.00      10.67     23.8      0	;Thomas Springs elevated tank, Southwest C, 1.25 MG
+
+[PIPES]
+;ID                           Node1                         Node2                         Length    Diam      C       Minor   Status
+L-NORTH-AUSTIN-EAST-AUSTIN    D-NORTH-AUSTIN                D-EAST-AUSTIN                 1726      2133.6    122.8   0       Open	;loop: North Austin Reservoir and Pump Station to East Austin Reservoir and Pump Station
+L-CENTRAL-2-A                 D-NORTH-AUSTIN                D-CENTER-STREET               13372     2438.4    122.8   0       Open	;loop: North Austin Reservoir and Pump Station to Center Street Reservoir and Pump Station
+L-CENTRAL-2-B                 D-NORTH-AUSTIN                D-CENTER-STREET               13372     2438.4    122.8   0       Open	;loop: North Austin Reservoir and Pump Station to Center Street Reservoir and Pump Station
+L-EAST-AUSTIN-PILOT-KNOB      D-EAST-AUSTIN                 D-PILOT-KNOB                  21110     2438.4    122.8   0       Open	;loop: East Austin Reservoir and Pump Station to Pilot Knob Reservoir and Pump Station
+L-CENTER-STREET-PILOT-KNOB    D-CENTER-STREET               D-PILOT-KNOB                  10430     914.4     122.8   0       Open	;loop: Center Street Reservoir and Pump Station to Pilot Knob Reservoir and Pump Station
+L-SPICEWOOD-HOWARD-LANE       D-SPICEWOOD                   D-HOWARD-LANE                 10969     1066.8    122.8   0       Open	;loop: Spicewood Springs Reservoir and Pump Station to Howard Lane Reservoirs and Pump Station
+L-DAVIS-LANE-1-DAVIS-LANE-2   D-DAVIS-LANE-1                D-DAVIS-LANE-2                100       762.0     122.8   0       Open	;loop: Davis Lane Reservoirs and Pump Station to Davis Lane Reservoirs and Pump Station
+L-JOLLYVILLE-MARTIN-HILL      D-JOLLYVILLE                  D-MARTIN-HILL                 7972      1981.2    122.8   0       Open	;loop: Jollyville Reservoir and Pump Station to Martin Hill Reservoir
+L-JOLLYVILLE-FOREST-RIDGE     D-JOLLYVILLE                  D-FOREST-RIDGE                6088      1219.2    122.8   0       Open	;loop: Jollyville Reservoir and Pump Station to Forest Ridge Reservoir and Pump Station
+L-SWA-1                       D-SLAUGHTER-LANE              D-LEUTHAN-LANE                6311      1219.2    122.8   0       Open	;loop: Slaughter Lane Reservoir and Pump Station to Leuthan Lane Reservoir and Pump Station
+L-FOUR-POINTS-ANDERSON-MILL   D-FOUR-POINTS                 D-ANDERSON-MILL               8796      1524.0    122.8   0       Open	;loop: Four Points Reservoir and Pump Station to Anderson Mill Pump Station
+L-NWC-1                       D-FOUR-POINTS-NWC             D-ANDERSON-MILL-NWC           8806      508.0     122.8   0       Open	;loop: Four Points Reservoir and Pump Station to Anderson Mill Pump Station
+M-NORTH-AUSTIN                J-NORTH-AUSTIN                D-HOWARD-LANE                 14366     1066.8    122.8   0       Open	;main
+M-EAST-AUSTIN                 J-EAST-AUSTIN                 D-HOWARD-LANE                 14260     1066.8    122.8   0       Open	;main
+M-CENTER-STREET               J-CENTER-STREET               D-DAVIS-LANE-1                9320      914.4     122.8   0       Open	;main
+M-PILOT-KNOB                  J-PILOT-KNOB                  D-DAVIS-LANE-1                14153     609.6     122.8   0       Open	;main
+M-SPICEWOOD                   J-SPICEWOOD                   D-JOLLYVILLE                  7985      1066.8    122.8   0       Open	;main
+M-HOWARD-LANE                 J-HOWARD-LANE                 D-MARTIN-HILL                 3827      1066.8    122.8   0       Open	;main
+M-DAVIS-LANE                  J-DAVIS-LANE                  D-SLAUGHTER-LANE              7887      914.4     122.8   0       Open	;main
+M-FOREST-RIDGE                J-FOREST-RIDGE                D-FOUR-POINTS                 6111      406.4     122.8   0       Open	;main
+M-JOLLYVILLE                  J-JOLLYVILLE                  D-ANDERSON-MILL               7484      914.4     122.8   0       Open	;main
+M-FOUR-POINTS                 J-FOUR-POINTS                 D-FOUR-POINTS-NWC             100       406.4     122.8   0       Open	;main
+M-ANDERSON-MILL               J-ANDERSON-MILL               D-ANDERSON-MILL-NWC           100       406.4     122.8   0       Open	;main
+M-LEUTHAN-SWB                 J-LEUTHAN-SWB                 D-LACROSSE                    6595      406.4     122.8   0       Open	;main
+M-LEUTHAN-SWC                 J-LEUTHAN-SWC                 D-THOMAS-SPRINGS              7012      406.4     122.8   0       Open	;main
+M-SLAUGHTER-SWB               J-SLAUGHTER-SWB               D-LACROSSE                    1477      406.4     122.8   0       Open	;main
+M-SLAUGHTER-SWC               J-SLAUGHTER-SWC               D-THOMAS-SPRINGS              5149      406.4     122.8   0       Open	;main
+M-DAVIS-MEDIUM                J-DAVIS-MEDIUM                D-NORTH-AUSTIN                5227      1371.6    122.8   0       Open	;main
+M-DAVIS-HIGH                  J-DAVIS-HIGH                  D-SPICEWOOD                   7584      1219.2    122.8   0       Open	;main
+V-ULLRICH-MEDIUM              J-ULLRICH-MEDIUM-V            D-CENTER-STREET               100       736.8     130     0       Open	;throttle
+M-ULLRICH-MEDIUM              J-ULLRICH-MEDIUM              J-ULLRICH-MEDIUM-V            9016      1981.2    122.8   0       Open	;main
+M-ULLRICH-HIGH                J-ULLRICH-HIGH                D-DAVIS-LANE-1                13629     914.4     122.8   0       Open	;main
+V-HANDCOX                     J-HANDCOX-V                   D-JOLLYVILLE                  100       378.5     130     0       Open	;throttle
+M-JOLLYVILLE-TRANSMISSION     J-HANDCOX                     J-HANDCOX-V                   10622     2133.6    127.6   0       Open	;main
+F-NORTH-AUSTIN                D-NORTH-AUSTIN                T-NORTH-AUSTIN                294       352.7     130     0       Open	;fill line
+F-EAST-AUSTIN                 D-EAST-AUSTIN                 T-EAST-AUSTIN                 294       411.5     130     0       Open	;fill line
+F-CENTER-STREET               D-CENTER-STREET               T-CENTER-STREET               294       352.7     130     0       Open	;fill line
+F-PILOT-KNOB                  D-PILOT-KNOB                  T-PILOT-KNOB                  294       384.0     130     0       Open	;fill line
+F-HOWARD-LANE                 D-HOWARD-LANE                 T-HOWARD-LANE                 294       499.6     130     0       Open	;fill line
+F-SPICEWOOD                   D-SPICEWOOD                   T-SPICEWOOD                   294       383.9     130     0       Open	;fill line
+F-DAVIS-LANE-1                D-DAVIS-LANE-1                T-DAVIS-LANE-1                294       384.0     130     0       Open	;fill line
+F-DAVIS-LANE-2                D-DAVIS-LANE-2                T-DAVIS-LANE-2                294       384.0     130     0       Open	;fill line
+F-FOREST-RIDGE                D-FOREST-RIDGE                T-FOREST-RIDGE                294       242.9     130     0       Open	;fill line
+F-JOLLYVILLE                  D-JOLLYVILLE                  T-JOLLYVILLE                  294       398.0     130     0       Open	;fill line
+F-MARTIN-HILL                 D-MARTIN-HILL                 T-MARTIN-HILL                 294       611.3     130     0       Open	;fill line
+F-LEUTHAN-LANE                D-LEUTHAN-LANE                T-LEUTHAN-LANE                294       242.9     130     0       Open	;fill line
+F-SLAUGHTER-LANE              D-SLAUGHTER-LANE              T-SLAUGHTER-LANE              294       316.2     130     0       Open	;fill line
+F-FOUR-POINTS                 D-FOUR-POINTS                 T-FOUR-POINTS                 294       370.4     130     0       Open	;fill line
+F-ANDERSON-MILL               D-ANDERSON-MILL               T-ANDERSON-MILL               294       268.3     130     0       Open	;fill line
+F-LACROSSE                    D-LACROSSE                    T-LACROSSE                    294       242.9     130     0       Open	;fill line
+F-FOUR-POINTS-NWC             D-FOUR-POINTS-NWC             T-FOUR-POINTS-NWC             294       160.0     130     0       Open	;fill line
+F-ANDERSON-MILL-NWC           D-ANDERSON-MILL-NWC           T-ANDERSON-MILL-NWC           294       186.6     130     0       Open	;fill line
+F-THOMAS-SPRINGS              D-THOMAS-SPRINGS              T-THOMAS-SPRINGS              294       174.1     130     0       Open	;fill line
+
+[PUMPS]
+;ID                           Node1                         Node2                         Parameters
+P-NORTH-AUSTIN                D-NORTH-AUSTIN                J-NORTH-AUSTIN                HEAD C-NORTH-AUSTIN	;North Austin Reservoir and Pump Station
+P-EAST-AUSTIN                 D-EAST-AUSTIN                 J-EAST-AUSTIN                 HEAD C-EAST-AUSTIN	;East Austin Reservoir and Pump Station
+P-CENTER-STREET               D-CENTER-STREET               J-CENTER-STREET               HEAD C-CENTER-STREET	;Center Street Reservoir and Pump Station
+P-PILOT-KNOB                  D-PILOT-KNOB                  J-PILOT-KNOB                  HEAD C-PILOT-KNOB	;Pilot Knob Reservoir and Pump Station
+P-SPICEWOOD                   D-SPICEWOOD                   J-SPICEWOOD                   HEAD C-SPICEWOOD	;Spicewood Springs Reservoir and Pump Station
+P-HOWARD-LANE                 D-HOWARD-LANE                 J-HOWARD-LANE                 HEAD C-HOWARD-LANE	;Howard Lane Reservoirs and Pump Station
+P-DAVIS-LANE                  D-DAVIS-LANE-1                J-DAVIS-LANE                  HEAD C-DAVIS-LANE	;Davis Lane Reservoirs and Pump Station
+P-FOREST-RIDGE                D-FOREST-RIDGE                J-FOREST-RIDGE                HEAD C-FOREST-RIDGE	;Forest Ridge Reservoir and Pump Station
+P-JOLLYVILLE                  D-JOLLYVILLE                  J-JOLLYVILLE                  HEAD C-JOLLYVILLE	;Jollyville Reservoir and Pump Station
+P-FOUR-POINTS                 D-FOUR-POINTS                 J-FOUR-POINTS                 HEAD C-FOUR-POINTS	;Four Points Reservoir and Pump Station
+P-ANDERSON-MILL               D-ANDERSON-MILL               J-ANDERSON-MILL               HEAD C-ANDERSON-MILL	;Anderson Mill Pump Station
+P-LEUTHAN-SWB                 D-LEUTHAN-LANE                J-LEUTHAN-SWB                 HEAD C-LEUTHAN-SWB	;Leuthan Lane Reservoir and Pump Station
+P-LEUTHAN-SWC                 D-LEUTHAN-LANE                J-LEUTHAN-SWC                 HEAD C-LEUTHAN-SWC	;Leuthan Lane Reservoir and Pump Station
+P-SLAUGHTER-SWB               D-SLAUGHTER-LANE              J-SLAUGHTER-SWB               HEAD C-SLAUGHTER-SWB	;Slaughter Lane Reservoir and Pump Station
+P-SLAUGHTER-SWC               D-SLAUGHTER-LANE              J-SLAUGHTER-SWC               HEAD C-SLAUGHTER-SWC	;Slaughter Lane Reservoir and Pump Station
+P-DAVIS-MEDIUM                R-DAVIS                       J-DAVIS-MEDIUM                HEAD C-DAVIS-MEDIUM	;Davis Water Treatment Plant
+P-DAVIS-HIGH                  R-DAVIS                       J-DAVIS-HIGH                  HEAD C-DAVIS-HIGH	;Davis Water Treatment Plant
+P-ULLRICH-MEDIUM              R-ULLRICH                     J-ULLRICH-MEDIUM              HEAD C-ULLRICH-MEDIUM	;Ullrich Water Treatment Plant
+P-ULLRICH-HIGH                R-ULLRICH                     J-ULLRICH-HIGH                HEAD C-ULLRICH-HIGH	;Ullrich Water Treatment Plant
+P-HANDCOX                     R-HANDCOX                     J-HANDCOX                     HEAD C-HANDCOX	;Handcox Water Treatment Plant
+
+[CURVES]
+;single-point pump curves at the design flow (L/s) and head (m)
+C-NORTH-AUSTIN                1197.53     64.26
+C-EAST-AUSTIN                 1304.51     68.18
+C-CENTER-STREET               748.23      49.10
+C-PILOT-KNOB                  376.50      75.58
+C-SPICEWOOD                   1289.24     52.93
+C-HOWARD-LANE                 1111.41     43.61
+C-DAVIS-LANE                  817.48      61.79
+C-FOREST-RIDGE                132.36      55.82
+C-JOLLYVILLE                  823.94      50.82
+C-FOUR-POINTS                 78.12       31.74
+C-ANDERSON-MILL               76.12       31.10
+C-LEUTHAN-SWB                 58.60       44.53
+C-LEUTHAN-SWC                 25.71       72.70
+C-SLAUGHTER-SWB               126.49      43.94
+C-SLAUGHTER-SWC               51.41       73.92
+C-DAVIS-MEDIUM                1830.83     47.59
+C-DAVIS-HIGH                  1749.51     97.14
+C-ULLRICH-MEDIUM              4140.41     15.00
+C-ULLRICH-HIGH                926.68      63.90
+C-HANDCOX                     1517.09     15.00
+
+[PATTERNS]
+;assumed hourly demand pattern, mean 1
+DAY	0.78	0.72	0.68	0.66	0.7	0.85
+DAY	1.05	1.18	1.2	1.15	1.1	1.08
+DAY	1.06	1.05	1.05	1.08	1.12	1.18
+DAY	1.22	1.2	1.12	1.02	0.92	0.83
+
+[ENERGY]
+Global Efficiency	75
+Global Price	0
+
+[OPTIONS]
+Units               LPS
+Headloss            H-W
+Trials              200
+Accuracy            0.001
+Unbalanced          Stop
+Pattern             DAY
+
+[TIMES]
+Duration            24:00
+Hydraulic Timestep  1:00
+Pattern Timestep    1:00
+Report Timestep     1:00
+Start ClockTime     12 am
+
+[REPORT]
+Status	No
+Summary	No
+
+[COORDINATES]
+;EPSG:4326 WGS 84
+J-NORTH-AUSTIN                -97.72658	30.32772
+J-EAST-AUSTIN                 -97.71129	30.32490
+J-CENTER-STREET               -97.76031	30.22729
+J-PILOT-KNOB                  -97.70723	30.15985
+J-SPICEWOOD                   -97.75382	30.37275
+J-HOWARD-LANE                 -97.68410	30.43392
+J-DAVIS-LANE                  -97.83113	30.18772
+J-FOREST-RIDGE                -97.78862	30.39018
+J-JOLLYVILLE                  -97.76732	30.43410
+J-FOUR-POINTS                 -97.84402	30.39084
+J-ANDERSON-MILL               -97.82907	30.45841
+J-LEUTHAN-SWB                 -97.86335	30.25809
+J-LEUTHAN-SWC                 -97.86335	30.25809
+J-SLAUGHTER-SWB               -97.89421	30.21656
+J-SLAUGHTER-SWC               -97.89421	30.21656
+J-DAVIS-MEDIUM                -97.77177	30.31550
+J-DAVIS-HIGH                  -97.77177	30.31550
+J-ULLRICH-MEDIUM              -97.79719	30.29019
+J-ULLRICH-MEDIUM-V            -97.76031	30.22729
+J-ULLRICH-HIGH                -97.79719	30.29019
+J-HANDCOX                     -97.85863	30.40109
+J-HANDCOX-V                   -97.76732	30.43410
+D-NORTH-AUSTIN                -97.72458	30.32572
+D-EAST-AUSTIN                 -97.70929	30.32290
+D-CENTER-STREET               -97.75831	30.22529
+D-PILOT-KNOB                  -97.70523	30.15785
+D-HOWARD-LANE                 -97.68210	30.43192
+D-SPICEWOOD                   -97.75182	30.37075
+D-DAVIS-LANE-1                -97.82913	30.18572
+D-DAVIS-LANE-2                -97.82913	30.18572
+D-FOREST-RIDGE                -97.78662	30.38818
+D-JOLLYVILLE                  -97.76532	30.43210
+D-MARTIN-HILL                 -97.69946	30.45784
+D-LEUTHAN-LANE                -97.86135	30.25609
+D-SLAUGHTER-LANE              -97.89221	30.21456
+D-FOUR-POINTS                 -97.84202	30.38884
+D-ANDERSON-MILL               -97.82707	30.45641
+D-LACROSSE                    -97.90400	30.22000
+D-FOUR-POINTS-NWC             -97.84153	30.38901
+D-ANDERSON-MILL-NWC           -97.82671	30.45668
+D-THOMAS-SPRINGS              -97.92339	30.24449
+R-DAVIS                       -97.77177	30.31550
+R-ULLRICH                     -97.79719	30.29019
+R-HANDCOX                     -97.85863	30.40109
+T-NORTH-AUSTIN                -97.72658	30.32772
+T-EAST-AUSTIN                 -97.71129	30.32490
+T-CENTER-STREET               -97.76031	30.22729
+T-PILOT-KNOB                  -97.70723	30.15985
+T-HOWARD-LANE                 -97.68410	30.43392
+T-SPICEWOOD                   -97.75382	30.37275
+T-DAVIS-LANE-1                -97.83113	30.18772
+T-DAVIS-LANE-2                -97.83113	30.18772
+T-FOREST-RIDGE                -97.78862	30.39018
+T-JOLLYVILLE                  -97.76732	30.43410
+T-MARTIN-HILL                 -97.70146	30.45984
+T-LEUTHAN-LANE                -97.86335	30.25809
+T-SLAUGHTER-LANE              -97.89421	30.21656
+T-FOUR-POINTS                 -97.84402	30.39084
+T-ANDERSON-MILL               -97.82907	30.45841
+T-LACROSSE                    -97.90600	30.22200
+T-FOUR-POINTS-NWC             -97.84353	30.39101
+T-ANDERSON-MILL-NWC           -97.82871	30.45868
+T-THOMAS-SPRINGS              -97.92539	30.24649
+
+[END]

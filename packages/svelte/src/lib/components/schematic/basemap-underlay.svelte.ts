@@ -7,10 +7,13 @@ import {
 	type BasemapTheme
 } from '../../basemap.js';
 import { basemapCamera, ease, type DiagramCamera } from '../../diagram/index.js';
+import { guardMapRequests } from '../../map-privacy.svelte.js';
 
 const FADE_MS = 700;
 
 export interface UnderlayInputs {
+	/** Unlike a layout fade, losing permission immediately removes the map. */
+	allowed: boolean;
 	/** Show the tiles: geographic positions on screen and the viewer has not turned them off. */
 	wanted: boolean;
 	container: HTMLDivElement | undefined;
@@ -36,7 +39,8 @@ export class BasemapUnderlay {
 
 	constructor(inputs: () => UnderlayInputs) {
 		// Only these change the fade and the map size; the camera changes every frame.
-		const wanted = $derived(inputs().wanted);
+		const allowed = $derived(inputs().allowed);
+		const wanted = $derived(allowed && inputs().wanted);
 		const size = $derived(inputs().size.join('x'));
 		$effect(() => {
 			const target = wanted ? 1 : 0;
@@ -49,19 +53,20 @@ export class BasemapUnderlay {
 		const spec = $derived(inputs().spec);
 		const theme = $derived(inputs().theme);
 		$effect(() => {
-			if (wanted) activated = true;
+			if (!allowed) activated = false;
+			else if (wanted) activated = true;
 		});
 		$effect(() => {
-			if (activated && container) return this.#create(container, spec, theme, inputs);
+			if (allowed && activated && container) return this.#create(container, spec, theme, inputs);
 		});
 		const follow = () => {
 			const { wanted, origin, camera } = inputs();
-			if (wanted && origin) this.#map?.jumpTo(basemapCamera(camera, origin));
+			if (allowed && wanted && origin) this.#map?.jumpTo(basemapCamera(camera, origin));
 		};
 		$effect(() => {
 			void size;
 			untrack(() => {
-				this.#map?.resize();
+				if (allowed) this.#map?.resize();
 				follow();
 			});
 		});
@@ -106,12 +111,13 @@ export class BasemapUnderlay {
 		])
 			.then(([maplibre, workerUrl]) => {
 				// Torn down while the imports loaded: no map, so no WebGL context left behind.
-				if (cancelled) return;
+				if (cancelled || !inputs().allowed) return;
 				maplibre.setWorkerUrl(workerUrl);
 				const { origin, camera } = inputs();
 				const m = new maplibre.Map({
 					container,
 					style: spec.primary,
+					transformRequest: guardMapRequests(() => !cancelled && inputs().allowed),
 					interactive: false,
 					attributionControl: false,
 					...basemapCamera(camera, origin ?? [0, 0])

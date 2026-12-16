@@ -10,8 +10,7 @@ for (const feature of optional) {
 const built = spawnSync('wasm-pack', [
   'build', '../../crates/tellegen-wasm', '--target', 'web',
   '--out-dir', '../../packages/engine/src/wasm-pkg', '--out-name', 'tellegen',
-  // `rms-experimental` ships in the binary; the app gates its tools behind
-  // the experimental switch.
+  // Include the experimental RMS models so the app can enable them at runtime.
   '--', '--features', ['conic', 'synth', 'rms', 'rms-experimental', 'powerio-collections', ...optional].join(',')
 ], { stdio: 'inherit' });
 if (built.error) throw built.error;

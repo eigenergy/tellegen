@@ -192,6 +192,31 @@ fn solve_module(py: Python<'_>, module_json: &str, request_json: &str) -> PyResu
         .map_err(|error| engine_error(py, error))
 }
 
+fn observe_solve(
+    py: Python<'_>,
+    callback: Option<&Py<PyAny>>,
+    event: &tellegen::SolveEvent,
+) -> PyResult<tellegen::Flow> {
+    py.check_signals()?;
+    let Some(callback) = callback else {
+        return Ok(tellegen::Flow::Continue);
+    };
+    let json = serde_json::to_string(event)
+        .map_err(|error| PyValueError::new_err(format!("cannot encode solve event: {error}")))?;
+    let event = py.import("json")?.call_method1("loads", (json,))?;
+    match callback.call1(py, (event,)) {
+        // Only the singleton False requests a stop. None and 0 both continue.
+        Ok(answer) if answer.bind(py).is(pyo3::types::PyBool::new(py, false)) => {
+            Ok(tellegen::Flow::Stop)
+        }
+        Ok(_) => Ok(tellegen::Flow::Continue),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
+            Ok(tellegen::Flow::Stop)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Solve one stored PowerIO module under a progress `callback`, with Ctrl-C.
 ///
 /// Returns `(outcome_json, interrupted)`: the JSON of the engine's
@@ -202,7 +227,8 @@ fn solve_module(py: Python<'_>, module_json: &str, request_json: &str) -> PyResu
 ///
 /// At each progress event the solve takes the GIL back briefly to run
 /// pending signal handlers and the callback: every iteration with a
-/// callback, about ten times a second without one. The callback receives the event as a dict; returning `False` or
+/// callback, about ten times a second without one. The callback receives
+/// the event as a dict. Returning `False` or
 /// raising `StopIteration` stops the solve at that iteration. Any other
 /// exception it raises stops the solve and is raised again here.
 #[pyfunction]
@@ -213,74 +239,62 @@ fn solve_module_controlled(
     request_json: &str,
     callback: Option<Py<PyAny>>,
 ) -> PyResult<(String, bool)> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
     let module = module_json.to_owned();
     let request = request_json.to_owned();
-    let callback_given = callback.is_some();
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
-    let (seen_interrupt, seen_error) = (interrupted.clone(), raised.clone());
-    let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
-        Python::attach(|py| {
-            if let Err(error) = py.check_signals() {
-                if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
-                    seen_interrupt.store(true, Ordering::Relaxed);
-                } else {
-                    *seen_error.lock().unwrap() = Some(error);
-                }
-                return tellegen::Flow::Stop;
-            }
-            let Some(callback) = &callback else {
-                return tellegen::Flow::Continue;
-            };
-            let event = match serde_json::to_string(event)
-                .map_err(|e| e.to_string())
-                .and_then(|json| {
-                    py.import("json")
-                        .and_then(|json_module| json_module.call_method1("loads", (json,)))
-                        .map(Bound::unbind)
-                        .map_err(|e| e.to_string())
-                }) {
-                Ok(event) => event,
-                Err(_) => return tellegen::Flow::Continue,
-            };
-            match callback.call1(py, (event,)) {
-                // Only `False` stops; `None` (no return statement), `0` or
-                // anything else goes on.
-                Ok(answer) => match answer.bind(py).cast::<pyo3::types::PyBool>() {
-                    Ok(flag) if !flag.is_true() => tellegen::Flow::Stop,
-                    _ => tellegen::Flow::Continue,
-                },
-                Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
-                    tellegen::Flow::Stop
-                }
-                Err(error) => {
-                    if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
-                        seen_interrupt.store(true, Ordering::Relaxed);
-                    } else {
-                        *seen_error.lock().unwrap() = Some(error);
-                    }
-                    tellegen::Flow::Stop
-                }
-            }
-        })
-    };
-    let every_iteration = callback_given;
-    let mut control = tellegen::SolveControl::new().with_observer(observer);
-    if every_iteration {
-        control = control.with_min_interval(std::time::Duration::ZERO);
-    }
+    let watch = Watch::new();
+    let control = watch.control(callback);
     let result =
         py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
-    if let Some(error) = raised.lock().unwrap().take() {
-        return Err(error);
+    watch.finish(py, result)
+}
+
+/// Preserve callback failures and signal exceptions across the detached solve.
+#[derive(Default)]
+pub(crate) struct Watch {
+    raised: std::sync::Arc<std::sync::Mutex<Option<PyErr>>>,
+}
+
+impl Watch {
+    pub(crate) fn new() -> Self {
+        Self::default()
     }
-    let interrupted = interrupted.load(Ordering::Relaxed);
-    match result {
-        Ok(json) => Ok((json, interrupted)),
-        Err(_) if interrupted => Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(())),
-        Err(error) => Err(engine_error(py, error)),
+
+    pub(crate) fn control(&self, callback: Option<Py<PyAny>>) -> tellegen::SolveControl {
+        let every_iteration = callback.is_some();
+        let raised = self.raised.clone();
+        let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
+            if raised.lock().unwrap().is_some() {
+                return tellegen::Flow::Stop;
+            }
+            Python::attach(|py| observe_solve(py, callback.as_ref(), event)).unwrap_or_else(
+                |error| {
+                    raised.lock().unwrap().get_or_insert(error);
+                    tellegen::Flow::Stop
+                },
+            )
+        };
+        let control = tellegen::SolveControl::new().with_observer(observer);
+        if every_iteration {
+            control.with_min_interval(std::time::Duration::ZERO)
+        } else {
+            control
+        }
+    }
+
+    fn finish<T, E: Into<Failure>>(
+        self,
+        py: Python<'_>,
+        result: Result<T, E>,
+    ) -> PyResult<(T, bool)> {
+        if let Some(error) = self.raised.lock().unwrap().take() {
+            if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
+                return result.map(|payload| (payload, true)).map_err(|_| error);
+            }
+            return Err(error);
+        }
+        result
+            .map(|payload| (payload, false))
+            .map_err(|error| engine_error(py, error))
     }
 }
 
@@ -292,31 +306,49 @@ fn capabilities_json() -> String {
     tellegen::capabilities_json()
 }
 
-/// Parse a case file and return it as a stored PowerIO `pio-ir` module.
-///
-/// Takes bytes rather than decoded text, because powerio refuses a text format
-/// whose bytes are not UTF-8 where a lossy decode would have parsed on, and
-/// because PowerWorld `.pwb` has no text form at all.
+/// Use the anonymous source name to keep local paths out of saved cases.
+/// PowerIO chooses the reader unless the caller requests a specific format.
 #[pyfunction]
-fn parse_case(py: Python<'_>, bytes: &[u8], format: &str) -> PyResult<String> {
+#[pyo3(signature = (bytes, format=None, *, suffix=""))]
+fn parse_case(
+    py: Python<'_>,
+    bytes: &[u8],
+    format: Option<&str>,
+    suffix: &str,
+) -> PyResult<String> {
     let owned = bytes.to_vec();
-    let token = format.to_owned();
+    let token = format.map(str::to_owned);
+    let name = format!("<case>{suffix}");
     py.detach(move || -> Result<String, Failure> {
-        let info = powerio::resolve_format(&token).ok_or_else(|| {
-            Failure::new(
-                "FORMAT.UNKNOWN",
-                format!("unknown PowerIO format {token:?}"),
-            )
+        // A saved module is already solver input. Preserve the typed
+        // instance, diagnostics and original numerical representation.
+        if token.is_none() && powerio::classify_json_bytes(&owned) == powerio::JsonClass::Module {
+            return String::from_utf8(owned).map_err(|error| Failure::from(error.to_string()));
+        }
+        let mut source = Source::from_memory(name, owned).map_err(|e| e.to_string())?;
+        if let Some(token) = token {
+            let info = powerio::resolve_format(&token).ok_or_else(|| {
+                Failure::new(
+                    "FORMAT.UNKNOWN",
+                    format!("unknown PowerIO format {token:?}"),
+                )
+            })?;
+            source =
+                source.with_format(powerio::FormatId::new(info.token).map_err(|e| e.to_string())?);
+        }
+        let module = powerio::parse(source).map_err(|error| {
+            if error
+                .info()
+                .is_some_and(|info| info.code == "REQUEST.FORMAT.UNKNOWN")
+            {
+                Failure::new("FORMAT.UNKNOWN", error.to_string())
+            } else {
+                Failure::from(error.to_string())
+            }
         })?;
-        let id = powerio::FormatId::new(info.token).map_err(|error| error.to_string())?;
-        // The angle-bracketed name marks an anonymous in-memory source, so the
-        // reader takes the case's own name over a file-stem hint.
-        let source = Source::from_memory("<case>", owned)
-            .map_err(|error| error.to_string())?
-            .with_format(id);
-        let module = powerio::parse(source).map_err(|error| error.to_string())?;
-        let balanced = tellegen::ir::balanced_module(module)?;
-        Ok(tellegen::ir::serialize_module(&balanced)?)
+        Ok(tellegen::ir::serialize_module(
+            &tellegen::ir::balanced_module(module)?,
+        )?)
     })
     .map_err(|message| engine_error(py, message))
 }
@@ -581,6 +613,14 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("ENGINE_VERSION", tellegen::VERSION)?;
     m.add("POWERIO_IR_VERSION", powerio::IR_VERSION)?;
+    let extensions: std::collections::BTreeSet<_> = powerio::grid_formats()
+        .filter(|grid| grid.can_read)
+        .filter_map(|grid| grid.format.extension)
+        .collect();
+    m.add(
+        "_grid_extensions",
+        extensions.into_iter().collect::<Vec<_>>(),
+    )?;
     m.add("PANIC_CODE", PANIC_CODE)?;
     m.add(
         "_PanicException",

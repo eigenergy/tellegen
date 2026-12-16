@@ -1,17 +1,4 @@
-"""Resolving a tool's input down to one serialized PowerIO module.
-
-Ported from PowerMCP's `powermcp.solver_case` and the `_module_ir` helper of
-`powermcp/tellegen.py`, which PR #67 already proved against the native CLI.
-Only the transport differs here, so the semantics are kept deliberately
-identical: the same refusals, in the same order, with the same wording, so a
-prompt written against either host behaves the same way.
-
-This module needs the `powerio` Python wheel. The base `tellegen` package does
-not — case parsing for the solver is compiled into the extension — but the tool
-surface reads diagnostics, selects collection entries and unwraps operating
-points, none of which the Rust seam exposes. That is why `powerio` is a
-dependency of the `mcp` extra rather than of the package.
-"""
+"""Select one PowerIO case for a tool call and report its diagnostics."""
 
 from __future__ import annotations
 
@@ -20,19 +7,11 @@ import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from .._module import module_text
+
 # Severities that are noise in a tool response rather than something the caller
 # can act on.
 _QUIET_SEVERITIES = frozenset({"debug", "trace"})
-
-#: The values the engine consumes. A balanced network becomes the default DC OPF
-#: instance; everything else is refused by name rather than after a round trip.
-_NATIVE_VALUE_NAMES = (
-    "BalancedNetwork",
-    "DcOpfInstance",
-    "AcPfInstance",
-    "AcOpfInstance",
-)
-
 
 def diagnostic_messages(items: Any) -> Tuple[str, ...]:
     """Stable diagnostic codes beside their user-facing descriptions."""
@@ -83,20 +62,6 @@ def check_diagnostics(items: Any) -> None:
             "PowerIO input fails validation: "
             + "; ".join(diagnostic_messages(failures))
         )
-
-
-def value_type_name(module: Any) -> str:
-    """The PowerIO structural type of a module's value.
-
-    powerio 0.11.3 publishes no accessor for it, and its own MCP server reads
-    the same private attribute. Isolating it here makes a future public
-    accessor a one-line change — and keeps the silent fallback in one place,
-    since a powerio upgrade would otherwise change this string rather than
-    raise.
-    """
-    inner = getattr(module, "_inner", None)
-    name = getattr(inner, "_type_name", None)
-    return str(name) if name else f"powerio.{type(module.value).__name__}"
 
 
 def counts_by_severity(records: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -168,19 +133,7 @@ def module_ir(
     checked_path,
     checked_read_tree,
 ) -> Tuple[str, Dict[str, Any]]:
-    """Serialized PowerIO IR for one declared value, and the input tail.
-
-    PowerIO parses a grid-exchange `path` and serializes the module; an IR
-    document is deserialized so its identity is checked. A module PowerIO marks
-    with an error is refused here, before *and* after selection. A collection
-    entry is selected with `time_index` or `scenario_id`; an operating point
-    travels as the network it states. The engine takes a balanced network or a
-    calculation instance and lowers nothing, so any other value is named here
-    rather than after a round trip.
-
-    The sandbox functions are injected rather than imported so this module
-    stays importable without the MCP extra installed.
-    """
+    """Validate the selected PowerIO input before handing it to the solver."""
     import powerio
 
     if bool(powerio_ir) == (path is not None):
@@ -206,18 +159,15 @@ def module_ir(
         module = powerio.PioModule.from_value(module.value.network)
         diagnostics.extend(module.diagnostics)
 
-    value = module.value
-    value_type = value_type_name(module)
-    if type(value).__name__ not in _NATIVE_VALUE_NAMES:
+    value_type = module.type_name
+    if not isinstance(module.value, (
+        powerio.BalancedNetwork, powerio.DcOpfInstance, powerio.AcPfInstance, powerio.AcOpfInstance,
+    )):
         raise ValueError(
             "Tellegen tools take a balanced network or a calculation instance; "
             "lower a multiconductor network with a powerio adapter's "
             f"`to_balanced` first. This module states {value_type}."
         )
-
-    text = powerio.serialize(module).text
-    if text is None:
-        raise RuntimeError("PowerIO serialization returned no text")
 
     records = diagnostic_records(diagnostics)
     tail = {
@@ -226,7 +176,7 @@ def module_ir(
         "diagnostics": records,
         "warnings": list(dict.fromkeys(diagnostic_messages(diagnostics))),
     }
-    return text, tail
+    return module_text(module), tail
 
 
 def module_summary(ir_text: str) -> Dict[str, Any]:
@@ -236,14 +186,12 @@ def module_summary(ir_text: str) -> Dict[str, Any]:
     module = powerio.deserialize(io.StringIO(ir_text))
     records = diagnostic_records(module.diagnostics)
     summary: Dict[str, Any] = {
-        "value_type": value_type_name(module),
+        "value_type": module.type_name,
         "diagnostics": records,
         "diagnostics_counts": counts_by_severity(records),
         "warnings": list(dict.fromkeys(diagnostic_messages(module.diagnostics))),
     }
-    # powerio exposes no solution fields on the Python value; the stored IR of a
-    # solution states the solver's termination and objective itself. Both keys
-    # stay absent unless the module states them.
+    # DcOpfSolution exposes the instance. The result fields are in the saved module.
     data = json.loads(ir_text).get("value", {}).get("data")
     if isinstance(data, dict):
         termination = data.get("termination")

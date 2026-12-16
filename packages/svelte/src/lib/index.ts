@@ -19,6 +19,7 @@ export type {
 	LogSeverity,
 	LogToast
 } from './log.svelte.js';
+export { default as LoadServiceDiagnosis } from './components/LoadServiceDiagnosis.svelte';
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as PanelFrame } from './components/PanelFrame.svelte';
 export { default as BusColorLegend } from './components/BusColorLegend.svelte';
@@ -71,6 +72,7 @@ export {
 	DEFAULT_TELLEGEN_UI_CONFIG,
 	getAppState,
 	getController,
+	getMapPrivacy,
 	getUiConfig,
 	resolveTellegenUiConfig,
 	setAppState,

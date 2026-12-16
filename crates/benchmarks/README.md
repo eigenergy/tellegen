@@ -3,7 +3,7 @@
 PGLib-OPF validation and benchmark harness for tellegen. A non-shipping workspace member
 (native only — it uses `std::fs`, `walkdir`, `rayon`, `csv`, `serde`). It drives tellegen's
 public API over the PGLib-OPF v23.07 corpus and validates against the published
-PGLib reference solves and finite difference derivatives.
+PGLib reference results and finite-difference derivatives.
 
 See the project documentation for the methodology and validation writeup.
 
@@ -50,8 +50,8 @@ The corpus is never vendored; PGLib data is CC BY 4.0 (v23.07, arXiv:1908.02788)
 
 ## Multiconductor session benchmark (`mc-pf-session-bench`)
 
-Latency and memory of the retained multiconductor PF session
-(eigenergy/tellegen#132), measured through the public `McPfSession` API on
+This benchmark times multiconductor power flow on initial load and after edits,
+and measures the memory used by the public `McPfSession` API on
 deterministic synthetic feeders from `benchmarks::mc_feeder`:
 
 | preset | buses | terminals | lines | transformers | loads | load branches |
@@ -83,7 +83,7 @@ cargo run -p benchmarks --profile release-py --bin mc-pf-session-bench -- --pres
 | `--out DIR` | `target/mc-pf-bench` | artifact directory |
 | `--label NAME` | preset or file stem | artifact label |
 | `--load-scale X` | preset value | override the preset load multiplier |
-| `--calibrate X,Y,...` | — | cold-solve the preset at each multiplier and exit |
+| `--calibrate X,Y,...` | — | run power flow from a cold start at each load multiplier and exit |
 | `--check` | off | exit nonzero on a deterministic regression (never on timing) |
 
 It writes `native-<label>.json` and `native-<label>.md`: generation and module
@@ -94,7 +94,7 @@ KCL and matvec, retained LU solves, summary), the summary JSON the WASM adapter
 returns, the transient heap peak, and the live-heap change; a detail page, the
 terminal voltage array, and the complete result and its JSON (the pre-#132
 per-edit payload, built once for comparison); a feeder-wide 1.05x edit checked
-against a fresh solve; the factorization and network materialization counts;
+against power flow run from scratch on the edited network; the factorization and network materialization counts;
 and `input_module_json`/`snapshot` materialization. The artifacts record which
 profile built the binary. Written modules belong under the ignored `target/`
 directory; never commit them.
@@ -148,9 +148,9 @@ cargo run -p benchmarks --profile release-py --bin dcopf-scale-bench -- --grid 3
 | flag | default | effect |
 | --- | --- | --- |
 | `--case PATH` / `--grid ROWSxCOLS` | `--grid 316x316` | case file or synthetic grid (99,856 buses) |
-| `--request NAME=JSON` | `full`, `no-angle-rows`, `lazy` | a solve request to time; repeatable |
+| `--request NAME=JSON` | `full`, `no-angle-rows`, `lazy` | a DC OPF request to time, repeatable |
 
-Each stage prints one JSON line with its wall time and peak heap. A solve also
+Each stage prints one JSON line with its wall time and peak heap. Each DC OPF run also
 prints its objective, interior point iterations, and the `limit_rounds` the
 request's `limits` produced: program size, enforced limits, and violations per
 round.

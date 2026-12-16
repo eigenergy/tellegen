@@ -97,8 +97,8 @@ The call sequence is:
 1. detect the case format;
 2. parse the case in browser WebAssembly;
 3. create a `Study`;
-4. preview a demand edit without a solve;
-5. commit the edit with a sensitivity request; and
+4. estimate how adding 25 MW at bus 3 affects the objective;
+5. rerun DC OPF with that demand and request the price sensitivity at bus 3; and
 6. free the `Study`.
 
 ## JSON Drops
@@ -124,9 +124,8 @@ and `ambiguous` input.
 
 ## Privacy Boundary
 
-Dropped files stay in the browser when the app uses the browser wasm path. The
-parser, solve, preview, commit, and sensitivity paths all run in WebAssembly in
-the page. A host app only sends data to a server if it chooses an HTTP path or
+Dropped files stay in the browser when the app uses the browser wasm path. Case parsing, power flow, OPF, edit previews, and sensitivity calculations
+all run in WebAssembly on the page. A host app only sends data to a server if it chooses an HTTP path or
 writes its own upload path.
 
 
@@ -136,12 +135,9 @@ writes its own upload path.
 
 ## Framework Packages
 
-The reusable browser packages live under `packages/`. The first framework
-release publishes both `@tellegen/engine` and `@tellegen/svelte`.
-
 Use `@tellegen/svelte` when a Svelte app wants the map, panels, local file flow,
-and solve card as components. Use `@tellegen/engine` when an app wants case
-parsing, browser WebAssembly solves, studies, previews, and sensitivities
+and calculation controls as components. Use `@tellegen/engine` for case
+parsing, power flow and OPF in WebAssembly, studies, previews, and sensitivities
 without the tellegen UI.
 
 `apps/web` is the hosted demo. It consumes `@tellegen/svelte` and keeps only
@@ -189,9 +185,10 @@ from a host application's server.
 - `dynamicsExample`, default `false`; enables the bundled example command
 - `theme`, `light` or `dark` (otherwise follows the host or operating system)
 - `cartoApiKey`, the basemap key (see [Basemap](#frontend-package-basemap))
+- `externalMaps={false}` disables remote maps, including public examples
 
-`theme` and `cartoApiKey` follow their props. The others are read once, when
-the viewer mounts; remount it to change them.
+`theme`, `cartoApiKey` and `externalMaps` follow their props. The viewer reads
+the other props once when it mounts. Remount it to change them.
 
 Use a different backend base path like this:
 
@@ -233,6 +230,16 @@ persistent layout and render the shell on the page:
 
 <TellegenShell />
 ```
+
+Pass an optional `start` snippet to show your own content while there is no
+active case or study. The snippet receives `chooseFiles` and `chooseFolder`,
+which open the shell's pickers. With a snippet the host decides when to call
+`controller.load()`. Omit it to keep the usual startup behavior.
+To open a single hosted case, pass a summary from `controller.api.getCases()`
+to `controller.openExample(summary, catalog)`. The optional catalog lets the
+Network panel offer associated distribution cases. Pass an `AbortSignal` as
+the third argument to cancel the selection while it loads. The previous case
+stays open if the new example fails to load.
 
 The Network panel opens with the shell and comes forward whenever a bus or
 branch is selected. A page that leads with its own panel can start it closed
@@ -413,7 +420,7 @@ calculations on offer; Space or Enter runs one. Give each selector on a page
 its own `id`. It offers AC OPF when the host configured the solver asset
 (`acOpfWasmUrl`), which then loads on first use; after a failed load it is no
 longer offered.
-`solveBackendLabel(case.solveBackend)` names the solver behind the last solve,
+`solveBackendLabel(case.solveBackend)` identifies the solver used for the displayed calculation,
 for example `POUNCE (WebAssembly)`.
 
 <a id="frontend-package-custom-shells"></a>
@@ -519,6 +526,24 @@ integration contract.
 <a id="frontend-package-basemap"></a>
 
 #### Basemap
+
+Files and saved studies start with a plain background. The viewer can allow
+external maps for the current case or study in **Settings**. Providers see
+the area viewed, IP address and browser details. Permission ends when
+the case, open files, coordinates or saved state change. Mixed views with
+several private files stay local. An empty viewer makes no tile requests.
+The same policy covers geographic diagrams, custom styles and fallbacks.
+Host code that loads its own resources or adds deck.gl layers remains
+responsible for those requests.
+
+Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
+disable external maps for everyone. Inside a provider, `getMapPrivacy()`
+returns the live policy. Its `setDisabled(true)` method stores an opt-out
+in this browser. `setDisabled(false)` clears that opt-out and leaves files
+and saved studies private. A host serving its own public example can mark
+that geometry with `openBalancedModule({ publicExample: true, ... })`.
+Reserve this option for known public inputs. Replacing the coordinates
+removes that designation.
 
 CARTO's vector styles suit a network overlay best: quiet roads, flat land and
 clear water. CARTO's basemap terms ask for an API key, which you can get from
@@ -794,8 +819,7 @@ await ctrl.replaceLocalCase(local, { name, payload });
 Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
-case's formulation, which the first solve then uses instead of building its
-own), `activate` (default `true`; `false` returns the prepared case
+case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
 without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
@@ -818,7 +842,7 @@ Use the engine package when you want to build your own UI:
 import { createStudy, formatOf, ingestCase, solveModule } from '@tellegen/engine';
 ```
 
-`ingestCase` and solvable JSON ingestion return a retained PowerIO module in
+`ingestCase` and solvable JSON ingestion return the case as a PowerIO module in
 `module_json`. Both `createStudy` and `solveModule` accept that
 PowerIO IR module. Geographic transforms update and return the same module.
 
@@ -836,37 +860,29 @@ Install:
 npm install @tellegen/analytics
 ```
 
-`@tellegen/analytics` is the usage analytics the hosted demo and MapToGrid
-share: a `Vocabulary` of the page paths, event names, property keys and
-property values a site may report, a sanitiser that rebuilds every payload
-from it, and a sender that posts the result to Umami Cloud's collection
-address from the site's own code. No third-party script is loaded, no cookie
-is set, and nothing is sent from a host the site did not list, over plain
-http, under Do Not Track or Global Privacy Control, or after the visitor opted
-out. The package has no dependencies.
+The hosted demo uses `createUsageCounter` with a fixed list of feature names
+and [explicit opt-in](privacy.md#optional-usage-counts). Importing the package
+and mounting `TellegenProvider` send no counts. A host can opt into local
+interface callbacks with `onAction` and `onFileImport`. Neither receives file
+contents or case details.
 
 ```ts
-import { createAnalytics, localStorageOptOut } from '@tellegen/analytics';
+import { createUsageCounter } from '@tellegen/analytics';
 
-const analytics = createAnalytics({
+const counter = createUsageCounter({
 	website: 'your-umami-website-id',
-	hosts: ['example.org'],
-	pages: { '/': 'Site' },
-	events: { 'calculation.solve': ['calculation', 'result', 'duration_ms'] },
-	enums: { calculation: new Set(['dcopf']), result: new Set(['completed', 'failed']) },
-	numbers: new Set(['duration_ms']),
-	optOut: localStorageOptOut('umami.disabled')
-});
-analytics.page(location.pathname);
-analytics.track('calculation.solve', {
-	calculation: 'dcopf',
-	result: 'completed',
-	duration_ms: 812
-});
+	origins: ['https://example.org'],
+	features: ['feature.export']
+}, window);
+window.addEventListener('storage', (event) => counter.onStorage(event.key, event.newValue));
+counter.visit(); // Only with a saved opt-in, once per tab session.
 ```
 
-A site keeps its vocabulary in one file and asserts `checkVocabulary` in a
-unit test; `apps/web/src/lib/analytics/client.ts` is the hosted demo's.
+Connect the site's unchecked control to `counter.setEnabled(checked)` and
+read `counter.status()` to display the effective choice. Call
+`counter.track('feature.export')` from an export action. The independent
+`createAnalytics` interface remains available for hosts that manage their
+own vocabulary and consent flow.
 
 <a id="frontend-package-examples"></a>
 

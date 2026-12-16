@@ -6,8 +6,8 @@ numerical engine, browser packages, and Svelte components. The hosted
 
 Use the demo to open a case, choose a calculation, inspect results, and change
 loads or equipment settings. Supported calculations depend on the imported
-model. A parsed file is not necessarily ready to solve; the app explains
-unsupported models and missing data.
+model. If a case lacks required inputs or uses an unsupported model, the app
+identifies what prevents the calculation.
 
 ## Start here
 
@@ -77,7 +77,7 @@ The source distributions are not included in this repository. See
 | Folder | Purpose |
 | --- | --- |
 | `crates/` | Rust engine, adapters and numerical benchmarks |
-| `packages/` | Published browser engine, Svelte components, agent tools and analytics |
+| `packages/` | Browser engine, Svelte components, agent tools and analytics distributed through npm |
 | `apps/web/` | Hosted demo using those packages |
 | `examples/` | Small applications showing how to use the packages |
 | `scripts/` | Build, release and data preparation commands |
@@ -95,7 +95,7 @@ Keep them separate so examples remain usable by package consumers.
 
 Run `just ci` for the repository checks. See
 [contributing](https://github.com/eigenergy/tellegen/blob/main/CONTRIBUTING.md)
-for the PR rules and [releases](deployment.md#release-architecture) for publishing.
+for the PR rules and the [release guide](deployment.md#release-architecture) for registry uploads.
 
 To build the book, install mdBook 0.5.3 and run:
 

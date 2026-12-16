@@ -28,8 +28,7 @@
 	</p>
 	<h2>Usage measurements</h2>
 	<p>
-		Anonymous counts and timings help improve case loading, calculations, Studies and agent tools.
-		Uploaded data, study text and equipment values stay out of analytics. Disable measurements in <a
+		Usage counts are off by default. Choose whether to share import steps and feature use in <a
 			href={resolve('/privacy')}
 		>
 			Privacy

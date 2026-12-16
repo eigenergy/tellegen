@@ -2,7 +2,7 @@ import { expect, test } from './fixtures/page-errors.js';
 import { mockDataRoutes } from './fixtures/backend-case.js';
 
 test('Learn more explains the UAE model and links each symbol to its meaning', async ({ page }) => {
-	await page.goto('/water-visible/');
+	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	// The control shows once the case is open. The panel keeps solving a day of the grid
 	// for each cooling choice meanwhile; the note does not wait for it.
@@ -50,7 +50,7 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 
 test('the Learn more control follows the calculation on the main page', async ({ page }) => {
 	await mockDataRoutes(page);
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	const control = page.locator('[data-tour="learn-more"]');
 	await expect(control).toBeVisible();
 	await control.click();

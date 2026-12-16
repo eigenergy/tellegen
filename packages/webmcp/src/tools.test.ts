@@ -139,6 +139,80 @@ describe("createTellegenTools", () => {
     expect(inspectCase).toHaveBeenCalledWith(expect.any(AbortSignal));
   });
 
+  it("preserves the engine code and worker operation when a comparison diagnosis fails", async () => {
+    const comparison = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("worker could not initialize"), {
+          code: "internal",
+          failure: {
+            kind: "worker",
+            operation: "diagnose_load_service",
+            stage: "initialize",
+          },
+        }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error("optimizer unavailable"), {
+          code: "unsupported",
+        }),
+      )
+      .mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
+    const tool = createTellegenTools(adapter({ comparison })).find(
+      (t) => t.name === "diagnose_scenario",
+    )!;
+    await expect(tool.execute({ cost_per_mwh: 0 })).resolves.toMatchObject({
+      error: { code: "INVALID_INPUT" },
+    });
+    expect(comparison).not.toHaveBeenCalled();
+    await expect(tool.execute({})).resolves.toEqual({
+      ok: false,
+      error: {
+        code: "internal",
+        message:
+          "diagnose_load_service (initialize): worker could not initialize",
+      },
+    });
+    await expect(tool.execute({})).resolves.toMatchObject({
+      error: { code: "unsupported" },
+    });
+    await expect(tool.execute({})).resolves.toMatchObject({
+      error: { code: "CANCELLED" },
+    });
+  });
+
+  it("validates the advertised comparison alternatives and geographic coordinates before starting a job", async () => {
+    const comparison = vi.fn().mockResolvedValue({ job_id: "job" });
+    const tool = createTellegenTools(adapter({ comparison })).find(
+      (t) => t.name === "compare_scenarios",
+    )!;
+    const sweep = { kind: "bus", delta_mw: 10 };
+    const base = { case_id: "case", expected_revision: "revision" };
+    for (const spec of [
+      {},
+      { scenarios: [] },
+      { scenarios: [{ id: "a" }], sweep },
+      {
+        sweep: {
+          ...sweep,
+          polygon: [
+            [1, 2],
+            [3, 4],
+          ],
+        },
+      },
+      { sweep: { ...sweep, polygon: [[1], [3, 4], [5, 6]] } },
+    ]) {
+      await expect(tool.execute({ ...base, spec })).resolves.toMatchObject({
+        error: { code: "INVALID_INPUT" },
+      });
+    }
+    expect(comparison).not.toHaveBeenCalled();
+    await expect(
+      tool.execute({ ...base, spec: { sweep, max_lmp_stddev_ratio: 0 } }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
   it("rejects unknown fields and duplicate edits at runtime", async () => {
     const updateCase = vi.fn(() => payload("update"));
     const tool = createTellegenTools(adapter({ updateCase })).find(
