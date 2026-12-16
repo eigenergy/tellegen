@@ -231,3 +231,54 @@ fn supervision_holds_only_active_unsupported_controls_and_records_band_repairs()
         assert!(source.branches()[0].control.as_ref().unwrap().enabled);
     }
 }
+
+#[test]
+fn switch_ratings_preserve_typed_zeros_and_interpret_raw_emergency_fields() {
+    let mut source = circuit();
+    let mut s = Switch::new(BusId(3), BusId(1), true);
+    s.thermal_rating = Some(0.);
+    s.extras.insert("psse_rate2".into(), json!(0));
+    s.extras.insert("psse_rate3".into(), json!(0));
+    source.switches_mut().push(s);
+    let settings = NormalizeSettings::default().with_closed_switches(ClosedSwitchPolicy::Keep);
+    let normalized = source.to_normalized_with(&settings).unwrap().0;
+    for net in [&source, &normalized.network] {
+        let projection = project_switches(net).unwrap();
+        let br = &projection.network.branches()[0];
+        assert_eq!(
+            [br.rate_a, br.rate_b, br.rate_c],
+            [0., f64::INFINITY, f64::INFINITY]
+        );
+    }
+    for bad in [-1., f64::NAN, f64::NEG_INFINITY] {
+        source.switches_mut()[0].thermal_rating = Some(bad);
+        assert!(project_switches(&source).is_err(), "{bad}");
+    }
+    source.switches_mut()[0].thermal_rating = None;
+    let projection = project_switches(&source).unwrap();
+    assert_eq!(projection.network.branches()[0].rate_a, f64::INFINITY);
+    for key in ["psse_rate2", "psse_rate3"] {
+        for value in [json!(-1), json!("bad")] {
+            source.switches_mut()[0].extras.insert(key.into(), value);
+            assert!(project_switches(&source).is_err());
+        }
+        source.switches_mut()[0].extras.remove(key);
+    }
+}
+
+#[test]
+fn a_positive_switch_rating_cannot_disappear_on_normalization() {
+    let mut source = circuit();
+    source
+        .switches_mut()
+        .push(Switch::new(BusId(1), BusId(3), true));
+    let settings = NormalizeSettings::default().with_closed_switches(ClosedSwitchPolicy::Keep);
+    let mut net = source.to_normalized_with(&settings).unwrap().0.network;
+    for key in ["psse_rate2", "psse_rate3"] {
+        net.switches_mut()[0]
+            .extras
+            .insert(key.into(), json!(f64::from_bits(1)));
+        assert!(project_switches(&net).is_err());
+        net.switches_mut()[0].extras.remove(key);
+    }
+}
