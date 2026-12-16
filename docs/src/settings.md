@@ -35,6 +35,15 @@ The iteration count includes all Newton steps across starts and rounds. Turning 
 
 DC OPF supports `angle_difference`, `thermal` (`"all"`, `"rated"`, or `{ "branches": [ELEMENT_KEYS] }`) and optional `lazy` (`null` or `{ "max_rounds": 20, "near_binding": 0.98 }`). Other calculations describe their availability and any public options; this interface adds no numerical parameters to those solvers. The isolated browser AC OPF backend remains separately available according to the host configuration.
 
+For AC OPF, enter **Time limit (s)** in Settings to bound one solve,
+including its starting point and recovery attempts. Fractional seconds are
+allowed. Clear the field to restore the case default. The engine default
+has no deadline. A stop leaves the last accepted solution on screen.
+**Run again** retries the interrupted settings. To allow more time, change
+the limit in Settings. Update the separate AC OPF solver asset before
+setting a deadline on a scenario comparison. Earlier assets accept the
+default. Load-service diagnosis requires the default solver controls.
+
 The Rust resolver owns calculation defaults and validation. Generated TypeScript descriptors expose labels, units, types, defaults and constraints. The running engine's catalog reports its build capabilities. Unknown or unsupported settings and invalid combinations are rejected before selected state changes. A partial nested option object is replaced as a unit and its omitted fields receive that option's typed defaults.
 
 Display preferences also hold `experimental` (default off): it shows the

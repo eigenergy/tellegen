@@ -315,6 +315,7 @@ pub fn optimize_json(
             || ac.objective.is_some()
             || ac.accuracy.is_some()
             || ac.recovery.is_some()
+            || ac.time_limit_s.is_some()
         {
             return Err(coded(
                 ErrorCode::Unsupported,

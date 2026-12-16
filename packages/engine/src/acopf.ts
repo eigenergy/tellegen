@@ -300,6 +300,21 @@ export interface AcOpfSolveOptions {
   onProgress?: (event: SolveEvent) => void;
 }
 
+// Earlier reactors resolve settings on scenarios and load-service requests.
+// Leave out the new default so the old catalog can read those requests.
+// Never let JSON convert a non-finite deadline to that default.
+function wireAcSettings(settings?: Record<string, unknown>) {
+  const limit = settings?.time_limit_s;
+  if (limit === null) {
+    const copy = { ...settings };
+    delete copy.time_limit_s;
+    return copy;
+  }
+  if (limit !== undefined && !(typeof limit === "number" && limit >= 1e-9 && limit < 2 ** 64))
+    throw new Error("time_limit_s must be a duration of at least one nanosecond");
+  return settings;
+}
+
 /** The AC OPF request for resolved \`settings\`. A setting at its default is
  * left out of the request. */
 export function acOpfRequest(
@@ -313,6 +328,8 @@ export function acOpfRequest(
     max_iterations: UNCAPPED_ITERATIONS,
     print_level: APP_PRINT_LEVEL,
   };
+  const limit = wireAcSettings(settings)?.time_limit_s;
+  if (limit !== undefined) solver.time_limit_s = limit;
   if (settings.accuracy === "tight") solver.accuracy = "tight";
   if (settings.recovery === false) solver.recovery = false;
   const request: Record<string, unknown> = {
@@ -439,7 +456,13 @@ export async function optimizeAcLoadService(
       operation: "load_service",
       wasmUrl,
       moduleJson,
-      requestJson: JSON.stringify({ ...request, load_service: policy }),
+      requestJson: JSON.stringify({
+        ...request,
+        settings: request.formulation === "acopf"
+          ? wireAcSettings(request.settings)
+          : request.settings,
+        load_service: policy,
+      }),
     },
     signal,
     workerFactory,
@@ -474,7 +497,7 @@ async function acScenario(
         formulation: "acopf",
         scenario,
         edits,
-        settings: settings.effective,
+        settings: wireAcSettings(settings.effective),
       }),
     },
     signal,

@@ -73,6 +73,23 @@ test('water loads on demand and uses the last 23 minutes in both runs', async ({
 	).toBeVisible();
 });
 
+test('a water deadline stops a run and clearing it restores the full horizon', async ({ page }) => {
+	const input = await enable(page);
+	await input.setInputFiles(file);
+	const limit = page.getByTestId('water-time-limit');
+	const simulate = page.getByTestId('water-simulate');
+	await expect(limit).toHaveValue('');
+	await limit.fill('0');
+	await expect(simulate).toBeDisabled();
+	await expect(page.getByTestId('water-schedule')).toBeDisabled();
+	await limit.fill('0.000000001');
+	await simulate.click();
+	await expect(page.getByRole('status').filter({ hasText: 'Time limit reached' })).toBeVisible();
+	await limit.clear();
+	await simulate.click();
+	await expect(page.getByTestId('water-sim-solvers')).toContainText('GGA');
+});
+
 test('rejects a mismatched coordinate file and retains the previous simulation', async ({
 	page
 }) => {

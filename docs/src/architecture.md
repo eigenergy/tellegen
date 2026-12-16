@@ -23,6 +23,11 @@ A Cargo workspace and a web app, side by side.
 
 powerio owns parsing and the network and display formats; the engine and the app depend on it.
 
+The electrical and water solvers share the stop flag, deadline and observer
+definitions in `crates/tellegen/src/control/runtime.rs`. Each engine compiles
+that source with its own reporting code. The water package stays outside the
+electrical dependency graph and has its own WASI module.
+
 ## The engine
 
 The balanced-network interface supports these formulations:

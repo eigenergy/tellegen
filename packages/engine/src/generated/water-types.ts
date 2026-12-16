@@ -76,6 +76,9 @@ export type StatusOverride = ({ "Status": LinkStatus; }) | ({ "Setting": number;
 /** Which solver produced an instant's state. */
 export type StepSolver = ("Gga") | ("Content") | ("Nc");
 
+/** Why a solve stopped before it converged. */
+export type StopReason = ("requested") | ("time_limit") | ("iteration_limit");
+
 /** One tank's head at the start of every period and at the end. */
 export type TankTrajectory = { "heads": Array<number>; "tank": string; };
 
@@ -99,5 +102,12 @@ export type WaterNlpOptions = { "max_iter"?: number | null; "print_level"?: numb
 export type WaterNlpSolution = { "emitter_flows": Array<number>; "flows": Array<number>; "formulation": NlpFormulation; "heads": Array<number>; "iterations": number; "max_abs_product": number; "pairs": number; "residuals": HydraulicResiduals; "stage": string | null; };
 
 export type WaterNode = { "demand": number; "elevation": number; "fixed_head": number | null; "id": string; "kind": "junction" | "reservoir" | "tank"; "x": number | null; "y": number | null; };
+
+/** Optional controls for a complete water run. */
+export type WaterSolveControl = { "checkpoint_interval_s"?: number; "max_iterations"?: number; "time_limit_s"?: number; };
+
+/** Last available diagnostics. A checkpoint uses the reason a caller would
+ * get by requesting a stop at that point. */
+export type WaterStopped = { "elapsed_s": number; "feasible": boolean | null; "iterations": number; "max_violation": number | null; "phase": string; "reason": StopReason; "response": null; };
 
 export type WaterTank = { "area": number | null; "id": string; "initial_head": number; "max_head": number; "min_head": number; };

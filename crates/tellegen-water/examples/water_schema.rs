@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 #[derive(JsonSchema)]
 #[allow(dead_code)]
 struct WaterInputs {
+    control: tellegen_water::api::WaterSolveControl,
     simulation_options: tellegen_water::SimulationOptions,
     nlp_options: tellegen_water::WaterNlpOptions,
     energy_problem: tellegen_water::PumpEnergyProblem,
@@ -19,6 +20,7 @@ struct WaterInputs {
 #[derive(JsonSchema)]
 #[allow(dead_code)]
 struct WaterOutputs {
+    stopped: tellegen_water::WaterStopped,
     // `parseWaterInp`.
     case: tellegen_water::api::WaterCase,
     // `simulateWater`.

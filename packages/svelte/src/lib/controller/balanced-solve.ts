@@ -249,6 +249,7 @@ export class BalancedSolveActions {
 			: null;
 	};
 	disposeStudy = (c: SolvableCase) => {
+		c.acOpfProgress = null;
 		this.deps.calculationAbortControllers.get(c)?.abort();
 		this.deps.calculationAbortControllers.delete(c);
 		const cached = this.host.caseStudies.get(c);

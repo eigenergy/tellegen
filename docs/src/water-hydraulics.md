@@ -7,6 +7,12 @@ Add `--features pounce` for nonlinear models and scheduling.
 
 ## Check a simulation
 
+In the viewer, leave **Time limit (s)** blank to run without a deadline.
+A positive limit applies to each simulation or pump schedule, including
+worker startup and any concurrent lower bound. **Stop** keeps completed
+simulation instants. A stopped schedule has no dispatch or cost. If only
+the bound times out, the finished schedule remains available.
+
 Use `simulate` for extended periods. Each step gives elapsed seconds, heads
 in m and signed link flows in m³/s. The node and link lists identify the
 entries in every step. To compute a volume, multiply the flow by the time
@@ -32,6 +38,28 @@ m³ for the volume affected by rounding at a tank limit or by overflow.
 The model assumes demand-driven service. A low-pressure result can still
 meet every specified withdrawal mathematically. Check service pressures
 explicitly. Inspect unsupported rule controls before relying on a schedule.
+
+## Stop a run
+
+Use `simulate_controlled`, `solve_water_flow_nlp_controlled`,
+`optimize_pump_energy_controlled` or `optimize_pump_schedule_controlled` with
+`tellegen_water::SolveControl`. Set `with_stop` to a shared atomic flag or
+return `Flow::Stop` from the observer. A time limit covers the whole run.
+Checkpoints and the iteration budget cover POUNCE across attempts, stages,
+efficiency refits and instants. Iteration zero evaluates each starting point.
+GGA and content solves poll between instants and control adjustments.
+
+Only `WaterOutcome::Solved` carries a finished result. A stopped simulation
+can include completed instants. Check their time stamps and physical
+residuals individually. `WaterStopped.max_violation` is the latest available
+POUNCE primal infeasibility on scaled rows. The driver has no checked
+physical point to return for an interrupted optimization. Its
+`response` and `feasible` fields are null, even for a small residual.
+
+The separate WASI asset advertises these controls through
+`tellegen_water_control_version() == 1`. Pass a `control` object to
+`simulate`, `energy` or `schedule` to receive a solved or stopped outcome.
+Omit it to keep the original result and progress formats.
 
 ## Evaluate a pump schedule
 

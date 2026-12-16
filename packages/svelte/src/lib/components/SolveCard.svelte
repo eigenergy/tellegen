@@ -12,7 +12,7 @@
 		statusWords
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
-	import Sparkline from '../Sparkline.svelte';
+	import IterationChart from './IterationChart.svelte';
 	import LoadServiceDiagnosis from './LoadServiceDiagnosis.svelte';
 	import { stoppedWords } from '../controller/acopf-progress.js';
 	import type { LimitViolation } from '@tellegen/engine';
@@ -184,10 +184,14 @@
 						<dd class="num">{Number.isFinite(live.primal) ? live.primal.toExponential(1) : '–'}</dd>
 					</div>
 					<div>
-						<dt>Elapsed</dt>
+						<dt>Elapsed (solver)</dt>
 						<dd class="num">{live.elapsed.toFixed(1)} s</dd>
 					</div>
 				</dl>
+				<IterationChart
+					iterations={live.samples}
+					constraintTolerance={live.constraintTolerance}
+				/>
 			</div>
 		{/if}
 		{#if stopped && active}
@@ -225,7 +229,7 @@
 				<summary>Details</summary>
 				{#if trace.length > 1}
 					{#key trace}
-						<Sparkline iterations={trace} />
+						<IterationChart iterations={trace} />
 					{/key}
 				{/if}
 				<dl>

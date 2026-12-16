@@ -1,5 +1,5 @@
 import { runCalculation } from './fixtures/calculation.js';
-import { openCaseMenu } from './fixtures/chrome.js';
+import { openCaseMenu, openSettings } from './fixtures/chrome.js';
 import { expect, test } from './fixtures/page-errors.js';
 import type { Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -129,6 +129,44 @@ for (const mode of ['preview', 'development']) {
 		await expect(page.locator('.error')).toHaveCount(0);
 	});
 }
+
+test('an AC OPF time limit keeps the accepted solution until a retry succeeds', async ({
+	page
+}) => {
+	test.setTimeout(120_000);
+	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	await page.locator('input[type="file"][multiple]').setInputFiles([
+		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
+		{ name: 'case3opf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
+	]);
+	await expect(page.locator('#formulation-select option[value="acopf"]')).toHaveJSProperty(
+		'disabled',
+		false,
+		{ timeout: 60_000 }
+	);
+	await runCalculation(page, 'acopf');
+	const card = page.locator('.solvecard');
+	await expect(card).toContainText('NLP iterations', { timeout: 60_000 });
+	await openSettings(page);
+	const limit = page.getByLabel('Time limit (s)', { exact: true });
+	await expect(limit).toHaveValue('');
+	await limit.fill('0');
+	await limit.press('Tab');
+	await expect(page.getByRole('alert').filter({ hasText: 'Enter a positive time' })).toBeVisible();
+	await limit.fill('0.000000001');
+	await limit.press('Tab');
+	await expect(card).toContainText('AC OPF stopped at the time limit');
+	await expect(card).toContainText('Showing the previous result');
+	await limit.fill('');
+	await limit.press('Tab');
+	await expect(card).not.toContainText('AC OPF stopped');
+	await expect(card).toContainText('NLP iterations');
+	await expect(limit).toBeEnabled();
+	await expect(limit).toHaveValue('');
+});
 
 test('a backend transmission case switches from cached DC OPF to browser AC OPF', async ({
 	page

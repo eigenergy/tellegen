@@ -50,6 +50,7 @@
 
 pub mod api;
 mod content;
+pub mod control;
 pub mod geo;
 mod gga;
 mod newton;
@@ -66,20 +67,24 @@ mod simulation;
 pub mod tuning;
 
 pub use content::{solve_water_flow, WaterFlowError, WaterFlowOptions, WaterFlowSolution};
+pub use control::{
+    Flow, Observer, SolveControl, SolveEvent, StopReason, WaterOutcome, WaterStopped,
+};
 pub use gga::{solve_gga, GgaOptions, GgaSolution, GgaStart};
 pub use nonconvex::{
-    optimize_pump_energy, optimize_pump_energy_with, optimize_pump_schedule,
-    optimize_pump_schedule_with, solve_water_flow_nlp, solve_water_flow_nlp_with, EfficiencyModel,
-    EnergyPrices, NlpFormulation, PeriodState, PumpEnergyProblem, PumpEnergySolution,
-    PumpScheduleProblem, PumpScheduleSolution, PumpSpeedRange, TankTrajectory, WaterNlpOptions,
-    WaterNlpSolution, WATER_DENSITY,
+    optimize_pump_energy, optimize_pump_energy_controlled, optimize_pump_energy_with,
+    optimize_pump_schedule, optimize_pump_schedule_controlled, optimize_pump_schedule_with,
+    solve_water_flow_nlp, solve_water_flow_nlp_controlled, solve_water_flow_nlp_with,
+    EfficiencyModel, EnergyPrices, NlpFormulation, PeriodState, PumpEnergyProblem,
+    PumpEnergySolution, PumpScheduleProblem, PumpScheduleSolution, PumpSpeedRange, TankTrajectory,
+    WaterNlpOptions, WaterNlpSolution, WATER_DENSITY,
 };
-pub use progress::{Flow, Progress, ProgressSink};
+pub use progress::{Progress, ProgressSink};
 pub use relaxation::{pump_energy_lower_bound, pump_schedule_lower_bound, EnergyBound};
 pub use residuals::{check_solution, HydraulicResiduals};
 pub use simulation::{
-    simulate, simulate_streamed, simulate_with, InstantMethod, Simulation, SimulationEvent,
-    SimulationOptions, SimulationStep, StepSolver,
+    simulate, simulate_controlled, simulate_streamed, simulate_with, InstantMethod, Simulation,
+    SimulationEvent, SimulationOptions, SimulationStep, StepSolver,
 };
 
 pub use powerio_water::hydraulics::HydraulicSnapshot;

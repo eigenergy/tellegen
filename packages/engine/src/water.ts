@@ -8,7 +8,7 @@
  * main-thread fallback. Callers pass the asset's URL, which the host app
  * configures.
  *
- * Nothing limits a call's running time or its input's size. Every call
+ * Calls are unlimited by default. Every call
  * streams progress to `onProgress` (phases, POUNCE iterations, simulation
  * instants), and aborting `signal` terminates the worker at once; the next
  * call starts a fresh one. Distribute this separate asset with its
@@ -19,6 +19,21 @@
  * names below keep the engine's own spellings for them. */
 
 import { errorText, interruption } from "./errors.js";
+import type {
+  ControlledRun,
+  WaterControlledOptions,
+  WaterOutcome,
+  WaterSolveEvent,
+} from "./water-control.js";
+export type {
+  WaterControlledOptions,
+  WaterOutcome,
+  WaterSolveEvent,
+} from "./water-control.js";
+export type {
+  WaterSolveControl,
+  WaterStopped,
+} from "./generated/water-types.js";
 import type {
   WaterWorkerRequest,
   WaterWorkerResponse,
@@ -207,6 +222,7 @@ function matchesOperation(op: string, value: unknown): boolean {
 function workerCall(
   request: WaterWorkerRequest,
   { onProgress, signal, workerFactory = defaultWorkerFactory }: WaterRunOptions,
+  run?: ControlledRun,
 ): Promise<unknown> {
   const started = performance.now();
   const cancelled = () =>
@@ -216,7 +232,8 @@ function workerCall(
       started,
       "water calculation cancelled",
     );
-  if (signal?.aborted) return Promise.reject(cancelled());
+  if (signal?.aborted)
+    return run ? Promise.resolve(run.abort()) : Promise.reject(cancelled());
   if (typeof Worker === "undefined" && workerFactory === defaultWorkerFactory) {
     return Promise.reject(
       new Error("water requires a browser with dedicated Worker support"),
@@ -270,7 +287,8 @@ function workerCall(
     };
     const abort = () => {
       if (finish(false)) {
-        reject(cancelled());
+        if (run) resolve(run.abort());
+        else reject(cancelled());
       }
     };
     signal?.addEventListener("abort", abort, { once: true });
@@ -278,6 +296,10 @@ function workerCall(
       abort();
       return;
     }
+    // Confirm support in this worker before sending it the case. An older
+    // worker answers a probe with just { type: "ready" }.
+    let awaitingControl = !!run;
+    let wasmUrl = request.wasmUrl;
     worker.onmessage = ({ data }) => {
       if (ended) return;
       if (!data || typeof data !== "object") {
@@ -285,16 +307,41 @@ function workerCall(
           reject(new Error("water worker returned an invalid message"));
         return;
       }
+      if (awaitingControl && data.type !== "ready" && data.type !== "error") {
+        if (finish(false))
+          reject(new Error("missing water solve control confirmation"));
+        return;
+      }
       switch (data.type) {
         case "progress":
           try {
-            onProgress?.(JSON.parse(data.report) as WaterProgress);
-          } catch {
+            if (run) run.report(JSON.parse(data.report));
+            else onProgress?.(JSON.parse(data.report) as WaterProgress);
+          } catch (error) {
+            if (run && finish(false)) reject(error);
             // A listener's failure or an unreadable report does not end the call.
           }
           return;
         case "ready":
-          if (request.type !== "probe") {
+          if (
+            (awaitingControl ||
+              (request.type === "probe" && request.control)) &&
+            data.controlVersion !== 1
+          ) {
+            if (finish(false))
+              reject(
+                new Error(
+                  "water worker requires solve control version 1. Update the water worker and asset.",
+                ),
+              );
+          } else if (awaitingControl) {
+            awaitingControl = false;
+            try {
+              worker.postMessage({ ...request, wasmUrl });
+            } catch (error) {
+              if (finish(false)) reject(error);
+            }
+          } else if (request.type !== "probe") {
             if (finish(false))
               reject(new Error("unexpected water worker readiness reply"));
           } else if (finish(true)) resolve(true);
@@ -302,13 +349,15 @@ function workerCall(
         case "result":
           if (
             request.type !== "call" ||
-            !matchesOperation(request.op, data.value)
+            !(run
+              ? run.validOutcome(request.op, data.value, matchesOperation)
+              : matchesOperation(request.op, data.value))
           ) {
             if (finish(false)) reject(new Error("invalid water worker result"));
           } else if (finish(true)) resolve(data.value);
           return;
         case "error":
-          if (finish(request.type !== "probe"))
+          if (finish(request.type !== "probe" && !awaitingControl))
             reject(new Error(errorText(data.message)));
           return;
         default:
@@ -326,12 +375,16 @@ function workerCall(
     try {
       // Resolve a host's relative URL against its document. Worker chunks
       // can live in another directory or on a different origin.
-      const wasmUrl =
+      wasmUrl =
         typeof document === "undefined" ||
         workerFactory !== defaultWorkerFactory
           ? request.wasmUrl
           : new URL(request.wasmUrl, document.baseURI).href;
-      worker.postMessage({ ...request, wasmUrl });
+      worker.postMessage(
+        awaitingControl
+          ? { type: "probe", wasmUrl, control: true }
+          : { ...request, wasmUrl },
+      );
     } catch (error) {
       if (finish(false)) reject(error);
     }
@@ -344,17 +397,50 @@ async function call<T>(
   args: { text: string } & Record<string, unknown>,
   opts: WaterRunOptions = {},
 ): Promise<T> {
+  if ("control" in opts)
+    throw new Error("this water operation does not support solve controls");
   return (await workerCall({ type: "call", wasmUrl, op, args }, opts)) as T;
 }
 
+async function solve<T>(
+  wasmUrl: string,
+  op: "simulate" | "energy" | "schedule",
+  args: { text: string } & Record<string, unknown>,
+  opts: WaterRunOptions | WaterControlledOptions = {},
+): Promise<T | WaterOutcome<T>> {
+  if (!("control" in opts)) return call<T>(wasmUrl, op, args, opts);
+  // Snapshot the caller's limits before handing off to the optional chunk.
+  const config = { ...opts, control: structuredClone(opts.control) };
+  const { ControlledRun } = await import("./water-control.js");
+  const run = new ControlledRun(config);
+  return (await workerCall(
+    {
+      type: "call",
+      wasmUrl,
+      op,
+      args: { ...args, control: run.control },
+    },
+    { signal: config.signal, workerFactory: config.workerFactory },
+    run,
+  )) as WaterOutcome<T>;
+}
+
 /** Whether the water asset loads in the worker environment a call uses. A
- * successful probe leaves its worker, with the compiled module, ready. */
+ * successful probe leaves its worker, with the compiled module, ready.
+ * Pass `control: true` to require support for controlled outcomes. */
 export async function probeWaterWorker(
   wasmUrl: string,
-  opts: Pick<WaterRunOptions, "signal" | "workerFactory"> = {},
+  opts: Pick<WaterRunOptions, "signal" | "workerFactory"> & {
+    control?: boolean;
+  } = {},
 ): Promise<boolean> {
   try {
-    if ((await workerCall({ type: "probe", wasmUrl }, opts)) === true)
+    if (
+      (await workerCall(
+        { type: "probe", wasmUrl, ...(opts.control ? { control: true } : {}) },
+        opts,
+      )) === true
+    )
       return true;
   } catch {
     // Fall through: water stays unavailable.
@@ -386,19 +472,34 @@ export function parseWaterInp(
 
 /** Simulate the network over its duration (EPANET's stepping and simple
  * controls). */
+export function simulateWater(
+  wasmUrl: string,
+  text: string,
+  options: SimulationOptions | undefined,
+  opts: WaterControlledOptions,
+): Promise<WaterOutcome<WaterSimulation>>;
+export function simulateWater(
+  wasmUrl: string,
+  text: string,
+  options?: SimulationOptions,
+  opts?: WaterRunOptions,
+): Promise<WaterSimulation>;
 export async function simulateWater(
   wasmUrl: string,
   text: string,
   options: SimulationOptions = {},
-  opts: WaterRunOptions = {},
-): Promise<WaterSimulation> {
+  opts: WaterRunOptions | WaterControlledOptions = {},
+): Promise<WaterSimulation | WaterOutcome<WaterSimulation>> {
   // Every instant's step arrives in its progress report; the reactor leaves
   // the steps out of the result (`omit_steps`) and they are put back here,
   // so a long run crosses the worker boundary once instead of twice.
   const streamed: SimulationStep[] = [];
   let duration: number | undefined;
   let malformed = false;
-  const onProgress = (report: WaterProgress) => {
+  const forward = <P extends WaterProgress | WaterSolveEvent>(
+    report: P,
+    notify?: (event: P) => void,
+  ) => {
     if ("Instant" in report) {
       const instant = report.Instant;
       const step = instant?.step;
@@ -417,15 +518,32 @@ export async function simulateWater(
       }
       streamed.push(step);
       // The caller may mutate its progress objects.
-      opts.onProgress?.(structuredClone(report));
-    } else opts.onProgress?.(report);
+      if (notify) notify(structuredClone(report));
+    } else notify?.(report);
   };
-  const sim = await call<WaterSimulation & { steps_streamed?: number }>(
+  const outcome = await solve<WaterSimulation & { steps_streamed?: number }>(
     wasmUrl,
     "simulate",
     { text, options, omit_steps: true },
-    { ...opts, onProgress },
+    "control" in opts
+      ? {
+          ...opts,
+          onProgress: (report: WaterSolveEvent) =>
+            forward(report, opts.onProgress),
+        }
+      : {
+          ...opts,
+          onProgress: (report: WaterProgress) =>
+            forward(report, opts.onProgress),
+        },
   );
+  const sim =
+    "kind" in outcome
+      ? outcome.kind === "solved"
+        ? outcome.result
+        : outcome.partial
+      : outcome;
+  if (sim === null) return outcome;
   if (malformed) throw new Error("inconsistent water simulation report");
   if (sim.steps_streamed !== streamed.length)
     throw new Error(
@@ -453,7 +571,7 @@ export async function simulateWater(
     throw new Error("incomplete water simulation");
   delete sim.steps_streamed;
   sim.steps = streamed;
-  return sim;
+  return outcome;
 }
 
 /** Minimum pump power at `time` seconds. */
@@ -462,11 +580,29 @@ export function optimizeWaterEnergy(
   text: string,
   time: number,
   problem: PumpEnergyProblem,
+  formulation: WaterFormulation | undefined,
+  options: WaterNlpOptions | undefined,
+  opts: WaterControlledOptions,
+): Promise<WaterOutcome<PumpEnergySolution>>;
+export function optimizeWaterEnergy(
+  wasmUrl: string,
+  text: string,
+  time: number,
+  problem: PumpEnergyProblem,
+  formulation?: WaterFormulation,
+  options?: WaterNlpOptions,
+  opts?: WaterRunOptions,
+): Promise<PumpEnergySolution>;
+export function optimizeWaterEnergy(
+  wasmUrl: string,
+  text: string,
+  time: number,
+  problem: PumpEnergyProblem,
   formulation: WaterFormulation = "nc",
   options: WaterNlpOptions = {},
-  opts?: WaterRunOptions,
-): Promise<PumpEnergySolution> {
-  return call(
+  opts?: WaterRunOptions | WaterControlledOptions,
+): Promise<PumpEnergySolution | WaterOutcome<PumpEnergySolution>> {
+  return solve<PumpEnergySolution>(
     wasmUrl,
     "energy",
     { text, time, problem, formulation, options },
@@ -482,11 +618,27 @@ export function scheduleWaterPumps(
   wasmUrl: string,
   text: string,
   problem: PumpScheduleProblem,
+  formulation: WaterFormulation | undefined,
+  options: WaterNlpOptions | undefined,
+  opts: WaterControlledOptions,
+): Promise<WaterOutcome<PumpScheduleSolution>>;
+export function scheduleWaterPumps(
+  wasmUrl: string,
+  text: string,
+  problem: PumpScheduleProblem,
+  formulation?: WaterFormulation,
+  options?: WaterNlpOptions,
+  opts?: WaterRunOptions,
+): Promise<PumpScheduleSolution>;
+export function scheduleWaterPumps(
+  wasmUrl: string,
+  text: string,
+  problem: PumpScheduleProblem,
   formulation: WaterFormulation = "nc",
   options: WaterNlpOptions = {},
-  opts?: WaterRunOptions,
-): Promise<PumpScheduleSolution> {
-  return call(
+  opts?: WaterRunOptions | WaterControlledOptions,
+): Promise<PumpScheduleSolution | WaterOutcome<PumpScheduleSolution>> {
+  return solve<PumpScheduleSolution>(
     wasmUrl,
     "schedule",
     { text, problem, formulation, options },

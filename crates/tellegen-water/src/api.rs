@@ -14,9 +14,13 @@
 //! | `schedule_bound` | `text`, `problem?`                                | `EnergyBound`          |
 //!
 //! `text` is an EPANET `.inp` file, `formulation` is `"nc"` (the default) or
-//! `"ncd"`, and absent options and problems take their defaults. Nothing
-//! caps a solve's running time; `progress`, when given, receives every
-//! report and may stop the solve.
+//! `"ncd"`, and absent options and problems take their defaults.
+//! Supplying `control` ([`WaterSolveControl`]) to `simulate`, `energy` or
+//! `schedule` selects a [`crate::WaterOutcome`] and run-wide limits.
+
+mod control;
+use crate::control::{controlled, Observer};
+pub use control::WaterSolveControl;
 
 use crate::geo::{self, GeoReport, Ids, Space};
 use powerio_core::crs::Crs;
@@ -634,6 +638,8 @@ fn join(
 #[derive(Deserialize)]
 struct Args {
     text: String,
+    #[serde(default, deserialize_with = "control::supplied")]
+    control: Option<WaterSolveControl>,
     #[serde(default)]
     time: u64,
     #[serde(default)]
@@ -680,7 +686,45 @@ fn formulation(name: Option<&str>) -> Result<NlpFormulation, String> {
 /// An unknown operation, arguments that do not parse, or the operation's own
 /// error (including `stopped on request` when `progress` stops it).
 pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Result<String, String> {
+    call_with_observer(op, args_json, progress, None)
+}
+
+/// [`call`] with a solve observer for controlled operations. The progress
+/// sink continues to receive simulation states and refits alongside it.
+///
+/// # Errors
+/// As [`call`]. Rejects controls on operations without stop support.
+pub fn call_with_observer(
+    op: &str,
+    args_json: &str,
+    progress: Option<&ProgressSink>,
+    observer: Option<Observer>,
+) -> Result<String, String> {
     let args: Args = serde_json::from_str(args_json).map_err(err)?;
+    if args.control.is_some() && !matches!(op, "simulate" | "energy" | "schedule") {
+        return Err(format!("water operation {op:?} does not accept control"));
+    }
+    let states = if args.control.is_some() && observer.is_some() {
+        progress.map(|sink| {
+            let sink = sink.clone();
+            let filter: ProgressSink = std::rc::Rc::new(std::cell::RefCell::new(
+                move |p: &crate::Progress| match p {
+                    crate::Progress::Phase(_) | crate::Progress::Iteration { .. } => {
+                        crate::Flow::Continue
+                    }
+                    _ => (sink.borrow_mut())(p),
+                },
+            ));
+            filter
+        })
+    } else {
+        None
+    };
+    let progress = states.as_ref().or(progress);
+    let control = args
+        .control
+        .map(|control| control.build(observer))
+        .transpose()?;
     let net = || read_network(&args.text).map(|r| r.network);
     let snapshot = |net: &powerio_water::WaterNetwork| {
         if net.options.specific_gravity != 1.0 {
@@ -699,6 +743,24 @@ pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Resul
         "simulate" => {
             let options: SimulationOptions = take(args.options)?;
             let net = net()?;
+            if let Some(control) = control {
+                #[derive(Serialize)]
+                struct Report {
+                    #[serde(flatten)]
+                    simulation: crate::Simulation,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    steps_streamed: Option<usize>,
+                }
+                let stream = args.omit_steps && progress.is_some();
+                let outcome = crate::simulation::controlled_simulation(
+                    &net, options, control, progress, !stream,
+                )
+                .map_err(err)?;
+                return to_json(&outcome.map(|(simulation, count)| Report {
+                    simulation,
+                    steps_streamed: stream.then_some(count),
+                }));
+            }
             // With `omit_steps` the watcher keeps the steps it was sent, so
             // the run holds none of them.
             if let (true, Some(p)) = (args.omit_steps, progress) {
@@ -720,6 +782,13 @@ pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Resul
             let f = formulation(args.formulation.as_deref())?;
             let net = net()?;
             let snap = snapshot(&net)?;
+            if let Some(control) = control {
+                let outcome = controlled(control, progress, "Pump energy", false, |monitor| {
+                    crate::nonconvex::pump_energy(&snap, f, &problem, options, Some(monitor))
+                })
+                .map_err(err)?;
+                return to_json(&outcome);
+            }
             let sol = match progress {
                 Some(p) => crate::optimize_pump_energy_with(&snap, f, &problem, options, p),
                 None => crate::optimize_pump_energy(&snap, f, &problem, options),
@@ -732,6 +801,13 @@ pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Resul
             let options: WaterNlpOptions = take(args.options)?;
             let f = formulation(args.formulation.as_deref())?;
             let net = net()?;
+            if let Some(control) = control {
+                let outcome = controlled(control, progress, "Pump schedule", false, |monitor| {
+                    crate::nonconvex::pump_schedule(&net, f, &problem, options, Some(monitor))
+                })
+                .map_err(err)?;
+                return to_json(&outcome);
+            }
             let sol = match progress {
                 Some(p) => crate::optimize_pump_schedule_with(&net, f, &problem, options, p),
                 None => crate::optimize_pump_schedule(&net, f, &problem, options),

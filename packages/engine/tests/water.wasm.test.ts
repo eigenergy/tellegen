@@ -138,6 +138,79 @@ describe.skipIf(
     }
   });
 
+  it("allows an older reactor to handle only original calls", async () => {
+    const bytes = Buffer.from(readFileSync(asset));
+    const exportName = "tellegen_water_control_version";
+    const index = bytes.indexOf(exportName);
+    expect(index).toBeGreaterThan(0);
+    bytes.write("tellegen_water_unknown_version", index);
+    const old = await instantiateWater(await WebAssembly.compile(bytes));
+    expect(old.controlVersion).toBe(0);
+    expect(old.call("simulate", { text: NETWORK })).toMatchObject({
+      stopped: false,
+    });
+    expect(() => old.call("simulate", { text: NETWORK, control: {} })).toThrow(
+      /control version/,
+    );
+  });
+
+  it("checks the opt-in outcome, POUNCE diagnostics and a deadline against the reactor", async () => {
+    const w = await water();
+    expect(w.controlVersion).toBe(1);
+    for (const op of ["simulate", "energy", "schedule"]) {
+      const energy = { speeds: [{ pump: "PU", min: 0.5, max: 1.5 }] };
+      const args = {
+        text: NETWORK,
+        ...(op === "simulate"
+          ? { options: { method: "Nc" } }
+          : { problem: op === "energy" ? energy : { energy } }),
+      };
+      const reports: string[] = [];
+      const limited = w.call(
+        op,
+        { ...args, control: { max_iterations: 1, checkpoint_interval_s: 0 } },
+        (json) => {
+          reports.push(JSON.parse(json).event);
+        },
+      );
+      expect(limited).toMatchObject({
+        kind: "stopped",
+        stopped: {
+          reason: "iteration_limit",
+          iterations: 1,
+          feasible: null,
+          response: null,
+          max_violation: expect.any(Number),
+        },
+        partial: null,
+      });
+      expect(reports).toEqual(
+        expect.arrayContaining(["phase", "iteration", "checkpoint"]),
+      );
+      const requested = w.call(
+        op,
+        { ...args, control: {} },
+        (json) => JSON.parse(json).event !== "checkpoint",
+      );
+      expect(requested).toMatchObject({
+        kind: "stopped",
+        stopped: { reason: "requested" },
+        partial: null,
+      });
+      const timed = w.call(op, { ...args, control: { time_limit_s: 1e-9 } });
+      expect(timed).toMatchObject({
+        kind: "stopped",
+        stopped: { reason: "time_limit" },
+        partial: null,
+      });
+    }
+    const complete = w.call("simulate", { text: NETWORK, control: {} });
+    expect(complete).toMatchObject({
+      kind: "solved",
+      result: { stopped: false },
+    });
+  });
+
   it("refuses empty networks and non-finite optional limits before a solve", async () => {
     const w = await water();
     for (const op of ["parse", "simulate", "energy", "energy_bound"]) {

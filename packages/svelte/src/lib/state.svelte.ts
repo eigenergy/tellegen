@@ -1,5 +1,5 @@
-import type { DcFormula, StoppedSolve } from '@tellegen/engine';
-import type { AcOpfProgress } from './controller/acopf-progress.js';
+import type { DcFormula } from '@tellegen/engine';
+import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
 import type { WaterCase } from './water.svelte.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -208,7 +208,7 @@ export class LocalCase {
 	/** Where a running AC OPF is; null when none runs. */
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
-	acOpfStopped = $state.raw<StoppedSolve | null>(null);
+	acOpfStopped = $state.raw<AcOpfStop | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */
@@ -305,7 +305,7 @@ export class CaseState {
 	/** Where a running AC OPF is; null when none runs. */
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
-	acOpfStopped = $state.raw<StoppedSolve | null>(null);
+	acOpfStopped = $state.raw<AcOpfStop | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */

@@ -238,7 +238,7 @@ export interface WaterRun {
 	/** Seconds the run covers. */
 	duration: number;
 	/** `running`, `done` (the engine's result arrived), `stopped` (by the
-	 * user: the steps reported so far), or `failed`. */
+	 * user or a limit, keeping completed instants), or `failed`. */
 	status: 'running' | 'done' | 'stopped' | 'failed';
 	notes: string[];
 	/** Engine phase or solver detail of the instant in progress. */
@@ -424,7 +424,19 @@ export class WaterCase {
 		formulation: 'nc',
 		bound: true
 	});
-	/** How the panel's simulations solve each instant. */
+	/** Wall time per simulation or schedule. Empty means unlimited. */
+	timeLimit = $state<number>();
+	get timeLimitError(): string | null {
+		const seconds = this.timeLimit;
+		// A browser timer uses a signed 32-bit delay in milliseconds.
+		if (seconds == null) return null;
+		if (!(seconds >= 1e-9))
+			return 'Enter a positive time limit of at least one nanosecond, or leave it blank.';
+		return seconds * 1000 > 2_147_483_647
+			? 'The browser time limit cannot exceed 2,147,483.647 seconds.'
+			: null;
+	}
+
 	/** The global gradient method alone by default: the fastest. */
 	simulationMethod = $state<InstantMethod>('Gga');
 	/** The step the map and the readouts show. */

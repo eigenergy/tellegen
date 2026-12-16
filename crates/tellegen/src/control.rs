@@ -11,83 +11,23 @@
 //! of a second unless changed), so a fast solve costs its observer almost
 //! nothing; phase events are always delivered.
 
+use crate::StoppedSolve;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(any(feature = "ots", test))]
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 #[cfg(feature = "ots")]
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+#[cfg(any(feature = "mc-opf", feature = "ots", test))]
+use std::time::Duration;
+#[cfg(any(feature = "ots", test))]
+use std::time::Instant;
 
-/// One progress report from a running solve.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "event", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum SolveEvent {
-    /// A new solve or recovery attempt has started. A switching search
-    /// also emits this event for each topology.
-    Phase {
-        /// What the phase is, in words.
-        label: String,
-    },
-    /// One interior point iteration.
-    Iteration {
-        /// Iterations so far in this solve, every phase included. In a
-        /// switching search, within the current topology's solve.
-        iteration: usize,
-        /// The objective at the iterate, in the solver's scaling.
-        objective: f64,
-        /// The largest constraint violation (POUNCE's `inf_pr`).
-        primal_infeasibility: f64,
-        /// The dual infeasibility (POUNCE's `inf_du`).
-        dual_infeasibility: f64,
-        /// The barrier parameter μ.
-        barrier: f64,
-        /// POUNCE is in its feasibility restoration phase.
-        restoration: bool,
-        /// Seconds since the solve (or switching search) started.
-        elapsed_s: f64,
-    },
-    /// The point the solve has reached (see
-    /// [`SolveControl::with_checkpoints`]). Not a solution. Its response is
-    /// compact: voltages, dispatch and the residual summary, without flows,
-    /// injections or prices. A stopped solve's final report also includes
-    /// flows and injections.
-    Checkpoint { point: Box<crate::StoppedSolve> },
-}
-
-/// The observer's answer: go on, or stop the solve at this iteration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flow {
-    Continue,
-    Stop,
-}
-
-/// Why a solve stopped before it converged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum StopReason {
-    /// The stop flag was set or the observer asked to stop.
-    Requested,
-    /// The deadline passed.
-    TimeLimit,
-    /// The iteration limit, across the base solve and its recovery attempts,
-    /// ran out.
-    IterationLimit,
-}
-
-impl StopReason {
-    /// The reason in words, for messages.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Self::Requested => "stopped on request",
-            Self::TimeLimit => "stopped at its time limit",
-            Self::IterationLimit => "stopped at its iteration limit",
-        }
-    }
-}
+#[cfg_attr(not(feature = "acopf"), allow(dead_code))]
+mod runtime;
+pub use runtime::{Flow, Observer, SolveControl, SolveEvent, StopReason};
+type Driver = Option<Checkpointer>;
 
 /// AC OPF accuracy sets the maximum bus mismatch and the default POUNCE
 /// tolerances. Overriding those tolerances leaves the mismatch limit in force.
@@ -378,76 +318,11 @@ impl SolverSettings {
     }
 }
 
-/// An observer of a solve's progress. It runs on the solver's thread.
-pub type Observer = Box<dyn FnMut(&SolveEvent) -> Flow + Send>;
-
-/// What a caller hands a solve to watch and stop it. The default watches
-/// nothing and never stops.
-#[derive(Default)]
-pub struct SolveControl {
-    stop: Option<Arc<AtomicBool>>,
-    deadline: Option<Instant>,
-    observer: Option<Observer>,
-    min_interval: Option<Duration>,
-    checkpoint_interval: Option<Duration>,
-    checkpointer: Option<Checkpointer>,
-}
-
 /// Turns the solver's current point and iteration count into a checkpoint
 /// event; installed by the solve, which knows how to read the point.
 pub(crate) type Checkpointer = Box<dyn FnMut(&[f64], usize) -> Option<SolveEvent> + Send>;
 
-impl std::fmt::Debug for SolveControl {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SolveControl")
-            .field("stop", &self.stop)
-            .field("deadline", &self.deadline)
-            .field("observer", &self.observer.is_some())
-            .field("min_interval", &self.min_interval)
-            .field("checkpoint_interval", &self.checkpoint_interval)
-            .finish()
-    }
-}
-
-impl From<Option<Arc<AtomicBool>>> for SolveControl {
-    fn from(stop: Option<Arc<AtomicBool>>) -> Self {
-        Self {
-            stop,
-            ..Self::default()
-        }
-    }
-}
-
 impl SolveControl {
-    /// Watch nothing and never stop.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Stop once `flag` is set, from any thread.
-    pub fn with_stop(mut self, flag: Arc<AtomicBool>) -> Self {
-        self.stop = Some(flag);
-        self
-    }
-
-    /// Stop once `deadline` has passed.
-    pub fn with_deadline(mut self, deadline: Instant) -> Self {
-        self.deadline = Some(deadline);
-        self
-    }
-
-    /// Stop `limit` after now (the earlier of this and any deadline set).
-    pub fn with_time_limit(self, limit: Duration) -> Self {
-        // A limit past what the clock can represent is no limit.
-        let Some(deadline) = Instant::now().checked_add(limit) else {
-            return self;
-        };
-        match self.deadline {
-            Some(earlier) if earlier <= deadline => self,
-            _ => self.with_deadline(deadline),
-        }
-    }
-
     /// Start the wall clock once. Inner solves inherit the resulting deadline.
     #[cfg(any(feature = "mc-opf", feature = "ots"))]
     pub(crate) fn apply_time_limit(
@@ -464,105 +339,51 @@ impl SolveControl {
         (self, settings)
     }
 
-    /// Send progress events to `observer`; its [`Flow::Stop`] stops the solve.
-    pub fn with_observer(
-        mut self,
-        observer: impl FnMut(&SolveEvent) -> Flow + Send + 'static,
-    ) -> Self {
-        self.observer = Some(Box::new(observer));
-        self
-    }
-
-    /// The least time between two iteration events (default 0.1 s; zero
-    /// sends every iteration).
-    pub fn with_min_interval(mut self, interval: Duration) -> Self {
-        self.min_interval = Some(interval);
-        self
-    }
-
-    /// Send the observer a [`SolveEvent::Checkpoint`] with the point the
-    /// solve has reached at most once per `interval` (AC OPF), so a caller
-    /// that can only end a solve abruptly (a terminated browser worker) still
-    /// has a recent point.
-    pub fn with_checkpoints(mut self, interval: Duration) -> Self {
-        self.checkpoint_interval = Some(interval);
-        self
-    }
-
-    /// The least time between two checkpoints, when asked for.
-    pub fn checkpoint_interval(&self) -> Option<Duration> {
-        self.checkpoint_interval.filter(|_| self.observer.is_some())
-    }
-
     #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
     pub(crate) fn set_checkpointer(&mut self, checkpointer: Checkpointer) {
-        self.checkpointer = Some(checkpointer);
+        self.driver = Some(checkpointer);
     }
 
     /// A checkpoint event for `x`, when a checkpointer is installed.
     #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
     pub(crate) fn checkpoint(&mut self, x: &[f64], iterations: usize) -> Option<SolveEvent> {
-        self.checkpointer
-            .as_mut()
-            .and_then(|make| make(x, iterations))
+        self.driver.as_mut().and_then(|make| make(x, iterations))
     }
 
-    /// The least time between two iteration events.
-    pub fn min_interval(&self) -> Duration {
-        self.min_interval.unwrap_or(Duration::from_millis(100))
+    /// A preparatory solve inherits the absolute deadline and stop flag.
+    /// Its iterations and candidate points belong to a different problem.
+    pub(crate) fn polling_only(&self) -> Self {
+        Self {
+            stop: self.stop_flag(),
+            deadline: self.deadline,
+            ..Self::default()
+        }
     }
 
-    /// Whether the stop flag is set.
-    pub fn stop_requested(&self) -> bool {
-        self.stop
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    /// Clarabel requires a thread-safe callback that owns its captures.
+    pub(crate) fn poller(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let flag = self.stop_flag();
+        let deadline = self.deadline;
+        move || {
+            flag.as_ref()
+                .is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed))
+                || deadline.is_some_and(|d| std::time::Instant::now() >= d)
+        }
     }
 
     /// Power flow and the single-result entry points report a stop as an error.
     pub(crate) fn check_cancelled(&self) -> Result<(), crate::EngineError> {
-        if self.stop_requested() {
-            Err(crate::error::coded(
+        match self.should_stop() {
+            Some(StopReason::Requested) => Err(crate::error::coded(
                 crate::ErrorCode::Cancelled,
                 "calculation cancelled",
-            ))
-        } else {
-            Ok(())
+            )),
+            Some(reason) => Err(crate::error::coded(
+                crate::ErrorCode::NotConverged,
+                format!("calculation {}", reason.describe()),
+            )),
+            None => Ok(()),
         }
-    }
-
-    /// Seconds left for the nonlinear solver, including all its recovery attempts.
-    #[cfg(feature = "acopf")]
-    pub(crate) fn remaining(&self) -> Option<Duration> {
-        self.deadline
-            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
-    }
-
-    /// Why the solve should stop now, if it should: the flag, then the
-    /// deadline.
-    #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
-    pub(crate) fn should_stop(&self) -> Option<StopReason> {
-        if self.stop_requested() {
-            return Some(StopReason::Requested);
-        }
-        if self.deadline.is_some_and(|d| Instant::now() >= d) {
-            return Some(StopReason::TimeLimit);
-        }
-        None
-    }
-
-    /// Deliver `event` to the observer; whether it asked to stop.
-    #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
-    pub(crate) fn emit(&mut self, event: &SolveEvent) -> Flow {
-        match &mut self.observer {
-            Some(observer) => observer(event),
-            None => Flow::Continue,
-        }
-    }
-
-    #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
-    pub(crate) fn has_observer(&self) -> bool {
-        self.observer.is_some()
     }
 
     /// The shared stop flag, for code that only polls a flag.
@@ -662,6 +483,22 @@ mod tests {
             .with_deadline(soon)
             .with_time_limit(Duration::from_secs(60));
         assert_eq!(control.deadline, Some(soon));
+    }
+
+    #[test]
+    fn nested_polling_keeps_the_deadline_and_observes_late_stop_requests() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let parent = SolveControl::new()
+            .with_stop(flag.clone())
+            .with_observer(|_| panic!("preparation reported a nonlinear iteration"));
+        let child = parent.polling_only();
+        assert!(!child.has_observer());
+        let poll = child.poller();
+        assert!(!poll());
+        flag.store(true, Ordering::Relaxed);
+        assert!(poll());
+        let expired = SolveControl::new().with_deadline(Instant::now());
+        assert!(expired.polling_only().poller()());
     }
 
     #[test]

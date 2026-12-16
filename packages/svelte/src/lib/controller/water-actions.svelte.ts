@@ -13,7 +13,8 @@ import {
 	type PumpScheduleProblem,
 	type SimulationStep,
 	type WaterFormulation,
-	type WaterProgress
+	type WaterSolveEvent,
+	type WaterStopped
 } from '@tellegen/engine';
 import type { Controller } from '../controller.svelte.js';
 import type { GeoLayerFile } from './case-imports.js';
@@ -44,6 +45,25 @@ export interface WaterExample {
 
 // The example catalog accepts plain files and static servers that expand
 // gzip before delivery. Bound both the wire body and the expanded contents.
+function iterationLabel(it: Extract<WaterSolveEvent, { event: 'iteration' }>): string {
+	return `Iteration ${it.iteration}${it.restoration ? ' (restoration)' : ''}, objective ${it.objective.toPrecision(5)}, infeasibility ${it.primal_infeasibility.toExponential(1)}`;
+}
+
+function stopNote(point: WaterStopped): string {
+	const reason =
+		point.reason === 'time_limit'
+			? 'Time limit reached'
+			: point.reason === 'iteration_limit'
+				? 'Iteration limit reached'
+				: 'Stopped on request';
+	const elapsed = point.elapsed_s < 0.01 ? 'less than 0.01' : point.elapsed_s.toFixed(2);
+	const count =
+		point.iterations > 0
+			? ', ' + point.iterations + (point.iterations === 1 ? ' iteration' : ' iterations')
+			: '';
+	return reason + ' after ' + elapsed + ' s (' + point.phase + count + ').';
+}
+
 const exampleLimit = 32 * 1024 * 1024;
 
 function bounded(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
@@ -226,7 +246,7 @@ export class WaterActions {
 		if (this.#probe) return this.#probe;
 		this.loading = true;
 		const { signal } = this.#session;
-		this.#probe = probeWaterWorker(url, { signal })
+		this.#probe = probeWaterWorker(url, { control: true, signal })
 			.then((ok) => {
 				if (signal.aborted || this.deps.disposed) return false;
 				this.available = ok;
@@ -508,20 +528,39 @@ export class WaterActions {
 		this.host.app.placingWaterId = c.id;
 	};
 
-	/** Run an extended period simulation of `c`. There is no time limit: the
-	 * run reports each instant, the map follows it, and `stop` keeps what it
-	 * reported. */
-	simulate = async (c: WaterCase) => {
-		const url = this.deps.wasmUrl;
-		if (!url || c.running) return;
-		// The method as the run starts: the panel may change it meanwhile.
-		const method = c.simulationMethod;
+	#start(c: WaterCase) {
+		if (c.timeLimitError) throw new Error(c.timeLimitError);
 		const abort = new AbortController();
 		// A schedule's lower bound can still be solving after its run shows
 		// as done; the new run replaces it, so stop it rather than orphan it.
 		this.#runs.get(c.id)?.abort();
 		this.#runs.set(c.id, abort);
 		c.runSequence++;
+		const seconds = c.timeLimit;
+		const control = seconds == null ? {} : { time_limit_s: seconds };
+		// Include startup and the concurrent lower bound. The worker also
+		// polls its own deadline between hydraulic adjustments.
+		const timer =
+			seconds == null
+				? null
+				: setTimeout(
+						() => abort.abort(new DOMException('Time limit reached', 'TimeoutError')),
+						Math.ceil(1000 * seconds)
+					);
+		const finish = () => {
+			if (timer !== null) clearTimeout(timer);
+			if (this.#runs.get(c.id) === abort) this.#runs.delete(c.id);
+		};
+		return { abort, control, finish };
+	}
+
+	/** Follow each instant and keep the ones reported before a stop. */
+	simulate = async (c: WaterCase) => {
+		const url = this.deps.wasmUrl;
+		if (!url || c.running) return;
+		// The method as the run starts: the panel may change it meanwhile.
+		const method = c.simulationMethod;
+		const { abort, control, finish } = this.#start(c);
 		let nodes: string[] = [];
 		let links: string[] = [];
 		const steps: SimulationStep[] = [];
@@ -556,7 +595,7 @@ export class WaterActions {
 			});
 			if (c.followLatest && c.shown === 'simulation') c.stepIndex = steps.length - 1;
 		};
-		const onProgress = (r: WaterProgress) => {
+		const onProgress = (r: WaterSolveEvent) => {
 			if ('Layout' in r) {
 				nodes = r.Layout.nodes;
 				links = r.Layout.links;
@@ -569,35 +608,41 @@ export class WaterActions {
 				// panel at most every 50 ms, each refresh one copy of the steps
 				// (a new array, so what derives from them sees the change).
 				pending ??= setTimeout(flush, 50);
-			} else if ('Phase' in r) {
-				update({ detail: r.Phase });
+			} else if ('event' in r && r.event === 'phase') {
+				update({ detail: r.label });
+			} else if ('event' in r && r.event === 'iteration') {
+				update({ detail: iterationLabel(r) });
 			}
 		};
 		try {
-			const sim = await simulateWater(
+			const outcome = await simulateWater(
 				url,
 				c.text,
 				{ method },
-				{ onProgress, signal: abort.signal }
+				{ control, onProgress, signal: abort.signal }
 			);
 			if (pending) clearTimeout(pending);
 			pending = null;
 			if (!live()) return;
-			if (abort.signal.aborted && !sim.stopped) {
+			const stopped = outcome.kind === 'stopped' ? outcome.stopped : null;
+			const sim = outcome.kind === 'solved' ? outcome.result : outcome.partial;
+			const notes = stopped ? [stopNote(stopped)] : [];
+			if (!sim || (abort.signal.aborted && !stopped)) {
 				flush();
-				update({ status: 'stopped', detail: null });
+				update({ status: 'stopped', detail: null, notes });
 				return;
 			}
+			const kept = stopped && steps.length > sim.steps.length ? steps.slice() : sim.steps;
 			update({
 				nodes: sim.nodes,
 				links: sim.links,
-				steps: sim.steps,
+				steps: kept,
 				events: sim.events,
-				status: sim.stopped ? 'stopped' : 'done',
-				notes: sim.notes,
+				status: stopped || sim.stopped ? 'stopped' : 'done',
+				notes: [...notes, ...sim.notes],
 				detail: null
 			});
-			if (c.followLatest && c.shown === 'simulation') c.stepIndex = sim.steps.length - 1;
+			if (c.followLatest && c.shown === 'simulation') c.stepIndex = Math.max(0, kept.length - 1);
 		} catch (e) {
 			if (!live()) return;
 			// A stopped run keeps every instant it reported, the last 50 ms too.
@@ -624,7 +669,7 @@ export class WaterActions {
 						}
 			);
 		} finally {
-			if (live()) this.#runs.delete(c.id);
+			finish();
 		}
 	};
 
@@ -634,12 +679,7 @@ export class WaterActions {
 	schedule = async (c: WaterCase, requested: WaterScheduleForm) => {
 		const url = this.deps.wasmUrl;
 		if (!url || c.running) return;
-		const abort = new AbortController();
-		// A schedule's lower bound can still be solving after its run shows
-		// as done; the new run replaces it, so stop it rather than orphan it.
-		this.#runs.get(c.id)?.abort();
-		this.#runs.set(c.id, abort);
-		c.runSequence++;
+		const { abort, control, finish } = this.#start(c);
 		const form = {
 			...requested,
 			speeds: requested.speeds.map(({ pump, min, max }) => ({ pump, min, max }))
@@ -663,19 +703,14 @@ export class WaterActions {
 		const update = (patch: Partial<WaterRun>) => {
 			if (c.schedule && live()) c.setRun({ ...c.schedule, ...patch }, false);
 		};
-		let phase = '';
-		const onProgress = (r: WaterProgress) => {
-			if ('Phase' in r) {
-				phase = r.Phase;
-				update({ detail: phase });
+		const onProgress = (r: WaterSolveEvent) => {
+			if ('event' in r && r.event === 'phase') {
+				update({ detail: r.label });
 			} else if ('Refit' in r) {
-				phase = `Refit ${r.Refit.refit} of the pump power curves`;
+				const phase = `Refit ${r.Refit.refit} of the pump power curves`;
 				update({ detail: phase });
-			} else if ('Iteration' in r) {
-				const it = r.Iteration;
-				update({
-					detail: `Iteration ${it.iteration}${it.restoration ? ' (restoration)' : ''}, objective ${it.objective.toPrecision(5)}, infeasibility ${it.primal_infeasibility.toExponential(1)}`
-				});
+			} else if ('event' in r && r.event === 'iteration') {
+				update({ detail: iterationLabel(r) });
 			}
 		};
 		// The bound runs beside the schedule (a busy worker gets a sibling).
@@ -683,23 +718,36 @@ export class WaterActions {
 			? waterScheduleBound(url, c.text, problem, { signal: abort.signal }).then(
 					(b) => b.lower_bound,
 					// Stopped (a newer run replaced it) is not a failure: no bound.
-					(e: unknown) => (abort.signal.aborted ? null : { error: errorText(e) })
+					(e: unknown) =>
+						abort.signal.reason?.name === 'TimeoutError'
+							? { error: 'Time limit reached.' }
+							: abort.signal.aborted
+								? null
+								: { error: errorText(e) }
 				)
 			: null;
 		try {
-			const sol = await scheduleWaterPumps(
+			const outcome = await scheduleWaterPumps(
 				url,
 				c.text,
 				problem,
 				form.formulation,
 				{},
 				{
+					control,
 					onProgress,
 					signal: abort.signal
 				}
 			);
 			if (!live()) return;
+			if (outcome.kind === 'stopped') {
+				update({ status: 'stopped', detail: null, notes: [stopNote(outcome.stopped)] });
+				abort.abort();
+				if (c.simulation) c.show('simulation');
+				return;
+			}
 			abort.signal.throwIfAborted();
+			const sol = outcome.result;
 			const summary: WaterScheduleSummary = {
 				formulation: sol.formulation,
 				energy_kwh: sol.energy_kwh,
@@ -751,7 +799,7 @@ export class WaterActions {
 			// Nothing to show from the schedule: back to the simulation.
 			if (c.simulation) c.show('simulation');
 		} finally {
-			if (live()) this.#runs.delete(c.id);
+			finish();
 		}
 	};
 

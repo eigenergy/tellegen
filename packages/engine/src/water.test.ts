@@ -21,8 +21,14 @@ class FakeWorker {
   terminated = false;
   requests: WaterWorkerRequest[] = [];
 
+  private markPosted!: () => void;
+  readonly posted = new Promise<void>((resolve) => {
+    this.markPosted = resolve;
+  });
+
   postMessage(request: WaterWorkerRequest) {
     this.requests.push(request);
+    this.markPosted();
   }
 
   terminate() {
@@ -423,5 +429,266 @@ describe("experimental water worker host", () => {
       },
     });
     await expect(pending).rejects.toThrow("streamed 0 of 1");
+  });
+});
+
+describe("controlled water runs", () => {
+  const stopped = {
+    phase: "POUNCE",
+    elapsed_s: 0.25,
+    iterations: 7,
+    reason: "requested",
+    feasible: null,
+    response: null,
+    max_violation: 0.125,
+  };
+
+  it("requires a matching control version before sending the case", async () => {
+    for (const version of [undefined, 0, 2]) {
+      const worker = new FakeWorker();
+      const opts = { control: {}, workerFactory: () => worker };
+      const pending = simulateWater("w", "example", {}, opts);
+      await worker.posted;
+      expect(worker.requests).toEqual([
+        { type: "probe", wasmUrl: "w", control: true },
+      ]);
+      worker.reply({ type: "ready", controlVersion: version });
+      await expect(pending).rejects.toThrow(/control version/);
+      expect(worker.requests).toHaveLength(1);
+      expect(worker.terminated).toBe(true);
+    }
+    const old = new FakeWorker();
+    const probe = probeWaterWorker("w", {
+      control: true,
+      workerFactory: () => old,
+    });
+    old.reply({ type: "ready" });
+    expect(await probe).toBe(false);
+  });
+
+  it("retains only the last diagnostics on abrupt cancellation and restarts cleanly", async () => {
+    const worker = new FakeWorker();
+    const abort = new AbortController();
+    const pending = scheduleWaterPumps(
+      "w",
+      "input",
+      {},
+      "ncd",
+      {},
+      {
+        workerFactory: () => worker,
+        signal: abort.signal,
+        control: {
+          time_limit_s: 10,
+          max_iterations: 100,
+          checkpoint_interval_s: 0.5,
+        },
+        onProgress(event) {
+          if ("event" in event && event.event === "checkpoint") {
+            event.point.iterations = 1000;
+            abort.abort();
+          }
+        },
+      },
+    );
+    await worker.posted;
+    worker.reply({ type: "ready", controlVersion: 1 });
+    expect(worker.requests[1]).toMatchObject({
+      op: "schedule",
+      args: {
+        text: "input",
+        formulation: "ncd",
+        control: {
+          time_limit_s: 10,
+          max_iterations: 100,
+          checkpoint_interval_s: 0.5,
+        },
+      },
+    });
+    worker.reply({
+      type: "progress",
+      report: JSON.stringify({ event: "checkpoint", point: stopped }),
+    });
+    const result = await pending;
+    expect(result).toMatchObject({
+      kind: "stopped",
+      stopped: { ...stopped, elapsed_s: expect.any(Number) },
+      partial: null,
+    });
+    expect(worker.terminated).toBe(true);
+    const next = new FakeWorker();
+    const retry = scheduleWaterPumps(
+      "w",
+      "input",
+      {},
+      "nc",
+      {},
+      { workerFactory: () => next, control: {} },
+    );
+    await next.posted;
+    next.reply({ type: "ready", controlVersion: 1 });
+    next.reply({ type: "result", value: { kind: "solved", result: schedule } });
+    expect(await retry).toEqual({ kind: "solved", result: schedule });
+  });
+
+  it("honors an abort while loading controls before dispatch", async () => {
+    const create = vi.fn(() => new FakeWorker());
+    const controller = new AbortController();
+    const run = simulateWater(
+      "w",
+      "example",
+      {},
+      {
+        signal: controller.signal,
+        workerFactory: create,
+        control: {},
+      },
+    );
+    controller.abort();
+    expect(await run).toMatchObject({
+      kind: "stopped",
+      stopped: { reason: "requested" },
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes host timeouts before dispatch from manual stops", async () => {
+    const create = vi.fn(() => new FakeWorker());
+    for (const reason of ["time_limit", "requested"]) {
+      const signal = AbortSignal.abort(
+        reason === "time_limit"
+          ? new DOMException("expired", "TimeoutError")
+          : undefined,
+      );
+      const result = await simulateWater(
+        "w",
+        "x",
+        {},
+        { control: {}, signal, workerFactory: create },
+      );
+      expect(result).toMatchObject({
+        kind: "stopped",
+        stopped: {
+          reason,
+          iterations: 0,
+          feasible: null,
+          response: null,
+          max_violation: null,
+        },
+        partial: null,
+      });
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("reassembles a cooperative partial only from finished steps", async () => {
+    const worker = new FakeWorker();
+    const pending = simulateWater(
+      "w",
+      "x",
+      {},
+      {
+        control: { max_iterations: 7 },
+        workerFactory: () => worker,
+        onProgress(event) {
+          if ("Instant" in event) event.Instant.step.heads[0] = -1;
+        },
+      },
+    );
+    await worker.posted;
+    worker.reply({ type: "ready", controlVersion: 1 });
+    const step = {
+      time: 0,
+      heads: [50],
+      flows: [],
+      emitter_flows: [0],
+      solver: "Gga",
+    };
+    worker.reply({
+      type: "progress",
+      report: JSON.stringify({
+        Instant: { step, time: 0, solver: "Gga", duration: 3600, events: 0 },
+      }),
+    });
+    worker.reply({
+      type: "result",
+      value: {
+        kind: "stopped",
+        stopped: { ...stopped, reason: "iteration_limit" },
+        partial: {
+          nodes: ["R"],
+          links: [],
+          steps: [],
+          steps_streamed: 1,
+          stopped: true,
+        },
+      },
+    });
+    const result = await pending;
+    expect(result).toMatchObject({
+      kind: "stopped",
+      partial: { steps: [step], stopped: true },
+    });
+    if (result.kind === "stopped")
+      expect(result.partial).not.toHaveProperty("steps_streamed");
+  });
+
+  it("does not let invalid limits fall through to an unlimited solve", async () => {
+    const create = vi.fn(() => new FakeWorker());
+    for (const control of [
+      { time_limit_s: 0 },
+      { time_limit_s: Infinity },
+      { checkpoint_interval_s: -1 },
+      { max_iterations: 2.5 },
+      { max_iterations: 2147483648 },
+      { max_iterations: NaN },
+    ]) {
+      await expect(
+        simulateWater("w", "x", {}, { control, workerFactory: create }),
+      ).rejects.toThrow();
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects stale, ambiguous and physically unsupported reports", async () => {
+    for (const value of [
+      schedule,
+      {
+        kind: "stopped",
+        stopped: { ...stopped, feasible: true },
+        partial: null,
+      },
+      { kind: "stopped", stopped, partial: schedule },
+      {
+        kind: "stopped",
+        stopped: { ...stopped, response: schedule },
+        partial: null,
+      },
+      {
+        kind: "stopped",
+        stopped: { ...stopped, reason: "error" },
+        partial: null,
+      },
+      {
+        kind: "stopped",
+        stopped: { ...stopped, max_violation: Infinity },
+        partial: null,
+      },
+    ]) {
+      const worker = new FakeWorker();
+      const pending = scheduleWaterPumps(
+        "w",
+        "x",
+        {},
+        "nc",
+        {},
+        { control: {}, workerFactory: () => worker },
+      );
+      await worker.posted;
+      worker.reply({ type: "ready", controlVersion: 1 });
+      worker.reply({ type: "result", value });
+      await expect(pending).rejects.toThrow(/invalid water worker result/);
+      expect(worker.terminated).toBe(true);
+    }
   });
 });

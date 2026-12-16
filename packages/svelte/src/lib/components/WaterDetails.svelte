@@ -230,8 +230,8 @@
 			<dd data-testid="water-coordinates">
 				{#if n.crs}{n.crs.name} ({n.crs.code}){n.crs.source === 'file'
 						? ', named in the file'
-						: ''}{:else if c.coordsKind === 'geographic'}Longitude and
-					latitude{:else if c.coordsKind === 'planar'}{n.map_units === 'meters'
+						: ''}{:else if c.coordsKind === 'geographic'}Longitude and latitude{:else if c.coordsKind === 'planar'}{n.map_units ===
+					'meters'
 						? 'Projected, metres'
 						: n.map_units === 'feet'
 							? 'Projected, feet'
@@ -330,6 +330,26 @@
 		<p class="dim">Click the map to place the network.</p>
 	{/if}
 
+	<div class="section">
+		<label class="row">
+			Time limit (s)
+			<input
+				type="number"
+				step="any"
+				min="0.000000001"
+				max="2147483.647"
+				placeholder="Unlimited"
+				bind:value={c.timeLimit}
+				disabled={c.running}
+				aria-invalid={!!c.timeLimitError}
+				aria-describedby="water-time-hint"
+				data-testid="water-time-limit"
+			/>
+		</label>
+		<p class="footnote" id="water-time-hint" role={!!c.timeLimitError ? 'alert' : undefined}>
+			{c.timeLimitError ?? 'Applies to each simulation or schedule, including its lower bound.'}
+		</p>
+	</div>
 	{#if c.simulation && c.schedule}
 		<div class="segmented" role="group" aria-label="Shown on the map">
 			<button aria-pressed={c.shown === 'simulation'} onclick={() => c.show('simulation')}>
@@ -375,8 +395,9 @@
 				</p>
 				<p class="footnote" data-testid="water-sim-solvers">{solverSummary(sim.steps)}</p>
 			{:else if sim?.status === 'stopped'}
-				<p class="dim">
-					Stopped after {sim.steps.length} instants.
+				<p role="status">
+					{sim.notes[0] ?? 'Stopped.'}
+					{sim.steps.length} completed {sim.steps.length === 1 ? 'instant' : 'instants'}.
 				</p>
 			{:else if sim?.status === 'failed'}
 				<p role="alert">The simulation failed: {sim.notes.join('; ')}</p>
@@ -397,7 +418,7 @@
 			</label>
 			<button
 				class="reset"
-				disabled={!!n.unsupported || !ctrl.water.available || c.running}
+				disabled={!!c.timeLimitError || !!n.unsupported || !ctrl.water.available || c.running}
 				data-testid="water-simulate"
 				onclick={() => ctrl.water.simulate(c)}
 			>
@@ -484,7 +505,7 @@
 						<p class="footnote">The bound failed: {r.bound.error}</p>
 					{/if}
 				{:else if sch?.status === 'stopped'}
-					<p class="dim">Stopped.</p>
+					<p role="status">{sch.notes[0] ?? 'Stopped.'} No schedule was produced.</p>
 				{:else if sch?.status === 'failed'}
 					<p role="alert">The optimisation failed: {sch.notes.join('; ')}</p>
 					{#if sch.notes.some((m) => m.includes('infeasible'))}
@@ -563,7 +584,8 @@
 				{/if}
 				<button
 					class="reset"
-					disabled={!!error ||
+					disabled={!!c.timeLimitError ||
+						!!error ||
 						n.duration === 0 ||
 						!!n.unsupported ||
 						!ctrl.water.available ||

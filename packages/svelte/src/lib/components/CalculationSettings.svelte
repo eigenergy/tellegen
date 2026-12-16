@@ -18,6 +18,7 @@
 		branch_susceptance_formula: 'DC line model',
 		start: 'Starting voltages',
 		opf_start: 'Starting point',
+		time_limit_s: 'Time limit',
 		soft_limits: 'Allow limit violations at a cost',
 		soft_limit_penalty: 'Violation penalty',
 		voltage_envelope: 'Load envelope',
@@ -95,6 +96,7 @@
 	const SOLVER = [
 		'start',
 		'opf_start',
+		'time_limit_s',
 		'accuracy',
 		'recovery',
 		'fallback_to_flat',
@@ -181,6 +183,12 @@
 			? ''
 			: 'Need low < min < max voltage';
 	});
+
+	const limitError = $derived(
+		calculation === 'acopf' &&
+			draft.time_limit_s != null &&
+			!(typeof draft.time_limit_s === 'number' && draft.time_limit_s >= 1e-9 && draft.time_limit_s < 2 ** 64)
+	);
 
 	const penaltyError = $derived(
 		draft.soft_limits === true &&
@@ -281,7 +289,7 @@
 	async function apply(reset = false) {
 		onAction?.('analysis');
 		const target = current;
-		if (!target || busy || solving || (!reset && (bandError || penaltyError))) return;
+		if (!target || busy || solving || (!reset && (bandError || penaltyError || limitError))) return;
 		failure = '';
 		try {
 			await ctrl.applySettings(
@@ -355,6 +363,7 @@
 				{id}
 				type="number"
 				disabled={field.key === 'soft_limit_penalty' && draft.soft_limits !== true}
+				placeholder={field.key === 'time_limit_s' ? 'No limit' : undefined}
 				step={field.type === 'integer' ? 1 : 'any'}
 				min={field.minimum}
 				max={field.maximum}
@@ -456,6 +465,9 @@
 			<h3>Solver</h3>
 			<fieldset disabled={busy || solving}>
 				{#each byKey(SOLVER) as field (field.key)}{@render control(field)}{/each}
+				{#if limitError}
+					<p class="error" role="alert">Enter a positive time in seconds or clear the field.</p>
+				{/if}
 				{#if byKey(TOLERANCES).length}
 					<details>
 						<summary>Tolerances</summary>

@@ -319,7 +319,8 @@
           "recovery": true,
           "soft_limit_penalty": 100000.0,
           "soft_limits": false,
-          "thermal": "all"
+          "thermal": "all",
+          "time_limit_s": null
         },
         "fields": [
           {
@@ -409,6 +410,16 @@
             "label": "Thermal limits",
             "type": "json",
             "unit": ""
+          },
+          {
+            "default": null,
+            "description": "Wall time for one AC OPF solve including recovery attempts. The default has no deadline.",
+            "exclusive_minimum": 0,
+            "group": "numerical",
+            "key": "time_limit_s",
+            "label": "Time limit",
+            "type": "number",
+            "unit": "s"
           }
         ],
         "reason": "AC OPF solves in its separate worker; this build describes its settings"
