@@ -5,6 +5,8 @@ index for the network as received. Expand automatic selections before changing
 the network topology.
 
 ```rust
+# extern crate tellegen;
+# extern crate powerio;
 use powerio::{BalancedNetwork, PsseEquipmentIndex};
 use tellegen::contingency::{parse_sub, ContingencyList};
 
