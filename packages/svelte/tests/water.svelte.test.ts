@@ -468,6 +468,53 @@ describe('the experimental gate', () => {
 		expect(app.activeWater).toBe(c);
 	});
 
+	it('requires a new map grant after a geometry change and blocks mixed cases', async () => {
+		const { AppState, LocalCase } = await import('../src/lib/state.svelte.js');
+		const app = new AppState();
+		const maps = app.mapPrivacy;
+		maps.initialize({ getItem: () => null } as unknown as Storage, () => true);
+		app.waterConfigured = true;
+		app.preferences.update({ experimental: true }, false);
+		const c = new WaterCase({
+			id: 'w',
+			label: 'Hill',
+			fileName: 'w.inp',
+			text: '',
+			network: network([
+				[0, 0],
+				[0.001, 0],
+				[0.002, 0]
+			])
+		});
+		app.addWater(c);
+		expect(maps.view).toEqual({ kind: 'case', label: 'Hill' });
+		expect(maps.allowed).toBe(false);
+		maps.setAllowed(maps.offer, true);
+		expect(maps.allowed).toBe(true);
+		c.reproject(
+			network([
+				[-86, 34],
+				[-86.1, 34],
+				[-86.2, 34]
+			])
+		);
+		expect(maps.allowed).toBe(false);
+		maps.setAllowed(maps.offer, true);
+		const example = new LocalCase({
+			id: 'x',
+			label: 'public',
+			fileName: 'x.m',
+			view: { buses: [], branches: [] }
+		});
+		maps.markExampleGeometry(example);
+		app.activeWaterId = null;
+		app.addLocal(example);
+		expect(maps.view.kind).toBe('mixed');
+		expect(maps.offer).toBeNull();
+		expect(maps.allowed).toBe(false);
+		app.removeWater(c.id);
+		expect(maps.allowed).toBe(true);
+	});
 	it('does not place, or fall back to, a hidden water case', async () => {
 		const { AppState } = await import('../src/lib/state.svelte.js');
 		const app = new AppState();
