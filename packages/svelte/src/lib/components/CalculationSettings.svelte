@@ -148,8 +148,8 @@
 		maxRounds = l?.max_rounds;
 		nearBinding = l?.near_binding;
 	}
-	// Refill the draft only when the case or its settings revision changes, so a
-	// result arriving does not discard a value being typed.
+	// A case can change calculation outside the panel. A result for the same
+	// calculation and settings must leave a value being typed alone.
 	let filledFor = '';
 	let filledCase: SolvableCase | MulticonductorCase | null = null;
 	$effect(() => {
@@ -159,7 +159,7 @@
 			filledCase = null;
 			return;
 		}
-		const key = `${value.case_id}\u0000${value.settings_revision}`;
+		const key = `${value.calculation}\u0000${value.settings_revision}`;
 		if (key !== filledFor || current !== filledCase) {
 			filledCase = current;
 			filledFor = key;

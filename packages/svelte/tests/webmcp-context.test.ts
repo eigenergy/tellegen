@@ -869,6 +869,105 @@ describe('WebMCP displayed-state context', () => {
 		expect(live.deltas).toEqual({ 1: 9 });
 	});
 
+	it.each(['bus', 'branch'] as const)(
+		'acknowledges the original %s focus without borrowing the next case’s column',
+		async (kind) => {
+			const { ctrl, app, live } = host();
+			app.studyView = null;
+			const revision = caseRevision(live);
+			const abort = new AbortController();
+			const select = vi.fn(async (caseId: string, id: number) => {
+				expect(caseId).toBe(live.id);
+				await ctrl.activateCase('case-b');
+				Object.assign(ctrl, { selectedSensitivity: { case: 'case-b', [kind]: id } });
+				abort.abort(); // Selection already committed.
+			});
+			Object.assign(ctrl, { selectBus: select, selectBranch: select });
+			const adapter = createTellegenWebMcpAdapter(ctrl);
+			const elementId = `${kind}:1`;
+			const result = await adapter.focusNetwork(
+				{ caseId: live.id, target: { kind, elementId } },
+				abort.signal
+			);
+			expect(result).toMatchObject({
+				case_id: live.id,
+				revision,
+				focused: { kind, element_id: elementId },
+				sensitivity_loaded: false
+			});
+			expect(app.activeCaseId).toBe('case-b');
+			expect(select).toHaveBeenCalledOnce();
+		}
+	);
+
+	it.each([1, 2])(
+		'checks bus %i against the requested target before reporting sensitivity',
+		async (bus) => {
+			const { ctrl, app, live } = host();
+			app.studyView = null;
+			Object.assign(ctrl, {
+				selectBus: async () => {
+					app.selectedBus = bus;
+					Object.assign(ctrl, { selectedSensitivity: { case: live.id, bus } });
+				}
+			});
+			const adapter = createTellegenWebMcpAdapter(ctrl);
+			const result = await adapter.focusNetwork(
+				{ caseId: live.id, target: { kind: 'bus', elementId: 'bus:1' } },
+				signal()
+			);
+			expect(result.sensitivity_loaded).toBe(bus === 1);
+		}
+	);
+
+	it('reports the case that received dynamic data even after another case opens', async () => {
+		const { ctrl, app, live } = host();
+		const file = { fileName: 'a.dyr', text: 'model', replaceDynamics: false };
+		const attachments: Record<string, unknown> = {};
+		Object.assign(app, {
+			studyView: null,
+			activeLocal: { id: live.id, studyInputJson: '{}' },
+			dynamicsEnabled: true,
+			log: { entries: [] }
+		});
+		Object.assign(ctrl, {
+			dynamics: {
+				attachments,
+				attach: async () => {
+					attachments[live.id] = {
+						...file,
+						status: 'ready',
+						inspection: { generators: [], sources: [], notes: [] }
+					};
+					await ctrl.activateCase('case-b');
+				}
+			}
+		});
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		expect(await adapter.files!.importCase(file, signal())).toMatchObject({
+			case_id: live.id,
+			attached_to: live.id,
+			revision: caseRevision(live)
+		});
+		expect(app.activeCaseId).toBe('case-b');
+	});
+
+	it('returns the applied revision if a comparison listener switches cases', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		vi.spyOn(scenarioComparisons(ctrl), 'apply').mockImplementationOnce(async () => {
+			live.revisionGeneration++;
+			await ctrl.activateCase('case-b');
+		});
+		const result = await createTellegenWebMcpAdapter(ctrl).comparison!(
+			'control_comparison',
+			{ action: 'apply', case_id: live.id, expected_revision: caseRevision(live), job_id: 'job' },
+			signal()
+		);
+		expect(result.revision).toBe(caseRevision(live));
+		expect(app.activeCaseId).toBe('case-b');
+	});
+
 	it('focuses a saved bus without selecting or changing the live case', async () => {
 		const { ctrl, app } = host();
 		const adapter = createTellegenWebMcpAdapter(ctrl);
@@ -1170,4 +1269,23 @@ it('solves the displayed MC case through its controller and queries terminal vol
 			}
 		]
 	});
+	// A committed solve still has a receipt if the user changes views before delivery.
+	Object.assign(ctrl, {
+		solveMultiCase: async () => {
+			const result = await solve();
+			app.activeMulti = null;
+			await ctrl.activateCase('case-b');
+			return result;
+		}
+	});
+	const next = await adapter.solveMulticonductorPowerFlow!(
+		{ caseId: mc.id, expectedRevision: String(solved.revision) },
+		signal()
+	);
+	expect(next).toMatchObject({
+		case_id: mc.id,
+		revision: 'mc:mc-case:2',
+		units: { voltage: 'V', lmp: null }
+	});
+	expect(app.activeCaseId).toBe('case-b');
 });

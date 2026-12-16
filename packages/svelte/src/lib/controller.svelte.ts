@@ -3095,7 +3095,7 @@ export class Controller {
 			diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
 			{ repeat: false }
 		);
-		this.app.error = null;
+		if (this.activeSolvable === c && !this.app.studyView) this.app.error = null;
 		return {
 			fileName,
 			bytes: new TextEncoder().encode(text).length,

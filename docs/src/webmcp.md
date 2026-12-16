@@ -200,6 +200,18 @@ returning to the live case through `select_case`.
 `apply_capacity_plan` registers only while a staged proposal matches the current
 state.
 
+If the displayed case changes during a command, the reply identifies the case
+the command acted on. `focus_network` and `export_case` report the revision at
+selection or export. `sensitivity_loaded` is true only while the requested
+element and revision still match the displayed selection. Settings changes
+and calculations report the resulting revision of the original case.
+Call `inspect_case` to check which case is now displayed.
+
+When `update_case` switches formulations, Settings follows the new calculation
+and advances `settings_revision`. A pending choice for a different calculation
+stays staged. Use `inspect_settings` to read the selected and accepted options
+before the next settings change.
+
 `simulate_dynamics` takes up to 16 events (`bus_fault`, `line_fault` cleared
 by opening the line, `branch_trip`, `generator_trip`, `load_change`) with
 buses as numbers, branches as `from-to#circuit` (the circuit may be left out

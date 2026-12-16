@@ -40,7 +40,12 @@ import {
 	type SensitivityColumn,
 	type SolveIteration
 } from '@tellegen/engine';
-import { LocalCase, type MulticonductorCase, type SolvableCase, type StudyDisplaySnapshot } from './state.svelte.js';
+import {
+	LocalCase,
+	type MulticonductorCase,
+	type SolvableCase,
+	type StudyDisplaySnapshot
+} from './state.svelte.js';
 import { isDisplayOnlyElement, validDemandDelta, type Controller } from './controller.svelte.js';
 import { AgentInputError, agentSummary, resolveAgentEvents } from './dynamics/agent.js';
 import { DYNAMICS_OFF } from './dynamics/controller.svelte.js';
@@ -323,23 +328,37 @@ function resolveBranch(c: ReadCase, id: string | number): NetworkBranch {
 
 const savedCases = new WeakMap<StudyDisplaySnapshot, ReadCase>();
 
+function liveRevision(c: SolvableCase | MulticonductorCase): string {
+	return 'formulation' in c ? caseRevision(c) : `mc:${c.id}:${c.revisionGeneration}`;
+}
+
 function displayedRevision(ctrl: Controller): string {
 	const view = ctrl.app.studyView;
 	if (view) return `${view.studyId}:${view.id}`;
-	const c = ctrl.activeSolvable;
-	const mc = ctrl.app.activeMulti;
-	if (mc) return `mc:${mc.id}:${mc.revisionGeneration}`;
-	return c ? caseRevision(c) : `view:${ctrl.app.activeMultiId ?? ctrl.app.activeLocalId ?? 'none'}`;
+	const c = ctrl.app.activeMulti ?? ctrl.activeSolvable;
+	return c ? liveRevision(c) : `view:${ctrl.app.activeMultiId ?? ctrl.app.activeLocalId ?? 'none'}`;
 }
 
 function displayedContext(ctrl: Controller): ToolPayload {
-	const mc = ctrl.app.studyView ? null : ctrl.app.activeMulti;
-	if (mc)
+	const view = ctrl.app.studyView;
+	const c = ctrl.app.activeMulti ?? ctrl.activeSolvable;
+	if (!view && c) return liveContext(c);
+	return balancedContext(
+		view?.caseId ?? ctrl.app.activeMultiId ?? ctrl.app.activeLocalId,
+		view?.formulation ?? null,
+		displayedRevision(ctrl),
+		view
+	);
+}
+
+/** Build a receipt from the case the command acted on, even if it is now in the background. */
+function liveContext(c: SolvableCase | MulticonductorCase): ToolPayload {
+	if (!('formulation' in c))
 		return {
-			case_id: mc.id,
+			case_id: c.id,
 			study_id: null,
 			state_id: null,
-			revision: displayedRevision(ctrl),
+			revision: liveRevision(c),
 			calculation: 'multiconductor_ac_pf',
 			view: 'live_case',
 			units: {
@@ -352,23 +371,30 @@ function displayedContext(ctrl: Controller): ToolPayload {
 				lmp: null
 			}
 		};
-	const view = ctrl.app.studyView;
-	const c = ctrl.activeSolvable;
+	return balancedContext(c.id, c.formulation, caseRevision(c));
+}
+
+function balancedContext(
+	caseId: string | null,
+	formulation: Formulation | null,
+	revision: string,
+	view?: StudyDisplaySnapshot | null
+): ToolPayload {
 	return {
-		case_id: view?.caseId ?? c?.id ?? ctrl.app.activeMultiId ?? ctrl.app.activeLocalId,
+		case_id: caseId,
 		study_id: view?.studyId ?? null,
 		study_revision: view?.revision ?? null,
 		state_id: view?.id ?? null,
-		revision: displayedRevision(ctrl),
-		formulation: view?.formulation ?? c?.formulation ?? null,
+		revision,
+		formulation,
 		view: view ? 'saved_state' : 'live_case',
 		units: {
 			demand: 'MW',
 			flow: 'MW',
-			lmp: (view?.formulation ?? c?.formulation) === 'acpf' ? null : 'objective units/MW',
+			lmp: formulation === 'acpf' ? null : 'objective units/MW',
 			voltage: 'pu',
 			loading: 'fraction',
-			rating: (view?.formulation ?? c?.formulation) === 'dcopf' ? 'MW' : 'MVA'
+			rating: formulation === 'dcopf' ? 'MW' : 'MVA'
 		}
 	};
 }
@@ -572,6 +598,16 @@ function requireRevision(c: SolvableCase, expected: string): void {
 			`The case edits changed; the current revision is ${current}. Call inspect_case before retrying.`
 		);
 	}
+}
+
+/** A case can be closed and reopened under the same ID during a worker call. */
+function requireActiveRevision(ctrl: Controller, c: SolvableCase, expected: string): void {
+	if (activeCase(ctrl, c.id) !== c)
+		throw new TellegenToolError(
+			'STALE_CASE',
+			'The active case was replaced. Call inspect_case before retrying.'
+		);
+	requireRevision(c, expected);
 }
 
 function solutionPayload(c: SolvableCase): ToolPayload {
@@ -1038,7 +1074,7 @@ async function query(
 		const revision = caseRevision(live);
 		await legacyInput;
 		signal.throwIfAborted();
-		requireRevision(activeCase(ctrl, live.id), revision);
+		requireActiveRevision(ctrl, live, revision);
 		if (needsResult && live.solving)
 			throw new TellegenToolError(
 				'CASE_SOLVING',
@@ -1272,36 +1308,36 @@ async function focus(
 		};
 	}
 	const c = activeCase(ctrl, input.caseId);
+	const context = liveContext(c);
+	const { kind, elementId: key } = input.target;
+	const element = kind === 'bus' ? resolveBus(c, key) : resolveBranch(c, key);
+	const focused = {
+		kind,
+		element_id: elementId(c, element, kind),
+		name: kind === 'bus' ? `Bus ${element.id}` : lineName(element as NetworkBranch)
+	};
 	signal.throwIfAborted();
-	let focusedId: string;
-	let focusedName: string;
-	if (input.target.kind === 'bus') {
-		const bus = resolveBus(c, input.target.elementId);
-		focusedId = elementId(c, bus, 'bus');
-		focusedName = `Bus ${bus.id}`;
+	if (kind === 'bus') {
 		// Branch selection frames its target; bus selection does not, so ask.
-		frameElement(ctrl, c.id, { bus: bus.id });
-		if (ctrl.isBackendCase(c)) await ctrl.selectBus(c.id, bus.id);
-		else await ctrl.selectLocalBus(c.id, bus.id);
+		frameElement(ctrl, c.id, { bus: element.id });
+		if (ctrl.isBackendCase(c)) await ctrl.selectBus(c.id, element.id);
+		else await ctrl.selectLocalBus(c.id, element.id);
 	} else {
-		const branch = resolveBranch(c, input.target.elementId);
-		focusedId = elementId(c, branch, 'branch');
-		focusedName = lineName(branch);
-		if (ctrl.isBackendCase(c)) await ctrl.selectBranch(c.id, branch.id, { focus: true });
-		else await ctrl.selectLocalBranch(c.id, branch.id, { focus: true });
+		if (ctrl.isBackendCase(c)) await ctrl.selectBranch(c.id, element.id, { focus: true });
+		else await ctrl.selectLocalBranch(c.id, element.id, { focus: true });
 	}
 	// Selection commits synchronously when the controller call starts. From
 	// that point this is a definite visible mutation, so a later cancellation
 	// must not report that nothing happened.
 	await tick();
 	return {
-		...displayedContext(ctrl),
-		focused: {
-			kind: input.target.kind,
-			element_id: focusedId,
-			name: focusedName
-		},
-		sensitivity_loaded: ctrl.selectedSensitivity !== null
+		...context,
+		focused,
+		sensitivity_loaded:
+			!ctrl.app.studyView &&
+			ctrl.activeSolvable === c &&
+			caseRevision(c) === context.revision &&
+			ctrl.selectedSensitivity?.[kind] === element.id
 	};
 }
 
@@ -1449,7 +1485,7 @@ async function preview(
 		study.free();
 	}
 	signal.throwIfAborted();
-	requireRevision(activeCase(ctrl, input.caseId), revision);
+	requireActiveRevision(ctrl, c, revision);
 	const priceChanges = predicted.prices
 		.filter((entry) => Number.isFinite(entry.value))
 		.sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
@@ -1508,7 +1544,7 @@ async function prepareExactSolve(
 	const revision = caseRevision(c);
 	const check = () => {
 		signal.throwIfAborted();
-		requireRevision(activeCase(ctrl, c.id), revision);
+		requireActiveRevision(ctrl, c, revision);
 	};
 	const studyInputJson = await ctrl.ensureStudyInputJson(c);
 	check();
@@ -1594,6 +1630,16 @@ function applyCalculatedState(
 	c.solveSeq += 1;
 	ctrl.disposeStudy(c);
 	c.settings.request = null;
+	if (c.formulation !== prepared.formulation) {
+		// Follow a formulation switch unless the user has staged a different next run.
+		// Before the first accepted solve a validated selection is also a draft.
+		const selected = ctrl.inspectSettings(c);
+		const staged =
+			selected.pending || (!selected.accepted && !!c.settings.resolved[selected.calculation]);
+		if (!staged) c.settings.calculation = prepared.formulation;
+		c.settings.resolved = { ...c.settings.resolved, [prepared.formulation]: prepared.settings };
+		c.settings.revision++;
+	}
 	c.formulation = prepared.formulation;
 	c.settings.accepted = prepared.settings;
 	ctrl.app.displayMode = prepared.formulation === 'acpf' ? 'voltage' : ctrl.app.displayMode;
@@ -1660,7 +1706,7 @@ async function update(
 	const prepared = await prepareExactSolve(ctrl, c, demand, ratings, targetFormulation, signal);
 	try {
 		signal.throwIfAborted();
-		requireRevision(activeCase(ctrl, input.caseId), input.expectedRevision);
+		requireActiveRevision(ctrl, c, input.expectedRevision);
 		if (c.solving) {
 			throw new TellegenToolError(
 				'CASE_SOLVING',
@@ -1701,7 +1747,7 @@ async function reset(
 	const prepared = await prepareExactSolve(ctrl, c, {}, {}, c.formulation, signal);
 	try {
 		signal.throwIfAborted();
-		requireRevision(activeCase(ctrl, input.caseId), input.expectedRevision);
+		requireActiveRevision(ctrl, c, input.expectedRevision);
 		if (c.solving) {
 			throw new TellegenToolError(
 				'CASE_SOLVING',
@@ -2053,7 +2099,7 @@ async function applyCapacityPlan(
 	let caseUpdated = false;
 	try {
 		signal.throwIfAborted();
-		requireRevision(activeCase(ctrl, input.caseId), input.expectedRevision);
+		requireActiveRevision(ctrl, c, input.expectedRevision);
 		if (
 			activities.proposal?.proposalId !== staged.proposalId ||
 			(activities.isApproved && !activities.isApproved(staged))
@@ -2070,7 +2116,12 @@ async function applyCapacityPlan(
 			);
 		const applyToLiveCase = () => {
 			// A different live case may finish loading while storage commits. Its edits remain independent.
-			if (ctrl.activeSolvable === c && caseRevision(c) === input.expectedRevision && !c.solving) {
+			if (
+				!ctrl.app.studyView &&
+				ctrl.activeSolvable === c &&
+				caseRevision(c) === input.expectedRevision &&
+				!c.solving
+			) {
 				applyCalculatedState(ctrl, c, demand, ratings, prepared);
 				caseUpdated = true;
 				undoJobId = scenarioComparisons(ctrl).recordApplied(c, previous);
@@ -2146,6 +2197,7 @@ async function exportCaseFile(
 	requireRevision(c, input.expectedRevision);
 	const unavailable = ctrl.caseExportUnavailableReason(c);
 	if (unavailable) throw new TellegenToolError('EXPORT_UNAVAILABLE', clip(unavailable, 240));
+	const context = liveContext(c);
 	signal.throwIfAborted();
 	let written: Awaited<ReturnType<Controller['writeCaseFile']>>;
 	try {
@@ -2158,7 +2210,7 @@ async function exportCaseFile(
 	}
 	return withBudgetedRows(
 		{
-			...displayedContext(ctrl),
+			...context,
 			format: input.format,
 			file_name: clip(written.fileName, 128),
 			bytes: written.bytes,
@@ -2210,6 +2262,7 @@ async function importCaseText(
 				'DYNAMICS_ATTACHED',
 				`${target.label} already has dynamic data (${previous.fileName}). Ask the user, then call import_case again with replace_dynamics: true.`
 			);
+		const context = displayedContext(ctrl);
 		ctrl.app.mode = 'dynamics';
 		await ctrl.dynamics.attach(target, input.fileName, input.text);
 		const a = ctrl.dynamics.attachments[target.id];
@@ -2221,7 +2274,7 @@ async function importCaseText(
 			);
 		const ins = a.inspection!;
 		return {
-			...displayedContext(ctrl),
+			...context,
 			attached_to: target.id,
 			machines: ins.generators.length,
 			renewable_plants: ins.plants?.length ?? 0,
@@ -2309,7 +2362,7 @@ export function scenarioComparisons(ctrl: Controller): ScenarioComparisons {
 				}))
 			}),
 		apply: async (c, revision, edits, signal, formulation = c.formulation) => {
-			requireRevision(activeCase(ctrl, c.id), revision);
+			requireActiveRevision(ctrl, c, revision);
 			if (c.solving) throw new TellegenToolError('CASE_SOLVING', 'Wait for the active solve.');
 			const prepared = await prepareExactSolve(
 				ctrl,
@@ -2321,8 +2374,9 @@ export function scenarioComparisons(ctrl: Controller): ScenarioComparisons {
 			);
 			try {
 				signal.throwIfAborted();
-				requireRevision(activeCase(ctrl, c.id), revision);
-				if (c.solving) throw new TellegenToolError('CASE_SOLVING', 'Another calculation started on this case.');
+				requireActiveRevision(ctrl, c, revision);
+				if (c.solving)
+					throw new TellegenToolError('CASE_SOLVING', 'Another calculation started on this case.');
 				applyCalculatedState(ctrl, c, edits.demand, edits.ratings, prepared);
 				return caseRevision(c);
 			} catch (e) {
@@ -2512,7 +2566,7 @@ export function createTellegenWebMcpAdapter(
 						);
 					return JSON.parse(
 						JSON.stringify({
-							...displayedContext(ctrl),
+							...liveContext(c),
 							settings_revision: snapshot.settings_revision,
 							calculation: snapshot.calculation,
 							field
@@ -2521,7 +2575,7 @@ export function createTellegenWebMcpAdapter(
 				}
 				return JSON.parse(
 					JSON.stringify({
-						...displayedContext(ctrl),
+						...liveContext(c),
 						settings_revision: snapshot.settings_revision,
 						calculation: snapshot.calculation,
 						selected: snapshot.selected,
@@ -2565,6 +2619,7 @@ export function createTellegenWebMcpAdapter(
 						'STALE_REVISION',
 						'The displayed case changed. Call inspect_case before retrying.'
 					);
+				const context = displayedContext(ctrl);
 				const dyn = ctrl.dynamics;
 				const a = dyn.attachments[local.id];
 				if (!a || a.status !== 'ready' || !a.inspection)
@@ -2629,11 +2684,10 @@ export function createTellegenWebMcpAdapter(
 					);
 				if (!record.run)
 					return {
-						...displayedContext(ctrl),
+						...context,
 						verdict: 'failed',
 						failure: clip(record.failure?.message ?? 'The run failed.', 400)
 					};
-				const context = displayedContext(ctrl);
 				return {
 					...context,
 					...agentSummary(record.run, {
@@ -2669,14 +2723,8 @@ export function createTellegenWebMcpAdapter(
 					signal,
 					c.mcEnergizedOnly || c.mcRequiresEnergizedSolve
 				);
-				signal.throwIfAborted();
-				if (ctrl.app.activeMulti !== c || ctrl.app.studyView)
-					throw new TellegenToolError(
-						'STALE_CASE',
-						'The displayed case changed during the calculation. Call inspect_case and retry.'
-					);
 				return {
-					...displayedContext(ctrl),
+					...liveContext(c),
 					converged: result.converged,
 					network_scope: result.network_scope ? { ...result.network_scope } : null,
 					load_model: result.load_model
@@ -2785,16 +2833,20 @@ export function createTellegenWebMcpAdapter(
 					);
 				return page;
 			}
-			if (input.action === 'cancel') service.cancel(id);
-			else {
+			let revision: string;
+			if (input.action === 'cancel') {
+				service.cancel(id);
+				revision = displayedRevision(ctrl);
+			} else {
 				const c = activeCase(ctrl, String(input.case_id));
 				requireRevision(c, String(input.expected_revision));
 				if (input.action === 'apply') await service.apply(id, scenario, signal);
 				else await service.undo(id, signal);
+				revision = caseRevision(c);
 			}
 			return {
 				job_id: id,
-				revision: displayedRevision(ctrl),
+				revision,
 				action: String(input.action)
 			};
 		},
