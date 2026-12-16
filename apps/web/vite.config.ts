@@ -146,7 +146,7 @@ function offlineIntegrity(): Plugin {
 				const root = join(configDir, 'static/examples');
 				for (const file of readdirSync(root, { encoding: 'utf8', recursive: true })) {
 					if (
-						/\.(?:json(?:\.gz)?|geojson|m|raw|dyr|csv)$/.test(file) &&
+						/\.(?:(?:json|inp)(?:\.gz)?|geojson|m|raw|dyr|csv)$/.test(file) &&
 						!file.endsWith('provenance.json')
 					) {
 						examples['/examples/' + file] = integrity(join(root, file));
@@ -179,6 +179,10 @@ function offlineIntegrity(): Plugin {
 					digests['/' + page.slice(0, -10)] = integrity(join(pages, page));
 			}
 			digests['/experimental-acopf/tellegen_acopf_wasi.wasm'] = integrity(experimentalAcOpfAsset);
+			if (process.env.TELLEGEN_WATER_ASSET === '1') {
+				const water = 'experimental-water/tellegen_water_wasi.wasm';
+				digests['/' + water] = integrity(join(out, water));
+			}
 			return 'export default ' + JSON.stringify(digests);
 		}
 	};

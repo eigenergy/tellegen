@@ -32,9 +32,11 @@ online. You can reopen it and run power flow offline. Power and water
 examples also need a first online visit.
 
 The hosted **Examples** list, external map backgrounds and server calculations
-need a connection. The separate AC OPF solver can work offline after the app
-has loaded the copy bundled with the site. A custom solver URL needs a
-connection.
+need a connection. To use a bundled AC OPF or water solver offline, run it
+while connected after **Local solver ready offline** appears. If you ran it
+earlier, reload while online and run it again. For Townsville, enable
+**Experimental features** and open the water example while online. Custom
+solver URLs need a connection.
 
 The browser needs service workers and available storage. It can evict cached
 files. A complete update takes effect after you close all Tellegen tabs.

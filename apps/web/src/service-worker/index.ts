@@ -8,7 +8,8 @@ import {
 	exampleIntegrity,
 	generation,
 	prefix,
-	publicRequest
+	publicRequest,
+	publicResponse
 } from '../lib/public-cache.js';
 
 // Two deployments may carry the same version. Isolate their snapshots before
@@ -32,12 +33,16 @@ for (const path of files) {
 const shell = new Set(
 	[...pages, ...assets.values()].filter(
 		(path) =>
+			!path.includes('/water-worker-') &&
 			!path.includes('/acopf-worker-') &&
 			!path.includes('/rms-worker-') &&
 			!path.includes('/populated_places.')
 	)
 );
-const reactor = '/experimental-acopf/tellegen_acopf_wasi.wasm';
+const reactors = new Set([
+	'/experimental-acopf/tellegen_acopf_wasi.wasm',
+	'/experimental-water/tellegen_water_wasi.wasm'
+]);
 
 async function install() {
 	const name = await cacheName;
@@ -49,7 +54,7 @@ async function install() {
 			[...shell].map(async (path) => {
 				const response = await fetch(publicRequest(path, digests[path]));
 				if (!cacheable(response)) throw Error('Unavailable offline asset');
-				await cache.put(path, response);
+				await cache.put(path, publicResponse(response));
 			})
 		);
 	} catch (error) {
@@ -87,7 +92,7 @@ async function asset(path: string, integrity: string) {
 	const response = await fetch(publicRequest(path, integrity));
 	if (cacheable(response)) {
 		try {
-			await (await caches.open(await cacheName)).put(path, response.clone());
+			await (await caches.open(await cacheName)).put(path, publicResponse(response.clone()));
 		} catch {
 			// Storage can fill up or be revoked while the application is running.
 		}
@@ -121,6 +126,6 @@ self.addEventListener('fetch', (event) => {
 	}
 	if (request.url !== url.origin + url.pathname) return;
 	const path = assets.get(url.pathname) ?? url.pathname;
-	const integrity = assets.has(path) || path === reactor ? digests[path] : exampleIntegrity(path);
+	const integrity = assets.has(path) || reactors.has(path) ? digests[path] : exampleIntegrity(path);
 	if (integrity) event.respondWith(asset(path, integrity));
 });

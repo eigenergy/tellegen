@@ -82,8 +82,9 @@ function checkReactor(kind) {
 }
 
 checkReactor('acopf');
-if (process.env.TELLEGEN_WATER_ASSET === '1' || existsSync(join(buildDir, 'experimental-water')))
-	checkReactor('water');
+const water =
+	process.env.TELLEGEN_WATER_ASSET === '1' || existsSync(join(buildDir, 'experimental-water'));
+if (water) checkReactor('water');
 
 // The service worker must use this release's HTML, solver and example hashes.
 // Vite emits two copies of the same engine. Offline they share one cache entry.
@@ -98,6 +99,8 @@ for (const file of [
 	indexPath,
 	...engines,
 	join(buildDir, 'experimental-acopf', 'tellegen_acopf_wasi.wasm'),
+	...(water ? [join(buildDir, 'experimental-water', 'tellegen_water_wasi.wasm')] : []),
+	join(buildDir, 'examples/water/townsville.inp.gz'),
 	join(buildDir, 'examples/four-wire.bmopf.json')
 ]) {
 	const digest = createHash('sha256').update(readFileSync(file)).digest('base64');

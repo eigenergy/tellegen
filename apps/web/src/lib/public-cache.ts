@@ -54,3 +54,26 @@ export function cacheable(response: Response) {
 		!/(?:private|no-store)/i.test(response.headers.get('cache-control') ?? '')
 	);
 }
+
+// Integrity checks cover the public bytes. An intermediary can still add
+// visitor IDs or timing data to headers, even without a Vary directive.
+export function publicResponse(response: Response) {
+	const headers = new Headers();
+	for (const key of [
+		'Content-Type',
+		'Content-Security-Policy',
+		'Content-Security-Policy-Report-Only',
+		'Cross-Origin-Embedder-Policy',
+		'Cross-Origin-Opener-Policy',
+		'Cross-Origin-Resource-Policy',
+		'Permissions-Policy',
+		'Referrer-Policy',
+		'X-Content-Type-Options',
+		'X-Frame-Options'
+	]) {
+		const value = response.headers.get(key);
+		if (value !== null) headers.set(key, value);
+	}
+	// Fetch has decoded the stream. Its original encoding and length no longer apply.
+	return new Response(response.body, { headers });
+}

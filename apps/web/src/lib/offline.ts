@@ -1,4 +1,10 @@
-import { cacheable, exampleIntegrity, generation, publicRequest } from './public-cache.js';
+import {
+	cacheable,
+	exampleIntegrity,
+	generation,
+	publicRequest,
+	publicResponse
+} from './public-cache.js';
 
 let installing: Promise<string | undefined> | undefined;
 
@@ -63,7 +69,7 @@ export async function fetchExample(path: string) {
 		const copy = response.clone();
 		void installing
 			.then(async (name) => {
-				if (name) await (await caches.open(name)).put(path, copy);
+				if (name) await (await caches.open(name)).put(path, publicResponse(copy));
 			})
 			.catch(() => {});
 	}

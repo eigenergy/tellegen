@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
@@ -86,7 +86,7 @@ test('one online visit prepares the local solver, then a file and a used example
 	const shell = await stored(page);
 	expect(shell).toContain('/');
 	expect(shell.join(' ')).not.toMatch(
-		/PRIVATE_|[?#]|acopf|populated_places|rms-worker|\/examples\//
+		/PRIVATE_|[?#]|acopf|populated_places|rms-worker|water-worker|\/examples\//
 	);
 	expect(shell.filter((path) => path.endsWith('.wasm'))).toHaveLength(1);
 	expect(shell.some((path) => path.includes('/workers/worker-'))).toBe(true);
@@ -94,7 +94,7 @@ test('one online visit prepares the local solver, then a file and a used example
 		requests.filter(
 			(url) =>
 				url.hostname !== '127.0.0.1' ||
-				/\/api\/|acopf|populated_places|rms-worker|\/examples\//.test(url.pathname)
+				/\/api\/|acopf|populated_places|rms-worker|water-worker|\/examples\//.test(url.pathname)
 		);
 	expect(optional()).toEqual([]);
 	await solveExample(page);
@@ -141,6 +141,41 @@ test('a requested bundled AC OPF solver is available on a later offline visit', 
 	await solveFile(page);
 	await runCalculation(page, 'acopf');
 	await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 45_000 });
+});
+
+test('a direct water link retains the requested example and optional reactor', async ({
+	page,
+	context
+}) => {
+	const water = '/experimental-water/tellegen_water_wasi.wasm';
+	test.skip(
+		!existsSync(join('build', water)) && process.env.TELLEGEN_WATER_ASSET !== '1',
+		'No local water reactor'
+	);
+	test.setTimeout(120_000);
+	await page.addInitScript(() => {
+		localStorage.setItem(
+			'tellegen.preferences.v1',
+			JSON.stringify({ version: 1, values: { experimental: true } })
+		);
+	});
+	await page.goto('/?example=townsville');
+	await ready(page);
+	const city = page.getByRole('heading', { name: 'Townsville' });
+	await expect(city).toBeVisible({ timeout: 45_000 });
+	await expect
+		.poll(() => stored(page))
+		.toEqual(
+			expect.arrayContaining([
+				'/examples/water/townsville.inp.gz',
+				water,
+				expect.stringContaining('/workers/water-worker-')
+			])
+		);
+	await context.setOffline(true);
+	expect((await page.reload())?.fromServiceWorker()).toBe(true);
+	await expect(city).toBeVisible({ timeout: 45_000 });
+	await expect(page.getByTestId('water-coordinates')).toContainText('EPSG:7855');
 });
 
 test('the first page can be a bundled example before the worker takes control', async ({
@@ -233,6 +268,41 @@ test('cookie-dependent responses cannot add visitor metadata to a public cache',
 	);
 	expect(await page.evaluate(async (path) => (await fetch(path)).ok, example)).toBe(true);
 	expect(await stored(page)).not.toContain(example);
+});
+
+test('public downloads keep browser policies and omit visitor headers offline', async ({
+	page,
+	context
+}) => {
+	await page.goto('/');
+	await ready(page);
+	await context.route('**' + example, (route) =>
+		route.fulfill({
+			contentType: 'application/json',
+			headers: {
+				'X-Visitor': 'VISITOR_ID',
+				'Server-Timing': 'visit;desc="VISITOR_ID"',
+				'X-Content-Type-Options': 'nosniff',
+				'Cross-Origin-Resource-Policy': 'same-origin'
+			},
+			body: readFileSync(join('static', example))
+		})
+	);
+	const headers = () =>
+		page.evaluate(async (path) => {
+			const response = await fetch(path);
+			await response.json();
+			return Object.fromEntries(response.headers);
+		}, example);
+	expect((await headers())['x-visitor']).toBe('VISITOR_ID');
+	await context.unroute('**' + example);
+	await context.setOffline(true);
+	const cached = await headers();
+	expect(cached['content-type']).toContain('application/json');
+	expect(cached['cross-origin-resource-policy']).toBe('same-origin');
+	expect(cached['x-content-type-options']).toBe('nosniff');
+	expect(cached).not.toHaveProperty('x-visitor');
+	expect(cached).not.toHaveProperty('server-timing');
 });
 
 test('denied site storage still permits an online file solve', async ({ page }) => {

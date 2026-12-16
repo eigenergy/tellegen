@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { localSolverReady } from '../offline.js';
 	import { getAppState, getController } from '@tellegen/svelte';
 
 	const app = getAppState();
@@ -12,10 +13,25 @@
 		if (!example) return;
 		// Let the provider restore the experimental preference first.
 		let active = true;
-		void tick().then(() => {
+		void tick().then(async () => {
 			if (!active) return;
-			if (app.waterEnabled) void ctrl.water.openExample(example);
-			else
+			if (app.waterEnabled) {
+				// The provider fetches the example and starts its own worker. Let the
+				// service worker see both requests, even on a first visit to this link.
+				await localSolverReady();
+				if (
+					!active ||
+					!app.waterEnabled ||
+					app.parsingFile ||
+					app.activeCaseId ||
+					app.activeLocalId ||
+					app.activeMultiId ||
+					app.activeWaterId ||
+					ctrl.water.loadingExample
+				)
+					return;
+				void ctrl.water.openExample(example);
+			} else
 				app.log.notify({
 					stage: 'Open',
 					severity: 'note',
