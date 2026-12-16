@@ -372,7 +372,7 @@ impl McRun {
     /// A controlled caller's run: `settings` checked, their time limit
     /// joined to the control's deadline, and stopped points kept.
     fn controlled(control: SolveControl, settings: &SolverSettings) -> Result<Self, McOpfError> {
-        settings.validate().map_err(|message| {
+        settings.validate_for_mc_or_ots().map_err(|failure| {
             let mut error = McOpfError::new(
                 McOpfErrorKind::InvalidInput,
                 McOpfStage::Input,
@@ -381,12 +381,12 @@ impl McRun {
             error.diagnostics.push(McOpfDiagnostic {
                 code: "MC_OPF.INVALID_OPTION".into(),
                 severity: powerio::DiagnosticSeverity::Error,
-                message,
+                message: failure.message,
                 target: Some("/solver".into()),
             });
             error
         })?;
-        let (control, settings) = control.apply_time_limit(*settings);
+        let (control, settings) = control.apply_time_limit(settings.clone());
         Ok(Self {
             control,
             settings,

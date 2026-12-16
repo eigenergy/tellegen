@@ -65,8 +65,8 @@ pub(super) fn solve_ots_module(
         })?
     };
     settings
-        .validate()
-        .map_err(|e| engine_error(py, Failure::new("EDIT.OUT_OF_RANGE", e)))?;
+        .validate_for_mc_or_ots()
+        .map_err(|e| engine_error(py, e))?;
     // One deadline for the search and the restoration.
     let deadline = settings
         .time_limit_s

@@ -50,8 +50,9 @@ pub fn solve_json(
     };
     let mut controlled = crate::ControlledRequest::from(request);
     if let Some(settings) = settings {
-        (controlled.opf_start, controlled.soft_limits) =
-            crate::settings::acopf_options(&settings.effective).code(ErrorCode::InvalidRequest)?;
+        crate::settings::acopf_options(&settings.effective)
+            .code(ErrorCode::InvalidRequest)?
+            .apply(&mut controlled);
         if !metrics_only {
             let record = crate::settings::record::write(settings.calculation, &settings.effective)
                 .code(ErrorCode::InvalidRequest)?;

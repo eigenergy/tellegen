@@ -47,8 +47,9 @@ pub(crate) fn regulates_remote(g: &powerio::Generator) -> bool {
 pub(crate) use acopf::AcOpfDualPoint;
 #[cfg(feature = "acopf")]
 pub(crate) use acopf::{
-    solve_ac_load_service, solve_ac_opf_cancellable, solve_ac_opf_controlled, solve_joint_ac_dc,
-    AcOpfFailure, AcOpfSolved, CheckpointEvent, SoftLimitPolicy, StartPoint, StartValues,
+    check_solver_settings, solve_ac_load_service, solve_ac_opf_cancellable,
+    solve_ac_opf_controlled, solve_joint_ac_dc, AcOpfFailure, AcOpfGoal, AcOpfSolved,
+    CheckpointEvent, ProgramOptions, SoftLimitPolicy, StartPoint, StartValues, ThermalSelection,
     ViolationKind,
 };
 #[cfg(feature = "ots")]

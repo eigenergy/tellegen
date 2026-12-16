@@ -243,8 +243,8 @@ pub fn solve_ots_controlled(
     if topology_limit == 0 {
         return Err("topology_limit must be positive".into());
     }
-    settings.validate()?;
-    let (control, settings) = control.apply_time_limit(*settings);
+    settings.validate_for_mc_or_ots()?;
+    let (control, settings) = control.apply_time_limit(settings.clone());
     let control = control.into_shared();
     let rows: Vec<_> = ots
         .branches()
@@ -392,8 +392,8 @@ pub fn restore_ac_controlled(
     control: SolveControl,
     settings: &SolverSettings,
 ) -> Result<RestoreOutcome, String> {
-    settings.validate()?;
-    let (control, settings) = control.apply_time_limit(*settings);
+    settings.validate_for_mc_or_ots()?;
+    let (control, settings) = control.apply_time_limit(settings.clone());
     let control = control.into_shared();
     if let Some(reason) = control.should_stop() {
         return Ok(RestoreOutcome::Stopped { reason });

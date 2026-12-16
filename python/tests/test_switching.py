@@ -141,3 +141,17 @@ def test_invalid_switching_controls_are_coded_input_errors(controls):
     with pytest.raises(tellegen.TellegenInputError) as exc:
         tellegen.solve_ots(powerio.parse(CASE), **controls)
     assert exc.value.code == "REQUEST.MALFORMED"
+
+
+@pytest.mark.parametrize("solver", [
+    {"accuracy": "standard"}, {"accuracy": "tight"}, {"recovery": True}, {"recovery": False},
+    {"threads": 1}, {"print_level": 0}, {"print_level": 5}, {"pounce_options": {"max_soc": 2}},
+])
+def test_switching_refuses_standalone_ac_opf_settings(solver):
+    ir = tellegen.load(CASE).module_json
+    events = []
+    with pytest.raises(tellegen.TellegenInputError) as exc:
+        tellegen.solve_ots(ir, model="acots", solver=solver, callback=events.append)
+    assert exc.value.code == "REQUEST.UNSUPPORTED"
+    assert f"solver.{next(iter(solver))}" in str(exc.value)
+    assert not events

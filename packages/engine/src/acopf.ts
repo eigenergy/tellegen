@@ -7,7 +7,7 @@ import {
   workerEvidence,
   type EngineFailureContext,
 } from "./errors.js";
-import { acWorkerOperation } from "./acopf-protocol.js";
+import { acWorkerOperation, APP_PRINT_LEVEL, UNCAPPED_ITERATIONS } from "./acopf-protocol.js";
 import { validateApiResult } from "./result-validation.js";
 import type {
   Edits,
@@ -300,18 +300,34 @@ export interface AcOpfSolveOptions {
   onProgress?: (event: SolveEvent) => void;
 }
 
-/** Apply the resolved settings and use POUNCE's largest iteration budget. */
+/** The AC OPF request for resolved \`settings\`. A setting at its default is
+ * left out of the request. */
 export function acOpfRequest(
   settings: Record<string, unknown> = {},
   sensitivities?: SensRequest[],
   edits?: Edits,
 ): Record<string, unknown> {
+  // No iteration cap in the browser: the user watches progress and stops a
+  // solve that runs too long, so it is never cut short behind their back.
+  const solver: Record<string, unknown> = {
+    max_iterations: UNCAPPED_ITERATIONS,
+    print_level: APP_PRINT_LEVEL,
+  };
+  if (settings.accuracy === "tight") solver.accuracy = "tight";
+  if (settings.recovery === false) solver.recovery = false;
   const request: Record<string, unknown> = {
     formulation: "acopf",
     sensitivities,
     edits,
-    solver: { max_iterations: 2_147_483_647 },
+    solver,
   };
+  const objective = settings.objective;
+  if (typeof objective === "string" && objective !== "cost")
+    request.objective = objective;
+  const thermal = settings.thermal ?? "all";
+  const angle = settings.angle_difference !== false;
+  if (thermal !== "all" || !angle)
+    request.limits = { angle_difference: angle, thermal };
   const start = settings.opf_start;
   if (typeof start === "string" && start !== "case")
     request.opf_start = { from: start };

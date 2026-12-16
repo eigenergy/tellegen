@@ -64,8 +64,10 @@ export type FormulationId = (typeof FORMULATION_IDS)[number];
 export const SOLVE_STATUSES = ${JSON.stringify(solveStatuses)} as const;
 export type SolveStatus = (typeof SOLVE_STATUSES)[number];
 
-/** What a solved OPF minimized: the case's generator cost, or nothing when the
- * case declares no cost (the objective is then zero and there are no prices). */
+/** What a solved OPF minimized: the case's generator cost; nothing when the
+ * case declares no cost or the request asked for any feasible point (the
+ * objective is then zero and there are no prices); or an AC OPF's losses in
+ * MW (no prices either). */
 export const OBJECTIVE_KINDS = ${JSON.stringify(objectiveKinds)} as const;
 export type ObjectiveKind = (typeof OBJECTIVE_KINDS)[number];
 
@@ -165,6 +167,11 @@ export interface SolverSettings {
 \ttolerance?: number;
 \tconstraint_tolerance?: number;
 \tacceptable_tolerance?: number;
+\taccuracy?: 'standard' | 'tight';
+\trecovery?: boolean;
+\tprint_level?: number;
+\tthreads?: 1;
+\tpounce_options?: Record<string, string | number>;
 }
 
 export type OpfStart =
@@ -179,7 +186,8 @@ export interface SoftLimits {
 }
 
 export interface SolveRequest {
-    branch_susceptance_formula?: DcFormula;
+\tobjective?: 'cost' | 'losses' | 'feasibility';
+\tbranch_susceptance_formula?: DcFormula;
 \tformulation?: FormulationId;
 \tedits?: Edits;
 \t/** \`acpf\` only; other formulations refuse \`'case'\`. Defaults to \`'flat'\`. */
@@ -378,6 +386,10 @@ export interface SolveResponse {
 \tlimit_violations?: LimitViolation[];
 \t/** What those violations cost in the objective; objective is the generation cost. */
 \tviolation_cost?: number;
+\t/** The AC OPF solver log, when the request's solver.print_level asked for one. */
+\tsolver_log?: string;
+\t/** The raw POUNCE options the request set, as the solver read them. */
+\tpounce_options?: Record<string, string>;
 }
 
 export const LIMIT_KINDS = ${JSON.stringify(limitKinds)} as const;
@@ -411,6 +423,8 @@ export interface StoppedPoint {
 \tresiduals: AcOpfResiduals | null;
 \tlimit_violations?: LimitViolation[];
 \tviolation_cost?: number;
+\tsolver_log?: string;
+\tpounce_options?: Record<string, string>;
 }
 
 /** A stop before the first usable point has no response or residual. */
@@ -589,6 +603,8 @@ export interface SolutionFlow extends Omit<BranchFlow, 'pf'> {
 }
 
 export interface Solution {
+\tsolver_log?: string;
+\tpounce_options?: Record<string, string>;
 \tlimit_violations?: LimitViolation[];
 \tviolation_cost?: number;
     branch_susceptance_formula?: DcFormula;

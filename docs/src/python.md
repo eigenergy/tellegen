@@ -140,6 +140,15 @@ except tellegen.SolveStopped as stopped:
   shared across the initial solve and all recovery attempts. Set
   `tolerance` for scaled convergence, `constraint_tolerance` for constraint
   violations and `acceptable_tolerance` for an acceptable fallback.
+  Use `solver={"accuracy": "tight"}` for a maximum bus mismatch of 1e-8
+  per unit. Add `"recovery": False` to disable retries. Set `"print_level"`
+  to 1 for phases or 5 for iterations in `solver_log`. With `"threads": 1`,
+  sparse factorization runs on the calling thread.
+- `objective="cost"` minimizes generation cost. Choose `"losses"` to
+  minimize real losses in MW or `"feasibility"` to find a feasible point.
+- `limits` selects thermal ratings and angle limits. For example,
+  `limits={"thermal": "rated", "angle_difference": False}` enforces rated
+  branches and omits angle limits.
 - `opf_start` accepts `"case"` (the default), `"flat"`, `"power_flow"` or
   `"dc_opf"`. To reuse an earlier solution on the same network, pass
   `{"from": "solution", "vm": solution["vm"], "va": solution["va"], "dispatch": solution["dispatch"]}`.

@@ -294,7 +294,7 @@ $w^i_{ij} = \Im(V_i \overline{V_j})$, with the rotated cone coupling
 
 $$ (w^r_{ij})^2 + (w^i_{ij})^2 \le w_i w_j. $$
 
-Clarabel solves the convex SOCWR relaxation with second-order cones. Its dual objective gives a numerical lower bound on AC OPF with matching physical limits. The nonlinear AC model enforces positive stated thermal limits. SOCWR can also enforce a synthesized limit on unrated equipment or require zero flow on equipment with a stated zero rating. It uses the same exact quadratic and convex piecewise
+Clarabel solves the convex SOCWR relaxation with second-order cones. Its dual objective gives a numerical lower bound on AC OPF with matching physical limits. Both models enforce selected zero ratings as zero flow. SOCWR can also enforce a synthesized limit on unrated equipment. It uses the same exact quadratic and convex piecewise
 linear generator cost representation as DC OPF. Select `socwr` in
 `solve_module_json`.
 
@@ -857,8 +857,13 @@ the last checkpoint and keeps the previous solution on screen. The browser
 sets no iteration limit.
 
 Settings lists AC OPF's starting point and "Allow limit violations at a
-cost" with its penalty. With soft limits on, the solve card lists each
-violated limit, worst first; selecting one selects its line or bus.
+cost" with its penalty, what it minimizes, which line limits it enforces
+(all lines, rated lines, chosen lines or none, and angle limits on or off),
+its accuracy and "Keep trying if the first solve fails". Accuracy is shown as
+the largest bus power mismatch it accepts, in MW and Mvar at the case's base.
+With soft limits on, the solve card lists each violated limit, worst first;
+selecting one selects its line or bus. The app asks for the solver log of
+every solve and shows it under the solve card's Details.
 `solveAcOpfModuleControlled(url, module, { settings, onProgress, signal })`
 gives other pages the same progress and outcome.
 
@@ -901,8 +906,29 @@ Use these optional fields on a nonlinear AC OPF request.
 | Field | Effect |
 | --- | --- |
 | `opf_start` | Set `from` to `case` for stored values, `flat` for unit magnitudes and zero angles, `power_flow` for solved voltages, or `dc_opf` for dispatch and angles. With `solution`, include `vm`, `va` or `dispatch` from a previous result. Omitted entries keep their case values. |
+| `objective` | Minimize generation cost (`cost`), minimize real losses in MW (`losses`), or seek a feasible point (`feasibility`). |
+| `limits` | Choose `thermal` and `angle_difference` as for DC OPF. Lazy enforcement is available only for DC OPF. |
 | `soft_limits` | An empty object adds penalties for exceeding thermal ratings, voltage bounds and angle limits. Set `thermal`, `voltage` or `angle` to false to keep those limits hard. |
 | `solver` | Set `time_limit_s`, `max_iterations`, `tolerance`, `constraint_tolerance` or `acceptable_tolerance`. The iteration limit covers retries and defaults to 2,000. The deadline covers initialization. Each preparatory solve checks for expiry on return. |
+
+A zero MVA limit in PowerIO 0.12 requires zero active and reactive power
+at both ends of the branch. For soft thermal limits, the penalty applies
+to the larger terminal flow in MVA divided by the system base. A zero
+`RATE_A` in a MATPOWER file denotes an unrated branch. PowerIO imports it
+as an unlimited rating.
+
+For AC OPF, `solver.accuracy` sets the bus mismatch threshold to 1e-6 per
+unit (`standard`) or 1e-8 (`tight`). Set `recovery` to false for a single
+attempt. Set `print_level` to 1 for phases or 5 for iterations. The result
+includes `solver_log` and echoes any `pounce_options` applied after the named
+settings. The engine checks those options against `POUNCE_OPTION_ALLOWLIST` before
+starting the solve.
+
+A physically feasible dispatch can have unreliable prices when the solver
+stops early. Tellegen reports prices and computes sensitivities only with
+finite multipliers and an unscaled KKT error at most 1e-6. Check
+`iterations.solver_kkt_error` and the `acopf_prices_unavailable` diagnostic
+if a cost-minimizing solve returns no prices.
 
 The objective minimizes generation cost plus the price of excess MVA per
 system base, voltage deviation in per unit and angle deviation in radians.
@@ -971,7 +997,8 @@ Ctrl-C exits immediately.
 
 With the `sensitivity` feature, `SolveRequest.sensitivities` can request local
 AC OPF derivatives with respect to active/reactive demand, branch ratings and
-generator bounds. They describe the returned local optimum while its active
+generator bounds. A selected zero rating has no two-sided rating derivative.
+The derivatives describe the returned local optimum while its active
 constraints stay unchanged. Weakly active or dependent constraints, nonunique
 solutions and unsuitable numerical conditioning produce an error; they do not
 produce a derivative that looks valid. See [sensitivities](sensitivity-interface.md#balanced-ac-opf).

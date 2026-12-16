@@ -438,6 +438,13 @@ impl Differentiable for AcOpfKkt<'_> {
                 // The thermal rows are `s_max^2 - |S|^2 >= 0`; an inactive
                 // limit or an unlimited branch has no effect.
                 Parameter::LineLimit => {
+                    if prep.branches.thermal_limit_active[element]
+                        && prep.branches.s_max[element] == 0.0
+                    {
+                        return Err(degenerate(format!(
+                            "branch column {element} has a zero rating, so relaxing it changes the thermal constraints"
+                        )));
+                    }
                     for row in [rows.thermal_from[element], rows.thermal_to[element]]
                         .into_iter()
                         .flatten()

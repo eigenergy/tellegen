@@ -2334,6 +2334,8 @@ export interface SolutionResponseProjection {
   branch_constraints?: Solution["branch_constraints"] | null;
   limit_violations?: Solution["limit_violations"] | null;
   violation_cost?: number | null;
+  solver_log?: string | null;
+  pounce_options?: Record<string, string> | null;
 }
 
 /** Project the formulation-agnostic wire response onto the compact map result. */
@@ -2383,6 +2385,8 @@ export function solveResponseToSolution(
     })),
     ...(out.limit_violations != null ? { limit_violations: out.limit_violations } : {}),
     ...(out.violation_cost != null ? { violation_cost: out.violation_cost } : {}),
+    ...(out.solver_log != null ? { solver_log: out.solver_log } : {}),
+    ...(out.pounce_options != null ? { pounce_options: out.pounce_options } : {}),
     ...(out.diagnostics?.length ? { diagnostics: out.diagnostics } : {}),
     ...(out.constraints != null ? { constraints: out.constraints } : {}),
     ...(out.branch_constraints != null

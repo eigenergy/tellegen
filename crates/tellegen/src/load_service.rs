@@ -297,12 +297,18 @@ pub fn optimize_json(
     policy.validate()?;
     let (req, settings) = read_request(request_json)?;
     if let Some(options) = settings.filter(|_| req.formulation == Problem::Acopf) {
-        let (start, soft) =
+        let ac =
             crate::settings::acopf_options(&options.effective).code(ErrorCode::InvalidRequest)?;
-        if soft.is_some() || !matches!(start, None | Some(OpfStart::Case {})) {
+        if ac.soft.is_some()
+            || !matches!(ac.start, None | Some(OpfStart::Case {}))
+            || ac.limits.is_some()
+            || ac.objective.is_some()
+            || ac.accuracy.is_some()
+            || ac.recovery.is_some()
+        {
             return Err(coded(
                 ErrorCode::Unsupported,
-                "load service requires hard AC limits and the case starting point",
+                "load service requires hard AC limits and the case starting point with default controls",
             ));
         }
     }
@@ -950,7 +956,7 @@ mpc.gencost = [2 0 0 2 1 0;2 0 0 2 1 0;];";
         let conic = solve(&instance, Problem::Socwr);
         assert!((conic.unserved_mw - 90.0).abs() < 1e-5, "{conic:?}");
         let ac = solve(&instance, Problem::Acopf);
-        assert!(ac.unserved_mw < 1e-5, "{ac:?}");
+        assert!((ac.unserved_mw - 90.0).abs() < 1e-5, "{ac:?}");
         assert_eq!(conic.lower_bound_mw, None);
 
         let mut constraints = instance.constraints().clone();

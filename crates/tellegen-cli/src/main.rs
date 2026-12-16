@@ -46,8 +46,10 @@ const USAGE: &str =
                    request may carry linear constraints (`describe`: solve_request).\n\
                    '@PATH' reads the request from a file, for requests larger\n\
                    than the operating system's argument limit. An acopf request\n\
-                   may carry \"solver\" limits and tolerances, an \"opf_start\"\n\
-                   and \"soft_limits\" (`describe`: solve_request). --progress writes\n\
+                   may carry \"solver\" settings (limits, tolerances, accuracy,\n\
+                   recovery, threads, print_level, pounce_options), an\n\
+                   \"opf_start\", \"soft_limits\", \"limits\" and an \"objective\"\n\
+                   (`describe`: solve_request). --progress writes\n\
                    AC OPF progress events to stderr as JSON lines. Ctrl-C stops\n\
                    AC OPF and reports its last point if available. A second\n\
                    Ctrl-C quits immediately.\n\

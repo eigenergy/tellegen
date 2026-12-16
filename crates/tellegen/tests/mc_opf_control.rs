@@ -282,7 +282,7 @@ fn a_session_records_overrides_and_preserves_its_defaults_and_warm_start() {
 
     let invalid = SolverSettings {
         tolerance: Some(-1.0),
-        ..settings
+        ..settings.clone()
     };
     let error = controlled(SolveControl::new(), &invalid).unwrap_err();
     assert_eq!(error.kind, McOpfErrorKind::InvalidInput);
@@ -316,4 +316,24 @@ fn a_session_records_overrides_and_preserves_its_defaults_and_warm_start() {
         session.current_result().unwrap().start,
         McOpfStartUsed::PreviousPrimal
     );
+}
+
+#[test]
+fn mc_opf_refuses_standalone_ac_opf_options() {
+    for raw in [
+        serde_json::json!({"accuracy": "standard"}),
+        serde_json::json!({"accuracy": "tight"}),
+        serde_json::json!({"recovery": true}),
+        serde_json::json!({"recovery": false}),
+        serde_json::json!({"print_level": 0}),
+        serde_json::json!({"print_level": 5}),
+        serde_json::json!({"threads": 1}),
+        serde_json::json!({"pounce_options": {"bound_push": 0.01}}),
+    ] {
+        let settings: SolverSettings = serde_json::from_value(raw).unwrap();
+        let error = controlled(SolveControl::new(), &settings).unwrap_err();
+        assert_eq!(error.kind, McOpfErrorKind::InvalidInput);
+        assert_eq!(error.diagnostics[0].target.as_deref(), Some("/solver"));
+        assert!(error.diagnostics[0].message.contains("standalone AC OPF"));
+    }
 }

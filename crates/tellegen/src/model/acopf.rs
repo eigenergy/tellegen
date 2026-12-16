@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::control::{SolveControl, SolveEvent, SolverSettings, StopReason};
-use crate::nlp::{configure_restoration, CancellableNlTnlp};
+use crate::control::{Accuracy, SolveControl, SolveEvent, SolverSettings, StopReason};
+use crate::nlp::{configure_restoration, CancellableNlTnlp, SolverLog};
 use pounce_nl::nl_reader::{BinOp, Expr, NlProblem, NlProblemParts, NlTnlp, UnaryOp};
 use pounce_rs::restoration::{run_second_opinion_ladder, SecondOpinionOutcome};
 use pounce_rs::{ApplicationReturnStatus, IpoptApplication, TNLP};
@@ -130,6 +130,8 @@ pub(crate) struct AcOpfSolved {
     /// multipliers, and for the joint AC/DC solve, whose augmented program
     /// has no validated price convention.
     pub(crate) dual: Option<AcOpfDualPoint>,
+    /// The solver log the settings asked for (`print_level` above zero).
+    pub(crate) log: Option<String>,
 }
 
 impl AcOpfSolved {
@@ -243,6 +245,8 @@ pub(super) struct CanonicalAcOpfModel {
     problem: NlProblem,
     /// The slack columns of softened limits, when any were softened.
     soft: Option<SoftColumns>,
+    /// What the program minimizes.
+    goal: AcOpfGoal,
     service: Option<(crate::load_service::LoadServicePolicy, Vec<ServiceColumn>)>,
     pv_regulators: Vec<PvRegulator>,
 }
@@ -574,6 +578,67 @@ fn apply_start(model: &mut CanonicalAcOpfModel, start: &StartPoint) {
     }
 }
 
+/// What an AC OPF minimizes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AcOpfGoal {
+    /// The objective the instance declares: generation cost, or nothing for
+    /// a case without cost data.
+    #[default]
+    Declared,
+    /// Total active generation less the fixed demand: the network's losses,
+    /// series and shunt, in MW.
+    Losses,
+    /// Nothing: any point that meets every limit.
+    Feasibility,
+}
+
+/// Turns a preparation into the thermal limits a program may keep, in
+/// branch order; a limit is kept where it is active and selected.
+pub(crate) type ThermalSelection = Box<dyn Fn(&AcOpfPreparation) -> Result<Vec<bool>, String>>;
+
+/// The program a solve compiles: its objective and which limits it keeps.
+pub(crate) struct ProgramOptions {
+    pub(crate) goal: AcOpfGoal,
+    /// Keep the branch angle difference limits.
+    pub(crate) angle_limits: bool,
+    /// Keep only these thermal limits; `None` keeps every active one.
+    pub(crate) thermal: Option<ThermalSelection>,
+}
+
+impl Default for ProgramOptions {
+    fn default() -> Self {
+        Self {
+            goal: AcOpfGoal::Declared,
+            angle_limits: true,
+            thermal: None,
+        }
+    }
+}
+
+impl ProgramOptions {
+    /// Drop the limits the options leave out, and the declared cost when the
+    /// program minimizes something else.
+    fn apply(&self, prep: &mut AcOpfPreparation) -> Result<(), String> {
+        if !self.angle_limits {
+            prep.branches.angle_bound_active.fill(false);
+        }
+        if let Some(select) = &self.thermal {
+            let keep = select(prep)?;
+            if keep.len() != prep.n_branches() {
+                return Err("thermal limit selection does not match the branches".into());
+            }
+            for (active, keep) in prep.branches.thermal_limit_active.iter_mut().zip(keep) {
+                *active &= keep;
+            }
+        }
+        if self.goal != AcOpfGoal::Declared {
+            // No cost columns or terms; losses are added as their own terms.
+            prep.objective = PreparedObjective::Feasibility;
+        }
+        Ok(())
+    }
+}
+
 /// Which limits a solve may violate at a cost, and the cost per per-unit of
 /// violation (MVA over a rating, pu outside a voltage band, radians outside
 /// an angle difference band) in the objective's units.
@@ -642,11 +707,15 @@ pub(crate) enum ViolationKind {
 /// nonnegative slack that widens it, priced at `policy.penalty` per unit.
 fn compile_soft_ac_opf_model(
     instance: &AcOpfInstance,
+    program: &ProgramOptions,
     policy: SoftLimitPolicy,
 ) -> Result<CanonicalAcOpfModel, String> {
-    let soft = std::cell::RefCell::new(SoftColumns::default());
-    let mut model = compile_ac_opf_model_with(instance, |prep, columns, rows, parts| {
-        let mut soft = soft.borrow_mut();
+    let mut soft = SoftColumns::default();
+    let soften = |prep: &AcOpfPreparation,
+                  columns: &AcOpfColumns,
+                  rows: &AcOpfRows,
+                  parts: &mut NlProblemParts,
+                  flows: &[BranchFlow]| {
         soft.penalty = policy.penalty;
         let slack = |parts: &mut NlProblemParts, name: String| {
             let column = parts.x0.len();
@@ -681,7 +750,35 @@ fn compile_soft_ac_opf_model(
                                 square(variable(sigma)),
                             ),
                         );
-                        parts.constraints[row] = widened;
+                        parts.constraints[row] = if limit == 0.0 {
+                            // Keep the margin in power units away from zero.
+                            // The positive denominator preserves its sign.
+                            let denom =
+                                unary(UnaryOp::Sqrt, add(square(variable(sigma)), constant(1e-8)));
+                            binary(BinOp::Div, widened, denom)
+                        } else {
+                            widened
+                        };
+                    }
+                    if limit == 0.0 {
+                        // The squared margin has no gradient at zero.
+                        // Support the same cone by its component bounds.
+                        let f = &flows[branch];
+                        for (i, component) in [&f.p_from, &f.q_from, &f.p_to, &f.q_to]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            for sign in [-1., 1.] {
+                                parts
+                                    .constraints
+                                    .push(add(variable(sigma), scaled(sign, component.clone())));
+                                parts.g_l.push(0.0);
+                                parts.g_u.push(INF);
+                                parts
+                                    .con_names
+                                    .push(format!("soft_zero[{identity},{i},{sign}]"));
+                            }
+                        }
                     }
                     soft.thermal[branch] = Some(sigma);
                 }
@@ -735,8 +832,9 @@ fn compile_soft_ac_opf_model(
             );
         }
         Ok(())
-    })?;
-    model.soft = Some(soft.into_inner());
+    };
+    let mut model = compile_ac_model(instance, program, soften, None, None, Some(policy))?;
+    model.soft = Some(soft);
     // A softened program is another program than the hard one.
     model.fingerprint = format!(
         "{}+soft(penalty={},thermal={},voltage={},angle={})",
@@ -835,9 +933,10 @@ fn soft_violations(
 pub(super) fn compile_ac_opf_model(
     instance: &AcOpfInstance,
 ) -> Result<CanonicalAcOpfModel, String> {
-    compile_ac_opf_model_with(instance, |_, _, _, _| Ok(()))
+    compile_ac_opf_program(instance, &ProgramOptions::default(), |_, _, _, _| Ok(()))
 }
 
+/// [`compile_ac_opf_program`] for the default program.
 fn compile_ac_opf_model_with(
     instance: &AcOpfInstance,
     augment: impl FnOnce(
@@ -847,22 +946,47 @@ fn compile_ac_opf_model_with(
         &mut NlProblemParts,
     ) -> Result<(), String>,
 ) -> Result<CanonicalAcOpfModel, String> {
-    compile_ac_model(instance, augment, None, None)
+    compile_ac_opf_program(instance, &ProgramOptions::default(), augment)
 }
 
-fn compile_ac_model(
+/// Compile `program` over `instance`; `augment` adds rows and columns
+/// before the problem is built.
+fn compile_ac_opf_program(
     instance: &AcOpfInstance,
+    program: &ProgramOptions,
     augment: impl FnOnce(
         &AcOpfPreparation,
         &AcOpfColumns,
         &AcOpfRows,
         &mut NlProblemParts,
     ) -> Result<(), String>,
+) -> Result<CanonicalAcOpfModel, String> {
+    compile_ac_model(
+        instance,
+        program,
+        |p, c, r, parts, _| augment(p, c, r, parts),
+        None,
+        None,
+        None,
+    )
+}
+
+fn compile_ac_model(
+    instance: &AcOpfInstance,
+    program: &ProgramOptions,
+    augment: impl FnOnce(
+        &AcOpfPreparation,
+        &AcOpfColumns,
+        &AcOpfRows,
+        &mut NlProblemParts,
+        &[BranchFlow],
+    ) -> Result<(), String>,
     service: Option<(
         crate::load_service::LoadServicePolicy,
         &BTreeMap<usize, crate::load_service::Load>,
     )>,
     pf_setpoints: Option<&BTreeMap<usize, f64>>,
+    soft: Option<SoftLimitPolicy>,
 ) -> Result<CanonicalAcOpfModel, String> {
     validate_supported(instance)?;
     let policy = AcOpfAssemblyPolicy::CANONICAL;
@@ -873,6 +997,7 @@ fn compile_ac_model(
         prep.branches
             .clear_jumper_charging(super::ac::JUMPER_IMPEDANCE_SQUARED);
     }
+    program.apply(&mut prep)?;
     let n = prep.n_buses;
     let k = prep.n_generators();
     let m = prep.n_branches();
@@ -967,6 +1092,13 @@ fn compile_ac_model(
             }
         }
     }
+    if program.goal == AcOpfGoal::Losses {
+        // Generation less the fixed demand, in MW.
+        let base = prep.base_mva;
+        objective_terms
+            .extend((0..k).map(|generator| scaled(base, variable(columns.pg[generator]))));
+        objective_constant -= base * prep.buses.p_d.iter().sum::<f64>();
+    }
 
     let vm_squared: Vec<_> = columns
         .vm
@@ -1041,9 +1173,7 @@ fn compile_ac_model(
         .collect::<Vec<_>>();
     for branch in 0..m {
         let identity = &prep.branches.identities[branch];
-        // Preparation repairs reversed angles and treats nonpositive ratings as
-        // unlimited. Reject malformed selected source limits before accepting
-        // those canonicalized values.
+        // Reject malformed source limits before accepting repaired angles.
         if let powerio_matrix::AnalysisBranchSource::Branch { row } =
             prep.branches.analysis_sources[branch]
         {
@@ -1096,8 +1226,56 @@ fn compile_ac_model(
         .collect::<Vec<_>>();
     let mut thermal_from = vec![None; m];
     let mut thermal_to = vec![None; m];
+    let mut zero_drops = std::collections::HashSet::new();
     for branch in 0..m {
-        if prep.branches.thermal_limit_active[branch] && prep.branches.s_max[branch] > 0.0 {
+        if !prep.branches.thermal_limit_active[branch] {
+            continue;
+        }
+        if prep.branches.s_max[branch] == 0.0 && !soft.is_some_and(|p| p.thermal) {
+            // The squared MVA margin has no gradient at zero.
+            let br = &prep.branches;
+            let name = &br.identities[branch];
+            let flow = &flows[branch];
+            if [
+                br.g_fr[branch],
+                br.b_fr[branch],
+                br.g_to[branch],
+                br.b_to[branch],
+            ]
+            .into_iter()
+            .any(|v| v != 0.0)
+            {
+                // Terminal charging means the ends can carry different currents.
+                for (end, p, q) in [
+                    ("from", &flow.p_from, &flow.q_from),
+                    ("to", &flow.p_to, &flow.q_to),
+                ] {
+                    rows_builder.push(format!("zero_p_{end}[{name}]"), p.clone(), 0.0, 0.0);
+                    rows_builder.push(format!("zero_q_{end}[{name}]"), q.clone(), 0.0, 0.0);
+                }
+            } else {
+                // Without charging, zero power at both ends is equivalent
+                // to zero series current, even if both voltages can vanish.
+                // Parallel lines can impose the same complex voltage drop.
+                let (f, t) = (br.from_bus[branch], br.to_bus[branch]);
+                let (tap, shift) = (br.tap[branch], br.shift[branch]);
+                if !zero_drops.insert((f, t, tap.to_bits(), shift.to_bits())) {
+                    continue;
+                }
+                let angle = cse(subtract(
+                    subtract(variable(columns.va[f]), variable(columns.va[t])),
+                    constant(shift),
+                ));
+                let v = scaled(1.0 / tap, variable(columns.vm[f]));
+                let re = subtract(
+                    multiply(v.clone(), unary(UnaryOp::Cos, angle.clone())),
+                    variable(columns.vm[t]),
+                );
+                let im = multiply(v, unary(UnaryOp::Sin, angle));
+                rows_builder.push(format!("zero_drop_re[{name}]"), re, 0.0, 0.0);
+                rows_builder.push(format!("zero_drop_im[{name}]"), im, 0.0, 0.0);
+            }
+        } else {
             let limit_squared = prep.branches.s_max[branch].powi(2);
             thermal_from[branch] = Some(rows_builder.push(
                 format!("thermal_from[{}]", prep.branches.identities[branch]),
@@ -1209,7 +1387,7 @@ fn compile_ac_model(
         var_names,
         con_names: rows_builder.names,
     };
-    augment(&prep, &columns, &rows, &mut parts)?;
+    augment(&prep, &columns, &rows, &mut parts, &flows)?;
     let service = service.map(|(policy, loads)| {
         if policy.minimum() {
             parts.objective = constant(0.0);
@@ -1263,12 +1441,17 @@ fn compile_ac_model(
         serde_json::to_vec(&prep)
             .map_err(|error| format!("could not fingerprint AC OPF preparation: {error}"))?,
     );
-    let fingerprint = hasher
+    let mut fingerprint = hasher
         .finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<Vec<_>>()
         .join("");
+    // The preparation records a dropped cost; the losses terms are this
+    // compiler's own.
+    if program.goal == AcOpfGoal::Losses {
+        fingerprint.push_str("+losses");
+    }
 
     Ok(CanonicalAcOpfModel {
         preparation: prep,
@@ -1280,6 +1463,7 @@ fn compile_ac_model(
         service,
         pv_regulators,
         soft: None,
+        goal: program.goal,
     })
 }
 
@@ -1457,9 +1641,7 @@ fn validate_primal_with(
         .fold(0.0, f64::max);
     let variable_bounds = variable_bounds.max(soft_voltage);
     let thermal_limits = (0..prep.n_branches())
-        .filter(|&branch| {
-            prep.branches.thermal_limit_active[branch] && prep.branches.s_max[branch] > 0.0
-        })
+        .filter(|&branch| prep.branches.thermal_limit_active[branch])
         .map(|branch| {
             (p_from[branch]
                 .hypot(q_from[branch])
@@ -1486,6 +1668,10 @@ fn validate_primal_with(
                     + prep.generators.c0[generator];
             }
         }
+    }
+    if model.goal == AcOpfGoal::Losses {
+        independent_objective =
+            prep.base_mva * (pg.iter().sum::<f64>() - prep.buses.p_d.iter().sum::<f64>());
     }
     let generation_cost = (prep.objective == PreparedObjective::NetworkGeneratorCost)
         .then_some(independent_objective);
@@ -1624,6 +1810,7 @@ fn validate_primal_with(
         solver_kkt_error,
         fingerprint: model.fingerprint.clone(),
         dual: None,
+        log: None,
     })
 }
 
@@ -1635,6 +1822,7 @@ fn optimize_with_recovery(
     application: &mut IpoptApplication,
     target: Rc<RefCell<dyn TNLP>>,
     cancel: &Option<Arc<AtomicBool>>,
+    recovery: bool,
     report: &mut dyn FnMut(&str),
 ) -> Result<(SecondOpinionOutcome, usize), String> {
     application.defer_end_verdict();
@@ -1643,10 +1831,16 @@ fn optimize_with_recovery(
     let base_restoration_calls = usize::try_from(statistics.restoration_calls).unwrap_or(0);
     // Do not start rescue attempts after cancellation. The same decorated
     // TNLP is used in every retry, so its callbacks remain cancellable.
-    let outcome = if cancel
-        .as_ref()
-        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    let outcome = if !recovery
+        || cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
     {
+        // The ladder releases the deferred verdict; without it, release
+        // it here.
+        if application.release_end_verdict() {
+            application.print_end_verdict(status);
+        }
         SecondOpinionOutcome::unchanged(status, statistics)
     } else {
         run_second_opinion_ladder(application, target, status, statistics, report)
@@ -1690,6 +1884,10 @@ pub(super) struct Run<'a> {
     /// Turns a point into a checkpoint event, for a control that asks for
     /// checkpoints.
     checkpoint: Option<CheckpointEvent>,
+    /// Re-solve along other trajectories when the base solve fails.
+    recovery: bool,
+    /// The solver log the settings asked for.
+    log: Option<SolverLog>,
 }
 
 /// Turns a point of a running solve, checked like a stopped one, into a
@@ -1707,6 +1905,8 @@ impl Run<'static> {
             keep_dual: false,
             keep_stopped: false,
             checkpoint: None,
+            recovery: true,
+            log: None,
         }
     }
 
@@ -1737,6 +1937,17 @@ impl Run<'static> {
                 .collect::<String>()
                 + &format!("{name} {value}\n");
         };
+        let accuracy = settings.accuracy.unwrap_or_default();
+        run.tolerance = accuracy.mismatch_pu();
+        if accuracy == Accuracy::Tight {
+            // Two orders tighter than Standard throughout, so the solver
+            // stops where the independent check will accept.
+            set("tol", "1e-10".into());
+            set("constr_viol_tol", "1e-10".into());
+            set("compl_inf_tol", "1e-10".into());
+            set("dual_inf_tol", "1e-8".into());
+            set("acceptable_tol", "1e-9".into());
+        }
         if let Some(limit) = settings.max_iterations {
             // The limit covers the base solve and every recovery attempt.
             // Each solve alone keeps the default per-solve limit (or less),
@@ -1749,13 +1960,38 @@ impl Run<'static> {
         }
         if let Some(tol) = settings.constraint_tolerance {
             set("constr_viol_tol", format!("{tol:e}"));
-            // The independent check cannot ask for less violation than the
-            // solver was told to accept.
-            run.tolerance = run.tolerance.max(tol);
         }
         if let Some(tol) = settings.acceptable_tolerance {
             set("acceptable_tol", format!("{tol:e}"));
         }
+        if settings.threads == Some(1) {
+            // POUNCE has no thread option. FERAL hands a supernode subtree
+            // to its pool only above this flop count; past u64::MAX it hands
+            // none, so each factorisation runs on the calling thread (its
+            // triangular solves may still use the pool). The option reaches
+            // the restoration phase and every recovery attempt, which
+            // rebuild their linear solvers from the options.
+            set("feral_min_par_flops", "1e30".into());
+        }
+        run.recovery = settings.recovery.unwrap_or(true);
+        if !run.recovery {
+            // POUNCE can start a new solve inside optimize_tnlp before
+            // Tellegen can inspect the base verdict or skip its ladder.
+            set("mu_strategy_fallback", "no".into());
+            set("dual_divergence_retry", "no".into());
+            set("solve_quality_audit", "no".into());
+        }
+        if let Some(level) = settings.print_level.filter(|&level| level > 0) {
+            run.log = Some(SolverLog::new(level));
+        }
+        // Raw options last, so a request sees what it set.
+        for (name, value) in &settings.pounce_options {
+            set(name, value.spelled());
+        }
+        // POUNCE checks each option's type and range when it reads them.
+        IpoptApplication::new()
+            .initialize_with_options_str(&options)
+            .map_err(|error| format!("solver.pounce_options: {error}"))?;
         run.options = std::borrow::Cow::Owned(options);
         Ok(run)
     }
@@ -1792,9 +2028,11 @@ pub(crate) fn solve_ac_load_service(
 ) -> Result<AcOpfSolved, String> {
     let model = compile_ac_model(
         instance,
-        |_, _, _, _| Ok(()),
+        &ProgramOptions::default(),
+        |_, _, _, _, _| Ok(()),
         Some((policy, loads)),
         pf_setpoints,
+        None,
     )?;
     solve_compiled(model, None, POUNCE_OPTIONS, |_, _| Ok(()))
 }
@@ -1827,10 +2065,12 @@ impl From<AcOpfFailure> for String {
 /// `settings`. A solve stopped by the control, its deadline, or its
 /// iteration limit returns its last point, marked `stopped` and with its
 /// residuals, instead of an error.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_ac_opf_controlled(
     instance: &AcOpfInstance,
     control: SolveControl,
     settings: &SolverSettings,
+    program: &ProgramOptions,
     start: &StartPoint,
     soft: Option<SoftLimitPolicy>,
     checkpoint: Option<CheckpointEvent>,
@@ -1847,8 +2087,8 @@ pub(crate) fn solve_ac_opf_controlled(
     }
     run.checkpoint = checkpoint;
     let mut model = match soft {
-        Some(policy) => compile_soft_ac_opf_model(instance, policy)?,
-        None => compile_ac_opf_model(instance)?,
+        Some(policy) => compile_soft_ac_opf_model(instance, program, policy)?,
+        None => compile_ac_opf_program(instance, program, |_, _, _, _| Ok(()))?,
     };
     if let StartPoint::Values(values) = start {
         if values.from_solution {
@@ -1878,6 +2118,12 @@ pub(crate) fn solve_ac_opf_controlled(
     apply_start(&mut model, start);
     seed_soft_limits(&mut model, &run.control);
     solve_compiled_with(model, run, |_, _| Ok(()))
+}
+
+/// Whether `settings` would configure a solve: every value in range and
+/// every raw option one POUNCE reads.
+pub(crate) fn check_solver_settings(settings: &SolverSettings) -> Result<(), String> {
+    Run::with_settings(SolveControl::new(), settings).map(|_| ())
 }
 
 fn solve_ac_opf_with_options(
@@ -1936,6 +2182,8 @@ fn solve_compiled_with(
         keep_dual,
         keep_stopped,
         checkpoint,
+        recovery,
+        log,
     } = run;
     if let Some(reason) = control.should_stop() {
         return Err(AcOpfFailure::NoPoint(reason, 0));
@@ -1980,6 +2228,9 @@ fn solve_compiled_with(
     if keep_stopped {
         decorated = decorated.with_point_tracking();
     }
+    if let Some(log) = &log {
+        decorated = decorated.with_log(log.clone());
+    }
     let tnlp = Rc::new(RefCell::new(decorated));
     let mut application = IpoptApplication::new();
     application
@@ -1994,8 +2245,21 @@ fn solve_compiled_with(
         &mut application,
         Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>,
         &cancel,
-        &mut |_| {},
+        recovery,
+        &mut |line| {
+            if let Some(log) = &log {
+                log.line(line);
+            }
+        },
     );
+    // The verdict line closes the log, whatever the outcome.
+    let with_log = |mut point: AcOpfSolved, verdict: String| {
+        if let Some(log) = &log {
+            log.line(&verdict);
+            point.log = log.text();
+        }
+        point
+    };
     let (outcome, base_restoration_calls) = match ladder {
         Ok(found) => found,
         Err(_) if keep_stopped => {
@@ -2003,6 +2267,12 @@ fn solve_compiled_with(
             // keep the point the solve reached, with the reason recorded.
             let reason = tnlp.borrow().stop_reason().unwrap_or(StopReason::Requested);
             return stopped_point(&model, &tnlp, reason, tolerance)
+                .map(|point| {
+                    with_log(
+                        point,
+                        stopped_message(reason, tnlp.borrow().total_iterations()),
+                    )
+                })
                 .ok_or_else(|| AcOpfFailure::NoPoint(reason, tnlp.borrow().total_iterations()));
         }
         Err(message) => return Err(message.into()),
@@ -2024,8 +2294,11 @@ fn solve_compiled_with(
     });
     if let (false, Some(reason)) = (converged, stop) {
         if keep_stopped {
-            return stopped_point(&model, &tnlp, reason, tolerance)
-                .ok_or_else(|| AcOpfFailure::NoPoint(reason, tnlp.borrow().total_iterations()));
+            if let Some(point) = stopped_point(&model, &tnlp, reason, tolerance) {
+                let verdict = stopped_message(reason, total_iterations);
+                return Ok(with_log(point, verdict));
+            }
+            return Err(AcOpfFailure::NoPoint(reason, total_iterations));
         }
         if reason != StopReason::IterationLimit {
             return Err(format!(
@@ -2087,12 +2360,17 @@ fn solve_compiled_with(
         tolerance,
         None,
     )?;
+    // A feasible iterate can meet relaxed stopping criteria far from
+    // stationarity. Price and sensitivity calculations both use this dual.
+    // Compare the unscaled KKT norm against the standard dual tolerance.
+    let kkt = statistics.final_unscaled_kkt_error;
     let multipliers = solved
         .inner
         .final_lambda()
         .zip(solved.inner.final_bound_multipliers())
         .filter(|(lambda, (z_lower, z_upper))| {
             keep_dual
+                && (0.0..=1e-6).contains(&kkt)
                 && lambda.len() == model.problem.m
                 && z_lower.len() == x.len()
                 && z_upper.len() == x.len()
@@ -2105,6 +2383,16 @@ fn solve_compiled_with(
         .map(|(lambda, (z_lower, z_upper))| (lambda.to_vec(), z_lower.to_vec(), z_upper.to_vec()));
     let x = x.to_vec();
     drop(solved);
+    if let Some(log) = &log {
+        log.line(&format!(
+            "{} after {total_iterations} total iterations (constraint violation {:.3e}, KKT error {:.3e}, largest independent residual {:.3e} per unit)",
+            status.upstream_name(),
+            statistics.final_unscaled_constr_viol,
+            statistics.final_unscaled_kkt_error,
+            accepted.residuals.max_violation(),
+        ));
+        accepted.log = log.text();
+    }
     accepted.dual = multipliers.map(|(lambda, z_lower, z_upper)| AcOpfDualPoint {
         problem: model.problem,
         columns: model.columns,
@@ -2171,7 +2459,8 @@ mod tests {
         application.initialize_with_options_str(options).unwrap();
         application.initialize().unwrap();
         configure_restoration(&mut application);
-        optimize_with_recovery(&mut application, target, cancel, report).map(|(outcome, _)| outcome)
+        optimize_with_recovery(&mut application, target, cancel, true, report)
+            .map(|(outcome, _)| outcome)
     }
 
     // At x=0 the equality Jacobian vanishes. A displaced recovery start must
@@ -2221,6 +2510,7 @@ mod tests {
             &mut application,
             Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>,
             &None,
+            true,
             &mut |_| {},
         )
         .unwrap();
@@ -2735,6 +3025,44 @@ mpc.gencost = [
         assert!(error.contains("recovery attempts"), "{error}");
         assert!(!error.contains("recovery attempts []"), "{error}");
         assert!(error.contains("not a proof"), "{error}");
+    }
+
+    #[test]
+    fn solver_stopping_tolerances_cannot_relax_power_balance() {
+        let run = Run::with_settings(
+            SolveControl::new(),
+            &SolverSettings {
+                tolerance: Some(0.1),
+                acceptable_tolerance: Some(0.1),
+                constraint_tolerance: Some(0.1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let instance = AcOpfInstance::from_network(parse_matpower(CASE3).unwrap()).unwrap();
+        let model = compile_ac_opf_model(&instance).unwrap();
+        let solved = solve_ac_opf_cancellable(&instance, None).unwrap();
+        let mut x = solved_primal(&model, &solved);
+        // A 1e-4 pu mismatch is much smaller than the solver's stopping
+        // tolerance but too large for a validated operating point.
+        x[model.columns.qg[0]] += 1e-4;
+        let error = validate_primal_with(
+            &model,
+            &x,
+            solved.objective,
+            1,
+            ApplicationReturnStatus::SolveSucceeded,
+            0.0,
+            0.0,
+            AcOpfRecovery::default(),
+            run.tolerance,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("independent AC validation failed"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -3332,6 +3660,7 @@ mpc.gencost = [
         let instance = AcOpfInstance::from_network(net).unwrap();
         let model = compile_soft_ac_opf_model(
             &instance,
+            &ProgramOptions::default(),
             SoftLimitPolicy {
                 penalty: 100.,
                 thermal: true,
@@ -3524,7 +3853,7 @@ mpc.gencost = [
     }
 
     #[test]
-    fn invalid_branch_bounds_are_rejected_and_zero_rating_is_unlimited() {
+    fn invalid_branch_bounds_are_rejected_and_zero_rating_requires_zero_flow() {
         // A negative or NaN rating is refused: by the instance itself where
         // PowerIO validates ratings, else by the model compiler.
         for rating in [-1.0, f64::NAN] {
@@ -3559,14 +3888,22 @@ mpc.gencost = [
             let error = compile_ac_opf_model(&instance).unwrap_err();
             assert!(error.contains("angle_difference"), "{error}");
         }
-        // PowerIO states zero as a zero bound, but the AC model carries a
-        // thermal row only for a positive limit, so a zero rating leaves the
-        // branch without one.
+        // On an uncharged line a finite zero requires a zero voltage drop.
         let mut network = parse_matpower(CASE3).unwrap();
         network.branches_mut()[0].rate_a = 0.0;
         let model = compile_ac_opf_model(&AcOpfInstance::from_network(network).unwrap()).unwrap();
         assert!(model.rows.thermal_from[0].is_none());
         assert!(model.rows.thermal_to[0].is_none());
+        assert!(model
+            .problem
+            .con_names
+            .iter()
+            .any(|s| s.starts_with("zero_drop_re[")));
+        assert!(model
+            .problem
+            .con_names
+            .iter()
+            .any(|s| s.starts_with("zero_drop_im[")));
     }
 
     #[test]

@@ -164,6 +164,25 @@ fn reactive_inadequacy_survives_dc_planning_and_fails_ac_restoration() {
         .contains("AC restoration failed"));
 }
 
+#[test]
+fn a_zero_mva_limit_applies_to_ac_search_and_restoration() {
+    let mut net = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+    net.branches_mut()[1].rate_a = 0.0;
+    let mut options = AcOtsOptions::default();
+    options.switchable = BranchSelection::None;
+    let ots = instance(net, options);
+    let plan = solve_ots(ots.clone(), OtsModel::Dcots, 1)
+        .unwrap()
+        .best
+        .unwrap();
+    let restored = restore_ac(ots.clone(), &plan).unwrap();
+    let direct = solve_ots(ots, OtsModel::Acots, 1).unwrap().best.unwrap();
+    for d in [restored.dispatch, direct.dispatch] {
+        assert!(d.p_from_pu[1].hypot(d.q_from_pu.unwrap()[1]) < 1e-6);
+        assert!(d.p_to_pu[1].hypot(d.q_to_pu.unwrap()[1]) < 1e-6);
+    }
+}
+
 fn current_limited(limit: f64) -> Arc<AcOtsInstance> {
     let net = network();
     let id = AcOtsInstance::from_network(net.clone()).unwrap().branches()[1]
@@ -396,4 +415,24 @@ fn a_stopped_restoration_skips_the_cold_retry() {
     };
     let error = restore_ac_controlled(ots, &plan, SolveControl::new(), &limited).unwrap_err();
     assert!(error.contains("AC restoration failed"), "{error}");
+}
+
+#[test]
+fn switching_refuses_standalone_ac_opf_options_before_dispatch() {
+    let ots = one_switch();
+    let plan = solve_ots(ots.clone(), OtsModel::Dcots, 1)
+        .unwrap()
+        .best
+        .unwrap();
+    let settings = SolverSettings {
+        recovery: Some(true),
+        ..Default::default()
+    };
+    for model in [OtsModel::Dcots, OtsModel::Lacots, OtsModel::Acots] {
+        let error = solve_ots_controlled(ots.clone(), model, 1, SolveControl::new(), &settings)
+            .unwrap_err();
+        assert!(error.contains("solver.recovery"), "{error}");
+    }
+    let error = restore_ac_controlled(ots, &plan, SolveControl::new(), &settings).unwrap_err();
+    assert!(error.contains("solver.recovery"), "{error}");
 }

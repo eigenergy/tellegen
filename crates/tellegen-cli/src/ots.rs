@@ -61,6 +61,7 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
         "max_switched": ots.options().max_switched,
         "topology_limit": limit,
     });
+    let time_limit_s = settings.time_limit_s.take();
     for (key, model) in [
         ("dcots", OtsModel::Dcots),
         ("lacots", OtsModel::Lacots),
@@ -68,19 +69,14 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
     ] {
         let started = Instant::now();
         // One deadline for this model's search and its restoration.
-        let deadline = settings
-            .time_limit_s
+        let deadline = time_limit_s
             .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
             .and_then(|limit| started.checked_add(limit));
         let control = || match deadline {
             Some(deadline) => SolveControl::new().with_deadline(deadline),
             None => SolveControl::new(),
         };
-        let per_solve = SolverSettings {
-            time_limit_s: None,
-            ..settings
-        };
-        let result = solve_ots_controlled(Arc::clone(&ots), model, limit, control(), &per_solve)?;
+        let result = solve_ots_controlled(Arc::clone(&ots), model, limit, control(), &settings)?;
         let elapsed = started.elapsed().as_secs_f64();
         let mut row = serde_json::to_value(&result).map_err(|e| e.to_string())?;
         row["search_seconds"] = json!(elapsed);
@@ -97,7 +93,7 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
             } else {
                 let started = Instant::now();
                 row["restoration"] =
-                    match restore_ac_controlled(Arc::clone(&ots), plan, control(), &per_solve) {
+                    match restore_ac_controlled(Arc::clone(&ots), plan, control(), &settings) {
                         Ok(RestoreOutcome::Stopped { reason }) => {
                             json!({"status": "stopped", "reason": reason})
                         }

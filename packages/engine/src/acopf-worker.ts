@@ -1,4 +1,4 @@
-import { acWorkerOperation } from "./acopf-protocol.js";
+import { acWorkerOperation, canUseLegacyAcOpf } from "./acopf-protocol.js";
 import {
   engineError,
   errorCode,
@@ -151,15 +151,15 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
       requestJson = JSON.stringify(request);
     }
     if (data.progress !== undefined && !solveControlled) {
-      if (request.opf_start || request.soft_limits) {
+      if (!canUseLegacyAcOpf(request)) {
         scope.postMessage({
           type: "error",
           code: "unsupported",
-          message: "Update the AC OPF download to use starting points or soft limits.",
+          message: "Update the AC OPF download to use these settings.",
         });
         return;
       }
-      // Older assets reject the browser's iteration budget.
+      // Older assets reject the browser's iteration budget and log level.
       delete request.solver;
       requestJson = JSON.stringify(request);
     }

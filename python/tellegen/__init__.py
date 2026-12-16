@@ -177,8 +177,10 @@ def _with_controls(
     opf_start: Optional[_OpfStart],
     soft_limits: Optional[_SoftLimits],
     solver: Optional[Mapping[str, Any]],
+    limits: Optional[Mapping[str, Any]],
+    objective: Optional[str],
 ) -> str:
-    if time_limit is None and opf_start is None and soft_limits is None and solver is None:
+    if all(x is None for x in (time_limit, opf_start, soft_limits, solver, limits, objective)):
         return request_json
     overrides = _solver_settings(solver, time_limit)
     try:
@@ -197,12 +199,22 @@ def _with_controls(
             settings.update(overrides)
             request["solver"] = settings
         if opf_start is not None:
+            if not isinstance(opf_start, (str, Mapping)):
+                raise TypeError("opf_start must be a name or a mapping")
             request["opf_start"] = (
                 {"from": opf_start} if isinstance(opf_start, str) else dict(opf_start)
             )
+        if limits is not None:
+            if not isinstance(limits, Mapping):
+                raise TypeError("limits must be a mapping")
+            request["limits"] = dict(limits)
+        if objective is not None:
+            request["objective"] = objective
         if soft_limits is False:
             request.pop("soft_limits", None)
         elif soft_limits is not None:
+            if soft_limits is not True and not isinstance(soft_limits, Mapping):
+                raise TypeError("soft_limits must be a boolean or a mapping")
             request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
     except (ValueError, TypeError, OverflowError) as exc:
         error = TellegenInputError(f"bad request JSON: {exc}")
@@ -220,6 +232,8 @@ def solve(
     time_limit: Optional[float] = None,
     opf_start: Optional[_OpfStart] = None,
     soft_limits: Optional[_SoftLimits] = None,
+    limits: Optional[Mapping[str, Any]] = None,
+    objective: Optional[str] = None,
     solver: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Solve a PowerIO module. The default calculation is DC OPF.
@@ -231,7 +245,7 @@ def solve(
     A stop raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
     """
     try:
-        request = _with_controls(request_json, time_limit, opf_start, soft_limits, solver)
+        request = _with_controls(request_json, time_limit, opf_start, soft_limits, solver, limits, objective)
         outcome_json, interrupted = _tellegen.solve_module_controlled(
             module_text(module_json), request, callback
         )
@@ -295,7 +309,9 @@ def solve_ots(
     to False. A skipped or interrupted AC redispatch reports
     `{"status": "stopped", "reason": ...}`. `solver`'s `max_iterations` and
     tolerances apply to each AC solve alone, and an AC dispatch that runs
-    out of iterations is counted in `failed`. Ctrl-C raises
+    out of iterations is counted in `failed`. The standalone AC OPF options
+    `accuracy`, `recovery`, `threads`, `print_level` and `pounce_options` are
+    unavailable for switching. Ctrl-C raises
     `SolveInterrupted` with the report on `.result`.
     """
     # The native ABI accepts a Rust usize, whose maximum is 2 * sys.maxsize + 1.
@@ -459,6 +475,8 @@ class Case:
         time_limit: Optional[float] = None,
         opf_start: Optional[_OpfStart] = None,
         soft_limits: Optional[_SoftLimits] = None,
+        limits: Optional[Mapping[str, Any]] = None,
+        objective: Optional[str] = None,
         solver: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Solve at the current edit set and return the response.
@@ -478,6 +496,11 @@ class Case:
         * `solver` accepts `time_limit_s`, `max_iterations`, `tolerance`,
           `constraint_tolerance` and `acceptable_tolerance`. `time_limit`
           overrides the wall clock limit in seconds.
+          Use `solver={"accuracy": "tight"}` for a maximum bus mismatch of
+          1e-8 per unit. Add `"recovery": False` to disable retries or
+          `"print_level": 5` to log iterations.
+        * `objective` selects `"cost"`, `"losses"` (MW), or `"feasibility"`.
+        * `limits` selects thermal and angle-difference constraints.
         * `opf_start` is where it starts: `"case"` (the default), `"flat"`,
           `"power_flow"`, `"dc_opf"`, or a previous solution as
           `{"from": "solution", "vm": ..., "va": ..., "dispatch": ...}` taken
@@ -496,6 +519,8 @@ class Case:
             time_limit=time_limit,
             opf_start=opf_start,
             soft_limits=soft_limits,
+            limits=limits,
+            objective=objective,
             solver=solver,
         )
         # A callback may change the case or start another solve. Its newer

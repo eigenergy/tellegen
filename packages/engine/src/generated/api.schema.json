@@ -99,6 +99,21 @@
       ],
       "type": "string"
     },
+    "Accuracy": {
+      "description": "AC OPF accuracy sets the maximum bus mismatch and the default POUNCE\ntolerances. Overriding those tolerances leaves the mismatch limit in force.",
+      "oneOf": [
+        {
+          "const": "standard",
+          "description": "Every bus balanced to 1e-6 per unit (0.0001 MW and Mvar at a 100 MVA\nbase), the solver at `tol` 1e-8.",
+          "type": "string"
+        },
+        {
+          "const": "tight",
+          "description": "Every bus balanced to 1e-8 per unit (0.000001 MW and Mvar at a 100\nMVA base), the solver at `tol` 1e-10. Takes a few more iterations, and\na badly conditioned case may fail where Standard succeeds.",
+          "type": "string"
+        }
+      ]
+    },
     "ArtifactKind": {
       "enum": [
         "powerio_ir",
@@ -889,7 +904,19 @@
             }
           ],
           "default": null,
-          "description": "Which limits the DC OPF carries, and whether it finds the binding thermal\nlimits lazily. DC OPF only; omitted, every declared limit is enforced."
+          "description": "Which limits the DC OPF or AC OPF carries, and whether a DC OPF finds\nthe binding thermal limits lazily (an AC OPF refuses `lazy`). Other\nformulations refuse it; omitted, every declared limit is enforced."
+        },
+        "objective": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpfObjective"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What an AC OPF minimizes (AC OPF only). Omitted, the generation cost."
         },
         "opf_start": {
           "anyOf": [
@@ -3083,7 +3110,12 @@
         },
         {
           "const": "feasibility",
-          "description": "No cost was declared; the solve found a feasible operating point.",
+          "description": "No cost was declared, or the request asked for any feasible point;\nthe solve found a feasible operating point.",
+          "type": "string"
+        },
+        {
+          "const": "losses",
+          "description": "The network's active losses, in MW (an AC OPF whose request's\n`objective` is `losses`).",
           "type": "string"
         }
       ]
@@ -3172,6 +3204,26 @@
             "Voltage"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "OpfObjective": {
+      "description": "What an AC OPF minimizes, as `\"cost\"`, `\"losses\"` or `\"feasibility\"`.",
+      "oneOf": [
+        {
+          "const": "cost",
+          "description": "The generation cost the case declares (a case without cost data has\nnone, and is solved for feasibility).",
+          "type": "string"
+        },
+        {
+          "const": "losses",
+          "description": "Total active generation less the fixed demand: the network's series\nand shunt losses, in MW. Generation costs are ignored, and the\nresponse carries no prices.",
+          "type": "string"
+        },
+        {
+          "const": "feasibility",
+          "description": "Nothing: any point that meets every limit. The response carries no\nprices.",
+          "type": "string"
         }
       ]
     },
@@ -3400,6 +3452,18 @@
         "stopped"
       ],
       "type": "string"
+    },
+    "PounceValue": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "One raw POUNCE option value: a number or a word."
     },
     "Power": {
       "description": "Active or reactive power. The orthogonal P/Q sub-axis shared by prices,\ndispatch, flows, and demand.",
@@ -4241,12 +4305,29 @@
             }
           ]
         },
+        "pounce_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "sensitivities": {
           "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",
           "items": {
             "$ref": "#/$defs/SensitivityMatrix"
           },
           "type": "array"
+        },
+        "solver_log": {
+          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "status": {
           "$ref": "#/$defs/SolveStatus"
@@ -4540,8 +4621,19 @@
             "null"
           ]
         },
+        "accuracy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Accuracy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bus mismatch limit and default POUNCE tolerances for AC OPF\n(default `standard`)."
+        },
         "constraint_tolerance": {
-          "description": "POUNCE's `constr_viol_tol` in per unit (default 1e-8 for AC OPF\nand 1e-9 for multiconductor OPF). AC OPF checks the answer at the\nlarger of this and 1e-6. Switching keeps its independent 1e-6 check\nand multiconductor OPF uses McOpfOptions.acceptance_tolerance.",
+          "description": "POUNCE's constraint violation tolerance in per unit. The default\nis 1e-8 for AC OPF and 1e-9 for multiconductor OPF. The independent\nphysical check uses the selected AC accuracy, 1e-6 in switching or\nthe multiconductor acceptance tolerance.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -4554,6 +4646,39 @@
           "format": "uint32",
           "maximum": 2147483647,
           "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pounce_options": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PounceValue"
+          },
+          "description": "Raw POUNCE options, by name, from [`POUNCE_OPTION_ALLOWLIST`]. They\nare applied after every other setting and echoed in the response's\n`pounce_options`.",
+          "type": "object"
+        },
+        "print_level": {
+          "description": "Capture a solver log in the response's `solver_log` (default 0, none;\nat most 12). 1 to 4 record each phase, every recovery attempt and the\nverdict; 5 and above add one line per iteration.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recovery": {
+          "description": "Re-solve along other trajectories when the first solve fails\n(default true). Off, a failed base solve is the answer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "threads": {
+          "description": "Threads for the sparse factorisation. `1` keeps every factorisation\non the solving thread; omitted, the linear solver hands large ones to\na pool over the machine's cores. The triangular solves of a large\nfactor may still use that pool. POUNCE has no option to size it, so\nother counts are refused (the `RAYON_NUM_THREADS` environment\nvariable sizes it for a whole process).",
+          "format": "uint32",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
@@ -4688,6 +4813,16 @@
             "null"
           ]
         },
+        "pounce_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "residuals": {
           "anyOf": [
             {
@@ -4696,6 +4831,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "solver_log": {
+          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "status": {
