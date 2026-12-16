@@ -442,3 +442,22 @@ fn retained_ties_require_a_declared_threshold() {
     let (dc, _) = projection(&net);
     assert_eq!(zero_z_lines(&dc), [true, false]);
 }
+
+#[test]
+fn remapping_rejects_an_invalid_last_setting_of_a_disconnected_control() {
+    let net = with_transformer(controlled(true));
+    let (dc, br) = projection(&net);
+    let rows = [1, 2, 3, 5];
+    let mut taps = br.tap.clone();
+    taps[3] = 0.;
+    assert!(br
+        .remap_corrections(&dc.branch_ids, &rows, &taps, &br.shift)
+        .is_err());
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut shifts = br.shift.clone();
+        shifts[3] = bad;
+        assert!(br
+            .remap_corrections(&dc.branch_ids, &rows, &br.tap, &shifts)
+            .is_err());
+    }
+}

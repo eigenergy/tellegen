@@ -58,7 +58,8 @@ pub struct DcModel {
     /// The phase shift contributes `b * shift` to the affine branch flow
     /// `f = -b sw (va_from - va_to) + sw flow_offset`.
     pub flow_offset: Vec<f64>,
-    /// Per-unit ratings A, B and C. Zero marks an unmonitored rating.
+    /// Per-unit apparent-power limits A, B and C shared by both ends.
+    /// Zero is a binding limit. Positive infinity means unbounded.
     pub rate: [Vec<f64>; 3],
     /// Per-unit active demand per bus.
     pub demand: Vec<f64>,
@@ -306,9 +307,17 @@ impl DcModel {
         active.next().is_none().then_some(first)
     }
 
+    pub(crate) fn validate_switches(&self) -> Result<()> {
+        if self.sw.len() != self.m || self.sw.iter().any(|&s| s != 0. && s != 1.) {
+            return Err(invalid("each branch must be closed (1) or open (0)"));
+        }
+        Ok(())
+    }
+
     /// Active flow in per unit, positive from the first terminal to the
     /// second. Supply the analysis bus angles in radians, including stars.
     pub fn branch_flows(&self, angles: &[f64]) -> Result<Vec<f64>> {
+        self.validate_switches()?;
         if angles.len() != self.n || angles.iter().any(|v| !v.is_finite()) {
             return Err(invalid(format!(
                 "expected {} finite bus angles in radians",
@@ -436,16 +445,11 @@ impl DcModel {
                 rate.iter_mut()
                     .zip([branch.rate_a, branch.rate_b, branch.rate_c])
             {
-                let rating = if value.is_finite() && value > 0. {
-                    value / base
-                } else {
-                    0.
-                };
-                if !rating.is_finite() {
-                    return Err(invalid(format!(
+                let rating = equipment::scaled_rating(value, base).ok_or_else(|| {
+                    invalid(format!(
                         "branch row {row} rating exceeds the per-unit range"
-                    )));
-                }
+                    ))
+                })?;
                 ratings.push(rating);
             }
             let source_row = match operators.analysis_sources()[e] {

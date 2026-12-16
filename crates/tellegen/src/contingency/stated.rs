@@ -107,9 +107,7 @@ pub(crate) fn magnitudes(model: &DcModel) -> Result<Vec<f64>> {
 }
 
 fn stated_voltages(model: &DcModel, branches: &AcBranches) -> Result<StatedVoltages> {
-    if model.sw.len() != model.m || model.sw.iter().any(|&s| s != 0. && s != 1.) {
-        return Err(invalid("each branch must be closed (1) or open (0)"));
-    }
+    model.validate_switches()?;
     let mut vm = vec![1.; model.n];
     let mut va = vec![0.; model.n];
     for (k, bus) in model

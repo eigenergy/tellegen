@@ -42,7 +42,8 @@ pub struct AcBranches {
     pub tap: Vec<f64>,
     /// Phase shift in radians.
     pub shift: Vec<f64>,
-    /// Per-unit apparent power ratings. Zero means unmonitored.
+    /// Per-unit apparent-power limits A, B and C shared by both ends.
+    /// Zero is a binding limit. Positive infinity means unbounded.
     pub rate: [Vec<f64>; 3],
     pub transformer: Vec<bool>,
     pub correction: Vec<Option<Correction>>,
@@ -150,6 +151,17 @@ impl AcBranches {
             || shifts.len() != m
         {
             return Err(invalid("correction settings must cover every old branch"));
+        }
+        // A dropped controlling winding can still set the impedances of
+        // the surviving legs through its last tap and phase.
+        if taps
+            .iter()
+            .zip(shifts)
+            .any(|(&tap, &shift)| tap <= 0. || !tap.is_finite() || !shift.is_finite())
+        {
+            return Err(invalid(
+                "correction settings require finite phases and positive finite taps",
+            ));
         }
         let dense: HashMap<_, _> = new_rows
             .iter()

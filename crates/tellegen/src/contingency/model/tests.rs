@@ -108,7 +108,7 @@ fn nominal_and_stated_winding_ratios_apply_once() {
         near(dc.b[0], b);
         near(dc.flow_offset[0], b * 3_f64.to_radians());
         near(dc.rate[0][0], 0.42);
-        near(dc.rate[1][0], 0.);
+        assert_eq!(dc.rate[1][0], f64::INFINITY);
         near(dc.rate[2][0], 0.60);
         near(dc.network.branches()[0].x, 0.1 * 0.95 * 0.95);
         dc.scale_to_stated_voltages().unwrap();
@@ -542,4 +542,138 @@ fn initially_isolated_hvdc_ends_cannot_create_a_boundary_transfer() {
         );
     }
     assert!(net.hvdc().iter().all(|h| h.in_service));
+}
+
+#[test]
+fn exchange_and_typed_zero_ratings_remain_distinct_on_both_orientations() {
+    use crate::model::{parse_matpower, CASE3};
+
+    let mut net = parse_matpower(&CASE3.replace("250 250 250", "0 0 0")).unwrap();
+    assert!(net
+        .branches()
+        .iter()
+        .all(|br| [br.rate_a, br.rate_b, br.rate_c] == [f64::INFINITY; 3]));
+    for (index, branch) in net.branches_mut().iter_mut().enumerate() {
+        let mut limits = [f64::INFINITY; 3];
+        limits[index] = 0.;
+        limits[(index + 1) % 3] = 47.;
+        [branch.rate_a, branch.rate_b, branch.rate_c] = limits;
+    }
+    let mut reversed = net.clone();
+    for branch in reversed.branches_mut() {
+        std::mem::swap(&mut branch.from, &mut branch.to);
+    }
+    for net in [net, reversed] {
+        for source in [&net, &net.to_normalized().unwrap()] {
+            let instance = DcPfInstance::from_network(source.clone()).unwrap();
+            for dc in [
+                DcModel::from_network(source).unwrap(),
+                DcModel::from_instance(&instance).unwrap(),
+            ] {
+                for e in 0..dc.m {
+                    assert_eq!(dc.rate[e][e], 0.);
+                    near(dc.rate[(e + 1) % 3][e], 0.47);
+                    assert_eq!(dc.rate[(e + 2) % 3][e], f64::INFINITY);
+                }
+                assert_eq!(
+                    crate::contingency::pi::pi_branches(&dc).unwrap().rate,
+                    dc.rate
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_winding_keeps_zero_and_absent_ratings_through_partial_lowering() {
+    for live in [[true; 3], [true, false, true]] {
+        let mut net = network(3, vec![line(1, 2, 0.1), line(1, 3, 0.1)]);
+        let mut t = three_winding();
+        t.set_winding_in_service(live);
+        for (i, w) in t.windings.iter_mut().enumerate() {
+            let mut values = [f64::INFINITY; 3];
+            values[i] = 0.;
+            [w.rate_a, w.rate_b, w.rate_c] = values;
+        }
+        net.transformers_3w_mut().push(t);
+        for source in [&net, &net.to_normalized().unwrap()] {
+            let dc = DcModel::from_network(source).unwrap();
+            for (position, &on) in live.iter().enumerate() {
+                let column = dc.winding_index(0, position);
+                assert_eq!(column.is_some(), on);
+                if let Some(e) = column {
+                    for r in 0..3 {
+                        assert_eq!(
+                            dc.rate[r][e as usize],
+                            if r == position { 0. } else { f64::INFINITY }
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                crate::contingency::pi::pi_branches(&dc).unwrap().rate,
+                dc.rate
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_or_underflowing_ratings_do_not_remove_a_constraint() {
+    for bad in [-1., f64::NAN, f64::NEG_INFINITY, f64::from_bits(1)] {
+        for set in 0..3 {
+            let mut values = [f64::INFINITY; 3];
+            values[set] = bad;
+            for (from, to) in [(1, 2), (2, 1)] {
+                let mut b = line(from, to, 0.1);
+                [b.rate_a, b.rate_b, b.rate_c] = values;
+                let net = network(2, vec![b]);
+                assert!(DcModel::from_network(&net).is_err(), "{bad} set {set}");
+            }
+            for position in 0..3 {
+                let mut t = three_winding();
+                let w = &mut t.windings[position];
+                [w.rate_a, w.rate_b, w.rate_c] = values;
+                let mut net = network(3, vec![]);
+                net.transformers_3w_mut().push(t);
+                assert!(
+                    DcModel::from_network(&net).is_err(),
+                    "{bad} set {set}, winding {position}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dc_and_stated_flows_require_one_binary_state_per_column() {
+    let mut dc = DcModel::from_network(&transformer()).unwrap();
+    for sw in [vec![0.5], vec![-1.], vec![2.], vec![1., 1.], vec![]] {
+        dc.sw = sw;
+        assert!(dc.branch_flows(&[0., 0.]).is_err());
+        assert!(crate::contingency::stated::stated_flows(&dc).is_err());
+    }
+}
+
+#[test]
+fn switch_orientation_retains_typed_zero_and_raw_emergency_semantics() {
+    use powerio_tx::{ClosedSwitchPolicy, NormalizeSettings};
+    let settings = NormalizeSettings::default().with_closed_switches(ClosedSwitchPolicy::Keep);
+    for (from, to) in [(1, 2), (2, 1)] {
+        let mut net = network(2, vec![]);
+        let mut switch = Switch::new(BusId(from), BusId(to), true);
+        switch.thermal_rating = Some(0.);
+        switch.extras.insert("psse_rate2".into(), json!(0));
+        switch.extras.insert("psse_rate3".into(), json!(75));
+        net.switches_mut().push(switch);
+        let normalized = net.to_normalized_with(&settings).unwrap().0.network;
+        for source in [&net, &normalized] {
+            let dc = DcModel::from_network(source).unwrap();
+            assert_eq!(dc.rate, [vec![0.], vec![f64::INFINITY], vec![0.75]]);
+            assert_eq!(
+                crate::contingency::pi::pi_branches(&dc).unwrap().rate,
+                dc.rate
+            );
+        }
+    }
 }
