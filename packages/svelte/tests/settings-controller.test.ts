@@ -113,6 +113,34 @@ function toolCase() {
 	return { ctrl, c, commit, solution, adapter, edit, signal };
 }
 
+it.each(['case', 'revision'])(
+	'cancels the download if the %s changes before writing',
+	async (change) => {
+		const { ctrl, c, adapter } = toolCase();
+		c.formulation = 'acopf';
+		const revision = caseRevision(c);
+		const abort = new AbortController();
+		const other = new LocalCase({ id: 'other', fileName: 'b.json', label: 'B' });
+		other.network = c.network;
+		vi.mocked(exportNetworkCase).mockImplementationOnce(async () => {
+			if (change === 'case') ctrl.app.addLocal(other);
+			ctrl.app.error = 'B failed';
+			if (change === 'revision') c.settings.revision++;
+			return { text: '{}', extension: 'pio.json', diagnostics: [] };
+		});
+
+		await expect(
+			adapter.files!.exportCase(
+				{ caseId: c.id, expectedRevision: revision, format: 'pio-module' },
+				abort.signal
+			)
+		).rejects.toMatchObject({ code: change === 'case' ? 'STALE_CASE' : 'STALE_REVISION' });
+		expect(downloadText).not.toHaveBeenCalled();
+		expect(ctrl.app.error).toBe('B failed');
+		ctrl.dispose();
+	}
+);
+
 it('keeps the download receipt and error banner on their respective cases', async () => {
 	const { ctrl, c, adapter } = toolCase();
 	c.formulation = 'acopf';
@@ -121,12 +149,14 @@ it('keeps the download receipt and error banner on their respective cases', asyn
 	const other = new LocalCase({ id: 'other', fileName: 'b.json', label: 'B' });
 	other.network = c.network;
 	vi.mocked(exportNetworkCase).mockImplementationOnce(async () => {
+		return { text: '{}', extension: 'pio.json', diagnostics: [] };
+	});
+	vi.mocked(downloadText).mockImplementationOnce(() => {
 		ctrl.app.addLocal(other);
 		ctrl.app.error = 'B failed';
 		c.settings.revision++;
-		return { text: '{}', extension: 'pio.json', diagnostics: [] };
+		abort.abort();
 	});
-	vi.mocked(downloadText).mockImplementationOnce(() => abort.abort());
 	const result = await adapter.files!.exportCase(
 		{ caseId: c.id, expectedRevision: revision, format: 'pio-module' },
 		abort.signal

@@ -311,7 +311,14 @@ export class BalancedSolveActions {
 	runSolve = (c: SolvableCase, target: SensTarget | null, edit?: CaseEdits) => {
 		if (this.deps.disposed) return;
 		if (c.formulation === 'acpf') target = null;
+		const pendingColumn =
+			c.formulation === 'acopf' &&
+			this.host.isActiveSolveCase(c) &&
+			!this.host.app.studyView &&
+			this.host.app.sensitivityLoading &&
+			!c.sensitivity;
 		if (c.formulation === 'acopf') this.host.cancelPointSensitivity(c);
+		const columnSeq = c.sensitivitySeq;
 		this.deps.calculationAbortControllers.get(c)?.abort();
 		this.deps.calculationAbortControllers.delete(c);
 		// Cancel this case's own previous server stream, if any (backend only).
@@ -321,6 +328,20 @@ export class BalancedSolveActions {
 		}
 		c.solveSeq = (c.solveSeq ?? 0) + 1;
 		const seq = c.solveSeq;
+		const restorePoint = () => {
+			if (this.deps.disposed || c.formulation !== 'acopf' || seq !== c.solveSeq) return;
+			c.predictedObjective = null;
+			if (
+				pendingColumn &&
+				columnSeq === c.sensitivitySeq &&
+				!c.sensitivity &&
+				this.host.isActiveSolveCase(c) &&
+				this.host.acOpfAvailable &&
+				c.studyInputJson
+			) {
+				this.host.refreshPointSensitivity(c);
+			}
+		};
 		c.settings.request = null;
 		c.settings.explicitRun = null;
 		this.host.app.error = null;
@@ -342,6 +363,7 @@ export class BalancedSolveActions {
 				if (c.formulation !== 'dcopf') {
 					c.solving = false;
 					this.clearSolvePreview(c, target);
+					restorePoint();
 					this.host.app.error = `${this.host.caseName(c)}: ${formulationLabel(c.formulation)} requires its PowerIO module; ${c.solveFallbackReason}`;
 					return;
 				}
@@ -360,6 +382,7 @@ export class BalancedSolveActions {
 				if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl) {
 					c.solving = false;
 					this.clearSolvePreview(c, target);
+					restorePoint();
 					this.host.app.error = `${this.host.caseName(c)}: AC OPF unavailable`;
 					return;
 				}
@@ -411,6 +434,7 @@ export class BalancedSolveActions {
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
 					c.solving = false;
 					this.clearSolvePreview(c, target);
+					restorePoint();
 					c.failedCalculation = 'acopf';
 					c.settings.failedAttempt = { sequence: seq, settings, edit };
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
@@ -420,6 +444,7 @@ export class BalancedSolveActions {
 					if (seq === c.solveSeq && cancellation.signal.aborted) {
 						c.solving = false;
 						this.clearSolvePreview(c, target);
+						restorePoint();
 						if (this.host.isActiveSolveCase(c) && !this.host.app.studyView)
 							this.host.app.error = 'AC OPF calculation cancelled.';
 					}

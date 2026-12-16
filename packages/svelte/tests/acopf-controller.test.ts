@@ -460,6 +460,52 @@ describe('AC OPF controller boundary', () => {
 		ctrl.dispose();
 	});
 
+	it.each(['error', 'cancel'])(
+		'restarts an interrupted column after an AC edit ends in %s',
+		async (end) => {
+			const { ctrl, c, app } = host();
+			c.network = { buses: [{ id: 1, demand_mw: 90 }], branches: [] } as unknown as NonNullable<
+				typeof c.network
+			>;
+			c.baseSolution = c.solution = solveResponseToSolution({
+				...response,
+				lmp: [{ bus: 1, value: 3 }]
+			});
+			app.selectedBus = 1;
+			app.sensitivityLoading = true;
+			const revision = caseRevision(c);
+			const column = {
+				case: c.id,
+				operand: 'Price',
+				parameter: 'Demand',
+				bus: 1,
+				units: '($/MWh)/MW',
+				values: [{ bus: 1, value: 0.5 }]
+			};
+			const refresh = vi.spyOn(ctrl, 'browserSensitivity').mockResolvedValue(column);
+			let rejectCandidate!: (reason: Error) => void;
+			const candidate = new Promise<SolveResponse>((_, reject) => {
+				rejectCandidate = reject;
+			});
+			vi.mocked(solveAcOpfModule).mockReturnValue(candidate);
+			vi.mocked(solveAcScenario).mockImplementation(async () => ({
+				response: await candidate,
+				moduleJson: 'edited'
+			}));
+			ctrl.commitExactDemand(12);
+			c.predictedObjective = 123;
+			await vi.waitFor(() => expect(ctrl.canCancelSettings(c)).toBe(true));
+			if (end === 'cancel') ctrl.cancelSettings(c);
+			rejectCandidate(new Error('failed proposal'));
+			await vi.waitFor(() => expect(c.solving).toBe(false));
+			expect(refresh).toHaveBeenCalledTimes(1);
+			expect(c.sensitivity).toBe(column);
+			expect(c.predictedObjective).toBeNull();
+			expect(caseRevision(c)).toBe(revision);
+			ctrl.dispose();
+		}
+	);
+
 	it('refreshes the current selection after an explicit AC OPF solve', async () => {
 		const { ctrl, c, app } = host();
 		c.network = {
