@@ -272,6 +272,9 @@ fn remove_island(model: &AcModel, state: &mut AcState, cut: &[bool], result: &mu
             q -= model.gens.qg[j];
         }
     }
+    for j in dc.cut_terminals(|b| cut[b]) {
+        state.gen_on[j as usize] = false;
+    }
     result.island_star_buses = (stars > 0).then_some(stars);
     if !result.island_bus_ids.is_empty() {
         result.island_buses = Some(result.island_bus_ids.len());

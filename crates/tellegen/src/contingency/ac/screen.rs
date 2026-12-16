@@ -648,6 +648,11 @@ impl Kernel<'_> {
                     }
                 }
 
+                // Account for removed-area power above, then block the
+                // surviving converter before rebuilding the injections.
+                for j in dc.cut_terminals(|b| dead[b]) {
+                    state.gen_on[j as usize] = false;
+                }
                 for v in 0..dc.n {
                     if let Some((r, _)) = state.hold[v] {
                         if dead[r as usize] {
