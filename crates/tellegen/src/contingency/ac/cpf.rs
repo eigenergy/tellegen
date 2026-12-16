@@ -141,13 +141,13 @@ pub struct CpfTrace {
     #[serde(default)]
     pub controlled_iterations: u64,
     /// Total Newton corrections, including rejected arclength steps and
-    /// any fixed-fraction sensitivity correction after a confirmed fold.
+    /// any fixed-fraction sensitivity corrections after a confirmed fold.
     #[serde(default)]
     pub arc_iterations: u64,
     #[serde(default)]
     pub arc_status: Option<PfStatus>,
     /// Opening fraction of the forward-branch sensitivity calculation.
-    /// A near-fold sensitivity may receive one further correction at
+    /// A near-fold sensitivity may receive up to three corrections at
     /// this same fraction without changing the recorded arc trajectory.
     #[serde(default)]
     pub weak_at: Option<f64>,
@@ -604,45 +604,83 @@ fn arclength(
         };
     }
 
-    // A simple turn has |dV/dλ| proportional to 1/sqrt(λ_fold - λ).
-    // Once its square can amplify roundoff past sqrt(epsilon), check
-    // the reported derivative at fixed λ, after the path is complete.
     if out.stop == CpfStop::Fold && peak.0 > lambda0 {
-        let (_, d, at) = &peak;
-        let gain = d
-            .iter()
-            .skip(1)
-            .step_by(2)
-            .map(|v| v.abs())
-            .fold(0., f64::max);
-        if gain * gain * f64::EPSILON.sqrt() >= 1. {
-            st.clone_from(at);
-            if let Some(corrected) = refine(
-                sys,
-                model,
-                outage,
-                &mut st,
-                work,
-                (peak.0, pf.tolerance),
-                &mut out.arc_iterations,
-            ) {
-                // Keep the local forward tangent. A jump across a singularity
-                // can satisfy a residual bound on the other branch.
-                let change = d
-                    .iter()
-                    .zip(&corrected)
-                    .skip(1)
-                    .step_by(2)
-                    .map(|(a, b)| (a - b).abs())
-                    .fold(0., f64::max);
-                if change < gain * 0.5 {
-                    peak.1 = corrected;
-                    peak.2 = st;
-                }
-            }
-        }
+        out.arc_iterations += refine_peak(sys, model, outage, work, st, &mut peak, pf.tolerance);
     }
     rank_buses(model, sys, opts, pf, out, (peak.0, &peak.1, &peak.2));
+}
+
+// Improve the diagnostic at fixed λ without changing any accepted arc point.
+// Reuse the final arc state as scratch. Return the number of corrections tried.
+fn refine_peak(
+    sys: &AcSystem,
+    model: &AcModel,
+    outage: &Outage<'_>,
+    work: &mut AcWorkspace,
+    mut trial: AcState,
+    peak: &mut (f64, Vec<f64>, AcState),
+    tol: f64,
+) -> u64 {
+    // At a simple turn |dV/dλ|² grows inversely with distance to the fold.
+    // Scale the roundoff indicator by local diagonal admittance. A short
+    // line can lose significant digits even for moderate voltage slopes.
+    let mut gain = 0.0f64;
+    let mut sensitive = false;
+    for (pair, &slot) in peak.1.chunks_exact(2).zip(&sys.ybus.diag) {
+        let p = slot as usize;
+        let scale = (peak.2.g[p].abs() + peak.2.b[p].abs()).max(1.);
+        gain = gain.max(pair[1].abs());
+        sensitive |= pair[1].powi(4) * f64::EPSILON * scale >= 1.;
+    }
+    if !sensitive {
+        return 0;
+    }
+    let mut iterations = 0;
+    trial.clone_from(&peak.2);
+    // Require contracting changes and keep the total motion below
+    // half the original gain, so the dominant tangent cannot flip.
+    let mut remaining = 0.5 * gain;
+    let mut previous = remaining;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            // Only the voltage changed at this fixed fraction.
+            trial.va.copy_from_slice(&peak.2.va);
+            trial.vm.copy_from_slice(&peak.2.vm);
+        }
+        let Some(corrected) = refine(
+            sys,
+            model,
+            outage,
+            &mut trial,
+            work,
+            (peak.0, tol),
+            &mut iterations,
+        ) else {
+            break;
+        };
+        let mut change = 0.0f64;
+        let mut next_gain = 0.0f64;
+        for (a, b) in peak.1.iter().zip(&corrected).skip(1).step_by(2) {
+            change = change.max((a - b).abs());
+            next_gain = next_gain.max(b.abs());
+        }
+        if change >= previous.min(remaining) {
+            break;
+        }
+        peak.1 = corrected;
+        std::mem::swap(&mut trial, &mut peak.2);
+
+        // Newton roughly squares the relative error near a simple
+        // turn. A change below ε^(1/8) suggests a remaining error
+        // of order ε^(1/4) or less in the peak voltage slope.
+        if (next_gain - gain).abs() <= gain * f64::EPSILON.sqrt().sqrt().sqrt() {
+            break;
+        }
+        remaining -= change;
+        previous = change;
+        gain = next_gain;
+    }
+    iterations
 }
 
 // Sum terminal powers from the series voltage differences. Subtracting

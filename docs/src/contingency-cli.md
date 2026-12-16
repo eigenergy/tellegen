@@ -64,6 +64,14 @@ unsettled controls and cases skipped by `--prefilter`. For a stored AC
 base, `--ac-base stored:0.5` applies closure injections using a 0.5 MVA
 threshold and reports their magnitudes and the control stages on stderr.
 
+With `--continuation`, `trace.lambda` is the last opening fraction reached
+with controls active. Only a controlled solution at 1 supplies endpoint
+`detail`. A frozen-control arc can still reach 1 or locate a voltage fold.
+Read `trace.weakest` at `trace.weak_at`. Each `dv_dlambda` is the signed
+voltage slope in pu per unit of opening fraction. Near a fold, small
+changes in the sample fraction can cause large changes in slope. Compare
+slopes at the same fraction and check `trace.controlled_stop` separately.
+
 The DC flow table defaults on with `--mon`. `--flow-csv` requests the table
 and writes one record per branch and outage. `record` is the zero-based
 position in the study, including the range offset. Missing measurements

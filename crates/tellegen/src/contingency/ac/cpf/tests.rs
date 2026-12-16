@@ -483,3 +483,69 @@ fn a_fold_just_before_full_opening_is_still_a_diagnostic() {
     assert!(path.lambda < 1. && !path.arc_reached_one && end.is_none());
     assert!((path.fold.unwrap() - (1. - gap)).abs() < 1e-7);
 }
+
+#[test]
+fn a_stiff_leaf_keeps_the_forward_tangent_at_the_same_fraction() {
+    use powerio::{Bus, BusType};
+    let mut net = radial();
+    net.buses_mut().push(Bus::new(BusId(89), BusType::Pq, 230.));
+    net.branches_mut().clear();
+    net.branches_mut()
+        .extend(vec![Branch::new(BusId(77), BusId(42), 0., 0.5); 2]);
+    net.branches_mut()
+        .push(Branch::new(BusId(42), BusId(89), 0., 1. / 32768.));
+    net.loads_mut().clear();
+    net.loads_mut().push(Load::new(BusId(42), 137.5, 0.));
+    let g = &mut net.generators_mut()[0];
+    g.pg = 137.5;
+    g.pmax = 500.;
+    g.qmax = 500.;
+    let model = AcModel::from_network(&net).unwrap();
+    let sys = AcSystem::new(&model, &[]).unwrap();
+    let mut base = AcState::initial(&model, &sys, &model.dc.gen_pg, &PfOptions::default());
+    let event = Outage::new(&model, &sys, &base, &[0]);
+    let lambda = 0.625 - 2_f64.powi(-27);
+    event.open(&mut base);
+    event.take(&mut base, lambda);
+    let mut work = AcWorkspace::new(&sys);
+    // Zero current into the leaf. The exact receiving phasor satisfies
+    // Im(V) = -P/B and Re(V) = (1 + sqrt(1 - 4 Im(V)^2))/2.
+    let b = 2. * (2. - lambda);
+    let im = -1.375 / b;
+    let root = ((b - 2.75) * (b + 2.75)).sqrt() / b;
+    let v = ((1. + root) * 0.5).sqrt();
+    let expected = 2.75 * im / (b * b * root * v);
+    for (scale, steps) in [(1.001, 1), (1.05, 2), (0.8, 3), (0.6, 2), (0.4, 1)] {
+        // Perturb the distance to the fold while staying inside the residual bound.
+        let mut st = base.clone();
+        let re = (1. + scale * root) * 0.5;
+        st.vm[1..].fill(im.hypot(re));
+        st.va[1..].fill(im.atan2(re));
+        let d = slope(&sys, &model, &event, &st, &mut work).unwrap();
+        let original = d[3];
+        let mut peak = (lambda, d, st);
+        let count = refine_peak(
+            &sys,
+            &model,
+            &event,
+            &mut work,
+            base.clone(),
+            &mut peak,
+            1e-8,
+        );
+
+        assert_eq!(count, steps);
+        assert_eq!(peak.0, lambda);
+        if scale == 0.4 {
+            // The first change would exceed half of the original peak.
+            assert_eq!(peak.1[3], original);
+        } else if scale == 0.6 {
+            // A second change would take the cumulative motion past half.
+            // The first Newton step on r² = 1 gives (r + 1/r)/2.
+            assert!((expected / peak.1[3] - 0.5 * (scale + 1. / scale)).abs() < 1e-4);
+        } else {
+            assert!((expected / peak.1[3] - 1.).abs() < 1e-4);
+            assert!((peak.2.vm[1] - v).abs() < 2e-7);
+        }
+    }
+}
