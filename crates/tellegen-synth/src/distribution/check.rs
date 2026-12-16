@@ -195,6 +195,12 @@ fn service_voltages(
         .ok_or_else(|| Build("no service voltages".into()))
 }
 
+// Lossless through-current and adjacent uncharged spans can tie to solver
+// precision. Keep the first in equipment order. Never hide an overload.
+fn heavier(ratio: f64, prior: f64) -> bool {
+    (ratio > 1. && prior <= 1.) || ratio > prior + 1e-10
+}
+
 fn thermal(n: &MulticonductorNetwork, r: &McPfResult) -> Result<(Limit, Limit), SynthError> {
     let mut ports = BTreeMap::new();
     for port in &r.element_ports {
@@ -229,7 +235,7 @@ fn thermal(n: &MulticonductorNetwork, r: &McPfResult) -> Result<(Limit, Limit), 
         if !rating.is_finite() || rating <= 0. || !ratio.is_finite() {
             return Err(Engine(format!("invalid measurement or rating for {name}")));
         }
-        if worst.as_ref().is_none_or(|w| ratio > w.ratio) {
+        if worst.as_ref().is_none_or(|w| heavier(ratio, w.ratio)) {
             *worst = Some(Limit {
                 element: name.into(),
                 bus: bus.into(),

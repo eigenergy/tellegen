@@ -12,7 +12,6 @@ use crate::geom::{region::RegionShape, ring_area_km2, wrap_lon};
 use crate::osm::parse::{parse_voltages, read_elements, Element};
 use crate::SynthError::{InvalidRequest, Osm};
 
-const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ELEMENTS: usize = 50_000;
 
 pub(super) fn validate(
@@ -30,7 +29,7 @@ pub(super) fn validate(
             "use a supported primary_kv and positive finite capacity limits".into(),
         ));
     }
-    if text.len() > MAX_BYTES {
+    if text.len() > MAX_EXTRACT_BYTES {
         return Err(Osm("distribution extract exceeds 8 MiB".into()));
     }
     // Bound the number of positions and empty rings before building latitude bands.
@@ -118,7 +117,7 @@ pub(super) fn read(
         plan.upstream_sites_sha256 =
             Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect());
     }
-    let (provenance, elements) = read_elements::<Vec<i64>>(text, MAX_BYTES, MAX_ELEMENTS)?;
+    let (provenance, elements) = read_elements::<Vec<i64>>(text, MAX_EXTRACT_BYTES, MAX_ELEMENTS)?;
     plan.osm = provenance;
     let mut streets = Streets::default();
     let mut seen = BTreeMap::new();

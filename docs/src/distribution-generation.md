@@ -272,7 +272,9 @@ over time or evaluate premises wiring. Thermal gates cover both ends of each
 conductor including neutrals, and current and VA for each transformer coil.
 A split winding uses its own hot terminal current. Its shared midpoint carries
 the combined return. Reports identify the most heavily loaded equipment and
-the minimum and maximum voltage pairs.
+the minimum and maximum voltage pairs. For thermal ratios within 1e−10 on
+the same side of a limit, the first device in network order breaks the tie.
+Any overload takes precedence over a passing value.
 
 Head-current unbalance is the largest absolute deviation from the mean of
 the three source current magnitudes, divided by that mean and expressed as a
@@ -321,3 +323,43 @@ checks, each correction with its zero-based check index, and any stopping
 reason. Only passing feeders can return a snapshot. The session retains the
 plan and upgrades, rebuilding one requested feeder at a time. Check other
 load fractions or local hours separately.
+
+## Generate feeder modules from the command line
+
+The distribution layer reads a request and a local Overpass extract. For the
+synthetic street fixture, save this request as `region.json`.
+
+```json
+{
+  "region": {
+    "label": "District",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [[[-0.1,-0.1],[0.1,-0.1],[0.1,0.1],[-0.1,0.1],[-0.1,-0.1]]]
+    }
+  },
+  "seed": 73,
+  "settings": { "feeder_kw": 100 }
+}
+```
+
+From the repository root, with `tellegen` on your path, run
+
+```sh
+tellegen generate --layer distribution --request region.json \
+  --osm crates/tellegen-synth/src/distribution/circuit/synthetic-streets.json \
+  --out district
+tellegen solve-mc < district/feeder-0.pio.json
+```
+
+The three passing feeders produce `feeder-0.pio.json` through
+`feeder-2.pio.json` and one `report.json`. The CLI writes peak snapshots,
+refuses to replace existing output files and checks for cancellation between
+stages. If a design fails, the command returns a nonzero exit status and
+writes the report and only passing feeders. Malformed requests or extracts
+stop before output.
+
+To use station locations from a transmission generation, add
+`--upstream network.pio.json`. Supply a PowerIO balanced network with WGS84
+coordinates. The generator uses eligible buses for siting. It does not
+couple the power flows or transfer operating voltages between networks.

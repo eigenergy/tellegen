@@ -148,3 +148,11 @@ fn typed_circuit_topology_must_still_cover_every_planned_customer() {
     n.lines_mut()[0].bus_from = to;
     assert!(radial(f, &n).is_err());
 }
+
+#[test]
+fn thermal_ties_keep_the_first_equipment_unless_a_limit_is_crossed() {
+    assert!(!heavier(0.45966783121305677, 0.4596678312130516));
+    assert!(heavier(0.45968, 0.45967));
+    assert!(heavier(1. + f64::EPSILON, 1.));
+    assert!(!heavier(1., 1. + f64::EPSILON));
+}

@@ -3,6 +3,8 @@
 //! use the generator's own code, so a generated grid and a reference case are
 //! measured identically.
 
+mod distribution;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -14,13 +16,15 @@ use tellegen::{Problem, Study};
 use tellegen_synth::request::CalibrationTargets;
 use tellegen_synth::{Generator, Places, SynthRequest};
 
-pub const GENERATE_USAGE: &str = "usage: tellegen generate --request PATH --out DIR [--places PATH] [--osm PATH] [--export FORMAT[,FORMAT...]] [--gridfm] [--tuning PATH]";
+pub const GENERATE_USAGE: &str = "usage: tellegen generate --request PATH --out DIR [--places PATH] [--osm PATH] [--export FORMAT[,FORMAT...]] [--gridfm] [--tuning PATH]\n       tellegen generate --layer distribution --request PATH --osm PATH --out DIR [--upstream NETWORK.pio.json]";
 pub const STATS_USAGE: &str =
     "usage: tellegen stats [--case PATH] [--targets PATH]   (a PowerIO module on stdin without --case)";
 
 /// Parsed `generate` arguments.
 #[derive(Debug, PartialEq)]
 pub struct GenerateArgs {
+    pub distribution: bool,
+    pub upstream: Option<PathBuf>,
     pub request: PathBuf,
     pub out: PathBuf,
     pub places: Option<PathBuf>,
@@ -33,6 +37,8 @@ pub struct GenerateArgs {
 }
 
 pub fn parse_generate_args(args: &[String]) -> Result<GenerateArgs, String> {
+    let mut layer = None;
+    let mut upstream = None;
     let mut request = None;
     let mut out = None;
     let mut places = None;
@@ -48,6 +54,10 @@ pub fn parse_generate_args(args: &[String]) -> Result<GenerateArgs, String> {
                 .ok_or_else(|| format!("{name} needs a value\n\n{GENERATE_USAGE}"))
         };
         match arg.as_str() {
+            "--layer" if layer.is_none() => layer = Some(value("--layer")?),
+            "--upstream" if upstream.is_none() => {
+                upstream = Some(PathBuf::from(value("--upstream")?))
+            }
             "--request" => request = Some(PathBuf::from(value("--request")?)),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--places" => places = Some(PathBuf::from(value("--places")?)),
@@ -64,7 +74,31 @@ pub fn parse_generate_args(args: &[String]) -> Result<GenerateArgs, String> {
             other => return Err(format!("unknown argument {other:?}\n\n{GENERATE_USAGE}")),
         }
     }
+    let distribution = match layer.as_deref() {
+        None | Some("transmission") => false,
+        Some("distribution") => true,
+        Some(other) => {
+            return Err(format!(
+                "unknown generation layer {other:?}\n\n{GENERATE_USAGE}"
+            ))
+        }
+    };
+    if distribution {
+        if osm.is_none() {
+            return Err("distribution generation requires --osm".into());
+        }
+        if places.is_some() || tuning.is_some() || gridfm || !exports.is_empty() {
+            return Err(
+                "--places, --tuning, --gridfm and --export apply only to transmission generation"
+                    .into(),
+            );
+        }
+    } else if upstream.is_some() {
+        return Err("--upstream requires --layer distribution".into());
+    }
     Ok(GenerateArgs {
+        distribution,
+        upstream,
         request: request.ok_or_else(|| format!("--request is required\n\n{GENERATE_USAGE}"))?,
         out: out.ok_or_else(|| format!("--out is required\n\n{GENERATE_USAGE}"))?,
         places,
@@ -115,6 +149,9 @@ pub fn generate_command(
     args: &GenerateArgs,
     cancel: Option<InstallCancellation>,
 ) -> Result<String, String> {
+    if args.distribution {
+        return distribution::run(args, cancel);
+    }
     if let Some(path) = &args.tuning {
         let tuning: tellegen_synth::tuning::Tuning = serde_json::from_str(&read_text(path)?)
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -305,6 +342,8 @@ mod tests {
         .unwrap();
         let out = dir.join("out");
         let args = GenerateArgs {
+            distribution: false,
+            upstream: None,
             request,
             out: out.clone(),
             places: None,

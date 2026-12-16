@@ -27,6 +27,9 @@ use crate::{Region, SynthError};
 
 type Point = (f64, f64);
 
+/// Maximum UTF-8 size of the supplied Overpass extract.
+pub const MAX_EXTRACT_BYTES: usize = 8 * 1024 * 1024;
+
 /// Supported US primary distribution classes, line to line.
 pub const PRIMARY_KV: [f64; 4] = [4.16, 12.47, 13.2, 24.9];
 
