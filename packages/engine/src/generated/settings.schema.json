@@ -158,7 +158,7 @@
           },
           {
             "default": null,
-            "description": "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.",
+            "description": "Set null to disable. Set {} to check omitted limits after each DC OPF run, with max_rounds 20 and near_binding 0.98 by default.",
             "group": "numerical",
             "key": "lazy",
             "label": "Lazy thermal enforcement",

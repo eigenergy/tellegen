@@ -6,8 +6,9 @@ three-phase line, unbalanced four-wire loads, delta loads, single-phase
 neutral variants, and grounded, floating-neutral, tapped, delta-wye, and
 wye-delta transformers. Four centre-tap cases cover unbalanced and balanced
 secondary legs, finite centre-point grounding impedance, and three units on a
-radial phase-to-phase feeder. The Rust integration test checks every bus
-terminal, complex voltage and retained factor count. Line and load terminal currents
+radial phase-to-phase feeder. For each case the Rust integration test checks
+the complex voltage at every expected bus terminal and verifies that Tellegen
+factors the network matrix once. Line and load terminal currents
 use the actual OpenDSS conductor NodeOrder and are aggregated by conductor
 and compared numerically, along with total absorbed complex power. The test
 also checks total complex source injection against all element absorption.

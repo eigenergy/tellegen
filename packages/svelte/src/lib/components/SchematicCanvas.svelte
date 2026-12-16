@@ -16,7 +16,7 @@
 	import type { RGBA } from '../colors.js';
 	import { priceGradient, priceGradientDark, sensGradient } from '../colors.js';
 	import { getPanelLayout } from '../panels.svelte.js';
-	import { getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import {
 		bandColour,
 		branchLabel,
@@ -107,6 +107,8 @@
 	import { basemapCredit, type BasemapSpec, type BasemapTheme } from '../basemap.js';
 	import { BasemapUnderlay } from './schematic/basemap-underlay.svelte.js';
 
+	const onAction = getActionHandler();
+
 	/** Without a basemap from the map: the keyless CARTO style it used to default to. */
 	const DEFAULT_BASEMAP: BasemapSpec = {
 		primary: BASEMAP_STYLE,
@@ -149,6 +151,7 @@
 	let colour = $state<Colour>('none');
 	let width = $state(0);
 	let height = $state(0);
+	let toolbarHeight = $state(0);
 	let canvas = $state<HTMLCanvasElement>();
 	let deck = $state.raw<Deck<OrthographicView> | null>(null);
 	let modules: {
@@ -221,6 +224,7 @@
 			!!source?.mercatorOrigin
 	);
 	const underlay = new BasemapUnderlay(() => ({
+		allowed: app.mapPrivacy.allowed,
 		wanted: basemapWanted,
 		container: mapBox,
 		spec: basemapSpec,
@@ -493,13 +497,15 @@
 			? geometry.inferred.reduce((n, v) => n + (v ? 1 : 0), 0)
 			: 0
 	);
-	/** Toolbar and legend start right of the left dock, so no panel covers them. */
 	/** The overlays' left edge: past the left dock, which starts at
 	 * --tellegen-dock-left, so a host that moves the dock moves them too. */
 	const toolLeft = $derived(
 		panels.compact
 			? 'var(--tellegen-dock-left, 12px)'
 			: `calc(var(--tellegen-dock-left, 16px) + ${panels.dockWidth('left') + 8}px)`
+	);
+	const toolWidth = $derived(
+		`calc(100% - ${toolLeft} - ${panels.compact ? 12 : panels.dockWidth('right') + 24}px)`
 	);
 	const busIndex = $derived(new Map(graph.buses.map((b, i) => [b.id, i])));
 	const selectedBus = $derived(
@@ -1273,12 +1279,14 @@
 		});
 	}
 	async function exportPng() {
+		onAction?.('export');
 		if (!deck || !canvas) return;
 		const blob = await canvasPng(deck, canvas, exportTitle(), undefined, palette);
 		if (blob) download(blob, `${fileStem(mc.label)}.png`);
 	}
 	/** The schematic as a PowerIO diagram layer: load it with the case to reuse the layout. */
 	function exportLayer() {
+		onAction?.('export');
 		const layer = diagramLayer(graph, geometry, {
 			strategy,
 			version: geometry.version ?? 0
@@ -1286,6 +1294,7 @@
 		download(new Blob([layer], { type: 'application/geo+json' }), `${fileStem(mc.label)}.geo.json`);
 	}
 	function exportSvg() {
+		onAction?.('export');
 		try {
 			const svg = sceneSvg(scene(), { camera, width, height }, exportTitle());
 			download(new Blob([svg], { type: 'image/svg+xml' }), `${fileStem(mc.label)}.svg`);
@@ -1323,8 +1332,10 @@
 	</div>
 	<div
 		class="toolbar"
+		bind:clientHeight={toolbarHeight}
 		style:top="{panels.top + 8}px"
 		style:left={toolLeft}
+		style:max-width={toolWidth}
 		role="toolbar"
 		aria-label="Schematic"
 	>
@@ -1346,9 +1357,10 @@
 			<label class="check"
 				><input
 					type="checkbox"
-					checked={basemapPref.value}
+					disabled={!app.mapPrivacy.allowed}
+					checked={app.mapPrivacy.allowed && basemapPref.value}
 					onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-				/> Basemap</label
+				/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
 			>
 		{/if}
 		<label class="check"
@@ -1389,7 +1401,12 @@
 		{#if layout === 'schematic'}<button onclick={exportLayer}>Layout</button>{/if}
 	</div>
 	{#if colour !== 'none' && snapshot}
-		<div class="legend" style:top="{panels.top + 50}px" style:left={toolLeft}>
+		<div
+			class="colour-key"
+			style:top="{panels.top + toolbarHeight + 16}px"
+			style:left={toolLeft}
+			style:max-width={toolWidth}
+		>
 			{#if colour === 'loading-heat'}
 				Loading <span>0%</span><i
 					style:background={theme === 'dark' ? priceGradientDark : priceGradient}
@@ -1578,7 +1595,7 @@
 			</PickCard>
 		{/if}
 	{/if}
-	{#if underlay.opacity > 0}
+	{#if app.mapPrivacy.allowed && underlay.opacity > 0}
 		<p
 			class="attribution"
 			style:opacity={underlay.opacity}
@@ -1623,7 +1640,6 @@
 	.toolbar {
 		position: absolute;
 		flex-wrap: wrap;
-		max-width: calc(100% - 24px);
 		display: flex;
 		gap: 6px;
 		align-items: center;
@@ -1670,9 +1686,10 @@
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
-	.legend {
+	.colour-key {
 		position: absolute;
 		display: flex;
+		flex-wrap: wrap;
 		gap: 6px;
 		align-items: center;
 		padding: 4px 8px;
@@ -1751,11 +1768,11 @@
 	.symbols path.wire {
 		stroke: var(--text-secondary);
 	}
-	.legend .grey {
+	.colour-key .grey {
 		margin-left: 8px;
 		color: var(--text-secondary);
 	}
-	.legend i {
+	.colour-key i {
 		display: inline-block;
 		width: 90px;
 		height: 7px;

@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { openSettings } from './fixtures/chrome.js';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case';
+import {
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case';
 
 // Dynamics (RMS) simulation is experimental. With Settings → Experimental
 // features off (the default) the page shows none of it and the agent tool is
@@ -23,7 +28,7 @@ async function openPage(page: import('@playwright/test').Page) {
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 }
 
@@ -46,12 +51,19 @@ test('dynamics is hidden by default and its agent tool is not registered', async
 	expect(await toolList(page)).not.toContain('simulate_dynamics');
 
 	// An agent's .dyr import is refused with a plain reason.
-	const opened = await callTool(page, 'import_case', {
+	await grantCaseAccess(page, 'Import');
+	const opened = await confirmTool(page, 'import_case', {
 		file_name: 'wecc240.raw',
 		text: example('case.raw')
 	});
 	expect(opened.ok).toBe(true);
-	const refused = await callTool(page, 'import_case', {
+	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page, 'Modify');
+	const refused = await confirmTool(page, 'import_case', {
 		file_name: 'wecc240.dyr',
 		text: example('case.dyr')
 	});

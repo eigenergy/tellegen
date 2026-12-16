@@ -4,7 +4,7 @@ const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
 const ERRNO_NOSYS = 52;
 
-/** Receives one progress event (JSON); \`false\` asks the solve to stop. */
+/** Return `false` from a JSON progress listener to stop the solve. */
 export type AcOpfProgressListener = (eventJson: string) => boolean | void;
 
 export function createAcOpfWasi(onOutput: (text: string) => void) {
@@ -29,6 +29,9 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
         }
         written += len;
       }
+      // The reactor sends one UTF-8 event per write. A short write
+      // requests a stop. Events never go to stdout or stderr.
+      if (fd === 0x7fff_fffe && listener?.(output) === false) written = 0;
       data.setUint32(nwritten, written, true);
       if (output && (fd === 1 || fd === 2)) onOutput(output);
       return ERRNO_SUCCESS;
@@ -80,23 +83,20 @@ export function createAcOpfWasi(onOutput: (text: string) => void) {
     fd_prestat_get: () => ERRNO_BADF,
     fd_prestat_dir_name: () => ERRNO_BADF,
     fd_read: () => ERRNO_BADF,
+    fd_readdir: () => ERRNO_BADF,
+    fd_sync: () => ERRNO_BADF,
     fd_seek: () => ERRNO_BADF,
     path_create_directory: () => ERRNO_NOSYS,
     path_filestat_get: () => ERRNO_NOSYS,
     path_open: () => ERRNO_NOSYS,
-  };
-
-  const tellegen_acopf = {
-    progress(ptr: number, len: number): number {
-      if (!memory || !listener) return 1;
-      const text = decoder.decode(new Uint8Array(memory.buffer, ptr, len));
-      return listener(text) === false ? 0 : 1;
-    },
+    path_link: () => ERRNO_NOSYS,
+    path_remove_directory: () => ERRNO_NOSYS,
+    path_unlink_file: () => ERRNO_NOSYS,
   };
 
   return {
-    imports: { wasi_snapshot_preview1, tellegen_acopf },
-    /** Send the progress events of the next calls to \`next\`. */
+    imports: { wasi_snapshot_preview1 },
+    /** Send the progress events of the next calls to `next`. */
     listen(next: AcOpfProgressListener | undefined) {
       listener = next;
     },

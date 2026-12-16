@@ -113,7 +113,7 @@ jobs:
       # `update` writes the version bump and changelog locally and nothing else,
       # which is exactly what the sealed patch below needs.
       - name: Install release-plz
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: release-plz@0.3.160
       - name: Generate release-plz update

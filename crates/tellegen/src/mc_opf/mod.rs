@@ -264,8 +264,9 @@ pub fn solve_mc_ac_opf_instance(
 ) -> Result<McOpfResult, McOpfError> {
     solve_mc_ac_opf_instance_cancellable(instance, options, None)
 }
-/// As [`solve_mc_ac_opf_instance`], with cancellation before/after compilation
-/// and at POUNCE iteration boundaries. Browser hard termination is separate.
+/// Set the shared cancellation flag from another thread to stop before or
+/// after model compilation, or between POUNCE iterations. The browser can
+/// also terminate the worker.
 pub fn solve_mc_ac_opf_instance_cancellable(
     instance: Arc<McAcOpfInstance>,
     options: &McOpfOptions,
@@ -333,18 +334,15 @@ fn stopped_error(reason: StopReason, iterations: usize, residual: Option<f64>) -
     )
 }
 
-/// As [`solve_mc_ac_opf_instance`], under `control` (stop flag, deadline,
-/// progress observer) and `settings`. A solve stopped by the control, by
-/// `settings.time_limit_s`, or by its iteration limit returns
-/// [`McOpfOutcome::Stopped`] with its last point; every other failure is an
-/// error.
+/// As [`solve_mc_ac_opf_instance`], under `control` and `settings`. A stop
+/// returns [`McOpfOutcome::Stopped`] with the last available point. Before
+/// a point exists, cancellation returns [`McOpfErrorKind::Cancelled`] and
+/// a deadline returns [`McOpfErrorKind::NumericalFailure`].
 ///
-/// `settings` override `options` where both speak: `max_iterations`
-/// replaces `options.max_iterations` (the solve has no recovery attempts, so
-/// it is that one solve's limit), the tolerances replace POUNCE's `tol`
-/// (1e-9), `constr_viol_tol` (1e-9) and `acceptable_tol` (1e-8), and the
-/// independent check accepts the larger of `options.acceptance_tolerance`
-/// and `constraint_tolerance`. Checkpoints are AC OPF only.
+/// `settings.max_iterations` replaces `options.max_iterations` for this call.
+/// All attempts share that budget. Solver tolerances override POUNCE's
+/// `tol` (1e-9), `constr_viol_tol` (1e-9) and `acceptable_tol` (1e-8).
+/// Physical validation always uses `options.acceptance_tolerance`.
 pub fn solve_mc_ac_opf_instance_controlled(
     instance: Arc<McAcOpfInstance>,
     options: &McOpfOptions,
@@ -388,16 +386,10 @@ impl McRun {
             });
             error
         })?;
-        let control = match settings
-            .time_limit_s
-            .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
-        {
-            Some(limit) => control.with_time_limit(limit),
-            None => control,
-        };
+        let (control, settings) = control.apply_time_limit(*settings);
         Ok(Self {
             control,
-            settings: *settings,
+            settings,
             keep_stopped: true,
         })
     }
@@ -405,18 +397,11 @@ impl McRun {
     /// POUNCE's options for `options`, amended by the settings.
     fn pounce_options(&self, options: &McOpfOptions) -> String {
         let s = &self.settings;
-        let max_iter = s.max_iterations.unwrap_or(options.max_iterations);
+        let max_iter = options.max_iterations;
         let tol = s.tolerance.unwrap_or(1e-9);
         let constr = s.constraint_tolerance.unwrap_or(1e-9);
         let acceptable = s.acceptable_tolerance.unwrap_or(1e-8);
         format!("linear_solver feral\nhessian_approximation exact\nnlp_scaling_method none\nlinear_system_scaling none\nbound_relax_factor 0\ntol {tol:e}\nconstr_viol_tol {constr:e}\nacceptable_tol {acceptable:e}\nmax_iter {max_iter}\nobj_scaling_factor {}\nprint_level 0\n", options.objective_scale)
-    }
-
-    /// The independent check's tolerance.
-    fn acceptance_tolerance(&self, options: &McOpfOptions) -> f64 {
-        options
-            .acceptance_tolerance
-            .max(self.settings.constraint_tolerance.unwrap_or(0.0))
     }
 }
 
@@ -465,6 +450,101 @@ struct PreparedSolve {
     stage: Instant,
 }
 
+/// Shared optimizer for economic dispatch and load service. Callers must
+/// inspect the termination status and validate the primal point.
+struct Optimization {
+    tnlp: Rc<RefCell<CancellableNlTnlp>>,
+    app: IpoptApplication,
+    status: ApplicationReturnStatus,
+}
+
+fn optimize_model(
+    model: &model::Model,
+    options: &McOpfOptions,
+    run: McRun,
+    profile: &mut Option<McOpfProfile>,
+    stage: &mut Instant,
+) -> Result<Optimization, McOpfError> {
+    let mut pounce_options = run.pounce_options(options);
+    let control = run.control;
+    cancelled(control.stop_flag().as_deref(), McOpfStage::Compilation)?;
+    if let Some(time) = control.remaining() {
+        if time.is_zero() {
+            return Err(stopped_error(StopReason::TimeLimit, 0, None));
+        }
+        pounce_options.push_str(&format!("max_wall_time {:e}\n", time.as_secs_f64()));
+    }
+    let mut decorated = CancellableNlTnlp::new(
+        NlTnlp::try_new(model.problem.clone()).map_err(|e| {
+            McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Compilation, e)
+        })?,
+        control,
+    );
+    if run.keep_stopped {
+        // Tracking the point costs a gradient and a Jacobian evaluation per
+        // iteration: only for a caller that receives stopped points.
+        decorated = decorated
+            .with_iteration_budget(options.max_iterations as usize)
+            .with_point_tracking();
+    }
+    let tnlp = Rc::new(RefCell::new(decorated));
+    record_stage(profile, stage, "evaluator_setup");
+    let mut app = IpoptApplication::new();
+    if options.collect_profile {
+        pounce_options.push_str("timing_statistics yes\n");
+    }
+    let solver_error = |message| {
+        McOpfError::new(
+            McOpfErrorKind::NumericalFailure,
+            McOpfStage::Solver,
+            message,
+        )
+    };
+    app.initialize_with_options_str(&pounce_options)
+        .map_err(|e| solver_error(e.to_string()))?;
+    configure_restoration(&mut app);
+    app.initialize().map_err(|e| solver_error(e.to_string()))?;
+    record_stage(profile, stage, "solver_setup");
+    let status = app.optimize_tnlp(Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>);
+    record_stage(profile, stage, "solve");
+    Ok(Optimization { tnlp, app, status })
+}
+
+fn converged(status: ApplicationReturnStatus) -> bool {
+    matches!(
+        status,
+        ApplicationReturnStatus::SolveSucceeded | ApplicationReturnStatus::SolvedToAcceptableLevel
+    )
+}
+
+fn check_status(
+    status: ApplicationReturnStatus,
+    cancel: Option<&AtomicBool>,
+    initial_diagnostics: &mut Vec<McOpfDiagnostic>,
+) -> Result<(), McOpfError> {
+    cancelled(cancel, McOpfStage::Solver)?;
+    if !converged(status) {
+        let mut error = McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Solver, format!("multiconductor OPF stopped with {status:?}; a local NLP failure is not an infeasibility proof"));
+        error.solver_status = Some(format!("{status:?}"));
+        error
+            .diagnostics
+            .extend(initial_diagnostics.iter().cloned());
+        return Err(error);
+    }
+    if status == ApplicationReturnStatus::SolvedToAcceptableLevel {
+        initial_diagnostics.push(McOpfDiagnostic {
+            code: "MC_OPF.SOLVED_TO_ACCEPTABLE_LEVEL".into(),
+            severity: powerio::DiagnosticSeverity::Warning,
+            message: "POUNCE met its acceptable stopping tolerance. The operating point still requires an independent check of the physical constraints.".into(),
+            target: None,
+        });
+    }
+    Ok(())
+}
+
+mod service;
+pub use service::{optimize_mc_load_service, McLoadServiceDevice, McLoadServiceResult};
+
 /// Both one-shot and retained solves use the same optimizer and acceptance
 /// gate. The primal point is returned with a solved outcome only.
 fn solve_prepared(
@@ -481,164 +561,81 @@ fn solve_prepared(
         mut stage,
     } = prepared;
     let cancel = run.control.stop_flag();
-    let pounce_options = run.pounce_options(options);
-    let acceptance_tolerance = run.acceptance_tolerance(options);
-    let McRun {
-        control,
-        keep_stopped,
-        ..
-    } = run;
-    if let Some(reason) = control.should_stop() {
-        return Err(match reason {
-            StopReason::Requested => McOpfError::new(
-                McOpfErrorKind::Cancelled,
-                McOpfStage::Compilation,
-                "multiconductor OPF cancelled",
+    let options = McOpfOptions {
+        max_iterations: run
+            .settings
+            .max_iterations
+            .unwrap_or(options.max_iterations),
+        ..options.clone()
+    };
+    let keep_stopped = run.keep_stopped;
+    let Optimization { tnlp, app, status } =
+        optimize_model(&model, &options, run, &mut profile, &mut stage)?;
+    let t = tnlp.borrow();
+    let iterations = t.total_iterations();
+    // POUNCE may converge on the last permitted iteration.
+    let stop = if keep_stopped && !converged(status) {
+        t.stop_reason().or(match status {
+            ApplicationReturnStatus::MaximumIterationsExceeded => Some(StopReason::IterationLimit),
+            ApplicationReturnStatus::MaximumWallTimeExceeded => Some(StopReason::TimeLimit),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    let (x, checked, termination) = if let Some(reason) = stop {
+        let Some(x) = t.last_point() else {
+            let mut error = stopped_error(reason, iterations, None);
+            error.solver_status = Some(format!("{status:?}"));
+            error.diagnostics.extend(initial_diagnostics);
+            return Err(error);
+        };
+        let checked = validate::check_stopped(&model, x)?;
+        initial_diagnostics.push(McOpfDiagnostic {
+            code: "MC_OPF.STOPPED".into(),
+            severity: powerio::DiagnosticSeverity::Warning,
+            message: format!(
+                "the solve {} after {iterations} iterations. The last point has a largest residual of {:.3e} and is not a solution.",
+                reason.describe(),
+                checked.residuals.maximum()
             ),
-            reason => stopped_error(reason, 0, None),
+            target: None,
         });
-    }
-    let mut decorated = CancellableNlTnlp::new(
-        NlTnlp::try_new(model.problem.clone()).map_err(|e| {
-            McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Compilation, e)
-        })?,
-        control,
-    );
-    if keep_stopped {
-        // Tracking the point costs a gradient and a Jacobian evaluation per
-        // iteration: only for a caller that receives stopped points.
-        decorated = decorated.with_point_tracking();
-    }
-    let tnlp = Rc::new(RefCell::new(decorated));
-    record_stage(&mut profile, &mut stage, "evaluator_setup");
-    let mut app = IpoptApplication::new();
-    app.initialize_with_options_str(&pounce_options)
-        .map_err(|e| {
+        let termination = if reason == StopReason::IterationLimit {
+            Termination::IterationLimit
+        } else {
+            Termination::Failed
+        };
+        profile = None;
+        (x, checked, termination)
+    } else {
+        check_status(status, cancel.as_deref(), &mut initial_diagnostics)?;
+        let x = t.inner.final_x().ok_or_else(|| {
             McOpfError::new(
                 McOpfErrorKind::NumericalFailure,
                 McOpfStage::Solver,
-                e.to_string(),
+                "solver returned no primal point",
             )
         })?;
-    if options.collect_profile {
-        app.initialize_with_options_str("timing_statistics yes\n")
-            .map_err(|e| {
-                McOpfError::new(
-                    McOpfErrorKind::NumericalFailure,
-                    McOpfStage::Solver,
-                    e.to_string(),
-                )
-            })?;
-    }
-    configure_restoration(&mut app);
-    app.initialize().map_err(|e| {
-        McOpfError::new(
-            McOpfErrorKind::NumericalFailure,
-            McOpfStage::Solver,
-            e.to_string(),
-        )
-    })?;
-    record_stage(&mut profile, &mut stage, "solver_setup");
-    let status = app.optimize_tnlp(Rc::clone(&tnlp) as Rc<RefCell<dyn TNLP>>);
-    record_stage(&mut profile, &mut stage, "solve");
-    let converged = matches!(
-        status,
-        ApplicationReturnStatus::SolveSucceeded | ApplicationReturnStatus::SolvedToAcceptableLevel
-    );
-    // POUNCE's own iteration limit is this solve's whole limit (it has no
-    // recovery attempts), so running out of it is a stop at that limit.
-    let stop = tnlp.borrow().stop_reason().or((status
-        == ApplicationReturnStatus::MaximumIterationsExceeded)
-        .then_some(StopReason::IterationLimit));
-    if let (false, Some(reason)) = (converged, stop) {
-        let iterations = tnlp.borrow().total_iterations();
-        let point = keep_stopped
-            .then(|| tnlp.borrow().last_point().map(<[f64]>::to_vec))
-            .flatten();
-        if let Some(x) = point {
-            if let Ok(result) = stopped_result(
-                &instance,
-                options,
-                &model,
-                &x,
-                reason,
-                iterations,
-                fingerprint.clone(),
-                initial_diagnostics.clone(),
-            ) {
-                let max_violation = result.residuals.maximum();
-                let stopped = McOpfStopped {
-                    reason,
-                    iterations,
-                    max_violation,
-                    result,
-                };
-                return Ok((McOpfOutcome::Stopped(Box::new(stopped)), x));
-            }
-        }
-        match reason {
-            // The message and stage a cancelled solve always had.
-            StopReason::Requested => {
-                return Err(McOpfError::new(
-                    McOpfErrorKind::Cancelled,
-                    McOpfStage::Solver,
-                    "multiconductor OPF cancelled",
-                ))
-            }
-            // Without a controlled caller, running out of iterations stays
-            // the numerical failure it always was, below.
-            StopReason::IterationLimit if !keep_stopped => {}
-            reason => {
-                let mut error = stopped_error(reason, iterations, None);
-                error.solver_status = Some(format!("{status:?}"));
-                error.diagnostics.extend(initial_diagnostics);
-                return Err(error);
-            }
-        }
-    }
-    cancelled(cancel.as_deref(), McOpfStage::Solver)?;
-    if !converged {
-        let mut error = McOpfError::new(McOpfErrorKind::NumericalFailure, McOpfStage::Solver, format!("multiconductor OPF stopped with {status:?}; a local NLP failure is not an infeasibility proof"));
-        error.solver_status = Some(format!("{status:?}"));
-        error.diagnostics.extend(initial_diagnostics);
-        return Err(error);
-    }
-    if status == ApplicationReturnStatus::SolvedToAcceptableLevel {
-        initial_diagnostics.push(McOpfDiagnostic {
-            code: "MC_OPF.SOLVED_TO_ACCEPTABLE_LEVEL".into(),
-            severity: powerio::DiagnosticSeverity::Warning,
-            message: "POUNCE reached its acceptable stopping level; independent physical validation still gates this result".into(),
-            target: None,
-        });
-    }
-    let t = tnlp.borrow();
-    let x = t.inner.final_x().ok_or_else(|| {
-        McOpfError::new(
-            McOpfErrorKind::NumericalFailure,
-            McOpfStage::Solver,
-            "solver returned no primal point",
-        )
-    })?;
-    let checked = validate::check(&model, x, t.inner.final_obj(), acceptance_tolerance).map_err(
-        |mut error| {
+        let with_diagnostics = |mut error: McOpfError| {
             error.diagnostics.extend(initial_diagnostics.clone());
             error
-        },
-    )?;
-    let pf_diagnostics = validate::check_power_factors(
-        instance.network(),
-        &checked.devices,
-        options.power_base_va,
-        acceptance_tolerance,
-    )
-    .map_err(|mut error| {
-        error.diagnostics.extend(initial_diagnostics.clone());
-        error
-    })?;
-    initial_diagnostics.extend(pf_diagnostics);
-    cancelled(cancel.as_deref(), McOpfStage::Validation)?;
+        };
+        let checked = validate::check(&model, x, t.inner.final_obj(), options.acceptance_tolerance)
+            .map_err(with_diagnostics)?;
+        let pf_diagnostics = validate::check_power_factors(
+            instance.network(),
+            &checked.devices,
+            options.power_base_va,
+            options.acceptance_tolerance,
+        )
+        .map_err(with_diagnostics)?;
+        initial_diagnostics.extend(pf_diagnostics);
+        cancelled(cancel.as_deref(), McOpfStage::Validation)?;
+        (x, checked, Termination::Converged)
+    };
     record_stage(&mut profile, &mut stage, "validation");
-    let duals = if options.collect_duals {
+    let duals = if stop.is_none() && options.collect_duals {
         let analyzed = t
             .inner
             .final_lambda()
@@ -661,38 +658,44 @@ fn solve_prepared(
         None
     };
     record_stage(&mut profile, &mut stage, "dual_analysis");
-    cancelled(cancel.as_deref(), McOpfStage::Validation)?;
-    let (solution, terminals) =
-        project(&instance, options, &model, &checked, Termination::Converged)?;
+    if stop.is_none() {
+        cancelled(cancel.as_deref(), McOpfStage::Validation)?;
+    }
+    let (solution, terminals) = project(&instance, &options, &model, &checked, termination)?;
     record_stage(&mut profile, &mut stage, "solution_projection");
     if let Some(p) = &mut profile {
         collect_solver_profile(p, &app);
     }
-    Ok((
-        McOpfResult {
-            duals,
-            module: None,
-            terminals,
-            shunts: checked.shunts,
-            options: options.clone(),
-            diagnostics: initial_diagnostics,
-            solution,
-            residuals: checked.residuals,
-            branches: checked.branches,
-            transformers: checked.transformers,
-            devices: checked.devices,
-            iterations: app.statistics().iteration_count,
-            fingerprint,
-            profile,
-        }
-        .into_outcome(),
-        x.to_vec(),
-    ))
-}
-
-impl McOpfResult {
-    fn into_outcome(self) -> McOpfOutcome {
-        McOpfOutcome::Solved(Box::new(self))
+    let result = McOpfResult {
+        duals,
+        module: None,
+        terminals,
+        shunts: checked.shunts,
+        options,
+        diagnostics: initial_diagnostics,
+        solution,
+        residuals: checked.residuals,
+        branches: checked.branches,
+        transformers: checked.transformers,
+        devices: checked.devices,
+        iterations: if keep_stopped {
+            i32::try_from(iterations).unwrap_or(i32::MAX)
+        } else {
+            app.statistics().iteration_count
+        },
+        fingerprint,
+        profile,
+    };
+    if let Some(reason) = stop {
+        let stopped = McOpfStopped {
+            reason,
+            iterations,
+            max_violation: result.residuals.maximum(),
+            result,
+        };
+        Ok((McOpfOutcome::Stopped(Box::new(stopped)), Vec::new()))
+    } else {
+        Ok((McOpfOutcome::Solved(Box::new(result)), x.to_vec()))
     }
 }
 
@@ -764,53 +767,6 @@ fn project(
     Ok((solution, terminals))
 }
 
-/// The last point of a stopped solve, checked like an accepted one but kept
-/// whatever its residuals, with no duals or power factor findings.
-#[allow(clippy::too_many_arguments)]
-fn stopped_result(
-    instance: &Arc<McAcOpfInstance>,
-    options: &McOpfOptions,
-    model: &model::Model,
-    x: &[f64],
-    reason: StopReason,
-    iterations: usize,
-    fingerprint: String,
-    mut diagnostics: Vec<McOpfDiagnostic>,
-) -> Result<McOpfResult, McOpfError> {
-    let checked = validate::check_stopped(model, x)?;
-    let termination = if reason == StopReason::IterationLimit {
-        Termination::IterationLimit
-    } else {
-        Termination::Failed
-    };
-    let (solution, terminals) = project(instance, options, model, &checked, termination)?;
-    diagnostics.push(McOpfDiagnostic {
-        code: "MC_OPF.STOPPED".into(),
-        severity: powerio::DiagnosticSeverity::Warning,
-        message: format!(
-            "the solve {} after {iterations} iterations; this point is not a solution (largest residual {:.3e})",
-            reason.describe(),
-            checked.residuals.maximum()
-        ),
-        target: None,
-    });
-    Ok(McOpfResult {
-        duals: None,
-        module: None,
-        terminals,
-        shunts: checked.shunts,
-        options: options.clone(),
-        diagnostics,
-        solution,
-        residuals: checked.residuals,
-        branches: checked.branches,
-        transformers: checked.transformers,
-        devices: checked.devices,
-        iterations: i32::try_from(iterations).unwrap_or(i32::MAX),
-        fingerprint,
-        profile: None,
-    })
-}
 /// Solve an explicitly declared MC OPF module and emit a canonical solution module.
 /// A bare network is refused, so no objective or constraint selection is invented.
 pub fn solve_mc_ac_opf_module_json(

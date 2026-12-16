@@ -1,4 +1,4 @@
-import type { DcFormula, LimitViolation, StoppedSolve } from '@tellegen/engine';
+import type { DcFormula, StoppedSolve } from '@tellegen/engine';
 import type { AcOpfProgress } from './controller/acopf-progress.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -37,6 +37,7 @@ import {
 	type Topology
 } from '@tellegen/engine';
 import type { MultiView } from './multiconductor.js';
+import { MapPrivacy } from './map-privacy.svelte.js';
 import { errorEntry, type ErrorContext, type LogEntryInput, MessageLog } from './log.svelte.js';
 import { graphInputs, type GraphInputs } from './diagram/graph-inputs.js';
 import { buildSearchIndex, type SearchIndex } from './diagram/search.js';
@@ -193,7 +194,7 @@ export class LocalCase {
 		};
 		return (effective.branch_susceptance_formula ?? undefined) as DcFormula | undefined;
 	}
-	/** The DC convention behind the displayed result; gates server paths and saves. */
+	/** The branch susceptance formula used for the displayed result. Server requests and saved cases must use the same formula. */
 	get resultDcFormula(): DcFormula | undefined {
 		return resultDcFormula(this.solution, this.settings);
 	}
@@ -207,8 +208,6 @@ export class LocalCase {
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
-	/** The limits a soft-limit AC OPF violated; null with hard limits. */
-	limitViolations = $state.raw<LimitViolation[] | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */
@@ -292,7 +291,7 @@ export class CaseState {
 		};
 		return (effective.branch_susceptance_formula ?? undefined) as DcFormula | undefined;
 	}
-	/** The DC convention behind the displayed result; gates server paths and saves. */
+	/** The branch susceptance formula used for the displayed result. Server requests and saved cases must use the same formula. */
 	get resultDcFormula(): DcFormula | undefined {
 		return resultDcFormula(this.solution, this.settings);
 	}
@@ -306,8 +305,6 @@ export class CaseState {
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
-	/** The limits a soft-limit AC OPF violated; null with hard limits. */
-	limitViolations = $state.raw<LimitViolation[] | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */
@@ -495,7 +492,7 @@ export class MulticonductorCase {
 	}
 
 	get mcPfReason(): string | null {
-		if (!this.mcInput) return 'This case has no retained electrical input';
+		if (!this.mcInput) return 'The network input needed for this power flow is unavailable';
 		if (this.summary?.mc_pf_enabled !== true)
 			return 'Multiconductor power flow is unavailable in this build';
 		return (
@@ -535,6 +532,9 @@ export class MulticonductorCase {
 	}
 }
 
+/** A study's map omits unplaced rows. Keep their electrical topology available to queries. */
+export type StudyNetwork = Network & { topology?: Topology };
+
 export interface StudyDisplaySnapshot {
 	id: string;
 	studyId: string;
@@ -542,7 +542,7 @@ export interface StudyDisplaySnapshot {
 	revision: number;
 	label: string;
 	formulation: Formulation;
-	network: Network;
+	network: StudyNetwork;
 	solution: StudyView | null;
 	inputJson?: string;
 	baseDemandMw?: Record<string, number>;
@@ -551,11 +551,26 @@ export interface StudyDisplaySnapshot {
 export class AppState {
 	preferences = new UserPreferences();
 	settingsOpen = $state(false);
-	camera: CameraSnapshot | null = $state.raw<CameraSnapshot | null>(null);
+	readonly mapPrivacy = new MapPrivacy(this);
+	// A private view's last position or pending saved camera must never become
+	// the starting position for external tiles on a later example.
+	#camera = $state.raw<{ view: MapPrivacy['view']; value: CameraSnapshot } | null>(null);
+	get camera(): CameraSnapshot | null {
+		return this.#camera?.view === this.mapPrivacy.view ? this.#camera.value : null;
+	}
+	set camera(value: CameraSnapshot | null) {
+		this.#camera = value && { view: this.mapPrivacy.view, value };
+	}
 	/** Set when a view hands its camera to the map it returns to (the diagram closing from
 	 * geographic positions): the re-created map starts at `camera` instead of framing the case. */
 	cameraHandoff = false;
-	cameraRequest: CameraSnapshot | null = $state.raw<CameraSnapshot | null>(null);
+	#cameraRequest = $state.raw<{ view: MapPrivacy['view']; value: CameraSnapshot } | null>(null);
+	get cameraRequest(): CameraSnapshot | null {
+		return this.#cameraRequest?.view === this.mapPrivacy.view ? this.#cameraRequest.value : null;
+	}
+	set cameraRequest(value: CameraSnapshot | null) {
+		this.#cameraRequest = value && { view: this.mapPrivacy.view, value };
+	}
 	cameraSeq = $state(0);
 	diagramCamera: DiagramCameraSnapshot | null = $state.raw<DiagramCameraSnapshot | null>(null);
 	diagramCameraRequest: DiagramCameraSnapshot | null = $state.raw<DiagramCameraSnapshot | null>(
@@ -725,7 +740,19 @@ export class AppState {
 	multiCases: MulticonductorCase[] = $state.raw<MulticonductorCase[]>([]);
 	/** Multiconductor case the panel shows; mutually exclusive with the solvable
 	 * active ids. */
-	activeMultiId = $state<string | null>(null);
+	#activeMultiId = $state<string | null>(null);
+	get activeMultiId(): string | null {
+		return this.#activeMultiId;
+	}
+	set activeMultiId(id: string | null) {
+		this.#activeMultiId = id;
+		if (id !== null) this.requestDistributionView();
+	}
+	/** A repeated feeder selection or View results action also requests its panel content. */
+	distributionViewSeq = $state(0);
+	requestDistributionView() {
+		this.distributionViewSeq++;
+	}
 	/** Multiconductor case awaiting placement on the map. */
 	placingMultiId = $state<string | null>(null);
 	/** The host's open bus placement request, if any. */

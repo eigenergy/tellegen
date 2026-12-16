@@ -24,28 +24,15 @@ const described = (schema: Schema, description: string): Schema => ({
 
 /** Fields every tool's `data` can carry. */
 const COMMON: Record<string, Schema> = {
-  completed: described(
-    { type: "boolean" },
-    "True when a committed change's details exceeded the output budget.",
-  ),
-  output_truncated: described(
-    { type: "boolean" },
-    "True when detailed fields were dropped to fit the output budget.",
-  ),
+  completed: { type: "boolean" },
+  output_truncated: { type: "boolean" },
 };
 
-/** The displayed-case context most tools repeat. */
 const CONTEXT: Record<string, Schema> = {
-  case_id: described(nullable("string"), "Displayed case ID."),
-  revision: described(
-    nullable("string"),
-    "Displayed revision; pass it back as expected_revision.",
-  ),
+  case_id: nullable("string"),
+  revision: nullable("string"),
   study_id: nullable("string"),
-  state_id: described(
-    nullable("string"),
-    "Saved Study state shown, or null for the live case.",
-  ),
+  state_id: nullable("string"),
   formulation: nullable("string"),
   view: { type: "string", enum: ["live_case", "saved_state"] },
   units: { type: "object" },
@@ -147,7 +134,31 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     failure: { type: "string" },
   },
   inspect_case: CONTEXT,
+  compare_scenarios: {
+    job_id: { type: "string" },
+    total: { type: "integer" },
+    status: { type: "string" },
+  },
+  scenario_results: {
+    completed: { type: "integer", minimum: 0 },
+    job_id: { type: "string" },
+    rows: { type: "array" },
+    next_offset: { type: ["integer", "null"] },
+    qualified: { type: "integer" },
+    unfinished: { type: "integer" },
+  },
+  control_comparison: {
+    job_id: { type: "string" },
+    revision: { type: "string" },
+  },
+  diagnose_scenario: {
+    served_mw: { type: "number" },
+    unserved_mw: { type: "number" },
+    qualification: { type: "string" },
+  },
+  save_analysis: { analysis_id: { type: "string" } },
   query_network: {
+    next_offset: { type: ["integer", "null"] },
     ...CONTEXT,
     element_kind: { type: "string", enum: ["bus", "branch"] },
     total: { type: "integer", minimum: 0 },
@@ -162,7 +173,7 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
       },
     },
   },
-  analyze_sensitivity: CONTEXT,
+  analyze_sensitivity: { ...CONTEXT, units: { type: "string" } },
   focus_network: CONTEXT,
   preview_case_update: CONTEXT,
   update_case: CONTEXT,
@@ -173,6 +184,7 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     exact_solves: nullable("integer"),
   },
   apply_capacity_plan: {
+    undo_job_id: nullable("string"),
     proposal_id: nullable("string"),
     revision: nullable("string"),
     exact_phi: nullable("number"),
@@ -253,6 +265,10 @@ export const ERROR_CODES = [
 
 /** The `ToolResponse` envelope schema for one tool. */
 export function responseSchema(toolName: string): Schema {
+  return toolResponseSchema(toolName);
+}
+
+export function toolResponseSchema(toolName: string, dataSchema?: Schema): Schema {
   const fields =
     DATA_FIELDS[toolName] ??
     (toolName.includes("study") ||
@@ -266,7 +282,7 @@ export function responseSchema(toolName: string): Schema {
         type: "object",
         properties: {
           ok: { const: true },
-          data: {
+          data: dataSchema ?? {
             type: "object",
             properties: { ...COMMON, ...fields },
           },
@@ -283,7 +299,7 @@ export function responseSchema(toolName: string): Schema {
             properties: {
               code: {
                 type: "string",
-                description: `A stable code such as ${ERROR_CODES.join(", ")}.`,
+                description: "Stable machine-readable error code.",
               },
               message: { type: "string", maxLength: 320 },
             },
@@ -322,16 +338,18 @@ function typeMatches(type: string, value: unknown): boolean {
 /**
  * Check a value against the JSON Schema subset tellegen's input and output
  * schemas use (`type`, `const`, `enum`, `properties`, `required`,
- * `additionalProperties: false`, `items`, `oneOf`, `minimum`, `maximum`,
- * `minLength`, `maxLength`, `maxItems`, `pattern`). Returns one message per
+ * `additionalProperties: false`, `maxProperties`, `items`, `oneOf`, `minimum`, `maximum`, `exclusiveMinimum`,
+ * `minLength`, `maxLength`, `minItems`, `maxItems`, `pattern`). Returns one message per
  * violation, empty when the value conforms. Hosts can use it in tests to check
  * that their adapter's results match each tool's `outputSchema`.
  */
 export function schemaErrors(
-  schema: Record<string, unknown>,
+  schema: Record<string, unknown> | boolean,
   value: unknown,
   path = "$",
 ): string[] {
+  // Generated Study fields can use the boolean JSON schemas.
+  if (typeof schema === "boolean") return schema ? [] : [`${path}: disallowed`];
   const errors: string[] = [];
   if (Array.isArray(schema.oneOf)) {
     const matching = (schema.oneOf as Record<string, unknown>[]).filter(
@@ -356,13 +374,22 @@ export function schemaErrors(
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum)
       errors.push(`${path}: must be at least ${schema.minimum}`);
+    if (
+      typeof schema.exclusiveMinimum === "number" &&
+      value <= schema.exclusiveMinimum
+    )
+      errors.push(`${path}: must be greater than ${schema.exclusiveMinimum}`);
     if (typeof schema.maximum === "number" && value > schema.maximum)
       errors.push(`${path}: must be at most ${schema.maximum}`);
   }
   if (typeof value === "string") {
-    if (typeof schema.minLength === "number" && value.length < schema.minLength)
+    // JSON Schema counts Unicode code points. The wire budget uses serialized length.
+    let length = 0;
+    if (schema.minLength !== undefined || schema.maxLength !== undefined)
+      for (const _ of value) length++;
+    if (typeof schema.minLength === "number" && length < schema.minLength)
       errors.push(`${path}: must have at least ${schema.minLength} characters`);
-    if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
+    if (typeof schema.maxLength === "number" && length > schema.maxLength)
       errors.push(`${path}: must have at most ${schema.maxLength} characters`);
     if (
       typeof schema.pattern === "string" &&
@@ -371,13 +398,15 @@ export function schemaErrors(
       errors.push(`${path}: must match ${schema.pattern}`);
   }
   if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems)
+      errors.push(`${path}: must have at least ${schema.minItems} items`);
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems)
       errors.push(`${path}: must have at most ${schema.maxItems} items`);
-    if (schema.items && typeof schema.items === "object")
+    if (typeof schema.items === "boolean" || (schema.items && typeof schema.items === "object"))
       value.forEach((item, index) =>
         errors.push(
           ...schemaErrors(
-            schema.items as Record<string, unknown>,
+            schema.items as Schema | boolean,
             item,
             `${path}[${index}]`,
           ),
@@ -390,10 +419,12 @@ export function schemaErrors(
       string,
       Record<string, unknown>
     >;
+    if (typeof schema.maxProperties === "number" && Object.keys(record).length > schema.maxProperties)
+      errors.push(`${path}: too many properties`);
     for (const key of (schema.required ?? []) as string[])
-      if (!(key in record)) errors.push(`${path}: missing ${key}`);
+      if (!Object.hasOwn(record, key)) errors.push(`${path}: missing ${key}`);
     for (const [key, item] of Object.entries(record)) {
-      if (key in properties)
+      if (Object.hasOwn(properties, key))
         errors.push(...schemaErrors(properties[key], item, `${path}.${key}`));
       else if (schema.additionalProperties === false)
         errors.push(`${path}: unknown field ${key}`);

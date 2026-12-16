@@ -278,13 +278,13 @@ def test_plan_names_every_missing_spec_field(case3):
         assert f"{field}: Field required" in str(caught.value)
 
 
-def test_solve_module_returns_a_solution_module(case3):
+def test_solve_module_returns_a_solution_module(case3, expected_ir_version):
     result = asyncio.run(server.solve_module(path=case3))
     assert result["value_type"] == "powerio.DcOpfSolution"
     assert result["termination"] == "converged"
     assert result["objective"] == pytest.approx(626.9487, abs=1e-3)
     module = json.loads(result["powerio_ir"])
-    assert module["schema"] == "pio-ir" and module["version"] == "0.12.5"
+    assert module["schema"] == "pio-ir" and module["version"] == expected_ir_version
 
 
 def test_solve_module_writes_to_a_checked_path_and_refuses_overwrite(
@@ -531,6 +531,26 @@ def test_the_case_index_lists_files_under_the_allowed_roots(case3, allowed_roots
     assert all(Path(case["path"]).is_absolute() for case in index["cases"])
     assert index["examples"][0]["path"] == "tellegen://cases/case3"
     assert index["truncated"] is False
+
+
+def test_case_index_uses_powerio_metadata_without_opening_candidates(
+    allowed_roots, monkeypatch
+):
+    candidates = {"grid.PWB", "a.pio.json", "b.cdf", "c.ucte", "d.dss", "e.uct"}
+    unrelated = {
+        "data.csv",
+        "notes.txt",
+        "study.study.json",
+        "invoice.xml",
+        "archive.zip",
+        "settings.json",
+        "old.pio.json.save",
+    }
+    for name in candidates | unrelated:
+        (allowed_roots / name).write_bytes(b"")
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("unexpected read"))
+    index = server._case_files()
+    assert {case["name"] for case in index["cases"]} == candidates
 
 
 def test_a_bundled_example_reads_and_solves_by_its_uri():

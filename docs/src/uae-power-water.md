@@ -3,9 +3,9 @@
 The UAE demo (`/water-visible/`) adds data centers to the UAE grid, works out
 the electricity and water their cooling needs, and solves a day of the grid
 again to see what it costs. This page states the model as `footprint()` and
-`centersDeltas()` in `apps/web/src/lib/water/datacenter.ts`, `hourModule()` in
-`apps/web/src/lib/water/day.ts` and `Scenario.compare()` in
-`apps/web/src/lib/water/scenario.svelte.ts` compute it. The demo's Learn more
+`centersDeltas()` in `apps/web/src/lib/demos/shared/datacenter.ts`, `hourModule()` in
+`apps/web/src/lib/demos/shared/hour.ts` and `Scenario.compare()` in
+`apps/web/src/lib/demos/shared/scenario.svelte.ts` compute it. The demo's Learn more
 panel shows the same equations.
 
 ## A day of the grid

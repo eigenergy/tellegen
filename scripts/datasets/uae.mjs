@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { hourModule } from "../../apps/web/src/lib/water/day.ts";
+import { hourModule } from "../../apps/web/src/lib/demos/shared/hour.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const out = resolve(repo, "apps/web/static/examples/uae");

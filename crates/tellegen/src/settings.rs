@@ -54,7 +54,6 @@ impl Calculation {
     }
 
     /// The balanced formulation this calculation runs, if it is one.
-    #[cfg(feature = "sensitivity")]
     pub(crate) fn problem(self) -> Option<crate::Problem> {
         match self {
             Calculation::McAcPf => None,
@@ -240,6 +239,35 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
     Ok(options)
 }
 
+/// The same resolved physical and numerical settings drive normal, retained,
+/// and load-service calculations.
+pub(crate) fn apply_balanced_settings(
+    req: &mut crate::SolveRequest,
+    settings: &ResolvedSettings,
+) -> Result<(), EngineError> {
+    let effective = &settings.effective;
+    if settings.calculation != req.formulation.into() {
+        return Err(coded(
+            ErrorCode::InvalidRequest,
+            "Settings belong to a different calculation",
+        ));
+    }
+    if matches!(
+        req.formulation,
+        crate::Problem::DcOpf | crate::Problem::DcPf
+    ) {
+        req.branch_susceptance_formula = dc_formula(effective).code(ErrorCode::InvalidRequest)?;
+    }
+    if req.formulation == crate::Problem::DcOpf {
+        req.limits = Some(dc_limits(effective).code(ErrorCode::InvalidRequest)?);
+    }
+    if req.formulation == crate::Problem::AcPf {
+        req.start =
+            serde_json::from_value(effective["start"].clone()).code(ErrorCode::InvalidRequest)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn dc_formula(options: &Options) -> Result<Option<crate::DcFormula>, String> {
     serde_json::from_value(
         options
@@ -265,7 +293,7 @@ pub(crate) fn acopf_options(
     options: &Options,
 ) -> Result<(Option<crate::OpfStart>, Option<crate::SoftLimits>), String> {
     let start = match options.get("opf_start") {
-        None | Some(Value::Null) => None,
+        None => None,
         Some(Value::String(name)) if OPF_STARTS.contains(&name.as_str()) => {
             Some(serde_json::from_value(json!({ "from": name })).map_err(|e| e.to_string())?)
         }
@@ -277,7 +305,7 @@ pub(crate) fn acopf_options(
         }
     };
     let soft = match options.get("soft_limits") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        None | Some(Value::Bool(false)) => false,
         Some(Value::Bool(true)) => true,
         Some(other) => {
             return Err(format!(
@@ -286,7 +314,7 @@ pub(crate) fn acopf_options(
         }
     };
     let penalty = match options.get("soft_limit_penalty") {
-        None | Some(Value::Null) => None,
+        None => None,
         Some(value) => match value.as_f64() {
             Some(p) if p.is_finite() && p > 0.0 => Some(p),
             _ => {
@@ -654,7 +682,7 @@ fn field(key: &str) -> (&str, &str, &str, &str) {
         "branch_susceptance_formula" => ("DC convention", "", "null inherits the typed instance or legacy network default; an explicit convention must match a typed instance.", "model"),
         "angle_difference" => ("Enforce angle-difference limits", "", "Changes the constraints included in DC OPF.", "model"),
         "thermal" => ("Thermal limits", "", "all, rated, or an object with branches containing element keys.", "model"),
-        "lazy" => ("Lazy thermal enforcement", "", "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.", "numerical"),
+        "lazy" => ("Lazy thermal enforcement", "", "Set null to disable. Set {} to check omitted limits after each DC OPF run, with max_rounds 20 and near_binding 0.98 by default.", "numerical"),
         "start" => ("Initial voltages", "", "flat or case; a stored case start that fails falls back to flat.", "numerical"),
         "opf_start" => ("Starting point", "", "case (stored voltages and dispatch), flat, power_flow (an AC power flow first) or dc_opf (a DC OPF dispatch first).", "numerical"),
         "soft_limits" => ("Allow limit violations at a cost", "", "Thermal ratings, voltage bands and angle limits may be exceeded at the penalty below; the result lists each violation.", "model"),
@@ -735,23 +763,25 @@ pub fn calculate_coded(
                 "energized_only is supported only by mc_ac_pf",
             ));
         }
-        let mut req = json!({"formulation":settings.calculation,"edits":request.edits});
-        if settings.calculation == Calculation::DcOpf {
-            req["limits"] = serde_json::to_value(
-                dc_limits(&settings.effective).code(ErrorCode::InvalidRequest)?,
-            )
-            .code(ErrorCode::Internal)?;
-        }
-        if matches!(settings.calculation, Calculation::DcOpf | Calculation::DcPf) {
-            req["branch_susceptance_formula"] =
-                settings.effective["branch_susceptance_formula"].clone();
-        }
-        if settings.calculation == Calculation::AcPf {
-            req["start"] = settings.effective["start"].clone();
+        let mut req = crate::SolveRequest {
+            formulation: settings.calculation.problem().ok_or_else(|| {
+                coded(
+                    ErrorCode::Unsupported,
+                    "Balanced network calculation required",
+                )
+            })?,
+            edits: request.edits.clone(),
+            ..Default::default()
+        };
+        apply_balanced_settings(&mut req, &settings)?;
+        let mut req = crate::ControlledRequest::from(req);
+        if settings.calculation == Calculation::AcOpf {
+            (req.opf_start, req.soft_limits) =
+                acopf_options(&settings.effective).code(ErrorCode::InvalidRequest)?;
         }
         crate::api::solve_module_output_json_cancellable(
             &request.module_json,
-            &req.to_string(),
+            &serde_json::to_string(&req).code(ErrorCode::Internal)?,
             cancel.clone(),
         )?
     };

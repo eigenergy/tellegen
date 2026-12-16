@@ -1,0 +1,40 @@
+{
+	"label": "Texas7k synthetic grid (Texas A&M). Not the operators' model.",
+	"grid": {
+		"name": "Texas7k (ACTIVSg7000), 2021-08-04 release",
+		"publisher": "Texas A&M University",
+		"url": "https://electricgrids.engr.tamu.edu/electric-grid-test-cases/datasets-for-arpa-e-perform-program/",
+		"citation": "A. B. Birchfield, T. Xu, K. M. Gegner, K. S. Shetye and T. J. Overbye, Grid Structural Characteristics as Validation Criteria for Synthetic Networks, IEEE Transactions on Power Systems 32(4), 2017.",
+		"doi": "https://doi.org/10.1109/TPWRS.2016.2616385",
+		"terms": "Free for commercial or non-commercial use; citation requested.",
+		"as_served": "tellegen-server case7000 (crates/tellegen-server/src/lib.rs): Texas7k_20210804.m with Texas7k_lat_long.csv, generator costs fitted",
+		"source_sha256": {
+			"Texas7k_20210804.m": "a8995693b793adba4ecc874268dd6f48d05f01b7dc96ceb5f3d3b2c5d265a016",
+			"Texas7k_lat_long.csv": "76c1b57933ae40e04d9185d1621b701cde02134ee0738c3f2546fd2680d2cffa"
+		},
+		"case_from": "https://tellegen.dev/api/cases/case7000/case",
+		"case_sha256": "86c390080e7a323d7349f9d93ba983e8ac7ab335c360aefa59278e93bcc3b7bf",
+		"producer": { "name": "powerio", "version": "0.12.5" }
+	},
+	"day": {
+		"date": "2020-07-15",
+		"source": "PGLearn Texas7k (MIT licence), 2020-07 demand file",
+		"url": "https://github.com/AI4OPT/pglearn-Texas7k/tree/03e2ec0f8bc23288c027b9783a60b149ed1c550f",
+		"licence": "PGLearn-LICENSE.txt",
+		"extract": "scripts/datasets/texas7k-day.py",
+		"extract_sha256": "3cd41b1764f39917916add2ebf979d90dadec8f1b9e6c28a5c8978b4bbf95659",
+		"load_buses": 4549,
+		"clipped_negative_samples": 33,
+		"clipped_mwh": 0.352751,
+		"other_loads": "Keep the case's own demand all day"
+	},
+	"water": {
+		"from": "apps/web/static/examples/texas/water/day.json",
+		"day_sha256": "cedf41023250402b2e753d96820068c5601e7701ff33879d70b71c88ff21b6e3",
+		"solver": "EPANET 2.2 via WNTR 1.5.0",
+		"in_prices": "No: PGLearn's demand is whole-system demand, so the water system's own draw is already in it",
+		"mean_mw": 11.3
+	},
+	"prices": "DC OPF of each hour, lossless, from the browser engine",
+	"script_sha256": "0645b2c325bc88d30b2850dbc7cd46bddcc59cd1b9385dee60a286caa5b8a1d7"
+}

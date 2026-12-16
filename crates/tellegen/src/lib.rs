@@ -25,6 +25,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod ac_dc;
 mod api;
+pub use api::load_service;
+#[cfg(all(feature = "acopf", feature = "sensitivity"))]
+pub mod ac_scenario;
 #[cfg(feature = "rms-experimental")]
 pub mod case_edit;
 mod dc_formula;
@@ -68,6 +71,7 @@ pub use mc_opf::{
 };
 pub mod control;
 mod model;
+mod network_edit;
 pub use control::{Flow, SolveControl, SolveEvent, SolverSettings, StopReason};
 #[cfg(feature = "acopf")]
 mod nlp;
@@ -107,10 +111,11 @@ pub use api::{
     solve_module_json, solve_module_output_json, validate_canonical_identity, AcOpfResiduals,
     AcPfInitialization, AcPfStartStrategy, BranchConstraintResult, BranchFlow, BranchLoading,
     BranchScalar, BusInjection, BusScalar, ConstraintResult, ConstraintTerm, ConstraintTermKind,
-    Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitKind, LimitOptions, LimitRound,
-    LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfStart,
-    PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput,
-    SolveRequest, SolveResponse, SolveStatus, StoppedSolve, ThermalLimits,
+    ControlledRequest, Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitKind,
+    LimitOptions, LimitRound, LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd,
+    ObjectiveKind, OpfStart, PointStatus, PowerFlowStart, Problem, ProblemCaps, RatingSource,
+    SoftLimits, SolveOutcome, SolveOutput, SolveRequest, SolveResponse, SolveStatus, StoppedPoint,
+    StoppedSolve, ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};
@@ -118,6 +123,7 @@ pub use api::{solve_ac_instance, solve_ac_instance_output};
 pub use api::{
     solve_ac_opf_instance, solve_ac_opf_instance_cancellable, solve_ac_opf_instance_controlled,
     solve_ac_opf_instance_output, solve_ac_opf_instance_output_cancellable,
+    solve_ac_opf_with_settings,
 };
 #[cfg(feature = "sensitivity")]
 pub use api::{solve_ac_pf_instance, solve_ac_pf_instance_output, SensRequest};

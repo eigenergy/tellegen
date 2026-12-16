@@ -32,7 +32,7 @@ use crate::api::SolveDiagnostic;
 /// Tellegen's CATS stability policy: a near-ideal jumper, a branch with
 /// `|z|^2` at most this, keeps its series admittance but loses its terminal
 /// charging (PowerIO's `AcBranchData::clear_jumper_charging`).
-const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
+pub(super) const JUMPER_IMPEDANCE_SQUARED: f64 = 1.0e-10;
 
 /// AC network data in the vectorized pi-model admittance form.
 ///
@@ -203,6 +203,7 @@ fn island_slacks(
 /// Report the references beyond the first in their islands.
 fn extra_reference_diagnostic(bus_ids: &[usize], extra: &[usize]) -> Option<SolveDiagnostic> {
     (!extra.is_empty()).then(|| SolveDiagnostic {
+        unserved_mw: None,
         code: "island_extra_reference".to_owned(),
         message: format!(
             "{} reference bus(es) share an island with an earlier reference; the AC power \
@@ -454,24 +455,14 @@ impl AcNetwork {
         for &slack in &slacks {
             pf_pv[slack] = false;
         }
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
 
         Ok(AcNetwork {
             n,
             m,
             branches: prep.branches.clone(),
             rate_a: prep.branches.s_max.clone(),
-            thermal_rated: prep
-                .branches
-                .s_max
-                .iter()
-                .map(|rate| rate.is_finite() && *rate > 0.0)
-                .collect(),
+            thermal_rated: super::stated_thermal_ratings(raw, &prep.branches.analysis_sources),
             angmin: prep.branches.angle_min.clone(),
             angmax: prep.branches.angle_max.clone(),
             gs: prep.buses.g_s.clone(),
@@ -644,12 +635,7 @@ impl AcNetwork {
     }
 
     fn build(raw: &BalancedNetwork, hvdc: HvdcLines) -> Result<AcNetwork, String> {
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
         super::reject_active_svcs(raw)?;
         validate_model_network(raw, hvdc)?;
 
@@ -997,6 +983,21 @@ mod tests {
         let ac = AcNetwork::from_network(&net).expect("SOCWR model remains constructible");
         assert!(ac.has_remote_voltage_control);
 
+        // Disabling the regulator leaves the target recorded on the unit.
+        net.generators_mut()[0].voltage_regulation_on = false;
+        assert!(
+            !AcNetwork::from_network(&net)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+        let pf = AcPfInstance::from_network(net.clone()).unwrap();
+        assert!(
+            !AcNetwork::from_pf_instance(&pf)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+
+        net.generators_mut()[0].voltage_regulation_on = true;
         net.generators_mut()[0].regulated_bus = None;
         let ac = AcNetwork::from_network(&net).expect("terminal regulation");
         assert!(!ac.has_remote_voltage_control);

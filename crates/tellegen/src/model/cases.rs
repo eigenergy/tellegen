@@ -32,6 +32,34 @@ mpc.gencost = [
 ];
 ";
 
+/// A 3-bus case to exercise the Q-limit outer loop. Bus 2 carries a voltage-regulating
+/// generator (vg = 1.05) with a deliberately tight reactive ceiling (qmax = 1 MVAr); the
+/// 60-MVAr load behind it at bus 3 demands far more reactive support than that to hold
+/// 1.05, so the generator must hit its limit.
+#[cfg(any(feature = "sensitivity", feature = "acopf"))]
+pub(crate) const CASE3QLIM: &str = "\
+function mpc = case3qlim
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0  0  0 0 1 1.00 0 230 1 1.1 0.9;
+ 2 2 20 10 0 0 1 1.05 0 230 1 1.1 0.9;
+ 3 1 80 60 0 0 1 1.00 0 230 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0  0 300 -300 1.00 100 1 300 0 0 0 0 0 0 0 0 0 0 0 0;
+ 2 50 0 1   -100 1.05 100 1 300 0 0 0 0 0 0 0 0 0 0 0 0;
+];
+mpc.branch = [
+ 1 2 0.01 0.05 0 250 250 250 0 0 1 -360 360;
+ 2 3 0.02 0.08 0 250 250 250 0 0 1 -360 360;
+];
+mpc.gencost = [
+ 2 0 0 3 0 10 0;
+ 2 0 0 3 0 10 0;
+];
+";
+
 /// Two copies of case3 as islands 1-3 and 4-6, each with its own reference.
 /// Island 4-6 serves 60 MW; unconstrained, its line 4-5 carries
 /// 20 + g4/3, about 25.5 MW.

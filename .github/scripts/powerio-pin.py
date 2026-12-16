@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -20,7 +21,7 @@ POWERIO_CRATES = (
     "powerio-tnd",
     "powerio-tx",
 )
-OPTIONAL_POWERIO_CRATES = ("powerio-archive",)
+OPTIONAL_POWERIO_CRATES = ("powerio-archive", "powerio-water")
 REVISION = re.compile(r"[0-9a-f]{40}")
 # Tellegen builds only against the PowerIO 0.12 series; its 0.11 code paths
 # are gone, so a 0.11 candidate cannot build.
@@ -98,6 +99,21 @@ def check_lock(lock_path: Path, revision: str | None) -> None:
             fail(f"{lock_path} has no crates.io checksum for {crate}")
     if len(versions) != 1 or "" in versions:
         fail(f"{lock_path} mixes PowerIO component versions")
+
+
+def candidate_ir_version(candidate_manifest: Path) -> str:
+    """The writer can target the next schema before the workspace version bumps."""
+    root = candidate_manifest.parent
+    source = (root / "powerio/src/lib.rs").read_text()
+    versions = re.findall(r'^pub const IR_VERSION: &str = "([^"]+)";', source, re.MULTILINE)
+    if len(versions) != 1 or not SUPPORTED_VERSION.fullmatch(versions[0]):
+        fail("candidate must declare one PowerIO 0.12.x IR version")
+    version = versions[0]
+    schema = root / "docs/schema/pio-ir" / version / "schema.json"
+    expected = f"https://powerio.dev/schema/pio-ir/{version}/schema.json"
+    if not schema.is_file() or json.loads(schema.read_text()).get("$id") != expected:
+        fail("candidate IR version has no matching schema")
+    return version
 
 
 def candidate_configuration(candidate_manifest: Path) -> tuple[str, tuple[str, ...]]:
@@ -226,6 +242,9 @@ def main() -> None:
                 if "powerio-collections" in wasm.get("features", {}):
                     features.append("powerio-collections")
             with args.github_env.open("a") as output:
+                if args.candidate_manifest:
+                    ir = candidate_ir_version(args.candidate_manifest)
+                    output.write(f"TELLEGEN_POWERIO_IR_VERSION={ir}\n")
                 output.write(f'TELLEGEN_POWERIO_FEATURES={",".join(features)}\n')
         print(f"PowerIO manifest pin set to {args.revision}")
         return

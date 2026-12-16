@@ -1,15 +1,9 @@
 # Browser Minimal Example
 
-This example is the first integration reference for `@tellegen/engine`. It uses Vite and plain TypeScript, not the hosted demo app.
-
-It shows the downstream app flow:
-
-1. import `@tellegen/engine`;
-2. parse a MATPOWER case in browser WebAssembly;
-3. create a `Study`;
-4. preview a demand edit;
-5. commit the edit with a sensitivity request; and
-6. render the result.
+This TypeScript app uses `@tellegen/engine` to open a 14-bus MATPOWER case
+and run DC optimal power flow in the browser. It then previews adding 25 MW
+at bus 3, applies the edit, and displays the predicted cost change, the
+recalculated cost, and the nodal price sensitivities to demand at bus 3.
 
 Run it from the repository root:
 

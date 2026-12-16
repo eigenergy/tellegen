@@ -10,9 +10,9 @@ for (const width of [1280, 390, 320]) {
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.goto('/');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page.locator('input[type="file"]').setInputFiles([fixture]);
-			await expect(page.getByText('No cases', { exact: true })).toBeHidden();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
 			if (width < 600) {
 				const networkTab = page.getByRole('button', { name: 'Network', exact: true });
 				if ((await networkTab.getAttribute('aria-pressed')) !== 'true') await networkTab.click();
@@ -69,7 +69,7 @@ for (const width of [1280, 390, 320]) {
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.goto('/');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page
 				.locator('input[type="file"]')
 				.setInputFiles([
@@ -80,7 +80,7 @@ for (const width of [1280, 390, 320]) {
 						)
 					)
 				]);
-			await expect(page.getByText('No cases', { exact: true })).toBeHidden();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
 			if (width < 600) {
 				const tab = page.getByRole('button', { name: 'Network', exact: true });
 				if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
@@ -145,13 +145,13 @@ for (const width of [1280, 390, 320]) {
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.goto('/');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page
 				.locator('input[type="file"]')
 				.setInputFiles(
 					fileURLToPath(new URL('./fixtures/transmission-acdc-controls.json', import.meta.url))
 				);
-			await expect(page.getByText('No cases', { exact: true })).toBeHidden();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
 			if (width < 600) {
 				const tab = page.getByRole('button', { name: 'Network', exact: true });
 				if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();

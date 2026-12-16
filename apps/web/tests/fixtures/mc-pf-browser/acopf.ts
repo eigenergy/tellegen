@@ -1,4 +1,11 @@
 import {
+	acScenarioMetrics,
+	diagnoseLoadService,
+	exportNetworkCase,
+	solveAcScenario,
+	type ResolvedSettings,
+	type ScenarioMetrics,
+	type LoadServiceReport,
 	createStudy,
 	ingestCase,
 	solveAcOpfModule,
@@ -9,6 +16,18 @@ import {
 
 declare global {
 	interface Window {
+		checkAcScenario(
+			text: string,
+			wasmUrl: string
+		): Promise<{
+			baseline: ScenarioMetrics;
+			repeated: ScenarioMetrics;
+			edited: ScenarioMetrics;
+			reopened: ScenarioMetrics;
+			exchanged: ScenarioMetrics;
+			applied: SolveResponse;
+			diagnosis: LoadServiceReport;
+		}>;
 		prepareAcOpfInstance(text: string): Promise<string>;
 		prepareBackendTransmissionCase(text: string): Promise<{
 			moduleJson: string;
@@ -71,4 +90,33 @@ window.prepareAcOpfInstance = async (text) => {
 window.solveAcOpfCase = async (text, wasmUrl) => {
 	const input = await ingestCase(new TextEncoder().encode(text), 'matpower');
 	return solveAcOpfModule(wasmUrl, input.module_json);
+};
+
+window.checkAcScenario = async (text, url) => {
+	const module = await window.prepareAcOpfInstance(text);
+	const settings: ResolvedSettings = {
+		version: 1,
+		calculation: 'acopf',
+		effective: {},
+		overrides: {},
+		engine_defaults: {},
+		baseline: {}
+	};
+	const edits = { deltas: { '2': 10, '3': 5 }, rates: { '3': 5 } };
+	const baseline = await acScenarioMetrics(url, module, {}, settings);
+	const edited = await acScenarioMetrics(url, module, edits, settings);
+	const applied = await solveAcScenario(url, module, edits, settings);
+	const reopened = await acScenarioMetrics(url, applied.moduleJson, {}, settings);
+	const exported = await exportNetworkCase(module, edits, 'matpower');
+	const restored = await ingestCase(new TextEncoder().encode(exported.text), 'matpower');
+	const exchanged = await acScenarioMetrics(url, restored.module_json, {}, settings);
+	const repeated = await acScenarioMetrics(url, module, {}, settings);
+	const diagnosis = await diagnoseLoadService(
+		module,
+		'acopf',
+		{ deltas: { '2': 500 } },
+		settings,
+		url
+	);
+	return { baseline, edited, reopened, exchanged, repeated, applied: applied.response, diagnosis };
 };

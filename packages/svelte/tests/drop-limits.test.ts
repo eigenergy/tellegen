@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	DropBatchGate,
+	FileImportLock,
 	MAX_DROP_FILES,
 	MAX_DROP_FILE_BYTES,
 	MAX_DROP_TOTAL_BYTES,
@@ -103,34 +103,34 @@ describe('validateDropBatch', () => {
 	});
 });
 
-describe('DropBatchGate', () => {
+describe('FileImportLock', () => {
 	it('refuses overlap until the active batch releases', () => {
-		const gate = new DropBatchGate();
-		const release = gate.enter();
+		const lock = new FileImportLock();
+		const release = lock.tryAcquire();
 		expect(release).not.toBeNull();
-		expect(gate.enter()).toBeNull();
+		expect(lock.tryAcquire()).toBeNull();
 
 		release?.();
-		const nextRelease = gate.enter();
+		const nextRelease = lock.tryAcquire();
 		expect(nextRelease).not.toBeNull();
 		nextRelease?.();
 	});
 
 	it('makes a release callback idempotent', () => {
-		const gate = new DropBatchGate();
-		const release = gate.enter();
+		const lock = new FileImportLock();
+		const release = lock.tryAcquire();
 		release?.();
-		const nextRelease = gate.enter();
+		const nextRelease = lock.tryAcquire();
 		release?.();
-		expect(gate.enter()).toBeNull();
+		expect(lock.tryAcquire()).toBeNull();
 		nextRelease?.();
 	});
 });
 
 describe('readDropFileBytes', () => {
-	it('reuses retained routing bytes without reading the file again', async () => {
+	it('reuses the bytes read while identifying the file type', async () => {
 		let reads = 0;
-		const retained = new Uint8Array([1, 2, 3]);
+		const bytes = new Uint8Array([1, 2, 3]);
 		const result = await readDropFileBytes(
 			{
 				async arrayBuffer() {
@@ -138,13 +138,13 @@ describe('readDropFileBytes', () => {
 					return new ArrayBuffer(3);
 				}
 			},
-			retained
+			bytes
 		);
-		expect(result).toBe(retained);
+		expect(result).toBe(bytes);
 		expect(reads).toBe(0);
 	});
 
-	it('reads once when no routing buffer was retained', async () => {
+	it('reads the file once if its bytes are not cached', async () => {
 		let reads = 0;
 		const result = await readDropFileBytes({
 			async arrayBuffer() {

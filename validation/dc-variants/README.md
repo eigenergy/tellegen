@@ -56,7 +56,7 @@ transformer with resistance, a shift and asymmetric angle limits. Run it with
 `run.sh`, then run `compare.py` with `--check --expect-reversed-nonunity`.
 The latter flag requires an actual PowerModels parser reversal and permits
 only the three explicitly incompatible modes to be skipped. The two invariant
-modes must still meet every small-case numerical gate. The generated
+modes must still meet the small-case tolerances for DC power flow and DC OPF. The generated
 `case3-reversed-reference.json` keeps reference direction signs for the offline
 Rust regression. Comparator tests run with:
 
@@ -64,12 +64,15 @@ Rust regression. Comparator tests run with:
 python3 -m unittest discover -s validation/dc-variants -v
 ```
 
-Check equation and balance residuals before comparing objective. Small-case
-limits are 1e-8 pu residual/PF flow, 1e-5 pu OPF flow/dispatch, 1e-6 relative
-objective, and 1e-4 currency/MWh price. PowerModels balance duals are negated
-and divided by baseMVA to match Tellegen's price convention. Large-case dispatch
-and price errors are descriptive because uniqueness/active-set regularity is
-not asserted there. Solver failures are retained, not discarded.
+For both DC calculations, `--check` requires equation and nodal balance
+residuals below 1e-8 pu and angle differences from the reference below 1e-6 rad.
+For DC power flow, branch flows must agree within 1e-8 pu. For DC OPF, the
+limits on reference differences are 1e-5 pu for branch flows and generation
+dispatch, 1e-6 for the relative objective difference, and 1e-4 currency/MWh
+for prices. PowerModels balance duals are negated and divided by baseMVA to
+match Tellegen's price convention. The large-case reports record dispatch and
+price differences without assuming uniqueness or active-set regularity. They
+also record solver failures.
 
 The independent complex pi-model finite difference uses unit voltages and
 `theta_from - theta_to = shift`. It verifies the hybrid angle slope, including
@@ -91,7 +94,8 @@ for the relationship between selectable conventions and optimal objectives.
 
 ## Recorded results
 
-All five conventions pass the small fixture's numerical gates. On PGLib
+All five conventions satisfied the DC power-flow and DC OPF tolerances on the
+synthetic three-bus case. On PGLib
 case300, the maximum Tellegen-versus-PowerModels relative objective difference,
 comparing each convention with its matching reference, is 2.40e-11. The largest
 nodal-balance residual is 5.02e-10 pu. The conventions themselves have different
@@ -107,7 +111,8 @@ objectives (USD/h):
 
 The legacy, DCP and tap-adjusted series values also agree at their reported
 precision with the independent values in [#206](https://github.com/eigenergy/tellegen/issues/206).
-These are DC comparisons, not published PGLib AC costs. The compact reports
+The table compares the DC OPF costs calculated by Tellegen and PowerModels.
+PGLib lists AC costs separately. The compact reports
 include both unrounded objectives, absolute and relative gaps, statuses,
 residuals and units. The November 11 enrichment recovered the original raw
 outputs and verified every existing report metric before adding fields; it

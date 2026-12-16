@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { validateMcPfOptions } from '@tellegen/engine';
-	import { getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import { MC_PF_UNAVAILABLE, MC_PF_UNAVAILABLE_TITLE } from '../multiconductor.js';
+
+	const onAction = getActionHandler();
 
 	let {
 		mc,
@@ -36,10 +38,10 @@
 		{#if mc.solving}
 			<span role="status">Solving…</span>{#if mc.solveAbort}<button
 					class="quiet"
-					onclick={() => mc.solveAbort?.abort()}>Cancel</button
+					onclick={() => { onAction?.('stop'); mc.solveAbort?.abort(); }}>Cancel</button
 				>{/if}
 		{:else}
-			<button class="primary" disabled={!mc.mcPfSupported || busy || !!invalid} onclick={onsolve}
+			<button class="primary" disabled={!mc.mcPfSupported || busy || !!invalid} onclick={() => { onAction?.('analysis'); onsolve(); }}
 				>{mc.mcSolveLabel}</button
 			>
 		{/if}

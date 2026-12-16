@@ -1,7 +1,7 @@
 {
 	"script": "scripts/datasets/uae.mjs",
-	"script_sha256": "8f992048cf6f52f530a41fe7318cc3f398bf42a1730c8705b21346e20374d865",
-	"source_sha256": "d8ff852949abe4c11a97191a31992e707e2bceb1bde8741ae6666b9feb3a54f2",
+	"script_sha256": "3e7339680ef3041cce44017d2713e3b570a16adee36de9d22971b528277a421d",
+	"source_sha256": "165960aaa1449caa609cc7201beb01ab9d688538a59fa33837fa3a66fdbe9053",
 	"input": {
 		"git": "a29fc9e3:apps/web/static/examples/uae/module.json.gz",
 		"sha256": "db7661efa3683c0698706d512ae5cce2d343290db59277a17ac057f68ac56441",
@@ -401,8 +401,8 @@
 		"Warsan waste to energy, 200 MW: Listed by DEWA but not mapped in the OpenStreetMap snapshot, so it has no location.",
 		"ADNOC and industrial plants: Habshan, Asab, Ruwais, Zirku, Shaybah: Serve oil and gas sites; not in the EWEC or DEWA capacity lists.",
 		"District cooling plants (JLT, DIFC, Centralized Plant) and other untagged power=plant areas: Not power stations; the export gave several of them 1,205 MW each.",
-		"Al Zawra water plant (Ajman): Decommissioned in 2023 (see the Etihad Water and Electricity entry), and 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
-		"Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel): Out of service since 2021; the Ajman plant was decommissioned in 2023. The northern emirates are supplied over the national grid."
+		"Al Zawra water plant (Ajman): Retired: Etihad Water and Electricity is auctioning the facility's gas turbines and generators (see the Etihad Water and Electricity entry). It is also 8.4 km from the nearest 220 or 400 kV bus; the demo used to drop it without saying so.",
+		"Etihad Water and Electricity plants: Ajman (Al Zawra), Ras Al Khaimah (Al Nakheel): Ajman: retired, its generation equipment for sale (Etihad Water and Electricity press release). Ras Al Khaimah: assumed out of service; no primary public source was found. The northern emirates are supplied over the national grid."
 	],
 	"assumptions": [
 		"Links and transformers that MapToGrid added to bridge gaps in the map have no mapped rating. Their generated ratings are doubled so that only mapped lines limit flows. With the generated ratings, 196 to 575 MW in Al Ain and inland Al Dhafra cannot be served.",
@@ -427,7 +427,6 @@
 		"https://feeds.dfm.ae/documents/2025/Mar/11/234e2cf3-a69a-47f0-820e-8a710606a59c/DEWA%20Integrated%20Repo.pdf#page=8",
 		"https://feeds.dfm.ae/documents/2025/Mar/20/d98a79a2-428a-4269-a2d1-5433ab3b8d2a/EMPOWER%20PR%20E%2020.03.2.pdf",
 		"https://github.com/eigenergy/maptogrid",
-		"https://guest.meed.com/?p=16807",
 		"https://leap.sei.org/documents/TechnicalReportUAEWaterEnergyNexus.pdf#page=63",
 		"https://maptogrid.com/overpass/api/interpreter",
 		"https://media.ega.ae/ega-taqa-dubal-holding-and-ewec-to-expand-clean-energy-development-progress-power-asset-and-generation-optimisation-and-decarbonise-aluminium-production/",
@@ -445,6 +444,7 @@
 		"https://www.mediaoffice.ae/en/news/2026/january/12-01/dewa-makes-significant-progress-in-clean-energy-transition",
 		"https://www.openstreetmap.org/way/101476355",
 		"https://www.openstreetmap.org/way/47621573",
-		"https://www.openstreetmap.org/way/895288005"
+		"https://www.openstreetmap.org/way/895288005",
+		"https://www.zawya.com/en/press-release/companies-news/etihadwe-to-auction-power-generation-assets-from-al-zawra-facility-in-ajman-fvgpw386"
 	]
 }

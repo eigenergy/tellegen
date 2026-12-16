@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { UserPreferences, recordedCalculationSettings } from '../src/lib/settings.svelte.js';
-it('display preference patches are atomic and storage errors retain current session choices', () => {
+it('invalid preferences leave the settings intact and a storage error keeps the current session choices', () => {
 	const preferences = new UserPreferences();
 	preferences.initialize({
 		getItem: () => null,

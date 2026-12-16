@@ -1,0 +1,184 @@
+{
+	"machine": "Apple M5 Pro, Darwin 25.6.0",
+	"solvers": {
+		"EPANET": {
+			"name": "EPANET 2.2 via WNTR 1.5.0",
+			"seconds": 0.01217687502503395
+		},
+		"tellegen": {
+			"name": "tellegen-water's GGA simulation (tellegen 5703eb2d)",
+			"seconds": 0.00190825
+		},
+		"WaterModels": {
+			"name": "WaterModels.jl 0.9.3 NC + Ipopt",
+			"seconds": 55.37220215797424,
+			"status": "LOCALLY_SOLVED",
+			"hours": 24,
+			"notes": [],
+			"pump_status_from": "EPANET"
+		}
+	},
+	"largest_flow_l_s": 25632.909774780273,
+	"pairs": [
+		{
+			"pair": [
+				"EPANET",
+				"tellegen"
+			],
+			"heads_m": {
+				"max": 0.0003885738371991465,
+				"median": 2.7410044310727244e-05,
+				"at": {
+					"hour": 13,
+					"id": "J-MIRFA-MUSSAFAH",
+					"values": [
+						151.26388549804688,
+						151.26427407188407
+					]
+				},
+				"count": 2500,
+				"hours": 25
+			},
+			"flows_l_s": {
+				"max": 0.0646045649300504,
+				"median": 0.008565509212758116,
+				"at": {
+					"hour": 19,
+					"id": "P-TAWEELAH-RAHBA",
+					"values": [
+						17631.78825378418,
+						17631.72364921925
+					]
+				},
+				"count": 3350,
+				"hours": 25
+			}
+		},
+		{
+			"pair": [
+				"EPANET",
+				"WaterModels"
+			],
+			"heads_m": {
+				"max": 0.038191309087324044,
+				"median": 0.002455891528457599,
+				"at": {
+					"hour": 0,
+					"id": "J-MIRFA-MUSSAFAH",
+					"values": [
+						151.23123168945312,
+						151.26942299854045
+					]
+				},
+				"count": 2400,
+				"hours": 24
+			},
+			"flows_l_s": {
+				"max": 7.039773118307494,
+				"median": 0.7920197922646821,
+				"at": {
+					"hour": 19,
+					"id": "P-TAWEELAH-RAHBA",
+					"values": [
+						17631.78825378418,
+						17624.748480665872
+					]
+				},
+				"count": 3216,
+				"hours": 24
+			}
+		},
+		{
+			"pair": [
+				"tellegen",
+				"WaterModels"
+			],
+			"heads_m": {
+				"max": 0.03780701238977713,
+				"median": 0.0024256540349694156,
+				"at": {
+					"hour": 0,
+					"id": "J-MIRFA-MUSSAFAH",
+					"values": [
+						151.23161598615067,
+						151.26942299854045
+					]
+				},
+				"count": 2400,
+				"hours": 24
+			},
+			"flows_l_s": {
+				"max": 6.975857260786142,
+				"median": 0.7836650214376277,
+				"at": {
+					"hour": 20,
+					"id": "P-TAWEELAH-RAHBA",
+					"values": [
+						17636.824656058332,
+						17629.848798797546
+					]
+				},
+				"count": 3216,
+				"hours": 24
+			}
+		}
+	],
+	"flags": {
+		"negative_pressures": 0,
+		"cut_off_nodes": 0,
+		"pumps_off_curve": [],
+		"pumps_not_running": [],
+		"pump_q_over_design": [
+			0.981,
+			1.005
+		],
+		"tanks_at_limit": []
+	},
+	"folded_copy_sha256": "c875245fe548d3066a7432b8ff9030cb4a2162889e44c8234041fead00b2041d",
+	"inp_sha256": "3a942ab000c480b9245ebe5f56f97d77e02309470653b6df8c7436113ceace81",
+	"folded_pipes": 30,
+	"original": {
+		"pairs": [
+			{
+				"pair": [
+					"EPANET",
+					"tellegen"
+				],
+				"heads_m": {
+					"max": 0.023479174795795643,
+					"median": 0.00035622329308537815,
+					"at": {
+						"hour": 0,
+						"id": "J-DHAID-AL-AIN-4",
+						"values": [
+							336.97802734375,
+							337.0015065185458
+						]
+					},
+					"count": 2500,
+					"hours": 25
+				},
+				"flows_l_s": {
+					"max": 2.7409411176340654,
+					"median": 0.06745974371233388,
+					"at": {
+						"hour": 0,
+						"id": "P-TAWEELAH-RO",
+						"values": [
+							7838.515758514404,
+							7835.77481739677
+						]
+					},
+					"count": 3350,
+					"hours": 25
+				}
+			}
+		],
+		"seconds": {
+			"EPANET": 0.016869249986484647,
+			"tellegen": 0.002100959
+		},
+		"WaterModels_status": "ITERATION_LIMIT",
+		"WaterModels_seconds": 202.02726888656616
+	}
+}

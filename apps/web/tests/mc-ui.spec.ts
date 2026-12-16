@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures/page-errors.js';
-import { installWebMcpHarness, callTool } from './fixtures/planning-case.js';
+import {
+	installWebMcpHarness,
+	callTool,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
 import { noticeDetails, openLog } from './fixtures/notices.js';
 
 const fixture = new URL(
@@ -48,7 +53,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles([
 		{ name: 'private-feeder.json', mimeType: 'application/json', buffer: await readFile(fixture) },
 		{
@@ -105,11 +110,12 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await expect(table.getByRole('columnheader', { name: 'To ground', exact: true })).toBeVisible();
 	await expect(table.getByRole('columnheader', { name: 'Net current', exact: true })).toBeVisible();
 	const before = await table.innerText();
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected.ok).toBe(true);
 	if (!inspected.ok) throw new Error(inspected.error.message);
 	const caseId = String(inspected.data.case_id);
-	const solved = await callTool(page, 'solve_multiconductor_pf', {
+	const solved = await confirmTool(page, 'solve_multiconductor_pf', {
 		case_id: caseId,
 		expected_revision: inspected.data.revision
 	});
@@ -127,6 +133,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	expect(inspected.data.solution).toMatchObject({
 		load_model: { status: expect.stringMatching(/^(original|modified)$/) }
 	});
+	await grantCaseAccess(page);
 	const query = await callTool(page, 'query_network', {
 		case_id: caseId,
 		element_kind: 'bus',
@@ -165,7 +172,9 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('mc-results-mobile.png') });
 	await page.getByRole('button', { name: 'Save result', exact: true }).click();
-	await expect(page.getByLabel('Saved study')).not.toHaveValue('');
+	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).not.toHaveValue(
+		''
+	);
 	const downloadPromise = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const stream = await (await downloadPromise).createReadStream();
@@ -184,7 +193,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 		const imported = await fresh.newPage();
 		await imported.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 		await imported.goto(new URL('/', page.url()).href);
-		await imported.getByRole('button', { name: 'Studies', exact: true }).click();
+		await imported.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 		await imported
 			.getByText('Import', { exact: true })
 			.locator('input')
@@ -201,7 +210,11 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 			.locator('input')
 			.setInputFiles({ name: 'same.json', mimeType: 'application/json', buffer: exported });
 		await expect(await noticeDetails(imported)).toContainText('Already saved');
-		await expect(imported.getByLabel('Saved study').locator('option[value^="mc:"]')).toHaveCount(1);
+		await expect(
+			imported
+				.getByRole('combobox', { name: 'Saved analysis', exact: true })
+				.locator('option[value^="mc:"]')
+		).toHaveCount(1);
 	} finally {
 		await fresh.close();
 	}

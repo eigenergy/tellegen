@@ -15,7 +15,7 @@ test('the update summary uses the shared precision', () => {
 		type: 'finished',
 		id: 'tellegen-tool-1',
 		toolName: 'update_case',
-		title: 'Update and solve case',
+		title: 'Apply case edits',
 		startedAt: 0,
 		finishedAt: 208,
 		response: {

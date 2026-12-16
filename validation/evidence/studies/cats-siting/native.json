@@ -1,0 +1,66 @@
+{
+  "source_commit": "83718c4e",
+  "case": "CATS",
+  "formulation": "dcopf",
+  "load_mw": 100,
+  "bus_count": 8870,
+  "candidate_count": 1166,
+  "successful": 583,
+  "termination_counts": {
+    "Solved": 468,
+    "AlmostSolved": 115
+  },
+  "eligible_by_termination": {
+    "Solved": 440,
+    "AlmostSolved": 114
+  },
+  "eligible": 554,
+  "infeasible": 574,
+  "nonconverged": 9,
+  "base_cost_per_hour": 752160.5139561775,
+  "base_lmp_stddev": 1.6197041833503112,
+  "lmp_stddev_limit": 1.7816746016853424,
+  "top_five": [
+    {
+      "bus": 2117,
+      "total_cost_per_hour": 753868.9320240427,
+      "lmp_stddev": 1.6032782125251643,
+      "solver_termination": "AlmostSolved",
+      "model_cost_rank": 1
+    },
+    {
+      "bus": 1589,
+      "total_cost_per_hour": 753869.65055203,
+      "lmp_stddev": 1.6040989235124197,
+      "solver_termination": "Solved",
+      "model_cost_rank": 2
+    },
+    {
+      "bus": 3805,
+      "total_cost_per_hour": 753871.717069154,
+      "lmp_stddev": 1.5976258607881786,
+      "solver_termination": "Solved",
+      "model_cost_rank": 3
+    },
+    {
+      "bus": 1904,
+      "total_cost_per_hour": 753871.7171663262,
+      "lmp_stddev": 1.597625994523145,
+      "solver_termination": "Solved",
+      "model_cost_rank": 3
+    },
+    {
+      "bus": 8426,
+      "total_cost_per_hour": 753872.1284910764,
+      "lmp_stddev": 1.5976837643013777,
+      "solver_termination": "Solved",
+      "model_cost_rank": 5
+    }
+  ],
+  "sha256": {
+    "powerio_input": "5865bb4bb85b1ce0f6f71903b7aa10b317b3d0a3859a522c096db1a8f0cc53e8",
+    "bus_csv": "41b968d9971e613c46069ae27393911ebe1b7434cda89df133d1b31aae0e2eac",
+    "county_polygons": "2932ed31c5e16d119725913e496701aec297e8fccd3e81bca801d7189d7e7ffd",
+    "candidate_ids": "1dd6869c1a1eb3626ac5d0b16b58ee7c95656eb72fc141dc2ceb64fff848af5f"
+  }
+}

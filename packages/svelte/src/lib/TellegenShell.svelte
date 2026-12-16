@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
+	import { showImportResult } from './controller/case-imports.js';
 	import NotificationCenter from './components/NotificationCenter.svelte';
 	import CommandPalette from './components/CommandPalette.svelte';
 	import AppHeader from './components/AppHeader.svelte';
@@ -20,10 +21,14 @@
 	import type { BasemapStyle, MapTheme } from './basemap.js';
 
 	let {
+		start,
 		extraLayers = [],
 		networkPanel = {},
 		offlineBasemap
 	}: {
+		/** Show this content in place of the map when empty. Supplying it defers
+		 * default case loading to the host. Both callbacks open the header's pickers. */
+		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
@@ -39,6 +44,9 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	const starting = $derived(
+		!!start && !app.active && !app.activeLocal && !app.activeMulti && !app.studyView
+	);
 	const offline = $derived(offlineBasemap?.(config.theme));
 
 	let dragDepth = 0;
@@ -115,15 +123,27 @@
 		}
 	});
 
+	$effect(() => {
+		if (!starting) untrack(() => ctrl.probeAcOpf());
+	});
+
 	onMount(() => {
-		ctrl.probeAcOpf();
-		// The provider already marked the shell loaded when default cases are
-		// off, and load() itself is gated; this only frames whatever is there.
+		if (start) return;
+		// If the host supplies its own cases, frame those cases on mount.
 		if (config.loadDefaultCases) {
 			if (!ctrl.casesLoaded) void ctrl.load();
 		} else {
 			void app.requestFrame('all');
 		}
+	});
+
+	// Only a result for a case opened by this picker or drop can advance that import.
+	$effect(() => {
+		if (!config.onFileImport) return;
+		const local = app.activeLocal;
+		const multi = app.activeMulti;
+		if (local?.solution) untrack(() => showImportResult(local));
+		if (multi?.result) untrack(() => showImportResult(multi));
 	});
 
 	function dragHasFiles(e: DragEvent): boolean {
@@ -153,7 +173,7 @@
 		e.preventDefault();
 		dragDepth = 0;
 		app.dragOver = false;
-		if (e.dataTransfer) ctrl.ingestDrop(e.dataTransfer);
+		if (e.dataTransfer) ctrl.ingestDrop(e.dataTransfer, config.onFileImport);
 	}
 </script>
 
@@ -182,31 +202,35 @@
 		? `${app.dockInset + 8 + MAP_CONTROL_ROW}px`
 		: undefined}
 >
-	<TellegenMap
-		onbusclick={ctrl.selectBus}
-		onlocalbusclick={ctrl.selectLocalBus}
-		onbranchclick={ctrl.selectBranch}
-		onlocalbranchclick={ctrl.selectLocalBranch}
-		onmultibusclick={ctrl.selectMultiBus}
-		onmultiedgeclick={ctrl.selectMultiEdge}
-		onplacecase={ctrl.placeCase}
-		onmapclick={ctrl.clearSelection}
-		theme={config.theme}
-		cartoApiKey={config.cartoApiKey || undefined}
-		dynamicsLayers={dyn.mapLayers}
-		dynamicsTooltip={dyn.tooltip}
-		{extraLayers}
-		offlineBasemap={offline}
-	/>
+	{#if !starting}
+		<TellegenMap
+			onbusclick={ctrl.selectBus}
+			onlocalbusclick={ctrl.selectLocalBus}
+			onbranchclick={ctrl.selectBranch}
+			onlocalbranchclick={ctrl.selectLocalBranch}
+			onmultibusclick={ctrl.selectMultiBus}
+			onmultiedgeclick={ctrl.selectMultiEdge}
+			onplacecase={ctrl.placeCase}
+			onmapclick={ctrl.clearSelection}
+			theme={config.theme}
+			cartoApiKey={config.cartoApiKey || undefined}
+			dynamicsLayers={dyn.mapLayers}
+			dynamicsTooltip={dyn.tooltip}
+			{extraLayers}
+			offlineBasemap={offline}
+		/>
+	{/if}
 
-	<AppHeader />
+	<AppHeader start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	<CommandPalette />
-	<ControlPanel
-		initiallyOpen={networkPanel.open ?? true}
-		followSelection={networkPanel.followSelection ?? true}
-	/>
+	{#if !starting}
+		<ControlPanel
+			initiallyOpen={networkPanel.open ?? true}
+			followSelection={networkPanel.followSelection ?? true}
+		/>
+	{/if}
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />

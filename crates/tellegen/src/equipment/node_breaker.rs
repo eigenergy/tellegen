@@ -209,6 +209,38 @@ pub fn project(net: &BalancedNetwork) -> NodeBreaker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_bus_coupler_preserves_both_section_nodes() {
+        let module = powerio::parse(
+            powerio::Source::open(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/data/bus-coupler"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let powerio::PioValue::BalancedNetwork(net) = module.value() else {
+            panic!("balanced fixture");
+        };
+        let drawing = project(net);
+        let coupler = drawing.switches.iter().find(|s| s.name == "Q17").unwrap();
+        assert_eq!(coupler.kind, "breaker");
+        assert!(!coupler.open, "SSH overrides the normally open position");
+        let section = |name: &str| {
+            let bar = drawing.busbars.iter().find(|b| b.name == name).unwrap();
+            drawing.nodes.iter().find(|n| n.id == bar.node).unwrap()
+        };
+        let (a, b) = (section("BB1"), section("BB2"));
+        assert_eq!((&coupler.from, &coupler.to), (&a.id, &b.id));
+        assert_ne!(a.id, b.id);
+        assert_eq!(a.voltage_level, b.voltage_level);
+        assert_eq!(a.station, b.station);
+        assert_ne!(a.station, section("BB3").station);
+        assert!(a.bus.is_some());
+        assert_eq!(a.bus, b.bus);
+    }
+
     #[test]
     fn retains_switch_positions_nodes_and_calculated_bus_links() {
         let module = powerio::parse(

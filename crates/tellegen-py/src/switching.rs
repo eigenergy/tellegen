@@ -101,7 +101,11 @@ pub(super) fn solve_ots_module(
             if let Some(solution) = &plan.ac_solution {
                 report["ac_solution_ir"] = json!(solution_ir(instance, solution)?);
             } else if restore {
-                match restore_ac_controlled(ots, plan, restore_control, &settings) {
+                let restoration = match result.stopped {
+                    Some(reason) => Ok(RestoreOutcome::Stopped { reason }),
+                    None => restore_ac_controlled(ots, plan, restore_control, &settings),
+                };
+                match restoration {
                     Ok(RestoreOutcome::Stopped { reason }) => {
                         report["restoration"] = json!({"status":"stopped","reason":reason});
                     }
@@ -119,12 +123,7 @@ pub(super) fn solve_ots_module(
         }
         Ok(report.to_string())
     });
-    let interrupted = watch.finish()?;
-    match result {
-        Ok(report) => Ok((report, interrupted)),
-        Err(_) if interrupted => Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(())),
-        Err(error) => Err(engine_error(py, error)),
-    }
+    watch.finish(py, result)
 }
 
 #[pyfunction]

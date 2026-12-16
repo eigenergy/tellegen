@@ -30,9 +30,9 @@ async function exported(page: Page): Promise<StudyBundle> {
 async function saveCase(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name').fill('Demand comparison');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name').fill('Demand comparison');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Demand comparison' })).toBeVisible();
 	return exported(page);
 }
@@ -54,7 +54,7 @@ test('saving a case needs no objective and controls produce the current planning
 	await page.getByLabel('Increment (MW)', { exact: true }).fill('2');
 	await page.screenshot({ path: testInfo.outputPath('goal-form-desktop.png') });
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	const planned = await exported(page);
 	const goal = planned.document.goals[planned.document.active_goal!];
 	expect(goal.decisions.total_budget).toBe(40);
@@ -65,7 +65,7 @@ test('saving a case needs no objective and controls produce the current planning
 	expect(planned.document.states).toEqual(saved.document.states);
 	expect(planned.document.applied_state).toBe(saved.document.applied_state);
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('saved-goal-mobile.png') });
 });
 
@@ -83,7 +83,7 @@ test('filtering selected equipment changes visibility without dropping the selec
 	await page.getByLabel('Find candidate', { exact: true }).fill('Line 3');
 	await expect(page.getByRole('checkbox', { name: 'Line 1, 1 to 2', exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Save goal', exact: true }).click();
-	await expect(page.getByLabel('Solve budget', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Maximum solver runs', { exact: true })).toBeVisible();
 	const planned = await exported(page);
 	const goal = planned.document.goals[planned.document.active_goal!];
 	expect(goal.decisions.variables).toHaveLength(1);
@@ -95,6 +95,8 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 	page
 }) => {
 	test.setTimeout(120_000);
+	// Compare settled views. Importing the live case normally animates its initial fit.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const first = await saveCase(page);
 	expect(first.document.display?.camera).toBeTruthy();
 	const geography = first.document.display!.geography;
@@ -109,13 +111,7 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 		[-81, 34.1],
 		[-80.9, 34]
 	]);
-	await page.getByRole('button', { name: 'New study', exact: true }).click();
-	await page.getByLabel('Study name', { exact: true }).fill('Same case, same view');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
-	await expect(
-		page.getByRole('heading', { name: 'Same case, same view', exact: true })
-	).toBeVisible();
-	const second = await exported(page);
+	const second = await saveAgain(page);
 	expect(second.document.display?.geography).toBe(geography);
 	expect(second.artifacts[geography]).toEqual(first.artifacts[geography]);
 	const before = first.document.display!.camera!;
@@ -127,11 +123,30 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 	expect(after.pitch).toBeCloseTo(before.pitch, 8);
 });
 
-test('demand edits accumulate across buses and reset retains the saved history', async ({
-	page
-}) => {
+async function saveAgain(page: Page) {
+	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
+	await page.getByLabel('Analysis name', { exact: true }).fill('Same case, same view');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Same case, same view', exact: true })
+	).toBeVisible();
+	return exported(page);
+}
+
+test('demand edits and reset retain saved history and the current map view', async ({ page }) => {
 	test.setTimeout(120_000);
+	const external: string[] = [];
+	await page.context().route(
+		(url) => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+		(route) => {
+			external.push(route.request().url());
+			return route.abort();
+		}
+	);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const original = await saveCase(page);
+	// An edit should keep the user's zoom, even when it differs from the saved view.
+	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 	await page.getByText('Bus demand', { exact: true }).click();
 	const row = (bus: number) =>
 		page.locator('.demand-editor tbody tr').filter({
@@ -161,5 +176,14 @@ test('demand edits accumulate across buses and reset retains the saved history',
 		expect(reset.document.states[id]).toEqual(state);
 	}
 	expect(reset.document.applied_state).toBe(reset.document.inspected_state);
-	expect(reset.document.display?.geography).toBe(original.document.display?.geography);
+	expect(reset.document.display).toEqual(original.document.display);
+	// Saving a new analysis captures the current camera, unlike exporting the original.
+	const next = await saveAgain(page);
+	const initial = original.document.display!.camera!;
+	expect(next.document.display!.camera).toEqual({
+		...initial,
+		center: initial.center.map((value) => expect.closeTo(value, 8)),
+		zoom: initial.zoom + 1
+	});
+	expect(external).toEqual([]);
 });

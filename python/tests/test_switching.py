@@ -3,6 +3,7 @@
 import io
 from pathlib import Path
 
+import powerio
 import pytest
 import tellegen
 
@@ -11,10 +12,8 @@ CASE = Path(__file__).resolve().parents[2] / "validation/evidence/studies/case3.
 
 @pytest.mark.parametrize("model", ["dcots", "lacots", "acots"])
 def test_typed_switching_roundtrip(model):
-    import powerio
-
     instance = powerio.parse(CASE).to_ac_ots_instance(max_switched=0)
-    report = tellegen.solve_ots(powerio.serialize(instance).text, model=model)
+    report = tellegen.solve_ots(instance, model=model)
     assert report["exhausted"] and report["visited"] == 1
     assert report["best"]["closed"] == [True] * 3
     assert report["branch_ids"] == [row["id"] for row in instance.value.branches]
@@ -55,10 +54,8 @@ def test_lacots_relaxation_against_exhaustive_search():
 
 
 def test_relaxation_preserves_fixed_topology_and_rejects_islanding():
-    import powerio
-
     module = powerio.parse(CASE)
-    fixed = powerio.serialize(module.to_ac_ots_instance(switchable="none")).text
+    fixed = module.to_ac_ots_instance(switchable="none")
     report = tellegen.solve_lacots_gap(fixed)
     assert report["integer"]["closed"] == report["relaxed"]["closed"] == [1.0] * 3
     islands = powerio.serialize(module.to_ac_ots_instance(islanding="allowed")).text
@@ -67,7 +64,7 @@ def test_relaxation_preserves_fixed_topology_and_rejects_islanding():
 
 
 def test_progress_callback_sees_each_topology():
-    ir = tellegen.load(CASE).module_json
+    ir = powerio.parse(CASE)
     events = []
     report = tellegen.solve_ots(ir, model="acots", callback=events.append)
     assert report["exhausted"] and "stopped" not in report
@@ -78,26 +75,44 @@ def test_progress_callback_sees_each_topology():
     assert any(e["event"] == "iteration" for e in events)
 
 
-def test_callback_stop_returns_the_incumbent():
-    ir = tellegen.load(CASE).module_json
+@pytest.mark.parametrize("model", ["dcots", "lacots", "acots"])
+@pytest.mark.parametrize("stop", [False, StopIteration, KeyboardInterrupt])
+def test_callback_stop_returns_the_incumbent(model, stop):
+    case = powerio.parse(CASE)
+    events = []
 
     def stop_after_first(event):
-        label = event.get("label", "")
-        return not (label.startswith("topology ") and label != "topology 1" and ":" not in label)
+        events.append(event.get("label"))
+        if events[-1] == "topology 2":
+            if stop is False:
+                return False
+            raise stop
 
-    report = tellegen.solve_ots(ir, model="acots", callback=stop_after_first, restore=False)
+    if stop is KeyboardInterrupt:
+        with pytest.raises(tellegen.SolveInterrupted) as exc:
+            tellegen.solve_ots(case, model=model, callback=stop_after_first)
+        report = exc.value.result
+    else:
+        report = tellegen.solve_ots(case, model=model, callback=stop_after_first)
+    assert events[-1] == "topology 2"
     assert report["stopped"] == "requested"
     assert not report["exhausted"]
-    assert report["solved"] == 1 and report["best"]["closed"] == [True] * 3
+    assert report["visited"] == report["solved"] == 1
+    assert report["best"]["closed"] == [True] * 3
+    if model == "acots":
+        assert report["ac_solution_ir"] and report["restoration"] is None
+    else:
+        assert report["ac_solution_ir"] is None
+        assert report["restoration"] == {"status": "stopped", "reason": "requested"}
 
 
 def test_time_limit_stops_the_search_and_restoration():
     import time
 
-    ir = tellegen.load(CASE).module_json
+    ir = powerio.parse(CASE)
 
     def slow(event):
-        if event["event"] == "phase" and event["label"] == "topology 1":
+        if event["event"] == "phase" and event["label"] == "topology 2":
             time.sleep(0.3)
 
     report = tellegen.solve_ots(ir, model="lacots", callback=slow, time_limit=0.2)
@@ -108,12 +123,21 @@ def test_time_limit_stops_the_search_and_restoration():
 
 
 def test_iteration_limit_fails_each_ac_dispatch():
-    ir = tellegen.load(CASE).module_json
+    ir = powerio.parse(CASE)
     report = tellegen.solve_ots(ir, model="acots", solver={"max_iterations": 1})
     assert report["exhausted"] and "stopped" not in report
     assert report["best"] is None
     assert report["failed"] == report["visited"] - report["policy_rejected"]
-    with pytest.raises(tellegen.TellegenError):
+    with pytest.raises(tellegen.TellegenInputError) as exc:
         tellegen.solve_ots(ir, solver={"max_iterations": 0})
-    with pytest.raises(tellegen.TellegenError):
-        tellegen.solve_ots(ir, solver={"unknown": 1})
+    assert exc.value.code == "EDIT.OUT_OF_RANGE"
+
+
+@pytest.mark.parametrize("controls", [
+    {"solver": False}, {"solver": []}, {"solver": 42}, {"solver": {"unknown": 1}},
+    {"solver": {"tolerance": object()}}, {"time_limit": "abc"}, {"time_limit": float("nan")},
+])
+def test_invalid_switching_controls_are_coded_input_errors(controls):
+    with pytest.raises(tellegen.TellegenInputError) as exc:
+        tellegen.solve_ots(powerio.parse(CASE), **controls)
+    assert exc.value.code == "REQUEST.MALFORMED"

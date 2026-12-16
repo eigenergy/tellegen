@@ -1,8 +1,16 @@
+import { exportStudy } from './fixtures/export-study.js';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import type { Network, Solution, StudyBundle } from '@tellegen/engine';
+import type { Network, Solution } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness, listTools } from './fixtures/planning-case.js';
+import {
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness,
+	listTools
+} from './fixtures/planning-case.js';
+import { openCaseMenu } from './fixtures/chrome.js';
 
 test.skip(process.env.TELLEGEN_FULL_DATA !== '1', 'Requires the local public-demo dataset server');
 test.use({ trace: 'off' });
@@ -33,50 +41,32 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function storedSummary(page: Page, selectedId?: string, selectedBus?: string) {
-	const menu = page.getByRole('combobox', { name: 'Saved study', exact: true });
+	const menu = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
 	if (!selectedId) {
 		await expect(menu).toBeEnabled({ timeout: 90_000 });
 		await expect(menu).not.toHaveValue('', { timeout: 90_000 });
 	}
 	const id = selectedId ?? (await menu.inputValue({ timeout: 15_000 }));
-	return page.evaluate(
-		async ({ id, selectedBus }) => {
-			const db = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('tellegen-studies', 1);
-				request.onsuccess = () => resolve(request.result);
-				request.onerror = () => reject(request.error);
-			});
-			try {
-				const bundle = await new Promise<StudyBundle>((resolve, reject) => {
-					const request = db.transaction('studies', 'readonly').objectStore('studies').get(id);
-					request.onsuccess = () => resolve(request.result);
-					request.onerror = () => reject(request.error);
-				});
-				const document = bundle.document;
-				const layer = JSON.parse(bundle.artifacts[document.display!.geography].text);
-				return {
-					id: document.id,
-					display: document.display,
-					state: document.inspected_state,
-					has_solution: !!document.states[document.inspected_state!].solution,
-					goal_count: Object.keys(document.goals).length,
-					solve_count: Object.values(document.experiments).reduce(
-						(count, activity) => count + activity.solve_count,
-						0
-					),
-					sample: layer.features.find(
-						(feature: { properties: { id?: string } }) => feature.properties.id === selectedBus
-					)?.geometry.coordinates,
-					points: layer.features.filter(
-						(feature: { geometry: { type: string } }) => feature.geometry.type === 'Point'
-					).length
-				};
-			} finally {
-				db.close();
-			}
-		},
-		{ id, selectedBus }
-	);
+	const bundle = await exportStudy(page, id);
+	const document = bundle.document;
+	const layer = JSON.parse(bundle.artifacts[document.display!.geography].text);
+	return {
+		id: document.id,
+		display: document.display,
+		state: document.inspected_state,
+		has_solution: !!document.states[document.inspected_state!].solution,
+		goal_count: Object.keys(document.goals).length,
+		solve_count: Object.values(document.experiments).reduce(
+			(count, activity) => count + activity.solve_count,
+			0
+		),
+		sample: layer.features.find(
+			(feature: { properties: { id?: string } }) => feature.properties.id === selectedBus
+		)?.geometry.coordinates,
+		points: layer.features.filter(
+			(feature: { geometry: { type: string } }) => feature.geometry.type === 'Point'
+		).length
+	};
 }
 
 async function workerOps(page: Page) {
@@ -93,7 +83,7 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	const health = await request.get('/api/health');
 	expect(health.ok()).toBe(true);
 	expect(await health.json()).toMatchObject({ status: 'ok', unavailable: [] });
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	const catalogue = await callTool(page, 'list_cases', {});
 	expect(catalogue.ok, JSON.stringify(catalogue)).toBe(true);
@@ -129,9 +119,9 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	)[0];
 	expect(peak.price).toBeCloseTo(highest.value, 6);
 	const ops = await workerOps(page);
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name', { exact: true }).fill('Texas7k saved result');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name', { exact: true }).fill('Texas7k saved result');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Texas7k saved result', exact: true })
 	).toBeVisible({ timeout: 90_000 });
@@ -145,14 +135,15 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	expect(afterSaveOps).not.toContain('study_replace_edits');
 	expect(saved.points).toBe(6717);
 	expect(saved.display?.camera).toBeTruthy();
+	await grantCaseAccess(page);
 	const after = await callTool(page, 'query_network', query);
 	expect(after).toMatchObject({
 		ok: true,
 		data: { state_id: saved.state, elements: [{ price: peak.price }] }
 	});
-	await page.getByRole('button', { name: 'New study', exact: true }).click();
-	await page.getByLabel('Study name', { exact: true }).fill('Texas7k same view');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
+	await page.getByLabel('Analysis name', { exact: true }).fill('Texas7k same view');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Texas7k same view', exact: true })).toBeVisible({
 		timeout: 90_000
 	});
@@ -161,6 +152,7 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	expect(second.display?.camera).toEqual(saved.display?.camera);
 	expect(second.display?.geography).toBe(saved.display?.geography);
 	console.info('Full-data check: requesting Texas7k sensitivity');
+	await grantCaseAccess(page);
 	const derivative = await callTool(page, 'analyze_sensitivity', {
 		case_id: 'case7000',
 		target: { kind: 'bus', element_id: peak.element_id },
@@ -232,20 +224,22 @@ test('a geographic attachment copies the selected demo and preserves its result'
 	request
 }) => {
 	test.setTimeout(180_000);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	await callTool(page, 'select_case', { case_id: 'case200' });
 	const network = await (await request.get('/api/cases/case200/network')).json();
 	const bus = network.buses.find((entry: { demand_mw: number }) => entry.demand_mw > 0);
 	const state = await callTool(page, 'inspect_case', {});
 	if (!state.ok) throw new Error(state.error.message);
-	const changed = await callTool(page, 'update_case', {
+	await grantCaseAccess(page, 'Modify');
+	const changed = await confirmTool(page, 'update_case', {
 		case_id: 'case200',
 		expected_revision: state.data.revision,
 		mode: 'increment',
 		demand: [{ bus_id: String(bus.id), delta_mw: 1 }]
 	});
 	expect(changed.ok, JSON.stringify(changed)).toBe(true);
+	await grantCaseAccess(page);
 	const original = await callTool(page, 'inspect_case', {});
 	if (!original.ok) throw new Error(original.error.message);
 	const ops = await workerOps(page);
@@ -254,12 +248,11 @@ test('a geographic attachment copies the selected demo and preserves its result'
 		mimeType: 'text/csv',
 		buffer: Buffer.from(`bus_i,lat,lon\n${bus.id},${bus.lat + 0.01},${bus.lon + 0.01}\n`)
 	});
-	await expect
-		.poll(async () => {
-			const result = await callTool(page, 'list_cases', {});
-			return result.ok ? result.data.total : 0;
-		})
-		.toBe(5);
+	await expect(page.locator('.case-chip.local.active')).toHaveCount(1);
+	await grantCaseAccess(page, 'Modify');
+	const listed = await callTool(page, 'list_cases', {});
+	if (!listed.ok) throw new Error(listed.error.message);
+	expect(listed.data.cases).not.toContainEqual(expect.objectContaining({ case_id: 'case200' }));
 	const copy = await callTool(page, 'inspect_case', {});
 	expect(copy.ok, JSON.stringify(copy)).toBe(true);
 	if (!copy.ok) throw new Error(copy.error.message);
@@ -267,7 +260,7 @@ test('a geographic attachment copies the selected demo and preserves its result'
 	expect(copy.data.solution).toEqual(original.data.solution);
 	expect(copy.data.edits).toEqual(original.data.edits);
 	expect((await workerOps(page)).slice(ops.length)).not.toContain('study_new');
-	const created = await callTool(page, 'create_study', {
+	const created = await confirmTool(page, 'create_study', {
 		case_id: copy.data.case_id,
 		expected_case_revision: copy.data.revision,
 		study: { title: 'Attached coordinates', formulation: 'dcopf' }
@@ -278,7 +271,12 @@ test('a geographic attachment copies the selected demo and preserves its result'
 	expect(saved.sample).toEqual([bus.lon + 0.01, bus.lat + 0.01]);
 	expect(saved.solve_count).toBe(0);
 	expect(saved.has_solution).toBe(true);
-	await callTool(page, 'select_case', { case_id: 'case200' });
+	const menu = await openCaseMenu(page);
+	await menu
+		.locator('.case-chip:not(.local) .case-activate')
+		.filter({ has: page.locator('.edited') })
+		.click();
+	await grantCaseAccess(page);
 	const restored = await callTool(page, 'inspect_case', {});
 	expect(restored).toMatchObject({
 		ok: true,
@@ -313,7 +311,7 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 	const source = routed.mw > 0 ? branch.from : branch.to;
 	const sink = routed.mw > 0 ? branch.to : branch.from;
 
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	expect(await callTool(page, 'select_case', { case_id: 'cats' })).toMatchObject({ ok: true });
 	await page.getByRole('button', { name: 'Show diagram', exact: true }).click();

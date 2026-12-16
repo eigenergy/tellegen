@@ -32,6 +32,8 @@ pub struct SolveIteration {
 /// and the iteration trace. A formulation-specific readout (in [`crate::problem`])
 /// turns this into a named solution.
 pub(crate) struct RawSolution {
+    pub optimal: bool,
+    pub dual_objective: f64,
     pub x: Vec<f64>,
     pub z: Vec<f64>,
     pub objective: f64,
@@ -58,13 +60,23 @@ pub(crate) fn run(
     prog: &OpfProgram,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<RawSolution, EngineError> {
-    match run_with(prog, cancel.clone(), STATIC_REGULARIZATION) {
-        Err(Retry) => run_with(prog, cancel, STATIC_REGULARIZATION_RETRY).map_err(|Retry| {
-            coded(
-                ErrorCode::NotConverged,
-                "DC OPF solve did not converge: NumericalError",
-            )
-        })?,
+    run_named(prog, cancel, "DC OPF")
+}
+
+pub(crate) fn run_named(
+    prog: &OpfProgram,
+    cancel: Option<Arc<AtomicBool>>,
+    formulation: &str,
+) -> Result<RawSolution, EngineError> {
+    match run_with(prog, cancel.clone(), STATIC_REGULARIZATION, formulation) {
+        Err(Retry) => {
+            run_with(prog, cancel, STATIC_REGULARIZATION_RETRY, formulation).map_err(|Retry| {
+                coded(
+                    ErrorCode::NotConverged,
+                    format!("{formulation} solve did not converge: NumericalError"),
+                )
+            })?
+        }
         Ok(result) => result,
     }
 }
@@ -77,6 +89,7 @@ fn run_with(
     prog: &OpfProgram,
     cancel: Option<Arc<AtomicBool>>,
     static_regularization_constant: f64,
+    formulation: &str,
 ) -> Result<Result<RawSolution, EngineError>, Retry> {
     let settings: DefaultSettings<f64> = DefaultSettings {
         verbose: false,
@@ -116,7 +129,10 @@ fn run_with(
 
     let status = solver.solution.status;
     if matches!(status, SolverStatus::CallbackTerminated) {
-        return Ok(Err(coded(ErrorCode::Cancelled, "DC OPF solve cancelled")));
+        return Ok(Err(coded(
+            ErrorCode::Cancelled,
+            format!("{formulation} solve cancelled"),
+        )));
     }
     if matches!(status, SolverStatus::NumericalError) {
         return Err(Retry);
@@ -131,24 +147,26 @@ fn run_with(
     if matches!(status, SolverStatus::PrimalInfeasible) {
         return Ok(Err(coded(
             ErrorCode::Infeasible,
-            format!("DC OPF solve infeasible: {status:?}"),
+            format!("{formulation} solve infeasible: {status:?}"),
         )));
     }
     if matches!(status, SolverStatus::DualInfeasible) {
         return Ok(Err(coded(
             ErrorCode::Unbounded,
-            format!("DC OPF solve unbounded: {status:?}"),
+            format!("{formulation} solve unbounded: {status:?}"),
         )));
     }
     if !matches!(status, SolverStatus::Solved | SolverStatus::AlmostSolved) {
         return Ok(Err(coded(
             ErrorCode::NotConverged,
-            format!("DC OPF solve did not converge: {status:?}"),
+            format!("{formulation} solve did not converge: {status:?}"),
         )));
     }
     let iterations = std::mem::take(&mut *trace.lock().unwrap());
 
     Ok(Ok(RawSolution {
+        optimal: status == SolverStatus::Solved,
+        dual_objective: solver.solution.obj_val_dual,
         x: solver.solution.x.clone(),
         z: solver.solution.z.clone(),
         objective: solver.solution.obj_val,

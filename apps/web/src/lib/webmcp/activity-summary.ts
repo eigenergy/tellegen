@@ -134,7 +134,7 @@ export function activitySummary(event: Finished): string {
 		case 'run_calculation':
 			return 'Done';
 		case 'propose_capacity_plan':
-			return 'Needs approval';
+			return data.proposal_id ? 'Staged' : 'No changes';
 		case 'apply_capacity_plan': {
 			const count = number(data.applied_count);
 			return count === null ? 'Applied' : `Applied ${format(count, 0)}`;

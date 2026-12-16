@@ -1,8 +1,9 @@
 # Experimental AC OPF WASI adapter
 
 `npm run wasm:acopf` writes `tellegen_acopf_wasi.wasm` under
-`target/experimental-acopf/`. An app build includes it only when
-`PUBLIC_TELLEGEN_ACOPF_WASM_URL` is explicitly set.
+`target/experimental-acopf/`. The hosted demo includes it at
+`/experimental-acopf/tellegen_acopf_wasi.wasm`. Set
+`PUBLIC_TELLEGEN_ACOPF_WASM_URL` to use a different URL.
 
 The crate is inert in default workspace builds. Build or test the reactor with
 `cargo build -p tellegen-acopf-wasi --features acopf --target wasm32-wasip1`
@@ -10,12 +11,9 @@ or `cargo test -p tellegen-acopf-wasi --features acopf`. Keep explicit AC OPF
 builds separate from shipping-adapter builds: Cargo unifies dependency features
 across packages selected in the same invocation.
 
-The asset contains EPL-2.0 POUNCE code. Do not distribute it until all release
-gates in `docs/src/acopf-pounce-decision.md` are complete.
-
-The opt-in build also emits the POUNCE EPL-2.0 license, a notice, and a
-`POUNCE-SOURCE.json` manifest beside the WASM. The manifest identifies the
-checksummed crate sources for the linked release and the built artifact. These accompany the
-asset in opt-in app builds; public distribution still needs release-owner
-approval. The build/source guard requires Python 3.11+ (select it with `PYTHON`
-if the system `python3` is older).
+The WebAssembly file includes EPL-2.0 POUNCE code. The build places the
+license, notice, and `POUNCE-SOURCE.json` beside it. The manifest identifies
+the linked crate sources and the built file by checksum. The demo includes
+these files, and each stable release also provides a checksum list. The build
+and source checks require Python 3.11+ (set `PYTHON` if needed). See the
+[AC OPF release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download).

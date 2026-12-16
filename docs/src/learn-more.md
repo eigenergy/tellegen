@@ -69,7 +69,7 @@ file is out of date.
 Finally give the panel a way to load the note. A note the package ships goes
 in `LEARN_NOTES` (`packages/svelte/src/lib/learn/notes.ts`); an app passes its
 own to `LearnMore`, as the UAE demo does in
-`apps/web/src/lib/water/learn/index.ts`. Each entry's `load` returns
+`apps/web/src/lib/demos/uae/learn/index.ts`. Each entry's `load` returns
 `withMath(source, math)`, the note joined with its generated math.
 
 The note and its typeset math load the first time the panel opens.

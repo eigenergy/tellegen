@@ -1,7 +1,7 @@
-# Multiconductor AC power flow with a retained fixed-point factorization
+# Fixed-point multiconductor AC power flow with one factorization per prepared network
 
-Planning baseline: 7 September 2026. This document is the historical planning
-baseline and proposed quality gates. The current implementation and supported
+The 7 September 2026 plan proposed the method, numerical tolerances and
+release tests below. The current implementation and supported
 raw-input format are documented in
 [the multiconductor reference](../../docs/src/multiconductor-pf.md#multiconductor-reference), with numerical
 cases in [`multiconductor-qc-cases.md`](multiconductor-qc-cases.md) and reader
@@ -36,8 +36,8 @@ through native Rust and the browser WASM module transport.
 No regulator/capacitor control loops, tap optimization, PV reactive regulation,
 OPF, dynamic loads, time series, or MC sensitivities enter the initial release.
 Multiwinding transformers are an optional later milestone selected from the
-actual corpus. Unsupported active devices or unrepresentable transformer data
-cause a precise preflight error, not an electrically incomplete successful solve.
+actual corpus. Before running power flow, identify any unsupported active device
+or unrepresentable transformer data and report the input error.
 Fixed passive shunts needed by supported lines and transformers remain in scope.
 After this profile, extend compatibility through separately reviewed milestones:
 general fixed shunts and fixed switches, ZIP loads, supported fixed generators,
@@ -46,20 +46,22 @@ each changed electrical snapshot requires its own factorization.
 
 ## 2. Evidence and reference discipline
 
-Tellegen currently pins registry PowerIO 0.11.0 in `Cargo.lock`. The sibling
-PowerIO checkout is useful for inspection but must not substitute silently for
-the published reader and matrix implementation used by the build.
+At the planning baseline, `Cargo.lock` pinned PowerIO 0.11.0 from crates.io.
+The sibling PowerIO checkout can help explain the code. Verify the reader and
+matrix behavior against the registry source used for the build.
 Inspect the exact locked/tagged implementation before deciding what to reuse.
 Keep source JSON, canonical module, diagnostics, and semantic field mappings
-together so a lossless parse can be distinguished from complete solve semantics.
+together to check that the reader preserves each field and the power-flow model
+uses its intended electrical meaning.
 
 The local BMOPFTools checkout is readable at `../BMOPFTools.jl`; the inspected
 HEAD is `8ca84ab12c0c91aaa8ad4c9986d6adbeb969ea0b`, with a clean inspected
 working tree. Record fixture-generation commands before using output as evidence.
 Its `test/powerflow_comparison_tests.jl` around line 2857 allows a Yprim relative
 error of `1e-2` and documents dropped magnetizing susceptance/shunt differences.
-Reuse suitable fixtures and extraction helpers, not that loose acceptance gate
-or the associated model omissions. In `test/admittance_tests.jl`, an ideal zero-Z
+Reuse suitable fixtures and extraction helpers. Compare the full admittance
+matrix, including the magnetizing and shunt terms, using the tolerances in section 7.
+In `test/admittance_tests.jl`, an ideal zero-Z
 transformer convention returning Y=0 is not a conducting transformer primitive.
 Initially reject unsupported ideal transformers; constant MNA is a separately
 reviewed extension. Do not insert an undocumented tiny impedance.
@@ -129,18 +131,19 @@ For a scalar resistive feeder, use the independent high-voltage root
 `V = (E + sqrt(E^2 - 4 R P)) / 2` within its feasible domain; this avoids making
 another iterative solver the only evidence that consumption signs are correct.
 
-The initial voltage should come from a documented linear nominal-admittance
-solve using the retained factorization, with fixed source phasors preserved.
+Calculate the initial voltage from the linear nominal-admittance system using
+the same factors as the iterations. Document this calculation and keep the
+prescribed source phasors fixed.
 OpenDSS-style nominal admittance compensation is the baseline, not a silent
 replacement with a passive-only Z-bus iteration. Near-zero branch voltage must
 produce a controlled diagnostic unless a separately specified load model permits
 a different law. Do not silently adopt OpenDSS low-voltage load fallbacks when
 the requested model is strictly constant power.
 
-Factor Y_uu once after assembly. Every initialization/iteration thereafter uses
-triangular solves against that retained factor. Small dense inversions/solves for
-line and transformer primitives are separate preparation operations and excluded
-from the global factorization count; report those categories unambiguously.
+Factor Y_uu once after assembly. Use forward and backward substitution with
+those factors to initialize the voltages and update them at each iteration.
+Report the small dense matrix operations for line and transformer primitives
+separately from the global factorization count.
 Changes to topology, impedances, grounding, tap positions, load Yref, or source
 impedance invalidate the prepared snapshot. RHS-only source changes may reuse it
 only where the preparation step proves the matrix unchanged.
@@ -232,7 +235,8 @@ The WASM `dist.rs` path is topology ingestion through `to_graph()`, not electric
 preparation. Preserve the canonical module for solving instead of solving the
 render graph. `packages/engine/src/protocol.ts` already forwards `solve_module`;
 extend `index.ts` types/capabilities and actual browser worker coverage.
-An initial MC solve need not extend every Study optimization/intervention flow.
+The initial multiconductor power-flow API can ship before Study supports
+optimization and intervention on those networks.
 
 ## 6. Eight implementation and review stages
 
@@ -245,7 +249,7 @@ semantics, not only whether tests written by the implementer pass.
    BMOPF JSON/DSS pairs; list every active component and parameter. Produce a support
    matrix, units conventions, provenance manifest, and explicit unsupported cases.
    Exit: Astra agrees the selected cases are fully representable and in scope.
-2. **Indexing and retained linear solve.** Add terminal/ground/fixed-source maps,
+2. **Terminal indexing and factor reuse.** Add terminal/ground/fixed-source maps,
    deterministic assembly, reusable complex factorization, and feature wiring.
    Exit: complex residual tests and native/WASM execution confirm one factorization.
 3. **Line/load/source primitives.** Implement coupled lines, WYE/DELTA CP current
@@ -265,18 +269,21 @@ semantics, not only whether tests written by the implementer pass.
    Astra signs off a discrepancy ledger with no unexplained supported-case error.
 8. **Documentation and release checks.** Document support, units, settings,
    diagnostics, snapshot invalidation, reference provenance, and limitations.
-   Exit: existing balanced/ingest tests and shipping gates remain green; review
-   the final diff and evidence before calling the implementation complete.
+   Run the existing balanced-network and import tests and the Rust and browser
+   release checks. Review their results, the final diff and the numerical evidence.
 
-## 7. Quantitative QC gates
+<a id="7-quantitative-qc-gates"></a>
 
-Acceptance proceeds primitive -> assembled Ybus -> currents/KCL -> power flow.
+## 7. Proposed error tolerances
+
+Check the component admittance matrices first, then the assembled Ybus,
+terminal currents and KCL, and finally the power-flow results.
 Compare entries using `|actual-reference| <= atol + rtol*|reference|`, with an
 absolute floor appropriate to the stated physical unit. Check near-zero entries
 explicitly; a large matrix norm must not conceal a missing neutral/shunt branch.
-The following are proposed starting gates, subject to corpus and conditioning
-review before implementation; they are not measurements of current accuracy.
-Establish the final numerical gates before accepting implementation results.
+The table gives the starting tolerances proposed in this plan. Review the
+test cases and their numerical conditioning before implementation, and agree
+on the tolerances before assessing the results.
 
 | Quantity | Proposed absolute tolerance | Relative tolerance |
 | --- | --- | --- |
@@ -304,10 +311,12 @@ combines conjugation and a conjugating transpose of voltage.
 
 Ill-conditioned cases need a documented estimate/diagnostic, backward residual,
 and sensitivity-informed explanation before tolerances change. Astra reviews
-each exception with units and the affected quantities. No blanket `1e-2` escape
-gate and no threshold increase to conceal a known omitted physical term.
-Record iteration count, matrix dimensions/nonzeros, factorization count, factor
-time, repeated-solve time, and memory on a small and representative large feeder.
+each exception with units and the affected quantities. A blanket `1e-2`
+tolerance would hide errors. If the model omits a known physical term, address
+the omission before reconsidering its tolerance.
+For a small feeder and a representative large feeder, record iteration count,
+matrix dimensions and nonzeros, factorization count and time, time for repeated
+calculations with the prepared network, and memory.
 
 ## 8. Required tests and remaining inputs
 
@@ -356,10 +365,9 @@ a reproducible MV-only entry point and explicitly specified load scenario using
 that source boundary; preserve the original combined master and document every
 generated scenario change. Confirm conductor counts through semantic inventory.
 
-Selection does not establish solver support. Keep the initial support inventory
-as an acceptance gate and verify that conversion retains every active electrical
-term. Preserve each term or classify the case unsupported instead of trimming it
-to pass; report conversion/schema gaps explicitly before promoting a fixture.
+Use the initial support inventory to verify that conversion preserves every
+active electrical term before accepting a feeder as a test fixture. Classify a
+case with missing terms as unsupported and report the conversion or schema gap.
 
 The oracle protocol pins frequency, Normal algorithm, snapshot mode, controls
 off, fixed taps, source impedance/phasors, grounding, and antifloat settings.
@@ -381,14 +389,14 @@ circuit arrays; reading numbers alone is not proof of reference convergence.
 The existing WASM `micro_bmopf.json` references undefined linecode `lc1`; preserve
 it as an ingest test and create electrically complete PF fixtures separately.
 
-Extend `.github/workflows/gates-rust.yml` shipping feature coverage and
-`.github/workflows/gates-js.yml` actual WASM/browser solves. Native adapter tests
-alone do not exercise WASM sparse-complex kernels. Retain the existing balanced
-solver, malformed-ingest, typed-module round-trip, formatting, and Clippy gates.
-Use three CI tiers: frozen small fixtures on every change; a required dedicated
-live small-oracle gate with pinned runtime; and a release/nightly broader corpus
-gate. Missing oracle dependencies fail their required tier rather than silently
-skipping tests. Record input/output hashes, generator/tool versions, commands,
+Test the shipping Rust features in `.github/workflows/gates-rust.yml` and run
+multiconductor power flow in a browser in `.github/workflows/gates-js.yml`
+to exercise the sparse complex-matrix code in WebAssembly. Keep the existing
+balanced-network, malformed-input and typed-module round-trip tests, formatting
+checks and Clippy. Run frozen small fixtures on every change. Require a separate
+job to compare the small cases with a live reference solver on a pinned runtime,
+and compare the larger corpus nightly and at release. A missing reference-solver
+dependency must fail the job that needs it. Record input/output hashes, generator/tool versions, commands,
 settings, source provenance and fixture licenses in each evidence manifest.
 
 Corpus selection requires no further user input or re-upload. Use the supplied

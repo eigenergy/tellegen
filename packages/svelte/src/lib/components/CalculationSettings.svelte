@@ -91,10 +91,12 @@
 		type SettingsCatalog,
 		type SettingDescriptor
 	} from '@tellegen/engine';
-	import { getAppState, getController } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import { formulationLabel } from '../format.js';
 	import { recordedCalculationSettings } from '../settings.svelte.js';
 	import { MulticonductorCase, type SolvableCase } from '../state.svelte.js';
+
+	const onAction = getActionHandler();
 
 	/** The calculation section of Settings: the calculation and its options as label and control
 	 * rows. A change applies and reruns at once. */
@@ -103,7 +105,6 @@
 	const ctrl = getController();
 	let catalog = $state<SettingsCatalog>(settingsCatalog);
 	let failure = $state('');
-	let busy = $state(false);
 	let calculation = $state('');
 	let draft = $state<Record<string, unknown>>({});
 	let revision = $state(0);
@@ -121,6 +122,7 @@
 			: currentCase
 	);
 	const selected = $derived(current ? ctrl.inspectSettings(current) : null);
+	const busy = $derived(!!current?.settings.request);
 	const descriptor = $derived(catalog.calculations.find((c) => c.calculation === calculation));
 	const fields = $derived(
 		(descriptor?.fields ?? []).filter((f) => f.type !== 'json') as SettingDescriptor[]
@@ -143,6 +145,12 @@
 			: 'Need low < min < max voltage';
 	});
 
+	const penaltyError = $derived(
+		draft.soft_limits === true &&
+			typeof draft.soft_limit_penalty === 'number' &&
+			!(draft.soft_limit_penalty > 0 && Number.isFinite(draft.soft_limit_penalty))
+	);
+
 	function fill(value: Record<string, unknown>) {
 		draft = { ...value };
 		thermalMode = typeof value.thermal === 'string' ? value.thermal : 'branches';
@@ -153,8 +161,8 @@
 		maxRounds = l?.max_rounds;
 		nearBinding = l?.near_binding;
 	}
-	// Refill the draft only when the case or its settings revision changes, so a
-	// result arriving does not discard a value being typed.
+	// A case can change calculation outside the panel. A result for the same
+	// calculation and settings must leave a value being typed alone.
 	let filledFor = '';
 	let filledCase: SolvableCase | MulticonductorCase | null = null;
 	$effect(() => {
@@ -164,7 +172,7 @@
 			filledCase = null;
 			return;
 		}
-		const key = `${value.case_id}\u0000${value.settings_revision}`;
+		const key = `${value.calculation}\u0000${value.settings_revision}`;
 		if (key !== filledFor || current !== filledCase) {
 			filledCase = current;
 			filledFor = key;
@@ -224,24 +232,22 @@
 	}
 	/** Apply the form and rerun: the one way a change takes effect. */
 	async function apply(reset = false) {
+		onAction?.('analysis');
 		const target = current;
-		if (!target || (!reset && bandError)) return;
-		busy = true;
+		if (!target || busy || solving || (!reset && (bandError || penaltyError))) return;
 		failure = '';
 		try {
-			if (calculation === 'acopf' && !(await ctrl.loadAcOpf()))
-				throw new Error('AC OPF unavailable');
-			if (current !== target) return;
-			await ctrl.updateSettings(target, calculation, reset ? {} : options(), revision, reset);
-			if (current !== target) return;
-			await ctrl.runSettings(target);
+			await ctrl.applySettings(
+				target,
+				calculation,
+				reset ? {} : options(),
+				revision,
+				reset,
+				() => current === target
+			);
 		} catch (error) {
-			// A stop the user asked for is not a failure: the solve card says
-			// where it stopped.
-			if (error instanceof DOMException && error.name === 'AbortError') return;
+			if (current !== target || (error as Error)?.name === 'AbortError') return;
 			failure = error instanceof Error ? error.message : String(error);
-		} finally {
-			busy = false;
 		}
 	}
 	/** Restore the case's own settings and rerun. */
@@ -249,20 +255,20 @@
 		if (current && !current.solving) void apply(true);
 	}
 	function set(key: string, value: unknown) {
+		if (key === 'soft_limits' && value === false)
+			draft.soft_limit_penalty = selected?.selected.soft_limit_penalty;
 		draft = { ...draft, [key]: value };
 		void apply();
 	}
 	/** The failure in a few words; the full message is in Details. */
 	const failureWords = $derived(
-		/^Stopped/.test(failure)
-			? 'Stopped'
-			: /infeasib/i.test(failure)
-				? 'Infeasible'
-				: /converge/i.test(failure)
-					? 'Did not converge'
-					: /changed/i.test(failure)
-						? 'Settings changed; run again'
-						: `${calculationLabel(calculation)} failed`
+		/infeasib/i.test(failure)
+			? 'Infeasible'
+			: /converge/i.test(failure)
+				? 'Did not converge'
+				: /changed/i.test(failure)
+					? 'Settings changed; run again'
+					: `${calculationLabel(calculation)} failed`
 	);
 </script>
 
@@ -287,15 +293,19 @@
 						field.key,
 						(field.choices ?? []).find((choice) => String(choice) === e.currentTarget.value)
 					)}
-				>{#each field.choices ?? [] as choice (choice)}<option
-						value={String(choice)}
-						title={CHOICE_TITLES[String(choice)]}>{valueWords(choice)}</option
-					>{/each}</select
 			>
+				{#each field.choices ?? [] as choice (choice)}<option
+						value={String(choice)}
+						title={CHOICE_TITLES[String(choice)]}
+					>
+						{valueWords(choice)}
+					</option>{/each}
+			</select>
 		{:else}
 			<input
 				{id}
 				type="number"
+				disabled={field.key === 'soft_limit_penalty' && draft.soft_limits !== true}
 				step={field.type === 'integer' ? 1 : 'any'}
 				min={field.minimum}
 				max={field.maximum}
@@ -313,6 +323,9 @@
 		{#if byKey(MODEL).length}<h3>Model</h3>{/if}
 		<fieldset disabled={busy || solving}>
 			{#each byKey(MODEL) as field (field.key)}{@render control(field)}{/each}
+			{#if penaltyError}<p class="error" role="alert">
+					Violation penalty must be greater than zero.
+				</p>{/if}
 			{#if bandError}<p class="error" role="alert">{bandError}</p>{/if}
 		</fieldset>
 
@@ -325,10 +338,13 @@
 						id="setting-thermal"
 						bind:value={thermalMode}
 						onchange={() => thermalMode !== 'branches' && void apply()}
-						><option value="all">All lines</option><option value="rated">Rated lines</option><option
-							value="branches">Chosen lines</option
-						></select
 					>
+						<option value="all">All lines</option><option value="rated">Rated lines</option><option
+							value="branches"
+						>
+							Chosen lines
+						</option>
+					</select>
 				</div>
 				{#if thermalMode === 'branches'}
 					<div class="row">
@@ -404,12 +420,19 @@
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
-						onclick={() => ctrl.cancelSettings(current)}
-						>{calculation === 'acopf' ? 'Stop' : 'Cancel'}</button
-					>{/if}
+						onclick={() => {
+							onAction?.('stop');
+							ctrl.cancelSettings(current);
+						}}
+					>
+						{!(current instanceof MulticonductorCase) &&
+						(current.settings.explicitRun?.calculation ?? current.formulation) === 'acopf'
+							? 'Stop'
+							: 'Cancel'}
+					</button>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
-			{:else if selected.pending && !unavailable}
+			{:else if selected.pending && !unavailable && !busy}
 				<span class="chip">Not applied</span>
 				<button class="text" onclick={() => void apply()}>Run</button>
 			{:else if unavailable}

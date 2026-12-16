@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { onMount, tick } from 'svelte';
 	import {
 		getController,
@@ -9,6 +10,7 @@
 		McNetworkScope,
 		McModelQualification,
 		McSolveControls,
+		download as downloadBlob,
 		downloadText
 	} from '@tellegen/svelte';
 	import type { StudyOperation } from '@tellegen/engine';
@@ -16,6 +18,8 @@
 	import { caseRevision } from '../webmcp/tellegen-adapter.js';
 	import { StudyWorkspace } from './workspace.svelte.js';
 	import GoalDetails from './GoalDetails.svelte';
+	import ScenarioComparison from './ScenarioComparison.svelte';
+	import SavedComparison from './SavedComparison.svelte';
 	import {
 		buildGoal,
 		defaultGoalForm,
@@ -30,12 +34,12 @@
 	} from './goal-form.js';
 
 	const ctrl = getController();
-	const workspace = new StudyWorkspace(ctrl);
+	let { workspace = new StudyWorkspace(ctrl) }: { workspace?: StudyWorkspace } = $props();
 	let expanded = $state(false);
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
 	let editingGoal = $state(false);
-	let title = $state('Grid study');
+	let title = $state('Grid analysis');
 	let form = $state(defaultGoalForm('dcopf'));
 	let formError = $state<string | null>(null);
 	let busSearch = $state('');
@@ -43,7 +47,7 @@
 	let busPage = $state(0);
 	let candidatePage = $state(0);
 	let historyLimit = $state(30);
-	let solveBudget = $state(12);
+	let maxSolverRuns = $state(12);
 	let demandBus = $state('');
 	let demandIncrement = $state(1);
 	let demandSearch = $state('');
@@ -51,10 +55,22 @@
 	let goalForComparison = $state('');
 	let content = $state<HTMLElement>();
 	let mcResultsStart = $state<HTMLDivElement>();
-	const revealedSolves = new WeakMap<object, number>();
+	const lastShownResultSequence = new WeakMap<object, number>();
 	const pageSize = 20;
 	const multi = $derived(ctrl.app.activeMulti);
 	const mcDoc = $derived(workspace.activeMcDocument);
+	const comparisonRecord = $derived(workspace.openComparison);
+	const selectedSaved = $derived(
+		comparisonRecord
+			? workspace.savedComparisons.find((record) => record.id === comparisonRecord.id)
+			: multi
+				? multi.mcSavedAt
+					? mcDoc
+					: null
+				: creating
+					? null
+					: workspace.document
+	);
 	const doc = $derived(workspace.document);
 	const goal = $derived(workspace.goal);
 	const modelDetails = $derived(
@@ -169,16 +185,36 @@
 	// A saved distribution study is addressable: `?study=<id>&sel=bus:<id>|branch:<id>&view=schematic`
 	// reopens it in any browser that holds the study (saved here, or imported from an export).
 	const panels = getPanelLayout();
-	// Read a saved view link once when the page opens.
-	const linkParams =
-		typeof window === 'undefined' ? null : new URL(window.location.href).searchParams;
-	async function openLinkedStudy() {
-		await openLinkedStudyFrom(linkParams);
+	/** The landing page, the Saved analyses list and study links share one opener. */
+	export async function openSaved(id?: string) {
+		ctrl.app.zen = false;
+		panels.show('studies');
+		if (!id) return;
+		await attempt(async () => {
+			if (id.startsWith('cmp:')) await workspace.showComparison(id.slice(4));
+			else if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
+			else if (id.startsWith('study:')) await workspace.open(id.slice(6));
+			creating = false;
+			editingGoal = false;
+			goalForComparison = '';
+			tab = 'case';
+			await resetScroll();
+		});
 	}
-	async function openLinkedStudyFrom(params: URLSearchParams | null) {
-		const id = params?.get('study');
-		if (!params || !id || !workspace.mcSaved.some((s) => s.id === id)) return;
-		await attempt(() => workspace.openMulti(id));
+
+	async function openLinkedStudy() {
+		const params = new URL(window.location.href).searchParams;
+		const id = params.get('study');
+		if (!id || ctrl.app.activeLocalId || ctrl.app.activeMultiId || workspace.busy) return;
+		if (workspace.saved.some((s) => s.id === id)) return openSaved('study:' + id);
+		if (workspace.savedComparisons.some((s) => s.id === id)) return openSaved('cmp:' + id);
+		if (!workspace.mcSaved.some((s) => s.id === id)) {
+			ctrl.app.error =
+				workspace.storageError ??
+				'Study not found in this browser. Import its export in Saved analyses.';
+			return;
+		}
+		await openSaved('mc:' + id);
 		const c = ctrl.app.activeMulti;
 		if (!c || c.mcSnapshot?.id !== id) return;
 		const sel = params.get('sel') ?? '';
@@ -189,12 +225,6 @@
 		if (kind === 'branch' && c.graph?.edges.some((e) => e.id === target))
 			ctrl.selectMultiEdge(c.id, target);
 		c.schematic = params.get('view') === 'schematic';
-		const studies = panels.panels.find((p) => p.id === 'studies');
-		if (studies) {
-			studies.setOpen(true);
-			panels.activate(studies);
-			if (panels.compact) panels.drawer = studies.id;
-		}
 	}
 	let linkCopied = $state(false);
 	async function copyLink() {
@@ -213,7 +243,7 @@
 	}
 
 	onMount(() => {
-		void workspace.initialize().then(openLinkedStudy);
+		void workspace.refreshSavedList().then(openLinkedStudy);
 		return () => workspace.dispose();
 	});
 	async function attempt(run: () => Promise<unknown>) {
@@ -229,9 +259,8 @@
 		await tick();
 		content?.scrollTo({ top: 0 });
 	}
-	// Covers solves launched from either panel, including when Network opens
-	// Studies after completion. Wait for the result DOM, then scroll only this
-	// panel. Load edits and unsuccessful attempts leave the reading position alone.
+	// Show each completed power flow once, even when the user starts it in Network
+	// and opens Studies afterwards. Wait until the result appears before scrolling.
 	$effect(() => {
 		const current = multi;
 		const sequence = current?.mcCompletedSolveSeq ?? 0;
@@ -243,7 +272,7 @@
 			current.solving ||
 			!container ||
 			!target ||
-			revealedSolves.get(current) === sequence
+			lastShownResultSequence.get(current) === sequence
 		)
 			return;
 		void tick().then(() => {
@@ -255,7 +284,7 @@
 				mcResultsStart !== target
 			)
 				return;
-			revealedSolves.set(current, sequence);
+			lastShownResultSequence.set(current, sequence);
 			const top =
 				container.scrollTop +
 				target.getBoundingClientRect().top -
@@ -282,14 +311,16 @@
 		await resetScroll();
 	}
 	function newStudy() {
+		workspace.openComparison = null;
 		creating = true;
 		tab = 'case';
 		goalForComparison = '';
-		title = network ? `${network.name} study` : 'Grid study';
+		title = network ? `${network.name} analysis` : 'Grid analysis';
 		formError = null;
 		void resetScroll();
 	}
 	async function create() {
+		trackUsage('feature.analysis');
 		const active = ctrl.activeSolvable;
 		if (!active) throw new Error('No case open');
 		if (active.formulation === 'acopf') throw new Error('AC OPF studies cannot be saved');
@@ -326,6 +357,7 @@
 		await resetScroll();
 	}
 	async function operation(op: StudyOperation) {
+		trackUsage('feature.analysis');
 		if (!doc) return;
 		return workspace.execute(doc.id, doc.revision, op);
 	}
@@ -416,39 +448,48 @@
 </script>
 
 <TellegenWebMcp {workspace} studyExpanded={expanded} closeStudy={() => (expanded = false)} />
-<PanelFrame id="studies" title="Studies" side="left" order={20} width={400} bind:open={expanded}>
+{#if ctrl.app.active || ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.studyView}
+	<ScenarioComparison {workspace} />
+{/if}
+<PanelFrame
+	id="studies"
+	title="Saved analyses"
+	side="left"
+	order={20}
+	width={400}
+	bind:open={expanded}
+>
 	<div class="study-workspace">
 		{#if workspace.storageError}<p role="status">{workspace.storageError}</p>{/if}
 		<div class="storage">
 			<label>
-				<span class="sr-only">Saved study</span><select
-					value={multi
-						? multi.mcSavedAt && mcDoc
-							? `mc:${mcDoc.id}`
-							: ''
-						: creating
-							? ''
-							: (doc?.id ?? '')}
+				<span class="sr-only">Saved analysis</span><select
+					value={comparisonRecord
+						? `cmp:${comparisonRecord.id}`
+						: multi
+							? multi.mcSavedAt && mcDoc
+								? `mc:${mcDoc.id}`
+								: ''
+							: creating
+								? ''
+								: doc
+									? `study:${doc.id}`
+									: ''}
 					disabled={workspace.busy}
 					onchange={(event) => {
 						const id = event.currentTarget.value;
 						if (id === EXAMPLE) {
+							workspace.openComparison = null;
 							event.currentTarget.value = '';
 							void attempt(loadMcExample);
-						} else if (id)
-							void attempt(async () => {
-								if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
-								else await workspace.open(id);
-								creating = false;
-								editingGoal = false;
-								goalForComparison = '';
-								tab = 'case';
-								await resetScroll();
-							});
+						} else if (id) void openSaved(id);
 					}}
 				>
-					<option value="">Open a saved study</option>
-					{#each workspace.saved as saved (saved.id)}<option value={saved.id}>
+					<option value="">Open a saved analysis</option>
+					{#each workspace.savedComparisons as record (record.id)}
+						<option value={`cmp:${record.id}`}>{record.title}, comparison</option>
+					{/each}
+					{#each workspace.saved as saved (saved.id)}<option value={`study:${saved.id}`}>
 							{saved.title}
 						</option>{/each}
 					{#each workspace.mcSaved as saved (saved.id)}<option value={`mc:${saved.id}`}>
@@ -457,14 +498,19 @@
 					<option value={EXAMPLE}>Example: four-wire feeder</option>
 				</select>
 			</label>
-			{#if (multi?.mcSavedAt && mcDoc) || (doc && !creating && !multi)}
+			{#if selectedSaved}
 				<button
 					disabled={workspace.busy}
 					onclick={() => {
-						const saved = multi ? mcDoc : doc;
+						const saved = selectedSaved;
 						if (!saved) return;
-						const name = window.prompt('Study name', saved.title);
-						if (name !== null) void attempt(() => workspace.renameSaved(saved.id, name, !!multi));
+						const name = window.prompt('Analysis name', saved.title);
+						if (name !== null)
+							void attempt(() =>
+								comparisonRecord
+									? workspace.manageComparison(saved.id, name)
+									: workspace.renameSaved(saved.id, name, !!multi)
+							);
 					}}
 				>
 					Rename
@@ -472,17 +518,24 @@
 				<button
 					disabled={workspace.busy}
 					onclick={() => {
-						const saved = multi ? mcDoc : doc;
-						if (saved && window.confirm(`Delete saved study “${saved.title}”?`))
-							void attempt(() => workspace.deleteSaved(saved.id, !!multi));
+						const saved = selectedSaved;
+						if (saved && window.confirm(`Delete saved analysis “${saved.title}”?`))
+							void attempt(() =>
+								comparisonRecord
+									? workspace.manageComparison(saved.id)
+									: workspace.deleteSaved(saved.id, !!multi)
+							);
 					}}
 				>
 					Delete
 				</button>
 			{/if}
 
-			{#if doc && !creating && !multi}<button disabled={workspace.busy} onclick={newStudy}>
-					New study
+			{#if comparisonRecord || (doc && !creating && !multi)}<button
+					disabled={workspace.busy}
+					onclick={newStudy}
+				>
+					New analysis
 				</button>{/if}
 			<label class="file-button">
 				Import<input
@@ -508,22 +561,23 @@
 					}}
 				/>
 			</label>
-			{#if multi ? multi.result : doc}<button
+			{#if !comparisonRecord && (multi ? multi.result : doc)}<button
 					disabled={workspace.busy || !!multi?.solving}
 					onclick={() => {
+						trackUsage('feature.export');
 						if (multi) {
 							void attempt(async () =>
 								download(await workspace.exportMulti(), 'tellegen-study.json')
 							);
 						} else {
-							download(workspace.export(), 'tellegen-study.json');
+							void attempt(async () => downloadBlob(workspace.exportBlob(), 'tellegen-study.json'));
 						}
 					}}
 				>
 					Export
 				</button>{/if}
 		</div>
-		{#if doc && !creating && !multi}<nav aria-label="Study sections">
+		{#if !comparisonRecord && doc && !creating && !multi}<nav aria-label="Study sections">
 				{#each ['case', 'history', 'plan'] as section (section)}<button
 						class:active={tab === section}
 						aria-pressed={tab === section}
@@ -535,11 +589,24 @@
 						{{ case: 'Case', history: 'History', plan: 'Plan' }[section]}
 					</button>{/each}
 			</nav>{/if}
-		<section class="workspace-content" aria-label="Study workspace" bind:this={content}>
-			{#if formError}<p class="error" role="alert">
-					{formError}
-				</p>{/if}
-			{#if multi}
+		<section class="workspace-content" aria-label="Saved analysis workspace" bind:this={content}>
+			{#if formError || workspace.error}<p class="error" role="alert">
+					{formError ?? workspace.error}
+				</p>
+				<button
+					onclick={() => {
+						trackUsage('feature.export');
+						workspace.downloadDiagnostics();
+					}}
+				>
+					Download diagnostics
+				</button>{/if}
+			{#if comparisonRecord}
+				<SavedComparison
+					archive={comparisonRecord}
+					title={selectedSaved?.title ?? 'Saved comparison'}
+				/>
+			{:else if multi}
 				<h3>{multi.label}</h3>
 				<McNetworkScope scope={multi.mcPreparedScope} islands={multi.mcExcludedIslands} preview />
 				{#if multi.result}<McModelQualification model={multi.result.load_model} compact />{/if}
@@ -570,7 +637,7 @@
 				{#if multi.result}<div bind:this={mcResultsStart}></div>{/if}
 				<DistributionResults caseState={multi} />
 			{:else if !doc || creating}
-				<label>Study name<input bind:value={title} maxlength="200" /></label>
+				<label>Analysis name<input bind:value={title} maxlength="200" /></label>
 				{#if network}<p class="case-name">
 						{network.name}<span>{network.buses.length.toLocaleString()} buses</span>
 					</p>{/if}
@@ -580,8 +647,21 @@
 					title={ctrl.activeSolvable?.formulation === 'acopf' ? 'Not for AC OPF' : undefined}
 					onclick={() => void attempt(create)}
 				>
-					Save study
+					Save analysis
 				</button>
+				<button
+					disabled={workspace.busy || !ctrl.activeSolvable || ctrl.activeSolvable.solving}
+					onclick={() => {
+						trackUsage('feature.export');
+						void attempt(() => ctrl.writeCaseFile(ctrl.activeSolvable!, 'pio-module'));
+					}}
+				>
+					Export network
+				</button>
+				<p class="hint">
+					Save keeps the case, results, and history in this browser. Export downloads the current
+					electrical case.
+				</p>
 				{#if doc && creating}<button onclick={() => (creating = false)}>Cancel</button>{/if}
 			{:else if tab === 'case'}
 				<h3>{doc.title}</h3>
@@ -608,6 +688,19 @@
 						{network?.coordinate_space === 'diagram' ? 'Show diagram' : 'Show on map'}
 					</button>
 					<button onclick={() => workspace.closeView()}>Live case</button>
+					{#if inspectedState}
+						<button
+							onclick={() => {
+								trackUsage('feature.export');
+								download(
+									workspace.bundle!.artifacts[inspectedState.input].text,
+									'network.pio.json'
+								);
+							}}
+						>
+							Export network
+						</button>
+					{/if}
 				</div>
 				{#if ctrl.app.studyView}
 					{@const solved = ctrl.app.studyView.solution}
@@ -998,12 +1091,12 @@
 					<button class="text-button" onclick={startGoal}>Change goal</button>
 					<div class="toolbar">
 						<label>
-							Solve budget<input
+							Maximum solver runs<input
 								type="number"
 								min="1"
 								max="256"
 								step="1"
-								bind:value={solveBudget}
+								bind:value={maxSolverRuns}
 							/>
 						</label><button
 							class="primary"
@@ -1015,7 +1108,7 @@
 										state: doc!.inspected_state!,
 										goal: doc!.active_goal!,
 										options: {
-											max_solves: solveBudget,
+											max_solves: maxSolverRuns,
 											max_iterations: 12,
 											beam_width: 3,
 											min_improvement: 1e-7
@@ -1117,12 +1210,16 @@
 						doc.experiments[id]}
 					<details>
 						<summary>
-							{activityLabel(event.kind)}<span>{event.termination.replaceAll('_', ' ')}</span>
+							{activityLabel(event.kind)}<span>
+								{event.termination === 'solve_budget'
+									? 'solver run limit reached'
+									: event.termination.replaceAll('_', ' ')}
+							</span>
 						</summary>
 						<p>{event.rationale}</p>
 						<dl class="facts">
 							<div>
-								<dt>Solves</dt>
+								<dt>Solver runs</dt>
 								<dd>{event.solve_count}</dd>
 							</div>
 							<div>
@@ -1132,7 +1229,7 @@
 						</dl>
 						{#each event.trials as trial, index (index)}<p class="trial">
 								Trial {index + 1}: {trial.failure ??
-									(trial.accepted ? 'Retained' : 'Rejected')}{#if trial.exact_value != null},
+									(trial.accepted ? 'Accepted' : 'Rejected')}{#if trial.exact_value != null},
 									objective {number(trial.exact_value)}{/if}
 							</p>{/each}
 						{#each event.evidence as ref (ref)}<details>
@@ -1142,12 +1239,17 @@
 					</details>{/each}
 			{/if}
 		</section>
-		{#if doc && !multi}<footer class="workspace-status">
+		{#if !comparisonRecord && doc && !multi}<footer class="workspace-status">
 				<span>
 					{Object.keys(doc.states).length} saved {Object.keys(doc.states).length === 1
 						? 'state'
 						: 'states'}
-				</span>{#if workspace.busy}<button onclick={() => workspace.cancel()}>
+				</span>{#if workspace.busy}<button
+						onclick={() => {
+							trackUsage('feature.stop');
+							workspace.cancel();
+						}}
+					>
 						Cancel
 					</button>{:else}<span>Saved</span>{/if}
 			</footer>{/if}
@@ -1165,13 +1267,14 @@
 	}
 	.storage {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: 8px;
 		padding: 10px 18px;
 		flex: none;
 	}
 	.storage label:first-child {
-		flex: 1;
+		flex: 1 0 150px;
 		min-width: 0;
 	}
 	.storage label {
@@ -1238,6 +1341,7 @@
 		overscroll-behavior: contain;
 	}
 	h3 {
+		overflow-wrap: anywhere;
 		margin: 0 0 14px;
 		font-size: 15px;
 		font-weight: 600;
@@ -1369,6 +1473,12 @@
 		min-width: 0;
 		text-align: right;
 		overflow-wrap: anywhere;
+	}
+	@media (max-width: 960px), (max-height: 499px) {
+		.study-workspace {
+			flex: none;
+			height: auto;
+		}
 	}
 	/* A finger's worth of height on a phone, as the Network panel's buttons have. */
 	@media (max-width: 760px) {

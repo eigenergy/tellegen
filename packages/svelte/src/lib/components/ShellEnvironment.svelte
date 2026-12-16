@@ -3,16 +3,11 @@
 	import { PANEL_COMPACT_QUERY } from '../panels.svelte.js';
 	import { getAppState, getController } from '../context.svelte.js';
 
-	// Renderless. Keeps the shared app state in step with the environment: the
-	// pointer that gates the file drop affordance, the compact-layout media
-	// query, and the viewport height panel and map framing both read. The
-	// default shell renders it; a custom shell on `PanelHost` must too.
+	// Keep file drop support, compact layout, and viewport height in sync with the browser.
+	// Include this component in custom shells built on PanelHost.
 
-	// Gates the drag-and-drop affordance only. The upload button in the header
-	// is always rendered: a file picker works on every device, and the plain
-	// `hover`/`pointer` queries resolve false on a touchscreen laptop that also
-	// has a mouse, which hid the whole file flow there (#110). `any-*` match
-	// when at least one attached input can hover and point precisely.
+	// Show the drop target when a fine pointer can hover, including on a touchscreen
+	// laptop with a mouse. The header file picker works on every device.
 	const FILE_DROP_QUERY = '(any-hover: hover) and (any-pointer: fine)';
 
 	const app = getAppState();

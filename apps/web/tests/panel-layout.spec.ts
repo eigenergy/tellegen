@@ -1,3 +1,4 @@
+import { stubCredit } from './fixtures/basemap.js';
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
 
@@ -11,7 +12,7 @@ test('panels float, resize, persist, redock and reset without leaving the viewpo
 	page
 }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	const panel = page.locator('[data-panel="agent"]');
@@ -63,12 +64,12 @@ test('panels float, resize, persist, redock and reset without leaving the viewpo
 test('narrow screens show one drawer and keep panel controls reachable', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	for (const title of ['Studies', 'Agent', 'Network']) {
+	for (const title of ['Saved analyses', 'Agent', 'Network']) {
 		await page.getByRole('button', { name: title, exact: true }).click();
 		await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
-		const active = page.locator(`[data-panel="${title.toLowerCase()}"]`);
+		const active = page.getByRole('complementary', { name: title, exact: true });
 		await expect(active).toBeVisible();
 		const bounds = await box(active);
 		expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -85,7 +86,7 @@ test('a panel opened from outside the toolbar hands focus back to that control',
 	page
 }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	// A host shell that hides the toolbar and opens panels from its own rail.
 	await page.locator('.panel-toolbar').evaluate((toolbar: HTMLElement) => {
@@ -106,7 +107,7 @@ test('a panel opened from outside the toolbar hands focus back to that control',
 
 test('a panel closed with no toolbar and no opener hands focus to its dock', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	// What `PanelHost showToolbar={false}` renders: no toolbar at all. The
 	// Network panel opened with the page, so no control opened it.
@@ -117,7 +118,7 @@ test('a panel closed with no toolbar and no opener hands focus to its dock', asy
 
 test('panel content takes keyboard focus only while it overflows', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	const content = page.locator('[data-panel="network"] .panel-content');
 	await expect(content).not.toHaveAttribute('tabindex');
@@ -133,11 +134,12 @@ test('panel content takes keyboard focus only while it overflows', async ({ page
 });
 
 test('short desktop windows use one drawer without covering map controls', async ({ page }) => {
+	await stubCredit(page);
 	await page.setViewportSize({ width: 1280, height: 450 });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	const panel = page.locator('[data-panel="studies"]');
 	const bounds = await box(panel);
@@ -159,9 +161,9 @@ test('short desktop windows use one drawer without covering map controls', async
 
 test('switching to a narrow window retains the most recently opened panel', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	await expect(page.locator('[data-panel="studies"]')).toBeVisible();

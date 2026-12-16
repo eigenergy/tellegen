@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures/page-errors.js';
-import { CASE3_COORDS, callTool, installWebMcpHarness } from './fixtures/planning-case.js';
+import {
+	CASE3_COORDS,
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case.js';
 import { openSettings } from './fixtures/chrome.js';
 
 test('DC line model selection in Settings changes the solved problem', async ({ page }) => {
@@ -9,7 +15,7 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const data = await readFile(
 		new URL('../../../crates/tellegen/tests/data/dc_variants/case3_variants.m', import.meta.url)
 	);
@@ -24,6 +30,7 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 		.getByRole('combobox', { name: 'DC line model', exact: true });
 	await expect(selector).toBeEnabled({ timeout: 60_000 });
 	await expect(selector).toHaveValue('null');
+	await grantCaseAccess(page);
 	const baseline = await callTool(page, 'inspect_case', {});
 	if (!baseline.ok) throw new Error('No base solve');
 	for (const formula of [
@@ -33,6 +40,8 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 		'reactance_only'
 	]) {
 		await selector.selectOption(formula);
+		await expect(selector).toBeEnabled();
+		await grantCaseAccess(page, 'Modify');
 		await expect
 			.poll(async () => {
 				const inspected = await callTool(page, 'inspect_case', {});
@@ -56,7 +65,7 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 		};
 		const preview = await callTool(page, 'preview_case_update', edit);
 		expect(preview).toMatchObject({ ok: true });
-		const updated = await callTool(page, 'update_case', edit);
+		const updated = await confirmTool(page, 'update_case', edit);
 		expect(updated).toMatchObject({
 			ok: true,
 			data: { solution: { branch_susceptance_formula: formula } }
@@ -66,11 +75,13 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 			(updated.data.solution as { objective: number }).objective,
 			5
 		);
-		const reset = await callTool(page, 'reset_case', {
+		await grantCaseAccess(page, 'Modify');
+		const reset = await confirmTool(page, 'reset_case', {
 			case_id: result.data.case_id,
 			expected_revision: updated.data.revision
 		});
 		expect(reset).toMatchObject({ ok: true });
+		await grantCaseAccess(page);
 		const afterReset = await callTool(page, 'inspect_case', {});
 		expect(afterReset).toMatchObject({
 			ok: true,

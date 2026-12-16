@@ -1,3 +1,4 @@
+import { comparisons, comparisonInput, type ComparisonToolName } from "./comparisons.js";
 import type {
   TellegenFileAdapter,
   TellegenPlanningAdapter,
@@ -10,7 +11,8 @@ import type {
   ToolResponse,
 } from "./types.js";
 import { TellegenToolError } from "./types.js";
-import { responseSchema } from "./output.js";
+import { responseSchema, schemaErrors } from "./output.js";
+import { denied, follow, interruptible, observe, permission, snapshot, type RegisteredCall } from "./guard.js";
 import {
   validateSettings,
   validateAnalyzeSensitivity,
@@ -74,9 +76,18 @@ const annotations = (readOnlyHint: boolean) => ({
   readOnlyHint,
   untrustedContentHint: true,
 });
+const ratingDeltaUnits = "Rating change in MW for DC OPF or MVA for SOCWR and AC OPF.";
 
-function safeError(error: unknown): ToolResponse {
-  if (error instanceof TellegenToolError) {
+function safeError(error: unknown, toolName: string): ToolResponse {
+  try {
+    return errorResponse(error, toolName);
+  } catch {
+    return { ok: false, error: { code: "TOOL_FAILED", message: "tool execution failed" } };
+  }
+}
+
+function errorResponse(error: unknown, toolName: string): ToolResponse {
+  if (error instanceof TellegenToolError && typeof error.code === "string") {
     return {
       ok: false,
       error: { code: error.code, message: cleanMessage(error.message) },
@@ -93,6 +104,47 @@ function safeError(error: unknown): ToolResponse {
       ok: false,
       error: { code: "TIMEOUT", message: "tool execution timed out" },
     };
+  }
+  if (error instanceof Error) {
+    const code =
+      "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+    if (code && "stage" in error && typeof error.stage === "string") {
+      return {
+        ok: false,
+        error: {
+          code,
+          message: cleanMessage(`${error.stage}: ${error.message}`),
+        },
+      };
+    }
+    if (Object.hasOwn(comparisons, toolName)) {
+      const failure = "failure" in error ? error.failure : undefined;
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "operation" in failure &&
+        typeof failure.operation === "string" &&
+        "stage" in failure &&
+        typeof failure.stage === "string"
+      ) {
+        return {
+          ok: false,
+          error: {
+            code: code ?? "STUDY_ENGINE_FAILURE",
+            message: cleanMessage(
+              `${failure.operation} (${failure.stage}): ${error.message}`,
+            ),
+          },
+        };
+      }
+      if (code)
+        return {
+          ok: false,
+          error: { code, message: cleanMessage(error.message) },
+        };
+    }
   }
   const message =
     error instanceof Error ? error.message : "tool execution failed";
@@ -112,6 +164,7 @@ function cleanMessage(message: string): string {
 function withinBudget(
   response: ToolResponse,
   outputBudget: number,
+  detach = false,
 ): ToolResponse {
   let serialized: string;
   try {
@@ -125,7 +178,8 @@ function withinBudget(
       },
     };
   }
-  if (serialized.length <= outputBudget) return response;
+  if (serialized.length <= outputBudget)
+    return detach ? JSON.parse(serialized) as ToolResponse : response;
   return {
     ok: false,
     error: {
@@ -182,6 +236,7 @@ function committedSuccess(
     copyPrimitive(summary, result, "revision");
     copyPrimitive(summary, result, "exact_solves");
   } else if (toolName === "apply_capacity_plan") {
+    copyPrimitive(summary, result, "undo_job_id");
     copyPrimitive(summary, result, "proposal_id");
     copyPrimitive(summary, result, "revision");
     copyPrimitive(summary, result, "exact_phi");
@@ -205,10 +260,37 @@ function committedSuccess(
   }
   const compact = withinBudget({ ok: true, data: summary }, outputBudget);
   if (compact.ok) return compact;
+  if (toolName === "apply_capacity_plan" && typeof summary.undo_job_id === "string") {
+    for (const field of ["proposal_id", "applied_count", "exact_phi", "revision"]) {
+      delete summary[field];
+      const receipt = withinBudget({ ok: true, data: summary }, outputBudget);
+      if (receipt.ok) return receipt;
+    }
+  }
   return { ok: true, data: { completed: true, output_truncated: true } };
 }
 
-function execute<T>(
+function snapshotResult(toolName: string, result: ToolPayload): ToolPayload {
+  try {
+    return snapshot(result, "INVALID_OUTPUT");
+  } catch (error) {
+    // Invalid optional details cannot erase a committed Undo ID.
+    if (toolName !== "apply_capacity_plan" || !result ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(result))) throw error;
+    const field = (key: string) => {
+      const entry = Object.getOwnPropertyDescriptor(result, key);
+      return entry?.enumerable ? entry.value : undefined;
+    };
+    const undo = field("undo_job_id");
+    if (typeof undo !== "string") throw error;
+    const receipt: ToolPayload = { completed: true, output_truncated: true, undo_job_id: undo };
+    const revision = field("revision");
+    if (typeof revision === "string") receipt.revision = revision;
+    return receipt;
+  }
+}
+
+export function execute<T>(
   toolName: string,
   title: string,
   validate: (input: unknown) => T,
@@ -220,106 +302,149 @@ function execute<T>(
   completion: "abortable" | "commit-aware" = "abortable",
   recordValidatedInput = false,
 ): TellegenToolDefinition["execute"] {
-  return async (input, options) => {
+  return async (input, options?: RegisteredCall) => {
+    const scope = options?.scope;
     const id = nextActivityId();
     const startedAt = Date.now();
-    emitActivity(onActivity, {
-      type: "started",
-      id,
-      toolName,
-      title,
-      startedAt,
-    });
+    void observe(onActivity, { type: "started", id, toolName, title, startedAt });
     let response: ToolResponse;
     let recordedInput: ToolPayload | undefined;
-    const parentSignal = options?.signal;
+    let grant: AbortSignal | undefined;
+    let revocation: AbortSignal | undefined;
+    let committed = false;
+    const parentSignal = follow(options?.signal);
     const controller = new AbortController();
-    const relayAbort = () => {
+    const signal = controller.signal;
+    // Caller cancellation alone cannot undo a committed mutation. Revocation,
+    // teardown and deadlines must still interrupt a pending adapter or prompt.
+    const stop = new AbortController();
+    const cancel = () => {
       const reason = parentSignal?.reason;
       controller.abort(
-        reason instanceof DOMException &&
-          (reason.name === "AbortError" || reason.name === "TimeoutError")
+        reason instanceof DOMException && reason.name === "TimeoutError"
           ? reason
           : new DOMException("tool execution was cancelled", "AbortError"),
       );
     };
-    if (parentSignal?.aborted) relayAbort();
-    else parentSignal?.addEventListener("abort", relayAbort, { once: true });
+    const interrupt = (error: Error) => {
+      stop.abort(error);
+      controller.abort(error);
+    };
+    const revoke = () => interrupt(denied());
+    const dispose = () => interrupt(new DOMException("tool registration ended", "AbortError"));
+    const mutation = completion === "commit-aware";
+    const delivery = mutation && !scope?.authorize ? stop.signal : signal;
+    let registration = scope?.registration !== scope?.lifecycle ? follow(scope?.registration) : undefined;
+    if (parentSignal?.aborted) cancel();
+    else parentSignal?.addEventListener("abort", cancel, { once: true });
+    if (scope?.lifecycle.aborted || scope?.registration.aborted) dispose();
+    else {
+      scope?.lifecycle.addEventListener("abort", dispose, { once: true });
+      registration?.addEventListener("abort", dispose, { once: true });
+    }
     const timer = setTimeout(
-      () =>
-        controller.abort(
-          new DOMException("tool execution timed out", "TimeoutError"),
-        ),
+      () => interrupt(new DOMException("tool execution timed out", "TimeoutError")),
       timeoutMs,
     );
-    let rejectAbort: (() => void) | undefined;
     try {
-      controller.signal.throwIfAborted();
-      const validated = validate(input);
-      // Keep a bounded, detached copy for the journal. Recording must never
-      // alter execution, including for an unusual non-JSON host object.
-      if (recordValidatedInput)
-        try {
-          const text = JSON.stringify(input);
-          if (text.length <= 16_384)
-            recordedInput = JSON.parse(text) as ToolPayload;
-        } catch {
-          // The adapter can still consume the validated value.
+      try {
+        signal.throwIfAborted();
+        if (scope?.authorize) {
+          input = snapshot(input === undefined ? {} : input, "INVALID_INPUT");
+          if (schemaErrors(scope.inputSchema, input).length)
+            throw new TellegenToolError("INVALID_INPUT", "Arguments do not match the input schema.");
         }
-      const running = Promise.resolve(run(validated, controller.signal));
-      let result: ToolPayload;
-      if (completion === "commit-aware") {
-        // The adapter checks the signal immediately before its commit point.
-        // Once it resolves, the state change is final and a later abort must
-        // not turn the response into CANCELLED.
-        result = await running;
-      } else {
-        const rejectOnAbort = new Promise<never>((_resolve, reject) => {
-          rejectAbort = () => reject(controller.signal.reason);
-          controller.signal.addEventListener("abort", rejectAbort, {
-            once: true,
+        const validated = validate(input);
+        if (scope?.authorize) {
+          const start = permission(scope.authorize, {
+            toolName,
+            input: input as ToolPayload,
+            phase: "start",
+            signal,
           });
+          grant = start instanceof AbortSignal ? start : await start;
+          revocation = follow(grant);
+          if (revocation.aborted) revoke();
+          else revocation.addEventListener("abort", revoke, { once: true });
+          if (scope.registration.aborted) dispose();
+        }
+        if (recordValidatedInput)
+          try {
+            const text = JSON.stringify(input);
+            if (text.length <= 16_384) recordedInput = JSON.parse(text) as ToolPayload;
+          } catch {
+            // A non-JSON request to a legacy adapter is omitted from the journal.
+          }
+        if (parentSignal?.aborted) cancel();
+        signal.throwIfAborted();
+        // Withdrawal cancels approval. Once Apply starts it may consume its
+        // own proposal. The grant, deadline and host lifetime still apply.
+        if (mutation && (!scope?.authorize || toolName === "apply_capacity_plan")) {
+          registration?.removeEventListener("abort", dispose);
+          registration = undefined;
+        }
+        const work = run(validated, signal);
+        const result = await interruptible(
+          delivery,
+          mutation && scope?.authorize
+            ? Promise.resolve(work).then((value) => {
+                committed = true;
+                return value;
+              })
+            : work,
+        );
+        const data = scope?.strict ? snapshotResult(toolName, result) : result;
+        response = withinBudget({ ok: true, data }, outputBudget, !!scope?.authorize);
+        if (!response.ok && completion === "commit-aware")
+          response = committedSuccess(toolName, data, outputBudget);
+        if (scope?.strict && schemaErrors(scope.outputSchema, response).length)
+          throw new TellegenToolError("INVALID_OUTPUT", "Result does not match the output schema.");
+      } catch (error) {
+        response = withinBudget(safeError(error, toolName), outputBudget);
+      }
+      if (grant && scope?.authorize) {
+        const finish = permission(scope.authorize, {
+          toolName,
+          input: input as ToolPayload,
+          phase: "finish",
+          signal,
         });
-        result = await Promise.race([running, rejectOnAbort]);
-        controller.signal.throwIfAborted();
+        const current = finish instanceof AbortSignal ? finish : await finish;
+        if (current !== grant || grant.aborted) throw denied();
       }
-      response = withinBudget({ ok: true, data: result }, outputBudget);
-      if (!response.ok && completion === "commit-aware") {
-        response = committedSuccess(toolName, result, outputBudget);
-      }
+      if (parentSignal?.aborted) cancel();
+      if (registration?.aborted || scope?.lifecycle.aborted) dispose();
+      delivery.throwIfAborted();
     } catch (error) {
-      response = withinBudget(safeError(error), outputBudget);
+      recordedInput = undefined;
+      response = withinBudget(safeError(error, toolName), outputBudget);
     } finally {
       clearTimeout(timer);
-      parentSignal?.removeEventListener("abort", relayAbort);
-      if (rejectAbort) {
-        controller.signal.removeEventListener("abort", rejectAbort);
-      }
+      parentSignal?.removeEventListener("abort", cancel);
+      scope?.lifecycle.removeEventListener("abort", dispose);
+      registration?.removeEventListener("abort", dispose);
+      revocation?.removeEventListener("abort", revoke);
     }
-    emitActivity(onActivity, {
-      type: "finished",
-      id,
-      toolName,
-      title,
-      startedAt,
-      finishedAt: Date.now(),
-      ...(recordedInput ? { input: recordedInput } : {}),
-      response,
-      ...(parentSignal?.aborted ? { callerCancelled: true } : {}),
-    });
-    return response;
+    const callerCancelled = parentSignal?.aborted;
+    if (!scope?.lifecycle.aborted)
+      void observe(onActivity, {
+        type: "finished",
+        id,
+        toolName,
+        title,
+        startedAt,
+        finishedAt: Date.now(),
+        ...(recordedInput ? { input: recordedInput } : {}),
+        response: scope?.authorize ? snapshot(response, "INVALID_OUTPUT") : response,
+        ...(callerCancelled ? { callerCancelled } : {}),
+        ...(committed && callerCancelled && !grant?.aborted ? { committed: true } : {}),
+      });
+    // A synchronous activity observer can revoke access or cancel the call.
+    const cancelledDuringActivity = !callerCancelled && parentSignal?.aborted && delivery === signal;
+    if (scope?.lifecycle.aborted || registration?.aborted || cancelledDuringActivity)
+      return safeError(new DOMException("registration ended", "AbortError"), toolName);
+    return grant?.aborted ? safeError(denied(), toolName) : response;
   };
-}
-
-function emitActivity(
-  onActivity: ((event: TellegenToolActivityEvent) => void) | undefined,
-  event: TellegenToolActivityEvent,
-): void {
-  try {
-    onActivity?.(event);
-  } catch {
-    // Observability must never change a tool's behavior.
-  }
 }
 
 export interface CreateTellegenToolsOptions {
@@ -330,7 +455,7 @@ export interface CreateTellegenToolsOptions {
   recordValidatedInput?: boolean;
 }
 
-function executionLimits(options: CreateTellegenToolsOptions): {
+export function executionLimits(options: CreateTellegenToolsOptions): {
   outputBudget: number;
   timeoutMs: number;
 } {
@@ -427,7 +552,7 @@ export function createTellegenTools(
               expected_revision: {
                 type: "string",
                 description:
-                  "Optional displayed revision from list_cases or inspect_case, checked before selection.",
+                  "Optional revision from list_cases, checked before selection.",
               },
             },
             ["case_id"],
@@ -497,7 +622,7 @@ export function createTellegenTools(
             ? "Inspect selected and accepted calculation settings or browser display preferences. Use field to inspect one setting descriptor. Returns settings_revision."
             : action === "run"
               ? "Explicitly calculate with the selected settings. Requires current case and settings revisions. Failed calculations retain the preceding result."
-              : "Validate and atomically update or reset selected settings. Does not solve. Calculation settings belong to the case; display preferences belong to this browser.",
+              : "Validate all requested settings before updating or resetting any of them. Use run_calculation to calculate with the new case settings. Calculation settings belong to the case. Display preferences belong to this browser.",
         inputSchema: objectSchema(
           {
             scope: {
@@ -536,7 +661,7 @@ export function createTellegenTools(
               type: "object",
               maxProperties: 24,
               description:
-                "Setting overrides for update_settings. The complete candidate is validated atomically.",
+                "Values to change with update_settings. If any value is invalid, the tool rejects all changes.",
             },
           },
           action === "inspect"
@@ -702,6 +827,16 @@ export function createTellegenTools(
   const tools: ToolSpec[] = [
     ...settingsTools,
     ...caseTools,
+    ...(Object.keys(comparisons) as ComparisonToolName[]).filter(name => name === "save_analysis" ? !!adapter.saveAnalysis : !!adapter.comparison).map(name => {
+      const spec = comparisons[name];
+      return {
+        name, title:spec.title, description:spec.description, inputSchema:spec.schema,
+        execute:tracked(name,spec.title,input=>comparisonInput(name,input),(input,signal)=>
+          name === "save_analysis" ? adapter.saveAnalysis!(input,signal) : adapter.comparison!(name,input,signal),
+          spec.readOnly ? "abortable" : "commit-aware"),
+        annotations:annotations(spec.readOnly)
+      };
+    }),
     ...fileTools,
     ...mcTools,
     ...dynamicsTools,
@@ -735,6 +870,9 @@ export function createTellegenTools(
             enum: ["bus", "branch"],
             description: "Element type.",
           },
+          offset: {type:"integer",minimum:0,description:"Use next_offset to continue."},
+          expected_revision: {type:"string",description:"Pass the previous page's revision to guard the ordering."},
+          fields: {type:"array",items:{type:"string"},maxItems:24,description:"Columns to return, for example price or demand_mw. element_id is always included."},
           element_ids: {
             type: "array",
             items: { type: "string" },
@@ -853,7 +991,7 @@ export function createTellegenTools(
             type: "string",
             enum: ["set", "increment"],
             description:
-              "Set final deltas or add the supplied MW changes. Defaults to set.",
+              "Set final deltas or add to existing deltas. Defaults to set.",
           },
           demand: {
             type: "array",
@@ -876,7 +1014,7 @@ export function createTellegenTools(
           ratings: {
             type: "array",
             maxItems: 24,
-            description: "Branch rating delta edits in MW from the base case.",
+            description: "Branch rating edits relative to the base case.",
             items: objectSchema(
               {
                 branch_id: {
@@ -885,7 +1023,7 @@ export function createTellegenTools(
                 },
                 delta_mw: {
                   type: "number",
-                  description: "Branch rating delta in MW.",
+                  description: ratingDeltaUnits,
                 },
               },
               ["branch_id", "delta_mw"],
@@ -911,9 +1049,9 @@ export function createTellegenTools(
     },
     {
       name: "update_case",
-      title: "Update and solve case",
+      title: "Apply case edits",
       description:
-        "Atomically set or increment demand and branch-rating deltas, optionally choose a formulation, then solve and update the visible interface. Requires the current revision.",
+        "Set or increment demand and branch-rating changes together, optionally choose a formulation, and recalculate the operating point. The app displays the edits and result together after the calculation succeeds. Requires the current case revision.",
       inputSchema: objectSchema(
         {
           case_id: {
@@ -923,13 +1061,13 @@ export function createTellegenTools(
           expected_revision: {
             type: "string",
             description:
-              "Current revision from inspect_case; protects against stale writes.",
+              "Current revision from inspect_case. The tool rejects edits if the case has changed.",
           },
           mode: {
             type: "string",
             enum: ["set", "increment"],
             description:
-              "Set final deltas or add the supplied MW changes. Defaults to set.",
+              "Set final deltas or add to existing deltas. Defaults to set.",
           },
           demand: {
             type: "array",
@@ -952,7 +1090,7 @@ export function createTellegenTools(
           ratings: {
             type: "array",
             maxItems: 24,
-            description: "Branch rating delta edits in MW from the base case.",
+            description: "Branch rating edits relative to the base case.",
             items: objectSchema(
               {
                 branch_id: {
@@ -961,7 +1099,7 @@ export function createTellegenTools(
                 },
                 delta_mw: {
                   type: "number",
-                  description: "Branch rating delta in MW.",
+                  description: ratingDeltaUnits,
                 },
               },
               ["branch_id", "delta_mw"],
@@ -976,7 +1114,7 @@ export function createTellegenTools(
       ),
       execute: tracked(
         "update_case",
-        "Update and solve case",
+        "Apply case edits",
         validateUpdateCase,
         (input, signal) => adapter.updateCase(input, signal),
         "commit-aware",
@@ -985,9 +1123,9 @@ export function createTellegenTools(
     },
     {
       name: "reset_case",
-      title: "Reset case edits",
+      title: "Clear case edits",
       description:
-        "Clear all committed demand and branch-rating edits in the active case, keep its formulation, solve, and update the visible interface. Requires the current revision.",
+        "Clear demand and branch-rating edits, recalculate the operating point with the current formulation, and display the result. Requires the current case revision.",
       inputSchema: objectSchema(
         {
           case_id: {
@@ -997,14 +1135,14 @@ export function createTellegenTools(
           expected_revision: {
             type: "string",
             description:
-              "Current revision from inspect_case; protects against stale writes.",
+              "Current revision from inspect_case. The tool rejects edits if the case has changed.",
           },
         },
         ["case_id", "expected_revision"],
       ),
       execute: tracked(
         "reset_case",
-        "Reset case edits",
+        "Clear case edits",
         validateResetCase,
         (input, signal) => adapter.resetCase(input, signal),
         "commit-aware",
@@ -1111,7 +1249,7 @@ function createFileTools(
 
 /** Build the two capacity planning tools. They are registered dynamically so
  * proposal is available only when the active case supports it, and apply is
- * available only while a matching proposal is staged. Approval gates execution. */
+ * available only while a matching proposal is staged. */
 export function createTellegenPlanningTools(
   planning: TellegenPlanningAdapter,
   options: CreateTellegenToolsOptions = {},
@@ -1146,7 +1284,7 @@ export function createTellegenPlanningTools(
     name: "propose_capacity_plan",
     title: "Propose capacity increases",
     description:
-      "Use implicit derivatives to choose bounded branch capacity increase trials. Exact solves verify the staged proposal. The electrical case stays unchanged.",
+      "Use price sensitivities to choose branch capacity increases within the specified limits. Run DC optimal power flow to verify each trial and return a proposal for review.",
     inputSchema: objectSchema(
       {
         case_id: {
@@ -1156,7 +1294,11 @@ export function createTellegenPlanningTools(
         expected_revision: {
           type: "string",
           description:
-            "Current revision from inspect_case; a stale revision refuses the run.",
+            "Current revision from inspect_case. The tool rejects the request if the case has changed.",
+        },
+        study_id: {
+          type: "string",
+          description: "ID of the saved Study linked to this case. Omit to keep the capacity goal and trials in memory.",
         },
         objective: {
           ...objectSchema(
@@ -1164,7 +1306,7 @@ export function createTellegenPlanningTools(
               kind: {
                 type: "string",
                 enum: ["weighted_lmp"],
-                description: "Implicit objective kind.",
+                description: "Minimize the weighted sum of locational marginal prices.",
               },
               weights: {
                 type: "array",
@@ -1224,7 +1366,7 @@ export function createTellegenPlanningTools(
           minimum: 2,
           maximum: 32,
           description:
-            "Solve budget, including the starting point and all trials.",
+            "Maximum number of DC OPF runs for the starting point and all trials combined.",
         },
       },
       [
@@ -1253,7 +1395,7 @@ export function createTellegenPlanningTools(
     name: "apply_capacity_plan",
     title: "Apply capacity proposal",
     description:
-      "After visible human approval, verify and apply the staged capacity proposal with an exact solve. A failed solve leaves the case, proposal, and approval unchanged.",
+      "Check the current case revision, verify the proposed changes with DC OPF, and apply them together. Use the returned undo_job_id with control_comparison to undo. An embedding host may require its own approval.",
     inputSchema: objectSchema(
       {
         case_id: {
@@ -1263,7 +1405,7 @@ export function createTellegenPlanningTools(
         expected_revision: {
           type: "string",
           description:
-            "Current revision from inspect_case; a stale revision refuses the apply.",
+            "Current revision from inspect_case. The tool rejects the proposal if the case has changed.",
         },
         proposal_id: {
           type: "string",
@@ -1293,25 +1435,33 @@ export function createTellegenStudyTools(
   adapter: TellegenStudyAdapter,
   options: CreateTellegenToolsOptions = {},
 ): TellegenToolDefinition[] {
+  return selectedStudyTools(adapter, options);
+}
+
+export function selectedStudyTools(
+  adapter: TellegenStudyAdapter,
+  options: CreateTellegenToolsOptions,
+  selection?: ReadonlySet<string>,
+): TellegenToolDefinition[] {
   const { outputBudget, timeoutMs } = executionLimits(options);
   let sequence = 0;
   const descriptions: Record<StudyToolName, string> = {
     create_study:
-      "Save the current case and its results as a Study. A planning goal is optional; add or revise it later. Creating a Study does not change the network or apply a proposal.",
+      "Save the current case and its results as a Study. Add a planning goal now or later.",
     inspect_study:
       "Inspect the open Study, read a bounded page of goals, states or evidence, or open a saved Study. Saved candidates remain unapplied.",
     revise_study_goal:
       "Save a new goal revision without changing historical goals. The revision invalidates the current recommendation and approvals.",
     branch_study:
-      "Inspect a saved state and continue exploration from it. This changes the inspected pointer, not the applied state.",
+      "Select a saved state as the starting point for further analysis. The live network keeps its current state.",
     compare_study_states:
       "Compare two saved network states, optionally under a selected goal revision. Results include operating-point changes and goal progress when a goal is selected.",
     propose_study:
-      "Explore feasible capacity or demand interventions using implicit gradients and exact solves. Every trial counts against the solve budget. Save the best verified recommendation without applying it. The user applies it in the Study panel.",
+      "Use implicit gradients to select capacity or demand changes, then run the solver to check each trial. Every trial counts toward the maximum number of solver runs. Save the best verified recommendation for the user to apply in the Studies panel.",
     edit_demand:
       "Add signed MW increments at permitted buses to the selected saved state. Edits accumulate across calls and persist after reload. Individual bounds and the total change budget apply to every step; incomplete demand totals stay unapplied. Read the resulting state's evidence for the cumulative demand vector.",
     restore_base_case:
-      "Exactly solve the retained original network data and save a reset candidate without applying it or deleting history. The user can apply the reset in the Study panel. Reports when the original input is unavailable.",
+      "Recalculate the original network and save the result as a reset candidate. The user can apply it in the Studies panel. Report an error if the original network data is unavailable.",
     record_study_evidence:
       "Attach a stated rationale and evidence to a saved state without creating an electrical state. Do not record private agent reasoning.",
   };
@@ -1326,13 +1476,23 @@ export function createTellegenStudyTools(
     restore_base_case: "Restore the original network base case",
     record_study_evidence: "Record an observation or sensitivity result",
   };
-  return (Object.entries(descriptions) as [StudyToolName, string][]).map(
+  const entries = Object.entries(descriptions) as [StudyToolName, string][];
+  const selected = entries.filter(([name]) => !selection || selection.has(name));
+  const inputSchema = (name: StudyToolName) => {
+    const schema = adapter.inputSchema(name);
+    const type = schema?.type;
+    if (selection && (!schema || typeof schema !== "object" || Array.isArray(schema) ||
+      (type !== undefined && type !== "object" && !(Array.isArray(type) && type.includes("object")))))
+      throw new TellegenToolError("INVALID_CONFIGURATION", `Expected an object input schema for ${name}.`);
+    return schema;
+  };
+  return selected.map(
     ([name, description]) =>
       withOutputSchema({
         name,
         title: titles[name],
         description,
-        inputSchema: adapter.inputSchema(name),
+        inputSchema: inputSchema(name),
         annotations: annotations(name === "inspect_study"),
         execute: execute(
           name,
@@ -1352,7 +1512,7 @@ export function createTellegenStudyTools(
           },
           (input, signal) => adapter.execute(name, input, signal),
           outputBudget,
-          Math.max(timeoutMs, 300_000),
+          selection ? timeoutMs : Math.max(timeoutMs, 300_000),
           options.onActivity,
           () => `tellegen-study-${++sequence}`,
           "commit-aware",

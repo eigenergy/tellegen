@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { encode } from 'uqr';
 
-const { DEMO_URL, QUIET_ZONE, qrPath } = await import('../src/lib/water/qr.ts');
+const { DEMO_URL, QUIET_ZONE, qrPath } = await import('../src/lib/demos/shared/qr.ts');
 
 test('the closing slide code opens the live demo', () => {
 	assert.equal(DEMO_URL, 'https://tellegen.dev/water-visible');

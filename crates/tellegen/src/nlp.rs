@@ -108,17 +108,18 @@ impl CancellableNlTnlp {
 
     /// Whether the total iteration budget stopped a solve.
     pub(crate) fn budget_exhausted(&self) -> bool {
-        self.budget_exhausted
+        self.budget_exhausted || self.iterations_left == Some(0)
     }
 
     /// Why a solve on this model stopped early: the stop flag or observer,
     /// the deadline, or the iteration budget. `None` when nothing stopped it.
     pub(crate) fn stop_reason(&self) -> Option<StopReason> {
-        self.stop_reason.or_else(|| {
-            self.control
-                .stop_requested()
-                .then_some(StopReason::Requested)
-        })
+        self.stop_reason
+            .or_else(|| self.control.should_stop())
+            .or_else(|| {
+                self.budget_exhausted()
+                    .then_some(StopReason::IterationLimit)
+            })
     }
 
     /// Iterations across every solve on this model.
@@ -154,6 +155,17 @@ impl TNLP for CancellableNlTnlp {
     }
 
     fn get_starting_point(&mut self, point: StartingPoint<'_>) -> bool {
+        // POUNCE may ask for model dimensions again while finalizing an
+        // accepted point. Block a fresh retry here, after finalization.
+        if self.iterations_left == Some(0) {
+            self.budget_exhausted = true;
+            self.stop_for(StopReason::IterationLimit);
+            return false;
+        }
+        if let Some(reason) = self.control.should_stop() {
+            self.stop_for(reason);
+            return false;
+        }
         self.inner.get_starting_point(point)
     }
 
@@ -243,6 +255,14 @@ impl TNLP for CancellableNlTnlp {
         if let Some(callback) = &mut self.on_intermediate {
             callback(&statistics);
         }
+        // A fallback can reuse the TNLP without asking for a starting
+        // point. Never replace the last permitted point with its initial
+        // iterate, or deliver an extra progress event.
+        if self.iterations_left == Some(0) {
+            self.budget_exhausted = true;
+            self.stop_for(StopReason::IterationLimit);
+            return false;
+        }
         if self.track_point && statistics.mode == AlgorithmMode::RegularMode {
             // The restoration phase solves another problem; keep only
             // iterates of this one.
@@ -285,16 +305,8 @@ impl TNLP for CancellableNlTnlp {
         } else {
             self.total_iterations += 1;
             if let Some(left) = &mut self.iterations_left {
-                // POUNCE reports an iterate before it tests it for
-                // convergence, so the budget stops the solve only at the
-                // iteration after the last one it allows: a solve that
-                // converges on that last iteration is accepted.
-                if *left == 0 {
-                    self.budget_exhausted = true;
-                    self.stop_reason.get_or_insert(StopReason::IterationLimit);
-                } else {
-                    *left -= 1;
-                }
+                // Let POUNCE test the last permitted step for convergence.
+                *left -= 1;
             }
             if self.control.has_observer() {
                 let now = Instant::now();

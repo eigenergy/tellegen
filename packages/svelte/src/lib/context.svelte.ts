@@ -8,6 +8,9 @@ const CTRL = Symbol('tellegen.controller');
 const CONFIG = Symbol('tellegen.config');
 
 export interface TellegenUiConfig {
+	/** Optional callbacks for user actions. No file or case data is passed. */
+	onFileImport?: () => ((step: 'open' | 'error' | 'result') => void) | undefined;
+	onAction?: (action: 'stop' | 'retry' | 'export' | 'analysis') => void;
 	/** Backend base path; `null` for a host with no backend at all. */
 	apiBase: string | null;
 	/** URL of the separately built, development-only AC OPF WASI asset. */
@@ -32,6 +35,8 @@ export interface TellegenUiConfig {
 	 * none. See `TellegenMap`'s `cartoApiKey`. The provider keeps it in step
 	 * with its prop. */
 	cartoApiKey: string;
+	/** Set false to disable all external maps, including public examples. */
+	externalMaps?: boolean;
 }
 
 export type TellegenUiOptions = Partial<TellegenUiConfig>;
@@ -48,11 +53,28 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	distributionResultsPanel: null,
 	dynamicsExample: false,
 	theme: 'light',
-	cartoApiKey: ''
+	cartoApiKey: '',
+	externalMaps: true
 };
+
+/** Optional host observers must never interrupt an action or an import. */
+export function guardObserver<A extends unknown[], R>(callback?: (...args: A) => R) {
+	if (!callback) return;
+	return (...args: A) => {
+		try {
+			const value = callback(...args);
+			if (value instanceof Promise) void value.catch(() => {});
+			return value;
+		} catch {
+			return undefined;
+		}
+	};
+}
 
 export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): TellegenUiConfig {
 	return {
+		onAction: guardObserver(options.onAction),
+		onFileImport: options.onFileImport,
 		apiBase: options.apiBase === undefined ? DEFAULT_TELLEGEN_UI_CONFIG.apiBase : options.apiBase,
 		loadDefaultCases: options.loadDefaultCases ?? DEFAULT_TELLEGEN_UI_CONFIG.loadDefaultCases,
 		acOpfWasmUrl: options.acOpfWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.acOpfWasmUrl,
@@ -64,7 +86,8 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		distributionResultsPanel: options.distributionResultsPanel ?? null,
 		dynamicsExample: options.dynamicsExample ?? false,
 		theme: resolveTheme(options.theme),
-		cartoApiKey: resolveCartoApiKey(options.cartoApiKey)
+		cartoApiKey: resolveCartoApiKey(options.cartoApiKey),
+		externalMaps: options.externalMaps ?? true
 	};
 }
 
@@ -84,12 +107,16 @@ export const getAppState = (): AppState => {
 	if (!app) throw new Error('getAppState() called outside a tellegen provider');
 	return app;
 };
+export const getMapPrivacy = () => getAppState().mapPrivacy;
 
 export const getController = (): Controller => {
 	const ctrl = getContext<Controller | undefined>(CTRL);
 	if (!ctrl) throw new Error('getController() called outside a tellegen provider');
 	return ctrl;
 };
+
+/** Reusable controls may also be rendered outside a provider. */
+export const getActionHandler = () => getContext<TellegenUiConfig | undefined>(CONFIG)?.onAction;
 
 export const getUiConfig = (): TellegenUiConfig => {
 	const config = getContext<TellegenUiConfig | undefined>(CONFIG);

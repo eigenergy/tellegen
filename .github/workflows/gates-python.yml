@@ -1,19 +1,19 @@
-name: Gates (python)
+name: Python checks
 
-# CI calls this. Add a Python gate here, not in a caller. Concurrency comes from
-# the caller: do not add a group here, or a release will queue behind a CI run.
+# CI and the Python release share these wheel builds and checks. Callers
+# manage concurrency so a release can run alongside CI.
 #
 # CI's scope job (.github/scripts/ci-scope.py) decides whether this runs at all:
 # when a change reaches what goes into the wheel or what lints, type-checks or
-# tests it, on pull requests and on pushes to main alike. Runners are shared
-# with every repository in the organisation, and macOS runners are few, so it
-# also turns the macOS legs off unless the change reaches the wheel itself.
+# tests it, on pull requests and on pushes to main alike. A test or lint
+# change exercises installed wheels on both Python versions. Build the
+# distribution matrix and sdist when the package or its smoke tests change.
 
 on:
   workflow_call:
     inputs:
-      macos:
-        description: Build the macOS wheel legs.
+      wheels:
+        description: Build all five platform wheels and the source distribution.
         type: boolean
         default: true
       source_ref:
@@ -24,25 +24,6 @@ on:
 permissions: {}
 
 jobs:
-  legs:
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      legs: ${{ steps.legs.outputs.legs }}
-    steps:
-      - name: Choose the wheel legs
-        id: legs
-        env:
-          MACOS: ${{ inputs.macos }}
-        run: |
-          jq -nr --argjson macos "$MACOS" '"legs=" + ([
-            {os: "ubuntu-latest", target: "x86_64", native: true},
-            {os: "ubuntu-latest", target: "aarch64", native: false},
-            {os: "macos-15", target: "aarch64", native: true},
-            {os: "macos-15", target: "x86_64", native: false},
-            {os: "windows-latest", target: "x64", native: true}
-          ] | map(select($macos or (.os | startswith("macos") | not))) | tojson)' >> "$GITHUB_OUTPUT"
-
   python:
     runs-on: ubuntu-latest
     permissions:
@@ -79,9 +60,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Exact versions, so a new release of a test or lint tool cannot turn
-      # this gate red on a change that did not touch Python. Raise them here,
-      # in a pull request of their own.
+      # Pin the test and lint tools so unrelated Python checks are reproducible.
+      # Update those versions in a separate pull request.
       - name: Install build and lint tooling
         run: python -m pip install --upgrade "maturin>=1.9.3,<2.0" pytest==9.2.0 ruff==0.17.5 mypy==2.4.1
 
@@ -166,14 +146,19 @@ jobs:
   # turn "should" into evidence.
   wheels:
     name: wheel (${{ matrix.leg.os }} ${{ matrix.leg.target }})
-    needs: legs
+    if: inputs.wheels
     runs-on: ${{ matrix.leg.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(needs.legs.outputs.legs) }}
+        leg:
+          - {os: ubuntu-latest, target: x86_64, native: true}
+          - {os: ubuntu-latest, target: aarch64, native: false}
+          - {os: macos-15, target: aarch64, native: true}
+          - {os: macos-15, target: x86_64, native: false}
+          - {os: windows-latest, target: x64, native: true}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,6 +215,7 @@ jobs:
   # Validate the exact source distribution users will receive, then build a
   # wheel from it to prove the fixture exclusions preserve the build inputs.
   sdist:
+    if: inputs.wheels
     runs-on: ubuntu-latest
     permissions:
       contents: read

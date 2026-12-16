@@ -476,22 +476,23 @@ fn install_panic_hook() {
     HOOK.call_once(console_error_panic_hook::set_once);
 }
 
-/// Parse dropped case bytes through the PowerIO module route, forcing `format`: an
-/// in-memory [`Source`] with the declared format, the automatic parse, and
-/// typed narrowing to the balanced network. The module rides back whole so
-/// callers read the diagnostics and, for formats that keep data in retained
-/// source text, still hold the original bytes beside it.
+/// For a file drop, give PowerIO the suffix on an anonymous source.
+/// Programmatic callers may instead supply an explicit format token.
 fn parse_case_module(
     bytes: &[u8],
     format: &str,
 ) -> Result<powerio::PioModule<powerio::BalancedNetwork>, String> {
-    let format = source_format_id(format)?;
-    // The angle bracketed name marks an anonymous in-memory source, so the
-    // reader takes the case's own name (e.g. the MATPOWER function name)
-    // instead of a file stem hint.
-    let source = Source::from_memory("<case>", bytes.to_vec())
-        .map_err(|e| e.to_string())?
-        .with_format(format);
+    let source = if let Some(suffix) = format.strip_prefix('.') {
+        if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err("invalid file extension".into());
+        }
+        Source::from_memory(format!("<case>.{suffix}"), bytes.to_vec())
+            .map_err(|e| e.to_string())?
+    } else {
+        Source::from_memory("<case>", bytes.to_vec())
+            .map_err(|e| e.to_string())?
+            .with_format(source_format_id(format)?)
+    };
     let module = powerio::parse(source).map_err(|e| e.to_string())?;
     tellegen::ir::balanced_module(module)
 }
@@ -524,6 +525,74 @@ pub fn parse_case(bytes: &[u8], format: &str) -> Result<String, JsValue> {
 pub fn solve_module(module_json: &str, request_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     tellegen::solve_module_output_json(module_json, request_json).map_err(engine_err)
+}
+
+/// Export the selected balanced network without constructing another optimizer.
+#[cfg(feature = "sensitivity")]
+#[wasm_bindgen]
+pub fn export_network_case(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+) -> Result<String, JsValue> {
+    export_network(module_json, edits_json, format, None)
+}
+
+/// Save settings without parsing and rewriting the source module in JavaScript.
+#[cfg(feature = "sensitivity")]
+#[wasm_bindgen]
+pub fn export_network_case_with_settings(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings_json: &str,
+) -> Result<String, JsValue> {
+    ensure_input_text(settings_json)?;
+    export_network(module_json, edits_json, format, Some(settings_json))
+}
+
+#[cfg(feature = "sensitivity")]
+fn export_network(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings: Option<&str>,
+) -> Result<String, JsValue> {
+    ensure_input_text(module_json)?;
+    ensure_input_text(edits_json)?;
+    ensure_input_text(format)?;
+    install_panic_hook();
+    let invalid = |e: serde_json::Error| {
+        engine_err(tellegen::EngineError::new(
+            tellegen::ErrorCode::InvalidRequest,
+            e.to_string(),
+        ))
+    };
+    let edits = serde_json::from_str(edits_json).map_err(invalid)?;
+    let result = match settings {
+        Some(text) => tellegen::study::export_network_case_with_settings(
+            module_json,
+            &edits,
+            format,
+            &serde_json::from_str(text).map_err(invalid)?,
+        ),
+        None => tellegen::study::export_network_case(module_json, &edits, format),
+    }
+    .map_err(engine_err)?;
+    serde_json::to_string(&result).map_err(jserr)
+}
+
+/// Optimize explicitly curtailable demand in a separate calculation. The
+/// ordinary solve and its price output remain independent of this objective.
+#[wasm_bindgen]
+pub fn optimize_load_service(
+    module_json: &str,
+    request_json: &str,
+    policy_json: &str,
+) -> Result<String, JsValue> {
+    install_panic_hook();
+    tellegen::load_service::optimize_json(module_json, request_json, policy_json)
+        .map_err(engine_err)
 }
 
 /// Solve a raw BMOPF multiconductor constant-power case.  The parser and
@@ -927,6 +996,9 @@ pub fn capabilities_json() -> String {
     tellegen::capabilities_json()
 }
 
+#[cfg(feature = "sensitivity")]
+mod saved_study;
+
 /// Create a portable application Study through the shared native controller.
 #[cfg(feature = "sensitivity")]
 #[wasm_bindgen]
@@ -934,7 +1006,7 @@ pub fn study_document_create(request_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     let request = serde_json::from_str(request_json).map_err(jserr)?;
     tellegen::study_ops::create_study(request)
-        .and_then(|bundle| bundle.export())
+        .and_then(|bundle| bundle.serialize_validated())
         .map_err(jserr)
 }
 
@@ -944,7 +1016,7 @@ pub fn study_document_create(request_json: &str) -> Result<String, JsValue> {
 pub fn study_document_import(bundle_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     tellegen::document::StudyBundle::import(bundle_json)
-        .and_then(|bundle| bundle.export())
+        .and_then(|bundle| bundle.serialize_validated())
         .map_err(jserr)
 }
 
@@ -1082,6 +1154,15 @@ impl Study {
             .replace_edits_with(&edits, &sensitivities)
             .map_err(jserr)?;
         serde_json::to_string(&commit_output(&self.0.output(resp))).map_err(jserr)
+    }
+
+    /// Solve one independent operating point and return whole-network metrics.
+    pub fn scenario_metrics(&self, edits_json: &str) -> Result<String, JsValue> {
+        let metrics = self
+            .0
+            .scenario_metrics(&parse_edits(edits_json)?)
+            .map_err(jserr)?;
+        serde_json::to_string(&metrics).map_err(jserr)
     }
 
     /// First-order preview of `edits_json` (a `NetworkEdit[]`) for the `watched_json`
@@ -1254,6 +1335,8 @@ struct ViewBus {
     uid: Option<String>,
     lon: f64,
     lat: f64,
+    /// Geographic position before colocated map markers are separated.
+    source_position: Option<[f64; 2]>,
     demand_mw: f64,
     gen_mw: f64,
     /// Nominal voltage in kV (0 when the source gives none).
@@ -1618,7 +1701,8 @@ pub(crate) fn ingest_value(
 
     // Coordinates and co-located stacks first: substation grouping reads the shared coordinates
     // that the display spread erases, and the topology and view carry the same grouping.
-    let mut cs = lowered_coords(net, &network_coords(net, source_text));
+    let source_coords = network_coords(net, source_text);
+    let mut cs = lowered_coords(net, &source_coords);
     let space = net.geo().as_ref().map(|g| &g.space);
     let geographic = !matches!(space, Some(powerio::CoordinateSpace::Diagram { .. }));
     let synthetic = matches!(
@@ -1719,6 +1803,15 @@ pub(crate) fn ingest_value(
                         uid: analysis_bus_uids[i].clone(),
                         lon,
                         lat,
+                        source_position: source_coords
+                            .get(&b.id.0)
+                            .filter(|_| {
+                                geographic
+                                    && !synthetic
+                                    && b.location.and_then(|location| location.kind)
+                                        != Some(powerio::geo::CoordsKind::Synthetic)
+                            })
+                            .map(|&(x, y)| [x, y]),
                         demand_mw: demand.get(&b.id.0).copied().unwrap_or(0.0),
                         gen_mw: gen.get(&b.id.0).copied().unwrap_or(0.0),
                         base_kv: b.base_kv,
@@ -2323,6 +2416,31 @@ mpc.gencost = [
     }
 
     #[test]
+    fn co_located_and_unplaced_buses_keep_their_electrical_identity() {
+        let mut net = parse_matpower(CASE14_NO_COORDS);
+        for bus in net.buses_mut().iter_mut().take(2) {
+            bus.location = Some(powerio::Location {
+                x: -81.0,
+                y: 35.0,
+                kind: None,
+            });
+        }
+        let value = ingest_value(&net, &[], Vec::new(), None).unwrap();
+        let markers = value["view"]["buses"].as_array().unwrap();
+        assert_eq!(markers.len(), 2);
+        assert_eq!(
+            markers[0]["source_position"],
+            serde_json::json!([-81.0, 35.0])
+        );
+        assert_eq!(markers[1]["source_position"], markers[0]["source_position"]);
+        assert_ne!(markers[0]["lon"], markers[1]["lon"]);
+        assert_eq!(
+            value["topology"]["buses"].as_array().unwrap().len(),
+            net.buses().len()
+        );
+    }
+
+    #[test]
     fn voltage_limits_survive_geographic_and_normalized_ingest() {
         let mut net = parse_matpower(CASE14_NO_COORDS);
         for (i, bus) in net.buses_mut().iter_mut().enumerate() {
@@ -2802,12 +2920,23 @@ mpc.gencost = [
     }
 
     #[test]
+    fn anonymous_drop_uses_the_powerio_reader() {
+        let bytes = CASE14_NO_COORDS.as_bytes();
+        let explicit = parse_case_module(bytes, "matpower").unwrap();
+        let dropped = parse_case_module(bytes, ".m").unwrap();
+        assert_eq!(dropped.value().name(), explicit.value().name());
+        assert_eq!(dropped.value().buses(), explicit.value().buses());
+        assert!(parse_case_module(bytes, ".m/path").is_err());
+        assert!(parse_case_module(&[0xff, 0xfe], ".m").is_err());
+    }
+
+    #[test]
     fn aux_ingest_materializes_substation_locations_in_the_retained_module() {
         let aux = b"DATA (Substation, [SubNum, Latitude, Longitude])\n{\n12 35.0 -81.0\n}\n\
                     DATA (Bus, [BusNum, BusName, BusNomVolt, BusSlack, SubNum])\n{\n\
                     1 \"ALPHA\" 138 \"YES\" 12\n}\n";
 
-        for format in ["aux", "powerworld"] {
+        for format in ["aux", "powerworld", ".aux"] {
             let payload = ingest_case_value(aux, format).expect("ingest PowerWorld aux");
             assert_eq!(payload["view"]["buses"][0]["lon"], -81.0);
             assert_eq!(payload["view"]["buses"][0]["lat"], 35.0);

@@ -11,7 +11,7 @@ test.describe('first visit', () => {
 		page
 	}) => {
 		await mockDataRoutes(page);
-		await page.goto('/');
+		await page.goto('/?case=default');
 		const first = page.getByRole('dialog', { name: 'Choose a grid' });
 		await expect(first).toBeVisible();
 		await expect(first).toContainText('1 of');
@@ -83,7 +83,7 @@ test.describe('first visit', () => {
 
 		await page.setViewportSize({ width: 390, height: 844 });
 		await mockDataRoutes(page);
-		await page.goto('/');
+		await page.goto('/?case=default');
 		const card = page.getByRole('dialog', { name: 'Choose a grid' });
 		await expect(card).toBeVisible();
 		await expect.poll(() => inside(390, 844)).toBe(true);
@@ -106,7 +106,7 @@ test.describe('first visit', () => {
 
 test('no tour starts by itself under the default test storage', async ({ page }) => {
 	await mockDataRoutes(page);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByRole('heading', { name: 'Case One' })).toBeVisible();
 	await page.waitForTimeout(2_500);
 	await expect(page.locator('.tour')).toHaveCount(0);

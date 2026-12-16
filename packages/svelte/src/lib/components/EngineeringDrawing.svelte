@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { getActionHandler } from '../context.svelte.js';
 	import { untrack } from 'svelte';
 	import type { DistGraph } from '@tellegen/engine';
 	import type { Network, Solution } from '../api.js';
+	import { busCouplers } from '../diagram/bus-couplers.js';
 	import {
 		createDrawing,
 		arrangeDrawing,
@@ -17,6 +19,8 @@
 		type DrawingObject
 	} from '../diagram/drawing.js';
 	import { downloadText } from '../format.js';
+
+	const onAction = getActionHandler();
 	let {
 		network,
 		distributionGraph,
@@ -79,6 +83,8 @@
 	let viewportWidth = $state(1024);
 	let toolsOpen = $state(false);
 	const compact = $derived(viewportWidth <= 700);
+	const couplers = $derived(busCouplers(network.equipment?.node_breaker));
+	const equipmentKind = (o: DrawingObject) => (couplers.has(o.id) ? 'bus coupler breaker' : o.kind);
 	const orderedObjects = $derived(
 		[...drawing.objects].sort(
 			(a, b) =>
@@ -353,6 +359,7 @@
 		}
 	}
 	function exportSvg() {
+		onAction?.('export');
 		if (!svg) return;
 		const copy = svg.cloneNode(true) as SVGSVGElement;
 		copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -528,12 +535,14 @@
 					}}>Delete saved drawing</button
 				>
 				<button
-					onclick={() =>
+					onclick={() => {
+						onAction?.('export');
 						downloadText(
 							JSON.stringify(drawing, null, 2),
 							`${drawing.name}.drawing.json`,
 							'application/json'
-						)}>Export drawing</button
+						);
+					}}>Export drawing</button
 				>
 				<label
 					>Import drawing <input
@@ -693,7 +702,7 @@
 								stroke={o.colour || '#273746'}
 								role="button"
 								tabindex="0"
-								aria-label={`${o.kind} ${o.label}${o.open === undefined ? '' : o.open ? ' open' : ' closed'}`}
+								aria-label={`${equipmentKind(o)} ${o.label}${o.open === undefined ? '' : o.open ? ' open' : ' closed'}`}
 								onpointerdown={(e) => startDrag(e, o)}
 								onkeydown={(e) => {
 									if (e.key === 'Enter') {
@@ -720,13 +729,28 @@
 										y2="0"
 										stroke-width="6"
 									/>
-								{:else if o.kind === 'breaker'}<rect
+								{:else if o.kind === 'breaker'}
+									{#each o.ports as port (port.id)}
+										<line x1="0" y1="0" x2={port.x} y2={port.y} />
+									{/each}
+									<rect
 										x="-12"
 										y="-12"
 										width="24"
 										height="24"
 										fill={o.open ? 'white' : '#273746'}
 									/>
+									{#if couplers.has(o.id)}
+										<text
+											x="0"
+											y={16 + labelSize}
+											fill={o.colour || '#273746'}
+											stroke="none"
+											font-family="sans-serif"
+											font-size={labelSize}
+											text-anchor="middle">Bus coupler</text
+										>
+									{/if}
 								{:else if o.kind === 'disconnector'}<path
 										d={o.open ? 'M-15 0 L10 -15 M12 0 H15' : 'M-15 0 H15'}
 									/>
@@ -826,7 +850,7 @@
 							selectedRoute = null;
 						}}
 						><option value="">Choose object</option>{#each drawing.objects as o (o.id)}<option
-								value={o.id}>{o.kind}: {o.label}</option
+								value={o.id}>{equipmentKind(o)}: {o.label}</option
 							>{/each}</select
 					></label
 				>

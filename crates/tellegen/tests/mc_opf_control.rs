@@ -15,8 +15,12 @@ use tellegen::{
 mod legacy_bmopf;
 
 fn instance() -> Arc<McAcOpfInstance> {
-    let cases: Value = serde_json::from_str(include_str!("data/mc_opf/components.json")).unwrap();
-    let mut case = cases["ibr_four_leg"].clone();
+    fixture(include_str!("data/mc_opf/components.json"), "ibr_four_leg")
+}
+
+fn fixture(bundle: &str, name: &str) -> Arc<McAcOpfInstance> {
+    let cases: Value = serde_json::from_str(bundle).unwrap();
+    let mut case = cases[name].clone();
     legacy_bmopf::current_load_tokens(&mut case);
     let module = powerio::parse_with_options(
         powerio::Source::from_memory("case.bmopf.json", serde_json::to_vec(&case).unwrap())
@@ -32,171 +36,145 @@ fn instance() -> Arc<McAcOpfInstance> {
     Arc::new(McAcOpfInstance::from_network(net).unwrap())
 }
 
-fn solved(outcome: McOpfOutcome) -> McOpfResult {
-    match outcome {
-        McOpfOutcome::Solved(result) => *result,
-        other => panic!("expected a solved outcome: {other:?}"),
-    }
-}
-
-fn stop_of(outcome: McOpfOutcome) -> McOpfStopped {
-    match outcome {
-        McOpfOutcome::Stopped(stopped) => *stopped,
-        other => panic!("expected a stopped outcome: {other:?}"),
-    }
+fn controlled(
+    control: SolveControl,
+    settings: &SolverSettings,
+) -> Result<McOpfOutcome, McOpfError> {
+    solve_mc_ac_opf_instance_controlled(instance(), &McOpfOptions::default(), control, settings)
 }
 
 #[test]
-fn a_controlled_solve_reports_phases_and_iterations_and_matches_the_old_one() {
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&events);
-    let control = SolveControl::new()
-        .with_min_interval(Duration::ZERO)
-        .with_observer(move |event| {
-            seen.lock().unwrap().push(event.clone());
-            Flow::Continue
-        });
-    let result = solved(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &McOpfOptions::default(),
-            control,
-            &SolverSettings::default(),
-        )
-        .unwrap(),
-    );
-    let old = solve_mc_ac_opf_instance(instance(), &McOpfOptions::default()).unwrap();
-    assert_eq!(result.iterations, old.iterations);
-    assert_eq!(result.solution.objective(), old.solution.objective());
-    let events = events.lock().unwrap();
-    assert!(matches!(&events[0], SolveEvent::Phase { label } if label == "base solve"));
-    let iterations: Vec<usize> = events
-        .iter()
-        .filter_map(|event| match event {
+fn all_attempts_share_one_iteration_count_and_budget() {
+    let reference = solve_mc_ac_opf_instance(instance(), &McOpfOptions::default()).unwrap();
+    assert!(reference.iterations > 2);
+    // POUNCE can retry with another barrier strategy after reaching max_iter.
+    for limit in [
+        None,
+        Some(1),
+        Some(2),
+        Some(14),
+        Some(reference.iterations as u32),
+    ] {
+        let settings = SolverSettings {
+            max_iterations: limit,
+            ..Default::default()
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&events);
+        let control = SolveControl::new()
+            .with_min_interval(Duration::ZERO)
+            .with_observer(move |event| {
+                seen.lock().unwrap().push(event.clone());
+                Flow::Continue
+            });
+        let result = match controlled(control, &settings).unwrap() {
+            McOpfOutcome::Solved(result) => {
+                assert_eq!(result.iterations, reference.iterations);
+                assert_eq!(result.solution.objective(), reference.solution.objective());
+                *result
+            }
+            McOpfOutcome::Stopped(stop) => {
+                assert_eq!(stop.reason, StopReason::IterationLimit);
+                assert_eq!(stop.iterations, limit.unwrap() as usize);
+                assert_eq!(stop.result.iterations, stop.iterations as i32);
+                assert_eq!(
+                    stop.result.solution.termination(),
+                    &Termination::IterationLimit
+                );
+                assert!(stop.result.iterations < reference.iterations);
+                stop.result
+            }
+            _ => unreachable!(),
+        };
+        let budget = limit.unwrap_or(McOpfOptions::default().max_iterations);
+        assert_eq!(result.options.max_iterations, budget);
+        assert!(result.iterations as u32 <= budget);
+        let events = events.lock().unwrap();
+        assert!(matches!(&events[0], SolveEvent::Phase { label } if label == "base solve"));
+        let iterations = events.iter().filter_map(|event| match event {
             SolveEvent::Iteration { iteration, .. } => Some(*iteration),
             _ => None,
-        })
-        .collect();
-    assert!(iterations.len() > 2, "{events:?}");
-    assert!(iterations.windows(2).all(|pair| pair[1] > pair[0]));
+        });
+        assert!(iterations.eq(1..=result.iterations as usize), "{events:?}");
+    }
 }
 
 #[test]
-fn an_observer_stop_keeps_the_last_point_and_the_old_entry_point_reports_a_cancel() {
+fn an_observer_stop_keeps_the_last_point_without_duals() {
     let control = SolveControl::new()
         .with_min_interval(Duration::ZERO)
         .with_observer(|event| match event {
-            SolveEvent::Iteration { iteration, .. } if *iteration >= 2 => Flow::Stop,
+            SolveEvent::Iteration { iteration: 2, .. } => Flow::Stop,
             _ => Flow::Continue,
         });
-    let stopped = stop_of(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &McOpfOptions::default(),
-            control,
-            &SolverSettings::default(),
-        )
-        .unwrap(),
-    );
-    assert_eq!(stopped.reason, StopReason::Requested);
-    assert_eq!(stopped.iterations, 2);
-    assert!(stopped.max_violation.is_finite());
-    assert_eq!(stopped.max_violation, stopped.result.residuals.maximum());
-    assert!(!stopped.result.terminals.is_empty());
-    assert!(stopped.result.duals.is_none());
-    assert_eq!(stopped.result.solution.termination(), &Termination::Failed);
-    assert!(stopped
+    let McOpfOutcome::Stopped(stop) = controlled(control, &SolverSettings::default()).unwrap()
+    else {
+        panic!("expected an observer stop")
+    };
+    assert_eq!(stop.reason, StopReason::Requested);
+    assert_eq!(stop.iterations, 2);
+    assert!(stop.max_violation.is_finite());
+    assert_eq!(stop.max_violation, stop.result.residuals.maximum());
+    assert!(!stop.result.terminals.is_empty());
+    assert!(stop.result.duals.is_none());
+    assert_eq!(stop.result.solution.termination(), &Termination::Failed);
+    assert!(stop
         .result
         .diagnostics
         .iter()
         .any(|d| d.code == "MC_OPF.STOPPED"));
-    let error = stopped.to_error();
-    assert_eq!(error.kind, McOpfErrorKind::Cancelled);
-    assert!(
-        error
-            .message
-            .starts_with("multiconductor OPF cancelled after 2 iterations"),
-        "{error}"
-    );
-
-    // The old entry point keeps its error for a set flag.
-    let error = solve_mc_ac_opf_instance_cancellable(
-        instance(),
-        &McOpfOptions::default(),
-        Some(Arc::new(AtomicBool::new(true))),
-    )
-    .unwrap_err();
-    assert_eq!(error.kind, McOpfErrorKind::Cancelled);
-    assert_eq!(error.message, "multiconductor OPF cancelled");
+    assert_eq!(stop.to_error().kind, McOpfErrorKind::Cancelled);
+    assert!(stop.to_error().message.contains("after 2 iterations"));
 }
 
 #[test]
-fn a_time_limit_stops_a_solve_that_outlives_it() {
+fn the_deadline_reports_the_last_point_when_available() {
     let settings = SolverSettings {
         time_limit_s: Some(0.5),
-        ..SolverSettings::default()
+        ..Default::default()
     };
-    // The observer holds the first iteration past the limit.
     let control = SolveControl::new().with_observer(|event| {
         if matches!(event, SolveEvent::Iteration { .. }) {
             std::thread::sleep(Duration::from_millis(600));
         }
         Flow::Continue
     });
-    let stopped = stop_of(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &McOpfOptions::default(),
-            control,
-            &settings,
-        )
-        .unwrap(),
-    );
-    assert_eq!(stopped.reason, StopReason::TimeLimit);
-    assert_eq!(stopped.to_error().kind, McOpfErrorKind::NumericalFailure);
+    let McOpfOutcome::Stopped(stop) = controlled(control, &settings).unwrap() else {
+        panic!("expected a timeout")
+    };
+    assert_eq!(stop.reason, StopReason::TimeLimit);
+    assert_eq!(stop.to_error().kind, McOpfErrorKind::NumericalFailure);
+    let expired = SolveControl::new().with_time_limit(Duration::ZERO);
+    let error = controlled(expired, &settings).unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::NumericalFailure);
+    assert!(error.message.contains("time limit after 0 iterations"));
 }
 
 #[test]
-fn the_iteration_limit_stops_a_solve_and_the_old_entry_point_still_fails() {
-    let settings = SolverSettings {
-        max_iterations: Some(2),
-        ..SolverSettings::default()
-    };
-    let stopped = stop_of(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &McOpfOptions::default(),
-            SolveControl::new(),
-            &settings,
-        )
-        .unwrap(),
-    );
-    assert_eq!(stopped.reason, StopReason::IterationLimit);
-    // POUNCE's limit counts its main iterations; the report also counts
-    // those of its restoration phase.
-    assert!(stopped.iterations >= 2, "{}", stopped.iterations);
-    assert_eq!(
-        stopped.result.solution.termination(),
-        &Termination::IterationLimit
-    );
-
-    // The options' own limit is the same stop for a controlled caller.
+fn cancellation_before_a_point_and_uncontrolled_limits_remain_errors() {
     let options = McOpfOptions {
         max_iterations: 2,
-        ..McOpfOptions::default()
+        ..Default::default()
     };
-    let by_options = stop_of(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &options,
-            SolveControl::new(),
-            &SolverSettings::default(),
-        )
-        .unwrap(),
-    );
-    assert_eq!(by_options.reason, StopReason::IterationLimit);
-
-    // The old entry point keeps its numerical failure and solver status.
+    let flag = Arc::new(AtomicBool::new(true));
+    let control = SolveControl::new().with_stop(flag.clone());
+    let error = controlled(control, &SolverSettings::default()).unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::Cancelled);
+    let error = solve_mc_ac_opf_instance_cancellable(instance(), &options, Some(flag)).unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::Cancelled);
+    assert_eq!(error.message, "multiconductor OPF cancelled");
+    let by_options = solve_mc_ac_opf_instance_controlled(
+        instance(),
+        &options,
+        SolveControl::new(),
+        &SolverSettings::default(),
+    )
+    .unwrap();
+    let McOpfOutcome::Stopped(stop) = by_options else {
+        panic!("expected the options' iteration limit")
+    };
+    assert_eq!(stop.reason, StopReason::IterationLimit);
+    assert_eq!(stop.iterations, 2);
     let error = solve_mc_ac_opf_instance(instance(), &options).unwrap_err();
     assert_eq!(error.kind, McOpfErrorKind::NumericalFailure);
     assert_eq!(
@@ -206,64 +184,136 @@ fn the_iteration_limit_stops_a_solve_and_the_old_entry_point_still_fails() {
 }
 
 #[test]
-fn settings_are_checked_and_tolerances_reach_the_solver() {
-    let error = solve_mc_ac_opf_instance_controlled(
-        instance(),
-        &McOpfOptions::default(),
-        SolveControl::new(),
-        &SolverSettings {
-            tolerance: Some(-1.0),
-            ..SolverSettings::default()
-        },
-    )
-    .unwrap_err();
-    assert_eq!(error.kind, McOpfErrorKind::InvalidInput);
-    assert_eq!(error.diagnostics[0].target.as_deref(), Some("/solver"));
+fn a_loose_voltage_bound_solve_requires_explicit_physical_acceptance() {
+    let instance = fixture(include_str!("data/mc_opf/bounds.json"), "S1_vpos_max");
+    let settings = SolverSettings {
+        max_iterations: Some(75),
+        tolerance: Some(1e-3),
+        constraint_tolerance: Some(1e-3),
+        acceptable_tolerance: Some(1e-3),
+        ..Default::default()
+    };
+    let solve = |options| {
+        solve_mc_ac_opf_instance_controlled(
+            instance.clone(),
+            options,
+            SolveControl::new(),
+            &settings,
+        )
+    };
+    let defaults = McOpfOptions::default();
+    let error = solve(&defaults).unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::PhysicalValidationFailure);
+    assert!(error.residuals.unwrap().maximum() > defaults.acceptance_tolerance);
 
+    let explicit = McOpfOptions {
+        acceptance_tolerance: 1e-3,
+        collect_duals: true,
+        ..defaults
+    };
+    let McOpfOutcome::Solved(result) = solve(&explicit).unwrap() else {
+        panic!("expected the explicitly accepted point")
+    };
+    let copy = McOpfResult::from_module_json(&result.to_module_json().unwrap()).unwrap();
+    assert_eq!(copy.options.max_iterations, 75);
+    assert_eq!(
+        copy.options.acceptance_tolerance,
+        explicit.acceptance_tolerance
+    );
+    assert!(copy.residuals.maximum() <= copy.options.acceptance_tolerance);
+    assert!(copy.duals.is_some());
+}
+
+#[test]
+fn solver_tolerances_cannot_relax_physical_validation() {
     let loose = SolverSettings {
         tolerance: Some(1e-5),
         constraint_tolerance: Some(1e-5),
         acceptable_tolerance: Some(1e-4),
-        ..SolverSettings::default()
+        ..Default::default()
     };
     let tight = solve_mc_ac_opf_instance(instance(), &McOpfOptions::default()).unwrap();
-    let result = solved(
-        solve_mc_ac_opf_instance_controlled(
-            instance(),
-            &McOpfOptions::default(),
-            SolveControl::new(),
-            &loose,
-        )
-        .unwrap(),
-    );
+    let McOpfOutcome::Solved(result) = controlled(SolveControl::new(), &loose).unwrap() else {
+        panic!("expected a solution")
+    };
     assert!(result.iterations <= tight.iterations);
+    assert!(result.residuals.maximum() <= result.options.acceptance_tolerance);
+    let strict = McOpfOptions {
+        acceptance_tolerance: 1e-30,
+        ..Default::default()
+    };
+    let error =
+        solve_mc_ac_opf_instance_controlled(instance(), &strict, SolveControl::new(), &loose)
+            .unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::PhysicalValidationFailure);
 }
 
 #[test]
-fn a_session_keeps_its_accepted_result_when_a_controlled_solve_stops() {
-    let mut session = McOpfSession::new((*instance()).clone(), McOpfOptions::default()).unwrap();
-    let accepted = session.solve().unwrap().result.iterations;
-    let outcome = session
-        .solve_controlled(
-            McOpfStart::Declared,
-            SolveControl::new(),
-            &SolverSettings {
-                max_iterations: Some(1),
-                ..SolverSettings::default()
-            },
-        )
-        .unwrap();
-    let McOpfSessionOutcome::Stopped(stopped) = outcome else {
-        panic!("expected a stopped solve");
+fn a_session_records_overrides_and_preserves_its_defaults_and_warm_start() {
+    let defaults = McOpfOptions {
+        max_iterations: 1,
+        collect_duals: true,
+        ..Default::default()
     };
-    assert_eq!(stopped.reason, StopReason::IterationLimit);
-    assert_eq!(session.last_accepted().unwrap().result.iterations, accepted);
-    let outcome = session
-        .solve_controlled(
-            McOpfStart::LastAccepted,
-            SolveControl::new(),
-            &SolverSettings::default(),
-        )
+    let mut session = McOpfSession::new((*instance()).clone(), defaults.clone()).unwrap();
+    let settings = SolverSettings {
+        max_iterations: Some(35),
+        constraint_tolerance: Some(1e-5),
+        ..Default::default()
+    };
+    let start = McOpfStart::Declared;
+    let McOpfSessionOutcome::Solved(solved) = session
+        .solve_controlled(start, SolveControl::new(), &settings)
+        .unwrap()
+    else {
+        panic!("expected a solved point")
+    };
+    let result = &solved.result;
+    assert!(result.iterations > 1 && result.iterations <= 35);
+    let copy = McOpfResult::from_module_json(&result.to_module_json().unwrap()).unwrap();
+    assert_eq!(copy.options, result.options);
+    assert_eq!(copy.options.max_iterations, 35);
+    assert_eq!(
+        copy.options.acceptance_tolerance,
+        defaults.acceptance_tolerance
+    );
+    assert!(copy.duals.is_some());
+    assert_eq!(session.options(), &defaults);
+
+    let invalid = SolverSettings {
+        tolerance: Some(-1.0),
+        ..settings
+    };
+    let error = controlled(SolveControl::new(), &invalid).unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::InvalidInput);
+    assert_eq!(error.diagnostics[0].target.as_deref(), Some("/solver"));
+    let error = session
+        .solve_controlled(start, SolveControl::new(), &invalid)
+        .unwrap_err();
+    assert_eq!(error.kind, McOpfErrorKind::InvalidInput);
+    assert_eq!(error.diagnostics[0].target.as_deref(), Some("/solver"));
+    assert_eq!(session.solve_count(), 2);
+    assert!(session.current_result().is_none());
+    assert_eq!(session.last_accepted().unwrap().attempt, 1);
+
+    let McOpfSessionOutcome::Stopped(stop) = session
+        .solve_controlled(start, SolveControl::new(), &SolverSettings::default())
+        .unwrap()
+    else {
+        panic!("expected a stop at the session's own limit")
+    };
+    assert_eq!(stop.reason, StopReason::IterationLimit);
+    assert_eq!(stop.iterations, 1);
+    assert_eq!(stop.result.options, defaults);
+    assert!(stop.result.duals.is_none());
+    assert!(session.current_result().is_none());
+    assert_eq!(session.last_accepted().unwrap().attempt, 1);
+    let warm = McOpfStart::LastAccepted;
+    session
+        .solve_controlled(warm, SolveControl::new(), &settings)
         .unwrap();
-    assert!(matches!(outcome, McOpfSessionOutcome::Solved(_)));
+    assert_eq!(
+        session.current_result().unwrap().start,
+        McOpfStartUsed::PreviousPrimal
+    );
 }

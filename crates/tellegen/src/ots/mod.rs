@@ -95,6 +95,7 @@ pub struct OtsSearch {
     pub initial_objective: Option<f64>,
     /// All status vectors within the switching budget were visited.
     pub exhausted: bool,
+    /// Topologies classified as solved, infeasible, failed or policy rejected.
     pub visited: usize,
     pub policy_rejected: usize,
     pub solved: usize,
@@ -109,6 +110,14 @@ pub struct OtsSearch {
     /// and does not stop the search.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<StopReason>,
+}
+
+impl OtsSearch {
+    fn stop(mut self, reason: StopReason) -> Self {
+        self.exhausted = false;
+        self.stopped = Some(reason);
+        self
+    }
 }
 
 pub(crate) fn current_bounds(
@@ -235,13 +244,8 @@ pub fn solve_ots_controlled(
         return Err("topology_limit must be positive".into());
     }
     settings.validate()?;
-    let control = with_time_limit(control, settings).into_shared();
-    // The search's own deadline is in the control; each dispatch keeps the
-    // rest of the settings.
-    let settings = SolverSettings {
-        time_limit_s: None,
-        ..*settings
-    };
+    let (control, settings) = control.apply_time_limit(*settings);
+    let control = control.into_shared();
     let rows: Vec<_> = ots
         .branches()
         .iter()
@@ -280,22 +284,18 @@ pub fn solve_ots_controlled(
                 closed[rows[i]] = !closed[rows[i]];
             }
             if let Some(reason) = control.should_stop() {
-                result.exhausted = false;
-                result.stopped = Some(reason);
-                return Ok(result);
+                return Ok(result.stop(reason));
             }
-            result.visited += 1;
             match ots.validate_topology(&closed) {
                 Err(_) => result.policy_rejected += 1,
                 Ok(cost) => {
-                    let label = format!("topology {}", result.visited);
-                    if control.emit(&SolveEvent::Phase {
+                    let label = format!("topology {}", result.visited + 1);
+                    control.emit(&SolveEvent::Phase {
                         label: label.clone(),
-                    }) == crate::Flow::Stop
-                    {
-                        result.exhausted = false;
-                        result.stopped = Some(StopReason::Requested);
-                        return Ok(result);
+                    });
+                    // A callback can also set the flag or outlive the deadline.
+                    if let Some(reason) = control.should_stop() {
+                        return Ok(result.stop(reason));
                     }
                     let (fixed, _) = ots.fix_topology(&closed).map_err(|e| e.to_string())?;
                     let solve = control.child(&label);
@@ -314,15 +314,10 @@ pub fn solve_ots_controlled(
                             }
                         }
                         Err(e) if e.code == ErrorCode::Infeasible => result.infeasible += 1,
-                        // A dispatch the control stopped is no verdict on
-                        // its topology: the search ends here.
-                        Err(_) if control.should_stop().is_some() => {
-                            result.visited -= 1;
-                            result.exhausted = false;
-                            result.stopped = control.should_stop();
-                            return Ok(result);
-                        }
                         Err(e) => {
+                            if let Some(reason) = control.should_stop() {
+                                return Ok(result.stop(reason));
+                            }
                             result.failed += 1;
                             result.first_failure.get_or_insert_with(|| {
                                 format!(
@@ -333,6 +328,10 @@ pub fn solve_ots_controlled(
                         }
                     }
                 }
+            }
+            result.visited += 1;
+            if let Some(reason) = control.should_stop() {
+                return Ok(result.stop(reason));
             }
             let Some(j) = (0..changes)
                 .rev()
@@ -347,17 +346,6 @@ pub fn solve_ots_controlled(
         }
     }
     Ok(result)
-}
-
-/// `control` with `settings.time_limit_s` joined to its deadline.
-fn with_time_limit(control: SolveControl, settings: &SolverSettings) -> SolveControl {
-    match settings
-        .time_limit_s
-        .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
-    {
-        Some(limit) => control.with_time_limit(limit),
-        None => control,
-    }
 }
 
 #[derive(Debug)]
@@ -405,11 +393,8 @@ pub fn restore_ac_controlled(
     settings: &SolverSettings,
 ) -> Result<RestoreOutcome, String> {
     settings.validate()?;
-    let control = with_time_limit(control, settings).into_shared();
-    let settings = SolverSettings {
-        time_limit_s: None,
-        ..*settings
-    };
+    let (control, settings) = control.apply_time_limit(*settings);
+    let control = control.into_shared();
     if let Some(reason) = control.should_stop() {
         return Ok(RestoreOutcome::Stopped { reason });
     }

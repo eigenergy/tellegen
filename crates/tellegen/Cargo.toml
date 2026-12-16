@@ -102,6 +102,10 @@ name = "convex_cost_scenario"
 required-features = ["sensitivity"]
 
 [[example]]
+name = "cats_siting_oracle"
+required-features = ["sensitivity"]
+
+[[example]]
 name = "verify_planning"
 required-features = ["sensitivity"]
 

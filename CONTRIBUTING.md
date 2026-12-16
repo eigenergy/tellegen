@@ -1,34 +1,39 @@
 # Contributing
 
-Thanks for helping. This page is the short version of what the repository
-enforces; the [release architecture](docs/src/deployment.md#release-architecture) page
-explains the machinery behind it.
-
 ## Before opening a pull request
 
-Run the gates locally:
+Run the Rust and JavaScript checks locally.
 
 ```sh
 just ci
 ```
 
-That recipe runs, in order, everything `gates-rust.yml` and `gates-js.yml`
-enforce: formatting, clippy with warnings denied, cargo-deny, the EPL guard,
+This runs the checks defined in `gates-rust.yml` and `gates-js.yml` in order: formatting, clippy with warnings denied, cargo-deny, the EPL guard,
 the workspace tests and each feature-specific test run, the wasm adapter, crate
 packaging, then the JavaScript checks, package smoke tests, the web build, the
 browser tests, and `npm audit`. Individual recipes are listed by `just`.
 
-The Python binding has its own gate (`gates-python.yml`); see
-[docs/src/python.md](docs/src/python.md) for how to build and test the wheel.
+The `gates-python.yml` workflow builds and tests the Python wheel. See the
+[Python guide](docs/src/python.md) to run those checks locally.
 
-CI runs a gate only when the change can affect it
-(`.github/scripts/ci-scope.py`), on pull requests and pushes to `main` alike.
-The Python gate runs for a change to the engine, the binding, the workspace
-manifests, a Python file, or the gate's configuration, and builds the macOS
-wheels only when the change reaches the wheel itself. The Rust and JavaScript
-gates and the image build skip only changes known not to reach them, such as
-documentation for all three, or the web app for the Rust gates. The release
-workflows always run every gate.
+When a Chromium test fails in CI, download the matching shard's
+`browser-failures` artifact from the workflow run. It includes the failed
+assertion's page snapshot and Playwright trace when available. Open a trace
+locally with `npx playwright show-trace path/to/trace.zip`. GitHub retains
+these artifacts for seven days.
+
+On same-repository pull requests and pushes to `main`, CI combines the checks
+each changed file needs. Web-only edits run JavaScript and image checks.
+App fixtures shared with Rust also run Rust tests. The WebMCP page and
+challenge media run static JavaScript checks. Python test and lint changes
+run the installed-wheel tests on both Python versions. Package changes,
+including the root README, also build every platform wheel and the source
+distribution. Forks and uncertain comparisons run all CI checks.
+See the [CI selection rules](docs/src/deployment.md#ci-gates).
+
+Run `python3 .github/scripts/test-ci-scope.py` after changing any workflow
+or the inputs it reads. To preview the checks for committed changes, run
+`python3 .github/scripts/ci-scope.py --base <ancestor>`.
 
 ## Rules CI checks on every pull request
 
@@ -45,7 +50,7 @@ A maintainer can lift a rule with a label.
   one thing. The `large-pr` label lifts this.
 - **An owner reviews it** (`.github/CODEOWNERS`).
 
-## What reviewers look for
+## Review criteria
 
 - **Reuse before adding.** Look for an existing helper, component or solver
   before writing one. Number and unit formatting is in
@@ -91,8 +96,8 @@ release commit, and contributors' commits and trailers stay as they wrote them.
 Nobody tags by hand. Two bots open version pull requests on every push to
 `main`: release-plz for the `tellegen` crate (`release-plz-main`) and
 changesets for the npm packages (`changeset-release/main`). Reviewing and
-merging those pull requests is the publication step; publication to crates.io
-and npm then runs unattended through OIDC trusted publishing.
+merging those pull requests starts the release to crates.io or npm. The workflows
+authenticate through OIDC trusted publishing.
 
 ## Reporting problems
 

@@ -36,7 +36,19 @@ function backend(): StudyBackend {
 }
 
 describe("durable Study controller", () => {
-  it("publishes completed mutations only after storage succeeds", async () => {
+  it("exports identical UTF-8 portable bundles across escaped and surrogate chunk boundaries", async () => {
+    const original = fixture();
+    original.artifacts = {
+      '\"first': {kind:"evidence", text:'x'.repeat(256 * 1024 - 1) + '🌱\n\t"\\'},
+      other: {kind:"evidence", text:'\ud800'}
+    };
+    const controller = await StudyDocumentController.import(JSON.stringify(original), new Store(), backend());
+    const serialized = await controller.exportBlob().text();
+    expect(JSON.parse(serialized)).toEqual(original);
+    expect(serialized).toBe(controller.export());
+    expect(serialized).toBe(JSON.stringify(original));
+  });
+  it("updates the in-memory Study only after saving succeeds", async () => {
     const store = new Store(); const engine = backend();
     const controller = await StudyDocumentController.create(input, store, engine);
     store.fail = true;

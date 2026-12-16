@@ -1085,6 +1085,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "mvar": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "mw": {
           "format": "double",
           "type": "number"
@@ -1877,6 +1884,13 @@
         "transformer": {
           "description": "Joins two voltage levels (see `tellegen::substations::is_transformer`).",
           "type": "boolean"
+        },
+        "uid": {
+          "description": "UID returned by the source network for this branch.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1934,11 +1948,31 @@
             "null"
           ]
         },
+        "source_position": {
+          "description": "Geographic position before colocated map markers are separated.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "substation": {
           "description": "Index into `NetworkPayload::substations`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "uid": {
+          "description": "UID returned by the source network for this bus.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "vmax_pu": {
           "format": "double",
@@ -1968,6 +2002,7 @@
         "zone",
         "lon",
         "lat",
+        "source_position",
         "demand_mw",
         "gen_mw",
         "base_kv",
@@ -2345,6 +2380,13 @@
           "type": "string"
         }
       ]
+    },
+    "PointStatus": {
+      "description": "A separate wire status prevents interpreting an iterate as a solution.",
+      "enum": [
+        "stopped"
+      ],
+      "type": "string"
     },
     "Power": {
       "description": "Active or reactive power. The orthogonal P/Q sub-axis shared by prices,\ndispatch, flows, and demand.",
@@ -2757,6 +2799,15 @@
           },
           "type": "array"
         },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/ScalarValue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "w": {
           "items": {
             "$ref": "#/$defs/ScalarValue"
@@ -2793,6 +2844,14 @@
         },
         "message": {
           "type": "string"
+        },
+        "unserved_mw": {
+          "description": "Known unserved active load in MW, for an island the model de-energized.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2801,6 +2860,101 @@
         "buses"
       ],
       "type": "object"
+    },
+    "SolveEvent": {
+      "description": "One progress report from a running solve.",
+      "oneOf": [
+        {
+          "description": "A new solve or recovery attempt has started. A switching search\nalso emits this event for each topology.",
+          "properties": {
+            "event": {
+              "const": "phase",
+              "type": "string"
+            },
+            "label": {
+              "description": "What the phase is, in words.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One interior point iteration.",
+          "properties": {
+            "barrier": {
+              "description": "The barrier parameter μ.",
+              "format": "double",
+              "type": "number"
+            },
+            "dual_infeasibility": {
+              "description": "The dual infeasibility (POUNCE's `inf_du`).",
+              "format": "double",
+              "type": "number"
+            },
+            "elapsed_s": {
+              "description": "Seconds since the solve (or switching search) started.",
+              "format": "double",
+              "type": "number"
+            },
+            "event": {
+              "const": "iteration",
+              "type": "string"
+            },
+            "iteration": {
+              "description": "Iterations so far in this solve, every phase included. In a\nswitching search, within the current topology's solve.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "objective": {
+              "description": "The objective at the iterate, in the solver's scaling.",
+              "format": "double",
+              "type": "number"
+            },
+            "primal_infeasibility": {
+              "description": "The largest constraint violation (POUNCE's `inf_pr`).",
+              "format": "double",
+              "type": "number"
+            },
+            "restoration": {
+              "description": "POUNCE is in its feasibility restoration phase.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "event",
+            "iteration",
+            "objective",
+            "primal_infeasibility",
+            "dual_infeasibility",
+            "barrier",
+            "restoration",
+            "elapsed_s"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections or prices. A stopped solve's final report also includes\nflows and injections.",
+          "properties": {
+            "event": {
+              "const": "checkpoint",
+              "type": "string"
+            },
+            "point": {
+              "$ref": "#/$defs/StoppedSolve"
+            }
+          },
+          "required": [
+            "event",
+            "point"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SolveIteration": {
       "description": "One interior-point iterate: the iteration index, the primal objective, and\nthe primal and dual residuals. Collected once per Clarabel iteration to draw\nthe convergence plot. Shape matches the frontend `SolveIteration`.",
@@ -3086,6 +3240,173 @@
       ],
       "type": "object"
     },
+    "StopReason": {
+      "description": "Why a solve stopped before it converged.",
+      "oneOf": [
+        {
+          "const": "requested",
+          "description": "The stop flag was set or the observer asked to stop.",
+          "type": "string"
+        },
+        {
+          "const": "time_limit",
+          "description": "The deadline passed.",
+          "type": "string"
+        },
+        {
+          "const": "iteration_limit",
+          "description": "The iteration limit, across the base solve and its recovery attempts,\nran out.",
+          "type": "string"
+        }
+      ]
+    },
+    "StoppedPoint": {
+      "description": "A partial iterate can be inspected without being accepted as a solution.\nIt contains only primal values and independently evaluated residuals.",
+      "properties": {
+        "dispatch": {
+          "items": {
+            "$ref": "#/$defs/GenDispatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "flows": {
+          "items": {
+            "$ref": "#/$defs/BranchFlow"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem"
+        },
+        "injections": {
+          "items": {
+            "$ref": "#/$defs/BusInjection"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "limit_violations": {
+          "items": {
+            "$ref": "#/$defs/LimitViolation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "objective": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "residuals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcOpfResiduals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PointStatus"
+        },
+        "va": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "violation_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "formulation",
+        "objective",
+        "vm",
+        "va",
+        "dispatch",
+        "injections",
+        "flows",
+        "residuals"
+      ],
+      "type": "object"
+    },
+    "StoppedSolve": {
+      "description": "A stop may precede the first usable iterate. In that case the point,\nresidual and independent feasibility assessment are all absent.",
+      "properties": {
+        "feasible": {
+          "description": "Whether the point passes the fixed primal checks and physical limits.\nA feasible iterate has no optimality or price guarantee.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "iterations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_violation": {
+          "description": "Largest independent residual, including physical limits before\nrelaxation. Powers are per unit and angles are radians.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoppedPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "iterations",
+        "max_violation",
+        "feasible",
+        "response"
+      ],
+      "type": "object"
+    },
     "StreamSolution": {
       "properties": {
         "branch_constraints": {
@@ -3174,6 +3495,15 @@
           },
           "type": "array"
         },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/ScalarValue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "w": {
           "items": {
             "$ref": "#/$defs/ScalarValue"
@@ -3193,6 +3523,67 @@
         "flows",
         "dispatch",
         "iterations"
+      ],
+      "type": "object"
+    },
+    "StreamStopped": {
+      "description": "A stopped AC OPF stream includes the last iterate when one was available.",
+      "properties": {
+        "case": {
+          "type": "string"
+        },
+        "feasible": {
+          "description": "Independent primal checks on the last point, when available.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "iterations": {
+          "description": "Interior point iterations across every attempt.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_violation": {
+          "description": "Largest physical residual. Powers use per unit and angles use radians.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The stop in words.",
+          "type": "string"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoppedPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "solve_ms": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "case",
+        "solve_ms",
+        "reason",
+        "iterations",
+        "max_violation",
+        "feasible",
+        "message",
+        "point"
       ],
       "type": "object"
     },
@@ -3485,8 +3876,14 @@
     "http_solution": {
       "$ref": "#/$defs/SolutionPayload"
     },
+    "http_stream_progress": {
+      "$ref": "#/$defs/SolveEvent"
+    },
     "http_stream_solution": {
       "$ref": "#/$defs/StreamSolution"
+    },
+    "http_stream_stopped": {
+      "$ref": "#/$defs/StreamStopped"
     }
   },
   "required": [
@@ -3495,6 +3892,8 @@
     "http_compute",
     "http_solution",
     "http_stream_solution",
+    "http_stream_progress",
+    "http_stream_stopped",
     "http_sensitivity",
     "http_saved_case"
   ],

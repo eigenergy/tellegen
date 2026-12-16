@@ -7,6 +7,7 @@ import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	callTool,
+	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
 
@@ -18,7 +19,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"][multiple]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3pf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
@@ -38,6 +39,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	);
 	await expect(page.getByRole('button', { name: 'Price', exact: true })).toHaveCount(0);
 	await expect(page.locator('dl.stats')).not.toContainText('Operational cost');
+	await grantCaseAccess(page);
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected).toMatchObject({
 		ok: true,
@@ -79,9 +81,9 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(equipment).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('ac-power-flow-mobile.png') });
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
-	await page.getByLabel('Study name').fill('Three-bus power flow');
-	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByLabel('Analysis name').fill('Three-bus power flow');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Three-bus power flow', exact: true })
 	).toBeVisible();
@@ -89,6 +91,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	// The saved result's details are in the Network panel, behind the Studies tab.
 	await showNetwork(page);
 	await expect(page.getByRole('region', { name: 'Saved network details' })).toBeVisible();
+	await grantCaseAccess(page);
 	const saved = await callTool(page, 'query_network', {
 		case_id: caseId,
 		element_kind: 'bus',
@@ -110,7 +113,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	await expect(page.locator('.error')).toHaveCount(0);
 	// Export is in the Studies panel.
-	await page.getByRole('button', { name: 'Studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const bundle: StudyBundle = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
@@ -128,6 +131,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 		'aria-pressed',
 		'true'
 	);
+	await grantCaseAccess(page);
 	const dropped = await callTool(page, 'inspect_case', {});
 	expect(dropped).toMatchObject({
 		ok: true,
@@ -143,7 +147,7 @@ test('a rejected AC power flow stops the solving indicator and can recover with 
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	// A reactive demand no AC operating point can carry, so the AC power flow
 	// does not converge, while DC OPF ignores reactive power and still solves.
 	const reactiveOverload = CASE3_PLANNING.replace(

@@ -13,7 +13,10 @@ pub(crate) fn solve_ots_dispatch(
     control: SolveControl,
     settings: &SolverSettings,
 ) -> Result<AcOpfSolved, String> {
-    let run = Run::with_settings(control, settings)?;
+    // A looser NLP stopping criterion cannot relax the independently
+    // checked AC equations or the equipment ratings of a switching plan.
+    let mut run = Run::with_settings(control, settings)?;
+    run.tolerance = PRIMAL_TOLERANCE;
     let model = compile_ac_opf_model_with(fixed, |p, col, _, parts| {
         if let Some(d) = seed {
             for i in 0..p.n_buses {
@@ -74,7 +77,6 @@ pub(crate) fn solve_ots_dispatch(
         Ok(())
     })?;
     let solved = solve_compiled_with(model, run, |_, _| Ok(()))?;
-    let tolerance = PRIMAL_TOLERANCE.max(settings.constraint_tolerance.unwrap_or(0.0));
     // Re-evaluate |S| <= Imax |V| and finite zero ratings in physical units,
     // independently of the NLP status and squared constraint scaling.
     let p = &solved.preparation;
@@ -99,7 +101,7 @@ pub(crate) fn solve_ots_dispatch(
                 f64::INFINITY
             };
             let limit = imax.map_or(mva, |i| mva.min(i * solved.vm[bus]));
-            if flow > limit + tolerance {
+            if flow > limit + PRIMAL_TOLERANCE {
                 return Err(format!(
                     "branch {} terminal power {flow} exceeds {limit} pu",
                     p.branches.identities[e]

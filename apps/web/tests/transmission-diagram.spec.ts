@@ -126,7 +126,7 @@ for (const touch of [false, true]) {
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.goto('/');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page.locator('input[type="file"]').setInputFiles([
 				{
 					name: 'limited-coords.csv',
@@ -299,7 +299,7 @@ for (const touch of [false, true]) {
 					await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 					await page.goto('/');
 					await page.emulateMedia({ reducedMotion: 'reduce' });
-					await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+					await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 					await page.locator('input[type="file"]').setInputFiles([
 						{
 							name: 'stationlimits.m',
@@ -410,7 +410,7 @@ for (const touch of [false, true]) {
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 			await page.goto('/');
-			await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page.locator('input[type="file"]').setInputFiles([
 				{ name: 'txdiagram-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(COORDS) },
 				{ name: 'txdiagram.m', mimeType: 'text/plain', buffer: Buffer.from(CASE) }
@@ -656,7 +656,7 @@ for (const previousFormulation of [false, true]) {
 				}
 			})
 		);
-		await page.goto('/');
+		await page.goto('/?case=case1');
 		await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 		const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram' });
 		const operating = page.getByRole('region', { name: 'Limits', exact: true });

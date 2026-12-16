@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { StudyFailure } from '@tellegen/engine';
 import { ERROR_TITLE, MessageLog, errorEntry, errorTitle } from '../src/lib/log.svelte.js';
 import { NoticeCenter } from '../src/lib/notices.svelte.js';
 import { AppState } from '../src/lib/state.svelte.js';
@@ -134,6 +135,29 @@ describe('error titles', () => {
 		expect(errorEntry(new Error('singular Jacobian')).title).toBe(ERROR_TITLE);
 		expect(errorEntry(coded('something_new')).title).toBe(ERROR_TITLE);
 		expect(errorTitle(new Error('storage quota'), 'Could not save')).toBe('Could not save');
+	});
+
+	it('keeps worker evidence and the enclosing save stage in the local diagnostic log', () => {
+		const failure = {
+			kind: 'worker',
+			operation: 'run_saved',
+			stage: 'receive',
+			evidence: { elapsed_ms: 31 }
+		};
+		const error = new StudyFailure(
+			'STUDY_INVALID_RESPONSE',
+			'validate',
+			'Invalid response',
+			{ required_bytes: 42 },
+			Object.assign(new Error(), { failure })
+		);
+		const log = new MessageLog();
+		log.record(errorEntry(error, { stage: 'Solve' }));
+		expect(log.toJSON().entries[0]).toMatchObject({
+			stage: 'Solve',
+			code: 'STUDY_INVALID_RESPONSE',
+			details: { study_stage: 'validate', required_bytes: 42, failure }
+		});
 	});
 
 	it("uses the caller's title over the code, and text the caller wrote as its own title", () => {

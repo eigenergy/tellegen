@@ -1,0 +1,408 @@
+<script lang="ts">
+	import { onDestroy, tick } from 'svelte';
+	import { type CaseSummary, generateSynthetic } from '@tellegen/engine';
+	import { downloadText, errorText, getCommandRegistry, getController } from '@tellegen/svelte';
+
+	const ctrl = getController();
+	const commands = getCommandRegistry();
+	let dialog: HTMLDialogElement;
+	let close: HTMLButtonElement;
+	let requested = $state<string | null>();
+	let retry = $state(false);
+	let visible = $state(false);
+	let mode = $state<'examples' | 'generate'>('examples');
+	let error = $state('');
+	let busy = $state(false);
+	let seed = $state(42);
+	let grid = $state.raw<Awaited<ReturnType<typeof generateSynthetic>>>();
+	let request: AbortController | undefined;
+	const generatedSeed = $derived(grid?.report.provenance.seed);
+	const current = $derived(!busy && grid && generatedSeed === seed ? grid : null);
+	let choices = $state.raw<CaseSummary[]>();
+
+	// Each menu entry is also a command, available after leaving the start screen.
+	for (const command of [
+		{ id: 'generate', title: 'Generate a synthetic grid…', run: generate },
+		{
+			id: 'examples',
+			title: 'Browse examples…',
+			keywords: ['CATS', 'ACTIVSg'],
+			run: () => examples()
+		}
+	])
+		onDestroy(commands.register({ ...command, menu: true, group: 'Cases' }));
+	onDestroy(() => request?.abort());
+
+	function finish(controller: AbortController) {
+		if (request === controller) {
+			busy = false;
+			request = undefined;
+		}
+	}
+
+	async function show(next: typeof mode) {
+		error = '';
+		mode = next;
+		await tick();
+		dialog.showModal();
+		visible = true;
+	}
+
+	export async function examples(id?: string | null) {
+		const controller = new AbortController();
+		request = controller;
+		requested = id;
+		retry = false;
+		busy = true;
+		error = '';
+		if (!dialog?.open) await show('examples');
+		else {
+			close.focus();
+			dialog.scrollTop = 0;
+		}
+		try {
+			const cases = choices ?? (ctrl.loadDefaultCases && ctrl.api ? await ctrl.api.getCases() : []);
+			if (controller.signal.aborted || !dialog?.open || mode !== 'examples') return;
+			choices = cases;
+			if (id) {
+				const choice = cases.find((c) => c.id === id);
+				if (!choice || choice.unavailable_reason) {
+					error = choice?.unavailable_reason || 'This example is unavailable.';
+					return;
+				}
+				await ctrl.openExample(choice, cases, controller.signal);
+				if (!controller.signal.aborted) dialog.close();
+			}
+		} catch {
+			if (!controller.signal.aborted) {
+				retry = true;
+				error = choices
+					? 'Could not open this example. Try again or choose another.'
+					: 'Could not load examples. You can still open local files.';
+			}
+		} finally {
+			finish(controller);
+		}
+	}
+
+	export async function generate() {
+		busy = false;
+		seed = generatedSeed ?? 42;
+		await show('generate');
+		if (!grid) await build();
+	}
+
+	async function build() {
+		const controller = new AbortController();
+		request = controller;
+		busy = true;
+		error = '';
+		try {
+			const result = await generateSynthetic(
+				{
+					region: {
+						label: 'Southern Michigan',
+						geometry: {
+							type: 'Polygon',
+							coordinates: [
+								[
+									[-86, 42.1],
+									[-83, 42.1],
+									[-83, 43.4],
+									[-86, 43.4],
+									[-86, 42.1]
+								]
+							]
+						}
+					},
+					source: 'synthetic',
+					seed,
+					target_bus_count: 60,
+					demand: { kind: 'total_mw', mw: 1000 }
+				},
+				{ signal: controller.signal }
+			);
+			if (!controller.signal.aborted) grid = result;
+		} catch (cause) {
+			if (!controller.signal.aborted) error = errorText(cause);
+		} finally {
+			finish(controller);
+		}
+	}
+
+	async function openGrid() {
+		if (!current) return;
+		try {
+			await ctrl.openBalancedModule({
+				name: 'Synthetic grid · seed ' + seed,
+				payload: current.ingest,
+				formulation: 'dcopf'
+			});
+			dialog.close();
+		} catch (cause) {
+			error = errorText(cause);
+		}
+	}
+
+	// Project the actual branch routes and buses in the preset region, north up.
+	const x = (lon: number) => (lon + 86) * 120;
+	const y = (lat: number) => (43.4 - lat) * 164;
+</script>
+
+<dialog
+	bind:this={dialog}
+	aria-labelledby="dialog-title"
+	aria-modal={visible || undefined}
+	onclose={() => {
+		if (dialog?.open) return;
+		visible = false;
+		request?.abort();
+		if (document.activeElement === document.body)
+			document.querySelector<HTMLElement>('header .case-button')?.focus();
+	}}
+	onkeydown={(event) => event.stopPropagation()}
+>
+	<div class="heading">
+		<h2 id="dialog-title">{mode === 'examples' ? 'Examples' : 'Generate a synthetic grid'}</h2>
+		<button bind:this={close} onclick={() => dialog.close()}>Close</button>
+	</div>
+	{#if mode === 'examples'}
+		<p>ACTIVSg and CATS are synthetic test grids. Select an example to load it.</p>
+		{#if error}<p role="alert">{error}</p>{/if}
+		{#if retry}<button onclick={() => examples(requested)}>Retry</button>{/if}
+		{#if busy}
+			<p role="status">{requested ? 'Opening example…' : 'Loading examples…'}</p>
+		{:else if choices}
+			{#each choices as choice (choice.id)}
+				<button
+					class="choice"
+					disabled={!!choice.unavailable_reason}
+					onclick={() => examples(choice.id)}
+				>
+					<span>{choice.name}</span>
+					<small>
+						{choice.unavailable_reason ??
+							(choice.model === 'multiconductor' ? 'Distribution' : 'Transmission')}
+					</small>
+				</button>
+			{:else}
+				<p role="status">No hosted examples are available.</p>
+			{/each}
+		{/if}
+		<a
+			href="/water-visible/"
+			data-sveltekit-reload
+			target={ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.active || ctrl.app.studyView
+				? '_blank'
+				: undefined}
+			rel="noopener"
+		>
+			Power and water examples →
+		</a>
+	{:else}
+		<p>
+			Fictional grid in southern Michigan. Enter a seed to reproduce it or regenerate for the next
+			seed.
+		</p>
+		<form
+			onsubmit={(event) => {
+				event.preventDefault();
+				if (busy) return;
+				if (generatedSeed === seed) seed = (seed + 1) % 4294967296;
+				void build();
+			}}
+		>
+			<label>
+				Seed <input
+					type="number"
+					inputmode="numeric"
+					min="0"
+					max="4294967295"
+					required
+					bind:value={seed}
+					readonly={busy}
+				/>
+			</label>
+			<button aria-disabled={busy}>Regenerate</button>
+		</form>
+		<div role="status">
+			{#if busy}
+				Generating locally…
+			{:else if current}
+				Seed {generatedSeed} · {current.ingest.n_bus} buses · {current.ingest.n_branch} lines · {Math.round(
+					current.ingest.load_mw
+				)} MW
+			{:else if !error}
+				Regenerate to preview this seed.
+			{/if}
+		</div>
+		{#if current}
+			{@const view = current.ingest.view}
+			{#if view}
+				<svg viewBox="-8 -8 376 230" aria-label="Generated transmission network" role="img">
+					{#each view.branches as branch (branch.id)}
+						<polyline
+							points={branch.path.map(([lon, lat]) => x(lon) + ',' + y(lat)).join(' ')}
+							stroke="var(--ink-dim)"
+							fill="none"
+						/>
+					{/each}
+					{#each view.buses as bus (bus.id)}
+						<circle cx={x(bus.lon)} cy={y(bus.lat)} r="3" fill="var(--accent)" />
+					{/each}
+				</svg>
+			{/if}
+			{#if current.report.warnings.length}
+				<details>
+					<summary>Generation notes ({current.report.warnings.length})</summary>
+					{#each current.report.warnings as warning (warning)}<p>{warning.message}</p>{/each}
+				</details>
+			{/if}
+			<div class="actions">
+				<button class="primary" onclick={openGrid}>Open grid</button>
+				<button
+					onclick={() =>
+						current &&
+						downloadText(
+							current.moduleJson,
+							'synthetic-' + generatedSeed + '.pio.json',
+							'application/json'
+						)}
+				>
+					Export .pio.json
+				</button>
+			</div>
+		{/if}
+		{#if error}<p role="alert">{error}</p>{/if}
+	{/if}
+</dialog>
+
+<style>
+	dialog {
+		color: var(--ink);
+		font: 14px/1.5 var(--font-sans);
+		width: min(480px, 94vw);
+		max-height: 92dvh;
+		background: var(--panel);
+		padding: clamp(16px, 4vw, 24px);
+		border: 1px solid var(--line);
+		box-shadow: var(--elev-menu);
+		border-radius: var(--radius-panel);
+	}
+	dialog::backdrop {
+		background: rgb(var(--ink-rgb) / 0.24);
+	}
+	.heading,
+	.actions,
+	.choice,
+	form,
+	label {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.heading,
+	.choice {
+		justify-content: space-between;
+	}
+	h2 {
+		font-size: var(--fs-display);
+		margin: 0;
+	}
+	p,
+	small {
+		color: var(--text-secondary);
+		overflow-wrap: anywhere;
+	}
+	[role='alert'] {
+		color: var(--text-danger);
+	}
+	button,
+	input {
+		border-radius: var(--radius-control);
+		background: var(--raised);
+		color: inherit;
+		border: 1px solid var(--line);
+		min-height: 44px;
+		padding: 8px 14px;
+		font: inherit;
+	}
+	button {
+		cursor: pointer;
+		font-weight: 500;
+	}
+	button:hover {
+		border-color: var(--accent);
+	}
+	button:disabled,
+	button[aria-disabled='true'] {
+		color: var(--text-secondary);
+		cursor: default;
+	}
+	.primary {
+		background: var(--accent-fill);
+		color: var(--on-accent);
+	}
+	.choice {
+		width: 100%;
+		margin-top: 6px;
+		text-align: left;
+		overflow-wrap: anywhere;
+	}
+	a {
+		color: var(--text-accent);
+		display: inline-block;
+		padding-top: 20px;
+		min-height: 44px;
+	}
+	form,
+	.actions {
+		flex-wrap: wrap;
+		margin: 14px 0;
+	}
+	label {
+		flex: 1;
+	}
+	input {
+		width: 100%;
+		min-width: 112px;
+		font-size: 16px;
+	}
+	svg {
+		margin-top: 10px;
+		width: 100%;
+		max-height: 32dvh;
+		border: 1px solid var(--line);
+		background: var(--raised);
+	}
+	@media (max-width: 440px) {
+		.choice,
+		small {
+			display: block;
+		}
+	}
+	@media (max-height: 670px) {
+		dialog {
+			padding: 10px;
+		}
+		p,
+		form,
+		.actions {
+			margin-block: 8px;
+		}
+		input {
+			min-width: 82px;
+		}
+		button {
+			padding-inline: 10px;
+		}
+		svg {
+			max-height: 24dvh;
+		}
+	}
+	@media (max-height: 420px) {
+		svg {
+			max-height: 12dvh;
+		}
+	}
+</style>

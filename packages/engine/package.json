@@ -1,7 +1,7 @@
 {
   "name": "@tellegen/engine",
   "version": "0.11.0",
-  "description": "Browser engine for case parsing, solves, Study previews and commits, and sensitivities.",
+  "description": "Browser engine for parsing power system cases, running power flow and optimal power flow, previewing and applying Study edits, and calculating sensitivities.",
   "keywords": [
     "power-flow",
     "optimal-power-flow",
@@ -70,10 +70,10 @@
     "pack:dry-run": "npm pack --dry-run"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
