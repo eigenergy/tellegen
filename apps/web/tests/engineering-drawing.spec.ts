@@ -1,5 +1,99 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { storedZip } from './fixtures/collection-zip.js';
 import { expect, test } from './fixtures/page-errors.js';
+
+test('substation detail draws the closed bus coupler between its two physical sections', async ({
+	page
+}) => {
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	const profiles = new URL('../../../tests/data/bus-coupler/', import.meta.url);
+	await page.locator('input[type="file"]').setInputFiles({
+		name: 'coupler.zip',
+		mimeType: 'application/zip',
+		buffer: storedZip({
+			'Coupler_EQ.xml': await readFile(new URL('Coupler_EQ.xml', profiles)),
+			'Coupler_SSH.xml': await readFile(new URL('Coupler_SSH.xml', profiles))
+		})
+	});
+	const chooser = page.getByRole('dialog', { name: 'Choose cases from collection' });
+	await expect(chooser.locator('.candidate')).toHaveCount(1);
+	await chooser.getByRole('button', { name: 'Select all matching' }).click();
+	await chooser.getByRole('button', { name: 'Import selected cases' }).click();
+	await expect(chooser.locator('[data-outcome="imported"]')).toHaveCount(1);
+	await chooser.getByRole('button', { name: 'Close', exact: true }).click();
+	const canvas = page.getByRole('application', { name: 'Single-line diagram', exact: true });
+	if (!(await canvas.isVisible()))
+		await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
+	await page.getByRole('button', { name: 'Substation detail and drawing', exact: true }).click();
+	const drawing = page.getByRole('region', { name: 'Engineering drawing' });
+	const station = drawing.getByRole('combobox', { name: 'Substation', exact: true });
+	const coupler = drawing.getByRole('button', {
+		name: 'bus coupler breaker Q17 closed',
+		exact: true
+	});
+	const remote = drawing.getByRole('button', { name: 'busbar BB3', exact: true });
+	await station.selectOption({ label: 'South' });
+	await expect(remote).toBeVisible();
+	await expect(coupler).toHaveCount(0);
+	await station.selectOption({ label: 'North' });
+	await expect(remote).toHaveCount(0);
+	await expect(coupler).toBeVisible();
+	await expect(coupler.locator('text')).toHaveText(['Bus coupler', 'Q17']);
+	const symbol = coupler.locator('rect:not([data-edit-only])');
+	const paint = await symbol.evaluate((rect) => {
+		const { fill, stroke } = getComputedStyle(rect);
+		return { fill, stroke };
+	});
+	expect(paint.fill).not.toBe('none');
+	expect(paint.fill).toBe(paint.stroke);
+	await expect(coupler.locator('line')).toHaveCount(2);
+	await expect(
+		drawing.getByRole('button', { name: 'breaker Q18 closed', exact: true })
+	).toBeVisible();
+	await drawing.getByLabel('Show ports', { exact: true }).check();
+
+	// Compare the actual SVG endpoints in screen coordinates. Both sections
+	// share a calculated bus, so a single collapsed bus would lose this path.
+	const routes = await drawing
+		.locator('svg[aria-label="Editable equipment drawing"]')
+		.evaluate((svg) => {
+			function key(element: SVGGraphicsElement, x: number, y: number) {
+				const point = new DOMPoint(x, y).matrixTransform(element.getScreenCTM()!);
+				return `${point.x.toFixed(2)},${point.y.toFixed(2)}`;
+			}
+			const anchors = new Map<string, string>();
+			for (const name of [
+				'busbar BB1',
+				'node N1',
+				'Terminal in of Q17',
+				'Terminal out of Q17',
+				'node N2',
+				'busbar BB2'
+			]) {
+				const element = svg.querySelector<SVGGraphicsElement>(`[aria-label="${name}"]`)!;
+				const x = Number(element.getAttribute('cx')),
+					y = Number(element.getAttribute('cy'));
+				anchors.set(key(element, x, y), name);
+			}
+			return [...svg.querySelectorAll('polyline')].flatMap((line) => {
+				const ends = [line.points.getItem(0), line.points.getItem(line.points.length - 1)].map(
+					(p) => anchors.get(key(line, p.x, p.y))
+				);
+				return ends.every(Boolean) ? [ends] : [];
+			});
+		});
+	expect(routes).toHaveLength(4);
+	expect(routes).toEqual(
+		expect.arrayContaining([
+			['busbar BB1', 'node N1'],
+			['node N1', 'Terminal in of Q17'],
+			['Terminal out of Q17', 'node N2'],
+			['busbar BB2', 'node N2']
+		])
+	);
+});
 
 test('node-breaker objects retain edits through saved drawings and SVG export', async ({
 	page
