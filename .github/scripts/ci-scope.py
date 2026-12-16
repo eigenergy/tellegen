@@ -158,6 +158,7 @@ RUST = Rules(
     True,
     run(
         "crates/**", "packages/engine/src/generated/*.schema.json",
+        "validation/mc-pf/feeder_oracle.py",
         "validation/evidence/studies/case3.m", "python/tellegen/mcp/examples/case3.m",
         "apps/web/static/examples/europe3809.m",
         "apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.pio.json",
