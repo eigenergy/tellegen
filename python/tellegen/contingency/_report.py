@@ -6,9 +6,10 @@ import json
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from math import isfinite
-from typing import TypedDict
+from typing import Any, TextIO, TypedDict
 
 from ._common import Row, encode
+from ._export import csv_table, dataframe
 
 Progress = Callable[[int, int], bool | None]
 
@@ -32,8 +33,10 @@ class ScreenReport:
     are NaN there and None in row dictionaries. Row edits are local copies.
     """
 
-    def __init__(self, metadata: str, buffer: bytes):
-        self._data: Row = json.loads(metadata)
+    def __init__(self, metadata: str | Row, buffer: bytes):
+        self._data: Row = (
+            json.loads(metadata) if isinstance(metadata, str) else metadata
+        )
         rows = len(self._data.get("flow_table", []))
         columns = len(self._data.get("cases", self._data.get("outages", [])))
         if len(buffer) != rows * columns * 8:
@@ -133,3 +136,13 @@ class ScreenReport:
     def to_json(self, *, indent: int | None = None) -> str:
         """Serialize the full report. Missing values become JSON nulls."""
         return json.dumps(self.raw, indent=indent, allow_nan=False)
+
+    def to_dataframe(self, table: str = "lines") -> Any:
+        """Return a pandas table. The DC flow table shares the owned MW buffer."""
+        return dataframe(self._data, table, self.flow_values)
+
+    def to_csv(
+        self, output: TextIO | None = None, *, table: str = "lines"
+    ) -> str | None:
+        """Write to a text stream or return the CSV string when no stream is supplied."""
+        return csv_table(self._data, table, output, self.flow_values)

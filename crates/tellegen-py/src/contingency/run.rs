@@ -5,7 +5,6 @@ use pyo3::exceptions::PyStopIteration;
 use pyo3::prelude::*;
 use pyo3::types::PyBool;
 use serde::Deserialize;
-use tellegen::contingency::report::MonitoredRow;
 
 pub(super) type Output = (String, Vec<u8>);
 
@@ -98,16 +97,4 @@ pub(super) fn execute(
     }
     py.check_signals()?;
     answer.map_err(|e| exception(py, e))
-}
-
-/// Move post-outage MW out of the report before serializing the metadata.
-/// PyO3 transfers Vec<u8> as an owned Python bytes object.
-pub(super) fn flows(table: &mut [MonitoredRow]) -> Vec<u8> {
-    let mut buffer = Vec::with_capacity(table.iter().map(|r| r.post_mw.len()).sum::<usize>() * 8);
-    for row in table {
-        for mw in std::mem::take(&mut row.post_mw) {
-            buffer.extend_from_slice(&mw.unwrap_or(f64::NAN).to_ne_bytes());
-        }
-    }
-    buffer
 }

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from copy import copy
 from pathlib import Path
 from typing import TypedDict, Unpack
 
@@ -18,6 +17,7 @@ from ._common import (
     Preparation,
     Row,
     Source,
+    Study,
     Target,
     basis,
     branch_filter,
@@ -66,8 +66,10 @@ def _options(
 
 
 @guard_class
-class Screener:
+class Screener(Study):
     """Snapshot a Case or PowerIO module. Generator and branch rows start at one."""
+
+    _native: _tellegen._DcScreener
 
     def __init__(
         self,
@@ -90,46 +92,12 @@ class Screener:
         self._native = _tellegen._DcScreener(*snapshot(source), basis(dispatch), setup)
 
     @property
-    def info(self) -> Row:
-        """Preparation, diagnostics, stored-flow checks and factorization statistics."""
-        return json.loads(self._native.info())
-
-    @property
     def factor(self) -> str:
         return self.info["factor"]
-
-    @property
-    def n_buses(self) -> int:
-        return self.info["n_buses"]
-
-    @property
-    def n_branches(self) -> int:
-        return self.info["n_branches"]
-
-    @property
-    def n_generators(self) -> int:
-        return self.info["n_generators"]
-
-    @property
-    def base_mva(self) -> float:
-        return self.info["base_mva"]
-
-    @property
-    def contingencies(self) -> int:
-        return self._native.contingencies
 
     def set_dispatch(self, dispatch: Dispatch | None = None) -> None:
         """Replace generator schedules in MW. No arguments restores setpoints."""
         self._native.set_dispatch(basis(dispatch))
-
-    def restrict_outages(
-        self,
-        *,
-        kv: tuple[float, float] | None = None,
-        areas: Sequence[int] | None = None,
-    ) -> int:
-        """Select automatic outages. No arguments restores the full set."""
-        return self._native.restrict_outages(encode(branch_filter(kv, areas)))
 
     def screen(self, **options: Unpack[ScreenOptions]) -> ScreenReport:
         """Screen automatic outages. start and count slice the selected ordering."""
@@ -179,9 +147,3 @@ class Screener:
         return json.loads(
             self._native.detail(encode(target), True, *_options(**options))
         )
-
-    def expand(self, contingencies: ContingencyList) -> ContingencyList:
-        """Expand implicit outages against this network, retaining parse notes."""
-        result = copy(contingencies)
-        result._native = self._native.expand(contingencies._native)
-        return result

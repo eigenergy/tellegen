@@ -145,6 +145,76 @@ memoryview of native doubles in MW. It owns its storage independently of
 the report. An unavailable flow is NaN there, `None` in `flow_table` and
 `null` in `to_json()`. Accessing `raw` or `to_json()` expands the whole table.
 
+### AC states and limits
+
+```python
+from tellegen.contingency import AcScreener, ContinuationOptions, PowerFlowOptions, power_flow
+
+case = tellegen.load("case30.m")
+settings = PowerFlowOptions(tolerance=1e-8, q_limits="immediately")
+point = power_flow(case, pf=settings)
+if point.converged and point.controls_settled:
+    ac = AcScreener(case, pf=settings)
+    result = ac.screen(pf=settings, voltage=(0.95, 1.05))
+    print(result.voltage_violations)
+```
+
+Use `power_flow` to inspect an unconverged attempt. It reports the final
+status, total iterations, unscaled residual times the MVA base, bus voltage
+angles in degrees, MW and MVAr at both branch terminals and generator outputs.
+`AcScreener` requires a usable base state. `ac.base()` returns that result.
+Supply `base="stored"` to hold imbalances above `min_mva` and bring up the
+controls in stages. Check `ac.bring_up` or the exception's `bring_up` attribute
+when a staged solve fails.
+
+Constructor settings apply to the base solve. Each call takes its own
+`pf=PowerFlowOptions(...)`. Choose `start` from `auto`, `case`, `flat` or
+`solved`. The `max_iterations` budget applies between control changes.
+`q_limits` accepts `ignore`, `immediately` or a positive mismatch threshold in
+pu. Set `q_switching="one_at_a_time"` to switch one generator bus per round.
+`switched_shunts`, `taps` and `phase_shifters` take `case`, `locked`, `enabled`
+or `continuous`. The step rules are `halving` and `optimal_multiplier`.
+`slack` selects `single` or `distributed`.
+
+AC screens check normal rating A and post-event rating B by default.
+`base_rating` and `rating` override them. Choose `power` or `current` for
+`line_loading` and `transformer_loading`. `min_flow_change` takes an MVA floor
+and a fraction of rating. Set `voltage` to `emergency`, `normal`, `off` or a
+pair of bounds in pu. Voltage changes also use pu. A DC `prefilter` can skip
+cases before the AC solve. Check skipped and failed counts separately.
+
+Use `ac.detail(branch)` or `ac.brute_force(case_dict)` for a full re-solve.
+`ac.continuation(case_dict, cpf=ContinuationOptions())` follows a connected
+branch-opening case with a single slack. Inspect the trace's stopping reason
+and last lambda. A trace that stops early can lack an endpoint detail.
+
+### Saving and comparing results
+
+```python
+from tellegen.contingency import read_report
+
+restored = read_report(part.to_json())
+with open("flows.csv", "w", encoding="utf-8", newline="") as output:
+    restored.to_csv(output, table="flow_table")
+```
+
+`read_report` reads a complete power-flow or screening report and checks
+the slice and matrix dimensions. It restores the result without a live study.
+Power-flow preparation diagnostics belong to the study and are omitted from
+its result JSON. The installed wheel needs no additional packages for CSV
+or JSON. Omit the output stream to get a CSV string. Missing cells are empty.
+Nested row fields are JSON. In a named flow matrix, the absolute zero-based
+case position precedes each name, so repeated names remain distinguishable.
+
+Install `tellegen[frames]` to use `to_dataframe(table)`. A screen defaults to
+`lines`. Other tables include `outages` or `cases`, `violations`, `interfaces`,
+`interface_violations` and `notes`. AC screens also include
+`voltage_violations` and `base_voltage_violations`. The DC `flow_table` frame
+shares the numeric buffer. Each line's `pre_loading` in that table uses
+rating A. The line summary and post-event loadings use the selected rating.
+A power-flow result defaults to `buses` and also offers `generators`,
+`branches` and `switched_shunts`.
+
 ## Optimal transmission switching
 
 ```python

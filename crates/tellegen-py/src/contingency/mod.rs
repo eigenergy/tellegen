@@ -1,7 +1,9 @@
 //! Adapt the shared contingency engine to the installed Python package.
 //! A study owns its prepared grid. The Python case can change afterwards.
 
+mod ac;
 mod deck;
+mod report;
 mod run;
 
 use crate::{engine_error, Failure};
@@ -99,6 +101,23 @@ fn prepare_model(text: &str, changes: Vec<NetworkEdit>, prepare: &Prepare) -> Re
     DcModel::from_module(&module, prepare)
 }
 
+fn info(dc: &DcModel) -> serde_json::Value {
+    use grid::ac::{report::unrated_warning, Rating};
+    serde_json::json!({
+        "n_buses": dc.n,
+        "n_branches": dc.m,
+        "n_generators": dc.k,
+        "base_mva": dc.base_mva,
+        "preparation": dc.preparation,
+        "formula": dc.formula.formula_name(),
+        "diagnostics": dc.diagnostics(),
+        "rating_warnings": {
+            "b": unrated_warning(dc, Rating::B),
+            "c": unrated_warning(dc, Rating::C),
+        }
+    })
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Target {
@@ -142,16 +161,23 @@ impl DcStudy {
     fn info(&self, py: Python<'_>) -> PyResult<String> {
         detached(py, || {
             let dc = self.engine.model();
-            write(&serde_json::json!({
-                "n_buses":dc.n,"n_branches":dc.m,"n_generators":dc.k,"base_mva":dc.base_mva,
-                "factor":self.engine.factor(),"factor_stats":self.engine.factor_stats(),
-                "preparation":dc.preparation,"formula":dc.formula.formula_name(),"diagnostics":dc.diagnostics(),"stated_check":self.engine.stated_check().map(|check| serde_json::json!({
-                    "ties":check.ties,
-                    "loop_branches":check.loop_ties.iter().map(|&e|dc.branch_ids[e]).collect::<Vec<_>>(),
-                    "star_points":check.star_points,
-                    "worst":check.worst.map(|(k,p)|serde_json::json!({"bus":dc.report_bus(k),"mismatch_mw":p*dc.base_mva})),
-                }))
-            }))
+            let mut data = info(dc);
+            data["factor"] = serde_json::json!(self.engine.factor());
+            data["factor_stats"] = serde_json::json!(self.engine.factor_stats());
+            if let Some(check) = self.engine.stated_check() {
+                data["stated_check"] = serde_json::json!({
+                    "ties": check.ties,
+                    "loop_branches": check.loop_ties.iter().map(|&e| dc.branch_ids[e]).collect::<Vec<_>>(),
+                    "star_points": check.star_points,
+                    "worst": check.worst.map(|(k,p)| serde_json::json!({
+                        "bus": dc.report_bus(k),
+                        "mismatch_mw": p * dc.base_mva,
+                    })),
+                });
+            } else {
+                data["stated_check"] = serde_json::Value::Null;
+            }
+            write(&data)
         })
     }
 
@@ -195,16 +221,16 @@ impl DcStudy {
                     Serial(chunk) => engine.screen_list_with(list, opts, chunk, tick)?,
                     Parallel(chunk) => engine.screen_list_parallel(list, opts, chunk)?,
                 };
-                let bytes = run::flows(&mut result.monitored);
-                Ok((write(&result)?, bytes))
+                let table = std::mem::take(&mut result.monitored);
+                report::pack(&result, table, result.len)
             } else {
                 let mut result = match mode {
                     Range(start, n) => engine.screen_range(opts, start, n)?,
                     Serial(chunk) => engine.screen_all_with(opts, chunk, tick)?,
                     Parallel(chunk) => engine.screen_all_parallel(opts, chunk)?,
                 };
-                let bytes = run::flows(&mut result.monitored);
-                Ok((write(&result)?, bytes))
+                let table = std::mem::take(&mut result.monitored);
+                report::pack(&result, table, result.len)
             }
         })
     }
@@ -242,7 +268,10 @@ impl DcStudy {
 }
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(report::_contingency_report, m)?)?;
     m.add_class::<DcStudy>()?;
+    m.add_class::<ac::AcStudy>()?;
+    m.add_function(wrap_pyfunction!(ac::_contingency_power_flow, m)?)?;
     m.add_class::<deck::List>()?;
     Ok(())
 }

@@ -1,5 +1,5 @@
 import pytest
-from tellegen.contingency import load_bytes
+from tellegen.contingency import ContingencyList, load_bytes
 
 # Lossless triangle. With equal reactances, each directed flow is
 # (source injection - destination injection) / 3 in the intact network.
@@ -30,3 +30,18 @@ mpc.gencost = [
 @pytest.fixture
 def triangle():
     return load_bytes(TRIANGLE, format="matpower")
+
+
+@pytest.fixture
+def named():
+    return ContingencyList("""CONTINGENCY 'N'
+OPEN LINE FROM BUS 1 TO BUS 2
+END
+CONTINGENCY 'N'
+OPEN LINE FROM BUS 2 TO BUS 9
+END
+CONTINGENCY 'S'
+OPEN LINE FROM BUS 2 TO BUS 3
+END
+END
+""")

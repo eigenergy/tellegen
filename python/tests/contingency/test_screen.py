@@ -5,22 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import tellegen
-from tellegen.contingency import ContingencyList, Monitoring, Screener
-
-
-@pytest.fixture
-def named():
-    return ContingencyList("""CONTINGENCY 'N'
-OPEN LINE FROM BUS 1 TO BUS 2
-END
-CONTINGENCY 'N'
-OPEN LINE FROM BUS 2 TO BUS 9
-END
-CONTINGENCY 'S'
-OPEN LINE FROM BUS 2 TO BUS 3
-END
-END
-""")
+from tellegen.contingency import Monitoring, Screener
 
 
 def test_dc_matrix_owns_native_f64_and_row_edits_are_local(triangle):

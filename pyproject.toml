@@ -25,6 +25,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+frames = ["pandas>=2.1", "numpy>=1.26"]
 switching = ["pyscipopt>=6.3,<7", "networkx>=3,<4"]
 # The MCP server. `mcp` 2.x moved the server class to
 # `mcp.server.mcpserver.MCPServer`. `powerio` supplies the filesystem path policy

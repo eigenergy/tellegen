@@ -13,12 +13,15 @@ __all__ = [
     "TellegenError",
     "TellegenInputError",
     "TellegenSolveError",
+    "_AcScreener",
     "_ContingencyList",
     "_DcScreener",
     "_PanicException",
     "_ParsedCase",
     "__version__",
     "_classify",
+    "_contingency_power_flow",
+    "_contingency_report",
     "_grid_extensions",
     "capabilities_json",
     "lacots_perspective_data",
@@ -161,6 +164,33 @@ class _DcScreener:
         progress: Optional[Callable[[int, int], Optional[bool]]],
     ) -> Tuple[str, bytes]: ...
     def operating_point(self, settings: str, files: str) -> str: ...
+    def detail(
+        self, target: str, brute_force: bool, settings: str, files: str
+    ) -> str: ...
+    def expand(self, list: _ContingencyList) -> _ContingencyList: ...
+
+def _contingency_report(text: str) -> Tuple[str, bytes]: ...
+def _contingency_power_flow(
+    text: str, edits: str, basis: str, setup: str, rating: str
+) -> Tuple[str,str]: ...
+
+@final
+class _AcScreener:
+    def __new__(cls, text: str, edits: str, basis: str, setup: str) -> Self: ...
+    def info(self) -> str: ...
+    @property
+    def contingencies(self) -> int: ...
+    def base(self, rating: str) -> str: ...
+    def restrict_outages(self, filter: str) -> int: ...
+    def screen(
+        self,
+        settings: str,
+        files: str,
+        schedule: str,
+        list: Optional[_ContingencyList],
+        progress: Optional[Callable[[int, int], Optional[bool]]],
+    ) -> Tuple[str, bytes]: ...
+    def continuation(self, case: str, cpf: str, settings: str, files: str) -> str: ...
     def detail(
         self, target: str, brute_force: bool, settings: str, files: str
     ) -> str: ...

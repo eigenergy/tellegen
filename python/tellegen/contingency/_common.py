@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from copy import copy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -149,3 +150,50 @@ def branch_filter(kv: tuple[float, float] | None, areas: Sequence[int] | None) -
         low, high = kv
         bounds = {"low": low, "high": high}
     return {"kv": bounds, "areas": None if areas is None else list(areas)}
+
+
+@guard_class
+class Study:
+    """Network metadata and automatic outage selection shared by AC and DC."""
+
+    _native: _tellegen._AcScreener | _tellegen._DcScreener
+
+    @property
+    def info(self) -> Row:
+        """Preparation, diagnostics, rating warnings and study metadata."""
+        return json.loads(self._native.info())
+
+    @property
+    def n_buses(self) -> int:
+        return self.info["n_buses"]
+
+    @property
+    def n_branches(self) -> int:
+        return self.info["n_branches"]
+
+    @property
+    def n_generators(self) -> int:
+        return self.info["n_generators"]
+
+    @property
+    def base_mva(self) -> float:
+        return self.info["base_mva"]
+
+    @property
+    def contingencies(self) -> int:
+        return self._native.contingencies
+
+    def restrict_outages(
+        self,
+        *,
+        kv: tuple[float, float] | None = None,
+        areas: Sequence[int] | None = None,
+    ) -> int:
+        """Select automatic outages. No arguments restores the full set."""
+        return self._native.restrict_outages(encode(branch_filter(kv, areas)))
+
+    def expand(self, contingencies: ContingencyList) -> ContingencyList:
+        """Expand implicit outages against this network, retaining parse notes."""
+        result = copy(contingencies)
+        result._native = self._native.expand(contingencies._native)
+        return result
