@@ -336,6 +336,7 @@ export class Controller {
 	// In-flight initial case-list load, so a remount during the first fetch dedupes
 	// instead of firing a second concurrent load().
 	loading: Promise<void> | null = null;
+	private activateDefault = true;
 	// File reads and worker messages retain whole buffers. Admit one validated
 	// batch at a time so repeated drops cannot multiply the aggregate byte cap.
 	collectionsAvailable = $state(false);
@@ -1088,6 +1089,7 @@ export class Controller {
 		// A remount can call load() again before the first getCases() resolves; dedupe
 		// so two concurrent loads can't double-fetch the case list and double-fit the map.
 		if (this.loading) return this.loading;
+		this.activateDefault = true;
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
 			this.probeAcOpf();
@@ -1107,6 +1109,8 @@ export class Controller {
 							: errorText(e);
 					throw new Error(`Case list: ${errorText(e)}`, { cause: e });
 				}
+				// Home may have been requested while the catalogue was in flight.
+				if (!this.activateDefault) return;
 				const hidden = this.readHiddenDefaultCases();
 				this.hiddenDefaults = new Set(hidden);
 				// Tear down the cases being replaced so their wasm Studies are freed and any
@@ -1224,6 +1228,18 @@ export class Controller {
 		this.app.placingMultiId = null;
 		this.water.leave();
 	}
+
+	/** Return to the empty view. Open cases, edits and completed results stay in this tab. */
+	deactivateCase = () => {
+		this.activateDefault = false;
+		this.hostedLoadAbort?.abort();
+		this.clearSelection();
+		this.app.studyView = null;
+		this.app.activeCaseId = null;
+		this.app.activeLocalId = null;
+		this.app.placingLocalId = null;
+		this.leaveMulti();
+	};
 
 	activateCase = async (id: string) => {
 		this.hostedLoadAbort?.abort();

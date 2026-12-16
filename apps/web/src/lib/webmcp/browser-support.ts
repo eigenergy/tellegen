@@ -21,6 +21,8 @@ export const WEBMCP_FLAG = 'enable-webmcp-testing';
 export type ChromiumBrand = 'Chrome' | 'Edge' | 'Chromium';
 
 export type WebMcpBrowserState =
+	/** The browser denied this document access to the API. */
+	| { kind: 'blocked' }
 	/** `document.modelContext` is present; the page can register tools. */
 	| { kind: 'ready'; mobile: boolean }
 	/** Only the older `navigator.modelContext` exists: a Chromium build from before the trial. */

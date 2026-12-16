@@ -306,8 +306,13 @@ async function register(
 
 /** Feature-detect the current document without adding a browser-global fallback. */
 export function documentModelContext(document: Document): ModelContextLike | null {
-  const candidate = (document as Document & { modelContext?: ModelContextLike }).modelContext;
-  return candidate && typeof candidate.registerTool === "function" ? candidate : null;
+  try {
+    const candidate = (document as Document & { modelContext?: ModelContextLike }).modelContext;
+    return candidate && typeof candidate.registerTool === "function" ? candidate : null;
+  } catch {
+    // A browser may expose a getter but deny this document access.
+    return null;
+  }
 }
 
 /** Progressive enhancement helper. Unsupported browsers receive a no-op handle. */

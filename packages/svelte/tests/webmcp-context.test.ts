@@ -131,6 +131,50 @@ function host() {
 }
 const signal = () => new AbortController().signal;
 
+describe('Comparison workspace', () => {
+	it('uses canonical site IDs, live edits and only editable equipment', () => {
+		const { ctrl, live, app } = host();
+		const service = scenarioComparisons(ctrl);
+		expect(service.sites('bus')).toEqual([]);
+		app.studyView = null;
+		const network = live.network!;
+		network.buses[0].uid = '2';
+		network.buses[1].name = 'South';
+		network.buses.push({ ...network.buses[1], id: 3, editable: false });
+		network.branches.push({ ...network.branches[0], id: 2, rate_mw: 0 });
+		live.ratings = { 1: 7 };
+		expect(service.sites('bus')).toEqual([
+			{ id: '2', number: 1, name: '', current: 19 },
+			{ id: 'bus:2', number: 2, name: 'South', current: 20 }
+		]);
+		expect(service.sites('branch')).toEqual([
+			{ id: 'branch:1', number: 1, name: '1 to 2', current: 107 }
+		]);
+		live.formulation = 'acpf';
+		expect(service.sites('branch')).toEqual([]);
+	});
+
+	it('keeps the submitted ranking and changes separate from tool pages', async () => {
+		const { ctrl, app } = host();
+		app.studyView = null;
+		const service = scenarioComparisons(ctrl);
+		const id = await service.start({
+			rank_by: 'max_loading',
+			max_lmp_stddev_ratio: 1.1,
+			sweep: { kind: 'bus', delta_mw: 4, ids: ['1'] }
+		});
+		const detail = service.description(id, 'bus:1');
+		expect(detail).toMatchObject({
+			rankBy: 'max_loading',
+			priceRatio: 1.1,
+			changes: [{ kind: 'bus', id: 'bus:1', delta: 4 }]
+		});
+		detail.changes[0].delta = 0;
+		expect(service.description(id, 'bus:1').changes[0].delta).toBe(4);
+		expect(service.page(id)).not.toHaveProperty('changes');
+	});
+});
+
 describe('WebMCP displayed-state context', () => {
 	it('filters before reading labels, counting or paging cases and before selection', async () => {
 		const { ctrl, app, live } = host();
@@ -415,6 +459,106 @@ describe('WebMCP displayed-state context', () => {
 		expect(await read(0, 0)).toMatchObject({
 			ok: true,
 			data: { rows: [], baseline: metrics, error, failure, next_offset: null }
+		});
+	});
+
+	it('qualifies stated branch limits and preserves unavailable rating information', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const query = {
+			caseId: live.id,
+			elementKind: 'branch' as const,
+			fields: ['loading_state', 'rating_source'],
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			limit: 1
+		};
+		const read = () => adapter.queryNetwork(query, signal());
+		const flow = {
+			branch: 1,
+			loading: 1 + 2.35e-13,
+			mw: 100,
+			loading_info: {
+				basis: 'mw' as const,
+				rating: 100,
+				rating_source: 'stated' as const
+			}
+		};
+		const check = async (loading_state: string, rating_source: string | null) => {
+			expect(await read()).toMatchObject({
+				elements: [{ loading_state, rating_source }]
+			});
+		};
+		await check('missing', null);
+		live.solution = { ...live.solution!, flows: [flow] };
+		await check('at-limit', 'stated');
+		live.solution = {
+			...live.solution!,
+			flows: [{ ...flow, loading: 1.00002 }]
+		};
+		await check('violation', 'stated');
+		live.solution = {
+			...live.solution!,
+			flows: [
+				{
+					...flow,
+					loading: 1.2,
+					loading_info: { ...flow.loading_info, rating_source: 'synthesized' }
+				}
+			]
+		};
+		await check('unrated', 'synthesized');
+		live.solution = {
+			...live.solution!,
+			flows: [{ branch: 1, loading: 1.2, mw: 120 }]
+		};
+		await check('unknown', null);
+		live.solution = {
+			...live.solution!,
+			flows: [{ ...flow, loading_info: { basis: 'mw' } }]
+		};
+		await check('unrated', null);
+		live.solution = {
+			...live.solution!,
+			flows: [flow],
+			diagnostics: [{ code: 'island_deenergized', message: 'Island', buses: [2] }]
+		};
+		await check('deenergized', 'stated');
+		live.solving = true;
+		await expect(async () => read()).rejects.toMatchObject({
+			code: 'CASE_SOLVING'
+		});
+	});
+
+	it('uses the saved solve rating independently of the live calculation', async () => {
+		const { ctrl, saved } = host();
+		saved.solution = {
+			...saved.solution!,
+			flows: [
+				{
+					branch: 1,
+					pf: 150,
+					loading: 1.5,
+					loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+				}
+			]
+		};
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		expect(
+			await adapter.queryNetwork(
+				{
+					caseId: saved.caseId,
+					elementKind: 'branch',
+					direction: 'desc',
+					limit: 1,
+					fields: ['loading', 'loading_state', 'rating_source']
+				},
+				signal()
+			)
+		).toMatchObject({
+			state_id: saved.id,
+			elements: [{ loading: 1.5, loading_state: 'violation', rating_source: 'stated' }]
 		});
 	});
 

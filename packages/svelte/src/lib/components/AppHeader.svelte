@@ -6,7 +6,8 @@
 	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 
-	let { start }: { start?: Snippet<[() => void, () => void]> } = $props();
+	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
+		$props();
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
@@ -189,9 +190,7 @@
 	// Bundled water networks not open yet; an open one is its case's chip.
 	const waterExamplesPending = $derived(
 		app.waterEnabled
-			? ctrl.waterExamples.filter(
-					(example) => !ctrl.water.openedExample(example)
-				)
+			? ctrl.waterExamples.filter((example) => !ctrl.water.openedExample(example))
 			: []
 	);
 	const hostedPending = $derived(
@@ -294,15 +293,40 @@
 	{@attach trackHeaderHeight}
 	style:--header-height="{app.headerInset}px"
 >
-	<div class="brand">
-		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-			<path class="brand-stroke" d="M4 18 L12 6 L20 18" stroke-width="1.6" fill="none" />
-			<circle class="brand-node" cx="4" cy="18" r="2.4" />
-			<circle class="brand-node" cx="12" cy="6" r="2.4" />
-			<circle class="brand-node" cx="20" cy="18" r="2.4" />
+	{#snippet brand()}
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<path
+				class="brand-stroke"
+				d="M12 4V9M5 9H19M4 19V16L12 9L20 16V19"
+				stroke-width="2"
+				stroke-linejoin="round"
+				stroke-linecap="round"
+				fill="none"
+			/>
+			<g class="brand-node">
+				<circle cx="4" cy="19" r="3" />
+				<circle cx="12" cy="4" r="3" />
+				<circle cx="20" cy="19" r="3" />
+			</g>
 		</svg>
-		<h1>tellegen</h1>
-	</div>
+		tellegen
+	{/snippet}
+	<h1>
+		{#if onhome}
+			<button
+				class="brand"
+				aria-label="Tellegen home"
+				onclick={() => {
+					caseMenuOpen = appMenuOpen = false;
+					onhome?.();
+				}}
+			>
+				{@render brand()}
+			</button>
+		{:else}
+			<span class="brand">{@render brand()}</span>
+		{/if}
+	</h1>
 
 	<div class="case-menu">
 		<button
@@ -321,9 +345,15 @@
 				{#if current.detail}<span class="case-detail">{current.detail}</span>{/if}
 				{#if current.perturbed}<span class="edited" title="Edited">Edited</span>{/if}
 			{:else}
-				<span class="case-name"
-					>{start || ctrl.casesLoaded || ctrl.casesFailed ? 'Open a case' : 'Loading…'}</span
-				>
+				<span class="case-name">
+					{start || ctrl.casesLoaded || ctrl.casesFailed ? 'Open a case' : 'Loading…'}
+				</span>
+				{@const opened =
+					app.cases.length +
+					app.localCases.length +
+					app.multiCases.length +
+					(app.waterEnabled ? app.waterCases.length : 0)}
+				{#if start && opened}<span class="case-detail">{opened} in this tab</span>{/if}
 			{/if}
 			<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
 				<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -431,9 +461,9 @@
 								onclick={() => pick(() => ctrl.water.openExample(example))}
 							>
 								<span class="cname">{example.label}</span>
-								<span class="cregion"
-									>{ctrl.water.loadingExample === example.id ? 'Loading…' : example.region}</span
-								>
+								<span class="cregion">
+									{ctrl.water.loadingExample === example.id ? 'Loading…' : example.region}
+								</span>
 							</button>
 						</li>
 					{/each}
@@ -625,6 +655,19 @@
 		gap: 8px;
 	}
 
+	button.brand {
+		min-height: 40px;
+		border: 0;
+		padding: 0;
+		background: none;
+	}
+	button.brand:hover {
+		color: var(--accent);
+	}
+	button.brand:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
 	.brand-stroke {
 		stroke: var(--ink);
 	}
@@ -634,6 +677,7 @@
 	}
 
 	h1 {
+		flex: none;
 		margin: 0;
 		font-size: var(--fs-title);
 		font-weight: 600;

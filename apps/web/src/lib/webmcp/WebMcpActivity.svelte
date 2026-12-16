@@ -24,7 +24,7 @@
 		supported,
 		registrationError,
 		browser = null,
-		toolCount = 0,
+		toolNames = [],
 		unavailableTools = [],
 		activities,
 		planning,
@@ -39,7 +39,7 @@
 		supported: boolean;
 		registrationError: string | null;
 		browser?: WebMcpBrowserState | null;
-		toolCount?: number;
+		toolNames?: readonly string[];
 		unavailableTools?: readonly { name: string; reason: string }[];
 		activities: TellegenToolActivityEvent[];
 		planning: PlanningActivityStore;
@@ -52,15 +52,15 @@
 	let open = $state(false);
 	let tab = $state<'activity' | 'connect'>('connect');
 	const app = getAppState();
+	const showImport = $derived(tab === 'connect' && !access.offer.live && !access.offer.study);
 	let welcome = $state(false);
 	/** The first-visit hint follows the Connect tab's status: tools to connect, a browser setting
 	 * to turn on, or nothing where this browser cannot run them. */
 	const hint = $derived.by(() => {
 		if (registrationError) return null;
-		if (supported || browser?.kind === 'ready')
-			return { text: 'Agent tools available', action: 'Connect' };
+		if (supported) return { text: 'Agent tools available', action: 'Connect' };
 		if (browser?.kind === 'flag' || browser?.kind === 'update' || browser?.kind === 'legacy')
-			return { text: 'Agent tools are off', action: 'Set up' };
+			return { text: 'Agent tools unavailable', action: 'Set up' };
 		return null;
 	});
 	const welcomeKey = 'tellegen.welcome.webmcp-v1';
@@ -105,6 +105,19 @@
 		if (focusRequest === focusHandled) return;
 		focusHandled = focusRequest;
 		node.focus();
+	}
+	// Keep the case name visible with its grant controls when the user
+	// returns from another panel after browsing the tool directory.
+	function revealPermissions(node: HTMLDivElement) {
+		if (!supported || (!access.offer.live && !access.offer.study)) return;
+		// An inactive dock tab is mounted but hidden. It cannot scroll until visible.
+		const observer = new IntersectionObserver(([entry]) => {
+			if (!entry?.isIntersecting) return;
+			node.scrollTop = 0;
+			observer.disconnect();
+		});
+		observer.observe(node);
+		return () => observer.disconnect();
 	}
 	function show() {
 		open = true;
@@ -222,16 +235,18 @@
 					Export
 				</button>{/if}
 		</nav>
-		<div class="agent-content">
-			{#if supported}<CasePermissions {access} />{/if}
+		<div class="agent-content" {@attach revealPermissions}>
+			{#if supported && !showImport}<CasePermissions {access} />{/if}
 			{#if tab === 'connect'}<AgentGuide
 					{supported}
 					{registrationError}
 					{browser}
-					{toolCount}
+					{toolNames}
 					{unavailableTools}
 					callCount={experiments.length}
-				/>{:else}
+				/>
+				{#if supported && showImport}<CasePermissions {access} />{/if}
+			{:else}
 				{#if registrationError}
 					<p
 						class="registration-error"

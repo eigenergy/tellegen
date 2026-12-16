@@ -104,6 +104,15 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     converged: { type: "boolean" },
     iterations: nullable("integer"),
     terminal_count: nullable("integer"),
+    load_model: {
+      ...nullable("object"),
+      properties: {
+        status: described({ type: "string" }, "Check whether the solver modified a load model."),
+        modified_branch_count: { type: "integer", minimum: 0 },
+        original_kcl_residual: nullable("number"),
+        original_scaled_kcl_residual: nullable("number"),
+      },
+    },
     kcl_residual_a: nullable("number"),
     scaled_kcl_residual: nullable("number"),
     solve_ms: nullable("number"),
@@ -169,7 +178,29 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
       type: "array",
       items: {
         type: "object",
-        properties: { element_id: { type: "string" } },
+        properties: {
+          element_id: { type: "string" },
+          demand_mw: nullable("number"),
+          flow_mw: nullable("number"),
+          loading: described(nullable("number"), "Fraction of rating. A missing value cannot establish compliance."),
+          loading_state: {
+            enum: ["deenergized", "inactive", "missing", "unknown", "unrated", "normal", "warning", "at-limit", "violation"],
+            description: "Optional branch assessment. Only a stated rating can produce a violation.",
+          },
+          rating_source: { enum: ["stated", "synthesized", null] },
+          terminal_values: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                terminal: { type: ["string", "integer"] },
+                voltage_v: described(nullable("number"), "Magnitude to ground in volts."),
+                angle_deg: nullable("number"),
+                current_a: described(nullable("number"), "Net terminal current magnitude in amperes."),
+              },
+            },
+          },
+        },
       },
     },
   },

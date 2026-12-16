@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { StatBoxes } from '@tellegen/svelte';
 	import type { WebMcpBrowserState } from './browser-support.js';
 	import { connectStatus } from './connect-status.js';
 
@@ -7,7 +6,7 @@
 		supported,
 		registrationError,
 		browser = null,
-		toolCount = 0,
+		toolNames = [],
 		callCount = 0,
 		unavailableTools = []
 	}: {
@@ -15,16 +14,19 @@
 		registrationError: string | null;
 		/** Null until the page has checked the browser. */
 		browser?: WebMcpBrowserState | null;
-		toolCount?: number;
+		toolNames?: readonly string[];
 		callCount?: number;
 		/** Tools this tab does not offer right now, each with the reason. */
 		unavailableTools?: readonly { name: string; reason: string }[];
 	} = $props();
 
+	const prompt =
+		'Solve only the four-wire example pf_3ph_line. Report convergence and any load model changes. Explain the load bus phase voltages to ground in V and neutral current in A.';
 	const docs = 'https://eigenergy.github.io/tellegen';
 	let copied = $state<string | null>(null);
 	let copyError = $state(false);
 	async function copy(text: string) {
+		copied = null;
 		try {
 			await navigator.clipboard.writeText(text);
 			copied = text;
@@ -58,7 +60,7 @@
 			{/if}
 			<a href="{docs}/webmcp.html#getting-started" target="_blank" rel="noreferrer">Docs</a>
 		</div>
-		{#if status.next && status.id !== 'error'}
+		{#if status.next}
 			<p class="hint" data-testid="webmcp-next">{status.next}</p>
 		{/if}
 		{#if status.flagUrl}
@@ -74,71 +76,98 @@
 				</button>
 			</div>
 		{/if}
-		{#if copyError}<p role="status" class="hint">Copy failed</p>{/if}
 	</div>
-	<details class="demo">
-		<summary>Watch two sites compared</summary>
-		<video controls playsinline preload="none" aria-label="Compare two sites and apply a result">
-			<source src="/examples/compare-sites.webm" type="video/webm" />
-			<track
-				kind="captions"
-				src="/examples/compare-sites.vtt"
-				label="English"
-				srclang="en"
-				default
-			/>
-		</video>
-		<p>Compare the same load at two buses, inspect the costs, then apply one result or undo it.</p>
-	</details>
 	{#if ready}
-		<div class="counts">
-			<StatBoxes
-				label="Agent tools"
-				stats={[
-					{ label: 'Tools', value: toolCount.toLocaleString('en-US') },
-					{ label: 'Calls', value: callCount.toLocaleString('en-US') }
-				]}
-			/>
-		</div>
+		<h3>Try the four-wire feeder</h3>
+		<ol>
+			<li>In <strong>Saved analyses</strong>, choose the four-wire example.</li>
+			<li>
+				In <strong>Agent</strong>, allow read access for the local copy <code>pf_3ph_line</code> and
+				turn on <strong>Modify requests</strong>.
+			</li>
+			<li>
+				Send the prompt. Review the solve, choose <strong>Confirm once</strong> and allow read access
+				again.
+			</li>
+		</ol>
+		<blockquote>{prompt}</blockquote>
+		<button class="secondary" onclick={() => copy(prompt)}>
+			{copied === prompt ? 'Prompt copied' : 'Copy prompt'}
+		</button>
+		<p class="follow">
+			Review calls in <strong>Activity</strong>. Choose <strong>Revoke access</strong> when done.
+		</p>
 	{/if}
-	{#if ready && unavailableTools.length}
-		<dl class="unavailable" aria-label="Tools not offered now">
-			{#each unavailableTools as tool (tool.name)}
-				<dt><code>{tool.name}</code></dt>
-				<dd>{tool.reason}</dd>
-			{/each}
-		</dl>
+	{#if copyError}<p role="status" class="hint">
+			Copy failed. Select and copy the text manually.
+		</p>{/if}
+	{#if supported && toolNames.length}
+		<details class="tools">
+			<summary>
+				{toolNames.length} tools in this tab
+				<span>{callCount} {callCount === 1 ? 'call' : 'calls'} logged</span>
+			</summary>
+			<ul aria-label="Registered tools">
+				{#each toolNames.toSorted() as name (name)}
+					<li><code>{name}</code></li>
+				{/each}
+			</ul>
+			{#if unavailableTools.length}
+				<h3>Unavailable now</h3>
+				<dl aria-label="Tools not offered now">
+					{#each unavailableTools as tool (tool.name)}
+						<dt><code>{tool.name}</code></dt>
+						<dd>{tool.reason}</dd>
+					{/each}
+				</dl>
+			{/if}
+		</details>
 	{/if}
 	<p class="sr-only" role="status">{copied ? 'Copied' : ''}</p>
 </section>
 
 <style>
 	section {
-		padding: 16px 18px;
+		padding: 10px 18px;
 		font: 13px/1.5 var(--font-display);
 	}
 	p {
 		margin: 0;
 	}
-	.demo {
-		margin-top: 12px;
+	h3 {
+		font-size: 14px;
+		margin: 10px 0 6px;
 	}
-	.demo video {
-		display: block;
-		width: 100%;
-		margin: 8px 0;
+	ol {
+		padding-left: 1.4em;
+		margin: 0;
 	}
-	.demo p {
+	ol li + li {
+		margin-top: 5px;
+	}
+	ol li::marker {
 		color: var(--text-secondary);
-		font-size: 12px;
+	}
+	blockquote {
+		margin: 10px 0 8px;
+		border-left: 2px solid var(--accent);
+		padding-left: 10px;
+		user-select: text;
+	}
+	.follow {
+		margin-top: 8px;
+		color: var(--text-secondary);
+	}
+	code {
+		font: 12px/1.5 var(--font-code);
 	}
 	/* Status on the left, its actions on the right, in one card. */
 	.card {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: start;
-		gap: 8px 12px;
-		padding: 10px 12px;
+		gap: 4px 12px;
+		padding: 8px 12px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		background: var(--raised);
@@ -184,23 +213,34 @@
 		outline: 2px solid var(--focus-ring);
 		outline-offset: 2px;
 	}
-	.counts :global(dl.stats) {
-		margin: 12px 0 0;
+	.tools {
+		margin-top: 10px;
+		border-top: 1px solid var(--line);
+		padding-top: 8px;
 	}
-	/* One row per tool: its name, then why it is not offered. */
-	.unavailable {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		gap: 4px 12px;
-		margin: 12px 0 0;
-		font-size: 12px;
-	}
-	.unavailable dt code {
-		font: 11.5px/1.45 var(--font-code);
-	}
-	.unavailable dd {
-		margin: 0;
+	.tools summary span {
+		margin-left: 8px;
+		font-weight: 400;
 		color: var(--text-secondary);
+	}
+	.tools ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 3px 12px;
+		list-style: none;
+		padding: 0;
+		margin: 8px 0;
+	}
+	.tools dl {
+		margin: 0;
+	}
+	.tools dd {
+		margin: 0 0 6px;
+		color: var(--text-secondary);
+	}
+	.tools code,
+	.status p {
+		overflow-wrap: anywhere;
 	}
 	.actions {
 		display: flex;
@@ -228,7 +268,7 @@
 		grid-column: 1 / -1;
 		display: flex;
 		align-items: stretch;
-		height: 28px;
+		min-height: 30px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		background: var(--paper);
@@ -241,9 +281,8 @@
 		min-width: 0;
 		align-self: center;
 		padding: 0 6px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		user-select: text;
 	}
 	.cmd-copy {
 		flex: none;
@@ -262,6 +301,20 @@
 	.cmd-copy:focus-visible {
 		outline: 2px solid var(--focus-ring);
 		outline-offset: -2px;
+	}
+	@media (pointer: coarse) {
+		.actions a {
+			display: inline-flex;
+			justify-content: center;
+			align-items: center;
+			min-width: 44px;
+		}
+		.actions a,
+		.secondary,
+		.cmd-copy,
+		summary {
+			min-height: 44px;
+		}
 	}
 	a {
 		color: var(--text-accent);

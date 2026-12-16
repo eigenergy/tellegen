@@ -89,10 +89,7 @@ test.describe('first visit', () => {
 		await expect(picker(page)).toBeEnabled();
 		await expect(page.locator('header input[type=file]')).toHaveAttribute('accept', /\.zip/);
 		await expect(page.getByRole('heading', { name: 'Drop your case here' })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Power and water examples' })).toHaveAttribute(
-			'href',
-			'/water-visible/'
-		);
+		await expect(page.getByRole('link', { name: 'Power and water examples' })).toHaveCount(0);
 		await expect(page.locator('.case-chip, .solvecard, .map, .tour')).toHaveCount(0);
 		await expect(page.getByText('Saved in this browser')).toHaveCount(0);
 		await expectStartHeader(page);
@@ -183,6 +180,97 @@ test('the picker recovers from errors and reopens the same files', async ({ page
 	}
 });
 
+test('the logo and wordmark open Home without dropping an edited local case', async ({ page }) => {
+	await page.goto('/');
+	const chooser = page.waitForEvent('filechooser');
+	await picker(page).click();
+	await (await chooser).setFiles(files);
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	const lookup = page.locator('#bus-lookup-input');
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	const exact = page.getByRole('spinbutton', { name: 'Exact change (MW)' });
+	await exact.fill('5');
+	await page.getByRole('button', { name: 'Set demand', exact: true }).click();
+	await expect(page.locator('header .edited').first()).toBeVisible();
+	const home = page.getByRole('button', { name: 'Tellegen home' });
+	await home.locator('svg').click();
+	await expect(picker(page)).toBeEnabled();
+	await expect(page.locator('#start-title')).toBeFocused();
+	await expect(page.getByText('Saved in this browser')).toHaveCount(0);
+	await expect(page.locator('.map')).toHaveCount(0);
+	await expectStartHeader(page);
+	const menu = await openCaseMenu(page);
+	await menu.getByRole('button', { name: /Local.*Edited/ }).click();
+	await expect(page.locator('header .edited').first()).toBeVisible();
+	await expect(page.locator('.solvecard')).toBeVisible();
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	await expect(exact).toHaveValue('5');
+	await home.click({ position: { x: 45, y: 16 } });
+	await expect(picker(page)).toBeEnabled();
+});
+
+test('Home can remove a migrated result without opening it or copying it back on reload', async ({
+	page
+}) => {
+	// An older snapshot may no longer replay. The list needs only the title and id.
+	await page.goto('/credits/');
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve, reject) => {
+				const request = indexedDB.open('tellegen-multiconductor-studies-v1', 1);
+				request.onupgradeneeded = () =>
+					request.result.createObjectStore('snapshots', { keyPath: 'id' });
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const db = request.result;
+					const tx = db.transaction('snapshots', 'readwrite');
+					tx.onabort = () => reject(tx.error);
+					tx.oncomplete = () => {
+						db.close();
+						resolve();
+					};
+					tx.objectStore('snapshots').add({ id: 'old-feeder', title: 'Stored feeder' });
+				};
+			})
+	);
+	await page.goto('/');
+	const remove = page.getByRole('button', { name: 'Delete distribution “Stored feeder”' });
+	page.once('dialog', (dialog) => dialog.dismiss());
+	await remove.click();
+	await expect(remove).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
+	await remove.click();
+	await expect(remove).toHaveCount(0);
+	await page.reload();
+	await expect(picker(page)).toBeEnabled();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toBeVisible();
+	await expect(page.getByText('Stored feeder', { exact: true })).toHaveCount(0);
+	const stores = await page.evaluate(async () => {
+		const keys = (name: string, store: string) =>
+			new Promise<IDBValidKey[]>((resolve, reject) => {
+				const request = indexedDB.open(name);
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const db = request.result;
+					const rows = db.transaction(store).objectStore(store).getAllKeys();
+					rows.onerror = () => reject(rows.error);
+					rows.onsuccess = () => {
+						db.close();
+						resolve(rows.result);
+					};
+				};
+			});
+		return Promise.all([
+			keys('tellegen-studies', 'distribution'),
+			keys('tellegen-multiconductor-studies-v1', 'snapshots')
+		]);
+	});
+	expect(stores).toEqual([[], ['old-feeder']]);
+});
+
 test('a saved network reopens from the list or a study link', async ({ page }, info) => {
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await page.goto('/');
@@ -225,6 +313,18 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await expect(header).toContainText('Saved analysis');
 	await unobscured(page.getByRole('combobox', { name: 'Saved analysis', exact: true }));
 	await page.screenshot({ path: info.outputPath('workspace-saved-phone.png') });
+	await page.getByRole('button', { name: 'Tellegen home' }).press('Enter');
+	await expect(picker(page)).toBeEnabled();
+	await expect(page).toHaveURL('/');
+	await page.reload();
+	await expect(saved).toBeVisible();
+	await expect(picker(page)).toBeEnabled();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: /Delete transmission.*West line/ }).click();
+	await expect(saved).toHaveCount(0);
+	await page.reload();
+	await expect(picker(page)).toBeEnabled();
+	await expect(saved).toHaveCount(0);
 });
 
 test('a seed reproduces a grid and its exported PowerIO module', async ({ page }, info) => {
@@ -341,7 +441,9 @@ test('example links retry the catalog, network and solution in place', async ({ 
 test('the water landing starts a separate provider without default cases', async ({ page }) => {
 	await page.goto('/');
 	await expect(picker(page)).toBeEnabled();
-	await page.getByRole('link', { name: 'Power and water examples' }).click();
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.getByRole('button', { name: 'Examples', exact: true }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Power and water examples' }).click();
 	await page.getByRole('link', { name: /United Arab Emirates/ }).click();
 	await expect(page.getByRole('button', { name: /UAE/ })).toBeVisible({ timeout: 30000 });
 	await page.goBack();

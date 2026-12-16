@@ -206,7 +206,7 @@ export class StudyWorkspace {
 			if (title === undefined) {
 				await this.store.delete(id, 'comparison');
 				this.savedComparisons = this.savedComparisons.filter((entry) => entry.id !== id);
-				this.openComparison = null;
+				if (this.openComparison?.id === id) this.openComparison = null;
 			} else {
 				await this.store.rename(id, title, 'comparison');
 				this.savedComparisons = this.savedComparisons.map((entry) =>

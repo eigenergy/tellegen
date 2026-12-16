@@ -5,7 +5,8 @@
  */
 import type { WebMcpBrowserState } from './browser-support.js';
 
-export type ConnectStatusId = 'loading' | 'connected' | 'off' | 'update' | 'unsupported' | 'error';
+export type ConnectStatusId =
+	'loading' | 'connected' | 'off' | 'update' | 'unsupported' | 'blocked' | 'error';
 
 export const CONNECT_STATUSES: readonly {
 	id: ConnectStatusId;
@@ -24,33 +25,39 @@ export const CONNECT_STATUSES: readonly {
 	},
 	{
 		id: 'connected',
-		label: 'Connected',
-		next: '',
-		docs: 'The tools are registered. Connect your browser agent to this tab and ask it to inspect the displayed case.'
+		label: 'Tools ready',
+		next: 'Select this tab in your WebMCP client. Ask it to list Tellegen tools.',
+		docs: 'The page has registered tools. Select this tab in a WebMCP client and ask it to list the Tellegen tools. The page cannot tell whether a client is connected.'
 	},
 	{
 		id: 'off',
-		label: 'Off in this browser',
-		next: 'Open this address, choose Enabled, relaunch',
-		docs: 'The browser has WebMCP but this page may not use it. Copy the address shown (`chrome://flags/#enable-webmcp-testing`), paste it into the address bar, set it to **Enabled** and relaunch.'
+		label: 'WebMCP unavailable here',
+		next: 'Keep working here, or open this address in a new tab. If the setting exists, enable WebMCP and relaunch.',
+		docs: 'This page cannot register tools. You can continue without an agent. To try WebMCP, open the address shown and look for the testing flag. If present, enable it and relaunch.'
 	},
 	{
 		id: 'update',
 		label: 'Needs {browser} {version}+',
-		next: 'Update the browser',
+		next: 'Continue without an agent, or update your browser to try WebMCP.',
 		docs: 'Update the browser to the version named.'
 	},
 	{
 		id: 'unsupported',
 		label: 'Not available in this browser',
-		next: 'Use Chrome, Edge or Brave on a computer',
-		docs: 'Firefox, Safari and phones have no WebMCP. Use Chrome, Edge or Brave on a computer.'
+		next: 'Continue without an agent, or open this page in a desktop browser with WebMCP.',
+		docs: 'Continue using the workspace here. For agent tools, try a desktop browser that exposes WebMCP.'
+	},
+	{
+		id: 'blocked',
+		label: 'WebMCP access blocked',
+		next: 'Continue without an agent, or check site permissions in your browser.',
+		docs: 'The browser blocked page tools. Keep working here or check site permissions.'
 	},
 	{
 		id: 'error',
 		label: 'Tools failed to load',
-		next: 'Reload the page',
-		docs: 'Press **Reload**. **Details** shows the error; report it if it comes back.'
+		next: 'Check Details. Save your work before reloading.',
+		docs: 'Check **Details** and save your work before reloading.'
 	}
 ];
 
@@ -77,6 +84,7 @@ export function connectStatus(state: {
 	if (registrationError) return plain('error');
 	if (supported) return plain('connected');
 	if (!browser || browser.kind === 'ready') return plain('loading');
+	if (browser.kind === 'blocked') return plain('blocked');
 	if (browser.kind === 'update' || browser.kind === 'legacy') {
 		const name = browser.brand === 'Chromium' ? 'this browser' : browser.brand;
 		const { label, next } = row('update');
@@ -99,10 +107,12 @@ export const CONDITIONAL_TOOLS: readonly { name: string; reason: string }[] = [
 	// One row for the five water network tools, which come and go together.
 	{
 		name: 'inspect_water_network',
-		reason:
-			'The water network tools need Experimental features in Settings and a build with the water engine'
+		reason: 'Water tools need Experimental features in Settings and a build with the water engine'
 	},
-	{ name: 'propose_capacity_plan', reason: 'Needs a solved DC OPF on the live case' }
+	{
+		name: 'propose_capacity_plan',
+		reason: 'Needs read access and a solved DC OPF on the live case'
+	}
 ];
 
 export function unavailableTools(registered: readonly string[]) {

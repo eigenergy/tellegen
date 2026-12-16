@@ -17,8 +17,9 @@ test('every status has one row, and each case maps to it', () => {
 	assert.equal(new Set(CONNECT_STATUSES.map((s) => s.id)).size, CONNECT_STATUSES.length);
 	assert.equal(connectStatus(state({})).id, 'loading');
 	assert.equal(connectStatus(state({ browser: { kind: 'ready', mobile: false } })).id, 'loading');
-	assert.equal(connectStatus(state({ supported: true })).label, 'Connected');
+	assert.equal(connectStatus(state({ supported: true })).label, 'Tools ready');
 	assert.equal(connectStatus(state({ browser: { kind: 'mobile' } })).id, 'unsupported');
+	assert.equal(connectStatus(state({ browser: { kind: 'blocked' } })).id, 'blocked');
 	assert.equal(
 		connectStatus(state({ browser: { kind: 'other', browser: 'Firefox' } })).label,
 		'Not available in this browser'
@@ -44,7 +45,7 @@ test('a browser with WebMCP off gets the flag address', () => {
 	);
 	assert.deepEqual(
 		{ id: status.id, label: status.label, flagUrl: status.flagUrl },
-		{ id: 'off', label: 'Off in this browser', flagUrl }
+		{ id: 'off', label: 'WebMCP unavailable here', flagUrl }
 	);
 });
 

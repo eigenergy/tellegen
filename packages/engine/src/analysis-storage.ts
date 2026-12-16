@@ -132,8 +132,19 @@ async function transact<T>(
     await done.catch(() => {});
     if (cancelled) signal?.throwIfAborted();
     const cause = storageError(error, stage);
-    if (write.required_bytes !== undefined)
+    if (write.required_bytes !== undefined) {
       cause.details.required_bytes = write.required_bytes;
+      // Some temporary WebKit sessions allow IndexedDB but reject every Blob.
+      // Existing readers need Blob.arrayBuffer(), even for small artifacts.
+      const reason = cause.cause;
+      if (
+        reason instanceof DOMException &&
+        reason.name === "UnknownError" &&
+        reason.message.startsWith("Error preparing Blob/File data")
+      )
+        cause.message =
+          "This browser session could not save the analysis files. Copy any results you need before leaving this page. For local saves, open the case in a regular browser window with site storage enabled.";
+    }
     if (cause.code === "STORAGE_QUOTA") {
       const estimate = await globalThis.navigator?.storage
         ?.estimate?.()

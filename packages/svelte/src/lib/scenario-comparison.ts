@@ -176,6 +176,10 @@ export function inPolygon(x: number, y: number, polygon: Polygon): boolean {
 	return exterior === 'inside' && !polygon.slice(1).some((r) => pointInRing(x, y, r) === 'inside');
 }
 
+function selectable(element: { editable?: boolean; rate_mw?: number }) {
+	return element.editable !== false && !(element.rate_mw !== undefined && element.rate_mw <= 0);
+}
+
 function sweepCases(
 	c: SolvableCase,
 	s: NonNullable<ComparisonSpec['sweep']>,
@@ -219,7 +223,7 @@ function sweepCases(
 	let missing = 0;
 	for (const element of s.kind === 'bus' ? network.buses : network.branches) {
 		if (requested && !requested.has(element.id)) continue;
-		if (element.editable === false || ('rate_mw' in element && element.rate_mw <= 0)) continue;
+		if (!selectable(element)) continue;
 		const sites =
 			'from' in element
 				? [network.bus.byId.get(element.from), network.bus.byId.get(element.to)]
@@ -299,6 +303,57 @@ export class ScenarioComparisons {
 	}
 	regions(caseId: string) {
 		return Object.keys(this.#geography.get(caseId)?.regions ?? {});
+	}
+	/** Editable electrical sites, including rows absent from the map. Resolve
+	 * numeric map selections to the same public IDs used for a sweep. */
+	sites(kind: 'bus' | 'branch') {
+		const c = this.ctrl.activeSolvable;
+		if (
+			!c?.network ||
+			this.ctrl.app.studyView ||
+			this.ctrl.app.activeMulti ||
+			(kind === 'branch' && c.formulation === 'acpf')
+		)
+			return [];
+		const network = electricalInventory(c);
+		const rows = kind === 'bus' ? network.buses : network.branches;
+		return rows.filter(selectable).map((row) => ({
+			id: network[kind].publicId.get(row.id)!,
+			number: row.id,
+			name: 'from' in row ? row.from + ' to ' + row.to : (row.name ?? ''),
+			current:
+				'from' in row
+					? row.rate_mw + (c.ratings[row.id] ?? 0)
+					: row.demand_mw + (c.deltas[row.id] ?? 0)
+		}));
+	}
+	/** Describe a run independently of later edits to the form or the live case.
+	 * Keep the paged tool response and its output budget unchanged. */
+	description(id: string, trialId?: string) {
+		const job = this.#job(id);
+		const spec = job.spec;
+		const trial =
+			trialId === undefined
+				? undefined
+				: (spec.scenarios?.find((s) => s.id === trialId) ?? job.items.get(trialId)?.scenario);
+		const key = (target: string | number) => (typeof target === 'number' ? trialId! : target);
+		return {
+			name: job.source.network?.name ?? job.source.id,
+			rankBy: spec.rank_by ?? 'generation_cost',
+			priceRatio: spec.max_lmp_stddev_ratio,
+			changes: [
+				...(trial?.demand ?? []).map((d) => ({
+					kind: 'bus' as const,
+					id: key(d.bus_id),
+					delta: d.delta_mw
+				})),
+				...(trial?.ratings ?? []).map((r) => ({
+					kind: 'branch' as const,
+					id: key(r.branch_id),
+					delta: r.delta_mw
+				}))
+			]
+		};
 	}
 	/** User-authored trials are private input, even on a hosted example. */
 	manualRuns(c: SolvableCase) {

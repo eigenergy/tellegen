@@ -103,11 +103,12 @@
 		const selection = app.selectedBus ?? app.selectedBranch;
 		if (selection !== null && followSelection)
 			untrack(() => {
+				const panel = layout.panels.find((candidate) => candidate.id === 'network');
+				if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
 				open = true;
 				// A selection's readout is in this panel: bring it to the front of its
 				// dock, also when an agent made the selection, so the reader sees what
 				// the agent pointed at. The Agent tab keeps its record of the call.
-				const panel = layout.panels.find((candidate) => candidate.id === 'network');
 				if (panel) layout.activate(panel);
 				if (layout.compact) layout.drawer = 'network';
 				// The readout sits near the top: scroll the panel back so it is in view. The

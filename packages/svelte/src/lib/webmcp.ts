@@ -74,6 +74,7 @@ import {
 import { capacityPlanFirstOrderError, capacityPlanPredictedPhiDelta } from './webmcp-metrics.js';
 import { CASE_EXPORT_FORMATS, PIO_MODULE_EXPORT } from './export-formats.js';
 import { atLimit, lineName } from './format.js';
+import { assessLoading } from './diagram/transmission-results.js';
 import { createWaterWebMcpAdapter } from './webmcp-water.js';
 export type {
 	WebMcpStudyHost,
@@ -207,6 +208,7 @@ interface CaseLookup {
 	prices: Map<number, number>;
 	voltages: Map<number, number>;
 	flows: Map<number, Solution['flows'][number]>;
+	deenergized: Set<number>;
 	generation: Map<number, number> | null;
 }
 
@@ -300,6 +302,11 @@ function caseLookup(c: ReadCase): CaseLookup {
 				})) ??
 				[]
 			).map((entry) => [entry.bus, entry.value])
+		),
+		deenergized: new Set(
+			(c.solution?.diagnostics ?? [])
+				.filter((d) => d.code === 'island_deenergized')
+				.flatMap((d) => d.buses)
 		),
 		flows: new Map(c.solution?.flows.map((entry) => [entry.branch, entry]) ?? [])
 	};
@@ -427,11 +434,20 @@ function displayedCase(ctrl: Controller, expectedCaseId?: string): ReadCase {
 					prices: result.lmp ?? [],
 					va: result.va ?? [],
 					vm: result.vm ?? undefined,
+					diagnostics: result.diagnostics,
 					w: result.w ?? [],
 					flows: (result.flows ?? []).map((f) => ({
 						branch: f.branch,
 						mw: f.pf,
-						loading: f.loading
+						loading: f.loading,
+						loading_info: f.loading_info
+							? {
+									basis: f.loading_info.basis,
+									rating: f.loading_info.rating ?? undefined,
+									rating_source: f.loading_info.rating_source ?? undefined,
+									limiting_end: f.loading_info.limiting_end ?? undefined
+								}
+							: undefined
 					})),
 					dispatch: (result.dispatch ?? []).map((g) => ({
 						gen: g.gen,
@@ -966,6 +982,8 @@ const columns = {
 			'rating_mw',
 			'flow_mw',
 			'loading',
+			'loading_state',
+			'rating_source',
 			'editable'
 		]
 	},
@@ -982,7 +1000,15 @@ const columns = {
 		branch: ['element_id', 'from_bus', 'to_bus', 'kind', 'closed', 'editable']
 	}
 };
-const resultColumns = ['generation_mw', 'price', 'voltage_pu', 'flow_mw', 'loading'];
+const resultColumns = [
+	'generation_mw',
+	'price',
+	'voltage_pu',
+	'flow_mw',
+	'loading',
+	'loading_state',
+	'rating_source'
+];
 
 function checkPageRevision(ctrl: Controller, input: QueryNetworkInput) {
 	if (input.expectedRevision && input.expectedRevision !== displayedRevision(ctrl))
@@ -1084,6 +1110,10 @@ async function query(
 			);
 	}
 	const inventory = electricalInventory(c);
+	// Keep the default page compact. Only classify on request, using the
+	// diagram's rated-limit tolerance and its default warning threshold.
+	const classify = input.fields?.includes('loading_state');
+	const source = input.fields?.includes('rating_source');
 	const rows: QueryRow[] =
 		input.elementKind === 'bus'
 			? inventory.buses.map((bus: NetworkBus) => ({
@@ -1116,6 +1146,17 @@ async function query(
 						rating_mw: finite(branch.rate_mw + (c.ratings[branch.id] ?? 0)),
 						flow_mw: finite(flow?.mw),
 						loading: finite(flow?.loading),
+						...(classify && {
+							loading_state: assessLoading(
+								flow,
+								!!branch.status,
+								undefined,
+								lookup.deenergized.has(branch.from) || lookup.deenergized.has(branch.to)
+							)
+						}),
+						...(source && {
+							rating_source: flow?.loading_info?.rating_source ?? null
+						}),
 						editable: !ctrl.app.studyView && !isDisplayOnlyElement(branch) && branch.rate_mw > 0
 					};
 				});

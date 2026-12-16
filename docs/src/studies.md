@@ -14,6 +14,27 @@ planning history. Save the current case in **Saved analyses** to start one.
 A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
 You can also save the inputs before running a calculation.
 
+## Compare scenarios
+
+For example, open a transmission case and choose **Compare scenarios**.
+To test 10 MW of new demand, keep **Compare sites** and **Bus demand**,
+enter 10 MW and check two candidate buses. You can also pick a bus on
+the network and use **Add selected**, or search by name or ID. Each
+site gets a separate trial from the live baseline, including its existing
+edits. **Build scenarios** groups multiple changes into one alternative.
+
+Under **Ranking and settings**, choose the metric and any price limit,
+then **Run comparison**. The table puts the baseline beside two alternatives.
+Use the column menus to swap them. Signed changes appear under each value.
+A line going from 80% to 85% loading changes by +5 percentage points.
+
+Qualifying trials come first. They serve demand, have the ranking metric
+and meet the optional price-dispersion limit. Check peak loading, solver
+warnings and **Details** before applying a result. **Apply** changes the
+live case. **Undo applied scenario** restores its prior inputs while the
+revision still matches. A draft stays in this tab for the same live case
+revision. Run it explicitly or save selected results for a later session.
+
 ## Case, History, and Plan
 
 - **Case** shows the selected saved state. Demand rows show base demand, current
@@ -87,9 +108,14 @@ before download. It never restores approval tokens
 or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
-Use **Rename** or **Delete** beside the saved-study list to manage a saved study.
-Transmission and distribution saves share one browser database. Existing distribution
-saves are copied automatically; their original database is left intact. Reopening a
+Opening or solving an example does not save it. **Save result** and **Import**
+in **Saved analyses** store a distribution result in this browser. The offline
+cache is separate. Use **Delete** on Home to remove a saved item without opening it,
+or **Rename** or **Delete** in **Saved analyses**.
+
+Transmission and distribution saves share one browser database. Earlier distribution
+saves are copied once. The old database stays intact and deleting a migrated result
+keeps it out of the list on later visits. Reopening a
 study preserves the camera, display mode, and page address. Reopening distribution
 results again reuses the same case. **Copy view link** creates a link without changing
 the current page address.

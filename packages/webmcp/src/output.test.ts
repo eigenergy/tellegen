@@ -93,6 +93,35 @@ function everyTool(): TellegenToolDefinition[] {
 }
 
 describe("output schemas", () => {
+  it("matches the inputs accepted by each settings action", () => {
+    const schema = (name: string) => everyTool().find((tool) => tool.name === name)!.inputSchema;
+    const run = schema("run_calculation");
+    const current = { case_id: "c", expected_revision: "r1", settings_revision: 0 };
+    expect(schemaErrors(run, current)).toEqual([]);
+    for (const key of Object.keys(current)) {
+      const partial = Object.fromEntries(Object.entries(current).filter(([k]) => k !== key));
+      expect(schemaErrors(run, partial)).not.toEqual([]);
+    }
+    for (const extra of [{ scope: "display" }, { patch: {} }, { calculation: "acpf" }, { field: "x" }])
+      expect(schemaErrors(run, { ...current, ...extra })).not.toEqual([]);
+    expect(schemaErrors(schema("inspect_settings"), { field: "x" })).toEqual([]);
+    expect(schemaErrors(schema("reset_settings"), { scope: "display", settings_revision: 0 })).toEqual([]);
+    expect(schemaErrors(schema("update_settings"), { ...current, patch: {} })).toEqual([]);
+  });
+
+  it("describes the selected electrical fields and the qualification of a distribution solve", () => {
+    const query = (row: object) => schemaErrors(responseSchema("query_network"), {
+      ok: true, data: { elements: [{ element_id: "x", ...row }] },
+    });
+    expect(query({ terminal_values: [{ terminal: "n", voltage_v: 2, current_a: 10 }] })).toEqual([]);
+    expect(query({ terminal_values: [{ voltage_v: "2 kV" }] })).not.toEqual([]);
+    expect(query({ flow_mw: -8, loading: null })).toEqual([]);
+    expect(query({ loading: "105%" })).not.toEqual([]);
+    expect(schemaErrors(responseSchema("solve_multiconductor_pf"), {
+      ok: true, data: { load_model: { status: "modified", modified_branch_count: -1 } },
+    })).not.toEqual([]);
+  });
+
   it("gives every tool a serializable response envelope schema", () => {
     for (const tool of everyTool()) {
       expect(tool.outputSchema, tool.name).toEqual(responseSchema(tool.name));

@@ -25,6 +25,7 @@
 
 	let {
 		start,
+		onhome,
 		extraLayers = [],
 		networkPanel = {},
 		offlineBasemap
@@ -32,6 +33,8 @@
 		/** Show this content in place of the map when empty. Supplying it defers
 		 * default case loading to the host. Both callbacks open the header's pickers. */
 		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
+		/** Make the header mark a Home button. The host handles navigation. */
+		onhome?: () => void;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
@@ -235,7 +238,7 @@
 		/>
 	{/if}
 
-	<AppHeader start={starting ? start : undefined} />
+	<AppHeader {onhome} start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	{#if !app.studyView && app.activeWater}
