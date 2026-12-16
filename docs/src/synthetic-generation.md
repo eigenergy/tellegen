@@ -470,20 +470,21 @@ China, Australia and Indonesia. These are documented geographic approximations,
 not surveyed operating boundaries. Other regions use the existing landmass
 and distance grouping. Co-located voltage levels remain in one area.
 
+When a geographic group contains a single modeled division and sites with
+no classification, the generator keeps them together in one synthetic AC
+area. A missing classification alone does not justify an HVDC link. This
+changes the topology and solved results of some regenerated grids, including
+the southern Michigan example. Previously saved modules keep their topology.
+
 Each area has its own reference bus and AC topology. The generator connects
 areas with synthetic HVDC links scheduled from the planning dispatch; those
 fixed active-power transfers are included in both DC and AC validation. The
 model assumes lossless converters without reactive-power control. It does not
 reproduce the countries' installed interconnector ratings or converter controls.
 
-The report lists `synchronous_areas` and `planned_hvdc_links`. Saved modules
-retain these lists in `extensions["tellegen.synchronous_areas"]`, so the viewer
-can show them after reopening. The Network panel lists each area's bus count,
-planned demand and geographic basis, followed by the planned links' direction,
-transfer and rating. **Inspect bus** selects a link endpoint; the selected bus's
-area is identified in the panel and the bus readout. These are planned transfers,
-not a new optimization of converter controls. The load values in the original
-network are unchanged by the transfer calculation.
+The generation report lists `synchronous_areas` and `planned_hvdc_links`.
+Saved modules retain the plan in `extensions["tellegen.synchronous_areas"]`.
+The transfer calculation leaves the original network loads unchanged.
 
 All four countries converge within 0.95–1.05 pu at seeds 1, 7 and 2026. Existing
 corridor-planning warnings are retained where the unconstrained planning

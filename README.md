@@ -130,7 +130,7 @@ page, with the full API reference in the
 
 Drop a case on [tellegen.dev](https://tellegen.dev/) or choose **Generate → Open grid**
 to try the synthetic Michigan network. With the default seed (42), choose
-**Compare two sites** to see how the same 250 MW load affects costs and line
+**Compare two sites** to see how the same 140 MW load affects costs and line
 loading at two locations. In [Compare](docs/src/studies.md#compare-scenarios),
 edit the trials, save selected results or apply one to the live case. Browser
 agents can [run the comparison](docs/src/webmcp.md#compare-operating-points) too.

@@ -15,13 +15,12 @@ a stated rating. Choose **Menu → Show tour** for a guide to the controls.
 same map as other public examples. **Open grid** shows the DC OPF result.
 The default preview includes the grid and its precomputed solution so you
 can explore them while the engine loads. Edits run in your browser.
-Open **Case details** to inspect the AC areas and scheduled DC transfers.
 Enter a seed and press **Regenerate** to rebuild the grid locally. Leave
 the seed unchanged to advance to the next one.
 **Export .pio.json** saves a PowerIO module. Reopening the exported network
 with **Choose files** runs the default AC power flow.
 
-On the default seed (42), choose **Compare two sites**. Review 250 MW of
+On the default seed (42), choose **Compare two sites**. Review 140 MW of
 additional demand in Grand Rapids or Kalamazoo, then **Run comparison**.
 Check how close the DC generation costs are and compare peak line loading.
 Apply one trial to inspect the live flows. **Fit grid** brings the region

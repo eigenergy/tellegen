@@ -2,13 +2,11 @@
 	import { CASE_EXPORT_FORMATS } from '../export-formats.js';
 	import type { Snippet } from 'svelte';
 	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
-	import { readModuleText } from '../module-text.js';
 	import { fmt } from '../format.js';
 	import type { LocalCase } from '../state.svelte.js';
 	import type { PowerIoDiagnostic } from '@tellegen/engine';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import OutcomeVerdict from './OutcomeVerdict.svelte';
-	import SynchronousAreas from './SynchronousAreas.svelte';
 
 	const onAction = getActionHandler();
 
@@ -111,18 +109,6 @@
 
 {#if app.activeLocal}
 	{@const lc = app.activeLocal}
-	{@const plan = readModuleText(lc.studyInputJson)}
-	{#snippet areaDetails()}
-		{#if plan.synchronousAreas?.areas.length}
-			<SynchronousAreas
-				moduleJson={lc.studyInputJson}
-				selectedBus={app.selectedBus}
-				onselect={(bus) => {
-					void ctrl.selectLocalBus(lc.id, bus);
-				}}
-			/>
-		{/if}
-	{/snippet}
 	<h2>{lc.label}</h2>
 	<OutcomeVerdict />
 	{@render lead?.()}
@@ -184,7 +170,6 @@
 						<dd class="mono">{lc.fileName}</dd>
 					</div>
 				</dl>
-				{@render areaDetails()}
 			</details>
 		</div>
 		{#if lc.displayMode === 'diagram' && lc.diagram?.warnings.length}
@@ -197,11 +182,6 @@
 		{/if}
 	{/if}
 
-	{#if plan.synchronousAreasInvalid}
-		<SynchronousAreas moduleJson={lc.studyInputJson} />
-	{:else if lc.substations || !lc.summary}
-		{@render areaDetails()}
-	{/if}
 	{@render note?.(lc)}
 	{@const exportUnavailable =
 		lc.summary && lc.studyInputJson ? ctrl.caseExportUnavailableReason(lc) : 'Not available'}

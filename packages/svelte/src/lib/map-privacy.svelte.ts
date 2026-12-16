@@ -1,7 +1,7 @@
 import type { AppState, LocalCase, MulticonductorCase } from './state.svelte.js';
 
 const OFF_KEY = 'tellegen.externalMaps.disabled';
-const REVOKE = 'tellegen:disable-external-maps';
+const CHANGE = 'tellegen:map-tiles';
 type FileCase = LocalCase | MulticonductorCase;
 
 /** A final check for late work in MapLibre, including tile, sprite and glyph
@@ -17,18 +17,16 @@ type View = typeof EMPTY | typeof EXAMPLE | { kind: 'case' | 'study' | 'mixed'; 
 
 function currentView(app: AppState, examples: WeakMap<FileCase, FileCase['view']>): View {
 	// Saved states replace all layers and may carry their own camera, even if
-	// their case id is a public example's. Every inspection starts privately.
+	// their case id is a public example's.
 	if (app.studyView) return { kind: 'study', label: app.studyView.label };
 	const active = app.activeLocal ?? app.activeMulti ?? app.activeWater ?? app.active;
-	// The map overlays all open cases. One file's consent cannot cover another
-	// file in the same view, even when the active case is a public example.
+	// The map overlays every open case, even if the active case is a public example.
 	const electrical = [...app.localCases, ...app.multiCases].filter((c) => {
 		const view = c.view;
 		const sidecar = 'diagram' in c && (c.substations || c.diagram);
 		return !!sidecar || !view || examples.get(c) !== view;
 	});
-	// Water layers share the same map and camera. Replacing geometry
-	// invalidates the permission even when the case id stays the same.
+	// Replacing water geometry also retires its camera.
 	const water = app.waterEnabled ? app.waterCases : [];
 	for (const c of water) void c.view;
 	const files = [...electrical, ...water];
@@ -39,19 +37,15 @@ function currentView(app: AppState, examples: WeakMap<FileCase, FileCase['view']
 	return { kind: 'mixed', label: '' };
 }
 
-/** Scoped to one provider. Only a global opt-out goes to storage. Case grants
- * are separate from display preferences, saved studies and agent settings. */
+/** Tile visibility is independent of access to the underlying case. */
 export class MapPrivacy {
 	#app: AppState;
 	#examples = new WeakMap<FileCase, FileCase['view']>();
 	#inspection = $state(0);
 	#storage?: Storage;
 	#window?: EventTarget;
-	#hostAllows = () => false;
-	#ready = $state(false);
-	#blocked = $state(false);
-	#grant = $state<symbol | null>(null);
-	saveFailed = $state(false);
+	#blocked = $state(true);
+	#hostAllows = $state.raw<() => boolean>(() => false);
 
 	constructor(app: AppState) {
 		this.#app = app;
@@ -64,7 +58,7 @@ export class MapPrivacy {
 		if (c.view) this.#examples.set(c, c.view);
 	}
 
-	/** Provenance only. A map permission never grants another feature access. */
+	/** Identify the original geometry independently of the host’s map policy. */
 	isExampleGeometry(c: FileCase): boolean {
 		void this.#inspection;
 		return !!c.view && this.#examples.get(c) === c.view;
@@ -80,64 +74,49 @@ export class MapPrivacy {
 		void this.#inspection;
 		return currentView(this.#app, this.#examples);
 	});
-	readonly locked = $derived(!this.#ready || !this.#hostAllows());
+	readonly locked = $derived(!this.#hostAllows());
 	readonly disabled = $derived(this.locked || this.#blocked);
-	// A fresh token when the active case, geometry, open files or host policy
-	// changes. Switching away and back never restores an earlier permission.
-	readonly offer = $derived(
-		!this.disabled && (this.view.kind === 'case' || this.view.kind === 'study') ? Symbol() : null
-	);
-	readonly allowed = $derived(
-		this.view.kind === 'example'
-			? !this.disabled
-			: this.offer !== null && this.offer === this.#grant
-	);
+	readonly allowed = $derived(!this.disabled && this.view.kind !== 'empty');
 
 	initialize(storage: Storage | undefined, hostAllows: () => boolean) {
-		this.#hostAllows = hostAllows;
 		this.#storage = storage;
+		this.#hostAllows = hostAllows;
 		try {
-			this.#blocked = this.#blocked || !storage || storage.getItem(OFF_KEY) !== null;
+			this.#blocked = !storage || storage.getItem(OFF_KEY) !== null;
 		} catch {
+			// An earlier opt-out may be inaccessible.
 			this.#blocked = true;
 		}
-		this.#ready = true;
 	}
 
-	#revoke = () => {
-		this.#grant = null;
-		this.#blocked = true;
-	};
-
-	/** Native storage events skip the writing window. Revoke synchronously
-	 * for other providers mounted in this document, even if saving fails. */
+	// Storage events skip the writing window. Keep providers on that page
+	// together even if storage is read-only.
 	listen(target: EventTarget) {
 		this.#window = target;
-		target.addEventListener(REVOKE, this.#revoke);
+		const update = (event: Event) => {
+			this.#blocked = (event as CustomEvent<boolean>).detail;
+		};
+		target.addEventListener(CHANGE, update);
 		return () => {
-			target.removeEventListener(REVOKE, this.#revoke);
+			target.removeEventListener(CHANGE, update);
 			this.#window = undefined;
 		};
 	}
 
 	onStorage = (event: StorageEvent) => {
-		if (event.key === OFF_KEY && event.newValue !== null) this.#revoke();
+		if (event.key === OFF_KEY && (!event.storageArea || event.storageArea === this.#storage))
+			this.#blocked = event.newValue !== null;
 	};
 
 	setDisabled(disabled: boolean) {
-		this.#grant = null;
+		if (this.locked) return;
 		this.#blocked = disabled;
-		if (disabled) this.#window?.dispatchEvent(new Event(REVOKE));
-		this.saveFailed = !this.#storage;
+		this.#window?.dispatchEvent(new CustomEvent(CHANGE, { detail: disabled }));
 		try {
 			if (disabled) this.#storage?.setItem(OFF_KEY, '1');
 			else this.#storage?.removeItem(OFF_KEY);
 		} catch {
-			this.saveFailed = true;
+			// The control still works for this tab.
 		}
-	}
-
-	setAllowed(offer: symbol | null, allowed: boolean) {
-		this.#grant = allowed && offer === this.offer ? offer : null;
 	}
 }

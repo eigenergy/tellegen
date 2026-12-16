@@ -4,8 +4,6 @@
 	import PanelFrame from './PanelFrame.svelte';
 	import CalculationSettings from './CalculationSettings.svelte';
 	const app = getAppState();
-	const maps = app.mapPrivacy;
-	const mapNotice = $props.id();
 	const ctrl = getController();
 	const layout = getPanelLayout();
 	const support = $derived(ctrl.dynamics.support);
@@ -44,50 +42,6 @@
 	bind:open={app.settingsOpen}
 >
 	<div class="settings-content" role="region" aria-label="Common settings">
-		<section class="map-privacy" aria-label="Map privacy">
-			<h3>External maps</h3>
-			<p id={mapNotice}>
-				{#if maps.locked}
-					External maps are disabled on this site.
-				{:else}
-					Map providers can see the area you view and your IP address. The network and diagrams work
-					without external maps.
-				{/if}
-			</p>
-			{#if !maps.locked}
-				{#key maps.offer}
-					{@const offer = maps.offer}
-					{#if offer && (maps.view.kind === 'case' || maps.view.kind === 'study')}
-						<p class="map-file">Current {maps.view.kind} · {maps.view.label}</p>
-						<button
-							type="button"
-							class="secondary"
-							aria-describedby={mapNotice}
-							onclick={() => maps.setAllowed(offer, !maps.allowed)}
-						>
-							{maps.allowed ? 'Turn off' : 'Allow'} external maps for this {maps.view.kind}
-						</button>
-						<p>Switching cases or opening another file ends this permission.</p>
-					{:else if !maps.disabled && maps.view.kind === 'mixed'}
-						<p>
-							External maps stay off while files share the map. Select one file and close the others
-							to allow maps for it.
-						</p>
-					{/if}
-				{/key}
-				<label class="row">
-					Disable external maps for all cases
-					<input
-						type="checkbox"
-						class="switch"
-						aria-describedby={mapNotice}
-						checked={maps.disabled}
-						onchange={(event) => maps.setDisabled(event.currentTarget.checked)}
-					/>
-				</label>
-				{#if maps.saveFailed}<p role="status">This choice applies to this tab only.</p>{/if}
-			{/if}
-		</section>
 		<CalculationSettings bind:this={calculation} />
 
 		<h3>General</h3>
@@ -158,18 +112,6 @@
 	.settings-content {
 		padding: 12px 16px 16px;
 		font-size: var(--fs-body);
-	}
-	.map-privacy {
-		margin-bottom: 16px;
-	}
-	.map-privacy p {
-		margin: 4px 0 8px;
-		color: var(--text-secondary);
-		line-height: 1.4;
-	}
-	.map-privacy .map-file {
-		overflow-wrap: anywhere;
-		color: var(--ink);
 	}
 	/* The calculation's groups above keep their own gap below, so General starts flush
 	   when the calculation has no options. */

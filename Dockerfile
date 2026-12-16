@@ -80,7 +80,7 @@ ARG TELLEGEN_SOURCE_REVISION=""
 ENV TELLEGEN_WATER_ASSET=1
 # Optional CARTO basemap key. It is public by design, because the browser
 # sends it with every tile request, so restrict it to the deployment's hosts
-# on CARTO's side. Empty leaves OpenFreeMap as the primary basemap.
+# on CARTO's side.
 ARG PUBLIC_CARTO_BASEMAP_KEY=""
 # Set to off to disable external maps, including public examples.
 ARG PUBLIC_TELLEGEN_EXTERNAL_MAPS="on"

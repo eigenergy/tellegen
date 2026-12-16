@@ -144,7 +144,7 @@
 					<circle cx="4" cy="17" r="2.5" /><circle cx="10" cy="5" r="2.5" />
 					<circle cx="20" cy="12" r="2.5" /><circle cx="14" cy="20" r="2" />
 				</svg>
-				<span>Generate<small id="gen-hint">Explore a synthetic power grid in Michigan</small></span>
+				<span>Generate<small id="gen-hint">Explore a synthetic power grid</small></span>
 				<svg class="arrow" viewBox="0 0 20 20" aria-hidden="true">
 					<path d="M2 10H17M10 3L17 10L10 17" />
 				</svg>

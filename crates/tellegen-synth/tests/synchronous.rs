@@ -48,3 +48,32 @@ fn areas_survive_export_and_ac_branches_never_cross_them() {
         assert_eq!(link.extras["tellegen_synth"]["source"], "synthetic");
     }
 }
+
+#[test]
+fn missing_regional_data_does_not_create_a_dc_link() {
+    let places = Places::parse(
+        br#"[
+        {"n":"Unclassified","lo":-78.8,"la":40.3,"p":200000,"c":"ZZZ"},
+        {"n":"Classified","lo":-78.2,"la":40.6,"p":150000,"c":"USA"}
+    ]"#,
+    )
+    .unwrap();
+    let mut request = SynthRequest::new(Region::bbox(-79.0, 40.0, -78.0, 41.0, "Selected box"));
+    request.target_bus_count = Some(30);
+    request.demand = tellegen_synth::DemandSpec::TotalMw { mw: 500.0 };
+    let mut session = Generator::new(request, Arc::new(places), None).unwrap();
+    while !session.is_done() {
+        session.step().unwrap();
+    }
+    let report = session.report_output();
+    assert_eq!(report.synchronous_areas.len(), 1);
+    let area = &report.synchronous_areas[0];
+    assert_eq!(area.name, "Synthetic AC area 1");
+    assert!(area.source_url.is_none());
+    assert!((area.demand_mw - 500.0).abs() < 1e-8);
+    assert!(report.planned_hvdc_links.is_empty());
+    let net = session.network().unwrap();
+    assert_eq!(area.bus_ids.len(), net.buses().len());
+    assert_eq!(tellegen_synth::validate::islands(net).len(), 1);
+    assert!(net.hvdc().is_empty());
+}

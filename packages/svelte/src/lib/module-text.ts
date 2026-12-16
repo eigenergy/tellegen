@@ -1,10 +1,5 @@
-import {
-	parseSynchronousAreas,
-	type SynchronousAreaView
-} from './synchronous-areas.js';
-
 /** Read saved calculation settings and generated-grid annotations from module text.
- * Large modules are parsed once across settings, bus-kind and area readers;
+ * Large modules are parsed once across settings and bus-kind readers;
  * only the most recent text and its display data remain cached. */
 
 /** The PowerIO module extension in which a saved Study records its settings. */
@@ -14,11 +9,7 @@ export const RECORDED_SETTINGS_EXTENSION = 'tellegen.calculation_settings';
  * annotation in the modules it writes. */
 export const SYNTH_EXTRAS = 'tellegen_synth';
 
-export const SYNCHRONOUS_AREAS_EXTENSION = 'tellegen.synchronous_areas';
-
 export interface ModuleTextReads {
-	synchronousAreas: SynchronousAreaView | null;
-	synchronousAreasInvalid: boolean;
 	/** `extensions["tellegen.calculation_settings"]` as written, unvalidated. */
 	recordedSettings: unknown;
 	/** Each bus's tellegen-synth kind by bus id; empty for other modules. */
@@ -27,8 +18,6 @@ export interface ModuleTextReads {
 
 const NOTHING: ModuleTextReads = {
 	recordedSettings: undefined,
-	synchronousAreas: null,
-	synchronousAreasInvalid: false,
 	busKinds: new Map()
 };
 let last: { text: string; reads: ModuleTextReads } | null = null;
@@ -47,8 +36,7 @@ export function readModuleText(
 function parse(text: string): ModuleTextReads {
 	const hasSettings = text.includes(`"${RECORDED_SETTINGS_EXTENSION}"`);
 	const hasKinds = text.includes(`"${SYNTH_EXTRAS}"`);
-	const hasAreas = text.includes(`"${SYNCHRONOUS_AREAS_EXTENSION}"`);
-	if (!hasSettings && !hasKinds && !hasAreas) return NOTHING;
+	if (!hasSettings && !hasKinds) return NOTHING;
 	let root: unknown;
 	try {
 		root = JSON.parse(text);
@@ -67,11 +55,7 @@ function parse(text: string): ModuleTextReads {
 			if (typeof bus?.id === 'number' && typeof kind === 'string')
 				busKinds.set(bus.id, kind);
 		}
-	const rawAreas = record?.extensions?.[SYNCHRONOUS_AREAS_EXTENSION];
-	const synchronousAreas = parseSynchronousAreas(rawAreas);
 	return {
-		synchronousAreas,
-		synchronousAreasInvalid: rawAreas !== undefined && !synchronousAreas,
 		recordedSettings: hasSettings
 			? record?.extensions?.[RECORDED_SETTINGS_EXTENSION]
 			: undefined,

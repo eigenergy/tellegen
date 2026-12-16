@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { readModuleText } from '../module-text.js';
 	import { sensFlatColor, sensGradient } from '../colors.js';
 	import { getAppState, getController } from '../context.svelte.js';
 	import { dollarUnits } from '../display.js';
@@ -9,13 +8,6 @@
 
 	const app = getAppState();
 	const ctrl = getController();
-	const selectedArea = $derived(
-		app.selectedBus == null
-			? undefined
-			: readModuleText(ctrl.activeSolvable?.studyInputJson).synchronousAreas?.byBus.get(
-					app.selectedBus
-				)
-	);
 	const ratingUnit = $derived(ctrl.activeFormulation === 'dcopf' ? 'MW' : 'MVA');
 
 	// Branch mode: the selection is a line and the column is price/rating; the
@@ -71,7 +63,6 @@
 	<LineReading />
 {:else}
 	{#if ctrl.selectedBusData?.name}<p class="bus-name">{ctrl.selectedBusData.name}</p>{/if}
-	{#if selectedArea}<p class="area">Synchronous area: {selectedArea.name}</p>{/if}
 	<dl class="values" aria-label="Selection values">
 		{#each values as [label, value] (label)}
 			<div>
@@ -137,14 +128,10 @@
 </div>
 
 <style>
-	.bus-name,
-	.area {
+	.bus-name {
 		margin: 0;
 		font-size: var(--fs-label);
 		overflow-wrap: anywhere;
-	}
-	.area {
-		color: var(--text-secondary);
 	}
 	/* The colour bar's name on its own line, so its two ends read as the only values under it. */
 	.legend-caption {

@@ -312,11 +312,6 @@
 				{/if}
 			{/if}
 		{/if}
-		{#if app.mapPrivacy.view.kind !== 'example' && app.mapPrivacy.view.kind !== 'empty'}
-			<button type="button" class="reset" onclick={() => layout.show('settings')}>
-				External maps {app.mapPrivacy.allowed ? 'on' : 'off'} · Settings
-			</button>
-		{/if}
 	</div>
 </PanelFrame>
 

@@ -1,16 +1,7 @@
 import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
 
-/** Basemap selection, fallback and tuning for `TellegenMap`.
- *
- * CARTO's vector styles sit quietly under a network overlay, and CARTO's
- * basemap terms ask for an API key (free for non-commercial use, from
- * carto.com/basemaps/apikey). With a key, the CARTO style leads and
- * OpenFreeMap (no key, CORS open) is the fallback. Without one, OpenFreeMap
- * leads and the keyless CARTO style is the fallback. Whenever an OpenFreeMap
- * style renders, `openFreeMapEdits` tunes it towards CARTO's look. A host can
- * replace either style with its own URL or inline `StyleSpecification`, or
- * disable the fallback with `null`. `cartoBasemap` builds a spec from CARTO
- * styles alone, for a host that passes it to `TellegenMap`'s `basemap`. */
+/* The viewer uses CARTO unless the host supplies a style. Standalone
+ * provider helpers remain available for hosts with their own map policies. */
 
 export type BasemapTheme = 'light' | 'dark';
 export type BasemapStyle = string | StyleSpecification;
@@ -22,8 +13,7 @@ export type MapTheme = BasemapTheme;
  * Mercator at high zoom on its own. */
 export type MapProjection = 'mercator' | 'globe';
 
-/** Who serves a basemap style: one of the two default providers, or
- * `'custom'` for a style the host supplied. */
+/** Provider identity for a resolved style or a host-supplied spec. */
 export type BasemapProvider = 'carto' | 'openfreemap' | 'custom';
 
 export interface BasemapSpec {
@@ -85,18 +75,15 @@ export function cartoStyleUrl(style: string, apiKey?: string): string {
 }
 
 export interface DefaultBasemapOptions {
-	/** CARTO basemap key, sent as `key=`. With one, CARTO leads and
-	 * OpenFreeMap is the fallback; without one, the order flips. The key is
-	 * trimmed, and a blank one counts as none. Restrict the key to the hosts
-	 * that serve your app. */
+	/** Optional CARTO key. Restrict it to the hosts serving the map. */
 	cartoApiKey?: string;
 	/** Default `true`: the CARTO style uses its `-nolabels` variant, and label
 	 * layers are hidden on load whichever style renders. */
 	hideLabels?: boolean;
 }
 
-/** The default primary and fallback for a theme, ordered by whether a CARTO
- * key is at hand. */
+/** Explicit two-provider policy for hosts using the original helper.
+ * The viewer's own policy is defined by resolveBasemap. */
 export function defaultBasemap(
 	theme: BasemapTheme,
 	options: DefaultBasemapOptions = {}
@@ -165,7 +152,7 @@ export function cartoBasemap(
 export interface ResolveBasemapInput {
 	/** Overrides the default primary. */
 	mapStyle?: BasemapStyle;
-	/** Overrides the default fallback; `null` disables the fallback. */
+	/** An optional style to try if the primary fails. */
 	fallbackMapStyle?: BasemapStyle | null;
 	theme: BasemapTheme;
 	hideBasemapLabels: boolean;
@@ -175,24 +162,18 @@ export interface ResolveBasemapInput {
 	basemap?: ResolvedBasemap;
 }
 
-/** The spec `TellegenMap` renders from its props: a whole `basemap` spec wins,
- * then explicit styles, the theme fills in whatever is left, and `null` turns
- * the fallback off. An explicit style is `'custom'`, whichever host serves
- * it. */
+/** An explicit host spec wins. Otherwise use CARTO for the chosen theme,
+ * with no fallback unless the host supplies one. */
 export function resolveBasemap(input: ResolveBasemapInput): ResolvedBasemap {
 	if (input.basemap) return input.basemap;
-	const defaults = defaultBasemap(input.theme, {
-		cartoApiKey: input.cartoApiKey,
-		hideLabels: input.hideBasemapLabels
-	});
-	const fallback = input.fallbackMapStyle;
+	const { theme, hideBasemapLabels, mapStyle, fallbackMapStyle } = input;
+	const variant = hideBasemapLabels ? (`${theme}-nolabels` as const) : theme;
 	return {
-		primary: input.mapStyle ?? defaults.primary,
-		fallback: fallback === undefined ? defaults.fallback : fallback,
-		hideLabels: input.hideBasemapLabels,
-		primaryProvider: input.mapStyle === undefined ? defaults.primaryProvider : 'custom',
-		fallbackProvider:
-			fallback === undefined ? defaults.fallbackProvider : fallback === null ? null : 'custom'
+		primary: mapStyle ?? cartoStyleUrl(CARTO_STYLES[variant], input.cartoApiKey),
+		fallback: fallbackMapStyle ?? null,
+		hideLabels: hideBasemapLabels,
+		primaryProvider: mapStyle === undefined ? 'carto' : 'custom',
+		fallbackProvider: fallbackMapStyle == null ? null : 'custom'
 	};
 }
 
@@ -482,24 +463,13 @@ export function attachBasemapFallback(
 export interface TunableMap {
 	getStyle(): StyleSpecification;
 	setLayoutProperty(layer: string, name: string, value: unknown): unknown;
-	setPaintProperty(layer: string, name: string, value: unknown): unknown;
-	setLayerZoomRange(layer: string, minzoom: number, maxzoom: number): unknown;
 }
 
-/** After a style loads: hide its labels when the spec asks, and tune an OpenFreeMap style (as the
- * primary or the fallback) towards CARTO's quieter look. Labels are the style's `symbol` layers,
- * hidden on any style, CARTO's and a host's own included. `setStyle` undoes both, so run this on
- * every `style.load`. */
-export function applyBasemapTuning(map: TunableMap, spec: BasemapSpec, theme: BasemapTheme) {
-	const style = map.getStyle();
-	if (spec.hideLabels)
-		for (const layer of style.layers)
-			if (layer.type === 'symbol') map.setLayoutProperty(layer.id, 'visibility', 'none');
-	if (!isOpenFreeMapStyle(style)) return;
-	for (const edit of openFreeMapEdits(style, theme)) {
-		if (edit.kind === 'paint') map.setPaintProperty(edit.layer, edit.property, edit.value);
-		else map.setLayerZoomRange(edit.layer, edit.minzoom, edit.maxzoom);
-	}
+/** Reapply label visibility after each style load. */
+export function applyBasemapTuning(map: TunableMap, spec: BasemapSpec) {
+	if (!spec.hideLabels) return;
+	for (const layer of map.getStyle().layers)
+		if (layer.type === 'symbol') map.setLayoutProperty(layer.id, 'visibility', 'none');
 }
 
 /** A credit line for a basemap provider, for views that draw their own instead of MapLibre's

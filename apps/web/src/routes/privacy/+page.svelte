@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { PUBLIC_CARTO_BASEMAP_KEY, PUBLIC_TELLEGEN_EXTERNAL_MAPS } from '$app/env/public';
+	import { PUBLIC_TELLEGEN_EXTERNAL_MAPS } from '$app/env/public';
 	import SeoHead from '#lib/components/SeoHead.svelte';
 	import { browserAnalytics, withdrawUsage } from '#lib/analytics/client.js';
 	import type { UsageStatus } from '@tellegen/analytics';
@@ -119,30 +119,19 @@
 	</section>
 	<section>
 		<h2>Map tiles</h2>
-		<p>
-			Files and saved studies open on a plain background. The network, diagrams and calculations
-			work without contacting a map provider.
-			{#if PUBLIC_TELLEGEN_EXTERNAL_MAPS === 'off'}
-				External maps are disabled on this site.
-			{:else}
-				In Settings, you can allow external maps for the current case or study and turn them off
-				again. Switching cases or reloading ends that permission. To keep public examples offline
-				too, select <strong>Disable external maps for all cases</strong>.
-			{/if}
-		</p>
 		{#if PUBLIC_TELLEGEN_EXTERNAL_MAPS === 'on'}
 			<p>
-				Public examples use external maps by default. When external maps are on, your browser
-				requests the style, tiles, fonts and sprites directly from
-				{PUBLIC_CARTO_BASEMAP_KEY ? 'CARTO, with OpenFreeMap' : 'OpenFreeMap, with CARTO'}
-				as a fallback. These requests reveal the area you view, your IP address and browser details to
-				the provider. They exclude your case files and equipment data.
+				Geographic views, including local files and saved studies, use
+				<a href="https://carto.com/privacy" rel="noreferrer">CARTO</a> by default. Tile requests reveal
+				your IP address, browser details and the area in view. They exclude case files and equipment data.
 			</p>
+			<p>
+				Turn off <strong>Map tiles</strong> beside the zoom controls to stop requests across maps and
+				diagrams. Your browser remembers the choice.
+			</p>
+		{:else}
+			<p>This site disables external map tiles.</p>
 		{/if}
-		<p>
-			<a href="https://openfreemap.org/" rel="noreferrer">OpenFreeMap</a> ·
-			<a href="https://carto.com/privacy" rel="noreferrer">CARTO privacy policy</a>
-		</p>
 	</section>
 </main>
 

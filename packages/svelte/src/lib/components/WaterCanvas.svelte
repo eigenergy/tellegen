@@ -226,7 +226,6 @@
 		wanted: basemapWanted,
 		container: mapBox,
 		spec: basemapSpec,
-		theme,
 		origin: geometry?.mercatorOrigin ?? null,
 		camera,
 		size: [width, height]
@@ -1433,15 +1432,14 @@
 				</button>
 			</div>
 			{#snippet toggles()}
-				{#if layout === 'drawing' && geographic}
+				{#if layout === 'drawing' && geographic && app.mapPrivacy.allowed}
 					<label class="check">
 						<input
 							type="checkbox"
-							disabled={!app.mapPrivacy.allowed}
-							checked={app.mapPrivacy.allowed && basemapPref.value}
+							checked={basemapPref.value}
 							onchange={(e) => basemapPref.set(e.currentTarget.checked)}
 						/>
-						Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}
+						Basemap
 					</label>
 				{/if}
 				<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>

@@ -130,15 +130,9 @@
 		onmultiedgeclick?: (caseId: string, edgeId: string) => void;
 		onplacecase: (lon: number, lat: number) => void;
 		onmapclick: () => void;
-		/** Primary basemap: a style URL or inline style. Default: the CARTO style
-		 * for `theme` when `cartoApiKey` is set, else the OpenFreeMap style.
-		 * Changing it (or `fallbackMapStyle`, `theme`, `hideBasemapLabels`,
-		 * `cartoApiKey`, `attribution`) rebuilds the map in place and keeps the
-		 * camera. */
+		/** A style URL or inline style. Defaults to CARTO for the current theme. */
 		mapStyle?: BasemapStyle;
-		/** Basemap used when the primary cannot be shown; `null` disables the
-		 * switch. Default: whichever of the CARTO and OpenFreeMap styles is not
-		 * the default primary. */
+		/** Optional host fallback if the primary style fails. */
 		fallbackMapStyle?: BasemapStyle | null;
 		/** A whole basemap spec, such as `cartoBasemap(theme, { cartoApiKey })`
 		 * returns. When given, it replaces `mapStyle`, `fallbackMapStyle`,
@@ -155,10 +149,7 @@
 		initialCamera?: CameraSnapshot;
 		/** Hide the basemap's `symbol` layers after every `style.load`. */
 		hideBasemapLabels?: boolean;
-		/** CARTO basemap key (free for non-commercial use from
-		 * carto.com/basemaps/apikey; restrict it to your hosts). With one, the
-		 * CARTO style leads and OpenFreeMap is the fallback; without one, the
-		 * order flips. Trimmed; a blank key counts as none. */
+		/** Optional CARTO key. Restrict it to the hosts serving the map. */
 		cartoApiKey?: string;
 		/** Which network layers draw: `branches` (lines and transformers),
 		 * `buses` (bus markers other than substations, multiconductor buses
@@ -1264,22 +1255,13 @@
 					bearing: camera.bearing,
 					pitch: camera.pitch,
 					canvasContextAttributes: { antialias: true },
-					attributionControl: {
-						compact: compactAttribution,
-						customAttribution: session.external ? undefined : 'External maps off'
-					}
+					attributionControl: session.external ? { compact: compactAttribution } : false
 				});
 				// `setStyle` (the fallback path included) drops the projection and
 				// shows every layer again, so both are re-applied on each load.
 				const applyStyleExtras = () => {
 					m.setProjection({ type: untrack(() => projection) });
-					// OpenFreeMap renders as the primary or as the fallback; either
-					// way it is tuned towards CARTO's quieter look.
-					applyBasemapTuning(
-						m,
-						spec,
-						untrack(() => theme)
-					);
+					applyBasemapTuning(m, spec);
 				};
 				m.on('style.load', applyStyleExtras);
 				// With no basemap to show, or none yet after the timeout, the offline one
@@ -1458,7 +1440,9 @@
 				// too, so it restores the camera the last map saved.
 				if ((restoreCamera || handedOff) && app.camera) m.jumpTo(app.camera);
 				else if (!app.cameraRequest || app.cameraSeq === handledCameraSeq)
-					app.requestFrame(app.activeCaseId ?? app.activeLocalId ?? app.activeMultiId ?? 'all');
+					app.requestFrame(
+						app.activeCaseId ?? app.activeLocalId ?? app.activeMultiId ?? app.activeWaterId ?? 'all'
+					);
 				if (mapGen > 0) {
 					// This is a rebuilt map. Once it has held a live context without
 					// another loss, zero the budget so the cap only ever catches a tight
@@ -2311,6 +2295,30 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
+			{#if !privacy.locked && privacy.view.kind !== 'empty' && !(panels.compact && panels.drawer)}
+				<button
+					type="button"
+					class="map-tiles"
+					aria-label="Map tiles"
+					aria-pressed={privacy.allowed}
+					title={privacy.allowed ? 'Hide map tiles' : 'Show map tiles'}
+					onclick={() => privacy.setDisabled(privacy.allowed)}
+				>
+					<svg
+						width="18"
+						height="18"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16" />
+						{#if !privacy.allowed}<path d="M2 2l20 20" stroke-width="2.5" />{/if}
+					</svg>
+				</button>
+			{/if}
 			{#if waterTip}<WaterTooltip tooltip={waterTip} />{/if}
 			{#if selectedBusCue}
 				{#key selectedBusCue.key}
@@ -2536,9 +2544,44 @@
 		}
 	}
 
+	.map-stage {
+		--controls-bottom: max(
+			12px,
+			var(--tellegen-timeline-clear, 0px),
+			var(--tellegen-sheet-clear, 0px)
+		);
+		--controls-right: 20px;
+		--zoom-size: 29px;
+	}
+
+	.map-stage:has(.map-tiles) {
+		--tiles-space: calc(var(--zoom-size) + 10px);
+	}
+
+	.map-tiles {
+		position: absolute;
+		right: var(--controls-right);
+		bottom: var(--controls-bottom);
+		display: grid;
+		place-items: center;
+		width: calc(var(--zoom-size) + 2px);
+		height: calc(var(--zoom-size) + 2px);
+		padding: 0;
+		background: var(--panel);
+		color: var(--ink);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		cursor: pointer;
+		transition: bottom var(--dur-med) var(--ease-out);
+	}
+
+	.map-tiles:hover {
+		background: var(--surface-hover);
+	}
+
 	.map :global(.maplibregl-ctrl-bottom-right) {
-		right: 20px;
-		bottom: max(12px, var(--tellegen-timeline-clear, 0px), var(--tellegen-sheet-clear, 0px));
+		right: calc(var(--controls-right) + var(--tiles-space, 0px));
+		bottom: var(--controls-bottom);
 		display: flex;
 		flex-direction: row;
 		align-items: flex-end;
@@ -2588,8 +2631,9 @@
 	}
 
 	/* Zen mode keeps the basemap attribution (a licensing requirement) and
-	   drops the zoom buttons; wheel, pinch and keyboard zoom still work. The
+	   hides the map controls. Wheel, pinch and keyboard zoom still work. The
 	   buttons keep their space so the attribution does not shift. */
+	.map.zen + .map-tiles,
 	.map.zen :global(.maplibregl-ctrl-group) {
 		visibility: hidden;
 	}
@@ -2649,9 +2693,12 @@
 		}
 
 		/* maplibre ships 29px zoom buttons; a fingertip wants 44. */
+		.map-stage {
+			--zoom-size: 44px;
+		}
 		.map :global(.maplibregl-ctrl-group button) {
-			width: 44px;
-			height: 44px;
+			width: var(--zoom-size);
+			height: var(--zoom-size);
 		}
 
 		.map :global(.maplibregl-ctrl-group button .maplibregl-ctrl-icon) {
@@ -2675,9 +2722,10 @@
 	}
 
 	@media (max-width: 760px) {
+		.map-stage {
+			--controls-right: 12px;
+		}
 		.map :global(.maplibregl-ctrl-bottom-right) {
-			bottom: max(12px, var(--tellegen-timeline-clear, 0px), var(--tellegen-sheet-clear, 0px));
-			right: 12px;
 			gap: 12px;
 		}
 		.map :global(.maplibregl-ctrl-attrib) {
@@ -2702,7 +2750,7 @@
 	   wraps, its box grows with it, so no provider's name falls outside. */
 	@media (max-width: 460px) {
 		.map :global(.maplibregl-ctrl-attrib) {
-			max-width: calc(100vw - 140px);
+			max-width: calc(100vw - 140px - var(--tiles-space, 0px));
 			font-size: 12px;
 			white-space: normal;
 		}

@@ -135,6 +135,7 @@ async function saveAgain(page: Page) {
 
 test('demand edits and reset retain saved history and the current map view', async ({ page }) => {
 	test.setTimeout(120_000);
+	await page.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 	const external: string[] = [];
 	await page.context().route(
 		(url) => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',

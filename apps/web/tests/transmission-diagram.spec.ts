@@ -101,9 +101,9 @@ async function displayOptions(toolbar: import('@playwright/test').Locator, open:
 	)
 		await toggle.click();
 }
-async function hideBasemap(toolbar: import('@playwright/test').Locator) {
+async function expectLocalBackground(toolbar: import('@playwright/test').Locator) {
 	await displayOptions(toolbar, true);
-	await toolbar.getByLabel('Basemap').uncheck();
+	await expect(toolbar.getByLabel('Basemap')).toHaveCount(0);
 	await displayOptions(toolbar, false);
 }
 async function exportPng(toolbar: import('@playwright/test').Locator) {
@@ -124,6 +124,7 @@ for (const touch of [false, true]) {
 				.replace('0.1 5 0; 2 0 0 3 0.1 5 0;', '0.1 5 0; 2 0 0 3 0.1 500 0;');
 			await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+			await page.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 			await page.goto('/');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
@@ -141,7 +142,7 @@ for (const touch of [false, true]) {
 			if (touch) await showNetwork(page);
 			await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 			const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram' });
-			await hideBasemap(toolbar);
+			await expectLocalBackground(toolbar);
 			await fit(toolbar);
 			const panel = page.getByRole('region', { name: 'Limits', exact: true });
 			// A line at its rating counts as at the limit, in red as on the map.
@@ -297,6 +298,9 @@ for (const touch of [false, true]) {
 						route.fulfill({ json: { enabled: false } })
 					);
 					await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+					await page.addInitScript(() =>
+						localStorage.setItem('tellegen.externalMaps.disabled', '1')
+					);
 					await page.goto('/');
 					await page.emulateMedia({ reducedMotion: 'reduce' });
 					await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
@@ -323,7 +327,7 @@ for (const touch of [false, true]) {
 					await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 					const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram' });
 					await expectView(toolbar, 'Limits');
-					await hideBasemap(toolbar);
+					await expectLocalBackground(toolbar);
 					await selectLayout(toolbar, 'Schematic');
 					await expect(page.locator('.tx-stage .status')).toHaveCount(0);
 					const panel = page.getByRole('region', { name: 'Limits', exact: true });
@@ -409,6 +413,7 @@ for (const touch of [false, true]) {
 			test.setTimeout(120_000);
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+			await page.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 			await page.goto('/');
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page.locator('input[type="file"]').setInputFiles([
@@ -600,7 +605,7 @@ for (const touch of [false, true]) {
 			await expect(page.locator('.tx-stage .legend .key')).toContainText('Low voltage');
 			await expect(page.locator('.tx-stage .legend .key')).toContainText('High voltage');
 			await page.locator('.tx-stage details.settings summary').click();
-			await hideBasemap(toolbar);
+			await expectLocalBackground(toolbar);
 			await fit(toolbar);
 			await page.evaluate(
 				() =>

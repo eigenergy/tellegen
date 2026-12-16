@@ -453,7 +453,6 @@
 		wanted: basemapPref.value && geographic && !!geometry.mercatorOrigin,
 		container: mapBox,
 		spec: basemapSpec,
-		theme,
 		origin: geometry.mercatorOrigin ?? null,
 		camera,
 		size: [width, height]
@@ -1984,14 +1983,13 @@
 				<button onclick={() => zoomBy(-0.5)} aria-label="Zoom out" title="Zoom out">−</button>
 				<button onclick={() => zoomBy(0.5)} aria-label="Zoom in" title="Zoom in">+</button>
 				<div class="display-options" id={panels.compact ? undefined : 'tx-display-options'}>
-					{#if geographic}
+					{#if geographic && app.mapPrivacy.allowed}
 						<label class="check"
 							><input
 								type="checkbox"
-								disabled={!app.mapPrivacy.allowed}
-								checked={app.mapPrivacy.allowed && basemapPref.value}
+								checked={basemapPref.value}
 								onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-							/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
+							/> Basemap</label
 						>
 					{/if}
 					<!-- Only the views with a shaded field (Voltage, Prices) offer it. -->

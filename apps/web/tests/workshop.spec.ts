@@ -137,8 +137,7 @@ test('with the basemap hosts unreachable, the page draws land from this site and
 	await expect(page.getByText('Jebel Ali', { exact: true }).first()).toBeAttached();
 
 	// Everything but the basemap (and usage counts) comes from this site.
-	const basemap =
-		/^https:\/\/(tiles\.openfreemap\.org|[a-z0-9-]+\.cartocdn\.com|gateway\.umami\.is)\//;
+	const basemap = /^https:\/\/([a-z0-9-]+\.cartocdn\.com|gateway\.umami\.is)\//;
 	expect(elsewhere.filter((url) => !basemap.test(url))).toEqual([]);
 	expect(failed.filter((url) => new URL(url).hostname === '127.0.0.1')).toEqual([]);
 });

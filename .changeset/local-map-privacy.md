@@ -2,4 +2,4 @@
 '@tellegen/svelte': patch
 ---
 
-Show files and saved studies on a local background until the viewer allows external maps for the current case. Apply the same choice to geographic diagrams and support disabling external maps for the whole viewer.
+Use CARTO by default for geographic views, including files and saved studies. Turn off **Map tiles** beside the zoom controls to stop tile requests. The viewer remembers the choice and respects host restrictions.

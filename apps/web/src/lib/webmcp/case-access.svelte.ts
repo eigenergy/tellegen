@@ -10,7 +10,7 @@ import { WATER_TOOL_NAMES, type TellegenAuthorizationRequest } from '@tellegen/w
 import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 import type { PlanningActivityStore } from './planning-activity.svelte.js';
 import { OperationReview } from './operation-review.svelte.js';
-import { isGeneratedGrid } from '../michigan/map.js';
+import { isGeneratedGrid } from '../generated-grid.js';
 import { contingencyAttachment } from '../contingency/input.svelte.js';
 
 type Summary = import('@tellegen/engine').CaseSummary;

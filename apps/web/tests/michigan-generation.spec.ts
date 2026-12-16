@@ -104,7 +104,7 @@ test('the first Michigan result opens without the solver and saves the matching 
 		const card = page.locator('.solvecard');
 		await expect(card).toHaveAttribute('data-calculation', 'dcopf');
 		await expect(card).toContainText('Precomputed');
-		await expect(page.locator('[data-panel=network]')).toContainText('31,910');
+		await expect(page.locator('[data-panel=network]')).toContainText('33,600');
 		await expect(page.locator('header input[type=file]')).toHaveAttribute('accept', /\.zip/);
 		expect(loads).toEqual([]);
 	} finally {

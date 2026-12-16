@@ -330,34 +330,21 @@ transfer and thermal limit results into the equipment inspector.
 not mutate proxy config files.
 
 The sample route sets HSTS, CSP, permissions policy, referrer policy, frame
-ancestor denial, and content type sniffing protection. The CSP allows the
-current SvelteKit bootstrap, WebAssembly compilation, MapLibre blob workers, and
-the basemap hosts: `https://tiles.openfreemap.org` (the OpenFreeMap style,
-vector tiles, fonts and sprites, all fetched, so `connect-src` must carry it)
-and `https://*.cartocdn.com` (CARTO, the primary with a basemap key and the
-fallback without one), in both `img-src` and
-`connect-src`. The policy that ships with the build lives in
-`apps/web/vite.config.ts`; a proxy policy must list the same hosts or the map
-stays blank behind it. A deployment that points `TellegenMap` at another style
-adds that host in both places.
+ancestor denial, and content type sniffing protection. The build and proxy
+allow `https://*.cartocdn.com` in `connect-src` and `img-src` for CARTO
+styles, tiles, fonts and sprites. If you supply a custom style, allow its
+hosts in both `apps/web/vite.config.ts` and the proxy policy.
 
-Set `PUBLIC_TELLEGEN_EXTERNAL_MAPS=off` when building the web app to disable
-external maps for all cases and examples. For a Docker image, pass
-`--build-arg PUBLIC_TELLEGEN_EXTERNAL_MAPS=off`. This also disables the
-geographic diagram underlay and map fallbacks. An unset variable or `on`
-allows maps for public examples. Files and saved studies still require
-permission.
+Geographic views use CARTO by default, including files and saved studies.
+To disable tile requests for the entire site, build
+with `PUBLIC_TELLEGEN_EXTERNAL_MAPS=off` or pass
+`--build-arg PUBLIC_TELLEGEN_EXTERNAL_MAPS=off` to Docker.
 
-To lead with CARTO's basemap, set the repository variable
-`CARTO_BASEMAP_KEY` to a CARTO basemap key from
-[carto.com/basemaps/apikey](https://carto.com/basemaps/apikey). Keys are free
-for non-commercial use, and no account is needed. The deploy workflow passes
-the key to the frontend build as `PUBLIC_CARTO_BASEMAP_KEY`; a local build
-reads the same variable from the environment. The key ships in the page and
-is sent with every tile request, so it is public by design: keep it in a
-repository variable, not a secret, and restrict it to the deployment's hosts
-in CARTO's key dashboard. Without the variable, the build has no key:
-OpenFreeMap leads and CARTO is the fallback. The CSP is the same either way.
+The deployment workflow passes the repository variable `CARTO_BASEMAP_KEY`
+to the frontend as `PUBLIC_CARTO_BASEMAP_KEY`. A local build reads the
+latter from its environment. Restrict the [CARTO key](https://carto.com/basemaps/apikey)
+to your deployment hosts because the browser sends it with requests.
+Without a key the app requests the same CARTO style without a key parameter.
 
 Agents reach the app's WebMCP tools through `document.modelContext`. Chrome and
 Edge offer it on an origin with a WebMCP origin trial token, so visitors do not

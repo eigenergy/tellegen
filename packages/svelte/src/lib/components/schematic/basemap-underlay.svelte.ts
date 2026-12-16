@@ -3,8 +3,7 @@ import {
 	applyBasemapTuning,
 	attachBasemapFallback,
 	type BasemapProvider,
-	type BasemapSpec,
-	type BasemapTheme
+	type BasemapSpec
 } from '../../basemap.js';
 import { basemapCamera, ease, type DiagramCamera } from '../../diagram/index.js';
 import { guardMapRequests } from '../../map-privacy.svelte.js';
@@ -18,7 +17,6 @@ export interface UnderlayInputs {
 	wanted: boolean;
 	container: HTMLDivElement | undefined;
 	spec: BasemapSpec;
-	theme: BasemapTheme;
 	/** The Web Mercator point the drawing's positions are relative to. */
 	origin: [number, number] | null;
 	camera: DiagramCamera;
@@ -51,13 +49,12 @@ export class BasemapUnderlay {
 		let activated = $state(false);
 		const container = $derived(inputs().container);
 		const spec = $derived(inputs().spec);
-		const theme = $derived(inputs().theme);
 		$effect(() => {
 			if (!allowed) activated = false;
 			else if (wanted) activated = true;
 		});
 		$effect(() => {
-			if (allowed && activated && container) return this.#create(container, spec, theme, inputs);
+			if (allowed && activated && container) return this.#create(container, spec, inputs);
 		});
 		const follow = () => {
 			const { wanted, origin, camera } = inputs();
@@ -98,7 +95,6 @@ export class BasemapUnderlay {
 	#create(
 		container: HTMLDivElement,
 		spec: BasemapSpec,
-		theme: BasemapTheme,
 		inputs: () => UnderlayInputs
 	) {
 		let cancelled = false;
@@ -122,9 +118,7 @@ export class BasemapUnderlay {
 					attributionControl: false,
 					...basemapCamera(camera, origin ?? [0, 0])
 				});
-				// The same style handling as the map: labels hidden when asked, OpenFreeMap tuned, and
-				// the fallback style when the primary cannot be shown.
-				m.on('style.load', () => applyBasemapTuning(m, spec, theme));
+				m.on('style.load', () => applyBasemapTuning(m, spec));
 				detachFallback = attachBasemapFallback(m, spec, {
 					onFallback: (reason) => (this.provider = reason.to ?? 'custom')
 				});
