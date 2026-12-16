@@ -101,6 +101,10 @@ pub struct SimulationStep {
     pub flows: Vec<f64>,
     /// Head at each snapshot node, m (tanks at their level at this instant).
     pub heads: Vec<f64>,
+    /// Sorted node indices with no hydraulic reference. Ignore the stored
+    /// head at these positions when reading pressure or applying controls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undefined_heads: Vec<usize>,
     /// Emitter outflow at each node, m³/s.
     pub emitter_flows: Vec<f64>,
     pub solver: StepSolver,
@@ -170,6 +174,7 @@ struct Solved {
     emitter_flows: Vec<f64>,
     solver: StepSolver,
     residuals: HydraulicResiduals,
+    undefined_heads: Vec<usize>,
     disconnected: Vec<usize>,
     /// Why GGA did not solve the instant, when another method did.
     gga_failure: Option<String>,
@@ -201,6 +206,7 @@ fn solve_instant(
             emitter_flows: s.emitter_flows,
             solver: StepSolver::Nc,
             residuals: s.residuals,
+            undefined_heads: Vec::new(),
             disconnected: Vec::new(),
             gga_failure,
             unbalanced: false,
@@ -213,6 +219,7 @@ fn solve_instant(
         emitter_flows: s.emitter_flows,
         solver: StepSolver::Content,
         residuals: s.residuals,
+        undefined_heads: Vec::new(),
         disconnected: Vec::new(),
         gga_failure,
         unbalanced: false,
@@ -232,6 +239,7 @@ fn solve_instant(
                 emitter_flows: s.emitter_flows,
                 solver: StepSolver::Gga,
                 residuals: s.residuals,
+                undefined_heads: s.undefined_heads,
                 disconnected: s.disconnected,
                 gga_failure: None,
                 unbalanced: s.unbalanced,
@@ -606,13 +614,15 @@ impl<'a> Stepper<'a> {
     }
 
     /// Whether a level or pressure control's condition holds at `heads`.
-    fn holds(&self, c: &Control, heads: &[f64]) -> bool {
+    fn holds(&self, c: &Control, heads: &[f64], undefined: &[usize]) -> bool {
         match &c.condition {
             ControlCondition::Above { node, value } => self
                 .node_index(node)
+                .filter(|i| undefined.binary_search(i).is_err())
                 .is_some_and(|i| heads[i] >= self.threshold(i, *value) - CONTROL_TOLERANCE),
             ControlCondition::Below { node, value } => self
                 .node_index(node)
+                .filter(|i| undefined.binary_search(i).is_err())
                 .is_some_and(|i| heads[i] <= self.threshold(i, *value) + CONTROL_TOLERANCE),
             _ => false,
         }
@@ -670,7 +680,7 @@ impl<'a> Stepper<'a> {
             let due = match c.condition {
                 ControlCondition::Time(tc) => tc == t,
                 ControlCondition::ClockTime(cc) => (self.clock + t) % 86_400 == cc,
-                _ => self.is_tank(c) && self.holds(c, &start_heads),
+                _ => self.is_tank(c) && self.holds(c, &start_heads, &[]),
             };
             if due {
                 self.act(index, t, state, events);
@@ -718,9 +728,6 @@ impl<'a> Stepper<'a> {
                 }
                 Err(e) => return Err(e),
             };
-            tally
-                .disconnected
-                .extend(solved.disconnected.iter().copied());
             *previous = Some(solved.start.clone());
             if solved.unbalanced {
                 tally.unbalanced += 1;
@@ -746,7 +753,7 @@ impl<'a> Stepper<'a> {
                 // As at the instant's start: a control whose action is the
                 // link's current status (stated, else the file's) changes
                 // nothing and is no event.
-                if !self.is_tank(c) && self.holds(c, &solved.heads) {
+                if !self.is_tank(c) && self.holds(c, &solved.heads, &solved.undefined_heads) {
                     changed |= self.act(index, t, state, events);
                 }
             }
@@ -1037,11 +1044,13 @@ fn run_simulation(
                 break;
             }
         }
+        tally.disconnected.extend(solved.disconnected);
         let solver = solved.solver;
         let step = SimulationStep {
             time: t,
             flows: solved.flows,
             heads: solved.heads,
+            undefined_heads: solved.undefined_heads,
             emitter_flows: solved.emitter_flows,
             solver,
             residuals: solved.residuals,

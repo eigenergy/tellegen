@@ -456,3 +456,53 @@ fn the_files_unbalanced_option_is_honoured() {
         sim.steps.len()
     );
 }
+
+#[test]
+fn pressure_controls_wait_for_a_hydraulic_reference() {
+    let input = "[JUNCTIONS]
+J1 10 5
+J2 12 2
+[RESERVOIRS]
+R 100
+[PIPES]
+P1 R J1 300 200 100 0 Open
+P2 J1 J2 300 150 100 0 Open
+[CONTROLS]
+LINK P2 CLOSED AT TIME 0:30
+LINK P2 OPEN AT TIME 1:30
+LINK P2 OPEN IF NODE J2 BELOW 100
+[TIMES]
+DURATION 2:00
+HYDRAULIC TIMESTEP 1:00
+[OPTIONS]
+UNITS LPS
+[END]";
+    let sim = simulate(
+        &read_inp(input).unwrap().network,
+        SimulationOptions::default(),
+    )
+    .unwrap();
+    let i = sim.nodes.iter().position(|id| id == "J2").unwrap();
+    let pipe = sim.links.iter().position(|id| id == "P2").unwrap();
+    assert!(sim.steps.iter().any(|step| step.time == 1800));
+    assert!(sim.steps.iter().any(|step| step.time == 5400));
+    for step in &sim.steps {
+        let record = serde_json::to_value(step).unwrap();
+        if (1800..5400).contains(&step.time) {
+            assert_eq!(step.undefined_heads, [i]);
+            // The isolated junction's 2 L/s is still counted as unmet.
+            assert!((step.residuals.max_balance_residual - 0.002).abs() < 1e-9);
+            assert_eq!(record["undefined_heads"][0], i);
+            assert!(step.flows[pipe].abs() < 1e-10);
+        } else {
+            assert!(step.undefined_heads.is_empty());
+            assert!(step.residuals.max_balance_residual < 1e-7);
+            assert!(record.get("undefined_heads").is_none());
+            assert!(step.flows[pipe] > 0.0019);
+        }
+    }
+    assert!(sim
+        .notes
+        .iter()
+        .any(|n| n.contains("J2") && n.contains("unmet")));
+}

@@ -175,6 +175,7 @@ fn an_island_behind_closed_links_is_settled_not_refused() {
     let at = |id: &str| snap.nodes.iter().position(|n| n.id == id).unwrap();
     // Only I3 has demand; I1 and I2 lose nothing.
     assert_eq!(g.disconnected, [at("I3")]);
+    assert_eq!(g.undefined_heads, [at("I1"), at("I2"), at("I3")]);
     let main_snap = snapshot(&main, 0);
     for id in ["J1", "J2"] {
         let i = main_snap.nodes.iter().position(|n| n.id == id).unwrap();

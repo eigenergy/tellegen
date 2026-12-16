@@ -89,9 +89,7 @@ use powerio_water::WaterNetwork;
 use serde::{Deserialize, Serialize};
 
 use crate::content::{check_solvable, WaterFlowError, WaterFlowOptions, RETRY_LIMIT};
-use crate::nonconvex::{
-    EfficiencyModel, EnergyPrices, PumpEnergyProblem, PumpScheduleProblem, WATER_DENSITY,
-};
+use crate::nonconvex::{EfficiencyModel, PumpEnergyProblem, PumpScheduleProblem, WATER_DENSITY};
 
 /// A lower bound from the relaxation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -857,55 +855,12 @@ pub fn pump_schedule_lower_bound(
     options: WaterFlowOptions,
 ) -> Result<EnergyBound, WaterFlowError> {
     options.validate()?;
-    let step = net.times.effective_hydraulic_timestep();
-    if step == 0 {
-        return Err(WaterFlowError::Solver(
-            "the hydraulic time step is zero".into(),
-        ));
-    }
-    let n_periods = problem.periods.unwrap_or_else(|| {
-        usize::try_from(net.times.duration / step)
-            .unwrap_or(usize::MAX)
-            .max(1)
-    });
-    let snapshots =
-        crate::simulation::schedule_snapshots(net, n_periods, step, problem.resistance)?;
-    for s in &snapshots {
-        problem.energy.validate(s)?;
-        check_solvable(s, true)?;
-        crate::content::refuse_pump_tables(s, "the convex bound")?;
-    }
-    let price = |k: usize, li: usize| -> f64 {
-        match &problem.prices {
-            EnergyPrices::PerPeriod(p) => p.get(k).copied().unwrap_or(f64::NAN),
-            EnergyPrices::Network => snapshots[k]
-                .pump_energy
-                .iter()
-                .find(|e| e.link == li)
-                .map_or(0.0, |e| e.price),
-            _ => 1.0,
-        }
-    };
-    if let EnergyPrices::PerPeriod(p) = &problem.prices {
-        if p.len() != n_periods {
-            return Err(WaterFlowError::Solver(format!(
-                "{} prices for {n_periods} periods",
-                p.len()
-            )));
-        }
-    }
+    let horizon = problem.horizon(net)?;
+    let snapshots = &horizon.snapshots;
+    let n_periods = snapshots.len();
     let tanks = &snapshots[0].tanks;
-    for t in tanks {
-        if t.area.is_none() {
-            return Err(WaterFlowError::Solver(format!(
-                "tank `{}` has a volume curve; only cylindrical tanks are scheduled",
-                snapshots[0].nodes[t.node].id
-            )));
-        }
-    }
-    let scale = scale_of(&snapshots);
+    let scale = scale_of(snapshots);
     let (qb, hb) = (scale.q, scale.h);
-    let dt = step as f64;
     let mut conic = Conic::default();
     // Tank heads (per unit) at the start of periods 1..=K.
     let tank_vars: Vec<Vec<usize>> = tanks
@@ -930,11 +885,10 @@ pub fn pump_schedule_lower_bound(
             Affine::var(tank_vars[j][k - 1], 1.0)
         }
     };
-    let water_cost_at = problem.water_costs_at(&snapshots[0])?;
-
-    // Cost of one per-unit power over a step, in price units per kWh.
-    let power_unit = WATER_DENSITY * GRAVITY * qb * hb * dt / 3.6e6;
     for (k, snap) in snapshots.iter().enumerate() {
+        let dt = horizon.seconds(k) as f64;
+        // Energy of one per-unit power over this period, kWh.
+        let power_unit = WATER_DENSITY * GRAVITY * qb * hb * dt / 3.6e6;
         let mut heads = vec![None; snap.nodes.len()];
         if k > 0 {
             for (j, t) in tanks.iter().enumerate() {
@@ -985,7 +939,7 @@ pub fn pump_schedule_lower_bound(
             }
         }
         for (li, v) in power_rows(&mut conic, &out, tellegen) {
-            let p = price(k, li);
+            let p = horizon.price(k, li);
             if !p.is_finite() || p < 0.0 {
                 return Err(WaterFlowError::Solver(format!(
                     "period {k}: the bound needs nonnegative prices, got {p}"
@@ -997,7 +951,7 @@ pub fn pump_schedule_lower_bound(
         for (l, f) in snap.links.iter().zip(&out.flow) {
             let Some(f) = f else { continue };
             for (node, sign) in [(l.from, 1.0), (l.to, -1.0)] {
-                let mu = water_cost_at[node];
+                let mu = horizon.water_cost_at[node];
                 for &(v, a) in &f.terms {
                     conic.cost[v] += sign * mu * dt * qb * a;
                 }

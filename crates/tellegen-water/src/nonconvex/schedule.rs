@@ -7,21 +7,25 @@
 //! tank's head is a variable `h_{j,k}` instead of a fixed head. Level and
 //! pressure controls are not applied: the speeds they would switch are the
 //! program's to choose. A listed pump closed in a period has no speed
-//! decision there and reports speed zero. The
-//! tank levels follow EPANET's explicit step,
+//! decision there and reports speed zero. The period lasts `Δt_k` seconds,
+//! a full step or the time left in the schedule, whichever is shorter.
+//! Tank levels follow EPANET's explicit step,
 //!
 //! ```text
-//! A_j (h_{j,k+1} − h_{j,k}) = Δt · (net inflow of tank j in period k),
+//! A_j (h_{j,k+1} − h_{j,k}) = Δt_k · (net inflow of tank j in period k),
 //! ```
 //!
 //! from the initial level `h_{j,0}`, within the tank's minimum and maximum
 //! levels at every step, and, when asked, ending no lower than it started
 //! so the schedule can repeat. Pump speeds are decisions in every period
 //! a pump runs,
-//! and the objective is the energy cost `Σ_k Σ_pumps price · Δt · P` plus,
+//! and the objective is the energy cost `Σ_k Σ_pumps price · Δt_k · P` plus,
 //! when given, the cost of the water drawn from each reservoir.
 
-use powerio_water::hydraulics::{HydraulicSnapshot, ResistanceOptions};
+use powerio_water::hydraulics::{
+    HydraulicLink, HydraulicNode, HydraulicPumpEnergy, HydraulicSnapshot, HydraulicTank,
+    ResistanceOptions,
+};
 use powerio_water::WaterNetwork;
 use serde::{Deserialize, Serialize};
 
@@ -64,19 +68,137 @@ pub struct PumpScheduleProblem {
     /// same currency as the prices (WaterModels.jl's extraction and
     /// treatment cost). Water a reservoir takes back is credited.
     pub water_costs: Vec<(String, f64)>,
-    /// Number of periods. `None` takes the network's duration over its
-    /// hydraulic time step, and at least one.
+    /// `None` covers the network's duration exactly, including a short
+    /// final step. `Some(n)` overrides that duration with `n` full hydraulic
+    /// steps. A zero-duration network requires an explicit positive count.
     pub periods: Option<usize>,
     /// Require every tank to end no lower than its initial level.
     pub tanks_recover: bool,
     pub resistance: ResistanceOptions,
 }
 
+/// The nonlinear schedule and its convex bound use the same period starts,
+/// durations and prices. Only the final period can be shorter than `step`.
+pub(crate) struct ScheduleHorizon<'a> {
+    step: u64,
+    duration: u64,
+    pub(crate) snapshots: Vec<HydraulicSnapshot>,
+    prices: &'a EnergyPrices,
+    pub(crate) water_cost_at: Vec<f64>,
+}
+
+impl ScheduleHorizon<'_> {
+    pub(crate) fn seconds(&self, k: usize) -> u64 {
+        self.step.min(self.duration - self.snapshots[k].time)
+    }
+
+    pub(crate) fn price(&self, k: usize, li: usize) -> f64 {
+        match self.prices {
+            EnergyPrices::Unit => 1.0,
+            EnergyPrices::PerPeriod(p) => p[k],
+            EnergyPrices::Network => self.snapshots[k]
+                .pump_energy
+                .iter()
+                .find(|e| e.link == li)
+                .map_or(0.0, |e| e.price),
+        }
+    }
+}
+
+/// Both programs retain the whole series in memory while building the
+/// solver matrices. Limit just the fixed snapshot records to 256 MiB
+/// before expanding the network. IDs, curves and solver memory are extra.
+fn snapshot_limit(nodes: usize, links: usize, tanks: usize, pumps: usize) -> usize {
+    use std::mem::size_of;
+    const BUDGET: usize = 256 * 1024 * 1024;
+    let bytes = size_of::<HydraulicSnapshot>()
+        .saturating_add(nodes.saturating_mul(size_of::<HydraulicNode>()))
+        .saturating_add(links.saturating_mul(size_of::<HydraulicLink>()))
+        .saturating_add(tanks.saturating_mul(size_of::<HydraulicTank>()))
+        .saturating_add(pumps.saturating_mul(size_of::<HydraulicPumpEnergy>()));
+    BUDGET / bytes
+}
+
+#[test]
+fn snapshot_budget_accommodates_a_day_at_quarter_hour_intervals() {
+    assert!(snapshot_limit(10_000, 15_000, 20, 100) >= 96);
+}
+
 impl PumpScheduleProblem {
-    pub(crate) fn water_costs_at(
+    pub(crate) fn horizon(
         &self,
-        snapshot: &HydraulicSnapshot,
-    ) -> Result<Vec<f64>, WaterFlowError> {
+        net: &WaterNetwork,
+    ) -> Result<ScheduleHorizon<'_>, WaterFlowError> {
+        let step = net.times.effective_hydraulic_timestep();
+        if step == 0 {
+            return Err(WaterFlowError::Solver(
+                "the hydraulic time step is zero".into(),
+            ));
+        }
+        let too_long = || WaterFlowError::Solver("schedule is too long".into());
+        let duration = match self.periods {
+            Some(0) => return Err(WaterFlowError::Solver("no periods to schedule".into())),
+            Some(n) => step.checked_mul(n as u64).ok_or_else(too_long)?,
+            None => net.times.duration,
+        };
+        if duration == 0 {
+            return Err(WaterFlowError::Solver(
+                "the network duration is zero. Set periods to 1 for one full hydraulic step".into(),
+            ));
+        }
+        let n_periods = usize::try_from(duration.div_ceil(step)).map_err(|_| too_long())?;
+        let limit = snapshot_limit(
+            net.junctions.len() + net.reservoirs.len() + net.tanks.len(),
+            net.pipes.len() + net.pumps.len() + net.valves.len(),
+            net.tanks.len(),
+            net.pumps.len(),
+        );
+        if n_periods > limit {
+            return Err(WaterFlowError::Solver(format!(
+                "schedule is too long for this network ({n_periods} periods, at most {limit})"
+            )));
+        }
+        // PowerIO adds the pattern offset to each period's start.
+        let last_start = (n_periods - 1) as u64 * step;
+        last_start
+            .checked_add(net.times.pattern_start)
+            .ok_or_else(too_long)?;
+        if let EnergyPrices::PerPeriod(prices) = &self.prices {
+            if prices.len() != n_periods {
+                return Err(WaterFlowError::Solver(format!(
+                    "expected one energy price per period ({n_periods} required, {} supplied)",
+                    prices.len()
+                )));
+            }
+            if prices.iter().any(|p| !p.is_finite()) {
+                return Err(WaterFlowError::Solver("nonfinite energy price".into()));
+            }
+        }
+        let snapshots = schedule_snapshots(net, n_periods, step, self.resistance)?;
+        for s in &snapshots {
+            self.energy.validate(s)?;
+            check_solvable(s, true)?;
+            crate::content::refuse_pump_tables(s, "pump scheduling")?;
+        }
+        for t in &snapshots[0].tanks {
+            if t.area.is_none() {
+                return Err(WaterFlowError::Solver(format!(
+                    "tank `{}` has a volume curve. Scheduling requires cylindrical tanks",
+                    snapshots[0].nodes[t.node].id
+                )));
+            }
+        }
+        let water_cost_at = self.water_costs_at(&snapshots[0])?;
+        Ok(ScheduleHorizon {
+            step,
+            duration,
+            snapshots,
+            prices: &self.prices,
+            water_cost_at,
+        })
+    }
+
+    fn water_costs_at(&self, snapshot: &HydraulicSnapshot) -> Result<Vec<f64>, WaterFlowError> {
         let mut water_cost_at = vec![0.0; snapshot.nodes.len()];
         let mut ids = std::collections::HashSet::new();
         for (id, cost) in &self.water_costs {
@@ -119,6 +241,10 @@ impl Default for PumpScheduleProblem {
 pub struct PeriodState {
     /// Seconds since the start.
     pub time: u64,
+    /// Actual length of this period, s. Zero on older saved schedules,
+    /// where every period lasted the nominal `step`.
+    #[serde(default)]
+    pub duration: u64,
     /// Flow on each snapshot link, m³/s.
     pub flows: Vec<f64>,
     /// Head at each snapshot node, m, tanks at the start of the period.
@@ -147,8 +273,12 @@ pub struct TankTrajectory {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PumpScheduleSolution {
     pub formulation: NlpFormulation,
-    /// The hydraulic time step, s.
+    /// The nominal hydraulic time step, s.
     pub step: u64,
+    /// Total time covered by the schedule, s. Zero on older saved
+    /// schedules, where the duration was `periods.len() * step`.
+    #[serde(default)]
+    pub duration: u64,
     /// Node and link order of every period's heads and flows.
     pub nodes: Vec<String>,
     pub links: Vec<String>,
@@ -214,85 +344,36 @@ fn pump_schedule(
     progress: Option<&ProgressSink>,
 ) -> Result<PumpScheduleSolution, WaterFlowError> {
     let energy = &problem.energy;
-    let step = net.times.effective_hydraulic_timestep();
-    if step == 0 {
-        return Err(WaterFlowError::Solver(
-            "the hydraulic time step is zero".into(),
-        ));
-    }
-    let n_periods = problem.periods.unwrap_or_else(|| {
-        usize::try_from(net.times.duration / step)
-            .unwrap_or(usize::MAX)
-            .max(1)
-    });
-    if n_periods == 0 {
-        return Err(WaterFlowError::Solver("no periods to schedule".into()));
-    }
-    if let EnergyPrices::PerPeriod(prices) = &problem.prices {
-        if prices.iter().any(|p| !p.is_finite()) {
-            return Err(WaterFlowError::Solver("nonfinite energy price".into()));
-        }
-        if prices.len() != n_periods {
-            return Err(WaterFlowError::Solver(format!(
-                "{} prices for {n_periods} periods",
-                prices.len()
-            )));
-        }
-    }
-
-    let snapshots = schedule_snapshots(net, n_periods, step, problem.resistance)?;
-    for s in &snapshots {
-        check_solvable(s, true)?;
-        energy.validate(s)?;
-        crate::content::refuse_pump_tables(s, "pump scheduling")?;
-    }
-    // Price per kWh of pump link `li` in period `k`.
-    let price = |k: usize, li: usize| -> f64 {
-        match &problem.prices {
-            EnergyPrices::PerPeriod(p) => p[k],
-            EnergyPrices::Network => snapshots[k]
-                .pump_energy
-                .iter()
-                .find(|e| e.link == li)
-                .map_or(0.0, |e| e.price),
-            _ => 1.0,
-        }
-    };
-    let water_cost_at = problem.water_costs_at(&snapshots[0])?;
+    let horizon = problem.horizon(net)?;
+    let snapshots = &horizon.snapshots;
+    let n_periods = snapshots.len();
     let tanks = &snapshots[0].tanks;
-    for t in tanks {
-        if t.area.is_none() {
-            return Err(WaterFlowError::Solver(format!(
-                "tank `{}` has a volume curve; only cylindrical tanks are scheduled",
-                snapshots[0].nodes[t.node].id
-            )));
-        }
-    }
-
-    let bases = Bases::of(&snapshots);
+    let water_cost_at = &horizon.water_cost_at;
+    let bases = Bases::of(snapshots);
     let Bases { q_base, h_base, .. } = bases;
-    let dt = step as f64;
+    let last_dt = horizon.seconds(n_periods - 1) as f64;
     // The terminal level has no hydraulic equations, only a storage
     // balance. Scale it by a step of inflow so that projecting a nearly
     // active recovery bound does not turn a tiny head error into a large
     // volume error in the final period.
     let level_scale = |area: f64, k: usize| {
         if k == n_periods {
-            (dt * q_base / area).min(h_base)
+            (last_dt * q_base / area).min(h_base)
         } else {
             h_base
         }
     };
-    // Objective scale: the dearest kWh, so the objective is the cost over
-    // `max_price · Δt ρ g Q H / 3.6e6`.
+    // Scale all energy and water terms by the same cost unit, using the
+    // longest period and the greatest absolute price per kWh.
+    let base_dt = horizon.seconds(0) as f64;
     let max_price = snapshots
         .iter()
         .enumerate()
         .flat_map(|(k, s)| s.pump_energy.iter().map(move |e| (k, e.link)))
-        .map(|(k, li)| price(k, li).abs())
+        .map(|(k, li)| horizon.price(k, li).abs())
         .fold(0.0, f64::max);
     let max_price = if max_price > 0.0 { max_price } else { 1.0 };
-    let unit_cost = max_price * dt * WATER_DENSITY * GRAVITY * q_base * h_base / 3.6e6;
+    let unit_cost = max_price * base_dt * WATER_DENSITY * GRAVITY * q_base * h_base / 3.6e6;
     // Build and solve the whole program; `centres[k]` are period k's pump
     // power refit centres.
     let build_solve = |centres: &[Vec<Option<f64>>]| -> Result<Built, WaterFlowError> {
@@ -354,8 +435,9 @@ fn pump_schedule(
                 &mut rows,
                 &mut pairs,
             )?;
+            let dt = horizon.seconds(k) as f64;
             for (li, terms) in &period.power {
-                let weight = price(k, *li) / max_price;
+                let weight = horizon.price(k, *li) / max_price * (dt / base_dt);
                 objective.extend(terms.iter().map(|t| Term {
                     coef: t.coef * weight,
                     ..*t
@@ -382,11 +464,11 @@ fn pump_schedule(
             periods.push(period);
         }
 
-        // Tank balances: ĥ_{k+1} − ĥ_k − (Δt Q / (A H)) · infloŵ_k = 0.
+        // Tank balances: ĥ_{k+1} − ĥ_k − (Δt_k Q / (A H)) · infloŵ_k = 0.
         for (j, t) in tanks.iter().enumerate() {
             let area = t.area.unwrap_or(f64::NAN);
-            let c = dt * q_base / (area * h_base);
             for (k, period) in periods.iter().enumerate() {
+                let c = horizon.seconds(k) as f64 * q_base / (area * h_base);
                 let mut terms = vec![Term::linear(
                     tank_vars[j][k],
                     level_scale(area, k + 1) / h_base,
@@ -438,13 +520,14 @@ fn pump_schedule(
     let exact_cost = |x: &[f64], periods: &[Period]| -> Result<f64, WaterFlowError> {
         let mut total = 0.0;
         for (k, (snap, p)) in snapshots.iter().zip(periods).enumerate() {
+            let dt = horizon.seconds(k) as f64;
             let flows = period_flows(p, x, q_base);
             let heads = period_heads(p, snap, x, h_base);
             for (li, l) in snap.links.iter().enumerate() {
                 if let Some(law) = p.laws.get(li).and_then(Option::as_ref) {
                     let gain = heads[l.to] - heads[l.from];
                     let s = p.speed_var[li].map_or(1.0, |v| x[v]);
-                    total += price(k, li) * law.power(flows[li], gain, s)? * dt / 3.6e6;
+                    total += horizon.price(k, li) * law.power(flows[li], gain, s)? * dt / 3.6e6;
                 }
                 total += (water_cost_at[l.from] - water_cost_at[l.to]) * flows[li] * dt;
             }
@@ -513,6 +596,8 @@ fn pump_schedule(
     let mut water_cost = 0.0;
     let mut max_tank_residual: f64 = 0.0;
     for (k, (snap, period)) in snapshots.iter().zip(&periods).enumerate() {
+        let duration = horizon.seconds(k);
+        let dt = duration as f64;
         let flows = period_flows(period, &x, q_base);
         let emitter_flows: Vec<f64> = period
             .emitter_var
@@ -532,7 +617,7 @@ fn pump_schedule(
             let li = snap.links.iter().position(|l| l.id == *id).unwrap_or(0);
             let kwh = watts * dt / 3.6e6;
             energy_kwh += kwh;
-            cost += price(k, li) * kwh;
+            cost += horizon.price(k, li) * kwh;
         }
         for (l, q) in snap.links.iter().zip(&flows) {
             water_cost += (water_cost_at[l.from] - water_cost_at[l.to]) * q * dt;
@@ -590,6 +675,7 @@ fn pump_schedule(
             .collect();
         states.push(PeriodState {
             time: snap.time,
+            duration,
             flows,
             heads,
             emitter_flows,
@@ -630,7 +716,8 @@ fn pump_schedule(
     }
     Ok(PumpScheduleSolution {
         formulation,
-        step,
+        step: horizon.step,
+        duration: horizon.duration,
         nodes: snapshots[0].nodes.iter().map(|n| n.id.clone()).collect(),
         links: snapshots[0].links.iter().map(|l| l.id.clone()).collect(),
         periods: states,

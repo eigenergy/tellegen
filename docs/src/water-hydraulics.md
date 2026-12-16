@@ -13,6 +13,11 @@ entries in every step. To compute a volume, multiply the flow by the time
 to the **next** step. A terminal sample adds no volume. The step can end
 early at a tank limit, a control action or a pattern boundary.
 
+When a junction loses its hydraulic reference, GGA lists its node index in
+that step’s `undefined_heads`. Skip its head and pressure until it reconnects.
+The simulation ignores pressure controls at that junction while isolated.
+The notes identify disconnected junctions with unmet demand.
+
 - `InstantMethod::Gga` uses the global gradient algorithm and hydraulic
   status checks. Choose it to test that method alone.
 - `Content` uses the convex content model and a Newton correction for
@@ -31,10 +36,15 @@ explicitly. Inspect unsupported rule controls before relying on a schedule.
 ## Evaluate a pump schedule
 
 `optimize_pump_schedule` optimizes continuous speed ratios over hydraulic
-periods. Set speed bounds, pressure floors, energy prices, pump efficiencies
-and the number of periods. Set `tanks_recover` to require each terminal
-level to reach at least the starting level. Reservoir costs use currency
-per m³. Use one currency throughout.
+periods. By default the schedule ends at the network duration. An 83-minute
+run with hourly steps uses a 60-minute period and a 23-minute period.
+Use each period’s `duration` in seconds to compute energy and volume.
+Set `periods` to request an explicit number of full steps.
+
+Set speed bounds, pressure floors, energy prices and pump efficiencies.
+Use `tanks_recover` to require each terminal level to reach at least its
+starting level. Reservoir costs use currency per m³. Use one currency
+throughout.
 
 NC uses signed flows. NCD separates flow directions and enforces
 complementarity. Both give local solutions. Check the flow and head

@@ -129,6 +129,10 @@ pub struct GgaSolution {
     pub flows: Vec<f64>,
     /// m per snapshot node.
     pub heads: Vec<f64>,
+    /// Sorted node indices with no hydraulic reference. Ignore the stored
+    /// head at these positions when reading pressure or applying controls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undefined_heads: Vec<usize>,
     /// m³/s per node (zero without an emitter).
     pub emitter_flows: Vec<f64>,
     /// The iterations ran out and `unbalanced_continue` accepted the state:
@@ -143,9 +147,7 @@ pub struct GgaSolution {
     /// network from (the next instant of a simulation). Not serialized.
     #[serde(skip)]
     pub start: GgaStart,
-    /// Junctions, as snapshot node indices, with no open path to a fixed
-    /// head at the end (EPANET's "disconnected"): their demand is unmet
-    /// and their heads are not defined (they keep their last value).
+    /// Subset of undefined_heads with nonzero demand that cannot be met.
     pub disconnected: Vec<usize>,
 }
 
@@ -1179,6 +1181,7 @@ pub fn solve_gga(
         residuals,
         // EPANET's "disconnected": floating junctions with demand. One
         // without demand loses nothing; its head is still not defined.
+        undefined_heads: (0..n_nodes).filter(|&i| floating[i]).collect(),
         disconnected: (0..n_nodes)
             .filter(|&i| floating[i] && nodes[i].demand != 0.0)
             .collect(),

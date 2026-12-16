@@ -150,6 +150,7 @@ fn both_formulations_reject_ambiguous_controls_and_unknown_equipment() {
         }
         let horizon = PumpScheduleProblem {
             energy: e.clone(),
+            periods: Some(1),
             ..Default::default()
         };
         let net = network(PUMP);
@@ -228,7 +229,7 @@ fn energy_and_bounds_obey_timed_closures() {
 fn unsupported_demands_and_efficiencies_do_not_report_success() {
     let text = PUMP.replace(
         "UNITS LPS",
-        "UNITS LPS\nDEMAND MODEL PDA\nREQUIRED PRESSURE 20",
+        "UNITS LPS\nDEMAND MODEL PDA\nREQUIRED PRESSURE 20\n[TIMES]\nDURATION 1:00",
     );
     let args = json!({"text":text}).to_string();
     let case = api::call("parse", &args, None).unwrap();
@@ -247,7 +248,10 @@ fn unsupported_demands_and_efficiencies_do_not_report_success() {
         "E 0 60\nE 9 40\nE 10 0\n[ENERGY]\nPUMP P EFFICIENCY E\n[OPTIONS]",
     );
     let e = json!({"efficiency":"Network"});
-    for (op, problem) in [("energy", e.clone()), ("schedule", json!({"energy":e}))] {
+    for (op, problem) in [
+        ("energy", e.clone()),
+        ("schedule", json!({"energy":e, "periods":1})),
+    ] {
         let args = json!({"text":zero,"problem":problem}).to_string();
         let error = api::call(op, &args, None).unwrap_err();
         assert!(error.contains("efficiency"), "{error}");
@@ -378,7 +382,10 @@ fn unknown_control_targets_reach_all_callers() {
         "LINK MISSING CLOSED AT TIME 1",
         "LINK P OPEN IF NODE MISSING BELOW 7",
     ] {
-        let text = PUMP.replace("[OPTIONS]", &format!("[CONTROLS]\n{line}\n[OPTIONS]"));
+        let text = PUMP.replace(
+            "[OPTIONS]",
+            &format!("[CONTROLS]\n{line}\n[TIMES]\nDURATION 1:00\n[OPTIONS]"),
+        );
         let args = json!({"text":text}).to_string();
         let parsed = api::call("parse", &args, None).unwrap();
         assert!(parsed.contains("does not define"), "{parsed}");
@@ -506,4 +513,14 @@ fn preview_identifies_a_volume_curve_before_simulation() {
     assert!(api::call("simulate", &args, None)
         .unwrap_err()
         .contains("volume curve"));
+}
+
+#[test]
+fn a_failed_snapshot_cannot_return_links_without_nodes() {
+    let text = "[JUNCTIONS]\nJ 10 5\n[RESERVOIRS]\nR 20\n[VALVES]\nV R J 150 GPV drop 0\n[CURVES]\ndrop 0 0\ndrop 20 15\n[OPTIONS]\nUNITS LPS\n[END]";
+    let error = api::call("parse", &json!({"text":text}).to_string(), None).unwrap_err();
+    assert!(
+        error.contains("general purpose valve") && error.contains("V"),
+        "{error}"
+    );
 }

@@ -293,49 +293,43 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         0,
         powerio_water::hydraulics::ResistanceOptions::default(),
         &OperatingState::default(),
-    );
-    if let Ok(snapshot) = &snap {
-        diagnostics.extend(snapshot.diagnostics.iter().map(|d| WaterDiagnostic {
-            code: d.code().to_owned(),
-            message: d.message().to_owned(),
-        }));
-        if let Err(reason) = crate::simulation::validate_controls(snapshot, &controls)
-            .and_then(|_| crate::simulation::validate_tank_areas(snapshot))
-        {
-            unsupported = Some(reason.to_string());
-        }
-        if let Err(reason) = crate::content::check_controls(snapshot, true) {
-            unsupported = Some(reason.to_string());
-        }
+    )
+    .map_err(err)?;
+    let snapshot = &snap;
+    diagnostics.extend(snapshot.diagnostics.iter().map(|d| WaterDiagnostic {
+        code: d.code().to_owned(),
+        message: d.message().to_owned(),
+    }));
+    if let Err(reason) = crate::simulation::validate_controls(snapshot, &controls)
+        .and_then(|_| crate::simulation::validate_tank_areas(snapshot))
+    {
+        unsupported = Some(reason.to_string());
     }
-    let nodes = match &snap {
-        Ok(s) => s
-            .nodes
-            .iter()
-            .map(|n| {
-                let (x, y) = coord(&n.id).unzip();
-                WaterNode {
-                    id: n.id.clone(),
-                    kind: match n.kind {
-                        NodeKind::Junction => "junction",
-                        NodeKind::Reservoir => "reservoir",
-                        NodeKind::Tank => "tank",
-                        // A kind a later PowerIO adds draws as a junction.
-                        _ => "junction",
-                    },
-                    x,
-                    y,
-                    elevation: n.elevation,
-                    demand: n.demand,
-                    fixed_head: n.fixed_head,
-                }
-            })
-            .collect(),
-        Err(e) => {
-            unsupported.get_or_insert_with(|| e.to_string());
-            Vec::new()
-        }
-    };
+    if let Err(reason) = crate::content::check_controls(snapshot, true) {
+        unsupported = Some(reason.to_string());
+    }
+    let nodes = snapshot
+        .nodes
+        .iter()
+        .map(|n| {
+            let (x, y) = coord(&n.id).unzip();
+            WaterNode {
+                id: n.id.clone(),
+                kind: match n.kind {
+                    NodeKind::Junction => "junction",
+                    NodeKind::Reservoir => "reservoir",
+                    NodeKind::Tank => "tank",
+                    // A kind a later PowerIO adds draws as a junction.
+                    _ => "junction",
+                },
+                x,
+                y,
+                elevation: n.elevation,
+                demand: n.demand,
+                fixed_head: n.fixed_head,
+            }
+        })
+        .collect();
     let vertices = |id: &str| vertex_map.get(id).cloned().unwrap_or_default();
     // The last `[STATUS]` entry of each link, as EPANET applies them.
     let mut status_of: HashMap<&str, &powerio_water::model::StatusOverride> = HashMap::new();
@@ -425,20 +419,17 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
             )
         });
     }
-    let tanks = match &snap {
-        Ok(s) => s
-            .tanks
-            .iter()
-            .map(|t| WaterTank {
-                id: s.nodes[t.node].id.clone(),
-                initial_head: t.initial_head,
-                min_head: t.min_head,
-                max_head: t.max_head,
-                area: t.area,
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    };
+    let tanks = snapshot
+        .tanks
+        .iter()
+        .map(|t| WaterTank {
+            id: snapshot.nodes[t.node].id.clone(),
+            initial_head: t.initial_head,
+            min_head: t.min_head,
+            max_head: t.max_head,
+            area: t.area,
+        })
+        .collect();
     let mut case = WaterCase {
         title: net.title.clone(),
         flow_units: net.options.flow_units.keyword(),

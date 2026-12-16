@@ -90,7 +90,7 @@ fn schedule(prices: &[f64], recover: bool, formulation: NlpFormulation) -> PumpS
 fn period_energy(sol: &PumpScheduleSolution) -> Vec<f64> {
     sol.periods
         .iter()
-        .map(|p| p.pump_power.iter().map(|(_, w)| w).sum::<f64>() * sol.step as f64 / 3.6e6)
+        .map(|p| p.pump_power.iter().map(|(_, w)| w).sum::<f64>() * p.duration as f64 / 3.6e6)
         .collect()
 }
 
@@ -128,6 +128,8 @@ fn a_schedule_satisfies_every_period_and_tank() {
         let sol = schedule(&[], true, formulation);
         describe(&format!("{formulation:?}"), &sol);
         assert_eq!(sol.periods.len(), 4);
+        assert_eq!(sol.duration, 4 * 3_600);
+        assert!(sol.periods.iter().all(|p| p.duration == 3_600));
         for p in &sol.periods {
             // Heads and flows follow the solution's own node and link order.
             assert_eq!(p.heads.len(), sol.nodes.len());
@@ -288,7 +290,7 @@ fn water_costs_shift_supply_between_sources() {
                     .find(|((id, _), _)| id == pump)
                     .map(|((id, _), q)| (id, *q))
                     .unwrap();
-                q * sol.step as f64
+                q * p.duration as f64
             })
             .sum()
     };
