@@ -10,7 +10,7 @@ use output::{encode, Packet};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tellegen::contingency::{
-    ac::{AcBase, AcModel, AcScreenOptions, AcScreener, PowerFlowReport},
+    ac::{AcBase, AcModel, AcScreenOptions, AcScreener, BringUp, PowerFlowReport},
     engine::{BranchKey, DcSetup, Screener, Susceptance},
     report::{OutageStatus, ScreenOptions},
     Basis, BranchFilter, ContingencyList, DcModel, Note, Prepare,
@@ -277,6 +277,9 @@ impl Study {
         }
         #[derive(Serialize)]
         struct Inspection<'a> {
+            engine_version: &'static str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            bring_up: Option<&'a BringUp>,
             mode: Mode,
             scope: &'static str,
             total: usize,
@@ -298,6 +301,11 @@ impl Study {
             })
             .collect();
         encode(&Inspection {
+            engine_version: tellegen::VERSION,
+            bring_up: match &self.runner {
+                Runner::Ac(s, _) => s.bring_up(),
+                Runner::Dc(..) => None,
+            },
             mode: self.mode(),
             scope: self.scope(),
             total: self.total,

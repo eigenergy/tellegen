@@ -134,6 +134,26 @@ export interface ContingencyNote {
 }
 
 export interface ContingencyInspection {
+  /** Version of the Rust solver that prepared this study. */
+  engine_version: string;
+  /** Held injections and control stages for a stored AC base only. */
+  bring_up?: {
+    closure: {
+      min_mva: number;
+      base_mva: number;
+      buses: { bus: number; p: number; q: number }[];
+    };
+    stages: {
+      stage: string;
+      status: string;
+      iterations: number;
+      max_mismatch: number;
+      rms_dv: number;
+      max_dv: number;
+      max_dtheta_deg: number;
+      unsettled?: Control[];
+    }[];
+  };
   mode: ContingencyMode;
   scope: "sweep" | "list";
   total: number;

@@ -76,6 +76,13 @@ independently limits the equipment to check. Both accept a kV band or
 overrides the base solve. `operatingPoint()` returns base branch flows and
 generator outputs.
 
+Read `study.inspect().engine_version` to record the solver used. With
+`setup.base: { kind: "stored" }`, `study.inspect().bring_up` records the
+fixed injections used to match the stored state and the results as
+controls return. Review each stage’s mismatch, voltage change and any
+unsettled controls. Selecting `setup.pf.start: "solved"` alone uses the
+stored voltages as a starting point without adding those injections.
+
 For a named list, replace `outages` with `deck: { con, sub, mon }` using
 local file contents. A TARA deck can also supply `dialect: "tara"`, `exc`
 and `includes`, a mapping from relative slash-separated names to text.

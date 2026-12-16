@@ -54,6 +54,8 @@ fn live_rows_preserve_physical_ids_and_rebuilds_match() {
         let inspection = decode(study.inspect().unwrap());
         assert_eq!(inspection["total"], 3);
         assert_eq!(inspection["mode"], mode);
+        assert_eq!(inspection["engine_version"], tellegen::VERSION);
+        assert!(inspection.get("bring_up").is_none());
         assert_eq!(inspection["equipment"][1]["branch"], 2);
         assert_eq!(inspection["equipment"][1]["uid"], "wire-22");
         assert_eq!(inspection["equipment"][1]["source_row"], 1);
@@ -307,4 +309,27 @@ fn a_radial_split_cannot_count_as_a_full_solution() {
         assert_eq!(page["coverage"]["complete"], false);
         assert_eq!(page["coverage"]["solved"], 0);
     }
+}
+
+#[test]
+fn inspection_retains_the_stored_case_and_control_stages() {
+    let study = open(json!({"mode":"ac","setup":{"base":{"kind":"stored","min_mva":0.01}}}));
+    let inspection = decode(study.inspect().unwrap());
+    let report = &inspection["bring_up"];
+    assert_eq!(report["closure"]["min_mva"], 0.01);
+    assert_eq!(report["closure"]["base_mva"], 100.0);
+    let stages = report["stages"].as_array().unwrap();
+    assert_eq!(stages.len(), 3);
+    for (stage, name) in stages
+        .iter()
+        .zip(["stored state", "switched shunts", "taps"])
+    {
+        assert_eq!(stage["stage"], name);
+        assert_eq!(stage["status"], "converged");
+        assert!(stage["max_mismatch"].as_f64().is_some_and(|r| r < 1e-6));
+    }
+    let Runner::Ac(s, _) = &study.runner else {
+        unreachable!()
+    };
+    assert_eq!(report, &json!(s.bring_up().unwrap()));
 }

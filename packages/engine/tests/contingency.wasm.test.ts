@@ -95,6 +95,8 @@ it("loads the compiled study and transfers DC tables in branch order", async () 
     options: { rating: "a", flow_table: true },
   });
   expect(info).toMatchObject({ total: 3, mode: "dc", scope: "sweep" });
+  expect(info.engine_version).toMatch(/^\d+\.\d+\.\d+/);
+  expect(info.bring_up).toBeUndefined();
   expect(info.equipment[0]).toMatchObject({
     source_row: 0,
     branch: 1,
@@ -126,6 +128,24 @@ it("loads the compiled study and transfers DC tables in branch order", async () 
   expect(page.values![0]).toBeCloseTo(values![1], 6);
   expect(page.data.report.outages[0]).toEqual(data.report.outages[1]);
   expect(page.data.coverage.complete).toBe(false);
+});
+
+it("retains all AC control stages when opening a stored base", async () => {
+  const { data } = await open({
+    mode: "ac",
+    setup: { base: { kind: "stored", min_mva: 0.1 } },
+  });
+  expect(data.bring_up.closure.min_mva).toBe(0.1);
+  const stages = data.bring_up.stages;
+  expect(stages.map((s: { stage: string }) => s.stage)).toEqual([
+    "stored state",
+    "switched shunts",
+    "taps",
+  ]);
+  for (const stage of stages) {
+    expect(stage.status).toBe("converged");
+    expect(stage.max_mismatch).toBeLessThan(1e-6);
+  }
 });
 
 it("keeps AC case positions, returns errors and reuses the base after a bad request", async () => {
