@@ -1,0 +1,378 @@
+use super::*;
+use crate::contingency::{Hvdc, IslandChoice, MergeRule};
+use powerio::{
+    Branch, Bus, BusId, BusType, Generator, Impedance, Load, Shunt, Switch, Transformer3W, Winding,
+};
+use serde_json::json;
+
+fn near(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-11 * expected.abs().max(1.),
+        "{actual} != {expected}"
+    );
+}
+
+fn line(f: usize, t: usize, x: f64) -> Branch {
+    Branch::new(BusId(f), BusId(t), 0., x)
+}
+
+fn network(n: usize, lines: Vec<Branch>) -> BalancedNetwork {
+    let buses = (1..=n)
+        .map(|id| {
+            Bus::new(
+                BusId(id),
+                if id == 1 { BusType::Ref } else { BusType::Pq },
+                115.,
+            )
+        })
+        .collect();
+    let mut net = BalancedNetwork::in_memory("operators", 100., buses, lines);
+    let mut g = Generator::new(BusId(1));
+    g.pg = 65.;
+    g.pmax = 120.;
+    net.generators_mut().push(g);
+    net
+}
+
+fn transformer() -> BalancedNetwork {
+    let (t1, t2) = (1.06, 0.95);
+    let mut br = Branch::new(BusId(2), BusId(1), 0.01 * t2 * t2, 0.1 * t2 * t2);
+    br.tap = t1 / t2;
+    br.shift = 3.;
+    br.rate_a = 42.;
+    br.rate_c = 60.;
+    br.extras.insert("psse_winding2_ratio".into(), json!(t2));
+    let mut net = network(2, vec![br]);
+    net.buses_mut()[0].vm = 1.04;
+    net.buses_mut()[1].vm = 0.97;
+    net
+}
+
+#[test]
+fn supplied_columns_preserve_orientation_phase_and_units() {
+    use BranchSusceptanceFormula::*;
+    let net = transformer();
+    for source in [&net, &net.to_normalized().unwrap()] {
+        for formula in [
+            ReactanceOnly,
+            TapAdjustedReactance,
+            SeriesSusceptance,
+            TapAdjustedSeriesSusceptance,
+            SeriesSusceptanceNoPhaseShift,
+        ] {
+            let instance = DcPfInstance::from_network(source.clone())
+                .unwrap()
+                .with_branch_susceptance_formula(formula);
+            let mut model = DcModel::from_instance(&instance).unwrap();
+            assert_eq!(model.formula, formula);
+            let ops = DcOperators::build(&instance).unwrap();
+            assert_eq!(model.branch_identities, ops.branch_identities());
+            assert_eq!(model.b, ops.calc_branch_susceptances());
+            assert_eq!((model.br_from[0], model.br_to[0]), (1, 0));
+            let theta = [-0.032, 0.042];
+            near(
+                model.branch_flows(&theta).unwrap()[0],
+                ops.calc_branch_flow_dc(&theta).unwrap()[0],
+            );
+            let phase = if formula.includes_phase_shifts() {
+                3_f64.to_radians()
+            } else {
+                0.
+            };
+            near(model.flow_offset[0], model.b[0] * phase);
+            model.scale_to_stated_voltages().unwrap();
+            let b = if formula.reads_resistance() {
+                -0.1 / 0.0101
+            } else {
+                -10.
+            };
+            let scaled = b * 1.04 * 0.97 / (1.06 * 0.95);
+            near(model.b[0], scaled);
+            near(
+                model.branch_flows(&theta).unwrap()[0],
+                -scaled * (0.074 - phase),
+            );
+            model.sw[0] = 0.;
+            near(model.branch_flows(&theta).unwrap()[0], 0.);
+        }
+    }
+}
+
+#[test]
+fn nominal_and_stated_winding_ratios_apply_once() {
+    let net = transformer();
+    for source in [&net, &net.to_normalized().unwrap()] {
+        let mut dc = DcModel::from_network(source).unwrap();
+        assert_eq!(dc.preparation.winding2_referred, 1);
+        let b = -0.1 / 0.0101;
+        near(dc.b[0], b);
+        near(dc.flow_offset[0], b * 3_f64.to_radians());
+        near(dc.rate[0][0], 0.42);
+        near(dc.rate[1][0], 0.);
+        near(dc.rate[2][0], 0.60);
+        near(dc.network.branches()[0].x, 0.1 * 0.95 * 0.95);
+        dc.scale_to_stated_voltages().unwrap();
+        dc.scale_to_stated_voltages().unwrap();
+        let expected = b * 1.04 * 0.97 / (1.06 * 0.95);
+        near(dc.b[0], expected);
+        near(dc.flow_offset[0], expected * 3_f64.to_radians());
+        assert!(dc.branch_flows(&[0.]).is_err());
+        assert!(dc.branch_flows(&[f64::NAN, 0.]).is_err());
+    }
+}
+
+#[test]
+fn failed_voltage_scaling_keeps_both_vectors_intact() {
+    let mut net = transformer();
+    net.branches_mut().push(line(1, 2, 0.2));
+    let mut dc = DcModel::from_network(&net).unwrap();
+    let before = (dc.b.clone(), dc.flow_offset.clone());
+    dc.network.branches_mut()[1].tap = 1e-310;
+    assert!(dc.scale_to_stated_voltages().is_err());
+    assert_eq!(before, (dc.b, dc.flow_offset));
+}
+
+#[test]
+fn fixed_and_projected_transfers_enter_the_balance_once() {
+    let mut net = network(2, vec![line(1, 2, 0.1)]);
+    net.loads_mut().push(Load::new(BusId(2), 50., 2.));
+    net.shunts_mut().push(Shunt::new(BusId(1), 1., -4.));
+    let mut line = powerio::Hvdc::new(BusId(1), BusId(2));
+    line.pf = 27.;
+    line.pt = 25.;
+    net.hvdc_mut().push(line);
+    for source in [&net, &net.to_normalized().unwrap()] {
+        let dc = DcModel::from_network(source).unwrap();
+        assert_eq!(dc.hvdc, [0., 0.]);
+        assert_eq!(dc.gen_source_rows, [Some(0), None, None]);
+        assert_eq!(dc.gen_synthetic, [false, true, true]);
+        assert_eq!(dc.gen_bus, [0, 0, 1]);
+        near(dc.gen_pg[0], 0.65);
+        near(dc.gen_pg[1], -0.27);
+        near(dc.gen_pg[2], 0.25);
+        near(dc.demand[1], 0.5);
+        near(dc.shunt_conductance[0], 0.01);
+        assert_eq!(
+            dc.dc_links,
+            [DcLink {
+                source_row: 0,
+                buses: vec![0, 1],
+                machines: vec![1, 2]
+            }]
+        );
+        let fixed = DcPfInstance::from_network(source.clone()).unwrap();
+        let native = DcModel::from_instance(&fixed).unwrap();
+        near(native.hvdc[0], -0.27);
+        near(native.hvdc[1], 0.25);
+        assert_eq!(native.gen_ids, [1]);
+        let ignore =
+            DcPfInstance::from_network_with_hvdc(source.clone(), powerio_tx::HvdcTreatment::Ignore)
+                .unwrap();
+        let ignored = DcModel::from_instance(&ignore).unwrap();
+        assert_eq!(ignored.hvdc, [0., 0.]);
+        assert_eq!(ignored.gen_ids, [1]);
+        assert!(ignored
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "BUILD.HVDC.IGNORED"));
+    }
+}
+
+#[test]
+fn active_rows_survive_a_merge_and_island_cut_in_source_numbering() {
+    let mut inactive = line(4, 5, 0.1);
+    inactive.in_service = false;
+    let mut circuit = line(4, 5, 0.2);
+    circuit.extras.insert("id".into(), json!("A"));
+    let mut net = network(5, vec![line(1, 2, 0.2), line(3, 4, 0.), inactive, circuit]);
+    net.generators_mut().push(Generator::new(BusId(3)));
+    let options = Prepare::new(
+        MergeRule::Exact,
+        IslandChoice::Containing { bus: 4 },
+        Hvdc::Inject,
+    );
+    let prepared = prepare(&net, &options).unwrap();
+    let dc = DcModel::from_prepared(prepared).unwrap();
+    assert_eq!((dc.n, dc.m, dc.k), (2, 1, 1));
+    assert_eq!(dc.bus_numbering(), BusNumbering::Survivor);
+    assert_eq!(dc.report_bus(dc.br_from[0]), 3);
+    assert_eq!(dc.carrier(4), 3);
+    assert_eq!(dc.branch_ids, [2]);
+    assert_eq!(dc.gen_ids, [1]);
+    assert_eq!(dc.gen_source_rows, [Some(1)]);
+    assert_eq!(dc.branch_source_rows, [Some(3)]);
+    assert_eq!(dc.uncarried_branches().len(), 2);
+    assert_eq!(dc.place("branch", 3), Placed::Row(1));
+    assert!(matches!(dc.place("branch", 4), Placed::Gone(_)));
+    let id = dc.branch_identity(0);
+    assert_eq!((id.from_bus, id.to_bus, id.circuit.as_str()), (4, 5, "A"));
+    assert_eq!(dc.parsed().branches().len(), 4);
+    assert_eq!(dc.source().branches().len(), 2);
+}
+
+#[test]
+fn switch_columns_keep_original_terminals_and_circuit() {
+    let mut net = network(3, vec![line(1, 2, 0.1)]);
+    let mut s = Switch::new(BusId(3), BusId(2), true);
+    s.extras.insert("psse_ckt".into(), json!("S"));
+    s.extras.insert("psse_xpu".into(), json!(0.04));
+    net.switches_mut()
+        .extend([Switch::new(BusId(3), BusId(2), false), s]);
+    let dc = DcModel::from_network(&net).unwrap();
+    assert_eq!(dc.switch_branch(0), None);
+    assert_eq!(dc.switch_branch(1), Some(1));
+    assert_eq!(dc.branch_source_rows, [Some(0), None]);
+    let id = dc.branch_identity(1);
+    assert_eq!(id.switch_row, Some(1));
+    assert_eq!((id.from_bus, id.to_bus, id.circuit.as_str()), (3, 2, "S"));
+    near(dc.b[1], -25.);
+}
+
+fn three_winding() -> Transformer3W {
+    Transformer3W::new(
+        [1, 2, 3].map(|id| Winding::new(BusId(id))),
+        [0.1, 0.2, 0.3].map(|x| Impedance::new(0., x, 100.)),
+    )
+}
+
+#[test]
+fn inactive_legs_leave_holes_in_winding_order() {
+    let mut net = network(3, vec![]);
+    let mut t = three_winding();
+    t.set_winding_in_service([true, false, true]);
+    net.transformers_3w_mut().push(t);
+    let dc = DcModel::from_network(&net).unwrap();
+    assert_eq!(dc.live, [true, false, true, true]);
+    assert!(dc.is_star_bus(3));
+    assert_eq!(dc.transformer_3w_windings, [vec![0, 1]]);
+    assert_eq!(dc.winding_index(0, 1), None);
+    assert_eq!(dc.winding_branch(0, BusId(3)), Some(1));
+    assert_eq!(dc.branch_source_rows, [None, None]);
+    let id = dc.branch_identity(1);
+    assert_eq!(id.three_winding_buses, Some([1, 2, 3]));
+    assert_eq!(id.from_bus, 3);
+    assert_eq!(id.winding, Some(3));
+    assert_eq!(id.to_bus, dc.bus_ids[3]);
+    assert_eq!(dc.branch_ids, [1, 3]);
+}
+
+#[test]
+fn original_winding_terminal_survives_a_bus_merge() {
+    let mut net = network(4, vec![line(1, 2, 0.)]);
+    let mut t = three_winding();
+    t.windings[0].bus = BusId(4);
+    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
+    net.transformers_3w_mut().push(t);
+    let options = Prepare::new(MergeRule::Exact, IslandChoice::Reference, Hvdc::Inject);
+    let dc = DcModel::prepared(&net, &options).unwrap();
+    assert_eq!(dc.carrier(2), 1);
+    assert_eq!(dc.winding_branch(0, BusId(1)), Some(1));
+    assert_eq!(dc.winding_index(0, 0), Some(0));
+    assert_eq!(dc.winding_index(0, 1), Some(1));
+    assert_eq!(dc.branch_identity(1).from_bus, 2);
+    assert_eq!(dc.branch_identity(1).winding, Some(2));
+    assert_eq!(dc.report_bus(dc.br_from[1]), 1);
+}
+
+#[test]
+fn a_tie_across_two_live_windings_cannot_be_silently_dropped() {
+    let mut net = network(3, vec![line(1, 2, 0.)]);
+    let mut t = three_winding();
+    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
+    net.transformers_3w_mut().push(t);
+    let options = Prepare::new(MergeRule::Exact, IslandChoice::Reference, Hvdc::Inject);
+    let study = prepare(&net, &options).unwrap();
+    assert_eq!(study.place("branch", 0), Placed::Row(0));
+    assert!(study
+        .report()
+        .notes
+        .iter()
+        .any(|d| d.contains("WINDING_PAIR_KEPT")));
+    let error = DcModel::from_prepared(study).unwrap_err();
+    assert!(error.message.contains("ZERO_IMPEDANCE"));
+}
+
+#[test]
+fn supplied_instances_require_one_live_island_and_supported_devices() {
+    let mut net = network(3, vec![line(1, 2, 0.1)]);
+    assert!(DcModel::from_instance(&DcPfInstance::from_network(net.clone()).unwrap()).is_err());
+    let prepared = DcModel::from_network(&net).unwrap();
+    assert_eq!(prepared.live, [true, true, false]);
+    net.storage_mut().push(powerio::Storage::new(BusId(1)));
+    assert_eq!(
+        DcModel::from_network(&net).unwrap_err().code,
+        crate::ErrorCode::Unsupported
+    );
+    net.storage_mut()[0].in_service = false;
+    assert!(DcModel::from_network(&net).is_ok());
+}
+
+#[test]
+fn typed_modules_keep_diagnostics_and_stop_on_errors() {
+    use powerio::{Diagnostic, DiagnosticCode, DiagnosticSeverity, PioModule, PioValue};
+    let mut dynamic = PioModule::new(PioValue::BalancedNetwork(transformer()));
+    let finding = |severity| {
+        Diagnostic::new(
+            DiagnosticCode::new("READ.TEST.FINDING").unwrap(),
+            severity,
+            "study finding",
+        )
+    };
+    dynamic
+        .add_diagnostic(finding(DiagnosticSeverity::Warning))
+        .unwrap();
+    let mut typed = crate::ir::balanced_module(dynamic).unwrap();
+    let study = DcModel::from_module(&typed, &Prepare::default()).unwrap();
+    assert_eq!(study.diagnostics(), typed.diagnostics());
+    assert!(study
+        .preparation
+        .notes
+        .iter()
+        .any(|n| n.contains("READ.TEST.FINDING")));
+    typed
+        .add_diagnostic(finding(DiagnosticSeverity::Error))
+        .unwrap();
+    assert!(DcModel::from_module(&typed, &Prepare::default()).is_err());
+}
+
+#[test]
+fn supplied_bus_specifications_cannot_override_individual_equipment_silently() {
+    use powerio_prob::{AcBusSpecification as Spec, AcPfInstance};
+    let ac = AcPfInstance::new(
+        transformer(),
+        vec![
+            Spec::Reference { vm: 1.04, va: 0. },
+            Spec::Pq { p: -10., q: -1. },
+        ],
+    )
+    .unwrap();
+    let (dc, _) = ac.to_dc_pf();
+    assert_eq!(
+        DcModel::from_instance(&dc).unwrap_err().code,
+        crate::ErrorCode::Unsupported
+    );
+}
+
+#[test]
+fn projected_boundary_terminals_keep_their_original_link_row() {
+    let mut net = network(4, vec![line(1, 2, 0.1), line(3, 4, 0.1)]);
+    let mut off = powerio::Hvdc::new(BusId(1), BusId(4));
+    off.in_service = false;
+    let mut transfer = powerio::Hvdc::new(BusId(3), BusId(2));
+    transfer.pf = 28.;
+    transfer.pt = 26.;
+    net.hvdc_mut().extend([off, transfer]);
+    for island in [IslandChoice::Reference, IslandChoice::Containing { bus: 2 }] {
+        let options = Prepare::new(MergeRule::None, island, Hvdc::Inject);
+        let dc = DcModel::prepared(&net, &options).unwrap();
+        assert_eq!(dc.dc_links.len(), 1);
+        assert_eq!(dc.dc_links[0].source_row, 1);
+        assert_eq!(dc.dc_links[0].machines, [1]);
+        assert_eq!(dc.gen_source_rows, [Some(0), None]);
+        assert_eq!(dc.gen_bus, [0, 1]);
+        near(dc.gen_pg[1], 0.26);
+        near(dc.preparation.hvdc_boundary_mw, 26.);
+        assert_eq!(dc.preparation.hvdc_boundary, 1);
+        assert!(dc.hvdc.iter().all(|&x| x == 0.));
+    }
+}

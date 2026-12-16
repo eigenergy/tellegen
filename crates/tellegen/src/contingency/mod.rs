@@ -6,8 +6,10 @@
 pub mod devices;
 pub mod equipment;
 mod error;
+pub mod identity;
 pub mod impedance;
 pub mod list;
+pub mod model;
 pub mod prepare;
 pub mod tara;
 pub use list::{
@@ -15,6 +17,8 @@ pub use list::{
     ContingencyList, ContingencySet, Note, SubsystemSet,
 };
 
+pub use identity::BranchIdentity;
+pub use model::DcModel;
 pub use prepare::{
     prepare, BusNumbering, Hvdc, IslandChoice, MergeRule, Origin, Placed, Prepare, PrepareReport,
     Prepared,

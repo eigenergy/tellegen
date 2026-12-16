@@ -119,3 +119,43 @@ generation and load. Positive boundary power means an import.
 devices at the stored voltages, in source order within their limits, and
 reports any remaining mismatch. `study.for_export()` rejects a transformed
 study. Write the original PowerIO module instead.
+
+## Build the DC branch columns
+
+Use `DcModel::from_prepared` to consume a study once. To start from a typed
+PowerIO module, use `DcModel::from_module`. It rejects error diagnostics
+and retains other findings in `diagnostics()`. Review those findings for
+equipment omitted or approximated during import.
+
+```rust
+use tellegen::contingency::{DcModel, Prepared};
+
+fn branch_mw(study: Prepared, angles: &[f64]) -> Result<Vec<f64>, tellegen::EngineError> {
+    let model = DcModel::from_prepared(study)?;
+    let flows = model.branch_flows(angles)?;
+    Ok(flows.into_iter().map(|p| p * model.base_mva).collect())
+}
+```
+
+Supply one angle in radians per row of `model.network.buses()`, including
+isolated buses and star points. The result follows the active PowerIO
+columns. Positive flow goes from `br_from` to `br_to`. Set `sw[e]` to zero
+to open a branch. The calculation evaluates the supplied angles without
+solving a new power balance.
+
+The default uses the series susceptance at nominal winding ratios and
+includes phase shifts. Call `scale_to_stated_voltages()` before factoring
+the model to apply the stored voltage magnitudes and winding ratios to
+both the slope and the phase injection. Repeating the call has no effect.
+`DcModel::from_instance` keeps the supplied DC formula and HVDC treatment
+and skips preparation. Its bus settings must agree with the equipment
+setpoints. Both paths require one energized AC island. Active storage
+and unresolved zero-impedance columns prevent construction.
+
+Bind equipment on `parsed()` and follow its row into `source()`, the
+prepared network. Use `switch_branch` and `winding_index` with zero-based
+prepared rows and winding positions. `branch_identity(e)` reports the
+original terminals and one-based winding number. `branch_ids` are one-based
+positions in the expanded branch table and `gen_ids` are one-based prepared
+generator positions. `branch_source_rows` and `gen_source_rows` give the
+original zero-based positions where they exist.

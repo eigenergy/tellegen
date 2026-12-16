@@ -224,7 +224,7 @@ fn table_len(net: &BalancedNetwork, component: &str) -> usize {
     }
 }
 
-fn original(net: &BalancedNetwork, component: &str, row: usize) -> Placed {
+pub(crate) fn original(net: &BalancedNetwork, component: &str, row: usize) -> Placed {
     if row < table_len(net, component) {
         Placed::Row(row)
     } else {
