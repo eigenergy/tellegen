@@ -73,3 +73,13 @@ Agreement and publish controller contact details.
 - [GDPR Article 5](https://gdpr-info.eu/art-5-gdpr/)
 - [GDPR Article 6](https://gdpr-info.eu/art-6-gdpr/)
 - [GDPR Article 13](https://gdpr-info.eu/art-13-gdpr/)
+
+## Monthly event totals
+
+Use `npm run --silent report:usage -- --input totals.json --month 2026-11`
+with exported event counts. The command ignores event properties and page
+views. It withholds small groups and small remainders, including related
+setup and availability counts. Missing figures do not imply zero use.
+The report counts actions. A visitor can take the same action in several
+tabs. See the [report guide](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/usage)
+for the input format and scope.
