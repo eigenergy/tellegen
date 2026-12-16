@@ -127,9 +127,9 @@ AC OPF progress on the solve endpoint (see
 when manually building an image to record the source commit; CI and deployment
 workflows supply it automatically.
 
-DC OPF is the default. For a supported balanced case, the AC OPF option
-becomes available once the browser confirms it can load the solver. The
-browser reuses a dedicated AC OPF worker between calculations and can
+DC OPF is the default. Selecting AC OPF or opening an instance that requires
+it loads the separate solver. If loading fails, the last accepted result
+remains visible. The browser reuses a dedicated worker between runs and can
 terminate it to cancel a run. The worker supports nodal prices,
 sensitivities, independent scenarios with multiple edits, and load-service
 diagnosis. Applying a scenario returns its solved result and the edited

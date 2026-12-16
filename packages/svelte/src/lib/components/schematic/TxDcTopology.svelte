@@ -7,7 +7,6 @@
 		solveDcGrid,
 		solveAcDc,
 		solveJointAcDcModule,
-		probeAcOpfWorker,
 		type NetworkEquipment,
 		type DcGridSolution
 	} from '@tellegen/engine';
@@ -17,17 +16,9 @@
 	let coupled = $state<Awaited<ReturnType<typeof solveAcDc>> | null>(null);
 	let busy = $state(false);
 	let automaticRegulators = $state(false);
-	let jointAvailable = $state(false);
 	const config = getUiConfig();
+	const jointAvailable = $derived(!!config.acOpfWasmUrl);
 	let abort: AbortController | undefined;
-	$effect(() => {
-		const probe = new AbortController();
-		if (config.acOpfWasmUrl)
-			void probeAcOpfWorker(config.acOpfWasmUrl, undefined, probe.signal).then((value) => {
-				if (!probe.signal.aborted) jointAvailable = value;
-			});
-		return () => probe.abort();
-	});
 	onDestroy(() => {
 		generation++;
 		abort?.abort();

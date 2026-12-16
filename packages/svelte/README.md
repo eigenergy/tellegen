@@ -95,7 +95,7 @@ belongs in a layout that stays mounted.
 
 A development host can pass `acOpfWasmUrl="/experimental-acopf/tellegen_acopf_wasi.wasm"`
 to `TellegenViewer` or `TellegenProvider`. The asset must be built and served
-separately; the selector enables AC OPF only after a worker probe succeeds.
+separately. The worker checks the asset when a calculation first needs it.
 See the [AC OPF asset and release instructions](https://eigenergy.github.io/tellegen/deployment.html#release-architecture-separate-ac-opf-download).
 
 Balanced networks support demand and branch-rating edits through the AC OPF

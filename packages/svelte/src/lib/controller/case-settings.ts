@@ -117,6 +117,7 @@ type SettingsHost = Pick<
 	| 'acOpfAvailable'
 	| 'app'
 	| 'bumpRevision'
+	| 'calculationOffered'
 	| 'caseDeltas'
 	| 'caseRatings'
 	| 'caseStudies'
@@ -253,7 +254,9 @@ export class CaseSettingsActions {
 			!isCalculation(calculation) ||
 			(c instanceof MulticonductorCase
 				? calculation !== 'mc_ac_pf'
-				: !this.host.formulationAvailable(c, calculation as Formulation))
+				: calculation === 'acopf'
+					? !this.host.calculationOffered(c, calculation)
+					: !this.host.formulationAvailable(c, calculation as Formulation))
 		)
 			throw new Error('This calculation is unavailable for the selected case.');
 		if (c instanceof LocalCase && c.declaredFormulation && calculation !== c.declaredFormulation)
@@ -392,9 +395,11 @@ export class CaseSettingsActions {
 			let solveDetail: string | null = null;
 			if (formulation === 'acopf') {
 				const wasmUrl = this.backend.url();
-				if (!this.host.acOpfAvailable || !wasmUrl)
-					throw new Error('AC OPF requires its isolated browser solver.');
+				// An embedded control or WebMCP can stage settings without starting the solver.
+				const available = this.host.acOpfAvailable || (await this.host.loadAcOpf());
 				cancellation.signal.throwIfAborted();
+				if (!available || !wasmUrl)
+					throw new Error('AC OPF requires its isolated browser solver.');
 				const response = await solveAcCasePoint(
 					wasmUrl,
 					input,

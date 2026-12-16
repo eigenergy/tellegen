@@ -141,6 +141,10 @@ for (const width of [1280, 390, 320]) {
 			page
 		}, testInfo) => {
 			test.setTimeout(120000);
+			let assetFetches = 0;
+			page.context().on('request', (request) => {
+				if (new URL(request.url()).pathname.endsWith('/tellegen_acopf_wasi.wasm')) assetFetches++;
+			});
 			await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 			await page.goto('/');
@@ -177,12 +181,14 @@ for (const width of [1280, 390, 320]) {
 				exact: true
 			});
 			await expect(joint).toBeEnabled({ timeout: 30000 });
+			expect(assetFetches).toBe(0);
 			await joint.click();
 			const result = panel.getByRole('region', { name: 'AC/DC study results' });
 			await expect(result.locator('.stat').filter({ hasText: 'Cost' })).toBeVisible({
 				timeout: 60000
 			});
 			await expect(result.locator('.stat').filter({ hasText: 'Violations' })).toContainText('0');
+			expect(assetFetches).toBe(1);
 			await expect(result).toContainText('AC bus 2: 1.02 pu');
 			const dcResult = panel.getByRole('region', { name: 'DC network results' });
 			await expect(dcResult.locator('.stat').filter({ hasText: 'Bounds checked' })).toContainText(

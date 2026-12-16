@@ -15,15 +15,17 @@ import {
 import { mockDataRoutes } from './fixtures/backend-case.js';
 
 for (const status of [404, 200]) {
-	test(`AC OPF stays unavailable when its asset is ${status === 404 ? 'missing' : 'invalid'}`, async ({
+	test(`Choosing AC OPF preserves the DC result when its asset is ${status === 404 ? 'missing' : 'invalid'}`, async ({
 		page
 	}) => {
+		let probes = 0;
 		let probeClosed = false;
 		page.on('worker', (worker) => {
-			if (worker.url().includes('acopf-worker'))
-				worker.on('close', () => {
-					probeClosed = true;
-				});
+			if (!worker.url().includes('acopf-worker')) return;
+			probes++;
+			worker.on('close', () => {
+				probeClosed = true;
+			});
 		});
 		await page
 			.context()
@@ -32,15 +34,25 @@ for (const status of [404, 200]) {
 			);
 		await mockDataRoutes(page);
 		await page.goto('/?case=case1');
-		await expect.poll(() => probeClosed).toBe(true);
 		const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
+		const stats = page
+			.getByRole('complementary', { name: 'Network', exact: true })
+			.locator('dl.stats');
+		await expect(stats).toContainText('$1,235/h');
+		await expect(calculation).toHaveValue('dcopf');
+		await expect(page.locator('.error')).toHaveCount(0);
+		expect(probes).toBe(0);
+		await runCalculation(page, 'acopf');
+		await expect.poll(() => probeClosed).toBe(true);
+		expect(probes).toBe(1);
 		await expect(calculation).toHaveValue('dcopf');
 		await expect(calculation).toBeEnabled();
 		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', true);
-		await expect(
-			page.getByRole('complementary', { name: 'Network', exact: true }).locator('dl.stats')
-		).toContainText('$1,235/h');
-		await expect(page.locator('.error')).toHaveCount(0);
+		await expect(stats).toContainText('$1,235/h');
+		const card = page.locator('.solvecard');
+		await expect(card.getByRole('status')).toHaveText('AC OPF failed');
+		await card.locator('summary').filter({ hasText: 'Details' }).click();
+		await expect(card.getByText('AC OPF solver failed to load')).toBeVisible();
 	});
 }
 
@@ -73,6 +85,8 @@ for (const mode of ['preview', 'development']) {
 		await expect(calculation).toBeEnabled({ timeout: 60_000 });
 		await expect(calculation).toHaveValue('dcopf');
 		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
+		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+		expect(workers).toHaveLength(0);
 		await runCalculation(page, 'acopf');
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acopf');
 		await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });

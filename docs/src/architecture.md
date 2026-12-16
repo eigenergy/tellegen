@@ -43,7 +43,7 @@ with respect to demand and line ratings. Derivatives require a suitable active
 set; the API reports when degeneracy makes them unavailable. The browser runs
 this calculation in a separate WASI worker. Its module, source information and
 license notices are released separately from the ordinary engine package.
-The host must provide its URL and successfully probe it before offering AC OPF.
+When the host supplies the module URL, the worker loads it on the first AC OPF request.
 
 Multiconductor power flow is enabled by the default `mc-pf` feature. The
 optional native `mc-opf` feature provides multiconductor optimization; the

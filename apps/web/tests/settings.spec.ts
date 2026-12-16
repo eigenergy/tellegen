@@ -9,7 +9,9 @@ import {
 	callTool,
 	confirmTool,
 	grantCaseAccess,
-	installWebMcpHarness
+	installWebMcpHarness,
+	CASE3_PLANNING,
+	CASE3_COORDS
 } from './fixtures/planning-case.js';
 
 async function read(page: Page, name: string, input: Record<string, unknown> = {}) {
@@ -28,6 +30,44 @@ test.beforeEach(async ({ page }) => {
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.goto('/');
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+});
+
+test('staging AC OPF keeps the DC result and loads the worker only on an approved run', async ({
+	page
+}) => {
+	let workers = 0;
+	page.on('worker', (worker) => {
+		if (worker.url().includes('acopf-worker')) workers++;
+	});
+	await page.locator('input[type="file"][multiple]').setInputFiles([
+		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
+		{ name: 'case3opf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
+	]);
+	const card = page.locator('.solvecard');
+	await expect(card).toHaveAttribute('data-calculation', 'dcopf');
+	await grantCaseAccess(page, 'Modify');
+	const settings = (await read(page, 'inspect_settings')).data;
+	const staged = await edit(page, 'update_settings', {
+		case_id: settings.case_id,
+		expected_revision: settings.revision,
+		settings_revision: settings.settings_revision,
+		calculation: 'acopf',
+		patch: {}
+	});
+	expect(staged.data.calculation).toBe('acopf');
+	await expect(card).toHaveAttribute('data-calculation', 'dcopf');
+	expect(workers).toBe(0);
+	await grantCaseAccess(page, 'Modify');
+	const current = (await read(page, 'inspect_settings')).data;
+	const run = await edit(page, 'run_calculation', {
+		case_id: current.case_id,
+		expected_revision: current.revision,
+		settings_revision: current.settings_revision
+	});
+	expect(run.data.accepted_calculation).toBe('acopf');
+	await expect(card).toHaveAttribute('data-calculation', 'acopf');
+	await expect(card).toContainText('NLP iterations');
+	expect(workers).toBe(1);
 });
 
 test('common settings stage changes, share them with WebMCP, reject stale writes and retain a failed result', async ({
