@@ -467,19 +467,24 @@ fn pf_optimizer(
             }
         }
     }
-    for g in net.generators_mut().iter_mut().filter(|g| g.in_service) {
-        let Some(&(kind, _)) = controls.get(&g.bus.0) else {
-            continue;
-        };
-        if kind == powerio::BusType::Ref {
-            continue;
+    let power_base = net.per_unit_base();
+    let generators = net.generators_mut();
+    for (i, &id) in pf.gen_ids.iter().enumerate() {
+        let g = &mut generators[id - 1];
+        let kind = controls[&pf.bus_ids[pf.gen_bus[i]]].0;
+        if kind != powerio::BusType::Ref {
+            g.pmin = g.pmin.max(g.pg);
+            g.pmax = g.pmax.min(g.pg);
         }
-        if kind == powerio::BusType::Pq {
+        // Only pin the schedule when the PF workspace uses it for both
+        // bounds. An all-fixed slack can have equal physical limits at a
+        // different Q. Apply the pin in source units to avoid roundoff.
+        let q = g.qg / power_base;
+        let fixed_q = !g.voltage_regulation_on && pf.qmin[i] == q && pf.qmax[i] == q;
+        if kind == powerio::BusType::Pq || fixed_q {
             g.qmin = g.qmin.max(g.qg);
             g.qmax = g.qmax.min(g.qg);
         }
-        g.pmin = g.pmin.max(g.pg);
-        g.pmax = g.pmax.min(g.pg);
     }
     let mut magnitudes = Vec::with_capacity(net.buses().len());
     let mut angles = Vec::with_capacity(net.buses().len());
@@ -679,6 +684,58 @@ mod tests {
         let report = dc_service(&instance, &req, LoadServicePolicy::MinimumUnserved).unwrap();
         assert!((report.requested_mw - 120.0).abs() < 1e-7, "{report:?}");
         assert!(report.unserved_mw < 1e-5, "{report:?}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_service_respects_fixed_q_at_a_mixed_bus_and_balances_an_all_fixed_slack() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        let mut fixed = net.generators()[1].clone();
+        fixed.uid = None;
+        fixed.voltage_regulation_on = false;
+        fixed.pg = 0.0;
+        fixed.pmax = 0.0;
+        net.generators_mut().push(fixed);
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let served = |net| {
+            ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved)
+                .unwrap()
+                .served_mw
+        };
+        for slack_regulates in [true, false] {
+            net.generators_mut()[0].voltage_regulation_on = slack_regulates;
+            net.generators_mut()[2].qmin = -300.0;
+            net.generators_mut()[2].qmax = 300.0;
+            let wide = served(net.clone());
+            net.generators_mut()[2].qmin = 0.0;
+            net.generators_mut()[2].qmax = 0.0;
+            let pinned = served(net.clone());
+            assert!((wide - pinned).abs() < 1e-5);
+            assert!((87.4..87.5).contains(&wide), "{wide}");
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_service_uses_physical_limits_at_an_all_fixed_slack() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        net.generators_mut()[0].voltage_regulation_on = false;
+        let mut second = net.generators()[0].clone();
+        second.uid = None;
+        second.pmax = 0.0;
+        second.qmin = 0.0;
+        second.qmax = 0.0;
+        second.qg = -1.0;
+        net.generators_mut().push(second);
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let report = ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!((87.4..87.5).contains(&report.served_mw), "{report:?}");
     }
 
     #[cfg(feature = "acopf")]

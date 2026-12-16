@@ -721,13 +721,45 @@ pub(crate) fn state_network(
 }
 
 pub(crate) fn input_network(text: &str) -> Result<powerio::BalancedNetwork, String> {
-    match crate::ir::deserialize_module(text)?.into_value() {
-        powerio::PioValue::BalancedNetwork(n) => Ok(n),
+    network_from_value(crate::ir::deserialize_module(text)?.value())
+}
+
+fn network_from_value(value: &powerio::PioValue) -> Result<powerio::BalancedNetwork, String> {
+    match value {
+        powerio::PioValue::BalancedNetwork(n) => Ok(n.clone()),
         powerio::PioValue::DcOpfInstance(i) => Ok(i.network().clone()),
         powerio::PioValue::AcPfInstance(i) => Ok(i.network().clone()),
         powerio::PioValue::AcOpfInstance(i) => Ok(i.network().clone()),
         _ => Err("input must contain a balanced network or supported problem instance".into()),
     }
+}
+
+/// Materialize the edit before solving so a failed state can be repaired.
+fn edited_input(text: &str, edits: &[crate::NetworkEdit]) -> Result<String, String> {
+    use powerio::PioValue as V;
+    let module = crate::ir::deserialize_module(text)?;
+    let mut network = network_from_value(module.value())?;
+    crate::study::apply_network_edits(&mut network, edits)?;
+    let edited = match module.value() {
+        V::AcPfInstance(pf) => {
+            V::AcPfInstance(crate::study::edited_ac_pf_instance(pf, network, edits)?)
+        }
+        V::AcOpfInstance(opf) => V::AcOpfInstance(
+            opf.clone()
+                .with_network(network)
+                .map_err(|e| e.to_string())?,
+        ),
+        V::DcOpfInstance(opf) => V::DcOpfInstance(
+            opf.clone()
+                .with_network(network)
+                .map_err(|e| e.to_string())?,
+        ),
+        V::BalancedNetwork(_) => V::BalancedNetwork(network),
+        _ => return Err("unsupported saved Study input".into()),
+    };
+    let mut module = module.map_value(|_| edited).sever_source();
+    module.sever_value_targets();
+    crate::ir::serialize_module(&module)
 }
 
 fn same_bus_identities(
@@ -847,6 +879,21 @@ fn network_changes(
         .collect()
 }
 
+/// Goal edits run on the anchor's equation set. Compare controls before
+/// stripping the PowerIO module records to reconcile edited network columns.
+fn check_goal_controls(formulation: Problem, anchor: &str, selected: &str) -> Result<(), String> {
+    if formulation == Problem::AcPf && anchor != selected {
+        let controls =
+            |text| crate::study::saved_ac_controls(&crate::ir::deserialize_module(text)?);
+        if controls(anchor)? != controls(selected)? {
+            return Err(
+                "selected state and goal anchor use different AC power flow settings".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// All three inputs are canonical PowerIO modules. Compare the complete
 /// problem after reconciling the edited power and rating columns.
 fn matches_goal_edits(anchor_input: &str, expected: &str, selected: &str) -> Result<bool, String> {
@@ -902,17 +949,7 @@ fn edit_saved_case(
         .ok_or("state is unavailable")?
         .clone();
     let restore = adjustments.is_none();
-    let mut network = if restore {
-        let base = bundle
-            .document
-            .base_input
-            .as_ref()
-            .ok_or("The base case is unavailable")?;
-        input_network(&bundle.artifacts[base].text)?
-    } else {
-        state_network(bundle, state_id)?
-    };
-    let label = if let Some(adjustments) = adjustments {
+    let (input, label) = if let Some(adjustments) = adjustments {
         if adjustments.is_empty() || adjustments.len() > 65536 {
             return Err("Choose between 1 and 65536 demand changes".into());
         }
@@ -923,21 +960,24 @@ fn edit_saved_case(
                 p_mw: a.delta_mw,
             })
             .collect::<Vec<_>>();
-        crate::study::apply_network_edits(&mut network, &edits)?;
-        if adjustments.len() == 1 {
+        let input = edited_input(&bundle.artifacts[&state.input].text, &edits)?;
+        let label = if adjustments.len() == 1 {
             format!(
                 "Bus {}: {:+} MW",
                 adjustments[0].bus, adjustments[0].delta_mw
             )
         } else {
             format!("Demand changes at {} buses", adjustments.len())
-        }
+        };
+        (input, label)
     } else {
-        "Base case".into()
+        let base = bundle
+            .document
+            .base_input
+            .as_ref()
+            .ok_or("The base case is unavailable")?;
+        (bundle.artifacts[base].text.clone(), "Base case".into())
     };
-    let input = crate::ir::serialize_module(&powerio::PioModule::new(
-        powerio::PioValue::BalancedNetwork(network),
-    ))?;
     if cancelled() {
         return Err("cancelled".into());
     }
@@ -1039,6 +1079,11 @@ fn counterfactual(
         if adjustments.is_empty() || adjustments.len() > 65536 {
             return Err("demand edits require between 1 and 65536 adjustments".into());
         }
+        check_goal_controls(
+            state.formulation,
+            &bundle.artifacts[&bundle.document.states[&goal.anchor_state].input].text,
+            &bundle.artifacts[&state.input].text,
+        )?;
         let mut expected = anchor.clone();
         crate::study::apply_network_edits(
             &mut expected,
@@ -1251,6 +1296,7 @@ async fn propose_async<F: std::future::Future<Output = bool>>(
         if options.max_solves == 0 {
             return Err("solve_budget".into());
         }
+        check_goal_controls(state.formulation, &input, &start_input)?;
         solve_count += 1;
         let mut study = Study::new(&input, state.formulation)?;
         if changes.iter().any(|x| x.abs() > 1e-10) {
@@ -2050,6 +2096,184 @@ mod tests {
 #[cfg(test)]
 mod saved_case_tests {
     use super::*;
+
+    fn save_ac_pf(input: String, study: &Study) -> Result<StudyBundle, String> {
+        create_study(
+            serde_json::from_value(serde_json::json!({
+                "id":"review", "title":"AC power flow", "input":input, "formulation":"acpf",
+                "solution": study.save_solution_module()?, "view":study.solution()
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn ac_pf_results_require_matching_effective_controls() {
+        let input = crate::ir::serialize_module(&powerio::PioModule::new(
+            powerio::PioValue::BalancedNetwork(
+                crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap(),
+            ),
+        ))
+        .unwrap();
+        let legacy = Study::new(&input, Problem::AcPf).unwrap();
+        let configured = |overrides| {
+            let request = serde_json::from_value(serde_json::json!({
+                "calculation":"acpf", "overrides":overrides
+            }))
+            .unwrap();
+            Study::new_with_settings(&input, &request).unwrap()
+        };
+        let defaults = configured(serde_json::json!({"start":"flat","enforce_q_limits":true}));
+        let legacy_input = legacy.save_instance_module().unwrap();
+        check_goal_controls(
+            Problem::AcPf,
+            &legacy_input,
+            &defaults.save_instance_module().unwrap(),
+        )
+        .unwrap();
+        let bundle = save_ac_pf(legacy_input.clone(), &defaults).unwrap();
+        StudyBundle::import(&bundle.export().unwrap()).unwrap();
+        for overrides in [
+            serde_json::json!({"start":"case"}),
+            serde_json::json!({"enforce_q_limits":false}),
+            serde_json::json!({"max_iterations":15}),
+        ] {
+            let study = configured(overrides);
+            assert!(check_goal_controls(
+                Problem::AcPf,
+                &legacy_input,
+                &study.save_instance_module().unwrap()
+            )
+            .is_err());
+            assert!(save_ac_pf(study.save_instance_module().unwrap(), &legacy)
+                .unwrap_err()
+                .contains("different problem instance"));
+            assert!(save_ac_pf(defaults.save_instance_module().unwrap(), &study).is_err());
+        }
+    }
+
+    #[test]
+    fn saved_ac_pf_edits_retain_explicit_controls_and_can_repair_a_failed_state() {
+        use powerio::{AcPfInstance, BusId, BusType, PioModule, PioValue};
+        let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        let specs = AcPfInstance::from_network(net.clone())
+            .unwrap()
+            .specifications()
+            .to_vec();
+        // Only the typed specifications state the reference.
+        net.buses_mut()[0].kind = BusType::Pq;
+        let point = powerio_prob::BalancedOperatingPointBuilder::for_point(net.clone())
+            .bus_voltage_magnitudes(vec![1.0, 1.05, 0.98])
+            .bus_voltage_angles(vec![0.0, 0.01, -0.05])
+            .build_point()
+            .unwrap();
+        let pf = AcPfInstance::new(net, specs)
+            .unwrap()
+            .with_initial_point(point);
+        let input =
+            crate::ir::serialize_module(&PioModule::new(PioValue::AcPfInstance(pf))).unwrap();
+        let settings = serde_json::from_value(serde_json::json!({
+            "calculation":"acpf", "overrides":{"start":"case", "enforce_q_limits":false, "restarts":0}
+        })).unwrap();
+        let mut retained = Study::new_with_settings(&input, &settings).unwrap();
+        let mut bundle = save_ac_pf(retained.save_instance_module().unwrap(), &retained).unwrap();
+        let original = retained.solution().clone();
+        let edited = retained
+            .commit(&[crate::NetworkEdit::AddLoad {
+                bus: 3.into(),
+                p_mw: 1.0,
+            }])
+            .unwrap();
+        for text in [
+            retained.save_instance_module().unwrap(),
+            retained.save_solution_module().unwrap(),
+        ] {
+            let module = crate::ir::deserialize_module(&text).unwrap();
+            let instance = match module.value() {
+                PioValue::AcPfInstance(pf) => pf,
+                PioValue::AcPfSolution(s) => s.instance(),
+                _ => panic!("missing AC PF instance"),
+            };
+            let point = instance.initial_point().unwrap();
+            assert_eq!(point.bus_voltage_magnitude(BusId(3)), Some(0.98));
+            assert_eq!(point.bus_voltage_angle(BusId(3)), Some(-0.05));
+            assert_eq!(point.network().loads()[1].p, 81.0);
+            assert_eq!(instance.network().buses()[0].kind, BusType::Pq);
+        }
+        for (delta, expected) in [
+            (Some(1.0), Some(&edited)),
+            (Some(5000.0), None),
+            (Some(-5000.0), Some(&edited)),
+            (None, Some(&original)),
+        ] {
+            let state = bundle.document.inspected_state.clone().unwrap();
+            let operation = match delta {
+                Some(delta_mw) => StudyOperation::EditDemand {
+                    state,
+                    goal: None,
+                    constrain_to_goal: false,
+                    changes: vec![DemandAdjustment {
+                        bus: 3.into(),
+                        delta_mw,
+                    }],
+                    rationale: "Change demand".into(),
+                },
+                None => StudyOperation::RestoreBase {
+                    state,
+                    goal: None,
+                    rationale: "Reset demand".into(),
+                },
+            };
+            let request = StudyRequest {
+                operation,
+                expected_revision: bundle.document.revision,
+            };
+            let view = execute_study(&mut bundle, request, || false)
+                .unwrap()
+                .inspected_view;
+            bundle = StudyBundle::import(&bundle.export().unwrap()).unwrap();
+            let state = &bundle.document.states[bundle.document.inspected_state.as_ref().unwrap()];
+            let Some(expected) = expected else {
+                assert!(view.is_none() && state.solution.is_none());
+                continue;
+            };
+            let reopened = Study::new(&bundle.artifacts[&state.input].text, Problem::AcPf).unwrap();
+            assert_eq!(
+                reopened.calculation_options(),
+                retained.calculation_options()
+            );
+            let preview = reopened
+                .preview(
+                    &[crate::NetworkEdit::AddLoad {
+                        bus: 3.into(),
+                        p_mw: 1.0,
+                    }],
+                    &[crate::Operand::Voltage(crate::VoltageKind::Magnitude)],
+                )
+                .unwrap();
+            // Only bus 3 is PQ in the final equations. Bus 2 still regulates.
+            let rows = &preview.operands[0].values;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].element, crate::ElementId::Bus(3));
+            for actual in [&view.unwrap(), reopened.solution()] {
+                assert_eq!(actual.initialization, expected.initialization);
+                assert_eq!(actual.vm.as_ref().unwrap()[1].value, 1.05);
+                for (a, b) in actual
+                    .vm
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .zip(expected.vm.as_ref().unwrap())
+                {
+                    assert!((a.value - b.value).abs() < 1e-9);
+                }
+                assert_eq!(
+                    serde_json::to_value(&actual.dispatch).unwrap(),
+                    serde_json::to_value(&expected.dispatch).unwrap()
+                );
+            }
+        }
+    }
 
     #[test]
     fn cached_voltage_results_save_without_a_goal_or_another_solve() {

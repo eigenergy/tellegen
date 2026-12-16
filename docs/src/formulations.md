@@ -199,6 +199,13 @@ Each island's slack holds its stated reference angle (zero at a designated
 reference), and every other angle in the island is measured on it. Select `acpf`
 in `solve_module_json`.
 
+A typed reference can balance a bus without a local generator when
+another in-service generator supplies its island. PowerIO excludes islands
+without any in-service generator. A reference on an excluded island cannot
+supply its load. For network-derived controls, PowerIO requires all online
+generators at a controlled bus to agree on the voltage setpoint, including
+units with regulation disabled.
+
 The default `"start": "flat"` uses the setpoint magnitudes and each island's
 reference angle. With `"start": "case"`, Newton uses each bus's stored
 magnitude and its angle relative to the island's reference bus.
@@ -335,7 +342,7 @@ The browser engine and Rust expose two explicit policies. `{"mode":"minimum_unse
 | Nonlinear AC OPF | The solver's point passed independent physical checks. Its unserved MW are achievable for that point. Local convergence supplies no global minimum certificate. |
 | Native multiconductor OPF | One fraction per eligible load scales all its coils, preserving phase connections, P/Q relationships and voltage-dependent behavior. Requested and unserved MW use nominal load. The result includes actual coil withdrawals at solved voltages. |
 
-For a fixed-injection power flow, each island's balancing generators can move within their operating limits. The other generators retain their active-power schedules. AC power flow keeps one slack per island. Other voltage-regulating buses, including additional generator-backed references, hold their setpoints until their generators reach an aggregate reactive-power limit. A bus at its reactive ceiling may fall below its voltage setpoint, and a bus at its reactive floor may rise above it. The diagnostic uses the same near-ideal jumper charging treatment as AC power flow. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
+For a fixed-injection power flow, each island's balancing generators can move within their operating limits. The other generators retain their active-power schedules. AC power flow keeps one slack per island. Other voltage-regulating buses, including additional generator-backed references, hold their setpoints until their generators reach an aggregate reactive-power limit. A bus at its reactive ceiling may fall below its voltage setpoint, and a bus at its reactive floor may rise above it. A unit with voltage regulation disabled keeps its scheduled reactive output on a mixed bus. If every unit at the slack has regulation disabled, they can still balance the island within their physical limits. The diagnostic uses the same near-ideal jumper charging treatment as AC power flow. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
 
 Browser applications call `diagnoseLoadService(moduleJson, formulation, edits, resolvedSettings, acOpfWasmUrl)` to minimize unserved MW under the accepted calculation settings. Applications can use `optimizeLoadService` for DC OPF or SOCWR with a price for unserved energy and `optimizeAcLoadService` for the optional nonlinear AC worker.
 

@@ -372,6 +372,7 @@ impl AcNetwork {
         // Each slack holds its stated reference angle; a designated one holds zero.
         model.va_slacks = slacks.iter().map(|&bus| stated_va[bus]).collect();
         model.slacks = slacks;
+        model.apply_pf_q_limits(instance.network())?;
         // The specifications state net injections against each load's stated power,
         // which `pg`/`qg` above recovered; the loads' voltage dependence comes last.
         model.attach_voltage_loads(
@@ -565,8 +566,48 @@ impl AcNetwork {
     pub fn from_network_pf(raw: &BalancedNetwork) -> Result<AcNetwork, String> {
         let energized = energize(raw, ReferencePolicy::GeneratorHosted);
         let mut model = Self::from_network_with(raw, HvdcLines::Reject)?;
+        model.apply_pf_q_limits(raw)?;
         model.attach_voltage_loads(energized.network(raw))?;
         Ok(model)
+    }
+
+    /// Only regulating units can supply a PV bus's variable reactive output.
+    /// A slack with no regulator still has to balance its island.
+    fn apply_pf_q_limits(&mut self, raw: &BalancedNetwork) -> Result<(), String> {
+        let mut all_fixed_slack = vec![false; self.n];
+        for &bus in &self.slacks {
+            all_fixed_slack[bus] = true;
+        }
+        for (&id, &bus) in self.gen_ids.iter().zip(&self.gen_bus) {
+            let generator = raw
+                .generators()
+                .get(id - 1)
+                .ok_or("missing generator source row")?;
+            if generator.voltage_regulation_on {
+                all_fixed_slack[bus] = false;
+            }
+        }
+        for (i, &id) in self.gen_ids.iter().enumerate() {
+            let (lo, hi) = (self.qmin[i], self.qmax[i]);
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return Err(format!(
+                    "generator {id} has invalid reactive limits [{lo}, {hi}] pu"
+                ));
+            }
+            let generator = &raw.generators()[id - 1];
+            if !generator.voltage_regulation_on {
+                let q = generator.qg / raw.per_unit_base();
+                if !q.is_finite() {
+                    return Err(format!("generator {id} has a non-finite reactive schedule"));
+                }
+                let bus = self.gen_bus[i];
+                if !all_fixed_slack[bus] {
+                    self.qmin[i] = q;
+                    self.qmax[i] = q;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Carry `network`'s in-service voltage-dependent loads as voltage-dependent
@@ -1003,6 +1044,54 @@ mod tests {
         net.generators_mut()[0].regulated_bus = None;
         let ac = AcNetwork::from_network(&net).expect("terminal regulation");
         assert!(!ac.has_remote_voltage_control);
+    }
+
+    #[test]
+    fn ac_pf_external_reference_needs_an_energized_island() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.generators_mut()[0].in_service = false;
+        let model = |net| AcNetwork::from_pf_instance(&AcPfInstance::from_network(net).unwrap());
+        let supplied = model(net.clone()).unwrap();
+        assert_eq!(supplied.bus_ids[supplied.slacks[0]], 1);
+
+        for line in &mut net.branches_mut()[1..] {
+            line.in_service = false;
+        }
+        let split = model(net.clone()).unwrap();
+        assert_eq!(split.bus_ids, [3]);
+        assert!(split
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "island_deenergized" && d.unserved_mw == Some(90.0)));
+        net.generators_mut()[1].in_service = false;
+        assert!(model(net).is_err());
+    }
+
+    #[test]
+    fn ac_pf_checks_fixed_generator_limits_before_pinning_the_schedule() {
+        for mixed in [false, true] {
+            let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+            if mixed {
+                let mut regulator = net.generators()[1].clone();
+                regulator.uid = None;
+                net.generators_mut().push(regulator);
+            }
+            let fixed = &mut net.generators_mut()[1];
+            fixed.voltage_regulation_on = false;
+            fixed.qg = -3.0;
+            fixed.qmin = 42.0;
+            fixed.qmax = -42.0;
+            let pf = AcPfInstance::from_network(net.clone()).unwrap();
+            assert!(AcNetwork::from_pf_instance(&pf)
+                .unwrap_err()
+                .contains("reactive limits"));
+            let fixed = &mut net.generators_mut()[1];
+            fixed.qmin = -42.0;
+            fixed.qmax = 42.0;
+            fixed.qg = f64::NAN;
+            let pf = AcPfInstance::from_network(net).unwrap();
+            assert!(AcNetwork::from_pf_instance(&pf).is_err());
+        }
     }
 
     #[test]

@@ -872,11 +872,13 @@ fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<(Problem, bool, 
         _ => return Ok(None),
     };
     let canonical = crate::ir::serialize_module(&powerio::PioModule::new(instance))?;
-    Ok(Some((
-        formulation,
-        solution,
-        content_id(canonical.as_bytes()),
-    )))
+    let mut identity = content_id(canonical.as_bytes());
+    if formulation == Problem::AcPf {
+        // The PowerIO instance omits Tellegen's calculation settings. Bind
+        // the effective controls, accepting legacy and explicit defaults alike.
+        identity = record_id(&(identity, crate::study::saved_ac_controls(&module)?))?;
+    }
+    Ok(Some((formulation, solution, identity)))
 }
 
 #[cfg(test)]
