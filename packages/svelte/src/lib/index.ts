@@ -276,3 +276,5 @@ export {
 	type DrawingObject,
 	type DrawingConnection
 } from './diagram/drawing.js';
+export { compactDrawing } from './diagram/drawing-layout.js';
+export { routeDrawing } from './diagram/drawing-routing.js';

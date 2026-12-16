@@ -273,8 +273,17 @@ transformer is one object with separate terminal connections. The overview
 continues to aggregate equipment where that makes a large network easier to read.
 
 Use **Keep position during layout** to preserve manual placement during
-**Arrange unlocked objects**. Groups can be aligned horizontally or vertically;
-grid snapping, undo and redo apply to drawing edits. Add text, frames or a local
+**Arrange unlocked objects**. For a bushy feeder, **Compact feeder** packs
+branches into rows and columns, folds long lines and routes the connections.
+In meshed networks it reorders neighbouring layers to reduce crossings.
+**Route connections** keeps every object in place. Both routing actions replace
+existing bends, separate parallel circuits and look for paths around symbols.
+If no clear path is found, the editor reports how many connections kept their
+previous bends. Move overlapping symbols and try again. **Undo** restores the
+entire previous layout in one step. Opening a drawing preserves its saved bends.
+
+Groups can be aligned horizontally or vertically. Grid snapping, undo and redo
+apply to drawing edits. Add text, frames or a local
 PNG, JPEG or WebP image as annotations. Layers control which content is visible.
 For balanced cases with results, bus labels can display voltage or price with a
 chosen number of decimal places; branch overlays show active power and flow

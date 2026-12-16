@@ -34,7 +34,7 @@
 						})),
 						branches: Array.from({ length: count - 1 }, (_, i) => ({
 							id: i,
-							from: i,
+							from: query.has('bushy') ? Math.floor(i / 3) : i,
 							to: i + 1,
 							rate_mw: 100,
 							status: 1,
@@ -45,6 +45,13 @@
 							uid: null
 						}))
 					};
+					if (query.has('parallel')) {
+						const first = network.branches[0];
+						network.branches.push(
+							{ ...first, id: count },
+							{ ...first, id: count + 1, from: first.to, to: first.from }
+						);
+					}
 					if (query.has('mesh'))
 						network.branches.push(
 							...network.branches

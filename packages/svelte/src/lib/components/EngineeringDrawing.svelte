@@ -18,6 +18,8 @@
 		type DrawingDocument,
 		type DrawingObject
 	} from '../diagram/drawing.js';
+	import { compactDrawing } from '../diagram/drawing-layout.js';
+	import { drawingRunMiddle, routeDrawing } from '../diagram/drawing-routing.js';
 	import { downloadText } from '../format.js';
 
 	const onAction = getActionHandler();
@@ -145,11 +147,9 @@
 			const flow =
 				path.connection.branch === undefined ? undefined : flows.get(path.connection.branch);
 			if (!flow || !Number.isFinite(flow.mw) || !visible(path.connection.layer)) continue;
-			const box = boxFor(
-				`${flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW`,
-				(path.points[0][0] + path.points.at(-1)![0]) / 2,
-				(path.points[0][1] + path.points.at(-1)![1]) / 2 + labelSize * 1.5
-			);
+			const text = `${flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW`;
+			const [x, y] = drawingRunMiddle(path.points, labelSize, text.length);
+			const box = boxFor(text, x, y);
 			const overlaps = keys(box).some((key) =>
 				cells
 					.get(key)
@@ -302,6 +302,15 @@
 	}
 	function relayout() {
 		change(() => arrangeDrawing(drawing));
+	}
+	function routeConnections(compactLayout: boolean) {
+		let blocked = 0;
+		change(() => {
+			blocked = compactLayout ? compactDrawing(drawing) : routeDrawing(drawing);
+		});
+		notice = blocked
+			? `Kept existing bends on ${blocked} blocked connections. Move overlapping symbols and try again.`
+			: 'Connections routed. Undo restores the previous bends.';
 	}
 	function restorePositions() {
 		const originals = new Map(reference.objects.map((o) => [o.id, o]));
@@ -572,7 +581,16 @@
 					onclick={redo}
 					disabled={!future.length}>Redo</button
 				>
-				<button onclick={relayout}>Arrange unlocked objects</button><button
+				<button onclick={relayout}>Arrange unlocked objects</button>
+				<button
+					onclick={() => routeConnections(true)}
+					title="Pack unlocked equipment and replace route bends">Compact feeder</button
+				>
+				<button
+					onclick={() => routeConnections(false)}
+					title="Replace route bends without moving equipment">Route connections</button
+				>
+				<button
 					onclick={restorePositions}>Restore initial positions</button
 				><button onclick={() => add('text')}>Add text</button><button onclick={() => add('frame')}
 					>Add frame</button
@@ -673,10 +691,8 @@
 						{@const flow =
 							path.connection.branch === undefined ? undefined : flows.get(path.connection.branch)}
 						{@const flowVisible = drawing.showFlows && flow && Number.isFinite(flow.mw)}
-						{@const middle = [
-							(path.points[0][0] + path.points.at(-1)![0]) / 2,
-							(path.points[0][1] + path.points.at(-1)![1]) / 2
-						]}
+						{@const text = flowVisible ? `${flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW` : ''}
+						{@const middle = drawingRunMiddle(path.points, labelSize, text.length)}
 						{#if visible(path.connection.layer)}<polyline
 								points={path.points.map((p) => p.join(',')).join(' ')}
 								stroke={selectedRoute === path.connection.id
@@ -703,12 +719,14 @@
 							/>
 							{#if flowVisible && visibleFlowLabels.has(path.connection.id)}<text
 									x={middle[0]}
-									y={middle[1] + labelSize * 1.5}
+									y={middle[1]}
 									text-anchor="middle"
-									stroke="none"
+									stroke="white"
+									stroke-width="3"
+									paint-order="stroke"
 									fill="#273746"
 									font-family="sans-serif"
-									font-size={labelSize}>{flow.mw.toFixed(drawing.resultPrecision ?? 2)} MW</text
+									font-size={labelSize}>{text}</text
 								>{/if}{/if}
 					{/each}
 					{#each orderedObjects as o (o.id)}
@@ -809,7 +827,9 @@
 									x={o.labelOffset[0]}
 									y={o.labelOffset[1]}
 									fill={o.colour || '#273746'}
-									stroke="none"
+									stroke="white"
+									stroke-width="3"
+									paint-order="stroke"
 									font-family="sans-serif"
 									font-size={labelSize}
 									text-anchor="middle"
