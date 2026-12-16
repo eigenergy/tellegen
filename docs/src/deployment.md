@@ -321,6 +321,13 @@ fallback without one), in both `img-src` and
 stays blank behind it. A deployment that points `TellegenMap` at another style
 adds that host in both places.
 
+Set `PUBLIC_TELLEGEN_EXTERNAL_MAPS=off` when building the web app to disable
+external maps for all cases and examples. For a Docker image, pass
+`--build-arg PUBLIC_TELLEGEN_EXTERNAL_MAPS=off`. This also disables the
+geographic diagram underlay and map fallbacks. An unset variable or `on`
+allows maps for public examples. Files and saved studies still require
+permission.
+
 To lead with CARTO's basemap, set the repository variable
 `CARTO_BASEMAP_KEY` to a CARTO basemap key from
 [carto.com/basemaps/apikey](https://carto.com/basemaps/apikey). Keys are free
@@ -815,18 +822,34 @@ the Rust and JavaScript checks used for pull requests and pushes to `main`.
 Before uploading packages, the crate release runs the Rust checks and the npm
 release runs both. Add shared checks to those workflow files.
 
-CI selects checks by the paths a change affects. Its scope job runs
-`.github/scripts/ci-scope.py` on the changed paths: a pull request's against
-the branch it merges into, a push's against the last `main` commit whose CI
-passed. The Rust and JavaScript checks and the image build run unless every
-changed path is one the script names as unable to affect them; a path it does
-not name runs them. A version bump that only moves `tellegen` and `tellegen-py`
-in their manifests and `Cargo.lock` runs only the Rust checks. CI runs every
-check if it cannot identify the base commit, the diff fails or is empty, or
-the path-selection rules change. Excluded checks report a skipped status.
-Release workflows run their full checks. `.github/scripts/test-ci-scope.py`
-compares the selection rules with the paths the workflows and Dockerfile read.
-Update the rules and tests when a check starts reading a new path.
+CI combines the checks each changed path needs. On a same-repository pull
+request, `.github/scripts/ci-scope.py` compares the merge commit with its
+first parent. On `main`, it compares with the last commit that passed CI.
+Changes from failed or superseded runs still count. A fork, an unknown path,
+a missing or unrelated base, a failed or empty diff, or a change to the
+selector or `ci.yml` runs all applicable CI checks.
+
+| Changes confined to | CI work |
+| --- | --- |
+| Rust lint settings or the PowerIO pin guard | Rust lint and packaging, plus CI script tests for the guard |
+| WebMCP documentation, challenge media or the capacity-plan evidence harness | Static JavaScript checks, including table and evidence tests |
+| Web app or npm packages, including workers | Full JavaScript checks and image build. Shared cases and engine JSON schemas also run Rust checks |
+| Python tests or lint settings | Tests against an installed wheel on both Python versions |
+| Python package or root README | Installed-wheel tests, all platform wheels and the source distribution. Shared examples and schemas also exercise their consumers |
+| Deployment and CI test scripts | The image job tests the scripts without building a container |
+| Cargo dependency or workspace manifest | Full Rust, JavaScript, Python and image checks |
+
+An aligned version bump that changes only `tellegen` and `tellegen-py` versions
+in their manifests and `Cargo.lock` runs the Rust checks. The required
+`rust / rust` and `js / js` checks verify the results of each selected job.
+Unexpected skips fail those checks. The required `image` job builds and
+smoke-tests the container on affected pull requests. Deployment builds the
+image on `main`. Release workflows run their full checks.
+
+Run `python3 .github/scripts/test-ci-scope.py` to compare the selection rules
+with the paths the workflows and Dockerfile read. The image job runs these
+tests when a monitored workflow changes, even when the container build can
+skip. Update the rules and tests when a check starts reading a new path.
 
 The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
 shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
@@ -834,8 +857,25 @@ shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engin
 because the adapter's default feature list is empty. It also builds the crates.io
 archive with the [crate packaging command](#release-architecture-crate).
 
-The JavaScript workflow installs dependencies once from the root lockfile. It checks and packs
+The JavaScript jobs install dependencies from the root lockfile. CI checks and packs
 `packages/webmcp` and `packages/analytics`, then builds and checks `packages/engine`
 before `packages/svelte`. It tests engine imports, installs the packed Svelte
 package in a temporary app, builds the hosted demo, and runs its browser tests. `just ci`
 runs everything locally.
+
+### Weekly dependency updates
+
+Dependabot opens up to two version pull requests at a time per ecosystem.
+It groups weekly Cargo, npm and GitHub Actions patch and minor updates.
+PowerIO and POUNCE each keep a coordinated group. Deck.gl and npm development
+tools also keep separate groups. Other majors receive individual review.
+The existing MapLibre and TypeScript major holds stay in place. In-range
+npm updates keep the published peer dependency floors. Dependabot alerts
+and automated security updates require separate repository settings. When
+enabled, security updates can arrive between weekly runs.
+
+The read-only Dependency audit workflow checks the default branch daily,
+including days without a push. It runs Cargo advisory checks and the same
+high-severity npm audit as CI. A failure appears in the Actions run. The
+workflow covers Cargo and npm dependencies only. It does not open pull
+requests, publish packages or change Dependabot settings.

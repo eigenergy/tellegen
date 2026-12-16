@@ -5,7 +5,7 @@ name: Rust checks
 #
 # The lint, workspace, RMS, OPF and schema jobs run in parallel. Each builds
 # the features it checks. Add checks to the job with the matching features.
-# The required rust job checks that all five passed.
+# The required rust job checks the result of each selected job.
 
 on:
   workflow_call:
@@ -14,6 +14,10 @@ on:
         description: >-
           CI sets this to false when changed files cannot affect the Rust checks.
           Release workflows use the default and run all checks.
+        type: boolean
+        default: true
+      tests:
+        description: Run the workspace, feature and schema jobs in addition to lint and packaging.
         type: boolean
         default: true
 
@@ -115,7 +119,7 @@ jobs:
   # The default features, the two feature sets the adapters ship, and the
   # OpenDSS reference cases, which use the default features too.
   workspace:
-    if: inputs.needed
+    if: inputs.needed && inputs.tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -165,7 +169,7 @@ jobs:
   # WECC 240 validation runs, the release run includes them. `just rms-test`
   # also lints; here the `lint` job does.
   rms:
-    if: inputs.needed
+    if: inputs.needed && inputs.tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -192,7 +196,7 @@ jobs:
 
   # Exercise the native feature explicitly as well as through the Python wheel.
   opf:
-    if: inputs.needed
+    if: inputs.needed && inputs.tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -230,7 +234,7 @@ jobs:
 
   # The committed JSON schemas match what the Rust records generate now.
   schemas:
-    if: inputs.needed
+    if: inputs.needed && inputs.tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -255,7 +259,10 @@ jobs:
     steps:
       - name: Verify that all Rust checks passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: >-
+            ${{ needs.lint.result }} ${{ needs.workspace.result }} ${{ needs.rms.result }}
+            ${{ needs.opf.result }} ${{ needs.schemas.result }}
+          TEST: ${{ inputs.tests && 'success' || 'skipped' }}
         run: |
           echo "lint, workspace, rms, opf, schemas: $RESULTS"
-          [ "$RESULTS" = "success success success success success" ]
+          [ "$RESULTS" = "success $TEST $TEST $TEST $TEST" ]

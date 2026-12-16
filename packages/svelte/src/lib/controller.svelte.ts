@@ -167,6 +167,8 @@ export interface ControllerOptions {
  * balanced (transmission) powerio module, either as its JSON text or as the
  * payload the engine's `ingestCase` already produced for it. */
 export interface OpenBalancedModuleInput {
+	/** Only for a host's own public demo geography. Leave unset for user inputs. */
+	publicExample?: boolean;
 	/** Case label; also the stem of the `.pio.json` file name the shell shows. */
 	name: string;
 	/** Module JSON, ingested through the engine. Ignored when `payload` is set. */
@@ -572,7 +574,6 @@ export class Controller {
 	}
 
 	readHiddenDefaultCases(): Set<string> {
-		if (typeof localStorage === 'undefined') return new Set();
 		try {
 			const parsed = JSON.parse(localStorage.getItem(HIDDEN_DEFAULT_CASES_KEY) ?? '[]');
 			return new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : []);
@@ -582,7 +583,6 @@ export class Controller {
 	}
 
 	writeHiddenDefaultCases(ids: Set<string>) {
-		if (typeof localStorage === 'undefined') return;
 		try {
 			localStorage.setItem(HIDDEN_DEFAULT_CASES_KEY, JSON.stringify([...ids].sort()));
 		} catch {
@@ -2825,6 +2825,8 @@ export class Controller {
 				]);
 			}
 			this.placeTopologyAsDiagram(local);
+			if (input.publicExample === true && !input.geoLayer && !study)
+				this.app.mapPrivacy.markExampleGeometry(local);
 			if (study) {
 				this.adoptStudy(local, study);
 				study = undefined;

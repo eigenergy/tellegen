@@ -111,6 +111,7 @@
 		const local =
 			app.localCases.find((c) => c.label === r.name) ??
 			(await ctrl.openBalancedModule({
+				publicExample: true,
 				name: r.name,
 				moduleJson: data.moduleJson,
 				formulation: 'dcopf',
@@ -145,8 +146,6 @@
 		app.preferences.update({ busSizing: 'uniform', ...(story ? { zen: true } : {}) }, false);
 		// Buses are colored by demand, so the load a data center adds shows on the map.
 		app.displayMode = 'demand';
-		// The region from the first frame, not the map's default view while the case loads.
-		app.requestCamera({ ...regions[0].camera, bearing: 0, pitch: 0 });
 		try {
 			const [layers, extra] = await Promise.all([import('@deck.gl/layers'), import('./labels.js')]);
 			deck = layers;
@@ -155,6 +154,8 @@
 			for (const r of regions) {
 				await open(r);
 				if (r.id === activeId) activate(r.id);
+				// Request the camera on the example that owns it.
+				if (r === regions[0]) app.requestCamera({ ...r.camera, bearing: 0, pitch: 0 });
 				if (r === regions[0] && !story) layout.show('water');
 			}
 		} catch (error) {

@@ -72,6 +72,7 @@ export {
 	DEFAULT_TELLEGEN_UI_CONFIG,
 	getAppState,
 	getController,
+	getMapPrivacy,
 	getUiConfig,
 	resolveTellegenUiConfig,
 	setAppState,

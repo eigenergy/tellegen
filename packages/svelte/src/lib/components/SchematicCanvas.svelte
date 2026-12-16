@@ -224,6 +224,7 @@
 			!!source?.mercatorOrigin
 	);
 	const underlay = new BasemapUnderlay(() => ({
+		allowed: app.mapPrivacy.allowed,
 		wanted: basemapWanted,
 		container: mapBox,
 		spec: basemapSpec,
@@ -1356,9 +1357,10 @@
 			<label class="check"
 				><input
 					type="checkbox"
-					checked={basemapPref.value}
+					disabled={!app.mapPrivacy.allowed}
+					checked={app.mapPrivacy.allowed && basemapPref.value}
 					onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-				/> Basemap</label
+				/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
 			>
 		{/if}
 		<label class="check"
@@ -1593,7 +1595,7 @@
 			</PickCard>
 		{/if}
 	{/if}
-	{#if underlay.opacity > 0}
+	{#if app.mapPrivacy.allowed && underlay.opacity > 0}
 		<p
 			class="attribution"
 			style:opacity={underlay.opacity}

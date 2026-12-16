@@ -6,7 +6,7 @@
 	import '@fontsource/ibm-plex-sans-condensed/600.css';
 	import '@tellegen/svelte/styles.css';
 	import { TellegenProvider } from '@tellegen/svelte';
-	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
+	import { PUBLIC_CARTO_BASEMAP_KEY, PUBLIC_TELLEGEN_EXTERNAL_MAPS } from '$app/env/public';
 	import { browserAnalytics, trackUsage } from '#lib/analytics/client.js';
 	import Analytics from '#lib/analytics/Analytics.svelte';
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
@@ -51,6 +51,7 @@
 	dynamicsExample={true}
 	acOpfWasmUrl={uae ? undefined : PUBLIC_TELLEGEN_ACOPF_WASM_URL}
 	cartoApiKey={PUBLIC_CARTO_BASEMAP_KEY}
+	externalMaps={PUBLIC_TELLEGEN_EXTERNAL_MAPS === 'on'}
 >
 	{@render children()}
 </TellegenProvider>

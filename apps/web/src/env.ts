@@ -1,6 +1,12 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
 
 export const variables = defineEnvVars({
+	PUBLIC_TELLEGEN_EXTERNAL_MAPS: {
+		public: true,
+		static: true,
+		description: 'Set to off to disable external maps, including on public examples.',
+		schema: (value) => (value === undefined || value.trim().toLowerCase() === 'on' ? 'on' : 'off')
+	},
 	PUBLIC_TELLEGEN_ACOPF_WASM_URL: {
 		public: true,
 		static: true,

@@ -26,6 +26,7 @@
 	import {
 		applyBasemapTuning,
 		attachBasemapFallback,
+		plainBasemap,
 		resolveBasemap,
 		type BasemapFallbackReason,
 		type BasemapStyle,
@@ -33,6 +34,7 @@
 		type MapTheme,
 		type ResolvedBasemap
 	} from './basemap.js';
+	import { guardMapRequests } from './map-privacy.svelte.js';
 	import { busesForLayers, layerVisibility, type MapLayers } from './map-layers.js';
 	import { caseDeltas, caseRatings, displayMetaFor, displaySeriesFor } from './display.js';
 	import { declutterBuses, declutterZoom, withBus } from './declutter.js';
@@ -273,15 +275,26 @@
 		else onbranchclick?.(diagramCaseId, branchId);
 	}
 
-	const basemap = $derived(
-		resolveBasemap({
-			basemap: basemapProp,
-			mapStyle,
-			fallbackMapStyle,
-			theme,
-			hideBasemapLabels,
-			cartoApiKey
-		})
+	const privacy = app.mapPrivacy;
+	// The local style has no sources, fonts, sprites, timeout or fallback.
+	// Even a host-provided inline or "offline" style could contain remote URLs.
+	const basemap = $derived<ResolvedBasemap>(
+		privacy.allowed
+			? resolveBasemap({
+					basemap: basemapProp,
+					mapStyle,
+					fallbackMapStyle,
+					theme,
+					hideBasemapLabels,
+					cartoApiKey
+				})
+			: {
+					primary: plainBasemap(theme),
+					fallback: null,
+					primaryProvider: 'custom',
+					fallbackProvider: null,
+					hideLabels: true
+				}
 	);
 	// Read as separate values, not one object, so a theme change that resolves
 	// to the same styles does not rebuild the map.
@@ -298,8 +311,13 @@
 	const BRANCH_FOCUS_MS = 850;
 	const BRANCH_FOCUS_MAX_ZOOM = 9.5;
 
-	let map = $state.raw<MapLibreMap | null>(null);
-	let overlay = $state.raw<MapLibreOverlay | null>(null);
+	// Retire the old map synchronously for every camera/overlay effect. Svelte
+	// can run a fit before the attachment cleanup that actually removes it.
+	const owner = $derived({ view: privacy.view, external: privacy.allowed });
+	let mountedMap = $state.raw<{ owner: typeof owner; map: MapLibreMap } | null>(null);
+	const map = $derived(mountedMap?.owner === owner ? mountedMap.map : null);
+	let mountedOverlay = $state.raw<MapLibreOverlay | null>(null);
+	const overlay = $derived(map && mountedOverlay);
 	// Bumped to remount the map after a WebGL context is lost and cannot be
 	// repainted in place. See initMap's context-loss handling.
 	let mapGen = $state(0);
@@ -1087,6 +1105,7 @@
 	});
 
 	function initMap(container: HTMLDivElement) {
+		const session = owner;
 		// Attachments re-run when state they read changes, so reading the
 		// resolved basemap and attribution mode here is what rebuilds the map
 		// when those props change. The camera is read once: it is initial.
@@ -1097,7 +1116,7 @@
 			primaryProvider: basemapPrimaryProvider,
 			fallbackProvider: basemapFallbackProvider
 		};
-		const offline = offlineBasemap;
+		const offline = session.external ? offlineBasemap : undefined;
 		const compactAttribution = attribution === 'compact';
 		const camera = untrack(() => initialCamera);
 		const restoreCamera = hadMap;
@@ -1106,18 +1125,24 @@
 		let cancelled = false;
 		void loadMapModules()
 			.then(({ maplibregl, MapLibreOverlay, horizon, PathLayer, ScatterplotLayer, IconLayer }) => {
-				if (cancelled) return;
+				if (cancelled || session !== owner) return;
 				layerCtors = { PathLayer, ScatterplotLayer, IconLayer };
 				globeHorizon = horizon;
 				const m = new maplibregl.Map({
 					container,
 					style: spec.primary,
+					transformRequest: guardMapRequests(
+						() => !cancelled && session === owner && session.external
+					),
 					center: camera.center,
 					zoom: camera.zoom,
 					bearing: camera.bearing,
 					pitch: camera.pitch,
 					canvasContextAttributes: { antialias: true },
-					attributionControl: { compact: compactAttribution }
+					attributionControl: {
+						compact: compactAttribution,
+						customAttribution: session.external ? undefined : 'External maps off'
+					}
 				});
 				// `setStyle` (the fallback path included) drops the projection and
 				// shows every layer again, so both are re-applied on each load.
@@ -1201,6 +1226,7 @@
 				};
 				readZoom();
 				const saveCamera = () => {
+					if (cancelled || session !== owner) return;
 					const center = m.getCenter();
 					app.camera = {
 						center: [center.lng, center.lat],
@@ -1246,7 +1272,7 @@
 					mapGen++;
 				};
 				const onContextLost = () => {
-					overlay = null; // stop the layer effect touching a dead overlay
+					mountedOverlay = null; // stop the layer effect touching a dead overlay
 					clearStabilize(); // a fresh loss is not a stable recovery
 					rebuildTimer ??= setTimeout(rebuild, 1500);
 				};
@@ -1263,8 +1289,8 @@
 				m.on('zoom', sampleZoom);
 				m.on('zoomend', readZoom);
 
-				map = m;
-				overlay = o;
+				mountedMap = { owner: session, map: m };
+				mountedOverlay = o;
 				// Assign the teardown before host code runs: if onMapReady throws,
 				// the map and its window and document listeners are still released.
 				let detachReady: void | (() => void);
@@ -1287,8 +1313,9 @@
 					detachReady?.();
 					app.settleFrame();
 					m.remove();
-					map = null;
-					overlay = null;
+					mountedMap = null;
+					mountedOverlay = null;
+					lastCaseFit = null;
 				};
 				detachReady = onMapReady?.(m, o);
 				// A view closing onto this map (the diagram, from geographic positions) hands it its
@@ -1301,8 +1328,8 @@
 				// not the default world view. A rebuilt map opens at the default view
 				// too, so it restores the camera the last map saved.
 				if ((restoreCamera || handedOff) && app.camera) m.jumpTo(app.camera);
-				else if (app.cameraSeq === handledCameraSeq)
-					app.requestFrame(app.activeCaseId ?? app.activeLocalId ?? 'all');
+				else if (!app.cameraRequest || app.cameraSeq === handledCameraSeq)
+					app.requestFrame(app.activeCaseId ?? app.activeLocalId ?? app.activeMultiId ?? 'all');
 				if (mapGen > 0) {
 					// This is a rebuilt map. Once it has held a live context without
 					// another loss, zero the budget so the cap only ever catches a tight
@@ -1828,6 +1855,7 @@
 		void cue.key;
 		const m = map;
 		const timer = setTimeout(() => {
+			if (m !== map) return;
 			const { clientHeight } = m.getContainer();
 			const y = m.project([cue.lon, cue.lat]).y;
 			const floor = clientHeight - app.sheetInset - CUE_MARGIN_PX;
@@ -1930,6 +1958,7 @@
 		const timer = setTimeout(
 			() =>
 				untrack(() => {
+					if (m !== map) return;
 					const fit = lastCaseFit;
 					if (!fit || Math.abs(inset - fit.inset) < 40 || selectedBusCue || selectedBranchCue)
 						return;
