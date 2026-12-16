@@ -58,3 +58,7 @@ workspace = true
 [[example]]
 name = "synth_schema"
 required-features = ["schema"]
+
+[[example]]
+name = "distribution_schema"
+required-features = ["schema", "distribution-pf"]

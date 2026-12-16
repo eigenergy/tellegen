@@ -370,6 +370,17 @@ outputs its serialize contract, so every field is present).
 
 See [Synthetic Grid Generation](synthetic-generation.md) for the pipeline.
 
+## Generate distribution feeders
+
+`createDistributionSession(request, { osm, upstream?, signal? })` runs the
+[distribution generator](distribution-generation.md) in the engine worker.
+The package root exports `DistributionRequest`, `DistributionProgress`,
+`DistributionReport`, `DistributionDemand` and `BrowserDistributionSession`
+as TypeScript types. Use `advance()` until `done`, then `report()` for the
+design checks. `feeder(index, demand?)` returns a retained `BrowserMcInput`
+for a passing design. Call `free()` or abort the signal to release the
+session. Already returned inputs remain available.
+
 ## Migrating To 0.2
 
 - `ingestCase` now takes `Uint8Array`, not a string. Encode an in-memory string

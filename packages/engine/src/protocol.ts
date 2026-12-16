@@ -9,6 +9,7 @@
 import type { EngineErrorCode } from "./generated/api-types.js";
 import type {
   WasmCaseCollection,
+  WasmDistributionSession,
   WasmMcInput,
   WasmMcPfSession,
   WasmModule,
@@ -148,6 +149,23 @@ export type EngineRequest =
   | { op: "study_export"; study: number; format: string }
   | { op: "study_apply_geo"; study: number; layer: string }
   | { op: "study_free"; study: number }
+  | {
+      op: "distribution_session_new";
+      session: number;
+      request: string;
+      osm: string;
+      upstream?: string;
+    }
+  | { op: "distribution_session_advance"; session: number }
+  | { op: "distribution_session_report"; session: number }
+  | {
+      op: "distribution_session_feeder";
+      session: number;
+      feeder: number;
+      demand: string;
+      input: number;
+    }
+  | { op: "distribution_session_free"; session: number }
   | { op: "synth_load_places"; bytes: Uint8Array }
   | { op: "synth_overpass_queries"; request: string }
   | {
@@ -280,6 +298,7 @@ export interface EngineHandles {
   mcPfSessions: Map<number, WasmMcPfSession>;
   /** Parsed multiconductor modules kept for calculations. */
   mcInputs: Map<number, WasmMcInput>;
+  distributionSessions: Map<number, WasmDistributionSession>;
   synthSessions: Map<number, WasmSynthSession>;
 }
 
@@ -290,6 +309,7 @@ export function emptyHandles(): EngineHandles {
     studies: new Map(),
     mcPfSessions: new Map(),
     mcInputs: new Map(),
+    distributionSessions: new Map(),
     synthSessions: new Map(),
   };
 }
@@ -345,6 +365,12 @@ export function runRequest(
     } finally {
       ingest.free();
     }
+  };
+  const distributionSession = (handle: number): WasmDistributionSession => {
+    const session = handles.distributionSessions.get(handle);
+    if (!session)
+      throw new Error(`unknown distribution session handle ${handle}`);
+    return session;
   };
   const synthSession = (handle: number): WasmSynthSession => {
     const session = handles.synthSessions.get(handle);
@@ -621,6 +647,26 @@ export function runRequest(
     case "study_free":
       handles.studies.get(req.study)?.free();
       handles.studies.delete(req.study);
+      return null;
+    case "distribution_session_new":
+      handles.distributionSessions.set(
+        req.session,
+        new mod.DistributionSession(req.request, req.osm, req.upstream),
+      );
+      return null;
+    case "distribution_session_advance":
+      return distributionSession(req.session).advance();
+    case "distribution_session_report":
+      return distributionSession(req.session).report();
+    case "distribution_session_feeder":
+      handles.mcInputs.set(
+        req.input,
+        distributionSession(req.session).feeder(req.feeder, req.demand),
+      );
+      return null;
+    case "distribution_session_free":
+      handles.distributionSessions.get(req.session)?.free();
+      handles.distributionSessions.delete(req.session);
       return null;
     case "synth_load_places":
       return mod.synth_load_places(req.bytes);

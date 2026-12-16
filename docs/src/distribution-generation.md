@@ -363,3 +363,61 @@ To use station locations from a transmission generation, add
 `--upstream network.pio.json`. Supply a PowerIO balanced network with WGS84
 coordinates. The generator uses eligible buses for siting. It does not
 couple the power flows or transfer operating voltages between networks.
+
+## Generate and solve in a worker
+
+Use the same request object as the CLI, with a nonnegative JavaScript
+safe integer seed. Pass the Overpass response as UTF-8 JSON text or a
+parsed object. The worker needs no network access for street data. If
+available, pass `upstream` as the IR text of a balanced PowerIO network.
+
+```ts
+import {
+  createDistributionSession,
+  createMcPfSession,
+  type DistributionRequest,
+} from "@tellegen/engine";
+
+async function solveFeeders(
+  request: DistributionRequest,
+  osm: string,
+  signal: AbortSignal,
+) {
+  const session = await createDistributionSession(request, { osm, signal });
+  try {
+    while (!session.done) {
+      console.log(session.progress);
+      await session.advance();
+    }
+    const report = await session.report();
+    for (const feeder of report.feeders) {
+      if (!feeder.passed) continue;
+      const input = await session.feeder(feeder.feeder);
+      try {
+        const pf = await createMcPfSession(input, {}, signal);
+        try {
+          console.log(pf.initialSummary);
+        } finally {
+          pf.free();
+        }
+      } finally {
+        input.free();
+      }
+    }
+    return report;
+  } finally {
+    session.free();
+  }
+}
+```
+
+The default demand is peak. For a different snapshot pass a second argument
+such as `{ hour: 17 }` or `{ fraction: 0.3 }` to `feeder`. Each input owns its
+PowerIO network independently of the generation session. Use
+`await input.moduleJson()` to save the module. Free unused inputs before
+requesting more to keep memory proportional to the active feeder.
+
+Aborting the signal stops the session between stages. A running solve
+finishes before the engine releases its state. Other sessions on that worker
+remain live. When workers are unavailable, `hostKind` is `"direct"` and each
+stage runs on the calling thread.

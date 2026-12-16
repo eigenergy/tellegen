@@ -14,6 +14,7 @@ pub const SERVICE_RANGE: [f64; 2] = [0.95, 1.05];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionVoltage"))]
 pub struct Voltage {
     pub bus: String,
     pub pair: [String; 2],
@@ -25,6 +26,7 @@ pub struct Voltage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionQuantity"))]
 pub enum Quantity {
     CurrentA,
     ApparentVa,
@@ -33,6 +35,7 @@ pub enum Quantity {
 /// The most heavily loaded conductor end or winding coil, including location.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionLimit"))]
 pub struct Limit {
     pub element: String,
     pub bus: String,
@@ -47,6 +50,7 @@ pub struct Limit {
 /// qualify an unconverged solution or a modified load law.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionCheck"))]
 pub struct Check {
     pub demand: Demand,
     pub converged: bool,

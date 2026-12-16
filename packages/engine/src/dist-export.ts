@@ -1,7 +1,7 @@
 import type { EngineHost } from "./host.js";
 import type { PowerIoDiagnostic } from "./index.js";
 import {
-  assertEngineInputLength,
+  assertEngineInputText,
   MAX_ENGINE_INPUT_BYTES,
 } from "./input-limit.js";
 import { parseApiResult } from "./result-validation.js";
@@ -77,33 +77,20 @@ type Manifest = Omit<ExportedDistCase, "bytes" | "files"> & {
   files: { name: string; byte_length: number }[];
 };
 
-// Check UTF-8 size before the worker copy, without allocating an encoded
-// copy of a large IR document. Most inputs fit even at three bytes per unit.
-function checkText(text: string) {
-  assertEngineInputLength(text.length);
-  if (text.length * 3 <= MAX_ENGINE_INPUT_BYTES) return;
-  let bytes = 0;
-  for (const c of text) {
-    const code = c.charCodeAt(0);
-    bytes += c.length === 2 ? 4 : code < 128 ? 1 : code < 2048 ? 2 : 3;
-    if (bytes > MAX_ENGINE_INPUT_BYTES) assertEngineInputLength(bytes);
-  }
-}
-
 export async function requestDistExport(
   host: EngineHost,
   input: number | string,
   format: DistExportFormat,
   options: DistExportOptions,
 ): Promise<ExportedDistCase> {
-  if (typeof input === "string") checkText(input);
-  checkText(format);
+  if (typeof input === "string") assertEngineInputText(input);
+  assertEngineInputText(format);
   const settings = JSON.stringify(options, (_, value) => {
     if (typeof value === "number" && !Number.isFinite(value))
       throw new Error("Distribution export options must be finite");
     return value;
   });
-  checkText(settings);
+  assertEngineInputText(settings);
   const result = await host.call({
     op: "mc_dist_export",
     input,

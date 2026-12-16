@@ -167,10 +167,26 @@ locate and load it. The
 [synthetic generation guide](https://eigenergy.github.io/tellegen/synthetic-generation.html)
 describes the stages, the demand model and the evidence.
 
+## Generate distribution feeders
+
+`createDistributionSession(request, { osm, upstream?, signal? })` routes and
+checks one or more street feeders in the engine. Each `advance()` runs one
+planning step or solves a single operating point. Once `done`, read
+`report()` and pass `await session.feeder(i)` to `createMcPfSession`. Each
+input outlives its generator. Call `free()` on each input, the power-flow
+session and the generator. The [distribution generation guide](https://eigenergy.github.io/tellegen/distribution-generation.html)
+covers the request, service assumptions, failed checks and hourly loads.
+
 ## Data Sources
 
 The package ships data from third parties:
 
+- Open Power System Data. 2020. [Data Package Household Data. Version
+  2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/).
+  Primary data from CoSSMic, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tellegen uses
+  differences of cumulative 2016 meter readings averaged by local hour and
+  normalized to peak for three distribution demand classes.
 - **GeoNames** `cities5000` populated places (`dist/data/populated_places.json`,
   which names the dump and its SHA-256): licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),

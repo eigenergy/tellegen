@@ -10,6 +10,7 @@ export type WasmStudy = InstanceType<WasmModule["Study"]>;
 export type WasmMcPfSession = InstanceType<WasmModule["McPfSession"]>;
 export type WasmMcInput = InstanceType<WasmModule["McInput"]>;
 export type WasmRetainedIngest = WasmModule["RetainedIngest"]["prototype"];
+export type WasmDistributionSession = InstanceType<WasmModule["DistributionSession"]>;
 export type WasmSynthSession = InstanceType<WasmModule["SynthSession"]>;
 export type WasmCaseCollection = WasmModule["CaseCollection"]["prototype"];
 export type WasmRmsCase = InstanceType<WasmModule["RmsCase"]>;

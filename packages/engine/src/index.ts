@@ -170,6 +170,16 @@ import type {
   SolveIteration,
 } from "./generated/api-types.js";
 import type {
+  BrowserDistributionSession,
+  DistributionSessionOptions,
+} from "./distribution-session.js";
+import type {
+  DistributionDemand,
+  DistributionProgress,
+  DistributionReport,
+  DistributionRequest,
+} from "./generated/distribution-types.js";
+import type {
   ErrorPayload as SynthErrorPayload,
   GenerationReport,
   Stage as SynthStage,
@@ -2998,6 +3008,10 @@ async function createStudyOnHost(
 // ---- Synthetic grid generation --------------------------------------------
 
 export type {
+  DistributionDemand,
+  DistributionProgress,
+  DistributionReport,
+  DistributionRequest,
   GenerationReport,
   StepOutcome,
   SynthRequest,
@@ -3381,6 +3395,27 @@ export class BrowserSynthSession {
 }
 
 let synthSessionSeq = 0;
+
+export type {
+  BrowserDistributionSession,
+  DistributionSessionOptions,
+} from "./distribution-session.js";
+
+/** Start a street-feeder design with local data. No places table is fetched. */
+export async function createDistributionSession(
+  request: DistributionRequest,
+  options: DistributionSessionOptions,
+): Promise<BrowserDistributionSession> {
+  options.signal?.throwIfAborted();
+  const { openDistribution } = await import("./distribution-session.js");
+  return openDistribution(
+    request,
+    options,
+    ++synthSessionSeq,
+    callSynth,
+    (host) => new BrowserMcInput(host, ++mcInputSeq),
+  );
+}
 
 export interface SynthSessionOptions {
   /** Overpass document(s) for `source: "osm"`: JSON text, or the parsed

@@ -17,6 +17,7 @@ const LIGHT: f64 = 0.3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "stage", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionProgress"))]
 pub enum Progress {
     Inputs,
     Territories,
@@ -30,6 +31,7 @@ pub enum Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionReason"))]
 pub enum Reason {
     LowVoltage,
     LineCurrent,
@@ -40,6 +42,7 @@ pub enum Reason {
 /// Each transformer upgrade advances by one available catalogue size.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionCorrection"))]
 pub struct Correction {
     pub after_check: usize,
     pub reason: Reason,
@@ -50,6 +53,7 @@ pub struct Correction {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionFeederReport"))]
 pub struct FeederReport {
     pub feeder: usize,
     pub station: usize,
@@ -64,6 +68,7 @@ pub struct FeederReport {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionReport"))]
 pub struct Report {
     pub request: Request,
     pub osm: OsmProvenance,

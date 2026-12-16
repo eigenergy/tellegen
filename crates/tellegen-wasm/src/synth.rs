@@ -8,6 +8,9 @@
 //! caller can tell an Overpass document too thin to build from
 //! (`osm_insufficient`) from a malformed request without parsing prose.
 
+#[cfg(feature = "mc-pf")]
+mod distribution;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 

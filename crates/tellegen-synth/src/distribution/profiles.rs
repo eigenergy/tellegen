@@ -48,6 +48,7 @@ impl LoadClass {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionDemand"))]
 pub enum Demand {
     Fraction(f64),
     Hour(u8),

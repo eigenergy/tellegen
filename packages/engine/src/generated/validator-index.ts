@@ -12,6 +12,8 @@ export const resultFamilies = {
   "collection_supported": "collection",
   "commit": "study",
   "dc_grid": "ingest",
+  "distribution_progress": "synth",
+  "distribution_report": "synth",
   "edits": "study",
   "energized": "study",
   "energized_retained": "study",

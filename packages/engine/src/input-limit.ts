@@ -13,3 +13,22 @@ export function assertEngineInputLength(byteLength: number): void {
 export function assertEngineInputBytes(bytes: Uint8Array): void {
   assertEngineInputLength(bytes.byteLength);
 }
+
+/** Bound an incoming UTF-8 document before the worker copy without allocating
+ * a second encoded copy. A UTF-16 code unit needs at most three bytes. */
+export function assertEngineInputText(
+  text: string,
+  limit = MAX_ENGINE_INPUT_BYTES,
+): void {
+  if (text.length * 3 <= limit) return;
+  let bytes = 0;
+  if (text.length <= limit) {
+    for (const c of text) {
+      const code = c.charCodeAt(0);
+      bytes += c.length === 2 ? 4 : code < 128 ? 1 : code < 2048 ? 2 : 3;
+      if (bytes > limit) break;
+    }
+    if (bytes <= limit) return;
+  }
+  throw new RangeError(`input exceeds ${limit / 1024 / 1024} MiB limit`);
+}

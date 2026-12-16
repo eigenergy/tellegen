@@ -19,6 +19,7 @@ api|tellegen|api_schema|schema,conic,mc-pf
 settings|tellegen|settings_schema|schema,conic,mc-pf
 study|tellegen|study_schema|schema,conic,mc-pf
 synth|tellegen-synth|synth_schema|schema
+distribution|tellegen-synth|distribution_schema|schema,distribution-pf
 rms|tellegen|rms_schema|schema,conic,mc-pf,rms-experimental
 water|tellegen-water|water_schema|schema
 http|tellegen-server|http_schema|schema

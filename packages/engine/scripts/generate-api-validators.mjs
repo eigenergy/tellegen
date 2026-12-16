@@ -72,6 +72,7 @@ ajv.addSchema(httpSchema, "tellegen-http");
 const extraResults = [];
 for (const [family, names] of [
   ["synth", ["report", "step"]],
+  ["distribution", ["progress", "report"]],
   ["rms", ["inspection"]],
 ]) {
   const extraSchema = JSON.parse(
@@ -127,7 +128,7 @@ const exports = Object.fromEntries([
 // validated. Results in a family share most of their $defs, so grouping them
 // emits that code once.
 const familyRules = [
-  ["synth", (name) => name.startsWith("synth_")],
+  ["synth", (name) => name.startsWith("synth_") || name.startsWith("distribution_")],
   ["rms", (name) => name.startsWith("rms_")],
   ["mc", (name) => name.startsWith("mc_")],
   ["collection", (name) => name.startsWith("collection_")],

@@ -1,5 +1,5 @@
 // TypeScript types for synthetic grid generation, generated from the
-// JSON Schema that `crates/tellegen-synth/examples/synth_schema.rs` emits.
+// JSON Schemas emitted by the synth_schema and distribution_schema examples.
 // `--check` fails when the TypeScript is older than the schema;
 // `scripts/schemas.sh --check` compares the schema with the Rust records.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -55,15 +55,20 @@ function type(node) {
   }
 }
 
-const definitions = Object.entries(schema.$defs).map(([name, definition]) => `export type ${name} = ${type(definition)};`);
-const generated = `// Generated from Rust by synth_schema and generate-synth-types.mjs.\n\n${definitions.join("\n\n")}\n`;
+const definitions = (schema) => Object.entries(schema.$defs).map(([name, definition]) => `export type ${name} = ${type(definition)};`);
+const generated = `// Generated from Rust by synth_schema and generate-synth-types.mjs.\n\n${definitions(schema).join("\n\n")}\n`;
+const distribution = JSON.parse(readFileSync(join(generatedDir, "distribution.schema.json"), "utf8"));
+const distributionTypes = `// Generated from Rust by distribution_schema and generate-synth-types.mjs.\n\n${definitions(distribution).join("\n\n")}\n`;
+const distributionOutput = join(generatedDir, "distribution-types.ts");
 const typesOutput = join(generatedDir, "synth-types.ts");
 const schemaOutput = join(generatedDir, "synth-schema.ts");
 const schemaSource = `// Generated from the Rust synthetic generation types.\nexport const synthSchema: Record<string, unknown> = ${JSON.stringify(schema)};\n`;
 if (process.argv.includes("--check")) {
+  if (readFileSync(distributionOutput, "utf8") !== distributionTypes) throw new Error("Distribution TypeScript types are stale; run npm run types");
   if (readFileSync(typesOutput, "utf8") !== generated) throw new Error("Synth TypeScript types are stale; run npm run types");
   if (readFileSync(schemaOutput, "utf8") !== schemaSource) throw new Error("Synth runtime schema is stale; run npm run types");
 } else {
+  writeFileSync(distributionOutput, distributionTypes);
   writeFileSync(typesOutput, generated);
   writeFileSync(schemaOutput, schemaSource);
 }

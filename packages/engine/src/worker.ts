@@ -125,6 +125,7 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       handles.studies.clear();
       handles.mcPfSessions.clear();
       handles.mcInputs.clear();
+      handles.distributionSessions.clear();
       handles.synthSessions.clear();
       wasmReady = null;
       scope.close();

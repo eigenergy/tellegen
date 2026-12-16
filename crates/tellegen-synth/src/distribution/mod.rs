@@ -36,6 +36,7 @@ pub const PRIMARY_KV: [f64; 4] = [4.16, 12.47, 13.2, 24.9];
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionRequest"))]
 pub struct Request {
     pub region: Region,
     pub seed: u64,
@@ -46,6 +47,7 @@ pub struct Request {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionSettings"))]
 pub struct Settings {
     /// Capacity of each station, including synthetic ones.
     pub station_kw: f64,
@@ -82,6 +84,7 @@ pub struct Plan {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionStation"))]
 pub struct Station {
     pub source: StationSource,
     pub position: Point,
@@ -95,6 +98,7 @@ pub struct Station {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", schemars(rename = "DistributionStationSource"))]
 pub enum StationSource {
     Bus(usize),
     Osm { kind: String, id: i64 },
