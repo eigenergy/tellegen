@@ -3,7 +3,7 @@ use std::ops::Range;
 use powerio::contingency::DispatchLevel;
 use powerio::{BusId, ContingencyAction, ContingencySet, UnresolvedReason};
 
-use super::lex::{con_spans, con_tokens, join, upper, Cursor, Span};
+use super::lex::{con_spans, con_tokens, upper, Cursor, Span};
 use crate::contingency::list::{ContingencyList, Note};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,9 +111,9 @@ impl NamedBuses {
             return Ok(action);
         }
         match text_action(&numbered) {
-            Some(TextAction::OpenWinding { .. }) => Ok(ContingencyAction::Unrecognized {
-                text: join(&con_tokens(&numbered)),
-            }),
+            Some(TextAction::OpenWinding { .. }) => {
+                Ok(ContingencyAction::Unrecognized { text: numbered })
+            }
             _ => Err(UnresolvedReason::Unrecognized),
         }
     }
@@ -376,7 +376,10 @@ pub fn read_con(text: &str) -> Result<ContingencyList, String> {
                         lines.push(statement);
                     }
                 } else if text_action(line).is_some() {
-                    held.push((cases - 1, position, join(&raw)));
+                    // Preserve quoting. A circuit identifier can contain a
+                    // slash or spaces that have meaning outside quotes.
+                    let text = statement_text(line).unwrap_or(line);
+                    held.push((cases - 1, position, text.to_owned()));
                     lines.push(String::new());
                 } else if let Some(statement) = by_name(line) {
                     held.push((cases - 1, position, statement.to_string()));

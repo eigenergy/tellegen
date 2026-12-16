@@ -51,6 +51,16 @@ pub(crate) fn check_switch_ids(net: &BalancedNetwork) -> Result<()> {
     Ok(())
 }
 
+/// Preserve the PowerIO distinction between a zero bound and an unbounded
+/// rating. Reject finite limits lost to underflow or overflow in conversion.
+pub(crate) fn scaled_rating(value: f64, base: f64) -> Option<f64> {
+    if value == f64::INFINITY {
+        return Some(value);
+    }
+    let rating = value / base;
+    (value >= 0. && rating.is_finite() && (value == 0. || rating > 0.)).then_some(rating)
+}
+
 pub(crate) fn switch_branches(
     net: &mut BalancedNetwork,
     notes: &mut Vec<String>,
@@ -106,7 +116,11 @@ pub(crate) fn switch_branches(
         let rating = |key| -> Result<f64> {
             match retained(key)? {
                 Some(v) if v < 0.0 => Err(invalid(format!("switch row {row} has negative {key}"))),
-                Some(v) if v > 0.0 => Ok(v / mva_per_unit),
+                Some(v) if v > 0.0 => scaled_rating(v, mva_per_unit).ok_or_else(|| {
+                    invalid(format!(
+                        "switch row {row} {key} exceeds the representable range"
+                    ))
+                }),
                 _ => Ok(f64::INFINITY),
             }
         };

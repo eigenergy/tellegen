@@ -83,6 +83,7 @@ pub struct Projection {
 /// Set `include_hvdc` to false to omit the transfers from this study.
 /// The source stays intact even if one of the operating points is invalid.
 pub fn project(source: &BalancedNetwork, include_hvdc: bool) -> Result<Projection, String> {
+    source.validate().map_err(|e| e.to_string())?;
     if source.generators().iter().any(is_synthetic) {
         return Err("project devices only on an original network".into());
     }
@@ -232,6 +233,15 @@ pub(crate) fn build(
     }
     for svc in net.static_var_compensators_mut().iter_mut() {
         svc.in_service = false;
+    }
+    for machine in &machines {
+        let (q, min, max) = machine.q;
+        if !machine.p.is_finite() || !q.is_finite() || min.is_nan() || max.is_nan() || min > max {
+            return Err(format!(
+                "{} has an invalid terminal injection or reactive range",
+                machine.uid
+            ));
+        }
     }
     let regulating: HashSet<BusId> = machines
         .iter()
@@ -439,6 +449,9 @@ fn vsc(
                 .filter(|vg| vg.is_finite() && *vg > 0.0)
                 .ok_or_else(|| format!("{what} holds an AC voltage but states no setpoint"))?;
             let (mut qmin, mut qmax) = limits;
+            if qmin.is_nan() || qmax.is_nan() {
+                return Err(format!("{what} has an invalid reactive range"));
+            }
             if smax > 0.0 {
                 let cap = (smax * smax - p * p).max(0.0).sqrt();
                 (qmin, qmax) = (qmin.max(-cap), qmax.min(cap));
@@ -593,7 +606,8 @@ fn compensator(
     }
     Ok(Machine {
         bus: svc.bus,
-        p: 0.0,
+        // Voltage regulation leaves the assigned active withdrawal unchanged.
+        p: -svc.p,
         q: (0f64.max(qmin).min(qmax), qmin, qmax),
         regulation: Some((at, vg)),
         rmpct: svc
