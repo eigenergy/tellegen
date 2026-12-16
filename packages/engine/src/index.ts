@@ -2378,11 +2378,20 @@ export function solveResponseToSolution(
 }
 
 /** Write the exact active and rating edits through the same PowerIO formatter as
- * a retained Study. A nonlinear solve is unnecessary for network export. */
-export async function exportNetworkCase(moduleJson: string, edits: import("./generated/api-types.js").Edits, format: string): Promise<ExportedCase> {
+ * a retained Study. For pio-module, pass accepted settings to replace the
+ * module's calculation record. Omitting them preserves the original record. */
+export async function exportNetworkCase(
+  moduleJson: string,
+  edits: import("./generated/api-types.js").Edits,
+  format: string,
+  settings?: import("./settings.js").ResolvedSettings,
+): Promise<ExportedCase> {
   assertEngineInputLength(moduleJson.length);
   return parseApiResult("exported_case", await engineHost().call({
     op: "export_network_case", module_json: moduleJson, edits: JSON.stringify(edits), format,
+    ...(settings && { settings: JSON.stringify({
+      calculation: settings.calculation, overrides: settings.effective,
+    }) }),
   }));
 }
 

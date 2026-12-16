@@ -98,7 +98,6 @@
 	const ctrl = getController();
 	let catalog = $state<SettingsCatalog>(settingsCatalog);
 	let failure = $state('');
-	let busy = $state(false);
 	let calculation = $state('');
 	let draft = $state<Record<string, unknown>>({});
 	let revision = $state(0);
@@ -116,6 +115,7 @@
 			: currentCase
 	);
 	const selected = $derived(current ? ctrl.inspectSettings(current) : null);
+	const busy = $derived(!!current?.settings.request);
 	const descriptor = $derived(catalog.calculations.find((c) => c.calculation === calculation));
 	const fields = $derived(
 		(descriptor?.fields ?? []).filter((f) => f.type !== 'json') as SettingDescriptor[]
@@ -148,8 +148,8 @@
 		maxRounds = l?.max_rounds;
 		nearBinding = l?.near_binding;
 	}
-	// Refill the draft only when the case or its settings revision changes, so a
-	// result arriving does not discard a value being typed.
+	// A case can change calculation outside the panel. A result for the same
+	// calculation and settings must leave a value being typed alone.
 	let filledFor = '';
 	let filledCase: SolvableCase | MulticonductorCase | null = null;
 	$effect(() => {
@@ -159,7 +159,7 @@
 			filledCase = null;
 			return;
 		}
-		const key = `${value.case_id}\u0000${value.settings_revision}`;
+		const key = `${value.calculation}\u0000${value.settings_revision}`;
 		if (key !== filledFor || current !== filledCase) {
 			filledCase = current;
 			filledFor = key;
@@ -221,20 +221,20 @@
 	async function apply(reset = false) {
 		onAction?.('analysis');
 		const target = current;
-		if (!target || (!reset && bandError)) return;
-		busy = true;
+		if (!target || busy || solving || (!reset && bandError)) return;
 		failure = '';
 		try {
-			if (calculation === 'acopf' && !(await ctrl.loadAcOpf()))
-				throw new Error('AC OPF unavailable');
-			if (current !== target) return;
-			await ctrl.updateSettings(target, calculation, reset ? {} : options(), revision, reset);
-			if (current !== target) return;
-			await ctrl.runSettings(target);
+			await ctrl.applySettings(
+				target,
+				calculation,
+				reset ? {} : options(),
+				revision,
+				reset,
+				() => current === target
+			);
 		} catch (error) {
+			if (current !== target || (error as Error)?.name === 'AbortError') return;
 			failure = error instanceof Error ? error.message : String(error);
-		} finally {
-			busy = false;
 		}
 	}
 	/** Restore the case's own settings and rerun. */
@@ -399,7 +399,7 @@
 					>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
-			{:else if selected.pending && !unavailable}
+			{:else if selected.pending && !unavailable && !busy}
 				<span class="chip">Not applied</span>
 				<button class="text" onclick={() => void apply()}>Run</button>
 			{:else if unavailable}

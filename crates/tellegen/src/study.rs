@@ -1701,6 +1701,33 @@ pub fn export_network_case(
     edits: &Edits,
     format: &str,
 ) -> Result<ExportedCase, crate::EngineError> {
+    export_network(module_json, edits, format, None)
+}
+
+/// Save an edited balanced network with the settings of an accepted
+/// calculation. For a module with no accepted changes, use
+/// [`export_network_case`] to retain its original settings verbatim.
+pub fn export_network_case_with_settings(
+    module_json: &str,
+    edits: &Edits,
+    format: &str,
+    settings: &crate::settings::SettingsRequest,
+) -> Result<ExportedCase, crate::EngineError> {
+    if format != "pio-module" || settings.calculation == crate::settings::Calculation::McAcPf {
+        return Err(crate::EngineError::new(
+            crate::ErrorCode::InvalidRequest,
+            "Calculation settings require a balanced PowerIO module",
+        ));
+    }
+    export_network(module_json, edits, format, Some(settings))
+}
+
+fn export_network(
+    module_json: &str,
+    edits: &Edits,
+    format: &str,
+    settings: Option<&crate::settings::SettingsRequest>,
+) -> Result<ExportedCase, crate::EngineError> {
     use crate::error::WithCode;
     let source = crate::ir::deserialize_module(module_json).code(crate::ErrorCode::InvalidInput)?;
     let mut module = source
@@ -1724,6 +1751,15 @@ pub fn export_network_case(
         })?
         .sever_source();
     module.sever_value_targets();
+    if let Some(settings) = settings {
+        let resolved = crate::settings::resolve(settings).code(crate::ErrorCode::InvalidRequest)?;
+        let record = crate::settings::record::write(resolved.calculation, &resolved.effective)
+            .code(crate::ErrorCode::InvalidRequest)?;
+        module
+            .insert_extension(crate::settings::record::EXTENSION, record)
+            .map_err(|e| e.to_string())
+            .code(crate::ErrorCode::InvalidInput)?;
+    }
     if format == "pio-module" {
         let text = crate::ir::serialize_module(&module).code(crate::ErrorCode::Internal)?;
         return Ok(ExportedCase {
@@ -2066,6 +2102,46 @@ mod tests {
 
     fn case3_json() -> String {
         module_json(case3_network())
+    }
+
+    #[test]
+    fn module_export_changes_only_the_accepted_calculation_record() {
+        use crate::settings::{record::EXTENSION, Calculation, SettingsRequest};
+        use serde_json::json;
+        let mut input: Value = serde_json::from_str(&case3_json()).unwrap();
+        let original = json!({"version":1, "calculation":"acpf", "overrides":{}});
+        input["extensions"] = json!({
+            EXTENSION: original,
+            "example.sequence": {"id":9007199254740993u64},
+        });
+        let source = input.to_string();
+        let edits = Edits::default();
+        let saved = export_network_case(&source, &edits, "pio-module").unwrap();
+        let value: Value = serde_json::from_str(&saved.text).unwrap();
+        assert_eq!(value["extensions"][EXTENSION], original);
+        let mut settings = SettingsRequest::new(Calculation::DcPf);
+        settings.overrides.insert(
+            "branch_susceptance_formula".into(),
+            json!("series_susceptance"),
+        );
+        let saved =
+            export_network_case_with_settings(&source, &edits, "pio-module", &settings).unwrap();
+        let value: Value = serde_json::from_str(&saved.text).unwrap();
+        assert_eq!(
+            value["extensions"][EXTENSION],
+            json!({
+                "version":1, "calculation":"dcpf", "overrides":settings.overrides
+            })
+        );
+        assert_eq!(
+            value["extensions"]["example.sequence"]["id"],
+            9007199254740993u64
+        );
+        assert!(export_network_case_with_settings(&source, &edits, "psse", &settings).is_err());
+        settings.overrides.insert("invalid".into(), json!(true));
+        assert!(
+            export_network_case_with_settings(&source, &edits, "pio-module", &settings).is_err()
+        );
     }
 
     #[test]

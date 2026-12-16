@@ -535,18 +535,50 @@ pub fn export_network_case(
     edits_json: &str,
     format: &str,
 ) -> Result<String, JsValue> {
+    export_network(module_json, edits_json, format, None)
+}
+
+/// Save settings without parsing and rewriting the source module in JavaScript.
+#[cfg(feature = "sensitivity")]
+#[wasm_bindgen]
+pub fn export_network_case_with_settings(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings_json: &str,
+) -> Result<String, JsValue> {
+    ensure_input_text(settings_json)?;
+    export_network(module_json, edits_json, format, Some(settings_json))
+}
+
+#[cfg(feature = "sensitivity")]
+fn export_network(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings: Option<&str>,
+) -> Result<String, JsValue> {
     ensure_input_text(module_json)?;
     ensure_input_text(edits_json)?;
     ensure_input_text(format)?;
     install_panic_hook();
-    let edits = serde_json::from_str(edits_json).map_err(|e: serde_json::Error| {
+    let invalid = |e: serde_json::Error| {
         engine_err(tellegen::EngineError::new(
             tellegen::ErrorCode::InvalidRequest,
             e.to_string(),
         ))
-    })?;
-    let result =
-        tellegen::study::export_network_case(module_json, &edits, format).map_err(engine_err)?;
+    };
+    let edits = serde_json::from_str(edits_json).map_err(invalid)?;
+    let result = match settings {
+        Some(text) => tellegen::study::export_network_case_with_settings(
+            module_json,
+            &edits,
+            format,
+            &serde_json::from_str(text).map_err(invalid)?,
+        ),
+        None => tellegen::study::export_network_case(module_json, &edits, format),
+    }
+    .map_err(engine_err)?;
     serde_json::to_string(&result).map_err(jserr)
 }
 
