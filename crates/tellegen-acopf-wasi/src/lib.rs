@@ -256,6 +256,54 @@ pub unsafe extern "C" fn tellegen_acopf_solve_controlled(
     request_len: usize,
     with_progress: u32,
 ) -> *mut u8 {
+    // SAFETY: the caller owns both buffers through this call.
+    unsafe {
+        controlled(
+            module_ptr,
+            module_len,
+            request_ptr,
+            request_len,
+            with_progress,
+            tellegen::solve_module_controlled_json,
+        )
+    }
+}
+
+/// Optional distribution dispatch. The versioned export also serves as the
+/// capability check, independently of support for balanced AC dispatch.
+///
+/// # Safety
+/// As [`tellegen_acopf_solve`].
+#[cfg(feature = "distribution-opf")]
+#[no_mangle]
+pub unsafe extern "C" fn tellegen_mc_opf_solve_v1(
+    module_ptr: *const u8,
+    module_len: usize,
+    request_ptr: *const u8,
+    request_len: usize,
+    with_progress: u32,
+) -> *mut u8 {
+    // SAFETY: the caller owns both buffers through this call.
+    unsafe {
+        controlled(
+            module_ptr,
+            module_len,
+            request_ptr,
+            request_len,
+            with_progress,
+            tellegen::distribution_opf::run_module_json,
+        )
+    }
+}
+
+unsafe fn controlled(
+    module_ptr: *const u8,
+    module_len: usize,
+    request_ptr: *const u8,
+    request_len: usize,
+    with_progress: u32,
+    solve: fn(&str, &str, tellegen::SolveControl) -> Result<String, EngineError>,
+) -> *mut u8 {
     match catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: forwarded from this function's caller contract.
         let module = unsafe {
@@ -288,7 +336,7 @@ pub unsafe extern "C" fn tellegen_acopf_solve_controlled(
                     }
                 });
         }
-        tellegen::solve_module_controlled_json(module, request, control)
+        solve(module, request, control)
     })) {
         Ok(Ok(response)) => to_payload(&response),
         Ok(Err(error)) => error_payload(&error),
@@ -327,6 +375,62 @@ mod tests {
         // SAFETY: release the live payload once.
         unsafe { tellegen_acopf_free_payload(ptr) };
         value
+    }
+
+    #[cfg(feature = "distribution-opf")]
+    #[test]
+    fn dispatch_is_versioned_and_separate_from_balanced_solves() {
+        const MODULE: &str = include_str!("../tests/fixtures/harbor.pio.json");
+        let call = |module: &str, request: &str| {
+            // SAFETY: both immutable input slices stay live until the call returns.
+            payload(unsafe {
+                tellegen_mc_opf_solve_v1(
+                    module.as_ptr(),
+                    module.len(),
+                    request.as_ptr(),
+                    request.len(),
+                    1,
+                )
+            })
+        };
+        let inventory = call(MODULE, r#"{"calculation":"inspect"}"#);
+        assert_eq!(inventory["channels"][0]["target"]["device"], "roof");
+        assert_eq!(inventory["default_objective"], "source_import");
+        let mut request = serde_json::json!({
+            "calculation":"mc_linear_opf",
+            "dispatch":{"controls":[{
+                "target":inventory["channels"][0]["target"],
+                "active_w":[75,1100],"reactive_var":[0,0]
+            }]}
+        });
+        let linear = call(MODULE, &request.to_string());
+        assert_eq!(linear["status"], "linear_estimate");
+        assert!((linear["objective_value"].as_f64().unwrap() - 1.10).abs() < 1e-7);
+        let measured = linear["checked"]["source_kw"].as_f64().unwrap();
+        assert!((measured - 1.113106688).abs() < 1e-6);
+        request["calculation"] = "mc_ac_opf".into();
+        request["options"] = serde_json::json!({"start":"refine","options":{"collect_duals":true}});
+        let nonlinear = call(MODULE, &request.to_string());
+        assert_eq!(nonlinear["status"], "nonlinear_solution");
+        assert_eq!(nonlinear["marginal_status"], "conditional");
+        assert!((nonlinear["objective_value"].as_f64().unwrap() - measured).abs() < 1e-6);
+
+        HOST.with(|h| *h.borrow_mut() = Some(Box::new(|_| false)));
+        let stopped = call(MODULE, &request.to_string());
+        HOST.with(|h| *h.borrow_mut() = None);
+        assert_eq!(stopped["code"], "cancelled");
+        assert_eq!(
+            call(MODULE, r#"{"formulation":"acopf"}"#)["code"],
+            "invalid_request"
+        );
+        assert_eq!(
+            call(&case3_module(), r#"{"calculation":"inspect"}"#)["code"],
+            "unsupported"
+        );
+        assert_eq!(
+            call("", r#"{"calculation":"inspect"}"#)["code"],
+            "invalid_input"
+        );
     }
 
     const CASE3: &str = include_str!("../../../validation/evidence/studies/case3.m");

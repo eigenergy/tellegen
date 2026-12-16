@@ -1,0 +1,184 @@
+{
+  "schema": "pio-ir",
+  "version": "0.12.6",
+  "producer": {
+    "name": "powerio",
+    "version": "0.12.6"
+  },
+  "value": {
+    "type": "powerio.MulticonductorNetwork",
+    "data": {
+      "name": "harbor",
+      "base_frequency": 60.0,
+      "buses": [
+        {
+          "id": "quay",
+          "terminals": [
+            "a"
+          ],
+          "grounded": [],
+          "v_min": null,
+          "v_max": null,
+          "vpn_min": null,
+          "vpn_max": null,
+          "vpp_min": null,
+          "vpp_max": null,
+          "extras": {}
+        },
+        {
+          "id": "inland",
+          "terminals": [
+            "a"
+          ],
+          "grounded": [],
+          "v_min": 205.0,
+          "v_max": 248.0,
+          "vpn_min": null,
+          "vpn_max": null,
+          "vpp_min": null,
+          "vpp_max": null,
+          "extras": {}
+        }
+      ],
+      "linecodes": [
+        {
+          "name": "wire",
+          "n_conductors": 1,
+          "r_series": [
+            [
+              0.48
+            ]
+          ],
+          "x_series": [
+            [
+              0.12
+            ]
+          ],
+          "g_from": [
+            [
+              0.0
+            ]
+          ],
+          "b_from": [
+            [
+              0.0
+            ]
+          ],
+          "g_to": [
+            [
+              0.0
+            ]
+          ],
+          "b_to": [
+            [
+              0.0
+            ]
+          ],
+          "i_max": null,
+          "s_max": null,
+          "extras": {}
+        }
+      ],
+      "lines": [
+        {
+          "name": "pier",
+          "bus_from": "quay",
+          "bus_to": "inland",
+          "terminal_map_from": [
+            "a"
+          ],
+          "terminal_map_to": [
+            "a"
+          ],
+          "linecode": "wire",
+          "length": 1.0,
+          "i_max": [
+            14.0
+          ],
+          "s_max": [
+            3000.0
+          ],
+          "extras": {}
+        }
+      ],
+      "switches": [],
+      "transformers": [],
+      "loads": [
+        {
+          "name": "pump",
+          "bus": "inland",
+          "terminal_map": [
+            "a"
+          ],
+          "configuration": "wye",
+          "p_nom": [
+            2200.0
+          ],
+          "q_nom": [
+            450.0
+          ],
+          "voltage_model": {
+            "model": "constant_power",
+            "v_nom": []
+          },
+          "extras": {}
+        }
+      ],
+      "generators": [
+        {
+          "name": "roof",
+          "bus": "inland",
+          "terminal_map": [
+            "a"
+          ],
+          "configuration": "wye",
+          "p_nom": [
+            340.0
+          ],
+          "q_nom": [
+            0.0
+          ],
+          "p_min": [
+            0.0
+          ],
+          "p_max": [
+            1450.0
+          ],
+          "q_min": [
+            -350.0
+          ],
+          "q_max": [
+            350.0
+          ],
+          "cost": null,
+          "s_max": [
+            1500.0
+          ],
+          "extras": {}
+        }
+      ],
+      "shunts": [],
+      "sources": [
+        {
+          "name": "shore",
+          "bus": "quay",
+          "terminal_map": [
+            "a"
+          ],
+          "v_magnitude": [
+            230.0
+          ],
+          "v_angle": [
+            0.0
+          ],
+          "extras": {}
+        }
+      ],
+      "untyped": [],
+      "commands": [],
+      "options": [],
+      "source_format": null,
+      "extras": {}
+    }
+  }
+}

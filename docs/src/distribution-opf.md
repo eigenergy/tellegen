@@ -146,3 +146,12 @@ The report includes the effective objective, active and reactive setpoints,
 the baseline, a calculated point, the AC replay and the limit analysis.
 Always inspect `status`. A `stopped` point carries a reason and no accepted
 objective value. The maximum residual uses each formulation's scaled units.
+
+## Build the optional worker solver
+
+Run `npm run wasm:acopf` with the `wasm32-wasip1` target installed. Both
+formulations share the existing AC OPF download and its source and license
+files. The ordinary browser module and server retain their feature sets.
+The distribution endpoint requires the versioned `tellegen_mc_opf_solve_v1`
+export. Building the reactor crate with only `--features acopf` leaves out
+this endpoint while retaining balanced AC OPF.

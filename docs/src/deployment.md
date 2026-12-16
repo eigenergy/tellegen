@@ -135,6 +135,11 @@ sensitivities, independent scenarios with multiple edits, and load-service
 diagnosis. Applying a scenario returns its solved result and the edited
 PowerIO input that produced it.
 
+The same optional download contains the experimental
+[distribution dispatch solver](distribution-opf.md). Hosts can probe for
+`tellegen_mc_opf_solve_v1` before offering distribution OPF. Older downloads
+continue to work for balanced cases.
+
 Local website builds require `npm run wasm:acopf` before `npm run build:web`
 or the Vite development server. `PUBLIC_TELLEGEN_ACOPF_WASM_URL` can override
 the bundled solver URL; an unset or empty value uses the bundled asset.

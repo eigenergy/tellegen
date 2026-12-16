@@ -18,7 +18,7 @@ cargo build \
   --profile release-acopf \
   --target wasm32-wasip1 \
   -p tellegen-acopf-wasi \
-  --features acopf
+  --features distribution-opf
 
 mkdir -p "$asset_dir"
 install -m 0644 \
