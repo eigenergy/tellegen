@@ -31,6 +31,16 @@ The facade has the same methods as the direct exports:
 - `solveModule(moduleJson, request)`
 - `createStudy(moduleJson, formulation)`
 
+## Contingency studies
+
+The optional `contingency` feature of `tellegen-wasm` accepts a balanced
+PowerIO module and a study request. One `ContingencyStudy` handle owns the
+prepared network, the operating point and the selected branch or named cases.
+Use `inspect()` to read the maximum range length before calling `screen()`.
+The adapter returns UTF-8 JSON and transfers an optional DC flow matrix
+separately through `take_flows()`. Each result is limited to 32 MiB of JSON
+and one million flow values. Release a standalone handle with `free()`.
+
 ## Case And Display Helpers
 
 - `formatOf(name)`: returns the powerio format token for a supported case name.

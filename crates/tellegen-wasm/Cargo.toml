@@ -32,6 +32,8 @@ tellegen-synth = { path = "../tellegen-synth", optional = true }
 
 [features]
 default = []
+# Browser equipment outage studies and reusable solved bases.
+contingency = ["tellegen/contingency"]
 # Generate browser response schemas without adding code to ordinary builds.
 schema = ["dep:schemars", "tellegen/schema", "powerio/schema", "tellegen-synth?/schema"]
 # No-op alias kept for existing build commands; PowerIO 0.12 is the shipping

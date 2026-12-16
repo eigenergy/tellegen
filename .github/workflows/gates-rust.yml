@@ -61,7 +61,7 @@ jobs:
             -p tellegen-cli --all-targets -- -D warnings
       # Lint the wasm adapter with the RMS features that build-wasm.mjs enables.
       - name: Clippy (wasm adapter as it ships)
-        run: cargo clippy -p tellegen-wasm --all-targets --features conic,synth,rms,rms-experimental,powerio-collections -- -D warnings
+        run: cargo clippy -p tellegen-wasm --all-targets --features conic,synth,rms,rms-experimental,powerio-collections,contingency -- -D warnings
       # Its own invocation, deliberately: the extension is linted with
       # `extension-module` ON, which is how it ships, and without
       # `--all-targets`, which would link libpython into the test binary.
@@ -165,7 +165,7 @@ jobs:
       - name: Test the engine's conic path
         run: cargo test -p tellegen --features conic
       - name: Test the wasm adapter as it ships
-        run: cargo test -p tellegen-wasm --features conic,synth,rms,rms-experimental,powerio-collections
+        run: cargo test -p tellegen-wasm --features conic,synth,rms,rms-experimental,powerio-collections,contingency
 
   # RMS is behind its own features, which no other job reaches. Mirrors
   # `just rms-test` and `just rms-validation`: the debug run skips the 20 s
