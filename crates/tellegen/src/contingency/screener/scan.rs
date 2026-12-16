@@ -383,6 +383,7 @@ impl FactorCache {
         out.len = end - start;
         out.total = total;
         out.table_width = point.table.len();
+        out.table.reserve_exact(out.table_width * out.len);
         out.interface_worst_pu.resize(point.interfaces.len(), 0.);
         out.interface_worst_outage
             .resize(point.interfaces.len(), u32::MAX);

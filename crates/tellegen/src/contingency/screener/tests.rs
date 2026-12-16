@@ -525,6 +525,26 @@ fn zero_slope_crossing_a_cut_releases_its_stated_transfer() {
 }
 
 #[test]
+fn flow_table_storage_tracks_the_clipped_range() {
+    let dc = mesh();
+    let cache = FactorCache::new(&dc).unwrap();
+    let base = vec![0.; dc.m];
+    let opts = monitored(dc.m);
+    let point = ScreenPoint::with_options(&dc, &base, &opts);
+    let mut work = cache.workspace(opts.block);
+    for start in [0, 2, usize::MAX] {
+        let mut out = ScreenChunk::empty(dc.m, cache.total());
+        cache.screen_range(&point, &opts, start, usize::MAX, &mut work, &mut out);
+        let cells = dc.m * cache.total().saturating_sub(start);
+        assert_eq!(out.table.len(), cells);
+        assert_eq!(
+            out.table.capacity(),
+            Vec::<f64>::with_capacity(cells).capacity()
+        );
+    }
+}
+
+#[test]
 fn empty_ranges_overflowing_counts_and_unresolved_rows_preserve_ordinals() {
     let dc = mesh();
     let cache = FactorCache::new(&dc).unwrap();
