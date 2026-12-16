@@ -39,6 +39,8 @@ function staticGraph(entry) {
 }
 
 const graph = staticGraph(join(distDir, "index.js"));
+if (graph.includes(join(distDir, "protocol.js")))
+  throw new Error("The main entry eagerly loads the direct request dispatcher");
 const eager = graph.filter((file) =>
   /generated[\\/](validators[\\/]|validator-eager|api-validators)/.test(
     relative(distDir, file),

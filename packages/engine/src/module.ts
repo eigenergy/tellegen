@@ -15,27 +15,32 @@ export type WasmCaseCollection = WasmModule["CaseCollection"]["prototype"];
 export type WasmRmsCase = InstanceType<WasmModule["RmsCase"]>;
 export type WasmRmsRunBuffers = WasmModule["RmsRunBuffers"]["prototype"];
 
-let engineReady: Promise<WasmModule> | null = null;
+// The worker has its own dispatcher. Download this copy only for direct execution.
+async function loadDirectEngine() {
+  const wasmUrl = new URL("./wasm-pkg/tellegen_bg.wasm", import.meta.url).href;
+  const wasm = import("./wasm-pkg/tellegen.js").then(async (mod) => {
+    await mod.default({ module_or_path: wasmUrl });
+    return mod;
+  });
+  const [mod, protocol] = await Promise.all([wasm, import("./protocol.js")]);
+  return { mod, protocol };
+}
+
+type DirectEngine = ReturnType<typeof loadDirectEngine>;
+let engineReady: DirectEngine | null = null;
 let engineUnsupported: string | null = null;
 
 /** The one wasm module (Study, all formulations, sensitivities). Resolve the
  * wasm asset only when the engine is used: SvelteKit's dev mode SSR pass can
  * evaluate this module without touching the wasm loader. */
-export function engineModule(): Promise<WasmModule> {
+export function directEngine(): DirectEngine {
   if (engineUnsupported) return Promise.reject(new Error(engineUnsupported));
-  const wasmUrl = new URL("./wasm-pkg/tellegen_bg.wasm", import.meta.url).href;
-  engineReady ??= import("./wasm-pkg/tellegen.js")
-    .then(async (mod) => {
-      await mod.default({ module_or_path: wasmUrl });
-      return mod;
-    })
-    .catch((e) => {
-      const message = errorText(e);
-      // Don't cache a rejected load: a transient failure (chunk fetch or
-      // instantiate) must not disable the engine for the whole session.
-      engineReady = null;
-      if (isPermanentWasmLoadFailure(message, e)) engineUnsupported = message;
-      throw e;
-    });
+  engineReady ??= loadDirectEngine().catch((e) => {
+    const message = errorText(e);
+    // A transient failure must not disable this host for the whole session.
+    engineReady = null;
+    if (isPermanentWasmLoadFailure(message, e)) engineUnsupported = message;
+    throw e;
+  });
   return engineReady;
 }

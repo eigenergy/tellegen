@@ -12,15 +12,13 @@ import {
   workerEvidence,
   type EngineFailureContext,
 } from "./errors.js";
-import { engineModule } from "./module.js";
-import {
-  emptyHandles,
-  runRequest,
-  type EngineHandles,
-  type EngineRequest,
-  type EngineValue,
-  type WorkerRequest,
-  type WorkerResponse,
+import { directEngine } from "./module.js";
+import type {
+  EngineHandles,
+  EngineRequest,
+  EngineValue,
+  WorkerRequest,
+  WorkerResponse,
 } from "./protocol.js";
 
 /** An engine answer with the time the executing thread spent producing it.
@@ -46,7 +44,11 @@ export interface EngineHost {
   cancel?(reason: Error): boolean;
 }
 
-const directHandles = emptyHandles();
+// Module initialization is shared. Each host owns its own handle table.
+interface DirectState {
+  handles?: EngineHandles;
+}
+const sharedState: DirectState = {};
 
 /** Run a request and report engine time, on any host. */
 export async function callTimed(
@@ -58,17 +60,18 @@ export async function callTimed(
 }
 
 async function runTimed(
-  handles: EngineHandles,
+  state: DirectState,
   req: EngineRequest,
   cancelled?: () => boolean,
 ): Promise<TimedEngineValue> {
   const began = performance.now();
   let stage: EngineFailureContext["stage"] = "initialize";
   try {
-    const mod = await engineModule();
+    const { mod, protocol } = await directEngine();
+    const handles = (state.handles ??= protocol.emptyHandles());
     stage = "execute";
     const started = performance.now();
-    const value = await runRequest(mod, handles, req, cancelled);
+    const value = await protocol.runRequest(mod, handles, req, cancelled);
     return { value, engineMs: performance.now() - started };
   } catch (error) {
     throw failureError(
@@ -86,10 +89,10 @@ async function runTimed(
 export const directHost: EngineHost = {
   kind: "direct",
   async call(req) {
-    return (await runTimed(directHandles, req)).value;
+    return (await runTimed(sharedState, req)).value;
   },
   callTimed(req) {
-    return runTimed(directHandles, req);
+    return runTimed(sharedState, req);
   },
   cancel() {
     return false;
@@ -376,11 +379,11 @@ export function synthEngineHost(): EngineHost {
 }
 
 function isolatedDirectHost(): EngineHost {
-  const handles: EngineHandles = emptyHandles();
+  const state: DirectState = {};
   let stopGeneration = 0;
   function run(req: EngineRequest) {
     const generation = stopGeneration;
-    return runTimed(handles, req, () => generation !== stopGeneration);
+    return runTimed(state, req, () => generation !== stopGeneration);
   }
   return {
     kind: "direct",
