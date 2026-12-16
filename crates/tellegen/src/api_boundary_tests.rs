@@ -313,3 +313,103 @@ fn a_solution_from_another_model_is_refused_by_the_dc_sensitivity_system() {
         "{error}"
     );
 }
+
+fn compare_prepared(module: &str, request: &str, prepared: &PreparedModule) {
+    let cold = solve_module_controlled_json(module, request, SolveControl::new());
+    let hot = prepared
+        .solve_controlled(request, SolveControl::new())
+        .map(|outcome| serde_json::to_string(&outcome).unwrap());
+    assert_eq!(hot, cold, "{request}");
+}
+
+#[test]
+fn prepared_module_reuses_an_unedited_base_and_separates_dc_conventions() {
+    let module = case3_module();
+    let prepared = PreparedModule::from_json(&module).unwrap();
+    let current = || Arc::clone(prepared.current.lock().unwrap().as_ref().unwrap());
+    compare_prepared(&module, "", &prepared);
+    let original = current();
+    assert!(original.models.dc.get().unwrap().is_ok());
+    for request in [
+        r#"{"edits":{"deltas":{"2":25},"rates":{"3":5}}}"#,
+        r#"{"edits":{"deltas":{"2":-1e9}}}"#,
+        r#"{"edits":{"deltas":{"9999":1}}}"#,
+        r#"{"solver":{"max_iterations":1}}"#,
+        "{",
+        "{}",
+    ] {
+        compare_prepared(&module, request, &prepared);
+        assert!(Arc::ptr_eq(&current(), &original));
+    }
+    let cancel = SolveControl::new().with_stop(Arc::new(AtomicBool::new(true)));
+    let error = prepared.solve_controlled("", cancel).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Cancelled);
+    let changed = r#"{"branch_susceptance_formula":"tap_adjusted_reactance"}"#;
+    compare_prepared(&module, changed, &prepared);
+    assert!(!Arc::ptr_eq(&current(), &original));
+    compare_prepared(&module, "", &prepared);
+}
+
+#[test]
+fn prepared_dc_instance_keeps_its_formula_and_objective() {
+    let instance = DcOpfInstance::from_network(case3())
+        .unwrap()
+        .with_branch_susceptance_formula(powerio::BranchSusceptanceFormula::ReactanceOnly)
+        .with_objective(powerio_prob::Objective::none());
+    let module = module_json(PioValue::DcOpfInstance(instance));
+    let prepared = PreparedModule::from_json(&module).unwrap();
+    for request in [
+        "",
+        r#"{"edits":{"deltas":{"2":2}}}"#,
+        r#"{"branch_susceptance_formula":"series_susceptance"}"#,
+        r#"{"formulation":"dcpf"}"#,
+        "{}",
+    ] {
+        compare_prepared(&module, request, &prepared);
+    }
+    let result = prepared.solve_controlled("", SolveControl::new()).unwrap();
+    let json = serde_json::to_value(result).unwrap();
+    assert_eq!(json["branch_susceptance_formula"], "reactance_only");
+    assert_eq!(json["objective_kind"], "feasibility");
+    assert!(json.get("lmp").is_none());
+}
+
+#[cfg(feature = "sensitivity")]
+#[test]
+fn prepared_ac_instance_reuses_its_model_across_starts_and_edits() {
+    let instance = AcPfInstance::from_network(case3()).unwrap();
+    let module = module_json(PioValue::AcPfInstance(instance));
+    let prepared = PreparedModule::from_json(&module).unwrap();
+    compare_prepared(&module, r#"{"formulation":"acpf"}"#, &prepared);
+    let original = prepared.current.lock().unwrap().clone().unwrap();
+    assert!(original.models.ac.get().unwrap().is_ok());
+    for request in [
+        r#"{"formulation":"acpf","start":"case"}"#,
+        r#"{"formulation":"acpf","edits":{"deltas":{"2":5}}}"#,
+        r#"{"formulation":"acpf","edits":{"rates":{"1":5}}}"#,
+        r#"{"formulation":"acpf"}"#,
+    ] {
+        compare_prepared(&module, request, &prepared);
+        let current = prepared.current.lock().unwrap();
+        assert!(Arc::ptr_eq(current.as_ref().unwrap(), &original));
+    }
+    compare_prepared(&module, "", &prepared);
+}
+
+#[cfg(feature = "conic")]
+#[test]
+fn prepared_conic_instance_keeps_its_feasibility_objective() {
+    let instance = AcOpfInstance::from_network(case3())
+        .unwrap()
+        .with_objective(powerio_prob::Objective::none());
+    let module = module_json(PioValue::AcOpfInstance(instance));
+    let prepared = PreparedModule::from_json(&module).unwrap();
+    for request in [
+        r#"{"formulation":"socwr"}"#,
+        r#"{"formulation":"socwr","edits":{"rates":{"1":5}}}"#,
+        r#"{"formulation":"acpf"}"#,
+        r#"{"formulation":"socwr"}"#,
+    ] {
+        compare_prepared(&module, request, &prepared);
+    }
+}

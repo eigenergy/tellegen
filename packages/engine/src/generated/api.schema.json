@@ -90,6 +90,103 @@
       ],
       "type": "object"
     },
+    "AcPfOptions": {
+      "additionalProperties": false,
+      "description": "Per-solve settings for balanced AC power flow. The initial voltage source\nis [`SolveRequest::start`]. Each start begins with the original bus types.",
+      "properties": {
+        "enforce_q_limits": {
+          "default": true,
+          "description": "Switch PV buses to PQ when their aggregate reactive limits bind.",
+          "type": "boolean"
+        },
+        "fallback_to_flat": {
+          "default": true,
+          "description": "Try a flat start if the stored case voltages fail.",
+          "type": "boolean"
+        },
+        "max_iterations": {
+          "default": 50,
+          "description": "Maximum Newton steps per round of each start, including the first round.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_q_rounds": {
+          "default": 12,
+          "description": "Maximum rounds per start, including the initial solve with PV buses.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "q_limit_tolerance": {
+          "default": 1e-6,
+          "description": "Ignore PV reactive limit violations up to this amount (pu).",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "restarts": {
+          "default": 4,
+          "description": "Maximum deterministic perturbations of the flat start after the\nrequested start and optional flat fallback. Zero disables perturbations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "default": 1e-8,
+          "description": "Require the largest absolute power mismatch to be below this value (pu).",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "AcPfQLimit": {
+      "description": "A PV bus still operating as PQ at the converged AC power flow point.",
+      "properties": {
+        "bus": {
+          "description": "Original bus number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "qg_mvar": {
+          "description": "Aggregate generator output at the enforced limit in MVAr.",
+          "format": "double",
+          "type": "number"
+        },
+        "side": {
+          "$ref": "#/$defs/AcPfQLimitSide"
+        },
+        "vm_pu": {
+          "description": "Solved voltage magnitude after releasing voltage control, per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "vm_set_pu": {
+          "description": "Voltage magnitude the generators were asked to hold, per unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "side",
+        "qg_mvar",
+        "vm_set_pu",
+        "vm_pu"
+      ],
+      "type": "object"
+    },
+    "AcPfQLimitSide": {
+      "description": "Which aggregate reactive limit caused a PV bus to release its voltage.",
+      "enum": [
+        "lower",
+        "upper"
+      ],
+      "type": "string"
+    },
     "AcPfStartStrategy": {
       "description": "Initialization that produced a converged AC power flow.",
       "enum": [
@@ -861,8 +958,19 @@
     },
     "ControlledRequest": {
       "additionalProperties": false,
-      "description": "A request with optional nonlinear solver controls. Its JSON fields share\nthe top level with the base request. Native callers can keep constructing\nthe original [`SolveRequest`] and add controls only when needed.",
+      "description": "A request with optional AC power flow or AC OPF controls. Its JSON fields share\nthe top level with the base request. Native callers can keep constructing\nthe original [`SolveRequest`] and add controls only when needed.",
       "properties": {
+        "ac_options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcPfOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "AC power flow only. Omit to use [`AcPfOptions::default`]."
+        },
         "branch_susceptance_formula": {
           "anyOf": [
             {
@@ -929,6 +1037,10 @@
           ],
           "default": null,
           "description": "Where an AC OPF starts (AC OPF only). Omitted, the case's stored\nvoltages and dispatch."
+        },
+        "report_q_limits": {
+          "description": "Include the final switched PV buses in [`SolveOutput::q_limits`] (AC power flow only).",
+          "type": "boolean"
         },
         "sensitivities": {
           "default": [],
@@ -1600,7 +1712,7 @@
       "type": "object"
     },
     "GenDispatch": {
-      "description": "Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.",
+      "description": "Active generators in source order. AC power flow recovers dispatch from\nthe solved bus balance and the generators' schedules and reactive ranges.\nDC results omit reactive power.",
       "properties": {
         "bus": {
           "description": "Original bus identity, allowing exact aggregation of co-located dispatch.",
@@ -1612,15 +1724,18 @@
           ]
         },
         "gen": {
+          "description": "One-based generator row in the original network, including offline rows in the count.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "pg": {
+          "description": "Active generation in MW.",
           "format": "double",
           "type": "number"
         },
         "qg": {
+          "description": "Reactive generation in MVAr on AC paths.",
           "format": "double",
           "type": [
             "number",
@@ -1737,7 +1852,7 @@
           "type": "array"
         },
         {
-          "description": "Newton iteration count and final infinity-norm mismatch (acpf).",
+          "description": "Total Newton steps across all Q-limit rounds and starts (including\nfailed starts) and final infinity-norm mismatch in pu (acpf).",
           "properties": {
             "count": {
               "format": "uint",
@@ -3483,7 +3598,7 @@
         },
         {
           "const": "case",
-          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start.",
+          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start by default.",
           "type": "string"
         }
       ]
@@ -3579,7 +3694,7 @@
         },
         {
           "const": "acpf",
-          "description": "AC polar Newton power flow. Voltages and nodal injections. Differentiable\nvia the AC Newton system.",
+          "description": "AC polar Newton power flow. Voltages, injections and dispatch. Differentiable\nvia the AC Newton system.",
           "type": "string"
         },
         {
@@ -4312,6 +4427,16 @@
           "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
           "type": [
             "object",
+            "null"
+          ]
+        },
+        "q_limits": {
+          "description": "PV buses still switched to PQ. Present only for an AC power flow\nwith [`ControlledRequest::report_q_limits`], empty if none switched.",
+          "items": {
+            "$ref": "#/$defs/AcPfQLimit"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

@@ -25,7 +25,7 @@ use powerio_prob::{AcPfInstance, DcOpfInstance};
 use serde::Serialize;
 
 use crate::api::{
-    ac_pf_assemble, ac_pf_solved, dc_opf_assemble, dc_opf_solved, run_cells,
+    ac_pf_assemble, ac_pf_solved_with_options, dc_opf_assemble, dc_opf_solved, run_cells,
     validate_canonical_edits, Edits, ElementKey, LinearConstraint, PowerFlowStart, Problem,
     SensRequest, SolveDiagnostic, SolveRequest, SolveResponse,
 };
@@ -324,6 +324,7 @@ fn solve_state(
     input: &StudyInput,
     net: &BalancedNetwork,
     req: &SolveRequest,
+    options: &crate::settings::Options,
 ) -> Result<Box<dyn SolvedState>, String> {
     match (input, req.formulation) {
         (StudyInput::BalancedNetwork, Problem::DcOpf) => {
@@ -339,12 +340,22 @@ fn solve_state(
             // ZIP and exponential loads are solved exactly inside the Newton
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
-            let instance = AcPfInstance::from_network(net.clone()).map_err(|e| e.to_string())?;
-            let (net, sol) = ac_pf_solved(AcNetwork::from_pf_instance(&instance)?, req)?;
+            let instance = AcNetwork::infer_pf_instance(net.clone()).map_err(|e| e.to_string())?;
+            let (net, sol) = ac_pf_solved_with_options(
+                AcNetwork::from_pf_instance(&instance)?,
+                req,
+                crate::settings::ac_options(options)?,
+                &crate::SolveControl::new(),
+            )?;
             Ok(Box::new(AcPfState { net, sol }))
         }
         (StudyInput::AcPf(instance), Problem::AcPf) => {
-            let (net, sol) = ac_pf_solved(AcNetwork::from_pf_instance(instance)?, req)?;
+            let (net, sol) = ac_pf_solved_with_options(
+                AcNetwork::from_pf_instance(instance)?,
+                req,
+                crate::settings::ac_options(options)?,
+                &crate::SolveControl::new(),
+            )?;
             Ok(Box::new(AcPfState { net, sol }))
         }
         #[cfg(feature = "conic")]
@@ -514,29 +525,91 @@ impl ScenarioMetrics {
     }
 }
 
+/// Opening a module and validating its saved result must interpret the same settings.
+fn saved_options(
+    module: &PioModule<PioValue>,
+    formulation: Problem,
+) -> Result<(crate::settings::Options, Vec<String>), String> {
+    let mut notes = Vec::new();
+    let mut options = crate::settings::Options::new();
+    if let Some(record) = module.extensions().get(crate::settings::record::EXTENSION) {
+        let recorded = crate::settings::record::read(record);
+        notes = recorded.notes;
+        let requested = crate::settings::Calculation::from(formulation);
+        match recorded.settings {
+            Some(request) if request.calculation == requested => {
+                options = crate::settings::resolve(&request)?.effective;
+            }
+            // Settings chosen for another calculation say nothing about this one.
+            Some(request) => notes.push(format!(
+                "saved calculation settings are for {}, not {requested}; engine defaults are in use",
+                request.calculation
+            )),
+            None => {}
+        }
+    }
+    Ok((options, notes))
+}
+
+/// Canonical controls for saved solutions and comparisons against a goal.
+pub(crate) fn saved_ac_controls(
+    module: &PioModule<PioValue>,
+) -> Result<(PowerFlowStart, crate::AcPfOptions), String> {
+    let (options, _) = saved_options(module, Problem::AcPf)?;
+    let start = options
+        .get("start")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    Ok((start, crate::settings::ac_options(&options)?))
+}
+
+/// An edited PowerIO instance retains its explicit specifications. Reinferring
+/// them from the bus kinds could change the supplied reference or PV controls.
+pub(crate) fn edited_ac_pf_instance(
+    instance: &AcPfInstance,
+    network: BalancedNetwork,
+    edits: &[NetworkEdit],
+) -> Result<AcPfInstance, String> {
+    let mut specifications = instance.specifications().to_vec();
+    let deltas =
+        crate::network_edit::demand_deltas_by_bus(instance.network(), &fold(edits).deltas)?;
+    let scale = network.per_unit_base() / network.base_mva();
+    for (row, bus) in network.buses().iter().enumerate() {
+        let Some(&mw) = deltas.get(&bus.id.0) else {
+            continue;
+        };
+        match &mut specifications[row] {
+            powerio::AcBusSpecification::Pq { p, .. }
+            | powerio::AcBusSpecification::Pv { p, .. } => *p -= mw * scale,
+            _ => {}
+        }
+    }
+    let mut exact = AcPfInstance::new_with_hvdc(network, specifications, instance.hvdc_treatment())
+        .map_err(|e| e.to_string())?;
+    if let Some(initial) = instance.initial_point() {
+        // PowerIO stores an assignment on the edited instance, checks its
+        // column lengths and binds it to that network when the module opens.
+        exact = exact.with_initial_point(initial.clone());
+    }
+    Ok(exact)
+}
+
 impl Study {
     /// Read a retained PowerIO module and solve its declared network or problem
     /// instance. Bare model JSON is not a Study input.
     pub fn new(module_json: &str, formulation: Problem) -> Result<Self, String> {
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
-        let mut notes = Vec::new();
-        let mut options = crate::settings::Options::new();
-        if let Some(record) = module.extensions().get(crate::settings::record::EXTENSION) {
-            let recorded = crate::settings::record::read(record);
-            notes = recorded.notes;
-            let requested = crate::settings::Calculation::from(formulation);
-            match recorded.settings {
-                Some(request) if request.calculation == requested => {
-                    options = crate::settings::resolve(&request)?.effective;
-                }
-                // Settings chosen for another calculation say nothing about this one.
-                Some(request) => notes.push(format!(
-                    "saved calculation settings are for {}, not {requested}; engine defaults are in use",
-                    request.calculation
-                )),
-                None => {}
-            }
-        }
+        Self::from_saved_module(module, formulation)
+    }
+
+    fn from_saved_module(
+        module: PioModule<PioValue>,
+        formulation: Problem,
+    ) -> Result<Self, String> {
+        let (options, notes) = saved_options(&module, formulation)?;
         let mut study = Self::from_dynamic_module(module, formulation, options)?;
         study.notices = notes
             .into_iter()
@@ -641,16 +714,7 @@ impl Study {
         module: PioModule<BalancedNetwork>,
         formulation: Problem,
     ) -> Result<Self, String> {
-        let net = module.value().clone();
-        let dynamic = module.map_value(PioValue::BalancedNetwork);
-        let module_json = crate::ir::serialize_module(&dynamic).map_err(|e| e.to_string())?;
-        Self::from_network_and_module(
-            &net,
-            StudyInput::BalancedNetwork,
-            formulation,
-            module_json,
-            crate::settings::Options::new(),
-        )
+        Self::from_saved_module(module.map_value(PioValue::BalancedNetwork), formulation)
     }
 
     fn from_dynamic_module(
@@ -727,7 +791,7 @@ impl Study {
             ..Default::default()
         };
         apply_calculation_options(&mut req, &calculation_options)?;
-        let solved = solve_state(&input, net, &req)?;
+        let solved = solve_state(&input, net, &req, &calculation_options)?;
         let last = solved.assemble(&req)?;
         Ok(Study {
             formulation,
@@ -1125,6 +1189,12 @@ impl Study {
         self.output(self.last.clone())
     }
 
+    /// PV buses still switched to PQ at the committed operating point.
+    /// Returns `Some([])` when none switched and `None` for other formulations.
+    pub fn ac_pf_q_limits(&self) -> Option<Vec<crate::AcPfQLimit>> {
+        self.solved.ac_exact().map(|(net, sol)| sol.q_limits(net))
+    }
+
     /// The committed edit log (the study): base case + these edits = the current point.
     pub fn edits(&self) -> &[NetworkEdit] {
         &self.log
@@ -1257,7 +1327,7 @@ impl Study {
         apply_calculation_options(&mut req, &self.calculation_options)?;
         // Re-solve from a fresh clone of the base (the source of truth), then assemble the
         // response — including the requested sensitivity cells — from the committed state.
-        let solved = solve_state(&self.input, &self.base, &req)?;
+        let solved = solve_state(&self.input, &self.base, &req, &self.calculation_options)?;
         let mut resp = solved.assemble(&req)?;
         resp.diagnostics.extend(self.notices.iter().cloned());
         Ok((solved, resp))
@@ -1476,7 +1546,7 @@ impl Study {
         let value = match &self.input {
             StudyInput::BalancedNetwork => match self.formulation {
                 Problem::DcOpf => DcOpfInstance::from_network(network).map(PioValue::DcOpfInstance),
-                Problem::AcPf => AcPfInstance::from_network(network).map(PioValue::AcPfInstance),
+                Problem::AcPf => AcNetwork::infer_pf_instance(network).map(PioValue::AcPfInstance),
                 #[cfg(feature = "conic")]
                 Problem::Socwr => AcOpfInstance::from_network(network).map(PioValue::AcOpfInstance),
                 _ => return Err("unsupported Study formulation".into()),
@@ -1486,37 +1556,8 @@ impl Study {
                 .with_network(network)
                 .map(PioValue::DcOpfInstance),
             StudyInput::AcPf(instance) => {
-                // Bus specifications carry net injections independently of network demand.
-                // Apply the same cumulative MW change in the source network's power units.
-                let mut specifications = instance.specifications().to_vec();
-                let deltas =
-                    crate::network_edit::demand_deltas_by_bus(&self.base, &fold(&self.log).deltas)?;
-                let scale = network.per_unit_base() / network.base_mva();
-                for (row, bus) in network.buses().iter().enumerate() {
-                    let Some(&mw) = deltas.get(&bus.id.0) else {
-                        continue;
-                    };
-                    match &mut specifications[row] {
-                        powerio::AcBusSpecification::Pq { p, .. }
-                        | powerio::AcBusSpecification::Pv { p, .. } => *p -= mw * scale,
-                        _ => {}
-                    }
-                }
-                instance
-                    .clone()
-                    .with_network(network.clone())
-                    .and_then(|rebound| {
-                        let mut exact = AcPfInstance::new_with_hvdc(
-                            network,
-                            specifications,
-                            instance.hvdc_treatment(),
-                        )?;
-                        if let Some(initial) = rebound.initial_point() {
-                            exact = exact.with_initial_point(initial.clone());
-                        }
-                        Ok(exact)
-                    })
-                    .map(PioValue::AcPfInstance)
+                return edited_ac_pf_instance(instance, network, &self.log)
+                    .map(PioValue::AcPfInstance);
             }
             #[cfg(feature = "conic")]
             StudyInput::AcOpf(instance) => instance

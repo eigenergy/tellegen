@@ -166,13 +166,16 @@ pub(super) enum HvdcLines {
 /// PowerIO's account of the HVDC lines a model carries as fixed injections: what
 /// they inject, and each in-service line left out because a terminal bus is
 /// isolated. A network with no HVDC line reports nothing.
-pub(super) fn hvdc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::SolveDiagnostic> {
+pub(super) fn hvdc_diagnostics(
+    network: &BalancedNetwork,
+    treatment: HvdcTreatment,
+) -> Vec<crate::api::SolveDiagnostic> {
     let injections = network.calc_hvdc_injections();
     // `to_diagnostics` states the lines with an inactive terminal last, one per
     // row in `inactive_terminal` order.
     let mut inactive = injections.inactive_terminal.iter();
     injections
-        .to_diagnostics(HvdcTreatment::FixedInjection)
+        .to_diagnostics(treatment)
         .into_iter()
         .map(|diagnostic| {
             let buses = if diagnostic.code() == "BUILD.HVDC.TERMINAL_INACTIVE" {
@@ -234,9 +237,19 @@ pub(super) fn validate_model_network(
     source: &BalancedNetwork,
     hvdc: HvdcLines,
 ) -> Result<(), String> {
-    source.validate().map_err(|error| error.to_string())?;
-    validate_canonical_identity(source)?;
-    reject_unsupported_active_elements(source, hvdc)?;
+    validate_energized_network(source, source, hvdc)
+}
+
+/// Check the normalized marker against the caller's tables. An island
+/// outage can legitimately isolate buses and switch off loads afterward.
+pub(super) fn validate_energized_network(
+    source: &BalancedNetwork,
+    network: &BalancedNetwork,
+    hvdc: HvdcLines,
+) -> Result<(), String> {
+    network.validate().map_err(|error| error.to_string())?;
+    validate_canonical_identity(network)?;
+    reject_unsupported_active_elements(network, hvdc)?;
     if source.is_normalized() {
         source.check_base_mva().map_err(|error| error.to_string())?;
         reject_unfiltered_normalized_elements(source)?;
@@ -356,7 +369,7 @@ pub(super) fn reject_active_svcs(network: &BalancedNetwork) -> Result<(), String
 }
 
 pub(super) fn dc_diagnostics(network: &BalancedNetwork) -> Vec<crate::api::SolveDiagnostic> {
-    let mut diagnostics = hvdc_diagnostics(network);
+    let mut diagnostics = hvdc_diagnostics(network, HvdcTreatment::FixedInjection);
     let buses: std::collections::BTreeSet<_> = network
         .static_var_compensators()
         .iter()

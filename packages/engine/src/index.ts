@@ -144,6 +144,9 @@ export type {
   BranchLoading,
   SolutionFlow,
   AcPfInitialization,
+  AcPfOptions,
+  AcPfQLimit,
+  AcPfQLimitSide,
   AcPfStartStrategy,
   BranchRatingDeltas,
   BrowserFormulation,
@@ -154,6 +157,7 @@ export type {
   DemandDeltas,
   Edits,
   EngineErrorCode,
+  GenDispatch,
   LazyLimits,
   LimitKind,
   LimitOptions,
@@ -2259,7 +2263,7 @@ interface StudySolveResponse {
   va?: { bus: number; value: number }[];
   w?: { bus: number; value: number }[];
   flows?: BranchFlow[];
-  dispatch?: { gen: number; bus?: number; pg: number }[];
+  dispatch?: SolveResponse["dispatch"];
   diagnostics?: SolveDiagnostic[];
 }
 
@@ -2328,7 +2332,8 @@ export interface SolutionResponseProjection {
   va?: { bus: number; value: number }[] | null;
   w?: { bus: number; value: number }[] | null;
   flows?: BranchFlow[] | null;
-  dispatch?: { gen: number; bus?: number | null; pg: number }[] | null;
+  dispatch?: import("./generated/study-types.js").GenDispatch[] | null;
+  q_limits?: SolveResponse["q_limits"] | null;
   diagnostics?: SolveDiagnostic[] | null;
   constraints?: Solution["constraints"] | null;
   branch_constraints?: Solution["branch_constraints"] | null;
@@ -2382,11 +2387,13 @@ export function solveResponseToSolution(
       gen: d.gen,
       bus: d.bus ?? undefined,
       mw: d.pg,
+      ...(d.qg != null ? { mvar: d.qg } : {}),
     })),
     ...(out.limit_violations != null ? { limit_violations: out.limit_violations } : {}),
     ...(out.violation_cost != null ? { violation_cost: out.violation_cost } : {}),
     ...(out.solver_log != null ? { solver_log: out.solver_log } : {}),
     ...(out.pounce_options != null ? { pounce_options: out.pounce_options } : {}),
+    ...(out.q_limits != null ? { q_limits: out.q_limits } : {}),
     ...(out.diagnostics?.length ? { diagnostics: out.diagnostics } : {}),
     ...(out.constraints != null ? { constraints: out.constraints } : {}),
     ...(out.branch_constraints != null
@@ -2652,6 +2659,20 @@ export class BrowserStudy {
 
   async currentSolution(): Promise<Solution> {
     return solveResponseToSolution(await this.#solution());
+  }
+
+  /** Read the PV buses held at reactive limits in the last committed AC
+   * power flow. Returns an empty array when no PV bus remains limited. */
+  async acPfQLimits(): Promise<import("./generated/api-types.js").AcPfQLimit[]> {
+    return parseApiResult(
+      "ac_pf_q_limits",
+      expectText(
+        await this.#host.call({
+          op: "study_ac_pf_q_limits",
+          study: this.#handle,
+        }),
+      ),
+    );
   }
 
   /** Materialize the current case as PowerIO IR. */

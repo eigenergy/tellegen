@@ -549,7 +549,16 @@ it('a saved balanced network restores its recorded calculation as the initial se
 	});
 	expect(c.formulation).toBe('acpf');
 	expect(c.settings.calculation).toBe('acpf');
-	expect(c.settings.baselines.acpf).toEqual({ start: 'case' });
+	expect(c.settings.baselines.acpf).toEqual({
+		start: 'case',
+		max_iterations: 50,
+		restarts: 4,
+		fallback_to_flat: true,
+		tolerance: 1e-8,
+		max_q_rounds: 12,
+		enforce_q_limits: true,
+		q_limit_tolerance: 1e-6
+	});
 });
 
 it('cancelling a candidate Study discards its result and frees the candidate', async () => {

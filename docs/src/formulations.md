@@ -184,6 +184,12 @@ The AC power flow also reports `island_extra_reference` when one island states
 several reference buses. The first one is the slack, and the others hold their
 voltage magnitude as PV buses, or as PQ buses when they host no generator.
 
+For a balanced network, AC power flow counts only references with an online
+generator. If none qualify in a supplied island, `island_reference_designated`
+names the new slack. An explicit reference in a typed AC power flow instance
+can represent an external source. It keeps its voltage and angle even without
+a generator there, and adds no generator row to `dispatch`.
+
 ## AC power flow (polar)
 
 The nodal power balance in polar coordinates,
@@ -193,29 +199,134 @@ $$ S_i = V_i \sum_j \overline{Y_{ij}} \overline{V_j}, $$
 is solved by Newton–Raphson on the reduced system
 $\partial(P, Q)/\partial(\theta, V_m)$. Buses are typed slack / PV / PQ (PV and
 slack buses hold the generator voltage setpoint, and at PQ buses both angle and
-magnitude are unknown). Newton’s method takes damped steps with a backtracking line search from
-the setpoint start plus a few perturbations, keeping the lowest-residual result.
+magnitude are unknown). Newton’s method takes damped steps with a backtracking
+line search and returns the first converged operating point.
 Each island's slack holds its stated reference angle (zero at a designated
 reference), and every other angle in the island is measured on it. Select `acpf`
 in `solve_module_json`.
 
-`"start": "case"` starts Newton from the case's stored bus voltages instead:
-each bus's stored magnitude, and its stored angle relative to its island's
-reference bus. Star buses of three-winding transformers start from the transformer's
+A typed reference can balance a bus without a local generator when
+another in-service generator supplies its island. PowerIO excludes islands
+without any in-service generator. A reference on an excluded island cannot
+supply its load. For network-derived controls, PowerIO requires all online
+generators at a controlled bus to agree on the voltage setpoint, including
+units with regulation disabled.
+
+The default `"start": "flat"` uses the setpoint magnitudes and each island's
+reference angle. With `"start": "case"`, Newton uses each bus's stored
+magnitude and its angle relative to the island's reference bus.
+Star buses of three-winding transformers start from the transformer's
 stored star voltage, and a typed AC power flow instance's initial point
 overrides the stored values. A bus whose stored magnitude is not positive
-starts at its setpoint, and a stored state that does not converge falls back to
-the flat start. A case saved with converged AC power-flow voltages needs no Newton steps. The
-default is `"start": "flat"`; other formulations refuse `"case"`, since none of
-them iterates from a start.
+starts at its setpoint. A stored point that satisfies the initial equations
+and reactive limits needs zero Newton steps.
 
-The response reports the successful start in `initialization`. For example,
-`{"requested":"case","used":"flat","attempts":2}` means the stored-case
-attempt failed and the flat fallback converged. A perturbed success includes
-`restart` (1 through 4). `attempts` counts every attempted start. If none
-converges, the error reports the best mismatch and the number of starts.
-The Newton iteration count describes the successful attempt's final Q-limit
-round, so it does not measure all work spent on failed attempts.
+### AC power flow controls
+
+Set `ac_options` on one `acpf` request to change convergence, fallback or
+reactive limits. Other formulations reject these options. This request tries
+only the stored start and holds PV voltages even when reactive output exceeds
+the generator limits.
+
+```json
+{
+  "formulation": "acpf",
+  "start": "case",
+  "ac_options": {
+    "fallback_to_flat": false,
+    "restarts": 0,
+    "tolerance": 1e-10,
+    "max_iterations": 25,
+    "enforce_q_limits": false
+  }
+}
+```
+
+| Field in `ac_options` | Default | Effect |
+| --- | --- | --- |
+| `tolerance` | `1e-8` | Largest absolute active or reactive mismatch must be strictly below this positive value in pu. |
+| `max_iterations` | `50` | Maximum Newton steps in each round of each start. Must be at least one. |
+| `fallback_to_flat` | `true` | Try the flat start if the stored case start fails. |
+| `restarts` | `4` | Maximum deterministic perturbations of the flat point after earlier starts fail. Zero disables perturbations independently of the flat fallback. |
+| `enforce_q_limits` | `true` | Switch a PV bus to PQ at its aggregate generator reactive limit, releasing its voltage magnitude. The slack keeps regulating. |
+| `q_limit_tolerance` | `1e-6` | Allow violations up to this nonnegative amount in pu before switching a PV bus. |
+| `max_q_rounds` | `12` | Maximum rounds per start, including the initial solve. Must be at least one. A pending switch at the cap fails the start. |
+
+Tolerances must be finite. Counts are integers. The maximum work budget
+`(restarts + 2) × max_q_rounds × max_iterations` must fit in an unsigned
+32-bit integer, including room for the case and flat starts.
+
+In Rust, `solve_ac_pf_instance` uses the defaults. Pass a
+`ControlledRequest` to `solve_ac_pf_with_settings` to customize a solve.
+
+```rust,ignore
+use tellegen::{AcPfOptions, ControlledRequest, Problem, SolveRequest, solve_ac_pf_with_settings};
+
+let mut request = ControlledRequest::from(SolveRequest {
+    formulation: Problem::AcPf,
+    ..Default::default()
+});
+let mut options = AcPfOptions::default();
+options.tolerance = 1e-10;
+options.restarts = 0;
+request.ac_options = Some(options);
+let result = solve_ac_pf_with_settings(&instance, &request)?;
+```
+
+`initialization` records the successful start. A result of
+`{"requested":"case","used":"flat","attempts":2}` means the stored start
+failed and the flat fallback converged. A perturbed success also includes
+its one-based `restart` number.
+
+**`iterations.count` sums Newton steps across every reactive limit round
+and every start**, including failed starts. A computed Newton direction counts
+once even if backtracking rejects it. Line search trials add no steps.
+`iterations.residual` is the final mismatch infinity norm in pu. Sensitivities
+use the final PV and PQ assignments. If every start fails, the error includes
+the number of starts and total Newton steps.
+
+### AC generator dispatch and reactive limits
+
+Read `dispatch` for each online generator's `pg` (MW) and `qg` (MVAr).
+Positive values inject power. `gen` is the one-based source row, leaving gaps
+for offline units. `bus` is the original bus number. Only solved generators
+appear. Older results may omit `dispatch`.
+
+- At each slack, the first online generator covers the active power left
+  after the others meet their schedules. Generation equals net injection plus
+  load at solved voltage less fixed HVDC injections, within Newton tolerance.
+- A typed instance with fixed HVDC injections states net powers including
+  the transfers. If either terminal loses supply, the solver removes the
+  transfer at both ends and keeps the generator schedules and voltage
+  controls. For example, a 41 MW net injection that includes a 9 MW export
+  becomes 50 MW when the line disconnects. With HVDC ignored it stays 41 MW.
+- Other units keep scheduled P, and units at PQ buses also keep scheduled Q.
+  If a typed bus specification overrides a scheduled total, the first online
+  generator takes the difference.
+- At slack and PV buses, units with voltage control off contribute scheduled
+  Q. Regulators share Q at the same fraction of each range above its minimum.
+  For example, ranges of 0 to 20 and 10 to 50 MVAr split 40 MVAr into 10
+  and 30. A switched bus puts every regulator at the binding endpoint.
+- Slack and unenforced or tolerated PV outputs can exceed limits. With zero
+  total range, regulators split any residual equally, or all units do if none
+  regulate. Infinite endpoints use the magnitude of the target plus the
+  absolute finite endpoints for sharing only, capped at the largest finite
+  value. Inverted bounds are invalid.
+
+Very wide reactive ranges can require opposing outputs so large that rounding
+loses the bus total. In that case each unit starts at the value in its range
+closest to zero. Regulators split the remaining MVAr in proportion to how far
+each can move toward the required limit. Fixed units stay fixed. The solver
+checks the sum of the reported MW and MVAr at each generator bus and returns
+an input error if it cannot represent a balanced dispatch.
+
+Set the top-level flag `{"formulation":"acpf","report_q_limits":true}` to get
+`q_limits`. Each row gives the `bus`, binding `side` (`lower` or `upper`),
+total generation `qg_mvar`, requested `vm_set_pu` and solved `vm_pu`. Only PV
+buses still operating as PQ appear, with the final side if they switched again.
+The array is empty when none remain switched or enforcement is off. The
+default omits it. Rust callers can also use `Study::ac_pf_q_limits()` at
+the committed solution.
 
 ### Voltage-dependent loads
 
@@ -280,7 +391,7 @@ The browser engine and Rust expose two explicit policies. `{"mode":"minimum_unse
 | Nonlinear AC OPF | The solver's point passed independent physical checks. Its unserved MW are achievable for that point. Local convergence supplies no global minimum certificate. |
 | Native multiconductor OPF | One fraction per eligible load scales all its coils, preserving phase connections, P/Q relationships and voltage-dependent behavior. Requested and unserved MW use nominal load. The result includes actual coil withdrawals at solved voltages. |
 
-For a fixed-injection power flow, each island's balancing generators can move within their operating limits. The other generators retain their active-power schedules. AC power flow keeps one slack per island. Other voltage-regulating buses, including additional generator-backed references, hold their setpoints until their generators reach an aggregate reactive-power limit. A bus at its reactive ceiling may fall below its voltage setpoint, and a bus at its reactive floor may rise above it. The diagnostic uses the same near-ideal jumper charging treatment as AC power flow. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
+For a fixed-injection power flow, each island's balancing generators can move within their operating limits. The other generators retain their active-power schedules. AC power flow keeps one slack per island. Other voltage-regulating buses, including additional generator-backed references, hold their setpoints until their generators reach an aggregate reactive-power limit. A bus at its reactive ceiling may fall below its voltage setpoint, and a bus at its reactive floor may rise above it. A unit with voltage regulation disabled keeps its scheduled reactive output on a mixed bus. If every unit at the slack has regulation disabled, they can still balance the island within their physical limits. The diagnostic uses the same near-ideal jumper charging treatment as AC power flow. Custom boundary specifications that cannot be translated and unavailable optimizers produce an explicit unsupported result. The nonlinear browser calculation uses the separately enabled AC solver. The experimental multiconductor optimizer is available through the native `mc-opf` feature.
 
 Browser applications call `diagnoseLoadService(moduleJson, formulation, edits, resolvedSettings, acOpfWasmUrl)` to minimize unserved MW under the accepted calculation settings. Applications can use `optimizeLoadService` for DC OPF or SOCWR with a price for unserved energy and `optimizeAcLoadService` for the optional nonlinear AC worker.
 

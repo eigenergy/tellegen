@@ -65,6 +65,15 @@ Every API that accepts a byte buffer rejects inputs larger than
 
 ## Result interpretation
 
+For AC power flow, `solveModule` and `study.currentView()` report each online
+generator’s `pg` (MW) and `qg` (MVAr) in `dispatch`. The compact solution from
+`study.commit()` or `study.currentSolution()` calls these fields `mw` and `mvar`.
+
+Call `await study.acPfQLimits()` to read the PV buses still at a reactive
+limit in the current AC power flow. An empty array means none remain
+limited. For a single solve, pass `{ formulation: "acpf", report_q_limits: true }`
+to `solveModule` and read `q_limits`.
+
 Network and ingest topology buses carry optional `vmin_pu` and `vmax_pu` source
 voltage bounds. Lowered star points and older payloads omit these fields.
 

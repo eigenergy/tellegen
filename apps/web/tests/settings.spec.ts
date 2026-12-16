@@ -127,7 +127,30 @@ test('an explicit run applies the calculation draft and agent edits retain its o
 	await grantCaseAccess(page, 'Modify');
 	await expect
 		.poll(async () => (await read(page, 'inspect_settings')).data.accepted)
-		.toEqual({ start: 'case' });
+		.toMatchObject({ start: 'case', enforce_q_limits: true, max_iterations: 50, restarts: 4 });
+	const restarts = panel.getByRole('spinbutton', { name: 'Perturbed starts' });
+	await restarts.fill('0');
+	await restarts.blur();
+	await expect(restarts).toBeEnabled();
+	await expect
+		.poll(async () => callTool(page, 'inspect_settings', {}))
+		.toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await grantCaseAccess(page, 'Modify');
+	const accepted = {
+		start: 'case',
+		max_iterations: 50,
+		restarts: 0,
+		fallback_to_flat: true,
+		tolerance: 1e-8,
+		max_q_rounds: 12,
+		enforce_q_limits: true,
+		q_limit_tolerance: 1e-6
+	};
+	await expect
+		.poll(async () => (await read(page, 'inspect_settings')).data.accepted)
+		.toEqual(accepted);
+	await panel.getByText('Tolerances', { exact: true }).click();
+	await expect(panel.getByLabel('Power mismatch tolerance (pu)')).toHaveValue('1e-8');
 	const inspected = await read(page, 'inspect_settings');
 	expect(inspected.ok).toBe(true);
 	expect(inspected.data.accepted_calculation).toBe('acpf');
@@ -139,7 +162,7 @@ test('an explicit run applies the calculation draft and agent edits retain its o
 	});
 	expect(updated.ok).toBe(true);
 	await grantCaseAccess(page, 'Modify');
-	expect((await read(page, 'inspect_settings')).data.accepted).toEqual({ start: 'case' });
+	expect((await read(page, 'inspect_settings')).data.accepted).toEqual(accepted);
 	const edited = await read(page, 'inspect_case');
 	const reset = await edit(page, 'reset_case', {
 		case_id: edited.data.case_id,
@@ -147,7 +170,7 @@ test('an explicit run applies the calculation draft and agent edits retain its o
 	});
 	expect(reset.ok).toBe(true);
 	await grantCaseAccess(page);
-	expect((await read(page, 'inspect_settings')).data.accepted).toEqual({ start: 'case' });
+	expect((await read(page, 'inspect_settings')).data.accepted).toEqual(accepted);
 });
 
 test('partial lazy options agree with accepted settings and remain clean when switching drafts', async ({

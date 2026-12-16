@@ -13,14 +13,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[cfg(any(feature = "conic", feature = "acopf"))]
 use powerio::AcOpfInstance;
 #[cfg(feature = "sensitivity")]
 use powerio::AcPfInstance;
 use powerio::BalancedNetwork;
-use powerio::DcOpfInstance;
+use powerio::{DcOpfInstance, PioValue};
 use serde::{Deserialize, Serialize};
 
 use super::control::{SolveControl, SolverSettings, StopReason};
@@ -56,7 +56,7 @@ pub enum Problem {
     /// DC OPF: the LMP / dispatch / flow workhorse. Differentiable via the DC KKT.
     #[default]
     DcOpf,
-    /// AC polar Newton power flow. Voltages and nodal injections. Differentiable
+    /// AC polar Newton power flow. Voltages, injections and dispatch. Differentiable
     /// via the AC Newton system.
     AcPf,
     /// SOCWR (Jabr) conic relaxation of AC OPF. Differentiable via the conic KKT.
@@ -342,8 +342,78 @@ pub enum PowerFlowStart {
     /// The case's stored bus voltages: each bus's magnitude and its angle
     /// relative to its island's reference bus (star buses of three-winding transformers
     /// where the source carries them), or a typed instance's initial point. A
-    /// stored state that does not converge falls back to the flat start.
+    /// stored state that does not converge falls back to the flat start by default.
     Case,
+}
+
+/// Per-solve settings for balanced AC power flow. The initial voltage source
+/// is [`SolveRequest::start`]. Each start begins with the original bus types.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct AcPfOptions {
+    /// Require the largest absolute power mismatch to be below this value (pu).
+    #[cfg_attr(feature = "schema", schemars(extend("exclusiveMinimum" = 0)))]
+    pub tolerance: f64,
+    /// Maximum Newton steps per round of each start, including the first round.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
+    pub max_iterations: usize,
+    /// Try a flat start if the stored case voltages fail.
+    pub fallback_to_flat: bool,
+    /// Maximum deterministic perturbations of the flat start after the
+    /// requested start and optional flat fallback. Zero disables perturbations.
+    pub restarts: usize,
+    /// Switch PV buses to PQ when their aggregate reactive limits bind.
+    pub enforce_q_limits: bool,
+    /// Ignore PV reactive limit violations up to this amount (pu).
+    #[cfg_attr(feature = "schema", schemars(range(min = 0)))]
+    pub q_limit_tolerance: f64,
+    /// Maximum rounds per start, including the initial solve with PV buses.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
+    pub max_q_rounds: usize,
+}
+
+impl Default for AcPfOptions {
+    fn default() -> Self {
+        Self {
+            tolerance: 1e-8,
+            max_iterations: 50,
+            fallback_to_flat: true,
+            restarts: 4,
+            enforce_q_limits: true,
+            q_limit_tolerance: 1e-6,
+            max_q_rounds: 12,
+        }
+    }
+}
+
+impl AcPfOptions {
+    /// Check all values, including settings for disabled algorithms. The step
+    /// count must fit on 32-bit targets even with both case and flat starts.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.tolerance.is_finite() || self.tolerance <= 0.0 {
+            return Err("ac_options.tolerance must be finite and positive".into());
+        }
+        if !self.q_limit_tolerance.is_finite() || self.q_limit_tolerance < 0.0 {
+            return Err("ac_options.q_limit_tolerance must be finite and nonnegative".into());
+        }
+        if self.max_iterations == 0 {
+            return Err("ac_options.max_iterations must be at least 1".into());
+        }
+        if self.max_q_rounds == 0 {
+            return Err("ac_options.max_q_rounds must be at least 1".into());
+        }
+        let steps = self
+            .restarts
+            .checked_add(2)
+            .and_then(|n| n.checked_mul(self.max_q_rounds))
+            .and_then(|n| n.checked_mul(self.max_iterations));
+        if steps.is_none_or(|n| n > u32::MAX as usize) {
+            return Err("ac_options.restarts, max_q_rounds and max_iterations together exceed the portable step count".into());
+        }
+        Ok(())
+    }
 }
 
 /// Where an AC OPF starts. Each variant names its source in `from`.
@@ -501,6 +571,32 @@ pub struct AcPfInitialization {
     pub restart: Option<usize>,
 }
 
+/// Which aggregate reactive limit caused a PV bus to release its voltage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AcPfQLimitSide {
+    Lower,
+    Upper,
+}
+
+/// A PV bus still operating as PQ at the converged AC power flow point.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct AcPfQLimit {
+    /// Original bus number.
+    pub bus: usize,
+    pub side: AcPfQLimitSide,
+    /// Aggregate generator output at the enforced limit in MVAr.
+    pub qg_mvar: f64,
+    /// Voltage magnitude the generators were asked to hold, per unit.
+    pub vm_set_pu: f64,
+    /// Solved voltage magnitude after releasing voltage control, per unit.
+    pub vm_pu: f64,
+}
+
 /// The one solve request: a formulation, an operating-point edit set, zero or more
 /// caller-supplied linear constraints, and zero or more sensitivity cells. A bare
 /// `{"formulation":"acpf"}` (or even `{}`, which defaults to DC OPF) is valid.
@@ -546,7 +642,7 @@ pub struct SolveRequest {
     pub sensitivities: Vec<SensRequest>,
 }
 
-/// A request with optional nonlinear solver controls. Its JSON fields share
+/// A request with optional AC power flow or AC OPF controls. Its JSON fields share
 /// the top level with the base request. Native callers can keep constructing
 /// the original [`SolveRequest`] and add controls only when needed.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -559,6 +655,17 @@ pub struct ControlledRequest {
     /// What an AC OPF minimizes (AC OPF only). Omitted, the generation cost.
     #[serde(default)]
     pub objective: Option<OpfObjective>,
+
+    /// AC power flow only. Omit to use [`AcPfOptions::default`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ac_options_object"
+    )]
+    pub ac_options: Option<AcPfOptions>,
+    /// Include the final switched PV buses in [`SolveOutput::q_limits`] (AC power flow only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub report_q_limits: bool,
     /// Limits and tolerances of the nonlinear solve (AC OPF only; other
     /// formulations refuse a request that sets any). Omitted, the defaults.
     #[serde(default)]
@@ -571,6 +678,27 @@ pub struct ControlledRequest {
     /// (AC OPF only). Omitted, every limit is hard.
     #[serde(default)]
     pub soft_limits: Option<SoftLimits>,
+}
+
+// A derived struct also accepts positional arrays, including [] when all
+// fields have defaults. Require named settings and retain duplicate-key errors.
+fn ac_options_object<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<AcPfOptions>, D::Error> {
+    struct Options;
+    impl<'de> serde::de::Visitor<'de> for Options {
+        type Value = Option<AcPfOptions>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an ac_options object or null")
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            AcPfOptions::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(Some)
+        }
+    }
+    deserializer.deserialize_any(Options)
 }
 
 impl From<SolveRequest> for ControlledRequest {
@@ -591,7 +719,22 @@ pub(crate) fn validate_canonical_edits(
     net: &BalancedNetwork,
     edits: &Edits,
 ) -> Result<(), EngineError> {
-    validate_canonical_identity(net).code(ErrorCode::InvalidInput)?;
+    validate_edits(net, edits, None)
+}
+
+fn validate_edits(
+    net: &BalancedNetwork,
+    edits: &Edits,
+    models: Option<&Models>,
+) -> Result<(), EngineError> {
+    // Only the identity check is invariant. The requested source rows still
+    // need validation on every solve, including after a failed edit.
+    let validate = || validate_canonical_identity(net).code(ErrorCode::InvalidInput);
+    if let Some(models) = models {
+        models.identity.get_or_init(validate).clone()?;
+    } else {
+        validate()?;
+    }
     if edits.deltas.is_empty() && edits.rates.is_empty() {
         return Ok(());
     }
@@ -821,6 +964,10 @@ pub struct SolveOutput {
     pub response: SolveResponse,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objective_kind: Option<ObjectiveKind>,
+    /// PV buses still switched to PQ. Present only for an AC power flow
+    /// with [`ControlledRequest::report_q_limits`], empty if none switched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q_limits: Option<Vec<AcPfQLimit>>,
     /// The limits a soft-limit AC OPF violated (`soft_limits` requests
     /// only; empty when it met them all).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -844,6 +991,7 @@ impl SolveOutput {
         Self {
             response,
             objective_kind,
+            q_limits: None,
             limit_violations: None,
             violation_cost: None,
             solver_log: None,
@@ -862,7 +1010,8 @@ impl SolveOutput {
 pub enum Iterations {
     /// Interior-point iterate trace (dcopf / socwr).
     Ipm(Vec<SolveIteration>),
-    /// Newton iteration count and final infinity-norm mismatch (acpf).
+    /// Total Newton steps across all Q-limit rounds and starts (including
+    /// failed starts) and final infinity-norm mismatch in pu (acpf).
     Newton { count: usize, residual: f64 },
     /// Nonlinear-program diagnostics. The primal residual is Tellegen's
     /// independent maximum P/Q balance mismatch in MW/MVAr; other residuals
@@ -1007,15 +1156,20 @@ pub struct BranchFlow {
     pub qt: Option<f64>,
 }
 
-/// Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.
+/// Active generators in source order. AC power flow recovers dispatch from
+/// the solved bus balance and the generators' schedules and reactive ranges.
+/// DC results omit reactive power.
 #[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GenDispatch {
+    /// One-based generator row in the original network, including offline rows in the count.
     pub gen: usize,
     /// Original bus identity, allowing exact aggregation of co-located dispatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<usize>,
+    /// Active generation in MW.
     pub pg: f64,
+    /// Reactive generation in MVAr on AC paths.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub qg: Option<f64>,
 }
@@ -1212,9 +1366,13 @@ pub(crate) fn solve_test_network_json(
         serde_json::from_str(request_json).map_err(|e| format!("bad request JSON: {e}"))?
     };
     let req = &request.request;
-    if req.formulation != Problem::Acopf {
-        reject_solver_settings(&request, &format!("{:?}", req.formulation))
-            .map_err(String::from)?;
+    request.validate_formulation()?;
+    #[cfg(feature = "sensitivity")]
+    if request.ac_options.is_some() || request.report_q_limits {
+        let instance =
+            super::model::AcNetwork::infer_pf_instance(net).map_err(|e| e.to_string())?;
+        let output = solve_ac_pf_with_settings(&instance, &request)?;
+        return serde_json::to_string(&output).map_err(|e| e.to_string());
     }
     #[cfg(feature = "acopf")]
     if req.formulation == Problem::Acopf {
@@ -1295,15 +1453,114 @@ fn solve_module_with(
     module_json: &str,
     request_json: &str,
     control: SolveControl,
-    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] keep_stopped: bool,
+    keep_stopped: bool,
 ) -> Result<SolveOutcome, EngineError> {
-    if !keep_stopped && control.stop_requested() {
-        return Err(coded(ErrorCode::Cancelled, "calculation cancelled"));
+    if !keep_stopped {
+        control.check_cancelled()?;
     }
-    let cancel = control.stop_flag();
-    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))]
-    let control = control;
     let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
+    let request = read_request(request_json, &control)?;
+    let value = promote(module.into_value(), &request.request)?;
+    solve_value(&value, &request, control, keep_stopped, None)
+}
+
+/// A parsed PowerIO module for repeated solves. The last formulation and DC
+/// convention retain their unedited model. A new request gets its own workspace,
+/// including when two threads solve the same module at once.
+pub struct PreparedModule {
+    source: PioValue,
+    current: Mutex<Option<Arc<PreparedProblem>>>,
+}
+
+struct PreparedProblem {
+    formulation: Problem,
+    formula: Option<crate::DcFormula>,
+    value: PioValue,
+    models: Models,
+}
+
+impl PreparedModule {
+    /// Parse a stored module once. Preparation waits for the first request
+    /// because a balanced network can supply several different problems.
+    pub fn from_json(module_json: &str) -> Result<Self, EngineError> {
+        let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
+        Ok(Self {
+            source: module.into_value(),
+            current: Mutex::new(None),
+        })
+    }
+
+    /// As [`solve_module_controlled`], using the retained input. The lock covers
+    /// only problem selection. Solving and progress callbacks may re-enter.
+    pub fn solve_controlled(
+        &self,
+        request_json: &str,
+        control: SolveControl,
+    ) -> Result<SolveOutcome, EngineError> {
+        let request = read_request(request_json, &control)?;
+        let req = &request.request;
+        let problem = {
+            let mut current = self.current.lock().unwrap_or_else(|err| err.into_inner());
+            match current.as_ref() {
+                Some(problem)
+                    if problem.formulation == req.formulation
+                        && problem.formula == req.branch_susceptance_formula =>
+                {
+                    Arc::clone(problem)
+                }
+                _ => {
+                    let problem = Arc::new(PreparedProblem {
+                        formulation: req.formulation,
+                        formula: req.branch_susceptance_formula,
+                        value: promote(self.source.clone(), req)?,
+                        models: Models::default(),
+                    });
+                    *current = Some(Arc::clone(&problem));
+                    problem
+                }
+            }
+        };
+        solve_value(
+            &problem.value,
+            &request,
+            control,
+            true,
+            Some(&problem.models),
+        )
+    }
+}
+
+// A problem uses at most one of these cells. Only immutable base data enters
+// them. Exact AC OPF retains its typed instance and builds a fresh nonlinear
+// problem from the edited network, starts and limits for each solve.
+#[derive(Default)]
+struct Models {
+    identity: OnceLock<Result<(), EngineError>>,
+    dc: Base<DcNetwork>,
+    #[cfg(feature = "sensitivity")]
+    ac: Base<super::model::AcNetwork>,
+}
+
+type Base<T> = OnceLock<Result<Box<T>, EngineError>>;
+
+fn lower<T: Clone>(
+    base: Option<&Base<T>>,
+    build: impl FnOnce() -> Result<T, String>,
+) -> Result<T, EngineError> {
+    let Some(base) = base else {
+        // A one-shot caller takes the built model directly.
+        return build().code(ErrorCode::InvalidInput);
+    };
+    base.get_or_init(|| build().map(Box::new).code(ErrorCode::InvalidInput))
+        .as_deref()
+        .cloned()
+        .map_err(Clone::clone)
+}
+
+fn read_request(
+    request_json: &str,
+    control: &SolveControl,
+) -> Result<ControlledRequest, EngineError> {
     let request: ControlledRequest = if request_json.trim().is_empty() {
         ControlledRequest::default()
     } else {
@@ -1315,61 +1572,72 @@ fn solve_module_with(
         })?
     };
     let req = &request.request;
+    request.validate_formulation()?;
     if req.formulation != Problem::Acopf {
-        reject_solver_settings(&request, &format!("{:?}", req.formulation))?;
+        control.check_cancelled()?;
     }
-    if control.stop_requested() && req.formulation != Problem::Acopf {
-        return Err(coded(ErrorCode::Cancelled, "calculation cancelled"));
-    }
-    let output = match module.into_value() {
-        powerio::PioValue::BalancedNetwork(network) => match req.formulation {
-            Problem::DcOpf => {
-                let instance = DcOpfInstance::from_network(network)
-                    .code(ErrorCode::InvalidInput)?
-                    .with_branch_susceptance_formula(
-                        req.branch_susceptance_formula.unwrap_or_default().into(),
-                    );
-                solve_instance_output_cancellable(&instance, req, cancel.clone())?
-            }
-            #[cfg(feature = "sensitivity")]
-            Problem::AcPf => {
-                let instance = AcPfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                solve_ac_pf_instance_output(&instance, req)?
-            }
-            #[cfg(feature = "conic")]
-            Problem::Socwr => {
-                let instance =
-                    AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                solve_ac_instance_output(&instance, req)?
-            }
-            #[cfg(feature = "acopf")]
-            Problem::Acopf => {
-                let instance =
-                    AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                return ac_opf_controlled(&instance, &request, control, keep_stopped);
-            }
-            _ => solve_network_output(&network, req)?,
-        },
-        powerio::PioValue::DcOpfInstance(instance) => {
-            solve_instance_output_cancellable(&instance, req, cancel.clone())?
+    Ok(request)
+}
+
+// A stored instance already declares its objective, constraints or bus
+// specifications. Only a bare network takes defaults from the request.
+fn promote(source: PioValue, req: &SolveRequest) -> Result<PioValue, EngineError> {
+    let PioValue::BalancedNetwork(network) = source else {
+        return Ok(source);
+    };
+    Ok(match req.formulation {
+        Problem::DcOpf => PioValue::DcOpfInstance(
+            DcOpfInstance::from_network(network)
+                .code(ErrorCode::InvalidInput)?
+                .with_branch_susceptance_formula(
+                    req.branch_susceptance_formula.unwrap_or_default().into(),
+                ),
+        ),
+        #[cfg(feature = "sensitivity")]
+        Problem::AcPf => PioValue::AcPfInstance(
+            super::model::AcNetwork::infer_pf_instance(network).code(ErrorCode::InvalidInput)?,
+        ),
+        #[cfg(feature = "conic")]
+        Problem::Socwr => PioValue::AcOpfInstance(
+            AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?,
+        ),
+        #[cfg(feature = "acopf")]
+        Problem::Acopf => PioValue::AcOpfInstance(
+            AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?,
+        ),
+        _ => PioValue::BalancedNetwork(network),
+    })
+}
+
+fn solve_value(
+    value: &PioValue,
+    request: &ControlledRequest,
+    control: SolveControl,
+    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] keep_stopped: bool,
+    models: Option<&Models>,
+) -> Result<SolveOutcome, EngineError> {
+    let req = &request.request;
+    let output = match value {
+        PioValue::BalancedNetwork(network) => solve_network_with(network, req, models)?,
+        PioValue::DcOpfInstance(instance) => {
+            solve_dc_instance_with(instance, req, control.stop_flag(), models)?
         }
         #[cfg(feature = "sensitivity")]
-        powerio::PioValue::AcPfInstance(instance) => solve_ac_pf_instance_output(&instance, req)?,
+        PioValue::AcPfInstance(instance) => solve_ac_pf_instance_config(
+            instance,
+            req,
+            request.ac_options.unwrap_or_default(),
+            request.report_q_limits,
+            &control,
+            models,
+        )?,
         #[cfg(any(feature = "conic", feature = "acopf"))]
-        powerio::PioValue::AcOpfInstance(instance) => match req.formulation {
+        PioValue::AcOpfInstance(instance) => match req.formulation {
             #[cfg(feature = "conic")]
-            Problem::Socwr => solve_ac_instance_output(&instance, req)?,
+            Problem::Socwr => solve_socwr_with(instance, req, models)?,
             #[cfg(feature = "acopf")]
-            Problem::Acopf => return ac_opf_controlled(&instance, &request, control, keep_stopped),
-            _ => {
-                return Err(coded(
-                    ErrorCode::Unsupported,
-                    format!(
-                        "an ac_opf_instance cannot be solved as {:?}",
-                        req.formulation
-                    ),
-                ));
-            }
+            Problem::Acopf => return ac_opf_controlled(instance, request, control, keep_stopped),
+            _ => return Err(wrong_formulation("an ac_opf_instance", req.formulation)),
         },
         other => {
             return Err(coded(
@@ -1402,13 +1670,21 @@ pub(crate) fn solve_network_output(
     net: &BalancedNetwork,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
+    solve_network_with(net, req, None)
+}
+
+fn solve_network_with(
+    net: &BalancedNetwork,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(net, &req.edits)?;
+    validate_edits(net, &req.edits, models)?;
     match req.formulation {
         Problem::DcOpf => solve_dc_opf(net, req),
         #[cfg(feature = "sensitivity")]
-        Problem::DcPf => solve_dc_pf(net, req),
+        Problem::DcPf => solve_dc_pf(net, req, models),
         #[cfg(not(feature = "sensitivity"))]
         Problem::DcPf => Err(coded(
             ErrorCode::Unsupported,
@@ -1487,16 +1763,25 @@ pub fn solve_instance_output_cancellable(
     req: &SolveRequest,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<SolveOutput, EngineError> {
+    solve_dc_instance_with(instance, req, cancel, None)
+}
+
+fn solve_dc_instance_with(
+    instance: &DcOpfInstance,
+    req: &SolveRequest,
+    cancel: Option<Arc<AtomicBool>>,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::DcOpf {
         return Err(wrong_formulation("a dc_opf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
+    validate_edits(instance.network(), &req.edits, models)?;
     crate::dc_formula::validate_instance(instance, req.branch_susceptance_formula)
         .code(ErrorCode::InvalidRequest)?;
     dc_opf_response(
-        DcNetwork::from_instance(instance).code(ErrorCode::InvalidInput)?,
+        lower(models.map(|m| &m.dc), || DcNetwork::from_instance(instance))?,
         req,
         cancel,
     )
@@ -1522,20 +1807,61 @@ pub fn solve_ac_pf_instance_output(
     instance: &AcPfInstance,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
+    solve_ac_pf_instance_config(
+        instance,
+        req,
+        AcPfOptions::default(),
+        false,
+        &SolveControl::new(),
+        None,
+    )
+}
+
+/// Solve a typed AC power flow instance with per-call [`AcPfOptions`].
+/// The base [`SolveRequest`] selects the initial voltages, edits and sensitivities.
+#[cfg(feature = "sensitivity")]
+pub fn solve_ac_pf_with_settings(
+    instance: &AcPfInstance,
+    req: &ControlledRequest,
+) -> Result<SolveOutput, EngineError> {
+    req.validate_formulation()?;
+    solve_ac_pf_instance_config(
+        instance,
+        &req.request,
+        req.ac_options.unwrap_or_default(),
+        req.report_q_limits,
+        &SolveControl::new(),
+        None,
+    )
+}
+
+#[cfg(feature = "sensitivity")]
+fn solve_ac_pf_instance_config(
+    instance: &AcPfInstance,
+    req: &SolveRequest,
+    options: AcPfOptions,
+    report_q_limits: bool,
+    control: &SolveControl,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::AcPf {
         return Err(wrong_formulation("an ac_pf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
-    let (model, solution) = ac_pf_solved(
-        super::model::AcNetwork::from_pf_instance(instance).code(ErrorCode::InvalidInput)?,
+    validate_edits(instance.network(), &req.edits, models)?;
+    let (model, solution) = ac_pf_solved_with_options(
+        lower(models.map(|m| &m.ac), || {
+            super::model::AcNetwork::from_pf_instance(instance)
+        })?,
         req,
+        options,
+        control,
     )?;
-    Ok(SolveOutput::new(
-        ac_pf_assemble(&model, &solution, req)?,
-        None,
-    ))
+    let mut output = SolveOutput::new(ac_pf_assemble(&model, &solution, req)?, None);
+    output.q_limits = report_q_limits.then(|| solution.q_limits(&model));
+    control.check_cancelled()?;
+    Ok(output)
 }
 
 /// Solve a typed PowerIO AC OPF instance with the SOCWR relaxation. The
@@ -1558,14 +1884,25 @@ pub fn solve_ac_instance_output(
     instance: &AcOpfInstance,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
+    solve_socwr_with(instance, req, None)
+}
+
+#[cfg(feature = "conic")]
+fn solve_socwr_with(
+    instance: &AcOpfInstance,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::Socwr {
         return Err(wrong_formulation("an ac_opf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
+    validate_edits(instance.network(), &req.edits, models)?;
     let (model, solution) = socwr_solved(
-        super::model::AcNetwork::from_instance(instance).code(ErrorCode::InvalidInput)?,
+        lower(models.map(|m| &m.ac), || {
+            super::model::AcNetwork::from_instance(instance)
+        })?,
         req,
     )?;
     Ok(SolveOutput::new(
@@ -1770,6 +2107,7 @@ fn ac_opf_controlled(
     if req.formulation != Problem::Acopf {
         return Err(wrong_formulation("an ac_opf_instance", req.formulation));
     }
+    options.validate_formulation()?;
     reject_case_start(req, "acopf")?;
     reject_linear_constraints(&req.constraints, "acopf")?;
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
@@ -2022,13 +2360,18 @@ fn ac_opf_start(
         OpfStart::PowerFlow {} => {
             #[cfg(feature = "sensitivity")]
             {
-                let (pf, _) = instance.to_ac_pf().code(ErrorCode::InvalidInput)?;
-                let response = solve_ac_pf_instance_output(
+                let pf = super::model::AcNetwork::infer_pf_instance(instance.network().clone())
+                    .code(ErrorCode::InvalidInput)?;
+                let response = solve_ac_pf_instance_config(
                     &pf,
                     &SolveRequest {
                         formulation: Problem::AcPf,
                         ..SolveRequest::default()
                     },
+                    AcPfOptions::default(),
+                    false,
+                    control,
+                    None,
                 )
                 .map_err(|error| {
                     error.map_message(|m| format!("the power flow start did not solve: {m}"))
@@ -2711,7 +3054,11 @@ fn dc_opf_response(
 }
 
 #[cfg(feature = "sensitivity")]
-fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput, EngineError> {
+fn solve_dc_pf(
+    net: &BalancedNetwork,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     // Flow limits do not constrain a power flow, so a rating edit cannot enter
     // the model, and neither can a linear constraint.
     reject_rating_deltas(&req.edits.rates, "dcpf")?;
@@ -2726,11 +3073,12 @@ fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
             "sensitivities are not supported by dcpf; request them with dcopf or acpf",
         ));
     }
-    let mut dc = DcNetwork::from_network_with_formula(
-        net,
-        req.branch_susceptance_formula.unwrap_or_default().into(),
-    )
-    .code(ErrorCode::InvalidInput)?;
+    let mut dc = lower(models.map(|m| &m.dc), || {
+        DcNetwork::from_network_with_formula(
+            net,
+            req.branch_susceptance_formula.unwrap_or_default().into(),
+        )
+    })?;
     let base = dc.base_mva;
     apply_demand_deltas(&mut dc, &req.edits.deltas)?;
 
@@ -2789,7 +3137,8 @@ fn solve_ac_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
     // line's transfer as fixed injections.
     // ZIP and exponential loads are solved exactly inside the Newton iteration.
     let acnet = if net.hvdc().iter().any(|line| line.in_service) {
-        let instance = AcPfInstance::from_network(net.clone()).code(ErrorCode::InvalidInput)?;
+        let instance = super::model::AcNetwork::infer_pf_instance(net.clone())
+            .code(ErrorCode::InvalidInput)?;
         super::model::AcNetwork::from_pf_instance(&instance).code(ErrorCode::InvalidInput)?
     } else {
         super::model::AcNetwork::from_network_pf(net).code(ErrorCode::InvalidInput)?
@@ -2802,8 +3151,18 @@ fn solve_ac_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
 /// flow, returning the perturbed model and its solution (retained for previews).
 #[cfg(feature = "sensitivity")]
 pub(crate) fn ac_pf_solved(
+    acnet: super::model::AcNetwork,
+    req: &SolveRequest,
+) -> Result<(super::model::AcNetwork, super::problem::AcPfSolution), EngineError> {
+    ac_pf_solved_with_options(acnet, req, AcPfOptions::default(), &SolveControl::new())
+}
+
+#[cfg(feature = "sensitivity")]
+pub(crate) fn ac_pf_solved_with_options(
     mut acnet: super::model::AcNetwork,
     req: &SolveRequest,
+    options: AcPfOptions,
+    control: &SolveControl,
 ) -> Result<(super::model::AcNetwork, super::problem::AcPfSolution), EngineError> {
     if acnet.has_remote_voltage_control {
         return Err(coded(
@@ -2815,11 +3174,13 @@ pub(crate) fn ac_pf_solved(
     reject_linear_constraints(&req.constraints, "acpf")?;
     reject_limit_options(req, "acpf")?;
     apply_demand_deltas_ac(&mut acnet, &req.edits.deltas)?;
-    let start = match req.start {
-        PowerFlowStart::Flat => super::problem::AcStart::Flat,
-        PowerFlowStart::Case => super::problem::AcStart::Case,
-    };
-    let sol = super::problem::ac_pf_with_start(&super::formulation::AcPolar::new(), &acnet, start)?;
+    let sol = super::problem::ac_pf_controlled(
+        &super::formulation::AcPolar::new(),
+        &acnet,
+        req.start,
+        options,
+        control,
+    )?;
     Ok((acnet, sol))
 }
 
@@ -2833,6 +3194,7 @@ pub(crate) fn ac_pf_assemble(
 ) -> Result<SolveResponse, EngineError> {
     let base = acnet.base_mva;
     let [pf, qf, pt, qt] = crate::emit::ac_terminal_flows(acnet, sol);
+    let (pg, qg) = sol.dispatch(acnet)?;
     let sensitivities = run_cells(&super::sens::AcNewton::new(acnet, sol), &req.sensitivities)?;
 
     Ok(SolveResponse {
@@ -2870,7 +3232,7 @@ pub(crate) fn ac_pf_assemble(
             &acnet.thermal_rated,
             base,
         )),
-        dispatch: None,
+        dispatch: Some(zip_gen_pq(acnet, &pg, &qg, base)),
         constraints: None,
         branch_constraints: None,
         diagnostics: acnet.diagnostics.clone(),
@@ -3130,7 +3492,7 @@ fn formulation_caps() -> Vec<ProblemCaps> {
         ProblemCaps {
             formulation: Problem::AcPf,
             available: cfg!(feature = "sensitivity"),
-            blocks: ["vm", "va", "injections", "flows"]
+            blocks: ["vm", "va", "injections", "flows", "dispatch"]
                 .map(str::to_owned)
                 .to_vec(),
             constraints: vec![],
@@ -3531,36 +3893,53 @@ fn apply_rating_deltas_ac(
     Ok(())
 }
 
-/// Solver settings reach only the nonlinear AC OPF solve; refuse them
-/// elsewhere instead of solving without them.
-fn reject_solver_settings(req: &ControlledRequest, formulation: &str) -> Result<(), EngineError> {
-    let refuse = |what: &str| {
-        Err(coded(
-            ErrorCode::Unsupported,
-            format!("{what} apply only to acopf, not {formulation}"),
-        ))
-    };
-    if req
-        .solver
-        .as_ref()
-        .is_some_and(|settings| !settings.is_default())
-    {
-        return refuse("solver settings");
+impl ControlledRequest {
+    /// Reject settings that the selected formulation would ignore.
+    pub(crate) fn validate_formulation(&self) -> Result<(), EngineError> {
+        let formulation = self.request.formulation;
+        if self.report_q_limits && formulation != Problem::AcPf {
+            return Err(coded(
+                ErrorCode::Unsupported,
+                "report_q_limits applies only to acpf",
+            ));
+        }
+        if self.ac_options.is_some() && formulation != Problem::AcPf {
+            return Err(coded(
+                ErrorCode::Unsupported,
+                format!("ac_options apply only to acpf, not {formulation:?}"),
+            ));
+        }
+        if formulation == Problem::Acopf {
+            return Ok(());
+        }
+        let refuse = |what: &str| {
+            Err(coded(
+                ErrorCode::Unsupported,
+                format!("{what} apply only to acopf, not {formulation:?}"),
+            ))
+        };
+        if self.objective.is_some() {
+            return refuse("objective choices");
+        }
+        if self
+            .solver
+            .as_ref()
+            .is_some_and(|settings| !settings.is_default())
+        {
+            return refuse("solver settings");
+        }
+        if self
+            .opf_start
+            .as_ref()
+            .is_some_and(|start| !matches!(start, OpfStart::Case {}))
+        {
+            return refuse("opf_start values");
+        }
+        if self.soft_limits.is_some() {
+            return refuse("soft limits");
+        }
+        Ok(())
     }
-    if req.objective.is_some() {
-        return refuse("objective choices");
-    }
-    if req
-        .opf_start
-        .as_ref()
-        .is_some_and(|start| !matches!(start, OpfStart::Case {}))
-    {
-        return refuse("opf_start values");
-    }
-    if req.soft_limits.is_some() {
-        return refuse("soft limits");
-    }
-    Ok(())
 }
 
 /// Limit options shape the DC OPF program only; refuse them elsewhere instead
@@ -3897,7 +4276,7 @@ fn zip_gen_pg(network: &DcNetwork, pg: &[f64], base: f64) -> Vec<GenDispatch> {
         .collect()
 }
 
-#[cfg(feature = "conic")]
+#[cfg(feature = "sensitivity")]
 fn zip_gen_pq(
     network: &crate::model::AcNetwork,
     pg: &[f64],
@@ -4041,6 +4420,10 @@ fn ac_branch_flows(
 #[path = "api_boundary_tests.rs"]
 mod boundary_tests;
 
+#[cfg(all(test, feature = "sensitivity"))]
+#[path = "ac_pf_dispatch_tests.rs"]
+mod ac_pf_dispatch_tests;
+
 #[cfg(test)]
 mod tests {
     use super::super::model::CASE3;
@@ -4114,6 +4497,100 @@ mod tests {
         let network = crate::model::parse_matpower(CASE3).expect("parse");
         let module = powerio::PioModule::new(powerio::PioValue::BalancedNetwork(network));
         crate::ir::serialize_module(&module).expect("module JSON")
+    }
+
+    #[test]
+    fn ac_pf_options_have_portable_checked_defaults() {
+        let options = AcPfOptions::default();
+        assert_eq!(
+            serde_json::to_value(options).unwrap(),
+            serde_json::json!({
+                "tolerance": 1e-8, "max_iterations": 50, "restarts": 4, "fallback_to_flat": true,
+                "enforce_q_limits": true, "q_limit_tolerance": 1e-6, "max_q_rounds": 12
+            })
+        );
+        assert_eq!(serde_json::from_str::<AcPfOptions>("{}").unwrap(), options);
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -1.0] {
+            assert!(AcPfOptions {
+                tolerance: value,
+                ..options
+            }
+            .validate()
+            .is_err());
+            assert!(AcPfOptions {
+                q_limit_tolerance: value,
+                ..options
+            }
+            .validate()
+            .is_err());
+        }
+        for invalid in [
+            AcPfOptions {
+                tolerance: 0.0,
+                ..options
+            },
+            AcPfOptions {
+                max_iterations: 0,
+                ..options
+            },
+            AcPfOptions {
+                max_q_rounds: 0,
+                ..options
+            },
+            AcPfOptions {
+                restarts: usize::MAX,
+                ..options
+            },
+            AcPfOptions {
+                max_iterations: usize::MAX,
+                ..options
+            },
+            AcPfOptions {
+                max_q_rounds: u32::MAX as usize,
+                ..options
+            },
+        ] {
+            assert!(invalid.validate().is_err());
+        }
+        AcPfOptions {
+            q_limit_tolerance: 0.0,
+            restarts: 0,
+            ..options
+        }
+        .validate()
+        .unwrap();
+    }
+
+    #[test]
+    fn ac_pf_options_refuse_unknown_fields_and_other_formulations() {
+        let module = case3_module_json();
+        for formulation in ["dcopf", "dcpf", "socwr", "acopf"] {
+            let req = serde_json::json!({"formulation": formulation, "ac_options": {}});
+            let error = solve_module_output_json(&module, &req.to_string()).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unsupported);
+            assert!(error.message.contains("ac_options"));
+        }
+        for options in [
+            r#"{"unknown":1}"#,
+            r#"{"start":"case"}"#,
+            r#"{"restarts":-1}"#,
+            r#"{"max_iterations":1.5}"#,
+            r#"{"enforce_q_limits":1}"#,
+            r#"{"restarts":2,"restarts":1}"#,
+            "[]",
+            "false",
+        ] {
+            let req = format!(r#"{{"formulation":"acpf","ac_options":{options}}}"#);
+            let error = solve_module_output_json(&module, &req).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidRequest, "{options}");
+        }
+        #[cfg(feature = "acopf")]
+        {
+            let mut req = acopf_request(None);
+            req.ac_options = Some(AcPfOptions::default());
+            let error = solve_ac_opf_with_settings(&case3_acopf_instance(), &req).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unsupported);
+        }
     }
 
     #[test]
@@ -5301,6 +5778,27 @@ mod tests {
             SolveOutcome::Solved(output) => *output,
             other => panic!("expected a solution: {other:?}"),
         }
+    }
+
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn power_flow_start_moves_the_slack_off_an_offline_generator() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.generators_mut()[0].in_service = false;
+        // Only the remaining unit can balance the 90 MW load and losses.
+        // Holding its stated MW would require an impossible external transfer.
+        net.generators_mut()[1].pmax = 1200.;
+        net.generators_mut()[1].pg = 1200.;
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let request = ControlledRequest {
+            opf_start: Some(OpfStart::PowerFlow {}),
+            ..acopf_request(None)
+        };
+        let response = solved_output(&instance, &request).response;
+        let units = response.dispatch.unwrap();
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].gen, 2);
+        assert!((90.0..91.0).contains(&units[0].pg));
     }
 
     #[cfg(all(feature = "acopf", feature = "sensitivity"))]
@@ -7498,6 +7996,106 @@ mod tests {
             Some(Iterations::Newton { count, .. }) => count,
             ref other => panic!("expected Newton iterations, got {other:?}"),
         }
+    }
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn ac_pf_options_apply_to_native_and_both_stored_module_types() {
+        let network = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        let instance = AcPfInstance::from_network(network.clone()).unwrap();
+        let mut req: ControlledRequest = serde_json::from_str(
+            r#"{
+            "formulation":"acpf", "start":"case",
+            "edits":{"deltas":{"3":1.0}},
+            "sensitivities":[{"operand":{"Voltage":"Magnitude"},
+                              "parameter":{"Demand":"Reactive"},"indices":[2]}]
+        }"#,
+        )
+        .unwrap();
+        let default = solve_ac_pf_instance_output(&instance, &req.request).unwrap();
+        req.ac_options = Some(AcPfOptions::default());
+        let explicit = solve_ac_pf_with_settings(&instance, &req).unwrap();
+        assert_eq!(
+            serde_json::to_value(&default).unwrap(),
+            serde_json::to_value(explicit).unwrap()
+        );
+        // With the 1 MVAr ceiling, bus 2 releases its voltage and responds
+        // to reactive demand at bus 3. Removing the ceiling restores PV.
+        assert!(values(&default.response.vm)[1] < 1.05);
+        let bus_two = |response: &SolveResponse| {
+            let matrix = &response.sensitivities[0];
+            matrix
+                .rows
+                .iter()
+                .position(|r| r.element == crate::ElementId::Bus(2))
+                .map(|index| matrix.values[index][0])
+        };
+        assert!(bus_two(&default.response).unwrap().abs() > 1e-6);
+        req.ac_options = Some(AcPfOptions {
+            enforce_q_limits: false,
+            tolerance: 1e-10,
+            max_q_rounds: 1,
+            ..Default::default()
+        });
+        let held = solve_ac_pf_with_settings(&instance, &req).unwrap().response;
+        assert_eq!(values(&held.vm)[1], 1.05);
+        assert_eq!(bus_two(&held), None);
+        assert!(newton_count(&default.response) > newton_count(&held));
+        assert!(
+            matches!(held.iterations, Some(Iterations::Newton { residual, .. }) if residual < 1e-10)
+        );
+        let request_json = serde_json::to_string(&req).unwrap();
+        for value in [
+            powerio::PioValue::BalancedNetwork(network),
+            powerio::PioValue::AcPfInstance(instance),
+        ] {
+            let module = crate::ir::serialize_module(&powerio::PioModule::new(value)).unwrap();
+            let solved = solve_module_output_json(&module, &request_json).unwrap();
+            let response: SolveResponse = serde_json::from_str(&solved).unwrap();
+            assert_eq!(response.initialization, held.initialization);
+            assert_eq!(newton_count(&response), newton_count(&held));
+            assert_eq!(values(&response.vm)[1], 1.05);
+            assert_eq!(bus_two(&response), None);
+        }
+    }
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn ac_pf_options_apply_tolerance_and_iteration_cap_independently() {
+        let instance = AcPfInstance::from_network(case9_network()).unwrap();
+        let mut request = ControlledRequest::from(SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        });
+        let limited = AcPfOptions {
+            max_iterations: 1,
+            restarts: 0,
+            ..Default::default()
+        };
+        request.ac_options = Some(limited);
+        let error = solve_ac_pf_with_settings(&instance, &request).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotConverged);
+        request.ac_options = Some(AcPfOptions {
+            tolerance: 10.0,
+            ..limited
+        });
+        let loose = solve_ac_pf_with_settings(&instance, &request).unwrap();
+        assert_eq!(newton_count(&loose.response), 0);
+        request.ac_options = Some(AcPfOptions {
+            tolerance: f64::NAN,
+            ..limited
+        });
+        let error = solve_ac_pf_with_settings(&instance, &request).unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutOfRange);
+        let req = r#"{"formulation":"acpf","ac_options":{"max_q_rounds":0}}"#;
+        let error = solve_module_output_json(&case3_module_json(), req).unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutOfRange);
+        request.solver = Some(SolverSettings {
+            max_iterations: Some(3),
+            ..Default::default()
+        });
+        let error = solve_ac_pf_with_settings(&instance, &request).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unsupported);
     }
 
     #[cfg(feature = "sensitivity")]

@@ -29,6 +29,44 @@ Catch `tellegen.TellegenError` and check its `code` to distinguish an
 invalid edit (`EDIT.UNKNOWN_ELEMENT`) from an infeasible solve
 (`SOLVE.INFEASIBLE`).
 
+## Repeated solves
+
+Keep one `Case` for a demand sweep. Each `update` solves the network with the
+specified change from the original demand.
+
+```python
+case = tellegen.Case(network, formulation="dcpf")
+for delta_mw in (0, 5, 10, 15):
+    result = case.update(demand={2: delta_mw})
+    print(delta_mw, result["flows"][0]["pf"])
+case.reset()
+```
+
+If you already have PowerIO IR, call `case = tellegen.load_ir(module_json)`
+once before the loop. The first solve parses the IR and prepares the model.
+DC power flow, DC OPF, AC power flow and SOCWR reuse the unedited model for
+later calls. Changing the formulation or DC convention prepares a new model.
+AC OPF keeps the problem declaration and builds the nonlinear problem for
+each run. To switch to a different network, create another `Case`.
+
+`case.solve()` always runs the solver. Read `case.solution` to reuse the last
+successful result when the inputs are unchanged. Each overlapping solve gets
+its own snapshot of the edits and settings. A call that finishes late returns
+its own result and leaves the newer case state alone. Use separate cases for
+independent edit histories. For a single JSON request,
+`tellegen.solve(module_json, request_json)` parses the IR on each call.
+
+To compare repeated solves with one-shot calls, install the wheel and run
+the benchmark from the repository root. It checks the results before timing
+them. The parse probe uses an invalid request to stop after reading the IR
+and includes the time to report the error.
+
+```sh
+case_path=crates/tellegen-server/fixtures/pglib/pglib_opf_case500_goc.m
+python scripts/benchmark-python-case.py "$case_path"
+python scripts/benchmark-python-case.py "$case_path" --formulation acpf --demand 2 0.02
+```
+
 ## Optimal transmission switching
 
 ```python
@@ -102,13 +140,29 @@ networks with positive reciprocal active-flow slopes. An unsupported input
 raises an error before SCIP starts optimization. Branch choices, opening costs and budgets
 come from the typed instance.
 
-## AC power flow starts
+## AC power flow
 
-`Case.solve(start="case")` uses the stored voltages to initialize AC power
-flow when `case.formulation = "acpf"`. The response's `initialization` field
-reports which start the solver used. AC power flow defaults to a flat start.
-For a complete JSON request, `tellegen.solve(network, request_json)`
-returns a response dict and uses the same exception guard as `Case.solve`.
+Start from the network’s stored voltages and allow 25 Newton steps.
+
+```python
+case.formulation = "acpf"
+options = tellegen.AcPfOptions(fallback_to_flat=False, restarts=0, max_iterations=25)
+solution = case.solve(start="case", ac_options=options, tolerance=1e-10)
+print(solution["initialization"], solution["iterations"])
+```
+
+By default the solver starts flat and enforces reactive limits. Set
+`q_limit_tolerance` in per unit or `max_q_rounds` to cap the rounds per
+start. The iteration limit applies to each round. The reported count
+includes all rounds and failed starts.
+
+`case.sensitivity(...)` reuses the start and AC options that produced
+`case.solution`. A fresh `case.solve()`, `case.update(...)` or `case.reset()`
+uses the defaults again.
+
+For a single solve, pass `start` and `ac_options` in the JSON request to
+`tellegen.solve(network, request_json)`. See the
+[defaults and counting rules](formulations.md#ac-power-flow-controls).
 
 ## AC OPF progress, limits and stopping
 
@@ -197,7 +251,7 @@ case.branch_susceptance_formula = "tap_adjusted_reactance"
 ```
 
 Changing the property clears the cached solution. Demand and rating edits
-keep the selected convention, as does reset. `None` inherits a typed instance's convention or the legacy
+and `reset()` keep the selected convention. `None` inherits a typed instance's convention or the legacy
 network default. The engine rejects conflicts with typed instances and rejects
 DC options for AC calculations. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
 

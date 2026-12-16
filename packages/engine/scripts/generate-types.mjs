@@ -185,6 +185,17 @@ export interface SoftLimits {
 \tangle?: boolean;
 }
 
+/** AC power flow only. Both tolerances are in per unit. */
+export interface AcPfOptions {
+\ttolerance?: number;
+\tmax_iterations?: number;
+\tfallback_to_flat?: boolean;
+\trestarts?: number;
+\tenforce_q_limits?: boolean;
+\tq_limit_tolerance?: number;
+\tmax_q_rounds?: number;
+}
+
 export interface SolveRequest {
 \tobjective?: 'cost' | 'losses' | 'feasibility';
 \tbranch_susceptance_formula?: DcFormula;
@@ -192,6 +203,10 @@ export interface SolveRequest {
 \tedits?: Edits;
 \t/** \`acpf\` only; other formulations refuse \`'case'\`. Defaults to \`'flat'\`. */
 \tstart?: PowerFlowStart;
+\t/** Newton and reactive limit settings for AC power flow only. */
+\tac_options?: AcPfOptions;
+\t/** Request final PV-to-PQ switches for AC power flow only. Defaults to false. */
+\treport_q_limits?: boolean;
 \t/** Linear constraints, accepted by \`dcopf\` only. */
 \tconstraints?: LinearConstraint[];
 \t/** DC OPF only. */
@@ -282,9 +297,13 @@ export interface BranchFlow {
 }
 
 export interface GenDispatch {
+\t/** Original bus number. */
 \tbus?: number;
+\t/** One-based source row, counting offline generators. */
 \tgen: number;
+\t/** Active generation in MW. */
 \tpg: number;
+\t/** Reactive generation in MVAr on AC paths. */
 \tqg?: number;
 }
 
@@ -359,6 +378,9 @@ export interface AcPfInitialization {
 \trestart?: number;
 }
 
+export type AcPfQLimit = import("./study-types.js").AcPfQLimit;
+export type AcPfQLimitSide = import("./study-types.js").AcPfQLimitSide;
+
 export interface SolveResponse {
     branch_susceptance_formula?: DcFormula;
 \tformulation: FormulationId;
@@ -377,6 +399,8 @@ export interface SolveResponse {
 \tinjections?: BusInjection[];
 \tflows?: BranchFlow[];
 \tdispatch?: GenDispatch[];
+\t/** PV buses still operating as PQ. Omitted unless report_q_limits was requested. */
+\tq_limits?: AcPfQLimit[];
 \tconstraints?: ConstraintResult[];
 \tbranch_constraints?: BranchConstraintResult[];
 \tdiagnostics?: SolveDiagnostic[];
@@ -621,6 +645,7 @@ export interface Solution {
 \tw: { bus: number; value: number }[];
 \tflows: SolutionFlow[];
 \tdispatch: { gen: number; bus?: number; mw: number; mvar?: number }[];
+\tq_limits?: AcPfQLimit[];
 \tconstraints?: ConstraintResult[];
 \tbranch_constraints?: BranchConstraintResult[];
 \t/** How the solve treated the network: islands, HVDC transfers. Absent when it

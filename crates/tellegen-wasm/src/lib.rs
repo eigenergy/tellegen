@@ -1200,6 +1200,18 @@ impl Study {
         serde_json::to_string(&self.0.solution_output()).map_err(jserr)
     }
 
+    /// The PV buses still held at reactive limits in the committed AC power
+    /// flow. Read the retained state without solving again.
+    pub fn ac_pf_q_limits(&self) -> Result<String, JsValue> {
+        let limits = self.0.ac_pf_q_limits().ok_or_else(|| {
+            jserr_code(
+                ErrorCode::InvalidRequest,
+                "ac_pf_q_limits applies only to acpf",
+            )
+        })?;
+        serde_json::to_string(&limits).map_err(jserr)
+    }
+
     /// The formulation tag (`"dcopf"` / `"acpf"`).
     pub fn formulation(&self) -> String {
         serde_json::to_value(self.0.formulation())
