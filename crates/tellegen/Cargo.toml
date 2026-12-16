@@ -51,6 +51,9 @@ schemars = { workspace = true, optional = true }
 pounce-nl = { workspace = true, optional = true }
 pounce-rs = { workspace = true, optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { version = "1.12", optional = true }
+
 [features]
 default = ["sensitivity", "mc-pf"]
 # No-op. This once selected the PowerIO 0.12 code paths while the shipping
@@ -60,7 +63,7 @@ default = ["sensitivity", "mc-pf"]
 # keep resolving.
 powerio-012 = []
 # Opt in to equipment outage studies without changing the core browser build.
-contingency = ["dep:faer"]
+contingency = ["dep:faer", "dep:rayon"]
 # The multiconductor fixed-point solver is deliberately independent of the
 # sensitivity feature, including in browser builds.
 mc-pf = ["dep:faer", "dep:num-complex"]

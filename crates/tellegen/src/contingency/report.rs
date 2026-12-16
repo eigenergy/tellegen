@@ -291,7 +291,7 @@ impl ScreenChunk {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn concat(mut chunks: Vec<ScreenChunk>) -> ScreenChunk {
         chunks.sort_by_key(|c| c.start);
         let table_len = chunks.iter().map(|c| c.table.len()).sum::<usize>();

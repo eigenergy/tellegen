@@ -465,3 +465,54 @@ fn apply(model: &DcModel, mon: &str, sub: &SubsystemSet, exc: &str)
 A missing interface terminal or a conflicting pair of voltage bands
 prevents the selection from being used. Review the notes and the list of
 removed elements before running the study.
+
+## Compare outage results in input order
+
+Create a `Screener` from the network and a generator schedule. It reuses
+the sparse factor across single-branch outages and named edits. Restrict
+the outage set separately from the monitored lines. A named case applies
+all its openings and injection changes together.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{
+    engine::Screener, report::{IslandPolicy, ScreenOptions}, ContingencyList,
+};
+
+fn compare(screen: &Screener, deck: &ContingencyList)
+    -> Result<(usize, usize), tellegen::EngineError>
+{
+    let mut options = ScreenOptions::default();
+    options.islands = IslandPolicy::Report;
+    let all = screen.screen_all(&options)?;
+    let expanded = screen.expand(deck);
+    let named = screen.screen_list(&expanded, &options)?;
+    Ok((all.splits_network, named.cases.len()))
+}
+```
+
+Use `screen_list_range` for a page of an expanded list. The starting
+position is zero-based. Case references stay absolute, even when names
+repeat. Unresolved rows keep their positions and reasons. Pass an
+individual case to `case_detail` for the post-outage flows or to
+`case_brute_force` to check it with a fresh solve.
+
+`IslandPolicy::Report` flags a split without solving it. The default
+`IslandPolicy::Drop` keeps the reference component. Losing more than
+half the live physical buses counts as system loss. If two windings
+remain closed on a transformer, opening either removes both. Losing a
+synthetic star point alone does not count as losing a physical bus.
+
+The line summary uses the selected rating before and after an outage.
+In the optional flow table, `pre_loading` uses the normal A rating and
+`post_loading` uses the selected rating. Both are fractions. A zero line
+or interface rating has no loading ratio and an absolute transfer above
+0.000001 MW violates that limit. Unrated lines stay out of overload
+rankings. A missing flow is distinct from zero.
+
+Set `flow_table` explicitly to override the default, which includes a
+table when a monitor deck is supplied. Use a smaller selection or a
+shorter range if the table would exceed 20 million values. Native parallel
+runs return results in input order. To stop between batches, return
+`false` from the progress callback to `screen_all_with` or
+`screen_list_with`. WebAssembly uses the serial solver.

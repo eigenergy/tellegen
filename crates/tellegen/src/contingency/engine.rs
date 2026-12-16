@@ -296,6 +296,19 @@ impl Screener {
         Ok(self.n1_report(&out, &point, options))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn screen_all_parallel(
+        &self,
+        options: &ScreenOptions,
+        chunk: usize,
+    ) -> Result<ScreenReport> {
+        check_chunk(chunk)?;
+        let point = self.screen_point(options)?;
+        check_table(point.table.len(), self.contingencies())?;
+        let out = self.cache.screen_all_parallel(&point, options, chunk);
+        Ok(self.n1_report(&out, &point, options))
+    }
+
     /// Visit (completed, total) before work and after each batch. Return false to cancel.
     pub fn screen_all_with(
         &self,
@@ -429,6 +442,31 @@ impl Screener {
         let out = self
             .cache
             .screen_cases_all(&point, options, &resolved.cases);
+        Ok(ContingencyListReport::from_chunk(
+            &out,
+            &resolved,
+            &self.model,
+            &point,
+            options,
+            self.base,
+            self.cache.kind(),
+        ))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn screen_list_parallel(
+        &self,
+        list: &ContingencyList,
+        options: &ScreenOptions,
+        chunk: usize,
+    ) -> Result<ContingencyListReport> {
+        check_chunk(chunk)?;
+        let resolved = resolve_list(list, &self.model, &self.point.pg);
+        let point = self.screen_point(options)?;
+        check_table(point.table.len(), resolved.cases.len())?;
+        let out = self
+            .cache
+            .screen_cases_parallel(&point, options, &resolved.cases, chunk);
         Ok(ContingencyListReport::from_chunk(
             &out,
             &resolved,

@@ -7,6 +7,8 @@
 mod factor;
 mod island;
 mod outage;
+#[cfg(not(target_arch = "wasm32"))]
+mod parallel;
 mod scan;
 #[cfg(test)]
 mod tests;
