@@ -67,6 +67,22 @@
 						dispatch: [],
 						flows: network.branches.map((b) => ({ branch: b.id, mw: 10, loading: 0.1 }))
 					};
+					if (query.has('results')) {
+						for (const b of network.buses) {
+							b.vmax_pu = 1.05;
+							b.vmin_pu = 0.95;
+							b.substation = b.id < 2 ? 1 : 2;
+						}
+						if (network.branches[1]) network.branches[1].status = 0;
+						solution.vm![0].value = 1.08;
+						solution.va = network.buses.map((b) => ({ bus: b.id, value: Math.PI / 6 }));
+						solution.prices = network.buses.map((b) => ({ bus: b.id, value: 45 }));
+						for (const f of solution.flows) {
+							f.qf = -2;
+							f.loading = f.branch === 0 ? 1.1 : 0.5;
+							f.loading_info = { basis: 'mva', rating: 100, rating_source: 'stated' };
+						}
+					}
 					return;
 				}
 				const bytes = new Uint8Array(await (await fetch('/node-breaker.zip')).arrayBuffer());

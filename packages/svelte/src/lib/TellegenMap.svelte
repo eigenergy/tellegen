@@ -82,7 +82,7 @@
 	import { getPanelLayout } from './panels.svelte.js';
 	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
-	import { solveResponseToSolution } from '@tellegen/engine';
+	import { studyDiagramSolution } from './diagram/study-solution.js';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
 	import TransmissionCanvas from './components/TransmissionCanvas.svelte';
 	import WaterCanvas from './components/WaterCanvas.svelte';
@@ -2212,24 +2212,7 @@
 				(diagramCase && ('label' in diagramCase ? diagramCase.label : diagramCase.name)) ??
 				'Drawing'}
 			solution={app.studyView?.solution
-				? solveResponseToSolution({
-						formulation: app.studyView.solution.formulation,
-						status: app.studyView.solution.status,
-						objective: app.studyView.solution.objective,
-						lmp: app.studyView.solution.lmp,
-						vm: app.studyView.solution.vm,
-						va: app.studyView.solution.va,
-						w: app.studyView.solution.w,
-						flows: app.studyView.solution.flows?.map((f) => ({
-							branch: f.branch,
-							pf: f.pf,
-							loading: f.loading,
-							qf: f.qf ?? undefined,
-							pt: f.pt ?? undefined,
-							qt: f.qt ?? undefined
-						})),
-						dispatch: app.studyView.solution.dispatch
-					})
+				? studyDiagramSolution(app.studyView.solution)
 				: diagramCase?.solution}
 			onselectbus={selectDiagramBus}
 			onselectbranch={selectDiagramBranch}

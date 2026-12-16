@@ -1,6 +1,18 @@
 import type { Network, Solution } from '../api.js';
 import type { NodeBreakerDrawing, DistGraph } from '@tellegen/engine';
 
+import {
+	drawingResults,
+	resultLines,
+	validFields,
+	busFields,
+	branchFields,
+	type DrawingBranchField,
+	validPresentation,
+	type DrawingPresentation,
+	type DrawingBusField
+} from './drawing-presentation.js';
+
 export type DrawingPoint = [number, number];
 export type DrawingKind =
 	| 'busbar'
@@ -36,6 +48,8 @@ export interface DrawingObject {
 	open?: boolean;
 	bus?: number;
 	field?: 'name' | 'voltage' | 'price';
+	/** Overrides the drawing's default bus fields. An empty list shows just the name. */
+	resultFields?: DrawingBusField[];
 	colour?: string;
 	image?: string;
 	precision?: number;
@@ -50,6 +64,7 @@ export interface DrawingConnection {
 	label: string;
 	connected: boolean;
 	branch?: number;
+	resultFields?: DrawingBranchField[];
 	layer: string;
 }
 export interface DrawingDocument {
@@ -65,6 +80,7 @@ export interface DrawingDocument {
 	station?: string;
 	showFlows?: boolean;
 	resultPrecision?: number;
+	presentation?: DrawingPresentation;
 }
 
 /** Identity follows source objects and connections, independent of positions and results. */
@@ -498,19 +514,7 @@ export function drawingPaths(
 	});
 }
 export function drawingLabel(object: DrawingObject, solution?: Solution | null): string {
-	if (object.bus !== undefined && object.field === 'voltage') {
-		const value = solution?.vm?.find((v) => v.bus === object.bus)?.value;
-		return value === undefined
-			? `${object.label}: voltage unavailable`
-			: `${object.label}: ${value.toFixed(object.precision ?? 3)} pu`;
-	}
-	if (object.bus !== undefined && object.field === 'price') {
-		const value = solution?.prices.find((v) => v.bus === object.bus)?.value;
-		return value === undefined
-			? `${object.label}: price unavailable`
-			: `${object.label}: ${value.toFixed(object.precision ?? 2)} $/MWh`;
-	}
-	return object.label;
+	return resultLines(object, {}, drawingResults(solution)).join(' · ');
 }
 export function parseDrawing(text: string, network: string): DrawingDocument {
 	const value: unknown = JSON.parse(text);
@@ -544,6 +548,7 @@ export function parseDrawing(text: string, network: string): DrawingDocument {
 		!finite(d.grid) ||
 		d.grid <= 0 ||
 		!optional(d.station, string) ||
+		!optional(d.presentation, validPresentation) ||
 		!optional(d.showFlows, (v) => typeof v === 'boolean') ||
 		!optional(d.resultPrecision, (v) => integer(v) && (v as number) <= 8) ||
 		!Array.isArray(d.layers) ||
@@ -599,7 +604,11 @@ export function parseDrawing(text: string, network: string): DrawingDocument {
 			!optional(o.station, string) ||
 			!optional(o.bus, integer) ||
 			!optional(o.open, (v) => typeof v === 'boolean') ||
-			!optional(o.field, (v) => ['name', 'voltage', 'price'].includes(String(v))) ||
+			!optional(
+				o.field,
+				(v) => typeof v === 'string' && ['name', 'voltage', 'price'].includes(v)
+			) ||
+			!optional(o.resultFields, (v) => validFields(v, busFields)) ||
 			!optional(o.colour, (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) ||
 			!optional(o.precision, (v) => integer(v) && (v as number) <= 8)
 		)
@@ -639,6 +648,7 @@ export function parseDrawing(text: string, network: string): DrawingDocument {
 			c.bends.length > 10_000 ||
 			!c.bends.every(point) ||
 			!optional(c.branch, integer) ||
+			!optional(c.resultFields, (v) => validFields(v, branchFields)) ||
 			!optional(c.fromPort, (v) => id(v) && !!objects.get(c.from as string)?.has(v)) ||
 			!optional(c.toPort, (v) => id(v) && !!objects.get(c.to as string)?.has(v))
 		)
@@ -728,8 +738,10 @@ export function arrangeDrawing(document: DrawingDocument): void {
 /** Bounds include rotated symbols, ports, label offsets and every routed connection. */
 export function drawingBounds(
 	document: DrawingDocument,
-	solution: Solution | null = null
+	solution: Solution | null = null,
+	labels?: ReadonlyMap<string, string[]>
 ): [number, number, number, number] {
+	const values = labels ? undefined : drawingResults(solution);
 	let left = Infinity,
 		top = Infinity,
 		right = -Infinity,
@@ -751,9 +763,12 @@ export function drawingBounds(
 		for (const x of [-width / 2, width / 2]) for (const y of [-height / 2, height / 2]) point(x, y);
 		for (const p of o.ports) point(p.x, p.y);
 		// A full font-size per character safely covers the variable-width rendered label.
-		const halfLabel = (Array.from(drawingLabel(o, solution)).length * 13) / 2;
+		const rows = values
+			? resultLines(o, document.presentation ?? {}, values)
+			: (labels?.get(o.id) ?? [o.label]);
+		const halfLabel = rows.reduce((w, line) => Math.max(w, (Array.from(line).length * 13) / 2), 0);
 		for (const x of [-halfLabel, halfLabel])
-			for (const y of [-16, 4]) point(o.labelOffset[0] + x, o.labelOffset[1] + y);
+			for (const y of [-16 * rows.length, 4]) point(o.labelOffset[0] + x, o.labelOffset[1] + y);
 	}
 	for (const path of drawingPaths(document)) for (const p of path.points) include(p[0], p[1]);
 	if (!Number.isFinite(left)) return [0, 0, 800, 500];

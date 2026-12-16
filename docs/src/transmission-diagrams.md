@@ -285,10 +285,25 @@ entire previous layout in one step. Opening a drawing preserves its saved bends.
 Groups can be aligned horizontally or vertically. Grid snapping, undo and redo
 apply to drawing edits. Add text, frames or a local
 PNG, JPEG or WebP image as annotations. Layers control which content is visible.
-For balanced cases with results, bus labels can display voltage or price with a
-chosen number of decimal places; branch overlays show active power and flow
-direction. Unavailable result controls are disabled. Multiconductor terminal
-results remain in the conductor inspector.
+Open **Labels, colours and filters** to choose the bus and connection defaults
+for a balanced case. Label a bus with any combination of voltage (pu or kV),
+angle (rad or °) and price ($/MWh or ¢/kWh). Each bus can override these fields
+and its own decimal places. Values in kV require a positive nominal bus voltage.
+The drawing derives relaxed voltage from the solver’s squared magnitude.
+
+**Show active power and arrows** displays power at the source end in MW or kW.
+Arrows follow its sign. Reactive power at that end (MVAr or kVAr) and loading
+(% or pu) can be shown independently. Select a wire to override its fields or
+read a label hidden because it would overlap another. Loading requires a stated
+rating. Missing results are marked unavailable. Multiconductor results remain
+in the conductor inspector.
+
+Use **Colour by** to highlight open switches and disconnected wires or to flag
+voltage and loading limits. **Show group** restricts equipment to one group
+while keeping annotations. **Show connections** can hide disconnected wires or
+show only wires over their stated rating. These choices, the line colour, units
+and individual label overrides travel with each drawing. The numerical values
+come from the current solve.
 
 **Save drawing** stores the drawing in this browser. **Duplicate drawing** creates
 a separate drawing for the same network. Export a `.drawing.json` file to retain
