@@ -2866,8 +2866,12 @@ export class Controller {
 			(!c.resultDcFormula || c.resultDcFormula === 'series_susceptance') &&
 			api?.getSavedCase
 		) {
-			const snapshot = await api.getSavedCase(c.id);
-			if (snapshot.base_input !== base || !sameSolution(snapshot.display_solution, c.solution))
+			const snapshot = await api.getSavedCase(c.id, base);
+			if (
+				c.studyInputJson !== base ||
+				snapshot.base_input !== base ||
+				!sameSolution(snapshot.display_solution, c.solution)
+			)
 				throw new Error('Server case changed; reload before saving');
 			return {
 				input: snapshot.input,

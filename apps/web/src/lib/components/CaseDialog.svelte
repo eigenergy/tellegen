@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { prioritizeCase } from '../public-cache.js';
 	import MichiganPreview from '../michigan/MichiganPreview.svelte';
 	import type { Generated } from '../michigan/geography.js';
 	import { onDestroy, tick } from 'svelte';
@@ -79,7 +80,7 @@
 					error = choice?.unavailable_reason || 'This example is unavailable.';
 					return;
 				}
-				await ctrl.openExample(choice, cases, controller.signal);
+				await prioritizeCase(ctrl.openExample(choice, cases, controller.signal), controller.signal);
 				if (!controller.signal.aborted) dialog.close();
 			}
 		} catch {

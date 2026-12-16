@@ -1,6 +1,31 @@
 // The browser and the service worker can both see the first visit. They share
 // only these exact, public files. Never use a visitor's Request as a cache key.
 export const prefix = 'tellegen-workspace-';
+export const caseOpenLock = 'tellegen-open-case';
+
+// The case request is already running. Never wait for a lock on the user path.
+export function prioritizeCase<T>(opening: Promise<T>, signal: AbortSignal) {
+	try {
+		if (!navigator.serviceWorker?.controller) {
+			// Closing the dialog can leave a network request in flight.
+			const hold = () =>
+				new Promise<void>((resolve) => {
+					if (signal.aborted) return resolve();
+					const release = () => {
+						signal.removeEventListener('abort', release);
+						resolve();
+					};
+					signal.addEventListener('abort', release);
+					void opening.then(release, release);
+				});
+			void navigator.locks?.request(caseOpenLock, { mode: 'shared', signal }, hold).catch(() => {});
+		}
+	} catch {
+		// Storage policy may deny access to locks or service workers.
+	}
+	return opening;
+}
+
 export function generation(version: string) {
 	return prefix + version + ':';
 }

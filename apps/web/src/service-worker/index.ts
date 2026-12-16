@@ -5,6 +5,7 @@ import digests from 'virtual:offline-integrity';
 import {
 	anonymousRead,
 	cacheable,
+	caseOpenLock,
 	exampleIntegrity,
 	generation,
 	prefix,
@@ -50,13 +51,24 @@ async function install() {
 	const cache = await caches.open(name);
 	try {
 		if (!engine || !pages.has('/')) throw Error('Incomplete offline build');
-		await Promise.all(
-			[...shell].map(async (path) => {
-				const response = await fetch(publicRequest(path, digests[path]));
-				if (!cacheable(response)) throw Error('Unavailable offline asset');
-				await cache.put(path, publicResponse(response));
-			})
-		);
+		const store = async (path: string) => {
+			const response = await fetch(publicRequest(path, digests[path]));
+			if (!cacheable(response)) throw Error('Unavailable offline asset');
+			await cache.put(path, publicResponse(response));
+		};
+		await Promise.all([...shell].filter((path) => path !== engine).map(store));
+		// Let an active case download finish before fetching the large solver.
+		// Bound the wait for a stalled case and release the lock before fetching.
+		try {
+			await navigator.locks?.request(
+				caseOpenLock,
+				{ signal: AbortSignal.timeout(30_000) },
+				() => undefined
+			);
+		} catch {
+			// Lock access is optional. Installation must still finish.
+		}
+		await store(engine);
 	} catch (error) {
 		if (!existing) await caches.delete(name);
 		throw error;

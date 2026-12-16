@@ -262,6 +262,11 @@ pub struct ExperimentSummary {
     pub termination: String,
 }
 
+enum ArtifactKeys {
+    Generated,
+    Supplied,
+}
+
 impl StudyBundle {
     pub fn empty(id: String, title: String) -> Result<Self, String> {
         if id.trim().is_empty() || id.len() > 256 || title.len() > 4096 {
@@ -362,7 +367,7 @@ impl StudyBundle {
         self.insert_artifact(artifact)
     }
 
-    // Used during initial capture, where validate() checks all payloads and
+    // Used during initial capture, where finish_creation() checks all payloads and
     // cross-references before the constructed document is returned.
     pub(crate) fn insert_artifact(&mut self, artifact: StudyArtifact) -> Result<String, String> {
         let id = artifact.id()?;
@@ -576,6 +581,18 @@ impl StudyBundle {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_inner(ArtifactKeys::Supplied)
+    }
+
+    /// Only for create_study's private, newly populated bundle. insert_artifact
+    /// computed every key from its owned payload. Still validate all payloads
+    /// and references before returning the bundle.
+    pub(crate) fn finish_creation(self) -> Result<Self, String> {
+        self.validate_inner(ArtifactKeys::Generated)?;
+        Ok(self)
+    }
+
+    fn validate_inner(&self, keys: ArtifactKeys) -> Result<(), String> {
         let d = &self.document;
         if d.schema != "tellegen-study" || !(1..=STUDY_VERSION).contains(&d.version) {
             return Err("unsupported Study document version".into());
@@ -606,16 +623,22 @@ impl StudyBundle {
         }
         let mut electrical = BTreeMap::new();
         for (id, a) in &self.artifacts {
-            if a.id()? != *id {
+            if matches!(keys, ArtifactKeys::Supplied) && a.id()? != *id {
                 return Err(format!("Study hash mismatch for {id}"));
             }
             if let Some(identity) = validate_artifact(a)? {
                 electrical.insert(id, identity);
             }
         }
+        let require_input = |id: &String| match electrical.get(id) {
+            Some(ElectricalArtifact::Network | ElectricalArtifact::Instance(..)) => Ok(()),
+            _ => Err(
+                "input must contain a balanced network or supported problem instance".to_owned(),
+            ),
+        };
         if let Some(base) = &d.base_input {
             self.require_artifact(base, true)?;
-            crate::study_ops::input_network(&self.artifacts[base].text)?;
+            require_input(base)?;
         }
         if let Some(display) = &d.display {
             let artifact = self
@@ -669,7 +692,7 @@ impl StudyBundle {
                 if d.version < 2 || s.solution.is_some() || s.view.is_some() {
                     return Err("a state requires both solution and result, or neither".into());
                 }
-                crate::study_ops::input_network(&self.artifacts[&s.input].text)?;
+                require_input(&s.input)?;
                 continue;
             };
             self.require_artifact(solution, true)?;
@@ -680,9 +703,10 @@ impl StudyBundle {
             let input = electrical.get(&s.input);
             let solution = electrical.get(solution);
             match (input, solution) {
-                (Some((input_kind, false, input_id)), Some((solution_kind, true, solution_id)))
-                    if *input_kind == s.formulation && *solution_kind == s.formulation =>
-                {
+                (
+                    Some(ElectricalArtifact::Instance(input_kind, input_id)),
+                    Some(ElectricalArtifact::Solution(solution_kind, solution_id)),
+                ) if *input_kind == s.formulation && *solution_kind == s.formulation => {
                     if input_id != solution_id {
                         return Err("Study solution belongs to a different problem instance".into());
                     }
@@ -838,9 +862,15 @@ fn require<T>(records: &BTreeMap<String, T>, id: &str, kind: &str) -> Result<(),
     Ok(())
 }
 
-/// Validate each electrical artifact once and retain only its instance identity.
+enum ElectricalArtifact {
+    Network,
+    Instance(Problem, String),
+    Solution(Problem, String),
+}
+
+/// Validate each electrical artifact once and retain only its kind and instance identity.
 /// Solution identities include the entire embedded instance, including costs and constraints.
-fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<(Problem, bool, String)>, String> {
+fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<ElectricalArtifact>, String> {
     if artifact.text.len() > MAX_BUNDLE_BYTES {
         return Err(limit_error("Study artifact", artifact.text.len()));
     }
@@ -863,6 +893,7 @@ fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<(Problem, bool, 
     let module = crate::ir::deserialize_module(&artifact.text)?;
     use powerio::PioValue as V;
     let (formulation, solution, instance) = match module.value() {
+        V::BalancedNetwork(_) => return Ok(Some(ElectricalArtifact::Network)),
         V::DcOpfInstance(i) => (Problem::DcOpf, false, V::DcOpfInstance(i.clone())),
         V::AcPfInstance(i) => (Problem::AcPf, false, V::AcPfInstance(i.clone())),
         V::AcOpfInstance(i) => (Problem::Socwr, false, V::AcOpfInstance(i.clone())),
@@ -878,7 +909,11 @@ fn validate_artifact(artifact: &StudyArtifact) -> Result<Option<(Problem, bool, 
         // the effective controls, accepting legacy and explicit defaults alike.
         identity = record_id(&(identity, crate::study::saved_ac_controls(&module)?))?;
     }
-    Ok(Some((formulation, solution, identity)))
+    Ok(Some(if solution {
+        ElectricalArtifact::Solution(formulation, identity)
+    } else {
+        ElectricalArtifact::Instance(formulation, identity)
+    }))
 }
 
 #[cfg(test)]
@@ -893,7 +928,13 @@ mod tests {
             text: crate::ir::serialize_module(&module).expect("serialize"),
         };
         let validated = super::validate_artifact(&artifact).expect("current PowerIO IR");
-        assert!(matches!(validated, Some((crate::Problem::DcOpf, false, _))));
+        assert!(matches!(
+            validated,
+            Some(super::ElectricalArtifact::Instance(
+                crate::Problem::DcOpf,
+                _
+            ))
+        ));
 
         let mut value: serde_json::Value = serde_json::from_str(&artifact.text).unwrap();
         value["version"] = serde_json::json!(2);

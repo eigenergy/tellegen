@@ -1,3 +1,4 @@
+import { compactProfile, expandSnapshot } from './snapshot.js';
 import { parseApiResult, preloadValidators, validateApiResult } from '@tellegen/engine';
 import type {
 	CaseSummary,
@@ -36,7 +37,7 @@ export interface TellegenApiClient {
 	getNetwork(caseId: string): Promise<Network>;
 	getCaseModuleJson(caseId: string, signal?: AbortSignal): Promise<string>;
 	getSolution(caseId: string): Promise<Solution>;
-	getSavedCase?(caseId: string): Promise<{
+	getSavedCase?(caseId: string, base?: string): Promise<{
 		base_input: string;
 		input: string;
 		solution: string;
@@ -118,11 +119,12 @@ function userMessage(status: number, serverMessage: string | null): string {
 async function checkedFetch(
 	fetchImpl: FetchLike,
 	url: string,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	accept?: string
 ): Promise<Response> {
 	let res: Response;
 	try {
-		res = await fetchImpl(url, { signal });
+		res = await fetchImpl(url, accept ? { signal, headers: { Accept: accept } } : { signal });
 	} catch (e) {
 		// Aborts must pass through unchanged: the controller filters them by
 		// DOMException to distinguish cancellation from failure.
@@ -191,13 +193,19 @@ export function createApiClient(options: TellegenApiClientOptions = {}): Tellege
 			const res = await checkedFetch(fetchImpl, url, signal);
 			return res.text();
 		},
-		getSavedCase: (caseId) =>
-			getJson(
-				fetchImpl,
-				apiPath(apiBase, `/cases/${caseId}/snapshot`),
-				undefined,
-				'http_saved_case'
-			),
+		async getSavedCase(caseId, base) {
+			const offer = base && globalThis.crypto?.subtle
+				? `application/json; ${compactProfile}, application/json`
+				: undefined;
+			const url = apiPath(apiBase, `/cases/${caseId}/snapshot`);
+			const response = await checkedFetch(fetchImpl, url, undefined, offer);
+			const type = response.headers.get('content-type')?.split(';').map((s) => s.trim());
+			const compact = type?.[0].toLowerCase() === 'application/json' && type.includes(compactProfile);
+			if (compact && !offer) throw new Error('Unexpected compact server snapshot');
+			const wire: unknown = await response.json();
+			const value = compact ? await expandSnapshot(base, wire) : wire;
+			return validateApiResult('http_saved_case', value);
+		},
 		getSolution: (caseId) =>
 			getJson<Solution>(
 				fetchImpl,

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
+import { mockDataRoutes } from './fixtures/backend-case.js';
 import { runCalculation } from './fixtures/calculation.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
@@ -11,7 +12,6 @@ import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
 test.use({ serviceWorkers: 'allow', reducedMotion: 'reduce' });
 test.beforeEach(async ({ context }) => {
 	await context.addInitScript(() => {
-		localStorage.setItem('tellegen.externalMaps.disabled', '1');
 		localStorage.setItem('tellegen.tours', 'off');
 	});
 	await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
@@ -62,6 +62,65 @@ async function solveExample(page: Page) {
 	await expect(workspace.getByText('Converged', { exact: true })).toBeVisible();
 }
 
+async function holdCaseOpen(page: Page) {
+	// Make the install start after the case, independently of network speed.
+	await page.addInitScript(() => {
+		const service = navigator.serviceWorker;
+		const register = service.register.bind(service);
+		const start = new Promise<void>((resolve) =>
+			window.addEventListener('start-install', () => resolve(), { once: true })
+		);
+		service.register = async (...args) => {
+			await start;
+			return register(...args);
+		};
+	});
+	await mockDataRoutes(page);
+	let finish!: () => void;
+	const network = new Promise<void>((resolve) => (finish = resolve));
+	await page.route('**/api/cases/case1/network', async (route) => {
+		await network;
+		await route.fallback();
+	});
+	await page.goto('/?case=case1');
+	const caseLock = (state: 'held' | 'pending') =>
+		page.evaluate(async (state) => {
+			const locks = await navigator.locks.query();
+			return locks[state]?.some((lock) => lock.name === 'tellegen-open-case');
+		}, state);
+	await expect.poll(() => caseLock('held')).toBe(true);
+	await page.evaluate(() => window.dispatchEvent(new Event('start-install')));
+	await expect.poll(() => caseLock('pending')).toBe(true);
+	return finish;
+}
+
+test('the offline engine waits for a hosted case already opening', async ({ page }) => {
+	const finish = await holdCaseOpen(page);
+	const shell = await stored(page);
+	expect(shell).toContain('/');
+	expect(shell.some((path) => path.endsWith('.wasm'))).toBe(false);
+	finish();
+	await expect(page.locator('header .case-button')).toContainText('Case One');
+	await ready(page);
+	expect((await stored(page)).filter((path) => path.endsWith('.wasm'))).toHaveLength(1);
+});
+
+test('closing an example releases the offline engine while the response is pending', async ({
+	page
+}) => {
+	const finish = await holdCaseOpen(page);
+	try {
+		await page
+			.getByRole('dialog', { name: 'Examples' })
+			.getByRole('button', { name: 'Close' })
+			.click();
+		await ready(page);
+		await expect(page.getByRole('button', { name: 'Choose files' })).toBeVisible();
+	} finally {
+		finish();
+	}
+});
+
 test('an empty online visit is enough to open a file and solve without a connection', async ({
 	page,
 	context
@@ -78,6 +137,7 @@ test('one online visit prepares the local solver, then a file and a used example
 	page,
 	context
 }) => {
+	await context.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
 	const requests: URL[] = [];
 	context.on('request', (request) => requests.push(new URL(request.url())));
 	await page.goto('/?PRIVATE_INPUT#PRIVATE_CASE');
