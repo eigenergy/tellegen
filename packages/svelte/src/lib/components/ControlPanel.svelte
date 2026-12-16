@@ -24,11 +24,13 @@
 
 	let {
 		caseNote,
+		flowDirections = false,
 		initiallyOpen = true,
 		followSelection = true
 	}: {
 		/** Optional host content rendered under a local case's stats. */
 		caseNote?: Snippet<[LocalCase]>;
+		flowDirections?: boolean;
 		/** Open when it first mounts. */
 		initiallyOpen?: boolean;
 		/** Open and bring the panel forward when a bus or branch is selected. Off, a
@@ -68,7 +70,8 @@
 		app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
-		app.selectedBranch !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
+		app.selectedBranch !== null &&
+			(ctrl.selectedBranchData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
@@ -148,8 +151,8 @@
 			{:else if dynamicsKey}
 				<DynamicsLegend theme={config.theme} />
 			{:else if ctrl.activeFormulation === 'acpf'}
-				{#if !mapKeyOnly}<DisplayControls />{/if}
 				<PowerFlowDetails />
+				{#if !mapKeyOnly}<DisplayControls {flowDirections} />{/if}
 			{:else if busReadout}
 				<SensitivityReadout />
 
@@ -161,13 +164,13 @@
 			{:else if branchReadout}
 				<SensitivityReadout />
 
-				<RatingSlider />
+				{#if ctrl.selectedSensitivity || app.sensitivityLoading}<RatingSlider />{/if}
 
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
 				{/if}
 			{:else if !mapKeyOnly}
-				<DisplayControls />
+				<DisplayControls {flowDirections} />
 			{/if}
 		{/snippet}
 

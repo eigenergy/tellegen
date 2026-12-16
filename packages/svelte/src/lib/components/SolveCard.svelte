@@ -237,7 +237,7 @@
 							{formulationLabel(
 								calculation
 							)}{#if status && !failed && !stopped && cleanStatus(status)}
-								· {statusText}{/if}
+								&nbsp;· {statusText}{/if}
 						</span>
 					{/if}
 				</summary>

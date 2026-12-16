@@ -70,6 +70,7 @@ for (const compact of [false, true]) {
 		await expect(geographic).toHaveCount(1);
 		await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.02);
 		if (!compact) {
+			await expect(page.locator('.transfer-cues path')).toHaveAttribute('d', /^M/);
 			const search = page.getByRole('combobox', { name: 'Bus lookup' });
 			await expect(search).toBeInViewport();
 			await search.fill('lansing');
@@ -87,6 +88,14 @@ for (const compact of [false, true]) {
 			);
 			await page.getByRole('button', { name: 'Show map' }).click();
 			await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.01);
+			await page.getByRole('button', { name: /Peak loading/ }).click();
+			const reading = page.locator('dl[aria-label="Selection values"]');
+			await expect(reading).toContainText(/Flow.*\d+ to \d+/);
+			await expect(reading).toContainText(/Margin to rating.*MW/);
+			const label = page.locator('.transfer-cues text');
+			await expect(label).toBeVisible();
+			await expect(reading).toContainText((await label.textContent())!.trim());
+			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 		}
 		// Even the same bytes and filename reopened as a file must not inherit
 		// the preset's map. Keep the generated case open to exercise mixed views.

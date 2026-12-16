@@ -5,13 +5,16 @@
 	import { dollarUnits } from '../display.js';
 	import { lineName, priceText, readable, signedSmall, small } from '../format.js';
 	import { dispatchByBus } from '../diagram/transmission-inspection.js';
-	import { gaugeText } from '../diagram/transmission-results.js';
+	import LineReading from './LineReading.svelte';
 
 	const app = getAppState();
 	const ctrl = getController();
 	const selectedArea = $derived(
-		app.selectedBus == null ? undefined :
-			readModuleText(ctrl.activeSolvable?.studyInputJson).synchronousAreas?.byBus.get(app.selectedBus)
+		app.selectedBus == null
+			? undefined
+			: readModuleText(ctrl.activeSolvable?.studyInputJson).synchronousAreas?.byBus.get(
+					app.selectedBus
+				)
 	);
 	const ratingUnit = $derived(ctrl.activeFormulation === 'dcopf' ? 'MW' : 'MVA');
 
@@ -20,7 +23,8 @@
 	const branchMode = $derived(app.selectedBranch !== null);
 	const reportedUnits = $derived(
 		dollarUnits(ctrl.selectedSensitivity?.units ?? '($/MWh)/MW').replace(
-			/\(\$\/MWh\)\/(MW|MVA)\b/, () => `$/MWh per ${branchMode ? ratingUnit : 'MW'}`
+			/\(\$\/MWh\)\/(MW|MVA)\b/,
+			() => `$/MWh per ${branchMode ? ratingUnit : 'MW'}`
 		)
 	);
 	const previewUnits = $derived(dollarUnits(app.previewPrices?.units ?? '$/MWh'));
@@ -34,16 +38,7 @@
 	/** The selection's own numbers from the solved case, as labelled values. */
 	const values = $derived.by(() => {
 		const solution = ctrl.activeSolvable?.solution;
-		if (branchMode) {
-			const b = ctrl.selectedBranchData;
-			const flow = solution?.flows.find((f) => f.branch === app.selectedBranch);
-			return [
-				['Flow', readable(flow ? Math.abs(flow.mw) : null, 'MW').text],
-				// One decimal, as in the list of lines at their limit.
-				['Loading', flow && b && b.rate_mw > 0 ? gaugeText(flow.loading) : '—'],
-				['Rating', readable(b && b.rate_mw > 0 ? b.rate_mw + ctrl.committedRating : null, ratingUnit).text]
-			] as const;
-		}
+		if (branchMode) return [];
 		const bus = ctrl.selectedBusData;
 		const price = solution?.prices.find((p) => p.bus === app.selectedBus)?.value;
 		const generation = solution
@@ -69,15 +64,21 @@
 	<h3 class="readout-title" data-testid="sensitivity-title">{title}</h3>
 	<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
 </div>
-{#if selectedArea}<p>Synchronous area: {selectedArea.name}</p>{/if}
-<dl class="values" aria-label="Selection values">
-	{#each values as [label, value] (label)}
-		<div>
-			<dt>{label}</dt>
-			<dd>{value}</dd>
-		</div>
-	{/each}
-</dl>
+
+{#if branchMode}
+	<LineReading />
+{:else}
+	{#if ctrl.selectedBusData?.name}<p class="bus-name">{ctrl.selectedBusData.name}</p>{/if}
+	{#if selectedArea}<p class="area">Synchronous area: {selectedArea.name}</p>{/if}
+	<dl class="values" aria-label="Selection values">
+		{#each values as [label, value] (label)}
+			<div>
+				<dt>{label}</dt>
+				<dd>{value}</dd>
+			</div>
+		{/each}
+	</dl>
+{/if}
 <!-- The same change at every bus: one labelled value, not a colour bar. Its swatch is the one
      colour every bus on the map takes. -->
 {#snippet uniform(value: string, units: string)}
@@ -134,6 +135,15 @@
 </div>
 
 <style>
+	.bus-name,
+	.area {
+		margin: 0;
+		font-size: var(--fs-label);
+		overflow-wrap: anywhere;
+	}
+	.area {
+		color: var(--text-secondary);
+	}
 	/* The colour bar's name on its own line, so its two ends read as the only values under it. */
 	.legend-caption {
 		margin: var(--space-xs) 0 0;

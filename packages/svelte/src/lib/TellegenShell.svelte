@@ -27,6 +27,7 @@
 		start,
 		onhome,
 		extraLayers = [],
+		flowDirections = false,
 		networkPanel = {},
 		offlineBasemap
 	}: {
@@ -37,6 +38,8 @@
 		onhome?: () => void;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
+		/** Mark solved MW directions on long line segments in the map. */
+		flowDirections?: boolean;
 		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
 		 * when the basemap cannot be loaded or is slow to arrive. */
 		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
@@ -234,6 +237,7 @@
 			dynamicsLayers={dyn.mapLayers}
 			dynamicsTooltip={dyn.tooltip}
 			{extraLayers}
+			{flowDirections}
 			offlineBasemap={offline}
 		/>
 	{/if}
@@ -249,6 +253,7 @@
 	<CommandPalette />
 	{#if !starting}
 		<ControlPanel
+			{flowDirections}
 			initiallyOpen={networkPanel.open ?? true}
 			followSelection={networkPanel.followSelection ?? true}
 		/>

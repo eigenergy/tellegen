@@ -610,6 +610,10 @@ besides its click callbacks:
   branches, or all bus markers, keeps the layer's data; showing only buses or
   only substations filters the markers. While one bus kind is shown, a
   selected bus keeps its marker.
+- Enable `flowDirections` on `TellegenMap` or `TellegenShell` to draw active
+  power arrows on long, visible Mercator line segments. Select a line for its
+  direction and larger terminal MW magnitude. Large networks show the selection
+  alone. A missing or ambiguous direction leaves the line unmarked.
 - `extraLayers`: deck.gl layers drawn after tellegen's own, in the same
   overlay. `TellegenShell` takes the same prop and passes it to its map.
 - `attribution`: `'compact'` (default) or `'full'`. There is no off switch.

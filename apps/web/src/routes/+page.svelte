@@ -65,7 +65,12 @@
 		examples={() => dialog.examples()}
 	/>
 {/snippet}
-<TellegenShell onhome={home} extraLayers={layers} start={defaultMap ? undefined : start} />
+<TellegenShell
+	flowDirections
+	onhome={home}
+	extraLayers={layers}
+	start={defaultMap ? undefined : start}
+/>
 {#if layers.length}
 	<p class="sr-only" role="status">
 		Geographic map of the synthetic grid in southern Michigan and nearby Ontario. The single-line
