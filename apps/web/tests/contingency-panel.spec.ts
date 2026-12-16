@@ -18,8 +18,9 @@ function panel(page: Page) {
 }
 async function show(page: Page) {
 	const body = panel(page);
-	if (!(await body.isVisible()))
-		await page.getByRole('button', { name: 'N−1 analysis', exact: true }).click();
+	// A case edit replaces the form while the panel can stay open.
+	const toggle = page.getByRole('button', { name: 'N−1 analysis', exact: true });
+	if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
 	await expect(body).toBeVisible();
 	return body;
 }
