@@ -89,6 +89,8 @@ class Receipts(unittest.TestCase):
         self.temp = root / "runner"
         self.temp.mkdir()
         self.output = root / "outputs"
+        self.attempt = root / "preflight"
+        self.upload = self.temp / "release-upload"
         self.enterContext(patch.dict(os.environ, RUNNER_TEMP=str(self.temp),
                                      GITHUB_OUTPUT=str(self.output)))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -128,6 +130,11 @@ class Receipts(unittest.TestCase):
         self.http.assert_not_called()
         self.assertFalse(self.output.exists())
 
+    def preflight(self, target):
+        with patch.dict(os.environ, GITHUB_OUTPUT=str(self.attempt)):
+            self.invoke(target, "--preflight")
+        return self.attempt.read_text().strip()
+
     def npm(self, tag="latest"):
         version = VERSION if tag == "latest" else f"{VERSION}-{tag}.0"
         if tag != "latest":
@@ -157,6 +164,109 @@ class Receipts(unittest.TestCase):
         write_json(self.plan, self.packed)
         self.engine = self.pack / packed[0][0]["tarball"]["path"]
         self.svelte = self.pack / packed[1][0]["tarball"]["path"]
+
+    def test_prepared_check_rejects_changes_without_contacting_the_registry(self):
+        self.npm()
+        self.assertEqual(self.invoke("npm"), "true")
+        self.http.reset_mock()
+        self.invoke("npm", "--check-prepared")
+        self.engine.write_bytes(b"replacement")
+        with self.assertRaisesRegex(SystemExit, "prepared archive changed"):
+            self.invoke("npm", "--check-prepared")
+        self.http.assert_not_called()
+
+    def test_npm_waits_for_just_uploaded_dependency_before_its_consumer(self):
+        self.npm()
+        self.invoke("npm")
+        self.http.reset_mock()
+        check = ("npm", "--verify", "--check-files", "--npm-file", self.engine.name)
+        with self.assertRaisesRegex(SystemExit, "publication incomplete"):
+            self.invoke(*check)
+        self.assertEqual(self.sleep.call_count, len(checks.DELAYS) - 1)
+        self.records[npm_url("engine")] = self.npm_records[npm_url("engine")]
+        with self.assertRaisesRegex(SystemExit, "publication incomplete"):
+            self.invoke(*check)
+        self.records[tags_url("engine")] = self.npm_records[tags_url("engine")]
+        self.invoke(*check)
+        self.assertTrue(all("engine" in call.args[0].full_url for call in self.http.call_args_list))
+        self.records[npm_url("engine")]["dist"]["integrity"] = "wrong"
+        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            self.invoke(*check)
+
+    def test_single_npm_verification_requires_a_prepared_archive(self):
+        self.npm()
+        self.records[npm_url("engine")] = self.npm_records[npm_url("engine")]
+        self.records[tags_url("engine")] = self.npm_records[tags_url("engine")]
+        self.invoke("npm")
+        self.http.reset_mock()
+        for name in ("unknown.tgz", self.engine.name, ""):
+            with self.assertRaisesRegex(SystemExit, "unprepared npm upload"):
+                self.invoke("npm", "--verify", "--npm-file", name)
+        for mode in [("npm",), ("npm", "--preflight"), ("crate", "--verify"), ("pypi", "--verify")]:
+            with self.assertRaisesRegex(SystemExit, "requires npm --verify"):
+                self.invoke(*mode, "--npm-file", self.engine.name)
+        self.http.assert_not_called()
+
+    def test_npm_retry_stages_only_the_unpublished_dependent(self):
+        self.npm()
+        self.assertEqual(self.invoke("npm"), "true")
+        for url in (npm_url("engine"), tags_url("engine")):
+            self.records[url] = self.npm_records[url]
+        self.assertEqual(self.preflight("npm"), "missing=true")
+        plan = json.loads((self.upload / self.plan.name).read_bytes())
+        self.assertEqual(plan, {"version": 1, "plan": self.packed["plan"][1:]})
+        packages = self.upload / "packages"
+        self.assertEqual(list(packages.iterdir()), [packages / self.svelte.name])
+        self.assertEqual((packages / self.svelte.name).read_bytes(), self.svelte.read_bytes())
+        self.assertEqual(json.loads(self.plan.read_bytes()), self.packed)
+        self.records.update(self.npm_records)
+        self.invoke("npm", "--verify", "--check-files")
+
+    def test_npm_preflight_requires_the_original_files_before_registry_reads(self):
+        self.npm()
+        self.invoke("npm")
+        self.http.reset_mock()
+        self.svelte.write_bytes(b"replacement")
+        with self.assertRaisesRegex(SystemExit, "prepared archive changed"):
+            self.preflight("npm")
+        self.pack.rename(self.temp / "other")
+        with self.assertRaisesRegex(SystemExit, "missing directory"):
+            self.preflight("npm")
+        self.http.assert_not_called()
+        self.assertFalse(self.attempt.exists() or self.upload.exists())
+
+    def test_npm_preflight_requires_matching_bytes_and_tags_for_every_group(self):
+        self.npm()
+        self.invoke("npm")
+        self.records.update(self.npm_records)
+        self.records[tags_url("svelte")] = {"latest": "2.0.0"}
+        with self.assertRaisesRegex(SystemExit, "check npm dist-tags"):
+            self.preflight("npm")
+        self.records[npm_url("svelte")]["dist"]["integrity"] = "wrong"
+        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            self.preflight("npm")
+        self.assertFalse(self.attempt.exists() or self.upload.exists())
+
+    def test_npm_preflight_filters_only_the_authenticated_plan(self):
+        self.npm()
+        self.invoke("npm")
+
+        def replace_plan(req, timeout):
+            write_json(self.plan, {"version": 1, "plan": []})
+            return self.request(req, timeout)
+
+        self.http.side_effect = replace_plan
+        with self.assertRaisesRegex(SystemExit, "plan changed during preflight"):
+            self.preflight("npm")
+        self.assertFalse(self.attempt.exists())
+
+    def test_npm_retry_skips_an_accepted_batch_after_a_lost_response(self):
+        self.npm("beta")
+        self.invoke("npm")
+        self.records.update(self.npm_records)
+        self.assertEqual(self.preflight("npm"), "missing=false")
+        self.assertFalse(self.upload.exists())
+        self.invoke("npm", "--verify", "--check-files")
 
     def test_npm_partial_upload_and_verify_all_from_clean_job(self):
         self.npm()
@@ -268,6 +378,48 @@ class Receipts(unittest.TestCase):
         self.assertEqual(list(self.dist.iterdir()), [])
         self.invoke("pypi", "--verify")
 
+    def test_pypi_retry_preserves_the_original_receipt_and_prepared_files(self):
+        self.python()
+        self.records[PYPI] = {**self.pypi, "urls": self.urls[:2]}
+        self.invoke("pypi")
+        self.records[PYPI]["urls"] = self.urls[:4]
+        self.assertEqual(self.preflight("pypi"), "missing=true")
+        self.assertEqual({p.name: digest(p) for p in self.upload.iterdir()},
+                         {p.name: digest(p) for p in self.wheels[3:]})
+        self.assertEqual(set(self.dist.iterdir()), set(self.wheels[1:]))
+        self.records[PYPI] = self.pypi
+        self.invoke("pypi", "--verify", "--check-files")
+        self.urls[0]["digests"]["sha256"] = "wrong"
+        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            self.invoke("pypi", "--verify", "--check-files")
+
+    def test_pypi_retry_never_expands_or_guesses_the_prepared_set(self):
+        self.python()
+        self.records[PYPI] = {**self.pypi, "urls": self.urls[:1]}
+        self.invoke("pypi")
+        self.records[PYPI] = 404
+        with self.assertRaisesRegex(SystemExit, "disappeared"):
+            self.preflight("pypi")
+        self.records[PYPI] = 503
+        with self.assertRaises(urllib.error.HTTPError):
+            self.preflight("pypi")
+        self.sleep.assert_not_called()
+        self.assertFalse(self.attempt.exists() or self.upload.exists())
+        self.records[PYPI] = self.pypi
+        self.assertEqual(self.preflight("pypi"), "missing=false")
+        self.assertFalse(self.upload.exists())
+
+    def test_preflight_rejects_damaged_copies_and_never_reuses_an_upload_directory(self):
+        self.python()
+        self.invoke("pypi")
+        with patch("shutil.copyfile", side_effect=lambda src, dst: dst.write_bytes(b"bad")):
+            with self.assertRaisesRegex(SystemExit, "prepared archive changed"):
+                self.preflight("pypi")
+        with self.assertRaises(FileExistsError):
+            self.preflight("pypi")
+        self.assertFalse(self.attempt.exists())
+        self.invoke("pypi", "--check-prepared")
+
     def test_pypi_five_linux_wheels_and_ambiguous_platforms_rejected(self):
         self.python()
         for path in self.wheels:
@@ -335,6 +487,21 @@ class Receipts(unittest.TestCase):
         self.sleep.assert_called_once()
         self.assertEqual(self.invoke("crate"), "false")
         self.invoke("crate", "--verify", "--check-files")
+
+    def test_crate_retry_checks_the_original_receipt_on_a_clean_runner(self):
+        self.rust()
+        self.assertEqual(self.invoke("crate"), "true")
+        self.crate.parent.rename("archived")
+        self.assertEqual(self.preflight("crate"), "missing=true")
+        self.attempt.unlink()
+        self.records[CRATE] = self.rust_record
+        self.assertEqual(self.preflight("crate"), "missing=false")
+        self.invoke("crate", "--verify")
+        self.attempt.unlink()
+        self.rust_record["version"]["checksum"] = "a" * 64
+        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            self.preflight("crate")
+        self.assertFalse(self.attempt.exists() or self.upload.exists())
 
     def test_crate_staging_archive_extras_and_wrong_identity(self):
         self.rust()
@@ -437,7 +604,7 @@ class Receipts(unittest.TestCase):
 
     def test_npm_404_does_not_override_current_or_newer_dist_tag(self):
         self.npm()
-        for version in [VERSION, "1.2.10"]:
+        for version in [VERSION, "1.2.10", None]:
             self.records[tags_url("engine")] = {"latest": version}
             with self.assertRaisesRegex(SystemExit, "ambiguous or newer"):
                 self.invoke("npm")
@@ -445,6 +612,30 @@ class Receipts(unittest.TestCase):
             self.assertFalse(self.output.exists())
         self.records[tags_url("engine")] = {"latest": "1.2.3"}
         self.assertEqual(self.invoke("npm"), "true")
+
+    def test_npm_existing_dependency_needs_the_reviewed_tag_before_any_upload(self):
+        self.npm()
+        self.records[npm_url("engine")] = self.npm_records[npm_url("engine")]
+        for tags in [404, {}, {"latest": "1.2.3"}, {"latest": "9.9.9"}]:
+            with self.subTest(tags=tags):
+                self.records[tags_url("engine")] = tags
+                with self.assertRaisesRegex(SystemExit, "check npm dist-tags"):
+                    self.invoke("npm")
+                self.assertFalse(self.output.exists())
+                self.assertEqual(json.loads(self.plan.read_bytes()), self.packed)
+                self.assertTrue(self.engine.exists() and self.svelte.exists())
+
+    def test_npm_prerelease_on_latest_blocks_preparation_even_if_version_read_lags(self):
+        self.npm("beta")
+        version = VERSION + "-beta.0"
+        self.records[tags_url("engine")] = {"latest": version}
+        with self.assertRaisesRegex(SystemExit, "prerelease already owns latest"):
+            self.invoke("npm")
+        self.records.update(self.npm_records)
+        self.records[tags_url("engine")]["latest"] = version
+        with self.assertRaisesRegex(SystemExit, "check npm dist-tags"):
+            self.invoke("npm")
+        self.assertFalse(self.output.exists())
 
     def test_npm_prerelease_must_not_own_latest(self):
         self.npm("beta")
