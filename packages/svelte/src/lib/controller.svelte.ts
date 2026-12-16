@@ -3047,7 +3047,8 @@ export class Controller {
 	writeCaseFile = async (
 		c: SolvableCase,
 		format: string,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		beforeDownload?: () => void
 	): Promise<{
 		fileName: string;
 		bytes: number;
@@ -3083,6 +3084,7 @@ export class Controller {
 					? { text: await study.saveModule(), extension: 'pio.json' }
 					: await study.export(format);
 		}
+		beforeDownload?.();
 		const { text, extension, diagnostics = [] } = file;
 		const fileName = `${stem}.${extension}`;
 		signal?.throwIfAborted();

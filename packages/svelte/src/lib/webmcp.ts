@@ -2201,8 +2201,13 @@ async function exportCaseFile(
 	signal.throwIfAborted();
 	let written: Awaited<ReturnType<Controller['writeCaseFile']>>;
 	try {
-		written = await ctrl.writeCaseFile(c, input.format, signal);
+		written = await ctrl.writeCaseFile(c, input.format, signal, () => {
+			signal.throwIfAborted();
+			requireActiveRevision(ctrl, c, input.expectedRevision);
+		});
 	} catch (error) {
+		signal.throwIfAborted();
+		if (error instanceof TellegenToolError) throw error;
 		throw new TellegenToolError(
 			'EXPORT_UNAVAILABLE',
 			clip(error instanceof Error ? error.message : String(error), 240)
