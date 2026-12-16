@@ -47,6 +47,67 @@ worker. If you build the asset yourself, select `contingency` independently
 of `powerio-collections`. Deploy the worker, JavaScript and WebAssembly from
 the same build. The worker checks the loaded binary before opening a case.
 
+Use `contingencySupport()` to probe availability. A missing worker or an
+engine built without screening returns `{ available: false }`. Loading errors
+reject the promise. Once a study opens, keep it for repeated requests.
+
+```ts
+import { openContingencyStudy } from "@tellegen/engine";
+
+const study = await openContingencyStudy(moduleJson, {
+  mode: "ac",
+  outages: { kv: { low: 115, high: 500 } },
+  options: { base_rating: "a", rating: "b", threshold: 1 },
+});
+try {
+  const { total, max_length } = study.inspect();
+  for (let start = 0; start < total; start += max_length) {
+    const result = await study.screen({ start, length: max_length });
+    console.log(result.coverage, result.report.violations);
+  }
+} finally {
+  study.dispose();
+}
+```
+
+`outages` selects branches to open in an automatic sweep. `options.monitor`
+independently limits the equipment to check. Both accept a kV band or
+`areas`. AC uses `options.pf` for the base and each event unless `setup.pf`
+overrides the base solve. `operatingPoint()` returns base branch flows and
+generator outputs.
+
+For a named list, replace `outages` with `deck: { con, sub, mon }` using
+local file contents. A TARA deck can also supply `dialect: "tara"`, `exc`
+and `includes`, a mapping from relative slash-separated names to text.
+Settings and deck contents together must fit in 16 MiB. Nothing in the
+deck loads files or URLs.
+
+Ranges start at zero. List cases retain their absolute position even when
+a name repeats or a case fails to resolve. DC list violations use `case`
+and AC line and voltage violations use `outage` for that position.
+In sweeps, `outage` identifies the one-based study branch. Join `branch`
+to `inspect().equipment` for original endpoints, circuit, UID and source
+row. A projected device can lack a source branch row.
+
+Request `detail({ branch: 3 })` or `detail({ case: 0 })` on the study.
+Pass `{ verify: true }` as the second argument to rebuild the event.
+In DC, `options.flow_table: true` returns branch-major MW values in
+`flowTable`. The cell at row `r`, range column `c` is
+`values[r * columns + c]`. Missing observations are `NaN`.
+
+`coverage.complete` describes the scope checked. Inspect the violation
+arrays separately, including entries with a zero rating and a null loading
+ratio. A partial range, excluded outages, trimmed buses, missing monitors,
+unsettled controls and unsolved or dropped cases prevent full coverage.
+A DC prefilter can skip AC events. These increment `coverage.skipped`.
+Check the counts of thermal limits, rated interfaces and voltage buses to
+see which constraints applied.
+
+Call one method at a time. Pass `signal` to cancel a request and
+`onProgress(completed, total)` to track a screen. Calling `stop()` terminates
+the worker. A subsequent call rebuilds the study from its input snapshot.
+Call `dispose()` to release the snapshot and worker permanently.
+
 ## Case And Display Helpers
 
 - `formatOf(name)`: returns the powerio format token for a supported case name.
