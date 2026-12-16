@@ -185,6 +185,9 @@ pub struct PrepareReport {
     pub stated_devices: usize,
     /// Sum of absolute estimated reactive outputs.
     pub stated_mvar: f64,
+    /// Stored-state balancing injections applied in the AC study.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closure: Option<super::ac::Closure>,
     pub notes: Vec<String>,
 }
 

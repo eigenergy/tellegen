@@ -315,6 +315,8 @@ pub struct CaseControls {
 /// dense order.
 #[derive(Clone, Debug)]
 pub struct AcModel {
+    // Dense arrays are meaningful within one prepared study and its clones.
+    pub(crate) study: std::sync::Arc<()>,
     pub dc: DcModel,
     /// Buses of the source network before three winding transformers were
     /// lowered; a dense bus at or past this index is a transformer star point.
@@ -490,6 +492,18 @@ impl AcModel {
                 } else {
                     100.0
                 });
+            if !generator.qg.is_finite()
+                || generator.qmin.is_nan()
+                || generator.qmax.is_nan()
+                || generator.qmin == f64::INFINITY
+                || generator.qmax == f64::NEG_INFINITY
+                || generator.qmin > generator.qmax
+            {
+                return Err(invalid(format!(
+                    "generator row {} has invalid reactive output or limits",
+                    gens.rows[j] + 1
+                )));
+            }
             gens.qg.push(generator.qg / base);
             let (lo, hi) = (generator.qmin / base, generator.qmax / base);
             gens.qmin.push(if lo.is_finite() {
@@ -537,6 +551,7 @@ impl AcModel {
         gens.lead = regulation.lead;
         let (role, shared_regulation) = (regulation.role, regulation.shared);
         Ok(AcModel {
+            study: std::sync::Arc::new(()),
             n_source_buses,
             branches: br,
             buses: AcBuses {

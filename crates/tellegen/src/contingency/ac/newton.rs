@@ -220,6 +220,7 @@ pub(crate) struct AcState {
     pub closed: Vec<bool>,
     pub tap: Vec<f64>,
     pub shift: Vec<f64>,
+    #[cfg(test)]
     pub gs: Vec<f64>,
     pub bs: Vec<f64>,
     pub g: Vec<f64>,
@@ -248,6 +249,7 @@ impl AcState {
         with_zip_change(&model.buses.q_load[k], &self.q_zip_change[k])
     }
 
+    #[cfg(test)]
     pub(crate) fn forget_device_records(&mut self) {
         self.last_move.fill(0);
         self.reversals.fill(0);
@@ -342,6 +344,7 @@ impl AcState {
             closed: vec![true; model.dc.m],
             tap: model.branches.tap.clone(),
             shift: model.branches.shift.clone(),
+            #[cfg(test)]
             gs: model.buses.gs.clone(),
             bs: model.buses.bs.clone(),
             g,
@@ -512,6 +515,7 @@ impl AcState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn regroup(&mut self, model: &AcModel) {
         use crate::contingency::ac::share::ORPHAN;
         self.zz = model
@@ -706,6 +710,7 @@ impl Unsettled {
         .collect()
     }
 
+    #[cfg(test)]
     pub fn capped(self) -> bool {
         self.shares || self.limits || self.devices
     }

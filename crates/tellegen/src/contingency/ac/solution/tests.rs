@@ -1,0 +1,191 @@
+use super::*;
+use crate::contingency::ac::{
+    power_flow, stored_state_mismatch,
+    tests::{near, radial},
+    Adjust, Controls, PfOptions, Rating, Start,
+};
+use crate::contingency::Basis;
+use powerio::network::{ShuntBlock, SwitchedShuntControl, SwitchedShuntMode};
+use powerio::{BusId, Shunt};
+
+fn solve(model: &AcModel) -> AcSolution {
+    let s = power_flow(
+        model,
+        &Basis::Setpoints,
+        &PfOptions {
+            tolerance: 1e-11,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(s.status, PfStatus::Converged);
+    s
+}
+
+#[test]
+fn terminal_flows_and_report_units_match_the_lossless_line() {
+    let mut model = AcModel::from_network(&radial()).unwrap();
+    model.branches.rate = [[0.5].to_vec(), vec![0.], vec![f64::INFINITY]];
+    let solution = solve(&model);
+    // The receiving end delivers 45 + j15 MVA. The line draws x |I|².
+    let qline = 0.2 * (0.45_f64.powi(2) + 0.15_f64.powi(2)) / solution.vm[1].powi(2);
+    near(solution.pg[0], 0.45);
+    near(solution.qg[0], 0.15 + qline);
+    near(solution.s_from[0].0, 0.45);
+    near(solution.s_from[0].1, 0.15 + qline);
+    near(solution.s_to[0].0, -0.45);
+    near(solution.s_to[0].1, -0.15);
+    let report = PowerFlowReport::new(&model, &solution, Rating::A).unwrap();
+    assert!(report.controls_settled);
+    assert_eq!(report.buses[0].bus, 77);
+    assert_eq!(report.generators[0].gen, 1);
+    near(report.generators[0].pg_mw, 45.);
+    near(report.losses_mvar, 100. * qline);
+    near(report.losses_mw, 0.);
+    near(report.buses[1].va_deg, solution.va[1].to_degrees());
+    near(
+        report.branches[0].loading.unwrap(),
+        0.45_f64.hypot(0.15 + qline) / 0.5,
+    );
+    for (rating, limit) in [(Rating::B, Some(0.)), (Rating::C, None)] {
+        let r = PowerFlowReport::new(&model, &solution, rating).unwrap();
+        let json = serde_json::to_vec(&r).unwrap();
+        let restored: PowerFlowReport = serde_json::from_slice(&json).unwrap();
+        assert_eq!(restored.branches[0].rate_mva, limit);
+        assert_eq!(restored.branches[0].loading, None);
+    }
+}
+
+#[test]
+fn a_failed_or_mismatched_solution_cannot_become_a_start() {
+    let mut model = AcModel::from_network(&radial()).unwrap();
+    let original = model.buses.vm0.clone();
+    let bad = power_flow(
+        &model,
+        &Basis::Setpoints,
+        &PfOptions {
+            max_iterations: 0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(bad.status, PfStatus::IterationLimit);
+    assert!(
+        !PowerFlowReport::new(&model, &bad, Rating::A)
+            .unwrap()
+            .controls_settled
+    );
+    assert!(model.start_from(&bad).is_err());
+    let mut other = radial();
+    other.branches_mut()[0].x = 0.1;
+    let wrong = solve(&AcModel::from_network(&other).unwrap());
+    assert!(model.start_from(&wrong).is_err());
+    assert!(PowerFlowReport::new(&model, &wrong, Rating::A).is_err());
+    let mut edited = solve(&model.clone());
+    edited.vm[1] = 0.;
+    assert!(model.start_from(&edited).is_err());
+    edited.vm.clear();
+    assert!(PowerFlowReport::new(&model, &edited, Rating::A).is_err());
+    assert_eq!(model.buses.vm0, original);
+}
+
+#[test]
+fn a_switched_shunt_survives_repeated_starts_with_controls_locked() {
+    let mut net = radial();
+    let mut shunt = Shunt::new(BusId(42), 0., 0.);
+    shunt.control = Some(SwitchedShuntControl::new(
+        SwitchedShuntMode::Continuous,
+        1.,
+        1.,
+        vec![ShuntBlock::new(5, 5.)],
+    ));
+    net.shunts_mut().push(shunt);
+    let mut model = AcModel::from_network(&net).unwrap();
+    let opts = PfOptions {
+        controls: Controls {
+            switched_shunts: Adjust::Enabled,
+            ..Default::default()
+        },
+        tolerance: 1e-11,
+        ..Default::default()
+    };
+    let s = power_flow(&model, &Basis::Setpoints, &opts).unwrap();
+    assert_eq!(s.status, PfStatus::Converged);
+    near(s.vm[1], 1.);
+    near(
+        s.shunt_b[0],
+        0.15 + (1. - (1. - 0.09_f64.powi(2)).sqrt()) / 0.2,
+    );
+    for _ in 0..2 {
+        model.start_from(&s).unwrap();
+        near(model.buses.bs[1], s.shunt_b[0]);
+        let locked = PfOptions {
+            start: Start::Solved,
+            max_iterations: 0,
+            controls: Controls {
+                switched_shunts: Adjust::Locked,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let next = power_flow(&model, &Basis::Setpoints, &locked).unwrap();
+        assert_eq!(next.status, PfStatus::Converged);
+        near(next.vm[1], s.vm[1]);
+    }
+}
+
+#[test]
+fn stored_mismatch_uses_mw_dispatch_and_rejects_bad_inputs() {
+    let model = AcModel::from_network(&radial()).unwrap();
+    let mismatch = stored_state_mismatch(&model, &Basis::Dispatch(vec![(1, 27.)])).unwrap();
+    near(mismatch[0].0, -0.27);
+    near(mismatch[1].0, 0.45);
+    near(mismatch[1].1, 0.15);
+    assert!(power_flow(
+        &model,
+        &Basis::Setpoints,
+        &PfOptions {
+            tolerance: f64::NAN,
+            ..Default::default()
+        }
+    )
+    .is_err());
+    assert!(power_flow(
+        &model,
+        &Basis::Dispatch(vec![(3, 5.)]),
+        &PfOptions::default()
+    )
+    .is_err());
+    let mut bad = radial();
+    bad.generators_mut()[0].qmax = -100.;
+    assert!(AcModel::from_network(&bad).is_err());
+}
+
+#[test]
+fn a_zero_mw_unit_provides_reactive_reserve_after_the_online_leader_saturates() {
+    let mut net = radial();
+    *net.source_format_mut() = powerio::SourceFormat::Psse;
+    let mut spare = net.generators()[0].clone();
+    spare.pg = 0.;
+    net.generators_mut()[0].qmax = 5.;
+    net.generators_mut().push(spare);
+    let model = AcModel::from_network(&net).unwrap();
+    let s = solve(&model);
+    near(s.qg[0], 0.05);
+    near(s.qg[0] + s.qg[1], s.s_from[0].1);
+}
+
+#[test]
+fn an_unbounded_partner_does_not_discard_a_finite_reactive_limit() {
+    let mut net = radial();
+    let mut spare = net.generators()[0].clone();
+    spare.pg = 0.;
+    spare.qmin = f64::NEG_INFINITY;
+    spare.qmax = f64::INFINITY;
+    net.generators_mut()[0].qmax = 5.;
+    net.generators_mut().push(spare);
+    let model = AcModel::from_network(&net).unwrap();
+    let s = solve(&model);
+    near(s.qg[0], 0.05);
+    near(s.qg[0] + s.qg[1], s.s_from[0].1);
+}

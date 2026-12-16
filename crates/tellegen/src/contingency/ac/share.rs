@@ -5,6 +5,7 @@ use crate::contingency::ac::controls::{requirement, QLimit, NO_SHUNT};
 use crate::contingency::ac::model::{AcModel, C};
 use crate::contingency::ac::newton::{AcState, Aux};
 
+#[cfg(test)]
 pub(crate) use super::model::ORPHAN;
 
 pub(crate) fn leads(state: &AcState, l: usize) -> bool {
@@ -29,6 +30,13 @@ pub(crate) fn allocate(
             .map(|&j| gens.qmax[j] - gens.qmin[j])
             .collect();
         let sum: f64 = ranges.iter().sum();
+        if !sum.is_finite() && limits {
+            // A missing bound cannot supply a finite range weight. Share
+            // equally while still honoring the other machines' bounds.
+            let lo: Vec<_> = members.iter().map(|&j| gens.qmin[j]).collect();
+            let hi: Vec<_> = members.iter().map(|&j| gens.qmax[j]).collect();
+            return waterfill(&vec![1.; members.len()], &lo, &hi, total);
+        }
         if !(sum.is_finite() && sum > 0.0) {
             return vec![total / members.len() as f64; members.len()];
         }
@@ -67,7 +75,28 @@ pub(crate) fn allocate(
         };
         let lo: Vec<f64> = js.iter().map(|&j| bound(j).0).collect();
         let hi: Vec<f64> = js.iter().map(|&j| bound(j).1).collect();
-        for (&j, q) in js.iter().zip(waterfill(&w, &lo, &hi, part)) {
+        let mut q = waterfill(&w, &lo, &hi, part);
+        if w.contains(&0.) {
+            // Zero-MW units receive no initial share. If the running
+            // machines saturate, split the remaining plant requirement
+            // among those units by machine base, just as at zero total MW.
+            let residual = part - q.iter().sum::<f64>();
+            if residual.abs() > 1e-12 * part.abs().max(1.) {
+                let spare: Vec<_> = w
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &v)| (v == 0.).then_some(i))
+                    .collect();
+                let weights: Vec<_> = spare.iter().map(|&i| gens.mbase[js[i]]).collect();
+                let min: Vec<_> = spare.iter().map(|&i| lo[i]).collect();
+                let max: Vec<_> = spare.iter().map(|&i| hi[i]).collect();
+                let need = residual + spare.iter().map(|&i| q[i]).sum::<f64>();
+                for (i, assigned) in spare.into_iter().zip(waterfill(&weights, &min, &max, need)) {
+                    q[i] = assigned;
+                }
+            }
+        }
+        for (&j, q) in js.iter().zip(q) {
             let i = members.iter().position(|&m| m == j).expect("a member");
             out[i] = q;
         }

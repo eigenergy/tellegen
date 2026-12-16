@@ -16,9 +16,11 @@ pub(crate) struct YbusPattern {
     pub col: Vec<u32>,
     pub diag: Vec<u32>,
     pub branch: Vec<[u32; 4]>,
+    #[cfg(test)]
     pub parallel: Vec<bool>,
 }
 
+#[cfg(test)]
 impl YbusPattern {
     pub fn alone(&self, e: usize, i: usize) -> bool {
         (i == 1 || i == 2) && !self.parallel[e]
@@ -91,18 +93,22 @@ impl AcSystem {
                 [find(f, f), find(f, t), find(t, f), find(t, t)]
             })
             .collect();
+        #[cfg(test)]
         let mut per_slot = vec![0u32; col.len()];
 
+        #[cfg(test)]
         for slots in &branch {
             per_slot[slots[1] as usize] += 1;
             per_slot[slots[2] as usize] += 1;
         }
+        #[cfg(test)]
         let parallel: Vec<bool> = branch.iter().map(|s| per_slot[s[1] as usize] > 1).collect();
         let ybus = YbusPattern {
             row_ptr,
             col,
             diag,
             branch,
+            #[cfg(test)]
             parallel,
         };
 
