@@ -1,0 +1,14 @@
+//! Named equipment outages and subsystem selections for transmission studies.
+//!
+//! PowerIO supplies the source model, equipment index, standard cases and
+//! subsystem expansion. Retain case order even when several names coincide.
+
+pub mod list;
+pub mod tara;
+pub use list::{
+    contingency_kind, parse_sub, ContingencyAction, ContingencyCase, ContingencyKind,
+    ContingencyList, ContingencySet, Note, SubsystemSet,
+};
+
+#[cfg(test)]
+mod tests;

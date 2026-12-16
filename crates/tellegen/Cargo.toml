@@ -59,6 +59,8 @@ default = ["sensitivity", "mc-pf"]
 # `TELLEGEN_POWERIO_FEATURES=powerio-012` and the PowerIO Candidate workflow
 # keep resolving.
 powerio-012 = []
+# Opt in to equipment outage studies without changing the core browser build.
+contingency = []
 # The multiconductor fixed-point solver is deliberately independent of the
 # sensitivity feature, including in browser builds.
 mc-pf = ["dep:faer", "dep:num-complex"]
