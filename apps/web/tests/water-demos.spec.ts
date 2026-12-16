@@ -27,20 +27,18 @@ test('the slides show Texas first, then the UAE', async ({ page }) => {
 		page.getByText('4th Abu Dhabi Water and Energy Majlis, 8 December 2026')
 	).toBeVisible();
 
-	// Through the Texas slides to their costs, from the precomputed day.
-	for (let i = 0; i < 12; i++) {
-		if ((await heading.innerText()) === 'Air saves water, and costs more') break;
-		await page.keyboard.press('ArrowRight');
-	}
+	// The three Texas cooling choices appear one keypress at a time on slide 5.
+	// Check the resulting slide directly instead of reading the heading between keys.
+	for (let step = 0; step < 8; step++) await page.keyboard.press('ArrowRight');
 	await expect(heading).toHaveText('Air saves water, and costs more');
 	await expect(page.getByRole('row', { name: /^Air cooled \$[\d,]+ No water$/ })).toBeVisible();
 	await expect(page.getByRole('row')).toHaveCount(4);
-	const texasSlides = Number((await status.innerText()).split(' / ')[0]);
+	await expect(status).toHaveText(/^7 \/ /);
 
 	// The UAE follows, on its own grid and with its own label.
 	await page.keyboard.press('ArrowRight');
 	await expect(heading).toContainText('drinking water');
-	await expect(status).toHaveText(new RegExp(`^${texasSlides + 1} / `));
+	await expect(status).toHaveText(/^8 \/ /);
 	await expect(page.getByRole('button', { name: /^UAE/ })).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByText(UAE, { exact: true })).toHaveCount(1);
 	await expect(page.getByText(TEXAS, { exact: true })).toHaveCount(0);
