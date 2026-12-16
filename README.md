@@ -204,7 +204,7 @@ stages the complete cases into `data/`; the server serves whatever is staged.
 - `packages/engine/`: `@tellegen/engine` browser package
 - `packages/svelte/`: `@tellegen/svelte` component package
 - `packages/webmcp/`: reusable WebMCP tools, validation, and registration
-- `packages/analytics/`: `@tellegen/analytics`, the allowlisted usage analytics shared with MapToGrid
+- `packages/analytics/`: `@tellegen/analytics`, opt-in usage counts for the hosted demo
 - `apps/web/`: the hosted demo, a SvelteKit consumer of the Svelte package
 - `examples/`: minimal Vite and Svelte integrations of each package
 - `docs/src/`: mdBook source; `scripts/build-docs.sh` builds it

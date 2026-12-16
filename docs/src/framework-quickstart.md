@@ -510,9 +510,8 @@ const adapter = createTellegenWebMcpAdapter(controller);
 
 Pass this adapter to `registerTellegenWebMcp` from `@tellegen/webmcp`, with the
 host's model context and lifecycle signal. Registration remains the host's
-responsibility. A host can select only the adapter methods it exposes;
-MapToGrid uses the same inspection, query, sensitivity, focus, preview,
-update, and reset operations as the demo. The shared implementation owns
+responsibility. Choose the adapter methods to expose, such as inspection,
+queries, sensitivity, focus, preview, updates and reset. The shared adapter handles
 revision guards, serialized mutations, validation bounds, and output budgets.
 Agent calculations retain the displayed result's accepted settings.
 

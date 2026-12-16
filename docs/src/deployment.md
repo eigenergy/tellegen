@@ -350,7 +350,7 @@ deploy workflow passes it to the frontend build as
 `origin-trial` meta tag. A token is valid for one origin only, so a staging host
 needs its own. To let other sites call the tools when they embed the app, set
 `WEBMCP_EXPOSED_TO` to a comma-separated list of their origins, such as
-`https://maptogrid.example`; the workflow passes it as
+`https://viewer.example`. The workflow passes it as
 `PUBLIC_WEBMCP_EXPOSED_TO`, and the embedding page must also opt in. Both values
 ship in the page, so keep them in repository variables, not secrets. Without
 them the build adds no meta tag and the tools stay same-origin. A local build

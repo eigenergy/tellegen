@@ -443,7 +443,7 @@ PowerIO's `gridfm` format is the Parquet dataset layout.
   `validation/evidence/synth` predate the synchronous-area changes below.
 - Earlier warm-start studies found seed-dependent AC convergence for several
   countries. `validation/evidence/synth` records three seeds on two
-  outlines (Natural Earth 1:50m and the MapToGrid app's 1:110m layer):
+  outlines (Natural Earth 1:50m and 1:110m):
   every run passes DC. The warm-start evaluation passes AC inside the band
   in 53 of 54 and 49 of 51 runs. The United States passes all six runs;
   Australia's three remaining failures depend on seed and outline. See

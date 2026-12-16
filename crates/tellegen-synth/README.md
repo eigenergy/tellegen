@@ -77,7 +77,7 @@ CLI and offline tests.
 
 ## Related
 
-- [MapToGrid](https://maptogrid.com) runs this generator in the browser
+- Run the generator in a browser
   through `@tellegen/engine/synth`. The `tellegen generate` command runs it
   from the command line with the same request and seed, and writes the module,
   the report, a GeoJSON layout and any PowerIO case format.
