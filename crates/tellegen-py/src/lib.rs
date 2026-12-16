@@ -214,8 +214,11 @@ fn parse_case(
     let token = format.map(str::to_owned);
     let name = format!("<case>{suffix}");
     py.detach(move || -> Result<String, Failure> {
-        let stored =
-            token.is_none() && powerio::classify_json_bytes(&owned) == powerio::JsonClass::Module;
+        // A saved module is already solver input. Preserve the typed
+        // instance, diagnostics and original numerical representation.
+        if token.is_none() && powerio::classify_json_bytes(&owned) == powerio::JsonClass::Module {
+            return String::from_utf8(owned).map_err(|error| Failure::from(error.to_string()));
+        }
         let mut source = Source::from_memory(name, owned).map_err(|e| e.to_string())?;
         if let Some(token) = token {
             let info = powerio::resolve_format(&token).ok_or_else(|| {
@@ -227,12 +230,7 @@ fn parse_case(
             source =
                 source.with_format(powerio::FormatId::new(info.token).map_err(|e| e.to_string())?);
         }
-        let module = if stored {
-            powerio::deserialize(source)
-        } else {
-            powerio::parse(source)
-        }
-        .map_err(|error| {
+        let module = powerio::parse(source).map_err(|error| {
             if error
                 .info()
                 .is_some_and(|info| info.code == "REQUEST.FORMAT.UNKNOWN")

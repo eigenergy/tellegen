@@ -109,8 +109,8 @@ def solve_ots(
 ) -> Dict[str, Any]:
     """Search a PowerIO network, AC OPF or AC OTS module for a switching plan.
 
-    A typed instance retains its branch
-    choices, costs, limits and islanding policy. The search visits status vectors
+    A typed instance retains its branch choices, costs, limits and islanding
+    policy. The search visits status vectors
     in increasing number of changes. `topology_limit` bounds work and
     `exhausted` reports whether the search finished. A local AC failure is
     counted in `failed`. Inspect both fields before interpreting the incumbent.
@@ -137,8 +137,9 @@ def load(
 ) -> "Case":
     """Open a file with the bundled PowerIO reader and return an unsolved case."""
     path = os.fspath(source)
+    suffix = os.path.splitext(os.fsdecode(path))[1] if format is None else ""
     with open(path, "rb") as handle:
-        text = _tellegen.parse_case(handle.read(), format, suffix=os.path.splitext(path)[1])
+        text = _tellegen.parse_case(handle.read(), format, suffix=suffix)
     return Case(text, branch_susceptance_formula=branch_susceptance_formula)
 
 

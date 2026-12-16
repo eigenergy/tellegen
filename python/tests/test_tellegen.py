@@ -13,6 +13,7 @@ import subprocess
 import sys
 from importlib.metadata import requires
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 import tellegen
@@ -110,6 +111,24 @@ def test_open_a_saved_case_with_the_same_file_api(case, tmp_path: Path):
     assert tellegen.load_ir(case.module_json).solve() == case.solve()
 
 
+def test_open_a_typed_powerio_case(case3_path: Path, tmp_path: Path):
+    powerio = pytest.importorskip("powerio")
+    module = powerio.parse(case3_path).to_dc_opf_instance()
+    path = tmp_path / "dispatch.pio.json"
+    text = powerio.serialize(module).text
+    path.write_bytes(text.encode())
+    case = tellegen.load(path)
+    assert case.module_json == text
+    assert case.solve() == tellegen.solve(module)
+
+
+@pytest.mark.parametrize("function", [
+    tellegen.solve, tellegen.Case.__init__, tellegen.solve_ots, tellegen.solve_lacots_gap,
+])
+def test_module_argument_annotations_resolve(function):
+    assert "module_json" in get_type_hints(function)
+
+
 def test_powerio_infers_the_reader_without_the_local_name(case3_path: Path, tmp_path: Path):
     path = tmp_path / "site-identifier.M"
     path.write_bytes(case3_path.read_bytes())
@@ -117,6 +136,20 @@ def test_powerio_infers_the_reader_without_the_local_name(case3_path: Path, tmp_
     assert "site-identifier" not in case.module_json
     assert case.solve() == tellegen.load(path, format="matpower").solve()
     assert case.solve() == tellegen.load(case3_path).solve()
+
+
+def test_explicit_reader_does_not_receive_a_filename(case3_path: Path, tmp_path: Path):
+    path = tmp_path / "local.site-identifier"
+    path.write_bytes(case3_path.read_bytes())
+    case = tellegen.load(path, format="matpower")
+    assert "site-identifier" not in case.module_json
+    assert case.solve() == tellegen.load(case3_path).solve()
+
+
+def test_wrong_module_type_without_the_optional_reader(monkeypatch):
+    monkeypatch.setitem(sys.modules, "powerio", None)
+    with pytest.raises(TypeError, match="PowerIO"):
+        tellegen.solve({})
 
 
 def test_unknown_input_preserves_the_powerio_diagnostic(tmp_path: Path):
