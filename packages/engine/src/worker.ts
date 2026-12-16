@@ -26,6 +26,10 @@ import {
 } from "./protocol.js";
 import * as wasm from "./wasm-pkg/tellegen.js";
 
+// Only the hosted build pins the public engine. Other deployments keep their
+// own loader URL and credential policy.
+declare const __TELLEGEN_ENGINE_INTEGRITY__: string | null;
+
 let wasmReady: Promise<WasmModule> | null = null;
 let wasmUnsupported: string | null = null;
 
@@ -33,7 +37,19 @@ function wasmModule(): Promise<WasmModule> {
   if (wasmUnsupported) return Promise.reject(new Error(wasmUnsupported));
   const wasmUrl = new URL("./wasm-pkg/tellegen_bg.wasm", import.meta.url).href;
   wasmReady ??= wasm
-    .default({ module_or_path: wasmUrl })
+    .default({
+      // Match the offline install request so WebKit can share the in-flight
+      // download. Both requests must specify the same integrity metadata.
+      module_or_path:
+        typeof __TELLEGEN_ENGINE_INTEGRITY__ === "string"
+          ? new Request(wasmUrl, {
+              credentials: "omit",
+              redirect: "error",
+              referrerPolicy: "no-referrer",
+              integrity: __TELLEGEN_ENGINE_INTEGRITY__,
+            })
+          : wasmUrl,
+    })
     .then(() => wasm)
     .catch((e) => {
       const message = errorText(e);

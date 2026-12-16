@@ -6,6 +6,7 @@ import {
 	isDisplayFile,
 	parseDisplay,
 	parseGeo,
+	type AppliedGeoCase,
 	type DisplayPreview,
 	type IngestedCase,
 	type IngestedDistCase,
@@ -74,6 +75,11 @@ export type GeoLayerFile = {
 	layer: string;
 	diagnostics: PowerIoDiagnostic[];
 };
+export function isDiagramLayer(layer: string) {
+	const space = JSON.parse(layer).powerio_geo?.space;
+	return space === 'diagram' || space?.kind === 'diagram';
+}
+
 export type DisplayFile = {
 	file: File;
 	bytes: Uint8Array;
@@ -387,7 +393,12 @@ export class CaseImportActions {
 			this.host.app.parsingFile = true;
 			try {
 				const bytes = new Uint8Array(await file.arrayBuffer());
-				const { module_json, topology, view, ...summary } = await ingestCase(bytes, format);
+				// Drawings and multiple layers retain the normal ordering rules.
+				const layer = geoLayers.length === 1 ? geoLayers[0].layer : undefined;
+				const { module_json, topology, view, applied, ...summary } =
+					layer && !isDiagramLayer(layer)
+						? await ingestCase(bytes, format, layer)
+						: await ingestCase(bytes, format);
 				if (guard?.signal.aborted) return;
 				if (format === '.aux' && (summary.n_branch === 0 || summary.n_gen === 0)) {
 					this.host.app.error = `${file.name}: incomplete network`;
@@ -411,7 +422,7 @@ export class CaseImportActions {
 					coordsKind: summary.coords_kind,
 					view
 				});
-				const placement = await this.prepareDroppedLocal(local, geoLayers, displays);
+				const placement = await this.prepareDroppedLocal(local, geoLayers, displays, applied);
 				if (guard?.signal.aborted) return;
 				this.host.addAndActivateLocal(local);
 				guard?.opened(local);
@@ -501,13 +512,14 @@ export class CaseImportActions {
 	prepareDroppedLocal = async (
 		local: LocalCase,
 		geoLayers: GeoLayerFile[],
-		displays: DisplayFile[]
+		displays: DisplayFile[],
+		applied?: AppliedGeoCase
 	): Promise<{ geoLayersConsumed: boolean; error: string | null }> => {
 		let geoLayersConsumed = false;
 		let error: string | null = null;
 		if (geoLayers.length > 0 && local.studyInputJson) {
 			try {
-				await this.host.applyGeoLayers(local, geoLayers);
+				await this.host.applyGeoLayers(local, geoLayers, applied);
 				geoLayersConsumed = true;
 			} catch (e) {
 				error = `${geoLayers.map((layer) => layer.name).join(' + ')}: ${errorText(e)}`;

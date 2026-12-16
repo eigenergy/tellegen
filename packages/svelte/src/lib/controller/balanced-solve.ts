@@ -28,6 +28,7 @@ import { errorTitle, solveEntry, type ErrorContext } from '../log.svelte.js';
 import { CaseState, type SolvableCase } from '../state.svelte.js';
 
 import type { Controller } from '../controller.svelte.js';
+type BasePoint = Awaited<ReturnType<BrowserStudy['commit']>>;
 type SolveHost = Pick<
 	Controller,
 	| 'getStudy'
@@ -134,7 +135,11 @@ export class BalancedSolveActions {
 		)
 			this.host.runSolve(c, null);
 	};
-	getStudy = async (c: SolvableCase, studyInputJson: string): Promise<BrowserStudy | null> => {
+	getStudy = async (
+		c: SolvableCase,
+		studyInputJson: string,
+		onBase?: (point: BasePoint) => void
+	): Promise<BrowserStudy | null> => {
 		// A disposed controller builds nothing that would outlive it.
 		if (this.deps.disposed) return null;
 		const latched = this.host.studyUnavailable.get(c);
@@ -185,7 +190,10 @@ export class BalancedSolveActions {
 						overrides: accepted?.effective ?? {}
 					}
 				});
-				const baseSolution = await study.currentSolution();
+				// An empty commit reads the point solved at construction, including
+				// the iteration history. Pass it only to the call that started this build.
+				const point = onBase && (await study.commit(c.id, {}, {}, null));
+				const baseSolution = point?.solution ?? (await study.currentSolution());
 				// The case may have switched formulation or been disposed (removed, or its
 				// list reloaded) while building; don't cache a now-unwanted Study, and free
 				// the orphan so its wasm memory is released.
@@ -200,6 +208,7 @@ export class BalancedSolveActions {
 					baseSolution,
 					settings: accepted ?? defaultCalculationSettings(formulation)
 				});
+				if (point) onBase?.(point);
 				return study;
 			} catch (e) {
 				const message = errorText(e);
@@ -479,18 +488,23 @@ export class BalancedSolveActions {
 			// Build-once Study path: commit the new operating point (no re-parse). The
 			// selected nodal value sensitivity column is computed in the same
 			// solve and comes back with it, so there is no second solve to reconcile it.
-			const study = await this.host.getStudy(c, studyInputJson);
+			let initial: BasePoint | undefined;
+			const study = await this.host.getStudy(
+				c,
+				studyInputJson,
+				!this.host.isBackendCase(c) && target === null && !c.perturbed
+					? (point) => (initial = point)
+					: undefined
+			);
 			if (seq !== (c.solveSeq ?? 0)) return;
 			if (study) {
 				try {
 					const cached = this.host.caseStudies.get(c);
 					if (!c.baseSolution && cached?.study === study) c.baseSolution = cached.baseSolution;
-					const committed = await study.commit(
-						c.id,
-						this.host.caseDeltas(c),
-						this.host.caseRatings(c),
-						target
-					);
+					const committed =
+						initial && !c.perturbed
+							? initial
+							: await study.commit(c.id, this.host.caseDeltas(c), this.host.caseRatings(c), target);
 					const { iterations, sensitivity } = committed;
 					const solution =
 						cached?.study === study && cached.ignoresRecordedSettings

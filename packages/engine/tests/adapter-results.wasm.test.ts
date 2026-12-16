@@ -1,6 +1,16 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, it } from "vitest";
-import { exportNetworkCase, resolveSettings } from "../src/index.js";
+import {
+  applyGeo,
+  browserWasmTransport,
+  createBrowserWasmTransport,
+  exportNetworkCase,
+  ingestCase,
+  parseGeo,
+  resolveSettings,
+  type EngineTransport,
+  type IngestedCase,
+} from "../src/index.js";
 import * as wasm from "../src/wasm-pkg/tellegen.js";
 import type { NetworkEquipment } from "../src/generated/api-types.js";
 import { parseApiResult, validateApiResult } from "../src/result-validation.js";
@@ -31,6 +41,26 @@ beforeAll(() =>
     ),
   }),
 );
+
+it("attaches a layer at ingest without changing topology or the final module", async () => {
+  const input = bytes(source("python/tellegen/mcp/examples/case3.m"));
+  const legacy: EngineTransport["ingestCase"] = (bytes, format): Promise<IngestedCase> =>
+    ingestCase(bytes, format);
+  const original = await legacy(input, ".m");
+  const { layer } = await parseGeo(
+    bytes("bus_i,lat,lon\n1,33,-84\n2,34,-84\n3,34,-83\n"),
+    "coordinates.csv",
+  );
+  const placed = await applyGeo(original.module_json, layer);
+  const { applied, ...result } = await browserWasmTransport.ingestCase(input, ".m", layer);
+  const viaFactory = await createBrowserWasmTransport().ingestCase(input, ".m", layer);
+  expect(viaFactory.applied).toEqual(placed);
+  expect(applied).toEqual(placed);
+  expect(result).toEqual({ ...original, module_json: placed.module_json });
+  const unmatched = await parseGeo(bytes("bus_i,lat,lon\n999,33,-84\n"), "other.csv");
+  expect(await ingestCase(input, ".m", unmatched.layer)).toEqual(original);
+  expect(await ingestCase(input, ".m", "{")).toEqual(original);
+});
 
 it("validates actual import, geographic, layout and Study export responses", async () => {
   const input = await balanced();

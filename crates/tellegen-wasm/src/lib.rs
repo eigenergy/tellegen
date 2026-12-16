@@ -1523,14 +1523,47 @@ struct Topology<'a> {
 ///
 /// Takes the dropped file's bytes, as [`parse_case`] does and for the same
 /// reason.
-#[wasm_bindgen]
 pub fn ingest_case(bytes: &[u8], format: &str) -> Result<String, JsValue> {
     ensure_input_bytes(bytes)?;
     install_panic_hook();
     serde_json::to_string(&ingest_case_value(bytes, format).map_err(jserr)?).map_err(jserr)
 }
 
+/// With one geographic layer, keep the parsed module here until its coordinates
+/// are attached. Return the source summary/topology and the normal applied
+/// payload together, sending the large serialized PowerIO module only once.
+/// A bad layer must leave the source case available for the usual placement
+/// error handling, just as if the files had been opened separately.
+#[wasm_bindgen(js_name = ingest_case)]
+pub fn ingest_case_with_geo(
+    bytes: &[u8],
+    format: &str,
+    layer: Option<String>,
+) -> Result<String, JsValue> {
+    if let Some(layer) = layer {
+        ensure_input_bytes(bytes)?;
+        ensure_input_text(&layer)?;
+        install_panic_hook();
+        let (source, module) = ingest_case_parts(bytes, format).map_err(jserr)?;
+        if let Ok(applied) =
+            geo::parse_layer(&layer).and_then(|layer| geo::apply_balanced_geo(module, &layer))
+        {
+            let source = serde_json::to_string(&source).map_err(jserr)?;
+            return Ok(format!("[{source},{applied}]"));
+        }
+    }
+    ingest_case(bytes, format)
+}
+
 fn ingest_case_value(bytes: &[u8], format: &str) -> Result<serde_json::Value, String> {
+    let (payload, module) = ingest_case_parts(bytes, format)?;
+    with_module_json(payload, module)
+}
+
+fn ingest_case_parts(
+    bytes: &[u8],
+    format: &str,
+) -> Result<(serde_json::Value, powerio::PioModule<PioValue>), String> {
     let module = parse_case_module(bytes, format)?;
     // The aux reader retains the complete source table beside the typed
     // network. Materialize its substation join on the module value so the map
@@ -1547,7 +1580,7 @@ fn ingest_case_value(bytes: &[u8], format: &str) -> Result<serde_json::Value, St
         apply_aux_substation_locations(module.value_mut(), source_text)?;
     }
     let payload = ingest_value(module.value(), module.diagnostics(), Vec::new(), None)?;
-    with_module_json(payload, module.map_value(PioValue::BalancedNetwork))
+    Ok((payload, module.map_value(PioValue::BalancedNetwork)))
 }
 
 /// The distribution counterpart of [`ingest_case`]: view a multiconductor case

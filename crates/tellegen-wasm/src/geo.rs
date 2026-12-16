@@ -58,8 +58,14 @@ pub fn apply_geo_impl(module_json: &str, layer_geojson: &str) -> Result<String, 
     if crate::dist::is_viewable_module_value(module.value()) {
         return apply_multiconductor_geo(module, &layer);
     }
-    let mut module = module;
-    let report = edit_network(&mut module, |network| network.apply_geo_layer(&layer))?;
+    apply_balanced_geo(module, &layer)
+}
+
+pub(crate) fn apply_balanced_geo(
+    mut module: PioModule<PioValue>,
+    layer: &GeoLayer,
+) -> Result<String, String> {
+    let report = edit_network(&mut module, |network| network.apply_geo_layer(layer))?;
     if report.matched_buses == 0 && report.matched_branches == 0 {
         return Err(format!(
             "no case elements matched the geographic file ({} feature(s) unmatched)",
