@@ -14,19 +14,17 @@ by a newer one still counts.
 
 The gates:
 
-  rust, js, image  Run unless every changed path is one these tables name as
-                   unable to affect the gate. A path the tables do not name
-                   runs the gate.
-  python, macos    Python job, Linux and Windows wheels and sdist; the macOS
-                   wheel legs. These run only for the paths that go into the
-                   wheel (macos and python) or that lint, type-check or test it
-                   (python).
+  rust, rust_tests Lint and package, plus workspace, RMS, OPF and schemas.
+  js, js_build     Static checks, plus wasm, downstream and browser tests.
+  python, wheels   Installed-wheel tests, plus platform builds and sdist.
+  image, docker    Deployment and CI script tests, plus build and smoke.
   docs             The pull_request `paths` filter of docs-pages.yml, repeated
                    here so test-ci-scope.py can check the two agree. Nothing
                    reads this output.
 
-Every gate runs when the base is missing or the diff fails or is empty. Every
-gate but docs runs when the change touches this file or ci.yml.
+Every gate runs when the base is missing, unrelated or the diff fails or is
+empty. Every gate but docs runs for an unknown path or a change to this file
+or ci.yml. Each path adds work. A narrower path cannot cancel another's tests.
 
 A release PR that only moves the engine's version needs only the Rust gate,
 which runs cargo-semver-checks and packages the crate. A manifest or lockfile
@@ -49,10 +47,8 @@ import subprocess
 import sys
 import traceback
 
-GATES = ("rust", "js", "python", "macos", "image", "docs")
-# The gates a change to the scoping itself runs: all of them except docs,
-# which docs-pages.yml filters on its own.
-CI_GATES = ("rust", "js", "python", "macos", "image")
+CI_GATES = ("rust", "rust_tests", "js", "js_build", "python", "wheels", "image", "docker")
+GATES = (*CI_GATES, "docs")
 
 # Changing how CI picks its gates runs every one of them.
 SCOPING = frozenset({".github/workflows/ci.yml", ".github/scripts/ci-scope.py"})
@@ -123,6 +119,7 @@ NOT_BUILT = skip(
     "scripts/build-docs.sh",
     "scripts/check-doc-links.py",
     "scripts/test-check-doc-links.py",
+    "scripts/check-python-sdist.py",
     "scripts/derive-*.py",
     "scripts/stage-data.sh",
     ".github/ISSUE_TEMPLATE/**",
@@ -130,6 +127,7 @@ NOT_BUILT = skip(
     ".github/dependabot.yml",
     ".github/scripts/pr-rules.py",
     ".github/workflows/pr-rules.yml",
+    ".github/workflows/dependency-audit.yml",
     ".github/workflows/deploy.yml",
     ".github/workflows/docs-pages.yml",
     ".github/workflows/package-inspect.yml",
@@ -154,13 +152,17 @@ RELEASE_SCRIPTS = skip(
 # gates-rust.yml. cargo package reads each crate's own README and CHANGELOG,
 # so markdown under crates/ counts. It runs scripts/acopf-release.py,
 # scripts/epl-guard.sh and .github/scripts/powerio-pin.py, which no rule skips.
-# No Rust code or test reads docs/ (the benchmarks crate writes
-# docs/src/benchmark-results.md only when asked to), apps/ or examples/. Of
-# packages/ it reads only the committed JSON schemas, which the `schemas` job
-# compares with what the Rust records generate.
+# Rust tests share cases with the app, the Python package and validation.
+# The schemas job compares committed JSON with what the Rust records generate.
 RUST = Rules(
     True,
-    run("crates/**", "packages/engine/src/generated/*.schema.json"),
+    run(
+        "crates/**", "packages/engine/src/generated/*.schema.json",
+        "validation/evidence/studies/case3.m", "python/tellegen/mcp/examples/case3.m",
+        "apps/web/static/examples/europe3809.m",
+        "apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.pio.json",
+        "apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.bmopf.json",
+    ),
     NOT_BUILT,
     RELEASE_SCRIPTS,
     skip(
@@ -175,8 +177,11 @@ RUST = Rules(
         "docker-compose.yml",
         "licenses/**",
         "scripts/build-acopf-wasi.sh",
+        "scripts/datasets/**",
         "scripts/*.mjs",
+        "scripts/pack-acopf-release.py",
         "scripts/test-acopf-release.py",
+        "scripts/test-pack-acopf-release.py",
         ".github/actions/**",
         ".github/scripts/npm-audit.sh",
         ".github/workflows/gates-js.yml",
@@ -184,19 +189,37 @@ RUST = Rules(
     ),
 )
 
+# Only lint reads these files. It also runs Clippy on the Python binding,
+# which the workspace tests exclude. The installed wheel exercises the binding.
+RUST_TESTS = Rules(
+    True,
+    skip(
+        "deny.toml", "rustfmt.toml", "scripts/epl-guard.sh",
+        ".github/scripts/powerio-pin.py", "crates/tellegen-py/src/**",
+    ),
+)
+
+# apps/web/scripts/copy-rms-examples.mjs copies this directory into the web
+# build, including SOURCES.md. It runs in the Dockerfile too.
+WEB_DEMO = "crates/tellegen/tests/data/rms_examples/wecc240/**"
+
 # gates-js.yml builds the wasm module and the CLI from crates/, so Rust counts.
-# Nothing builds tellegen-py or benchmarks there, and nothing includes a crate's
-# markdown. The browser tests read fixtures from crates/tellegen/tests/data.
+# Nothing builds tellegen-py or benchmarks there. The browser tests read
+# fixtures from crates/tellegen/tests/data.
 # `npm run test:evidence` runs validation/evidence/capacity-plan and
 # scripts/umami-report;
 # `npm run wasm:acopf` runs scripts/build-acopf-wasi.sh, which copies licenses/.
 JS = Rules(
     True,
+    run(WEB_DEMO),
     skip("crates/tellegen-py/src/**", "crates/benchmarks/src/**", "crates/**/*.md"),
     run(
         "crates/**",
         "validation/evidence/capacity-plan/**",
+        "docs/assets/challenge/**",
+        "validation/evidence/studies/**",
         "python/tellegen/mcp/_engine_schema.json",
+        "python/tellegen/mcp/examples/case3.m",
         # `npm run check:web` checks this page's tables against the code.
         "docs/src/webmcp.md",
         "apps/**",
@@ -213,10 +236,35 @@ JS = Rules(
         "deny.toml",
         "rustfmt.toml",
         "scripts/epl-guard.sh",
+        "scripts/schemas.sh",
+        "scripts/*enwl_ivr_study.py",
         ".github/scripts/powerio-pin.py",
         ".github/workflows/gates-rust.yml",
         ".github/workflows/gates-python.yml",
     ),
+)
+
+# The static job can check these without either wasm module or the native CLI.
+# Keep the full build for the app, packages (including workers), dependencies
+# and every path shared with browser or engine tests.
+JS_BUILD = Rules(
+    True,
+    skip(
+        "docs/src/webmcp.md", "scripts/webmcp-docs.mjs", "scripts/learn-math.mjs",
+        "validation/evidence/capacity-plan/**", "docs/assets/challenge/**",
+        "scripts/umami-report.mjs", "scripts/umami-report.test.mjs",
+        "scripts/pack-acopf-release.py", "scripts/test-pack-acopf-release.py",
+        "scripts/test-acopf-release.py", ".github/scripts/npm-audit.sh",
+    ),
+)
+
+# The image job runs test-ci-scope.py, which reads these workflows.
+CHECKED_WORKFLOWS = (
+    ".github/workflows/dependency-audit.yml",
+    ".github/workflows/gates-rust.yml",
+    ".github/workflows/gates-js.yml",
+    ".github/workflows/gates-python.yml",
+    ".github/workflows/docs-pages.yml",
 )
 
 # ci.yml's image job: the deploy and .github/scripts tests, then the Dockerfile
@@ -227,6 +275,7 @@ JS = Rules(
 # tellegen-py or benchmarks.
 IMAGE = Rules(
     True,
+    run(WEB_DEMO, *CHECKED_WORKFLOWS),
     skip("crates/tellegen-py/src/**", "crates/benchmarks/src/**", "crates/**/*.md"),
     run(
         "crates/**", "apps/**", "packages/**", "examples/**", ".github/scripts/**",
@@ -238,21 +287,27 @@ IMAGE = Rules(
         "rustfmt.toml",
         "docker-compose.yml",
         "scripts/epl-guard.sh",
+        "scripts/datasets/**",
+        "scripts/schemas.sh",
+        "scripts/*enwl_ivr_study.py",
         "scripts/*.mjs",
+        "scripts/pack-acopf-release.py",
+        "scripts/test-pack-acopf-release.py",
         "scripts/test-acopf-release.py",
         ".github/actions/**",
-        ".github/workflows/gates-rust.yml",
-        ".github/workflows/gates-js.yml",
-        ".github/workflows/gates-python.yml",
     ),
 )
+
+# The image job tests deployment and CI scripts before invoking Buildx.
+# The Dockerfile reads neither these scripts nor the checked workflows.
+DOCKER = Rules(True, skip("deploy/**", ".github/scripts/**", *CHECKED_WORKFLOWS))
 
 # What goes into the wheel, the case its tests solve, and its gate. tellegen-py
 # depends on the engine alone among the workspace crates; any other crate's
 # manifest still counts, since Cargo loads the whole workspace.
 WHEEL = Rules(
-    False,
-    skip("crates/**/*.md"),
+    True,
+    skip("crates/**/*.md", "python/tests/**"),
     run(
         "crates/tellegen/**",
         "crates/tellegen-py/**",
@@ -261,6 +316,7 @@ WHEEL = Rules(
         "Cargo.toml",
         "Cargo.lock",
         "pyproject.toml",
+        "README.md",
         "rust-toolchain.toml",
         "validation/evidence/studies/case3.m",
         ".github/workflows/gates-python.yml",
@@ -269,6 +325,21 @@ WHEEL = Rules(
         "scripts/acopf-release.py",
         "licenses/POUNCE-PYTHON-NOTICE.txt",
         "licenses/POUNCE-EPL-2.0.txt",
+    ),
+    NOT_BUILT,
+    RELEASE_SCRIPTS,
+    skip(
+        "crates/benchmarks/**", "crates/tellegen-acopf-wasi/**", "crates/tellegen-cli/**",
+        "crates/tellegen-server/**", "crates/tellegen-synth/**", "crates/tellegen-wasm/**",
+        "apps/**", "packages/**", "examples/**", "package.json", "package-lock.json",
+        "deploy/**", "Dockerfile", ".dockerignore", "docker-compose.yml",
+        "deny.toml", "rustfmt.toml", "licenses/POUNCE-NOTICE.txt",
+        "scripts/datasets/**", "scripts/*.mjs", "scripts/pack-acopf-release.py",
+        "scripts/test-acopf-release.py", "scripts/test-pack-acopf-release.py",
+        "scripts/epl-guard.sh", "scripts/build-acopf-wasi.sh", "scripts/schemas.sh",
+        "scripts/*enwl_ivr_study.py", ".github/actions/js-setup/**",
+        ".github/scripts/powerio-pin.py", ".github/scripts/npm-audit.sh",
+        ".github/workflows/gates-rust.yml", ".github/workflows/gates-js.yml",
     ),
 )
 
@@ -300,16 +371,24 @@ def affected(path: str, bumped: frozenset = frozenset(), versions_agree: bool = 
     if path in SCOPING:
         return gates | set(CI_GATES)
     if path in bumped:
-        gates.add("rust")
+        gates.update(("rust", "rust_tests"))
         # The Python job's first step refuses a wheel whose version is not the
         # engine's. Run it when a bump leaves the two apart.
         if not versions_agree:
             gates.add("python")
         return gates
-    for gate, rules in (("rust", RUST), ("js", JS), ("image", IMAGE), ("macos", WHEEL)):
+    for gate, rules, extra, expanded in (
+        ("rust", RUST, "rust_tests", RUST_TESTS),
+        ("js", JS, "js_build", JS_BUILD),
+        ("image", IMAGE, "docker", DOCKER),
+    ):
         if rules(path):
             gates.add(gate)
-    if "macos" in gates or PYTHON_LINT(path):
+            if expanded(path):
+                gates.add(extra)
+    if WHEEL(path):
+        gates.update(("python", "wheels"))
+    elif PYTHON_LINT(path):
         gates.add("python")
     return gates
 
@@ -351,15 +430,12 @@ def git(*args: str) -> bytes:
         raise GitError(f"git {' '.join(args)}: {detail or f'exit {error.returncode}'}") from None
 
 
-def show(rev: str, path: str) -> str | None:
-    try:
-        return git("show", f"{rev}:{path}").decode()
-    except (GitError, UnicodeDecodeError):
-        return None
+def show(rev: str, path: str) -> str:
+    return git("show", f"{rev}:{path}").decode()
 
 
 def changed_paths(base: str) -> list:
-    git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    git("merge-base", "--is-ancestor", base, "HEAD")
     # --no-renames lists both sides of a move, so moving a file out of crates/
     # still counts as a change to crates/.
     raw = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
@@ -409,14 +485,12 @@ def version_bumps(base: str, paths: list) -> frozenset:
         if path not in paths:
             continue
         old, new = show(base, path), show("HEAD", path)
-        if old is not None and new is not None and old != new and mask(old) == mask(new):
+        if old != new and mask(old) == mask(new):
             bumped.add(path)
     return frozenset(bumped)
 
 
-def manifest_version(text: str | None) -> str | None:
-    if text is None:
-        return None
+def manifest_version(text: str) -> str | None:
     table = None
     for line in text.splitlines():
         header = TABLE.match(line)
@@ -464,7 +538,7 @@ def main(argv: list | None = None) -> int:
         result, reason = {gate: True for gate in GATES}, {gate: "(scope failed)" for gate in GATES}
     for gate in GATES:
         print(f"{gate}={'true' if result[gate] else 'false'}")
-        why = f"needed for {reason[gate]}" if result[gate] else "skipped: no change reaches it"
+        why = f"needed for {reason[gate]!r}" if result[gate] else "skipped: no change reaches it"
         print(f"  {gate}: {why}", file=sys.stderr)
     return 0
 
