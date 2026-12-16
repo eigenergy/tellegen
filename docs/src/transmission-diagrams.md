@@ -307,11 +307,24 @@ come from the current solve.
 
 **Save drawing** stores the drawing in this browser. **Duplicate drawing** creates
 a separate drawing for the same network. Export a `.drawing.json` file to retain
-objects, ports, routes, annotations and presentation settings outside the browser;
-import it after reopening the same network. SVG export includes the visible
-objects, labels, annotations and result overlays. It does not include a geographic
-basemap. Saving a drawing does not save an electrical case: use the study controls
-for that.
+objects, ports, routes, annotations and presentation settings outside the browser.
+Import it after reopening the same network. SVG export includes the visible
+objects, labels, annotations and result overlays. Use the study controls to save
+the electrical case.
+
+For a drawing opened at its original geographic bus positions, **Local basemap**
+previews a local GeoJSON file in longitude and latitude. Use lines or polygon
+boundaries with at most 100,000 positions and a file size up to 5 MB. Add the
+map credit, then check **Include local basemap in SVG**. The editor clips the
+linework to the original drawing extent and makes no map requests. It ignores
+file properties, styles and point features. Moving a bus hides the map until
+you restore its original position. The file and credit stay out of saved
+drawings and JSON. Select the file again in a new session.
+
+Tellegen owns the editable drawing format. Label overrides, groups, locks,
+layers and display filters describe how one user views an electrical case.
+PowerIO remains the interchange format for the electrical data and the bus
+positions and line routes supported by its GeoJSON diagram layers.
 
 Drawings cannot change electrical connections or switch states. On reload, those
 values come from the current case; an imported drawing with different source

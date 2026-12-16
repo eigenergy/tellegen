@@ -45,6 +45,14 @@
 							uid: null
 						}))
 					};
+					if (query.has('geo')) {
+						network.synthetic_coords = false;
+						network.coordinate_space = 'geographic';
+						for (const b of network.buses) {
+							b.lon = -83 + b.lon / 1600;
+							b.lat = 35 + b.lat / 1600;
+						}
+					}
 					if (query.has('parallel')) {
 						const first = network.branches[0];
 						network.branches.push(
@@ -136,5 +144,13 @@
 		}}
 	>
 		Change switch states
+	</button>
+{:else if showChange && network}
+	<button
+		onclick={() => {
+			if (network) network = { ...network };
+		}}
+	>
+		Replace network with same ID
 	</button>
 {/if}

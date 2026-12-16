@@ -31,6 +31,12 @@
 		showConnection,
 		showObject
 	} from '../diagram/drawing-presentation.js';
+	import {
+		drawingGeography,
+		geographicPositionsUnchanged,
+		localBasemapPath,
+		maxBasemapBytes
+	} from '../diagram/drawing-basemap.js';
 	import { compactDrawing } from '../diagram/drawing-layout.js';
 	import { drawingRunMiddle, routeDrawing } from '../diagram/drawing-routing.js';
 	import { downloadText } from '../format.js';
@@ -39,6 +45,7 @@
 	const editorId = $props.id();
 	let {
 		network,
+		mercatorOrigin,
 		distributionGraph,
 		solution = null,
 		label,
@@ -46,6 +53,8 @@
 		onselectbus
 	}: {
 		network: Network;
+		/** Present for source diagrams in Web Mercator metres relative to this point. */
+		mercatorOrigin?: [number, number];
 		distributionGraph?: DistGraph;
 		solution?: Solution | null;
 		label: string;
@@ -54,9 +63,19 @@
 	} = $props();
 	let reference = $state.raw(untrack(() => createDrawing(network, label, distributionGraph)));
 	let drawing = $state<DrawingDocument>(untrack(() => structuredClone(reference)));
+	let mapOwner = untrack(() => network);
+	let mapOwnerId = untrack(() => network.id);
 	$effect(() => {
 		const next = createDrawing(network, label, distributionGraph);
+		const sourceId = network.id;
 		untrack(() => {
+			// Hosts may reuse both the topology and case ID. A replacement input
+			// must discard the local file, its pending read and the SVG opt-in.
+			if (network !== mapOwner || sourceId !== mapOwnerId) {
+				clearBasemap();
+				mapOwner = network;
+				mapOwnerId = sourceId;
+			}
 			if (next.network !== reference.network) {
 				drawing = next;
 				selected = null;
@@ -206,6 +225,40 @@
 		}
 		return visibleLabels;
 	});
+
+	// The map belongs only to this editor session. Keep it out of localStorage,
+	// drawing JSON and undo history, even when explicitly included in the SVG.
+	const geography = $derived(drawingGeography(network, mercatorOrigin));
+	const mapKey = $derived(JSON.stringify([drawing.network, drawing.id, geography?.key]));
+	let basemap = $state.raw<{ key: string; path: string } | null>(null);
+	let mapCredit = $state('');
+	let includeMap = $state(false);
+	let mapRequest = 0;
+	const aligned = $derived(!!geography && geographicPositionsUnchanged(drawing, reference));
+	const currentMap = $derived(basemap?.key === mapKey ? basemap : null);
+	function clearBasemap() {
+		mapRequest++;
+		basemap = null;
+		mapCredit = '';
+		includeMap = false;
+	}
+	async function readBasemap(input: HTMLInputElement) {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || !geography) return;
+		clearBasemap();
+		const key = mapKey, source = geography, request = mapRequest;
+		try {
+			if (file.size > maxBasemapBytes) throw new Error('Choose a GeoJSON file up to 5 MB.');
+			const text = await file.text();
+			if (key !== mapKey || request !== mapRequest) return;
+			basemap = { key, path: localBasemapPath(text, source) };
+			error = '';
+		} catch (e) {
+			if (key === mapKey && request === mapRequest)
+				error = e instanceof Error ? e.message : 'Could not open local basemap.';
+		}
+	}
 
 	function numeric(
 		input: HTMLInputElement,
@@ -458,6 +511,9 @@
 		}))
 			background?.setAttribute(name, String(value));
 		copy.querySelector('[data-drawing-content]')?.removeAttribute('transform');
+		const underlay = copy.querySelector('[data-drawing-basemap]');
+		if (includeMap && aligned) underlay?.removeAttribute('transform');
+		else underlay?.remove();
 		copy.querySelectorAll('.selected-wire').forEach((node) => node.classList.remove('selected-wire'));
 		copy.querySelectorAll('[data-edit-only]').forEach((node) => node.remove());
 		downloadText(
@@ -697,6 +753,26 @@
 				available={values.available}
 				onchange={(p) => change(() => (drawing.presentation = p))}
 			/>
+			{#if geography}
+				<details class="local-map">
+					<summary>Local basemap</summary>
+					<p>Preview lines and polygon boundaries from a local GeoJSON file up to 5 MB.
+						The map stays in this session. Only SVG exports can include it.</p>
+					<div class="toolbar">
+						<label>Basemap GeoJSON <input type="file" accept=".geojson,application/geo+json"
+							disabled={!aligned} onchange={(e) => void readBasemap(e.currentTarget)} /></label>
+						{#if currentMap}
+							<label>Map credit <input maxlength="120" bind:value={mapCredit} /></label>
+							<label><input type="checkbox" disabled={!aligned} bind:checked={includeMap} />
+								Include local basemap in SVG</label>
+							<button onclick={clearBasemap}>Remove basemap</button>
+						{/if}
+					</div>
+					{#if !aligned}
+						<p>Restore initial bus positions to align the local basemap.</p>
+					{/if}
+				</details>
+			{/if}
 		</details>
 		{#if error}<p role="alert">{error}</p>{/if}
 		<p role="status">{notice}</p>
@@ -728,6 +804,23 @@
 					height={bounds[3]}
 					fill="white"
 				/>
+				{#if currentMap && aligned}
+					<g
+						data-drawing-basemap
+						transform={`translate(${offset.join(' ')}) scale(${zoom})`}
+						pointer-events="none"
+						aria-label="Local basemap"
+						role="img"
+					>
+						<path d={currentMap.path} stroke="#9aafb7" stroke-width={bounds[2] / 900} fill="none" />
+						{#if mapCredit}
+							<text x={bounds[0] + 12} y={bounds[1] + bounds[3] - 12}
+								font-family="sans-serif" fill="#405965"
+								font-size={Math.min(Math.max(12, bounds[2] / 90), (bounds[2] - 24) / mapCredit.length)}
+							>{mapCredit}</text>
+						{/if}
+					</g>
+				{/if}
 				<g
 					data-drawing-content
 					transform={`translate(${offset.join(' ')}) scale(${zoom})`}
@@ -1227,6 +1320,13 @@
 	}
 	.drawing-tools > summary {
 		display: none;
+	}
+	.local-map > summary {
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 600;
+		width: fit-content;
+		padding: 6px 0;
 	}
 	@media (max-width: 700px) {
 		.drawing-tools > summary {

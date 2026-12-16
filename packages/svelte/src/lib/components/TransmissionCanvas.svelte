@@ -2227,6 +2227,8 @@
 {#if editingDrawing}<EngineeringDrawing
 		{distributionGraph}
 		network={networkWithDrawingGeometry(network, geometry)}
+		mercatorOrigin={layout === 'source' && geographic && !network.synthetic_coords
+			? geometry.mercatorOrigin : undefined}
 		{solution}
 		{label}
 		{onselectbus}

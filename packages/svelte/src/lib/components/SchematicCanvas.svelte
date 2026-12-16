@@ -1676,6 +1676,8 @@
 
 {#if editingDrawing && mc.view}<EngineeringDrawing
 		network={networkWithDrawingGeometry(multiDiagramNetwork(mc.id, mc.label, mc.view), geometry)}
+		mercatorOrigin={layout === 'source' && mc.coordsKind === 'geographic'
+			? source?.mercatorOrigin : undefined}
 		distributionGraph={mc.graph ?? undefined}
 		label={mc.label}
 		onselectbus={(id) => {

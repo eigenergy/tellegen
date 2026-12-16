@@ -290,6 +290,24 @@ function detailedObjects(
 	return { objects, connections };
 }
 
+/** Use one transform for the initial bus positions, routes and local map linework. */
+export function drawingProjection(network: Network) {
+	if (network.equipment?.node_breaker?.nodes.length || !network.buses.length) return;
+	const [x0, y0, x1, y1] = drawingExtent(network.buses.map((b): DrawingPoint => [b.lon, b.lat]));
+	const dx = x1 - x0,
+		dy = y1 - y0;
+	const scale = Math.max(800, Math.sqrt(network.buses.length) * 160) / Math.max(dx, dy, 1e-9);
+	if (![x0, y0, scale].every(Number.isFinite) || !(dx > 0 || dy > 0)) return;
+	const diagram = network.coordinate_space === 'diagram';
+	return {
+		key: [diagram, x0, y0, x1, y1, scale],
+		project: ([x, y]: DrawingPoint): DrawingPoint => [
+			100 + (x - x0) * scale,
+			100 + (diagram ? y - y0 : dy - y + y0) * scale
+		]
+	};
+}
+
 export function createDrawing(
 	network: Network,
 	name: string,
@@ -349,26 +367,18 @@ export function createDrawing(
 				);
 		}
 	}
-	if (!data?.nodes.length && network.buses.length) {
-		const [x0, y0, x1, y1] = drawingExtent(network.buses.map((b): DrawingPoint => [b.lon, b.lat]));
-		const dx = x1 - x0,
-			dy = y1 - y0;
-		const scale = Math.max(800, Math.sqrt(network.buses.length) * 160) / Math.max(dx, dy, 1e-9);
-		if ([x0, y0, scale].every(Number.isFinite) && (dx > 0 || dy > 0)) {
-			const project = ([x, y]: DrawingPoint): DrawingPoint => [
-				100 + (x - x0) * scale,
-				100 + (network.coordinate_space === 'diagram' ? y - y0 : dy - y + y0) * scale
-			];
-			const positioned = new Map(objects.map((o) => [o.id, o]));
-			const branchConnections = new Map(connections.map((c) => [c.branch, c]));
-			for (const b of network.buses) {
-				const o = positioned.get(`bus:${b.id}`)!;
-				[o.x, o.y] = project([b.lon, b.lat]);
-			}
-			for (const branch of network.branches) {
-				const c = branchConnections.get(branch.id);
-				if (c) c.bends = branch.path.slice(1, -1).map(project);
-			}
+	const projection = drawingProjection(network);
+	if (projection) {
+		const { project } = projection;
+		const positioned = new Map(objects.map((o) => [o.id, o]));
+		const branchConnections = new Map(connections.map((c) => [c.branch, c]));
+		for (const b of network.buses) {
+			const o = positioned.get(`bus:${b.id}`)!;
+			[o.x, o.y] = project([b.lon, b.lat]);
+		}
+		for (const branch of network.branches) {
+			const c = branchConnections.get(branch.id);
+			if (c) c.bends = branch.path.slice(1, -1).map(project);
 		}
 	}
 	if (distribution) {
