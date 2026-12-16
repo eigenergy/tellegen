@@ -50,7 +50,7 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 
 test('the Learn more control follows the calculation on the main page', async ({ page }) => {
 	await mockDataRoutes(page);
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	const control = page.locator('[data-tour="learn-more"]');
 	await expect(control).toBeVisible();
 	await control.click();

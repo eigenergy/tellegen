@@ -49,19 +49,21 @@ integrations of each package.
 
 ### Python
 
-Python 3.11 and newer can install the native engine from PyPI:
+Install the native engine and PowerIO on Python 3.11 or newer.
 
 ```sh
-python -m pip install tellegen
+python -m pip install tellegen powerio
 ```
 
 ```python
+import powerio
 import tellegen
 
-solution = tellegen.load("case30.m").solve()
+network = powerio.parse("case30.m")
+solution = tellegen.solve(network)
 ```
 
-The optional MCP server runs the engine in process over stdio:
+Run the optional MCP server over stdio.
 
 ```sh
 python -m pip install "tellegen[mcp]"
@@ -202,7 +204,7 @@ stages the complete cases into `data/`; the server serves whatever is staged.
 - `packages/engine/`: `@tellegen/engine` browser package
 - `packages/svelte/`: `@tellegen/svelte` component package
 - `packages/webmcp/`: reusable WebMCP tools, validation, and registration
-- `packages/analytics/`: `@tellegen/analytics`, the allowlisted usage analytics shared with MapToGrid
+- `packages/analytics/`: `@tellegen/analytics`, opt-in usage counts for the hosted demo
 - `apps/web/`: the hosted demo, a SvelteKit consumer of the Svelte package
 - `examples/`: minimal Vite and Svelte integrations of each package
 - `docs/src/`: mdBook source; `scripts/build-docs.sh` builds it

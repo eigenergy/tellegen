@@ -1,27 +1,71 @@
 # Python
 
-The `tellegen` Python package binds the engine through PyO3 and ships as a
-`cp311-abi3` wheel built with maturin. One wheel per platform covers Python
-3.11 and newer. The base package has no runtime dependencies: case parsing and
-the solvers are compiled in, so `import tellegen` never reaches for numpy,
-scipy, or the `powerio` wheel.
+Install Tellegen and PowerIO with Python 3.11 or newer.
 
-```python
-import tellegen
-
-case = tellegen.load("case30.m")              # parsed in Rust
-solution = case.solve()                        # dcpf | dcopf | acpf | socwr | acopf
-solution = case.update(demand={2: 50.0})       # rerun with 50 MW more demand at bus 2
-column = case.sensitivity({"Price": "Active"}, {"Demand": "Active"})
+```sh
+python -m pip install tellegen powerio
 ```
 
-Demand and rating edits are absolute deltas from the base case, the same
-convention the browser protocol uses: `update(demand={2: 50})` twice is the
-same state as once. `reset()` returns to the base case. Engine errors arrive as
-`TellegenError` subclasses with a stable `.code` such as `SOLVE.INFEASIBLE` or
-`EDIT.UNKNOWN_ELEMENT`; a panic that crosses the boundary is converted to a
-`TellegenError` with code `BIND.PY.PANIC` rather than escaping as a
-`BaseException`.
+Read a network with PowerIO. Keep a Tellegen case open to solve it more than once.
+
+```python
+import powerio
+import tellegen
+
+network = powerio.parse("case30.m")
+case = tellegen.Case(network)
+base = case.solve()
+changed = case.update(demand={2: 50.0})
+print(base["objective"], changed["objective"])
+```
+
+The default calculation is DC optimal power flow. The edit adds 50 MW at
+bus 2 relative to the original network. Repeating the same edit gives the
+same demand. Use `case.reset()` to return to the base case.
+
+For a single calculation, call `tellegen.solve(network)`.
+
+Catch `tellegen.TellegenError` and check its `code` to distinguish an
+invalid edit (`EDIT.UNKNOWN_ELEMENT`) from an infeasible solve
+(`SOLVE.INFEASIBLE`).
+
+## Repeated solves
+
+Keep one `Case` for a demand sweep. Each `update` solves the network with the
+specified change from the original demand.
+
+```python
+case = tellegen.Case(network, formulation="dcpf")
+for delta_mw in (0, 5, 10, 15):
+    result = case.update(demand={2: delta_mw})
+    print(delta_mw, result["flows"][0]["pf"])
+case.reset()
+```
+
+If you already have PowerIO IR, call `case = tellegen.load_ir(module_json)`
+once before the loop. The first solve parses the IR and prepares the model.
+DC power flow, DC OPF, AC power flow and SOCWR reuse the unedited model for
+later calls. Changing the formulation or DC convention prepares a new model.
+AC OPF keeps the problem declaration and builds the nonlinear problem for
+each run. To switch to a different network, create another `Case`.
+
+`case.solve()` always runs the solver. Read `case.solution` to reuse the last
+successful result when the inputs are unchanged. Each overlapping solve gets
+its own snapshot of the edits and settings. A call that finishes late returns
+its own result and leaves the newer case state alone. Use separate cases for
+independent edit histories. For a single JSON request,
+`tellegen.solve(module_json, request_json)` parses the IR on each call.
+
+To compare repeated solves with one-shot calls, install the wheel and run
+the benchmark from the repository root. It checks the results before timing
+them. The parse probe uses an invalid request to stop after reading the IR
+and includes the time to report the error.
+
+```sh
+case_path=crates/tellegen-server/fixtures/pglib/pglib_opf_case500_goc.m
+python scripts/benchmark-python-case.py "$case_path"
+python scripts/benchmark-python-case.py "$case_path" --formulation acpf --demand 2 0.02
+```
 
 ## Optimal transmission switching
 
@@ -31,18 +75,16 @@ import powerio
 import tellegen
 
 module = powerio.parse("case.m").to_ac_ots_instance()
-report = tellegen.solve_ots(powerio.serialize(module).text, model="lacots")
+report = tellegen.solve_ots(module, model="lacots")
 if report["best"]:
     print(dict(zip(report["branch_ids"], report["best"]["closed"])))
 if report["ac_solution_ir"]:
     solution = powerio.deserialize(io.StringIO(report["ac_solution_ir"])).value
     print(solution.objective, solution.branches_open)
-    # PowerIO 0.12.5 exposes the fixed-topology dispatch and stable branch IDs.
     print(solution.instance.branch_order, solution.ac_solution)
 ```
 
 Use `model="dcots"` for DC dispatch or `model="acots"` for nonlinear AC dispatch.
-With a plain case, `tellegen.load("case.m").module_json` works directly.
 A typed PowerIO instance supplies the switchable branch IDs, any opening
 budget and switching costs. The default permits multiple openings. The native
 solver enumerates candidate status vectors and minimizes dispatch cost plus
@@ -56,6 +98,17 @@ AC objective under `restoration`. If redispatch fails, inspect the error there.
 and `failed` for an incomplete search. AC dispatch uses a local solver, so
 even an exhaustive ACOTS search does not certify global AC optimality.
 
+`solve_ots` takes the same `callback` and `time_limit` as an AC OPF solve,
+and `solver={"max_iterations": ..., "tolerance": ...}`. The callback sees a
+phase before each dispatch and each AC solve's phases and iterations.
+The time limit covers search and restoration. Returning `False` or raising
+`StopIteration` stops the search or restoration. A stopped search keeps its
+incumbent, sets `stopped` and skips redispatch. For a linear incumbent with
+`restore=True`, a skipped or interrupted restoration reports `status="stopped"`
+and its reason. An ACOTS incumbent keeps its AC solution. Only classified
+topologies count toward `visited`. Each AC solve has its own iteration limit.
+Ctrl-C raises `SolveInterrupted` with the report on `.result`.
+
 ### LACOTS relaxation gap
 
 Install `tellegen[switching]` to compare the connected binary on/off
@@ -63,7 +116,7 @@ formulation against the same model with each line status in [0, 1]. This extra
 uses SCIP through PySCIPOpt. The native `solve_ots` API requires only Tellegen.
 
 ```python
-gap = tellegen.solve_lacots_gap(powerio.serialize(module).text, time_limit=120)
+gap = tellegen.solve_lacots_gap(module, time_limit=120)
 print(gap["integer"]["status"], gap["relaxed"]["status"])
 print(gap["gap_percent"], gap["gap_interval"])
 ```
@@ -87,93 +140,135 @@ networks with positive reciprocal active-flow slopes. An unsupported input
 raises an error before SCIP starts optimization. Branch choices, opening costs and budgets
 come from the typed instance.
 
-## Installing
+## AC power flow
 
-Install the package from PyPI.
+Start from the network’s stored voltages and allow 25 Newton steps.
 
-```sh
-python -m pip install tellegen
+```python
+case.formulation = "acpf"
+options = tellegen.AcPfOptions(fallback_to_flat=False, restarts=0, max_iterations=25)
+solution = case.solve(start="case", ac_options=options, tolerance=1e-10)
+print(solution["initialization"], solution["iterations"])
 ```
 
-Wheels are provided for Linux x86_64/aarch64, macOS arm64/x86_64, and Windows
-x64. A wheel installation needs no Rust toolchain. To build from a checkout
-instead:
+By default the solver starts flat and enforces reactive limits. Set
+`q_limit_tolerance` in per unit or `max_q_rounds` to cap the rounds per
+start. The iteration limit applies to each round. The reported count
+includes all rounds and failed starts.
 
-```sh
-python -m pip install "maturin>=1.7,<2.0"
-maturin build --profile release-py --out dist
-python -m pip install dist/tellegen-*.whl
+`case.sensitivity(...)` reuses the start and AC options that produced
+`case.solution`. A fresh `case.solve()`, `case.update(...)` or `case.reset()`
+uses the defaults again.
+
+For a single solve, pass `start` and `ac_options` in the JSON request to
+`tellegen.solve(network, request_json)`. See the
+[defaults and counting rules](formulations.md#ac-power-flow-controls).
+
+## AC OPF progress, limits and stopping
+
+Use the same keyword arguments with `Case.solve` and `tellegen.solve` for
+AC OPF. Each option applies to one call.
+
+```python
+case.formulation = "acopf"
+try:
+    solution = case.solve(
+        callback=print, time_limit=30, opf_start="dc_opf",
+        solver={"max_iterations": 200, "tolerance": 1e-8},
+    )
+except tellegen.SolveStopped as stopped:
+    report = stopped.result
+    print(stopped.reason, report["iterations"])
+    if report["response"] is not None:
+        print(report["feasible"], report["max_violation"])
 ```
 
-Install the wheel rather than running `maturin develop`: `python/tellegen`
-holds no compiled extension, so a develop install on `sys.path` would shadow
-the wheel with a source tree that cannot import its own extension.
+- `callback` receives a dict at each phase and iteration. Phase events have
+  `event="phase"` and a `label`. Iteration events have `event="iteration"`,
+  `iteration`, `objective`, `primal_infeasibility`, `dual_infeasibility`,
+  `barrier`, `restoration` and `elapsed_s`. Return `False` or raise
+  `StopIteration` to stop. Other callback errors propagate.
+- `time_limit` sets a positive wall clock limit in seconds. The solver
+  checks limits at iteration boundaries.
+- `solver` accepts `time_limit_s` and `max_iterations` (default 2,000),
+  shared across the initial solve and all recovery attempts. Set
+  `tolerance` for scaled convergence, `constraint_tolerance` for constraint
+  violations and `acceptable_tolerance` for an acceptable fallback.
+  Use `solver={"accuracy": "tight"}` for a maximum bus mismatch of 1e-8
+  per unit. Add `"recovery": False` to disable retries. Set `"print_level"`
+  to 1 for phases or 5 for iterations in `solver_log`. With `"threads": 1`,
+  sparse factorization runs on the calling thread.
+- `objective="cost"` minimizes generation cost. Choose `"losses"` to
+  minimize real losses in MW or `"feasibility"` to find a feasible point.
+- `limits` selects thermal ratings and angle limits. For example,
+  `limits={"thermal": "rated", "angle_difference": False}` enforces rated
+  branches and omits angle limits.
+- `opf_start` accepts `"case"` (the default), `"flat"`, `"power_flow"` or
+  `"dc_opf"`. To reuse an earlier solution on the same network, pass
+  `{"from": "solution", "vm": solution["vm"], "va": solution["va"], "dispatch": solution["dispatch"]}`.
+  Repeated or unknown bus and generator identifiers raise `TellegenInputError`.
+- `soft_limits=True` allows violations of thermal, voltage and angle limits
+  at a cost. A dict can set a positive `penalty` per unit of violation
+  (default 100,000) and switch individual limits back to hard constraints
+  with `thermal=False`, `voltage=False` or `angle=False`. The result reports
+  `limit_violations` and `violation_cost` separately from `objective`.
+  Sensitivities require hard limits.
 
-The `release-py` profile builds the engine at `opt-level = 3`. The workspace
-`release` profile is `opt-level = "s"` for the browser bundle, which is the
-wrong trade for a native solver.
+With `tellegen.solve`, keyword arguments override fields in the JSON
+request. The `solver` dict updates individual settings. `time_limit` takes
+precedence over `solver.time_limit_s`, and `soft_limits=False` restores hard
+limits. Use a single entry for each field. Duplicate JSON keys in a request
+with control overrides raise `TellegenInputError` with code
+`REQUEST.MALFORMED`.
 
-## MCP server
-
-The optional `mcp` extra adds the `mcp` SDK and the `powerio` wheel. It runs
-capability, solve, plan, and Study tools in process over stdio, with a case
-index resource and a congestion prompt. [MCP server](python.md#mcp) covers setup in
-Claude Code and Claude Desktop, the tools, and an example session.
-
-```sh
-python -m pip install "tellegen[mcp]"
-tellegen-mcp                 # or: python -m tellegen.mcp
+```python
+solution = tellegen.solve(
+    network, '{"formulation":"acopf"}',
+    soft_limits={"voltage": False, "angle": False}, time_limit=30,
+)
 ```
 
-The MCP extra uses the PowerIO 0.12 series of the Python wheel, the line the
-compiled engine is built on, so it reads the IR documents the engine writes
-(a 0.11 wheel refuses them). Installing the base package does not install or require
-the Python PowerIO package.
+A callback or limit raises `SolveStopped`, a `TellegenSolveError` with
+`.reason` set to `"requested"`, `"iteration_limit"` or `"time_limit"`.
+Ctrl+C and Jupyter interrupts raise `SolveInterrupted`, a subclass of
+`KeyboardInterrupt`, so a batch loop stops too.
 
-Case and Study paths are confined to `POWERIO_MCP_ALLOWED_ROOTS`, the policy
-shared with PowerMCP. Proposals stay unapplied; applying one is a human action, and
-there is no tool for it.
-
-## Versions
-
-`crates/tellegen-py/Cargo.toml` carries the same version as the `tellegen`
-crate so that `pip install tellegen==X` and `cargo add tellegen@X` name the
-same solver. The release version job updates both manifests together, and
-CI checks that both versions match. After a crate release, the workflow
-starts the PyPI release for the same tag. It uploads the wheels and source
-archive that passed the Python build and installation tests.
-
-## Source layout
-
-- `crates/tellegen-py/`: the PyO3 extension, a JSON-in/JSON-out seam that
-  mirrors `crates/tellegen-wasm` and releases the GIL while the engine calculates power flow or OPF.
-- `python/tellegen/`: the pure-Python `load`, `Case`, and error layer, plus
-  the optional `tellegen.mcp` server.
-- `python/tests/`: pytest suites run against the installed wheel in CI on
-  Python 3.11 and 3.13, with wheels built for Linux, macOS, and Windows.
-
-## AC power flow starts
-
-`Case.solve(start="case")` uses the stored voltages to initialize AC power
-flow when `case.formulation = "acpf"`. The response's `initialization` field
-reports which start the solver used. AC power flow defaults to a flat start.
-For a complete JSON request, `tellegen.solve(case.module_json, request_json)`
-returns a response dict and uses the same exception guard as `Case.solve`.
+The stop report on `.result` includes `iterations`, `max_violation`,
+`feasible` and `response`. A response with `status="stopped"` contains
+voltages, flows and dispatch without prices or sensitivities. Even a
+feasible point may be suboptimal. Before the first point, `response`,
+`max_violation` and `feasible` are all `None`. An interrupt outside the
+solver's progress checks may leave `.result` itself as `None`.
+After a stopped solve, reading `case.solution` starts a fresh solve.
 
 ## DC branch conventions
 
 ```python
-case = tellegen.load("case.m", branch_susceptance_formula="series_susceptance_no_phase_shift")
+case = tellegen.Case(network, branch_susceptance_formula="series_susceptance_no_phase_shift")
 result = case.solve()
 assert result["branch_susceptance_formula"] == "series_susceptance_no_phase_shift"
 case.branch_susceptance_formula = "tap_adjusted_reactance"
 ```
 
-Changing the property invalidates the cached solution; demand/rating edits and
-reset retain it. `None` inherits a typed instance's convention or the legacy
+Changing the property clears the cached solution. Demand and rating edits
+and `reset()` keep the selected convention. `None` inherits a typed instance's convention or the legacy
 network default. The engine rejects conflicts with typed instances and rejects
 DC options for AC calculations. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
 
+
+## Installing
+
+Wheels are available for Linux x86_64 and aarch64, macOS arm64 and
+x86_64, and Windows x64. Install `tellegen[mcp]`
+for the [MCP server](python.md#mcp).
+
+To build a wheel from source, run these commands in the repository root.
+
+```sh
+python -m pip install "maturin>=1.9.3,<2.0"
+maturin build --profile release-py --out dist
+python -m pip install dist/tellegen-*.whl
+```
 
 <a id="mcp"></a>
 
@@ -185,7 +280,7 @@ DC options for AC calculations. See the [optimality compatibility matrix](formul
 or Claude Desktop, over stdio. It reads case files from disk, runs power flow or OPF in the
 Python process, and saves Studies to disk. It offers nine tools, two kinds of
 resource, and one prompt. The browser's [WebMCP](webmcp.md) tools work on the
-case open in a tab; this server works on files.
+case open in a tab. This server works on files.
 
 <a id="mcp-install"></a>
 
@@ -200,11 +295,10 @@ python -m venv ~/.venvs/tellegen
 ls ~/.venvs/tellegen/bin/tellegen-mcp
 ```
 
-From a checkout, build the wheel and install it with the extra
-([Python](python.md#installing) explains why `maturin develop` is not used):
+To install the MCP server from a checkout, install the wheel with the extra.
 
 ```sh
-python -m pip install "maturin>=1.7,<2.0"
+python -m pip install "maturin>=1.9.3,<2.0"
 maturin build --profile release-py --out dist
 python -m pip install "$(ls dist/tellegen-*.whl)[mcp]"
 ```
@@ -361,10 +455,10 @@ number, ...). Example: {...}``.
 
 ### Resources
 
-| URI                      | Content                                                                                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tellegen://cases`       | JSON index of case files under the allowed roots (up to 200, four directories deep, by suffix: `.m`, `.raw`, `.rawx`, `.aux`, `.epc`, `.dss`, `.xiidm`, `.uct`, `.ucte`, `.cdf`, `.pio.json`) with absolute paths. |
-| `tellegen://cases/case3` | A bundled three-bus MATPOWER case. Its URI also works as a tool's `path`.                                                                                                                                          |
+Read `tellegen://cases` to find candidate files by name. The index lists
+up to 200 paths within four directory levels of an allowed root. You
+can pass any permitted case path directly to `solve`, including an
+unlisted file. To try the bundled example, use `tellegen://cases/case3`.
 
 In Claude Code, `@tellegen:tellegen://cases` attaches the index to a message.
 

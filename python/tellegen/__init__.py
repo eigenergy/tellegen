@@ -1,14 +1,9 @@
-"""Power flow and optimal power flow in the browser's engine, from Python.
+"""Solve a network with Tellegen.
 
-`load` reads a case file, `Case` holds the solved operating point, and the
-edit methods re-solve it. Results come back as plain dicts, so nothing here
-imports numpy or scipy.
-
+    >>> import powerio
     >>> import tellegen
-    >>> case = tellegen.load("case30.m")
-    >>> sol = case.solve()
-    >>> sol["objective"]  # doctest: +SKIP
-    576.89
+    >>> case = tellegen.Case(powerio.parse("case30.m"))
+    >>> result = case.solve()
 """
 
 from __future__ import annotations
@@ -16,10 +11,23 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Union
+from threading import RLock
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Mapping,
+    Optional,
+    Sequence,
+    TypedDict,
+    Union,
+    cast,
+)
 
 from . import _tellegen
 from ._guard import guard, guard_class
+from ._module import ModuleInput, module_text
 from ._switching import solve_lacots_gap
 
 TellegenError = _tellegen.TellegenError
@@ -27,12 +35,44 @@ TellegenInputError = _tellegen.TellegenInputError
 TellegenSolveError = _tellegen.TellegenSolveError
 PANIC_CODE = _tellegen.PANIC_CODE
 
+
+class SolveStopped(TellegenSolveError):
+    """A time limit, iteration limit or callback stopped the solve.
+
+    `.reason` is `"time_limit"`, `"iteration_limit"` or `"requested"`.
+    `.result` includes the iteration count. Its `response` holds the last
+    voltages, flows and dispatch without prices. If no point was available,
+    `response`, `max_violation` and `feasible` are all None.
+    """
+
+    def __init__(self, message: str, reason: str, result: Dict[str, Any]) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.result = result
+        self.code = "SOLVE.CANCELLED" if reason == "requested" else "SOLVE.NOT_CONVERGED"
+
+
+class SolveInterrupted(KeyboardInterrupt):
+    """Ctrl-C stopped a solve. This interrupts a loop over cases as usual.
+
+    `.result` is the same report as on `SolveStopped`, or `None` if the
+    interrupt occurred outside the solver's progress checks.
+    """
+
+    def __init__(self, result: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__("solve interrupted")
+        self.result = result
+
+
 __version__ = _tellegen.__version__
 
 __all__ = [
     "DC_FORMULAS",
     "PANIC_CODE",
+    "AcPfOptions",
     "Case",
+    "SolveInterrupted",
+    "SolveStopped",
     "TellegenError",
     "TellegenInputError",
     "TellegenSolveError",
@@ -62,30 +102,7 @@ DC_FORMULAS = (
     "reactance_only",
 )
 
-# Extension -> PowerIO format token. `.epc` is PSLF, whose token is not its
-# extension; everything else is spelled the same as the suffix.
-_EXTENSION_FORMATS = {
-    ".m": "matpower",
-    ".raw": "psse",
-    ".aux": "aux",
-    ".epc": "pslf",
-    ".pwb": "pwb",
-    ".json": "json",
-}
-
 _PathLike = Union[str, "os.PathLike[str]"]
-
-
-def _format_for(path: str, explicit: Optional[str]) -> str:
-    if explicit is not None:
-        return explicit
-    suffix = os.path.splitext(path)[1].lower()
-    token = _EXTENSION_FORMATS.get(suffix)
-    if token is None:
-        raise TellegenInputError(
-            f"cannot infer a PowerIO format from {suffix!r}; pass format=..."
-        )
-    return token
 
 
 @guard
@@ -123,21 +140,210 @@ def versions() -> Dict[str, str]:
     }
 
 
+#: A progress callback: receives each progress event as a dict (`{"event":
+#: "phase", "label": ...}` or `{"event": "iteration", "iteration": ...,
+#: "objective": ..., "primal_infeasibility": ..., "dual_infeasibility": ...,
+#: "barrier": ..., "restoration": ..., "elapsed_s": ...}`). Returning `False`
+#: or raising `StopIteration` stops the solve.
+ProgressCallback = Callable[[Dict[str, Any]], Optional[bool]]
+_OpfStart = Union[str, Mapping[str, Any]]
+_SoftLimits = Union[bool, Mapping[str, Any]]
+
+
+def _request_object(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate request field {key!r}")
+        result[key] = value
+    return result
+
+
+def _encode_request(request: Dict[str, Any]) -> str:
+    try:
+        return json.dumps(request, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad request JSON: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+
+
+def _solver_settings(
+    solver: Optional[Mapping[str, Any]], time_limit: Optional[float]
+) -> Dict[str, Any]:
+    try:
+        if solver is not None and not isinstance(solver, Mapping):
+            raise TypeError("solver must be a mapping")
+        settings = {} if solver is None else dict(solver)
+        if time_limit is not None:
+            settings["time_limit_s"] = float(time_limit)
+        return settings
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad solver settings: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+
+class AcPfOptions(TypedDict, total=False):
+    """Per-call AC power flow options. Missing keys use the engine defaults."""
+
+    tolerance: float
+    max_iterations: int
+    fallback_to_flat: bool
+    restarts: int
+    enforce_q_limits: bool
+    q_limit_tolerance: float
+    max_q_rounds: int
+
+
+def _with_controls(
+    request_json: str,
+    time_limit: Optional[float],
+    opf_start: Optional[_OpfStart],
+    soft_limits: Optional[_SoftLimits],
+    solver: Optional[Mapping[str, Any]],
+    limits: Optional[Mapping[str, Any]],
+    objective: Optional[str],
+) -> str:
+    if all(x is None for x in (time_limit, opf_start, soft_limits, solver, limits, objective)):
+        return request_json
+    overrides = _solver_settings(solver, time_limit)
+    try:
+        request = (
+            json.loads(request_json, object_pairs_hook=_request_object)
+            if request_json.strip() else {}
+        )
+        if not isinstance(request, dict):
+            raise ValueError("expected a JSON object")
+        if solver is not None or time_limit is not None:
+            settings = request.get("solver")
+            if settings is None:
+                settings = {}
+            if not isinstance(settings, dict):
+                raise ValueError("solver must be a JSON object")
+            settings.update(overrides)
+            request["solver"] = settings
+        if opf_start is not None:
+            if not isinstance(opf_start, (str, Mapping)):
+                raise TypeError("opf_start must be a name or a mapping")
+            request["opf_start"] = (
+                {"from": opf_start} if isinstance(opf_start, str) else dict(opf_start)
+            )
+        if limits is not None:
+            if not isinstance(limits, Mapping):
+                raise TypeError("limits must be a mapping")
+            request["limits"] = dict(limits)
+        if objective is not None:
+            request["objective"] = objective
+        if soft_limits is False:
+            request.pop("soft_limits", None)
+        elif soft_limits is not None:
+            if soft_limits is not True and not isinstance(soft_limits, Mapping):
+                raise TypeError("soft_limits must be a boolean or a mapping")
+            request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad request JSON: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+    return _encode_request(request)
+
+
 @guard
-def solve(module_json: str, request_json: str) -> Dict[str, Any]:
-    """Solve a PowerIO IR module with a JSON request and return the response dict."""
-    return json.loads(_tellegen.solve_module(module_json, request_json))
+def solve(
+    module_json: ModuleInput,
+    request_json: str = "",
+    *,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    opf_start: Optional[_OpfStart] = None,
+    soft_limits: Optional[_SoftLimits] = None,
+    limits: Optional[Mapping[str, Any]] = None,
+    objective: Optional[str] = None,
+    solver: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Solve a PowerIO module. The default calculation is DC OPF.
+
+    For AC power flow, put `start` and an `ac_options` object in the request.
+    Its keys are the fields of `AcPfOptions`.
+
+    AC OPF accepts the same `callback`, `time_limit`, `opf_start`,
+    `soft_limits`, `limits`, `objective` and `solver` options as `Case.solve`. Keyword arguments
+    override the corresponding request fields. `solver` updates individual
+    settings and `time_limit` takes precedence over `solver.time_limit_s`.
+    A stop raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
+    """
+    return _solve(
+        lambda request, observer: _tellegen.solve_module_controlled(
+            module_text(module_json), request, observer
+        ),
+        request_json,
+        callback=callback,
+        time_limit=time_limit,
+        opf_start=opf_start,
+        soft_limits=soft_limits,
+        limits=limits,
+        objective=objective,
+        solver=solver,
+    )
+
+
+def _solve(
+    run: Callable[[str, Optional[ProgressCallback]], tuple[Union[str, Dict[str, Any]], bool]],
+    request_json: str,
+    *,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    opf_start: Optional[_OpfStart] = None,
+    soft_limits: Optional[_SoftLimits] = None,
+    limits: Optional[Mapping[str, Any]] = None,
+    objective: Optional[str] = None,
+    solver: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    try:
+        request = _with_controls(request_json, time_limit, opf_start, soft_limits, solver, limits, objective)
+        result, interrupted = run(request, callback)
+        outcome = json.loads(result) if isinstance(result, str) else result
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        # Ctrl-C ended a solve that left no point to report.
+        raise SolveInterrupted(None) from exc
+    kind = outcome.pop("outcome")
+    if kind == "solved":
+        if interrupted:
+            raise SolveInterrupted(None)
+        return outcome
+    if interrupted:
+        raise SolveInterrupted(outcome)
+    reason = outcome["reason"]
+    words = {
+        "time_limit": "stopped at its time limit",
+        "iteration_limit": "stopped at its iteration limit",
+    }.get(reason, "stopped on request")
+    residual = outcome["max_violation"]
+    detail = (
+        "no point available"
+        if residual is None
+        else f"largest residual {residual:.3e} per unit"
+    )
+    raise SolveStopped(
+        f"AC OPF solve {words} after {outcome['iterations']} total iterations ({detail})",
+        reason,
+        outcome,
+    )
 
 
 @guard
 def solve_ots(
-    module_json: str, *, model: str = "lacots", topology_limit: int = 1000,
+    module_json: ModuleInput, *, model: str = "lacots", topology_limit: int = 1000,
     restore: bool = True,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    solver: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Search a PowerIO network, AC OPF or AC OTS module for a switching plan.
 
-    Supply `powerio.serialize(module).text`. A typed instance retains its branch
-    choices, costs, limits and islanding policy. The search visits status vectors
+    A typed instance retains its branch choices, costs, limits and islanding
+    policy. The search visits status vectors
     in increasing number of changes. `topology_limit` bounds work and
     `exhausted` reports whether the search finished. A local AC failure is
     counted in `failed`. Inspect both fields before interpreting the incumbent.
@@ -145,6 +351,20 @@ def solve_ots(
     `best` contains the selected status vector and dispatch or is None. DCOTS
     and LACOTS attempt AC redispatch when requested. A successful restoration
     or direct ACOTS solution supplies a PowerIO AcOtsSolution in `ac_solution_ir`.
+
+    `callback` receives the progress events (see `ProgressCallback`): a phase
+    per topology, and the AC solves' phases (prefixed with the topology or
+    the restoration attempt) and iterations. `time_limit` seconds (the
+    `solver` mapping's `time_limit_s`) cover the search and the restoration.
+    A stopped search keeps its incumbent in `best` and skips restoration.
+    It sets `stopped` to `"time_limit"` or `"requested"` and `exhausted`
+    to False. A skipped or interrupted AC redispatch reports
+    `{"status": "stopped", "reason": ...}`. `solver`'s `max_iterations` and
+    tolerances apply to each AC solve alone, and an AC dispatch that runs
+    out of iterations is counted in `failed`. The standalone AC OPF options
+    `accuracy`, `recovery`, `threads`, `print_level` and `pounce_options` are
+    unavailable for switching. Ctrl-C raises
+    `SolveInterrupted` with the report on `.result`.
     """
     # The native ABI accepts a Rust usize, whose maximum is 2 * sys.maxsize + 1.
     if (isinstance(topology_limit, bool) or not isinstance(topology_limit, int)
@@ -152,7 +372,20 @@ def solve_ots(
         error = TellegenInputError("topology_limit must be a positive integer that fits in usize")
         error.code = "REQUEST.MALFORMED"
         raise error
-    return json.loads(_tellegen.solve_ots_module(module_json, model, topology_limit, restore))
+    settings = _solver_settings(solver, time_limit)
+    try:
+        report_json, interrupted = _tellegen.solve_ots_module(
+            module_text(module_json), model, topology_limit, restore, callback,
+            _encode_request(settings) if settings else "",
+        )
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        raise SolveInterrupted(None) from exc
+    report = json.loads(report_json)
+    if interrupted:
+        raise SolveInterrupted(report)
+    return report
 
 
 @guard
@@ -162,31 +395,19 @@ def load(
     format: Optional[str] = None,
     branch_susceptance_formula: Optional[str] = None,
 ) -> "Case":
-    """Read a case file and solve it.
-
-    `source` is a path. The format is inferred from the extension unless
-    `format` names a PowerIO token explicitly. Parsing happens in Rust through
-    the compiled PowerIO reader, so no `powerio` wheel is required.
-    """
+    """Open a file with the bundled PowerIO reader and return an unsolved case."""
     path = os.fspath(source)
-    token = _format_for(path, format)
+    suffix = os.path.splitext(os.fsdecode(path))[1] if format is None else ""
     with open(path, "rb") as handle:
-        raw = handle.read()
-    return load_ir(
-        _tellegen.parse_case(raw, token),
-        branch_susceptance_formula=branch_susceptance_formula,
-    )
+        text = _tellegen.parse_case(handle.read(), format, suffix=suffix)
+    return Case(text, branch_susceptance_formula=branch_susceptance_formula)
 
 
 @guard
 def load_ir(
     module_json: str, *, branch_susceptance_formula: Optional[str] = None
 ) -> "Case":
-    """Wrap a stored PowerIO `pio-ir` module that is already in hand.
-
-    This is the boundary the engine speaks, so it is also how a module produced
-    by the `powerio` wheel (`powerio.serialize(module).text`) enters tellegen.
-    """
+    """Create a case from serialized PowerIO module text."""
     if not isinstance(module_json, str):
         raise TellegenInputError("module_json must be a str of PowerIO IR")
     return Case(module_json, branch_susceptance_formula=branch_susceptance_formula)
@@ -194,7 +415,7 @@ def load_ir(
 
 @guard_class
 class Case:
-    """A network and its solved operating point.
+    """A PowerIO module and its current operating point.
 
     Demand and rating edits are absolute deltas from the base case, the way the
     browser's protocol treats them: `update(demand={2: 50})` twice is the same
@@ -202,27 +423,57 @@ class Case:
     """
 
     __slots__ = (
-        "_module_json",
+        "_lock",
+        "_parsed",
         "_formulation",
         "_demand",
         "_ratings",
         "_solution",
+        "_solution_revision",
+        "_solution_ac_controls",
         "_branch_susceptance_formula",
     )
 
     def __init__(
         self,
-        module_json: str,
+        module_json: ModuleInput,
         formulation: str = "dcopf",
         *,
         branch_susceptance_formula: Optional[str] = None,
     ) -> None:
-        self._module_json = module_json
+        self._lock = RLock()
+        self._parsed = _tellegen._ParsedCase(module_text(module_json))
         self._formulation = self._checked_formulation(formulation)
         self._demand: Dict[str, float] = {}
         self._ratings: Dict[str, float] = {}
         self._solution: Optional[Dict[str, Any]] = None
+        self._solution_revision = 0
+        self._solution_ac_controls: Dict[str, Any] = {}
         self.branch_susceptance_formula = branch_susceptance_formula
+
+    def __getstate__(self) -> tuple[Any, Dict[str, Any]]:
+        # Keep the original slot-based pickle format for multiprocessing.
+        # Each copy prepares its own native model on demand.
+        with self._lock:
+            attrs, slots = cast(tuple[Any, Dict[str, Any]], super().__getstate__())
+            del slots["_lock"], slots["_solution_revision"]
+            if not slots["_solution_ac_controls"]:
+                del slots["_solution_ac_controls"]
+            slots["_module_json"] = slots.pop("_parsed").module_json
+            return attrs, slots
+
+    def __setstate__(self, state: tuple[Any, Dict[str, Any]]) -> None:
+        attrs, slots = state
+        self._lock = RLock()
+        self._parsed = _tellegen._ParsedCase(slots["_module_json"])
+        self._solution_ac_controls = {}
+        self._solution_revision = 0  # Older pickles have no in-flight solve counter.
+        self._branch_susceptance_formula: Optional[str] = None  # Absent in early saved cases.
+        if attrs:
+            vars(self).update(attrs)
+        for key, value in slots.items():
+            if key != "_module_json":
+                setattr(self, key, value)
 
     @staticmethod
     def _checked_formulation(name: str) -> str:
@@ -234,6 +485,11 @@ class Case:
 
     # -- state ---------------------------------------------------------------
 
+    def _invalidate_solution(self) -> None:
+        self._solution_revision += 1
+        self._solution = None
+        self._solution_ac_controls = {}
+
     @property
     def formulation(self) -> str:
         """The formulation the next solve will use."""
@@ -242,9 +498,10 @@ class Case:
     @formulation.setter
     def formulation(self, name: str) -> None:
         name = self._checked_formulation(name)
-        if name != self._formulation:
-            self._formulation = name
-            self._solution = None
+        with self._lock:
+            if name != self._formulation:
+                self._formulation = name
+                self._invalidate_solution()
 
     @property
     def branch_susceptance_formula(self) -> Optional[str]:
@@ -255,24 +512,35 @@ class Case:
     def branch_susceptance_formula(self, name: Optional[str]) -> None:
         if name is not None and name not in DC_FORMULAS:
             raise TellegenInputError(f"unknown branch_susceptance_formula {name!r}")
-        self._branch_susceptance_formula = name
-        self._solution = None
+        with self._lock:
+            self._branch_susceptance_formula = name
+            self._invalidate_solution()
 
     @property
     def module_json(self) -> str:
         """The stored PowerIO module, as the engine received it."""
-        return self._module_json
+        return self._parsed.module_json
+
+    @property
+    def _module_json(self) -> str:
+        return self.module_json
+
+    @_module_json.setter
+    def _module_json(self, text: str) -> None:
+        # Some callers replace the private source string between solves.
+        with self._lock:
+            self._parsed = _tellegen._ParsedCase(text)
+            self._invalidate_solution()
 
     @property
     def edits(self) -> Dict[str, Dict[str, float]]:
         """The current absolute edit set, as MW deltas from the base case."""
-        return {"demand": dict(self._demand), "ratings": dict(self._ratings)}
+        with self._lock:
+            return {"demand": dict(self._demand), "ratings": dict(self._ratings)}
 
     # -- solving -------------------------------------------------------------
 
-    def _request(
-        self, sensitivities: Optional[Sequence[Mapping[str, Any]]], start: Optional[str]
-    ) -> str:
+    def _request(self, start: Optional[str]) -> Dict[str, Any]:
         request: Dict[str, Any] = {"formulation": self._formulation}
         if start is not None:
             request["start"] = start
@@ -285,38 +553,150 @@ class Case:
             edits["rates"] = self._ratings
         if edits:
             request["edits"] = edits
-        if sensitivities:
-            request["sensitivities"] = list(sensitivities)
-        return json.dumps(request)
+        return request
 
     def solve(
         self,
         *,
         sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
         start: Optional[str] = None,
+        ac_options: Optional[AcPfOptions] = None,
+        tolerance: Optional[float] = None,
+        max_iterations: Optional[int] = None,
+        fallback_to_flat: Optional[bool] = None,
+        restarts: Optional[int] = None,
+        enforce_q_limits: Optional[bool] = None,
+        q_limit_tolerance: Optional[float] = None,
+        max_q_rounds: Optional[int] = None,
+        callback: Optional[ProgressCallback] = None,
+        time_limit: Optional[float] = None,
+        opf_start: Optional[_OpfStart] = None,
+        soft_limits: Optional[_SoftLimits] = None,
+        limits: Optional[Mapping[str, Any]] = None,
+        objective: Optional[str] = None,
+        solver: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Solve at the current edit set and return the response.
 
         For AC power flow, `start="case"` starts Newton from the voltages
         stored in the module. Omitting `start` or passing `"flat"` uses a
-        flat start. The choice applies to this call.
+        flat start. Pass `ac_options` as a dict or use individual keyword
+        arguments, which override matching entries for this call.
+
+        * `tolerance` bounds the largest absolute power mismatch (pu).
+          `max_iterations` caps Newton steps per reactive limit round.
+        * `fallback_to_flat` enables the flat fallback after a failed case
+          start. `restarts` caps further deterministic perturbations.
+        * `enforce_q_limits` switches PV buses to PQ beyond
+          `q_limit_tolerance` (pu). `max_q_rounds` counts the initial
+          solve and each subsequent round per start.
 
         The response carries only the blocks the formulation defines, so read
         `capabilities()` rather than assuming `lmp` is present: AC power flow has
         no prices, and DC power flow has neither prices nor dispatch.
+
+        For AC OPF, `callback` receives each phase and iteration. Return
+        `False` or raise `StopIteration` to stop. A callback stop or a limit
+        raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
+
+        * `solver` accepts `time_limit_s`, `max_iterations`, `tolerance`,
+          `constraint_tolerance` and `acceptable_tolerance`. `time_limit`
+          overrides the wall clock limit in seconds.
+          Use `solver={"accuracy": "tight"}` for a maximum bus mismatch of
+          1e-8 per unit. Add `"recovery": False` to disable retries or
+          `"print_level": 5` to log iterations.
+        * `objective` selects `"cost"`, `"losses"` (MW), or `"feasibility"`.
+        * `limits` selects thermal and angle-difference constraints.
+        * `opf_start` is where it starts: `"case"` (the default), `"flat"`,
+          `"power_flow"`, `"dc_opf"`, or a previous solution as
+          `{"from": "solution", "vm": ..., "va": ..., "dispatch": ...}` taken
+          from a response.
+        * `soft_limits=True` (or `{"penalty": ..., "thermal": ...,
+          "voltage": ..., "angle": ...}`) allows violations at a cost and
+          lists each one in `limit_violations`.
         """
-        solution = solve(self._module_json, self._request(sensitivities, start))
-        if sensitivities is None:
-            self._solution = solution
+        return self._run(
+            sensitivities=sensitivities,
+            start=start,
+            ac_options=ac_options,
+            overrides={
+                "tolerance": tolerance,
+                "max_iterations": max_iterations,
+                "fallback_to_flat": fallback_to_flat,
+                "restarts": restarts,
+                "enforce_q_limits": enforce_q_limits,
+                "q_limit_tolerance": q_limit_tolerance,
+                "max_q_rounds": max_q_rounds,
+            },
+            callback=callback,
+            time_limit=time_limit,
+            opf_start=opf_start,
+            soft_limits=soft_limits,
+            limits=limits,
+            objective=objective,
+            solver=solver,
+        )
+
+    def _run(
+        self,
+        *,
+        demand: Optional[Dict[str, float]] = None,
+        ratings: Optional[Dict[str, float]] = None,
+        sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
+        start: Optional[str] = None,
+        reuse: bool = False,
+        replay: bool = False,
+        ac_options: Optional[Mapping[str, Any]] = None,
+        overrides: Optional[Dict[str, Any]] = None,
+        **controls: Any,
+    ) -> Dict[str, Any]:
+        # Publish edits together with the snapshot that will be solved.
+        # We replace the edit dicts wholesale, so older snapshots remain valid.
+        with self._lock:
+            if reuse and self._solution is not None:
+                return self._solution
+            if demand is not None:
+                self._demand = demand
+            if ratings is not None:
+                self._ratings = ratings
+            if sensitivities is None:
+                self._invalidate_solution()
+            revision = self._solution_revision
+            parsed = self._parsed
+            # Implicit solves historically dispatch through a subclass override.
+            implicit = reuse or demand is not None or ratings is not None
+            override = implicit and type(self).solve is not Case.solve
+            if replay:
+                start = self._solution_ac_controls.get("start")
+                ac_options = self._solution_ac_controls.get("ac_options")
+            request = {} if override else self._request(start)
+
+        if override:
+            return self.solve()
+        # Neither the solver nor caller code (including callbacks) needs the lock.
+        if ac_options is not None and not isinstance(ac_options, Mapping):
+            error = TellegenInputError("ac_options must be a mapping")
+            error.code = "REQUEST.MALFORMED"
+            raise error
+        options = dict(ac_options) if ac_options is not None else {}
+        if overrides:
+            options.update({k: v for k, v in overrides.items() if v is not None})
+        if options or ac_options is not None:
+            request["ac_options"] = options
+        if sensitivities:
+            request["sensitivities"] = list(sensitivities)
+        solution = _solve(parsed.solve, _encode_request(request), **controls)
+        with self._lock:
+            if sensitivities is None and revision == self._solution_revision:
+                self._solution = solution
+                if self._formulation == "acpf":
+                    self._solution_ac_controls = {"start": start, "ac_options": options}
         return solution
 
     @property
     def solution(self) -> Dict[str, Any]:
         """The solved response at the current edit set, solving if needed."""
-        if self._solution is None:
-            self.solve()
-        assert self._solution is not None
-        return self._solution
+        return self._run(reuse=True)
 
     def update(
         self,
@@ -331,12 +711,10 @@ class Case:
         """
         if demand is None and ratings is None:
             raise TellegenInputError("pass demand=..., ratings=..., or both")
-        if demand is not None:
-            self._demand = self._checked_deltas(demand)
-        if ratings is not None:
-            self._ratings = self._checked_deltas(ratings)
-        self._solution = None
-        return self.solve()
+        return self._run(
+            demand=self._checked_deltas(demand) if demand is not None else None,
+            ratings=self._checked_deltas(ratings) if ratings is not None else None,
+        )
 
     @staticmethod
     def _checked_deltas(deltas: Mapping[Any, float]) -> Dict[str, float]:
@@ -352,10 +730,7 @@ class Case:
 
     def reset(self) -> Dict[str, Any]:
         """Drop every edit, returning to the base case, and re-solve."""
-        self._demand = {}
-        self._ratings = {}
-        self._solution = None
-        return self.solve()
+        return self._run(demand={}, ratings={})
 
     def sensitivity(
         self,
@@ -366,6 +741,8 @@ class Case:
         mode: str = "Auto",
     ) -> Dict[str, Any]:
         """One sensitivity cell against the current operating point.
+
+        AC power flow reuses the cached solution's start and Newton options.
 
         `operand` and `parameter` use the engine's externally tagged spelling,
         e.g. `{"Price": "Active"}` and `{"Demand": "Active"}`, or the bare string
@@ -380,7 +757,7 @@ class Case:
         cell["parameter"] = parameter if isinstance(parameter, str) else dict(parameter)
         if indices is not None:
             cell["indices"] = [int(i) for i in indices]
-        response = self.solve(sensitivities=[cell])
+        response = self._run(sensitivities=[cell], replay=True)
         matrices = response.get("sensitivities") or []
         if not matrices:
             raise TellegenError(

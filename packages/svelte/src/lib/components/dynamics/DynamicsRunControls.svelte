@@ -1,12 +1,14 @@
 <script lang="ts">
 	import type { RmsLoadModel as LoadModel } from '@tellegen/engine';
 	import { tick } from 'svelte';
-	import { getController } from '../../context.svelte.js';
+	import { getActionHandler, getController } from '../../context.svelte.js';
 	import {
 		DURATION_CHOICES,
 		MAX_DURATION,
 		STEP_CHOICES
 	} from '../../dynamics/controller.svelte.js';
+
+	const onAction = getActionHandler();
 
 	const ctrl = getController();
 	const dyn = ctrl.dynamics;
@@ -20,6 +22,7 @@
 	/** Run, then bring the verdict (the payoff) into view: it renders below
 	 * these controls, past the panel's fold. */
 	async function run() {
+		onAction?.('analysis');
 		const r = await dyn.run();
 		if (!r) return;
 		await tick();
@@ -151,7 +154,7 @@
 		<div class="progress" role="status">
 			<div class="bar" style:width="{pct}%"></div>
 			<span>Simulating… {dyn.progress?.t.toFixed(1)} / {dyn.progress?.tEnd} s</span>
-			<button class="stop" onclick={() => dyn.stop()}>Stop</button>
+			<button class="stop" onclick={() => { onAction?.('stop'); dyn.stop(); }}>Stop</button>
 		</div>
 	{:else}
 		<button

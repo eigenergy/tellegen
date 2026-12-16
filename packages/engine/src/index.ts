@@ -87,9 +87,13 @@ export {
   acScenarioMetrics,
   solveAcScenario,
   optimizeAcLoadService,
+  acOpfRequest,
   probeAcOpfWorker,
   releaseAcOpfWorker,
   solveAcOpfModule,
+  solveAcOpfModuleControlled,
+  type AcOpfOutcome,
+  type AcOpfSolveOptions,
   type AcOpfWorkerFactory,
 } from "./acopf.js";
 import { isPermanentWasmLoadFailure } from "./errors.js";
@@ -140,6 +144,9 @@ export type {
   BranchLoading,
   SolutionFlow,
   AcPfInitialization,
+  AcPfOptions,
+  AcPfQLimit,
+  AcPfQLimitSide,
   AcPfStartStrategy,
   BranchRatingDeltas,
   BrowserFormulation,
@@ -148,10 +155,14 @@ export type {
   ConstraintTerm,
   ConstraintTermKind,
   DemandDeltas,
+  Edits,
   EngineErrorCode,
+  GenDispatch,
   LazyLimits,
+  LimitKind,
   LimitOptions,
   LimitRound,
+  LimitViolation,
   LinearConstraint,
   Network,
   NetworkTransformer,
@@ -170,9 +181,17 @@ export type {
   SensitivityMatrix,
   Solution,
   SolveDiagnostic,
+  SolveEvent,
   SolveIteration,
+  SolveOutcome,
   SolveRequest,
   SolveResponse,
+  SolverSettings,
+  SoftLimits,
+  OpfStart,
+  StoppedPoint,
+  StoppedSolve,
+  StopReason,
   ThermalLimits,
 } from "./generated/api-types.js";
 
@@ -606,7 +625,8 @@ function expectFloat64(value: EngineValue): Float64Array {
   return value;
 }
 
-/** powerio format token from a file name; null for non-case files. */
+/** Legacy filename hints. For a local case, pass its extension including
+ * the leading dot to ingestCase so PowerIO chooses the reader. */
 export function formatOf(name: string): string | null {
   const ext = name.split(".").pop()?.toLowerCase();
   switch (ext) {
@@ -622,9 +642,8 @@ export function formatOf(name: string): string | null {
   }
 }
 
-/** Parse a balanced case file for viewing. Takes the upload's bytes rather than
- * decoded text: powerio refuses a text format whose bytes are not UTF-8, where
- * `File.text()` would have replaced each offending byte with U+FFFD. */
+/** Parse a balanced case with PowerIO. Supply the original bytes and a file
+ * extension such as ".m" or an explicit reader name such as "matpower". */
 export async function ingestCase(
   bytes: Uint8Array,
   format: string,
@@ -2244,7 +2263,7 @@ interface StudySolveResponse {
   va?: { bus: number; value: number }[];
   w?: { bus: number; value: number }[];
   flows?: BranchFlow[];
-  dispatch?: { gen: number; bus?: number; pg: number }[];
+  dispatch?: SolveResponse["dispatch"];
   diagnostics?: SolveDiagnostic[];
 }
 
@@ -2313,10 +2332,15 @@ export interface SolutionResponseProjection {
   va?: { bus: number; value: number }[] | null;
   w?: { bus: number; value: number }[] | null;
   flows?: BranchFlow[] | null;
-  dispatch?: { gen: number; bus?: number | null; pg: number }[] | null;
+  dispatch?: import("./generated/study-types.js").GenDispatch[] | null;
+  q_limits?: SolveResponse["q_limits"] | null;
   diagnostics?: SolveDiagnostic[] | null;
   constraints?: Solution["constraints"] | null;
   branch_constraints?: Solution["branch_constraints"] | null;
+  limit_violations?: Solution["limit_violations"] | null;
+  violation_cost?: number | null;
+  solver_log?: string | null;
+  pounce_options?: Record<string, string> | null;
 }
 
 /** Project the formulation-agnostic wire response onto the compact map result. */
@@ -2363,7 +2387,13 @@ export function solveResponseToSolution(
       gen: d.gen,
       bus: d.bus ?? undefined,
       mw: d.pg,
+      ...(d.qg != null ? { mvar: d.qg } : {}),
     })),
+    ...(out.limit_violations != null ? { limit_violations: out.limit_violations } : {}),
+    ...(out.violation_cost != null ? { violation_cost: out.violation_cost } : {}),
+    ...(out.solver_log != null ? { solver_log: out.solver_log } : {}),
+    ...(out.pounce_options != null ? { pounce_options: out.pounce_options } : {}),
+    ...(out.q_limits != null ? { q_limits: out.q_limits } : {}),
     ...(out.diagnostics?.length ? { diagnostics: out.diagnostics } : {}),
     ...(out.constraints != null ? { constraints: out.constraints } : {}),
     ...(out.branch_constraints != null
@@ -2373,11 +2403,20 @@ export function solveResponseToSolution(
 }
 
 /** Write the exact active and rating edits through the same PowerIO formatter as
- * a retained Study. A nonlinear solve is unnecessary for network export. */
-export async function exportNetworkCase(moduleJson: string, edits: import("./generated/api-types.js").Edits, format: string): Promise<ExportedCase> {
+ * a retained Study. For pio-module, pass accepted settings to replace the
+ * module's calculation record. Omitting them preserves the original record. */
+export async function exportNetworkCase(
+  moduleJson: string,
+  edits: import("./generated/api-types.js").Edits,
+  format: string,
+  settings?: import("./settings.js").ResolvedSettings,
+): Promise<ExportedCase> {
   assertEngineInputLength(moduleJson.length);
   return parseApiResult("exported_case", await engineHost().call({
     op: "export_network_case", module_json: moduleJson, edits: JSON.stringify(edits), format,
+    ...(settings && { settings: JSON.stringify({
+      calculation: settings.calculation, overrides: settings.effective,
+    }) }),
   }));
 }
 
@@ -2620,6 +2659,20 @@ export class BrowserStudy {
 
   async currentSolution(): Promise<Solution> {
     return solveResponseToSolution(await this.#solution());
+  }
+
+  /** Read the PV buses held at reactive limits in the last committed AC
+   * power flow. Returns an empty array when no PV bus remains limited. */
+  async acPfQLimits(): Promise<import("./generated/api-types.js").AcPfQLimit[]> {
+    return parseApiResult(
+      "ac_pf_q_limits",
+      expectText(
+        await this.#host.call({
+          op: "study_ac_pf_q_limits",
+          study: this.#handle,
+        }),
+      ),
+    );
   }
 
   /** Materialize the current case as PowerIO IR. */

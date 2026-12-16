@@ -72,13 +72,16 @@ benchmark assumptions and persistence semantics.
   net injections, and generator outputs; the response's `constraints` block
   reports each row's value and shadow price. See
   [Formulations](formulations.md#linear-constraints).
-  An `acpf` request may set `start: "case"` to start Newton from the case's
-  stored bus voltages (see [Formulations](formulations.md#ac-power-flow-polar)).
-  AC responses include `initialization`: the requested start, the strategy
-  that converged (`used: "case" | "flat" | "perturbed"`), and `attempts`
+  An `acpf` request may set `start: "case"` to start Newton from stored
+  bus voltages. Set [`ac_options`](formulations.md#ac-power-flow-controls)
+  to adjust Newton convergence, fallback starts and reactive limits for
+  this solve. The response's `iterations.count` sums Newton steps across
+  all reactive limit rounds and starts. The `initialization` field records
+  the requested start, the strategy that converged
+  (`used: "case" | "flat" | "perturbed"`), and `attempts`
   including failed starts. A perturbed success also gives its one-based
-  `restart` number. Compact browser and server solutions retain this block;
-  older saved results may omit it.
+  `restart` number. Compact browser and server solutions retain this block.
+  Older saved results may omit it.
 - `createStudy(moduleJson, formulation, options?)`: prepares a browser `Study` for repeated edits and calculates its starting operating point.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`
@@ -309,8 +312,10 @@ When server calculations are disabled, the compute routes return HTTP 403 for ev
 
 - `GET /api/cases/{id}/sensitivity/lmp/d/{bus}` — the ∂LMP/∂demand column at a bus.
 - `GET /api/cases/{id}/sensitivity/lmp/fmax/{branch}` — the ∂LMP/∂rating column at a branch.
-- `GET /api/cases/{id}/solve` — runs DC OPF and streams these server-sent events:
-  `status`, `solution`, optional `sensitivity`, and `done`.
+- `GET /api/cases/{id}/solve` — a DC OPF solve streamed over server-sent events:
+  `status`, `solution`, optional `sensitivity`, and `done`. A server built
+  with the `acopf` feature also runs AC OPF on this stream (see
+  [AC OPF on the stream](#http-api-acopf-stream)).
 
 The sensitivity and solve endpoints accept `?d=bus:mw,bus:mw`, each value a MW
 delta from the base case. They take no other request fields: linear
@@ -318,12 +323,49 @@ constraints and the rest of the solve request go through the engine's
 `solveModule`, the `tellegen` CLI, or the crate (see
 [Formulations](formulations.md#linear-constraints)).
 
+<a id="http-api-acopf-stream"></a>
+
+### AC OPF on the stream
+
+Build the server with `--features acopf` to solve an unedited case.
+For example, `GET /api/cases/case200/solve?formulation=acopf&solver.time_limit_s=5`
+requests a five-second limit. Omit the limit to use the server maximum
+(`TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS`, 30 seconds by default). The server
+caps longer requests and rejects limits under one nanosecond. AC OPF
+rejects `d` and `sens`. DC OPF rejects `solver.time_limit_s`. A server
+built without AC OPF returns HTTP 503 for an AC OPF request.
+
+The first event, `status`, reports the formulation and effective time limit.
+Each `progress` event carries a phase change or an iteration record. The
+server sends at most ten iterations per second and drops progress updates
+when the reader falls behind.
+
+| End of stream | Meaning |
+| --- | --- |
+| `solution`, then `done` with `ok: true` | The solver returned an optimized result. |
+| `stopped`, then `done` with `ok: false` | The solver stopped before convergence. |
+| `fail` | The `error` field describes the failure. |
+
+An AC `solution` includes voltage magnitudes in `vm` (per unit) and
+each generator’s reactive output in `dispatch[].mvar` (MVAr).
+
+A `stopped` event reports `reason`, `iterations` and `message`. If the
+solver reached an iterate, `point.status` is `"stopped"`. The field
+`feasible` reports the physical checks and `max_violation` gives the
+largest residual (powers in per unit and angles in radians). Before the
+first iterate, `point`, `feasible` and `max_violation` are all null.
+
+Hanging up stops the solve at its next iteration. A solve that has not stopped
+ten seconds past its limit is abandoned.
+
 <a id="http-api-limits"></a>
 
 ### Limits
 
-The server limits concurrent calculations and their duration through `TELLEGEN_SOLVER_CONCURRENCY` (default 2) and
-`TELLEGEN_SOLVER_TIMEOUT_SECS` (default 30). Compute routes are rate limited
+Solve work is bounded by `TELLEGEN_SOLVER_CONCURRENCY` (default 2) and
+`TELLEGEN_SOLVER_TIMEOUT_SECS` (default 30); for an AC OPF stream the timeout
+bounds the wait for a solver and `TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS`
+(default 30) the solve itself. Compute routes are rate limited
 per client: 5 solve and 25 sensitivity requests per 10 seconds by default,
 tuned with `TELLEGEN_RATE_LIMIT_WINDOW_SECS`,
 `TELLEGEN_SOLVE_RATE_LIMIT_EVENTS`, and

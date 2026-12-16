@@ -27,6 +27,11 @@ You can also save the inputs before running a calculation.
   line endpoints, weights, limits, and units. The displayed counts include
   every selected element; there are no hidden bus or line limits.
 
+A demand edit keeps the selected state’s power flow settings, explicit bus
+specifications and initial voltages. You can edit a failed state to restore
+a feasible operating point. A saved AC solution must use the same calculation
+settings as its input. Older records use engine defaults for omitted fields.
+
 **Reset to base case** restores the original electrical inputs and retains
 previous states and activity. The base is the network data supplied to the
 Study, which can differ from its starting state when demand was already edited.

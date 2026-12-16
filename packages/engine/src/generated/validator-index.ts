@@ -3,6 +3,7 @@
 
 export const resultFamilies = {
   "ac_dc": "study",
+  "ac_pf_q_limits": "study",
   "calculation": "study",
   "capabilities": "ingest",
   "classifier": "ingest",
@@ -22,7 +23,9 @@ export const resultFamilies = {
   "http_saved_case": "http",
   "http_sensitivity": "http",
   "http_solution": "http",
+  "http_stream_progress": "http",
   "http_stream_solution": "http",
+  "http_stream_stopped": "http",
   "ingest_balanced": "ingest",
   "ingest_balanced_view": "ingest",
   "ingest_distribution": "ingest",
@@ -54,6 +57,9 @@ export const resultFamilies = {
   "settings": "study",
   "settings_catalog": "study",
   "solve": "study",
+  "solve_event": "study",
+  "solve_outcome": "study",
+  "solve_request": "study",
   "study_bundle": "study",
   "study_result": "study",
   "study_summary": "study",

@@ -19,6 +19,7 @@ export {
   modelContextFeatures,
   registerDocumentTellegenWebMcp,
   registerTellegenWebMcp,
+  registerTellegenHost,
   type RegisterOptions,
 } from "./register.js";
 export { TellegenRegistrationError, TellegenToolError } from "./types.js";
@@ -72,3 +73,5 @@ export type {
   ToolResponse,
   UpdateCaseInput,
 } from "./types.js";
+export type { TellegenHostOptions, TellegenHostTool } from "./host.js";
+export type { TellegenAuthorization, TellegenAuthorizationRequest } from "./guard.js";

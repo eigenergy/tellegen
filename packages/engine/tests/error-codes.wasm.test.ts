@@ -121,7 +121,7 @@ describe("engine errors carry a code", () => {
 
 describe("objective_kind on OPF results", () => {
   it("is on the one-shot solve, the Study solution, and the Study commit", () => {
-    expect(OBJECTIVE_KINDS).toEqual(["cost", "feasibility"]);
+    expect(OBJECTIVE_KINDS).toEqual(["cost", "feasibility", "losses"]);
     const solved = JSON.parse(solve_module(moduleJson, "")) as {
       objective_kind?: string;
     };

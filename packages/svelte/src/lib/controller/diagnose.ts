@@ -17,7 +17,7 @@ function diagnosisError(code: string, message: string): Error {
 	});
 }
 
-/** Diagnose the original electrical operating point on a separate worker. */
+/** Diagnose the last failed candidate, or the accepted point, on a separate worker. */
 export async function diagnoseLiveCase(
 	ctrl: Controller,
 	signal?: AbortSignal,
@@ -36,13 +36,20 @@ export async function diagnoseLiveCase(
 	const revision = caseRevision(source);
 	const formulation = source.failedCalculation ?? source.formulation;
 	const attempt = source.settings.failedAttempt;
-	const failedSettings =
+	const failed =
 		attempt &&
 		attempt.settings.calculation === source.failedCalculation &&
 		attempt.sequence === source.solveSeq
-			? attempt.settings
+			? attempt
 			: null;
-	const key = JSON.stringify([revision, formulation, failedSettings?.effective, policy]);
+	const point = failed?.edit ?? source;
+	const key = JSON.stringify([
+		revision,
+		formulation,
+		failed?.settings.effective,
+		failed?.edit,
+		policy
+	]);
 	const cached = diagnoses.get(source);
 	if (cached?.key === key) return cached.report;
 	const assertCurrent = () => {
@@ -59,14 +66,14 @@ export async function diagnoseLiveCase(
 	};
 	const [input, settings] = await Promise.all([
 		ctrl.ensureStudyInputJson(source),
-		failedSettings ?? calculationSettings(source, formulation)
+		failed?.settings ?? calculationSettings(source, formulation)
 	]);
 	assertCurrent();
 	if (!input) throw diagnosisError('INVALID_INPUT', 'The case input is unavailable.');
 	const report = await diagnoseLoadService(
 		input,
 		formulation,
-		{ deltas: source.deltas, rates: source.ratings },
+		{ deltas: point.deltas, rates: point.ratings },
 		settings,
 		ctrl.acOpfWasmUrl,
 		signal,

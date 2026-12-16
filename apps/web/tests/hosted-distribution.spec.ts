@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { openCaseMenu, showNetwork } from './fixtures/chrome.js';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case.js';
+import {
+	callTool,
+	expectPrivateReplay,
+	installWebMcpHarness,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
 
 test('hosted distribution cases load, solve, remain unique in WebMCP, and restore', async ({
 	page
@@ -32,7 +38,7 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 		}
 		throw new Error(`Unexpected balanced/server-compute request: ${path}`);
 	});
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeEnabled();
 	await expect(
 		page.getByRole('application', { name: 'Single-line diagram', exact: true })
@@ -69,11 +75,12 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 	});
 	await page.getByRole('button', { name: 'Run power flow', exact: true }).click();
 	await expect(page.getByRole('table', { name: 'Terminal results', exact: true })).toBeVisible();
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected.ok).toBe(true);
 	if (!inspected.ok) throw new Error(inspected.error.message);
 	expect(
-		await callTool(page, 'solve_multiconductor_pf', {
+		await confirmTool(page, 'solve_multiconductor_pf', {
 			case_id: 'feeder-b',
 			expected_revision: inspected.data.revision
 		})
@@ -86,12 +93,12 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 	const snapshot = JSON.parse(await readFile(exportPath!, 'utf8'));
 	expect(snapshot.options).toMatchObject({ voltage_envelope: false, max_iterations: 500 });
 	await page.locator('label.file-button input[type="file"]').setInputFiles(exportPath!);
-	await expect
-		.poll(async () => {
-			const value = await callTool(page, 'inspect_case', {});
-			return value.ok ? value.data.case_id : '';
-		})
-		.toBe('feeder-b');
+	await expectPrivateReplay(page, snapshot.id);
+	await grantCaseAccess(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { case_id: 'feeder-b' }
+	});
 	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
 	await expect(study.getByText('Converged', { exact: true })).toBeVisible();
 	await study.getByRole('button', { name: 'Run power flow' }).click();
@@ -105,6 +112,7 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const reopenedPath = await (await reopened).path();
 	expect(JSON.parse(await readFile(reopenedPath!, 'utf8')).options).toEqual(snapshot.options);
+	await grantCaseAccess(page);
 	expect(await callTool(page, 'select_case', { case_id: 'feeder-b' })).toMatchObject({ ok: true });
 	const imported = page.locator('.case-chip.local .case-remove');
 	// Reopening the result reuses the hosted case instead of adding a duplicate.

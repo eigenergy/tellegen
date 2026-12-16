@@ -32,7 +32,7 @@ export const variables = defineEnvVars({
 		public: true,
 		static: true,
 		description:
-			"Optional comma-separated origins, such as https://maptogrid.example, that may discover and call this tab's WebMCP tools when they embed it. The embedding page must also opt in. Empty or unset keeps the tools same-origin.",
+			"Optional comma-separated origins, such as https://viewer.example, that may discover and call this tab's WebMCP tools when they embed it. The embedding page must also opt in. Empty or unset keeps the tools same-origin.",
 		schema: (value) =>
 			(value ?? '')
 				.split(',')

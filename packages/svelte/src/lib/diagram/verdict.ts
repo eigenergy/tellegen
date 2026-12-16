@@ -193,7 +193,8 @@ export function percent(fraction: number): string {
  * operational cost and the lines at their limit; AC power flow its losses, heaviest line, and
  * lowest and highest voltage (the list under the boxes counts and names lines over their limit);
  * DC power flow its heaviest line and the lines over their limit. A feasibility solve
- * shows line loading without economic metrics. */
+ * shows line loading without economic metrics; an AC OPF that minimized losses reports the
+ * losses it reached, in MW, in place of a cost. */
 export function resultStats(input: ResultStatsInput): Stat[] {
 	const missing = input.solving ? '…' : '—';
 	const stats: Stat[] = [];
@@ -205,6 +206,10 @@ export function resultStats(input: ResultStatsInput): Stat[] {
 			tone: m != null && m >= 1 ? 'failure' : 'ok'
 		});
 	};
+	const megawatts = (mw: number | null | undefined) =>
+		mw == null
+			? missing
+			: `${mw.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MW`;
 	const linesAtLimit = () => {
 		const n = input.binding;
 		stats.push({
@@ -218,6 +223,9 @@ export function resultStats(input: ResultStatsInput): Stat[] {
 		if (input.objectiveKind === 'feasibility') {
 			maxLoading();
 			return stats;
+		} else if (input.objectiveKind === 'losses') {
+			// The objective is the losses themselves, in MW, not a cost.
+			stats.push({ label: 'Losses', value: megawatts(input.objective) });
 		} else {
 			stats.push({
 				label: 'Operational cost',
@@ -227,14 +235,7 @@ export function resultStats(input: ResultStatsInput): Stat[] {
 			});
 		}
 	} else if (input.formulation === 'acpf') {
-		const l = input.losses;
-		stats.push({
-			label: 'Losses',
-			value:
-				l == null
-					? missing
-					: `${l.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MW`
-		});
+		stats.push({ label: 'Losses', value: megawatts(input.losses) });
 		maxLoading();
 		const v = input.voltage;
 		stats.push(

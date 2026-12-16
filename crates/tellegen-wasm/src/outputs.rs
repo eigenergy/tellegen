@@ -344,6 +344,7 @@ pub(crate) fn schema() -> Value {
         tx_layout: tellegen::tx_schematic::TxLayout,
         dc_grid: tellegen::dc_grid::DcGridSolution,
         ac_dc: tellegen::ac_dc::AcDcSolution,
+        ac_pf_q_limits: Vec<tellegen::AcPfQLimit>,
         regulated: tellegen::regulation::RegulatedSolution,
         capabilities: Vec<tellegen::ProblemCaps>,
         exported_case: tellegen::study::ExportedCase,

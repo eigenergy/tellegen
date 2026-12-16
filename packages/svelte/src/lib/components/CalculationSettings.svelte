@@ -17,6 +17,9 @@
 		angle_difference: 'Angle limits',
 		branch_susceptance_formula: 'DC line model',
 		start: 'Starting voltages',
+		opf_start: 'Starting point',
+		soft_limits: 'Allow limit violations at a cost',
+		soft_limit_penalty: 'Violation penalty',
 		voltage_envelope: 'Load envelope',
 		v_low_pu: 'Low voltage',
 		v_min_pu: 'Min voltage',
@@ -28,15 +31,23 @@
 		absolute_kcl_tolerance: 'Current tolerance',
 		relative_kcl_tolerance: 'Relative tolerance',
 		thermal: 'Apply to',
-		lazy: 'Add line limits as needed'
+		lazy: 'Add line limits as needed',
+		objective: 'Minimize',
+		accuracy: 'Accuracy',
+		recovery: 'Keep trying if the first solve fails'
 	};
 
 	/** Plain names for enum choices; null is the case's own choice. */
 	const CHOICES: Record<string, string> = {
 		flat: 'Flat',
 		case: 'From case',
+		power_flow: 'From a power flow',
+		dc_opf: 'From a DC OPF',
 		all: 'All lines',
 		rated: 'Rated lines',
+		cost: 'Generation cost',
+		losses: 'Losses',
+		feasibility: 'Nothing (feasibility)',
 		...Object.fromEntries(DC_VARIANTS.map((v) => [v.id, v.label]))
 	};
 
@@ -45,6 +56,16 @@
 		DC_VARIANTS.filter((v) => v.matches).map((v) => [v.id, `Matches ${v.matches}`])
 	);
 
+	/** The largest bus power mismatch an accuracy level accepts, in MW and
+	 * Mvar at `baseMva`: the engine checks it per unit. */
+	const ACCURACY_PU: Record<string, number> = { standard: 1e-6, tight: 1e-8 };
+	export function accuracyWords(level: string, baseMva = 100): string {
+		const pu = ACCURACY_PU[level];
+		if (pu === undefined) return level;
+		const name = level === 'tight' ? 'Tight' : 'Standard';
+		return `${name}: ${Number((pu * baseMva).toPrecision(2))} MW/Mvar`;
+	}
+
 	/** A setting's value in words. */
 	function valueWords(value: unknown): string {
 		if (value === null || value === undefined) return 'Default';
@@ -52,8 +73,9 @@
 		if (value === false) return 'Off';
 		if (typeof value === 'string') return CHOICES[value] ?? value.replaceAll('_', ' ');
 		if (typeof value === 'number')
-			return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-		if (typeof value === 'object' && value && 'branches' in value) return 'Chosen lines';
+			return value.toLocaleString(undefined, { maximumSignificantDigits: 9 });
+		if (typeof value === 'object' && value && 'branches' in value)
+			return (value as { branches: unknown[] }).branches.length ? 'Chosen lines' : 'No lines';
 		if (typeof value === 'object' && value) return 'On';
 		return String(value);
 	}
@@ -61,15 +83,30 @@
 	/** Where each setting sits: settings are grouped by topic, not by calculation. */
 	const MODEL = [
 		'branch_susceptance_formula',
+		'objective',
 		'angle_difference',
+		'soft_limits',
+		'soft_limit_penalty',
 		'voltage_envelope',
 		'v_low_pu',
 		'v_min_pu',
 		'v_max_pu'
 	];
-	const SOLVER = ['start', 'max_iterations', 'damping'];
+	const SOLVER = [
+		'start',
+		'opf_start',
+		'accuracy',
+		'recovery',
+		'fallback_to_flat',
+		'max_iterations',
+		'damping',
+		'restarts',
+		'enforce_q_limits',
+		'max_q_rounds'
+	];
 	const TOLERANCES = [
 		'tolerance',
+		'q_limit_tolerance',
 		'zero_voltage_tolerance',
 		'absolute_kcl_tolerance',
 		'relative_kcl_tolerance'
@@ -84,10 +121,12 @@
 		type SettingsCatalog,
 		type SettingDescriptor
 	} from '@tellegen/engine';
-	import { getAppState, getController } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import { formulationLabel } from '../format.js';
 	import { recordedCalculationSettings } from '../settings.svelte.js';
 	import { MulticonductorCase, type SolvableCase } from '../state.svelte.js';
+
+	const onAction = getActionHandler();
 
 	/** The calculation section of Settings: the calculation and its options as label and control
 	 * rows. A change applies and reruns at once. */
@@ -96,7 +135,6 @@
 	const ctrl = getController();
 	let catalog = $state<SettingsCatalog>(settingsCatalog);
 	let failure = $state('');
-	let busy = $state(false);
 	let calculation = $state('');
 	let draft = $state<Record<string, unknown>>({});
 	let revision = $state(0);
@@ -114,6 +152,7 @@
 			: currentCase
 	);
 	const selected = $derived(current ? ctrl.inspectSettings(current) : null);
+	const busy = $derived(!!current?.settings.request);
 	const descriptor = $derived(catalog.calculations.find((c) => c.calculation === calculation));
 	const fields = $derived(
 		(descriptor?.fields ?? []).filter((f) => f.type !== 'json') as SettingDescriptor[]
@@ -125,6 +164,13 @@
 			: !!descriptor && !canSelect(calculation, descriptor.available)
 	);
 	const solving = $derived(!!current?.solving);
+	/** The OPFs choose which line limits they enforce. */
+	const hasLineLimits = $derived(calculation === 'dcopf' || calculation === 'acopf');
+	/** The case's system base, for accuracy in MW; 100 MVA when unknown. */
+	const baseMva = $derived.by(() => {
+		const summary = (current as { summary?: { base_mva?: number } | null } | null)?.summary;
+		return summary?.base_mva && summary.base_mva > 0 ? summary.base_mva : 100;
+	});
 	/** The load envelope's band must be ordered. */
 	const bandError = $derived.by(() => {
 		const [low, min, max] = ['v_low_pu', 'v_min_pu', 'v_max_pu'].map((k) => draft[k]);
@@ -136,18 +182,25 @@
 			: 'Need low < min < max voltage';
 	});
 
+	const penaltyError = $derived(
+		draft.soft_limits === true &&
+			typeof draft.soft_limit_penalty === 'number' &&
+			!(draft.soft_limit_penalty > 0 && Number.isFinite(draft.soft_limit_penalty))
+	);
+
 	function fill(value: Record<string, unknown>) {
 		draft = { ...value };
-		thermalMode = typeof value.thermal === 'string' ? value.thermal : 'branches';
 		const branches = (value.thermal as { branches?: unknown[] })?.branches;
+		thermalMode =
+			typeof value.thermal === 'string' ? value.thermal : branches?.length ? 'branches' : 'none';
 		thermalBranches = branches?.join(', ') ?? '';
 		lazy = value.lazy != null;
 		const l = value.lazy as { max_rounds?: number; near_binding?: number } | null;
 		maxRounds = l?.max_rounds;
 		nearBinding = l?.near_binding;
 	}
-	// Refill the draft only when the case or its settings revision changes, so a
-	// result arriving does not discard a value being typed.
+	// A case can change calculation outside the panel. A result for the same
+	// calculation and settings must leave a value being typed alone.
 	let filledFor = '';
 	let filledCase: SolvableCase | MulticonductorCase | null = null;
 	$effect(() => {
@@ -157,7 +210,7 @@
 			filledCase = null;
 			return;
 		}
-		const key = `${value.case_id}\u0000${value.settings_revision}`;
+		const key = `${value.calculation}\u0000${value.settings_revision}`;
 		if (key !== filledFor || current !== filledCase) {
 			filledCase = current;
 			filledFor = key;
@@ -191,22 +244,31 @@
 			: formulationLabel(value as Formulation);
 	}
 	function fieldLabel(key: string): string {
+		if (calculation === 'acpf' && key !== 'start') {
+			const field = fields.find((entry) => entry.key === key);
+			if (field) return field.label;
+		}
 		return LABELS[key] ?? key.replaceAll('_', ' ');
 	}
 	function options(): Record<string, unknown> {
-		if (calculation !== 'dcopf') return { ...draft };
+		if (!hasLineLimits) return { ...draft };
+		const thermal =
+			thermalMode === 'branches'
+				? {
+						branches: thermalBranches
+							.split(',')
+							.map((x) => x.trim())
+							.filter(Boolean)
+							.map((x) => (/^\d+$/.test(x) ? Number(x) : x))
+					}
+				: thermalMode === 'none'
+					? { branches: [] }
+					: thermalMode;
+		// AC OPF enforces its limits in one solve; lazy rounds are a DC OPF method.
+		if (calculation === 'acopf') return { ...draft, thermal };
 		return {
 			...draft,
-			thermal:
-				thermalMode === 'branches'
-					? {
-							branches: thermalBranches
-								.split(',')
-								.map((x) => x.trim())
-								.filter(Boolean)
-								.map((x) => (/^\d+$/.test(x) ? Number(x) : x))
-						}
-					: thermalMode,
+			thermal,
 			lazy: lazy
 				? {
 						...(maxRounds === undefined ? {} : { max_rounds: maxRounds }),
@@ -217,21 +279,22 @@
 	}
 	/** Apply the form and rerun: the one way a change takes effect. */
 	async function apply(reset = false) {
+		onAction?.('analysis');
 		const target = current;
-		if (!target || (!reset && bandError)) return;
-		busy = true;
+		if (!target || busy || solving || (!reset && (bandError || penaltyError))) return;
 		failure = '';
 		try {
-			if (calculation === 'acopf' && !(await ctrl.loadAcOpf()))
-				throw new Error('AC OPF unavailable');
-			if (current !== target) return;
-			await ctrl.updateSettings(target, calculation, reset ? {} : options(), revision, reset);
-			if (current !== target) return;
-			await ctrl.runSettings(target);
+			await ctrl.applySettings(
+				target,
+				calculation,
+				reset ? {} : options(),
+				revision,
+				reset,
+				() => current === target
+			);
 		} catch (error) {
+			if (current !== target || (error as Error)?.name === 'AbortError') return;
 			failure = error instanceof Error ? error.message : String(error);
-		} finally {
-			busy = false;
 		}
 	}
 	/** Restore the case's own settings and rerun. */
@@ -239,6 +302,8 @@
 		if (current && !current.solving) void apply(true);
 	}
 	function set(key: string, value: unknown) {
+		if (key === 'soft_limits' && value === false)
+			draft.soft_limit_penalty = selected?.selected.soft_limit_penalty;
 		draft = { ...draft, [key]: value };
 		void apply();
 	}
@@ -275,15 +340,21 @@
 						field.key,
 						(field.choices ?? []).find((choice) => String(choice) === e.currentTarget.value)
 					)}
-				>{#each field.choices ?? [] as choice (choice)}<option
-						value={String(choice)}
-						title={CHOICE_TITLES[String(choice)]}>{valueWords(choice)}</option
-					>{/each}</select
 			>
+				{#each field.choices ?? [] as choice (choice)}<option
+						value={String(choice)}
+						title={CHOICE_TITLES[String(choice)]}
+					>
+						{field.key === 'accuracy' && choice
+							? accuracyWords(choice, baseMva)
+							: valueWords(choice)}
+					</option>{/each}
+			</select>
 		{:else}
 			<input
 				{id}
 				type="number"
+				disabled={field.key === 'soft_limit_penalty' && draft.soft_limits !== true}
 				step={field.type === 'integer' ? 1 : 'any'}
 				min={field.minimum}
 				max={field.maximum}
@@ -301,10 +372,13 @@
 		{#if byKey(MODEL).length}<h3>Model</h3>{/if}
 		<fieldset disabled={busy || solving}>
 			{#each byKey(MODEL) as field (field.key)}{@render control(field)}{/each}
+			{#if penaltyError}<p class="error" role="alert">
+					Violation penalty must be greater than zero.
+				</p>{/if}
 			{#if bandError}<p class="error" role="alert">{bandError}</p>{/if}
 		</fieldset>
 
-		{#if calculation === 'dcopf'}
+		{#if hasLineLimits}
 			<h3>Line limits</h3>
 			<fieldset disabled={busy || solving}>
 				<div class="row">
@@ -313,10 +387,13 @@
 						id="setting-thermal"
 						bind:value={thermalMode}
 						onchange={() => thermalMode !== 'branches' && void apply()}
-						><option value="all">All lines</option><option value="rated">Rated lines</option><option
-							value="branches">Chosen lines</option
-						></select
 					>
+						<option value="all">All lines</option><option value="rated">Rated lines</option><option
+							value="branches"
+						>
+							Chosen lines
+						</option><option value="none">No lines</option>
+					</select>
 				</div>
 				{#if thermalMode === 'branches'}
 					<div class="row">
@@ -330,17 +407,18 @@
 						/>
 					</div>
 				{/if}
-				<div class="row">
-					<label for="setting-lazy">Add line limits as needed</label>
-					<input
-						id="setting-lazy"
-						type="checkbox"
-						class="switch"
-						bind:checked={lazy}
-						onchange={() => void apply()}
-					/>
-				</div>
-				{#if lazy}
+				{#if calculation === 'dcopf'}<div class="row">
+						<label for="setting-lazy">Add line limits as needed</label>
+						<input
+							id="setting-lazy"
+							type="checkbox"
+							class="switch"
+							bind:checked={lazy}
+							onchange={() => void apply()}
+						/>
+					</div>
+				{/if}
+				{#if lazy && calculation === 'dcopf'}
 					<div class="row">
 						<label for="setting-rounds">Max rounds</label>
 						<input
@@ -392,11 +470,19 @@
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
-						onclick={() => ctrl.cancelSettings(current)}>Cancel</button
-					>{/if}
+						onclick={() => {
+							onAction?.('stop');
+							ctrl.cancelSettings(current);
+						}}
+					>
+						{!(current instanceof MulticonductorCase) &&
+						(current.settings.explicitRun?.calculation ?? current.formulation) === 'acopf'
+							? 'Stop'
+							: 'Cancel'}
+					</button>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
-			{:else if selected.pending && !unavailable}
+			{:else if selected.pending && !unavailable && !busy}
 				<span class="chip">Not applied</span>
 				<button class="text" onclick={() => void apply()}>Run</button>
 			{:else if unavailable}

@@ -265,6 +265,10 @@ export const ERROR_CODES = [
 
 /** The `ToolResponse` envelope schema for one tool. */
 export function responseSchema(toolName: string): Schema {
+  return toolResponseSchema(toolName);
+}
+
+export function toolResponseSchema(toolName: string, dataSchema?: Schema): Schema {
   const fields =
     DATA_FIELDS[toolName] ??
     (toolName.includes("study") ||
@@ -278,7 +282,7 @@ export function responseSchema(toolName: string): Schema {
         type: "object",
         properties: {
           ok: { const: true },
-          data: {
+          data: dataSchema ?? {
             type: "object",
             properties: { ...COMMON, ...fields },
           },
@@ -334,16 +338,18 @@ function typeMatches(type: string, value: unknown): boolean {
 /**
  * Check a value against the JSON Schema subset tellegen's input and output
  * schemas use (`type`, `const`, `enum`, `properties`, `required`,
- * `additionalProperties: false`, `items`, `oneOf`, `minimum`, `maximum`, `exclusiveMinimum`,
+ * `additionalProperties: false`, `maxProperties`, `items`, `oneOf`, `minimum`, `maximum`, `exclusiveMinimum`,
  * `minLength`, `maxLength`, `minItems`, `maxItems`, `pattern`). Returns one message per
  * violation, empty when the value conforms. Hosts can use it in tests to check
  * that their adapter's results match each tool's `outputSchema`.
  */
 export function schemaErrors(
-  schema: Record<string, unknown>,
+  schema: Record<string, unknown> | boolean,
   value: unknown,
   path = "$",
 ): string[] {
+  // Generated Study fields can use the boolean JSON schemas.
+  if (typeof schema === "boolean") return schema ? [] : [`${path}: disallowed`];
   const errors: string[] = [];
   if (Array.isArray(schema.oneOf)) {
     const matching = (schema.oneOf as Record<string, unknown>[]).filter(
@@ -377,9 +383,13 @@ export function schemaErrors(
       errors.push(`${path}: must be at most ${schema.maximum}`);
   }
   if (typeof value === "string") {
-    if (typeof schema.minLength === "number" && value.length < schema.minLength)
+    // JSON Schema counts Unicode code points. The wire budget uses serialized length.
+    let length = 0;
+    if (schema.minLength !== undefined || schema.maxLength !== undefined)
+      for (const _ of value) length++;
+    if (typeof schema.minLength === "number" && length < schema.minLength)
       errors.push(`${path}: must have at least ${schema.minLength} characters`);
-    if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
+    if (typeof schema.maxLength === "number" && length > schema.maxLength)
       errors.push(`${path}: must have at most ${schema.maxLength} characters`);
     if (
       typeof schema.pattern === "string" &&
@@ -392,11 +402,11 @@ export function schemaErrors(
       errors.push(`${path}: must have at least ${schema.minItems} items`);
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems)
       errors.push(`${path}: must have at most ${schema.maxItems} items`);
-    if (schema.items && typeof schema.items === "object")
+    if (typeof schema.items === "boolean" || (schema.items && typeof schema.items === "object"))
       value.forEach((item, index) =>
         errors.push(
           ...schemaErrors(
-            schema.items as Record<string, unknown>,
+            schema.items as Schema | boolean,
             item,
             `${path}[${index}]`,
           ),
@@ -409,10 +419,12 @@ export function schemaErrors(
       string,
       Record<string, unknown>
     >;
+    if (typeof schema.maxProperties === "number" && Object.keys(record).length > schema.maxProperties)
+      errors.push(`${path}: too many properties`);
     for (const key of (schema.required ?? []) as string[])
-      if (!(key in record)) errors.push(`${path}: missing ${key}`);
+      if (!Object.hasOwn(record, key)) errors.push(`${path}: missing ${key}`);
     for (const [key, item] of Object.entries(record)) {
-      if (key in properties)
+      if (Object.hasOwn(properties, key))
         errors.push(...schemaErrors(properties[key], item, `${path}.${key}`));
       else if (schema.additionalProperties === false)
         errors.push(`${path}: unknown field ${key}`);

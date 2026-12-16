@@ -8,7 +8,13 @@ import type { Page } from '@playwright/test';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
 import { noticeDetails } from './fixtures/notices.js';
-import { installWebMcpHarness, congestCase, callTool } from './fixtures/planning-case.js';
+import {
+	installWebMcpHarness,
+	congestCase,
+	callTool,
+	confirmTool,
+	grantCaseAccess
+} from './fixtures/planning-case.js';
 
 async function bundle(page: Page): Promise<StudyBundle> {
 	const download = page.waitForEvent('download');
@@ -50,7 +56,8 @@ test('Study proposal, branching, durable reload and explicit application', async
 			rationale: 'Relieve the constrained corridor and compare prices across the network'
 		}
 	};
-	const result = await callTool(page, 'propose_study', request);
+	await grantCaseAccess(page, 'Modify');
+	const result = await confirmTool(page, 'propose_study', request);
 	expect(result).toMatchObject({
 		ok: true,
 		data: { revision: d.revision + 1, applied_state: d.applied_state }
@@ -66,7 +73,8 @@ test('Study proposal, branching, durable reload and explicit application', async
 
 	const stale = await callTool(page, 'propose_study', request);
 	expect(stale.ok).toBe(false);
-	const branch = await callTool(page, 'branch_study', {
+	await grantCaseAccess(page, 'Modify');
+	const branch = await confirmTool(page, 'branch_study', {
 		study_id: d.id,
 		expected_revision: proposed.document.revision,
 		operation: {
@@ -140,7 +148,8 @@ test('Study import rejects tampered artifacts and goal revisions invalidate reco
 	const initial = await create(page),
 		d = initial.document;
 	const [goalId, goal] = Object.entries(d.goals)[0];
-	const revised = await callTool(page, 'revise_study_goal', {
+	await grantCaseAccess(page, 'Modify');
+	const revised = await confirmTool(page, 'revise_study_goal', {
 		study_id: d.id,
 		expected_revision: d.revision,
 		operation: {
@@ -240,12 +249,14 @@ test('a saved comparison keeps its ranking and an imported Study can use its pre
 			return original.apply(this, args);
 		};
 	});
-	const saved = await invoke('save_analysis', {
+	await grantCaseAccess(page, 'Modify');
+	const committed = await confirmTool(page, 'save_analysis', {
 		job_id,
 		scenario_ids: ['missing', 'qualified'],
 		title: 'Ranked sites'
 	});
-	const comparisonId = `cmp:${saved.analysis_id}`;
+	if (!committed.ok) throw new Error(committed.error.message);
+	const comparisonId = `cmp:${committed.data.analysis_id}`;
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const panel = page.locator('[data-panel=studies]');
 	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
@@ -320,6 +331,7 @@ test('a saved transmission study yields to feeder navigation and preserves the f
 	await picker.selectOption('example:four-wire');
 	const runFeeder = panel.getByRole('button', { name: 'Run power flow', exact: true });
 	await expect(runFeeder).toBeEnabled();
+	await grantCaseAccess(page);
 	const feeder = await callTool(page, 'inspect_case', {});
 	if (!feeder.ok) throw new Error(feeder.error.message);
 	const feederView = {
@@ -346,12 +358,14 @@ test('a saved transmission study yields to feeder navigation and preserves the f
 	await page.evaluate(() => document.dispatchEvent(new Event('resume-study-projection')));
 	await expect(picker).toBeEnabled();
 	await expect(runFeeder).toBeEnabled();
+	await grantCaseAccess(page);
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
 
 	await importUnsupportedStudy(page);
 	await expect(picker.locator('option[value="study:unsupported-display"]')).toBeAttached();
 	await expect(panel.getByRole('alert')).toContainText('Unsupported calculation');
 	await expect(runFeeder).toBeEnabled();
+	await grantCaseAccess(page);
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject(feederView);
 });
 
@@ -452,7 +466,8 @@ test('WebMCP demand edits accumulate and a base reset preserves history until ex
 	const initial = await create(page);
 	const d = initial.document;
 	expect(d.base_input).toBeTruthy();
-	const revised = await callTool(page, 'revise_study_goal', {
+	await grantCaseAccess(page, 'Modify');
+	const revised = await confirmTool(page, 'revise_study_goal', {
 		study_id: d.id,
 		expected_revision: d.revision,
 		operation: {
@@ -486,7 +501,8 @@ test('WebMCP demand edits accumulate and a base reset preserves history until ex
 		[2, -1]
 	]) {
 		const document = saved.document;
-		const edited = await callTool(page, 'edit_demand', {
+		await grantCaseAccess(page, 'Modify');
+		const edited = await confirmTool(page, 'edit_demand', {
 			study_id: d.id,
 			expected_revision: document.revision,
 			operation: {
@@ -504,7 +520,8 @@ test('WebMCP demand edits accumulate and a base reset preserves history until ex
 		expect(saved.document.applied_state).toBe(d.applied_state);
 	}
 	const count = Object.keys(saved.document.states).length;
-	const reset = await callTool(page, 'restore_base_case', {
+	await grantCaseAccess(page, 'Modify');
+	const reset = await confirmTool(page, 'restore_base_case', {
 		study_id: d.id,
 		expected_revision: saved.document.revision,
 		operation: {
@@ -559,6 +576,7 @@ test('a saved transmission view and its management controls survive a library re
 	await expect(panel.getByRole('status')).toContainText('Saved analysis list unavailable');
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 	const initial = await bundle(page);
+	await grantCaseAccess(page);
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: true,
 		data: { study_id: initial.document.id, editable: false }

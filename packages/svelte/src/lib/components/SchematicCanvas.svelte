@@ -16,7 +16,7 @@
 	import type { RGBA } from '../colors.js';
 	import { priceGradient, priceGradientDark, sensGradient } from '../colors.js';
 	import { getPanelLayout } from '../panels.svelte.js';
-	import { getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import {
 		bandColour,
 		branchLabel,
@@ -106,6 +106,8 @@
 	import { HoverPin, StoredFlag } from './schematic/view-prefs.svelte.js';
 	import { basemapCredit, type BasemapSpec, type BasemapTheme } from '../basemap.js';
 	import { BasemapUnderlay } from './schematic/basemap-underlay.svelte.js';
+
+	const onAction = getActionHandler();
 
 	/** Without a basemap from the map: the keyless CARTO style it used to default to. */
 	const DEFAULT_BASEMAP: BasemapSpec = {
@@ -1277,12 +1279,14 @@
 		});
 	}
 	async function exportPng() {
+		onAction?.('export');
 		if (!deck || !canvas) return;
 		const blob = await canvasPng(deck, canvas, exportTitle(), undefined, palette);
 		if (blob) download(blob, `${fileStem(mc.label)}.png`);
 	}
 	/** The schematic as a PowerIO diagram layer: load it with the case to reuse the layout. */
 	function exportLayer() {
+		onAction?.('export');
 		const layer = diagramLayer(graph, geometry, {
 			strategy,
 			version: geometry.version ?? 0
@@ -1290,6 +1294,7 @@
 		download(new Blob([layer], { type: 'application/geo+json' }), `${fileStem(mc.label)}.geo.json`);
 	}
 	function exportSvg() {
+		onAction?.('export');
 		try {
 			const svg = sceneSvg(scene(), { camera, width, height }, exportTitle());
 			download(new Blob([svg], { type: 'image/svg+xml' }), `${fileStem(mc.label)}.svg`);

@@ -23,6 +23,12 @@ schemars.workspace = true
 tellegen-synth = { path = "../tellegen-synth", features = ["embedded-places"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# AC OPF handles SIGINT alone. Study and generate also cancel on SIGTERM and SIGHUP.
+signal-hook = "0.3.18"
+
+[target.'cfg(not(unix))'.dependencies]
 ctrlc = { version = "3.4", features = ["termination"] }
 
 [features]
@@ -31,6 +37,8 @@ default = []
 # dependency (see the `tellegen` crate's `powerio-012` feature).
 powerio-012 = ["tellegen/powerio-012", "tellegen-synth/powerio-012"]
 conic = ["tellegen/conic"]
+# Exact nonlinear AC OPF on EPL-2.0 POUNCE; the default build omits it.
+acopf = ["tellegen/acopf"]
 ots = ["tellegen/ots"]
 
 [lints]

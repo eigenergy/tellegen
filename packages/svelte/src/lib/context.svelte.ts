@@ -8,6 +8,9 @@ const CTRL = Symbol('tellegen.controller');
 const CONFIG = Symbol('tellegen.config');
 
 export interface TellegenUiConfig {
+	/** Optional callbacks for user actions. No file or case data is passed. */
+	onFileImport?: () => ((step: 'open' | 'error' | 'result') => void) | undefined;
+	onAction?: (action: 'stop' | 'retry' | 'export' | 'analysis') => void;
 	/** Backend base path; `null` for a host with no backend at all. */
 	apiBase: string | null;
 	/** URL of the separately built, development-only AC OPF WASI asset. */
@@ -54,8 +57,24 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	externalMaps: true
 };
 
+/** Optional host observers must never interrupt an action or an import. */
+export function guardObserver<A extends unknown[], R>(callback?: (...args: A) => R) {
+	if (!callback) return;
+	return (...args: A) => {
+		try {
+			const value = callback(...args);
+			if (value instanceof Promise) void value.catch(() => {});
+			return value;
+		} catch {
+			return undefined;
+		}
+	};
+}
+
 export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): TellegenUiConfig {
 	return {
+		onAction: guardObserver(options.onAction),
+		onFileImport: options.onFileImport,
 		apiBase: options.apiBase === undefined ? DEFAULT_TELLEGEN_UI_CONFIG.apiBase : options.apiBase,
 		loadDefaultCases: options.loadDefaultCases ?? DEFAULT_TELLEGEN_UI_CONFIG.loadDefaultCases,
 		acOpfWasmUrl: options.acOpfWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.acOpfWasmUrl,
@@ -95,6 +114,9 @@ export const getController = (): Controller => {
 	if (!ctrl) throw new Error('getController() called outside a tellegen provider');
 	return ctrl;
 };
+
+/** Reusable controls may also be rendered outside a provider. */
+export const getActionHandler = () => getContext<TellegenUiConfig | undefined>(CONFIG)?.onAction;
 
 export const getUiConfig = (): TellegenUiConfig => {
 	const config = getContext<TellegenUiConfig | undefined>(CONFIG);

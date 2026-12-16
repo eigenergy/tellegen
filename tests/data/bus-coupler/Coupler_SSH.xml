@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF xmlns:cim="http://iec.ch/TC57/2013/CIM-schema-cim16#" xmlns:md="http://iec.ch/TC57/61970-552/ModelDescription/1#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <md:FullModel rdf:about="urn:uuid:ef36a925-6299-466f-bb30-aa976ca62802">
+    <md:Model.scenarioTime>2026-01-01T00:00:00</md:Model.scenarioTime>
+    <md:Model.created>2026-01-01T00:00:00</md:Model.created>
+    <md:Model.description>Synthetic two-station bus coupler</md:Model.description>
+    <md:Model.version>1</md:Model.version>
+    <md:Model.profile>http://entsoe.eu/CIM/SteadyStateHypothesis/1/1</md:Model.profile>
+    <md:Model.modelingAuthoritySet>https://tellegen.dev/tests</md:Model.modelingAuthoritySet>
+    <md:Model.DependentOn rdf:resource="urn:uuid:ef36a925-6299-466f-bb30-aa976ca62801" />
+  </md:FullModel>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000001">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000002">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000003">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000171">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000172">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000181">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000182">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000031">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000032">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000041">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Terminal rdf:about="#_1e000000-0000-4000-8000-000000000051">
+    <cim:ACDCTerminal.connected>true</cim:ACDCTerminal.connected>
+  </cim:Terminal>
+  <cim:Breaker rdf:about="#_5b000000-0000-4000-8000-000000000017">
+    <cim:Switch.open>false</cim:Switch.open>
+  </cim:Breaker>
+  <cim:Breaker rdf:about="#_5b000000-0000-4000-8000-000000000018">
+    <cim:Switch.open>false</cim:Switch.open>
+  </cim:Breaker>
+  <cim:ExternalNetworkInjection rdf:about="#_ee000000-0000-4000-8000-000000000001">
+    <cim:ExternalNetworkInjection.p>-10</cim:ExternalNetworkInjection.p>
+    <cim:ExternalNetworkInjection.q>-2</cim:ExternalNetworkInjection.q>
+    <cim:ExternalNetworkInjection.referencePriority>1</cim:ExternalNetworkInjection.referencePriority>
+    <cim:RegulatingCondEq.controlEnabled>false</cim:RegulatingCondEq.controlEnabled>
+  </cim:ExternalNetworkInjection>
+  <cim:EnergyConsumer rdf:about="#_ec000000-0000-4000-8000-000000000001">
+    <cim:EnergyConsumer.p>10</cim:EnergyConsumer.p>
+    <cim:EnergyConsumer.q>2</cim:EnergyConsumer.q>
+  </cim:EnergyConsumer>
+</rdf:RDF>

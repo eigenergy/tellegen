@@ -5,6 +5,8 @@ import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	callTool,
+	confirmTool,
+	grantCaseAccess,
 	congestCase,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
@@ -13,7 +15,7 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('input[type=file]')
 		.first()
@@ -23,6 +25,7 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 		]);
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	const revision = async () => {
+		await grantCaseAccess(page);
 		const result = await callTool(page, 'inspect_case', {});
 		expect(result.ok).toBe(true);
 		if (!result.ok) throw new Error(result.error.message);
@@ -112,7 +115,8 @@ test('saved selections survive paging and reset when WebMCP starts a new compari
 	await compare(['Only site']);
 	await expect(panel.getByRole('checkbox', { name: 'Only site' })).not.toBeChecked();
 	await expect(panel.getByRole('button', { name: 'Save analysis' })).toBeDisabled();
-	const edit = await callTool(page, 'update_case', {
+	await grantCaseAccess(page, 'Modify');
+	const edit = await confirmTool(page, 'update_case', {
 		case_id: caseId,
 		expected_revision: revision,
 		mode: 'increment',
@@ -142,6 +146,7 @@ test('comparison results explain price limits and offer diagnostics for failed t
 	await panel.getByLabel('Maximum increase in LMP standard deviation (%)').fill('-100');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByText('Price dispersion exceeds the limit.')).toBeVisible();
+	await grantCaseAccess(page);
 	const run = await callTool(page, 'compare_scenarios', {
 		case_id: caseId,
 		expected_revision: revision,
@@ -178,7 +183,7 @@ test('comparison results explain price limits and offer diagnostics for failed t
 test('the failed live solve reports ten MW unserved on demand', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const limited = CASE3_PLANNING.replace('250 10 0 0', '40 10 0 0').replace(
 		'270 10 0 0',
 		'40 10 0 0'
@@ -205,7 +210,7 @@ test('a solved scenario with a disconnected load is excluded and offers a diagno
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const island = CASE3_PLANNING.replace(
 		'mpc.bus = [',
 		'mpc.bus = [\n 4 1 10 1 0 0 1 1 0 230 1 1.1 0.9;\n 5 1 0 0 0 0 1 1 0 230 1 1.1 0.9;'
@@ -240,7 +245,7 @@ test('sweeps and queries use electrical equipment and original geographic coordi
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('input[type=file]')
 		.first()
@@ -258,6 +263,7 @@ test('sweeps and queries use electrical equipment and original geographic coordi
 		if (!reply.ok) throw new Error(reply.error.message);
 		return reply.data;
 	};
+	await grantCaseAccess(page);
 	const source = await invoke('inspect_case');
 	expect(source.network).toMatchObject({ buses: 3, branches: 3 });
 	const context = { case_id: source.case_id, expected_revision: source.revision };

@@ -49,14 +49,14 @@ pub fn optimize_mc_load_service(
     let mut model = model::compile_service(prep, policy)
         .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
     let mut diagnostics = initial::apply(&mut model, instance)?;
-    let (tnlp, _) = optimize_model(
+    let Optimization { tnlp, status, .. } = optimize_model(
         &model,
         options,
-        &cancel,
+        McRun::new(cancel.clone()),
         &mut None,
         &mut Instant::now(),
-        &mut diagnostics,
     )?;
+    check_status(status, cancel.as_deref(), &mut diagnostics)?;
     let t = tnlp.borrow();
     let x = t.inner.final_x().ok_or_else(|| {
         McOpfError::new(

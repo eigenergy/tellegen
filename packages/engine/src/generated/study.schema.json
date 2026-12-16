@@ -90,6 +90,51 @@
       ],
       "type": "object"
     },
+    "AcPfQLimit": {
+      "description": "A PV bus still operating as PQ at the converged AC power flow point.",
+      "properties": {
+        "bus": {
+          "description": "Original bus number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "qg_mvar": {
+          "description": "Aggregate generator output at the enforced limit in MVAr.",
+          "format": "double",
+          "type": "number"
+        },
+        "side": {
+          "$ref": "#/$defs/AcPfQLimitSide"
+        },
+        "vm_pu": {
+          "description": "Solved voltage magnitude after releasing voltage control, per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "vm_set_pu": {
+          "description": "Voltage magnitude the generators were asked to hold, per unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "side",
+        "qg_mvar",
+        "vm_set_pu",
+        "vm_pu"
+      ],
+      "type": "object"
+    },
+    "AcPfQLimitSide": {
+      "description": "Which aggregate reactive limit caused a PV bus to release its voltage.",
+      "enum": [
+        "lower",
+        "upper"
+      ],
+      "type": "string"
+    },
     "AcPfStartStrategy": {
       "description": "Initialization that produced a converged AC power flow.",
       "enum": [
@@ -1280,7 +1325,7 @@
       "type": "object"
     },
     "GenDispatch": {
-      "description": "Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.",
+      "description": "Active generators in source order. AC power flow recovers dispatch from\nthe solved bus balance and the generators' schedules and reactive ranges.\nDC results omit reactive power.",
       "properties": {
         "bus": {
           "description": "Original bus identity, allowing exact aggregation of co-located dispatch.",
@@ -1292,15 +1337,18 @@
           ]
         },
         "gen": {
+          "description": "One-based generator row in the original network, including offline rows in the count.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "pg": {
+          "description": "Active generation in MW.",
           "format": "double",
           "type": "number"
         },
         "qg": {
+          "description": "Reactive generation in MVAr on AC paths.",
           "format": "double",
           "type": [
             "number",
@@ -1374,7 +1422,7 @@
           "type": "array"
         },
         {
-          "description": "Newton iteration count and final infinity-norm mismatch (acpf).",
+          "description": "Total Newton steps across all Q-limit rounds and starts (including\nfailed starts) and final infinity-norm mismatch in pu (acpf).",
           "properties": {
             "count": {
               "format": "uint",
@@ -1488,6 +1536,36 @@
       ],
       "description": "The convergence record. OPF paths carry the full interior-point trace (for the\nsolve-card sparkline); the AC power flow carries its Newton count and final\nmismatch. Untagged: the OPF arm serializes to the same bare array the DC OPF\nalways returned."
     },
+    "LimitKind": {
+      "description": "What kind of limit a soft-limit solve violated.",
+      "oneOf": [
+        {
+          "const": "thermal",
+          "description": "A branch's apparent power over its rating, MVA.",
+          "type": "string"
+        },
+        {
+          "const": "voltage_min",
+          "description": "A bus voltage below its band, pu.",
+          "type": "string"
+        },
+        {
+          "const": "voltage_max",
+          "description": "A bus voltage above its band, pu.",
+          "type": "string"
+        },
+        {
+          "const": "angle_min",
+          "description": "A branch angle difference below its band, radians.",
+          "type": "string"
+        },
+        {
+          "const": "angle_max",
+          "description": "A branch angle difference above its band, radians.",
+          "type": "string"
+        }
+      ]
+    },
     "LimitRound": {
       "description": "One solve of a DC OPF run under [`LimitOptions`]: the program it solved and\nhow the solution met the enforceable thermal limits. A run without lazy\nenforcement has one round.",
       "properties": {
@@ -1540,6 +1618,57 @@
         "variables",
         "rows",
         "ipm_iterations"
+      ],
+      "type": "object"
+    },
+    "LimitViolation": {
+      "description": "One limit a soft-limit AC OPF violated. `limit`, `value` and `amount`\n(how far past the limit) are in the kind's units: MVA, pu or radians.",
+      "properties": {
+        "amount": {
+          "format": "double",
+          "type": "number"
+        },
+        "branch": {
+          "description": "The branch, for a thermal or angle limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bus": {
+          "description": "The bus, for a voltage limit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/LimitKind"
+        },
+        "limit": {
+          "format": "double",
+          "type": "number"
+        },
+        "uid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "limit",
+        "value",
+        "amount"
       ],
       "type": "object"
     },
@@ -1603,7 +1732,12 @@
         },
         {
           "const": "feasibility",
-          "description": "No cost was declared; the solve found a feasible operating point.",
+          "description": "No cost was declared, or the request asked for any feasible point;\nthe solve found a feasible operating point.",
+          "type": "string"
+        },
+        {
+          "const": "losses",
+          "description": "The network's active losses, in MW (an AC OPF whose request's\n`objective` is `losses`).",
           "type": "string"
         }
       ]
@@ -1836,7 +1970,7 @@
         },
         {
           "const": "case",
-          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start.",
+          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start by default.",
           "type": "string"
         }
       ]
@@ -1856,7 +1990,7 @@
         },
         {
           "const": "acpf",
-          "description": "AC polar Newton power flow. Voltages and nodal injections. Differentiable\nvia the AC Newton system.",
+          "description": "AC polar Newton power flow. Voltages, injections and dispatch. Differentiable\nvia the AC Newton system.",
           "type": "string"
         },
         {
@@ -2141,6 +2275,16 @@
             "null"
           ]
         },
+        "limit_violations": {
+          "description": "The limits a soft-limit AC OPF violated (`soft_limits` requests\nonly; empty when it met them all).",
+          "items": {
+            "$ref": "#/$defs/LimitViolation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "lmp": {
           "description": "Active nodal price when the solved OPF declares a network generator\ncost objective. Feasibility solves leave this absent.",
           "items": {
@@ -2178,12 +2322,39 @@
             }
           ]
         },
+        "pounce_options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "q_limits": {
+          "description": "PV buses still switched to PQ. Present only for an AC power flow\nwith [`ControlledRequest::report_q_limits`], empty if none switched.",
+          "items": {
+            "$ref": "#/$defs/AcPfQLimit"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "sensitivities": {
           "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",
           "items": {
             "$ref": "#/$defs/SensitivityMatrix"
           },
           "type": "array"
+        },
+        "solver_log": {
+          "description": "The solver log, when the request's `solver.print_level` asked for\none (AC OPF only).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "status": {
           "$ref": "#/$defs/SolveStatus"
@@ -2195,6 +2366,14 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "violation_cost": {
+          "description": "What those violations cost in the objective; `objective` is the\ngeneration cost alone.",
+          "format": "double",
+          "type": [
+            "number",
             "null"
           ]
         },

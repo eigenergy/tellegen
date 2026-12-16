@@ -78,10 +78,15 @@ export const PROPOSAL_TOOLS = [...PLANNING_TOOLS, 'apply_capacity_plan'].sort();
 export async function installWebMcpHarness(
 	page: Page,
 	failTool: string | null = null,
-	{ pageToolCalls = false }: { pageToolCalls?: boolean } = {}
+	{ pageToolCalls = false, delay = false }: { pageToolCalls?: boolean; delay?: boolean } = {}
 ) {
 	await page.addInitScript(
-		([rejectedTool, withCalls]) => {
+		([rejectedTool, withCalls, delayed]) => {
+			const ready = delayed
+				? new Promise<void>((resolve) =>
+						addEventListener('allow-registration', () => resolve(), { once: true })
+					)
+				: null;
 			type Tool = {
 				name: string;
 				inputSchema?: object;
@@ -105,6 +110,7 @@ export async function installWebMcpHarness(
 					tool: Tool,
 					options: { signal?: AbortSignal; exposedTo?: string[] } = {}
 				) {
+					if (ready) await ready;
 					if (tool.name === rejectedTool) throw new Error(`registration refused for ${tool.name}`);
 					if (!/^[A-Za-z0-9_.-]{1,128}$/.test(tool.name))
 						throw new DOMException('invalid tool name', 'InvalidStateError');
@@ -168,7 +174,7 @@ export async function installWebMcpHarness(
 				}
 			});
 		},
-		[failTool, pageToolCalls] as const
+		[failTool, pageToolCalls, delay] as const
 	);
 }
 
@@ -231,6 +237,60 @@ export async function callTool(
 	return response;
 }
 
+/** Use the same visible permission controls as a user. A new revision
+ * needs a new click. Plain callTool deliberately does none of this. */
+export async function grantCaseAccess(page: Page, capability?: 'Modify' | 'Export' | 'Import') {
+	const toolbar = page.locator('.panel-toolbar');
+	const agent = toolbar.getByRole('button', { name: /^Agent(,|$)/ });
+	const open = (await agent.getAttribute('aria-pressed')) === 'true';
+	const previous = await toolbar
+		.locator('button[aria-pressed=true]')
+		.evaluateAll((buttons) => buttons[0]?.getAttribute('aria-label'));
+	if (!open) await agent.click();
+	const panel = page.getByRole('region', { name: 'Case permissions' });
+	await expect(panel).toBeVisible();
+	if (capability !== 'Import') {
+		const allow = panel.getByRole('button', { name: 'Allow read access' });
+		// A saved analysis may still be projecting its network when the
+		// permissions panel opens. Wait for the case-specific controls.
+		await expect(allow.or(panel.getByText('Read access on'))).toBeVisible();
+		if (await allow.isVisible()) await allow.click();
+		await expect(panel.getByText('Read access on')).toBeVisible();
+	}
+	if (capability) {
+		const permission = panel.getByRole('button', { name: new RegExp(capability + ' requests') });
+		if ((await permission.getAttribute('aria-pressed')) === 'false') await permission.click();
+		await expect(permission).toHaveAttribute('aria-pressed', 'true');
+	}
+	if (!open) {
+		await agent.click();
+		if (previous) {
+			const tab = toolbar.getByRole('button', { name: previous, exact: true });
+			if ((await tab.getAttribute('aria-pressed')) === 'false') await tab.click();
+		}
+	}
+}
+
+/** Confirm this specific operation in the trusted browser dialog. */
+export async function confirmTool(page: Page, name: string, input: Record<string, unknown>) {
+	const reply = callTool(page, name, input);
+	const dialog = page.getByRole('dialog', { name: 'Review agent request' });
+	await expect(dialog, name).toBeVisible();
+	await dialog.getByRole('button', { name: 'Confirm once' }).click();
+	return reply;
+}
+
+/** Wait for this saved snapshot. The old result can still say Converged while replay runs. */
+export async function expectPrivateReplay(page: Page, id: string) {
+	const picker = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await expect(picker.locator(`option[value="mc:${id}"]`)).toHaveCount(1, { timeout: 90_000 });
+	await expect(picker).toBeEnabled({ timeout: 90_000 });
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+}
+
 /** Load the congested 3-bus case and cut the loaded line's rating so it binds.
  * Returns the ids the planning calls need. */
 export async function congestCase(page: Page): Promise<{
@@ -246,7 +306,7 @@ export async function congestCase(page: Page): Promise<{
 		void route.fulfill({ json: [] });
 	});
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect.poll(() => listTools(page)).toEqual(BASE_TOOLS);
 
 	await page.locator('input[type="file"]').setInputFiles([
@@ -258,6 +318,8 @@ export async function congestCase(page: Page): Promise<{
 	});
 
 	// Propose follows the case; apply needs a staged proposal.
+	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await grantCaseAccess(page, 'Modify');
 	await expect.poll(() => listTools(page)).toEqual(PLANNING_TOOLS);
 
 	const inspected = await callTool(page, 'inspect_case', {});
@@ -279,7 +341,7 @@ export async function congestCase(page: Page): Promise<{
 	const binding = rows[0];
 	expect(binding.rating_mw).toBe(60);
 
-	const congested = await callTool(page, 'update_case', {
+	const congested = await confirmTool(page, 'update_case', {
 		case_id: caseId,
 		expected_revision: String(inspected.data.revision),
 		mode: 'increment',
@@ -287,6 +349,7 @@ export async function congestCase(page: Page): Promise<{
 	});
 	expect(congested).toMatchObject({ ok: true, data: { rating_edit_count: 1 } });
 	if (!congested.ok) throw new Error('update_case failed');
+	await grantCaseAccess(page);
 
 	const buses = await callTool(page, 'query_network', {
 		case_id: caseId,

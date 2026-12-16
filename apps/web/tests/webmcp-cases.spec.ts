@@ -5,6 +5,8 @@ import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	callTool,
+	confirmTool,
+	grantCaseAccess,
 	congestCase,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
@@ -28,7 +30,9 @@ test.beforeEach(async ({ request }) => {
 	);
 });
 
-test('WebMCP switches cases without cursor input and keeps saved work', async ({ page }) => {
+test('switching cases requires the user and a fresh grant while keeping saved work', async ({
+	page
+}) => {
 	test.setTimeout(180_000);
 	await installWebMcpHarness(page);
 	const first = await congestCase(page);
@@ -38,10 +42,11 @@ test('WebMCP switches cases without cursor input and keeps saved work', async ({
 	await expect(page.getByRole('heading', { name: 'Saved operating point' })).toBeVisible();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
 
+	await grantCaseAccess(page, 'Modify');
 	const baseline = await callTool(page, 'inspect_case', {});
 	expect(baseline.ok, JSON.stringify(baseline)).toBe(true);
 	if (!baseline.ok) throw new Error(baseline.error.message);
-	const edited = await callTool(page, 'edit_demand', {
+	const edited = await confirmTool(page, 'edit_demand', {
 		study_id: baseline.data.study_id,
 		expected_revision: baseline.data.study_revision,
 		operation: {
@@ -53,6 +58,11 @@ test('WebMCP switches cases without cursor input and keeps saved work', async ({
 		}
 	});
 	expect(edited.ok, JSON.stringify(edited)).toBe(true);
+	expect(await callTool(page, 'inspect_study', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page);
 	const demand = await callTool(page, 'query_network', {
 		case_id: first.caseId,
 		element_kind: 'bus',
@@ -116,12 +126,11 @@ test('WebMCP switches cases without cursor input and keeps saved work', async ({
 	expect(shownPrice).toBeCloseTo(bus.price, 1);
 	await expect(page.locator('input[type="range"]')).toHaveCount(0);
 	const listed = await callTool(page, 'list_cases', {});
-	expect(listed).toMatchObject({ ok: true, data: { cases: [{ case_id: first.caseId }] } });
+	expect(listed).toMatchObject({ ok: true, data: { cases: [] } });
 	const selected = await callTool(page, 'select_case', { case_id: first.caseId });
-	expect(selected).toMatchObject({
-		ok: true,
-		data: { case_id: first.caseId, state_id: null, selected: true }
-	});
+	expect(selected).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await details.getByRole('button', { name: 'Return to live case' }).click();
+	await grantCaseAccess(page);
 
 	expect(
 		await callTool(page, 'query_network', {
@@ -145,14 +154,15 @@ test('WebMCP switches cases without cursor input and keeps saved work', async ({
 			)
 		}
 	]);
-	await expect
-		.poll(async () => {
-			const result = await callTool(page, 'list_cases', {});
-			return result.ok ? result.data.total : 0;
-		})
-		.toBe(2);
+	await expect(page.locator('.case-chip.local')).toHaveCount(2);
+	expect(await callTool(page, 'list_cases', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page);
 	const cases = await callTool(page, 'list_cases', {});
 	if (!cases.ok) throw new Error(cases.error.message);
+	expect(cases.data.total).toBe(1);
 	const second = (cases.data.cases as Array<{ case_id: string }>).find(
 		(c) => c.case_id !== first.caseId
 	)!;
@@ -161,6 +171,13 @@ test('WebMCP switches cases without cursor input and keeps saved work', async ({
 		data: { case_id: second.case_id }
 	});
 	expect(await callTool(page, 'select_case', { case_id: first.caseId })).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	const menu = await openCaseMenu(page);
+	await menu.locator('.case-chip.local .case-activate').first().click();
+	await grantCaseAccess(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: true,
 		data: { case_id: first.caseId }
 	});
@@ -185,7 +202,7 @@ test('unavailable configured cases remain visible and cannot replace the display
 		unavailable_reason: 'Case data is missing'
 	};
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [unavailable] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await openCaseMenu(page);
 	await expect(
 		page.getByRole('button', { name: 'Unavailable demo Unavailable', exact: true })

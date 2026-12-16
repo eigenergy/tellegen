@@ -1,12 +1,10 @@
 """Type stub for the compiled extension.
 
-Hand-written to match `crates/tellegen-py/src/lib.rs`. The seam is deliberately
-narrow — JSON strings in, JSON strings out — so this file stays short and a
-Rust-side rename is caught by `mypy.stubtest` in CI rather than shipping as a
-stale stub.
+Hand-written to match `crates/tellegen-py/src/lib.rs`. CI checks the installed
+wheel against this file with `mypy.stubtest`.
 """
 
-from typing import Optional
+from typing import Any, Callable, Dict, List, Optional, Self, Tuple, final
 
 __all__ = [
     "ENGINE_VERSION",
@@ -16,14 +14,17 @@ __all__ = [
     "TellegenInputError",
     "TellegenSolveError",
     "_PanicException",
+    "_ParsedCase",
     "__version__",
     "_classify",
+    "_grid_extensions",
     "capabilities_json",
     "lacots_perspective_data",
     "parse_case",
     "plan_capacity",
     "resolve_format",
     "solve_module",
+    "solve_module_controlled",
     "solve_module_to_solution",
     "solve_ots_module",
     "study_create",
@@ -44,6 +45,7 @@ POWERIO_IR_VERSION: str
 """The PowerIO IR `version` this build writes, e.g. `0.12.3`."""
 
 PANIC_CODE: str
+_grid_extensions: List[str]
 """The `.code` value carried by a TellegenError raised from a Rust panic."""
 
 _PanicException: type[BaseException]
@@ -60,13 +62,32 @@ class TellegenInputError(TellegenError):
 class TellegenSolveError(TellegenError):
     """The solver ran without producing an answer."""
 
+@final
+class _ParsedCase:
+    def __new__(cls, module_json: str) -> Self: ...
+    @property
+    def module_json(self) -> str: ...
+    def solve(
+        self,
+        request_json: str = ...,
+        callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+    ) -> Tuple[Dict[str, Any], bool]: ...
+
 def solve_module(module_json: str, request_json: str = ...) -> str:
     """Solve a stored PowerIO `pio-ir` module. Returns a SolveResponse as JSON."""
+
+def solve_module_controlled(
+    module_json: str,
+    request_json: str = ...,
+    callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+) -> Tuple[str, bool]:
+    """Solve under a progress callback and Ctrl-C. Returns the SolveOutcome
+    JSON and whether Ctrl-C stopped the solve."""
 
 def capabilities_json() -> str:
     """The formulation/operand/parameter support matrix of this build, as JSON."""
 
-def parse_case(bytes: bytes, format: str) -> str:
+def parse_case(bytes: bytes, format: Optional[str] = ..., *, suffix: str = ...) -> str:
     """Parse case-file bytes into a stored PowerIO `pio-ir` module."""
 
 def resolve_format(token: str) -> Optional[str]:
@@ -102,6 +123,15 @@ def study_run(
 def _classify(message: str) -> str:
     """The `.code` an engine message without a coded error would carry. Diagnostics only."""
 
-def solve_ots_module(module_json: str, model: str, topology_limit: int, restore: bool) -> str: ...
+def solve_ots_module(
+    module_json: str,
+    model: str,
+    topology_limit: int,
+    restore: bool,
+    callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+    solver_json: str = ...,
+) -> Tuple[str, bool]:
+    """Search for a switching plan under a progress callback, solver settings
+    and Ctrl-C. Returns the report JSON and whether Ctrl-C stopped it."""
 
 def lacots_perspective_data(module_json: str) -> str: ...

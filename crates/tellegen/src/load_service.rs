@@ -254,7 +254,9 @@ fn dc_service(
     ))
 }
 
-pub(crate) fn read_request(request_json: &str) -> Result<SolveRequest, EngineError> {
+pub(crate) fn read_request(
+    request_json: &str,
+) -> Result<(SolveRequest, Option<crate::settings::ResolvedSettings>), EngineError> {
     let mut value: serde_json::Value =
         serde_json::from_str(request_json).code(ErrorCode::InvalidRequest)?;
     let settings = value.as_object_mut().and_then(|v| v.remove("settings"));
@@ -276,9 +278,20 @@ pub(crate) fn read_request(request_json: &str) -> Result<SolveRequest, EngineErr
                 .with_overrides(overrides),
         )
         .code(ErrorCode::InvalidRequest)?;
+        if req.formulation == Problem::AcPf {
+            let ac =
+                crate::settings::ac_options(&resolved.effective).code(ErrorCode::InvalidRequest)?;
+            if !ac.enforce_q_limits {
+                return Err(coded(
+                    ErrorCode::Unsupported,
+                    "AC load service requires generator reactive limits",
+                ));
+            }
+        }
         crate::settings::apply_balanced_settings(&mut req, &resolved)?;
+        return Ok((req, Some(resolved)));
     }
-    Ok(req)
+    Ok((req, None))
 }
 
 /// Optimize service using the requested physics and the original instance's
@@ -292,7 +305,23 @@ pub fn optimize_json(
     let policy: LoadServicePolicy =
         serde_json::from_str(policy_json).code(ErrorCode::InvalidRequest)?;
     policy.validate()?;
-    let req = read_request(request_json)?;
+    let (req, settings) = read_request(request_json)?;
+    if let Some(options) = settings.filter(|_| req.formulation == Problem::Acopf) {
+        let ac =
+            crate::settings::acopf_options(&options.effective).code(ErrorCode::InvalidRequest)?;
+        if ac.soft.is_some()
+            || !matches!(ac.start, None | Some(OpfStart::Case {}))
+            || ac.limits.is_some()
+            || ac.objective.is_some()
+            || ac.accuracy.is_some()
+            || ac.recovery.is_some()
+        {
+            return Err(coded(
+                ErrorCode::Unsupported,
+                "load service requires hard AC limits and the case starting point with default controls",
+            ));
+        }
+    }
     #[cfg(feature = "sensitivity")]
     if !req.sensitivities.is_empty() {
         return Err(coded(
@@ -366,7 +395,7 @@ fn ac_network_service(
             // Use the same PowerIO specifications as ordinary AC PF. Retain
             // fixed generator schedules, voltage setpoints and balancing buses.
             let instance =
-                powerio_prob::AcPfInstance::from_network(net).code(ErrorCode::InvalidInput)?;
+                crate::model::AcNetwork::infer_pf_instance(net).code(ErrorCode::InvalidInput)?;
             return pf_service(&instance, req, policy);
         }
     }
@@ -380,9 +409,29 @@ fn pf_service(
     req: &SolveRequest,
     policy: LoadServicePolicy,
 ) -> Result<LoadServiceResult, EngineError> {
-    let run = |start| {
-        let (instance, pv) = pf_optimizer(pf, start)?;
-        ac_instance_service(instance, req, policy, Some(&pv))
+    // A customized injection is not equivalent to the network's generator
+    // schedule. Refuse a translation that would silently change the case.
+    let canonical = crate::model::AcNetwork::infer_pf_instance(pf.network().clone())
+        .code(ErrorCode::InvalidInput)?;
+    if canonical.specifications() != pf.specifications()
+        || canonical.hvdc_treatment() != pf.hvdc_treatment()
+    {
+        return Err(coded(ErrorCode::Unsupported, "AC power-flow diagnosis requires network-derived bus specifications; this case has custom boundary conditions"));
+    }
+    let model = crate::model::AcNetwork::from_pf_instance(pf).code(ErrorCode::InvalidInput)?;
+    let run = |start| -> Result<_, EngineError> {
+        let (instance, pv) = pf_optimizer(pf, &model, start)?;
+        let mut report = ac_instance_service(instance, req, policy, Some(&pv))?;
+        // References were already assigned when constructing the optimizer.
+        report.diagnostics.splice(
+            0..0,
+            model
+                .diagnostics
+                .iter()
+                .filter(|d| d.code == "island_reference_designated")
+                .cloned(),
+        );
+        Ok(report)
     };
     match run(req.start) {
         Err(e) if req.start == PowerFlowStart::Case && e.code == ErrorCode::NotConverged => {
@@ -395,20 +444,11 @@ fn pf_service(
 #[cfg(feature = "acopf")]
 fn pf_optimizer(
     instance: &powerio_prob::AcPfInstance,
+    pf: &crate::model::AcNetwork,
     start: PowerFlowStart,
 ) -> Result<(powerio_prob::AcOpfInstance, BTreeMap<usize, f64>), EngineError> {
     use powerio::AcBusSpecification;
-    // A customized injection is not equivalent to the network's generator
-    // schedule. Refuse a translation that would silently change the case.
     let mut net = instance.network().clone();
-    let canonical =
-        powerio_prob::AcPfInstance::from_network(net.clone()).code(ErrorCode::InvalidInput)?;
-    if canonical.specifications() != instance.specifications()
-        || canonical.hvdc_treatment() != instance.hvdc_treatment()
-    {
-        return Err(coded(ErrorCode::Unsupported, "AC power-flow diagnosis requires network-derived bus specifications; this case has custom boundary conditions"));
-    }
-    let pf = crate::model::AcNetwork::from_pf_instance(instance).code(ErrorCode::InvalidInput)?;
     let slacks: std::collections::HashSet<_> = pf.slacks.iter().copied().collect();
     let mut controls = BTreeMap::new();
     for (dense, id) in pf.bus_ids.iter().enumerate() {
@@ -424,12 +464,9 @@ fn pf_optimizer(
     let mut pv = BTreeMap::new();
     for bus in net.buses_mut() {
         if let Some(&(kind, vm)) = controls.get(&bus.id.0) {
-            // Leave a missing reference for the shared island pass to designate
-            // and report. Demote redundant references so they contribute no
-            // additional angle constraint in the nonlinear optimization.
-            if bus.kind == powerio::BusType::Ref && kind != powerio::BusType::Ref {
-                bus.kind = kind;
-            }
+            // Set the selected slack before constructing the OPF instance.
+            // Demoting an offline or redundant reference alone can leave none.
+            bus.kind = kind;
             if kind == powerio::BusType::Ref {
                 bus.vmin = bus.vmin.max(vm);
                 bus.vmax = bus.vmax.min(vm);
@@ -438,19 +475,26 @@ fn pf_optimizer(
             }
         }
     }
-    for g in net.generators_mut().iter_mut().filter(|g| g.in_service) {
-        let Some(&(kind, _)) = controls.get(&g.bus.0) else {
-            continue;
-        };
-        if kind == powerio::BusType::Ref {
-            continue;
+    let mut regulated = vec![false; pf.bus_ids.len()];
+    for (&bus, &enabled) in pf.gen_bus.iter().zip(&pf.gen_regulating) {
+        regulated[bus] |= enabled;
+    }
+    let generators = net.generators_mut();
+    for (i, &id) in pf.gen_ids.iter().enumerate() {
+        let g = &mut generators[id - 1];
+        let kind = controls[&pf.bus_ids[pf.gen_bus[i]]].0;
+        if kind != powerio::BusType::Ref {
+            g.pmin = g.pmin.max(g.pg);
+            g.pmax = g.pmax.min(g.pg);
         }
-        if kind == powerio::BusType::Pq {
+        // A slack without a regulator must balance its island within the
+        // physical limits. Elsewhere keep fixed outputs in source units.
+        let fixed_q =
+            !g.voltage_regulation_on && (kind != powerio::BusType::Ref || regulated[pf.gen_bus[i]]);
+        if kind == powerio::BusType::Pq || fixed_q {
             g.qmin = g.qmin.max(g.qg);
             g.qmax = g.qmax.min(g.qg);
         }
-        g.pmin = g.pmin.max(g.pg);
-        g.pmax = g.pmax.min(g.pg);
     }
     let mut magnitudes = Vec::with_capacity(net.buses().len());
     let mut angles = Vec::with_capacity(net.buses().len());
@@ -654,6 +698,58 @@ mod tests {
 
     #[cfg(feature = "acopf")]
     #[test]
+    fn ac_pf_service_respects_fixed_q_at_a_mixed_bus_and_balances_an_all_fixed_slack() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        let mut fixed = net.generators()[1].clone();
+        fixed.uid = None;
+        fixed.voltage_regulation_on = false;
+        fixed.pg = 0.0;
+        fixed.pmax = 0.0;
+        net.generators_mut().push(fixed);
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let served = |net| {
+            ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved)
+                .unwrap()
+                .served_mw
+        };
+        for slack_regulates in [true, false] {
+            net.generators_mut()[0].voltage_regulation_on = slack_regulates;
+            net.generators_mut()[2].qmin = -300.0;
+            net.generators_mut()[2].qmax = 300.0;
+            let wide = served(net.clone());
+            net.generators_mut()[2].qmin = 0.0;
+            net.generators_mut()[2].qmax = 0.0;
+            let pinned = served(net.clone());
+            assert!((wide - pinned).abs() < 1e-5);
+            assert!((87.4..87.5).contains(&wide), "{wide}");
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn ac_pf_service_uses_physical_limits_at_an_all_fixed_slack() {
+        let mut net = crate::model::parse_matpower(crate::model::CASE3QLIM).unwrap();
+        net.generators_mut()[0].voltage_regulation_on = false;
+        let mut second = net.generators()[0].clone();
+        second.uid = None;
+        second.pmax = 0.0;
+        second.qmin = 0.0;
+        second.qmax = 0.0;
+        second.qg = -1.0;
+        net.generators_mut().push(second);
+        let req = SolveRequest {
+            formulation: Problem::AcPf,
+            ..Default::default()
+        };
+        let report = ac_network_service(net, &req, LoadServicePolicy::MinimumUnserved).unwrap();
+        assert!((87.4..87.5).contains(&report.served_mw), "{report:?}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
     fn ac_pf_service_releases_a_pv_voltage_at_the_reactive_ceiling() {
         let case = crate::model::CASE3QLIM
             .replace("1.05", "0.98")
@@ -804,6 +900,15 @@ mpc.gencost = [2 0 0 2 1 0;];";
             ..Default::default()
         };
         let policy = LoadServicePolicy::MinimumUnserved;
+        let mut offline = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        offline.generators_mut()[0].in_service = false;
+        let report = ac_network_service(offline, &req, policy).unwrap();
+        assert!(report.unserved_mw < 1e-5, "{report:?}");
+        assert!(report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "island_reference_designated" && d.buses == [3]));
+
         let islands = crate::model::parse_matpower(crate::model::CASE_ISLANDS).unwrap();
         let report = ac_network_service(islands, &req, policy).unwrap();
         assert!((report.unserved_mw - 20.0).abs() < 1e-5, "{report:?}");
@@ -937,7 +1042,7 @@ mpc.gencost = [2 0 0 2 1 0;2 0 0 2 1 0;];";
         let conic = solve(&instance, Problem::Socwr);
         assert!((conic.unserved_mw - 90.0).abs() < 1e-5, "{conic:?}");
         let ac = solve(&instance, Problem::Acopf);
-        assert!(ac.unserved_mw < 1e-5, "{ac:?}");
+        assert!((ac.unserved_mw - 90.0).abs() < 1e-5, "{ac:?}");
         assert_eq!(conic.lower_bound_mw, None);
 
         let mut constraints = instance.constraints().clone();

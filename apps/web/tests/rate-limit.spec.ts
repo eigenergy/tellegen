@@ -24,7 +24,7 @@ test('429 sensitivity fallback: honest copy, one request, cooldown, working retr
 		}
 	});
 
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible({ timeout: 30_000 });
 
 	// One selection, one 429: the rate limit copy, no "Error:" prefix, no retry

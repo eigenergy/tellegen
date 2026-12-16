@@ -1390,7 +1390,7 @@ mod tests {
     /// level, a line may now leave the region only where a pocket's own tree
     /// crosses a bay or a strip of coast, within the level's reach. The
     /// outline is the US-CA feature of Natural Earth's 1:50m admin-1 states
-    /// and provinces (v5.1.2, public domain), as the MapToGrid app sends it,
+    /// and provinces (v5.1.2, public domain),
     /// and the places are the bundled table, so the ladder and the bus count
     /// are the state's own. Loads are not assigned, so the pockets differ a
     /// little from a full run's.

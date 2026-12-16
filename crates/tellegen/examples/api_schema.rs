@@ -4,6 +4,9 @@ use schemars::JsonSchema;
 #[allow(dead_code)]
 struct ApiSchema {
     solve: tellegen::SolveOutput,
+    solve_request: tellegen::ControlledRequest,
+    solve_outcome: tellegen::SolveOutcome,
+    solve_event: tellegen::SolveEvent,
     load_service: tellegen::load_service::LoadServiceResult,
     scenario_metrics: tellegen::study::ScenarioMetrics,
     commit: tellegen::study::StudyCommit<'static>,

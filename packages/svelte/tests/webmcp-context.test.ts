@@ -132,6 +132,99 @@ function host() {
 const signal = () => new AbortController().signal;
 
 describe('WebMCP displayed-state context', () => {
+	it('filters before reading labels, counting or paging cases and before selection', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		Object.defineProperty(app.cases[1], 'name', {
+			get() {
+				throw new Error('Private label accessed');
+			}
+		});
+		const adapter = createTellegenWebMcpAdapter(ctrl, undefined, undefined, (c) => c === live);
+		expect(await adapter.cases!.listCases({ offset: 0, limit: 1 }, signal())).toMatchObject({
+			cases: [{ case_id: live.id }],
+			total: 1,
+			next_offset: null
+		});
+		for (const caseId of ['case-b', 'missing'])
+			await expect(adapter.cases!.selectCase({ caseId }, signal())).rejects.toMatchObject({
+				code: 'CASE_NOT_FOUND'
+			});
+		expect(ctrl.activateCase).not.toHaveBeenCalled();
+	});
+
+	it('checks unopened hosted cases before disclosure or activation', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const summary: CaseSummary = {
+			id: 'feeder',
+			model: 'multiconductor',
+			name: 'Feeder',
+			n_bus: 3,
+			n_gen: 1,
+			n_branch: 2
+		};
+		app.hostedDistributionCases.push(summary);
+		const activateHostedDistribution = vi.fn(async (_id: string) => {});
+		Object.assign(ctrl, { activateHostedDistribution });
+		let include = false;
+		const api = createTellegenWebMcpAdapter(
+			ctrl,
+			undefined,
+			undefined,
+			(c) => c === live || (include && c === summary)
+		).cases!;
+		const list = () => api.listCases({ offset: 0, limit: 10 }, signal());
+		const choose = () => api.selectCase({ caseId: summary.id }, signal());
+		expect(await list()).toMatchObject({
+			total: 1,
+			cases: [{ case_id: live.id }]
+		});
+		await expect(choose()).rejects.toMatchObject({ code: 'CASE_NOT_FOUND' });
+		expect(activateHostedDistribution).not.toHaveBeenCalled();
+		include = true;
+		expect(await list()).toMatchObject({ total: 2 });
+		await choose();
+		expect(activateHostedDistribution).toHaveBeenCalledTimes(1);
+		expect(activateHostedDistribution.mock.calls[0][0]).toBe(summary.id);
+		include = false;
+		summary.unavailable_reason = 'hidden';
+		await expect(choose()).rejects.toMatchObject({ code: 'CASE_NOT_FOUND' });
+	});
+
+	it('hides saved identifiers and checks the actual view after activation', async () => {
+		const { ctrl, app, live, saved } = host();
+		const api = createTellegenWebMcpAdapter(ctrl, undefined, undefined, (c) => c === live).cases!;
+		const list = () => api.listCases({ offset: 0, limit: 10 }, signal());
+		const expectedRevision = String((await list()).revision);
+		expect(expectedRevision).not.toContain(saved.id);
+		expect((await list()).revision).toBe(expectedRevision);
+		vi.mocked(ctrl.activateCase).mockImplementationOnce(async () => {
+			app.studyView = null;
+			app.activeCaseId = app.cases[1].id;
+		});
+		const choose = () => api.selectCase({ caseId: live.id, expectedRevision }, signal());
+		await expect(choose()).rejects.toMatchObject({ code: 'CASE_UNAVAILABLE' });
+		await expect(choose()).rejects.toMatchObject({ code: 'STALE_REVISION' });
+	});
+
+	it('binds an Undo preview to the same object, revision and live view', () => {
+		const { ctrl, app, live, saved } = host();
+		app.studyView = null;
+		const jobs = scenarioComparisons(ctrl);
+		const previous = { demand: { 1: 3 }, ratings: {} };
+		const id = jobs.recordApplied(live, previous);
+		expect(jobs.previewChange(id)).toMatchObject(previous);
+		app.studyView = saved;
+		expect(jobs.previewChange(id)).toBeNull();
+		app.studyView = null;
+		app.cases[0] = { ...live } as SolvableCase;
+		expect(jobs.previewChange(id)).toBeNull();
+		app.cases[0] = live;
+		live.settings.revision++;
+		expect(jobs.previewChange(id)).toBeNull();
+	});
+
 	it('includes a decimal point on a shared boundary and distinguishes the interior of a hole', () => {
 		const a = [-122.2, 37.9];
 		const b = [-122.1, 38];
@@ -776,6 +869,105 @@ describe('WebMCP displayed-state context', () => {
 		expect(live.deltas).toEqual({ 1: 9 });
 	});
 
+	it.each(['bus', 'branch'] as const)(
+		'acknowledges the original %s focus without borrowing the next case’s column',
+		async (kind) => {
+			const { ctrl, app, live } = host();
+			app.studyView = null;
+			const revision = caseRevision(live);
+			const abort = new AbortController();
+			const select = vi.fn(async (caseId: string, id: number) => {
+				expect(caseId).toBe(live.id);
+				await ctrl.activateCase('case-b');
+				Object.assign(ctrl, { selectedSensitivity: { case: 'case-b', [kind]: id } });
+				abort.abort(); // Selection already committed.
+			});
+			Object.assign(ctrl, { selectBus: select, selectBranch: select });
+			const adapter = createTellegenWebMcpAdapter(ctrl);
+			const elementId = `${kind}:1`;
+			const result = await adapter.focusNetwork(
+				{ caseId: live.id, target: { kind, elementId } },
+				abort.signal
+			);
+			expect(result).toMatchObject({
+				case_id: live.id,
+				revision,
+				focused: { kind, element_id: elementId },
+				sensitivity_loaded: false
+			});
+			expect(app.activeCaseId).toBe('case-b');
+			expect(select).toHaveBeenCalledOnce();
+		}
+	);
+
+	it.each([1, 2])(
+		'checks bus %i against the requested target before reporting sensitivity',
+		async (bus) => {
+			const { ctrl, app, live } = host();
+			app.studyView = null;
+			Object.assign(ctrl, {
+				selectBus: async () => {
+					app.selectedBus = bus;
+					Object.assign(ctrl, { selectedSensitivity: { case: live.id, bus } });
+				}
+			});
+			const adapter = createTellegenWebMcpAdapter(ctrl);
+			const result = await adapter.focusNetwork(
+				{ caseId: live.id, target: { kind: 'bus', elementId: 'bus:1' } },
+				signal()
+			);
+			expect(result.sensitivity_loaded).toBe(bus === 1);
+		}
+	);
+
+	it('reports the case that received dynamic data even after another case opens', async () => {
+		const { ctrl, app, live } = host();
+		const file = { fileName: 'a.dyr', text: 'model', replaceDynamics: false };
+		const attachments: Record<string, unknown> = {};
+		Object.assign(app, {
+			studyView: null,
+			activeLocal: { id: live.id, studyInputJson: '{}' },
+			dynamicsEnabled: true,
+			log: { entries: [] }
+		});
+		Object.assign(ctrl, {
+			dynamics: {
+				attachments,
+				attach: async () => {
+					attachments[live.id] = {
+						...file,
+						status: 'ready',
+						inspection: { generators: [], sources: [], notes: [] }
+					};
+					await ctrl.activateCase('case-b');
+				}
+			}
+		});
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		expect(await adapter.files!.importCase(file, signal())).toMatchObject({
+			case_id: live.id,
+			attached_to: live.id,
+			revision: caseRevision(live)
+		});
+		expect(app.activeCaseId).toBe('case-b');
+	});
+
+	it('returns the applied revision if a comparison listener switches cases', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		vi.spyOn(scenarioComparisons(ctrl), 'apply').mockImplementationOnce(async () => {
+			live.revisionGeneration++;
+			await ctrl.activateCase('case-b');
+		});
+		const result = await createTellegenWebMcpAdapter(ctrl).comparison!(
+			'control_comparison',
+			{ action: 'apply', case_id: live.id, expected_revision: caseRevision(live), job_id: 'job' },
+			signal()
+		);
+		expect(result.revision).toBe(caseRevision(live));
+		expect(app.activeCaseId).toBe('case-b');
+	});
+
 	it('focuses a saved bus without selecting or changing the live case', async () => {
 		const { ctrl, app } = host();
 		const adapter = createTellegenWebMcpAdapter(ctrl);
@@ -1077,4 +1269,23 @@ it('solves the displayed MC case through its controller and queries terminal vol
 			}
 		]
 	});
+	// A committed solve still has a receipt if the user changes views before delivery.
+	Object.assign(ctrl, {
+		solveMultiCase: async () => {
+			const result = await solve();
+			app.activeMulti = null;
+			await ctrl.activateCase('case-b');
+			return result;
+		}
+	});
+	const next = await adapter.solveMulticonductorPowerFlow!(
+		{ caseId: mc.id, expectedRevision: String(solved.revision) },
+		signal()
+	);
+	expect(next).toMatchObject({
+		case_id: mc.id,
+		revision: 'mc:mc-case:2',
+		units: { voltage: 'V', lmp: null }
+	});
+	expect(app.activeCaseId).toBe('case-b');
 });

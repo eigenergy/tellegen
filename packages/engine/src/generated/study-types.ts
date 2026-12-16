@@ -4,6 +4,10 @@ export type AcOpfResiduals = { "active_balance_mw": number; "active_generation_b
 
 export type AcPfInitialization = { "attempts": number; "requested": PowerFlowStart; "restart"?: number | null; "used": AcPfStartStrategy; };
 
+export type AcPfQLimit = { "bus": number; "qg_mvar": number; "side": AcPfQLimitSide; "vm_pu": number; "vm_set_pu": number; };
+
+export type AcPfQLimitSide = "lower" | "upper";
+
 export type AcPfStartStrategy = "case" | "flat" | "perturbed";
 
 export type ArtifactKind = "powerio_ir" | "geo_layer" | "evidence";
@@ -84,7 +88,11 @@ export type Intervention = "branch_rating" | "active_demand";
 
 export type Iterations = (Array<SolveIteration>) | ({ "count": number; "residual": number; }) | ({ "base_restoration_calls"?: number | null; "base_solver_status"?: string | null; "model_fingerprint": string; "nlp_iterations": number; "primal_residual": number; "recovered_by"?: string | null; "recovery_attempts"?: Array<string>; "residuals"?: (AcOpfResiduals) | (null); "restoration_calls"?: number | null; "solver_constraint_violation": number; "solver_kkt_error": number; "solver_status": string; "total_nlp_iterations"?: number | null; });
 
+export type LimitKind = ("thermal") | ("voltage_min") | ("voltage_max") | ("angle_min") | ("angle_max");
+
 export type LimitRound = { "added": number; "enforced": number; "ipm_iterations": number; "max_loading": number; "rows": number; "variables": number; "violated": number; };
+
+export type LimitViolation = { "amount": number; "branch"?: number | null; "bus"?: number | null; "kind": LimitKind; "limit": number; "uid"?: string | null; "value": number; };
 
 export type LoadingBasis = "mw" | "mva";
 
@@ -92,7 +100,7 @@ export type LoadingEnd = "from" | "to" | "both";
 
 export type ModelDetails = { "approximations": Array<CostApproximation>; "method": CostPreparation; "model": string; "quantity": string; "source": string; "units": string; };
 
-export type ObjectiveKind = ("cost") | ("feasibility");
+export type ObjectiveKind = ("cost") | ("feasibility") | ("losses");
 
 export type ObservableWeight = { "element": ElementKey; "weight": number; };
 
@@ -118,7 +126,7 @@ export type SolveDiagnostic = { "buses": Array<number>; "code": string; "message
 
 export type SolveIteration = { "inf_du": number; "inf_pr": number; "iter": number; "objective": number; };
 
-export type SolveOutput = { "branch_constraints"?: Array<BranchConstraintResult> | null; "branch_susceptance_formula"?: (DcFormula) | (null); "constraints"?: Array<ConstraintResult> | null; "diagnostics"?: Array<SolveDiagnostic>; "dispatch"?: Array<GenDispatch> | null; "flows"?: Array<BranchFlow> | null; "formulation": Problem; "initialization"?: (AcPfInitialization) | (null); "injections"?: Array<BusInjection> | null; "iterations"?: (Iterations) | (null); "limit_rounds"?: Array<LimitRound> | null; "lmp"?: Array<BusScalar> | null; "lmp_q"?: Array<BusScalar> | null; "objective"?: number | null; "objective_kind"?: (ObjectiveKind) | (null); "sensitivities"?: Array<SensitivityMatrix>; "status": SolveStatus; "va"?: Array<BusScalar> | null; "vm"?: Array<BusScalar> | null; "w"?: Array<BusScalar> | null; "wi"?: Array<BranchScalar> | null; "wr"?: Array<BranchScalar> | null; };
+export type SolveOutput = { "branch_constraints"?: Array<BranchConstraintResult> | null; "branch_susceptance_formula"?: (DcFormula) | (null); "constraints"?: Array<ConstraintResult> | null; "diagnostics"?: Array<SolveDiagnostic>; "dispatch"?: Array<GenDispatch> | null; "flows"?: Array<BranchFlow> | null; "formulation": Problem; "initialization"?: (AcPfInitialization) | (null); "injections"?: Array<BusInjection> | null; "iterations"?: (Iterations) | (null); "limit_rounds"?: Array<LimitRound> | null; "limit_violations"?: Array<LimitViolation> | null; "lmp"?: Array<BusScalar> | null; "lmp_q"?: Array<BusScalar> | null; "objective"?: number | null; "objective_kind"?: (ObjectiveKind) | (null); "pounce_options"?: { [key: string]: string; } | null; "q_limits"?: Array<AcPfQLimit> | null; "sensitivities"?: Array<SensitivityMatrix>; "solver_log"?: string | null; "status": SolveStatus; "va"?: Array<BusScalar> | null; "violation_cost"?: number | null; "vm"?: Array<BusScalar> | null; "w"?: Array<BusScalar> | null; "wi"?: Array<BranchScalar> | null; "wr"?: Array<BranchScalar> | null; };
 
 export type SolveResponse = { "branch_constraints"?: Array<BranchConstraintResult> | null; "branch_susceptance_formula"?: (DcFormula) | (null); "constraints"?: Array<ConstraintResult> | null; "diagnostics"?: Array<SolveDiagnostic>; "dispatch"?: Array<GenDispatch> | null; "flows"?: Array<BranchFlow> | null; "formulation": Problem; "initialization"?: (AcPfInitialization) | (null); "injections"?: Array<BusInjection> | null; "iterations"?: (Iterations) | (null); "limit_rounds"?: Array<LimitRound> | null; "lmp"?: Array<BusScalar> | null; "lmp_q"?: Array<BusScalar> | null; "objective"?: number | null; "sensitivities"?: Array<SensitivityMatrix>; "status": SolveStatus; "va"?: Array<BusScalar> | null; "vm"?: Array<BusScalar> | null; "w"?: Array<BusScalar> | null; "wi"?: Array<BranchScalar> | null; "wr"?: Array<BranchScalar> | null; };
 

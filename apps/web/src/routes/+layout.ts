@@ -1,4 +1,4 @@
-// The shell is prerendered; case data is fetched from the API after hydration.
+// The prerendered workspace loads case data only on demand.
 export const ssr = true;
 export const prerender = true;
 export const trailingSlash = 'always';

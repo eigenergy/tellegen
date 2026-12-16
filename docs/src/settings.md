@@ -10,7 +10,7 @@ The panel groups load-model and constraint behavior separately from numerical co
 
 | Scope | Storage | Examples |
 | --- | --- | --- |
-| Calculation | Case and saved result | Multiconductor PF options, AC PF initial voltages, DC OPF limit enforcement |
+| Calculation | Case and saved result | Multiconductor PF options, AC PF starting voltages, Newton iterations, tolerances and reactive limits, DC OPF limit enforcement |
 | Display preferences | This browser | Theme, bus sizing, preferred coloring |
 | View state | Existing view controls | Camera, selection, map/diagram mode and panel positions |
 
@@ -18,7 +18,22 @@ Hosted-case manifests (`pf_options` in `distribution-cases.json`, see [Deploymen
 
 Calculation settings start with engine defaults. A hosted case or reopened study can supply its own baseline, and explicit overrides take precedence. **Restore defaults** clears the overrides for the selected calculation on this case, reruns it with the case baseline, and resets this browser’s display preferences. If browser preference storage is unavailable, changes remain usable for the current visit and a message identifies the persistence failure.
 
-All ten multiconductor PF options are described in the [power-flow guide](multiconductor-pf.md). Balanced AC PF supports `start: "flat" | "case"`. DC OPF supports `angle_difference`, `thermal` (`"all"`, `"rated"`, or `{ "branches": [ELEMENT_KEYS] }`) and optional `lazy` (`null` or `{ "max_rounds": 20, "near_binding": 0.98 }`). Other calculations describe their availability and any public options; this interface adds no numerical parameters to those solvers. The isolated browser AC OPF backend remains separately available according to the host configuration.
+All ten multiconductor PF options are described in the [power-flow guide](multiconductor-pf.md). Balanced AC PF starts flat by default. Choose **From case** for stored voltages. **Solver** controls restarts and reactive limits. Open **Tolerances** to change the power mismatch and reactive limit thresholds in per unit.
+
+| AC PF option | Default | Effect |
+| --- | --- | --- |
+| start | flat | Choose flat or case voltages for the first attempt. |
+| fallback_to_flat | true | Retry flat after a failed case start. |
+| restarts | 4 | Try up to four perturbed starts after the initial attempts. Zero disables them. |
+| max_iterations | 50 | Limit the Newton steps per round on each start. |
+| tolerance | 1e-8 | Stop when the largest absolute power mismatch is below this threshold. |
+| enforce_q_limits | true | Switch PV buses to PQ when the total reactive output exceeds the bus limits. |
+| q_limit_tolerance | 1e-6 | Allow this much excess reactive output before switching. |
+| max_q_rounds | 12 | Limit the number of rounds per start, including the initial solve. |
+
+The iteration count includes all Newton steps across starts and rounds. Turning reactive limits off can leave generators outside their capability. Review those limits before using the result.
+
+DC OPF supports `angle_difference`, `thermal` (`"all"`, `"rated"`, or `{ "branches": [ELEMENT_KEYS] }`) and optional `lazy` (`null` or `{ "max_rounds": 20, "near_binding": 0.98 }`). Other calculations describe their availability and any public options; this interface adds no numerical parameters to those solvers. The isolated browser AC OPF backend remains separately available according to the host configuration.
 
 The Rust resolver owns calculation defaults and validation. Generated TypeScript descriptors expose labels, units, types, defaults and constraints. The running engine's catalog reports its build capabilities. Unknown or unsupported settings and invalid combinations are rejected before selected state changes. A partial nested option object is replaced as a unit and its omitted fields receive that option's typed defaults.
 
@@ -54,6 +69,14 @@ For an interactive Svelte host, `controller.inspectSettings(case)` reads next-ru
 `createStudy(input, formulation, { settings })` and Rust `Study::new_with_settings` retain accepted options for later edits and sensitivities. PowerIO saves of such a Study carry a `tellegen.calculation_settings` extension: `{ "version": 1, "calculation": "dcopf", "overrides": { … } }`, where `overrides` holds only the options whose values differ from the engine defaults. A later engine therefore applies its own defaults to everything the user never changed. A saved DC OPF instance states the actual active angle/thermal constraints; lazy enforcement does not remove its original enforceable limits.
 
 Reopening restores the recorded options over the current engine defaults. A recorded option this engine does not know, such as one written by a newer version, is dropped with a warning rather than refusing the file: Rust `Study::new` reports it in a `settings_ignored` diagnostic with every calculation, and the Svelte app logs it when the file opens. `Study::new` also ignores, with the same diagnostic, a record of another format version and settings recorded for a different calculation than the one it opens. Known options keep their full validation. Legacy inputs without this extension retain their existing defaults and do not acquire invented historical source information. Existing versioned multiconductor snapshots keep their own effective options and replay checks.
+
+To save an edited balanced network, call
+`exportNetworkCase(moduleJson, edits, "pio-module", accepted)` with the resolved
+settings from a successful calculation. The module records only the options
+that differ from engine defaults. Before the first successful calculation,
+omit the fourth argument to keep the file's existing settings. The exporter
+handles other metadata inside the engine, including integer identifiers
+larger than JavaScript's safe range. Text formats take no settings argument.
 
 ## Native and CLI
 

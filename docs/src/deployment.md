@@ -121,7 +121,9 @@ The website build includes the experimental nonlinear AC OPF solver at
 `/experimental-acopf/tellegen_acopf_wasi.wasm`, with its EPL-2.0 license,
 notice, and checksummed source manifest alongside it. The Docker build compiles
 this separate WASI reactor and copies it into the frontend. It does not enable
-AC OPF in the native server. Pass `--build-arg TELLEGEN_SOURCE_REVISION=$(git rev-parse HEAD)`
+AC OPF in the native server; a server built with `--features acopf` streams
+AC OPF progress on the solve endpoint (see
+[the HTTP API](engine-api.md#http-api-acopf-stream)). Pass `--build-arg TELLEGEN_SOURCE_REVISION=$(git rev-parse HEAD)`
 when manually building an image to record the source commit; CI and deployment
 workflows supply it automatically.
 
@@ -348,7 +350,7 @@ deploy workflow passes it to the frontend build as
 `origin-trial` meta tag. A token is valid for one origin only, so a staging host
 needs its own. To let other sites call the tools when they embed the app, set
 `WEBMCP_EXPOSED_TO` to a comma-separated list of their origins, such as
-`https://maptogrid.example`; the workflow passes it as
+`https://viewer.example`. The workflow passes it as
 `PUBLIC_WEBMCP_EXPOSED_TO`, and the embedding page must also opt in. Both values
 ship in the page, so keep them in repository variables, not secrets. Without
 them the build adds no meta tag and the tools stay same-origin. A local build

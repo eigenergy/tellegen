@@ -67,7 +67,7 @@ jobs:
           import { readFileSync } from 'node:fs';
           const module = await WebAssembly.compile(readFileSync('acopf-release/tellegen_acopf_wasi.wasm'));
           const exports = new Map(WebAssembly.Module.exports(module).map(x => [x.name, x.kind]));
-          for (const name of ['tellegen_acopf_alloc', 'tellegen_acopf_dealloc', 'tellegen_acopf_free_payload', 'tellegen_acopf_solve']) {
+          for (const name of ['tellegen_acopf_alloc', 'tellegen_acopf_dealloc', 'tellegen_acopf_free_payload', 'tellegen_acopf_solve', 'tellegen_acopf_solve_controlled']) {
             if (exports.get(name) !== 'function') throw new Error(`Missing reactor export: ${name}`);
           }
           if (exports.get('memory') !== 'memory') throw new Error('Missing reactor memory');

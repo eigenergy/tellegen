@@ -200,6 +200,18 @@ returning to the live case through `select_case`.
 `apply_capacity_plan` registers only while a staged proposal matches the current
 state.
 
+If the displayed case changes during a command, the reply identifies the case
+the command acted on. `focus_network` and `export_case` report the revision at
+selection or export. `sensitivity_loaded` is true only while the requested
+element and revision still match the displayed selection. Settings changes
+and calculations report the resulting revision of the original case.
+Call `inspect_case` to check which case is now displayed.
+
+When `update_case` switches formulations, Settings follows the new calculation
+and advances `settings_revision`. A pending choice for a different calculation
+stays staged. Use `inspect_settings` to read the selected and accepted options
+before the next settings change.
+
 `simulate_dynamics` takes up to 16 events (`bus_fault`, `line_fault` cleared
 by opening the line, `branch_trip`, `generator_trip`, `load_change`) with
 buses as numbers, branches as `from-to#circuit` (the circuit may be left out
@@ -296,7 +308,7 @@ The message says what to do for that call; the code is stable.
 | `PLANNING_UNAVAILABLE` | Capacity planning cannot run on this case or this branch. | Solve the case as DC OPF, and choose branches `query_network` returns. |
 | `UNKNOWN_PROPOSAL` | No proposal with that ID is waiting. | Call `propose_capacity_plan` first. |
 | `STALE_PROPOSAL` | The case changed after the proposal was computed. | Call `propose_capacity_plan` again. |
-| `APPROVAL_REQUIRED` | The embedding host requires a separate approval for this proposal. | Use the host’s approval control, then call Apply again. |
+| `APPROVAL_REQUIRED` | The host requires approval for the requested operation. | Request access from the host. Check the current state before repeating a change. |
 <!-- webmcp:errors:end -->
 
 ## Enabling WebMCP
@@ -405,6 +417,80 @@ Imported labels and identifiers are treated as untrusted content. Every
 mutation requires the active case ID and revision. The package rejects unknown
 fields, nonfinite values, duplicate edits, excessive arrays, and unsupported
 enum values at the execute boundary as well as in its schemas.
+
+## Register a subset of tools in your own page
+
+Use `registerTellegenHost` to publish only the tools your page needs. Pass
+`documentModelContext(document)` in a browser or a `ModelContextLike` in a
+test. A browser without WebMCP gets a handle with `supported: false`.
+
+```js
+import { documentModelContext, registerTellegenHost } from "@tellegen/webmcp";
+
+let grant = null;
+const host = await registerTellegenHost(documentModelContext(document), {
+  builtins: ["inspect_case"],
+  adapter: { inspectCase: () => ({ case_id: "public-feeder", revision: "base" }) },
+  authorize: () => grant?.signal ?? false,
+});
+
+function allow() {
+  grant?.abort();
+  grant = new AbortController();
+}
+function revoke() {
+  grant?.abort();
+  grant = null;
+}
+window.addEventListener("pagehide", () => {
+  revoke();
+  host.dispose();
+}, { once: true });
+```
+
+Connect `allow` and `revoke` to explicit user actions. Each call starts with
+a deeply frozen copy of its JSON arguments. After validation, `authorize`
+receives `{ toolName, input, phase, signal }` with `phase` set to `start`
+before adapter access and `finish` before the result or adapter error is
+shared. Return the same live grant signal both times. Return `false` or
+`null` to deny the call. Existing registration helpers also accept this
+policy. They keep their adapter-driven tool selection.
+
+For sensitive data, check the live case and requested operation at both
+checks. Capture the grant before awaiting a prompt. Abort it whenever access
+or the underlying case changes, even if the same case will reopen. A new
+grant cannot release an old result. Revocation denies execution while the
+tools stay listed. Disposal withdraws them and invalidates retained references.
+Use the call's signal to close pending prompts and check it again before
+reading data or committing changes after any wait. If a prompt is open before
+the first grant is returned, close it yourself when access changes. Register
+again with access off when a persisted `pageshow` restores the page.
+
+Cancellation cannot undo a committed change. An authorized Apply can consume
+its proposal and still return the Undo ID. If the caller cancels, the SDK
+withholds the guarded response and journal input. A finished activity can
+still report `committed: true` if the mutation resolved before cancellation
+was processed. Check the current state before retrying.
+
+Supply only the adapter methods each selected tool uses. For example,
+`import_case` needs `files.importCase`. For `export_case`, supply
+`files.exportCase` and `files.exportFormats` with distinct tokens and
+nonempty labels. Study adapters must validate any constraints outside
+the local `schemaErrors` subset. Use public error messages in your handlers
+because authorized callers receive the cleaned message.
+
+Each entry in `customTools` supplies a unique name, description, annotations, `inputSchema`,
+`dataSchema` and a `run(input, signal)` handler. Return the data object.
+The SDK adds the response envelope, checks its schema and enforces the
+output budget. Use closed object schemas at the root with
+`additionalProperties: false`. Custom schemas accept the keywords supported
+by `schemaErrors`, scalar `const` and `enum` values, and descriptions.
+Unsupported constraints, duplicate names and missing built-in handlers
+fail setup before a browser registration.
+
+The [public three-bus example](https://github.com/eigenergy/tellegen/tree/main/examples/webmcp-host)
+registers `inspect_case` and a custom `line_margin` tool. Its standalone
+check exercises approval, revocation, and page restoration.
 
 ## Testing
 

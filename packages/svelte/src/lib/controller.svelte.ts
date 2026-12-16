@@ -29,6 +29,7 @@ import {
 } from '@tellegen/engine';
 import type {
 	BranchRatingDeltas,
+	CaseSummary,
 	Network,
 	NetworkBus,
 	SensitivityColumn,
@@ -66,7 +67,7 @@ import { atLimit, downloadText, errorText, formulationLabel } from './format.js'
 import { errorTitle, powerIoEntry, type ErrorContext, type LogEntryInput } from './log.svelte.js';
 import { displayRange } from './map-legend.js';
 import { buildDiagramView, buildGeographicView, placeMultiView } from './multiconductor.js';
-import { recordedCalculationSettings } from './settings.svelte.js';
+import { recordedCalculationSettings, type CaseEdits } from './settings.svelte.js';
 import { DEAD_ZONE_MW } from './slider.js';
 import {
 	CaseState,
@@ -345,22 +346,27 @@ export class Controller {
 			});
 		else if (!this.disposed) await this.collectionImport.start(read);
 	};
-	readonly collectionImport = new CollectionImport((label, result) => {
-		if (this.disposed) return;
-		if (result.kind === 'multiconductor') {
-			this.addMultiCase(label, result.payload, undefined, label);
-		} else {
-			const local = this.localFromBalancedPayload(label, {
-				...result.payload,
-				name: label
-			});
-			// Saved modules restore their calculation and overrides in LocalCase.
-			// Only a raw network without recorded settings defaults to power flow.
-			if (!result.payload.formulation && !local.settings.calculation) local.formulation = 'acpf';
-			this.placeTopologyAsDiagram(local);
-			this.addAndActivateLocal(local, { solve: false });
-		}
-	});
+	readonly collectionImport = new CollectionImport(
+		(label, result) => {
+			if (this.disposed) return;
+			if (result.kind === 'multiconductor') {
+				this.caseImports.opened(this.addMultiCase(label, result.payload, undefined, label));
+			} else {
+				const local = this.localFromBalancedPayload(label, {
+					...result.payload,
+					name: label
+				});
+				// Saved modules restore their calculation and overrides in LocalCase.
+				// Only a raw network without recorded settings defaults to power flow.
+				if (!result.payload.formulation && !local.settings.calculation) local.formulation = 'acpf';
+				this.placeTopologyAsDiagram(local);
+				this.addAndActivateLocal(local, { solve: false });
+				this.caseImports.opened(local);
+			}
+		},
+		undefined,
+		() => this.caseImports.failed()
+	);
 	// Set by dispose(). Not $state; nothing renders it.
 	disposed = false;
 
@@ -673,13 +679,18 @@ export class Controller {
 
 	acceptSensitivity = this.balancedSolve.acceptSensitivity;
 
-	clearPointSensitivity(c: SolvableCase) {
+	/** Cancel a pending column without discarding the accepted point's column. */
+	cancelPointSensitivity(c: SolvableCase) {
 		c.sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
-		c.sensitivity = null;
 		if (this.isActiveSolveCase(c) && !this.app.studyView) {
 			this.abort?.abort();
 			this.app.sensitivityLoading = false;
 		}
+	}
+
+	clearPointSensitivity(c: SolvableCase) {
+		this.cancelPointSensitivity(c);
+		c.sensitivity = null;
 	}
 
 	/** Refresh the selected sensitivity column after the operating point changes. */
@@ -956,7 +967,12 @@ export class Controller {
 	predictedDeltaObj = $derived.by(() => {
 		const c = this.activeSolvable;
 		const target = this.selectionTarget;
-		if (c?.solution?.objective == null || c.baseSolution?.objective == null || target === null)
+		if (
+			c?.solution?.limit_violations ||
+			c?.solution?.objective == null ||
+			c.baseSolution?.objective == null ||
+			target === null
+		)
 			return null;
 		const committedPart = c.solution.objective - c.baseSolution.objective;
 		if (
@@ -974,6 +990,7 @@ export class Controller {
 	gradientScore = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (
+			c?.solution?.limit_violations ||
 			c?.solution?.objective == null ||
 			c.baseSolution?.objective == null ||
 			c.predictedObjective == null ||
@@ -1006,6 +1023,44 @@ export class Controller {
 
 	// ===== actions =====
 
+	private checkCompute(api: TellegenApiClient) {
+		// Check whether the server accepts solver requests before opening the event
+		// stream, which cannot read HTTP error codes. If this request fails,
+		// fetchServerColumn can still detect a 403.
+		void api
+			.getComputeStatus()
+			.then((s) => {
+				this.serverComputeOff = !s.enabled;
+			})
+			.catch(() => {});
+	}
+
+	/** Open one entry from getCases() without replacing or selecting other cases. */
+	openExample = async (summary: CaseSummary, catalog: CaseSummary[] = [], signal?: AbortSignal) => {
+		if (!this.api || !this.loadDefaultCases || this.disposed || summary.unavailable_reason) return;
+		this.checkCompute(this.api);
+		if (summary.model === 'multiconductor')
+			return this.openDistribution(summary.id, summary, signal);
+		// A fresh example needs both base responses before it can replace the current view.
+		if (!this.app.byId(summary.id)) {
+			const entry = new CaseState(summary);
+			const [network, solution] = await this.baseData(entry, this.api);
+			if (signal?.aborted || this.disposed) return;
+			entry.network = network;
+			entry.solution = entry.baseSolution = solution;
+			if (!this.app.byId(summary.id)) this.app.cases = [...this.app.cases, entry];
+		}
+		const distribution = this.app.hostedDistributionCases;
+		const related = catalog.filter(
+			(s) => s.model === 'multiconductor' && s.distribution?.related_case_id === summary.id
+		);
+		this.app.hostedDistributionCases = [
+			...distribution,
+			...related.filter((s) => !distribution.some((c) => c.id === s.id))
+		];
+		return this.activateCase(summary.id);
+	};
+
 	load = (): Promise<void> => {
 		// Default cases off, or no backend at all: nothing to fetch. The shell
 		// still needs its loaded state and a framed map, and a host that opens
@@ -1022,15 +1077,7 @@ export class Controller {
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
 			this.probeAcOpf();
-			// Check whether the server accepts solver requests before opening the event
-			// stream, which cannot read HTTP error codes. If this request fails,
-			// fetchServerColumn can still detect a 403.
-			void api
-				.getComputeStatus()
-				.then((s) => {
-					this.serverComputeOff = !s.enabled;
-				})
-				.catch(() => {});
+			this.checkCompute(api);
 			try {
 				let summaries: Awaited<ReturnType<typeof api.getCases>>;
 				this.casesFailed = false;
@@ -1102,6 +1149,19 @@ export class Controller {
 		return this.loading;
 	};
 
+	private baseData(c: CaseState, api: TellegenApiClient) {
+		return Promise.all([
+			c.network ? Promise.resolve(c.network) : api.getNetwork(c.id),
+			// The server caches only the DC OPF base solution. Other formulations
+			// must hydrate from the browser Study so their objective, nodal values, flows, and
+			// voltage fields all come from the selected formulation.
+			c.formulation === 'dcopf' &&
+			(!c.resultDcFormula || c.resultDcFormula === 'series_susceptance')
+				? api.getSolution(c.id)
+				: Promise.resolve(null)
+		]);
+	}
+
 	loadBackendCase = async (c: CaseState, frame = false) => {
 		if (c.unavailableReason) {
 			this.fail(`${c.name}: ${c.unavailableReason}`);
@@ -1119,16 +1179,7 @@ export class Controller {
 		this.loadingBackendCase = c.id;
 		const requestedFormulation = c.formulation;
 		try {
-			const [network, dcBaseSolution] = await Promise.all([
-				c.network ? Promise.resolve(c.network) : api.getNetwork(c.id),
-				// The server caches only the DC OPF base solution. Other formulations
-				// must hydrate from the browser Study so their objective, nodal values, flows, and
-				// voltage fields all come from the selected formulation.
-				requestedFormulation === 'dcopf' &&
-				(!c.resultDcFormula || c.resultDcFormula === 'series_susceptance')
-					? api.getSolution(c.id)
-					: Promise.resolve(null)
-			]);
+			const [network, dcBaseSolution] = await this.baseData(c, api);
 			if (!this.app.byId(c.id)) return;
 			c.network = network;
 			if (dcBaseSolution && c.formulation === requestedFormulation) {
@@ -1232,12 +1283,9 @@ export class Controller {
 
 	removeLocalCase = async (c: LocalCase, event?: MouseEvent) => {
 		event?.stopPropagation();
-		if (this.app.activeLocalId === c.id) {
-			// Local cases solve in the browser only (no server stream); the seq bump
-			// invalidates any in-flight browser solve.
-			c.solveSeq = (c.solveSeq ?? 0) + 1;
-			this.clearSelection();
-		}
+		// Even an inactive case may still be resolving its settings.
+		c.solveSeq++;
+		if (this.app.activeLocalId === c.id) this.clearSelection();
 		this.disposeStudy(c);
 		this.dynamics.forget(c.id);
 		await this.hydrateFallback(this.app.removeLocal(c.id));
@@ -1246,6 +1294,7 @@ export class Controller {
 	/** Add a prepared local case, make it active, frame it (unless `frame` is
 	 * false) and start its browser solve. */
 	addAndActivateLocal = (c: LocalCase, options: { frame?: boolean; solve?: boolean } = {}) => {
+		this.hostedLoadAbort?.abort();
 		c.autoSolve = options.solve ?? true;
 		this.app.studyView = null;
 		this.clearSelection();
@@ -1679,12 +1728,13 @@ export class Controller {
 				await this.awaitFocus(caseId, target.branch, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
 			try {
 				// The column from the browser Study (under the case's formulation). DC OPF
 				// may reconcile a null column via the server; AC OPF / SOCWR are browser
 				// only, so a null column there is terminal.
 				const studyInputJson = await this.ensureStudyInputJson(c);
+				if (ac.signal.aborted) return;
 				if (studyInputJson) {
 					const sensitivity = await this.browserSensitivity(c, studyInputJson, target, ac.signal);
 					if (!ac.signal.aborted && sensitivity) {
@@ -1869,7 +1919,8 @@ export class Controller {
 		const { ac, sensitivitySeq } = this.beginBusSelection(c, busId);
 		try {
 			// Dynamics mode selects a bus to pick events, not to price it.
-			if (c.formulation === 'acpf' || this.app.mode === 'dynamics') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations || this.app.mode === 'dynamics')
+				return;
 			const sensitivity = await this.browserSensitivity(
 				c,
 				c.studyInputJson,
@@ -1949,7 +2000,7 @@ export class Controller {
 				await this.awaitFocus(localId, branchId, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf') return;
+			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
 			const sensitivity = await this.browserSensitivity(
 				c,
 				c.studyInputJson,
@@ -2011,6 +2062,15 @@ export class Controller {
 
 	serverSolve = this.balancedSolve.serverSolve;
 
+	/** Keep AC edits separate from the accepted solution until a solve succeeds. */
+	private solveEdit(c: SolvableCase, target: SensTarget | null, edit: CaseEdits) {
+		if (c.formulation === 'acopf') return this.runSolve(c, target, edit);
+		c.deltas = edit.deltas;
+		c.ratings = edit.ratings;
+		this.bumpRevision(c);
+		this.runSolve(c, target);
+	}
+
 	commitDelta = (value: number) => {
 		const c = this.activeSolvable;
 		const bus = this.app.selectedBus;
@@ -2019,11 +2079,9 @@ export class Controller {
 		// driven a drag), then score the commit with the engine's predicted Δobjective.
 		this.runPreview(c, bus, value);
 		c.predictedObjective = this.predictedDeltaObj;
-		c.deltas = this.previewDeltas(c, bus, value);
-		this.bumpRevision(c);
 		this.app.previewDeltaMw = value;
 		this.app.previewActive = true;
-		this.runSolve(c, { bus });
+		this.solveEdit(c, { bus }, { deltas: this.previewDeltas(c, bus, value), ratings: c.ratings });
 	};
 
 	commitExactDemand = (value: number) => {
@@ -2038,10 +2096,8 @@ export class Controller {
 		const deltas = { ...c.deltas };
 		if (value === 0) delete deltas[bus.id];
 		else deltas[bus.id] = value;
-		c.deltas = deltas;
-		this.bumpRevision(c);
 		c.predictedObjective = null;
-		this.runSolve(c, { bus: bus.id });
+		this.solveEdit(c, { bus: bus.id }, { deltas, ratings: c.ratings });
 	};
 
 	finishDemandInput = (value: number) => {
@@ -2057,9 +2113,6 @@ export class Controller {
 	};
 
 	resetCase = (c: SolvableCase) => {
-		c.deltas = {};
-		c.ratings = {};
-		this.bumpRevision(c);
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;
@@ -2069,12 +2122,11 @@ export class Controller {
 		this.app.previewActive = this.app.selectedBus !== null || this.app.selectedBranch !== null;
 		this.app.demandRangeMode = 'local';
 		if (this.app.selectedBus !== null) this.setNearbyRangeAnchor(c, this.app.selectedBus, 0);
-		if (c.baseSolution) c.solution = c.baseSolution;
-		this.runSolve(c, this.selectionTarget);
+		if (c.formulation !== 'acopf' && c.baseSolution) c.solution = c.baseSolution;
+		this.solveEdit(c, this.selectionTarget, { deltas: {}, ratings: {} });
 	};
 
-	/** Undo the selected bus's demand change. When it is the case's only edit, the base
-	 * result returns at once, as a whole-case reset does. */
+	/** Undo the selected bus's demand change, resetting the case if it's the only edit. */
 	resetDemand = (c: SolvableCase) => {
 		const bus = this.app.selectedBus;
 		if (bus === null) return;
@@ -2108,26 +2160,29 @@ export class Controller {
 			return;
 		}
 		try {
-			await this.updateSettings(
+			await this.applySettings(
 				c,
 				'dcopf',
 				{ branch_susceptance_formula: next },
 				c.settings.revision
 			);
-			await this.runSettings(c);
 		} catch (error) {
+			if ((error as Error)?.name === 'AbortError') return;
 			this.failed('DC line model change failed', 'Solve', error);
 		}
 	};
 
-	/** Choose a calculation and run it: the Network panel's Calculation select.
-	 * The current result stays on screen until the new one succeeds. */
-	chooseCalculation = async (c: SolvableCase, next: Formulation) => {
+	/** Retry the interrupted run even when a different draft is staged. */
+	retryAcOpf = (c: SolvableCase) => {
+		if (!c.acOpfStopped || c.solving) return;
+		if (c.settings.explicitRun) void this.chooseCalculation(c, 'acopf', c.settings.explicitRun);
+		else this.runSolve(c, this.selectionTarget, c.settings.stoppedEdit);
+	};
+
+	/** Choose a calculation and run it. Keep the current result visible until success. */
+	chooseCalculation = async (c: SolvableCase, next: Formulation, retry?: ResolvedSettings) => {
 		try {
-			if (next === 'acopf' && !(await this.loadAcOpf()))
-				throw new Error('AC OPF solver failed to load');
-			await this.updateSettings(c, next, {}, c.settings.revision);
-			await this.runSettings(c);
+			await this.applySettings(c, next, {}, c.settings.revision, false, undefined, retry);
 		} catch (error) {
 			if ((error as Error)?.name === 'AbortError') return;
 			if (!c.solving) c.failedCalculation = next;
@@ -2142,6 +2197,7 @@ export class Controller {
 		calculationAbortControllers: this.calculationAbortControllers
 	});
 	inspectSettings = this.settingsActions.inspectSettings;
+	applySettings = this.settingsActions.applySettings;
 	updateSettings = this.settingsActions.updateSettings;
 	canCancelSettings = this.settingsActions.canCancelSettings;
 	cancelSettings = this.settingsActions.cancelSettings;
@@ -2169,6 +2225,11 @@ export class Controller {
 		c.iterations = [];
 		c.solveMs = null;
 		c.solveDetail = null;
+		// AC OPF notices describe the calculation being left.
+		c.acOpfProgress = null;
+		c.acOpfStopped = null;
+		c.settings.explicitRun = null;
+		c.settings.stoppedEdit = undefined;
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;
@@ -2480,6 +2541,7 @@ export class Controller {
 
 	removeMultiCase = async (c: MulticonductorCase, event?: MouseEvent) => {
 		event?.stopPropagation();
+		c.solveSeq++;
 		if (c.hosted) {
 			this.rememberHiddenDefaultCase(c.id);
 			this.app.hostedDistributionCases = this.app.hostedDistributionCases.filter(
@@ -2500,9 +2562,13 @@ export class Controller {
 	};
 
 	/** Hosted feeders use the same typed-module ingest and calculation path as local feeders. */
-	activateHostedDistribution = async (id: string) => {
-		if (this.disposed) return;
-		const summary = this.app.hostedDistributionCases.find((s) => s.id === id);
+	activateHostedDistribution = (id: string, caller?: AbortSignal) =>
+		this.openDistribution(id, undefined, caller);
+
+	private async openDistribution(id: string, example?: CaseSummary, cancel?: AbortSignal) {
+		if (this.disposed || cancel?.aborted) return;
+		const listed = this.app.hostedDistributionCases.find((s) => s.id === id);
+		const summary = listed ?? example;
 		if (!summary || summary.unavailable_reason) return;
 		const existing = this.app.multiCases.find((c) => c.hosted && c.id === id);
 		if (existing) {
@@ -2517,36 +2583,46 @@ export class Controller {
 		this.hostedLoadAbort?.abort();
 		const abort = new AbortController();
 		this.hostedLoadAbort = abort;
+		const signal = cancel ? AbortSignal.any([cancel, abort.signal]) : abort.signal;
 		this.loadingHostedDistribution = id;
+		// Ingest can finish after cancellation. Clear this load's spinner now,
+		// without letting a late completion clear a newer selection.
+		const settle = () => {
+			if (this.hostedLoadAbort !== abort) return;
+			this.hostedLoadAbort = null;
+			this.loadingHostedDistribution = null;
+		};
+		signal.addEventListener('abort', settle, { once: true });
 		let payload: IngestedDistCase | null = null;
 		try {
-			const text = await api.getCaseModuleJson(id, abort.signal);
-			abort.signal.throwIfAborted();
+			const text = await api.getCaseModuleJson(id, signal);
+			signal.throwIfAborted();
 			payload = await (this.mcTransport.ingestDistCaseBytes ?? ingestDistCaseBytes)(
 				new TextEncoder().encode(text),
 				'pio',
 				{ retain: true }
 			);
-			abort.signal.throwIfAborted();
-			if (!this.app.hostedDistributionCases.includes(summary)) return;
+			signal.throwIfAborted();
+			if (listed && !this.app.hostedDistributionCases.includes(listed)) return;
 			this.addMultiCase(`${id}.pio.json`, payload, summary);
 			payload = null; // The case now owns the retained input.
+			if (!listed)
+				this.app.hostedDistributionCases = [...this.app.hostedDistributionCases, summary];
 			this.app.error = null;
 			this.app.errorRetry = null;
 		} catch (error) {
-			if (!abort.signal.aborted)
+			if (!signal.aborted && example) throw error;
+			if (!signal.aborted)
 				this.failed(`Could not load ${summary.name}`, 'Open', error, {
 					message: `${summary.name}: ${errorText(error)}`,
 					retry: () => this.activateHostedDistribution(id)
 				});
 		} finally {
+			signal.removeEventListener('abort', settle);
+			settle();
 			releaseMcInput(payload?.input);
-			if (this.hostedLoadAbort === abort) {
-				this.hostedLoadAbort = null;
-				this.loadingHostedDistribution = null;
-			}
 		}
-	};
+	}
 
 	removeHostedDistribution = (id: string) => {
 		this.rememberHiddenDefaultCase(id);
@@ -2999,7 +3075,9 @@ export class Controller {
 	 * cannot be written; the error banner then names the reason. */
 	writeCaseFile = async (
 		c: SolvableCase,
-		format: string
+		format: string,
+		signal?: AbortSignal,
+		beforeDownload?: () => void
 	): Promise<{
 		fileName: string;
 		bytes: number;
@@ -3015,11 +3093,11 @@ export class Controller {
 			const revision = c.revisionGeneration;
 			const input = await this.ensureStudyInputJson(c);
 			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');
-			file = await exportNetworkCase(
-				input,
-				{ deltas: this.caseDeltas(c), rates: this.caseRatings(c) },
-				format
-			);
+			const accepted = c.settings.accepted;
+			const edits = { deltas: this.caseDeltas(c), rates: this.caseRatings(c) };
+			file = format === PIO_MODULE_EXPORT.token && accepted?.calculation === 'acopf'
+				? await exportNetworkCase(input, edits, format, accepted)
+				: await exportNetworkCase(input, edits, format);
 			if (revision !== c.revisionGeneration)
 				throw new CaseFileUnavailable(
 					'Case changed during export. Export the selected point again.'
@@ -3035,8 +3113,10 @@ export class Controller {
 					? { text: await study.saveModule(), extension: 'pio.json' }
 					: await study.export(format);
 		}
+		beforeDownload?.();
 		const { text, extension, diagnostics = [] } = file;
 		const fileName = `${stem}.${extension}`;
+		signal?.throwIfAborted();
 		downloadText(
 			text,
 			fileName,
@@ -3046,7 +3126,7 @@ export class Controller {
 			diagnostics.map((d) => powerIoEntry(d, { stage: 'Export', subject: fileName })),
 			{ repeat: false }
 		);
-		this.app.error = null;
+		if (this.activeSolvable === c && !this.app.studyView) this.app.error = null;
 		return {
 			fileName,
 			bytes: new TextEncoder().encode(text).length,
@@ -3304,13 +3384,12 @@ export class Controller {
 			this.runRatingPreview(c, branch, value);
 		}
 		c.predictedObjective = this.predictedDeltaObj;
-		c.ratings = this.previewRatings(c, branch, value);
-		this.bumpRevision(c);
+		const ratings = this.previewRatings(c, branch, value);
 		// The slope was taken at the old committed point; the next drag re-derives it.
 		this.ratingSlope = null;
 		this.app.previewRatingMw = value;
 		this.app.previewActive = true;
-		this.runSolve(c, this.selectionTarget);
+		this.solveEdit(c, this.selectionTarget, { deltas: c.deltas, ratings });
 	};
 
 	finishRatingInput = (value: number) => {

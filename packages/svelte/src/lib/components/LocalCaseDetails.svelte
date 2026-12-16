@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { CASE_EXPORT_FORMATS } from '../export-formats.js';
 	import type { Snippet } from 'svelte';
-	import { getAppState, getController } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import { fmt } from '../format.js';
 	import type { LocalCase } from '../state.svelte.js';
 	import type { PowerIoDiagnostic } from '@tellegen/engine';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import OutcomeVerdict from './OutcomeVerdict.svelte';
 	import SynchronousAreas from './SynchronousAreas.svelte';
+
+	const onAction = getActionHandler();
 
 	/** Optional host content rendered under the case stats; `lead` goes right after
 	 * the result sentence, such as a selection readout. */
@@ -44,6 +46,7 @@
 	}
 
 	async function saveCase(lc: LocalCase) {
+		onAction?.('export');
 		busy = true;
 		exportDiagnostics = [];
 		try {
@@ -54,6 +57,7 @@
 	}
 
 	async function saveSolution(lc: LocalCase) {
+		onAction?.('export');
 		busy = true;
 		exportDiagnostics = [];
 		try {
@@ -64,6 +68,7 @@
 	}
 
 	async function exportCase(lc: LocalCase, token: string) {
+		onAction?.('export');
 		busy = true;
 		try {
 			exportDiagnostics = await ctrl.exportCaseAs(lc, token);
@@ -81,6 +86,7 @@
 	}
 
 	async function downloadLayout(lc: LocalCase) {
+		onAction?.('export');
 		busy = true;
 		try {
 			await ctrl.downloadGeoLayer(lc);

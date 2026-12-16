@@ -2,12 +2,17 @@ import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Formulation } from '@tellegen/engine';
 import FormulationSelector, { rovingIndex } from '../src/lib/components/FormulationSelector.svelte';
-import { transmissionSelectable } from '../src/lib/components/CalculationSettings.svelte';
+import {
+	accuracyWords,
+	transmissionSelectable
+} from '../src/lib/components/CalculationSettings.svelte';
 import type { SolvableCase } from '../src/lib/state.svelte.js';
 
 const offered = new Set<Formulation>(['dcopf', 'acpf', 'acopf']);
 
+const action = vi.fn();
 vi.mock('../src/lib/context.svelte.js', () => ({
+	getActionHandler: () => action,
 	getController: () => ({
 		activeSolvable: null,
 		acOpfLoading: false,
@@ -24,11 +29,22 @@ const fakeCase = {
 } as unknown as SolvableCase;
 
 describe('FormulationSelector segmented variant', () => {
+	it('shows the pending choice and leaves the previous calculation selectable', () => {
+		const currentCase = {
+			...fakeCase,
+			settings: { request: { calculation: 'acopf' } }
+		} as unknown as SolvableCase;
+		const { body } = render(FormulationSelector, { props: { currentCase, variant: 'segmented' } });
+		expect(body).toMatch(/data-formulation="acopf"[^>]*aria-pressed="true"/);
+		expect(body).toMatch(/data-formulation="dcopf"[^>]*aria-disabled="false"/);
+	});
+
 	it('is a toolbar of toggle buttons with one tab stop on the chosen calculation', () => {
 		const { body } = render(FormulationSelector, {
 			props: { currentCase: fakeCase, variant: 'segmented', id: 'calc' }
 		});
 		expect(body).toContain('role="toolbar"');
+		expect(action).not.toHaveBeenCalled();
 		expect(body).not.toContain('role="radio');
 		expect(body).not.toContain('aria-checked');
 		const pressed = [...body.matchAll(/aria-pressed="true"/g)];
@@ -69,5 +85,14 @@ describe('transmissionSelectable', () => {
 		expect(transmissionSelectable('acopf', false, false)).toBe(false);
 		expect(transmissionSelectable('acpf', false, true)).toBe(false);
 		expect(transmissionSelectable('acpf', true, true)).toBe(true);
+	});
+});
+
+describe('accuracyWords', () => {
+	it('shows each level as the bus power mismatch it accepts at the case base', () => {
+		expect(accuracyWords('standard')).toBe('Standard: 0.0001 MW/Mvar');
+		expect(accuracyWords('tight')).toBe('Tight: 0.000001 MW/Mvar');
+		expect(accuracyWords('standard', 1000)).toBe('Standard: 0.001 MW/Mvar');
+		expect(accuracyWords('other')).toBe('other');
 	});
 });

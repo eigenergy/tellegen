@@ -9,8 +9,8 @@ test('selected local case reaches the browser solve path', async ({ page }) => {
 
 	await page.goto('/');
 	// The prerendered input exists before hydration attaches its listener; a
-	// drop fired earlier is lost. The empty-cases panel renders only after load.
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	// drop fired earlier is lost. Choose files is enabled after hydration.
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 
 	await page.locator('input[type="file"]').setInputFiles([
 		{
@@ -61,8 +61,8 @@ test('slider drag shows the scaled LMP preview legend', async ({ page }) => {
 
 	await page.goto('/');
 	// The prerendered input exists before hydration attaches its listener; a
-	// drop fired earlier is lost. The empty-cases panel renders only after load.
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	// drop fired earlier is lost. Choose files is enabled after hydration.
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 
 	await page.locator('input[type="file"]').setInputFiles([
 		{
@@ -122,7 +122,7 @@ test('arrow keys commit a demand step on a bus under 50 MW', async ({ page }) =>
 	});
 
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{
 			name: 'case14-coords.csv',
@@ -175,7 +175,7 @@ test('network and solver panel text is at least 12 px', async ({ page }) => {
 	});
 
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{
 			name: 'case14-coords.csv',

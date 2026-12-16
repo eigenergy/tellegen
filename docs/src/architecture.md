@@ -66,6 +66,10 @@ experimental WASI worker. The ordinary browser module uses
 - `solve_module_json(module_json, request_json)` reads a PowerIO module and returns the
   requested power flow or OPF result. `capabilities_json()` lists the available
   formulations and sensitivity requests.
+- `PreparedModule::from_json(module_json)` parses the input once. Call
+  `solve_controlled(request_json, control)` on the handle for each scenario.
+  Python [`Case`](python.md#repeated-solves) uses this handle for repeated
+  solves with independent edits and solver settings.
 - A `Study` prepares the solver workspace for a PowerIO module. `commit`
   reruns the selected calculation with a set of `NetworkEdit`s and can return
   sensitivity columns with the result. `preview` uses derivatives at the last

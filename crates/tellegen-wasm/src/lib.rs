@@ -476,22 +476,23 @@ fn install_panic_hook() {
     HOOK.call_once(console_error_panic_hook::set_once);
 }
 
-/// Parse dropped case bytes through the PowerIO module route, forcing `format`: an
-/// in-memory [`Source`] with the declared format, the automatic parse, and
-/// typed narrowing to the balanced network. The module rides back whole so
-/// callers read the diagnostics and, for formats that keep data in retained
-/// source text, still hold the original bytes beside it.
+/// For a file drop, give PowerIO the suffix on an anonymous source.
+/// Programmatic callers may instead supply an explicit format token.
 fn parse_case_module(
     bytes: &[u8],
     format: &str,
 ) -> Result<powerio::PioModule<powerio::BalancedNetwork>, String> {
-    let format = source_format_id(format)?;
-    // The angle bracketed name marks an anonymous in-memory source, so the
-    // reader takes the case's own name (e.g. the MATPOWER function name)
-    // instead of a file stem hint.
-    let source = Source::from_memory("<case>", bytes.to_vec())
-        .map_err(|e| e.to_string())?
-        .with_format(format);
+    let source = if let Some(suffix) = format.strip_prefix('.') {
+        if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err("invalid file extension".into());
+        }
+        Source::from_memory(format!("<case>.{suffix}"), bytes.to_vec())
+            .map_err(|e| e.to_string())?
+    } else {
+        Source::from_memory("<case>", bytes.to_vec())
+            .map_err(|e| e.to_string())?
+            .with_format(source_format_id(format)?)
+    };
     let module = powerio::parse(source).map_err(|e| e.to_string())?;
     tellegen::ir::balanced_module(module)
 }
@@ -534,18 +535,50 @@ pub fn export_network_case(
     edits_json: &str,
     format: &str,
 ) -> Result<String, JsValue> {
+    export_network(module_json, edits_json, format, None)
+}
+
+/// Save settings without parsing and rewriting the source module in JavaScript.
+#[cfg(feature = "sensitivity")]
+#[wasm_bindgen]
+pub fn export_network_case_with_settings(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings_json: &str,
+) -> Result<String, JsValue> {
+    ensure_input_text(settings_json)?;
+    export_network(module_json, edits_json, format, Some(settings_json))
+}
+
+#[cfg(feature = "sensitivity")]
+fn export_network(
+    module_json: &str,
+    edits_json: &str,
+    format: &str,
+    settings: Option<&str>,
+) -> Result<String, JsValue> {
     ensure_input_text(module_json)?;
     ensure_input_text(edits_json)?;
     ensure_input_text(format)?;
     install_panic_hook();
-    let edits = serde_json::from_str(edits_json).map_err(|e: serde_json::Error| {
+    let invalid = |e: serde_json::Error| {
         engine_err(tellegen::EngineError::new(
             tellegen::ErrorCode::InvalidRequest,
             e.to_string(),
         ))
-    })?;
-    let result =
-        tellegen::study::export_network_case(module_json, &edits, format).map_err(engine_err)?;
+    };
+    let edits = serde_json::from_str(edits_json).map_err(invalid)?;
+    let result = match settings {
+        Some(text) => tellegen::study::export_network_case_with_settings(
+            module_json,
+            &edits,
+            format,
+            &serde_json::from_str(text).map_err(invalid)?,
+        ),
+        None => tellegen::study::export_network_case(module_json, &edits, format),
+    }
+    .map_err(engine_err)?;
     serde_json::to_string(&result).map_err(jserr)
 }
 
@@ -1165,6 +1198,18 @@ impl Study {
     /// `SolveResponse` fields plus `objective_kind` for an OPF Study.
     pub fn solution(&self) -> Result<String, JsValue> {
         serde_json::to_string(&self.0.solution_output()).map_err(jserr)
+    }
+
+    /// The PV buses still held at reactive limits in the committed AC power
+    /// flow. Read the retained state without solving again.
+    pub fn ac_pf_q_limits(&self) -> Result<String, JsValue> {
+        let limits = self.0.ac_pf_q_limits().ok_or_else(|| {
+            jserr_code(
+                ErrorCode::InvalidRequest,
+                "ac_pf_q_limits applies only to acpf",
+            )
+        })?;
+        serde_json::to_string(&limits).map_err(jserr)
     }
 
     /// The formulation tag (`"dcopf"` / `"acpf"`).
@@ -2887,12 +2932,23 @@ mpc.gencost = [
     }
 
     #[test]
+    fn anonymous_drop_uses_the_powerio_reader() {
+        let bytes = CASE14_NO_COORDS.as_bytes();
+        let explicit = parse_case_module(bytes, "matpower").unwrap();
+        let dropped = parse_case_module(bytes, ".m").unwrap();
+        assert_eq!(dropped.value().name(), explicit.value().name());
+        assert_eq!(dropped.value().buses(), explicit.value().buses());
+        assert!(parse_case_module(bytes, ".m/path").is_err());
+        assert!(parse_case_module(&[0xff, 0xfe], ".m").is_err());
+    }
+
+    #[test]
     fn aux_ingest_materializes_substation_locations_in_the_retained_module() {
         let aux = b"DATA (Substation, [SubNum, Latitude, Longitude])\n{\n12 35.0 -81.0\n}\n\
                     DATA (Bus, [BusNum, BusName, BusNomVolt, BusSlack, SubNum])\n{\n\
                     1 \"ALPHA\" 138 \"YES\" 12\n}\n";
 
-        for format in ["aux", "powerworld"] {
+        for format in ["aux", "powerworld", ".aux"] {
             let payload = ingest_case_value(aux, format).expect("ingest PowerWorld aux");
             assert_eq!(payload["view"]["buses"][0]["lon"], -81.0);
             assert_eq!(payload["view"]["buses"][0]["lat"], 35.0);

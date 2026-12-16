@@ -154,6 +154,7 @@ const familyRules = [
     (name) =>
       [
         "ac_dc",
+        "ac_pf_q_limits",
         "calculation",
         "commit",
         "edits",
@@ -168,6 +169,9 @@ const familyRules = [
         "settings",
         "settings_catalog",
         "solve",
+        "solve_request",
+        "solve_outcome",
+        "solve_event",
         "load_service",
         "scenario_metrics",
         "study_bundle",

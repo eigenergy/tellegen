@@ -5,53 +5,29 @@ import type { Page } from '@playwright/test';
 import { CASE14 } from '../../../examples/browser-minimal/src/case14';
 import { CASE14_COORDS } from './fixtures/local-case';
 
-type Answer = {
-	ok: boolean;
-	data: Record<string, unknown>;
-	error?: { code: string; message: string };
-};
-async function tool(
-	page: Page,
-	name: string,
-	input: Record<string, unknown> = {}
-): Promise<Answer> {
-	return page.evaluate(
-		async ({ name, input }) => {
-			const api = (
-				window as unknown as {
-					settingsTools: Map<string, { execute(input: Record<string, unknown>): Promise<Answer> }>;
-				}
-			).settingsTools;
-			return api.get(name)!.execute(input);
-		},
-		{ name, input }
-	);
+import {
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case.js';
+
+async function read(page: Page, name: string, input: Record<string, unknown> = {}) {
+	const answer = await callTool(page, name, input);
+	if (!answer.ok) throw new Error(answer.error.message);
+	return answer;
+}
+async function edit(page: Page, name: string, input: Record<string, unknown>) {
+	const answer = await confirmTool(page, name, input);
+	if (!answer.ok) throw new Error(answer.error.message);
+	return answer;
 }
 test.beforeEach(async ({ page }) => {
-	await page.addInitScript(() => {
-		const tools = new Map<
-			string,
-			{ name: string; execute(input: Record<string, unknown>): Promise<unknown> }
-		>();
-		const context = new (class extends EventTarget {
-			async registerTool(
-				tool: { name: string; execute(input: Record<string, unknown>): Promise<unknown> },
-				options: { signal?: AbortSignal } = {}
-			) {
-				tools.set(tool.name, tool);
-				options.signal?.addEventListener('abort', () => tools.delete(tool.name), { once: true });
-			}
-		})();
-		Object.defineProperty(Document.prototype, 'modelContext', {
-			configurable: true,
-			get: () => context
-		});
-		Object.defineProperty(window, 'settingsTools', { value: tools });
-	});
+	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 });
 
 test('common settings stage changes, share them with WebMCP, reject stale writes and retain a failed result', async ({
@@ -71,14 +47,16 @@ test('common settings stage changes, share them with WebMCP, reject stale writes
 	await expect(panel.getByRole('button', { name: /^(Apply|Run)/ })).toHaveCount(0);
 	await iterations.fill('150');
 	await iterations.press('Tab');
+	await expect(iterations).toBeEnabled({ timeout: 60_000 });
+	await grantCaseAccess(page, 'Modify');
 	await expect
-		.poll(async () => (await tool(page, 'inspect_settings')).data.accepted, { timeout: 60_000 })
+		.poll(async () => (await read(page, 'inspect_settings')).data.accepted, { timeout: 60_000 })
 		.toMatchObject({ max_iterations: 150 });
 	await expect(iterations).toBeEnabled({ timeout: 60_000 });
-	let inspected = await tool(page, 'inspect_settings');
+	let inspected = await read(page, 'inspect_settings');
 	expect(inspected.ok).toBe(true);
 	expect(inspected.data.selected).toMatchObject({ max_iterations: 150 });
-	const field = await tool(page, 'inspect_settings', { field: 'max_iterations' });
+	const field = await read(page, 'inspect_settings', { field: 'max_iterations' });
 	expect(field.ok).toBe(true);
 	expect(field.data.field).toMatchObject({ key: 'max_iterations', type: 'integer', default: 100 });
 	const binding = {
@@ -86,17 +64,21 @@ test('common settings stage changes, share them with WebMCP, reject stale writes
 		expected_revision: inspected.data.revision,
 		settings_revision: inspected.data.settings_revision
 	};
-	const update = await tool(page, 'update_settings', {
+	const update = await edit(page, 'update_settings', {
 		...binding,
 		patch: { max_iterations: 200 }
 	});
 	expect(update.ok).toBe(true);
 	await expect(iterations).toHaveValue('200');
-	const stale = await tool(page, 'update_settings', { ...binding, patch: { max_iterations: 100 } });
+	const stale = await callTool(page, 'update_settings', {
+		...binding,
+		patch: { max_iterations: 100 }
+	});
 	expect(stale.ok).toBe(false);
-	expect(stale.error?.code).toBe('STALE_REVISION');
-	inspected = await tool(page, 'inspect_settings');
-	const run = await tool(page, 'run_calculation', {
+	expect(stale).toMatchObject({ error: { code: 'APPROVAL_REQUIRED' } });
+	await grantCaseAccess(page, 'Modify');
+	inspected = await read(page, 'inspect_settings');
+	const run = await edit(page, 'run_calculation', {
 		case_id: inspected.data.case_id,
 		expected_revision: inspected.data.revision,
 		settings_revision: inspected.data.settings_revision
@@ -108,12 +90,13 @@ test('common settings stage changes, share them with WebMCP, reject stale writes
 	await iterations.fill('1');
 	await iterations.press('Tab');
 	await expect(panel.getByRole('alert')).toHaveText('Did not converge', { timeout: 60_000 });
-	inspected = await tool(page, 'inspect_settings');
+	await grantCaseAccess(page);
+	inspected = await read(page, 'inspect_settings');
 	expect(inspected.data.accepted).toMatchObject({ max_iterations: 200 });
 	expect(inspected.data.pending).toBe(true);
 	await panel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
 	await panel.getByRole('combobox', { name: 'Bus sizing', exact: true }).selectOption('uniform');
-	const preferences = await tool(page, 'inspect_settings', { scope: 'display' });
+	const preferences = await read(page, 'inspect_settings', { scope: 'display' });
 	expect(preferences.data.selected).toMatchObject({ theme: 'dark', busSizing: 'uniform' });
 	await page.reload();
 	await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', 'dark');
@@ -140,27 +123,54 @@ test('an explicit run applies the calculation draft and agent edits retain its o
 	await panel
 		.getByRole('combobox', { name: 'Starting voltages', exact: true })
 		.selectOption('case');
+	await expect(panel.getByRole('combobox', { name: 'Starting voltages' })).toBeEnabled();
+	await grantCaseAccess(page, 'Modify');
 	await expect
-		.poll(async () => (await tool(page, 'inspect_settings')).data.accepted)
-		.toEqual({ start: 'case' });
-	const inspected = await tool(page, 'inspect_settings');
+		.poll(async () => (await read(page, 'inspect_settings')).data.accepted)
+		.toMatchObject({ start: 'case', enforce_q_limits: true, max_iterations: 50, restarts: 4 });
+	const restarts = panel.getByRole('spinbutton', { name: 'Perturbed starts' });
+	await restarts.fill('0');
+	await restarts.blur();
+	await expect(restarts).toBeEnabled();
+	await expect
+		.poll(async () => callTool(page, 'inspect_settings', {}))
+		.toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await grantCaseAccess(page, 'Modify');
+	const accepted = {
+		start: 'case',
+		max_iterations: 50,
+		restarts: 0,
+		fallback_to_flat: true,
+		tolerance: 1e-8,
+		max_q_rounds: 12,
+		enforce_q_limits: true,
+		q_limit_tolerance: 1e-6
+	};
+	await expect
+		.poll(async () => (await read(page, 'inspect_settings')).data.accepted)
+		.toEqual(accepted);
+	await panel.getByText('Tolerances', { exact: true }).click();
+	await expect(panel.getByLabel('Power mismatch tolerance (pu)')).toHaveValue('1e-8');
+	const inspected = await read(page, 'inspect_settings');
 	expect(inspected.ok).toBe(true);
 	expect(inspected.data.accepted_calculation).toBe('acpf');
-	const current = await tool(page, 'inspect_case');
-	const updated = await tool(page, 'update_case', {
+	const current = await read(page, 'inspect_case');
+	const updated = await edit(page, 'update_case', {
 		case_id: current.data.case_id,
 		expected_revision: current.data.revision,
 		demand: [{ bus_id: 'bus:2', delta_mw: 1 }]
 	});
 	expect(updated.ok).toBe(true);
-	expect((await tool(page, 'inspect_settings')).data.accepted).toEqual({ start: 'case' });
-	const edited = await tool(page, 'inspect_case');
-	const reset = await tool(page, 'reset_case', {
+	await grantCaseAccess(page, 'Modify');
+	expect((await read(page, 'inspect_settings')).data.accepted).toEqual(accepted);
+	const edited = await read(page, 'inspect_case');
+	const reset = await edit(page, 'reset_case', {
 		case_id: edited.data.case_id,
 		expected_revision: edited.data.revision
 	});
 	expect(reset.ok).toBe(true);
-	expect((await tool(page, 'inspect_settings')).data.accepted).toEqual({ start: 'case' });
+	await grantCaseAccess(page);
+	expect((await read(page, 'inspect_settings')).data.accepted).toEqual(accepted);
 });
 
 test('partial lazy options agree with accepted settings and remain clean when switching drafts', async ({
@@ -173,8 +183,9 @@ test('partial lazy options agree with accepted settings and remain clean when sw
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
 		timeout: 60000
 	});
-	const inspected = await tool(page, 'inspect_settings');
-	const updated = await tool(page, 'update_settings', {
+	await grantCaseAccess(page, 'Modify');
+	const inspected = await read(page, 'inspect_settings');
+	const updated = await edit(page, 'update_settings', {
 		case_id: inspected.data.case_id,
 		expected_revision: inspected.data.revision,
 		settings_revision: inspected.data.settings_revision,
@@ -189,10 +200,13 @@ test('partial lazy options agree with accepted settings and remain clean when sw
 	// The agent's change is not applied yet: Settings says so and offers to run it.
 	await expect(panel.getByText('Not applied', { exact: true })).toBeVisible();
 	await panel.getByRole('button', { name: 'Run', exact: true }).click();
+	await expect(panel.getByText('Not applied', { exact: true })).toHaveCount(0);
+	await expect(panel.getByLabel('Max rounds', { exact: true })).toBeEnabled();
+	await grantCaseAccess(page);
 	await expect
-		.poll(async () => (await tool(page, 'inspect_settings')).data.pending, { timeout: 60_000 })
+		.poll(async () => (await read(page, 'inspect_settings')).data.pending, { timeout: 60_000 })
 		.toBe(false);
-	const accepted = await tool(page, 'inspect_settings');
+	const accepted = await read(page, 'inspect_settings');
 	expect(accepted.data.selected).toEqual(accepted.data.accepted);
 	await expect(panel.getByText('Not applied', { exact: true })).toHaveCount(0);
 });
@@ -225,32 +239,36 @@ test('the DC line model is chosen in one place, shared with WebMCP, and can retu
 		'Series impedance, no phase shift'
 	]);
 	await model.selectOption('reactance_only');
+	await expect(model).toBeEnabled();
+	await grantCaseAccess(page, 'Modify');
 	await expect
-		.poll(async () => (await tool(page, 'inspect_case')).data.solution)
+		.poll(async () => (await read(page, 'inspect_case')).data.solution)
 		.toMatchObject({ branch_susceptance_formula: 'reactance_only' });
-	expect((await tool(page, 'inspect_settings')).data.accepted).toMatchObject({
+	expect((await read(page, 'inspect_settings')).data.accepted).toMatchObject({
 		branch_susceptance_formula: 'reactance_only'
 	});
 	// An agent can hand the choice back to the input, which resolves to the default.
-	let settings = await tool(page, 'inspect_settings');
-	const reset = await tool(page, 'update_settings', {
+	let settings = await read(page, 'inspect_settings');
+	const reset = await edit(page, 'update_settings', {
 		case_id: settings.data.case_id,
 		expected_revision: settings.data.revision,
 		settings_revision: settings.data.settings_revision,
 		patch: { branch_susceptance_formula: null }
 	});
 	expect(reset.ok).toBe(true);
-	settings = await tool(page, 'inspect_settings');
-	const run = await tool(page, 'run_calculation', {
+	await grantCaseAccess(page, 'Modify');
+	settings = await read(page, 'inspect_settings');
+	const run = await edit(page, 'run_calculation', {
 		case_id: settings.data.case_id,
 		expected_revision: settings.data.revision,
 		settings_revision: settings.data.settings_revision
 	});
 	expect(run.ok).toBe(true);
+	await grantCaseAccess(page);
 	await expect
-		.poll(async () => (await tool(page, 'inspect_case')).data.solution)
+		.poll(async () => (await read(page, 'inspect_case')).data.solution)
 		.toMatchObject({ branch_susceptance_formula: 'series_susceptance' });
-	expect((await tool(page, 'inspect_settings')).data.accepted).toMatchObject({
+	expect((await read(page, 'inspect_settings')).data.accepted).toMatchObject({
 		branch_susceptance_formula: null
 	});
 	await expect(model).toHaveValue('null');

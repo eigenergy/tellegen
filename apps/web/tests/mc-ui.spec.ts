@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures/page-errors.js';
-import { installWebMcpHarness, callTool } from './fixtures/planning-case.js';
+import {
+	installWebMcpHarness,
+	callTool,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
 import { noticeDetails, openLog } from './fixtures/notices.js';
 
 const fixture = new URL(
@@ -48,7 +53,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles([
 		{ name: 'private-feeder.json', mimeType: 'application/json', buffer: await readFile(fixture) },
 		{
@@ -105,11 +110,12 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await expect(table.getByRole('columnheader', { name: 'To ground', exact: true })).toBeVisible();
 	await expect(table.getByRole('columnheader', { name: 'Net current', exact: true })).toBeVisible();
 	const before = await table.innerText();
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected.ok).toBe(true);
 	if (!inspected.ok) throw new Error(inspected.error.message);
 	const caseId = String(inspected.data.case_id);
-	const solved = await callTool(page, 'solve_multiconductor_pf', {
+	const solved = await confirmTool(page, 'solve_multiconductor_pf', {
 		case_id: caseId,
 		expected_revision: inspected.data.revision
 	});
@@ -127,6 +133,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	expect(inspected.data.solution).toMatchObject({
 		load_model: { status: expect.stringMatching(/^(original|modified)$/) }
 	});
+	await grantCaseAccess(page);
 	const query = await callTool(page, 'query_network', {
 		case_id: caseId,
 		element_kind: 'bus',

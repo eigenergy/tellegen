@@ -8,7 +8,7 @@ for (const kind of ['feasibility', 'cost'] as const) {
 		await page.route('**/api/cases/case1/solution', (route) =>
 			route.fulfill({ json: { ...SOLUTION, objective: 0, objective_kind: kind } })
 		);
-		await page.goto('/');
+		await page.goto('/?case=case1');
 		await expect(page.getByRole('heading', { name: 'Case One' })).toBeVisible();
 		await expect(
 			page.getByRole('combobox', { name: 'Calculation', exact: true }).locator('option:checked')

@@ -38,7 +38,7 @@ export type EngineRequest =
   | { op: "settings_describe" }
   | { op: "settings_resolve"; request: string }
   | { op: "settings_calculate"; request: string }
-  | { op: "export_network_case"; module_json: string; edits: string; format: string }
+  | { op: "export_network_case"; module_json: string; edits: string; format: string; settings?: string }
   | { op: "load_service"; module_json: string; request: string; policy: string }
   | { op: "study_scenario"; study: number; edits: string }
   | { op: "saved_document_restore"; document: string }
@@ -139,6 +139,7 @@ export type EngineRequest =
     }
   | { op: "study_preview"; study: number; edits: string; operands: string }
   | { op: "study_solution"; study: number }
+  | { op: "study_ac_pf_q_limits"; study: number }
   | { op: "study_plan"; study: number; spec: string }
   | { op: "study_save_module"; study: number }
   | { op: "study_save_instance_module"; study: number }
@@ -564,13 +565,17 @@ export function runRequest(
     case "study_preview":
       return study(req.study).preview_replacement(req.edits, req.operands);
     case "export_network_case":
-      return mod.export_network_case(req.module_json, req.edits, req.format);
+      return req.settings === undefined
+        ? mod.export_network_case(req.module_json, req.edits, req.format)
+        : mod.export_network_case_with_settings(req.module_json, req.edits, req.format, req.settings);
     case "load_service":
       return mod.optimize_load_service(req.module_json, req.request, req.policy);
     case "study_scenario":
       return study(req.study).scenario_metrics(req.edits);
     case "study_solution":
       return study(req.study).solution();
+    case "study_ac_pf_q_limits":
+      return study(req.study).ac_pf_q_limits();
     case "study_plan":
       return study(req.study).plan(req.spec);
     case "study_save_instance_module":

@@ -1,4 +1,9 @@
-import type { EngineErrorCode, SolveResponse } from "./generated/api-types.js";
+import type {
+  EngineErrorCode,
+  SolveEvent,
+  SolveResponse,
+  StoppedSolve,
+} from "./generated/api-types.js";
 
 export type AcOpfWorkerRequest =
   | { type: "probe"; wasmUrl: string }
@@ -13,6 +18,8 @@ export type AcOpfWorkerRequest =
       wasmUrl: string;
       moduleJson: string;
       requestJson: string;
+      /** Set this for controlled solves. True also streams events. */
+      progress?: boolean;
     };
 
 export type AcOpfWorkerResponse =
@@ -24,6 +31,8 @@ export type AcOpfWorkerResponse =
       type: "service_result";
       response: import("./load-service.js").LoadServiceReport;
     }
+  | { type: "stopped"; stopped: StoppedSolve }
+  | { type: "progress"; event: SolveEvent }
   | { type: "joint_result"; response: import("./dc-grid.js").AcDcSolution }
   | {
       type: "error";
@@ -34,4 +43,23 @@ export type AcOpfWorkerResponse =
 
 export function acWorkerOperation(request: AcOpfWorkerRequest): string {
   return request.type === "probe" ? "ac_probe" : (request.operation ?? "acopf");
+}
+
+/** The largest iteration limit POUNCE takes (its integer options are 32-bit). */
+export const UNCAPPED_ITERATIONS = 2_147_483_647;
+
+/** The solver log level the app asks for: phases, every iteration and the
+ * verdict, shown under the result's Details. */
+export const APP_PRINT_LEVEL = 5;
+
+/** Older downloads can omit the app's default log and iteration budget.
+ * Refuse any other choices that would change the requested solve. */
+export function canUseLegacyAcOpf(request: Record<string, unknown>): boolean {
+  if (request.opf_start || request.soft_limits || request.objective || request.limits)
+    return false;
+  return Object.entries(request.solver ?? {}).every(
+    ([key, value]) =>
+      (key === "max_iterations" && value === UNCAPPED_ITERATIONS) ||
+      (key === "print_level" && value === APP_PRINT_LEVEL),
+  );
 }

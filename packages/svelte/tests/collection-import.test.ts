@@ -58,6 +58,18 @@ it('turns a late export failure into cancellation after a new chooser starts', a
 	model.close();
 });
 
+it('reports one failed selection without any member or error details', async () => {
+	const group = session();
+	group.ingest.mockRejectedValue(new Error('PRIVATE_FAILURE'));
+	const failed = vi.fn();
+	const model = new CollectionImport(vi.fn(), { zip: async () => group, files: vi.fn() }, failed);
+	await model.start(async () => [zip('PRIVATE_ARCHIVE.zip')]);
+	for (const row of model.rows) row.checked = true;
+	await model.importSelected();
+	expect(failed.mock.calls).toEqual([[]]);
+	model.close();
+});
+
 it('isolates identically named ZIP uploads and keeps successful cases after a failure', async () => {
 	const a = session(),
 		b = session();
@@ -67,7 +79,8 @@ it('isolates identically named ZIP uploads and keeps successful cases after a fa
 		zip: vi.fn().mockResolvedValueOnce(a).mockResolvedValueOnce(b),
 		files: vi.fn()
 	};
-	const model = new CollectionImport(accept, acquire);
+	const failed = vi.fn();
+	const model = new CollectionImport(accept, acquire, failed);
 	await model.start(async () => [zip(), zip()]);
 	expect(model.rows).toHaveLength(4);
 	expect(new Set(model.rows.map((r) => r.session)).size).toBe(2);
@@ -78,6 +91,7 @@ it('isolates identically named ZIP uploads and keeps successful cases after a fa
 	});
 	await model.importSelected();
 	expect(accept).toHaveBeenCalledTimes(3);
+	expect(failed).not.toHaveBeenCalled();
 	expect(model.rows.map((r) => r.outcome)).toEqual(['failed', 'imported', 'imported', 'imported']);
 	model.close();
 	expect(a.cancel).toHaveBeenCalledOnce();

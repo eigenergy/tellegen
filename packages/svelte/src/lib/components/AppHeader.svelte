@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import { splitName } from '../format.js';
 	import { FORMULATIONS } from '@tellegen/engine';
 	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 
+	let { start }: { start?: Snippet<[() => void, () => void]> } = $props();
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
@@ -14,9 +15,6 @@
 	const sidePanels = $derived(
 		layout.compact ? [] : layout.ordered().filter((p) => p.tab && layout.position(p) === 'right')
 	);
-	onMount(() => {
-		void ctrl.probeCollections();
-	});
 
 	let fileInput = $state.raw<HTMLInputElement | undefined>(undefined);
 	function openFolder() {
@@ -25,7 +23,7 @@
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFolder(input.files);
+			if (input.files) void ctrl.ingestFolder(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -79,7 +77,7 @@
 							id: 'dynamics:run',
 							title: 'Run dynamics simulation',
 							keywords: ['dynamics', 'run', 'simulate'],
-							run: () => void ctrl.dynamics.run()
+							run: () => { config.onAction?.('analysis'); void ctrl.dynamics.run(); }
 						},
 						{
 							id: 'dynamics:play',
@@ -97,7 +95,7 @@
 					id: `calculation:${f.id}`,
 					title: `Run ${f.label}`,
 					keywords: ['calculation', 'solve', 'run', f.id],
-					run: () => void ctrl.chooseCalculation(c, f.id)
+					run: () => { config.onAction?.('analysis'); void ctrl.chooseCalculation(c, f.id); }
 				}));
 			})(),
 			{
@@ -176,6 +174,8 @@
 		}
 		const local = app.activeLocal;
 		if (local) return { name: local.label, detail: 'Local', perturbed: local.perturbed };
+		if (app.studyView)
+			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
 	const hostedPending = $derived(
@@ -190,6 +190,9 @@
 	// Two menus share one pattern: a button that opens a list below it; Escape or
 	// a click outside closes it and focus returns to the button.
 	let caseMenuOpen = $state(false);
+	$effect(() => {
+		if (!start || caseMenuOpen) untrack(() => void ctrl.probeCollections());
+	});
 	let appMenuOpen = $state(false);
 	let caseButton = $state.raw<HTMLButtonElement | undefined>(undefined);
 	let caseList = $state.raw<HTMLElement | undefined>(undefined);
@@ -242,7 +245,7 @@
 		}
 	}
 	function pick(run: () => unknown) {
-		closeMenus();
+		closeMenus(appMenuOpen);
 		run();
 	}
 	/** Open Settings, or bring it to the front when it is open behind another
@@ -286,6 +289,7 @@
 			class="case-button"
 			data-tour="case-menu"
 			bind:this={caseButton}
+			disabled={!caseButton}
 			aria-expanded={caseMenuOpen}
 			aria-controls="tellegen-case-list"
 			aria-haspopup="true"
@@ -298,7 +302,7 @@
 				{#if current.perturbed}<span class="edited" title="Edited">Edited</span>{/if}
 			{:else}
 				<span class="case-name"
-					>{ctrl.casesLoaded || ctrl.casesFailed ? 'Open a case' : 'Loading…'}</span
+					>{start || ctrl.casesLoaded || ctrl.casesFailed ? 'Open a case' : 'Loading…'}</span
 				>
 			{/if}
 			<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
@@ -447,6 +451,7 @@
 			<button
 				class="tool"
 				bind:this={appButton}
+				disabled={!appButton}
 				data-tour="app-menu"
 				aria-expanded={appMenuOpen}
 				aria-haspopup="menu"
@@ -503,7 +508,7 @@
 	</div>
 	<input
 		type="file"
-		accept={`${ctrl.collectionsAvailable ? '.zip,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
+		accept={`${start || ctrl.collectionsAvailable ? '.zip,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
 		multiple
 		hidden
 		bind:this={fileInput}
@@ -511,11 +516,13 @@
 			const input = e.currentTarget;
 			// Pass the FileList through unchanged: the controller checks its declared
 			// count before materializing any entries.
-			if (input.files) ctrl.ingestFiles(input.files);
+			if (input.files) ctrl.ingestFiles(input.files, config.onFileImport);
 			input.value = '';
 		}}
 	/>
 </header>
+
+{@render start?.(() => fileInput?.click(), openFolder)}
 
 <style>
 	/* One quiet bar: the wordmark, the case menu, and the tools. It is opaque,

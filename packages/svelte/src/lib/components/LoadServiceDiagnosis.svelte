@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { getActionHandler } from '../context.svelte.js';
 	import { onDestroy } from 'svelte';
 	import type { LoadServiceReport } from '@tellegen/engine';
 	import { downloadText, errorText } from '../format.js';
+
+	const onAction = getActionHandler();
 	let { run }: { run: (signal: AbortSignal) => Promise<LoadServiceReport> } = $props();
 	let report = $state.raw<LoadServiceReport | null>(null);
 	let failure = $state.raw<{ message: string; code?: string } | null>(null);
@@ -17,6 +20,7 @@
 		relaxation: 'Convex relaxation'
 	};
 	async function diagnose() {
+		onAction?.('analysis');
 		busy = true;
 		failure = null;
 		const task = new AbortController();
@@ -65,18 +69,20 @@
 		{/if}
 		{#each report.diagnostics as finding (finding)}<p>{finding.code} · {finding.message}</p>{/each}
 		<button
-			onclick={() =>
+			onclick={() => {
+				onAction?.('export');
 				downloadText(
 					JSON.stringify(report, null, 2),
 					'tellegen-load-service.json',
 					'application/json'
-				)}
+				);
+			}}
 		>
 			Download diagnosis
 		</button>
 	{:else}
 		<button disabled={busy} onclick={diagnose}>{busy ? 'Diagnosing…' : 'Diagnose failure'}</button>
-		{#if busy}<button onclick={() => abort?.abort()}>Cancel</button>{/if}
+		{#if busy}<button onclick={() => { onAction?.('stop'); abort?.abort(); }}>Cancel</button>{/if}
 		{#if failure}<p role="alert">
 				{failure.code ? `${failure.code} · ` : ''}{failure.message}
 			</p>{/if}

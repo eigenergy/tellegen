@@ -1,4 +1,4 @@
-import { acWorkerOperation } from "./acopf-protocol.js";
+import { acWorkerOperation, canUseLegacyAcOpf } from "./acopf-protocol.js";
 import {
   engineError,
   errorCode,
@@ -12,7 +12,11 @@ import type {
   AcOpfWorkerResponse,
 } from "./acopf-protocol.js";
 import { createAcOpfWasi } from "./acopf-wasi.js";
-import type { SolveResponse } from "./generated/api-types.js";
+import type {
+  SolveEvent,
+  SolveResponse,
+  StoppedSolve,
+} from "./generated/api-types.js";
 
 interface AcOpfExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -26,6 +30,11 @@ interface AcOpfExports extends WebAssembly.Exports {
     requestLen: number,
   ): number;
 }
+
+/** Older downloads expose only the original solve entry. */
+type ControlledSolve = (
+  ...args: [...Parameters<AcOpfExports["tellegen_acopf_solve"]>, withProgress: number]
+) => number;
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<AcOpfWorkerRequest>) => void) | null;
@@ -67,7 +76,7 @@ function compiled(url: string): Promise<WebAssembly.Module> {
 
 /** A fresh instance of the compiled module. Each solve gets its own memory, so
  * a solve that trapped or grew the heap leaves nothing behind for the next. */
-async function instantiate(url: string): Promise<AcOpfExports> {
+async function instantiate(url: string) {
   const wasi = createAcOpfWasi((text) =>
     console.debug("[acopf]", text.trimEnd()),
   );
@@ -87,7 +96,7 @@ async function instantiate(url: string): Promise<AcOpfExports> {
       throw new Error(`AC OPF wasm is missing its ${name} export`);
     }
   }
-  return exports;
+  return { exports, listen: wasi.listen };
 }
 
 function copyInput(exports: AcOpfExports, text: string): [number, number] {
@@ -116,21 +125,60 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
   const started = performance.now();
   let stage: EngineFailureContext["stage"] = "initialize";
   try {
-    const exports = await instantiate(data.wasmUrl);
+    const { exports, listen } = await instantiate(data.wasmUrl);
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;
     }
     stage = "execute";
+    const request = JSON.parse(data.requestJson) as Record<string, unknown>;
+    const candidate = exports.tellegen_acopf_solve_controlled;
+    const solveControlled =
+      data.progress !== undefined && typeof candidate === "function"
+        ? (candidate as ControlledSolve)
+        : undefined;
+    let requestJson = data.requestJson;
+    if (typeof candidate !== "function" && request.formulation === "acopf" && request.settings) {
+      const effective = request.settings as Record<string, unknown>;
+      const defaults = effective.opf_start === undefined || effective.opf_start === "case";
+      if (!defaults || effective.soft_limits || Object.keys(effective).some(
+        (key) => !["opf_start", "soft_limits", "soft_limit_penalty"].includes(key)
+      )) {
+        scope.postMessage({ type: "error", code: "unsupported", message: "Update the AC OPF download to use these settings." });
+        return;
+      }
+      delete request.settings;
+      requestJson = JSON.stringify(request);
+    }
+    if (data.progress !== undefined && !solveControlled) {
+      if (!canUseLegacyAcOpf(request)) {
+        scope.postMessage({
+          type: "error",
+          code: "unsupported",
+          message: "Update the AC OPF download to use these settings.",
+        });
+        return;
+      }
+      // Older assets reject the browser's iteration budget and log level.
+      delete request.solver;
+      requestJson = JSON.stringify(request);
+    }
     const moduleInput = copyInput(exports, data.moduleJson);
-    const requestInput = copyInput(exports, data.requestJson);
+    const requestInput = copyInput(exports, requestJson);
     try {
-      const output = exports.tellegen_acopf_solve(
-        ...moduleInput,
-        ...requestInput,
-      );
+      if (solveControlled && data.progress) {
+        listen((eventJson) => {
+          scope.postMessage({
+            type: "progress",
+            event: JSON.parse(eventJson) as SolveEvent,
+          });
+        });
+      }
+      const output = solveControlled
+        ? solveControlled(...moduleInput, ...requestInput, data.progress ? 1 : 0)
+        : exports.tellegen_acopf_solve(...moduleInput, ...requestInput);
       stage = "receive";
-      const value = readPayload(exports, output) as { error?: unknown };
+      const value = readPayload(exports, output) as { error?: unknown; outcome?: unknown };
       if (typeof value?.error === "string") {
         stage = "execute";
         const reason = engineError(value.error, errorCode(value));
@@ -141,8 +189,18 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
         };
         throw reason;
       }
+      if (solveControlled && value.outcome !== "solved" && value.outcome !== "stopped")
+        throw new Error("AC OPF worker received an invalid solve outcome");
       stage = "send";
-      const request = JSON.parse(data.requestJson);
+      if (solveControlled && value.outcome === "stopped") {
+        const { outcome: _, ...stopped } = value;
+        scope.postMessage({
+          type: "stopped",
+          stopped: stopped as unknown as StoppedSolve,
+        });
+        return;
+      }
+      if (solveControlled) delete value.outcome;
       if (request.scenario === "metrics") {
         scope.postMessage({
           type: "scenario_metrics",
@@ -172,6 +230,7 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
         scope.postMessage({ type: "result", response: value as SolveResponse });
       }
     } finally {
+      listen(undefined);
       exports.tellegen_acopf_dealloc(...moduleInput);
       exports.tellegen_acopf_dealloc(...requestInput);
     }

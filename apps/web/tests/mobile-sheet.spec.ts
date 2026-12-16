@@ -1,3 +1,4 @@
+import { stubCredit } from './fixtures/basemap.js';
 import { openSettings } from './fixtures/chrome.js';
 import { devices, expect, test } from './fixtures/page-errors.js';
 
@@ -33,6 +34,7 @@ const CASE3_COORDS = `bus_i,lat,lon
 `;
 
 test('compact sheet: attribution stays clear and a selection leads the body', async ({ page }) => {
+	await stubCredit(page);
 	await page.route('**/api/cases', (route) => {
 		void route.fulfill({ json: [] });
 	});
@@ -56,7 +58,7 @@ test('compact sheet: attribution stays clear and a selection leads the body', as
 	// Touch sizing keys off the pointer, so a run without one silently skips half
 	// of what this file covers.
 	expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }
@@ -164,7 +166,7 @@ async function colourCount(page: import('@playwright/test').Page, png: Buffer): 
 test('the map draws again after the diagram and the other tabs', async ({ page }) => {
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3) }

@@ -53,10 +53,10 @@ pub(crate) use dc::DcOpfSolution;
 pub(crate) use dc::{dc_opf_cancellable, dc_opf_size};
 #[cfg(all(test, feature = "sensitivity"))]
 pub(crate) use pf_ac::ac_pf;
-#[cfg(feature = "rms")]
-pub(crate) use pf_ac::BusKind;
 #[cfg(feature = "sensitivity")]
-pub(crate) use pf_ac::{ac_pf_with_start, AcPfLayout, AcPfSolution, AcStart};
+pub(crate) use pf_ac::{ac_pf_controlled, AcPfLayout, AcPfSolution};
+#[cfg(feature = "rms")]
+pub(crate) use pf_ac::{ac_pf_with_start, AcStart, BusKind};
 #[cfg(feature = "sensitivity")]
 pub(crate) use pf_ac::{load_jacobian, power_flow_jacobian, reduced_jacobian};
 #[cfg(feature = "sensitivity")]

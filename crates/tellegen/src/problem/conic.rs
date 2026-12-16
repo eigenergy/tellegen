@@ -452,8 +452,8 @@ pub(crate) fn socwr_load_service(
     for (index, &(bus, load)) in loads.iter().enumerate() {
         shed[bus] = raw.x[layout.nvar + index] * load.p;
     }
-    // Nonlinear AC enforces only positive, stated thermal limits. An extra
-    // conic limit, including zero flow, can exclude an AC-feasible point.
+    // A synthesized limit can exclude an AC-feasible point. Continue to
+    // withhold the bound for a zero-radius cone, which lacks an interior.
     let bounds_ac = (0..net.m)
         .all(|e| !net.thermal_limit_active[e] || (net.thermal_rated[e] && net.rate_a[e] > 0.0));
     Ok((
