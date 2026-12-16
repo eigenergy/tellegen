@@ -900,3 +900,115 @@ fn both_solvers_understand_typed_conductor_selectors() {
         overload.checked_violation && !overload.hidden_violation && overload.marginal.is_none()
     );
 }
+
+fn module_json() -> String {
+    crate::ir::serialize_module(&PioModule::new(PioValue::MulticonductorNetwork(feeder()))).unwrap()
+}
+
+fn report(request: serde_json::Value) -> serde_json::Value {
+    let wire = run_module_json(
+        &module_json(),
+        &request.to_string(),
+        crate::SolveControl::new(),
+    )
+    .unwrap();
+    serde_json::from_str(&wire).unwrap()
+}
+
+#[test]
+fn inspection_and_both_dispatch_reports_have_the_same_channel_keys() {
+    use serde_json::json;
+    let inventory = report(json!({"calculation":"inspect"}));
+    assert_eq!(inventory["default_objective"], "source_import");
+    assert_eq!(inventory["channels"][0]["active_w"], json!([0., 1450.]));
+    for (calc, options) in [
+        ("mc_linear_opf", json!({})),
+        (
+            "mc_ac_opf",
+            json!({"start":"refine","options":{"collect_duals":true}}),
+        ),
+    ] {
+        let result = report(json!({"calculation":calc,"dispatch":request(),"options":options}));
+        assert_eq!(result["calculation"], calc);
+        assert_eq!(
+            result["setpoints"][0]["target"],
+            inventory["channels"][0]["target"]
+        );
+        assert_eq!(result["setpoints"][0]["bounds_w"], json!([75., 1100.]));
+        assert_eq!(result["setpoints"][0]["baseline_w"], 340.);
+        assert_eq!(result["checked"]["method"], "power_flow");
+        assert_eq!(result["baseline"]["method"], "power_flow");
+        assert!(result["analysis"]["max_current_error_a"].is_number());
+        assert_eq!(result["analysis"]["hidden_violations"], 0);
+        assert!(result["max_residual"].as_f64().unwrap() < 1e-6);
+        assert!(result["stop_reason"].is_null());
+        assert!(result["objective_value"].is_number());
+        if calc == "mc_linear_opf" {
+            assert_eq!(result["reference"], "baseline");
+            assert_eq!(result["status"], "linear_estimate");
+            assert_eq!(result["point"]["method"], "lin_dist3_flow");
+            assert!(result["point"]["line_losses_w"].is_null());
+        } else {
+            assert_eq!(result["start"], "refine");
+            assert_eq!(result["marginal_status"], "conditional");
+            assert_eq!(result["status"], "nonlinear_solution");
+            assert_eq!(result["point"]["method"], "ivr");
+        }
+    }
+}
+
+#[test]
+fn report_distinguishes_a_stopped_iterate_and_rejects_unknown_settings() {
+    use serde_json::json;
+    let result = report(
+        json!({"calculation":"mc_ac_opf","dispatch":request(),"options":{"solver":{"max_iterations":1}}}),
+    );
+    assert_eq!(result["status"], "stopped");
+    assert_eq!(result["stop_reason"], "iteration_limit");
+    assert!(result["marginal_status"].is_null());
+    assert!(result["objective_value"].is_null());
+    assert!(result["checked"].is_null());
+    assert!(result["check_error"]["message"].is_string());
+    assert!(result["point"]["nodes"].as_array().unwrap().len() >= 2);
+    for request in [
+        json!({"calculation":"inspect","dispatch":{}}),
+        json!({"calculation":"mc_ac_opf","options":{"reference":"auto"}}),
+        json!({"calculation":"mc_linear_opf","options":{"solver":{"max_iterations":1}}}),
+        json!({"calculation":"mc_linear_opf","dispatch":{"control":[]}}),
+        json!({"calculation":"acopf"}),
+    ] {
+        let error = run_module_json(
+            &module_json(),
+            &request.to_string(),
+            crate::SolveControl::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+    }
+    let refused = json!({"calculation":"mc_ac_opf","options":{"solver":{"threads":1}}});
+    let error = run_module_json(
+        &module_json(),
+        &refused.to_string(),
+        crate::SolveControl::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Unsupported);
+}
+
+#[test]
+fn cancelled_before_parsing_or_during_preparation() {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let control = crate::SolveControl::new().with_stop(stop);
+    assert_eq!(
+        run_module_json("", "", control).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    let control = crate::SolveControl::new().with_observer(|_| crate::Flow::Stop);
+    let error = run_module_json(
+        &module_json(),
+        r#"{"calculation":"mc_linear_opf"}"#,
+        control,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Cancelled);
+}

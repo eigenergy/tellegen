@@ -106,7 +106,7 @@ fn interval(
     Ok([low, high])
 }
 
-fn costs(net: &MulticonductorNetwork) -> bool {
+pub(super) fn costs(net: &MulticonductorNetwork) -> bool {
     net.sources().iter().any(|s| s.energy_cost_rate.is_some())
         || net.generators().iter().any(|g| g.cost.is_some())
         || net

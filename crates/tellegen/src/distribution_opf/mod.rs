@@ -13,11 +13,13 @@ mod linear;
 pub use linear::{LinearOptions, LinearReference, LinearStudy};
 mod point;
 mod replay;
+mod report;
 pub use dispatch::{
     Channel, ChannelId, DeviceKind, Dispatch, DispatchBounds, DispatchPlan, Objective,
 };
 pub use point::{Conductor, Edge, Method, Node, Point, Port};
 pub use replay::Injection;
+pub use report::run_module_json;
 #[cfg(test)]
 mod tests;
 

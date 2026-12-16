@@ -116,3 +116,33 @@ A converged IVR point can be a local solution.
 The independent replay fixes injections. It cannot verify a variable
 transformer tap, so the report identifies missing checks. Inverter control
 laws are enforced by IVR and their operating point is held fixed in replay.
+
+## Use a common request and report
+
+`run_module_json` accepts a canonical PowerIO module, a JSON request and
+a `SolveControl`. Start with `{"calculation":"inspect"}` to obtain the
+channel identifiers, physical capability and default objective. Neither
+inspection nor a solve edits the input. For example, a linear dispatch can
+choose P within an interval and keep Q fixed.
+
+```json
+{
+  "calculation": "mc_linear_opf",
+  "dispatch": {
+    "objective": "source_import",
+    "controls": [{
+      "target": { "kind": "generator", "device": "roof", "channel": 0 },
+      "active_w": [75, 1100],
+      "reactive_var": [0, 0]
+    }]
+  },
+  "options": { "preparation": "lower", "reference": "baseline" }
+}
+```
+
+Use the same dispatch with `"calculation": "mc_ac_opf"` and nonlinear
+options such as `{"start":"refine","options":{"collect_duals":true}}`.
+The report includes the effective objective, active and reactive setpoints,
+the baseline, a calculated point, the AC replay and the limit analysis.
+Always inspect `status`. A `stopped` point carries a reason and no accepted
+objective value. The maximum residual uses each formulation's scaled units.
