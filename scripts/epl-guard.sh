@@ -34,6 +34,8 @@ check_has_pounce() {
 
 check_no_pounce tellegen-default -p tellegen
 check_no_pounce tellegen-wasm -p tellegen-wasm --target wasm32-unknown-unknown
+check_no_pounce tellegen-browser -p tellegen-wasm --target wasm32-unknown-unknown \
+	--features conic,synth,rms,rms-experimental,powerio-collections,contingency
 check_no_pounce tellegen-server -p tellegen-server
 check_no_pounce tellegen-cli -p tellegen-cli
 check_no_pounce tellegen-py -p tellegen-py
@@ -45,7 +47,7 @@ check_has_pounce tellegen-acopf -p tellegen --no-default-features --features aco
 check_has_pounce tellegen-acopf-wasi -p tellegen-acopf-wasi --features acopf
 check_has_pounce tellegen-distribution -p tellegen --no-default-features --features distribution-opf
 check_has_pounce tellegen-distribution-wasi -p tellegen-acopf-wasi --features distribution-opf
-check_has_pounce tellegen-python-wheel -p tellegen-py --features extension-module,ots
+check_has_pounce tellegen-python-wheel -p tellegen-py --features extension-module,ots,contingency
 check_has_pounce tellegen-water-pounce -p tellegen-water --features pounce
 check_has_pounce tellegen-water-wasi -p tellegen-water-wasi --features pounce
 "${PYTHON:-python3}" "$(dirname "$0")/acopf-release.py" --check-wasi

@@ -1,4 +1,4 @@
-name: Release (crate)
+name: Plan versions and release the crate
 
 # Setup for this workflow is in docs/src/deployment.md#release-architecture.
 
@@ -15,63 +15,28 @@ concurrency:
   queue: max
 
 jobs:
-  # Whether this push can publish. release-plz publishes only the commit that
-  # merges its own pull request (release_always = false). That pull request
-  # always writes crates/tellegen/CHANGELOG.md, which nothing else edits, and
-  # merges a version with no `v<version>` tag yet. Only such a push runs the
-  # gates and the publish job; any other push only refreshes the version pull
-  # request, which runs CI itself. A version raised by hand on main stays
-  # untagged until its release pull request merges, so the tag alone would
-  # gate every push in between. When the tags or the diff cannot be read, or
-  # on a manual run, plan a publish and let release-plz decide.
   plan:
     if: vars.TELLEGEN_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      release: ${{ steps.plan.outputs.release }}
       publish: ${{ steps.plan.outputs.publish }}
+      npm: ${{ steps.plan.outputs.npm }}
       tag: ${{ steps.plan.outputs.tag }}
+      source: ${{ steps.plan.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge commit and its first parent: what this push merged.
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
-      - name: Decide whether this push publishes
+      - name: Verify the release merge and replay the version patch
         id: plan
         env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/tellegen/Cargo.toml | head -1)
-          tag="v$version"
-          status=0
-          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || status=$?
-          if [ -z "$version" ]; then
-            echo "::warning::cannot read the crate version; planning a publish"
-            publish=true
-          elif [ "$status" = 0 ]; then
-            echo "$tag is tagged; nothing to publish"
-            publish=false
-          elif [ "$status" != 2 ]; then
-            echo "::warning::cannot list tags (git exit $status); planning a publish of $tag"
-            publish=true
-          elif [ "$EVENT" != push ]; then
-            echo "$tag has no tag; a manual run leaves the decision to release-plz"
-            publish=true
-          elif ! changed=$(git diff --name-only --no-renames HEAD^1 HEAD); then
-            echo "::warning::cannot diff this push; planning a publish of $tag"
-            publish=true
-          elif grep -qx 'crates/tellegen/CHANGELOG.md' <<<"$changed"; then
-            echo "$tag has no tag and this push writes its changelog: a release merge"
-            publish=true
-          else
-            echo "$tag has no tag, but this push leaves the crate changelog alone:"
-            echo "not a release merge, so release-plz would not publish it"
-            publish=false
-          fi
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_plan.py classify
 
   gates:
     needs: plan
@@ -80,38 +45,24 @@ jobs:
       contents: read
     uses: ./.github/workflows/gates-rust.yml
 
-  # Not gated: the version pull request this opens runs CI itself. When this
-  # push publishes, wait for the gates as before, so the version update starts
-  # alongside the publication rather than ahead of it.
   version-patch:
-    if: >-
-      ${{ !cancelled() &&
-      vars.TELLEGEN_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
-      needs.plan.result == 'success' &&
-      (needs.gates.result == 'success' || needs.gates.result == 'skipped') }}
-    name: generate version patch
-    needs: [plan, gates]
+    needs: plan
+    if: needs.plan.outputs.release == 'false'
     runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.patch.outputs.changed }}
-      patch-sha256: ${{ steps.patch.outputs.sha256 }}
     permissions:
       contents: read
+      pull-requests: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      changed: ${{ steps.patch.outputs.changed }}
+      sha256: ${{ steps.patch.outputs.sha256 }}
+      manifest: ${{ steps.patch.outputs.manifest }}
+      tree: ${{ steps.patch.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
-      # Run the binary rather than the action here. The action accepts only
-      # `release-pr` and `release`, and silently ignores anything else — a
-      # `command: update` produced no output and no failure. `release-pr` is
-      # not a substitute: it would open the pull request with its own token,
-      # which is the privilege boundary this job exists to avoid. The CLI's
-      # `update` writes the version bump and changelog locally and nothing else,
-      # which is exactly what the sealed patch below needs.
       - name: Install release-plz
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
@@ -126,86 +77,94 @@ jobs:
           # Download one file per connection and retry more.
           CARGO_HTTP_MULTIPLEXING: "false"
           CARGO_NET_RETRY: "10"
-      # release-plz sees a merged pull request as "Merge pull request #N" and
-      # can miss one entirely. Replace the body of the section it wrote with one
-      # entry per pull request that changed the crate, read from the merge
-      # commits (whose messages are the pull request titles) since the last
-      # release tag. The checkout above has the full history and the tags.
-      - name: Write the changelog from merged pull requests
-        run: python3 .github/scripts/write-crate-changelog.py
-      # release-plz leaves the unpublished Python adapter alone. Move the wheel
-      # onto the engine's version without resolving or updating any dependency.
-      - name: Synchronize the Python wheel version
+      - name: Update the changelog and Python version
         run: |
+          python3 .github/scripts/write-crate-changelog.py
           python3 .github/scripts/sync_python_version.py
           cargo metadata --locked --format-version 1 > /dev/null
-      - name: Validate and seal version patch
+      - name: Select pending Changesets
+        id: changesets
+        run: python3 .github/scripts/release_plan.py changesets
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changesets.outputs.pending == 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - if: steps.changesets.outputs.pending == 'true'
+        run: npm ci --ignore-scripts
+      - if: steps.changesets.outputs.pending == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run version:packages
+      - name: Validate and seal the combined patch
         id: patch
-        run: |
-          set -euo pipefail
-          if git diff --quiet && [ -z "$(git status --porcelain --untracked-files=all)" ]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          python3 .github/scripts/validate-version-changes.py crate
-          git diff --check
-          patch="$RUNNER_TEMP/crate-version.patch"
-          git diff --binary --full-index --no-ext-diff --output="$patch"
-          sha256="$(sha256sum "$patch" | cut -d ' ' -f 1)"
-          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
-          {
-            echo "changed=true"
-            echo "sha256=$sha256"
-          } >> "$GITHUB_OUTPUT"
-      - name: Upload sealed version patch
+        run: python3 .github/scripts/release_plan.py generate
+      - name: Upload the sealed version patch
+        id: upload
         if: steps.patch.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crate-version-patch-${{ github.run_id }}
-          path: ${{ runner.temp }}/crate-version.patch
+          name: version-patch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/version.patch
           if-no-files-found: error
           retention-days: 1
 
-  # The status check is explicit because `gates` is skipped on every push that
-  # doesn't publish; without one, this job inherits that skip through
-  # `version-patch` even when the patch is ready.
   version-pr:
-    if: >-
-      ${{ !cancelled() && needs.version-patch.result == 'success' &&
-      needs.version-patch.outputs.changed == 'true' }}
-    name: update version pull request
     needs: version-patch
+    if: needs.version-patch.outputs.changed == 'true'
     runs-on: ubuntu-latest
     environment: release-bot
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Download sealed version patch
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crate-version-patch-${{ github.run_id }}
-          path: ${{ runner.temp }}/crate-version-patch
-      - name: Verify, apply, and commit version patch
+      - name: Check the current branch and bot ownership
+        id: before
         env:
-          EXPECTED_SHA256: ${{ needs.version-patch.outputs.patch-sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_plan.py writer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.version-patch.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/versions
+      - name: Apply the sealed patch and verify the manifest
+        id: apply
+        env:
+          PATCH: ${{ runner.temp }}/versions/version.patch
+          EXPECTED_SHA256: ${{ needs.version-patch.outputs.sha256 }}
+          EXPECTED_TREE: ${{ needs.version-patch.outputs.tree }}
+          PR_CURRENT: ${{ steps.before.outputs.current }}
+          EXPECTED_MANIFEST: ${{ needs.version-patch.outputs.manifest }}
+          EXPECTED: ${{ steps.before.outputs.expected }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          patch="$RUNNER_TEMP/crate-version-patch/crate-version.patch"
-          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s  %s\n' "$EXPECTED_SHA256" "$patch" | sha256sum --check --strict
-          git apply --index --binary "$patch"
-          python3 .github/scripts/validate-version-changes.py crate
-          git diff --cached --check
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -c core.hooksPath=/dev/null commit -m "Release tellegen"
-      # Use an App token so the generated pull request starts CI. Mint it only
-      # after release-plz, Cargo, and repository code have finished running.
+          python3 .github/scripts/release_plan.py apply
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::A newer main commit will prepare the release"
+            exit 0
+          fi
+          if [ -n "$EXPECTED" ] && [ "$(git rev-parse "$EXPECTED^{tree}")" = "$(git write-tree)" ]; then
+            if [ "$PR_CURRENT" = true ]; then
+              echo "The release proposal is already current"
+              exit 0
+            fi
+            # The push succeeded but the pull request description still needs repair.
+            git -c core.hooksPath=/dev/null checkout --quiet --detach "$EXPECTED"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -c core.hooksPath=/dev/null commit -m "Release tellegen"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Mint an app token
+        if: steps.apply.outputs.changed == 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -213,64 +172,61 @@ jobs:
           private-key: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Push and update version pull request
+      - name: Refresh the single version pull request
+        if: steps.apply.outputs.changed == 'true'
         env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          EXPECTED: ${{ steps.before.outputs.expected }}
+          EXPECTED_PR: ${{ steps.before.outputs.number }}
           VERSION_BRANCH: release-plz-main
         run: |
           set -euo pipefail
-          main_sha="$(GH_TOKEN="$APP_TOKEN" gh api \
-            "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]
-          if [ "$main_sha" != "$GITHUB_SHA" ]; then
-            echo "::notice::Skipping stale version update for $GITHUB_SHA; main is $main_sha"
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::Skipping stale release update"
             exit 0
           fi
-
           ref="refs/heads/$VERSION_BRANCH"
-          if expected_sha="$(GH_TOKEN="$APP_TOKEN" gh api \
-            "repos/$GITHUB_REPOSITORY/git/ref/heads/$VERSION_BRANCH" \
-            --jq '.object.sha' 2>/dev/null)"; then
-            [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
-            lease="--force-with-lease=$ref:$expected_sha"
-          else
-            lease="--force-with-lease=$ref:"
+          remote=$(git ls-remote --heads origin "$ref" | cut -f1)
+          [ "$remote" = "$EXPECTED" ]
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$EXPECTED" ]; then
+            auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+            echo "::add-mask::$auth"
+            git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              push origin "HEAD:$ref" "--force-with-lease=$ref:$EXPECTED"
           fi
-          auth="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w 0)"
-          git -c core.hooksPath=/dev/null \
-            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "HEAD:$ref" "$lease"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$VERSION_BRANCH" \
+            --jq '.object.sha')" = "$head"
+          python3 .github/scripts/release_plan.py update-pr
 
-          prs_output="$(GH_TOKEN="$APP_TOKEN" gh api --method GET \
-            "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$VERSION_BRANCH" \
-            -f base=main --jq '.[].number')"
-          prs=()
-          if [ -n "$prs_output" ]; then
-            mapfile -t prs <<< "$prs_output"
-          fi
-          [ "${#prs[@]}" -le 1 ] || {
-            echo "multiple open pull requests use $VERSION_BRANCH" >&2
-            exit 1
-          }
-          body="This automated pull request prepares the next tellegen crate release. Merge it with a merge commit (do not squash) to publish the version."
-          if [ "${#prs[@]}" -eq 0 ]; then
-            GH_TOKEN="$APP_TOKEN" gh api --method POST \
-              "repos/$GITHUB_REPOSITORY/pulls" \
-              -f title="Release tellegen" -f head="$VERSION_BRANCH" \
-              -f base=main -f body="$body" >/dev/null
-          else
-            GH_TOKEN="$APP_TOKEN" gh api --method PATCH \
-              "repos/$GITHUB_REPOSITORY/pulls/${prs[0]}" \
-              -f title="Release tellegen" -f body="$body" >/dev/null
-          fi
+  crate:
+    needs: [plan, gates]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      receipts: ${{ steps.check.outputs.receipts }}
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          persist-credentials: false
+      - name: Check the exact source archive without registry privileges
+        id: check
+        run: |
+          cargo package --locked --no-verify -p tellegen
+          python3 .github/scripts/release_receipts.py crate
 
   publish:
     if: >-
       vars.TELLEGEN_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
       needs.plan.outputs.publish == 'true'
     name: publish to crates.io
-    needs: [plan, gates]
+    needs: [plan, crate]
     runs-on: ubuntu-latest
     # The merged release PR is the human gate. This environment binds the OIDC
     # publisher to main; it should not add a second reviewer pause.
@@ -284,19 +240,60 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check whether crates.io accepted an earlier attempt
+        if: needs.crate.outputs.missing == 'true'
+        id: preflight
+        env:
+          RECEIPTS: ${{ needs.crate.outputs.receipts }}
+        run: python3 .github/scripts/release_receipts.py crate --preflight
+      - name: Confirm the release source and check for a tag without a crate
+        if: needs.crate.outputs.missing == 'true' && steps.preflight.outputs.missing == 'true'
+        env:
+          SOURCE: ${{ needs.plan.outputs.source }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_plan.py crate-source
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE"
+          existing=$(git tag --list "$TAG")
+          # A draft can reserve the release name before the tag is created.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if [ -n "$existing" ] || grep -Fxq "$TAG" <<< "$releases"; then
+            echo "::error::A tag or release exists while the crate appears missing. Check both before retrying."
+            exit 1
+          fi
       - name: release-plz release
+        if: needs.crate.outputs.missing == 'true' && steps.preflight.outputs.missing == 'true'
         uses: MarcoIeni/release-plz-action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
           version: "0.3.160"
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Verify the published archive, source tag and release
+        env:
+          RECEIPTS: ${{ needs.crate.outputs.receipts }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_receipts.py crate --verify
+          trap 'echo "::error::Crate verified. Check the tag and release using docs/src/release-receipts.md."' ERR
+          git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          published=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          test "$published" = "$SOURCE"
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          test "$draft" = false
 
   acopf-asset:
     needs: [plan, publish]
     if: needs.publish.result == 'success'
     permissions:
       contents: write
+      pull-requests: read
     uses: ./.github/workflows/release-acopf.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}

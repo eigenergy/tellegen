@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import stat
 import tarfile
 import time
@@ -315,18 +316,22 @@ def missing_npm(targets, files, verify):
         url = f"https://registry.npmjs.org/-/package/{package}/dist-tags"
         if record is None:
             if not verify:
-                current = (registry(url) or {}).get(tag)
-                if current is not None:
-                    require(npm_version_order(current, tag) < npm_version_order(version, tag),
+                tags = registry(url) or {}
+                require(tag == "latest" or tags.get("latest") != version,
+                        f"prerelease already owns latest for {name}")
+                if tag in tags:
+                    current = tags[tag]
+                    require(isinstance(current, str)
+                            and npm_version_order(current, tag) < npm_version_order(version, tag),
                             f"ambiguous or newer npm dist-tag for {name}")
             pending.add(filename)
             continue
         check_identity(record, name, version)
         require(record["dist"]["integrity"] == files[filename], f"npm checksum mismatch for {name}")
-        if verify:
-            tags = registry(url)
-            if not tags or tags.get(tag) != version or tag != "latest" and tags.get("latest") == version:
-                pending.add(f"{name} dist-tag {item['tag']}={version}")
+        tags = registry(url)
+        if not tags or tags.get(tag) != version or tag != "latest" and tags.get("latest") == version:
+            require(verify, f"check npm dist-tags for {name} before publishing, expected {tag}={version}")
+            pending.add(f"{name} dist-tag {tag}={version}")
     return pending
 
 
@@ -366,6 +371,12 @@ def outstanding(target, expected, files, verify=False):
     return missing_crate(expected, files)
 
 
+def upload_plan(packed, pending):
+    groups = [[item for item in group if Path(item["tarball"]["path"]).name in pending]
+              for group in packed["plan"]]
+    return encode({"version": 1, "plan": [group for group in groups if group]})
+
+
 def prepare(target, expected, folder, receipt):
     if target == "npm":
         files, packed = npm(folder, expected)
@@ -380,10 +391,8 @@ def prepare(target, expected, folder, receipt):
     pending = outstanding(target, expected, files)
     prepared = set(files) if target == "crate" else pending
     if target == "npm":
-        groups = [[item for item in group if Path(item["tarball"]["path"]).name in pending]
-                  for group in packed["plan"]]
         path = folder / PLAN
-        path.write_bytes(encode({"version": 1, "plan": [group for group in groups if group]}))
+        path.write_bytes(upload_plan(packed, pending))
         receipt["plan_sha256"] = sha256(path)
         folder = folder / "packages"
     for name in files.keys() - prepared:
@@ -412,7 +421,7 @@ def check_prepared(target, folder, receipt):
         require(digest == receipt["files"][name], f"prepared archive changed: {name}")
 
 
-def verify(target, expected, folder, identity, check_files):
+def read_receipt(target, expected, folder, identity, check_files):
     require(os.environ.get("RECEIPTS"), "missing trusted RECEIPTS output")
     receipt = parse(os.environ["RECEIPTS"])
     require(all(receipt.get(k) == v for k, v in identity.items()), "receipt for another release")
@@ -433,7 +442,36 @@ def verify(target, expected, folder, identity, check_files):
     require(sorted(set(prepared)) == prepared and set(prepared) <= files.keys(), "invalid upload set")
     if check_files or folder.exists() or folder.is_symlink():
         check_prepared(target, folder, receipt)
+    return receipt
 
+
+def preflight(target, expected, folder, receipt):
+    """A retry can narrow the prepared set but must never expand it."""
+    pending = outstanding(target, expected, receipt["files"])
+    require(pending <= set(receipt["prepared"]), "previously published file disappeared")
+    if pending and target != "crate":
+        # Keep the download intact for the final check against the original job output.
+        stage = folder.parent / "release-upload"
+        stage.mkdir()
+        staged = {**receipt, "prepared": sorted(pending)}
+        destination = stage
+        if target == "npm":
+            packed = (folder / PLAN).read_bytes()
+            require(hashlib.sha256(packed).hexdigest() == receipt["plan_sha256"],
+                    "prepared npm plan changed during preflight")
+            plan = upload_plan(parse(packed), pending)
+            (stage / PLAN).write_bytes(plan)
+            staged["plan_sha256"] = hashlib.sha256(plan).hexdigest()
+            folder = folder / "packages"
+            destination = stage / "packages"
+            destination.mkdir()
+        for name in pending:
+            shutil.copyfile(folder / name, destination / name)
+        check_prepared(target, stage, staged)
+    output(missing=str(bool(pending)).lower())
+
+
+def verify(target, expected, files):
     for attempt, delay in enumerate(DELAYS, 1):
         if delay:
             time.sleep(delay)
@@ -456,11 +494,17 @@ def verify(target, expected, folder, identity, check_files):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("npm", "pypi", "crate"))
-    parser.add_argument("--verify", action="store_true", help="only read registries and RECEIPTS")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-prepared", action="store_true", help="verify files before upload")
+    mode.add_argument("--preflight", action="store_true", help="select still missing uploads for this attempt")
+    mode.add_argument("--verify", action="store_true", help="only read registries and RECEIPTS")
     parser.add_argument("--check-files", action="store_true", help="require prepared files in verify mode")
+    parser.add_argument("--npm-file", help="verify a single just-uploaded npm archive")
     args = parser.parse_args()
     target = args.target
     require(args.verify or not args.check_files, "--check-files requires --verify")
+    require(args.npm_file is None or target == "npm" and args.verify,
+            "--npm-file requires npm --verify")
     temp = Path(os.environ["RUNNER_TEMP"])
     folder = {"npm": temp / "packages", "pypi": temp / "dist", "crate": Path("target/package")}[target]
     manifest = Path(MANIFEST).read_bytes()
@@ -472,10 +516,19 @@ def main():
     else:
         expected = review["versions"]["tellegen"]["to"]
         require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", expected), "bad stable version")
-    if args.verify:
-        verify(target, expected, folder, identity, args.check_files)
-    else:
+    if not (args.verify or args.check_prepared or args.preflight):
         prepare(target, expected, folder, identity)
+        return
+    check_files = args.check_files or args.check_prepared or (args.preflight and target != "crate")
+    receipt = read_receipt(target, expected, folder, identity, check_files)
+    if args.preflight:
+        preflight(target, expected, folder, receipt)
+    elif args.npm_file is not None:
+        name = args.npm_file
+        require(name in receipt["prepared"], "unprepared npm upload")
+        verify(target, {name: expected[name]}, {name: receipt["files"][name]})
+    elif args.verify:
+        verify(target, expected, receipt["files"])
 
 
 if __name__ == "__main__":

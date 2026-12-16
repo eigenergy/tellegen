@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       revision: ${{ steps.source.outputs.revision }}
       version: ${{ steps.source.outputs.version }}
@@ -39,6 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python3 .github/scripts/release_plan.py verify-tag
           revision=$(git rev-parse "refs/tags/$TAG^{commit}")
           git merge-base --is-ancestor "$revision" origin/main
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
@@ -56,27 +58,70 @@ jobs:
     with:
       source_ref: ${{ needs.source.outputs.revision }}
 
-  publish:
+  prepare:
     needs: [source, gates]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      missing: ${{ steps.check.outputs.missing }}
+      receipts: ${{ steps.check.outputs.receipts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdist
+          path: ${{ runner.temp }}/dist
+      - name: Compare all platform files with PyPI
+        id: check
+        run: python3 .github/scripts/release_receipts.py pypi
+      - name: Keep only missing files
+        id: upload
+        if: steps.check.outputs.missing == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/dist
+          name: python-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [source, prepare]
+    if: needs.prepare.outputs.missing == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/project/tellegen/${{ needs.source.outputs.version }}/
     permissions:
+      contents: read
       id-token: write
+    env:
+      RECEIPTS: ${{ needs.prepare.outputs.receipts }}
     steps:
-      # The publisher only receives the tested archives. It never checks out
-      # repository code or runs a build with the OIDC permission.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheel-*
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
           merge-multiple: true
           path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sdist
-          path: dist
+      - name: Recheck PyPI and stage only missing archives
+        id: preflight
+        run: RUNNER_TEMP="$GITHUB_WORKSPACE" python3 .github/scripts/release_receipts.py pypi --preflight
       - name: Publish tested wheels and source archive
+        if: steps.preflight.outputs.missing == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
-          skip-existing: true
+          packages-dir: release-upload/
+      - run: RUNNER_TEMP="$GITHUB_WORKSPACE" python3 .github/scripts/release_receipts.py pypi --verify --check-files
