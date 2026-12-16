@@ -79,6 +79,24 @@ fn mixed_decks_keep_named_actions_positions_and_duplicate_names() {
 }
 
 #[test]
+fn a_quoted_winding_circuit_survives_retokenizing() {
+    use tara::con::{text_action, TextAction};
+    for wanted in ["/", "A//", "A/*", "O' NEIL", "A'"] {
+        let text = format!(
+            "CONTINGENCY 'D'\nOPEN WND 2 FROM BUS 4 TO BUS 5 TO BUS 6 CKT \"{wanted}\"\nEND\nEND\n"
+        );
+        let deck = tara::read_con(&text).unwrap();
+        let [ContingencyAction::Unrecognized { text }] = &deck.cases()[0].actions[..] else {
+            panic!()
+        };
+        let Some(TextAction::OpenWinding { circuit, .. }) = text_action(text) else {
+            panic!("{text}")
+        };
+        assert_eq!(circuit, wanted);
+    }
+}
+
+#[test]
 fn unsupported_actions_are_counted_before_solving() {
     let t="CONTINGENCY 'D'\nOPEN WND 4 FROM BUS 4 TO BUS 5 TO BUS 6\nEND\nCONTINGENCY 'F'\nOPEN LINE FROM BUS 2 TO BUS 3\nCLOSE LINE FROM BUS 2 TO BUS 1\nEND\nEND\n";
     let deck = tara::read_con(t).unwrap();

@@ -138,20 +138,6 @@ pub(crate) fn upper(tokens: &[String]) -> Vec<String> {
     tokens.iter().map(|t| t.to_ascii_uppercase()).collect()
 }
 
-pub(crate) fn join(tokens: &[String]) -> String {
-    tokens
-        .iter()
-        .map(|t| {
-            if t.is_empty() || t.contains(char::is_whitespace) {
-                format!("'{t}'")
-            } else {
-                t.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BranchName {
     pub buses: Vec<usize>,
