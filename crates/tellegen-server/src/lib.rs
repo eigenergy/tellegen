@@ -293,6 +293,71 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     gzip.or(any).unwrap_or(false)
 }
 
+/// Immutable display JSON. Each content coding has its own strong validator.
+struct DisplayJson {
+    body: ModulePayload,
+    identity_tag: HeaderValue,
+    gzip_tag: HeaderValue,
+}
+
+impl DisplayJson {
+    fn new(value: &impl Serialize) -> Result<Self, String> {
+        let body = ModulePayload::new(serde_json::to_string(value).map_err(|e| e.to_string())?)?;
+        let tag = |bytes: &[u8]| {
+            HeaderValue::from_str(&format!("\"{}\"", tellegen::document::content_id(bytes)))
+                .expect("quoted SHA-256 is a valid entity tag")
+        };
+        Ok(Self {
+            identity_tag: tag(&body.json),
+            gzip_tag: tag(&body.gzip),
+            body,
+        })
+    }
+
+    fn response(&self, headers: &HeaderMap) -> Response {
+        use http::header::{CACHE_CONTROL, CONTENT_ENCODING, ETAG, IF_NONE_MATCH, VARY};
+
+        let gzip = accepts_gzip(headers);
+        let (tag, bytes) = if gzip {
+            (&self.gzip_tag, &self.body.gzip)
+        } else {
+            (&self.identity_tag, &self.body.json)
+        };
+        // GET and HEAD use weak comparison. Our quoted digests never contain a comma.
+        let matched = headers.get_all(IF_NONE_MATCH).iter().any(|field| {
+            let value = field.as_bytes().trim_ascii();
+            value == b"*"
+                || value.split(|&c| c == b',').any(|item| {
+                    let item = item.trim_ascii();
+                    item.strip_prefix(b"W/").unwrap_or(item) == tag.as_bytes()
+                })
+        });
+        let mut response = if matched {
+            // An empty stream avoids an automatic Content-Length: 0 on a 304.
+            let empty = tokio_stream::empty::<Result<axum::body::Bytes, Infallible>>();
+            (
+                StatusCode::NOT_MODIFIED,
+                axum::body::Body::from_stream(empty),
+            )
+                .into_response()
+        } else {
+            let mut response =
+                ([(CONTENT_TYPE, "application/json")], bytes.clone()).into_response();
+            if gzip {
+                response
+                    .headers_mut()
+                    .insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            }
+            response
+        };
+        let headers = response.headers_mut();
+        headers.insert(ETAG, tag.clone());
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+        headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+        response
+    }
+}
+
 struct CaseEntry {
     id: String,
     name: String,
@@ -306,8 +371,11 @@ struct CaseEntry {
     /// network a second time.
     dc_bus_ids: Vec<usize>,
     dc_branch_ids: Vec<usize>,
-    view: NetworkPayload,
-    base_solution: SolutionPayload,
+    // Retain only the display rows needed for demand checks and analysis counts.
+    demand_mw: Vec<(usize, f64)>,
+    n_analysis_branch: usize,
+    network_json: DisplayJson,
+    solution_json: DisplayJson,
     saved_case: SavedCase,
 }
 
@@ -959,8 +1027,8 @@ async fn cases(State(state): State<Arc<AppState>>) -> Json<Vec<CaseSummary>> {
                 name: entry.name.clone(),
                 n_bus: entry.network.buses().len(),
                 n_branch: entry.network.branches().len(),
-                n_analysis_bus: entry.view.buses.len(),
-                n_analysis_branch: entry.view.branches.len(),
+                n_analysis_bus: entry.demand_mw.len(),
+                n_analysis_branch: entry.n_analysis_branch,
                 n_gen: entry
                     .network
                     .generators()
@@ -1032,11 +1100,9 @@ async fn case_module_json(
 async fn network(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let case = state.case(&id)?;
-    network_output(&case.view, &case.network)
-        .map(Json)
-        .map_err(|error| ApiError::internal(error.to_string()))
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    Ok(state.case(&id)?.network_json.response(&headers))
 }
 
 // Keep the public NetworkPayload constructor compatible while extending its JSON equipment.
@@ -1078,8 +1144,9 @@ fn network_output(
 async fn solution(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
-) -> ApiResult<Json<SolutionPayload>> {
-    Ok(Json(state.case(&id)?.base_solution.clone()))
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    Ok(state.case(&id)?.solution_json.response(&headers))
 }
 
 async fn api_not_found() -> ApiError {
@@ -1618,16 +1685,15 @@ fn build_staged_entry(data_dir: &Path, spec: CaseSpec) -> Result<CaseEntry, Stri
     retain_geometry(&mut located, &coords, branch_paths.as_ref(), false);
     let (prepared, details) =
         tellegen::preparation::prepare_costs(&located, spec.cost_preparation)?;
-    let mut entry = build_entry(
+    build_entry(
         spec.id,
         spec.name,
         PioModule::new(prepared),
         coords,
         branch_paths,
         false,
-    )?;
-    entry.view.model_details = details;
-    Ok(entry)
+        details,
+    )
 }
 
 fn load_bus_csv_coords(path: &Path, case: &BalancedNetwork) -> Result<Coords, String> {
@@ -1837,7 +1903,7 @@ fn build_fallback_entry(spec: &FallbackSpec) -> Result<CaseEntry, String> {
     let case_module = parse_balanced(spec.text, "<fallback>", "m")
         .map_err(|e| format!("{} fallback parse failed: {e}", spec.id))?;
     let coords = synthetic_layout(case_module.value(), spec.bbox);
-    build_entry(spec.id, spec.name, case_module, coords, None, true)
+    build_entry(spec.id, spec.name, case_module, coords, None, true, None)
 }
 
 fn retain_geometry(
@@ -1887,6 +1953,7 @@ fn build_entry(
     coords: Coords,
     branch_paths: Option<BranchPaths>,
     synthetic_coords: bool,
+    model_details: Option<tellegen::preparation::ModelDetails>,
 ) -> Result<CaseEntry, String> {
     let mut module = module;
     let network = module.value_mut();
@@ -1920,7 +1987,7 @@ fn build_entry(
         .iter()
         .map(|value| value.branch)
         .collect();
-    let view = network_payload(
+    let mut view = network_payload(
         id,
         name,
         &network,
@@ -1928,6 +1995,9 @@ fn build_entry(
         branch_paths.as_ref(),
         synthetic_coords,
     )?;
+    view.model_details = model_details;
+    let network_json =
+        DisplayJson::new(&network_output(&view, &network).map_err(|e| e.to_string())?)?;
     Ok(CaseEntry {
         id: id.into(),
         name: name.into(),
@@ -1936,8 +2006,10 @@ fn build_entry(
         dc_instance,
         dc_bus_ids,
         dc_branch_ids,
-        view,
-        base_solution: solution_payload(&base, objective_kind),
+        demand_mw: view.buses.iter().map(|b| (b.id, b.demand_mw)).collect(),
+        n_analysis_branch: view.branches.len(),
+        network_json,
+        solution_json: DisplayJson::new(&saved_case.display_solution)?,
         saved_case,
     })
 }
@@ -2205,12 +2277,10 @@ fn parse_deltas(input: Option<&str>) -> ApiResult<HashMap<usize, f64>> {
 fn validate_deltas(entry: &CaseEntry, deltas: &HashMap<usize, f64>) -> ApiResult<()> {
     for (&bus, &delta) in deltas {
         let base = entry
-            .view
-            .buses
+            .demand_mw
             .iter()
-            .find(|b| b.id == bus)
-            .ok_or_else(|| ApiError::bad_request(format!("unknown demand delta bus {bus}")))?
-            .demand_mw;
+            .find_map(|&(id, mw)| (id == bus).then_some(mw))
+            .ok_or_else(|| ApiError::bad_request(format!("unknown demand delta bus {bus}")))?;
         // A bus in the full network but excluded from the DC model (an isolated
         // MATPOWER type 4 bus) would fail deep inside the engine as "unknown" and
         // surface as a 500; reject it here with an accurate message instead.
@@ -2600,6 +2670,102 @@ mod tests {
             let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             assert_eq!(bytes, original.as_bytes(), "{accept:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn display_routes_revalidate_the_selected_representation() {
+        async fn request(path: &str, encoding: &str, validators: &[&str]) -> Response {
+            let mut request = http::Request::get(path).header("accept-encoding", encoding);
+            for &validator in validators {
+                request = request.header("if-none-match", validator);
+            }
+            router(fallback_state(), None)
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+
+        for endpoint in ["network", "solution"] {
+            let path = format!("/api/cases/case200/{endpoint}");
+            let plain = request(&path, "gzip;q=0, *", &["\"other,*,tag\""]).await;
+            assert_eq!(plain.status(), StatusCode::OK);
+            assert!(!plain.headers().contains_key("content-encoding"));
+            let identity = plain.headers()["etag"].to_str().unwrap().to_owned();
+            let bytes = to_bytes(plain.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                identity,
+                format!("\"{}\"", tellegen::document::content_id(&bytes))
+            );
+
+            let gzip = request(&path, "gzip", &[&identity]).await;
+            assert_eq!(gzip.status(), StatusCode::OK);
+            assert_eq!(gzip.headers()["content-encoding"], "gzip");
+            assert_eq!(gzip.headers()["cache-control"], "private, no-cache");
+            assert_eq!(gzip.headers()["vary"], "accept-encoding");
+            let compressed = gzip.headers()["etag"].to_str().unwrap().to_owned();
+            let wire = to_bytes(gzip.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                compressed,
+                format!("\"{}\"", tellegen::document::content_id(&wire))
+            );
+            let mut inflated = Vec::new();
+            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&wire[..]), &mut inflated)
+                .unwrap();
+            assert_eq!(bytes, inflated);
+
+            for (encoding, tag) in [("gzip", compressed), ("identity", identity)] {
+                let list = format!("\"another\", W/{tag}");
+                for validators in [&[tag.as_str()][..], &["\"old\"", &list], &["*"]] {
+                    let res = request(&path, encoding, validators).await;
+                    assert_eq!(res.status(), StatusCode::NOT_MODIFIED);
+                    assert_eq!(res.headers()["etag"], tag);
+                    assert_eq!(res.headers()["cache-control"], "private, no-cache");
+                    assert_eq!(res.headers()["vary"], "accept-encoding");
+                    assert!(!res.headers().contains_key("content-length"));
+                    assert!(to_bytes(res.into_body(), 0).await.unwrap().is_empty());
+                }
+            }
+        }
+        for endpoint in ["case", "snapshot"] {
+            let path = format!("/api/cases/case200/{endpoint}");
+            let res = request(&path, "identity", &["*"]).await;
+            assert_eq!(res.status(), StatusCode::OK);
+            assert!(!res.headers().contains_key("etag"));
+        }
+        let missing = request("/api/cases/unknown/network", "gzip", &["*"]).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn network_validator_includes_cost_preparation_details() {
+        let spec = &FALLBACK_SPECS[0];
+        let module = parse_balanced(spec.text, "case.m", "m").unwrap();
+        let coords = synthetic_layout(module.value(), spec.bbox);
+        let (prepared, details) = tellegen::preparation::prepare_costs(
+            module.value(),
+            tellegen::preparation::CostPreparation::ConvexQuadraticFit,
+        )
+        .unwrap();
+        let entry = build_entry(
+            spec.id,
+            spec.name,
+            PioModule::new(prepared),
+            coords,
+            None,
+            true,
+            details.clone(),
+        )
+        .unwrap();
+        let cached = &entry.network_json;
+        let mut view: serde_json::Value = serde_json::from_slice(&cached.body.json).unwrap();
+        assert_eq!(
+            view["model_details"],
+            serde_json::to_value(details.unwrap()).unwrap()
+        );
+        view["model_details"] = serde_json::Value::Null;
+        let stale = DisplayJson::new(&view).unwrap();
+        assert_ne!(cached.identity_tag, stale.identity_tag);
+        assert_ne!(cached.gzip_tag, stale.gzip_tag);
     }
 
     #[test]
@@ -3312,7 +3478,7 @@ mod tests {
             .enumerate()
             .map(|(i, b)| (b.id.0, (i as f64, 0.0)))
             .collect();
-        let entry = build_entry("iso", "iso", case, coords, None, true).unwrap();
+        let entry = build_entry("iso", "iso", case, coords, None, true, None).unwrap();
 
         let err = validate_deltas(&entry, &HashMap::from([(201usize, 1.0)])).unwrap_err();
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
