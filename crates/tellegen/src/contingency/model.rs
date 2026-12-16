@@ -188,7 +188,9 @@ impl DcModel {
             }
             model.origin = Some(Arc::new(origin));
         }
-        model.preparation = prepared.report;
+        let mut report = prepared.report;
+        report.notes.append(&mut model.preparation.notes);
+        model.preparation = report;
         Ok(model)
     }
 
@@ -199,6 +201,12 @@ impl DcModel {
     pub fn from_instance(instance: &DcPfInstance) -> Result<Self> {
         let net = instance.network();
         net.validate().map_err(invalid)?;
+        equipment::check_switch_ids(net)?;
+        if let Some(row) = net.generators().iter().position(devices::is_synthetic) {
+            return Err(invalid(format!(
+                "generator row {row} uses a reserved terminal identity. Build a projected study with DcModel::from_prepared"
+            )));
+        }
         let stated = DcPfInstance::from_network_with_hvdc(net.clone(), instance.hvdc_treatment())
             .map_err(invalid)?;
         if stated.specifications() != instance.specifications() {
@@ -342,7 +350,12 @@ impl DcModel {
             }
             let slope = self.b[e] * scale;
             let injection = self.flow_offset[e] * scale;
-            if vf <= 0. || vt <= 0. || !slope.is_finite() || !injection.is_finite() {
+            if vf <= 0.
+                || vt <= 0.
+                || !slope.is_finite()
+                || !injection.is_finite()
+                || (slope == 0. && self.b[e] != 0.)
+            {
                 return Err(invalid(format!(
                     "cannot scale branch at row {} to the stored voltages",
                     id - 1
@@ -378,6 +391,7 @@ impl DcModel {
         view.check_closed_switches().map_err(invalid)?;
         let ref_bus = view.reference_bus_index().map_err(invalid)?;
         let lowered = view.network().clone();
+        check_isolated(&view)?;
         let base = view.per_unit_base();
         let base_mva = view.base_mva();
         let n = view.n();
@@ -512,15 +526,11 @@ impl DcModel {
                 "PowerIO's indexed view and DC operators disagree on bus order",
             ));
         }
-        let mut live: Vec<bool> = lowered
+        let live: Vec<bool> = lowered
             .buses()
             .iter()
             .map(|b| b.kind != powerio::BusType::Isolated)
             .collect();
-        for (&f, &t) in br_from.iter().zip(&br_to) {
-            live[f] = true;
-            live[t] = true;
-        }
         let labels = view.calc_island_labels();
         if live
             .iter()
@@ -543,7 +553,7 @@ impl DcModel {
             return Err(invalid("nonfinite DC injection or branch coefficient"));
         }
         let diagnostics = instance.hvdc_diagnostics();
-        let preparation = PrepareReport {
+        let mut preparation = PrepareReport {
             reference_bus: bus_ids[ref_bus],
             buses: source.buses().len(),
             notes: diagnostics
@@ -552,6 +562,18 @@ impl DcModel {
                 .collect(),
             ..PrepareReport::default()
         };
+        // A finite resistor still carries AC current. Keep its column and
+        // identity, but never imply that it provides a path for DC transfer.
+        for (e, &slope) in b.iter().enumerate() {
+            if slope == 0. {
+                let row = rows[e];
+                let branch = &lowered.branches()[row];
+                preparation.notes.push(format!(
+                    "Branch row {row} between buses {} and {} has zero DC slope. It carries no DC transfer. Check island connectivity using nonzero slopes or evaluate AC terminal powers",
+                    branch.from, branch.to,
+                ));
+            }
+        }
         let dc_links = dc_links(&lowered, &view, &gen_ids);
 
         Ok(DcModel {
@@ -600,6 +622,54 @@ impl DcModel {
             network: lowered,
         })
     }
+}
+
+fn check_isolated(view: &IndexedNetwork<'_>) -> Result<()> {
+    let lowered = view.network();
+    // A supplied instance can retain energized devices on buses its
+    // specifications mark isolated. Including those rows in the balancing
+    // totals would assign their injection to the reference island.
+    if lowered
+        .buses()
+        .iter()
+        .any(|bus| bus.kind == powerio::BusType::Isolated)
+    {
+        let require_live = |bus: powerio::BusId, kind: &str, row: usize| -> Result<()> {
+            if view
+                .bus_index(bus)
+                .is_some_and(|i| lowered.buses()[i].kind == powerio::BusType::Isolated)
+            {
+                return Err(invalid(format!(
+                        "active {kind} row {row} names isolated bus {bus}. Prepare the network or take the equipment out of service"
+                    )));
+            }
+            Ok(())
+        };
+        for (row, branch) in view.in_service_branches() {
+            require_live(branch.from, "branch", row)?;
+            require_live(branch.to, "branch", row)?;
+        }
+        for (row, g) in view.in_service_gens() {
+            require_live(g.bus, "generator", row)?;
+        }
+        for (row, l) in lowered
+            .loads()
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.in_service)
+        {
+            require_live(l.bus, "load", row)?;
+        }
+        for (row, s) in lowered
+            .shunts()
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.in_service)
+        {
+            require_live(s.bus, "shunt", row)?;
+        }
+    }
+    Ok(())
 }
 
 /// The projected generator and bus indices of an HVDC line.

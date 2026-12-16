@@ -376,3 +376,170 @@ fn projected_boundary_terminals_keep_their_original_link_row() {
         assert!(dc.hvdc.iter().all(|&x| x == 0.));
     }
 }
+
+#[test]
+fn a_supplied_instance_cannot_impersonate_projected_equipment() {
+    let reject = |net: BalancedNetwork| {
+        let instance = DcPfInstance::from_network(net).unwrap();
+        let error = DcModel::from_instance(&instance).unwrap_err();
+        assert_eq!(error.code, crate::ErrorCode::InvalidInput);
+        assert!(error.message.contains("reserved"));
+    };
+    for uid in [
+        "tellegen:hvdc:5:to",
+        "tellegen:hvdc:2:from",
+        "tellegen:svc:1",
+    ] {
+        let mut net = transformer();
+        net.generators_mut()[0].uid = Some(uid.into());
+        reject(net);
+    }
+    let mut net = transformer();
+    net.branches_mut()[0].uid = Some("tellegen:switch:4".into());
+    reject(net);
+}
+
+#[test]
+fn supplied_instances_keep_only_inactive_equipment_on_isolated_buses() {
+    let mut net = network(3, vec![line(1, 2, 0.1)]);
+    net.buses_mut()[2].kind = BusType::Isolated;
+    let mut b = line(2, 3, 0.1);
+    b.in_service = false;
+    net.branches_mut().push(b);
+    let mut g = Generator::new(BusId(3));
+    g.pg = 12.;
+    g.in_service = false;
+    net.generators_mut().push(g);
+    let mut load = Load::new(BusId(3), 19., 3.);
+    load.in_service = false;
+    net.loads_mut().push(load);
+    let mut shunt = Shunt::new(BusId(3), 2., 3.);
+    shunt.in_service = false;
+    net.shunts_mut().push(shunt);
+    let supplied = |n| DcModel::from_instance(&DcPfInstance::from_network(n).unwrap());
+    let model = supplied(net.clone()).unwrap();
+    assert_eq!(model.live, [true, true, false]);
+    assert_eq!(model.gen_bus, [0]);
+    assert_eq!(model.demand[2], 0.);
+    assert_eq!(model.shunt_conductance[2], 0.);
+    for kind in ["generator", "load", "shunt", "branch"] {
+        let mut active = net.clone();
+        match kind {
+            "generator" => active.generators_mut()[1].in_service = true,
+            "load" => active.loads_mut()[0].in_service = true,
+            "shunt" => active.shunts_mut()[0].in_service = true,
+            _ => active.branches_mut()[1].in_service = true,
+        }
+        let error = supplied(active.clone()).unwrap_err();
+        assert!(error.message.contains(kind) && error.message.contains("isolated bus 3"));
+        let prepared = DcModel::from_network(&active).unwrap();
+        assert_eq!(prepared.live, model.live);
+        assert_eq!(prepared.gen_bus, model.gen_bus);
+        assert_eq!(prepared.demand, model.demand);
+        assert_eq!(prepared.shunt_conductance, model.shunt_conductance);
+    }
+}
+
+#[test]
+fn zero_dc_slope_is_reported_without_losing_the_ac_branch() {
+    let mut resistor = line(2, 1, 0.);
+    resistor.r = 0.1;
+    let mut net = network(2, vec![resistor]);
+    net.buses_mut()[1].vm = 0.96;
+    for with_other_path in [false, true] {
+        if with_other_path {
+            net.branches_mut().push(line(1, 2, 0.1));
+        }
+        for model in [
+            DcModel::from_network(&net).unwrap(),
+            DcModel::from_instance(&DcPfInstance::from_network(net.clone()).unwrap()).unwrap(),
+        ] {
+            assert_eq!(model.b[0], 0.);
+            assert_eq!(model.branch_source_rows[0], Some(0));
+            assert_eq!(model.branch_flows(&[0., -0.3]).unwrap()[0], 0.);
+            assert!(model
+                .preparation
+                .notes
+                .iter()
+                .any(|note| note.contains("row 0 between buses 2 and 1")
+                    && note.contains("zero DC slope")));
+            let ac = crate::contingency::pi::pi_branches(&model).unwrap();
+            let powers = ac
+                .flows(&[1., 0.96], &[0.; 2], &ac.tap, &ac.shift, |_| true)
+                .unwrap();
+            near(powers.pf[0], -0.384);
+            near(powers.pt[0], 0.4);
+        }
+    }
+}
+
+#[test]
+fn supplied_windings_and_native_transfers_respect_bus_status() {
+    let mut net = network(3, vec![line(1, 2, 0.1)]);
+    net.buses_mut()[2].kind = BusType::Isolated;
+    let mut link = powerio::Hvdc::new(BusId(1), BusId(3));
+    link.pf = 20.;
+    link.pt = 19.;
+    net.hvdc_mut().push(link);
+    let supplied = |net| DcModel::from_instance(&DcPfInstance::from_network(net).unwrap());
+    let dc = supplied(net.clone()).unwrap();
+    assert_eq!(dc.hvdc, [0.; 3]);
+    assert!(!dc.diagnostics().is_empty());
+    let mut t = three_winding();
+    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
+    net.transformers_3w_mut().push(t);
+    assert!(supplied(net.clone())
+        .unwrap_err()
+        .message
+        .contains("isolated bus 3"));
+    net.transformers_3w_mut()[0].set_winding_in_service([true, true, false]);
+    assert_eq!(supplied(net).unwrap().live, [true, true, false, true]);
+}
+
+#[test]
+fn underflow_cannot_turn_a_nonzero_slope_into_a_disconnect() {
+    let mut dc = DcModel::from_network(&transformer()).unwrap();
+    let before = dc.b.clone();
+    for b in dc.network.buses_mut() {
+        b.vm = 1e-200;
+    }
+    assert!(dc.scale_to_stated_voltages().is_err());
+    assert_eq!(dc.b, before);
+}
+
+#[test]
+fn initially_isolated_hvdc_ends_cannot_create_a_boundary_transfer() {
+    let mut net = network(4, vec![line(1, 2, 0.1)]);
+    net.buses_mut()[2].kind = BusType::Isolated;
+    for (from, to) in [(3, 2), (1, 3), (4, 2)] {
+        let mut link = powerio::Hvdc::new(BusId(from), BusId(to));
+        link.pf = 14.;
+        link.pt = 13.;
+        net.hvdc_mut().push(link);
+    }
+    let report = devices::project(&net, true).unwrap().report;
+    assert_eq!(report.inactive_hvdc, [0, 1]);
+    assert_eq!(report.lines, [(2, [1, 2])]);
+    for island in [IslandChoice::Reference, IslandChoice::Containing { bus: 1 }] {
+        let options = Prepare::new(MergeRule::None, island, Hvdc::Inject);
+        let study = prepare(&net, &options).unwrap();
+        assert_eq!(study.hvdc_terminals(0), [None, None]);
+        assert_eq!(study.hvdc_terminals(1), [None, None]);
+        assert_eq!(study.report().hvdc_boundary, 1);
+        near(study.report().hvdc_boundary_mw, 13.);
+        let dc = DcModel::from_prepared(study).unwrap();
+        assert_eq!(dc.k, 2);
+        assert_eq!(dc.dc_links.len(), 1);
+        assert_eq!(dc.dc_links[0].source_row, 2);
+        near(dc.gen_pg[1], 0.13);
+        assert_eq!(
+            dc.preparation
+                .notes
+                .iter()
+                .filter(|note| note.contains("BUILD.HVDC.TERMINAL_INACTIVE"))
+                .count(),
+            2
+        );
+    }
+    assert!(net.hvdc().iter().all(|h| h.in_service));
+}

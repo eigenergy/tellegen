@@ -722,6 +722,12 @@ pub fn prepare(source: &BalancedNetwork, options: &Prepare) -> Result<Prepared> 
         report.svcs = built.svcs;
         report.lcc_lines = built.lcc_lines;
         report.lcc_mvar = built.lcc_mvar;
+        for row in &built.inactive_hvdc {
+            let code = powerio_tx::diagnostics::codes::BUILD_HVDC_TERMINAL_INACTIVE.code;
+            report.notes.push(format!(
+                "{code} HVDC line row {row} injects nothing because an AC terminal was already inactive"
+            ));
+        }
         if built.ignored > 0 {
             report.notes.push(format!(
                 "Omitted {} scheduled HVDC transfer(s) by request",

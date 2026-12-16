@@ -160,6 +160,24 @@ positions in the expanded branch table and `gen_ids` are one-based prepared
 generator positions. `branch_source_rows` and `gen_source_rows` give the
 original zero-based positions where they exist.
 
+### Check the supplied equipment before a DC solve
+
+A supplied `DcPfInstance` must leave AC equipment on isolated buses out
+of service. Use `DcModel::prepared` to de-energize those rows on a study
+copy. Supply original equipment identifiers. Projected converter,
+compensator and switch identifiers belong to a prepared study, which
+`DcModel::from_prepared` can consume together with its row maps.
+
+An HVDC line with a terminal already isolated in the source injects at
+neither end. `devices::project` lists these rows in `report.inactive_hvdc`.
+If both ends start energized and the study selects one of their islands,
+the retained terminal still supplies the scheduled boundary injection.
+
+A purely resistive branch has zero DC slope under the series susceptance
+formula. Inspect `preparation.notes` for the affected rows. The AC model
+retains their currents. A DC factorization needs a path of closed branches
+with nonzero slope from each energized bus to its reference.
+
 ## Evaluate AC terminal powers
 
 Build the pi models with `pi::pi_branches`. PowerIO assembles the branch
