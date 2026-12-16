@@ -56,7 +56,7 @@ pub enum Problem {
     /// DC OPF: the LMP / dispatch / flow workhorse. Differentiable via the DC KKT.
     #[default]
     DcOpf,
-    /// AC polar Newton power flow. Voltages and nodal injections. Differentiable
+    /// AC polar Newton power flow. Voltages, injections and dispatch. Differentiable
     /// via the AC Newton system.
     AcPf,
     /// SOCWR (Jabr) conic relaxation of AC OPF. Differentiable via the conic KKT.
@@ -571,6 +571,32 @@ pub struct AcPfInitialization {
     pub restart: Option<usize>,
 }
 
+/// Which aggregate reactive limit caused a PV bus to release its voltage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AcPfQLimitSide {
+    Lower,
+    Upper,
+}
+
+/// A PV bus still operating as PQ at the converged AC power flow point.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct AcPfQLimit {
+    /// Original bus number.
+    pub bus: usize,
+    pub side: AcPfQLimitSide,
+    /// Aggregate generator output at the enforced limit in MVAr.
+    pub qg_mvar: f64,
+    /// Voltage magnitude the generators were asked to hold, per unit.
+    pub vm_set_pu: f64,
+    /// Solved voltage magnitude after releasing voltage control, per unit.
+    pub vm_pu: f64,
+}
+
 /// The one solve request: a formulation, an operating-point edit set, zero or more
 /// caller-supplied linear constraints, and zero or more sensitivity cells. A bare
 /// `{"formulation":"acpf"}` (or even `{}`, which defaults to DC OPF) is valid.
@@ -637,6 +663,9 @@ pub struct ControlledRequest {
         deserialize_with = "ac_options_object"
     )]
     pub ac_options: Option<AcPfOptions>,
+    /// Include the final switched PV buses in [`SolveOutput::q_limits`] (AC power flow only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub report_q_limits: bool,
     /// Limits and tolerances of the nonlinear solve (AC OPF only; other
     /// formulations refuse a request that sets any). Omitted, the defaults.
     #[serde(default)]
@@ -920,6 +949,10 @@ pub struct SolveOutput {
     pub response: SolveResponse,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objective_kind: Option<ObjectiveKind>,
+    /// PV buses still switched to PQ. Present only for an AC power flow
+    /// with [`ControlledRequest::report_q_limits`], empty if none switched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q_limits: Option<Vec<AcPfQLimit>>,
     /// The limits a soft-limit AC OPF violated (`soft_limits` requests
     /// only; empty when it met them all).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -943,6 +976,7 @@ impl SolveOutput {
         Self {
             response,
             objective_kind,
+            q_limits: None,
             limit_violations: None,
             violation_cost: None,
             solver_log: None,
@@ -1107,15 +1141,20 @@ pub struct BranchFlow {
     pub qt: Option<f64>,
 }
 
-/// Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.
+/// Active generators in source order. AC power flow recovers dispatch from
+/// the solved bus balance and the generators' schedules and reactive ranges.
+/// DC results omit reactive power.
 #[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GenDispatch {
+    /// One-based generator row in the original network, including offline rows in the count.
     pub gen: usize,
     /// Original bus identity, allowing exact aggregation of co-located dispatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<usize>,
+    /// Active generation in MW.
     pub pg: f64,
+    /// Reactive generation in MVAr on AC paths.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub qg: Option<f64>,
 }
@@ -1314,9 +1353,10 @@ pub(crate) fn solve_test_network_json(
     let req = &request.request;
     request.validate_formulation()?;
     #[cfg(feature = "sensitivity")]
-    if let Some(options) = request.ac_options {
-        let instance = AcPfInstance::from_network(net).map_err(|e| e.to_string())?;
-        let output = solve_ac_pf_instance_config(&instance, req, options, &SolveControl::new())?;
+    if request.ac_options.is_some() || request.report_q_limits {
+        let instance =
+            super::model::AcNetwork::infer_pf_instance(net).map_err(|e| e.to_string())?;
+        let output = solve_ac_pf_with_settings(&instance, &request)?;
         return serde_json::to_string(&output).map_err(|e| e.to_string());
     }
     #[cfg(feature = "acopf")]
@@ -1434,11 +1474,13 @@ fn solve_module_with(
             }
             #[cfg(feature = "sensitivity")]
             Problem::AcPf => {
-                let instance = AcPfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
+                let instance = super::model::AcNetwork::infer_pf_instance(network)
+                    .code(ErrorCode::InvalidInput)?;
                 solve_ac_pf_instance_config(
                     &instance,
                     req,
                     request.ac_options.unwrap_or_default(),
+                    request.report_q_limits,
                     &control,
                 )?
             }
@@ -1464,6 +1506,7 @@ fn solve_module_with(
             &instance,
             req,
             request.ac_options.unwrap_or_default(),
+            request.report_q_limits,
             &control,
         )?,
         #[cfg(any(feature = "conic", feature = "acopf"))]
@@ -1633,7 +1676,13 @@ pub fn solve_ac_pf_instance_output(
     instance: &AcPfInstance,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
-    solve_ac_pf_instance_config(instance, req, AcPfOptions::default(), &SolveControl::new())
+    solve_ac_pf_instance_config(
+        instance,
+        req,
+        AcPfOptions::default(),
+        false,
+        &SolveControl::new(),
+    )
 }
 
 /// Solve a typed AC power flow instance with per-call [`AcPfOptions`].
@@ -1648,6 +1697,7 @@ pub fn solve_ac_pf_with_settings(
         instance,
         &req.request,
         req.ac_options.unwrap_or_default(),
+        req.report_q_limits,
         &SolveControl::new(),
     )
 }
@@ -1657,6 +1707,7 @@ fn solve_ac_pf_instance_config(
     instance: &AcPfInstance,
     req: &SolveRequest,
     options: AcPfOptions,
+    report_q_limits: bool,
     control: &SolveControl,
 ) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::AcPf {
@@ -1671,9 +1722,10 @@ fn solve_ac_pf_instance_config(
         options,
         control,
     )?;
-    let response = ac_pf_assemble(&model, &solution, req);
+    let mut output = SolveOutput::new(ac_pf_assemble(&model, &solution, req)?, None);
+    output.q_limits = report_q_limits.then(|| solution.q_limits(&model));
     control.check_cancelled()?;
-    Ok(SolveOutput::new(response?, None))
+    Ok(output)
 }
 
 /// Solve a typed PowerIO AC OPF instance with the SOCWR relaxation. The
@@ -2161,7 +2213,8 @@ fn ac_opf_start(
         OpfStart::PowerFlow {} => {
             #[cfg(feature = "sensitivity")]
             {
-                let (pf, _) = instance.to_ac_pf().code(ErrorCode::InvalidInput)?;
+                let pf = super::model::AcNetwork::infer_pf_instance(instance.network().clone())
+                    .code(ErrorCode::InvalidInput)?;
                 let response = solve_ac_pf_instance_config(
                     &pf,
                     &SolveRequest {
@@ -2169,6 +2222,7 @@ fn ac_opf_start(
                         ..SolveRequest::default()
                     },
                     AcPfOptions::default(),
+                    false,
                     control,
                 )
                 .map_err(|error| {
@@ -2930,7 +2984,8 @@ fn solve_ac_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
     // line's transfer as fixed injections.
     // ZIP and exponential loads are solved exactly inside the Newton iteration.
     let acnet = if net.hvdc().iter().any(|line| line.in_service) {
-        let instance = AcPfInstance::from_network(net.clone()).code(ErrorCode::InvalidInput)?;
+        let instance = super::model::AcNetwork::infer_pf_instance(net.clone())
+            .code(ErrorCode::InvalidInput)?;
         super::model::AcNetwork::from_pf_instance(&instance).code(ErrorCode::InvalidInput)?
     } else {
         super::model::AcNetwork::from_network_pf(net).code(ErrorCode::InvalidInput)?
@@ -2986,6 +3041,7 @@ pub(crate) fn ac_pf_assemble(
 ) -> Result<SolveResponse, EngineError> {
     let base = acnet.base_mva;
     let [pf, qf, pt, qt] = crate::emit::ac_terminal_flows(acnet, sol);
+    let (pg, qg) = sol.dispatch(acnet)?;
     let sensitivities = run_cells(&super::sens::AcNewton::new(acnet, sol), &req.sensitivities)?;
 
     Ok(SolveResponse {
@@ -3023,7 +3079,7 @@ pub(crate) fn ac_pf_assemble(
             &acnet.thermal_rated,
             base,
         )),
-        dispatch: None,
+        dispatch: Some(zip_gen_pq(acnet, &pg, &qg, base)),
         constraints: None,
         branch_constraints: None,
         diagnostics: acnet.diagnostics.clone(),
@@ -3283,7 +3339,7 @@ fn formulation_caps() -> Vec<ProblemCaps> {
         ProblemCaps {
             formulation: Problem::AcPf,
             available: cfg!(feature = "sensitivity"),
-            blocks: ["vm", "va", "injections", "flows"]
+            blocks: ["vm", "va", "injections", "flows", "dispatch"]
                 .map(str::to_owned)
                 .to_vec(),
             constraints: vec![],
@@ -3688,6 +3744,12 @@ impl ControlledRequest {
     /// Reject settings that the selected formulation would ignore.
     pub(crate) fn validate_formulation(&self) -> Result<(), EngineError> {
         let formulation = self.request.formulation;
+        if self.report_q_limits && formulation != Problem::AcPf {
+            return Err(coded(
+                ErrorCode::Unsupported,
+                "report_q_limits applies only to acpf",
+            ));
+        }
         if self.ac_options.is_some() && formulation != Problem::AcPf {
             return Err(coded(
                 ErrorCode::Unsupported,
@@ -4061,7 +4123,7 @@ fn zip_gen_pg(network: &DcNetwork, pg: &[f64], base: f64) -> Vec<GenDispatch> {
         .collect()
 }
 
-#[cfg(feature = "conic")]
+#[cfg(feature = "sensitivity")]
 fn zip_gen_pq(
     network: &crate::model::AcNetwork,
     pg: &[f64],
@@ -4204,6 +4266,10 @@ fn ac_branch_flows(
 #[cfg(test)]
 #[path = "api_boundary_tests.rs"]
 mod boundary_tests;
+
+#[cfg(all(test, feature = "sensitivity"))]
+#[path = "ac_pf_dispatch_tests.rs"]
+mod ac_pf_dispatch_tests;
 
 #[cfg(test)]
 mod tests {
@@ -5559,6 +5625,27 @@ mod tests {
             SolveOutcome::Solved(output) => *output,
             other => panic!("expected a solution: {other:?}"),
         }
+    }
+
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn power_flow_start_moves_the_slack_off_an_offline_generator() {
+        let mut net = crate::model::parse_matpower(CASE3).unwrap();
+        net.generators_mut()[0].in_service = false;
+        // Only the remaining unit can balance the 90 MW load and losses.
+        // Holding its stated MW would require an impossible external transfer.
+        net.generators_mut()[1].pmax = 1200.;
+        net.generators_mut()[1].pg = 1200.;
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let request = ControlledRequest {
+            opf_start: Some(OpfStart::PowerFlow {}),
+            ..acopf_request(None)
+        };
+        let response = solved_output(&instance, &request).response;
+        let units = response.dispatch.unwrap();
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].gen, 2);
+        assert!((90.0..91.0).contains(&units[0].pg));
     }
 
     #[cfg(all(feature = "acopf", feature = "sensitivity"))]

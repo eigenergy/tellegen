@@ -27,12 +27,14 @@ use powerio_matrix::{BusPowerInjection, PowerFlowJacobian, SparseMatrix, Voltage
 use powerio_tx::{calc_dense_island_labels, BusId};
 
 pub(crate) use crate::PowerFlowStart as AcStart;
-use crate::{AcPfInitialization, AcPfOptions, AcPfStartStrategy, SolveControl};
+use crate::{AcPfInitialization, AcPfOptions, AcPfQLimitSide, AcPfStartStrategy, SolveControl};
 
 use crate::error::{coded, EngineError, ErrorCode, WithCode};
 use crate::formulation::{AcPolar, Formulation};
 use crate::model::AcNetwork;
 use crate::solve::solve_sparse;
+
+mod dispatch;
 
 /// One counter for the entire solve, independent of the selected start or round.
 struct NewtonProgress<'a> {
@@ -335,34 +337,9 @@ pub struct AcPfSolution {
     /// limit). The AC sensitivity reads this so the differentiated system matches the active
     /// constraint set; without it a switched bus would be linearized as still regulating.
     pub(crate) kinds: Vec<BusKind>,
-}
-
-impl AcPfSolution {
-    /// Bundle the converged voltages, injections, the final bus typing, and convergence
-    /// diagnostics. Crate-internal: the typing carries [`BusKind`], and a solution is only
-    /// produced by [`ac_pf_controlled`].
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        vm: Vec<f64>,
-        va: Vec<f64>,
-        p: Vec<f64>,
-        q: Vec<f64>,
-        iterations: usize,
-        residual: f64,
-        kinds: Vec<BusKind>,
-        initialization: AcPfInitialization,
-    ) -> Self {
-        AcPfSolution {
-            vm,
-            va,
-            p,
-            q,
-            iterations,
-            residual,
-            kinds,
-            initialization,
-        }
-    }
+    /// Active side from the successful start only. Voltage and final Q alone
+    /// cannot distinguish which side bound when the two limits coincide.
+    converted: Vec<Option<AcPfQLimitSide>>,
 }
 
 /// A formulation that can drive a Newton AC power flow — the dispatch point the
@@ -538,6 +515,7 @@ struct QlimSolve {
     vm: Vec<f64>,
     va: Vec<f64>,
     kinds: Vec<BusKind>,
+    converted: Vec<Option<AcPfQLimitSide>>,
     residual: f64,
 }
 
@@ -572,8 +550,8 @@ fn solve_qlim<F: AcPfFormulation>(
 
     let mut kinds = default_kinds(net);
     let mut qsched = qg_bus.to_vec();
-    // Per bus: 0 not converted, +1 fixed at qmax, −1 fixed at qmin.
-    let mut converted = vec![0i8; net.n];
+    use AcPfQLimitSide::{Lower, Upper};
+    let mut converted = vec![None; net.n];
     // Whether a bus has already spent its one allowed PQ→PV back-switch. Capping reverts at
     // one breaks the PV↔PQ chatter that would otherwise let two generators trade limit
     // violations every round and never settle: a re-violating bus then stays pinned at its
@@ -597,6 +575,7 @@ fn solve_qlim<F: AcPfFormulation>(
                 vm,
                 va,
                 kinds,
+                converted,
                 residual,
             }));
         }
@@ -618,26 +597,26 @@ fn solve_qlim<F: AcPfFormulation>(
                 if qg > qmax_bus[b] + options.q_limit_tolerance {
                     kinds[b] = BusKind::Pq;
                     qsched[b] = qmax_bus[b];
-                    converted[b] = 1;
+                    converted[b] = Some(Upper);
                     changed = true;
                 } else if qg < qmin_bus[b] - options.q_limit_tolerance {
                     kinds[b] = BusKind::Pq;
                     qsched[b] = qmin_bus[b];
-                    converted[b] = -1;
+                    converted[b] = Some(Lower);
                     changed = true;
                 }
-            } else if converted[b] != 0 && !reverted[b] {
+            } else if converted[b].is_some() && !reverted[b] {
                 // Back-switch (once per bus): a bus fixed at qmax whose released voltage rose
                 // above the setpoint (or fixed at qmin and fell below) could hold the setpoint
                 // within its limit, so restore it to PV. The one-shot cap prevents the bus from
                 // toggling back to PQ and reverting again round after round.
-                let revert = (converted[b] == 1 && vm[b] > vm_hold[b] + V_BACK)
-                    || (converted[b] == -1 && vm[b] < vm_hold[b] - V_BACK);
+                let revert = (converted[b] == Some(Upper) && vm[b] > vm_hold[b] + V_BACK)
+                    || (converted[b] == Some(Lower) && vm[b] < vm_hold[b] - V_BACK);
                 if revert {
                     kinds[b] = BusKind::Pv;
                     vm[b] = vm_hold[b];
                     qsched[b] = qg_bus[b];
-                    converted[b] = 0;
+                    converted[b] = None;
                     reverted[b] = true;
                     changed = true;
                 }
@@ -648,6 +627,7 @@ fn solve_qlim<F: AcPfFormulation>(
                 vm,
                 va,
                 kinds,
+                converted,
                 residual,
             }));
         }
@@ -808,6 +788,7 @@ pub(crate) fn ac_pf_controlled<F: AcPfFormulation>(
             vm,
             va,
             kinds,
+            converted,
             residual,
         }) = solve_qlim(
             f,
@@ -843,21 +824,22 @@ pub(crate) fn ac_pf_controlled<F: AcPfFormulation>(
         let injection = f.injections(&jacobian, &vm, &va);
         control.check_cancelled()?;
         let BusPowerInjection { p, q, .. } = injection.code(ErrorCode::Internal)?;
-        return Ok(AcPfSolution::new(
+        return Ok(AcPfSolution {
             vm,
             va,
             p,
             q,
-            progress.steps,
+            iterations: progress.steps,
             residual,
             kinds,
-            AcPfInitialization {
+            converted,
+            initialization: AcPfInitialization {
                 requested: start,
                 used,
                 attempts,
                 restart,
             },
-        ));
+        });
     }
 
     control.check_cancelled()?;

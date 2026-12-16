@@ -340,7 +340,7 @@ fn solve_state(
             // ZIP and exponential loads are solved exactly inside the Newton
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
-            let instance = AcPfInstance::from_network(net.clone()).map_err(|e| e.to_string())?;
+            let instance = AcNetwork::infer_pf_instance(net.clone()).map_err(|e| e.to_string())?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(&instance)?,
                 req,
@@ -1189,6 +1189,12 @@ impl Study {
         self.output(self.last.clone())
     }
 
+    /// PV buses still switched to PQ at the committed operating point.
+    /// Returns `Some([])` when none switched and `None` for other formulations.
+    pub fn ac_pf_q_limits(&self) -> Option<Vec<crate::AcPfQLimit>> {
+        self.solved.ac_exact().map(|(net, sol)| sol.q_limits(net))
+    }
+
     /// The committed edit log (the study): base case + these edits = the current point.
     pub fn edits(&self) -> &[NetworkEdit] {
         &self.log
@@ -1540,7 +1546,7 @@ impl Study {
         let value = match &self.input {
             StudyInput::BalancedNetwork => match self.formulation {
                 Problem::DcOpf => DcOpfInstance::from_network(network).map(PioValue::DcOpfInstance),
-                Problem::AcPf => AcPfInstance::from_network(network).map(PioValue::AcPfInstance),
+                Problem::AcPf => AcNetwork::infer_pf_instance(network).map(PioValue::AcPfInstance),
                 #[cfg(feature = "conic")]
                 Problem::Socwr => AcOpfInstance::from_network(network).map(PioValue::AcOpfInstance),
                 _ => return Err("unsupported Study formulation".into()),

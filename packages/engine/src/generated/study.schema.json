@@ -90,6 +90,51 @@
       ],
       "type": "object"
     },
+    "AcPfQLimit": {
+      "description": "A PV bus still operating as PQ at the converged AC power flow point.",
+      "properties": {
+        "bus": {
+          "description": "Original bus number.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "qg_mvar": {
+          "description": "Aggregate generator output at the enforced limit in MVAr.",
+          "format": "double",
+          "type": "number"
+        },
+        "side": {
+          "$ref": "#/$defs/AcPfQLimitSide"
+        },
+        "vm_pu": {
+          "description": "Solved voltage magnitude after releasing voltage control, per unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "vm_set_pu": {
+          "description": "Voltage magnitude the generators were asked to hold, per unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "side",
+        "qg_mvar",
+        "vm_set_pu",
+        "vm_pu"
+      ],
+      "type": "object"
+    },
+    "AcPfQLimitSide": {
+      "description": "Which aggregate reactive limit caused a PV bus to release its voltage.",
+      "enum": [
+        "lower",
+        "upper"
+      ],
+      "type": "string"
+    },
     "AcPfStartStrategy": {
       "description": "Initialization that produced a converged AC power flow.",
       "enum": [
@@ -1280,7 +1325,7 @@
       "type": "object"
     },
     "GenDispatch": {
-      "description": "Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.",
+      "description": "Active generators in source order. AC power flow recovers dispatch from\nthe solved bus balance and the generators' schedules and reactive ranges.\nDC results omit reactive power.",
       "properties": {
         "bus": {
           "description": "Original bus identity, allowing exact aggregation of co-located dispatch.",
@@ -1292,15 +1337,18 @@
           ]
         },
         "gen": {
+          "description": "One-based generator row in the original network, including offline rows in the count.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "pg": {
+          "description": "Active generation in MW.",
           "format": "double",
           "type": "number"
         },
         "qg": {
+          "description": "Reactive generation in MVAr on AC paths.",
           "format": "double",
           "type": [
             "number",
@@ -1942,7 +1990,7 @@
         },
         {
           "const": "acpf",
-          "description": "AC polar Newton power flow. Voltages and nodal injections. Differentiable\nvia the AC Newton system.",
+          "description": "AC polar Newton power flow. Voltages, injections and dispatch. Differentiable\nvia the AC Newton system.",
           "type": "string"
         },
         {
@@ -2281,6 +2329,16 @@
           "description": "The raw POUNCE options the request set (`solver.pounce_options`), as\nthe solver read them: part of the result's provenance.",
           "type": [
             "object",
+            "null"
+          ]
+        },
+        "q_limits": {
+          "description": "PV buses still switched to PQ. Present only for an AC power flow\nwith [`ControlledRequest::report_q_limits`], empty if none switched.",
+          "items": {
+            "$ref": "#/$defs/AcPfQLimit"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

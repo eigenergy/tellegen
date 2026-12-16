@@ -112,13 +112,13 @@ pub use api::{
     capabilities_json, solve_instance, solve_instance_cancellable, solve_instance_output,
     solve_instance_output_cancellable, solve_module_controlled, solve_module_controlled_json,
     solve_module_json, solve_module_output_json, validate_canonical_identity, AcOpfResiduals,
-    AcPfInitialization, AcPfOptions, AcPfStartStrategy, BranchConstraintResult, BranchFlow,
-    BranchLoading, BranchScalar, BusInjection, BusScalar, ConstraintResult, ConstraintTerm,
-    ConstraintTermKind, ControlledRequest, Edits, ElementKey, GenDispatch, Iterations, LazyLimits,
-    LimitKind, LimitOptions, LimitRound, LimitViolation, LinearConstraint, LoadingBasis,
-    LoadingEnd, ObjectiveKind, OpfObjective, OpfStart, PointStatus, PowerFlowStart, Problem,
-    ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput, SolveRequest, SolveResponse,
-    SolveStatus, StoppedPoint, StoppedSolve, ThermalLimits,
+    AcPfInitialization, AcPfOptions, AcPfQLimit, AcPfQLimitSide, AcPfStartStrategy,
+    BranchConstraintResult, BranchFlow, BranchLoading, BranchScalar, BusInjection, BusScalar,
+    ConstraintResult, ConstraintTerm, ConstraintTermKind, ControlledRequest, Edits, ElementKey,
+    GenDispatch, Iterations, LazyLimits, LimitKind, LimitOptions, LimitRound, LimitViolation,
+    LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfObjective, OpfStart, PointStatus,
+    PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput,
+    SolveRequest, SolveResponse, SolveStatus, StoppedPoint, StoppedSolve, ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};

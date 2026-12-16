@@ -917,7 +917,7 @@ fn matches_goal_edits(anchor_input: &str, expected: &str, selected: &str) -> Res
         let original = if data.get("specifications").is_some() && base.get("network").is_none() {
             // A captured starting case may retain the bare network that supplied
             // the PF controls, while later states store a typed PF instance.
-            let pf = powerio::AcPfInstance::from_network(input_network(anchor_input)?)
+            let pf = crate::model::AcNetwork::infer_pf_instance(input_network(anchor_input)?)
                 .map_err(|e| e.to_string())?;
             source_specifications = serde_json::json!({"specifications": pf.specifications()});
             &source_specifications

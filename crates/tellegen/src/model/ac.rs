@@ -17,13 +17,13 @@ use powerio_matrix::{
     PreparedAcBusSpecification, Units,
 };
 use powerio_prob::{AcOpfInstance, AcPfInstance};
-use powerio_tx::calc_dense_island_labels;
+use powerio_tx::{calc_dense_island_labels, HvdcTreatment};
 
 use super::islands::{energize, ReferencePolicy};
 use super::load_voltage::LoadTerm;
 use super::{
     hvdc_diagnostics, network_branch_ids, source_position_ids, uids_for_source_rows,
-    validate_model_network, HvdcLines,
+    validate_energized_network, HvdcLines,
 };
 #[cfg(feature = "conic")]
 use super::{reject_unsupported_active_elements, validate_canonical_identity, PiecewiseCost};
@@ -85,10 +85,17 @@ pub(crate) struct AcNetwork {
     pub pg: Vec<f64>,
     pub qg: Vec<f64>,
     /// Generator count.
-    #[cfg_attr(not(feature = "conic"), allow(dead_code))]
     pub k: usize,
     /// Bus each generator injects at, dense index.
     pub gen_bus: Vec<usize>,
+    /// Per-unit schedules before aggregation and local voltage control flags,
+    /// indexed by the same active generator columns as `gen_bus`.
+    pub gen_pg: Vec<f64>,
+    pub gen_qg: Vec<f64>,
+    pub gen_regulating: Vec<bool>,
+    /// Fixed HVDC injections (dense bus, P, Q) in pu, separate from generator
+    /// schedules and editable load even on buses where P or Q is recovered.
+    fixed_injections: Vec<(usize, f64, f64)>,
     /// Per-unit generator real and reactive output bounds, per generator. The
     /// conic OPF optimizes over these; the power flow uses the per-bus aggregates.
     #[cfg(feature = "conic")]
@@ -240,43 +247,44 @@ fn reject_voltage_dependent_loads(raw: &BalancedNetwork, consumer: &str) -> Resu
 }
 
 impl AcNetwork {
+    /// Infer boundaries only after choosing a generator-backed reference for
+    /// every supplied island. Retain the source network in the instance so a
+    /// saved problem replays island diagnostics and terminal removals too.
+    pub(crate) fn infer_pf_instance(raw: BalancedNetwork) -> powerio::Result<AcPfInstance> {
+        let Some(assigned) = energize(&raw, ReferencePolicy::GeneratorHosted).into_network() else {
+            return AcPfInstance::from_network(raw);
+        };
+        let mut source = raw.clone();
+        for (bus, active) in source.buses_mut().iter_mut().zip(assigned.buses()) {
+            // Keep even disconnected terminals in the source specifications.
+            // The model removes each transfer once, when it drops the island.
+            if active.kind != powerio::BusType::Isolated && bus.kind != active.kind {
+                bus.kind = active.kind;
+                if bus.kind == powerio::BusType::Ref {
+                    bus.va = 0.;
+                }
+            }
+        }
+        let inferred = AcPfInstance::from_network(source)?;
+        AcPfInstance::new(raw, inferred.specifications().to_vec())
+    }
+
     /// Build the private AC power flow workspace from the supplied PowerIO
     /// instance. Boundary specifications, not inferred generator placement,
     /// determine the PQ, PV, and reference equations.
-    ///
-    /// PowerIO states each in-service HVDC line's transfer in the bus
-    /// specifications, so this path carries HVDC lines as fixed injections. When
-    /// energizing isolates an island that holds an HVDC terminal, the instance is
-    /// rebuilt on the energized network, so its specifications leave that line out
-    /// at both ends.
     pub fn from_pf_instance(instance: &AcPfInstance) -> Result<AcNetwork, String> {
-        let mut energized_diagnostics = Vec::new();
-        let rebuilt = if instance.network().hvdc().iter().any(|line| line.in_service) {
-            let energized = energize(instance.network(), ReferencePolicy::GeneratorHosted);
-            energized_diagnostics = energized.diagnostics.clone();
-            energized
-                .into_network()
-                .map(|network| instance.clone().with_network(network))
-                .transpose()
-                .map_err(|e| e.to_string())?
-        } else {
-            None
-        };
-        let instance = rebuilt.as_ref().unwrap_or(instance);
-        let mut model = Self::from_network_with(instance.network(), HvdcLines::FixedInjection)?;
-        // Energizing the rebuilt network again finds nothing left to do, so
-        // the decisions the first pass made are reported here.
-        energized_diagnostics.append(&mut model.diagnostics);
-        model.diagnostics = energized_diagnostics;
+        let raw = instance.network();
+        let energized = energize(raw, ReferencePolicy::GeneratorHosted);
+        let network = energized.network(raw);
+        let mut model = Self::build(raw, network, HvdcLines::FixedInjection)?;
+        // Recompute extra references below from the instance's boundaries.
+        model.diagnostics = energized.diagnostics.clone();
         model
             .diagnostics
-            .extend(hvdc_diagnostics(instance.network()));
+            .extend(hvdc_diagnostics(network, instance.hvdc_treatment()));
         model
             .diagnostics
             .extend(super::voltage_control_diagnostics(instance));
-        model
-            .diagnostics
-            .retain(|d| d.code != "island_extra_reference");
         if instance.specifications().len() != instance.network().buses().len() {
             return Err(format!(
                 "AC power flow instance has {} bus specifications for {} buses",
@@ -289,6 +297,22 @@ impl AcNetwork {
         // angles over the instance network's own base and angle unit.
         let specifications = calc_prepared_bus_specifications(instance, Units::PerUnit)
             .map_err(|e| format!("{}: {e}", e.code().code))?;
+        // Recover generation from the original prescribed net powers, then
+        // apply only surviving transfers to the equations. Re-inferring the
+        // specifications here would erase explicit PQ, PV and slack controls.
+        let mut fixed = BTreeMap::new();
+        if instance.hvdc_treatment() == HvdcTreatment::FixedInjection {
+            for t in raw.calc_hvdc_injections().terminals {
+                let (stated, active) = fixed.entry(t.bus.0).or_insert(((0., 0.), (0., 0.)));
+                let (p, q) = (t.p / raw.per_unit_base(), t.q / raw.per_unit_base());
+                stated.0 += p;
+                stated.1 += q;
+                if network.hvdc()[t.row].in_service {
+                    active.0 += p;
+                    active.1 += q;
+                }
+            }
+        }
         model.pf_pv.fill(false);
         let mut references = Vec::new();
         let mut stated_va = vec![0.0; model.n];
@@ -309,13 +333,19 @@ impl AcNetwork {
                     model.va_case[dense] = va;
                 }
             }
+            let (mut pd, mut qd) = (model.pd[dense], model.qd[dense]);
+            if let Some(&((p, q), (active_p, active_q))) = fixed.get(&source_id) {
+                model.fixed_injections.push((dense, active_p, active_q));
+                pd -= p;
+                qd -= q;
+            }
             match specifications[source_row] {
                 PreparedAcBusSpecification::Pq { p, q } => {
-                    model.pg[dense] = model.pd[dense] + p;
-                    model.qg[dense] = model.qd[dense] + q;
+                    model.pg[dense] = pd + p;
+                    model.qg[dense] = qd + q;
                 }
                 PreparedAcBusSpecification::Pv { p, vm } => {
-                    model.pg[dense] = model.pd[dense] + p;
+                    model.pg[dense] = pd + p;
                     model.vm_set[dense] = vm;
                     model.pf_pv[dense] = true;
                 }
@@ -375,10 +405,7 @@ impl AcNetwork {
         model.apply_pf_q_limits(instance.network())?;
         // The specifications state net injections against each load's stated power,
         // which `pg`/`qg` above recovered; the loads' voltage dependence comes last.
-        model.attach_voltage_loads(
-            energize(instance.network(), ReferencePolicy::GeneratorHosted)
-                .network(instance.network()),
-        )?;
+        model.attach_voltage_loads(network)?;
         Ok(model)
     }
 
@@ -476,6 +503,10 @@ impl AcNetwork {
             qg,
             k,
             gen_bus: prep.generators.bus_of_gen.clone(),
+            gen_pg: prep.generators.pg.clone(),
+            gen_qg: prep.generators.qg.clone(),
+            gen_regulating: generator_regulation(raw, &gen_ids),
+            fixed_injections: Vec::new(),
             pmin: prep.generators.pmin.clone(),
             pmax: prep.generators.pmax.clone(),
             qmin: prep.generators.qmin.clone(),
@@ -572,24 +603,11 @@ impl AcNetwork {
     }
 
     /// Only regulating units can supply a PV bus's variable reactive output.
-    /// A slack with no regulator still has to balance its island.
+    /// On a slack without a regulator, dispatch splits the residual equally.
     fn apply_pf_q_limits(&mut self, raw: &BalancedNetwork) -> Result<(), String> {
-        let mut all_fixed_slack = vec![false; self.n];
-        for &bus in &self.slacks {
-            all_fixed_slack[bus] = true;
-        }
-        for (&id, &bus) in self.gen_ids.iter().zip(&self.gen_bus) {
-            let generator = raw
-                .generators()
-                .get(id - 1)
-                .ok_or("missing generator source row")?;
-            if generator.voltage_regulation_on {
-                all_fixed_slack[bus] = false;
-            }
-        }
         for (i, &id) in self.gen_ids.iter().enumerate() {
             let (lo, hi) = (self.qmin[i], self.qmax[i]);
-            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+            if !(lo <= hi && lo < f64::INFINITY && hi > f64::NEG_INFINITY) {
                 return Err(format!(
                     "generator {id} has invalid reactive limits [{lo}, {hi}] pu"
                 ));
@@ -600,11 +618,8 @@ impl AcNetwork {
                 if !q.is_finite() {
                     return Err(format!("generator {id} has a non-finite reactive schedule"));
                 }
-                let bus = self.gen_bus[i];
-                if !all_fixed_slack[bus] {
-                    self.qmin[i] = q;
-                    self.qmax[i] = q;
-                }
+                self.qmin[i] = q;
+                self.qmax[i] = q;
             }
         }
         Ok(())
@@ -637,12 +652,15 @@ impl AcNetwork {
         Ok(())
     }
 
-    /// The bus demand at the voltage magnitudes `vm` (per unit): the constant-power
-    /// demand `pd`/`qd` plus every voltage-dependent term at its bus voltage. Equal to
-    /// `(pd, qd)` when every load is constant power.
+    /// Net demand at the voltage magnitudes `vm` (per unit). Add each load's
+    /// voltage-dependent terms to constant demand and subtract fixed HVDC injections.
     pub(crate) fn demand_at(&self, vm: &[f64]) -> (Vec<f64>, Vec<f64>) {
         let mut pd = self.pd.clone();
         let mut qd = self.qd.clone();
+        for &(bus, p, q) in &self.fixed_injections {
+            pd[bus] -= p;
+            qd[bus] -= q;
+        }
         for term in &self.load_terms {
             let (value, _) = term.eval(vm[term.bus]);
             if term.reactive {
@@ -670,17 +688,21 @@ impl AcNetwork {
         // A network's references count only where they host an in-service
         // generator, the rule PowerIO normalization applies.
         let energized = energize(raw, ReferencePolicy::GeneratorHosted);
-        let mut model = Self::build(energized.network(raw), hvdc)?;
+        let mut model = Self::build(raw, energized.network(raw), hvdc)?;
         let mut diagnostics = energized.diagnostics;
         diagnostics.append(&mut model.diagnostics);
         model.diagnostics = diagnostics;
         Ok(model)
     }
 
-    fn build(raw: &BalancedNetwork, hvdc: HvdcLines) -> Result<AcNetwork, String> {
+    fn build(
+        source: &BalancedNetwork,
+        raw: &BalancedNetwork,
+        hvdc: HvdcLines,
+    ) -> Result<AcNetwork, String> {
         let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
         super::reject_active_svcs(raw)?;
-        validate_model_network(raw, hvdc)?;
+        validate_energized_network(source, raw, hvdc)?;
 
         // PowerIO prepares the caller's network as given, so the
         // preparation's bus ids and source rows index the caller's tables.
@@ -824,6 +846,10 @@ impl AcNetwork {
             qg,
             k,
             gen_bus,
+            gen_pg: generators.pg,
+            gen_qg: generators.qg,
+            gen_regulating: generator_regulation(raw, &gen_ids),
+            fixed_injections: Vec::new(),
             #[cfg(feature = "conic")]
             pmin,
             #[cfg(feature = "conic")]
@@ -882,6 +908,16 @@ impl AcNetwork {
     pub fn ybus(&self) -> &YbusParts {
         &self.ybus
     }
+}
+
+fn generator_regulation(raw: &BalancedNetwork, ids: &[usize]) -> Vec<bool> {
+    ids.iter()
+        .map(|&id| {
+            raw.generators()
+                .get(id - 1)
+                .is_none_or(|g| g.voltage_regulation_on)
+        })
+        .collect()
 }
 
 #[cfg(test)]

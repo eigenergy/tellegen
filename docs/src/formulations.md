@@ -184,6 +184,12 @@ The AC power flow also reports `island_extra_reference` when one island states
 several reference buses. The first one is the slack, and the others hold their
 voltage magnitude as PV buses, or as PQ buses when they host no generator.
 
+For a balanced network, AC power flow counts only references with an online
+generator. If none qualify in a supplied island, `island_reference_designated`
+names the new slack. An explicit reference in a typed AC power flow instance
+can represent an external source. It keeps its voltage and angle even without
+a generator there, and adds no generator row to `dispatch`.
+
 ## AC power flow (polar)
 
 The nodal power balance in polar coordinates,
@@ -278,6 +284,49 @@ once even if backtracking rejects it. Line search trials add no steps.
 `iterations.residual` is the final mismatch infinity norm in pu. Sensitivities
 use the final PV and PQ assignments. If every start fails, the error includes
 the number of starts and total Newton steps.
+
+### AC generator dispatch and reactive limits
+
+Read `dispatch` for each online generator's `pg` (MW) and `qg` (MVAr).
+Positive values inject power. `gen` is the one-based source row, leaving gaps
+for offline units. `bus` is the original bus number. Only solved generators
+appear. Older results may omit `dispatch`.
+
+- At each slack, the first online generator covers the active power left
+  after the others meet their schedules. Generation equals net injection plus
+  load at solved voltage less fixed HVDC injections, within Newton tolerance.
+- A typed instance with fixed HVDC injections states net powers including
+  the transfers. If either terminal loses supply, the solver removes the
+  transfer at both ends and keeps the generator schedules and voltage
+  controls. For example, a 41 MW net injection that includes a 9 MW export
+  becomes 50 MW when the line disconnects. With HVDC ignored it stays 41 MW.
+- Other units keep scheduled P, and units at PQ buses also keep scheduled Q.
+  If a typed bus specification overrides a scheduled total, the first online
+  generator takes the difference.
+- At slack and PV buses, units with voltage control off contribute scheduled
+  Q. Regulators share Q at the same fraction of each range above its minimum.
+  For example, ranges of 0 to 20 and 10 to 50 MVAr split 40 MVAr into 10
+  and 30. A switched bus puts every regulator at the binding endpoint.
+- Slack and unenforced or tolerated PV outputs can exceed limits. With zero
+  total range, regulators split any residual equally, or all units do if none
+  regulate. Infinite endpoints use the magnitude of the target plus the
+  absolute finite endpoints for sharing only, capped at the largest finite
+  value. Inverted bounds are invalid.
+
+Very wide reactive ranges can require opposing outputs so large that rounding
+loses the bus total. In that case each unit starts at the value in its range
+closest to zero. Regulators split the remaining MVAr in proportion to how far
+each can move toward the required limit. Fixed units stay fixed. The solver
+checks the sum of the reported MW and MVAr at each generator bus and returns
+an input error if it cannot represent a balanced dispatch.
+
+Set the top-level flag `{"formulation":"acpf","report_q_limits":true}` to get
+`q_limits`. Each row gives the `bus`, binding `side` (`lower` or `upper`),
+total generation `qg_mvar`, requested `vm_set_pu` and solved `vm_pu`. Only PV
+buses still operating as PQ appear, with the final side if they switched again.
+The array is empty when none remain switched or enforcement is off. The
+default omits it. Rust callers can also use `Study::ac_pf_q_limits()` at
+the committed solution.
 
 ### Voltage-dependent loads
 

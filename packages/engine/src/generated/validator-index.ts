@@ -3,6 +3,7 @@
 
 export const resultFamilies = {
   "ac_dc": "study",
+  "ac_pf_q_limits": "study",
   "calculation": "study",
   "capabilities": "ingest",
   "classifier": "ingest",

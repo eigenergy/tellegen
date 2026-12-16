@@ -139,6 +139,7 @@ export type EngineRequest =
     }
   | { op: "study_preview"; study: number; edits: string; operands: string }
   | { op: "study_solution"; study: number }
+  | { op: "study_ac_pf_q_limits"; study: number }
   | { op: "study_plan"; study: number; spec: string }
   | { op: "study_save_module"; study: number }
   | { op: "study_save_instance_module"; study: number }
@@ -573,6 +574,8 @@ export function runRequest(
       return study(req.study).scenario_metrics(req.edits);
     case "study_solution":
       return study(req.study).solution();
+    case "study_ac_pf_q_limits":
+      return study(req.study).ac_pf_q_limits();
     case "study_plan":
       return study(req.study).plan(req.spec);
     case "study_save_instance_module":
