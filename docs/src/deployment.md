@@ -536,6 +536,11 @@ Root scripts define the package order:
 - `npm run pack:analytics` previews the analytics npm package contents;
 - `npm run pack:svelte` previews the Svelte npm package contents.
 
+After `npm run build:engine`, run `npm run test:import` to build the browser
+example and install the packed engine in a temporary project. The check
+imports the public entry points, verifies the assets and source maps, and
+checks the declarations with strict TypeScript and only ES2022 and DOM types.
+
 <a id="release-architecture-versioning"></a>
 
 ### Versioning

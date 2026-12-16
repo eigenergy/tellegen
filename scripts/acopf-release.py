@@ -113,6 +113,24 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def read_asset(path):
+    """Check the binary for local paths before recording its checksum."""
+    data = path.read_bytes()
+    # Rust and Cargo can use either spelling of a symlinked checkout or cache.
+    roots = {Path(__file__).absolute().parents[1], Path.home()}
+    for name in ('CARGO_HOME', 'CARGO_TARGET_DIR'):
+        if directory := os.environ.get(name):
+            roots.add(Path(directory).absolute())
+    roots.update({root.resolve() for root in roots})
+    # The virtual roots from wasi-flags.sh can also be actual container paths.
+    virtual = {Path('/cargo'), Path('/target'), Path('/tellegen')}
+    prefixes = [os.fsencode(str(root) + os.sep) for root in roots - virtual if root != root.parent]
+    prefixes.extend([b'/.cargo/registry/', b'\\.cargo\\registry\\'])
+    if any(prefix in data for prefix in prefixes):
+        raise SystemExit('WASI binary contains a local build path. Rebuild with the WASI build script.')
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--asset', type=Path, help='write provenance beside this built WASI asset')
@@ -160,14 +178,15 @@ def main():
         match = re.fullmatch(r'tellegen_(acopf|water)_wasi\.wasm', args.asset.name)
         if not match:
             raise SystemExit('unknown WASI asset name')
+        asset = read_asset(args.asset)
         info = {
             **wasi_sources(ROOT, match[1]),
             'development_only': not release,
             'tellegen_source': (f'https://github.com/eigenergy/tellegen/tree/{revision}'
                                 if revision else 'https://github.com/eigenergy/tellegen'),
             'tellegen_worktree_dirty': dirty,
-            'artifact_sha256': digest(args.asset),
-            'artifact_bytes': args.asset.stat().st_size,
+            'artifact_sha256': hashlib.sha256(asset).hexdigest(),
+            'artifact_bytes': len(asset),
         }
         (args.asset.parent / 'POUNCE-SOURCE.json').write_text(json.dumps(info, indent=2) + '\n')
     print(f'ok: {len(packages)} POUNCE crates use checksummed release {version}')
