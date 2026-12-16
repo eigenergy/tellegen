@@ -1,5 +1,27 @@
 # @tellegen/webmcp
 
+## 0.4.3
+
+### Patch Changes
+
+- [#616](https://github.com/eigenergy/tellegen/pull/616) [`2683114`](https://github.com/eigenergy/tellegen/commit/268311431bdb5f42bf56a3d33fc71344aca3193c) Thanks [@samtalki](https://github.com/samtalki)! - Let agents ask for the branch loading state and rating source. Use the same overload tolerance as the diagram for live and saved results.
+
+- [#533](https://github.com/eigenergy/tellegen/pull/533) [`0662274`](https://github.com/eigenergy/tellegen/commit/066227421f924e83fc5388cc9fb1d52d132ef1e1) Thanks [@samtalki](https://github.com/samtalki)! - Compare changes to a live case, rank the results by cost, branch loading, or voltage, and apply a result with Undo. Save selected scenarios and results for another session. Saved analyses reuse the starting network and keep the previous version if a save fails. When a calculation fails, inspect the error or run a separate calculation to estimate how much demand the network can serve.
+
+- [#552](https://github.com/eigenergy/tellegen/pull/552) [`52aa03c`](https://github.com/eigenergy/tellegen/commit/52aa03c0eba14cda9c47e29f3f0a0bf2d7fafe0d) Thanks [@samtalki](https://github.com/samtalki)! - Filter open cases and hosted summaries before listing or activating them through the WebMCP adapter. Keep file operations and comparisons bound to the case that started them.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`d4cebd8`](https://github.com/eigenergy/tellegen/commit/d4cebd8569aef1a64751bc0720848d6cea141ea3) Thanks [@samtalki](https://github.com/samtalki)! - Hosts can offer revision-bound read tools for screening outages and checking individual contingencies.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`5803bd8`](https://github.com/eigenergy/tellegen/commit/5803bd85695ec82d07069f78ee3ff188a35872f5) Thanks [@samtalki](https://github.com/samtalki)! - Keep browser contingency details and verification within the selected branch sweep or attached list. Allow AC tools to use the same starting voltages as the browser. Report the engine version and the control stages for a stored AC base.
+
+- [#485](https://github.com/eigenergy/tellegen/pull/485) [`862a68c`](https://github.com/eigenergy/tellegen/commit/862a68cb6d4a75d764fab01f9f899c25c5976bd9) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Clarify pump speed multipliers, tariff limits and control timing in the water tool and its confirmation dialog.
+
+- [#485](https://github.com/eigenergy/tellegen/pull/485) [`a2acd50`](https://github.com/eigenergy/tellegen/commit/a2acd50a8d0bdfccfbd6cbd7ae27c0eef5920dc9) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Add water network tools for agents: `inspect_water_network`, `query_water_network`, `simulate_water`, `optimize_pump_schedule` and `select_water_element`, registered while Experimental is on.
+
+- [#616](https://github.com/eigenergy/tellegen/pull/616) [`2683114`](https://github.com/eigenergy/tellegen/commit/268311431bdb5f42bf56a3d33fc71344aca3193c) Thanks [@samtalki](https://github.com/samtalki)! - Match calculation tool schemas to the required revisions and describe branch loading, terminal units and load model changes. Treat a browser that blocks access to WebMCP as unsupported.
+
+- [#549](https://github.com/eigenergy/tellegen/pull/549) [`0743255`](https://github.com/eigenergy/tellegen/commit/07432555320cc115a5e6a0ed684932fdd44c1117) Thanks [@samtalki](https://github.com/samtalki)! - Register selected built-ins and custom tools with a framework-free host. Check a revocable grant before adapter access and before returning results. Disposed registrations reject retained tool calls.
+
 ## 0.4.2
 
 ### Patch Changes
