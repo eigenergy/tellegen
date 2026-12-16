@@ -219,3 +219,18 @@ then use the same source-connected equipment. The original module still
 contains the full network. A saved selection is rechecked against its
 current topology. Use a full network to make a new selection since a
 stored PF or OPF instance can carry values indexed by its original axes.
+
+## Read a dispatch snapshot
+
+The distribution case keeps the dispatch report separate from power flow
+and its editable session. A change to the input, accepted load edits or
+dispatch settings removes the old result from the drawing. Switching
+back to power flow retains the original solve. A dispatch snapshot uses
+the label `opf-linear` or `opf-nonlinear` and names the displayed point.
+
+The drawing shows terminal-to-ground magnitudes where a linear estimate
+has no angle. It uses measured return voltages for AC phase-to-neutral
+values. Missing measurements leave a gap, including on excluded islands.
+Current or apparent-power loading uses the worse terminal against its
+positive conductor rating. A zero rating has no percentage and remains
+visible in the limit analysis.

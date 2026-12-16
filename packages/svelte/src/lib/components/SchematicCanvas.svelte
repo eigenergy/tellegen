@@ -1269,10 +1269,12 @@
 			camera,
 			result: snapshot
 				? {
-						kind: 'solved',
+						kind: snapshot.kind,
 						label: snapshot.label,
 						iterations: snapshot.iterations,
-						revision: `solve ${mc.result?.solve_count ?? '?'}`
+						revision: mc.dispatch.active
+							? `dispatch ${mc.dispatch.sequence}`
+							: `solve ${mc.result?.solve_count ?? '?'}`
 					}
 				: null,
 			exported: new Date().toISOString()

@@ -165,7 +165,7 @@ export function titleBlock(t: {
 	view: string;
 	camera: { target: ArrayLike<number>; zoom: number };
 	result: {
-		kind: 'solved' | 'stress';
+		kind: import('./snapshot.js').ResultSnapshot['kind'];
 		label: string;
 		iterations: number | null;
 		revision: string;
