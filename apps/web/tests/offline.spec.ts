@@ -67,10 +67,11 @@ async function holdCaseOpen(page: Page) {
 	await page.addInitScript(() => {
 		const service = navigator.serviceWorker;
 		const register = service.register.bind(service);
+		const start = new Promise<void>((resolve) =>
+			window.addEventListener('start-install', () => resolve(), { once: true })
+		);
 		service.register = async (...args) => {
-			await new Promise<void>((resolve) =>
-				window.addEventListener('start-install', () => resolve(), { once: true })
-			);
+			await start;
 			return register(...args);
 		};
 	});
@@ -82,13 +83,14 @@ async function holdCaseOpen(page: Page) {
 		await route.fallback();
 	});
 	await page.goto('/?case=case1');
-	await page.waitForFunction(async () =>
-		(await navigator.locks.query()).held?.some((lock) => lock.name === 'tellegen-open-case')
-	);
+	const caseLock = (state: 'held' | 'pending') =>
+		page.evaluate(async (state) => {
+			const locks = await navigator.locks.query();
+			return locks[state]?.some((lock) => lock.name === 'tellegen-open-case');
+		}, state);
+	await expect.poll(() => caseLock('held')).toBe(true);
 	await page.evaluate(() => window.dispatchEvent(new Event('start-install')));
-	await page.waitForFunction(async () =>
-		(await navigator.locks.query()).pending?.some((lock) => lock.name === 'tellegen-open-case')
-	);
+	await expect.poll(() => caseLock('pending')).toBe(true);
 	return finish;
 }
 
