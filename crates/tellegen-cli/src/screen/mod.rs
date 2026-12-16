@@ -78,6 +78,25 @@ fn repeat<T>(
     Err(invalid("expected a positive repeat count"))
 }
 
+fn case_at(
+    expanded: &tellegen::contingency::ContingencyList,
+    index: usize,
+) -> Result<&tellegen::contingency::ContingencyCase> {
+    let cases = expanded.cases();
+    cases.get(index).ok_or_else(|| {
+        if index < cases.len() + expanded.set.automatic.len() {
+            invalid(format!(
+                "case {index} needs a resolved subsystem selection. Check --sub"
+            ))
+        } else {
+            EngineError::new(
+                ErrorCode::OutOfRange,
+                format!("case index {index} is outside the expanded list"),
+            )
+        }
+    })
+}
+
 fn notes(title: &str, messages: &[impl serde::Serialize]) {
     const LIMIT: usize = 64;
     for message in messages.iter().take(LIMIT) {
@@ -154,6 +173,7 @@ fn calculate(args: &Args, stop: &AtomicBool) -> Result<Artifacts> {
             Selection::All if args.mode == Mode::Pf => "pf",
             Selection::All if args.files.con.is_some() => "list",
             Selection::All => "n1",
+            Selection::Range(..) if args.files.con.is_some() => "list_range",
             Selection::Range(..) => "range",
             Selection::Branch(_) => "outage",
             Selection::Case(_) => "case",

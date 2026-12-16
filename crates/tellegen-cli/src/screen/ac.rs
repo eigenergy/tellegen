@@ -10,7 +10,6 @@ use tellegen::contingency::{
     ac::{power_flow, AcModel, AcScreener, CpfOptions, PowerFlowReport},
     Basis,
 };
-use tellegen::{EngineError, ErrorCode};
 
 use super::{
     args::{Args, Mode, Selection},
@@ -83,26 +82,33 @@ pub(super) fn run(
     timing.setup_ms = elapsed(start);
     let serialize;
     let output = match (&args.selection, study.list.as_ref()) {
-        (Selection::All, Some(list)) => {
+        (Selection::All | Selection::Range(..), Some(list)) => {
             let mut report = repeat(args, stop, timing, |progress| {
-                if args.threads > 1 {
-                    if args.progress {
-                        let expanded = screen.expand(list);
-                        let total = expanded.cases().len() + expanded.set.automatic.len();
-                        if !progress(0, total) {
-                            return Err(cancelled());
-                        }
+                let slice = matches!(args.selection, Selection::Range(..));
+                if args.progress && (args.threads > 1 || slice) {
+                    let expanded = screen.expand(list);
+                    let total = expanded.cases().len() + expanded.set.automatic.len();
+                    let count = match args.selection {
+                        Selection::Range(start, len) => len.min(total.saturating_sub(start)),
+                        _ => total,
+                    };
+                    if !progress(0, count) {
+                        return Err(cancelled());
                     }
-                    let r = screen.screen_list_parallel(list, &opts, args.chunk)?;
-                    progress(r.total, r.total);
-                    Ok(r)
-                } else {
-                    screen.screen_list_with(list, &opts, args.chunk, progress)
                 }
+                let report = if let Selection::Range(start, len) = args.selection {
+                    screen.screen_list_range(list, &opts, start, len)?
+                } else if args.threads > 1 {
+                    screen.screen_list_parallel(list, &opts, args.chunk)?
+                } else {
+                    return screen.screen_list_with(list, &opts, args.chunk, progress);
+                };
+                progress(report.len, report.len);
+                Ok(report)
             })?;
             serialize = Instant::now();
             timing.batch(
-                report.total,
+                report.len,
                 report.violations.len(),
                 report.interface_violations.len(),
                 report.voltage_violations.len() + report.base_voltage_violations.len(),
@@ -192,12 +198,7 @@ pub(super) fn run(
         }
         (Selection::Case(index), Some(list)) => {
             let expanded = screen.expand(list);
-            let case = expanded.cases().get(*index).ok_or_else(|| {
-                EngineError::new(
-                    ErrorCode::OutOfRange,
-                    format!("case index {index} is outside the expanded list"),
-                )
-            })?;
+            let case = super::case_at(&expanded, *index)?;
             if args.continuation {
                 let trace = repeat(args, stop, timing, |_| {
                     screen.continuation(case, &opts, &CpfOptions::default())

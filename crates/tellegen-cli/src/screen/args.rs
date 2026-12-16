@@ -45,7 +45,7 @@ Coverage
   --monitor-areas A,B          Keep lines touching a listed area
   --contingency-kv LOW:HIGH    Filter single DC outages by kV
   --contingency-areas A,B      Filter single DC outages by area
-  --range START:COUNT          Zero-based slice of the filtered outages
+  --range START:COUNT          Zero-based slice of outages or expanded cases
   --branch ROW | --uid ID      One outage by prepared row (one-based) or UID
   --case-index N               One case in the expanded list (zero-based)
   --brute-force                Independently refactor the requested detail
@@ -53,6 +53,7 @@ Coverage
 
 Execution and outputs
   --threads N  --block N  --chunk N  --repeats N
+  --chunk defaults to 256 for DC and 16 for AC screening.
   --progress                   Emit progress as JSON lines on stderr
   --flow-table[=on|off]        DC post-outage MW table, on with --mon
   --flow-csv FILE              DC table with blank missing values
@@ -483,9 +484,12 @@ pub(super) fn parse(raw: &[String], power_flow: bool) -> Result<Args, String> {
     }
     if files.con.is_some()
         && (!args.outages.is_empty()
-            || !matches!(args.selection, Selection::All | Selection::Case(_)))
+            || !matches!(
+                args.selection,
+                Selection::All | Selection::Range(..) | Selection::Case(_)
+            ))
     {
-        return Err("--con takes named cases, optionally selecting one with --case-index".into());
+        return Err("--con accepts named cases, --range or --case-index".into());
     }
     if matches!(args.selection, Selection::Case(_)) && files.con.is_none() {
         return Err("--case-index requires --con".into());
@@ -623,6 +627,11 @@ pub(super) fn parse(raw: &[String], power_flow: bool) -> Result<Args, String> {
         && !matches!(args.selection, Selection::All | Selection::Range(..))
     {
         return Err("--prefilter requires a batch or range".into());
+    }
+    // AC work includes a fresh nonlinear solve per case. Smaller chunks
+    // let the pool share short studies and report progress more often.
+    if args.mode == Mode::Ac && !used.contains("--chunk") {
+        args.chunk = 16;
     }
     Ok(args)
 }

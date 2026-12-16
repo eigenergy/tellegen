@@ -121,6 +121,9 @@ pub(super) struct Timing {
     pub base_mva: f64,
     pub contingencies: usize,
     pub violations: Option<usize>,
+    pub thermal_violations: Option<usize>,
+    pub interface_violations: Option<usize>,
+    pub voltage_violations: Option<usize>,
     pub base_iterations: Option<u32>,
     pub factor: Option<FactorStats>,
     pub parse_ms: f64,
@@ -147,6 +150,9 @@ impl Timing {
 
     pub fn batch(&mut self, count: usize, thermal: usize, interfaces: usize, voltage: usize) {
         self.contingencies = count;
+        self.thermal_violations = Some(thermal);
+        self.interface_violations = Some(interfaces);
+        self.voltage_violations = Some(voltage);
         self.violations = Some(thermal + interfaces + voltage);
     }
 }
