@@ -1,0 +1,48 @@
+# Solve a hydraulic network
+
+The internal `tellegen-water` crate reads PowerIO water networks in SI units.
+It is a separate workspace member. Electrical calculations do not load it.
+Run the hydraulic test cases with `cargo test --locked -p tellegen-water`.
+Add `--features pounce` for nonlinear models and scheduling.
+
+## Check a simulation
+
+Use `simulate` for extended periods. Each step gives elapsed seconds, heads
+in m and signed link flows in m³/s. The node and link lists identify the
+entries in every step. To compute a volume, multiply the flow by the time
+to the **next** step. A terminal sample adds no volume. The step can end
+early at a tank limit, a control action or a pattern boundary.
+
+- `InstantMethod::Gga` uses the global gradient algorithm and hydraulic
+  status checks. Choose it to test that method alone.
+- `Content` uses the convex content model and a Newton correction for
+  fixed controls. Active pressure and flow set points require another method.
+- `Nc` uses the nonlinear hydraulic equations on POUNCE.
+- `Automatic` starts with GGA and can fall back to content and then NC.
+  Inspect each step's solver, the control events and the simulation notes.
+
+Check the last time, stop flag and notes before using a series. A truncated
+series covers only the completed instants. Review `max_tank_residual` in
+m³ for the volume affected by rounding at a tank limit or by overflow.
+The model assumes demand-driven service. A low-pressure result can still
+meet every specified withdrawal mathematically. Check service pressures
+explicitly. Inspect unsupported rule controls before relying on a schedule.
+
+## Evaluate a pump schedule
+
+`optimize_pump_schedule` optimizes continuous speed ratios over hydraulic
+periods. Set speed bounds, pressure floors, energy prices, pump efficiencies
+and the number of periods. Set `tanks_recover` to require each terminal
+level to reach at least the starting level. Reservoir costs use currency
+per m³. Use one currency throughout.
+
+NC uses signed flows. NCD separates flow directions and enforces
+complementarity. Both give local solutions. Check the flow and head
+residuals, the tank trajectory, valve states, pump work and efficiency
+at the solved flows. Replay the proposed controls at hydraulic events
+before using a schedule. A pump at zero flow delivers zero hydraulic power.
+
+Compare a bound from `pump_schedule_lower_bound` only for the same
+network, horizon, controls, efficiencies and costs. The relaxation drops
+discrete restrictions. Its solution can violate the original hydraulic
+laws. A failed solve or an unsupported bound leaves feasibility unresolved.

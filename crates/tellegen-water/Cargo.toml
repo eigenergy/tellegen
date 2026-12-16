@@ -69,5 +69,9 @@ required-features = ["pounce"]
 name = "watermodels"
 required-features = ["pounce"]
 
+[[test]]
+name = "operating_limits"
+required-features = ["pounce"]
+
 [lints]
 workspace = true

@@ -247,6 +247,14 @@ fn van_zyl_pump_schedule() {
     };
     let (sol, bound) = schedule_and_bound("van Zyl", &net, &problem, &[NlpFormulation::Nc]);
     assert!(bound > 0.4 * sol.cost, "bound {bound}, cost {}", sol.cost);
+    // Both tanks have an inlet and a separate outlet. At hour 17 the
+    // unrestricted program had p5 withdrawing from an empty tank.
+    let snap = HydraulicSnapshot::build(&net, 0, ResistanceOptions::default()).unwrap();
+    for (t, series) in snap.tanks.iter().zip(&sol.tanks) {
+        for &h in &series.heads[1..sol.periods.len()] {
+            assert!(h > t.min_head + 0.00015 && h < t.max_head - 0.00015, "{h}");
+        }
+    }
 }
 
 /// Net3 over 24 hours: pump 10 runs only while its timed controls have it

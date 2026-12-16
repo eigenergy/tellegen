@@ -354,7 +354,11 @@ fn efficiency_curves_over_the_horizon() {
             } else {
                 0.0
             };
-            assert!((period.pump_power[0].1 - exact).abs() < 1e-9 * exact.abs().max(1.0));
+            assert!(
+                (period.pump_power[0].1 - exact).abs() < 1e-9 * exact.abs().max(1.0),
+                "q={q}, s={s}, gain={gain}, actual={}, expected={exact}",
+                period.pump_power[0].1
+            );
         }
         costs.push(sol.cost);
     }

@@ -272,17 +272,31 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
     }
     let coord = |id: &str| coordinates.get(id).copied();
     let mut unsupported = None;
-    let mut controls = 0;
-    match net.controls() {
-        Ok(c) => controls = c.len(),
-        Err(e) => unsupported = Some(e.to_string()),
-    }
+    let controls = match net.controls() {
+        Ok(c) => c,
+        Err(e) => {
+            unsupported = Some(e.to_string());
+            Vec::new()
+        }
+    };
     let snap = HydraulicSnapshot::build_with(
         net,
         0,
         powerio_water::hydraulics::ResistanceOptions::default(),
         &OperatingState::default(),
     );
+    if let Ok(snapshot) = &snap {
+        diagnostics.extend(snapshot.diagnostics.iter().map(|d| WaterDiagnostic {
+            code: d.code().to_owned(),
+            message: d.message().to_owned(),
+        }));
+        if let Err(reason) = crate::simulation::validate_controls(snapshot, &controls) {
+            unsupported = Some(reason.to_string());
+        }
+        if let Err(reason) = crate::content::check_controls(snapshot, true) {
+            unsupported = Some(reason.to_string());
+        }
+    }
     let nodes = match &snap {
         Ok(s) => s
             .nodes
@@ -425,7 +439,7 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         links,
         tanks,
         pumps: net.pumps.iter().map(|p| p.id.clone()).collect(),
-        controls,
+        controls: controls.len(),
         rules: net
             .retained
             .iter()
@@ -630,7 +644,16 @@ pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Resul
     let args: Args = serde_json::from_str(args_json).map_err(err)?;
     let net = || read_inp(&args.text).map(|r| r.network).map_err(err);
     let snapshot = |net: &powerio_water::WaterNetwork| {
-        HydraulicSnapshot::build(net, args.time, ResistanceOptions::default()).map_err(err)
+        if net.options.specific_gravity != 1.0 {
+            return Err("pump power requires water with specific gravity 1".to_string());
+        }
+        let controls = net.controls().map_err(err)?;
+        let state = crate::simulation::timed_state(net, &controls, args.time);
+        let snap =
+            HydraulicSnapshot::build_with(net, args.time, ResistanceOptions::default(), &state)
+                .map_err(err)?;
+        crate::simulation::validate_controls(&snap, &controls).map_err(err)?;
+        Ok::<_, String>(snap)
     };
     match op {
         "parse" => to_json(&parse(&args.text, args.crs.as_deref(), &args.layers)?),

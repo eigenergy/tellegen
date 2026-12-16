@@ -72,6 +72,34 @@ pub struct PumpScheduleProblem {
     pub resistance: ResistanceOptions,
 }
 
+impl PumpScheduleProblem {
+    pub(crate) fn water_costs_at(
+        &self,
+        snapshot: &HydraulicSnapshot,
+    ) -> Result<Vec<f64>, WaterFlowError> {
+        let mut water_cost_at = vec![0.0; snapshot.nodes.len()];
+        let mut ids = std::collections::HashSet::new();
+        for (id, cost) in &self.water_costs {
+            if !cost.is_finite() || !ids.insert(id) {
+                return Err(WaterFlowError::Solver(format!(
+                    "invalid or duplicate water cost for {id}"
+                )));
+            }
+            let i = snapshot
+                .nodes
+                .iter()
+                .position(|n| n.id == *id && n.kind == NodeKind::Reservoir)
+                .ok_or_else(|| {
+                    WaterFlowError::Solver(format!(
+                        "water cost names `{id}`, which is not a reservoir"
+                    ))
+                })?;
+            water_cost_at[i] += cost;
+        }
+        Ok(water_cost_at)
+    }
+}
+
 impl Default for PumpScheduleProblem {
     fn default() -> Self {
         Self {
@@ -151,8 +179,11 @@ pub struct PumpScheduleSolution {
 /// Optimise pump speeds over the network's time steps with NC or NCD.
 ///
 /// Nonconvex like [`optimize_pump_energy`](super::optimize_pump_energy):
-/// the answer is a certified stationary point. Tanks need a constant cross
-/// section (no volume curve).
+/// a local solution of the fitted program, with cost evaluated on the
+/// supplied efficiency curves. Tanks need a constant cross section.
+/// At intermediate instants a tank with multiple connections keeps 1 mm
+/// of clearance from either limit to avoid closing one of its links.
+/// Initial levels and the terminal requirement retain their physical bounds.
 pub fn optimize_pump_schedule(
     net: &WaterNetwork,
     formulation: NlpFormulation,
@@ -198,6 +229,9 @@ fn pump_schedule(
         return Err(WaterFlowError::Solver("no periods to schedule".into()));
     }
     if let EnergyPrices::PerPeriod(prices) = &problem.prices {
+        if prices.iter().any(|p| !p.is_finite()) {
+            return Err(WaterFlowError::Solver("nonfinite energy price".into()));
+        }
         if prices.len() != n_periods {
             return Err(WaterFlowError::Solver(format!(
                 "{} prices for {n_periods} periods",
@@ -209,6 +243,7 @@ fn pump_schedule(
     let snapshots = schedule_snapshots(net, n_periods, step, problem.resistance)?;
     for s in &snapshots {
         check_solvable(s, true)?;
+        energy.validate(s)?;
         crate::content::refuse_pump_tables(s, "pump scheduling")?;
     }
     // Price per kWh of pump link `li` in period `k`.
@@ -223,17 +258,7 @@ fn pump_schedule(
             _ => 1.0,
         }
     };
-    let mut water_cost_at = vec![0.0; snapshots[0].nodes.len()];
-    for (id, cost) in &problem.water_costs {
-        let i = snapshots[0]
-            .nodes
-            .iter()
-            .position(|n| n.id == *id && n.kind == NodeKind::Reservoir)
-            .ok_or_else(|| {
-                WaterFlowError::Solver(format!("water cost names `{id}`, which is not a reservoir"))
-            })?;
-        water_cost_at[i] += cost;
-    }
+    let water_cost_at = problem.water_costs_at(&snapshots[0])?;
     let tanks = &snapshots[0].tanks;
     for t in tanks {
         if t.area.is_none() {
@@ -247,6 +272,17 @@ fn pump_schedule(
     let bases = Bases::of(&snapshots);
     let Bases { q_base, h_base, .. } = bases;
     let dt = step as f64;
+    // The terminal level has no hydraulic equations, only a storage
+    // balance. Scale it by a step of inflow so that projecting a nearly
+    // active recovery bound does not turn a tiny head error into a large
+    // volume error in the final period.
+    let level_scale = |area: f64, k: usize| {
+        if k == n_periods {
+            (dt * q_base / area).min(h_base)
+        } else {
+            h_base
+        }
+    };
     // Objective scale: the dearest kWh, so the objective is the cost over
     // `max_price · Δt ρ g Q H / 3.6e6`.
     let max_price = snapshots
@@ -269,14 +305,30 @@ fn pump_schedule(
         let tank_vars: Vec<Vec<usize>> = tanks
             .iter()
             .map(|t| {
+                // Net storage alone cannot detect flow through an empty or
+                // full tank. Keep through-flow away from EPANET's closing
+                // threshold. The relaxation keeps the wider physical range.
+                let through = snapshots[0]
+                    .links
+                    .iter()
+                    .filter(|l| l.from == t.node || l.to == t.node)
+                    .nth(1)
+                    .is_some();
                 (1..=n_periods)
                     .map(|k| {
+                        let clearance = if k < n_periods && through {
+                            0.001_f64.min((t.max_head - t.min_head) / 4.0)
+                        } else {
+                            0.0
+                        };
                         let lo = if k == n_periods && problem.tanks_recover {
                             t.min_head.max(t.initial_head)
                         } else {
-                            t.min_head
+                            t.min_head + clearance
                         };
-                        cols.add(lo / h_base, t.max_head / h_base, t.initial_head / h_base)
+                        let hi = t.max_head - clearance;
+                        let scale = level_scale(t.area.unwrap_or(f64::NAN), k);
+                        cols.add(lo / scale, hi / scale, t.initial_head.clamp(lo, hi) / scale)
                     })
                     .collect()
             })
@@ -335,7 +387,10 @@ fn pump_schedule(
             let area = t.area.unwrap_or(f64::NAN);
             let c = dt * q_base / (area * h_base);
             for (k, period) in periods.iter().enumerate() {
-                let mut terms = vec![Term::linear(tank_vars[j][k], 1.0)];
+                let mut terms = vec![Term::linear(
+                    tank_vars[j][k],
+                    level_scale(area, k + 1) / h_base,
+                )];
                 let mut rhs = 0.0;
                 if k == 0 {
                     rhs = t.initial_head / h_base;
@@ -380,7 +435,7 @@ fn pump_schedule(
     // Solve, then refit each efficiency curve's power around every period's
     // operating point until they settle (no refit without a curve).
     // The exact cost of a solve: energy at the curve efficiencies plus water.
-    let exact_cost = |x: &[f64], periods: &[Period]| -> f64 {
+    let exact_cost = |x: &[f64], periods: &[Period]| -> Result<f64, WaterFlowError> {
         let mut total = 0.0;
         for (k, (snap, p)) in snapshots.iter().zip(periods).enumerate() {
             let flows = period_flows(p, x, q_base);
@@ -389,12 +444,17 @@ fn pump_schedule(
                 if let Some(law) = p.laws.get(li).and_then(Option::as_ref) {
                     let gain = heads[l.to] - heads[l.from];
                     let s = p.speed_var[li].map_or(1.0, |v| x[v]);
-                    total += price(k, li) * law.power(flows[li], gain, s) * dt / 3.6e6;
+                    total += price(k, li) * law.power(flows[li], gain, s)? * dt / 3.6e6;
                 }
                 total += (water_cost_at[l.from] - water_cost_at[l.to]) * flows[li] * dt;
             }
         }
-        total
+        if !total.is_finite() {
+            return Err(WaterFlowError::Solver(
+                "nonfinite schedule objective".into(),
+            ));
+        }
+        Ok(total)
     };
     let mut centres: Vec<Vec<Option<f64>>> = Vec::new();
     let mut refits = 0;
@@ -414,7 +474,7 @@ fn pump_schedule(
         let none = next.iter().flatten().all(Option::is_none);
         let same =
             centres.len() == next.len() && centres.iter().zip(&next).all(|(a, b)| settled(a, b));
-        let cost = exact_cost(&solved.x, &periods);
+        let cost = exact_cost(&solved.x, &periods)?;
         if none || same {
             break (solved, periods, tank_vars);
         }
@@ -444,7 +504,7 @@ fn pump_schedule(
         if k == 0 {
             tanks[j].initial_head
         } else {
-            x[tank_vars[j][k - 1]] * h_base
+            x[tank_vars[j][k - 1]] * level_scale(tanks[j].area.unwrap_or(f64::NAN), k)
         }
     };
     let mut states = Vec::with_capacity(n_periods);
@@ -467,7 +527,7 @@ fn pump_schedule(
             &heads,
             &emitter_flows,
         );
-        let pump_power = pump_powers(snap, &period.laws, &flows, &heads, &link_speeds);
+        let pump_power = pump_powers(snap, &period.laws, &flows, &heads, &link_speeds)?;
         for (id, watts) in &pump_power {
             let li = snap.links.iter().position(|l| l.id == *id).unwrap_or(0);
             let kwh = watts * dt / 3.6e6;
@@ -479,6 +539,26 @@ fn pump_schedule(
         }
         // Each tank's balance, from the reported flows alone.
         for (j, t) in tanks.iter().enumerate() {
+            // At a limit EPANET checks each incident link. A simultaneous
+            // inflow cannot make a withdrawal from an empty tank replayable.
+            let start = tank_heads_at(j, k);
+            for (link, &q) in snap.links.iter().zip(&flows) {
+                let into = if link.to == t.node {
+                    q
+                } else if link.from == t.node {
+                    -q
+                } else {
+                    continue;
+                };
+                if (start <= t.min_head + crate::simulation::LIMIT_TOLERANCE && into < -1e-9)
+                    || (start >= t.max_head - crate::simulation::LIMIT_TOLERANCE && into > 1e-9)
+                {
+                    return Err(WaterFlowError::Solver(format!(
+                        "period {k} needs flow on {} that a tank limit would stop",
+                        link.id
+                    )));
+                }
+            }
             let inflow: f64 = snap
                 .links
                 .iter()
@@ -543,6 +623,11 @@ fn pump_schedule(
         }
         worst
     };
+    if !energy_kwh.is_finite() || !(cost + water_cost).is_finite() {
+        return Err(WaterFlowError::Solver(
+            "nonfinite schedule energy or cost".into(),
+        ));
+    }
     Ok(PumpScheduleSolution {
         formulation,
         step,
@@ -575,6 +660,14 @@ fn period_flows(period: &Period, x: &[f64], q_base: f64) -> Vec<f64> {
             LinkVars::Closed => 0.0,
             LinkVars::Signed(q) => x[q] * q_base,
             LinkVars::Split { plus, minus } => (x[plus] - x[minus]) * q_base,
+        })
+        .zip(&period.laws)
+        .map(|(q, law)| {
+            if law.is_some() {
+                super::pump_flow(q)
+            } else {
+                q
+            }
         })
         .collect()
 }

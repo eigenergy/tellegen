@@ -76,6 +76,17 @@ impl Default for WaterFlowOptions {
     }
 }
 
+impl WaterFlowOptions {
+    pub(crate) fn validate(self) -> Result<(), WaterFlowError> {
+        if !(self.tolerance.is_finite() && self.tolerance > 0.0 && self.max_iter > 0) {
+            return Err(WaterFlowError::Solver(
+                "use a positive finite tolerance and a positive iteration limit".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// The steady state of a snapshot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -162,6 +173,11 @@ pub(crate) fn check_controls(
     snapshot: &HydraulicSnapshot,
     allow_controls: bool,
 ) -> Result<(), WaterFlowError> {
+    if let Some(note) = snapshot.diagnostics.iter().find(|d| {
+        d.code() == "BUILD.WATER.ASSUMPTION" && d.message().contains("demand driven (DDA)")
+    }) {
+        return Err(WaterFlowError::Solver(note.message().to_owned()));
+    }
     let controls: Vec<String> = snapshot
         .links
         .iter()
@@ -209,6 +225,7 @@ pub fn solve_water_flow(
     snapshot: &HydraulicSnapshot,
     options: WaterFlowOptions,
 ) -> Result<WaterFlowSolution, WaterFlowError> {
+    options.validate()?;
     check_solvable(snapshot, false)?;
     refuse_pump_tables(snapshot, "the content model")?;
     let nodes = &snapshot.nodes;

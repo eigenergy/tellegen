@@ -1396,21 +1396,35 @@ fn check_statuses(
             Law::Valve {
                 kind: ValveKind::Prv,
                 setting,
-                ..
+                m,
             } => {
                 if floating[b.from] {
                     // Nothing upstream to draw from: the valve cannot pass
                     // flow either way.
                     St::Closed
                 } else {
-                    prv_status(s, q[k], h1, h2, nodes[to].elevation + setting)
+                    prv_status(
+                        s,
+                        q[k],
+                        h1,
+                        h2,
+                        nodes[to].elevation + setting,
+                        m * q[k] * q[k],
+                    )
                 }
             }
             Law::Valve {
                 kind: ValveKind::Psv,
                 setting,
-                ..
-            } => psv_status(s, q[k], h1, h2, nodes[b.from].elevation + setting),
+                m,
+            } => psv_status(
+                s,
+                q[k],
+                h1,
+                h2,
+                nodes[b.from].elevation + setting,
+                m * q[k] * q[k],
+            ),
             Law::Valve {
                 kind: ValveKind::Fcv,
                 setting,
@@ -1457,12 +1471,12 @@ fn pump_status(s: St, dh: f64, q: f64, a: f64) -> St {
 
 /// A PRV (EPANET's `prvstatus`) with heads `h1` upstream, `h2` downstream
 /// and set head `hset`.
-fn prv_status(s: St, q: f64, h1: f64, h2: f64, hset: f64) -> St {
+fn prv_status(s: St, q: f64, h1: f64, h2: f64, hset: f64, open_loss: f64) -> St {
     match s {
         St::Active => {
             if q < -QTOL {
                 St::Closed
-            } else if h1 < hset - HTOL {
+            } else if h1 - open_loss < hset - HTOL {
                 St::Open
             } else {
                 St::Active
@@ -1491,12 +1505,12 @@ fn prv_status(s: St, q: f64, h1: f64, h2: f64, hset: f64) -> St {
 
 /// A PSV (EPANET's `psvstatus`) with heads `h1` upstream, `h2` downstream
 /// and set head `hset`.
-fn psv_status(s: St, q: f64, h1: f64, h2: f64, hset: f64) -> St {
+fn psv_status(s: St, q: f64, h1: f64, h2: f64, hset: f64, open_loss: f64) -> St {
     match s {
         St::Active => {
             if q < -QTOL {
                 St::Closed
-            } else if h2 > hset + HTOL {
+            } else if h2 + open_loss > hset + HTOL {
                 St::Open
             } else {
                 St::Active

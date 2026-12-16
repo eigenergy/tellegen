@@ -25,8 +25,8 @@
 //!   speed) and `(1 − λ) G_max`. For a variable-speed pump the envelopes are
 //!   the curves at its speed range's ends (`A = a s_max²`, `A_lo = a s_min²`,
 //!   and `B`, `B_lo` the extreme values of `b s^(2−c)`).
-//! * **Active PRV, PSV, FCV**: flow forward only (an FCV's at most its
-//!   setting); their set points are dropped.
+//! * **Active PRV and PSV** permit only forward flow. An FCV can pass
+//!   reverse flow and caps forward flow at its setting.
 //! * **Emitters**: `q_e ≤ k p^γ` (convex hypograph) and `q_e` above the
 //!   chord of `k p^γ` between the pressure bounds.
 //! * Mass balance, pressure floors, and in a schedule the tank balances and
@@ -78,7 +78,7 @@
 //! The bound covers operating points where no flowing pump has a negative
 //! gain (no pump runs as a turbine) and needs nonnegative prices, pressure
 //! floors at or above the elevation at emitter junctions, and no active
-//! PBV. Everything else the NC and NCD programs accept is covered.
+//! PBV. Junctions injecting water need a separate upper head bound.
 
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT::{NonnegativeConeT, PowerConeT, ZeroConeT};
@@ -275,14 +275,16 @@ impl Conic {
                 let s = &solver.solution;
                 iterations += s.iterations;
                 match s.status {
-                    SolverStatus::Solved | SolverStatus::AlmostSolved => {
+                    SolverStatus::Solved | SolverStatus::AlmostSolved
+                        if s.obj_val.is_finite() && s.obj_val_dual.is_finite() =>
+                    {
                         return Ok((
                             s.obj_val.min(s.obj_val_dual) * cost_scale,
                             iterations,
                             tolerance,
                         ));
                     }
-                    SolverStatus::PrimalInfeasible | SolverStatus::AlmostPrimalInfeasible => {
+                    SolverStatus::PrimalInfeasible => {
                         return Err(WaterFlowError::Infeasible(
                             "the convex relaxation is infeasible, so the problem is".into(),
                         ));
@@ -371,6 +373,14 @@ fn period(
     scale: Scale,
 ) -> Result<PeriodOut, WaterFlowError> {
     let nodes = &snapshot.nodes;
+    if nodes
+        .iter()
+        .any(|n| n.fixed_head.is_none() && n.demand < 0.0)
+    {
+        return Err(WaterFlowError::Solver(
+            "the relaxation has no upper head bound for negative junction demands".into(),
+        ));
+    }
     let Scale { q: qb, h: hb } = scale;
 
     // Pump envelopes and the largest head any node can reach.
@@ -448,9 +458,17 @@ fn period(
                 direction,
             } => {
                 if r <= 0.0 && m <= 0.0 {
-                    // Lossless: equal heads, any flow.
-                    conic.zero(dh);
-                    let q = conic.var(f64::NEG_INFINITY, f64::INFINITY);
+                    // Use the same SI gradient as the hydraulic equations.
+                    // Dropping dissipated power only weakens the bound.
+                    let forward = direction == FlowDirection::Forward;
+                    let q = conic.var(if forward { 0.0 } else { f64::NEG_INFINITY }, f64::INFINITY);
+                    let k = crate::gga::CSMALL * qb / hb;
+                    if forward {
+                        // A closed check valve can sustain a reverse gradient.
+                        conic.nonneg(Affine::var(q, k).plus(&dh, -1.0));
+                    } else {
+                        conic.zero(dh.add_var(q, -k));
+                    }
                     flow[li] = Some(Affine::var(q, 1.0));
                     continue;
                 }
@@ -595,9 +613,9 @@ fn period(
                 pumps.push((li, eta));
             }
             LinkLaw::Control { kind, setting, .. } => {
-                let hi = match kind {
-                    ValveKind::Prv | ValveKind::Psv => f64::INFINITY,
-                    ValveKind::Fcv => setting / qb,
+                let (lo, hi) = match kind {
+                    ValveKind::Prv | ValveKind::Psv => (0.0, f64::INFINITY),
+                    ValveKind::Fcv => (f64::NEG_INFINITY, setting / qb),
                     _ => {
                         return Err(WaterFlowError::Solver(format!(
                             "valve `{}`: the relaxation does not cover active {kind:?} valves",
@@ -605,7 +623,7 @@ fn period(
                         )))
                     }
                 };
-                let q = conic.var(0.0, hi);
+                let q = conic.var(lo, hi);
                 flow[li] = Some(Affine::var(q, 1.0));
             }
             _ => {
@@ -651,7 +669,16 @@ fn period(
                     .clone()
                     .plus(&Affine::constant(-n.elevation / hb), 1.0);
                 // q̂_e ≤ (k H^γ / Q) p̂^γ.
-                conic.hypo_power(e, k * hb.powf(gamma) / qb, &p, gamma);
+                if gamma > 1.0 {
+                    return Err(WaterFlowError::Solver(
+                        "emitter exponent above one needs a different relaxation".into(),
+                    ));
+                }
+                if gamma == 1.0 {
+                    conic.zero(Affine::var(e, 1.0).plus(&p, -k * hb / qb));
+                } else {
+                    conic.hypo_power(e, k * hb.powf(gamma) / qb, &p, gamma);
+                }
                 // q̂_e ≥ chord between the pressure bounds.
                 let f = |x: f64| k * x.powf(gamma) / qb;
                 let slope = if hi > lo {
@@ -791,6 +818,8 @@ pub fn pump_energy_lower_bound(
     problem: &PumpEnergyProblem,
     options: WaterFlowOptions,
 ) -> Result<EnergyBound, WaterFlowError> {
+    options.validate()?;
+    problem.validate(snapshot)?;
     check_solvable(snapshot, true)?;
     crate::content::refuse_pump_tables(snapshot, "the convex bound")?;
     let scale = scale_of([snapshot]);
@@ -822,6 +851,7 @@ pub fn pump_schedule_lower_bound(
     problem: &PumpScheduleProblem,
     options: WaterFlowOptions,
 ) -> Result<EnergyBound, WaterFlowError> {
+    options.validate()?;
     let step = net.times.effective_hydraulic_timestep();
     if step == 0 {
         return Err(WaterFlowError::Solver(
@@ -836,6 +866,7 @@ pub fn pump_schedule_lower_bound(
     let snapshots =
         crate::simulation::schedule_snapshots(net, n_periods, step, problem.resistance)?;
     for s in &snapshots {
+        problem.energy.validate(s)?;
         check_solvable(s, true)?;
         crate::content::refuse_pump_tables(s, "the convex bound")?;
     }
@@ -894,17 +925,7 @@ pub fn pump_schedule_lower_bound(
             Affine::var(tank_vars[j][k - 1], 1.0)
         }
     };
-    let mut water_cost_at = vec![0.0; snapshots[0].nodes.len()];
-    for (id, cost) in &problem.water_costs {
-        let i = snapshots[0]
-            .nodes
-            .iter()
-            .position(|n| n.id == *id && n.fixed_head.is_some())
-            .ok_or_else(|| {
-                WaterFlowError::Solver(format!("water cost names `{id}`, which is not a reservoir"))
-            })?;
-        water_cost_at[i] += cost;
-    }
+    let water_cost_at = problem.water_costs_at(&snapshots[0])?;
 
     // Cost of one per-unit power over a step, in price units per kWh.
     let power_unit = WATER_DENSITY * GRAVITY * qb * hb * dt / 3.6e6;
@@ -960,7 +981,7 @@ pub fn pump_schedule_lower_bound(
         }
         for (li, v) in power_rows(&mut conic, &out, tellegen) {
             let p = price(k, li);
-            if p.is_nan() || p < 0.0 {
+            if !p.is_finite() || p < 0.0 {
                 return Err(WaterFlowError::Solver(format!(
                     "period {k}: the bound needs nonnegative prices, got {p}"
                 )));

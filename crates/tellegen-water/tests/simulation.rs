@@ -117,6 +117,10 @@ fn net2_matches_the_multi_period_program() {
 fn check_level_controls(sim: &Simulation, net: &WaterNetwork, pump: &str) {
     let lf = net.options.flow_units.length_to_m();
     let controls = net.controls().unwrap();
+    let patterned = net
+        .pumps
+        .iter()
+        .any(|p| p.id == pump && p.speed_pattern.is_some());
     let mut open = true;
     let mut last_event = 0;
     for e in &sim.events {
@@ -166,10 +170,13 @@ fn check_level_controls(sim: &Simulation, net: &WaterNetwork, pump: &str) {
             .filter(|s| s.time >= last_event && s.time < *time)
         {
             let q = s.flows[link(sim, pump)];
+            // The two test pumps start open. The positive speed pattern
+            // in the feature tour resets the previous status one step later.
+            let expected = open || (patterned && s.time > last_event);
             assert_eq!(
                 q > 1e-9,
-                open,
-                "t={}: flow {q} with pump open={open}",
+                expected,
+                "t={}: flow {q} with pump open={expected}",
                 s.time
             );
         }
@@ -292,6 +299,11 @@ fn feature_tour_solves_its_prv_and_notes_its_rules() {
     // GGA handles the PRV's status logic, so no instant needs NC.
     assert!(sim.steps.iter().all(|s| s.solver == StepSolver::Gga));
     assert_eq!(sim.notes, ["[RULES] are not applied; only [CONTROLS] act"]);
+    // EPANET 2.2 closes the pump at t=16527, then applies its speed
+    // pattern again at 05:00. Convert US gpm to m³/s.
+    let flow = |t| sim.steps.iter().find(|s| s.time == t).unwrap().flows[link(&sim, "PU9")];
+    assert!(flow(16527).abs() < 1e-9);
+    assert!((flow(18000) - 3113.58848 * 0.003785411784 / 60.0).abs() < 3.1e-5);
     check_level_controls(&sim, &net, "PU9");
 }
 

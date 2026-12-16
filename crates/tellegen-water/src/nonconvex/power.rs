@@ -86,15 +86,27 @@ pub(crate) enum PowerLaw {
 
 impl PowerLaw {
     /// The exact power, W, at flow `q`, gain `gain`, and relative speed `s`.
-    pub(crate) fn power(&self, q: f64, gain: f64, s: f64) -> f64 {
-        if q == 0.0 {
-            return 0.0;
+    pub(crate) fn power(&self, q: f64, gain: f64, s: f64) -> Result<f64, WaterFlowError> {
+        if super::pump_flow(q) == 0.0 {
+            return Ok(0.0);
         }
         let eta = match self {
             Self::Constant { eta } => *eta,
             Self::Fitted { curve, s0, .. } => PumpEfficiency::Curve(curve.clone()).at(q / (s0 * s)),
         };
-        WATER_DENSITY * GRAVITY * q * gain / eta
+        if !(eta > 0.0 && eta <= 1.0) {
+            return Err(WaterFlowError::Solver(
+                "pump efficiency at the solved flow must be in (0, 1]".into(),
+            ));
+        }
+        let watts = WATER_DENSITY * GRAVITY * q * gain / eta;
+        // Allow sub-microwatt roundoff at a zero-gain or idle pump.
+        if !watts.is_finite() || watts < -1e-6 {
+            return Err(WaterFlowError::Solver(
+                "invalid pump power at the solved flow".into(),
+            ));
+        }
+        Ok(watts.max(0.0))
     }
 }
 
@@ -322,7 +334,7 @@ pub(crate) fn pump_powers(
     flows: &[f64],
     heads: &[f64],
     speeds: &[f64],
-) -> Vec<(String, f64)> {
+) -> Result<Vec<(String, f64)>, WaterFlowError> {
     snapshot
         .links
         .iter()
@@ -332,8 +344,8 @@ pub(crate) fn pump_powers(
             let gain = heads[l.to] - heads[l.from];
             let p = laws[li]
                 .as_ref()
-                .map_or(0.0, |law| law.power(flows[li], gain, speeds[li]));
-            (l.id.clone(), p)
+                .map_or(Ok(0.0), |law| law.power(flows[li], gain, speeds[li]))?;
+            Ok((l.id.clone(), p))
         })
         .collect()
 }
@@ -350,7 +362,7 @@ pub(crate) fn homologous_flows(
     laws.iter()
         .enumerate()
         .map(|(li, law)| match law {
-            Some(PowerLaw::Fitted { s0, .. }) if flows[li] > 0.0 => {
+            Some(PowerLaw::Fitted { s0, .. }) if flows[li] > crate::residuals::ZERO_FLOW => {
                 Some(flows[li] / (s0 * speeds[li]))
             }
             _ => None,

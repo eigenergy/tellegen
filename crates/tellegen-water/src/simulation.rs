@@ -159,7 +159,7 @@ const CONTROL_TOLERANCE: f64 = 1.5e-4;
 
 /// Head tolerance of a tank at its maximum or minimum level, m (EPANET's
 /// 0.0005 ft).
-const LIMIT_TOLERANCE: f64 = 1.5e-4;
+pub(crate) const LIMIT_TOLERANCE: f64 = 1.5e-4;
 
 /// Re-solves of one instant at most, as controls and tank limits settle.
 const MAX_RESOLVES: usize = 10;
@@ -282,6 +282,9 @@ fn set_status(state: &mut OperatingState, link: &str, action: &StatusOverride) -
 /// The status a link starts with: its `[STATUS]` entry, else its own
 /// (a pipe's stated status, an open pump, a valve at its setting).
 fn initial_status(net: &WaterNetwork, link: &str) -> Option<StatusOverride> {
+    if patterned(net, link) {
+        return None;
+    }
     if let Some((_, s)) = net.status.iter().rev().find(|(id, _)| id == link) {
         return Some(s.clone());
     }
@@ -301,6 +304,14 @@ fn initial_status(net: &WaterNetwork, link: &str) -> Option<StatusOverride> {
             powerio_water::model::ValveSetting::Value(x) => Some(StatusOverride::Setting(x)),
             _ => None,
         })
+}
+
+/// EPANET sets a patterned pump's speed at every hydraulic instant,
+/// before controls due at that instant, even between pattern changes.
+fn patterned(net: &WaterNetwork, link: &str) -> bool {
+    net.pumps
+        .iter()
+        .any(|p| p.id == link && p.speed_pattern.is_some())
 }
 
 /// The operating state `[STATUS]` and the timed controls (`AT TIME`,
@@ -327,10 +338,45 @@ pub(crate) fn timed_state(net: &WaterNetwork, controls: &[Control], t: u64) -> O
     }
     acted.sort_unstable();
     let mut state = OperatingState::default();
-    for (_, i) in acted {
-        set_status(&mut state, &controls[i].link, &controls[i].action);
+    for (when, i) in acted {
+        if when == t || !patterned(net, &controls[i].link) {
+            set_status(&mut state, &controls[i].link, &controls[i].action);
+        }
     }
     state
+}
+
+/// Reject unresolved control targets before either simulation or optimization.
+/// Simulation reuses the node index at every control event.
+pub(crate) fn validate_controls(
+    first: &HydraulicSnapshot,
+    controls: &[Control],
+) -> Result<HashMap<String, usize>, WaterFlowError> {
+    let node_ix: HashMap<String, usize> = first
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.clone(), i))
+        .collect();
+    let link_ids: HashSet<&str> = first.links.iter().map(|l| l.id.as_str()).collect();
+    for c in controls {
+        if !link_ids.contains(c.link.as_str()) {
+            return Err(WaterFlowError::Solver(format!(
+                "a control names link `{}`, which the network does not define",
+                c.link
+            )));
+        }
+        if let ControlCondition::Above { node, .. } | ControlCondition::Below { node, .. } =
+            &c.condition
+        {
+            if !node_ix.contains_key(node) {
+                return Err(WaterFlowError::Solver(format!(
+                    "a control names node `{node}`, which the network does not define"
+                )));
+            }
+        }
+    }
+    Ok(node_ix)
 }
 
 /// The snapshots of a multi-period program: period `k` at `k · step`, under
@@ -341,12 +387,31 @@ pub(crate) fn schedule_snapshots(
     step: u64,
     resistance: ResistanceOptions,
 ) -> Result<Vec<HydraulicSnapshot>, WaterFlowError> {
+    if n_periods == 0 {
+        return Err(WaterFlowError::Solver("no periods to schedule".into()));
+    }
+    // Reject an unrepresentable horizon before reserving any snapshots.
+    if (n_periods as u64).checked_mul(step).is_none()
+        || n_periods > isize::MAX as usize / std::mem::size_of::<HydraulicSnapshot>()
+    {
+        return Err(WaterFlowError::Solver("schedule is too long".into()));
+    }
+    if net.options.specific_gravity != 1.0 {
+        return Err(WaterFlowError::Solver(
+            "pump costs require water with specific gravity 1".into(),
+        ));
+    }
     let controls = net.controls().map_err(solver_err)?;
     (0..n_periods)
         .map(|k| {
             let t = k as u64 * step;
-            HydraulicSnapshot::build_with(net, t, resistance, &timed_state(net, &controls, t))
-                .map_err(|e| WaterFlowError::Solver(format!("snapshot at period {k}: {e}")))
+            let snap =
+                HydraulicSnapshot::build_with(net, t, resistance, &timed_state(net, &controls, t))
+                    .map_err(|e| WaterFlowError::Solver(format!("snapshot at period {k}: {e}")))?;
+            if k == 0 {
+                validate_controls(&snap, &controls)?;
+            }
+            Ok(snap)
         })
         .collect()
 }
@@ -487,31 +552,7 @@ impl<'a> Stepper<'a> {
                 )));
             }
         }
-        // Indices once: controls look nodes up at every instant.
-        let node_ix: HashMap<String, usize> = first
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.id.clone(), i))
-            .collect();
-        let link_ids: HashSet<&str> = first.links.iter().map(|l| l.id.as_str()).collect();
-        for c in &controls {
-            if !link_ids.contains(c.link.as_str()) {
-                return Err(WaterFlowError::Solver(format!(
-                    "a control names link `{}`, which the network does not define",
-                    c.link
-                )));
-            }
-            if let ControlCondition::Above { node, .. } | ControlCondition::Below { node, .. } =
-                &c.condition
-            {
-                if !node_ix.contains_key(node) {
-                    return Err(WaterFlowError::Solver(format!(
-                        "a control names node `{node}`, which the network does not define"
-                    )));
-                }
-            }
-        }
+        let node_ix = validate_controls(&first, &controls)?;
         let initial = controls
             .iter()
             .map(|c| (c.link.clone(), initial_status(net, &c.link)))
@@ -961,6 +1002,7 @@ fn run_simulation(
                 )));
             }
         }
+        state.status.retain(|(link, _)| !patterned(net, link));
         stepper.apply_due_controls(t, &tank_heads, &mut state, &mut events);
         let Some(Instant {
             snap,

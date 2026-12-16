@@ -122,8 +122,8 @@ pub enum NlpFormulation {
 pub struct WaterNlpOptions {
     /// POUNCE's `tol` and `constr_viol_tol`, on the per-unit rows.
     pub tolerance: f64,
-    /// POUNCE's `max_iter` per solve; `None` (the default) runs until POUNCE
-    /// converges, fails, or a progress sink stops it.
+    /// POUNCE's iteration limit per solve. Omitting it uses the solver
+    /// default, allowing a stalled continuation to reach its fallback.
     pub max_iter: Option<u32>,
     /// POUNCE's `print_level`; `0` is silent.
     pub print_level: i32,
@@ -740,6 +740,44 @@ fn build_period(
                 .map_or(e.min_pressure, |(_, p)| *p)
         })
     };
+    // Idle check valves and pumps may leave an entire pressure zone
+    // unanchored. Do not let an optimizer create unlimited head there.
+    let upper = energy
+        .and_then(|problem| {
+            if nodes.iter().any(|n| n.demand < 0.0) {
+                return None;
+            }
+            let mut ceiling = nodes
+                .iter()
+                .filter_map(|n| n.fixed_head)
+                .chain(
+                    snapshot
+                        .tanks
+                        .iter()
+                        .filter(|t| tank_heads[t.node].is_some())
+                        .map(|t| t.max_head),
+                )
+                .fold(f64::NEG_INFINITY, f64::max);
+            for link in &snapshot.links {
+                if let LinkLaw::PumpCurve { a, .. } = link.law {
+                    let max_speed = problem
+                        .speeds
+                        .iter()
+                        .find(|r| r.pump == link.id)
+                        .map_or(1.0, |r| r.max);
+                    ceiling += a * max_speed.powi(2);
+                }
+            }
+            Some(ceiling / h_base)
+        })
+        .unwrap_or(INF);
+    if nodes.iter().any(|n| {
+        n.fixed_head.is_none() && floor(&n.id).is_some_and(|p| (n.elevation + p) / h_base > upper)
+    }) {
+        return Err(WaterFlowError::Infeasible(
+            "junction pressure exceeds the available head".into(),
+        ));
+    }
     let head_var: Vec<Option<usize>> = nodes
         .iter()
         .zip(tank_heads)
@@ -748,7 +786,7 @@ fn build_period(
                 return *tank;
             }
             let lo = floor(&n.id).map_or(-INF, |p| (n.elevation + p) / h_base);
-            Some(cols.add(lo, INF, h_start.max(lo)))
+            Some(cols.add(lo, upper, h_start.max(lo).min(upper)))
         })
         .collect();
     let speed_var = speed_variables(snapshot, energy, cols)?;
@@ -816,6 +854,24 @@ fn build_period(
         if one_sided {
             // 0 ≤ q ⟂ φ(q) − Δh ≥ 0.
             let q = cols.add(0.0, INF, q_start);
+            // The energy model describes a pump, never a turbine. For an
+            // open pump the affinity law gives q <= s (a/b)^(1/c) at
+            // nonnegative head gain. An idle pump already satisfies it.
+            if let (Some(_), LinkLaw::PumpCurve { a, b, c }) = (energy, &l.law) {
+                let cap = (a / b).powf(1.0 / c) / q_base;
+                let mut terms = vec![Term::linear(q, 1.0)];
+                let hi = if let Some(v) = speed_var[li] {
+                    terms.push(Term::linear(v, -cap));
+                    0.0
+                } else {
+                    cap
+                };
+                rows.push(Row {
+                    terms,
+                    lo: -INF,
+                    hi,
+                });
+            }
             let (loss_const, mut terms) = match (&l.law, speed_var[li]) {
                 (&LinkLaw::PumpCurve { a, b, c }, Some(sv)) => (
                     0.0,
@@ -1091,15 +1147,12 @@ fn application(
         let o = app.options_mut();
         o.set_integer_value("print_level", options.print_level, true, false)
             .map_err(|e| fail(&e))?;
-        o.set_integer_value(
-            "max_iter",
-            options
-                .max_iter
-                .map_or(i32::MAX, |m| i32::try_from(m).unwrap_or(i32::MAX)),
-            true,
-            false,
-        )
-        .map_err(|e| fail(&e))?;
+        if let Some(limit) = options.max_iter {
+            let limit = i32::try_from(limit)
+                .map_err(|_| WaterFlowError::Solver("iteration limit exceeds i32".into()))?;
+            o.set_integer_value("max_iter", limit, true, false)
+                .map_err(|e| fail(&e))?;
+        }
         o.set_numeric_value("tol", options.tolerance, true, false)
             .map_err(|e| fail(&e))?;
         o.set_numeric_value("constr_viol_tol", options.tolerance, true, false)
@@ -1174,6 +1227,11 @@ pub(crate) fn solve(
     options: WaterNlpOptions,
     progress: Option<&ProgressSink>,
 ) -> Result<Solved, WaterFlowError> {
+    if !options.tolerance.is_finite() || options.tolerance <= 0.0 || options.max_iter == Some(0) {
+        return Err(WaterFlowError::Solver(
+            "use a positive finite tolerance and a positive iteration limit".into(),
+        ));
+    }
     let n_pairs = pairs.len();
     nlp.progress = progress.cloned();
     let phase = if pairs.is_empty() { "NLP" } else { "MPCC" };
@@ -1313,6 +1371,18 @@ fn attempt(
     })
 }
 
+/// Normalize idle pump flows before reporting either flow or power. An
+/// efficiency curve through the origin can otherwise assign finite power
+/// to a numerical zero. Use the one-sided link threshold from the
+/// hydraulic residual check, and recompute mass balance on reported flows.
+fn pump_flow(q: f64) -> f64 {
+    if q.abs() <= crate::residuals::ZERO_FLOW {
+        0.0
+    } else {
+        q
+    }
+}
+
 /// Build and solve; returns the state and each link's relative speed
 /// (`1` for every link that is not a variable-speed pump).
 fn run(
@@ -1359,6 +1429,14 @@ fn run(
             LinkVars::Closed => 0.0,
             LinkVars::Signed(q) => x[q] * q_base,
             LinkVars::Split { plus, minus } => (x[plus] - x[minus]) * q_base,
+        })
+        .zip(&snapshot.links)
+        .map(|(q, link)| {
+            if link.kind == LinkKind::Pump {
+                pump_flow(q)
+            } else {
+                q
+            }
         })
         .collect();
     let emitter_flows: Vec<f64> = emitter_var
@@ -1492,6 +1570,58 @@ pub struct PumpEnergyProblem {
     pub speeds: Vec<PumpSpeedRange>,
 }
 
+impl PumpEnergyProblem {
+    /// Apply identical domains to the nonlinear solve and its relaxation.
+    pub(crate) fn validate(&self, snapshot: &HydraulicSnapshot) -> Result<(), WaterFlowError> {
+        if !self.min_pressure.is_finite() {
+            return Err(WaterFlowError::Solver("nonfinite pressure floor".into()));
+        }
+        if let EfficiencyModel::Constant(eta) = self.efficiency {
+            if !(eta > 0.0 && eta <= 1.0) {
+                return Err(WaterFlowError::Solver(
+                    "pump efficiency must be in (0, 1]".into(),
+                ));
+            }
+        }
+        let mut ids = std::collections::HashSet::new();
+        for (id, pressure) in &self.pressure_overrides {
+            if !pressure.is_finite() || !ids.insert(id) {
+                return Err(WaterFlowError::Solver(format!(
+                    "invalid or duplicate pressure override for {id}"
+                )));
+            }
+            if !snapshot
+                .nodes
+                .iter()
+                .any(|n| n.id == *id && n.fixed_head.is_none())
+            {
+                return Err(WaterFlowError::Solver(format!(
+                    "pressure override {id} must name a junction"
+                )));
+            }
+        }
+        ids.clear();
+        for r in &self.speeds {
+            let id = &r.pump;
+            if !(ids.insert(id) && r.min > 0.0 && r.min <= r.max && r.max.is_finite()) {
+                return Err(WaterFlowError::Solver(format!(
+                    "invalid or duplicate speed range for {id}, expected 0 < min <= max"
+                )));
+            }
+            if !snapshot.links.iter().any(|l| {
+                l.id == *id
+                    && l.kind == LinkKind::Pump
+                    && matches!(l.law, LinkLaw::PumpCurve { .. } | LinkLaw::Closed)
+            }) {
+                return Err(WaterFlowError::Solver(format!(
+                    "no pump with a variable head curve named {id}"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Default for PumpEnergyProblem {
     fn default() -> Self {
         Self {
@@ -1561,18 +1691,8 @@ fn pump_energy(
     options: WaterNlpOptions,
     progress: Option<&ProgressSink>,
 ) -> Result<PumpEnergySolution, WaterFlowError> {
+    problem.validate(snapshot)?;
     let mut laws = power_laws(snapshot, &problem.efficiency, &[])?;
-    for (id, _) in &problem.pressure_overrides {
-        if !snapshot
-            .nodes
-            .iter()
-            .any(|n| n.id == *id && n.fixed_head.is_none())
-        {
-            return Err(WaterFlowError::Solver(format!(
-                "pressure override names `{id}`, which is not a junction"
-            )));
-        }
-    }
     // Solve, then refit each efficiency curve's power around the operating
     // point until it settles (no refit without a curve).
     let mut centres: Vec<Option<f64>> = Vec::new();
@@ -1608,8 +1728,11 @@ fn pump_energy(
             )
         })
         .collect();
-    let pump_power = pump_powers(snapshot, &laws, &state.flows, &state.heads, &link_speeds);
-    let total_power = pump_power.iter().map(|(_, p)| p).sum();
+    let pump_power = pump_powers(snapshot, &laws, &state.flows, &state.heads, &link_speeds)?;
+    let total_power: f64 = pump_power.iter().map(|(_, p)| p).sum();
+    if !total_power.is_finite() {
+        return Err(WaterFlowError::Solver("nonfinite pump power".into()));
+    }
     Ok(PumpEnergySolution {
         state,
         speeds,

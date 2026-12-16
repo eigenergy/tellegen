@@ -27,7 +27,7 @@ pub struct HydraulicResiduals {
 }
 
 /// Flow below which a one-sided link counts as carrying none, m³/s.
-const ZERO_FLOW: f64 = 1e-9;
+pub(crate) const ZERO_FLOW: f64 = 1e-9;
 
 /// Check `flows` (per snapshot link) and `heads` (per snapshot node).
 #[must_use]

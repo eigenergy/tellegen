@@ -7,6 +7,7 @@
 - [Case files, imports and display data](local-case-files.md)
 - [Calculations](formulations.md)
 - [Contingency cases](contingency.md)
+- [Hydraulic calculations](water-hydraulics.md)
 - [Multiconductor power flow](multiconductor-pf.md)
 - [Calculation settings](settings.md)
 - [Sensitivities](sensitivity-interface.md)
