@@ -111,13 +111,15 @@ jobs:
           cargo test -p tellegen --test dss_snapshots --features mc-pf,powerio-012
       - name: Build candidate WebAssembly
         run: npm run wasm
-      # The frontend build below needs the development-only AC OPF asset, as
-      # in the JS gate.
-      - name: Build AC OPF WebAssembly
+      - name: Build AC OPF and water WebAssembly
         run: |
           rustup target add wasm32-wasip1
           npm run wasm:acopf
+          npm run wasm:water
       - name: Test WebMCP and package surfaces
+        env:
+          TELLEGEN_WATER_ASSET: "1"
+          TELLEGEN_WATER_ASSET_REQUIRED: "1"
         run: |
           npm run check:webmcp
           npm run pack:webmcp

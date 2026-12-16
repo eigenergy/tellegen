@@ -85,6 +85,10 @@ CASES = {
     ),
     "worker": (["packages/engine/src/acopf-worker.ts"], gates(*JS, *IMAGE)),
     "WASI build": (["scripts/build-acopf-wasi.sh"], gates(*JS, *IMAGE)),
+    "WASI flags": (["scripts/wasi-flags.sh"], gates(*JS, *IMAGE)),
+    "water build": (["scripts/build-water-wasi.sh"], gates(*JS, *IMAGE)),
+    "water model": (["crates/tellegen-water/src/gga.rs"], gates(*RUST, *JS, *IMAGE)),
+    "water reactor": (["crates/tellegen-water-wasi/src/lib.rs"], gates(*RUST, *JS, *IMAGE)),
     "browser fixture": (["validation/evidence/studies/native-webmcp/input.pio.json"], gates(*JS)),
     "WASM source": (["crates/tellegen-wasm/src/collection.rs"], gates(*RUST, *JS, *IMAGE)),
     "docs-only PR": (

@@ -53,24 +53,37 @@ if (htmlIds.size !== 1)
 	fail(`expected one SvelteKit bootstrap id, found ${[...htmlIds].join(', ')}`);
 const [bootstrapId] = htmlIds;
 
-// Every website build must ship the worker's solver and its source notices.
-const acOpfDir = join(buildDir, 'experimental-acopf');
-for (const name of [
-	'tellegen_acopf_wasi.wasm',
-	'POUNCE-EPL-2.0.txt',
-	'POUNCE-NOTICE.txt',
-	'POUNCE-SOURCE.json'
-]) {
-	const path = join(acOpfDir, name);
-	if (!existsSync(path) || statSync(path).size === 0)
-		fail(`AC OPF asset is missing or empty: ${name}`);
+function checkReactor(kind) {
+	const dir = join(buildDir, 'experimental-' + kind);
+	const name = 'tellegen_' + kind + '_wasi.wasm';
+	for (const entry of [name, 'POUNCE-EPL-2.0.txt', 'POUNCE-NOTICE.txt', 'POUNCE-SOURCE.json']) {
+		const path = join(dir, entry);
+		if (!existsSync(path) || !statSync(path).size)
+			fail(kind + ' asset is missing or empty, ' + entry);
+	}
+	const bytes = readFileSync(join(dir, name));
+	if (!WebAssembly.validate(bytes)) fail(kind + ' asset is invalid WebAssembly');
+	const source = JSON.parse(read(join(dir, 'POUNCE-SOURCE.json')));
+	if (
+		createHash('sha256').update(bytes).digest('hex') !== source.artifact_sha256 ||
+		bytes.length !== source.artifact_bytes ||
+		source.abi !== 'tellegen-' + kind + '-wasi/1' ||
+		source.license !== 'EPL-2.0' ||
+		!source.crates?.length
+	)
+		fail(kind + ' worker and source manifest disagree');
+	const revision = process.env.TELLEGEN_SOURCE_REVISION;
+	if (
+		revision &&
+		(source.development_only !== false ||
+			source.tellegen_source !== 'https://github.com/eigenergy/tellegen/tree/' + revision)
+	)
+		fail(kind + ' worker does not identify the deployed source');
 }
-const acOpfBytes = readFileSync(join(acOpfDir, 'tellegen_acopf_wasi.wasm'));
-if (!acOpfBytes.subarray(0, 8).equals(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0])))
-	fail('AC OPF asset is not a WebAssembly module');
-const acOpfSource = JSON.parse(read(join(acOpfDir, 'POUNCE-SOURCE.json')));
-if (createHash('sha256').update(acOpfBytes).digest('hex') !== acOpfSource.artifact_sha256)
-	fail('AC OPF asset does not match its source manifest');
+
+checkReactor('acopf');
+if (process.env.TELLEGEN_WATER_ASSET === '1' || existsSync(join(buildDir, 'experimental-water')))
+	checkReactor('water');
 
 for (const file of walk(appDir).filter((path) => path.endsWith('.js'))) {
 	for (const id of svelteKitIds(read(file))) {

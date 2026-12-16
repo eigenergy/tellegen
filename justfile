@@ -177,9 +177,9 @@ evidence-test:
 js-import:
     npm run test:import
 
-# Build the web app (expects `just wasm`, `just wasm-acopf`, and `just engine-build`).
+# Build the demo with both reactors after wasm, wasm-acopf, wasm-water and engine-build.
 web-build:
-    npm run build:web
+    TELLEGEN_WATER_ASSET=1 npm run build:web
 
 # Type-check + svelte-check the web app.
 web-check:
@@ -196,7 +196,7 @@ audit:
 
 # CI gate: smoke-check the static build output.
 web-smoke:
-    npm run smoke:web
+    TELLEGEN_WATER_ASSET=1 npm run smoke:web
 
 # CI gate: browser coverage for the hosted demo local file flow.
 web-browser:

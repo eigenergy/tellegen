@@ -1,95 +1,62 @@
 # Water networks (experimental)
 
-Tellegen opens EPANET `.inp` water distribution networks as cases, simulates
-them over their horizon, and optimises their pump schedules. It is an
-experimental feature: turn on **Experimental features** in Settings, and the
-host must supply the water engine (see [Deployment](#deployment)).
+Turn on **Experimental features** in Settings and open an EPANET `.inp` file.
+Choose **Simulate** to check pressures and flows, or **Optimise** to look for
+a pump schedule. Both calculations run in a browser worker.
 
-PowerIO reads the file (`powerio-water`): the network as stated, and its SI
-hydraulic view at each instant. The solvers are in the `tellegen-water`
-crate and run in the browser in a WASI worker.
+## Place the network
 
-## Opening a network
+Open a GeoJSON or CSV file with the network to match nodes by ID and route
+pipes. Longitude and latitude place the network directly on the map. For a
+projected network, select its EPSG code. Click the map to position an
+unlocated network, or use **Diagram** for a schematic view.
 
-Open or drop an `.inp` file. A network with longitude and latitude draws on
-the map where it is. Projected coordinates (UTM, MGA, a national grid) need
-their coordinate system: name its EPSG code in the panel, and the network
-moves onto the map. A network without coordinates, or one in an unnamed
-projection, is placed by clicking the map. A GeoJSON or CSV file opened
-with the network places its nodes by ID and routes its pipes.
+## Inspect a simulation
 
-The **Diagram** view draws the same network schematically.
+Use the time slider to inspect an instant. Arrow keys move between solved
+instants, including control events between regular steps. Node colour shows
+pressure and line width shows flow. **Stop** keeps the completed instants.
 
-## Simulating
+The default **Global gradient** method uses the previous instant as a
+starting point. Check the run notes for unbalanced steps and junctions
+without a path to a source. A disconnected junction has no pressure reading.
 
-**Simulate** runs EPANET's extended period simulation: hydraulic and pattern
-time steps, `[CONTROLS]` (time, clock time, tank level and junction
-pressure), tanks filling and draining, and links closing at a full or empty
-tank. `[RULES]` are not applied; a note says so. The time dock follows the
-run as each instant is solved, and the map colours nodes by pressure and
-sizes links by flow at the instant shown. There is no time limit; **Stop**
-keeps the instants already simulated.
+If the default method fails, choose **Global gradient, with fallbacks**.
+It tries the convex content model and then NC at the failed instant.
+You can also run either method directly. The content model uses Clarabel
+and requires inactive control valves. NC uses POUNCE to model active
+pressure and flow controls. Both require a connected supply.
 
-**Method** chooses how each instant is solved:
+## Schedule pumps
 
-| Method | What it is |
-|---|---|
-| Global gradient (fastest, default) | The global gradient algorithm (GGA, Todini and Pilati), with the standard status logic for check valves, pumps and control valves, started from the previous instant. An instant it cannot solve fails the run, which then suggests the fallbacks. |
-| Global gradient, with fallbacks | The same, but where it does not converge the instant falls back to the content model and then to NC (slower); the run's notes count the fallbacks. |
-| Content model | The convex content (energy) formulation on Clarabel, polished by Newton's method. It has no active control valves. |
-| NC | The complementarity formulation on POUNCE: every element law, with active PRVs, PSVs and FCVs as complementarity pairs. |
+Set a positive duration in the input file. Under **Options**, select the
+pumps you can adjust and enter their speed ranges relative to rated speed.
+Other pumps follow the file's controls. Choose energy in kWh or cost under
+the file's `[ENERGY]` tariff. Set a pressure floor in metres and choose
+whether each tank must finish at or above its initial level.
 
-All four reach the same state where they apply; the tests hold them to it,
-and to EPANET's results on its example networks.
+**Optimise** uses one decision per hydraulic step, shortening the final
+period to fit the horizon. NC and NCD search for a local solution. Select
+**Lower bound** to compare its objective with a convex relaxation when
+available. If the solver finds no schedule, check the pressure floor,
+speed ranges and tank requirements.
 
-Junctions with no open path to a reservoir or tank at some instant (an
-island behind closed links or a PRV pointing away from it) cannot be
-supplied. GGA solves the rest of the network, as EPANET does, and the run's
-notes name the ones with demand, as EPANET reports them disconnected; the
-content model and NC refuse such an instant.
+## Model limits
 
-## Pump schedules
+- Simulation applies simple `[CONTROLS]` and demand-driven withdrawals.
+  Check the notes for ignored `[RULES]` or a pressure-driven demand model.
+- Use global gradient for constant-power pumps and piecewise linear pump
+  curves. Scheduling and its lower bound require supported pump curves.
+- General purpose valves prevent import. Tanks with volume curves prevent
+  simulation and scheduling. Tellegen does not model water quality.
 
-**Optimise** minimises pump energy (kWh), or cost under the file's
-`[ENERGY]` tariff, over the horizon with one period per hydraulic step.
-Each chosen pump runs between a lowest and highest relative speed; other
-pumps follow the file's controls. Options set a pressure floor and whether
-tanks must end at their starting level. The schedule comes from NC or NCD on
-POUNCE and is locally optimal; the convex lower bound shows how far from
-optimal it can be.
+## Serve the water worker
 
-The file's `[OPTIONS]` govern convergence as in EPANET: when GGA's
-iterations run out (at least the file's `TRIALS`), `UNBALANCED CONTINUE n`
-runs `n` more with link statuses frozen and keeps the state, noted as
-unbalanced, while `UNBALANCED STOP` (the default) falls back to the other
-methods. A state far from any balance is never kept. `CHECKFREQ`,
-`MAXCHECK` and `DAMPLIMIT` schedule GGA's status checks and damp its steps
-as they do EPANET's. GGA's own convergence test is tighter than EPANET's
-`ACCURACY`.
+The demo ships the worker separately. For a local build, run
+`npm run wasm:water` and set `TELLEGEN_WATER_ASSET=1` when running
+`npm run build:web`. Serve the `experimental-water` directory intact,
+including the POUNCE licence, notice and source manifest.
 
-## Limits
-
-- General purpose valves are not represented; such a network opens but
-  cannot be simulated.
-- Constant-power pumps (EPANET's `POWER` keyword) and custom (piecewise
-  linear) pump curves are solved by GGA only; the content model, NC, pump
-  schedules and their bounds refuse them.
-- Where a network balances in more than one state (a constant-power pump
-  feeding a pressure reducing valve, say), GGA may settle in a different
-  one from EPANET's.
-- Demands are demand driven (DDA); a pressure-driven demand model in the
-  file is reported and not applied.
-- Tanks with volume curves are not simulated.
-- Large utility models that EPANET itself leaves unbalanced at some
-  instants may not converge with GGA either; a run then notes the
-  unbalanced instants, or falls back.
-- Water quality is not computed.
-
-## Deployment
-
-The water engine is a separate asset (`tellegen_water_wasi.wasm`) that links
-POUNCE, which is EPL-2.0. Its distribution is not yet approved, so the web
-app's builds leave it out unless `TELLEGEN_WATER_ASSET=1`; the dev server
-serves it once `npm run wasm:water` has built it. A host passes its URL as
-`waterWasmUrl` (the web app reads `PUBLIC_TELLEGEN_WATER_WASM_URL`); without
-one, Tellegen offers no water features.
+An embedded host supplies `waterWasmUrl` pointing to
+`tellegen_water_wasi.wasm`. The web app accepts an override through
+`PUBLIC_TELLEGEN_WATER_WASM_URL`.

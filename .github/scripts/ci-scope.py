@@ -178,6 +178,7 @@ RUST = Rules(
         "licenses/**",
         "scripts/build-acopf-wasi.sh",
         "scripts/build-water-wasi.sh",
+        "scripts/wasi-flags.sh",
         "scripts/datasets/**",
         "scripts/*.mjs",
         "scripts/pack-acopf-release.py",
@@ -295,9 +296,6 @@ IMAGE = Rules(
         "scripts/pack-acopf-release.py",
         "scripts/test-pack-acopf-release.py",
         "scripts/test-acopf-release.py",
-        # The image does not ship the water reactor (distribution of its
-        # POUNCE build is not yet approved).
-        "scripts/build-water-wasi.sh",
         ".github/actions/**",
     ),
 )
@@ -335,12 +333,14 @@ WHEEL = Rules(
     skip(
         "crates/benchmarks/**", "crates/tellegen-acopf-wasi/**", "crates/tellegen-cli/**",
         "crates/tellegen-server/**", "crates/tellegen-synth/**", "crates/tellegen-wasm/**",
+        "crates/tellegen-water/**", "crates/tellegen-water-wasi/**", "licenses/POUNCE-WATER-NOTICE.txt",
         "apps/**", "packages/**", "examples/**", "package.json", "package-lock.json",
         "deploy/**", "Dockerfile", ".dockerignore", "docker-compose.yml",
         "deny.toml", "rustfmt.toml", "licenses/POUNCE-NOTICE.txt",
         "scripts/datasets/**", "scripts/*.mjs", "scripts/pack-acopf-release.py",
         "scripts/test-acopf-release.py", "scripts/test-pack-acopf-release.py",
-        "scripts/epl-guard.sh", "scripts/build-acopf-wasi.sh", "scripts/schemas.sh",
+        "scripts/epl-guard.sh", "scripts/build-acopf-wasi.sh", "scripts/build-water-wasi.sh",
+        "scripts/wasi-flags.sh", "scripts/schemas.sh",
         "scripts/*enwl_ivr_study.py", ".github/actions/js-setup/**",
         ".github/scripts/powerio-pin.py", ".github/scripts/npm-audit.sh",
         ".github/workflows/gates-rust.yml", ".github/workflows/gates-js.yml",

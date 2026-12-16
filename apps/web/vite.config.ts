@@ -66,10 +66,8 @@ const waterFiles = [
 	'POUNCE-SOURCE.json'
 ];
 
-/** The experimental water engine. POUNCE is EPL-2.0 and distributing this
- * asset is not approved, so a build emits it only on `TELLEGEN_WATER_ASSET=1`;
- * the dev server serves it whenever `npm run wasm:water` has built it. Without
- * it, the app reports that the water engine did not load. */
+/** Emit the optional water worker together with its licence and source
+ * manifest. The deployment image opts in. Embedded hosts choose their URL. */
 function experimentalWater(): Plugin {
 	const emit = process.env.TELLEGEN_WATER_ASSET === '1';
 	// The app offers water only where the asset is served: name it for the

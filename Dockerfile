@@ -28,16 +28,16 @@ RUN wasm-pack build /build/crates/tellegen-wasm --target web --out-dir /out/wasm
     && mkdir -p /out/data \
     && cp /build/crates/tellegen-synth/data/populated_places.json /out/data/
 
-# Separate reactor: keep POUNCE out of the ordinary wasm-bindgen module and
-# native server. The website runs nonlinear AC OPF in a terminable worker.
-FROM wasm AS acopf
+# Two independent workers keep POUNCE out of the core module and server.
+FROM wasm AS reactors
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup target add wasm32-wasip1
-COPY scripts/build-acopf-wasi.sh scripts/wasi-flags.sh scripts/acopf-release.py /build/scripts/
+COPY scripts/build-acopf-wasi.sh scripts/build-water-wasi.sh scripts/wasi-flags.sh scripts/acopf-release.py /build/scripts/
 COPY licenses /build/licenses
 ARG TELLEGEN_SOURCE_REVISION=""
 RUN bash /build/scripts/build-acopf-wasi.sh
+RUN bash /build/scripts/build-water-wasi.sh
 
 # ---- frontend build ----
 FROM node:22-slim AS frontend
@@ -66,7 +66,10 @@ COPY python/tellegen/mcp/_engine_schema.json python/tellegen/mcp/_engine_schema.
 COPY crates/tellegen/tests/data/rms_examples/wecc240 crates/tellegen/tests/data/rms_examples/wecc240
 COPY --from=wasm /out/wasm-pkg ./packages/engine/src/wasm-pkg
 COPY --from=wasm /out/data ./packages/engine/src/data
-COPY --from=acopf /build/target/experimental-acopf ./target/experimental-acopf
+COPY --from=reactors /build/target/experimental-acopf ./target/experimental-acopf
+COPY --from=reactors /build/target/experimental-water ./target/experimental-water
+ARG TELLEGEN_SOURCE_REVISION=""
+ENV TELLEGEN_WATER_ASSET=1
 # Optional CARTO basemap key. It is public by design, because the browser
 # sends it with every tile request, so restrict it to the deployment's hosts
 # on CARTO's side. Empty leaves OpenFreeMap as the primary basemap.

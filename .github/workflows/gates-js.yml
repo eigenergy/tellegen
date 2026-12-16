@@ -77,11 +77,12 @@ jobs:
       - run: rustup target add wasm32-wasip1
       # The website bundles this separate reactor and its EPL/source notices.
       - run: npm run wasm:acopf
-      # The experimental water reactor: built so the engine's water tests run
-      # against it (they skip without it); the website does not bundle it.
+      # The site loads the water reactor on the first hydraulic case.
       - run: npm run wasm:water
       - run: npm run build:engine
       - run: npm run build:web
+        env:
+          TELLEGEN_WATER_ASSET: "1"
       - name: Build the native Study interface for browser parity
         run: cargo build -p tellegen-cli --features conic
       # Everything the build wrote that git ignores, except installed
@@ -142,6 +143,8 @@ jobs:
       # them unnoticed.
       - run: npm run build:example
       - run: npm run smoke:web
+        env:
+          TELLEGEN_WATER_ASSET: "1"
 
   browser:
     needs: build

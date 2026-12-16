@@ -164,8 +164,6 @@ export function placeWaterView(
 /** One shown instant: a simulation step, or a schedule period with its
  * pump decisions. */
 export interface WaterStep extends SimulationStep {
-	/** Sorted node indices whose stored heads are placeholders at this instant. */
-	undefined_heads?: number[];
 	/** Relative speed of each variable-speed pump (schedules). */
 	speeds?: [string, number][];
 	/** Power of every pump, W (schedules). */
