@@ -155,3 +155,8 @@ files. The ordinary browser module and server retain their feature sets.
 The distribution endpoint requires the versioned `tellegen_mc_opf_solve_v1`
 export. Building the reactor crate with only `--features acopf` leaves out
 this endpoint while retaining balanced AC OPF.
+
+The browser loads the generated validators for the inspection and solve
+reports when a distribution OPF first returns a result. Rebuild the
+schemas with `scripts/schemas.sh` and then the TypeScript declarations and
+validators with `npm run types` after changing the Rust report.

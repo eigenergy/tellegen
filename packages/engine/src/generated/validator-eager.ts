@@ -8,6 +8,7 @@ import * as mc from "./validators/mc.js";
 import * as rms from "./validators/rms.js";
 import * as study from "./validators/study.js";
 import * as synth from "./validators/synth.js";
+import * as wasi from "./validators/wasi.js";
 
 export const validators: Record<string, unknown> = {
   ...collection,
@@ -17,4 +18,5 @@ export const validators: Record<string, unknown> = {
   ...rms,
   ...study,
   ...synth,
+  ...wasi,
 };

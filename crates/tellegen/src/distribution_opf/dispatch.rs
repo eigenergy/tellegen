@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The source import objective is net real power in kW. At a negative price
 /// the cost objective can prefer exporting less or drawing more power.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Objective {
     #[default]
@@ -17,6 +18,7 @@ pub enum Objective {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceKind {
     Generator,
@@ -26,6 +28,7 @@ pub enum DeviceKind {
 /// Zero-based physical coil index within this device's power table. A delta
 /// channel spans two terminals and cannot be addressed by a bus phase alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ChannelId {
     pub kind: DeviceKind,
@@ -51,13 +54,16 @@ pub struct Dispatch {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Channel {
     pub target: ChannelId,
     pub bus: String,
     pub terminals: Vec<String>,
     pub baseline_w: f64,
     pub baseline_var: f64,
+    #[cfg_attr(feature = "schema", schemars(with = "(Option<f64>, Option<f64>)"))]
     pub active_w: [Option<f64>; 2],
+    #[cfg_attr(feature = "schema", schemars(with = "(Option<f64>, Option<f64>)"))]
     pub reactive_var: [Option<f64>; 2],
     pub rating_va: Option<f64>,
     pub rating_a: Option<f64>,

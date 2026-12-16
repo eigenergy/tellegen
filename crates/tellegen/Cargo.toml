@@ -177,5 +177,9 @@ name = "rms_psid_validation"
 required-features = ["rms"]
 
 [[example]]
+name = "dispatch_schema"
+required-features = ["schema", "distribution-opf"]
+
+[[example]]
 name = "api_schema"
 required-features = ["schema", "mc-pf"]

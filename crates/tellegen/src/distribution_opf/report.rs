@@ -25,13 +25,48 @@ enum Request {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+enum Inspection {
+    Inspect,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+enum Calculation {
+    McLinearOpf,
+    McAcOpf,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    LinearEstimate,
+    NonlinearSolution,
+    Stopped,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+enum Reference {
+    Baseline,
+    InitialPoint,
+    SourcePropagated,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Inventory {
-    calculation: &'static str,
+    calculation: Inspection,
     default_objective: Objective,
     channels: Vec<Channel>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Setpoint<'a> {
     target: &'a ChannelId,
     bus: &'a str,
@@ -40,7 +75,9 @@ struct Setpoint<'a> {
     baseline_var: f64,
     active_w: f64,
     reactive_var: f64,
+    #[cfg_attr(feature = "schema", schemars(with = "(f64, f64)"))]
     bounds_w: [f64; 2],
+    #[cfg_attr(feature = "schema", schemars(with = "(f64, f64)"))]
     bounds_var: [f64; 2],
 }
 
@@ -72,9 +109,10 @@ fn setpoints<'a>(plan: &'a DispatchPlan, rows: &[Injection]) -> Result<Vec<Setpo
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Report<'a> {
-    calculation: &'static str,
-    status: &'static str,
+    calculation: Calculation,
+    status: Status,
     stop_reason: Option<StopReason>,
     objective: Objective,
     objective_value: Option<f64>,
@@ -87,7 +125,7 @@ struct Report<'a> {
     check_error: Option<&'a EngineError>,
     analysis: Analysis,
     max_residual: f64,
-    reference: Option<&'static str>,
+    reference: Option<Reference>,
     start: Option<NonlinearStart>,
     /// The aggregate IVR qualification. Missing when no audit ran.
     marginal_status: Option<McOpfMarginalStatus>,
@@ -100,7 +138,7 @@ fn encode<T: Serialize>(value: &T) -> Result<String> {
 impl LinearStudy {
     fn report(&self, plan: &DispatchPlan, options: &LinearOptions) -> Result<String> {
         let reference = match self.solution.instance().reference().provenance {
-            LinDist3FlowReferenceProvenance::SourcePropagated => "source_propagated",
+            LinDist3FlowReferenceProvenance::SourcePropagated => Reference::SourcePropagated,
             LinDist3FlowReferenceProvenance::InitialPoint
                 if self.baseline.is_ok()
                     && matches!(
@@ -108,14 +146,14 @@ impl LinearStudy {
                         LinearReference::Baseline | LinearReference::Explicit
                     ) =>
             {
-                "baseline"
+                Reference::Baseline
             }
-            LinDist3FlowReferenceProvenance::InitialPoint => "initial_point",
+            LinDist3FlowReferenceProvenance::InitialPoint => Reference::InitialPoint,
             _ => return Err(unsupported("Unknown linear reference provenance")),
         };
         encode(&Report {
-            calculation: "mc_linear_opf",
-            status: "linear_estimate",
+            calculation: Calculation::McLinearOpf,
+            status: Status::LinearEstimate,
             stop_reason: None,
             objective: plan.objective,
             objective_value: Some(self.solution.objective()),
@@ -137,11 +175,11 @@ impl LinearStudy {
 impl NonlinearStudy {
     fn report(&self, plan: &DispatchPlan) -> Result<String> {
         encode(&Report {
-            calculation: "mc_ac_opf",
+            calculation: Calculation::McAcOpf,
             status: if self.stopped.is_some() {
-                "stopped"
+                Status::Stopped
             } else {
-                "nonlinear_solution"
+                Status::NonlinearSolution
             },
             stop_reason: self.stopped,
             objective: plan.objective,
@@ -180,7 +218,7 @@ pub fn run_module_json(module: &str, request: &str, control: SolveControl) -> Re
     check_control(&control)?;
     match input {
         Request::Inspect {} => encode(&Inventory {
-            calculation: "inspect",
+            calculation: Inspection::Inspect,
             default_objective: if dispatch::costs(source.network()) {
                 Objective::DispatchCost
             } else {
@@ -197,4 +235,20 @@ pub fn run_module_json(module: &str, request: &str, control: SolveControl) -> Re
             plan.nonlinear(&options, control)?.report(&plan)
         }
     }
+}
+
+/// Serialized outputs for the lazy browser validator.
+#[cfg(feature = "schema")]
+pub fn schema() -> serde_json::Value {
+    #[allow(dead_code)]
+    #[derive(schemars::JsonSchema)]
+    struct Outputs {
+        inventory: Inventory,
+        report: Report<'static>,
+    }
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Outputs>()
+        .to_value()
 }

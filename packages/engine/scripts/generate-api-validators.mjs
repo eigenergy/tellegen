@@ -74,6 +74,7 @@ for (const [family, names] of [
   ["synth", ["report", "step"]],
   ["distribution", ["progress", "report"]],
   ["rms", ["inspection"]],
+  ["dispatch", ["inventory", "report"]],
 ]) {
   const extraSchema = JSON.parse(
     readFileSync(
@@ -131,6 +132,7 @@ const familyRules = [
   ["synth", (name) => name.startsWith("synth_") || name.startsWith("distribution_")],
   ["rms", (name) => name.startsWith("rms_")],
   ["mc", (name) => name.startsWith("mc_")],
+  ["wasi", (name) => name.startsWith("dispatch_")],
   ["collection", (name) => name.startsWith("collection_")],
   ["http", (name) => name.startsWith("http_")],
   [

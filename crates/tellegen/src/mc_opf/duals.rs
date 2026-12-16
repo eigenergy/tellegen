@@ -152,6 +152,7 @@ pub enum McOpfParameterUnit {
     Ratio,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum McOpfMarginalStatus {
     /// First-order envelope value on the same regular local branch and active

@@ -20,6 +20,9 @@ pub use dispatch::{
 pub use point::{Conductor, Edge, Method, Node, Point, Port};
 pub use replay::Injection;
 pub use report::run_module_json;
+#[cfg(feature = "schema")]
+#[doc(hidden)]
+pub use report::schema;
 #[cfg(test)]
 mod tests;
 
