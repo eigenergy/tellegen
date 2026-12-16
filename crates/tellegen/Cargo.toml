@@ -81,6 +81,8 @@ acopf = ["dep:pounce-nl", "dep:pounce-rs", "dep:num-complex"]
 ots = ["acopf"]
 # Experimental native multiconductor IVR OPF; no adapter enables this.
 mc-opf = ["acopf", "dep:faer"]
+# Experimental distribution dispatch and AC verification. Keep POUNCE opt-in.
+distribution-opf = ["mc-pf", "conic", "mc-opf"]
 # JSON Schema derives for the CLI's `describe` output. Kept out of the
 # browser and numerical builds.
 schema = ["dep:schemars", "powerio/schema"]

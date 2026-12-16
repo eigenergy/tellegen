@@ -37,6 +37,8 @@ mod content_id;
 pub mod contingency;
 pub mod dc_grid;
 pub mod dist_export;
+#[cfg(feature = "distribution-opf")]
+pub mod distribution_opf;
 #[cfg(feature = "sensitivity")]
 pub mod document;
 mod emit;

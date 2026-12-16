@@ -10,6 +10,7 @@
   - [AC contingency analysis](contingency-ac.md)
   - [Screen outages from the command line](contingency-cli.md)
 - [Multiconductor power flow](multiconductor-pf.md)
+- [Distribution dispatch](distribution-opf.md)
 - [Calculation settings](settings.md)
 - [Sensitivities](sensitivity-interface.md)
 - [Learn more notes](learn-more.md)
