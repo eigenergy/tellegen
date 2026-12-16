@@ -441,3 +441,27 @@ A missing member prevents the sum from being evaluated. An explicit zero MW
 rating constrains the transfer. An omitted rating leaves the transfer
 unconstrained. Check `unmonitored` for selected equipment that preparation
 removed. Resolve the files again if equipment order or network topology changes.
+
+### Apply study exclusions
+
+For TARA instructions, call `tara::monitored` with the monitor text,
+subsystems and any parsed exclusions. This resolves the named equipment
+before folding voltage ranges onto merged buses. A hard exclusion removes
+the check. A soft exclusion keeps it and attaches the supplied comment.
+Exclusions for a named contingency apply only to its matching cases.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{tara, DcModel, Monitored, SubsystemSet};
+
+fn apply(model: &DcModel, mon: &str, sub: &SubsystemSet, exc: &str)
+    -> Result<Monitored, String>
+{
+    let exclusions = tara::Exclusions::parse(exc)?;
+    tara::monitored(model, mon, sub, Some(&exclusions))
+}
+```
+
+A missing interface terminal or a conflicting pair of voltage bands
+prevents the selection from being used. Review the notes and the list of
+removed elements before running the study.

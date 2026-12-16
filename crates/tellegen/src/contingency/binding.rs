@@ -61,6 +61,10 @@ impl<'a> Binder<'a> {
         }
     }
 
+    pub(crate) fn dc(&self) -> &'a DcModel {
+        self.dc
+    }
+
     pub(crate) fn parsed(&self) -> &'a powerio::BalancedNetwork {
         self.index.network()
     }
@@ -75,6 +79,10 @@ impl<'a> Binder<'a> {
 
     pub(crate) fn dense_branch(&self, row: usize) -> Option<usize> {
         self.rows.get(&row).copied()
+    }
+
+    pub(crate) fn dense_bus(&self, id: usize) -> Option<usize> {
+        self.buses.get(&id).copied()
     }
 
     // Match the equipment order of a PowerIO open-branch action.
@@ -156,8 +164,8 @@ impl<'a> Binder<'a> {
             .bus_row(BusId(id))
             .ok_or_else(|| format!("bus {id} is not in the network"))?;
         let carrier = self.carrier(id);
-        Ok(match self.buses.get(&carrier) {
-            Some(&k) => BusBound::Dense(k),
+        Ok(match self.dense_bus(carrier) {
+            Some(k) => BusBound::Dense(k),
 
             None => {
                 let at = self.index.bus_row(BusId(carrier)).unwrap_or(row);

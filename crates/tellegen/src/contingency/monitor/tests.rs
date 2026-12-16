@@ -76,3 +76,50 @@ fn ties_and_internal_lines_use_distinct_terminal_sets() {
     assert!(bad.validate(&dc).is_err());
     assert!(!BranchFilter::default().keeps(&dc, dc.m));
 }
+
+#[test]
+fn monitor_dialects_agree_on_parallel_lines_and_signed_transfers() {
+    let dc = DcModel::from_network(&network()).unwrap();
+    let (set, _) = parse_mon(TRANSFER).unwrap();
+    let plain = Monitored::resolve_dc(&dc, &set, &sub()).unwrap();
+    let extended = crate::contingency::tara::read_mon(&dc, TRANSFER, &sub()).unwrap();
+    assert_eq!(plain.branches, extended.branches);
+    assert_eq!(plain.interfaces, extended.interfaces);
+    assert_eq!(plain.bands, extended.bands);
+}
+
+#[test]
+fn exclusions_do_not_change_the_input_and_soft_exclusions_keep_the_flow() {
+    use crate::contingency::tara::{self, Exclusions};
+    let dc = DcModel::from_network(&network()).unwrap();
+    let exclude=Exclusions::parse("EXCLUDE BRANCH FROM BUS 2 TO BUS 1 CKT '@1'\nSOFT EXCLUDE BRANCH FROM BUS 1 TO BUS 2 CKT 1 COMMENT 'check tap'\n").unwrap();
+    let mon = "MONITOR BRANCHES IN SUBSYSTEM 'West'\nEND\n";
+    let mut direct = tara::read_mon(&dc, mon, &sub()).unwrap();
+    let first = tara::monitored(&dc, mon, &sub(), Some(&exclude)).unwrap();
+    assert_eq!(first.branches, [true, false, false]);
+    assert_eq!(first.branch_comment(0), Some("check tap"));
+    assert_eq!(direct.branches, [true, false, true]);
+    tara::exc::apply(&exclude, &dc, &mut direct).unwrap();
+    assert_eq!(first, direct);
+    direct.branches.pop();
+    let before = direct.clone();
+    assert!(tara::exc::apply(&exclude, &dc, &mut direct).is_err());
+    assert_eq!(direct, before);
+}
+
+#[test]
+fn incomplete_interface_and_nonfinite_limits_are_rejected() {
+    let dc = DcModel::from_network(&network()).unwrap();
+    for text in [
+        TRANSFER.replace("0 MW", "-1 MW"),
+        TRANSFER.replace("0 MW", "NaN MW"),
+        TRANSFER.replace("0 MW", "inf MW"),
+        TRANSFER.replace("END\nEND\n", ""),
+        TRANSFER.replace("'West'", "'West"),
+    ] {
+        assert!(
+            crate::contingency::tara::read_mon(&dc, &text, &sub()).is_err(),
+            "{text}"
+        );
+    }
+}

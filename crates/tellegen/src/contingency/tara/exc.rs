@@ -1,8 +1,13 @@
 //! File, case and annotated exclusions for transmission monitoring.
 
-use super::lex::{tokens, upper, Cursor};
+use super::lex::{tokens, upper, BranchName, Cursor};
+use super::mon::Unfolded;
+use super::{Binder, Bound, BusBound};
 use crate::contingency::list::{check_size, Note};
+use crate::contingency::model::DcModel;
+use crate::contingency::monitor::Monitored;
 use std::collections::BTreeMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -175,7 +180,7 @@ fn strip_include(line: &str) -> Option<&str> {
         .then_some(rest)
 }
 
-fn unterminated_quote(line: &str) -> bool {
+pub(super) fn unterminated_quote(line: &str) -> bool {
     if line.starts_with(['/', '!', '#']) {
         return false;
     }
@@ -245,4 +250,214 @@ fn statement(raw: &[String], up: &[String]) -> Option<(Target, Effect, Option<St
         _ => return None,
     };
     Some((target, effect, ignored))
+}
+/// Apply exclusions atomically, leaving the original selection intact on error.
+pub fn apply(
+    exclusions: &Exclusions,
+    dc: &DcModel,
+    monitored: &mut Monitored,
+) -> Result<(), String> {
+    monitored.validate(dc)?;
+    let binder = dc.binding();
+    let mut unfolded = Unfolded::unfold(monitored.clone(), &binder);
+    exclude(exclusions, &binder, &mut unfolded);
+    *monitored = unfolded.fold()?.bound(dc)?;
+    Ok(())
+}
+
+pub(crate) fn exclude(exclusions: &Exclusions, binder: &Binder<'_>, read: &mut Unfolded) {
+    let dc = binder.dc();
+    let dense: HashMap<usize, usize> = dc
+        .bus_ids
+        .iter()
+        .take(dc.n_source_buses)
+        .enumerate()
+        .map(|(k, &id)| (id, k))
+        .collect();
+    let monitored = &mut read.monitored;
+    monitored.branches.resize(dc.m, false);
+    monitored.branch_comments.resize(dc.m, None);
+    monitored.bus_comments.resize(dc.n, None);
+    monitored.notes.extend(exclusions.notes.iter().cloned());
+
+    let mut at_bus: Vec<Vec<usize>> = vec![Vec::new(); dc.n];
+    for e in 0..dc.m {
+        at_bus[dc.br_from[e]].push(e);
+        at_bus[dc.br_to[e]].push(e);
+    }
+    for (row, t) in dc.source().transformers_3w().iter().enumerate() {
+        for w in &t.windings {
+            if let Some(&k) = dense.get(&w.bus.0) {
+                at_bus[k].extend(dc.transformer_3w_windings[row].iter().map(|&e| e as usize));
+            }
+        }
+    }
+    for branches in &mut at_bus {
+        branches.sort_unstable();
+        branches.dedup();
+    }
+
+    let position: HashMap<usize, usize> = read
+        .buses
+        .iter()
+        .enumerate()
+        .map(|(p, bus)| (bus.id, p))
+        .collect();
+    let mut carried: Vec<Vec<usize>> = vec![Vec::new(); dc.n];
+    for (p, bus) in read.buses.iter().enumerate() {
+        if let Some(k) = bus.dense {
+            carried[k].push(p);
+        }
+    }
+
+    let bus_of = |id: usize| -> Result<(usize, usize), String> {
+        match binder.bus(id) {
+            Err(_) => Err(format!("no bus {id}")),
+            Ok(BusBound::Gone(why)) => Err(why),
+            Ok(BusBound::Dense(k)) => Ok((position[&id], k)),
+        }
+    };
+    let unbound = |x: &Exclusion, why: &str| {
+        Note::new(
+            "TARA.EXC.UNBOUND",
+            format!("{}: excludes nothing: {why}", x.origin),
+        )
+    };
+    let on_bus = |x: &&Exclusion| matches!(x.target, Target::Bus(_));
+
+    let mut excluded = Vec::new();
+    for x in exclusions.items.iter().filter(on_bus) {
+        if let (Target::Bus(id), Effect::Hard) = (&x.target, &x.effect) {
+            match bus_of(*id) {
+                Ok((p, k)) => {
+                    read.buses[p].clear();
+                    excluded.push((x, *id, k));
+                }
+                Err(why) => monitored.notes.push(unbound(x, &why)),
+            }
+        }
+    }
+    for (x, id, k) in excluded {
+        let left: Vec<usize> = carried[k]
+            .iter()
+            .map(|&q| &read.buses[q])
+            .filter(|bus| bus.checked() || bus.base_band.is_some())
+            .map(|bus| bus.id)
+            .collect();
+        if !left.is_empty() {
+            monitored.notes.push(Note::new(
+                "TARA.EXC.MERGED",
+                format!(
+                    "{}: excludes bus {id}'s checks only: the bus merge joins it to {}, whose checks stay on bus {}",
+                    x.origin,
+                    named(&left),
+                    dc.bus_ids[k]
+                ),
+            ));
+        }
+    }
+
+    let mut quieted: HashMap<&str, HashSet<usize>> = HashMap::new();
+    for x in exclusions.items.iter().filter(on_bus) {
+        if let (Target::Bus(id), Effect::InCase(name)) = (&x.target, &x.effect) {
+            if let Ok((p, _)) = bus_of(*id) {
+                quieted.entry(name.as_str()).or_default().insert(p);
+            }
+        }
+    }
+    let mut cased: HashSet<(String, u32)> = monitored.case_buses.iter().cloned().collect();
+    for x in exclusions.items.iter().filter(on_bus) {
+        let Target::Bus(id) = x.target else {
+            continue;
+        };
+        let (k, others) = match (&x.effect, bus_of(id)) {
+            (Effect::Hard, _) => continue,
+            (_, Err(why)) => {
+                monitored.notes.push(unbound(x, &why));
+                continue;
+            }
+            (_, Ok((_, k))) => (k, carried[k].iter().map(|&q| &read.buses[q])),
+        };
+        match &x.effect {
+            Effect::InCase(name) => {
+                let quiet = &quieted[name.as_str()];
+                let left: Vec<usize> = others
+                    .filter(|bus| bus.checked() && !quiet.contains(&position[&bus.id]))
+                    .map(|bus| bus.id)
+                    .collect();
+                if !left.is_empty() {
+                    monitored.notes.push(Note::new(
+                        "TARA.EXC.MERGED",
+                        format!(
+                            "{}: excludes nothing: the bus merge joins bus {id} to {}, whose checks stay on bus {} in case '{name}'",
+                            x.origin,
+                            named(&left),
+                            dc.bus_ids[k]
+                        ),
+                    ));
+                } else if cased.insert((name.clone(), k as u32)) {
+                    monitored.case_buses.push((name.clone(), k as u32));
+                }
+            }
+            Effect::Soft(comment) => {
+                let left: Vec<usize> = others.map(|bus| bus.id).filter(|&b| b != id).collect();
+                if !left.is_empty() {
+                    monitored.notes.push(Note::new(
+                        "TARA.EXC.MERGED",
+                        format!(
+                            "{}: excludes nothing: the bus merge joins bus {id} to {}, whose violations the comment would reach too",
+                            x.origin,
+                            named(&left)
+                        ),
+                    ));
+                    continue;
+                }
+                monitored.bus_comments[k] = Some(comment.clone());
+                for &e in &at_bus[k] {
+                    if monitored.branch_comments[e].is_none() {
+                        monitored.branch_comments[e] = Some(comment.clone());
+                    }
+                }
+            }
+            Effect::Hard => {}
+        }
+    }
+    for x in exclusions.items.iter().filter(|x| !on_bus(x)) {
+        let Target::Branch { buses, circuit } = &x.target else {
+            continue;
+        };
+        let found = match binder.bind(&BranchName {
+            buses: buses.clone(),
+            circuit: circuit.clone(),
+        }) {
+            Ok(Bound::Branches(found)) => found,
+            Ok(Bound::Gone(why)) | Err(why) => {
+                monitored.notes.push(unbound(x, &why));
+                continue;
+            }
+        };
+        match &x.effect {
+            Effect::Hard => {
+                for &e in &found {
+                    monitored.branches[e] = false;
+                }
+            }
+            Effect::Soft(comment) => {
+                for &e in &found {
+                    monitored.branch_comments[e] = Some(comment.clone());
+                }
+            }
+            Effect::InCase(_) => {}
+        }
+    }
+}
+
+fn named(ids: &[usize]) -> String {
+    match ids {
+        [one] => format!("bus {one}"),
+        many => {
+            let ids: Vec<String> = many.iter().map(usize::to_string).collect();
+            format!("buses {}", ids.join(", "))
+        }
+    }
 }
