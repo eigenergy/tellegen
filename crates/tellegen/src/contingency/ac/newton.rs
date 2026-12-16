@@ -681,6 +681,8 @@ pub enum ControlCap {
     Shares,
     Limits,
     Devices,
+    /// A device stopped after a failed move or repeated reversals and
+    /// still misses its control band at the final operating point.
     Frozen,
 }
 

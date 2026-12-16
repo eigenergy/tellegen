@@ -337,7 +337,9 @@ pub(crate) fn frozen_outside(model: &AcModel, state: &AcState) -> bool {
         .reversals
         .iter()
         .enumerate()
-        .filter(|&(_, &r)| r == u8::MAX)
+        // Include devices stopped by the same reversal guard as plan_devices.
+        // Explicitly frozen devices use u8::MAX and pass this check too.
+        .filter(|&(_, &r)| r > MAX_REVERSALS)
         .any(|(d, _)| {
             if d < nshunts {
                 let c = model.switched_shunts[d].control_bus as usize;
