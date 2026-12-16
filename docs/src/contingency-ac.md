@@ -16,3 +16,25 @@ The first `model.gens.online` generator rows align with the DC dispatch.
 Offline machines follow in source order. A PV machine can hold the
 voltage at a remote bus. Machines regulating a group of retained ties
 share a single voltage equation.
+
+## Check an operating point
+
+Call `PfOptions::validate()` before solving. Set `tolerance` to a finite,
+positive number. The stopping error is the largest active or reactive
+mismatch in per unit, held voltage error in per unit, or fixed angle
+error in radians. Scaling used in the sparse solve leaves this norm
+unchanged. With `max_iterations = 0`, the solver checks the initial
+voltages without a Newton step. Changes to the control equations can
+restart the step budget. The total counts attempted updates across
+those segments, including steps taken before a rejected device change.
+
+A generator at a reactive limit gives up its voltage equation. With
+`QLimits::AfterMismatch`, an early threshold delays switching until the
+mismatch falls below the threshold. The final limit check still runs.
+`QLimits::Ignore` leaves generators unconstrained. Tap, phase shifter
+and switched shunt adjustments each follow their own control setting.
+
+`Slack::Distributed` shares the active imbalance in proportion to unused
+headroom or downward room at participating machines. A `SlackLimit`
+result indicates insufficient room. Check control caps separately when
+the equations converge. A frozen device can remain outside its band.

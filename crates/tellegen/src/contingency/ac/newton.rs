@@ -13,7 +13,11 @@ use faer::sparse::SparseColMatRef;
 use faer::{Conj, Mat, Par};
 use serde::{Deserialize, Serialize};
 
-use super::controls::{Moves, QLimit, QLimits, Switching, NO_SHUNT};
+use crate::contingency::ac::chord::{BaseFactor, Chord};
+use crate::contingency::ac::controls::{
+    enforce_q_limits, fold_shunts, regulate_shunts, LimitCheck, Moves, QLimit, QLimits, Switching,
+    NO_SHUNT,
+};
 use crate::contingency::ac::model::{AcModel, BusRole, C};
 use crate::contingency::ac::system::AcSystem;
 use crate::contingency::screener::{column, column_mut};
@@ -127,6 +131,25 @@ pub struct Controls {
     pub phase_shifters: Adjust,
 }
 
+impl PfOptions {
+    /// Check stopping thresholds before building a solver or a screen.
+    /// A zero iteration budget allows a residual check at the supplied state.
+    pub fn validate(&self) -> Result<(), crate::EngineError> {
+        use crate::contingency::error::invalid;
+        if !self.tolerance.is_finite() || self.tolerance <= 0.0 {
+            return Err(invalid("AC tolerance must be finite and positive"));
+        }
+        if let QLimits::AfterMismatch(threshold) = self.q_limits {
+            if !threshold.is_finite() || threshold <= 0.0 {
+                return Err(invalid(
+                    "AC reactive switching threshold must be finite and positive",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Default for PfOptions {
     fn default() -> Self {
         PfOptions {
@@ -141,6 +164,19 @@ impl Default for PfOptions {
         }
     }
 }
+
+const MAX_CONTROL_ROUNDS: u32 = 30;
+
+const MAX_SETTLE_ROUNDS: u32 = 10;
+
+const MAX_DEVICE_ROUNDS: u32 = 40;
+
+const MAX_TAKEBACKS: u32 = 40;
+
+const MAX_SHARE_ROUNDS: u32 = 30;
+
+const MAX_HALVINGS: u32 = 4;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Aux {
     Q,
@@ -561,6 +597,9 @@ pub(crate) struct AcWorkspace {
     pub(crate) adj: Mat<f64>,
     pub f: Vec<f64>,
     pub s: Vec<C>,
+    trial_va: Vec<f64>,
+    trial_vm: Vec<f64>,
+    f0: Vec<f64>,
 }
 
 impl AcWorkspace {
@@ -580,6 +619,9 @@ impl AcWorkspace {
             adj: Mat::zeros(dim, 1),
             f: vec![0.0; dim],
             s: vec![(0.0, 0.0); sys.n],
+            trial_va: vec![0.0; sys.n],
+            trial_vm: vec![0.0; sys.n],
+            f0: Vec::new(),
         }
     }
 
@@ -621,6 +663,58 @@ fn lu_solve(
         lu.solve_in_place_with_conj(rows, order, Conj::No, x.as_mut(), Par::Seq, stack);
     }
     (0..x.ncols()).all(|j| column(x, j).iter().all(|v| v.is_finite()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Outcome {
+    pub status: PfStatus,
+    pub iterations: u32,
+    pub max_mismatch: f64,
+    pub share_rounds: u32,
+    pub unsettled: Unsettled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ControlCap {
+    Shares,
+    Limits,
+    Devices,
+    Frozen,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Unsettled {
+    pub shares: bool,
+    pub limits: bool,
+    pub devices: bool,
+    #[serde(default)]
+    pub frozen: bool,
+}
+
+impl Unsettled {
+    pub fn caps(self) -> Vec<ControlCap> {
+        [
+            (self.shares, ControlCap::Shares),
+            (self.limits, ControlCap::Limits),
+            (self.devices, ControlCap::Devices),
+            (self.frozen, ControlCap::Frozen),
+        ]
+        .into_iter()
+        .filter_map(|(hit, cap)| hit.then_some(cap))
+        .collect()
+    }
+
+    pub fn capped(self) -> bool {
+        self.shares || self.limits || self.devices
+    }
+}
+
+impl ControlCap {
+    pub fn is_cap(self) -> bool {
+        self != ControlCap::Frozen
+    }
 }
 
 pub(crate) fn injections(sys: &AcSystem, state: &AcState, va: &[f64], vm: &[f64], s: &mut [C]) {
@@ -714,6 +808,22 @@ pub(crate) fn mismatch(
     worst
 }
 
+fn physical_norm(state: &AcState, f: &[f64]) -> f64 {
+    physical_sum(state, f).sqrt()
+}
+
+fn physical_sum(state: &AcState, f: &[f64]) -> f64 {
+    let mut sum = 0.0;
+    for (k, aux) in state.aux.iter().enumerate() {
+        match aux.physical_rows() {
+            (true, true) => sum += f[2 * k] * f[2 * k] + f[2 * k + 1] * f[2 * k + 1],
+            (true, false) => sum += f[2 * k] * f[2 * k],
+            _ => {}
+        }
+    }
+    sum
+}
+
 pub(crate) fn jacobian(
     sys: &AcSystem,
     model: &AcModel,
@@ -803,6 +913,28 @@ fn factored_step(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
     work.solve_rhs(sys)
 }
 
+fn pin_fixed_output(model: &AcModel, state: &mut AcState) {
+    let mut pinned = false;
+    for k in 0..state.hold.len() {
+        if state.hold[k].is_some()
+            && state.regulator[k] == NO_SHUNT
+            && state.limit[k] == QLimit::Free
+            && state.q_max[k] - state.q_min[k] <= 1e-9
+        {
+            state.limit[k] = QLimit::Max;
+            state.aux[k] = Aux::Q;
+            state.qg[k] = state.q_fixed[k] + state.q_max[k];
+            state.flips[k] = crate::contingency::ac::controls::PINNED;
+
+            crate::contingency::ac::share::pin_followers(model, state, k, QLimit::Max);
+            pinned = true;
+        }
+    }
+    if pinned {
+        state.refresh_injections(model);
+    }
+}
+
 fn factor(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
     let dim = 2 * sys.n;
     let mat = SparseColMatRef::new(sys.symbolic.as_ref(), &work.values);
@@ -831,6 +963,933 @@ pub(crate) fn factor_here(
 pub(crate) fn adjoint(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
     let (rows, inv) = (&work.row_perm, &work.row_perm_inv);
     lu_solve(sys, &work.lu, rows, inv, &mut work.mem, &mut work.adj, true)
+}
+
+const MAX_DTHETA: f64 = 0.5;
+const MAX_DV: f64 = 0.3;
+
+const DIVERGENCE: f64 = 1e4;
+
+fn optimal_multiplier(
+    state: &AcState,
+    f0: &[f64],
+    f1: &[f64],
+    alpha: f64,
+    border: Option<(f64, f64)>,
+) -> f64 {
+    let (mut ab, mut bb, mut ac, mut bc, mut cc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut add_row = |f0: f64, f1: f64| {
+        let (a, b) = (f0, -alpha * f0);
+        let c = f1 - a - b;
+        ab += a * b;
+        bb += b * b;
+        ac += a * c;
+        bc += b * c;
+        cc += c * c;
+    };
+    let mut add = |i: usize| add_row(f0[i], f1[i]);
+    for (k, aux) in state.aux.iter().enumerate() {
+        let (p, q) = aux.physical_rows();
+        if p {
+            add(2 * k);
+        }
+        if q {
+            add(2 * k + 1);
+        }
+    }
+
+    if let Some((fr0, fr1)) = border {
+        add_row(fr0, fr1);
+    }
+    multiplier([ab, bb, ac, bc, cc])
+}
+
+fn multiplier([ab, bb, ac, bc, cc]: [f64; 5]) -> f64 {
+    let g = |mu: f64| {
+        2.0 * mu * ab + mu * mu * (bb + 2.0 * ac) + 2.0 * mu.powi(3) * bc + mu.powi(4) * cc
+    };
+    let dg = |mu: f64| {
+        2.0 * ab + 2.0 * mu * (bb + 2.0 * ac) + 6.0 * mu * mu * bc + 4.0 * mu.powi(3) * cc
+    };
+    const GRID: usize = 64;
+    let (lo, hi) = (1e-3, 2.0);
+    let mut candidates = vec![1.0];
+    if dg(lo) > 0.0 {
+        candidates.push(lo);
+    }
+    if dg(hi) < 0.0 {
+        candidates.push(hi);
+    }
+    let mut prev = (lo, dg(lo));
+    for i in 1..=GRID {
+        let mu = lo + (hi - lo) * i as f64 / GRID as f64;
+        let d = dg(mu);
+        if prev.1 < 0.0 && d >= 0.0 {
+            let (mut a, mut b) = (prev.0, mu);
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                if dg(m) < 0.0 {
+                    a = m;
+                } else {
+                    b = m;
+                }
+            }
+            candidates.push(0.5 * (a + b));
+        }
+        prev = (mu, d);
+    }
+    candidates
+        .into_iter()
+        .filter(|mu| g(*mu).is_finite())
+        .min_by(|a, b| g(*a).total_cmp(&g(*b)))
+        .unwrap_or(1.0)
+}
+
+pub(crate) fn solve(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &mut AcState,
+    work: &mut AcWorkspace,
+    opts: &PfOptions,
+) -> Outcome {
+    solve_with(sys, model, state, work, opts, None)
+}
+
+const CHORD_CONTRACTION: f64 = 0.3;
+const CHORD_STEPS: u32 = 12;
+
+struct Retreat {
+    state: AcState,
+    counts: (u32, u32, u32, u32, u32),
+    continuous: bool,
+    devices: Vec<usize>,
+}
+
+pub(crate) fn solve_with(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &mut AcState,
+    work: &mut AcWorkspace,
+    opts: &PfOptions,
+    chord: Option<(&BaseFactor, &mut Chord)>,
+) -> Outcome {
+    if opts.slack != Slack::Distributed {
+        return solve_controls(sys, model, state, work, opts, chord, None);
+    }
+    state.pickup = 0.0;
+    let part = Participation::new(model, state);
+    let reference = matches!(state.aux[model.dc.ref_bus], Aux::Ref { .. });
+    if !reference || (part.total_up <= 0.0 && part.total_down <= 0.0) {
+        let mut outcome = solve_controls(sys, model, state, work, opts, chord, None);
+        if outcome.status == PfStatus::Converged
+            && reference_balance(sys, model, state, work).abs() > opts.tolerance
+        {
+            outcome.status = PfStatus::SlackLimit;
+        }
+        return outcome;
+    }
+    let mut outcome = solve_controls(sys, model, state, work, opts, chord, Some(&part));
+    if outcome.status == PfStatus::Converged && part.beyond(state.pickup) > opts.tolerance {
+        outcome.status = PfStatus::SlackLimit;
+    }
+    outcome
+}
+
+// Unbounded schedule defaults would dominate finite headroom. Use
+// machine rating and zero as the corresponding working limits.
+const PLACEHOLDER_MW: f64 = 9999.0;
+
+pub(crate) struct Participation {
+    schedule: Vec<f64>,
+    up: Vec<f64>,
+    down: Vec<f64>,
+    bus_up: Vec<f64>,
+    bus_down: Vec<f64>,
+    total_up: f64,
+    total_down: f64,
+}
+
+impl Participation {
+    fn new(model: &AcModel, state: &AcState) -> Participation {
+        let dc = &model.dc;
+        let net = &dc.network;
+
+        let unit = if net.is_normalized() {
+            1.0
+        } else {
+            dc.base_mva
+        };
+        let gens = &model.gens;
+        let (mut up, mut down) = (vec![0.0; gens.len()], vec![0.0; gens.len()]);
+        let (mut bus_up, mut bus_down) = (vec![0.0; dc.n], vec![0.0; dc.n]);
+        for j in 0..gens.len() {
+            let bus = gens.bus[j];
+            if !state.gen_on[j] || gens.synthetic[j] || matches!(state.aux[bus], Aux::Dead { .. }) {
+                continue;
+            }
+            let g = &net.generators()[gens.rows[j]];
+            let mw = |limit: f64| limit * dc.base_mva / unit;
+            let pmax = if mw(g.pmax) >= PLACEHOLDER_MW {
+                model.gens.mbase[j] / dc.base_mva
+            } else {
+                g.pmax / unit
+            };
+            let pmin = if mw(g.pmin) <= -PLACEHOLDER_MW {
+                0.0
+            } else {
+                g.pmin / unit
+            };
+            let room = |r: f64| if r.is_finite() { r.max(0.0) } else { 0.0 };
+            up[j] = room(pmax - state.gen_p[j]);
+            down[j] = room(state.gen_p[j] - pmin);
+            bus_up[bus] += up[j];
+            bus_down[bus] += down[j];
+        }
+        Participation {
+            schedule: state.gen_p.clone(),
+            total_up: up.iter().sum(),
+            total_down: down.iter().sum(),
+            up,
+            down,
+            bus_up,
+            bus_down,
+        }
+    }
+
+    fn side(&self, upward: bool) -> (&[f64], &[f64], f64) {
+        if (upward && self.total_up > 0.0) || (!upward && self.total_down <= 0.0) {
+            (&self.up, &self.bus_up, self.total_up)
+        } else {
+            (&self.down, &self.bus_down, self.total_down)
+        }
+    }
+
+    fn beyond(&self, pickup: f64) -> f64 {
+        let upward = pickup >= 0.0;
+        let room = if upward {
+            self.total_up
+        } else {
+            self.total_down
+        };
+        let moved = pickup.abs() * self.side(upward).2;
+        moved - moved.min(room)
+    }
+
+    fn apply(&self, model: &AcModel, state: &mut AcState, pickup: f64) {
+        let (room, _, _) = self.side(pickup >= 0.0);
+        for ((p, &p0), &w) in state.gen_p.iter_mut().zip(&self.schedule).zip(room) {
+            *p = if w > 0.0 { p0 + pickup * w } else { p0 };
+        }
+        state.pickup = pickup;
+        state.pg.fill(0.0);
+        for (j, &bus) in model.gens.bus.iter().enumerate() {
+            if state.gen_on[j] {
+                state.pg[bus] += state.gen_p[j];
+            }
+        }
+        for (pg, &dp) in state.pg.iter_mut().zip(&state.p_change) {
+            *pg += dp;
+        }
+    }
+}
+
+fn reference_balance(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    work: &mut AcWorkspace,
+) -> f64 {
+    let r = model.dc.ref_bus;
+    injections(sys, state, &state.va, &state.vm, &mut work.s);
+    work.s[r].0 + load(&state.p_load(model, r), state.vm[r]) - state.pg[r]
+}
+
+// The extra reference active balance determines one pickup fraction.
+// A Schur complement reuses the ordinary polar Jacobian factors.
+struct Border<'p> {
+    part: &'p Participation,
+    r: usize,
+    residual: f64,
+    row: Vec<(usize, f64)>,
+    b: Mat<f64>,
+    neg_a: Vec<f64>,
+    solved: Option<(bool, u64)>,
+}
+
+enum Solver<'s> {
+    Factored,
+    Chord(&'s BaseFactor, &'s mut Chord),
+}
+
+impl<'p> Border<'p> {
+    fn new(sys: &AcSystem, model: &AcModel, part: &'p Participation) -> Border<'p> {
+        Border {
+            part,
+            r: model.dc.ref_bus,
+            residual: 0.0,
+            row: Vec::new(),
+            b: Mat::zeros(2 * sys.n, 1),
+            neg_a: vec![0.0; 2 * sys.n],
+            solved: None,
+        }
+    }
+
+    fn extend(
+        &mut self,
+        sys: &AcSystem,
+        model: &AcModel,
+        state: &AcState,
+        work: &mut AcWorkspace,
+        solver: Solver<'_>,
+        generation: u64,
+    ) -> Option<f64> {
+        let r = self.r;
+
+        self.row.clear();
+        let row = &mut self.row;
+        with_phasors(&state.va, &state.vm, |v| {
+            let (vr, vi) = v[r];
+            for p in sys.ybus.row_ptr[r] as usize..sys.ybus.row_ptr[r + 1] as usize {
+                let m = sys.ybus.col[p] as usize;
+                let (g, b) = (state.g[p], state.b[p]);
+                if g == 0.0 && b == 0.0 {
+                    continue;
+                }
+                let (wr, wi) = v[m];
+                let (yr, yi) = (g * wr - b * wi, g * wi + b * wr);
+                let (tr, ti) = (vr * yr + vi * yi, vi * yr - vr * yi);
+                row.push((2 * m, ti));
+                row.push((2 * m + 1, tr / state.vm[m]));
+            }
+        });
+        let (sr, vm) = (work.s[r], state.vm[r]);
+        self.row.push((2 * r, -sr.1));
+        self.row.push((
+            2 * r + 1,
+            sr.0 / vm + load_slope(&state.p_load(model, r), vm),
+        ));
+        let num = -self.residual - row_dot(&self.row, column(&work.rhs, 0));
+
+        let upward = if state.pickup != 0.0 {
+            state.pickup > 0.0
+        } else {
+            num <= 0.0
+        };
+        let (_, bus_room, _) = self.part.side(upward);
+        if self.solved != Some((upward, generation)) {
+            self.solved = None;
+            let a = column_mut(&mut self.b, 0);
+            a.fill(0.0);
+            for (k, aux) in state.aux.iter().enumerate() {
+                if aux.physical_rows().0 {
+                    a[2 * k] = bus_room[k];
+                }
+            }
+            let solved = match solver {
+                Solver::Factored => work.solve(sys, &mut self.b),
+                Solver::Chord(base, chord) => {
+                    for (n, &v) in self.neg_a.iter_mut().zip(column(&self.b, 0)) {
+                        *n = -v;
+                    }
+                    chord.step(sys, base, &self.neg_a, &mut self.b)
+                }
+            };
+            if !solved {
+                return None;
+            }
+            self.solved = Some((upward, generation));
+        }
+        let b = column(&self.b, 0);
+        let dl = num / (row_dot(&self.row, b) - bus_room[r]);
+        if !dl.is_finite() {
+            return None;
+        }
+        for (x, &bv) in column_mut(&mut work.rhs, 0).iter_mut().zip(b) {
+            *x += dl * bv;
+        }
+        Some(dl)
+    }
+}
+
+fn row_dot(row: &[(usize, f64)], x: &[f64]) -> f64 {
+    row.iter().map(|&(c, v)| v * x[c]).sum()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    border: Option<&mut Border<'_>>,
+    va: &[f64],
+    vm: &[f64],
+    s: &mut [C],
+    f: &mut [f64],
+) -> (f64, f64) {
+    let worst = mismatch(sys, model, state, va, vm, s, f);
+    let Some(border) = border else {
+        return (worst, physical_norm(state, f));
+    };
+    let r = border.r;
+    let fr = s[r].0 - state.pg[r] + load(&state.p_load(model, r), vm[r]);
+    border.residual = fr;
+    let worst = if fr.is_finite() {
+        worst.max(fr.abs())
+    } else {
+        f64::INFINITY
+    };
+    (worst, (physical_sum(state, f) + fr * fr).sqrt())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn chord_step(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    work: &mut AcWorkspace,
+    base: &BaseFactor,
+    c: &mut Chord,
+    mut border: Option<&mut Border<'_>>,
+    generation: u64,
+    dl: &mut f64,
+) -> bool {
+    let bordered = border.is_some();
+    let mut plain = |c: &mut Chord, work: &mut AcWorkspace, dl: &mut f64| {
+        if !c.step(sys, base, &work.f, &mut work.rhs) {
+            return false;
+        }
+        match border.as_deref_mut() {
+            None => true,
+            Some(bd) => bd
+                .extend(sys, model, state, work, Solver::Chord(base, c), generation)
+                .map(|d| *dl = d)
+                .is_some(),
+        }
+    };
+    if !plain(c, work, dl) {
+        return false;
+    }
+    let mut pick = [*dl];
+    let tail: &mut [f64] = if bordered { &mut pick } else { &mut [] };
+    if c.broyden(&mut work.rhs, tail) {
+        if let Some(&d) = tail.first() {
+            *dl = d;
+        }
+        return true;
+    }
+
+    plain(c, work, dl)
+}
+
+fn solve_controls(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &mut AcState,
+    work: &mut AcWorkspace,
+    opts: &PfOptions,
+    mut chord: Option<(&BaseFactor, &mut Chord)>,
+    slack: Option<&Participation>,
+) -> Outcome {
+    let n = sys.n;
+    let mut chord_steps = 0u32;
+
+    let reuse = chord.is_some();
+    let mut factored = false;
+
+    let mut border = slack.map(|part| Border::new(sys, model, part));
+    let mut generation = 0u64;
+    let devices = crate::contingency::ac::controls::DeviceSet::new(model, &opts.controls);
+    regulate_shunts(sys, model, state, &devices, opts.start.resolve(model));
+
+    let shunt_held = state.regulator.iter().any(|&d| d != NO_SHUNT);
+    let machines = opts.q_limits != QLimits::Ignore;
+    if machines {
+        pin_fixed_output(model, state);
+    }
+
+    state.share_prev.fill(None);
+    state.limits = machines;
+    let st: &AcState = state;
+    let (mut worst, mut norm) = evaluate(
+        sys,
+        model,
+        st,
+        border.as_mut(),
+        &st.va,
+        &st.vm,
+        &mut work.s,
+        &mut work.f,
+    );
+    let start = worst.max(1.0);
+    let mut iterations = 0u32;
+    let mut rounds = 0u32;
+    let mut control_rounds = 0u32;
+    let mut settle_rounds = 0u32;
+    let mut share_rounds = 0u32;
+
+    let mut share_budget = 0u32;
+    // Count every attempted update. Segment budgets restart when a
+    // controller changes the equations or a trial setting is reversed.
+    let mut segment = 0u32;
+    let mut retreat: Option<Retreat> = None;
+    let (mut scale, mut halvings) = (1.0f64, 0u32);
+    let (mut retaking, mut devices_held) = (false, false);
+
+    let (mut move_cap, mut check_steps) = (None::<usize>, false);
+
+    let (mut worse, mut suspects) = (Vec::<usize>::new(), Vec::<usize>::new());
+    let mut takebacks = 0u32;
+    let mut failed: Option<PfStatus> = None;
+    loop {
+        if let Some(status) = failed.take() {
+            let Some(back) = retreat.as_ref().filter(|_| !devices_held) else {
+                return Outcome {
+                    status,
+                    iterations,
+                    max_mismatch: worst,
+                    share_rounds,
+                    unsettled: Unsettled::default(),
+                };
+            };
+            state.clone_from(&back.state);
+            check_steps = false;
+            (
+                rounds,
+                settle_rounds,
+                share_rounds,
+                share_budget,
+                control_rounds,
+            ) = back.counts;
+            takebacks += 1;
+            if takebacks > MAX_TAKEBACKS {
+                devices_held = true;
+            } else if status == PfStatus::Converged {
+                let worse = std::mem::take(&mut worse);
+                if back.devices.len() == 1 {
+                    crate::contingency::ac::controls::rest(model, state, back.devices[0]);
+                    suspects.retain(|&s| s != back.devices[0]);
+                } else if worse.len() < back.devices.len() {
+                    for &d in &worse {
+                        if !suspects.contains(&d) {
+                            suspects.push(d);
+                        }
+                    }
+                    retaking = true;
+                } else {
+                    move_cap = Some(back.devices.len() / 2);
+                    retaking = true;
+                }
+            } else if back.devices.len() > 1 {
+                move_cap = Some(back.devices.len() / 2);
+                retaking = true;
+            } else if back.continuous && halvings < MAX_HALVINGS {
+                halvings += 1;
+                scale *= 0.5;
+                retaking = true;
+            } else if let Some(&d) = back.devices.first() {
+                crate::contingency::ac::controls::freeze(state, d);
+            } else {
+                devices_held = true;
+            }
+            segment = iterations;
+            factored = false;
+            if let Some((_, c)) = chord.as_mut() {
+                c.ready = false;
+            }
+            let st: &AcState = state;
+            (worst, norm) = evaluate(
+                sys,
+                model,
+                st,
+                border.as_mut(),
+                &st.va,
+                &st.vm,
+                &mut work.s,
+                &mut work.f,
+            );
+            continue;
+        }
+        // A polar voltage magnitude must stay positive at an energized
+        // bus. Even a vanishing power mismatch can have a negative root.
+        if !worst.is_finite()
+            || worst > DIVERGENCE * start
+            || state
+                .vm
+                .iter()
+                .zip(&state.aux)
+                .any(|(&v, aux)| v <= 0.0 && !matches!(aux, Aux::Dead { .. }))
+        {
+            failed = Some(PfStatus::Diverged);
+            continue;
+        }
+        let limits_now = match opts.q_limits {
+            QLimits::Ignore => false,
+            QLimits::Immediately => true,
+            QLimits::AfterMismatch(threshold) => worst < threshold,
+        };
+
+        let check = LimitCheck {
+            switching: opts.q_switching,
+            tol: opts.tolerance,
+            settling: false,
+            machines: limits_now,
+        };
+        if (limits_now || shunt_held)
+            && rounds < MAX_CONTROL_ROUNDS
+            && enforce_q_limits(sys, model, state, &work.s, &check) > 0
+        {
+            rounds += 1;
+            factored = false;
+            if let Some((_, c)) = chord.as_mut() {
+                c.ready = false;
+            }
+            let st: &AcState = state;
+            (worst, norm) = evaluate(
+                sys,
+                model,
+                st,
+                border.as_mut(),
+                &st.va,
+                &st.vm,
+                &mut work.s,
+                &mut work.f,
+            );
+        }
+        if worst <= opts.tolerance {
+            let settle = LimitCheck {
+                settling: true,
+                machines,
+                ..check
+            };
+            if (machines || shunt_held)
+                && settle_rounds < MAX_SETTLE_ROUNDS
+                && enforce_q_limits(sys, model, state, &work.s, &settle) > 0
+            {
+                settle_rounds += 1;
+                segment = iterations;
+                factored = false;
+                if let Some((_, c)) = chord.as_mut() {
+                    c.ready = false;
+                }
+                let st: &AcState = state;
+                (worst, norm) = evaluate(
+                    sys,
+                    model,
+                    st,
+                    border.as_mut(),
+                    &st.va,
+                    &st.vm,
+                    &mut work.s,
+                    &mut work.f,
+                );
+                if worst > opts.tolerance {
+                    continue;
+                }
+            }
+
+            if share_budget < MAX_SHARE_ROUNDS
+                && crate::contingency::ac::share::reshare(model, state, &work.s, opts.tolerance)
+            {
+                share_rounds += 1;
+                share_budget += 1;
+                segment = iterations;
+                factored = false;
+                if let Some((_, c)) = chord.as_mut() {
+                    c.ready = false;
+                }
+                let st: &AcState = state;
+                (worst, norm) = evaluate(
+                    sys,
+                    model,
+                    st,
+                    border.as_mut(),
+                    &st.va,
+                    &st.vm,
+                    &mut work.s,
+                    &mut work.f,
+                );
+                if worst > opts.tolerance {
+                    continue;
+                }
+            }
+            if std::mem::take(&mut check_steps) {
+                if let Some(back) = retreat.as_ref() {
+                    worse = crate::contingency::ac::controls::worsened(model, state, &back.devices);
+                    if !worse.is_empty() {
+                        failed = Some(PfStatus::Converged);
+                        continue;
+                    }
+                    suspects.retain(|s| !back.devices.contains(s));
+                }
+            }
+            if control_rounds < MAX_DEVICE_ROUNDS && !devices_held && {
+                if !retaking {
+                    (scale, halvings) = (1.0, 0);
+                }
+                let mut plan = crate::contingency::ac::controls::plan_devices(
+                    sys, model, state, work, &devices, scale,
+                );
+
+                let mut again = plan.clone();
+                again.without(&suspects);
+                if let Some(cap) = move_cap.take() {
+                    again.truncate(cap);
+                }
+                if retaking && again.round.moved > 0 {
+                    plan = again;
+                } else {
+                    suspects.retain(|&d| plan.moves(d));
+                    if let Some(&d) = suspects.first() {
+                        plan.only(d);
+                    }
+                }
+                let round = plan.round;
+
+                if round.moved > 0 {
+                    let counts = (
+                        rounds,
+                        settle_rounds,
+                        share_rounds,
+                        share_budget,
+                        control_rounds,
+                    );
+                    if !retaking {
+                        match retreat.as_mut() {
+                            Some(back) => back.state.clone_from(state),
+                            None => {
+                                retreat = Some(Retreat {
+                                    state: state.clone(),
+                                    counts,
+                                    continuous: false,
+                                    devices: Vec::new(),
+                                })
+                            }
+                        }
+                    }
+                    if let Some(back) = retreat.as_mut() {
+                        back.counts = counts;
+                        back.continuous = round.continuous > 0;
+                        back.devices = plan.devices();
+                    }
+                    crate::contingency::ac::controls::apply_plan(sys, model, state, &plan);
+                    check_steps = true;
+                }
+
+                devices_held |= retaking && round.moved == 0;
+                retaking = false;
+                round.moved > 0
+            } {
+                segment = iterations;
+                share_budget = 0;
+                factored = false;
+                if let Some((_, c)) = chord.as_mut() {
+                    c.ready = false;
+                }
+                control_rounds += 1;
+                let st: &AcState = state;
+                (worst, norm) = evaluate(
+                    sys,
+                    model,
+                    st,
+                    border.as_mut(),
+                    &st.va,
+                    &st.vm,
+                    &mut work.s,
+                    &mut work.f,
+                );
+                if worst > opts.tolerance {
+                    continue;
+                }
+            }
+            if shunt_held && fold_shunts(sys, model, state, &work.s) {
+                let st: &AcState = state;
+                (worst, _) = evaluate(
+                    sys,
+                    model,
+                    st,
+                    border.as_mut(),
+                    &st.va,
+                    &st.vm,
+                    &mut work.s,
+                    &mut work.f,
+                );
+            }
+
+            let unsettled = Unsettled {
+                shares: share_budget >= MAX_SHARE_ROUNDS,
+                limits: settle_rounds >= MAX_SETTLE_ROUNDS,
+                devices: control_rounds >= MAX_DEVICE_ROUNDS || devices_held,
+
+                frozen: crate::contingency::ac::controls::frozen_outside(model, state),
+            };
+            return Outcome {
+                status: if worst <= opts.tolerance {
+                    PfStatus::Converged
+                } else {
+                    PfStatus::Diverged
+                },
+                iterations,
+                max_mismatch: worst,
+                share_rounds,
+                unsettled,
+            };
+        }
+        if iterations - segment >= opts.max_iterations {
+            failed = Some(PfStatus::IterationLimit);
+            continue;
+        }
+
+        let mut chorded = false;
+        let mut dl = 0.0f64;
+        if let Some((base, c)) = chord.as_mut() {
+            if !c.ready {
+                generation += 1;
+            }
+            let ready = c.ready || c.setup(sys, model, base, state);
+            if ready
+                && chord_steps < CHORD_STEPS
+                && chord_step(
+                    sys,
+                    model,
+                    state,
+                    work,
+                    base,
+                    c,
+                    border.as_mut(),
+                    generation,
+                    &mut dl,
+                )
+            {
+                chorded = true;
+                chord_steps += 1;
+            } else {
+                chord = None;
+                segment = iterations;
+            }
+        }
+        if !chorded {
+            if !(reuse && factored) {
+                jacobian(sys, model, state, &work.s, &mut work.values);
+                factored = factor(sys, work);
+                generation += 1;
+            }
+            if !(factored && factored_step(sys, work)) {
+                failed = Some(PfStatus::Singular);
+                continue;
+            }
+            if let Some(border) = border.as_mut() {
+                match border.extend(sys, model, state, work, Solver::Factored, generation) {
+                    Some(d) => dl = d,
+                    None => {
+                        failed = Some(PfStatus::Singular);
+                        continue;
+                    }
+                }
+            }
+        }
+        let before = worst;
+        iterations += 1;
+        let (mut dth, mut dv) = (0.0f64, 0.0f64);
+        for pair in column(&work.rhs, 0).as_chunks::<2>().0 {
+            dth = dth.max(pair[0].abs());
+            dv = dv.max(pair[1].abs());
+        }
+        let mut alpha = 1.0f64
+            .min(MAX_DTHETA / dth.max(f64::MIN_POSITIVE))
+            .min(MAX_DV / dv.max(f64::MIN_POSITIVE));
+
+        let optimal = opts.step == Step::OptimalMultiplier && !chorded;
+        if optimal {
+            work.f0.clone_from(&work.f);
+        }
+
+        let (pick0, fr0) = (state.pickup, border.as_ref().map_or(0.0, |b| b.residual));
+
+        for attempt in 0..4 {
+            let step = column(&work.rhs, 0);
+            for k in 0..n {
+                work.trial_va[k] = state.va[k] + alpha * step[2 * k];
+                work.trial_vm[k] = state.vm[k] + alpha * step[2 * k + 1];
+            }
+            let (tva, tvm) = (
+                std::mem::take(&mut work.trial_va),
+                std::mem::take(&mut work.trial_vm),
+            );
+            if let Some(part) = slack {
+                part.apply(model, state, pick0 + alpha * dl);
+            }
+            let mut trial;
+            (worst, trial) = evaluate(
+                sys,
+                model,
+                state,
+                border.as_mut(),
+                &tva,
+                &tvm,
+                &mut work.s,
+                &mut work.f,
+            );
+            work.trial_va = tva;
+            work.trial_vm = tvm;
+            if optimal && trial.is_finite() {
+                let border_rows = border.as_ref().map(|b| (fr0, b.residual));
+                let mu = optimal_multiplier(state, &work.f0, &work.f, alpha, border_rows);
+                if mu != 1.0 {
+                    let step = column(&work.rhs, 0);
+                    for k in 0..n {
+                        work.trial_va[k] = state.va[k] + mu * alpha * step[2 * k];
+                        work.trial_vm[k] = state.vm[k] + mu * alpha * step[2 * k + 1];
+                    }
+                    let (tva, tvm) = (
+                        std::mem::take(&mut work.trial_va),
+                        std::mem::take(&mut work.trial_vm),
+                    );
+                    if let Some(part) = slack {
+                        part.apply(model, state, pick0 + mu * alpha * dl);
+                    }
+                    (worst, trial) = evaluate(
+                        sys,
+                        model,
+                        state,
+                        border.as_mut(),
+                        &tva,
+                        &tvm,
+                        &mut work.s,
+                        &mut work.f,
+                    );
+                    work.trial_va = tva;
+                    work.trial_vm = tvm;
+                    alpha *= mu;
+                }
+                norm = trial;
+                break;
+            }
+            if trial <= norm || attempt == 3 || !trial.is_finite() {
+                norm = trial;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        std::mem::swap(&mut state.va, &mut work.trial_va);
+        std::mem::swap(&mut state.vm, &mut work.trial_vm);
+        if let Some((_, c)) = chord.as_mut() {
+            if chorded && alpha == 1.0 {
+                let pick = [dl];
+                let tail: &[f64] = if border.is_some() { &pick } else { &[] };
+                c.remember(column(&work.rhs, 0), tail);
+            } else {
+                c.forget();
+            }
+        }
+        if worst > CHORD_CONTRACTION * before {
+            if chorded {
+                chord = None;
+                segment = iterations;
+            } else {
+                factored = false;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
