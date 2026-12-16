@@ -255,14 +255,24 @@
 			selected = id;
 		});
 	}
+	// A host can replace the network or open another drawing before a local
+	// file finishes reading, even when the topology and case ID are reused.
+	function fileTarget() {
+		const owner = network,
+			target = drawing,
+			id = drawing.id;
+		return () => network === owner && drawing === target && drawing.id === id;
+	}
 	async function addImage(file?: File) {
 		if (!file) return;
 		if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5_000_000) {
 			error = 'Choose a PNG, JPEG or WebP image under 5 MB';
 			return;
 		}
+		const current = fileTarget();
 		const reader = new FileReader();
-		reader.onload = () =>
+		reader.onload = () => {
+			if (!current()) return;
 			change(() => {
 				const id = crypto.randomUUID();
 				drawing.objects.push({
@@ -284,8 +294,9 @@
 				});
 				selected = id;
 			});
+		};
 		reader.onerror = () => {
-			error = 'Could not read reference image';
+			if (current()) error = 'Could not read reference image';
 		};
 		reader.readAsDataURL(file);
 	}
@@ -346,16 +357,21 @@
 		selectedRoute = null;
 		notice = 'Drawing opened';
 	}
+	let drawingRequest = 0;
 	async function importFile(file?: File) {
 		if (!file) return;
+		const current = fileTarget();
+		const request = ++drawingRequest;
 		try {
-			const next = restoreDrawing(parseDrawing(await file.text(), drawing.network), reference);
+			const text = await file.text();
+			if (!current() || request !== drawingRequest) return;
+			const next = restoreDrawing(parseDrawing(text, drawing.network), reference);
 			change(() => {
 				drawing = next;
 			});
 			error = '';
 		} catch (e) {
-			error = String(e);
+			if (current() && request === drawingRequest) error = String(e);
 		}
 	}
 	function exportSvg() {
