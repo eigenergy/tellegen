@@ -341,7 +341,7 @@ impl AcState {
             share_x: vec![f64::NAN; n],
             share_prev: vec![None; n],
             limits: true,
-            closed: vec![true; model.dc.m],
+            closed: model.initial_closed.clone(),
             tap: model.branches.tap.clone(),
             shift: model.branches.shift.clone(),
             #[cfg(test)]

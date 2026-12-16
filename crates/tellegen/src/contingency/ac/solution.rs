@@ -329,6 +329,7 @@ impl PowerFlowReport {
 
 impl AcModel {
     fn check_layout(&self, s: &AcSolution) -> Result<()> {
+        self.check_switches()?;
         let (n, m, k) = (self.dc.n, self.dc.m, self.gens.len());
         if !std::sync::Arc::ptr_eq(&self.study, &s.study)
             || [s.vm.len(), s.va.len(), s.q_limit.len()] != [n; 3]

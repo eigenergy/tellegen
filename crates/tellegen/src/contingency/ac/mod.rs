@@ -9,6 +9,10 @@ pub use model::{
 mod chord;
 pub mod closure;
 pub mod controls;
+#[cfg(test)]
+pub mod cpf;
+#[cfg(test)]
+mod limits;
 pub mod newton;
 pub(crate) mod share;
 pub mod solution;
@@ -17,6 +21,8 @@ pub(crate) mod system;
 
 pub use closure::{Closure, HeldBus, CLOSURE_MVA};
 pub use controls::{QLimit, QLimits, Switching};
+#[cfg(test)]
+pub use cpf::{CpfOptions, CpfPoint, CpfStop, CpfTrace, WeakBus};
 pub use newton::{Adjust, ControlCap, Controls, PfOptions, PfStatus, Slack, Start, Step};
 pub use stages::{staged_power_flow, StageReport};
 

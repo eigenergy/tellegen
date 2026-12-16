@@ -189,3 +189,58 @@ fn an_unbounded_partner_does_not_discard_a_finite_reactive_limit() {
     near(s.qg[0], 0.05);
     near(s.qg[0] + s.qg[1], s.s_from[0].1);
 }
+
+#[test]
+fn a_preopened_tie_contributes_no_flow_or_voltage_group() {
+    use crate::contingency::DcModel;
+    use powerio::Branch;
+    let mut lines = radial();
+    lines
+        .branches_mut()
+        .push(Branch::new(BusId(77), BusId(42), 0., 0.0001));
+    let mut params = powerio_tx::SolverParams::new();
+    params.zero_impedance_threshold = Some(0.0002);
+    *lines.solver_mut() = Some(params);
+    let mut dc = DcModel::from_network(&lines).unwrap();
+    dc.sw[1] = 0.;
+    let model = AcModel::from_dc(dc.n_source_buses, dc).unwrap();
+    assert_eq!(model.zero_z.line, [false, true]);
+    assert_ne!(model.zero_z.label(0), model.zero_z.label(1));
+    let s = solve(&model);
+    let reference = solve(&AcModel::from_network(&radial()).unwrap());
+    near(s.va[1], reference.va[1]);
+    near(s.vm[1], reference.vm[1]);
+    near(s.s_from[0].0, 0.45);
+    assert_eq!(s.s_from[1], (0., 0.));
+    assert_eq!(s.s_to[1], (0., 0.));
+}
+
+#[test]
+fn initial_islands_and_modified_switch_masks_are_rejected() {
+    use crate::contingency::DcModel;
+    for value in [0., 0.5, -1., f64::NAN, f64::INFINITY] {
+        let mut dc = DcModel::from_network(&radial()).unwrap();
+        dc.sw[0] = value;
+        assert!(AcModel::from_dc(dc.n_source_buses, dc).is_err());
+    }
+    let mut model = AcModel::from_network(&radial()).unwrap();
+    let s = solve(&model);
+    model.dc.sw[0] = 0.;
+    assert!(power_flow(&model, &Basis::Setpoints, &PfOptions::default()).is_err());
+    assert!(stored_state_mismatch(&model, &Basis::Setpoints).is_err());
+    assert!(model.start_from(&s).is_err());
+    assert!(PowerFlowReport::new(&model, &s, Rating::A).is_err());
+}
+
+#[test]
+fn a_resistor_connects_its_endpoints_even_with_zero_dc_slope() {
+    let mut net = radial();
+    net.branches_mut()[0].r = 0.1;
+    net.branches_mut()[0].x = 0.;
+    let model = AcModel::from_network(&net).unwrap();
+    near(model.dc.b[0], 0.);
+    let s = solve(&model);
+    near(s.s_to[0].0, -0.45);
+    near(s.s_to[0].1, -0.15);
+    assert!(s.s_from[0].0 > 0.45);
+}

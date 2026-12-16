@@ -83,10 +83,17 @@ pub struct ZeroZ {
 }
 
 impl ZeroZ {
-    /// The groups the zero-impedance lines of `dc` join, every dense branch
-    /// taken as closed.
+    /// Keep each tie's identity, but group only the ones initially closed.
     pub(crate) fn of(dc: &DcModel) -> ZeroZ {
-        ZeroZ::build(dc.n, &dc.br_from, &dc.br_to, &zero_z_lines(dc))
+        let lines = zero_z_lines(dc);
+        let joined: Vec<_> = lines
+            .iter()
+            .zip(&dc.sw)
+            .map(|(&tie, &s)| tie && s == 1.)
+            .collect();
+        let mut groups = ZeroZ::build(dc.n, &dc.br_from, &dc.br_to, &joined);
+        groups.line = lines;
+        groups
     }
 
     /// The groups the in-service dense branches flagged in `zero_z` join.
@@ -317,6 +324,8 @@ pub struct CaseControls {
 pub struct AcModel {
     // Dense arrays are meaningful within one prepared study and its clones.
     pub(crate) study: std::sync::Arc<()>,
+    /// Branches present when regulator groups and the base topology were built.
+    pub(crate) initial_closed: Vec<bool>,
     pub dc: DcModel,
     /// Buses of the source network before three winding transformers were
     /// lowered; a dense bus at or past this index is a transformer star point.
@@ -338,6 +347,37 @@ pub struct AcModel {
     /// LTCs and phase shifters with control enabled.
     pub tap_controls: Vec<TapControl>,
     pub case_controls: CaseControls,
+}
+
+// AC connectivity includes a purely resistive link, even though its
+// angle coefficient in the DC approximation is zero.
+fn closed_branches(dc: &DcModel) -> Result<Vec<bool>> {
+    dc.validate_switches()?;
+    if dc.live.len() != dc.n
+        || dc.bus_ids.len() != dc.n
+        || dc.ref_bus >= dc.n
+        || !dc.live[dc.ref_bus]
+        || dc.br_from.len() != dc.m
+        || dc.br_to.len() != dc.m
+    {
+        return Err(invalid("invalid AC bus or branch table"));
+    }
+    let closed: Vec<_> = dc.sw.iter().map(|&s| s == 1.).collect();
+    for (e, &on) in closed.iter().enumerate() {
+        for k in [dc.br_from[e], dc.br_to[e]] {
+            if k >= dc.n || (on && !dc.live[k]) {
+                return Err(invalid(format!("invalid AC endpoint on branch column {e}")));
+            }
+        }
+    }
+    let groups = crate::contingency::bridges::components(dc.n, &dc.br_from, &dc.br_to, &closed);
+    if let Some(k) = (0..dc.n).find(|&k| dc.live[k] && groups[k] != groups[dc.ref_bus]) {
+        return Err(invalid(format!(
+            "energized bus {} has no closed AC path to the reference",
+            dc.bus_ids[k]
+        )));
+    }
+    Ok(closed)
 }
 
 impl AcModel {
@@ -374,12 +414,30 @@ impl AcModel {
         Self::from_dc(dc.n_source_buses, dc)
     }
 
+    pub(crate) fn check_switches(&self) -> Result<()> {
+        self.dc.validate_switches()?;
+        if !self
+            .dc
+            .sw
+            .iter()
+            .map(|&s| s == 1.)
+            .eq(self.initial_closed.iter().copied())
+        {
+            return Err(invalid(
+                "rebuild the AC model after changing its initial switch states",
+            ));
+        }
+        Ok(())
+    }
+
     /// Build the AC model over an existing DC model of a network whose source
-    /// bus table has `n_source_buses` rows.
+    /// bus table has `n_source_buses` rows. Set `dc.sw` before construction.
+    /// All energized buses need a closed electrical path to the reference.
     pub fn from_dc(n_source_buses: usize, dc: DcModel) -> Result<AcModel> {
         if n_source_buses != dc.n_source_buses {
             return Err(invalid("source bus count differs from the DC model"));
         }
+        let initial_closed = closed_branches(&dc)?;
         let net = &dc.network;
         reject_unsupported_ac_elements(net)?;
         let normalized = net.is_normalized();
@@ -552,6 +610,7 @@ impl AcModel {
         let (role, shared_regulation) = (regulation.role, regulation.shared);
         Ok(AcModel {
             study: std::sync::Arc::new(()),
+            initial_closed,
             n_source_buses,
             branches: br,
             buses: AcBuses {

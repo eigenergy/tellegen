@@ -790,7 +790,7 @@ pub(crate) fn injection(
     )
 }
 
-fn injection_at(block: [C; 4], from: (f64, f64), to: (f64, f64)) -> (C, C) {
+pub(super) fn injection_at(block: [C; 4], from: (f64, f64), to: (f64, f64)) -> (C, C) {
     let v = |(vm, va): (f64, f64)| (vm * va.cos(), vm * va.sin());
     let (vf, vt) = (v(from), v(to));
     let [yff, yft, ytf, ytt] = block;

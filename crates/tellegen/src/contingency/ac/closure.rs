@@ -90,6 +90,7 @@ impl AcModel {
     /// Apply a closure once using the target model's per-unit base.
     /// A bad row leaves every load and the preparation record untouched.
     pub fn hold(&mut self, closure: &Closure) -> Result<usize> {
+        self.check_switches()?;
         if self.dc.preparation.closure.is_some() {
             return Err(invalid("the study already has a stored-state closure"));
         }

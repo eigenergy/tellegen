@@ -52,6 +52,7 @@ impl AcSystem {
     }
 
     pub fn new(model: &AcModel, remote_pairs: &[(u32, u32)]) -> Result<AcSystem> {
+        model.check_switches()?;
         let n = model.dc.n;
         let m = model.dc.m;
         let (from, to) = (&model.dc.br_from, &model.dc.br_to);
@@ -242,9 +243,16 @@ fn block_order(ybus: &YbusPattern, n: usize) -> Result<(Vec<usize>, Vec<usize>)>
 
 pub(crate) fn base_admittance(sys: &AcSystem, model: &AcModel) -> (Vec<f64>, Vec<f64>) {
     let br = &model.branches;
-    let closed = vec![true; model.dc.m];
     let (gs, bs) = (&model.buses.gs, &model.buses.bs);
-    admittance(sys, model, &closed, &br.tap, &br.shift, gs, bs)
+    admittance(
+        sys,
+        model,
+        &model.initial_closed,
+        &br.tap,
+        &br.shift,
+        gs,
+        bs,
+    )
 }
 
 pub(crate) fn admittance(
