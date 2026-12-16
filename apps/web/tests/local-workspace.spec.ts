@@ -11,6 +11,13 @@ const files = [
 	{ name: 'coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) }
 ];
 
+async function expectStartHeader(page: Page) {
+	const panel = await page
+		.locator('.canvas:has(#start-title)')
+		.evaluate((el) => getComputedStyle(el).backgroundColor);
+	await expect(page.locator('header:has(.case-button)')).toHaveCSS('background-color', panel);
+}
+
 async function unobscured(control: Locator) {
 	await expect(control).toBeInViewport({ ratio: 1 });
 	await expect
@@ -58,6 +65,7 @@ test.describe('first visit', () => {
 		);
 		await expect(page.locator('.case-chip, .solvecard, .map, .tour')).toHaveCount(0);
 		await expect(page.getByText('Saved in this browser')).toHaveCount(0);
+		await expectStartHeader(page);
 		await page.screenshot({ path: info.outputPath('workspace-desktop.png') });
 		expect(requests.filter((path) => /\/api\/|\.wasm$|populated_places/.test(path))).toEqual([]);
 		await page.getByRole('button', { name: 'Generate' }).press('Enter');
@@ -146,6 +154,7 @@ test('the picker recovers from errors and reopens the same files', async ({ page
 });
 
 test('a saved network reopens from the list or a study link', async ({ page }, info) => {
+	await page.emulateMedia({ colorScheme: 'dark' });
 	await page.goto('/');
 	await expect(picker(page)).toBeEnabled();
 	const transfer = await page.evaluateHandle(
@@ -173,6 +182,8 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await page.reload();
 	const saved = page.getByRole('button', { name: /West line.*Transmission/ });
 	await expect(saved).toBeVisible();
+	await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', 'dark');
+	await expectStartHeader(page);
 	await page.screenshot({ path: info.outputPath('workspace-saved.png') });
 	await saved.click();
 	await expect(title).toBeVisible();
