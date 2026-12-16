@@ -29,7 +29,7 @@
 
 <!-- The steady-state result keeps its numbers in dynamics mode too, as on every other case. -->
 {#if ctrl.activeSolvable?.solution || ctrl.activeSolvable?.solving}
-	<StatBoxes {stats} />
+	<StatBoxes {stats} inline />
 	{#if !app.placingLocalId && ctrl.activeSolvable?.solution?.objective_kind !== 'feasibility'}<BindingLines
 		/>{/if}
 {/if}

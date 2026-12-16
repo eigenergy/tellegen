@@ -70,6 +70,13 @@ for (const compact of [false, true]) {
 		await expect(geographic).toHaveCount(1);
 		await expect.poll(() => paintedFraction(page, lake)).toBeGreaterThan(0.02);
 		if (!compact) {
+			const search = page.getByRole('combobox', { name: 'Bus lookup' });
+			await expect(search).toBeInViewport();
+			await search.fill('lansing');
+			await expect(page.getByRole('option', { name: /Lansing/ })).toBeVisible();
+			await search.press('Enter');
+			await expect(page.getByTestId('sensitivity-title')).toContainText('Bus 7');
+			await page.getByRole('button', { name: 'Clear', exact: true }).click();
 			await page.getByRole('button', { name: 'Show diagram' }).click();
 			await expect(geographic).toHaveCount(0);
 			const layout = page.getByRole('group', { name: 'Layout', exact: true });

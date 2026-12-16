@@ -75,7 +75,7 @@
 	/** The panel under the strip, whose controls may share the strip's row. */
 	const front = $derived(layout.compact ? drawer : left.find((p) => layout.preferred(p)));
 	/** Room on the strip's row for the front panel's own controls. */
-	const STRIP_CONTROLS = 68;
+	const STRIP_CONTROLS = 76;
 	const reserve = $derived(
 		front && !front.headerActions ? (layout.compact ? 52 : STRIP_CONTROLS) : 0
 	);
@@ -265,8 +265,10 @@
 		onpointermove={handleMove}
 		onpointerup={handleUp}
 		onpointercancel={() => (drag = null)}
-		onkeydown={handleKey}><span aria-hidden="true"></span></button
+		onkeydown={handleKey}
 	>
+		<span aria-hidden="true"></span>
+	</button>
 {/if}
 {#if stripShown}
 	<div
@@ -284,42 +286,35 @@
 	>
 		{#if away && drawer}
 			<div class="away">
-				<button class="back" onclick={() => showTab(lastTab)}
-					><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-						><path
-							d="M7.5 2.5 4 6l3.5 3.5"
-							stroke="currentColor"
-							stroke-width="1.5"
-							fill="none"
-						/></svg
-					>Back</button
-				>
+				<button class="back" onclick={() => showTab(lastTab)}>
+					<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+						<path d="M7.5 2.5 4 6l3.5 3.5" stroke="currentColor" stroke-width="1.5" fill="none" />
+					</svg>Back
+				</button>
 				<h2>{drawer.title}</h2>
 			</div>
 		{:else}
-			<div class="tabs" bind:clientWidth={tabsWidth}>
-				{#each dockTabs as panel (panel.id)}
-					<button
-						aria-label={panel.badge ? `${panel.title}, ${panel.badge} new` : panel.title}
-						aria-pressed={layout.shown(panel)}
-						onclick={() => {
-							if (app.zen) app.zen = false;
-							layout.toggle(panel);
-						}}
-						>{panel.title}{#if panel.badge}<span class="badge">({panel.badge})</span>{/if}</button
-					>
-				{/each}
-				{#if floatTabs.length}<span class="divider" aria-hidden="true"></span>{/if}
-				{#each floatTabs as panel (panel.id)}
-					<button
-						aria-label={panel.title}
-						aria-pressed={layout.shown(panel)}
-						onclick={() => {
-							if (app.zen) app.zen = false;
-							layout.toggle(panel);
-						}}>{panel.title}</button
-					>
-				{/each}
+			<div class="tab-window">
+				<div class="tabs" bind:clientWidth={tabsWidth}>
+					{#snippet tab(panel: (typeof tabs)[number])}
+						<button
+							aria-label={panel.badge ? `${panel.title}, ${panel.badge} new` : panel.title}
+							title={panel.tabLabel ? panel.title : undefined}
+							aria-pressed={layout.shown(panel)}
+							onclick={() => {
+								if (app.zen) app.zen = false;
+								layout.toggle(panel);
+							}}
+						>
+							{panel.tabLabel ?? panel.title}{#if panel.badge}<span class="badge">
+									({panel.badge})
+								</span>{/if}
+						</button>
+					{/snippet}
+					{#each dockTabs as panel (panel.id)}{@render tab(panel)}{/each}
+					{#if floatTabs.length}<span class="divider" aria-hidden="true"></span>{/if}
+					{#each floatTabs as panel (panel.id)}{@render tab(panel)}{/each}
+				</div>
 			</div>
 		{/if}
 	</div>
@@ -395,22 +390,30 @@
 		display: flex;
 		align-items: stretch;
 		gap: 0;
-		height: 36px;
+		height: 40px;
 		max-width: calc(100vw - 32px);
 		padding: 0 4px;
-		overflow-x: auto;
-		scrollbar-width: none;
+		overflow: hidden;
 		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-panel);
 		box-shadow: var(--elev-1);
 	}
-	.tabs {
-		display: inline-flex;
-		align-items: stretch;
-		flex: none;
+	/* Scroll the tabs inside their own window so a long title cannot
+   slide underneath the dock and dismiss controls. */
+	.tab-window {
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+		overscroll-behavior-inline: contain;
 	}
-	.panel-toolbar::-webkit-scrollbar {
+	.tabs {
+		display: flex;
+		width: max-content;
+		height: 100%;
+		align-items: stretch;
+	}
+	.tab-window::-webkit-scrollbar {
 		display: none;
 	}
 	.panel-toolbar.attached {
@@ -449,14 +452,18 @@
 		background: none;
 		color: var(--text-secondary);
 		font: 500 var(--fs-body) / 1 var(--font-sans);
-		padding: 0 10px;
+		padding: 0 8px;
 		cursor: pointer;
+		transition:
+			color var(--dur-fast),
+			background-color var(--dur-fast);
 	}
 	/* Hover only where there is a pointer: on a touch screen the last tapped tab keeps its
 	   hover, and would read as open beside the open tab. */
 	@media (hover: hover) {
 		button:hover {
 			color: var(--ink);
+			background-color: var(--surface-hover);
 		}
 	}
 	.badge {
@@ -465,7 +472,8 @@
 		font-weight: 400;
 	}
 	button[aria-pressed='true'] {
-		color: var(--ink);
+		color: var(--text-accent);
+		font-weight: 600;
 	}
 	.away {
 		display: flex;
@@ -488,15 +496,23 @@
 	button[aria-pressed='true']::after {
 		content: '';
 		position: absolute;
-		left: 10px;
-		right: 10px;
-		bottom: -1px;
+		left: 6px;
+		right: 6px;
+		bottom: 0;
 		height: 2px;
 		background: var(--accent);
 	}
-	/* The strip clips its overflow, so on a phone the underline sits inside its lower edge. */
-	.panel-toolbar.compact button[aria-pressed='true']::after {
-		bottom: 0;
+
+	@media (min-width: 961px) and (max-width: 1120px), (max-width: 390px) {
+		.tabs button {
+			padding-inline: 6px;
+		}
+	}
+	@media (min-width: 961px) and (max-width: 1050px), (max-width: 360px) {
+		.tabs button {
+			font-size: var(--fs-label);
+			padding-inline: 4px;
+		}
 	}
 	button:focus-visible {
 		outline: 2px solid var(--focus-ring);

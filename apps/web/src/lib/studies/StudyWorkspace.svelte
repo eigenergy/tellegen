@@ -458,6 +458,7 @@
 <PanelFrame
 	id="studies"
 	title="Saved analyses"
+	tabLabel="Saved"
 	side="left"
 	order={20}
 	width={400}

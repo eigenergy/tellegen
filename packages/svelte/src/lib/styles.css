@@ -8,8 +8,8 @@
 	color-scheme: light;
 	/* primitives */
 	--bg: #e3e7eb; /* behind the map while tiles load */
-	--panel: #eef0f2; /* panel surface on the map */
-	--paper: #eef0f2;
+	--panel: #f7f8fa; /* panel surface on the map */
+	--paper: #f7f8fa;
 	--raised: #ffffff; /* inputs, menus and other raised controls */
 	--line: #cbd0d6; /* rules */
 	--ink: #18202b;
@@ -38,7 +38,7 @@
 	--bg-rgb: 227 231 235;
 	--ink-rgb: 24 32 43;
 	--accent-rgb: 39 71 184;
-	--paper-rgb: 238 240 242;
+	--paper-rgb: 247 248 250;
 
 	/* semantic roles */
 	--surface-page: var(--bg);
@@ -109,9 +109,9 @@
 	--space-2xl: 20px;
 	--space-3xl: 24px;
 
-	/* radius: 6 px for panels, 4 px for controls */
-	--radius-panel: 6px;
-	--radius-control: 4px;
+	/* Keep small controls distinct from the surface that groups them. */
+	--radius-panel: 8px;
+	--radius-control: 5px;
 	--radius-xs: 4px;
 	--radius-sm: 4px;
 	--radius-full: 50%;

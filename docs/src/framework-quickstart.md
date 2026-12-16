@@ -481,6 +481,11 @@ height the sheet covers, with or without the tab strip; hosts read it and do
 not write it. `layout.hide(panel)` closes one panel; `layout.close(panel)` on
 the front panel of a dock also closes the panels behind it.
 
+Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
+toolbar. For example, `title="Saved analyses" tabLabel="Saved"` keeps the full
+name in the command palette and the accessible label. The strip scrolls
+independently of the panel controls.
+
 When a panel closes, focus moves to its toolbar button. Without the toolbar,
 focus goes back to the control that had focus when the panel opened. If there
 is none, it goes to the panel's dock, a region named "Left panels" or "Right

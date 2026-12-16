@@ -4,7 +4,12 @@ The public app opens an empty workspace. Drop a case or use **Choose files**.
 Tellegen reads the files and runs the calculation in your browser. Select a
 network and its companion files together, such as `case14.m` and a CSV of bus
 coordinates. For relative paths, use **Choose folder** where supported or open
-a ZIP.
+a ZIP. The switch in the home screen drawing connects or disconnects
+the upper of two parallel lines. It changes only the illustration.
+
+After opening a case, press **/** to find a bus by name or number. When
+no lines bind, **Peak loading** opens the most heavily loaded line with
+a stated rating. Choose **Menu → Show tour** for a guide to the controls.
 
 **Generate** builds a fictional 60-bus grid in southern Michigan from a local
 dataset. Enter a seed and press **Regenerate** to reproduce the preview. Leave

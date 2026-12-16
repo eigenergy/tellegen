@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { tick } from 'svelte';
 	import { getAppState, getController } from '../context.svelte.js';
 
 	const app = getAppState();
@@ -22,11 +22,24 @@
 	let highlighted = $state(0);
 	let inputEl = $state.raw<HTMLInputElement | undefined>(undefined);
 
-	const results = $derived(
-		query.trim() === ''
-			? []
-			: buses.filter((b) => String(b.id).startsWith(query.trim())).slice(0, 30)
-	);
+	const results = $derived.by(() => {
+		const term = query.trim().toLowerCase();
+		if (!open || !term) return [];
+		const exact: (typeof buses)[number][] = [];
+		const matches: (typeof buses)[number][] = [];
+		// Preserve numeric lookup, in particular bus 2 before 20 on unsorted files.
+		const byId = /^\d+$/.test(term);
+		for (const bus of buses) {
+			const label = byId ? String(bus.id) : bus.name?.trim().toLowerCase();
+			if (!label) continue;
+			if (label === term) {
+				exact.push(bus);
+				if (exact.length === 30) break;
+			} else if (matches.length < 30 && (byId ? label.startsWith(term) : label.includes(term)))
+				matches.push(bus);
+		}
+		return exact.concat(matches.slice(0, 30 - exact.length));
+	});
 	const activeIndex = $derived(Math.max(0, Math.min(highlighted, results.length - 1)));
 
 	function commit(id: number) {
@@ -49,7 +62,15 @@
 	}
 
 	function onKeydown(e: KeyboardEvent) {
-		if (!open || results.length === 0) return;
+		if (!open) return;
+		if (e.key === 'Escape' && query) {
+			e.preventDefault();
+			e.stopPropagation();
+			query = '';
+			open = false;
+			return;
+		}
+		if (!results.length) return;
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			highlighted = (activeIndex + 1) % results.length;
@@ -58,38 +79,40 @@
 			highlighted = (activeIndex - 1 + results.length) % results.length;
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
+
 			commit(results[activeIndex].id);
-		}
+			return;
+		} else return;
+		void tick().then(() =>
+			document
+				.getElementById('bus-lookup-opt-' + results[activeIndex]?.id)
+				?.scrollIntoView({ block: 'nearest' })
+		);
 	}
 
-	onMount(() => {
-		function onWindowKeydown(e: KeyboardEvent) {
-			if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key !== '/') return;
-			const target = e.target;
-			if (
-				target instanceof HTMLElement &&
-				(target.isContentEditable || target.closest('input, textarea, select'))
-			) {
-				return;
-			}
-			if (!inputEl || buses.length === 0) return;
-			e.preventDefault();
-			open = true;
-			highlighted = 0;
-			inputEl.focus();
-			inputEl.select();
+	function onWindowKeydown(e: KeyboardEvent) {
+		if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key !== '/') return;
+		const target = e.target;
+		if (
+			target instanceof HTMLElement &&
+			(target.isContentEditable || target.closest('input, textarea, select'))
+		) {
+			return;
 		}
-
-		window.addEventListener('keydown', onWindowKeydown);
-		return () => window.removeEventListener('keydown', onWindowKeydown);
-	});
+		if (!inputEl || buses.length === 0) return;
+		e.preventDefault();
+		open = true;
+		highlighted = 0;
+		inputEl.focus();
+		inputEl.select();
+	}
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
 {#if buses.length > 0}
 	<div
-		class="bus-lookup"
+		class={['bus-lookup', { inline }]}
 		data-tour="bus-lookup"
-		class:inline
 		title="Press / to focus bus lookup"
 		onfocusout={(e) => {
 			if (!e.currentTarget.contains(e.relatedTarget as Node | null)) open = false;
@@ -100,12 +123,12 @@
 			id="bus-lookup-input"
 			class="mono"
 			type="text"
-			inputmode="numeric"
+			spellcheck="false"
 			autocomplete="off"
-			placeholder="Bus ID"
+			placeholder="Bus name or ID"
 			role="combobox"
 			aria-keyshortcuts="/"
-			aria-expanded={open}
+			aria-expanded={open && results.length > 0}
 			aria-controls="bus-lookup-listbox"
 			aria-activedescendant={open && results.length > 0
 				? `bus-lookup-opt-${results[activeIndex].id}`
@@ -126,18 +149,19 @@
 						id="bus-lookup-opt-{bus.id}"
 						role="option"
 						aria-selected={i === activeIndex}
-						class:active={i === activeIndex}
+						class={{ active: i === activeIndex }}
 						onmousedown={(e) => {
 							e.preventDefault();
 							commit(bus.id);
 						}}
 					>
-						Bus <span class="mono">{bus.id}</span>
+						<span class="mono">Bus {bus.id}</span>
+						{#if bus.name && bus.name !== 'Bus ' + bus.id}<span class="name">{bus.name}</span>{/if}
 					</li>
 				{/each}
 			</ul>
 		{:else if open && query.trim() !== ''}
-			<p class="dim empty">No matching bus</p>
+			<p class="dim empty" role="status">No matching bus</p>
 		{/if}
 	</div>
 {/if}
@@ -167,8 +191,9 @@
 
 	input {
 		width: 100%;
-		padding: 4px 8px;
-		font-size: 13px;
+		padding: 7px 10px;
+		font: inherit;
+		font-size: var(--fs-body);
 		background: var(--surface-control);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-xs, 2px);
@@ -229,11 +254,23 @@
 	}
 
 	li {
-		padding: 5px 10px;
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		padding: 6px 10px;
 		font-size: 12px;
 		cursor: pointer;
 	}
 
+	.name {
+		margin-left: auto;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		text-align: right;
+	}
+	li .mono {
+		flex: none;
+	}
 	li.active {
 		background: var(--accent-soft);
 		color: var(--text-accent);

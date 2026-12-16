@@ -4,6 +4,7 @@
 	let {
 		id,
 		title,
+		tabLabel,
 		side,
 		order = 0,
 		width = 340,
@@ -18,6 +19,8 @@
 	}: {
 		id: string;
 		title: string;
+		/** Short visible wording for the strip. Keep it in the full title for speech input. */
+		tabLabel?: string;
 		side: PanelSide;
 		order?: number;
 		width?: number;
@@ -39,6 +42,7 @@
 		layout.register({
 			id,
 			title,
+			tabLabel,
 			side,
 			order,
 			width,
@@ -56,7 +60,7 @@
 		})
 	);
 	$effect(() => {
-		const values = { id, open, title, width, badge, activeWidth, picking };
+		const values = { id, open, title, width, badge, activeWidth, picking, tabLabel };
 		untrack(() =>
 			layout.update(
 				values.id,
@@ -65,7 +69,8 @@
 				values.width,
 				values.badge,
 				values.activeWidth,
-				values.picking
+				values.picking,
+				values.tabLabel
 			)
 		);
 	});

@@ -150,6 +150,7 @@
 <PanelFrame
 	id="comparisons"
 	title="Compare scenarios"
+	tabLabel="Compare"
 	side="left"
 	order={18}
 	width={410}

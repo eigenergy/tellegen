@@ -12,10 +12,12 @@ const files = [
 ];
 
 async function expectStartHeader(page: Page) {
-	const panel = await page
-		.locator('.canvas:has(#start-title)')
-		.evaluate((el) => getComputedStyle(el).backgroundColor);
-	await expect(page.locator('header:has(.case-button)')).toHaveCSS('background-color', panel);
+	const canvas = page.locator('.canvas:has(#start-title)');
+	const header = page.locator('header:has(.case-button)');
+	const panel = await canvas.evaluate((el) => getComputedStyle(el).backgroundColor);
+	await expect(header).toHaveCSS('background-color', panel);
+	const bottom = await header.evaluate((el) => el.getBoundingClientRect().bottom);
+	expect(await canvas.evaluate((el) => el.getBoundingClientRect().top)).toBe(bottom);
 }
 
 async function unobscured(control: Locator) {
@@ -88,12 +90,18 @@ test.describe('first visit', () => {
 		await page.goto('/');
 		await expect(picker(page)).toBeEnabled();
 		await expect(page.locator('header input[type=file]')).toHaveAttribute('accept', /\.zip/);
-		await expect(page.getByRole('heading', { name: 'Drop your case here' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Open a network' })).toBeVisible();
 		await expect(page.getByRole('link', { name: 'Power and water examples' })).toHaveCount(0);
 		await expect(page.locator('.case-chip, .solvecard, .map, .tour')).toHaveCount(0);
 		await expect(page.getByText('Saved in this browser')).toHaveCount(0);
 		await expectStartHeader(page);
 		await page.screenshot({ path: info.outputPath('workspace-desktop.png') });
+		expect(requests.filter((path) => /\/api\/|\.wasm$|populated_places/.test(path))).toEqual([]);
+		const openSwitch = page.getByRole('button', { name: 'Open switch in the example diagram' });
+		await expect(openSwitch).toHaveAccessibleDescription('Two paths connected');
+		await openSwitch.press('Space');
+		const closeSwitch = page.getByRole('button', { name: 'Close switch in the example diagram' });
+		await expect(closeSwitch).toHaveAccessibleDescription('One path connected');
 		expect(requests.filter((path) => /\/api\/|\.wasm$|populated_places/.test(path))).toEqual([]);
 		await page.getByRole('button', { name: 'Generate' }).press('Enter');
 		await expect(page.getByRole('dialog')).toBeVisible();

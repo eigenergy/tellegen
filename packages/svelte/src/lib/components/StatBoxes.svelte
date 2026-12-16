@@ -2,7 +2,11 @@
 	import type { Stat } from '../diagram/verdict.js';
 
 	/** A row of labelled numbers: the label small above, the value large below. */
-	let { stats, label = 'Result' }: { stats: Stat[]; label?: string } = $props();
+	let {
+		stats,
+		label = 'Result',
+		inline = false
+	}: { stats: Stat[]; label?: string; inline?: boolean } = $props();
 
 	/** A value too long for half the row spans the row, so it is never cut off; a box left alone
 	 * in its row spans it too, so no half row stays empty. The value has one size everywhere, so
@@ -21,7 +25,7 @@
 </script>
 
 {#if stats.length}
-	<dl class="stats" aria-label={label}>
+	<dl class={['stats', { inline }]} aria-label={label}>
 		{#each stats as stat, i (stat.label)}
 			<div class={['stat', stat.tone, { wide: spans[i] }]} title={stat.title}>
 				<dt>{stat.label}</dt>
@@ -41,6 +45,26 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 8px;
 		margin: 0 0 var(--space-lg);
+	}
+
+	.inline {
+		gap: var(--space-md);
+		padding-block: var(--space-md);
+		border-block: 1px solid var(--line);
+	}
+	.inline .stat {
+		border: 0;
+		background: none;
+		padding: 0;
+	}
+	.inline .value {
+		font-size: var(--fs-display);
+		white-space: normal;
+		overflow-wrap: anywhere;
+		letter-spacing: -0.015em;
+	}
+	.inline dt {
+		white-space: normal;
 	}
 	.wide {
 		grid-column: 1 / -1;

@@ -79,6 +79,11 @@
 		<ContingencyPanel c={ctrl.activeSolvable} />
 	{/key}
 {/if}
-<Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />
+<Tour
+	id="workspace"
+	steps={WORKSPACE_TOUR}
+	autoStart={defaultMap}
+	ready={!!ctrl.activeSolvable?.network}
+/>
 <LearnMore />
 <WaterExampleLink />
