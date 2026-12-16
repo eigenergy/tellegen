@@ -239,35 +239,63 @@ fn solve_module_controlled(
     request_json: &str,
     callback: Option<Py<PyAny>>,
 ) -> PyResult<(String, bool)> {
-    use std::sync::{Arc, Mutex};
     let module = module_json.to_owned();
     let request = request_json.to_owned();
-    let every_iteration = callback.is_some();
-    let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
-    let seen_error = raised.clone();
-    let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
-        Python::attach(|py| observe_solve(py, callback.as_ref(), event)).unwrap_or_else(|error| {
-            // Preserve the original Python exception, including failures
-            // while converting the event. Only callbacks may use StopIteration.
-            seen_error.lock().unwrap().get_or_insert(error);
-            tellegen::Flow::Stop
-        })
-    };
-    let mut control = tellegen::SolveControl::new().with_observer(observer);
-    if every_iteration {
-        control = control.with_min_interval(std::time::Duration::ZERO);
-    }
+    let watch = Watch::new();
+    let control = watch.control(callback);
     let result =
         py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
-    if let Some(error) = raised.lock().unwrap().take() {
-        if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
-            return result.map(|json| (json, true)).map_err(|_| error);
-        }
-        return Err(error);
+    watch.finish(py, result)
+}
+
+/// Preserve callback failures and signal exceptions across the detached solve.
+#[derive(Default)]
+pub(crate) struct Watch {
+    raised: std::sync::Arc<std::sync::Mutex<Option<PyErr>>>,
+}
+
+impl Watch {
+    pub(crate) fn new() -> Self {
+        Self::default()
     }
-    result
-        .map(|json| (json, false))
-        .map_err(|error| engine_error(py, error))
+
+    pub(crate) fn control(&self, callback: Option<Py<PyAny>>) -> tellegen::SolveControl {
+        let every_iteration = callback.is_some();
+        let raised = self.raised.clone();
+        let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
+            if raised.lock().unwrap().is_some() {
+                return tellegen::Flow::Stop;
+            }
+            Python::attach(|py| observe_solve(py, callback.as_ref(), event)).unwrap_or_else(
+                |error| {
+                    raised.lock().unwrap().get_or_insert(error);
+                    tellegen::Flow::Stop
+                },
+            )
+        };
+        let control = tellegen::SolveControl::new().with_observer(observer);
+        if every_iteration {
+            control.with_min_interval(std::time::Duration::ZERO)
+        } else {
+            control
+        }
+    }
+
+    fn finish<T, E: Into<Failure>>(
+        self,
+        py: Python<'_>,
+        result: Result<T, E>,
+    ) -> PyResult<(T, bool)> {
+        if let Some(error) = self.raised.lock().unwrap().take() {
+            if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
+                return result.map(|payload| (payload, true)).map_err(|_| error);
+            }
+            return Err(error);
+        }
+        result
+            .map(|payload| (payload, false))
+            .map_err(|error| engine_error(py, error))
+    }
 }
 
 /// The formulation, operand and parameter support matrix of this build, as JSON.

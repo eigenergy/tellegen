@@ -2,26 +2,32 @@
 use powerio::{AcOtsInstance, PioValue};
 use serde_json::json;
 use std::{sync::Arc, time::Instant};
-use tellegen::ots::{restore_ac, solve_ots, OtsModel};
+use tellegen::ots::{restore_ac_controlled, solve_ots_controlled, OtsModel, RestoreOutcome};
+use tellegen::{SolveControl, SolverSettings};
 
-pub(super) const USAGE: &str = "tellegen ots-compare CASE [--max-switched K] [--topology-limit N]";
+pub(super) const USAGE: &str = "tellegen ots-compare CASE [--max-switched K] [--topology-limit N] \
+[--time-limit SECONDS] [--max-iterations N]
+  --time-limit      seconds for each model's search and its AC restoration; a
+                    search that runs out reports \"stopped\" and its incumbent
+  --max-iterations  interior point iterations for each AC solve";
 
 pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, String> {
     let path = args.next().ok_or(USAGE)?;
     let mut budget = None;
     let mut limit = 1000;
+    let mut settings = SolverSettings::default();
     while let Some(flag) = args.next() {
-        let value = args
-            .next()
-            .ok_or(USAGE)?
-            .parse::<usize>()
-            .map_err(|_| USAGE)?;
+        let value = args.next().ok_or(USAGE)?;
+        let count = || value.parse::<usize>().map_err(|_| USAGE);
         match flag.as_str() {
-            "--max-switched" => budget = Some(value),
-            "--topology-limit" => limit = value,
+            "--max-switched" => budget = Some(count()?),
+            "--topology-limit" => limit = count()?,
+            "--time-limit" => settings.time_limit_s = Some(value.parse().map_err(|_| USAGE)?),
+            "--max-iterations" => settings.max_iterations = Some(value.parse().map_err(|_| USAGE)?),
             _ => return Err(USAGE.into()),
         }
     }
+    settings.validate()?;
     let module = if path.ends_with(".pio.json") {
         powerio::deserialize(&path)
     } else {
@@ -61,7 +67,20 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
         ("acots", OtsModel::Acots),
     ] {
         let started = Instant::now();
-        let result = solve_ots(Arc::clone(&ots), model, limit)?;
+        // One deadline for this model's search and its restoration.
+        let deadline = settings
+            .time_limit_s
+            .and_then(|limit| std::time::Duration::try_from_secs_f64(limit).ok())
+            .and_then(|limit| started.checked_add(limit));
+        let control = || match deadline {
+            Some(deadline) => SolveControl::new().with_deadline(deadline),
+            None => SolveControl::new(),
+        };
+        let per_solve = SolverSettings {
+            time_limit_s: None,
+            ..settings
+        };
+        let result = solve_ots_controlled(Arc::clone(&ots), model, limit, control(), &per_solve)?;
         let elapsed = started.elapsed().as_secs_f64();
         let mut row = serde_json::to_value(&result).map_err(|e| e.to_string())?;
         row["search_seconds"] = json!(elapsed);
@@ -77,21 +96,28 @@ pub(super) fn compare(mut args: impl Iterator<Item = String>) -> Result<String, 
                 row["residuals"] = json!(ac.residuals());
             } else {
                 let started = Instant::now();
-                row["restoration"] = match restore_ac(Arc::clone(&ots), plan) {
-                    Ok(r) => {
-                        json!({
-                            "status": "ac_feasible",
-                            "objective": r.solution.objective(),
-                            "dispatch": r.dispatch,
-                            "residuals": r.solution.residuals(),
-                            "initial_p_mismatch_mw": r.initial_p_mismatch_mw,
-                            "initial_q_mismatch_mvar": r.initial_q_mismatch_mvar,
-                            "redispatch_l1_mw": r.redispatch_l1_mw,
-                            "warm_start_error": r.warm_start_error,
-                        })
-                    }
-                    Err(e) => json!({"status":"failed","error":e}),
-                };
+                row["restoration"] =
+                    match restore_ac_controlled(Arc::clone(&ots), plan, control(), &per_solve) {
+                        Ok(RestoreOutcome::Stopped { reason }) => {
+                            json!({"status": "stopped", "reason": reason})
+                        }
+                        Ok(RestoreOutcome::Restored(r)) => {
+                            json!({
+                                "status": "ac_feasible",
+                                "objective": r.solution.objective(),
+                                "dispatch": r.dispatch,
+                                "residuals": r.solution.residuals(),
+                                "initial_p_mismatch_mw": r.initial_p_mismatch_mw,
+                                "initial_q_mismatch_mvar": r.initial_q_mismatch_mvar,
+                                "redispatch_l1_mw": r.redispatch_l1_mw,
+                                "warm_start_error": r.warm_start_error,
+                            })
+                        }
+                        Ok(_) => {
+                            json!({"status": "failed", "error": "unknown restoration outcome"})
+                        }
+                        Err(e) => json!({"status":"failed","error":e}),
+                    };
                 row["restoration"]["seconds"] = json!(started.elapsed().as_secs_f64());
             }
         }
@@ -126,6 +152,28 @@ mod tests {
         }
         assert_eq!(record["acots"]["changed_branches"], json!(["1-2"]));
     }
+    #[test]
+    fn limits_reach_the_searches_and_their_solves() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tellegen/tests/data/dc_variants/case3_variants.m"
+        );
+        let run = |extra: &[&str]| {
+            let base = [path, "--max-switched", "1"];
+            let args = base.iter().chain(extra).map(|s| (*s).to_owned());
+            serde_json::from_str::<serde_json::Value>(&compare(args).unwrap()).unwrap()
+        };
+        let record = run(&["--max-iterations", "1"]);
+        assert_eq!(record["acots"]["failed"], 4);
+        assert!(record["acots"]["best"].is_null());
+        assert_eq!(record["lacots"]["restoration"]["status"], "failed");
+        // A generous limit changes nothing.
+        let record = run(&["--time-limit", "600"]);
+        assert_eq!(record["acots"]["exhausted"], true);
+        assert!(record["acots"].get("stopped").is_none());
+        assert!(compare([path, "--time-limit", "-1"].into_iter().map(str::to_owned)).is_err());
+    }
+
     #[test]
     fn typed_ir_preserves_the_budget_and_island_rejections() {
         let input = concat!(

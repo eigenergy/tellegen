@@ -155,6 +155,22 @@ def _encode_request(request: Dict[str, Any]) -> str:
         raise error from exc
 
 
+def _solver_settings(
+    solver: Optional[Mapping[str, Any]], time_limit: Optional[float]
+) -> Dict[str, Any]:
+    try:
+        if solver is not None and not isinstance(solver, Mapping):
+            raise TypeError("solver must be a mapping")
+        settings = {} if solver is None else dict(solver)
+        if time_limit is not None:
+            settings["time_limit_s"] = float(time_limit)
+        return settings
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad solver settings: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+
+
 def _with_controls(
     request_json: str,
     time_limit: Optional[float],
@@ -164,6 +180,7 @@ def _with_controls(
 ) -> str:
     if time_limit is None and opf_start is None and soft_limits is None and solver is None:
         return request_json
+    overrides = _solver_settings(solver, time_limit)
     try:
         request = (
             json.loads(request_json, object_pairs_hook=_request_object)
@@ -177,10 +194,7 @@ def _with_controls(
                 settings = {}
             if not isinstance(settings, dict):
                 raise ValueError("solver must be a JSON object")
-            if solver is not None:
-                settings.update(solver)
-            if time_limit is not None:
-                settings["time_limit_s"] = float(time_limit)
+            settings.update(overrides)
             request["solver"] = settings
         if opf_start is not None:
             request["opf_start"] = (
@@ -256,6 +270,9 @@ def solve(
 def solve_ots(
     module_json: ModuleInput, *, model: str = "lacots", topology_limit: int = 1000,
     restore: bool = True,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    solver: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Search a PowerIO network, AC OPF or AC OTS module for a switching plan.
 
@@ -268,6 +285,18 @@ def solve_ots(
     `best` contains the selected status vector and dispatch or is None. DCOTS
     and LACOTS attempt AC redispatch when requested. A successful restoration
     or direct ACOTS solution supplies a PowerIO AcOtsSolution in `ac_solution_ir`.
+
+    `callback` receives the progress events (see `ProgressCallback`): a phase
+    per topology, and the AC solves' phases (prefixed with the topology or
+    the restoration attempt) and iterations. `time_limit` seconds (the
+    `solver` mapping's `time_limit_s`) cover the search and the restoration.
+    A stopped search keeps its incumbent in `best` and skips restoration.
+    It sets `stopped` to `"time_limit"` or `"requested"` and `exhausted`
+    to False. A skipped or interrupted AC redispatch reports
+    `{"status": "stopped", "reason": ...}`. `solver`'s `max_iterations` and
+    tolerances apply to each AC solve alone, and an AC dispatch that runs
+    out of iterations is counted in `failed`. Ctrl-C raises
+    `SolveInterrupted` with the report on `.result`.
     """
     # The native ABI accepts a Rust usize, whose maximum is 2 * sys.maxsize + 1.
     if (isinstance(topology_limit, bool) or not isinstance(topology_limit, int)
@@ -275,7 +304,20 @@ def solve_ots(
         error = TellegenInputError("topology_limit must be a positive integer that fits in usize")
         error.code = "REQUEST.MALFORMED"
         raise error
-    return json.loads(_tellegen.solve_ots_module(module_text(module_json), model, topology_limit, restore))
+    settings = _solver_settings(solver, time_limit)
+    try:
+        report_json, interrupted = _tellegen.solve_ots_module(
+            module_text(module_json), model, topology_limit, restore, callback,
+            _encode_request(settings) if settings else "",
+        )
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        raise SolveInterrupted(None) from exc
+    report = json.loads(report_json)
+    if interrupted:
+        raise SolveInterrupted(report)
+    return report
 
 
 @guard

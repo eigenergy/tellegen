@@ -60,6 +60,17 @@ AC objective under `restoration`. If redispatch fails, inspect the error there.
 and `failed` for an incomplete search. AC dispatch uses a local solver, so
 even an exhaustive ACOTS search does not certify global AC optimality.
 
+`solve_ots` takes the same `callback` and `time_limit` as an AC OPF solve,
+and `solver={"max_iterations": ..., "tolerance": ...}`. The callback sees a
+phase before each dispatch and each AC solve's phases and iterations.
+The time limit covers search and restoration. Returning `False` or raising
+`StopIteration` stops the search or restoration. A stopped search keeps its
+incumbent, sets `stopped` and skips redispatch. For a linear incumbent with
+`restore=True`, a skipped or interrupted restoration reports `status="stopped"`
+and its reason. An ACOTS incumbent keeps its AC solution. Only classified
+topologies count toward `visited`. Each AC solve has its own iteration limit.
+Ctrl-C raises `SolveInterrupted` with the report on `.result`.
+
 ### LACOTS relaxation gap
 
 Install `tellegen[switching]` to compare the connected binary on/off

@@ -521,6 +521,24 @@ instance without solving it. `solve()` uses the last accepted primal when
 available. `solve_cancellable(McOpfStart::Declared, cancel)` instead selects the
 instance's explicit initial point, or its ordinary cold start if absent.
 
+### Progress, limits and stopping
+
+`solve_mc_ac_opf_instance_controlled(instance, &options, control, &settings)`
+and `McOpfSession::solve_controlled(start, control, &settings)` take a
+`SolveControl` and `SolverSettings`. The observer receives phase and iteration
+events. `settings.max_iterations` replaces `options.max_iterations` for this
+call. The recorded budget and iteration count cover every attempt, including
+restoration. Solver tolerances adjust POUNCE's stopping criteria. The physical
+check always uses `options.acceptance_tolerance`.
+
+After a stop, `McOpfOutcome::Stopped` or `McOpfSessionOutcome::Stopped` carries
+the last available voltages, currents, powers and residuals without duals.
+The point has an `MC_OPF.STOPPED` warning and terminates as `IterationLimit`
+or `Failed`. Before a point exists, cancellation returns a `Cancelled` error
+and a deadline returns `NumericalFailure`. An unsuccessful session attempt,
+including invalid settings, clears `current_result()` and preserves the last
+accepted result and its warm start. Session defaults stay unchanged.
+
 ```rust,no_run
 # extern crate tellegen;
 # extern crate powerio;
@@ -1231,5 +1249,13 @@ JSON. A network allows any number of switching actions. A typed OTS input
 keeps its own budget unless `--max-switched` overrides it. The default
 `--topology-limit 1000` counts visited status vectors, including policy
 rejections. Each model reports its own search time. The restoration record
-gives its elapsed time and the recovered dispatch. Rust callers can use
-`tellegen::ots::{solve_ots, restore_ac}` directly.
+gives its elapsed time and the recovered dispatch. `--time-limit SECONDS`
+bounds each model's search and its restoration together; a search that runs
+out reports `stopped` with its incumbent. `--max-iterations N` bounds each AC
+solve, and an ACOTS dispatch that runs out is counted in `failed`. Rust
+callers can use `tellegen::ots::{solve_ots, restore_ac}` directly, or
+`solve_ots_controlled` and `restore_ac_controlled` with a `SolveControl` and
+`SolverSettings`. The observer receives a `topology k` phase before dispatch
+and each AC solve's phases and iterations. A stop before dispatch or during
+an interrupted AC solve leaves that topology out of `visited`. The independent
+AC checks retain their 1e-6 per unit tolerance for balance and equipment limits.

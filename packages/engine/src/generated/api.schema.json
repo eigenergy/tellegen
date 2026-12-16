@@ -3939,7 +3939,7 @@
       "description": "One progress report from a running solve.",
       "oneOf": [
         {
-          "description": "A phase begins: the base solve, or a recovery attempt after it.",
+          "description": "A new solve or recovery attempt has started. A switching search\nalso emits this event for each topology.",
           "properties": {
             "event": {
               "const": "phase",
@@ -3970,7 +3970,7 @@
               "type": "number"
             },
             "elapsed_s": {
-              "description": "Seconds since the solve started.",
+              "description": "Seconds since the solve (or switching search) started.",
               "format": "double",
               "type": "number"
             },
@@ -3979,7 +3979,7 @@
               "type": "string"
             },
             "iteration": {
-              "description": "Iterations so far in this solve, every phase included.",
+              "description": "Iterations so far in this solve, every phase included. In a\nswitching search, within the current topology's solve.",
               "format": "uint",
               "minimum": 0,
               "type": "integer"
@@ -4529,10 +4529,10 @@
     },
     "SolverSettings": {
       "additionalProperties": false,
-      "description": "A caller's limits and tolerances for a nonlinear solve (AC OPF). Every\nfield is optional; an omitted one keeps the engine's default.",
+      "description": "A caller's limits and tolerances for a nonlinear solve (AC OPF,\nmulticonductor OPF, and the AC dispatches of a switching search). Every\nfield is optional; an omitted one keeps the engine's default.",
       "properties": {
         "acceptable_tolerance": {
-          "description": "The tolerance a solve that cannot reach `tolerance` may stop at\n(POUNCE's `acceptable_tol`, default 1e-7).",
+          "description": "The tolerance a solve that cannot reach `tolerance` may stop at\n(POUNCE's `acceptable_tol`, default 1e-7 for AC OPF and 1e-8 for\nmulticonductor OPF).",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -4541,7 +4541,7 @@
           ]
         },
         "constraint_tolerance": {
-          "description": "The largest constraint violation accepted, per unit (POUNCE's\n`constr_viol_tol`, default 1e-8). The independent check of the\nanswer uses the larger of this and 1e-6.",
+          "description": "POUNCE's `constr_viol_tol` in per unit (default 1e-8 for AC OPF\nand 1e-9 for multiconductor OPF). AC OPF checks the answer at the\nlarger of this and 1e-6. Switching keeps its independent 1e-6 check\nand multiconductor OPF uses McOpfOptions.acceptance_tolerance.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -4550,7 +4550,7 @@
           ]
         },
         "max_iterations": {
-          "description": "Stop after this many interior point iterations in total, across the\nbase solve and every recovery attempt (default 2000; at most\n2147483647). Each solve alone runs at most 1000, so recovery attempts\nstill follow a base solve that runs out.",
+          "description": "Total interior point iterations across all attempts, up to 2147483647.\nAC OPF allows 2000 by default and at most 1000 per attempt. Each AC\nswitching dispatch gets its own budget. Multiconductor OPF defaults\nto the budget in McOpfOptions.",
           "format": "uint32",
           "maximum": 2147483647,
           "minimum": 1,
@@ -4569,7 +4569,7 @@
           ]
         },
         "tolerance": {
-          "description": "The convergence tolerance on the scaled problem (POUNCE's `tol`,\ndefault 1e-8).",
+          "description": "The convergence tolerance on the scaled problem (POUNCE's `tol`,\ndefault 1e-8 for AC OPF and 1e-9 for multiconductor OPF).",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
