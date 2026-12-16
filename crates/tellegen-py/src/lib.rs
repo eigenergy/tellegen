@@ -585,6 +585,14 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("ENGINE_VERSION", tellegen::VERSION)?;
     m.add("POWERIO_IR_VERSION", powerio::IR_VERSION)?;
+    let extensions: std::collections::BTreeSet<_> = powerio::grid_formats()
+        .filter(|grid| grid.can_read)
+        .filter_map(|grid| grid.format.extension)
+        .collect();
+    m.add(
+        "_grid_extensions",
+        extensions.into_iter().collect::<Vec<_>>(),
+    )?;
     m.add("PANIC_CODE", PANIC_CODE)?;
     m.add(
         "_PanicException",

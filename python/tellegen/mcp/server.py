@@ -127,21 +127,13 @@ FORMULATIONS = ("dcpf", "dcopf", "acpf", "socwr")
 EXAMPLE_SCHEME = "tellegen://cases/"
 EXAMPLES_DIR = Path(str(resources.files("tellegen.mcp") / "examples"))
 
-#: Suffixes the case index lists. `.json` alone is left out: under an allowed
-#: root it is as likely a Study bundle as a case.
-CASE_SUFFIXES = (
-    ".m",
-    ".raw",
-    ".rawx",
-    ".aux",
-    ".epc",
-    ".dss",
-    ".xiidm",
-    ".uct",
-    ".ucte",
-    ".cdf",
-    ".pio.json",
-)
+# A name is enough to suggest a case, never to select its reader. Avoid
+# listing unrelated documents in directories that also contain case files.
+_CASE_SUFFIXES = tuple(
+    f".{extension}"
+    for extension in _tellegen._grid_extensions
+    if extension not in {"json", "xml", "csv", "txt", "zip", "mat", "parquet"}
+) + (".cdf", ".ucte", ".pio.json")
 CASE_INDEX_LIMIT = 200
 CASE_INDEX_DEPTH = 4
 _SKIPPED_DIRECTORIES = frozenset(
@@ -763,9 +755,7 @@ def _case_files() -> Dict[str, Any]:
             )
             for name in sorted(files):
                 lowered = name.lower()
-                if not lowered.endswith(CASE_SUFFIXES) or lowered.endswith(
-                    ".study.json"
-                ):
+                if not lowered.endswith(_CASE_SUFFIXES):
                     continue
                 full = os.path.join(directory, name)
                 try:
@@ -813,9 +803,9 @@ def _case_files() -> Dict[str, Any]:
     name="cases",
     title="Case files",
     description=(
-        "The case files this server may open: those under POWERIO_MCP_ALLOWED_ROOTS "
-        "(up to 200, four directories deep) and the bundled examples, with the "
-        "`path` to pass to solve."
+        "List candidate cases under POWERIO_MCP_ALLOWED_ROOTS and bundled "
+        "examples with the path to pass to solve. The index checks names only "
+        "and lists up to 200 files, four directories deep."
     ),
     mime_type="application/json",
 )

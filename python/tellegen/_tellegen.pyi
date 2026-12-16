@@ -6,7 +6,7 @@ Rust-side rename is caught by `mypy.stubtest` in CI rather than shipping as a
 stale stub.
 """
 
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 __all__ = [
     "ENGINE_VERSION",
@@ -18,6 +18,7 @@ __all__ = [
     "_PanicException",
     "__version__",
     "_classify",
+    "_grid_extensions",
     "capabilities_json",
     "lacots_perspective_data",
     "parse_case",
@@ -45,6 +46,7 @@ POWERIO_IR_VERSION: str
 """The PowerIO IR `version` this build writes, e.g. `0.12.3`."""
 
 PANIC_CODE: str
+_grid_extensions: List[str]
 """The `.code` value carried by a TellegenError raised from a Rust panic."""
 
 _PanicException: type[BaseException]

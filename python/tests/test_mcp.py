@@ -533,6 +533,26 @@ def test_the_case_index_lists_files_under_the_allowed_roots(case3, allowed_roots
     assert index["truncated"] is False
 
 
+def test_case_index_uses_powerio_metadata_without_opening_candidates(
+    allowed_roots, monkeypatch
+):
+    candidates = {"grid.PWB", "a.pio.json", "b.cdf", "c.ucte", "d.dss", "e.uct"}
+    unrelated = {
+        "data.csv",
+        "notes.txt",
+        "study.study.json",
+        "invoice.xml",
+        "archive.zip",
+        "settings.json",
+        "old.pio.json.save",
+    }
+    for name in candidates | unrelated:
+        (allowed_roots / name).write_bytes(b"")
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("unexpected read"))
+    index = server._case_files()
+    assert {case["name"] for case in index["cases"]} == candidates
+
+
 def test_a_bundled_example_reads_and_solves_by_its_uri():
     contents = asyncio.run(server.mcp.read_resource("tellegen://cases/case3"))
     assert "mpc.branch" in list(contents)[0].content
