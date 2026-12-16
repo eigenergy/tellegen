@@ -218,8 +218,14 @@
 					sources it lists
 				</a>.
 			</li>
-			<li>
-				Populated places and country areas from
+			<li id="geography">
+				The southern Michigan map uses selected city names and rounded coordinates from
+				<a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>
+				under
+				<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
+					CC BY 4.0
+				</a>. Its simplified lake outlines and state boundaries, along with the country areas, come
+				from
 				<a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">
 					Natural Earth
 				</a>, in the public domain.

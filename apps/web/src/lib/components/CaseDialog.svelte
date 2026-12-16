@@ -1,7 +1,13 @@
 <script lang="ts">
+	import MichiganPreview from '../michigan/MichiganPreview.svelte';
+	import type { Generated } from '../michigan/geography.js';
 	import { onDestroy, tick } from 'svelte';
 	import { type CaseSummary, generateSynthetic } from '@tellegen/engine';
 	import { downloadText, errorText, getCommandRegistry, getController } from '@tellegen/svelte';
+
+	let {
+		openGenerated
+	}: { openGenerated: (grid: Generated, signal: AbortSignal) => Promise<void> } = $props();
 
 	const ctrl = getController();
 	const commands = getCommandRegistry();
@@ -14,7 +20,8 @@
 	let error = $state('');
 	let busy = $state(false);
 	let seed = $state(42);
-	let grid = $state.raw<Awaited<ReturnType<typeof generateSynthetic>>>();
+	let grid = $state.raw<Generated>();
+	let opening = $state(false);
 	let request: AbortController | undefined;
 	const generatedSeed = $derived(grid?.report.provenance.seed);
 	const current = $derived(!busy && grid && generatedSeed === seed ? grid : null);
@@ -131,26 +138,25 @@
 	}
 
 	async function openGrid() {
-		if (!current) return;
+		if (!current || opening) return;
+		const controller = new AbortController();
+		request = controller;
+		opening = true;
 		try {
-			await ctrl.openBalancedModule({
-				name: 'Synthetic grid · seed ' + seed,
-				payload: current.ingest,
-				formulation: 'dcopf'
-			});
-			dialog.close();
+			await openGenerated(current, controller.signal);
+			if (!controller.signal.aborted) dialog.close();
 		} catch (cause) {
-			error = errorText(cause);
+			if (!controller.signal.aborted) error = errorText(cause);
+		} finally {
+			opening = false;
+			finish(controller);
 		}
 	}
-
-	// Project the actual branch routes and buses in the preset region, north up.
-	const x = (lon: number) => (lon + 86) * 120;
-	const y = (lat: number) => (43.4 - lat) * 164;
 </script>
 
 <dialog
 	bind:this={dialog}
+	class={{ generator: mode === 'generate' }}
 	aria-labelledby="dialog-title"
 	aria-modal={visible || undefined}
 	onclose={() => {
@@ -204,14 +210,11 @@
 			Power and water examples →
 		</a>
 	{:else}
-		<p>
-			Fictional grid in southern Michigan. Enter a seed to reproduce it or regenerate for the next
-			seed.
-		</p>
+		<p>Reuse the seed to reproduce this fictional grid in southern Michigan and nearby Ontario.</p>
 		<form
 			onsubmit={(event) => {
 				event.preventDefault();
-				if (busy) return;
+				if (busy || opening) return;
 				if (generatedSeed === seed) seed = (seed + 1) % 4294967296;
 				void build();
 			}}
@@ -224,10 +227,10 @@
 					max="4294967295"
 					required
 					bind:value={seed}
-					readonly={busy}
+					readonly={busy || opening}
 				/>
 			</label>
-			<button aria-disabled={busy}>Regenerate</button>
+			<button aria-disabled={busy || opening}>Regenerate</button>
 		</form>
 		<div role="status">
 			{#if busy}
@@ -243,18 +246,7 @@
 		{#if current}
 			{@const view = current.ingest.view}
 			{#if view}
-				<svg viewBox="-8 -8 376 230" aria-label="Generated transmission network" role="img">
-					{#each view.branches as branch (branch.id)}
-						<polyline
-							points={branch.path.map(([lon, lat]) => x(lon) + ',' + y(lat)).join(' ')}
-							stroke="var(--ink-dim)"
-							fill="none"
-						/>
-					{/each}
-					{#each view.buses as bus (bus.id)}
-						<circle cx={x(bus.lon)} cy={y(bus.lat)} r="3" fill="var(--accent)" />
-					{/each}
-				</svg>
+				<div class="map-preview"><MichiganPreview {view} report={current.report} /></div>
 			{/if}
 			{#if current.report.warnings.length}
 				<details>
@@ -263,8 +255,9 @@
 				</details>
 			{/if}
 			<div class="actions">
-				<button class="primary" onclick={openGrid}>Open grid</button>
+				<button class="primary" disabled={opening} onclick={openGrid}>Open grid</button>
 				<button
+					aria-describedby="pio-help"
 					onclick={() =>
 						current &&
 						downloadText(
@@ -276,6 +269,16 @@
 					Export .pio.json
 				</button>
 			</div>
+			<details class="export-help">
+				<summary>About .pio.json</summary>
+				<p id="pio-help">
+					PowerIO’s JSON network interchange format stores the grid, equipment and coordinates.
+					Reopen the file in Tellegen or read it with PowerIO for your own analysis.
+					<a href="https://eigenergy.github.io/powerio/guide/" target="_blank" rel="noreferrer">
+						PowerIO documentation
+					</a>
+				</p>
+			</details>
 		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 	{/if}
@@ -292,6 +295,9 @@
 		border: 1px solid var(--line);
 		box-shadow: var(--elev-menu);
 		border-radius: var(--radius-panel);
+	}
+	dialog.generator {
+		width: min(532px, 94vw);
 	}
 	dialog::backdrop {
 		background: rgb(var(--ink-rgb) / 0.24);
@@ -372,12 +378,19 @@
 		min-width: 112px;
 		font-size: 16px;
 	}
-	svg {
-		margin-top: 10px;
-		width: 100%;
-		max-height: 32dvh;
-		border: 1px solid var(--line);
-		background: var(--raised);
+	.export-help summary {
+		cursor: pointer;
+		color: var(--text-accent);
+		width: fit-content;
+		padding-block: 5px;
+	}
+	.export-help a {
+		display: inline;
+		min-height: 0;
+		padding: 0;
+	}
+	.export-help p {
+		margin: 4px 0 0;
 	}
 	@media (max-width: 440px) {
 		.choice,
@@ -400,13 +413,32 @@
 		button {
 			padding-inline: 10px;
 		}
-		svg {
-			max-height: 24dvh;
-		}
 	}
-	@media (max-height: 420px) {
-		svg {
-			max-height: 12dvh;
+	@media (min-width: 560px) and (max-height: 540px) {
+		dialog.generator[open] {
+			width: min(846px, 94vw);
+			display: grid;
+			grid-template-columns: minmax(235px, 1fr) minmax(0, 1.45fr);
+			column-gap: 16px;
+		}
+		.generator > * {
+			grid-column: 1;
+		}
+		.generator > .heading {
+			grid-column: 1/-1;
+		}
+		.generator > .map-preview {
+			grid-column: 2;
+			grid-row: 2 / span 5;
+			align-self: center;
+		}
+		.generator [role='status'] {
+			font-size: 13px;
+		}
+		.generator > p,
+		.generator form,
+		.generator .actions {
+			margin-block: 4px;
 		}
 	}
 </style>

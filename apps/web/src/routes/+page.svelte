@@ -10,10 +10,13 @@
 
 	import { StudyWorkspace as Workspace } from '#lib/studies/workspace.svelte.js';
 	import Start from '#lib/components/Start.svelte';
+	import { michiganMap } from '#lib/michigan/map.js';
 	import CaseDialog from '#lib/components/CaseDialog.svelte';
 
 	const ctrl = getController();
 	const panels = getPanelLayout();
+	const michigan = michiganMap();
+	const layers = $derived(michigan.layers());
 	const workspace = new Workspace(ctrl);
 	let studies: StudyWorkspace;
 	let dialog: CaseDialog;
@@ -61,9 +64,15 @@
 		examples={() => dialog.examples()}
 	/>
 {/snippet}
-<TellegenShell onhome={home} start={defaultMap ? undefined : start} />
+<TellegenShell onhome={home} extraLayers={layers} start={defaultMap ? undefined : start} />
+{#if layers.length}
+	<p class="sr-only" role="status">
+		Geographic map of the synthetic grid in southern Michigan and nearby Ontario. The single-line
+		diagram also offers a schematic layout.
+	</p>
+{/if}
 <StudyWorkspace {workspace} bind:this={studies} />
-<CaseDialog bind:this={dialog} />
+<CaseDialog bind:this={dialog} openGenerated={michigan.open} />
 <Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />
 <LearnMore />
 <WaterExampleLink />
