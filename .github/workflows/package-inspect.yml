@@ -54,6 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/tellegen-package"
+          python3 scripts/third-party-notices.py engine > packages/engine/dist/THIRD-PARTY-NOTICES.txt
           npm --workspace @tellegen/engine pack --pack-destination "$RUNNER_TEMP/tellegen-package"
           npm --workspace @tellegen/webmcp pack --pack-destination "$RUNNER_TEMP/tellegen-package"
           npm --workspace @tellegen/analytics pack --pack-destination "$RUNNER_TEMP/tellegen-package"

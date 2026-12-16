@@ -41,6 +41,11 @@ ARG TELLEGEN_SOURCE_REVISION=""
 RUN bash /build/scripts/build-acopf-wasi.sh
 RUN bash /build/scripts/build-water-wasi.sh
 
+# Serve one notice for the browser module, both WASI downloads and the server.
+COPY LICENSE /build/
+COPY scripts/third-party-notices.py /build/scripts/
+RUN python3 /build/scripts/third-party-notices.py site > /out/THIRD-PARTY-NOTICES.txt
+
 # ---- frontend build ----
 FROM node:22-slim AS frontend
 WORKDIR /app
@@ -122,6 +127,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=server /build/target/release/tellegen-server /usr/local/bin/tellegen-server
 COPY --chown=10001:10001 --from=frontend /app/apps/web/build /app/frontend/build
+COPY --chown=10001:10001 --from=reactors /out/THIRD-PARTY-NOTICES.txt /app/frontend/build/THIRD-PARTY-NOTICES.txt
 
 ENV TELLEGEN_FRONTEND_BUILD=/app/frontend/build
 ENV TELLEGEN_DATA=/app/data

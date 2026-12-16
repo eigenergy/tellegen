@@ -154,11 +154,11 @@ jobs:
       fail-fast: false
       matrix:
         leg:
-          - {os: ubuntu-latest, target: x86_64, native: true}
-          - {os: ubuntu-latest, target: aarch64, native: false}
-          - {os: macos-15, target: aarch64, native: true}
-          - {os: macos-15, target: x86_64, native: false}
-          - {os: windows-latest, target: x64, native: true}
+          - {os: ubuntu-latest, target: x86_64, native: true, rust: x86_64-unknown-linux-gnu}
+          - {os: ubuntu-latest, target: aarch64, native: false, rust: aarch64-unknown-linux-gnu}
+          - {os: macos-15, target: aarch64, native: true, rust: aarch64-apple-darwin}
+          - {os: macos-15, target: x86_64, native: false, rust: x86_64-apple-darwin}
+          - {os: windows-latest, target: x64, native: true, rust: x86_64-pc-windows-msvc}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,6 +169,14 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Prepare notices for the target extension
+        shell: bash
+        env:
+          TARGET: ${{ matrix.leg.rust }}
+        run: |
+          cargo fetch --locked --target "$TARGET"
+          python scripts/third-party-notices.py python --wheel-target "$TARGET" > python/tellegen/THIRD-PARTY-NOTICES.txt
+
       # abi3-py311 means one wheel per platform serves 3.11+, so each leg builds
       # once rather than once per interpreter.
       - name: Build wheel
@@ -178,9 +186,13 @@ jobs:
           args: --locked --profile release-py --out dist
           manylinux: auto
 
-      - name: Check the wheel's POUNCE license and corresponding sources
+      - name: Check the wheel's licenses, source references and notices
         shell: bash
-        run: python scripts/acopf-release.py --check-python-wheel dist/*.whl
+        env:
+          TARGET: ${{ matrix.leg.rust }}
+        run: |
+          python scripts/acopf-release.py --check-python-wheel dist/*.whl
+          python scripts/third-party-notices.py python --wheel-target "$TARGET" --check-wheel dist/*.whl
 
       # Only where the runner can execute what it just built. The cross legs
       # (linux aarch64, macOS x86_64) prove the build, not the run; running

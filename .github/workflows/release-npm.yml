@@ -80,10 +80,15 @@ jobs:
           plan="$RUNNER_TEMP/publish-plan.json"
           node_modules/.bin/changeset publish-plan --output "$plan"
           python3 .github/scripts/release_plan.py npm
-          node_modules/.bin/changeset pack --from-publish-plan "$plan" --out-dir "$RUNNER_TEMP/packages"
           engine=$(jq -r '.versions["@tellegen/engine"].to // empty' .github/release.json)
           if [ -n "$engine" ]; then
-            node packages/engine/scripts/packed-smoke.mjs "$RUNNER_TEMP/packages/packages/tellegen-engine-$engine.tgz"
+            python3 scripts/third-party-notices.py engine > packages/engine/dist/THIRD-PARTY-NOTICES.txt
+          fi
+          node_modules/.bin/changeset pack --from-publish-plan "$plan" --out-dir "$RUNNER_TEMP/packages"
+          if [ -n "$engine" ]; then
+            archive="$RUNNER_TEMP/packages/packages/tellegen-engine-$engine.tgz"
+            tar -xOzf "$archive" package/dist/THIRD-PARTY-NOTICES.txt | cmp - packages/engine/dist/THIRD-PARTY-NOTICES.txt
+            node packages/engine/scripts/packed-smoke.mjs "$archive"
           fi
           python3 .github/scripts/release_receipts.py npm
       - name: Keep only the missing packages and their plan
