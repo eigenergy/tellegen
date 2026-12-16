@@ -26,6 +26,38 @@ pub struct BranchIdentity {
     pub switch_row: Option<usize>,
 }
 
+/// The PSS/E reader omits default circuit 1. The equipment index uses
+/// position for an absent id, so a row after circuit 2 can also become 2.
+/// Make the default explicit on the index copy only.
+pub(crate) fn indexed_source(source: &powerio::BalancedNetwork) -> powerio::BalancedNetwork {
+    use powerio::SourceFormat;
+    let mut copy = source.clone();
+    if !matches!(
+        source.source_format(),
+        SourceFormat::Psse | SourceFormat::PsseRawx
+    ) || source.transformers_3w().len() < 2
+    {
+        return copy;
+    }
+    let named: std::collections::HashSet<_> = source
+        .detailed_connectivity()
+        .iter()
+        .flat_map(|view| &view.component_metadata)
+        .filter(|m| {
+            m.component.component_type() == "transformer" && m.properties.contains_key("psse_eqid")
+        })
+        .map(|m| m.component.local_id())
+        .collect();
+    for (row, t) in source.transformers_3w().iter().enumerate() {
+        if !t.extras.contains_key("id") && !t.uid.as_deref().is_some_and(|id| named.contains(id)) {
+            copy.transformers_3w_mut()[row]
+                .extras
+                .insert("id".into(), "1".into());
+        }
+    }
+    copy
+}
+
 pub(crate) fn identities(model: &DcModel) -> &[BranchIdentity] {
     model.identities.get_or_init(|| calc_identities(model))
 }

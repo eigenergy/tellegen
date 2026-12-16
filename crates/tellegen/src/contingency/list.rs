@@ -345,3 +345,7 @@ pub(crate) use resolve::{expand_list, resolve_list, ResolvedCase};
 
 pub use rows::*;
 mod rows;
+
+#[cfg(test)]
+pub(crate) use resolve::CaseHead;
+pub(crate) use resolve::ResolvedList;

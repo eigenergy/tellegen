@@ -292,3 +292,6 @@ fn trusted(factor: &Factor, n: usize, triplets: &[(usize, usize, f64)]) -> bool 
         scale[i].is_finite() && forward < FORWARD_TOL && backward < BACKWARD_TOL
     })
 }
+
+#[cfg(test)]
+mod tests;

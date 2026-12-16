@@ -478,6 +478,16 @@ fn vsc(
             if record.is_some() && converter.power_factor.is_none() {
                 return Err(format!("{what} specifies an unsupported AC control mode"));
             }
+            // PowerIO retains the stated power factor even when the derived
+            // reactive injection was clamped to zero during import.
+            if let Some(pf) = converter.power_factor {
+                if !pf.is_finite() || pf.abs() > 1.0 || (pf == 0.0 && p != 0.0) {
+                    return Err(format!(
+                        "{what} has infeasible power factor {pf} at {} MW",
+                        p * base
+                    ));
+                }
+            }
             if smax > 0.0 && p.hypot(q) > smax {
                 return Err(format!(
                     "{what} exceeds its {} MVA limit at the stated power factor",

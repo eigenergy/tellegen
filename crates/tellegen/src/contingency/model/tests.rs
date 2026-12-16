@@ -677,3 +677,34 @@ fn switch_orientation_retains_typed_zero_and_raw_emergency_semantics() {
         }
     }
 }
+
+#[test]
+fn omitted_series_facts_cannot_be_screened_as_a_passive_line() {
+    let doc = json!({"network":{
+        "caseid":{"fields":["rev","sbase","basfrq"],"data":[35,100,60]},
+        "bus":{"fields":["ibus","name","baskv","ide"],"data":[[1,"A",115,3],[2,"B",115,1]]},
+        "generator":{"fields":["ibus","machid","stat","vs","pt","pb"],"data":[[1,"1",1,1,100,0]]},
+        "acline":{"fields":["ibus","jbus","ckt","rpu","xpu","stat"],"data":[[1,2,"L",0,0.2,1]]},
+        "facts":{"fields":["name","ibus","jbus","mode","vset","shmx"],"data":[["Series",2,1,1,1,22]]}
+    }});
+    let source =
+        powerio::Source::from_memory("series.rawx", serde_json::to_vec(&doc).unwrap()).unwrap();
+    let typed = crate::ir::balanced_module(powerio::parse(source).unwrap()).unwrap();
+    let err = DcModel::from_module(&typed, &Prepare::default()).unwrap_err();
+    assert_eq!(err.code, crate::ErrorCode::Unsupported);
+    assert!(err.message.contains("FACTS") && err.message.contains("SECTION_UNSUPPORTED"));
+}
+
+#[test]
+fn unrelated_section_warnings_are_retained() {
+    let mut typed = powerio::PioModule::new(transformer());
+    let section = &powerio_tx::diagnostics::codes::READ_PSSE_SECTION_UNSUPPORTED;
+    typed
+        .add_diagnostic(powerio::Diagnostic::of(
+            section,
+            "PSS/E SUBSTATION section (1 record line) is not modeled",
+        ))
+        .unwrap();
+    let study = DcModel::from_module(&typed, &Prepare::default()).unwrap();
+    assert_eq!(study.diagnostics(), typed.diagnostics());
+}

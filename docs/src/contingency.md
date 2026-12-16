@@ -86,6 +86,11 @@ also repairs inverted voltage bands around the stored target voltage. Inspect
 
 `prepare` builds a study copy from a PowerIO network. Keep the original
 module for its import diagnostics and for writing the case back.
+Prepare from the original equipment rows before normalizing. A downstream
+copy may have lost the difference between a line and a unit-ratio
+transformer or the source format needed to identify a default circuit.
+Use the reported bus numbering when joining results to equipment. If
+an older report omits this field, its numbering is unknown.
 
 ```rust
 # extern crate tellegen;
@@ -129,7 +134,9 @@ study. Write the original PowerIO module instead.
 
 Use `DcModel::from_prepared` to consume a study once. To start from a typed
 PowerIO module, use `DcModel::from_module`. It rejects error diagnostics
-and retains other findings in `diagnostics()`. Review those findings for
+and a reported omission of PSS/E series FACTS devices. A bare network
+cannot recover a discarded diagnostic. The module path retains other
+findings in `diagnostics()`. Review those findings for
 equipment omitted or approximated during import.
 
 ```rust
@@ -472,6 +479,11 @@ Create a `Screener` from the network and a generator schedule. It reuses
 the sparse factor across single-branch outages and named edits. Restrict
 the outage set separately from the monitored lines. A named case applies
 all its openings and injection changes together.
+
+DC and AC keep the prepared reference bus. Tripping its last balancing
+generator leaves a case unresolved unless the same case starts a replacement
+at that bus. Dispatching generation elsewhere can change the pickup but
+cannot move the reference.
 
 ```rust
 # extern crate tellegen;

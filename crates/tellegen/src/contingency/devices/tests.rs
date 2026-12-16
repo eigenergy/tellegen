@@ -200,3 +200,30 @@ fn missing_endpoints_fail_while_existing_isolated_terminals_are_omitted() {
     net.hvdc_mut()[0].to = BusId(7);
     assert!(project(&net, true).is_err());
 }
+
+#[test]
+fn a_power_factor_must_be_possible_at_the_terminal_active_power() {
+    for pf in [-1.4_f64, -1., 0., 1., 1.4] {
+        let mut doc = base_doc();
+        doc["network"]["vscdc"] = json!({
+            "fields":["name","mdc","rdc","ibus1","type1","mode1","dcset1","acset1","ibus2","type2","mode2","dcset2","acset2"],
+            "data":[["Line",1,0,1,2,2,-40,pf,2,1,1,220,1.02]]
+        });
+        let imported = crate::ir::balanced_module(module(doc)).unwrap();
+        let physical = imported.value();
+        for source in [physical, &physical.to_normalized().unwrap()] {
+            if pf.abs() == 1.0 {
+                let prepared = project(source, true).unwrap();
+                near(prepared.network.generators()[1].qg, 0.);
+            } else {
+                let err = project(source, true).unwrap_err();
+                assert!(
+                    err.contains("Line") && err.contains("bus 1") && err.contains("power factor"),
+                    "{err}"
+                );
+            }
+            assert!(source.hvdc()[0].in_service);
+            assert!(project(source, false).is_ok());
+        }
+    }
+}

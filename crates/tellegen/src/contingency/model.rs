@@ -66,6 +66,8 @@ pub struct DcModel {
     /// Native HVDC injection per bus for a supplied instance. Projected
     /// terminals contribute only through `gen_pg`.
     pub hvdc: Vec<f64>,
+    /// Reactive injection from the same terminal rows and treatment.
+    pub(crate) hvdc_reactive: Vec<f64>,
     /// Per-unit shunt conductance withdrawal per bus.
     pub shunt_conductance: Vec<f64>,
     /// Bus each in-service generator injects at, dense index.
@@ -122,6 +124,14 @@ impl DcModel {
             .find(|d| d.severity() >= powerio::DiagnosticSeverity::Error)
         {
             return Err(invalid(format!("{} {}", d.code(), d.message())));
+        }
+        // PowerIO 0.12 groups omitted PSS/E sections under one code.
+        // Only the section header identifies unmodeled series FACTS.
+        if let Some(d) = module.diagnostics().iter().find(|d| {
+            d.code() == powerio_tx::diagnostics::codes::READ_PSSE_SECTION_UNSUPPORTED.code
+                && d.message().starts_with("PSS/E FACTS DEVICE section:")
+        }) {
+            return Err(unsupported(format!("{} {}", d.code(), d.message())));
         }
         let mut model = Self::prepared(module.value(), options)?;
         model.diagnostics = module.diagnostics().to_vec();
@@ -238,7 +248,9 @@ impl DcModel {
     /// Reuse the original circuit and machine identifiers for each binding.
     pub fn equipment_index(&self) -> PsseEquipmentIndex<'_> {
         self.equipment
-            .get_or_init(|| SharedPsseEquipmentIndex::new(self.parsed().clone()))
+            .get_or_init(|| {
+                SharedPsseEquipmentIndex::new(super::identity::indexed_source(self.parsed()))
+            })
             .index()
     }
 
@@ -559,11 +571,12 @@ impl DcModel {
         let branch_ids: Vec<usize> = rows.iter().map(|&row| row + 1).collect();
 
         let demand: Vec<f64> = view.pd().iter().map(|p| p / base).collect();
-        let hvdc: Vec<f64> = match instance.hvdc_treatment() {
-            powerio_tx::HvdcTreatment::FixedInjection => {
-                view.p_hvdc().iter().map(|p| p / base).collect()
-            }
-            powerio_tx::HvdcTreatment::Ignore => vec![0.; n],
+        let (hvdc, hvdc_reactive) = match instance.hvdc_treatment() {
+            powerio_tx::HvdcTreatment::FixedInjection => (
+                view.p_hvdc().iter().map(|p| p / base).collect::<Vec<_>>(),
+                view.q_hvdc().iter().map(|q| q / base).collect::<Vec<_>>(),
+            ),
+            powerio_tx::HvdcTreatment::Ignore => (vec![0.; n], vec![0.; n]),
             _ => return Err(unsupported("unknown PowerIO HVDC treatment")),
         };
         let shunt_conductance: Vec<f64> = view.gs().iter().map(|g| g / base).collect();
@@ -631,6 +644,7 @@ impl DcModel {
         if demand
             .iter()
             .chain(&hvdc)
+            .chain(&hvdc_reactive)
             .chain(&shunt_conductance)
             .chain(&gen_pg)
             .chain(&b)
@@ -680,6 +694,7 @@ impl DcModel {
             rate,
             demand,
             hvdc,
+            hvdc_reactive,
             shunt_conductance,
             gen_bus,
             gen_pg,
