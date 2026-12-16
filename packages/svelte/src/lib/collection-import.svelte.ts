@@ -59,7 +59,8 @@ export class CollectionImport {
 
 	constructor(
 		private readonly accept: (label: string, result: ImportedCollectionCase) => void,
-		private readonly acquire: Factory = factory
+		private readonly acquire: Factory = factory,
+		private readonly onImportFailure?: () => void
 	) {}
 
 	async start(read: (signal: AbortSignal) => Promise<NamedUpload[]>): Promise<void> {
@@ -270,6 +271,7 @@ export class CollectionImport {
 				}
 			}
 			this.progress = 'Done';
+			if (selected.every((row) => row.outcome === 'failed')) this.onImportFailure?.();
 		} catch (error) {
 			this.recordError('Import', error, generation);
 		} finally {

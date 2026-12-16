@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getActionHandler } from '../context.svelte.js';
 	import { untrack } from 'svelte';
 	import type { DistGraph } from '@tellegen/engine';
 	import type { Network, Solution } from '../api.js';
@@ -17,6 +18,8 @@
 		type DrawingObject
 	} from '../diagram/drawing.js';
 	import { downloadText } from '../format.js';
+
+	const onAction = getActionHandler();
 	let {
 		network,
 		distributionGraph,
@@ -353,6 +356,7 @@
 		}
 	}
 	function exportSvg() {
+		onAction?.('export');
 		if (!svg) return;
 		const copy = svg.cloneNode(true) as SVGSVGElement;
 		copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -528,12 +532,14 @@
 					}}>Delete saved drawing</button
 				>
 				<button
-					onclick={() =>
+					onclick={() => {
+						onAction?.('export');
 						downloadText(
 							JSON.stringify(drawing, null, 2),
 							`${drawing.name}.drawing.json`,
 							'application/json'
-						)}>Export drawing</button
+						);
+					}}>Export drawing</button
 				>
 				<label
 					>Import drawing <input

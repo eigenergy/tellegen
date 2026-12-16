@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { downloadText, errorText, getController } from '@tellegen/svelte';
 	import type { ComparisonArchive } from '@tellegen/engine';
 	import Metrics from './ScenarioMetrics.svelte';
@@ -28,6 +29,7 @@
 	let exporting = $state(false);
 	let error = $state('');
 	async function exportRow(id: string) {
+		trackUsage('feature.export');
 		exporting = true;
 		error = '';
 		try {

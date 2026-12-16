@@ -13,7 +13,9 @@ vi.mock('../src/lib/panels.svelte.js', () => ({
 	getPanelLayout: () => ({ show: () => true })
 }));
 
+const action = vi.fn();
 vi.mock('../src/lib/context.svelte.js', () => ({
+	getActionHandler: () => action,
 	getAppState: () => state.app,
 	getController: () => ({ caseExportUnavailableReason: () => state.exportUnavailable })
 }));
@@ -50,6 +52,7 @@ beforeEach(() => {
 describe('local case details', () => {
 	it('shows data, with the file actions in one File menu', () => {
 		const { body } = render(LocalCaseDetails);
+		expect(action).not.toHaveBeenCalled();
 		expect(body).toMatch(/<h2[^>]*>Portugal<\/h2>/);
 		expect(body).toMatch(/Coordinates<\/dt> <dd[^>]*>Generated<\/dd>/);
 		expect(body).toMatch(/File<\/dt> <dd[^>]*>portugal\.pio\.json<\/dd>/);

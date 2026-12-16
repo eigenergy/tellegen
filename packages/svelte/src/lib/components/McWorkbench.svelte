@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getActionHandler } from '../context.svelte.js';
 	import type { DistGraph } from '@tellegen/engine';
 	import MultiWire from './MultiWire.svelte';
 	import OmniSearch from './OmniSearch.svelte';
@@ -28,6 +29,8 @@
 	import { neutralTerminal, pairLabel, phaseCss } from '../multiconductor.js';
 	import { uiTheme } from './ui-theme.js';
 	import { downloadText, quantity, quantityRange, voltsWithPu } from '../format.js';
+
+	const onAction = getActionHandler();
 
 	let {
 		snapshot,
@@ -217,6 +220,7 @@
 	});
 
 	function exportCsv(kind: TableKind) {
+		onAction?.('export');
 		if (!snapshot) return;
 		const model = tableModel(snapshot, inputs.names, kind);
 		const csv = tableCsv(model, queryTable(model), [

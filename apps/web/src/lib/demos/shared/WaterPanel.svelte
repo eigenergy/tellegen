@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { WATER_CHECK } from './water.js';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
@@ -165,7 +166,7 @@
 	tab
 	bind:open
 >
-	<div class="water">
+	<div class="water" oninput={() => trackUsage('feature.water')}>
 		{#if !caseId}
 			<p class="empty" role="status">Loading the {region.gridName}</p>
 		{:else if center}
@@ -179,7 +180,10 @@
 									class="pick"
 									aria-pressed={c.id === scenario.selectedId}
 									aria-label="Data center {c.id}"
-									onclick={() => (scenario.selectedId = c.id)}
+									onclick={() => {
+										trackUsage('feature.water');
+										scenario.selectedId = c.id;
+									}}
 								>
 									<b>{c.id}</b>
 									{name(c)}
@@ -188,7 +192,10 @@
 									type="button"
 									class="remove"
 									aria-label="Remove data center {c.id}"
-									onclick={() => scenario.remove(c.id)}
+									onclick={() => {
+										trackUsage('feature.water');
+										scenario.remove(c.id);
+									}}
 								>
 									<svg viewBox="0 0 12 12" aria-hidden="true">
 										<path d="M3 3l6 6M9 3l-6 6" />
@@ -205,7 +212,16 @@
 				{/if}
 				<span class="actions">
 					{#if region.notes.length}<LearnMoreButton />{/if}
-					<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
+					<button
+						type="button"
+						class="reset-all"
+						onclick={() => {
+							trackUsage('feature.water');
+							scenario.reset();
+						}}
+					>
+						Reset
+					</button>
 				</span>
 			</header>
 
@@ -406,7 +422,16 @@
 		{:else}
 			<div class="empty">
 				<p>No data center placed</p>
-				<button type="button" class="reset-all" onclick={() => scenario.reset()}>Reset</button>
+				<button
+					type="button"
+					class="reset-all"
+					onclick={() => {
+						trackUsage('feature.water');
+						scenario.reset();
+					}}
+				>
+					Reset
+				</button>
 			</div>
 		{/if}
 

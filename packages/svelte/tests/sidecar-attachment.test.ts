@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
 import { Controller, NOTICES } from '../src/lib/controller.svelte.js';
+import { showImportResult } from '../src/lib/controller/case-imports.js';
+import { resolveTellegenUiConfig } from '../src/lib/context.svelte.js';
 import type { TellegenApiClient } from '../src/lib/api.js';
 import { applyDisplayGeo, applyGeo, createStudy, ingestJsonDrop, parseGeo } from '@tellegen/engine';
 
@@ -71,6 +73,21 @@ const files = () => [
 ];
 
 beforeEach(() => vi.clearAllMocks());
+
+it('keeps actions and later imports working when optional host observers throw', async () => {
+	const { app, ctrl } = host();
+	const fail = () => { throw Error('host observer'); };
+	resolveTellegenUiConfig({ onAction: fail }).onAction?.('export');
+	vi.spyOn(ctrl, 'probeCollections').mockResolvedValue(true);
+	const open = vi.spyOn(ctrl.collectionImport, 'start').mockResolvedValue(undefined);
+	const items = [{ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true }) }];
+	ctrl.ingestDrop({ items, files: [] } as unknown as DataTransfer, fail);
+	await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+	await ctrl.ingestFiles(files(), () => fail);
+	expect(app.error).toBeNull();
+	expect(app.activeLocal).toBeTruthy();
+	showImportResult(app.activeLocal!);
+});
 
 describe('coordinate attachments', () => {
 	it.each(['acpf', 'acopf'] as const)(

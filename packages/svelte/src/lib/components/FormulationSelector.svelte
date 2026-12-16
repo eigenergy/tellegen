@@ -15,9 +15,11 @@
 
 <script lang="ts">
 	import { formulationLabel } from '../format.js';
-	import { getController } from '../context.svelte.js';
+	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { SolvableCase } from '../state.svelte.js';
 	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
+
+	const onAction = getActionHandler();
 
 	let {
 		currentCase,
@@ -38,6 +40,7 @@
 	let focused = $state<Formulation | null>(null);
 
 	function choose(target: SolvableCase, value: Formulation) {
+		onAction?.('analysis');
 		if (target.solving || value === target.formulation) return;
 		if (!ctrl.calculationOffered(target, value)) return;
 		void ctrl.chooseCalculation(target, value);
@@ -129,7 +132,7 @@
 					{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button class="cancel" onclick={() => ctrl.cancelSettings(target)}>Cancel</button>
+					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>Cancel</button>
 				{/if}
 			</p>
 		{/if}

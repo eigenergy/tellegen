@@ -1,8 +1,15 @@
 <script lang="ts">
-	import { afterNavigate } from '$app/navigation';
-	import { browserAnalytics } from './client.js';
-	// A page view for the first page and each navigation. The client sends
-	// nothing off the public hosts, under a browser privacy signal, or after
-	// the visitor opted out on the privacy page.
-	afterNavigate(() => browserAnalytics()?.page(location.pathname));
+	import { onMount } from 'svelte';
+	import { browserAnalytics, listenForWithdrawal } from './client.js';
+
+	onMount(() => {
+		const disconnect = listenForWithdrawal();
+		browserAnalytics()?.visit();
+		return disconnect;
+	});
 </script>
+
+<svelte:window
+	onstorage={(event) => browserAnalytics()?.onStorage(event.key, event.newValue)}
+	onpageshow={() => browserAnalytics()?.visit()}
+/>

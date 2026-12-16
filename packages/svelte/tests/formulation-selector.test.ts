@@ -7,7 +7,9 @@ import type { SolvableCase } from '../src/lib/state.svelte.js';
 
 const offered = new Set<Formulation>(['dcopf', 'acpf', 'acopf']);
 
+const action = vi.fn();
 vi.mock('../src/lib/context.svelte.js', () => ({
+	getActionHandler: () => action,
 	getController: () => ({
 		activeSolvable: null,
 		acOpfLoading: false,
@@ -29,6 +31,7 @@ describe('FormulationSelector segmented variant', () => {
 			props: { currentCase: fakeCase, variant: 'segmented', id: 'calc' }
 		});
 		expect(body).toContain('role="toolbar"');
+		expect(action).not.toHaveBeenCalled();
 		expect(body).not.toContain('role="radio');
 		expect(body).not.toContain('aria-checked');
 		const pressed = [...body.matchAll(/aria-pressed="true"/g)];

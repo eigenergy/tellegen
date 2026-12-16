@@ -84,10 +84,12 @@
 		type SettingsCatalog,
 		type SettingDescriptor
 	} from '@tellegen/engine';
-	import { getAppState, getController } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import { formulationLabel } from '../format.js';
 	import { recordedCalculationSettings } from '../settings.svelte.js';
 	import { MulticonductorCase, type SolvableCase } from '../state.svelte.js';
+
+	const onAction = getActionHandler();
 
 	/** The calculation section of Settings: the calculation and its options as label and control
 	 * rows. A change applies and reruns at once. */
@@ -217,6 +219,7 @@
 	}
 	/** Apply the form and rerun: the one way a change takes effect. */
 	async function apply(reset = false) {
+		onAction?.('analysis');
 		const target = current;
 		if (!target || (!reset && bandError)) return;
 		busy = true;
@@ -392,7 +395,7 @@
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
-						onclick={() => ctrl.cancelSettings(current)}>Cancel</button
+						onclick={() => { onAction?.('stop'); ctrl.cancelSettings(current); }}>Cancel</button
 					>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>

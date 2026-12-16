@@ -850,37 +850,29 @@ Install:
 npm install @tellegen/analytics
 ```
 
-`@tellegen/analytics` is the usage analytics the hosted demo and MapToGrid
-share: a `Vocabulary` of the page paths, event names, property keys and
-property values a site may report, a sanitiser that rebuilds every payload
-from it, and a sender that posts the result to Umami Cloud's collection
-address from the site's own code. No third-party script is loaded, no cookie
-is set, and nothing is sent from a host the site did not list, over plain
-http, under Do Not Track or Global Privacy Control, or after the visitor opted
-out. The package has no dependencies.
+The hosted demo uses `createUsageCounter` with a fixed list of feature names
+and [explicit opt-in](privacy.md#optional-usage-counts). Importing the package
+and mounting `TellegenProvider` send no counts. A host can opt into local
+interface callbacks with `onAction` and `onFileImport`. Neither receives file
+contents or case details.
 
 ```ts
-import { createAnalytics, localStorageOptOut } from '@tellegen/analytics';
+import { createUsageCounter } from '@tellegen/analytics';
 
-const analytics = createAnalytics({
+const counter = createUsageCounter({
 	website: 'your-umami-website-id',
-	hosts: ['example.org'],
-	pages: { '/': 'Site' },
-	events: { 'calculation.solve': ['calculation', 'result', 'duration_ms'] },
-	enums: { calculation: new Set(['dcopf']), result: new Set(['completed', 'failed']) },
-	numbers: new Set(['duration_ms']),
-	optOut: localStorageOptOut('umami.disabled')
-});
-analytics.page(location.pathname);
-analytics.track('calculation.solve', {
-	calculation: 'dcopf',
-	result: 'completed',
-	duration_ms: 812
-});
+	origins: ['https://example.org'],
+	features: ['feature.export']
+}, window);
+window.addEventListener('storage', (event) => counter.onStorage(event.key, event.newValue));
+counter.visit(); // Only with a saved opt-in, once per tab session.
 ```
 
-A site keeps its vocabulary in one file and asserts `checkVocabulary` in a
-unit test; `apps/web/src/lib/analytics/client.ts` is the hosted demo's.
+Connect the site's unchecked control to `counter.setEnabled(checked)` and
+read `counter.status()` to display the effective choice. Call
+`counter.track('feature.export')` from an export action. The independent
+`createAnalytics` interface remains available for hosts that manage their
+own vocabulary and consent flow.
 
 <a id="frontend-package-examples"></a>
 

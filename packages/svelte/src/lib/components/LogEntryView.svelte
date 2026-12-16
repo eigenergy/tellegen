@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { getActionHandler } from '../context.svelte.js';
 	import type { LogEntry, LogEntryInput } from '../log.svelte.js';
+
+	const onAction = getActionHandler();
 	let {
 		entry,
 		showSubject = true,
@@ -53,7 +56,7 @@
 							>{count} times</span
 						>{/if}
 				</p>
-				{#if retry}<button type="button" class="toggle" onclick={retry}>Retry</button>{/if}
+				{#if retry}<button type="button" class="toggle" onclick={() => { onAction?.('retry'); retry?.(); }}>Retry</button>{/if}
 				{#if rows.length}<button
 						type="button"
 						class="toggle"

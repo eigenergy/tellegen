@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { trackUsage } from '../analytics/client.js';
 	import AgentGuide from './AgentGuide.svelte';
 	import { MISSING, PanelFrame, getAppState, plain, signed } from '@tellegen/svelte';
 	import type {
@@ -14,6 +15,7 @@
 	} from './capacity-plan-metrics.js';
 	import type { CapacityPlanActivity, PlanningActivityStore } from './planning-activity.svelte.js';
 	import type { WebMcpBrowserState } from './browser-support.js';
+	import { connectStatus } from './connect-status.js';
 
 	let {
 		supported,
@@ -81,6 +83,14 @@
 	// so "Show me" asks for the Connect tab to take focus when it is attached.
 	let focusRequest = $state(0);
 	let focusHandled = 0;
+	// Sample the first settled status seen on Connect, even if registration
+	// finishes while the panel is open. Later state changes cannot count twice.
+	$effect(() => {
+		if (!open || tab !== 'connect') return;
+		const { id } = connectStatus({ supported, registrationError, browser });
+		if (id !== 'loading' && trackUsage('feature.tools'))
+			trackUsage(id === 'connected' ? 'tools.ready' : 'tools.unavailable');
+	});
 	function showConnect() {
 		open = true;
 		tab = 'connect';

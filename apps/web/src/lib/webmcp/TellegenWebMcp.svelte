@@ -75,13 +75,10 @@
 
 	function recordActivity(event: TellegenToolActivityEvent) {
 		journal.record(event);
-		if (event.type === 'finished')
-			trackUsage('agent.call', {
-				tool: event.toolName,
-				result: event.callerCancelled ? 'cancelled' : event.response.ok ? 'completed' : 'failed',
-				duration_ms: event.finishedAt - event.startedAt
-			});
-		if (event.type === 'finished') experiments = journal.records;
+		if (event.type === 'finished') {
+			if (event.response.ok && !event.callerCancelled) trackUsage('tools.first_use');
+			experiments = journal.records;
+		}
 		const index = activities.findIndex((activity) => activity.id === event.id);
 		activities =
 			index === -1
@@ -90,6 +87,7 @@
 	}
 
 	function exportJournal() {
+		trackUsage('feature.export');
 		const document = { ...journal.export(), capacityPlans: planning.entries };
 		downloadText(
 			JSON.stringify(document, null, 2),
@@ -147,9 +145,6 @@
 				handle = registered;
 				supported = registered.supported;
 				toolNames = [...registered.toolNames];
-				trackUsage('agent.availability', {
-					result: supported && !registered.registrationError ? 'completed' : 'unavailable'
-				});
 				registrationError = registered.registrationError?.message ?? null;
 				if (registered.supported) {
 					document.documentElement.dataset.webmcp = registrationError ? 'error' : 'ready';

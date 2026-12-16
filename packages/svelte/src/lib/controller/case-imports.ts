@@ -14,6 +14,7 @@ import {
 } from '@tellegen/engine';
 import { captureDrop, namedFiles } from '../collection-files.js';
 import { CollectionImport } from '../collection-import.svelte.js';
+import { guardObserver, type TellegenUiConfig } from '../context.svelte.js';
 import { distExtensionFormat, isGeoFileName } from '../drop-classify.js';
 import { FileImportLock, readDropFileBytes, validateDropBatch } from '../drop-limits.js';
 import { DEMO_LABEL } from '../dynamics/controller.svelte.js';
@@ -78,7 +79,48 @@ type JsonDropRoute =
 	| { outcome: 'multiconductor'; payload: IngestedDistCase }
 	| { outcome: 'failed' }
 	| { outcome: 'unrouted'; bytes: Uint8Array | null };
+type OnFileImport = TellegenUiConfig['onFileImport'];
+type Progress = ReturnType<NonNullable<OnFileImport>>;
+const waitingForResult = new WeakMap<LocalCase | MulticonductorCase, NonNullable<Progress>>();
+
+export function showImportResult(c: LocalCase | MulticonductorCase) {
+	const report = waitingForResult.get(c);
+	waitingForResult.delete(c);
+	report?.('result');
+}
+
 export class CaseImportActions {
+	// The file lock admits one batch at a time. A collection keeps its
+	// callback until the chooser closes and accepts no competing batch.
+	private progress: Progress;
+	private errorAtStart = 0;
+
+	private start(report?: OnFileImport) {
+		const begin = guardObserver(report);
+		this.progress = guardObserver(begin?.());
+		this.errorAtStart = this.host.app.errorRevision;
+	}
+
+	opened(c: LocalCase | MulticonductorCase) {
+		if (!this.progress) return;
+		waitingForResult.set(c, this.progress);
+		this.progress('open');
+	}
+
+	failed() {
+		this.progress?.('error');
+	}
+
+	private finish() {
+		const collection = this.host.collectionImport;
+		if (
+			this.host.app.errorRevision !== this.errorAtStart ||
+			(collection.open && !collection.rows.length && collection.errors.length)
+		)
+			this.failed();
+		if (!collection.open) this.progress = undefined;
+	}
+
 	private readonly fileImportLock = new FileImportLock();
 	constructor(
 		private host: ImportHost,
@@ -89,7 +131,7 @@ export class CaseImportActions {
 	 * files (.m, .raw, .aux, .epc, .pwb) become local networks; geographic files can
 	 * place those networks; a PowerWorld .pwd becomes a substation point
 	 * preview. Files run serially; nothing uploads. */
-	ingestFiles = async (files: FileList | File[]) => {
+	ingestFiles = async (files: FileList | File[], report?: OnFileImport) => {
 		if (this.host.collectionImport.open) {
 			this.host.app.error = NOTICES.collectionOpen;
 			return;
@@ -100,6 +142,7 @@ export class CaseImportActions {
 			return;
 		}
 		try {
+			this.start(report);
 			let list: File[];
 			try {
 				list = validateDropBatch(files);
@@ -121,31 +164,42 @@ export class CaseImportActions {
 		} finally {
 			this.host.app.parsingFile = false;
 			release();
+			this.finish();
 		}
 	};
 
 	/** Folder entries use collection-member limits, not the 32-upload picker cap. */
-	ingestFolder = async (files: FileList | File[]) => {
+	ingestFolder = async (files: FileList | File[], report?: OnFileImport) => {
+		if (this.host.collectionImport.open) {
+			this.host.app.error = NOTICES.collectionOpen;
+			return;
+		}
 		const release = this.fileImportLock.tryAcquire();
 		if (!release) {
 			this.host.app.error = NOTICES.batchBusy;
 			return;
 		}
 		try {
+			this.start(report);
 			await this.deps.openCollection(async () => namedFiles(files));
 		} catch (error) {
 			this.deps.failed('Could not open the files', 'Open', error);
 		} finally {
 			release();
+			this.finish();
 		}
 	};
 
-	ingestDrop = (data: DataTransfer) => {
+	ingestDrop = (data: DataTransfer, report?: OnFileImport) => {
+		if (this.host.collectionImport.open) {
+			this.host.app.error = NOTICES.collectionOpen;
+			return;
+		}
 		// Capture entry handles in the drop event before its protected data expires.
 		try {
 			const entries = Array.from(data.items).filter((item) => item.kind === 'file');
 			if (!entries.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-				void this.ingestFiles(data.files);
+				void this.ingestFiles(data.files, report);
 				return;
 			}
 			const read = captureDrop(data);
@@ -154,12 +208,16 @@ export class CaseImportActions {
 				this.host.app.error = NOTICES.batchBusy;
 				return;
 			}
+			this.start(report);
 			void this.deps
 				.openCollection(read)
 				.catch((error) => {
 					this.deps.failed('Could not open the files', 'Open', error);
 				})
-				.finally(release);
+				.finally(() => {
+					release();
+					this.finish();
+				});
 		} catch (error) {
 			this.deps.failed('Could not open the files', 'Open', error);
 		}
@@ -257,6 +315,7 @@ export class CaseImportActions {
 			for (const { file, route } of routedJson) {
 				if (route.outcome === 'multiconductor') {
 					const multi = this.deps.addMultiCase(file.name, route.payload);
+					this.opened(multi);
 					if (geoLayers.length) {
 						try {
 							await this.host.applyMultiGeoLayers(multi, geoLayers);
@@ -270,6 +329,7 @@ export class CaseImportActions {
 				const local = this.deps.localFromBalancedPayload(file.name, route.payload);
 				const placement = await this.prepareDroppedLocal(local, geoLayers, displays);
 				this.host.addAndActivateLocal(local);
+				this.opened(local);
 				this.host.app.error = placement.error;
 			}
 		} finally {
@@ -325,6 +385,7 @@ export class CaseImportActions {
 				});
 				const placement = await this.prepareDroppedLocal(local, geoLayers, displays);
 				this.host.addAndActivateLocal(local);
+				this.opened(local);
 				parsedCaseCount++;
 				this.host.app.error = placement.error; // a successful parse clears a prior file's error
 			} catch (e) {
@@ -541,7 +602,12 @@ export class CaseImportActions {
 		this.host.app.parsingFile = true;
 		try {
 			const bytes = new Uint8Array(await file.arrayBuffer());
-			this.deps.addMultiCase(file.name, await ingestDistCaseBytes(bytes, format, { retain: true }));
+			this.opened(
+				this.deps.addMultiCase(
+					file.name,
+					await ingestDistCaseBytes(bytes, format, { retain: true })
+				)
+			);
 			this.host.app.error = null;
 			return true;
 		} catch (e) {
