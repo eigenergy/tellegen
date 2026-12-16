@@ -33,6 +33,8 @@ pub mod case_edit;
 mod dc_formula;
 pub use dc_formula::{DcFormula, StudyOptions};
 mod content_id;
+#[cfg(feature = "contingency")]
+pub mod contingency;
 pub mod dc_grid;
 #[cfg(feature = "sensitivity")]
 pub mod document;
