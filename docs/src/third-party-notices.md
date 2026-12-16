@@ -41,8 +41,9 @@ contains the EPL-2.0 license and `POUNCE-PYTHON-NOTICE.txt`, with a source
 archive URL and SHA-256 checksum for each linked POUNCE crate. After updating
 POUNCE, run `python scripts/acopf-release.py --write-python-notice`.
 
-The website bundles the separate `tellegen-acopf-wasi` reactor under
-`/experimental-acopf/` with its license, notices, and `POUNCE-SOURCE.json`.
+The website serves the [AC OPF and water reactors](deployment.md#release-architecture-separate-ac-opf-download)
+under `/experimental-acopf/` and `/experimental-water/`. Each directory
+includes the license, notice and `POUNCE-SOURCE.json`.
 The default Rust engine, ordinary npm packages, native server, and default CLI
 build omit this backend. `scripts/epl-guard.sh` checks their dependency trees.
 
