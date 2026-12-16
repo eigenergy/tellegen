@@ -331,16 +331,29 @@ impl DcModel {
     /// the scale on nominal series admittance is Vf Vt / (t1 t2). A supplied
     /// operator may already include the effective tap t1/t2 and the secondary
     /// referral t2². Account for each only once. This operation is idempotent.
+    /// Scale the intact base case before applying outages. The first call
+    /// uses the current switch states to reconstruct synthetic stars.
+    /// A star with every leg open has no positive voltage for scaling.
     pub fn scale_to_stated_voltages(&mut self) -> Result<()> {
         if self.scaled {
             return Ok(());
         }
+        // A star point has no external injection. Its physical voltage
+        // follows from the current balance at the terminal settings.
+        let stars = (self.n_source_buses < self.n)
+            .then(|| super::stated::magnitudes(self))
+            .transpose()?;
+        let magnitude = |bus: usize| {
+            stars
+                .as_ref()
+                .map_or_else(|| self.network.buses()[bus].vm, |v| v[bus])
+        };
         let mut b = Vec::with_capacity(self.m);
         let mut offset = Vec::with_capacity(self.m);
         for (e, &id) in self.branch_ids.iter().enumerate() {
             let branch = &self.network.branches()[id - 1];
-            let vf = self.network.buses()[self.br_from[e]].vm;
-            let vt = self.network.buses()[self.br_to[e]].vm;
+            let vf = magnitude(self.br_from[e]);
+            let vt = magnitude(self.br_to[e]);
             let mut scale = vf * vt;
             if !self.formula.reads_tap() {
                 scale /= branch.calc_divisible_tap(id - 1).map_err(invalid)?;

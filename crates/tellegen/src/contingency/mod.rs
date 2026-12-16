@@ -12,6 +12,7 @@ pub mod list;
 pub mod model;
 pub mod pi;
 pub mod prepare;
+pub mod stated;
 pub mod tara;
 pub use list::{
     contingency_kind, parse_sub, ContingencyAction, ContingencyCase, ContingencyKind,

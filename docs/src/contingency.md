@@ -214,3 +214,47 @@ impedances at the controlling winding before converting them to a star.
 A terminal magnetizing shunt stays fixed as the winding moves. A singular
 trial produces a nonfinite block and `flows` returns an error on a closed
 branch. Keep the same branch order for each control array.
+
+## Recover the stated active flows
+
+Use `stated::stated_flows` to evaluate an operating point at the physical
+bus voltages already in the model. The result follows the same dense
+columns as `branch_flows`. Both powers enter the branch. `midpoint()`
+gives the through power from the first terminal to the second.
+`loss_withdrawal(&model)` assigns half of each loss to each endpoint.
+
+```rust
+use tellegen::contingency::{stated, DcModel};
+
+fn worst_mw(model: &DcModel) -> Result<Option<(usize, f64)>, tellegen::EngineError> {
+    let flows = stated::stated_flows(model)?;
+    Ok(flows.check.worst.map(|(k, p)| (model.report_bus(k), p * model.base_mva)))
+}
+```
+
+A positive residual means the network draws more than the specified
+injection. The check includes the reference, the generator setpoints,
+scheduled HVDC, voltage-dependent loads and shunts at the stored voltage.
+It leaves the dispatch unchanged. Verify the residual before using these
+flows as a base.
+
+Each closed three-winding transformer gets a star voltage from current
+balance at the connected terminals, including its star shunt. This also
+sets the star magnitude for DC voltage scaling. Scale the intact base case
+before opening branches. An open transformer draws no terminal power and
+has no positive star voltage for scaling. Changing `sw` recomputes the
+affected star voltage on the next call to `stated_flows`. The stored
+voltages and any previously scaled DC coefficients stay fixed.
+
+When a network declares a zero-impedance threshold, the calculation
+balances retained zero-resistance line ties at or below that threshold.
+PowerIO distinguishes lines from transformers by their stored taps and
+phase shifts. Prepare from the original network when a normalization
+would replace absent taps with explicit unity taps.
+
+The first ties in branch order that connect distinct groups form a tree
+for each group. `check.ties` counts them. Each tie in `check.loop_ties`
+closes a cycle and receives zero series transfer. This choice preserves
+terminal charging. Other cycle splits can satisfy the same bus balances.
+The group's remaining imbalance appears at its reference or its first
+dense bus. An explicit merge removes the contracted rows from the result.
