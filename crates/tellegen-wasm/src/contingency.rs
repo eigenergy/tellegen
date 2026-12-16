@@ -300,10 +300,24 @@ impl Study {
             identity: &'a tellegen::contingency::BranchIdentity,
         }
         #[derive(Serialize)]
+        struct StatedMismatch {
+            bus: usize,
+            mismatch_mw: f64,
+        }
+        #[derive(Serialize)]
+        struct StatedCheck {
+            ties: usize,
+            loop_branches: Vec<usize>,
+            star_points: usize,
+            worst: Option<StatedMismatch>,
+        }
+        #[derive(Serialize)]
         struct Inspection<'a> {
             engine_version: &'static str,
             #[serde(skip_serializing_if = "Option::is_none")]
             bring_up: Option<&'a BringUp>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            stated_check: Option<StatedCheck>,
             mode: Mode,
             scope: &'static str,
             total: usize,
@@ -329,6 +343,18 @@ impl Study {
             bring_up: match &self.runner {
                 Runner::Ac(s, _) => s.bring_up(),
                 Runner::Dc(..) => None,
+            },
+            stated_check: match &self.runner {
+                Runner::Dc(s, _) => s.stated_check().map(|check| StatedCheck {
+                    ties: check.ties,
+                    loop_branches: check.loop_ties.iter().map(|&e| dc.branch_ids[e]).collect(),
+                    star_points: check.star_points,
+                    worst: check.worst.map(|(k, p)| StatedMismatch {
+                        bus: dc.report_bus(k),
+                        mismatch_mw: p * dc.base_mva,
+                    }),
+                }),
+                Runner::Ac(..) => None,
             },
             mode: self.mode(),
             scope: self.scope(),
