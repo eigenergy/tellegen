@@ -863,7 +863,17 @@ Use these optional fields on a nonlinear AC OPF request.
 The objective minimizes generation cost plus the price of excess MVA per
 system base, voltage deviation in per unit and angle deviation in radians.
 The default `penalty` is 100,000 per unit of excess. A local optimum can
-still violate physical limits. A softened problem can still fail.
+still violate physical limits. The solver initializes each penalty slack
+from the starting voltages and the larger apparent power at either end
+of a line. Different starts can lead to different local optima. Check
+the angle differences and total cost when comparing them.
+
+A full turn leaves power flows unchanged but can add a large angle penalty.
+Along a spanning forest the solver searches the 360° interval centered on
+each soft angle band narrower than a turn. Other branches can span a full
+turn around a loop. All penalties use the returned angle differences.
+The solver reports nonconvergence if an artificial bound sets the price
+or if shifting a group of buses by a full turn would reduce the penalty.
 
 Read `objective` for generation cost and `violation_cost` for the penalty
 on the reported physical excesses. `limit_violations` lists amounts above

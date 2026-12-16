@@ -5142,6 +5142,118 @@ mod tests {
         assert!((relaxed.violation_cost.unwrap() - expected).abs() < 1e-6);
     }
 
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn soft_start_does_not_buy_whole_turns_of_angle_slack() {
+        for limit in [40., 41., 45., 52.] {
+            let mut network = crate::model::parse_matpower(CASE3).unwrap();
+            network.branches_mut()[2].rate_a = limit;
+            let instance = AcOpfInstance::from_network(network).unwrap();
+            for start in [
+                OpfStart::PowerFlow {},
+                OpfStart::Case {},
+                OpfStart::Flat {},
+                OpfStart::DcOpf {},
+                OpfStart::Solution {
+                    vm: vec![],
+                    dispatch: vec![],
+                    va: vec![BusScalar {
+                        bus: 3,
+                        uid: None,
+                        value: 30. * std::f64::consts::PI,
+                    }],
+                },
+            ] {
+                let output = solved_output(
+                    &instance,
+                    &ControlledRequest {
+                        opf_start: Some(start.clone()),
+                        soft_limits: Some(SoftLimits {
+                            penalty: Some(5.0),
+                            ..SoftLimits::default()
+                        }),
+                        ..acopf_request(None)
+                    },
+                );
+                // An independent reduction of the 3-bus equations gives
+                // 52.71992 MVA and V1 = 1.10135845 pu throughout this range.
+                let cost = output.violation_cost.unwrap();
+                let expected = 5.0 * ((52.71992 - limit) / 100.0 + 0.00135845);
+                assert!((cost - expected).abs() < 1e-4, "{start:?}: {cost}");
+                assert!((output.response.objective.unwrap() - 631.536064).abs() < 1e-4);
+                assert!(output
+                    .response
+                    .va
+                    .unwrap()
+                    .iter()
+                    .all(|row| row.value.abs() < 0.05));
+            }
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn soft_angle_periods_keep_transformer_loops_and_asymmetric_bands() {
+        // A no-load radial feeder has zero current, so angle differences
+        // equal transformer shifts modulo a turn. A 360 degree loop must
+        // have one edge outside the principal period.
+        for (n, angle, first_min, max, expected) in [
+            (3, 120., -30., 30., 390_f64),
+            (3, -120., -30., 30., 390.),
+            (2, 179., -30., -10., 151.),
+            (2, -179., 10., 30., 151.),
+            // One wider band on a 12-transformer loop. Putting the
+            // unavoidable extra turn on any other edge costs 45° more.
+            (12, 30., -75., 30., 255.),
+            // A wider band on the opposite side must not attract the turn.
+            (18, 20., -10., 85., 310.),
+            // Three full turns reach the minimum on three distinct edges.
+            (36, 30., -30., 30., 900.),
+        ] {
+            let mut rows = String::new();
+            let mut branches = String::new();
+            for bus in 1..=n {
+                let kind = if bus == 1 { 3 } else { 1 };
+                let va = -f64::from(bus - 1) * angle;
+                rows.push_str(&format!(" {bus} {kind} 0 0 0 0 1 1 {va} 230 1 1.1 0.9;\n"));
+                if n == 2 && bus == n {
+                    break;
+                }
+                let next = bus % n + 1;
+                let min = if bus == 1 { first_min } else { -30. };
+                let max = if bus == 1 { max } else { 30. };
+                branches.push_str(&format!(
+                    " {bus} {next} 0.002 0.02 0 250 0 0 0 {angle} 1 {min} {max};\n"
+                ));
+            }
+            let text = format!(
+                "function mpc = shift\nmpc.version = '2';\nmpc.baseMVA = 100;\n\
+                 mpc.bus = [\n{rows}];\nmpc.gen = [\n 1 0 0 300 -300 1 100 1 250 0;\n];\n\
+                 mpc.branch = [\n{branches}\n];\nmpc.gencost = [\n 2 0 0 3 0.11 5 0;\n];\n"
+            );
+            let instance =
+                AcOpfInstance::from_network(crate::model::parse_matpower(&text).unwrap()).unwrap();
+            let output = solved_output(
+                &instance,
+                &ControlledRequest {
+                    opf_start: Some(OpfStart::Case {}),
+                    soft_limits: Some(SoftLimits {
+                        penalty: Some(5.),
+                        thermal: false,
+                        voltage: false,
+                        angle: true,
+                    }),
+                    ..acopf_request(None)
+                },
+            );
+            let cost = output.violation_cost.unwrap();
+            assert!(
+                (cost - 5. * expected.to_radians()).abs() < 1e-4,
+                "{angle}: {cost}"
+            );
+        }
+    }
+
     #[cfg(feature = "acopf")]
     #[test]
     fn soft_limits_change_nothing_where_every_limit_holds() {

@@ -4,6 +4,7 @@
 //! Solver status mapping and portable solution emission belong to the next
 //! layer, while all electrical semantics and stable source/index maps live here.
 
+mod angles;
 mod hybrid;
 #[cfg(feature = "ots")]
 mod switching;
@@ -662,6 +663,7 @@ fn compile_soft_ac_opf_model(
         soft.angle_high = vec![None; m];
         soft.vm_low = vec![None; n];
         soft.vm_high = vec![None; n];
+        let angle_caps = policy.angle.then(|| angles::slack_caps(prep, rows, None));
         for branch in 0..m {
             let identity = &prep.branches.identities[branch];
             if policy.thermal {
@@ -684,10 +686,12 @@ fn compile_soft_ac_opf_model(
                     soft.thermal[branch] = Some(sigma);
                 }
             }
-            if policy.angle {
+            if let Some(caps) = &angle_caps {
                 if let Some(row) = rows.angle_difference[branch] {
                     let low = slack(parts, format!("angle_low_slack[{identity}]"));
                     let high = slack(parts, format!("angle_high_slack[{identity}]"));
+                    parts.x_u[low] = caps[branch];
+                    parts.x_u[high] = caps[branch];
                     let widened = add(
                         parts.constraints[row].clone(),
                         subtract(variable(low), variable(high)),
@@ -741,14 +745,52 @@ fn compile_soft_ac_opf_model(
     Ok(model)
 }
 
-/// The limits a soft-limit point violates, above `tolerance` per unit.
+/// Give each soft limit the slack required by the initial voltages. A
+/// power-flow start can already violate a rating. Starting the squared
+/// thermal constraint with zero slack can drive an otherwise good start
+/// onto a different, very expensive periodic branch of the angle equations.
+fn seed_soft_limits(model: &mut CanonicalAcOpfModel, control: &SolveControl) {
+    let Some(soft) = &model.soft else { return };
+    let values = |columns: &[usize]| {
+        columns
+            .iter()
+            .map(|&i| model.problem.x0[i])
+            .collect::<Vec<_>>()
+    };
+    let vm = values(&model.columns.vm);
+    let mut va = values(&model.columns.va);
+    angles::unwrap_angle_start(model, soft, &mut va);
+    angles::refine_start(model, &mut va, control);
+    let Some(soft) = &model.soft else { return };
+    for (&i, &a) in model.columns.va.iter().zip(&va) {
+        model.problem.x0[i] = a;
+    }
+    let flows = model.preparation.branches.calc_branch_flows(&vm, &va);
+    let ends = [
+        (&flows.pf[..], &flows.qf[..]),
+        (&flows.pt[..], &flows.qt[..]),
+    ];
+    for v in soft_violations(model, soft, &vm, &va, ends) {
+        let column = match v.kind {
+            ViolationKind::Thermal => soft.thermal[v.index],
+            ViolationKind::VoltageMin => soft.vm_low[v.index],
+            ViolationKind::VoltageMax => soft.vm_high[v.index],
+            ViolationKind::AngleMin => soft.angle_low[v.index],
+            ViolationKind::AngleMax => soft.angle_high[v.index],
+        };
+        if let Some(i) = column {
+            model.problem.x0[i] = v.amount.min(model.problem.x_u[i]);
+        }
+    }
+}
+
+/// The limits a soft-limit point violates, in per unit and radians.
 fn soft_violations(
     model: &CanonicalAcOpfModel,
     soft: &SoftColumns,
     vm: &[f64],
     va: &[f64],
-    s_from: &[f64],
-    s_to: &[f64],
+    ends: [(&[f64], &[f64]); 2],
 ) -> Vec<Violation> {
     let prep = &model.preparation;
     let mut out = Vec::new();
@@ -766,7 +808,8 @@ fn soft_violations(
     for branch in 0..prep.n_branches() {
         if soft.thermal[branch].is_some() {
             let limit = prep.branches.s_max[branch];
-            let value = s_from[branch].max(s_to[branch]);
+            let [from, to] = ends.map(|(p, q)| p[branch].hypot(q[branch]));
+            let value = from.max(to);
             push(ViolationKind::Thermal, branch, limit, value, value - limit);
         }
         if soft.angle_low[branch].is_some() {
@@ -1503,23 +1546,44 @@ fn validate_primal_with(
     }
 
     let mut violations: Vec<Violation> = soft.map_or_else(Vec::new, |soft| {
-        let s_from: Vec<f64> = p_from
-            .iter()
-            .zip(&q_from)
-            .map(|(p, q)| p.hypot(*q))
-            .collect();
-        let s_to: Vec<f64> = p_to.iter().zip(&q_to).map(|(p, q)| p.hypot(*q)).collect();
-        soft_violations(model, soft, &vm, &va, &s_from, &s_to)
+        soft_violations(model, soft, &vm, &va, [(&p_from, &q_from), (&p_to, &q_to)])
     });
     // The relaxed constraints determine whether the program solved. Report
     // physical residuals to callers, including stops with nonzero slack.
     for violation in &violations {
+        // At the end of the search period the derivative is ambiguous.
+        // Do not accept prices from a solution held there by our guard.
+        if stopped.is_none()
+            && matches!(
+                violation.kind,
+                ViolationKind::AngleMin | ViolationKind::AngleMax
+            )
+        {
+            let i = violation.index;
+            let cap = soft
+                .and_then(|s| s.angle_low[i])
+                .map_or(INF, |k| model.problem.x_u[k]);
+            if cap < INF && violation.amount + PRIMAL_TOLERANCE >= cap {
+                return Err(format!(
+                    "POUNCE AC OPF stopped with an ambiguous angle difference on branch {} ({:.6} rad)",
+                    prep.branches.identities[i], violation.value
+                ));
+            }
+        }
         let residual = match violation.kind {
             ViolationKind::Thermal => &mut residuals.thermal_limits,
             ViolationKind::VoltageMin | ViolationKind::VoltageMax => &mut residuals.variable_bounds,
             ViolationKind::AngleMin | ViolationKind::AngleMax => &mut residuals.angle_limits,
         };
         *residual = residual.max(violation.amount);
+    }
+    if stopped.is_none() && !violations.is_empty() {
+        let gain = angles::cheaper_turn(model, &va);
+        if gain > PRIMAL_TOLERANCE {
+            return Err(format!(
+                "POUNCE AC OPF stopped with an avoidable angle penalty ({gain:.6} rad of excess)"
+            ));
+        }
     }
     violations.retain(|v| v.amount > PRIMAL_TOLERANCE);
 
@@ -1800,6 +1864,7 @@ pub(crate) fn solve_ac_opf_controlled(
         }
     }
     apply_start(&mut model, start);
+    seed_soft_limits(&mut model, &run.control);
     solve_compiled_with(model, run, |_, _| Ok(()))
 }
 
