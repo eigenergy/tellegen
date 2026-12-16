@@ -1307,7 +1307,7 @@ function createWaterTools(
       name: "optimize_pump_schedule",
       title: "Optimize pump schedule",
       description:
-        "Ask the user to confirm a pump schedule for the shared network. Minimise energy or tariff cost with NC or NCD. Returns a local solution, per-pump energy and an optional lower bound. Tank recovery requires final levels at or above the initial levels.",
+        "Ask the user to confirm a pump schedule for the shared network. NC and NCD use file efficiencies to minimise energy or its cost at the file’s prices per kWh. Cost scheduling rejects peak demand charges. Returns a local solution, per-pump energy and an optional lower bound. Tank recovery requires final levels at or above the initial levels.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1324,7 +1324,7 @@ function createWaterTools(
               },
             },
             description:
-              "Multipliers of each pump speed and its pattern. Defaults to 0.5 through 1.2 on all pumps. Unlisted pumps follow file controls.",
+              "Multipliers of each pump's speed at the start of a period. Defaults to 0.5 through 1.2 on all pumps. Unlisted pumps keep that period's speed. Scheduling samples timed controls at period starts and skips pressure and tank-level switches and [RULES].",
           },
           minimize: { type: "string", enum: ["energy", "cost"] },
           min_pressure_m: {

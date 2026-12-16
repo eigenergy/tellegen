@@ -183,7 +183,7 @@ For balanced networks, use the returned `element_id` in queries, edits and sweep
 | `inspect_water_network`       | Describe the shared water network and its results.                 |
 | `query_water_network`         | Return a bounded set of water nodes or links with pressures, flows, velocities or pump power at one instant.                        |
 | `simulate_water`              | Run an extended period simulation of a water network and return its lowest pressure, largest flow and tank levels.                  |
-| `optimize_pump_schedule`      | Optimise a water network's pump speeds over its horizon and return energy, cost, the lower bound and per pump results.              |
+| `optimize_pump_schedule`      | Optimise pump speeds with file efficiencies and timed controls at period starts. Scheduling skips pressure and tank-level switches and `[RULES]`. Cost uses prices per kWh and rejects peak demand charges.              |
 | `select_water_element`        | Select a water node or link in the visible interface.                                                                               |
 | `create_study`                | Save the current case and its results as a Study.                                                                                    |
 | `inspect_study`               | Read a page of a Study's goals, states, or evidence, or open a saved Study.                                                          |

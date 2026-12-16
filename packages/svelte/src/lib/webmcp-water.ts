@@ -21,6 +21,7 @@ import {
 } from '@tellegen/webmcp';
 import type { Controller } from './controller.svelte.js';
 import { waterPoint } from './water-tools.svelte.js';
+import { scheduleControlNote } from './controller/water-actions.svelte.js';
 import {
 	waterHead,
 	waterStepAt,
@@ -302,15 +303,13 @@ function preview(input: SimulateWaterInput | ScheduleWaterInput | SelectWaterInp
 			'Minimum pressure ' + input.minPressureM + ' m',
 			input.tanksRecover ? 'Recover tank levels' : 'Allow lower final tank levels',
 			input.lowerBound ? 'Compute the lower bound' : 'Skip the lower bound',
-			...(input.variableSpeedPumps !== undefined
-				? [
-						input.variableSpeedPumps.length
-							? 'Speed multipliers apply to the file speed and pattern. Other pumps follow file controls.'
-							: 'All pumps follow file controls.'
-					]
-				: []),
-			...(input.variableSpeedPumps?.map((s) => s.pump + ' speed ' + s.min + ' to ' + s.max) ?? [
-				'All pumps at 0.5 to 1.2 times the input speed including its pattern'
+			scheduleControlNote,
+			'Use file efficiencies (default 75%).',
+			...(input.minimize === 'cost' ? ['Peak demand charges are unsupported.'] : []),
+			'A speed pattern replaces the stated speed before timed controls apply.',
+			...(input.variableSpeedPumps?.length === 0 ? ['Each pump keeps its speed for the period.'] : []),
+			...(input.variableSpeedPumps?.map((s) => s.pump + ' speed multiplier ' + s.min + ' to ' + s.max) ?? [
+				'All pumps at 0.5 to 1.2 times their speed at each period start'
 			])
 		]
 	};

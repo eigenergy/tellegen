@@ -237,7 +237,7 @@ describe('water runs', () => {
 	});
 });
 
-it('a delayed removal cannot replace a newer layer', async () => {
+it('a delayed removal cannot replace a newer layer or revoke its access', async () => {
 	const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
 	const water = actions([c]);
 	c.geo = { names: ['old.csv'], layers: ['old'] };
@@ -251,10 +251,13 @@ it('a delayed removal cannot replace a newer layer', async () => {
 	const signal: AbortSignal = engine.parse.mock.calls[0]![2].signal;
 	const layer = { name: 'new.csv', layer: 'new', diagnostics: [] };
 	expect(await water.applyGeo(c, [layer])).toBeNull();
+	c.tools.allow();
+	const access = c.tools.signal!;
 	// A worker reply can already have been queued when cancellation arrives.
 	release(network);
 	await removal;
 	expect(c.geo?.names).toEqual(['new.csv']);
 	expect(c.network).toBe(replacement);
+	expect(access.aborted).toBe(false);
 	expect(signal.aborted).toBe(true);
 });

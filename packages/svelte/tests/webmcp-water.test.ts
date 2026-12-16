@@ -455,6 +455,15 @@ describe('water WebMCP adapter', () => {
 			pumps: [{ pump: 'PU', energy_kwh: 1.5, running_h: 1, mean_running_speed: null }]
 		});
 		expect(water.schedule).toHaveBeenCalledWith(c, expect.objectContaining({ speeds: [] }));
+		expect(c.tools.review).toHaveBeenCalledWith(
+			'Optimise pump schedule',
+			expect.arrayContaining([
+				expect.stringContaining('timed controls at each period start'),
+				expect.stringContaining('skip pressure and tank-level switches'),
+				expect.stringContaining('Each pump keeps its speed for the period')
+			]),
+			expect.any(AbortSignal)
+		);
 	});
 
 	it('keeps the largest summaries within the tool output budget', async () => {
