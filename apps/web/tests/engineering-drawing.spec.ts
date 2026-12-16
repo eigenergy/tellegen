@@ -95,6 +95,37 @@ test('substation detail draws the closed bus coupler between its two physical se
 	);
 });
 
+test('drawing undo and redo follow the live switch state', async ({ page }) => {
+	const port = Number(
+		process.env.TELLEGEN_MC_PREVIEW_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 1
+	);
+	await page.goto(`http://127.0.0.1:${port}/drawing.html?live=1`);
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	const refresh = () =>
+		page
+			.getByRole('button', { name: 'Change switch states', exact: true, includeHidden: true })
+			.evaluate((button: HTMLButtonElement) => button.click());
+	await expect(button('disconnector DSC1 open')).toBeVisible();
+	await button('busbar BB1').click();
+	const x = page.getByLabel('X', { exact: true }).first();
+	const initial = await x.inputValue();
+	await x.fill('555');
+	await x.press('Tab');
+	await expect(x).toHaveValue('560');
+
+	await refresh();
+	await expect(button('disconnector DSC1 closed')).toBeVisible();
+	await button('Undo').click();
+	await expect(x).toHaveValue(initial);
+	await expect(button('disconnector DSC1 closed')).toBeVisible();
+
+	await refresh();
+	await expect(button('disconnector DSC1 open')).toBeVisible();
+	await button('Redo').click();
+	await expect(x).toHaveValue('560');
+	await expect(button('disconnector DSC1 open')).toBeVisible();
+});
+
 test('node-breaker objects retain edits through saved drawings and SVG export', async ({
 	page
 }) => {

@@ -201,7 +201,7 @@
 		if (!text) return;
 		future = [...future, JSON.stringify(drawing)];
 		history = history.slice(0, -1);
-		drawing = parseDrawing(text, drawing.network);
+		drawing = restoreDrawing(JSON.parse(text), reference);
 		recorded = JSON.stringify(drawing);
 	}
 	function redo() {
@@ -209,7 +209,7 @@
 		if (!text) return;
 		history = [...history, JSON.stringify(drawing)];
 		future = future.slice(0, -1);
-		drawing = parseDrawing(text, drawing.network);
+		drawing = restoreDrawing(JSON.parse(text), reference);
 		recorded = JSON.stringify(drawing);
 	}
 	function move(axis: 'x' | 'y', value: number) {
