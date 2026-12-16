@@ -37,6 +37,20 @@ function setup() {
 	return { ctrl, c };
 }
 beforeEach(() => vi.resetAllMocks());
+it('does not commit settings if permission ends during validation', async () => {
+	const { ctrl, c } = setup();
+	const permit = new AbortController();
+	vi.mocked(resolveSettings).mockImplementationOnce(async () => {
+		permit.abort();
+		return resolved;
+	});
+	await expect(
+		ctrl.updateSettings(c, 'acpf', { start: 'case' }, 0, false, permit.signal)
+	).rejects.toMatchObject({ name: 'AbortError' });
+	expect(c.settings.revision).toBe(0);
+	expect(c.settings.options.acpf).toBeUndefined();
+});
+
 it('forks a hosted DC result with its displayed convention while new controls are pending', async () => {
 	const c = new CaseState({ id: 'hosted', name: 'Hosted' } as ConstructorParameters<
 		typeof CaseState

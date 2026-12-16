@@ -40,7 +40,7 @@ import {
 	type SensitivityColumn,
 	type SolveIteration
 } from '@tellegen/engine';
-import { LocalCase, type SolvableCase, type StudyDisplaySnapshot } from './state.svelte.js';
+import { LocalCase, type MulticonductorCase, type SolvableCase, type StudyDisplaySnapshot } from './state.svelte.js';
 import { isDisplayOnlyElement, validDemandDelta, type Controller } from './controller.svelte.js';
 import { AgentInputError, agentSummary, resolveAgentEvents } from './dynamics/agent.js';
 import { DYNAMICS_OFF } from './dynamics/controller.svelte.js';
@@ -417,9 +417,11 @@ function displayedCase(ctrl: Controller, expectedCaseId?: string): ReadCase {
 	return c;
 }
 
-function listCases(ctrl: Controller, input: ListCasesInput): ToolPayload {
+type CaseFilter = (candidate: SolvableCase | MulticonductorCase) => boolean;
+
+function listCases(ctrl: Controller, input: ListCasesInput, visible: CaseFilter): ToolPayload {
 	const rows: ToolPayload[] = [
-		...ctrl.app.cases.map((c) => ({
+		...ctrl.app.cases.filter(visible).map((c) => ({
 			case_id: c.id,
 			name: clip(c.name, 64),
 			kind: 'server',
@@ -439,7 +441,7 @@ function listCases(ctrl: Controller, input: ListCasesInput): ToolPayload {
 				calculation: 'multiconductor_ac_pf',
 				selected: false
 			})),
-		...ctrl.app.localCases.map((c) => ({
+		...ctrl.app.localCases.filter(visible).map((c) => ({
 			case_id: c.id,
 			name: clip(c.label, 64),
 			kind: 'local',
@@ -447,7 +449,7 @@ function listCases(ctrl: Controller, input: ListCasesInput): ToolPayload {
 			calculation: c.studyInputJson && c.summary ? 'balanced' : 'display_only',
 			selected: !ctrl.app.studyView && ctrl.app.activeLocalId === c.id
 		})),
-		...ctrl.app.multiCases.map((c) => ({
+		...ctrl.app.multiCases.filter(visible).map((c) => ({
 			case_id: c.id,
 			name: clip(c.label, 64),
 			kind: c.hosted ? 'server' : 'distribution',
@@ -480,7 +482,8 @@ function listCases(ctrl: Controller, input: ListCasesInput): ToolPayload {
 async function selectCase(
 	ctrl: Controller,
 	input: SelectCaseInput,
-	signal: AbortSignal
+	signal: AbortSignal,
+	visible: CaseFilter
 ): Promise<ToolPayload> {
 	signal.throwIfAborted();
 	if (input.expectedRevision !== undefined && input.expectedRevision !== displayedRevision(ctrl)) {
@@ -493,7 +496,8 @@ async function selectCase(
 	const hosted = ctrl.app.hostedDistributionCases.find((c) => c.id === input.caseId);
 	const local = ctrl.app.localCases.find((c) => c.id === input.caseId);
 	const multi = ctrl.app.multiCases.find((c) => c.id === input.caseId);
-	if (!backend && !hosted && !local && !multi)
+	const target = backend ?? (hosted ? multi : (local ?? multi));
+	if ((!target && !hosted) || (target && !visible(target)))
 		throw new TellegenToolError(
 			'CASE_NOT_FOUND',
 			'That case ID is not in list_cases. Call list_cases and use one of its IDs.'
@@ -2110,7 +2114,7 @@ async function exportCaseFile(
 	signal.throwIfAborted();
 	let written: Awaited<ReturnType<Controller['writeCaseFile']>>;
 	try {
-		written = await ctrl.writeCaseFile(c, input.format);
+		written = await ctrl.writeCaseFile(c, input.format, signal);
 	} catch (error) {
 		throw new TellegenToolError(
 			'EXPORT_UNAVAILABLE',
@@ -2132,6 +2136,11 @@ async function exportCaseFile(
 	);
 }
 
+/** Shared classification for the review prompt and the attachment path. */
+export function isDynamicsAttachment(name: string) {
+	return /\.dyr$/i.test(name);
+}
+
 async function importCaseText(
 	ctrl: Controller,
 	input: ImportCaseInput,
@@ -2143,14 +2152,9 @@ async function importCaseText(
 			'SAVED_STATE_READ_ONLY',
 			'A saved state is displayed. Call select_case to return to a live case before opening a file.'
 		);
-	const before = new Set([
-		...ctrl.app.localCases.map((c) => c.id),
-		...ctrl.app.multiCases.map((c) => c.id)
-	]);
-	const lastLogId = ctrl.app.log.entries.at(-1)?.id ?? 0;
 	ctrl.app.error = null;
 	// PSS/E dynamic data attaches to the displayed local case.
-	if (/\.dyr$/i.test(input.fileName)) {
+	if (isDynamicsAttachment(input.fileName)) {
 		if (!ctrl.app.dynamicsEnabled) throw new TellegenToolError('DYNAMICS_OFF', DYNAMICS_OFF);
 		const target = ctrl.app.activeLocal;
 		if (!target)
@@ -2193,6 +2197,11 @@ async function importCaseText(
 		};
 	}
 	// The same path as a dropped file: PowerIO picks the reader by extension.
+	const before = new Set([
+		...ctrl.app.localCases.map((c) => c.id),
+		...ctrl.app.multiCases.map((c) => c.id)
+	]);
+	const lastLogId = ctrl.app.log.entries.at(-1)?.id ?? 0;
 	await ctrl.ingestFiles([new File([input.text], input.fileName)]);
 	await tick();
 	const opened = [
@@ -2264,7 +2273,7 @@ export function scenarioComparisons(ctrl: Controller): ScenarioComparisons {
 					deltaMw: e.delta_mw
 				}))
 			}),
-		apply: async (c, revision, edits, signal) => {
+		apply: async (c, revision, edits, signal, formulation = c.formulation) => {
 			requireRevision(activeCase(ctrl, c.id), revision);
 			if (c.solving) throw new TellegenToolError('CASE_SOLVING', 'Wait for the active solve.');
 			const prepared = await prepareExactSolve(
@@ -2272,7 +2281,7 @@ export function scenarioComparisons(ctrl: Controller): ScenarioComparisons {
 				c,
 				edits.demand,
 				edits.ratings,
-				c.formulation,
+				formulation,
 				signal
 			);
 			try {
@@ -2334,7 +2343,9 @@ export async function exportComparisonNetwork(
 export function createTellegenWebMcpAdapter(
 	ctrl: Controller,
 	activities?: PlanningActivityStore,
-	workspace?: StudyWorkspace
+	workspace?: StudyWorkspace,
+	/** Applied before constructing list rows, pagination and case activation. */
+	visible: CaseFilter = () => true
 ): TellegenWebMcpAdapter {
 	let mutationTail: Promise<void> = Promise.resolve();
 	const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -2439,7 +2450,8 @@ export function createTellegenWebMcpAdapter(
 						input.calculation ?? selected.calculation,
 						input.patch ?? {},
 						input.settingsRevision!,
-						input.action === 'reset'
+						input.action === 'reset',
+						signal
 					);
 				if (input.action === 'run') await ctrl.runSettings(c, signal);
 				const snapshot = ctrl.inspectSettings(c);
@@ -2474,9 +2486,9 @@ export function createTellegenWebMcpAdapter(
 		cases: {
 			listCases(input, signal) {
 				signal.throwIfAborted();
-				return listCases(ctrl, input);
+				return listCases(ctrl, input, visible);
 			},
-			selectCase: (input, signal) => enqueue(() => selectCase(ctrl, input, signal))
+			selectCase: (input, signal) => enqueue(() => selectCase(ctrl, input, signal, visible))
 		},
 		// Dynamics is experimental: simulate_dynamics is registered only while
 		// the user has it on in Settings.
@@ -2641,7 +2653,7 @@ export function createTellegenWebMcpAdapter(
 			if (name === 'compare_scenarios') {
 				const c = activeCase(ctrl, String(input.case_id));
 				requireRevision(c, String(input.expected_revision));
-				const job = await service.start(input.spec as ComparisonSpec, signal);
+				const job = await service.start(input.spec as ComparisonSpec, signal, 'webmcp');
 				return {
 					job_id: job,
 					total: service.page(job).total,

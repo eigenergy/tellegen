@@ -582,6 +582,18 @@ host leaves capacity planning disabled. Hosts exposing
 only a subset can select those methods from the returned adapter. `caseRevision`
 and `webMcpSessionId` let host evidence use the same concurrency tokens.
 
+Pass a fourth argument to filter open cases before listing or selecting them.
+For example, this adapter lists only the case stored in `shared`.
+
+```ts
+const adapter = createTellegenWebMcpAdapter(
+  controller, undefined, undefined, (candidate) => candidate === shared
+);
+```
+
+Use a host grant for each tool call as well. The filter covers discovery and
+selection. A tool that reads the active case needs its own permission check.
+
 ## Build a different app
 
 The [custom Svelte example](https://github.com/eigenergy/tellegen/tree/main/examples/svelte-minimal)

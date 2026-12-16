@@ -59,6 +59,12 @@ export class MapPrivacy {
 		if (c.view) this.#examples.set(c, c.view);
 	}
 
+	/** Provenance only. A map permission never grants another feature access. */
+	isExampleGeometry(c: FileCase): boolean {
+		void this.#inspection;
+		return !!c.view && this.#examples.get(c) === c.view;
+	}
+
 	/** Reopening a saved feeder can reuse the case and its entire geometry. */
 	reopenSnapshot(c: MulticonductorCase) {
 		this.#examples.delete(c);

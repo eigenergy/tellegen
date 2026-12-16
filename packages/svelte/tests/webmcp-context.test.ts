@@ -132,6 +132,44 @@ function host() {
 const signal = () => new AbortController().signal;
 
 describe('WebMCP displayed-state context', () => {
+	it('filters before reading labels, counting or paging cases and before selection', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		Object.defineProperty(app.cases[1], 'name', {
+			get() {
+				throw new Error('Private label accessed');
+			}
+		});
+		const adapter = createTellegenWebMcpAdapter(ctrl, undefined, undefined, (c) => c === live);
+		expect(await adapter.cases!.listCases({ offset: 0, limit: 1 }, signal())).toMatchObject({
+			cases: [{ case_id: live.id }],
+			total: 1,
+			next_offset: null
+		});
+		for (const caseId of ['case-b', 'missing'])
+			await expect(adapter.cases!.selectCase({ caseId }, signal())).rejects.toMatchObject({
+				code: 'CASE_NOT_FOUND'
+			});
+		expect(ctrl.activateCase).not.toHaveBeenCalled();
+	});
+
+	it('binds an Undo preview to the same object, revision and live view', () => {
+		const { ctrl, app, live, saved } = host();
+		app.studyView = null;
+		const jobs = scenarioComparisons(ctrl);
+		const previous = { demand: { 1: 3 }, ratings: {} };
+		const id = jobs.recordApplied(live, previous);
+		expect(jobs.previewChange(id)).toMatchObject(previous);
+		app.studyView = saved;
+		expect(jobs.previewChange(id)).toBeNull();
+		app.studyView = null;
+		app.cases[0] = { ...live } as SolvableCase;
+		expect(jobs.previewChange(id)).toBeNull();
+		app.cases[0] = live;
+		live.settings.revision++;
+		expect(jobs.previewChange(id)).toBeNull();
+	});
+
 	it('includes a decimal point on a shared boundary and distinguishes the interior of a hole', () => {
 		const a = [-122.2, 37.9];
 		const b = [-122.1, 38];

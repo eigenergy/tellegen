@@ -140,7 +140,7 @@ type Host = {
 	revision(c: SolvableCase): string;
 	settings(c: SolvableCase, formulation?: Formulation): Promise<ResolvedSettings>;
 	edits(c: SolvableCase, s: Trial): Edits;
-	apply(c: SolvableCase, revision: string, edits: Edits, signal: AbortSignal): Promise<string>;
+	apply(c: SolvableCase, revision: string, edits: Edits, signal: AbortSignal, formulation?: Formulation): Promise<string>;
 };
 
 function invalid(message: string): never {
@@ -281,7 +281,8 @@ const historyLimit = 4;
 
 export class ScenarioComparisons {
 	#jobs = new Map<string, Job>();
-	#applied = new Map<string, { source: SolvableCase; revision: string; initial: Edits }>();
+	#manualRuns = new WeakMap<SolvableCase, number>();
+	#applied = new Map<string, { source: SolvableCase; revision: string; initial: Edits; formulation: Formulation }>();
 	#listeners = new Set<() => void>();
 	#geography = new Map<string, { regions: Record<string, Polygon[]>; currency?: string }>();
 	current: string | null = null;
@@ -298,6 +299,35 @@ export class ScenarioComparisons {
 	}
 	regions(caseId: string) {
 		return Object.keys(this.#geography.get(caseId)?.regions ?? {});
+	}
+	/** User-authored trials are private input, even on a hosted example. */
+	manualRuns(c: SolvableCase) {
+		return this.#manualRuns.get(c) ?? 0;
+	}
+	/** Check ownership before reading any cached rows, diagnoses or Undo receipts. */
+	belongsToActiveCase(id: string, undo = false): boolean {
+		const current = this.ctrl.activeSolvable;
+		if (!current || this.ctrl.app.studyView) return false;
+		const revision = this.host.revision(current);
+		const job = this.#jobs.get(id);
+		if (job?.source === current)
+			return (undo ? job.undoRevision : job.revision) === revision;
+		const applied = undo && this.#applied.get(id);
+		return !!applied && applied.source === current && applied.revision === revision;
+	}
+	/** Fully resolved, absolute offsets from base, including changes made
+	 * before starting a comparison. No cached rows outside the live grant. */
+	previewChange(id: string, scenario?: string) {
+		if (!this.belongsToActiveCase(id, scenario === undefined)) return null;
+		const job = this.#jobs.get(id);
+		const applied = this.#applied.get(id);
+		const edits = scenario === undefined ? (applied ?? job)?.initial : job?.items.get(scenario);
+		if (!edits) return null;
+		return {
+			formulation: (applied ?? job)?.formulation,
+			demand: { ...edits.demand },
+			ratings: { ...edits.ratings }
+		};
 	}
 	subscribe(listener: () => void) {
 		this.#listeners.add(listener);
@@ -324,7 +354,7 @@ export class ScenarioComparisons {
 				'The electrical case changed. Run the comparison again.'
 			);
 	}
-	async start(spec: ComparisonSpec, signal?: AbortSignal): Promise<string> {
+	async start(spec: ComparisonSpec, signal?: AbortSignal, source: 'user' | 'webmcp' = 'user'): Promise<string> {
 		signal = this.#operationSignal(signal);
 		signal.throwIfAborted();
 		const c = this.ctrl.activeSolvable;
@@ -414,6 +444,7 @@ export class ScenarioComparisons {
 			this.#jobs.delete((old ?? recent[0]).id);
 		}
 		this.current = job.id;
+		if (source === 'user') this.#manualRuns.set(c, this.manualRuns(c) + 1);
 		job.history.push({ at: job.started_at, action: 'started', revision: job.revision });
 		this.#jobs.set(job.id, job);
 		this.#notify();
@@ -600,9 +631,9 @@ export class ScenarioComparisons {
 		this.#notify();
 	}
 	/** Share the live Undo boundary with the legacy capacity-planning tool. */
-	recordApplied(c: SolvableCase, previous: Edits): string {
+	recordApplied(c: SolvableCase, previous: Edits, formulation = c.formulation): string {
 		for (const [id, entry] of this.#applied)
-			if (entry.source === c || this.host.revision(entry.source) !== entry.revision)
+			if (entry.source === c)
 				this.#applied.delete(id);
 		if (this.#applied.size >= historyLimit) {
 			const [oldest] = this.#applied.keys();
@@ -611,6 +642,7 @@ export class ScenarioComparisons {
 		const id = crypto.randomUUID();
 		this.#applied.set(id, {
 			source: c,
+			formulation,
 			revision: this.host.revision(c),
 			initial: {
 				demand: { ...previous.demand },
@@ -631,7 +663,7 @@ export class ScenarioComparisons {
 				this.host.revision(applied.source) !== applied.revision
 			)
 				throw new TellegenToolError('STALE_REVISION', 'The electrical case changed after Apply.');
-			await this.host.apply(applied.source, applied.revision, applied.initial, signal);
+			await this.host.apply(applied.source, applied.revision, applied.initial, signal, applied.formulation);
 			this.#applied.delete(id);
 			this.#notify();
 			return;
