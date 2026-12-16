@@ -1682,6 +1682,8 @@ fn solve_controls(
                 round.moved > 0
             } {
                 segment = iterations;
+                // The device move changed the sharing equations.
+                state.share_prev.fill(None);
                 share_budget = 0;
                 factored = false;
                 if let Some((_, c)) = chord.as_mut() {
@@ -1896,3 +1898,9 @@ fn solve_controls(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sharing;
+
+#[cfg(test)]
+mod numerics;

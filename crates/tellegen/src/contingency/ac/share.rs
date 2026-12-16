@@ -278,7 +278,22 @@ pub(crate) fn restore_followers(model: &AcModel, state: &mut AcState, s: &[C], l
 }
 
 pub(crate) fn reshare(model: &AcModel, state: &mut AcState, s: &[C], tol: f64) -> bool {
+    let (mut changed, accelerated) = share_pass(model, state, s, tol);
+    if !changed && accelerated {
+        // A secant step can stall against a follower's limit. Confirm
+        // the split using actual group outputs before declaring it settled.
+        state.share_prev.fill(None);
+        changed = share_pass(model, state, s, tol).0;
+    }
+    if changed {
+        state.refresh_injections(model);
+    }
+    changed
+}
+
+fn share_pass(model: &AcModel, state: &mut AcState, s: &[C], tol: f64) -> (bool, bool) {
     let mut changed = false;
+    let mut accelerated = false;
     for (l, members) in groups(model, state) {
         let reference = matches!(state.aux[l], Aux::Ref { .. });
         if !reference && state.limit[l] != QLimit::Free {
@@ -295,6 +310,7 @@ pub(crate) fn reshare(model: &AcModel, state: &mut AcState, s: &[C], tol: f64) -
         let given = requirement(model, state, s, l) + followers;
         let (x, r) = (state.share_x[l], given - state.share_x[l]);
         let total = next_total(x, given, state.share_prev[l]);
+        accelerated |= total != given;
         state.share_prev[l] = r.is_finite().then_some((x, r));
         state.share_x[l] = total;
         for (&j, q) in
@@ -317,10 +333,7 @@ pub(crate) fn reshare(model: &AcModel, state: &mut AcState, s: &[C], tol: f64) -
             }
         }
     }
-    if changed {
-        state.refresh_injections(model);
-    }
-    changed
+    (changed, accelerated)
 }
 
 fn next_total(x: f64, given: f64, prev: Option<(f64, f64)>) -> f64 {
@@ -336,4 +349,22 @@ fn next_total(x: f64, given: f64, prev: Option<(f64, f64)>) -> f64 {
         return given;
     }
     step
+}
+
+#[test]
+fn the_sharing_secant_requires_a_resolved_finite_slope_and_a_bounded_step() {
+    use super::tests::near;
+    let propose = |prev| next_total(1., 1.125, prev);
+    // Residual r = 0.625 - x/2 is zero at 1.25.
+    near(propose(Some((0.5, 0.375))), 1.25);
+    for prev in [
+        None,
+        Some((0., 0.125)),
+        Some((0., 0.125 + 1e-13)),
+        Some((0., 0.126)),
+        Some((f64::INFINITY, 0.375)),
+        Some((0.5, f64::NAN)),
+    ] {
+        near(propose(prev), 1.125);
+    }
 }

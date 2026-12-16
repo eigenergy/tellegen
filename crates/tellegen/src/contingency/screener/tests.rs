@@ -657,3 +657,25 @@ fn a_wide_named_case_rebuilds_the_sparse_change_equations() {
     assert!(out.table[..2999].iter().all(|v| v.is_nan()));
     near(out.table[2999], 0.5);
 }
+
+#[test]
+fn small_transfers_on_a_stiff_branch_keep_the_physical_power_balance() {
+    // Both non-reference buses have a large common angle. Subtracting
+    // rounded angles loses precision on their low-reactance connection.
+    let net = network(3, vec![line(1, 2, 1.), line(2, 3, 1e-6)]);
+    let dc = DcModel::from_network(&net).unwrap();
+    let factor = DcFactor::new(&dc).unwrap();
+    for end in [0.0313131337, -0.0313131337] {
+        let p = [0., -400., -end];
+        let sol = dc_pf(&dc, &p).unwrap();
+        for f in [factor.flows(&p).unwrap(), sol.f] {
+            assert!((f[1] - end).abs() <= 1e-9, "{f:?}");
+            assert!((f[0] - f[1] + p[1]).abs() <= 1e-9);
+            assert!((sol.reference_injection + p[1] + p[2]).abs() <= 1e-9);
+            // The angle difference still represents the same transfer to
+            // within the rounding error of the two reported bus angles.
+            let delta = sol.va[1] - sol.va[2];
+            assert!((f[1] * 1e-6 - delta).abs() <= f64::EPSILON * sol.va[1].abs());
+        }
+    }
+}

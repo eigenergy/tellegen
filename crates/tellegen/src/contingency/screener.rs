@@ -16,7 +16,9 @@ mod tests;
 use faer::dyn_stack::MemBuffer;
 use faer::Mat;
 
-use super::assembly::{check_solution, electrical_edges, failed, grounded_rhs, Edge};
+use super::assembly::{
+    check_solution, checked_flows, electrical_edges, failed, grounded_rhs, Edge,
+};
 use super::basis::{operating_point_using, OperatingPoint};
 use super::error::Result;
 use super::report::{enumerate, ScreenSet};
@@ -163,29 +165,17 @@ impl FactorCache {
         let mut x = Mat::zeros(self.n, 1);
         let mut mem =
             MemBuffer::try_new(self.factor.solve_scratch(1)).map_err(|e| failed(e.to_string()))?;
-        for (i, &p) in rhs.iter().enumerate() {
-            column_mut(&mut x, 0)[self.pbus[i] as usize] = p;
-        }
-        self.factor.solve_in_place(x.as_mut(), &mut mem);
-        let mut va: Vec<_> = self
-            .pbus
-            .iter()
-            .map(|&k| column(&x, 0)[k as usize])
-            .collect();
-        for _ in 0..2 {
-            if check_solution(&self.edges, self.ref_bus, &rhs, &va).is_ok() {
-                return model.branch_flows(&va);
-            }
-            let draw = powerio_matrix::calc_edge_laplacian_product(&self.edges, &va);
-            for (i, &p) in rhs.iter().enumerate() {
-                x[(self.pbus[i] as usize, 0)] = if i == self.ref_bus { 0. } else { p - draw[i] };
+        let mut solve = |values: &mut [f64]| {
+            for (i, &k) in self.pbus.iter().enumerate() {
+                column_mut(&mut x, 0)[k as usize] = values[i];
             }
             self.factor.solve_in_place(x.as_mut(), &mut mem);
             for (i, &k) in self.pbus.iter().enumerate() {
-                va[i] += x[(k as usize, 0)];
+                values[i] = column(&x, 0)[k as usize];
             }
-        }
-        check_solution(&self.edges, self.ref_bus, &rhs, &va)?;
-        model.branch_flows(&va)
+        };
+        let mut va = rhs;
+        solve(&mut va);
+        checked_flows(model, injection, &mut va, None, solve)
     }
 }

@@ -202,3 +202,28 @@ fn every_connected_opening_matches_a_rebuilt_power_flow() {
         }
     }
 }
+
+#[test]
+fn refinement_is_conditional_and_bounded() {
+    let mut tap = line(1, 2, 0.25);
+    tap.shift = 1.;
+    let mut net = network(2, 1, vec![tap]);
+    net.shunts_mut().push(Shunt::new(BusId(2), 3., 0.));
+    let dc = DcModel::from_network(&net).unwrap();
+    let p = [0., -0.36];
+    let mut va = [0., -0.1 - 1_f64.to_radians()];
+    let flow = checked_flows(&dc, &p, &mut va, None, |_| {
+        panic!("a balanced solution used a second solve")
+    })
+    .unwrap();
+    near(flow[0], 0.4);
+
+    let mut count = 0;
+    let err = checked_flows(&dc, &p, &mut [0.; 2], None, |d| {
+        count += 1;
+        d.fill(0.);
+    })
+    .unwrap_err();
+    assert_eq!(count, 2);
+    assert_eq!(err.code, ErrorCode::NotConverged);
+}

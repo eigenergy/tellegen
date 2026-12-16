@@ -17,6 +17,36 @@ fn tapped() -> (AcModel, AcSystem, AcState) {
 }
 
 #[test]
+fn the_quadratic_step_respects_bounds_stationary_points_and_flat_ties() {
+    // The scalar mismatch 1 - alpha * mu + c * mu^2 has a known
+    // zero at u. Its other zero, when positive, is beyond 2.
+    for alpha in [0.25, 0.875, 1.] {
+        for i in 1..200 {
+            let u = f64::from(i) / 100.;
+            let c = (alpha * u - 1.) / (u * u);
+            let mu = multiplier([-alpha, alpha * alpha, c, -alpha * c, c * c]);
+            near(mu, u);
+        }
+    }
+    near(multiplier([-0.25, 0.0625, 0., 0., 0.]), 2.);
+    near(multiplier([0.; 5]), 1.);
+    // At the flat upper root (1 - mu/2)^2, check mismatch directly.
+    let mu = multiplier([-1., 1., 0.25, -0.25, 0.0625]);
+    near((1. - mu / 2.).powi(2), 0.);
+}
+
+#[test]
+fn the_quadratic_step_weights_the_balance_row_but_ignores_fixed_voltage_and_angle() {
+    let (_, _, state) = tapped();
+    let before = [1e4, -1e4, 1., 0.];
+    let trial = [2., 0., 0., 0.];
+    let choose = |balance| optimal_multiplier(&state, &before, &trial, 1., balance);
+    near(choose(None), 1.);
+    // (1 - mu)^2 + 2 mu^4 is strictly convex and stationary at 1/2.
+    near(choose(Some((0., 2f64.sqrt()))), 0.5);
+}
+
+#[test]
 fn each_jacobian_column_matches_the_ac_equations() {
     let (model, sys, mut state) = tapped();
     state.p_zip_change[1] = [0.08, 0.02];

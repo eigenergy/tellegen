@@ -15,6 +15,7 @@ pub struct DcPfSolution {
     /// Bus angles in radians. Reference and isolated angles are zero.
     pub va: Vec<f64>,
     /// Per-unit active powers from the first terminal to the second.
+    /// Corrections are applied before rounding the updated bus angles.
     pub f: Vec<f64>,
     /// Net injection needed at the reference, including its shunt, in per unit.
     pub reference_injection: f64,
@@ -30,9 +31,10 @@ pub fn dc_pf(model: &DcModel, injection: &[f64]) -> Result<DcPfSolution> {
     let rhs = grounded_rhs(model, injection)?;
     let factor = GroundedLaplacianFactor::from_edges(model.n, &edges, &[model.ref_bus])
         .map_err(|err| failed(format!("cannot factor the grounded DC network. {err}")))?;
-    let va = factor.solve(&rhs);
-    check_solution(&edges, model.ref_bus, &rhs, &va)?;
-    let f = model.branch_flows(&va)?;
+    let mut va = factor.solve(&rhs);
+    let f = checked_flows(model, injection, &mut va, Some(rhs), |delta| {
+        delta.copy_from_slice(&factor.solve(delta));
+    })?;
     let r = model.ref_bus;
     let mut reference_injection = model.shunt_conductance[r];
     for (e, &p) in f.iter().enumerate() {
@@ -53,6 +55,74 @@ pub fn dc_pf(model: &DcModel, injection: &[f64]) -> Result<DcPfSolution> {
         f,
         reference_injection,
     })
+}
+
+// Check terminal powers in per unit. A caller returning angles supplies
+// the spent right-hand side as scratch. Otherwise we can reuse the angles
+// themselves once branch powers are known.
+pub(super) fn checked_flows(
+    model: &DcModel,
+    injection: &[f64],
+    va: &mut [f64],
+    mut scratch: Option<Vec<f64>>,
+    mut solve: impl FnMut(&mut [f64]),
+) -> Result<Vec<f64>> {
+    if va[model.ref_bus] != 0. || va.iter().any(|a| !a.is_finite()) {
+        return Err(failed("invalid voltage angles in the grounded DC solution"));
+    }
+    let mut flow = model.branch_flows(va)?;
+    let (mut angles, balance) = match scratch.as_deref_mut() {
+        Some(rhs) => (Some(va), rhs),
+        None => (None, va),
+    };
+    let mut remaining = 2;
+    loop {
+        for (i, value) in balance.iter_mut().enumerate() {
+            *value = injection[i] - model.shunt_conductance[i];
+        }
+        for (e, &p) in flow.iter().enumerate() {
+            let (f, t) = (model.br_from[e], model.br_to[e]);
+            if f != t {
+                balance[f] -= p;
+                balance[t] += p;
+            }
+        }
+        balance[model.ref_bus] = 0.;
+        let Some(i) = balance
+            .iter()
+            .position(|p| !p.is_finite() || p.abs() > 1e-9)
+        else {
+            return Ok(flow);
+        };
+        if remaining == 0 || balance.iter().any(|p| !p.is_finite()) {
+            return Err(failed(format!(
+                "DC residual at bus index {i} is {:.3e} per unit",
+                balance[i]
+            )));
+        }
+        remaining -= 1;
+        solve(balance);
+        if balance[model.ref_bus] != 0. || balance.iter().any(|d| !d.is_finite()) {
+            return Err(failed("invalid DC correction"));
+        }
+        // Retain the small angle difference across a stiff link even if
+        // adding the correction to two large bus angles would lose it.
+        for (e, p) in flow.iter_mut().enumerate() {
+            let delta = balance[model.br_from[e]] - balance[model.br_to[e]];
+            *p -= model.sw[e] * model.b[e] * delta;
+            if !p.is_finite() {
+                return Err(failed("nonfinite corrected DC flow"));
+            }
+        }
+        if let Some(va) = angles.as_deref_mut() {
+            for (a, &delta) in va.iter_mut().zip(balance.iter()) {
+                *a += delta;
+                if !a.is_finite() {
+                    return Err(failed("invalid corrected DC voltage angle"));
+                }
+            }
+        }
+    }
 }
 
 pub(crate) type Edge = (usize, usize, f64);
