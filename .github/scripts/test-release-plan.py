@@ -32,6 +32,10 @@ def pull(sha, state="open"):
     }
 
 
+def remote_heads(base="base", head="head"):
+    return f"{base}\trefs/heads/main\n{head}\trefs/heads/{planner.BRANCH}\n".encode()
+
+
 def commit(tree, *parents):
     arguments = [arg for parent in parents for arg in ("-p", parent)]
     return planner.git("-c", "user.name=fixture", "-c", "user.email=test@example.invalid",
@@ -266,7 +270,9 @@ class Planner(unittest.TestCase):
         title, body = planner.pr_text(REPO, "head", plan)
         pr = dict(pull("head"), number=123, title=title, body=body)
         pr["base"]["sha"] = "base"
-        with patch.dict(os.environ, GITHUB_SHA="base", EXPECTED_PR="123"), \
+        with patch.dict(os.environ, GITHUB_SHA="base", EXPECTED_PR="123", EXPECTED="before"), \
+                patch.object(planner, "version_tip", return_value="head"), \
+                patch.object(planner, "git", return_value=remote_heads()), \
                 patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base"}.__getitem__), \
                 patch.object(planner, "read_prs") as read, \
                 patch.object(subprocess, "check_output", return_value=planner.encode(pr)) as api:
@@ -296,6 +302,58 @@ class Planner(unittest.TestCase):
             api.return_value = planner.encode(dict(pr, body="old"))
             with self.assertRaisesRegex(SystemExit, "could not confirm"):
                 planner.update_pr()
+            api.assert_called_once()
+            api.reset_mock()
+            api.side_effect = subprocess.CalledProcessError(1, ["gh", "api"])
+            with self.assertRaises(subprocess.CalledProcessError):
+                planner.update_pr()
+            api.assert_called_once()
+
+    def test_version_pr_waits_only_for_the_leased_tip(self):
+        plan = {"base": "base", "versions": {}}
+        write(planner.MANIFEST, plan)
+        title, body = planner.pr_text(REPO, "head", plan)
+        pr = dict(pull("head"), number=123, title=title, body=body)
+        pr["base"]["sha"] = "base"
+        stale = dict(pr, head=dict(pr["head"], sha="before"))
+        fork = dict(stale["head"], repo={"full_name": "fork/project"})
+
+        def ref(sha, branch=planner.BRANCH):
+            return planner.encode(dict(ref=f"refs/heads/{branch}", object=dict(type="commit", sha=sha)))
+
+        def listing(row):
+            return planner.encode([[row]])
+
+        with patch.dict(os.environ, GITHUB_SHA="base", EXPECTED_PR="123", EXPECTED="before"), \
+                patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base"}.__getitem__), \
+                patch("time.sleep") as sleep, patch.object(subprocess, "check_output") as api:
+            api.side_effect = [ref("before"), listing(stale), ref("head"), listing(stale),
+                               ref("head"), listing(pr), remote_heads(), planner.encode(pr)]
+            planner.update_pr()
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual([c.args[0][4] for c in api.call_args_list if "-X" in c.args[0]], ["PATCH"])
+
+            for reads in ([ref("other")], [ref("before", "other")],
+                          [ref("head"), listing(dict(stale, number=124))],
+                          [ref("head"), listing(dict(stale, user={"login": "other"}))],
+                          [ref("head"), listing(dict(stale, head=dict(stale["head"], ref="other")))],
+                          [ref("head"), listing(dict(stale, head=fork))],
+                          [ref("head"), listing(pr), remote_heads(head="other")],
+                          [ref("head"), listing(pr), remote_heads(base="other")]):
+                api.reset_mock()
+                sleep.reset_mock()
+                api.side_effect = reads
+                with self.assertRaises(SystemExit):
+                    planner.update_pr()
+                sleep.assert_not_called()
+                self.assertFalse(any("-X" in c.args[0] for c in api.call_args_list))
+
+            api.reset_mock()
+            api.side_effect = [ref("head"), listing(stale)] * 5
+            with self.assertRaisesRegex(SystemExit, "did not converge"):
+                planner.update_pr()
+            self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2, 4, 8])
+            self.assertFalse(any("-X" in c.args[0] for c in api.call_args_list))
 
     def test_package_tags_validate_all_existing_targets_before_writing(self):
         self.packages()
