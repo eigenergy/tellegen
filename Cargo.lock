@@ -2364,6 +2364,7 @@ dependencies = [
  "clarabel",
  "delaunator",
  "faer",
+ "flate2",
  "num-complex",
  "pounce-nl",
  "pounce-rs",

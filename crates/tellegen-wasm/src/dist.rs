@@ -204,16 +204,7 @@ pub(crate) fn is_viewable_module_value(value: &PioValue) -> bool {
     multiconductor_network(value).is_some()
 }
 
-pub(crate) fn multiconductor_network(value: &PioValue) -> Option<&MulticonductorNetwork> {
-    match value {
-        PioValue::MulticonductorNetwork(network) => Some(network),
-        PioValue::McAcPfInstance(instance) => Some(instance.network()),
-        PioValue::McAcOpfInstance(instance) => Some(instance.network()),
-        PioValue::McAcPfSolution(solution) => Some(solution.network()),
-        PioValue::McAcOpfSolution(solution) => Some(solution.network()),
-        _ => None,
-    }
-}
+pub(crate) use tellegen::dist_export::network as multiconductor_network;
 
 /// Everything the drop panel needs from one multiconductor parse: the case
 /// name and element counts, total connected load and generation (kW),

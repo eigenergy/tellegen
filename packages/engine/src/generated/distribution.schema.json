@@ -1,0 +1,709 @@
+{
+  "$defs": {
+    "DistributionCheck": {
+      "description": "One checked snapshot. Voltage and rating observations alone cannot\nqualify an unconverged solution or a modified load law.",
+      "properties": {
+        "converged": {
+          "type": "boolean"
+        },
+        "demand": {
+          "$ref": "#/$defs/DistributionDemand"
+        },
+        "head_a": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "head_unbalance_pct": {
+          "description": "Maximum deviation of phase current magnitudes from their mean, in percent.\nUndefined when there is no phase current.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iterations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kcl_residual_a": {
+          "format": "double",
+          "type": "number"
+        },
+        "large_bundles": {
+          "description": "Lines represented by more than six equivalent parallel runs.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line": {
+          "$ref": "#/$defs/DistributionLimit"
+        },
+        "max_service": {
+          "$ref": "#/$defs/DistributionVoltage"
+        },
+        "min_service": {
+          "$ref": "#/$defs/DistributionVoltage"
+        },
+        "original_loads": {
+          "type": "boolean"
+        },
+        "winding": {
+          "$ref": "#/$defs/DistributionLimit"
+        }
+      },
+      "required": [
+        "demand",
+        "converged",
+        "original_loads",
+        "iterations",
+        "kcl_residual_a",
+        "min_service",
+        "max_service",
+        "line",
+        "winding",
+        "head_a",
+        "large_bundles"
+      ],
+      "type": "object"
+    },
+    "DistributionCorrection": {
+      "description": "Each line upgrade doubles the number of equivalent parallel conductors.\nEach transformer upgrade advances by one available catalogue size.",
+      "properties": {
+        "after_check": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "lines": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/DistributionReason"
+        },
+        "transformer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "after_check",
+        "reason",
+        "bus",
+        "lines"
+      ],
+      "type": "object"
+    },
+    "DistributionDemand": {
+      "description": "Select a uniform fraction of each customer's peak or a local clock hour.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "hour": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "hour"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DistributionFeederReport": {
+      "properties": {
+        "checks": {
+          "description": "Chronological. A change invalidates both prior operating points.",
+          "items": {
+            "$ref": "#/$defs/DistributionCheck"
+          },
+          "type": "array"
+        },
+        "corrections": {
+          "items": {
+            "$ref": "#/$defs/DistributionCorrection"
+          },
+          "type": "array"
+        },
+        "customers": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "feeder": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "peak_kw": {
+          "format": "double",
+          "type": "number"
+        },
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stopped": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "feeder",
+        "station",
+        "customers",
+        "peak_kw",
+        "checks",
+        "corrections",
+        "passed"
+      ],
+      "type": "object"
+    },
+    "DistributionLimit": {
+      "description": "The most heavily loaded conductor end or winding coil, including location.",
+      "properties": {
+        "actual": {
+          "format": "double",
+          "type": "number"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "element": {
+          "type": "string"
+        },
+        "quantity": {
+          "$ref": "#/$defs/DistributionQuantity"
+        },
+        "rating": {
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "element",
+        "bus",
+        "terminal",
+        "quantity",
+        "actual",
+        "rating",
+        "ratio"
+      ],
+      "type": "object"
+    },
+    "DistributionProgress": {
+      "description": "The next unit of work. A solve stage runs one feeder at one loading.",
+      "oneOf": [
+        {
+          "properties": {
+            "stage": {
+              "const": "inputs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stage": {
+              "const": "territories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "feeder": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stage": {
+              "const": "route",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "feeder"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "feeder": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "revision": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stage": {
+              "const": "peak",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "feeder",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "feeder": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "revision": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stage": {
+              "const": "light",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "feeder",
+            "revision"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stage": {
+              "const": "done",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stage": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DistributionQuantity": {
+      "enum": [
+        "current_a",
+        "apparent_va"
+      ],
+      "type": "string"
+    },
+    "DistributionReason": {
+      "enum": [
+        "low_voltage",
+        "line_current",
+        "winding_rating"
+      ],
+      "type": "string"
+    },
+    "DistributionReport": {
+      "properties": {
+        "feeders": {
+          "items": {
+            "$ref": "#/$defs/DistributionFeederReport"
+          },
+          "type": "array"
+        },
+        "heuristics": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "osm": {
+          "$ref": "#/$defs/OsmProvenance"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "powerio_version": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/DistributionRequest"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/DistributionStation"
+          },
+          "type": "array"
+        },
+        "synth_version": {
+          "type": "string"
+        },
+        "upstream_sites_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "request",
+        "osm",
+        "synth_version",
+        "powerio_version",
+        "stations",
+        "feeders",
+        "passed",
+        "heuristics",
+        "limitations"
+      ],
+      "type": "object"
+    },
+    "DistributionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "region": {
+          "$ref": "#/$defs/Region"
+        },
+        "seed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/DistributionSettings",
+          "default": {
+            "feeder_kw": 5000.0,
+            "primary_kv": 12.47,
+            "station_kw": 20000.0
+          }
+        }
+      },
+      "required": [
+        "region",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "DistributionSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "feeder_kw": {
+          "default": 5000.0,
+          "format": "double",
+          "type": "number"
+        },
+        "primary_kv": {
+          "default": 12.47,
+          "description": "Low side where no supported distribution voltage is tagged.",
+          "format": "double",
+          "type": "number"
+        },
+        "station_kw": {
+          "default": 20000.0,
+          "description": "Capacity of each station, including synthetic ones.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "DistributionStation": {
+      "properties": {
+        "high_kv": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "peak_kw": {
+          "format": "double",
+          "type": "number"
+        },
+        "position": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "primary_kv": {
+          "format": "double",
+          "type": "number"
+        },
+        "primary_tagged": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/DistributionStationSource"
+        },
+        "vertex": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "position",
+        "vertex",
+        "primary_kv",
+        "primary_tagged",
+        "peak_kw"
+      ],
+      "type": "object"
+    },
+    "DistributionStationSource": {
+      "oneOf": [
+        {
+          "enum": [
+            "synthetic"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bus": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bus"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "osm": {
+              "properties": {
+                "id": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "osm"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DistributionVoltage": {
+      "properties": {
+        "bus": {
+          "type": "string"
+        },
+        "nominal_v": {
+          "format": "double",
+          "type": "number"
+        },
+        "pair": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "pu": {
+          "format": "double",
+          "type": "number"
+        },
+        "volts": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "pair",
+        "volts",
+        "nominal_v",
+        "pu"
+      ],
+      "type": "object"
+    },
+    "OsmProvenance": {
+      "properties": {
+        "copyright": {
+          "description": "The Overpass answer's `osm3s.copyright` notice: the licence (ODbL) the\ndata was served under.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "counts": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "document_sha256": {
+          "type": "string"
+        },
+        "elements": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generator": {
+          "type": "string"
+        },
+        "licence": {
+          "description": "The SPDX identifier of the licence `copyright` names, when it is one\ntellegen recognizes (`ODbL-1.0`). The notice itself stays in `copyright`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timestamp_osm_base": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "generator",
+        "document_sha256",
+        "elements",
+        "counts"
+      ],
+      "type": "object"
+    },
+    "Region": {
+      "additionalProperties": false,
+      "description": "A region to generate in: a GeoJSON `Polygon` or `MultiPolygon` geometry\n(longitude, latitude pairs; the first ring of each polygon is the outer\nring, later rings are holes) and a label for reports and bus names.",
+      "properties": {
+        "geometry": {
+          "description": "GeoJSON geometry object (`{\"type\":\"Polygon\",\"coordinates\":[...]}`)."
+        },
+        "label": {
+          "default": "Selected region",
+          "type": "string"
+        }
+      },
+      "required": [
+        "geometry"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "demand": {
+      "$ref": "#/$defs/DistributionDemand"
+    },
+    "progress": {
+      "$ref": "#/$defs/DistributionProgress"
+    },
+    "report": {
+      "$ref": "#/$defs/DistributionReport"
+    },
+    "request": {
+      "$ref": "#/$defs/DistributionRequest"
+    }
+  },
+  "required": [
+    "request",
+    "demand",
+    "progress",
+    "report"
+  ],
+  "title": "DistributionSchema",
+  "type": "object"
+}

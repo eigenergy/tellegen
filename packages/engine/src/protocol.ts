@@ -9,6 +9,7 @@
 import type { EngineErrorCode } from "./generated/api-types.js";
 import type {
   WasmCaseCollection,
+  WasmDistributionSession,
   WasmMcInput,
   WasmMcPfSession,
   WasmModule,
@@ -101,6 +102,7 @@ export type EngineRequest =
     }
   | { op: "mc_pf_session_input"; session: number; input: number }
   | { op: "mc_input_prepare_energized"; input: number; output: number }
+  | { op: "mc_dist_export"; input: number | string; format: string; options: string }
   | { op: "mc_input_module_json"; input: number }
   | { op: "mc_input_free"; input: number }
   | { op: "mc_pf_session_result"; session: number }
@@ -147,6 +149,23 @@ export type EngineRequest =
   | { op: "study_export"; study: number; format: string }
   | { op: "study_apply_geo"; study: number; layer: string }
   | { op: "study_free"; study: number }
+  | {
+      op: "distribution_session_new";
+      session: number;
+      request: string;
+      osm: string;
+      upstream?: string;
+    }
+  | { op: "distribution_session_advance"; session: number }
+  | { op: "distribution_session_report"; session: number }
+  | {
+      op: "distribution_session_feeder";
+      session: number;
+      feeder: number;
+      demand: string;
+      input: number;
+    }
+  | { op: "distribution_session_free"; session: number }
   | { op: "synth_load_places"; bytes: Uint8Array }
   | { op: "synth_overpass_queries"; request: string }
   | {
@@ -198,14 +217,23 @@ export interface McPfResultBuffersValue {
   values: Float64Array;
 }
 
+export interface DistExportValue {
+  kind: "mc_dist_export";
+  metadata: string;
+  files: Uint8Array[];
+}
+
 /** One engine answer: wasm JSON text, nothing, a numeric array, a synthetic
  * preview, or packed result columns. */
 export type EngineValue =
-  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue;
+  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue | DistExportValue;
 
 /** The buffers an answer moves to the caller instead of copying. */
 export function transferables(value: EngineValue): Transferable[] {
   if (value instanceof Float64Array || value instanceof Uint8Array) return [value.buffer];
+  if (value && typeof value === "object" && value.kind === "mc_dist_export") {
+    return value.files.map((bytes) => bytes.buffer);
+  }
   if (
     value !== null &&
     typeof value === "object" &&
@@ -270,6 +298,7 @@ export interface EngineHandles {
   mcPfSessions: Map<number, WasmMcPfSession>;
   /** Parsed multiconductor modules kept for calculations. */
   mcInputs: Map<number, WasmMcInput>;
+  distributionSessions: Map<number, WasmDistributionSession>;
   synthSessions: Map<number, WasmSynthSession>;
 }
 
@@ -280,6 +309,7 @@ export function emptyHandles(): EngineHandles {
     studies: new Map(),
     mcPfSessions: new Map(),
     mcInputs: new Map(),
+    distributionSessions: new Map(),
     synthSessions: new Map(),
   };
 }
@@ -335,6 +365,12 @@ export function runRequest(
     } finally {
       ingest.free();
     }
+  };
+  const distributionSession = (handle: number): WasmDistributionSession => {
+    const session = handles.distributionSessions.get(handle);
+    if (!session)
+      throw new Error(`unknown distribution session handle ${handle}`);
+    return session;
   };
   const synthSession = (handle: number): WasmSynthSession => {
     const session = handles.synthSessions.get(handle);
@@ -497,6 +533,25 @@ export function runRequest(
       return null;
     case "mc_input_prepare_energized":
       return retain(mcInput(req.input).prepare_energized(), req.output);
+    case "mc_dist_export": {
+      const input = typeof req.input === "string"
+        ? new mod.McInput(req.input)
+        : mcInput(req.input);
+      try {
+        const out = input.export_dist(req.format, req.options);
+        try {
+          return {
+            kind: "mc_dist_export",
+            metadata: out.take_metadata(),
+            files: Array.from({ length: out.file_count() }, (_, i) => out.take_file(i)),
+          };
+        } finally {
+          out.free();
+        }
+      } finally {
+        if (typeof req.input === "string") input.free();
+      }
+    }
     case "mc_input_module_json":
       return mcInput(req.input).module_json();
     case "mc_input_free":
@@ -592,6 +647,26 @@ export function runRequest(
     case "study_free":
       handles.studies.get(req.study)?.free();
       handles.studies.delete(req.study);
+      return null;
+    case "distribution_session_new":
+      handles.distributionSessions.set(
+        req.session,
+        new mod.DistributionSession(req.request, req.osm, req.upstream),
+      );
+      return null;
+    case "distribution_session_advance":
+      return distributionSession(req.session).advance();
+    case "distribution_session_report":
+      return distributionSession(req.session).report();
+    case "distribution_session_feeder":
+      handles.mcInputs.set(
+        req.input,
+        distributionSession(req.session).feeder(req.feeder, req.demand),
+      );
+      return null;
+    case "distribution_session_free":
+      handles.distributionSessions.get(req.session)?.free();
+      handles.distributionSessions.delete(req.session);
       return null;
     case "synth_load_places":
       return mod.synth_load_places(req.bytes);

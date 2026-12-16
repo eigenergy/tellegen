@@ -12,11 +12,12 @@ use crate::report::OsmProvenance;
 use crate::request::Fuel;
 
 #[derive(Deserialize)]
-struct Document {
+#[serde(bound(deserialize = "Nodes: Deserialize<'de>"))]
+struct Document<Nodes> {
     #[serde(default)]
     osm3s: Option<Osm3s>,
     #[serde(default)]
-    elements: Vec<Element>,
+    elements: Vec<Element<Nodes>>,
 }
 
 #[derive(Deserialize)]
@@ -28,16 +29,18 @@ struct Osm3s {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-struct LatLon {
-    lat: f64,
-    lon: f64,
+pub(crate) struct LatLon {
+    pub lat: f64,
+    pub lon: f64,
 }
 
-#[derive(Deserialize)]
-struct Element {
+#[derive(Deserialize, PartialEq)]
+pub(crate) struct Element<Nodes> {
     #[serde(rename = "type")]
-    kind: String,
-    id: i64,
+    pub kind: String,
+    pub id: i64,
+    // Distribution roads join on node identity. Transmission callers skip this column.
+    pub nodes: Option<Nodes>,
     #[serde(default)]
     lat: Option<f64>,
     #[serde(default)]
@@ -47,15 +50,15 @@ struct Element {
     /// `out geom` geometry of a way; Overpass writes `null` for a node it
     /// could not resolve.
     #[serde(default)]
-    geometry: Vec<Option<LatLon>>,
+    pub geometry: Vec<Option<LatLon>>,
     #[serde(default)]
     tags: BTreeMap<String, String>,
 }
 
-impl Element {
+impl<Nodes> Element<Nodes> {
     /// A node's own position, or the centre `out center` gives a way or
     /// relation: `(lon, lat)`.
-    fn point(&self) -> Option<(f64, f64)> {
+    pub(crate) fn point(&self) -> Option<(f64, f64)> {
         match (self.lon, self.lat, self.center) {
             (Some(lon), Some(lat), _) => Some((lon, lat)),
             (_, _, Some(c)) => Some((c.lon, c.lat)),
@@ -63,7 +66,7 @@ impl Element {
         }
     }
 
-    fn tag(&self, key: &str) -> &str {
+    pub(crate) fn tag(&self, key: &str) -> &str {
         self.tags.get(key).map(String::as_str).unwrap_or("")
     }
 }
@@ -140,12 +143,12 @@ pub fn parse_document(text: &str) -> Result<ParsedDocument, SynthError> {
     )
 }
 
-/// Parse an Overpass document under the host's explicit resource limits.
-pub fn parse_document_with_limits(
+/// Decode Overpass elements and retain the source notice before deduplication.
+pub(crate) fn read_elements<Nodes: serde::de::DeserializeOwned>(
     text: &str,
     max_document_bytes: usize,
     max_elements: usize,
-) -> Result<ParsedDocument, SynthError> {
+) -> Result<(OsmProvenance, impl Iterator<Item = Element<Nodes>>), SynthError> {
     if text.len() > max_document_bytes {
         return Err(SynthError::Osm(format!(
             "document is {} bytes, over the {} byte safety limit",
@@ -154,7 +157,7 @@ pub fn parse_document_with_limits(
         )));
     }
     let trimmed = text.trim_start();
-    let documents: Vec<Document> = if trimmed.starts_with('[') {
+    let documents: Vec<Document<Nodes>> = if trimmed.starts_with('[') {
         serde_json::from_str(trimmed)
     } else {
         serde_json::from_str(trimmed).map(|d| vec![d])
@@ -166,7 +169,6 @@ pub fn parse_document_with_limits(
             "response contains {element_count} elements, over the {max_elements} element safety limit"
         )));
     }
-    let mut seen = std::collections::BTreeSet::new();
     let copyright = documents
         .iter()
         .find_map(|d| d.osm3s.as_ref().and_then(|o| o.copyright.clone()));
@@ -174,27 +176,40 @@ pub fn parse_document_with_limits(
         .as_deref()
         .and_then(osm_licence_from_copyright)
         .map(str::to_owned);
+    let provenance = OsmProvenance {
+        generator: "overpass".to_owned(),
+        timestamp_osm_base: documents
+            .iter()
+            .find_map(|d| d.osm3s.as_ref().and_then(|o| o.timestamp_osm_base.clone())),
+        copyright,
+        licence,
+        document_sha256: Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        elements: 0,
+        counts: BTreeMap::new(),
+    };
+    Ok((provenance, documents.into_iter().flat_map(|d| d.elements)))
+}
+
+/// Parse an Overpass document under the host's explicit resource limits.
+pub fn parse_document_with_limits(
+    text: &str,
+    max_document_bytes: usize,
+    max_elements: usize,
+) -> Result<ParsedDocument, SynthError> {
+    let (provenance, elements) =
+        read_elements::<serde::de::IgnoredAny>(text, max_document_bytes, max_elements)?;
+    let mut seen = std::collections::BTreeSet::new();
     let mut out = ParsedDocument {
-        provenance: OsmProvenance {
-            generator: "overpass".to_owned(),
-            timestamp_osm_base: documents
-                .iter()
-                .find_map(|d| d.osm3s.as_ref().and_then(|o| o.timestamp_osm_base.clone())),
-            copyright,
-            licence,
-            document_sha256: Sha256::digest(text.as_bytes())
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect(),
-            elements: 0,
-            counts: BTreeMap::new(),
-        },
+        provenance,
         substations: Vec::new(),
         lines: Vec::new(),
         plants: Vec::new(),
         converters: Vec::new(),
     };
-    for el in documents.iter().flat_map(|d| &d.elements) {
+    for el in elements {
         if !seen.insert((el.kind.clone(), el.id)) {
             continue;
         }

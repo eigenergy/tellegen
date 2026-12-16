@@ -85,6 +85,10 @@ const USAGE: &str =
               [--export FORMAT[,FORMAT...]] [--gridfm]\n\
                    generate a synthetic grid for a region; write the module,\n\
                    its report, a GeoJSON layer and the requested exports.\n\
+     generate --layer distribution --request PATH --osm PATH --out DIR\n\
+              [--upstream NETWORK.pio.json]\n\
+                   check street feeders and write a report and a PowerIO\n\
+                   module for each qualified feeder at peak load.\n\
      stats [--case PATH] [--targets PATH]\n\
                    print the structural statistics of a case file, or of the\n\
                    module on stdin.\n\

@@ -145,6 +145,10 @@ Call `dispose()` to release the snapshot and worker permanently.
   and the payload's `input` holds a `BrowserMcInput` in place of `module_json`
   (see [Multiconductor PF](multiconductor-pf.md)). `ingestDistCaseBytes(bytes,
   format, { retain })` takes the same option.
+- `exportDistCase(source, format, options)` writes one multiconductor feeder.
+  Pass an opened case, its PowerIO IR text or a retained input. Save every file
+  in `files` together. Check `diagnostics` and [planning limits](multiconductor-pf.md#planning-limits-and-conversion)
+  before using the converted network.
 - `ingestCase(bytes, format)`: parses case bytes and returns the PowerIO
   module used for later calculations, plus display data, summary, and topology.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.
@@ -365,6 +369,17 @@ outputs its serialize contract, so every field is present).
   at run time.
 
 See [Synthetic Grid Generation](synthetic-generation.md) for the pipeline.
+
+## Generate distribution feeders
+
+`createDistributionSession(request, { osm, upstream?, signal? })` runs the
+[distribution generator](distribution-generation.md) in the engine worker.
+The package root exports `DistributionRequest`, `DistributionProgress`,
+`DistributionReport`, `DistributionDemand` and `BrowserDistributionSession`
+as TypeScript types. Use `advance()` until `done`, then `report()` for the
+design checks. `feeder(index, demand?)` returns a retained `BrowserMcInput`
+for a passing design. Call `free()` or abort the signal to release the
+session. Already returned inputs remain available.
 
 ## Migrating To 0.2
 

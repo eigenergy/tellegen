@@ -492,16 +492,22 @@ pub fn point_segment_km(plon: f64, plat: f64, a: (f64, f64), b: (f64, f64)) -> f
 
 /// The point of segment `a`-`b` nearest `(plon, plat)` and its distance in
 /// km, with the same planar cos(lat) correction as [`point_segment_km`].
-fn nearest_on_segment(plon: f64, plat: f64, a: (f64, f64), b: (f64, f64)) -> (f64, (f64, f64)) {
+pub(crate) fn nearest_on_segment(
+    plon: f64,
+    plat: f64,
+    a: (f64, f64),
+    b: (f64, f64),
+) -> (f64, (f64, f64)) {
     let k = crate::geom::meridian_scale(plat, 1e-6);
     let (px, py) = (plon * k, plat);
     let (ax, ay) = (a.0 * k, a.1);
     let (bx, by) = (b.0 * k, b.1);
     let (dx, dy) = (bx - ax, by - ay);
-    let t = if dx == 0.0 && dy == 0.0 {
+    let norm_squared = dx * dx + dy * dy;
+    let t = if norm_squared == 0.0 {
         0.0
     } else {
-        (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0)
+        (((px - ax) * dx + (py - ay) * dy) / norm_squared).clamp(0.0, 1.0)
     };
     let (cx, cy) = (ax + t * dx, ay + t * dy);
     (

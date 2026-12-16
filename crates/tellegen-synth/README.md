@@ -89,3 +89,13 @@ CLI and offline tests.
   geography, for format and matrix stress tests. This crate generates
   geo-referenced grids with demand, generation and voltage levels, validated
   by the tellegen engine.
+
+## Hourly distribution demand profiles
+
+Open Power System Data. 2020. [Data Package Household Data. Version
+2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/).
+Primary data from CoSSMic, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tellegen differences
+2016 cumulative readings, averages the changes by local hour and normalizes
+them to peak for three example classes. Retain this attribution when sharing
+the profiles or adaptations.

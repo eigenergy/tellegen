@@ -40,7 +40,7 @@ schema = ["dep:schemars", "tellegen/schema", "powerio/schema", "tellegen-synth?/
 # dependency (see the `tellegen` crate's `powerio-012` feature).
 powerio-012 = ["tellegen/powerio-012"]
 # The multiconductor fixed-point PF and its raw BMOPF entry point.
-mc-pf = ["tellegen/mc-pf"]
+mc-pf = ["tellegen/mc-pf", "tellegen-synth?/distribution-pf"]
 # Gates the `#[wasm_bindgen] Study` export and the dLMP/dd column in `solve_dc`.
 sensitivity = ["tellegen/sensitivity"]
 # The SOCWR (Jabr) conic relaxation. Pulls `sensitivity` so the Study export stays

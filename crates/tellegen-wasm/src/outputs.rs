@@ -337,6 +337,7 @@ pub(crate) fn schema() -> Value {
         ingest_balanced: WithModuleText<BalancedIngest<'a>>,
         ingest_balanced_view: BalancedIngest<'a>,
         ingest_distribution: DistributionIngest,
+        mc_dist_export: super::dist_export::DistExportMetadata,
         json_drop: super::JsonDropOutput<'a>,
         parsed_geo: ParsedGeo,
         geo_report: GeoReport,

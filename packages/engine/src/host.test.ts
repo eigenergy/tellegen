@@ -26,6 +26,42 @@ function setup() {
 const trial = { op: "study_scenario", study: 1, edits: "{}" } as const;
 afterEach(() => vi.unstubAllGlobals());
 
+it("replays pending calls in order and isolates study handles after a worker startup failure", async () => {
+  const initialize = vi.fn();
+  vi.doMock("./wasm-pkg/tellegen.js", () => ({
+    default: initialize,
+    Study: class {
+      constructor(readonly name: string) {}
+      solution() {
+        return this.name;
+      }
+    },
+  }));
+  try {
+    const read = { op: "study_solution", study: 1 } as const;
+    const replay = (name: string) => {
+      const { worker, host } = setup();
+      const created = host.call({
+        op: "study_new",
+        study: 1,
+        module_json: name,
+        formulation: "dc",
+      });
+      const result = host.call(read);
+      worker.onerror!({ message: "Worker unavailable" });
+      return { host, ready: Promise.all([created, result]) };
+    };
+    const first = replay("first");
+    const second = replay("second");
+    await expect(first.ready).resolves.toEqual([null, "first"]);
+    await expect(second.ready).resolves.toEqual([null, "second"]);
+    await expect(first.host.call(read)).resolves.toBe("first");
+    expect(initialize).toHaveBeenCalledOnce();
+  } finally {
+    vi.doUnmock("./wasm-pkg/tellegen.js");
+  }
+});
+
 describe("engine failure attribution", () => {
   it.each(["not_converged", "infeasible"] as const)(
     "preserves solver code %s and evidence across the worker",

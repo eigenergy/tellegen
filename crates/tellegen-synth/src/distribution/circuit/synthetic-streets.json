@@ -1,0 +1,19 @@
+{"generator":"synthetic test geometry","elements":[
+{"type":"way","id":1,"tags":{"highway":"primary"},"geometry":[{"lon":0.0,"lat":0.0},{"lon":0.001,"lat":0.0},{"lon":0.003,"lat":0.0},{"lon":0.005,"lat":0.0}]},
+{"type":"way","id":2,"tags":{"highway":"residential"},"geometry":[{"lon":0.001,"lat":0.0},{"lon":0.001,"lat":0.0008},{"lon":0.0011,"lat":0.0016}]},
+{"type":"way","id":3,"tags":{"highway":"residential"},"geometry":[{"lon":0.003,"lat":0.0},{"lon":0.003,"lat":-0.0017}]},
+{"type":"way","id":4,"tags":{"highway":"residential"},"geometry":[{"lon":0.005,"lat":0.0},{"lon":0.005,"lat":0.0015}]},
+{"type":"node","id":5,"lon":0,"lat":-0.0002,"tags":{"power":"substation","voltage":"69000;13200"}},
+{"type":"way","id":101,"tags":{"building":"house"},"geometry":[{"lon":0.00055,"lat":6e-05},{"lon":0.00065,"lat":6e-05},{"lon":0.00065,"lat":0.00016},{"lon":0.00055,"lat":0.00016},{"lon":0.00055,"lat":6e-05}]},
+{"type":"way","id":102,"tags":{"building":"house"},"geometry":[{"lon":0.00075,"lat":-0.00017},{"lon":0.00085,"lat":-0.00017},{"lon":0.00085,"lat":-7e-05},{"lon":0.00075,"lat":-7e-05},{"lon":0.00075,"lat":-0.00017}]},
+{"type":"way","id":103,"tags":{"building":"house"},"geometry":[{"lon":0.00083,"lat":0.0006},{"lon":0.00093,"lat":0.0006},{"lon":0.00093,"lat":0.0007},{"lon":0.00083,"lat":0.0007},{"lon":0.00083,"lat":0.0006}]},
+{"type":"way","id":104,"tags":{"building":"house"},"geometry":[{"lon":0.00084,"lat":0.00087},{"lon":0.00094,"lat":0.00087},{"lon":0.00094,"lat":0.00097},{"lon":0.00084,"lat":0.00097},{"lon":0.00084,"lat":0.00087}]},
+{"type":"way","id":105,"tags":{"building":"house"},"geometry":[{"lon":0.00113,"lat":0.00105},{"lon":0.00123,"lat":0.00105},{"lon":0.00123,"lat":0.00115},{"lon":0.00113,"lat":0.00115},{"lon":0.00113,"lat":0.00105}]},
+{"type":"way","id":106,"tags":{"building":"house"},"geometry":[{"lon":0.00283,"lat":-0.00055},{"lon":0.00293,"lat":-0.00055},{"lon":0.00293,"lat":-0.00045},{"lon":0.00283,"lat":-0.00045},{"lon":0.00283,"lat":-0.00055}]},
+{"type":"way","id":107,"tags":{"building":"house"},"geometry":[{"lon":0.00308,"lat":-0.00073},{"lon":0.00318,"lat":-0.00073},{"lon":0.00318,"lat":-0.00063},{"lon":0.00308,"lat":-0.00063},{"lon":0.00308,"lat":-0.00073}]},
+{"type":"way","id":108,"tags":{"building":"house"},"geometry":[{"lon":0.00284,"lat":-0.00099},{"lon":0.00294,"lat":-0.00099},{"lon":0.00294,"lat":-0.00089},{"lon":0.00284,"lat":-0.00089},{"lon":0.00284,"lat":-0.00099}]},
+{"type":"way","id":109,"tags":{"building":"house"},"geometry":[{"lon":0.00506,"lat":0.00033},{"lon":0.00516,"lat":0.00033},{"lon":0.00516,"lat":0.00043},{"lon":0.00506,"lat":0.00043},{"lon":0.00506,"lat":0.00033}]},
+{"type":"way","id":110,"tags":{"building":"house"},"geometry":[{"lon":0.00484,"lat":0.00061},{"lon":0.00494,"lat":0.00061},{"lon":0.00494,"lat":0.00071},{"lon":0.00484,"lat":0.00071},{"lon":0.00484,"lat":0.00061}]},
+{"type":"way","id":111,"tags":{"building":"house"},"geometry":[{"lon":0.00506,"lat":0.0009},{"lon":0.00516,"lat":0.0009},{"lon":0.00516,"lat":0.001},{"lon":0.00506,"lat":0.001},{"lon":0.00506,"lat":0.0009}]},
+{"type":"way","id":112,"tags":{"building":"retail","building:levels":"2"},"geometry":[{"lon":0.00398,"lat":9e-05},{"lon":0.00426,"lat":9e-05},{"lon":0.00426,"lat":0.00037},{"lon":0.00398,"lat":0.00037},{"lon":0.00398,"lat":9e-05}]}
+]}

@@ -87,6 +87,16 @@ countries (public domain). `crates/tellegen-synth/data/voltage_ladders.json`
 lists national transmission voltage levels with the operator, regulator and
 standards documents each entry was taken from; it copies no dataset.
 
+## Hourly distribution demand profiles
+
+Open Power System Data. 2020. [Data Package Household Data. Version
+2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/).
+Primary data from CoSSMic, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tellegen differences
+2016 cumulative readings, averages the changes by local hour and normalizes
+them to peak for three example classes. Retain this attribution when sharing
+the profiles or adaptations.
+
 ## Demo Case Data
 
 The demo data is staged by the operator and is not vendored in this repository.

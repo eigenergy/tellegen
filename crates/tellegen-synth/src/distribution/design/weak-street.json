@@ -1,0 +1,5 @@
+{"generator":"synthetic test geometry","elements":[
+{"type":"node","id":1,"lat":0,"lon":0,"tags":{"power":"substation","voltage":"69000;4160"}},
+{"type":"way","id":2,"tags":{"highway":"primary"},"geometry":[{"lon":0,"lat":0},{"lon":0.03,"lat":0}]},
+{"type":"way","id":3,"tags":{"building":"retail"},"geometry":[{"lon":0.0295,"lat":0.0001},{"lon":0.0305,"lat":0.0001},{"lon":0.0305,"lat":0.0011},{"lon":0.0295,"lat":0.0011},{"lon":0.0295,"lat":0.0001}]}
+]}

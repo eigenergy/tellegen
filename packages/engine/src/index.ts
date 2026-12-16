@@ -61,6 +61,18 @@ import {
   type EngineHost,
 } from "./host.js";
 import type { EngineRequest, EngineValue } from "./protocol.js";
+import {
+  requestDistExport,
+  type DistExportFormat,
+  type DistExportOptions,
+  type ExportedDistCase,
+} from "./dist-export.js";
+export type {
+  DistExportFormat,
+  DistExportOptions,
+  DistExportProvenance,
+  ExportedDistCase,
+} from "./dist-export.js";
 export {
   BrowserCaseCollection,
   collectionSupported,
@@ -157,6 +169,16 @@ import type {
   SolveResponse,
   SolveIteration,
 } from "./generated/api-types.js";
+import type {
+  BrowserDistributionSession,
+  DistributionSessionOptions,
+} from "./distribution-session.js";
+import type {
+  DistributionDemand,
+  DistributionProgress,
+  DistributionReport,
+  DistributionRequest,
+} from "./generated/distribution-types.js";
 import type {
   ErrorPayload as SynthErrorPayload,
   GenerationReport,
@@ -803,6 +825,15 @@ export class BrowserMcInput {
     );
   }
 
+  /** Write one feeder on the host that holds it. */
+  async export(
+    format: DistExportFormat,
+    options: DistExportOptions = {},
+  ): Promise<ExportedDistCase> {
+    if (this.#freed) throw new Error("multiconductor input was freed");
+    return requestDistExport(this.host, this.handle, format, options);
+  }
+
   /** Select energized islands on this input's host. The caller owns the new input. */
   async prepareEnergized(): Promise<McRetainedEnergizedPreparation> {
     if (this.#freed) throw new Error("multiconductor input was freed");
@@ -842,6 +873,22 @@ export class BrowserMcInput {
 /** A multiconductor calculation input: PowerIO IR text, or a module the
  * engine keeps. */
 export type McModuleInput = string | BrowserMcInput;
+
+/** Write an opened distribution case or a single PowerIO module.
+ * Keep all returned files together and inspect the writer diagnostics. */
+export async function exportDistCase(
+  source: IngestedDistCase | McModuleInput,
+  format: DistExportFormat,
+  options: DistExportOptions = {},
+): Promise<ExportedDistCase> {
+  const input = typeof source === "string" || source instanceof BrowserMcInput
+    ? source
+    : source.input ?? source.module_json;
+  if (input instanceof BrowserMcInput) return input.export(format, options);
+  if (typeof input !== "string")
+    throw new Error("Distribution case has no retained input or PowerIO module");
+  return requestDistExport(engineHost(), input, format, options);
+}
 
 /** A PowerWorld drawing decoded in its declared diagram coordinate system. */
 export type DisplayPreview = ParsedGeoLayer;
@@ -1910,6 +1957,19 @@ export class BrowserMcPfSession {
     return new BrowserMcInput(this.host, input);
   }
 
+  /** Write the current edited feeder. The session remains available. */
+  async export(
+    format: DistExportFormat,
+    options: DistExportOptions = {},
+  ): Promise<ExportedDistCase> {
+    const current = await this.input();
+    try {
+      return await current.export(format, options);
+    } finally {
+      current.free();
+    }
+  }
+
   async snapshot(
     studyId: string,
     studyTitle: string,
@@ -2948,6 +3008,10 @@ async function createStudyOnHost(
 // ---- Synthetic grid generation --------------------------------------------
 
 export type {
+  DistributionDemand,
+  DistributionProgress,
+  DistributionReport,
+  DistributionRequest,
   GenerationReport,
   StepOutcome,
   SynthRequest,
@@ -3331,6 +3395,27 @@ export class BrowserSynthSession {
 }
 
 let synthSessionSeq = 0;
+
+export type {
+  BrowserDistributionSession,
+  DistributionSessionOptions,
+} from "./distribution-session.js";
+
+/** Start a street-feeder design with local data. No places table is fetched. */
+export async function createDistributionSession(
+  request: DistributionRequest,
+  options: DistributionSessionOptions,
+): Promise<BrowserDistributionSession> {
+  options.signal?.throwIfAborted();
+  const { openDistribution } = await import("./distribution-session.js");
+  return openDistribution(
+    request,
+    options,
+    ++synthSessionSeq,
+    callSynth,
+    (host) => new BrowserMcInput(host, ++mcInputSeq),
+  );
+}
 
 export interface SynthSessionOptions {
   /** Overpass document(s) for `source: "osm"`: JSON text, or the parsed

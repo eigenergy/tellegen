@@ -156,6 +156,11 @@ jobs:
           python3 crates/tellegen/tests/generate_dss_snapshot_oracle.py
           git diff --exit-code -- crates/tellegen/tests/data/dss_snapshots.json
           cargo test -p tellegen --test dss_snapshots
+          python3 validation/mc-pf/feeder_oracle.py
+      - name: Check synthetic distribution feeders
+        run: |
+          cargo test --locked -p tellegen-synth --features distribution-pf
+          cargo clippy --locked -p tellegen-synth --all-targets --features distribution-pf -- -D warnings
       - name: Test the independent multiconductor feature
         run: cargo test -p tellegen --no-default-features --features mc-pf
       # The conic runs use non-default features, which the workspace run

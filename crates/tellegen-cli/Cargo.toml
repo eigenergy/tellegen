@@ -20,7 +20,7 @@ powerio.workspace = true
 schemars.workspace = true
 # Synthetic grid generation (`tellegen generate`, `tellegen stats`), with the
 # bundled populated places table.
-tellegen-synth = { path = "../tellegen-synth", features = ["embedded-places"] }
+tellegen-synth = { path = "../tellegen-synth", features = ["embedded-places", "distribution-pf"] }
 serde.workspace = true
 serde_json.workspace = true
 rayon = { version = "1.12", optional = true }

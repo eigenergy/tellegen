@@ -16,6 +16,7 @@
 - [Saved studies](studies.md)
 - [Network diagrams and layout](transmission-diagrams.md)
 - [Generate a grid](synthetic-generation.md)
+  - [Plan distribution feeders](distribution-generation.md)
 - [UAE power and water](uae-power-water.md)
   - [UAE synthetic trunk water network](uae-water-network.md)
 - [Austin, Texas synthetic trunk water network](texas-water-network.md)

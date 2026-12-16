@@ -50,6 +50,8 @@ pub fn collection_supported() -> bool {
     cfg!(feature = "powerio-collections")
 }
 mod dist;
+mod dist_export;
+pub use dist_export::DistExport;
 mod geo;
 mod outputs;
 
