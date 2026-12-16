@@ -4,21 +4,24 @@ import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
 import { congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
 
+const busPoints = [
+	[1200, 2500],
+	[2200, 2500],
+	[2200, 3600]
+];
+// The canvas targets the drawing relative to its bus centroid.
+const origin = [0, 1].map(
+	(axis) => busPoints.reduce((sum, point) => sum + point[axis], 0) / busPoints.length
+);
+
 const drawing = {
 	type: 'FeatureCollection',
 	powerio_geo: { space: 'diagram' },
 	features: [
-		...[1, 2, 3].map((id, i) => ({
+		...busPoints.map((coordinates, i) => ({
 			type: 'Feature',
-			properties: { bus_i: id },
-			geometry: {
-				type: 'Point',
-				coordinates: [
-					[1200, 2500],
-					[2200, 2500],
-					[2200, 3600]
-				][i]
-			}
+			properties: { bus_i: i + 1 },
+			geometry: { type: 'Point', coordinates }
 		})),
 		{
 			type: 'Feature',
@@ -40,6 +43,7 @@ test('drawing coordinates remain separate from geography and support navigation'
 	browser
 }, testInfo) => {
 	test.setTimeout(120_000);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await installWebMcpHarness(page);
 	await congestCase(page);
 	await page.locator('input[type="file"]').setInputFiles({
@@ -55,8 +59,13 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
 	const drawingGroup = canvas;
-	const viewNumbers = async () => {
-		const camera = JSON.parse((await canvas.getAttribute('data-diagram-camera'))!);
+	const readCamera = async (diagram = canvas) =>
+		JSON.parse((await diagram.getAttribute('data-diagram-camera'))!) as {
+			target: number[];
+			zoom: number;
+		};
+	const viewNumbers = async (diagram = canvas) => {
+		const camera = await readCamera(diagram);
 		return {
 			target: camera.target.map((value: number) => Math.round(value * 1e8) / 1e8),
 			zoom: Math.round(camera.zoom * 1e8) / 1e8
@@ -82,11 +91,16 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(canvas).toHaveCount(0);
 	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
-	await canvas.press('ArrowLeft');
-	await canvas.press('+');
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page.getByLabel('Analysis name').waitFor();
+	// Fit after the panel opens. Zooming out keeps buses visible after the pan.
+	await canvas.press('f');
+	const fitted = await viewNumbers();
+	await canvas.press('-');
+	await canvas.press('ArrowLeft');
 	const beforeSave = await viewNumbers();
+	expect(beforeSave.zoom).toBeCloseTo(fitted.zoom - 0.5, 8);
+	expect(beforeSave.target[0]).toBeLessThan(fitted.target[0]);
 	await page.getByLabel('Analysis name').fill('Drawing comparison');
 	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
 	await expect(
@@ -101,20 +115,35 @@ test('drawing coordinates remain separate from geography and support navigation'
 	const bundleText = await readFile((await (await bundleDownload).path())!, 'utf8');
 	const bundle = JSON.parse(bundleText) as StudyBundle;
 	expect(bundle.document.display?.camera ?? null).toBeNull();
-	expect(bundle.document.display?.diagram_camera?.scale).toBeGreaterThan(0);
-	const savedView = await viewNumbers();
+	const saved = bundle.document.display!.diagram_camera!;
+	const current = await readCamera();
+	expect(saved.center).toEqual(
+		origin.map((value, axis) => expect.closeTo(value + current.target[axis], 8))
+	);
+	expect(saved.scale).toBeCloseTo(2 ** current.zoom, 8);
+
+	// Opening an analysis can fit the drawing. Show diagram explicitly recalls the saved view.
+	const moveView = async (diagram = canvas) => {
+		await expect(diagram).toHaveAttribute('data-renderer-ready', 'true');
+		const opened = await viewNumbers(diagram);
+		await diagram.press('ArrowRight');
+		await diagram.press('-');
+		await expect.poll(() => viewNumbers(diagram)).not.toEqual(opened);
+		const moved = await viewNumbers(diagram);
+		expect(moved).not.toEqual(beforeSave);
+		return moved;
+	};
+	const recallView = async (tab = page, diagram = canvas) => {
+		await tab.getByRole('button', { name: 'Show diagram', exact: true }).click();
+		await expect.poll(() => viewNumbers(diagram)).toEqual(beforeSave);
+	};
 	await page.reload();
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page
 		.getByRole('combobox', { name: 'Saved analysis', exact: true })
 		.selectOption(`study:${bundle.document.id}`);
 	await expect(canvas).toBeVisible();
-	await expect.poll(viewNumbers).not.toEqual(savedView);
-	const openedView = await viewNumbers();
-	await canvas.press('ArrowRight');
-	await canvas.press('-');
-	await expect.poll(viewNumbers).not.toEqual(openedView);
-	const changedView = await viewNumbers();
+	const changedView = await moveView();
 	await page.locator('.file-button input[type="file"]').setInputFiles({
 		name: 'drawing-study.json',
 		mimeType: 'application/json',
@@ -128,7 +157,11 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toHaveValue(
 		`study:${bundle.document.id}`
 	);
-	const context = await browser.newContext({ viewport: page.viewportSize()! });
+	await recallView();
+	const context = await browser.newContext({
+		viewport: page.viewportSize()!,
+		reducedMotion: 'reduce'
+	});
 	try {
 		const imported = await context.newPage();
 		const errors: string[] = [];
@@ -141,10 +174,10 @@ test('drawing coordinates remain separate from geography and support navigation'
 			mimeType: 'application/json',
 			buffer: Buffer.from(bundleText)
 		});
-		await expect(imported.getByRole('application', { name: 'Single-line diagram' })).toBeVisible();
-		await expect(
-			imported.getByRole('application', { name: 'Single-line diagram' })
-		).not.toHaveAttribute('data-diagram-camera', JSON.stringify(savedView));
+		const importedCanvas = imported.getByRole('application', { name: 'Single-line diagram' });
+		await expect(importedCanvas).toBeVisible();
+		await moveView(importedCanvas);
+		await recallView(imported, importedCanvas);
 		expect(errors).toEqual([]);
 	} finally {
 		await context.close();
