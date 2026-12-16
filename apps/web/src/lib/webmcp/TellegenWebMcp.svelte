@@ -37,7 +37,11 @@
 	const ctrl = getController();
 	const planning = new PlanningActivityStore(() => workspace);
 	const access = new CaseAccess(ctrl, () => workspace, planning);
-	beforeNavigate(access.revoke);
+	function revokeAll() {
+		access.revoke();
+		for (const c of ctrl.app.waterCases) c.tools.revoke();
+	}
+	beforeNavigate(revokeAll);
 	$effect.pre(() => access.watch());
 	let host: ReturnType<typeof createTellegenWebMcpAdapter>;
 	function canUndo(entry: CapacityPlanActivity) {
@@ -170,7 +174,7 @@
 			});
 		return () => {
 			disposed = true;
-			access.revoke();
+			revokeAll();
 			supported = false;
 			registrationError = null;
 			lifecycle.abort();
@@ -180,7 +184,7 @@
 	});
 </script>
 
-<svelte:window onpagehide={access.revoke} onpopstate={access.revoke} onhashchange={access.revoke} />
+<svelte:window onpagehide={revokeAll} onpopstate={revokeAll} onhashchange={revokeAll} />
 
 <WebMcpActivity
 	{access}

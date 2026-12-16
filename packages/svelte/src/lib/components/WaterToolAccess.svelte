@@ -6,6 +6,10 @@
 		if (dialogOnly) return access.attachReview();
 	});
 	const access = $derived(current.tools);
+	const embedded = typeof window === 'undefined' || window.top !== window;
+	function trusted(event: MouseEvent) {
+		return !embedded && event.isTrusted && navigator.userActivation.isActive;
+	}
 	function show(dialog: HTMLDialogElement) {
 		dialog.showModal();
 		return () => dialog.close();
@@ -15,7 +19,9 @@
 {#if !dialogOnly}
 	<section aria-label="Water case access" class="access">
 		<strong>Browser agent</strong>
-		{#if access.signal}
+		{#if embedded}
+			<p>Open this page in its own tab to manage access.</p>
+		{:else if access.signal}
 			<p>
 				Read access applies only to <bdi>{current.label}</bdi>. You review each run and selection.
 			</p>
@@ -25,10 +31,10 @@
 				Allow an agent to read this network, file name, locations and results. Your browser may send
 				them to its AI provider.
 			</p>
-			<button onclick={() => access.allow()}>Allow water access</button>
+			<button onclick={(event) => trusted(event) && access.allow()}>Allow water access</button>
 		{/if}
 		{#if access.canUndo}
-			<button onclick={() => access.undo()}>Undo last water action</button>
+			<button onclick={(event) => trusted(event) && access.undo()}>Undo last water action</button>
 		{/if}
 	</section>
 {:else if access.pending}
@@ -44,7 +50,7 @@
 		</p>
 		<div>
 			<button onclick={() => request.answer(false)}>Cancel</button>
-			<button onclick={() => request.answer(true)}>Confirm water action</button>
+			<button onclick={(event) => trusted(event) && request.answer(true)}>Confirm water action</button>
 		</div>
 	</dialog>
 {/if}

@@ -121,12 +121,19 @@ test('water tools require a grant and a review for each visible change', async (
 	await expect(page.getByRole('heading', { name: 'Hill supply' })).toBeVisible();
 	const inspect = () => callTool(page, 'inspect_water_network', {});
 	const refused = await inspect();
-	expect(refused).toMatchObject({ ok: false, error: { code: 'CASE_UNAVAILABLE' } });
+	expect(refused).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 	expect(JSON.stringify(refused)).not.toContain('Hill supply');
-	await page.getByRole('button', { name: 'Allow water access' }).click();
+	const allow = page.getByRole('button', { name: 'Allow water access' });
+	await allow.evaluate((button) => (button as HTMLButtonElement).click());
+	expect(await inspect()).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await allow.click();
 	const report = await inspect();
 	if (!report.ok) throw new Error(report.error.message);
 	const case_id = report.data.case_id;
+	expect(await callTool(page, 'inspect_water_network', { case_id: 'other' })).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
 	const query = () =>
 		callTool(page, 'query_water_network', { case_id, element_kind: 'node', element_ids: ['Hill'] });
 	const act = async (name: string, extra: Record<string, unknown> = {}, confirm = true) => {
@@ -166,8 +173,14 @@ test('water tools require a grant and a review for each visible change', async (
 		data: { periods: 2, energy_kwh: expect.any(Number) }
 	});
 	await expect(page.getByText('NC local solve over 1 h 23 min, 2 periods')).toBeVisible();
+	await page.evaluate(() => {
+		window.location.hash = 'view';
+	});
+	await expect(allow).toBeVisible();
+	await expect(query()).resolves.toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
+	await allow.click();
 	await page.getByRole('button', { name: 'Revoke water access' }).click();
-	await expect(query()).resolves.toMatchObject({ ok: false, error: { code: 'CASE_UNAVAILABLE' } });
+	await expect(query()).resolves.toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings' }).click();
 	await page.getByLabel('Experimental features').uncheck();
