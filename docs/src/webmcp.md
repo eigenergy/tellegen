@@ -476,6 +476,10 @@ by `schemaErrors`, scalar `const` and `enum` values, and descriptions.
 Unsupported constraints, duplicate names and missing built-in handlers
 fail setup before a browser registration.
 
+The [public three-bus example](https://github.com/eigenergy/tellegen/tree/main/examples/webmcp-host)
+registers `inspect_case` and a custom `line_margin` tool. Its standalone
+check exercises approval, revocation, and page restoration.
+
 ## Testing
 
 Run the package and application checks from the repository root:
