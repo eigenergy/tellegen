@@ -184,6 +184,10 @@ impl<'a> Cursor<'a> {
         Some(t)
     }
 
+    pub(crate) fn rest(&self) -> &'a [String] {
+        &self.raw[self.at.min(self.raw.len())..]
+    }
+
     pub(crate) fn done(&self) -> bool {
         self.at >= self.raw.len()
     }

@@ -307,6 +307,76 @@ impl DcModel {
         active.next().is_none().then_some(first)
     }
 
+    pub(crate) fn validate_dc_links(&self) -> Result<()> {
+        let mut terminals = std::collections::HashSet::new();
+        for link in &self.dc_links {
+            for &b in &link.buses {
+                if b as usize >= self.n || self.live.get(b as usize).is_none() {
+                    return Err(invalid("invalid projected DC terminal bus"));
+                }
+            }
+            for &j in &link.machines {
+                let i = j as usize;
+                if i >= self.k
+                    || self.gen_synthetic.get(i) != Some(&true)
+                    || !self
+                        .gen_bus
+                        .get(i)
+                        .is_some_and(|&bus| link.buses.iter().any(|&b| b as usize == bus))
+                    || !terminals.insert(j)
+                {
+                    return Err(invalid("invalid or repeated projected DC terminal machine"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Machines on a link that lost a live terminal.
+    /// An endpoint outside the original study island is a fixed boundary.
+    pub(crate) fn cut_terminals<'a>(
+        &'a self,
+        cut: impl Fn(usize) -> bool + 'a,
+    ) -> impl Iterator<Item = u32> + 'a {
+        self.dc_links.iter().flat_map(move |link| {
+            let blocked = link
+                .buses
+                .iter()
+                .any(|&b| self.live[b as usize] && cut(b as usize));
+            link.machines.iter().copied().filter(move |_| blocked)
+        })
+    }
+
+    /// Prepared rating overrides use per-unit values. Check the three
+    /// columns before building a study that can select any of them.
+    pub(crate) fn validate_ratings(&self, rates: &[Vec<f64>; 3]) -> Result<()> {
+        if !self.base_mva.is_finite() || self.base_mva <= 0. {
+            return Err(invalid("ratings require a positive finite MVA base"));
+        }
+        for (set, column) in ['A', 'B', 'C'].into_iter().zip(rates) {
+            if column.len() != self.m {
+                return Err(invalid(format!(
+                    "rating {set} has {} entries for {} branches",
+                    column.len(),
+                    self.m
+                )));
+            }
+            for (e, &rate) in column.iter().enumerate() {
+                if rate == f64::INFINITY {
+                    continue;
+                }
+                let physical = rate * self.base_mva;
+                if rate < 0. || !physical.is_finite() || (rate > 0. && physical == 0.) {
+                    return Err(invalid(format!(
+                        "invalid rating {set} at analysis branch {}",
+                        e + 1
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_switches(&self) -> Result<()> {
         if self.sw.len() != self.m || self.sw.iter().any(|&s| s != 0. && s != 1.) {
             return Err(invalid("each branch must be closed (1) or open (0)"));

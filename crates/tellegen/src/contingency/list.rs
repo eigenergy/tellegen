@@ -339,3 +339,9 @@ impl ContingencyList {
             .filter_map(|(row, case)| screened_set_reason(case).map(|reason| (row, reason)))
     }
 }
+
+pub(crate) mod resolve;
+pub(crate) use resolve::{expand_list, resolve_list, ResolvedCase};
+
+pub use rows::*;
+mod rows;

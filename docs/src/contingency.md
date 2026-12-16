@@ -274,3 +274,245 @@ closes a cycle and receives zero series transfer. This choice preserves
 terminal charging. Other cycle splits can satisfy the same bus balances.
 The group's remaining imbalance appears at its reference or its first
 dense bus. An explicit merge removes the contracted rows from the result.
+
+## Solve a switched DC network
+
+Use `assembly::dc_pf` with one net injection in per unit per analysis bus.
+Include generation, demand and DC links. The solver subtracts conductance
+withdrawals and accounts for each closed phase shifter. It fixes the
+reference angle at zero and returns the net injection needed there.
+Isolated bus rows need zero injections and keep zero angles.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{assembly, bridges::BridgeTree, DcModel};
+
+fn solve(
+    model: &DcModel,
+    injection: &[f64],
+    column: usize,
+) -> Result<(f64, Option<u32>), tellegen::EngineError> {
+    let solution = assembly::dc_pf(model, injection)?;
+    let tree = BridgeTree::from_model(model)?;
+    Ok((solution.reference_injection * model.base_mva, tree.cut_size(column)))
+}
+```
+
+`solution.va` gives radians and `solution.f` gives per-unit active power.
+Branch orientation follows `model.br_from` and `model.br_to`. A closed
+branch with zero slope cannot establish a DC path. Every energized bus
+needs such a path to the reference through branches with nonzero slope,
+even a bus with no net injection.
+
+`cut_size` counts the analysis buses, including synthetic star points,
+that would lose their path to the reference if this column opened.
+`separates(column, bus)` checks one dense bus. Parallel circuits have
+distinct columns. Rebuild the tree when you change switches or slopes.
+
+## Set the generator schedule and initial flows
+
+Use `basis::operating_point` to solve a lossless DC power flow at the
+case setpoints or a partial generator schedule. Each dispatch pair gives a
+one-based prepared generator row from `model.gen_ids` and an output in MW.
+Use the IDs of the model being solved. Normalization can remove offline
+rows and change these positions. Unspecified machines keep their
+setpoints. The reference balances any
+remaining mismatch. The schedule stays separate from the model.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{basis, Basis, DcModel};
+
+fn flow_mw(
+    model: &DcModel,
+    changes: Vec<(usize, f64)>,
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let point = basis::operating_point(model, &Basis::Dispatch(changes))?;
+    Ok(point.flow.iter().map(|p| p * model.base_mva).collect())
+}
+```
+
+A dispatch must name each machine at most once. Out-of-service machines
+and projected converter or compensator rows cannot be redispatched here.
+The calculation evaluates a schedule without enforcing generator limits.
+
+Use `basis::operating_point_with` and `BaseFlows::new(flows, losses)` to
+choose how the initial flows use the stored operating point.
+
+| Flows | Losses | Active flow |
+| --- | --- | --- |
+| `FlowBase::Dc` | `Losses::None` | Lossless DC solution |
+| `FlowBase::Dc` | `Losses::Stated` | DC solution after withdrawing half the estimated AC loss at each end |
+| `FlowBase::StatedAc` | `Losses::None` | Midpoint of the stated terminal powers in the direction of the branch |
+| `FlowBase::StatedAc` | `Losses::Stated` | Stated active power entering the first terminal |
+
+Stored bus voltages belong to the original schedule. Use `Basis::Setpoints`
+whenever you include stated AC flows or losses. Check `point.stated` for
+the remaining active imbalance and any ambiguous tie transfers.
+
+## Reuse the DC factor across schedules
+
+Build `screener::DcFactor` once for repeated injections on the same
+network. The factor borrows the model. Build a new factor after changing
+the topology, switches or voltage scaling.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{screener::DcFactor, DcModel};
+
+fn compare(
+    model: &DcModel,
+    first: &[f64],
+    second: &[f64],
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let factor = DcFactor::new(model)?;
+    let before = factor.flows(first)?;
+    let after = factor.flows(second)?;
+    Ok(after.iter().zip(before).map(|(a, b)| (a - b) * model.base_mva).collect())
+}
+```
+
+The inputs follow the same per-unit convention as `assembly::dc_pf`.
+`factor.operating_point` also accepts a schedule and a base flow choice.
+The solver checks the grounded equations and recovery of a known angle
+vector before accepting a factor. It tries Cholesky first, then symmetric
+LDLᵀ and pivoted LU if needed. A singular system returns an error.
+
+`factor.stats()` reports the accepted method, ordering and storage.
+The symmetric storage count includes any supernode padding. The LU
+backend leaves the storage count and fill ratio at zero.
+
+## Combine openings and injection changes
+
+Call `DcFactor::post_flows` to open several branches and change injections
+in a single calculation. Supply the initial net injections in per unit,
+the zero-based dense branch columns to open, and the changes as pairs of
+dense bus index and per-unit power. Multiple changes at one bus add up.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{screener::DcFactor, DcModel};
+
+fn post(
+    model: &DcModel,
+    injection: &[f64],
+    first: u32,
+    second: u32,
+    load_bus: u32,
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let factor = DcFactor::new(model)?;
+    let additional_load = -5.0 / model.base_mva;
+    factor.post_flows(injection, &[first, second], &[(load_bus, additional_load)])
+}
+```
+
+An opened column returns zero power. The model and initial dispatch stay
+unchanged. This calculation requires the remaining network to stay
+connected. Use distinct closed columns for each request.
+
+The calculation solves a block of unit transfers and a small coupled
+system for the opened columns. An unstable division returns a numerical
+error. Large simultaneous openings use a fresh sparse solve to limit
+dense workspace.
+
+## Choose circuits and signed interfaces
+
+Pass the source monitor and subsystem files to PowerIO through `parse_mon`
+and `parse_sub`. Resolve each selection against the prepared model used by
+the study. A circuit retains its source identity through a bus merge or an
+island selection. Closed switches are selectable alongside parallel lines.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{parse_mon, parse_sub, DcModel, Monitored};
+
+fn select(model: &DcModel, mon: &str, sub: &str) -> Result<Monitored, String> {
+    let (monitor, monitor_notes) = parse_mon(mon)?;
+    let (subsystems, subsystem_notes) = parse_sub(sub)?;
+    let mut selected = Monitored::resolve_dc(model, &monitor, &subsystems)?;
+    selected.notes.extend(monitor_notes);
+    selected.notes.extend(subsystem_notes);
+    Ok(selected)
+}
+```
+
+An interface sums the flow at the first terminal named for each member.
+A missing member prevents the sum from being evaluated. An explicit zero MW
+rating constrains the transfer. An omitted rating leaves the transfer
+unconstrained. Check `unmonitored` for selected equipment that preparation
+removed. Resolve the files again if equipment order or network topology changes.
+
+### Apply study exclusions
+
+For TARA instructions, call `tara::monitored` with the monitor text,
+subsystems and any parsed exclusions. This resolves the named equipment
+before folding voltage ranges onto merged buses. A hard exclusion removes
+the check. A soft exclusion keeps it and attaches the supplied comment.
+Exclusions for a named contingency apply only to its matching cases.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{tara, DcModel, Monitored, SubsystemSet};
+
+fn apply(model: &DcModel, mon: &str, sub: &SubsystemSet, exc: &str)
+    -> Result<Monitored, String>
+{
+    let exclusions = tara::Exclusions::parse(exc)?;
+    tara::monitored(model, mon, sub, Some(&exclusions))
+}
+```
+
+A missing interface terminal or a conflicting pair of voltage bands
+prevents the selection from being used. Review the notes and the list of
+removed elements before running the study.
+
+## Compare outage results in input order
+
+Create a `Screener` from the network and a generator schedule. It reuses
+the sparse factor across single-branch outages and named edits. Restrict
+the outage set separately from the monitored lines. A named case applies
+all its openings and injection changes together.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{
+    engine::Screener, report::{IslandPolicy, ScreenOptions}, ContingencyList,
+};
+
+fn compare(screen: &Screener, deck: &ContingencyList)
+    -> Result<(usize, usize), tellegen::EngineError>
+{
+    let mut options = ScreenOptions::default();
+    options.islands = IslandPolicy::Report;
+    let all = screen.screen_all(&options)?;
+    let expanded = screen.expand(deck);
+    let named = screen.screen_list(&expanded, &options)?;
+    Ok((all.splits_network, named.cases.len()))
+}
+```
+
+Use `screen_list_range` for a page of an expanded list. The starting
+position is zero-based. Case references stay absolute, even when names
+repeat. Unresolved rows keep their positions and reasons. Pass an
+individual case to `case_detail` for the post-outage flows or to
+`case_brute_force` to check it with a fresh solve.
+
+`IslandPolicy::Report` flags a split without solving it. The default
+`IslandPolicy::Drop` keeps the reference component. Losing more than
+half the live physical buses counts as system loss. If two windings
+remain closed on a transformer, opening either removes both. Losing a
+synthetic star point alone does not count as losing a physical bus.
+
+The line summary uses the selected rating before and after an outage.
+In the optional flow table, `pre_loading` uses the normal A rating and
+`post_loading` uses the selected rating. Both are fractions. A zero line
+or interface rating has no loading ratio and an absolute transfer above
+0.000001 MW violates that limit. Unrated lines stay out of overload
+rankings. A missing flow is distinct from zero.
+
+Set `flow_table` explicitly to override the default, which includes a
+table when a monitor deck is supplied. Use a smaller selection or a
+shorter range if the table would exceed 20 million values. Native parallel
+runs return results in input order. To stop between batches, return
+`false` from the progress callback to `screen_all_with` or
+`screen_list_with`. WebAssembly uses the serial solver.
