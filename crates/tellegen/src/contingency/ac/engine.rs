@@ -358,6 +358,14 @@ impl AcScreener {
                 worst[e] = w;
             }
         }
+        // Worst loadings rank only finite ratios. A DC violation whose
+        // ratio overflows still requires an AC solve.
+        for violation in &report.violations {
+            if violation.post_loading.is_none() {
+                let &e = dense.get(&violation.outage)?;
+                worst[e] = f64::INFINITY;
+            }
+        }
         Some(worst)
     }
 
@@ -370,17 +378,21 @@ impl AcScreener {
             ..Default::default()
         };
         let report = screener.screen_list(list, &dc_opts).ok()?;
-        Some(
-            report
-                .cases
-                .iter()
-                .map(|c| {
-                    c.worst_loading
-                        .filter(|_| c.status == Some(OutageStatus::Screened))
-                        .unwrap_or(f64::INFINITY)
-                })
-                .collect(),
-        )
+        let mut worst: Vec<_> = report
+            .cases
+            .iter()
+            .map(|c| {
+                c.worst_loading
+                    .filter(|_| c.status == Some(OutageStatus::Screened))
+                    .unwrap_or(f64::INFINITY)
+            })
+            .collect();
+        for violation in &report.violations {
+            if violation.post_loading.is_none() {
+                *worst.get_mut(violation.case)? = f64::INFINITY;
+            }
+        }
+        Some(worst)
     }
 
     fn dc_screener(&self) -> Option<crate::contingency::engine::Screener> {

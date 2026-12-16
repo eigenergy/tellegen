@@ -193,3 +193,38 @@ fn named_rows_retain_unresolved_prefiltered_and_solved_positions() {
     assert_eq!(skipped.max_mismatch_mva, None);
     assert_eq!(skipped.worst_loading, None);
 }
+
+#[test]
+fn the_prefilter_keeps_dc_violations_without_a_finite_loading() {
+    use crate::contingency::{ac::AcScreener, Basis, ContingencyList};
+    let mut net = radial();
+    let third = net.branches()[0].clone();
+    net.branches_mut().extend([third.clone(), third]);
+    let mut model = AcModel::from_network(&net).unwrap();
+    model.branches.rate[1] = vec![1e-310, 4., 4.];
+    let options = AcScreenOptions {
+        prefilter: Some(0.5),
+        ..Default::default()
+    };
+    let study = AcScreener::new(model, Basis::Setpoints, &options.pf).unwrap();
+
+    // With line 1 open, the surviving lines each carry 22.5 MW on a 400 MVA limit.
+    // Otherwise the same 22.5 MW on line 1 exceeds its rating by more than f64::MAX.
+    let sweep = study.screen_all(&options).unwrap();
+    assert_eq!((sweep.screened, sweep.prefiltered), (2, 1));
+    assert_eq!(sweep.violations.len(), 2);
+    assert!(sweep
+        .violations
+        .iter()
+        .all(|v| v.line == 1 && v.post_loading.is_none()));
+
+    let cases = ContingencyList::parse_con(
+        "CONTINGENCY 'one'\nOPEN LINE FROM BUS 77 TO BUS 42 CKT 1\nEND\nCONTINGENCY 'two'\nOPEN LINE FROM BUS 77 TO BUS 42 CKT 2\nEND\nEND\n"
+    ).unwrap();
+    let list = study.screen_list(&cases, &options).unwrap();
+    assert_eq!((list.screened, list.prefiltered), (1, 1));
+    let slice = study.screen_list_range(&cases, &options, 1, 1).unwrap();
+    assert_eq!(slice.screened, 1);
+    assert_eq!(slice.violations[0].line, 1);
+    assert!(slice.violations[0].post_loading.is_none());
+}
