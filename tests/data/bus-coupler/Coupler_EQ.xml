@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF xmlns:cim="http://iec.ch/TC57/2013/CIM-schema-cim16#" xmlns:md="http://iec.ch/TC57/61970-552/ModelDescription/1#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <md:FullModel rdf:about="urn:uuid:ef36a925-6299-466f-bb30-aa976ca62801">
+    <md:Model.scenarioTime>2026-01-01T00:00:00</md:Model.scenarioTime>
+    <md:Model.created>2026-01-01T00:00:00</md:Model.created>
+    <md:Model.description>Synthetic two-station bus coupler</md:Model.description>
+    <md:Model.version>1</md:Model.version>
+    <md:Model.profile>http://entsoe.eu/CIM/EquipmentCore/3/1</md:Model.profile>
+    <md:Model.profile>http://entsoe.eu/CIM/EquipmentOperation/3/1</md:Model.profile>
+    <md:Model.modelingAuthoritySet>https://tellegen.dev/tests</md:Model.modelingAuthoritySet>
+  </md:FullModel>
+  <cim:BaseVoltage rdf:ID="_b1000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>110 kV</cim:IdentifiedObject.name>
+    <cim:BaseVoltage.nominalVoltage>110</cim:BaseVoltage.nominalVoltage>
+  </cim:BaseVoltage>
+  <cim:GeographicalRegion rdf:ID="_9e000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>Region</cim:IdentifiedObject.name>
+  </cim:GeographicalRegion>
+  <cim:SubGeographicalRegion rdf:ID="_9e000000-0000-4000-8000-000000000002">
+    <cim:IdentifiedObject.name>Area</cim:IdentifiedObject.name>
+    <cim:SubGeographicalRegion.Region rdf:resource="#_9e000000-0000-4000-8000-000000000001" />
+  </cim:SubGeographicalRegion>
+  <cim:Substation rdf:ID="_5a000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>North</cim:IdentifiedObject.name>
+    <cim:Substation.Region rdf:resource="#_9e000000-0000-4000-8000-000000000002" />
+  </cim:Substation>
+  <cim:VoltageLevel rdf:ID="_a1000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>VL1</cim:IdentifiedObject.name>
+    <cim:VoltageLevel.Substation rdf:resource="#_5a000000-0000-4000-8000-000000000001" />
+    <cim:VoltageLevel.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:VoltageLevel>
+  <cim:Substation rdf:ID="_5a000000-0000-4000-8000-000000000002">
+    <cim:IdentifiedObject.name>South</cim:IdentifiedObject.name>
+    <cim:Substation.Region rdf:resource="#_9e000000-0000-4000-8000-000000000002" />
+  </cim:Substation>
+  <cim:VoltageLevel rdf:ID="_a1000000-0000-4000-8000-000000000002">
+    <cim:IdentifiedObject.name>VL2</cim:IdentifiedObject.name>
+    <cim:VoltageLevel.Substation rdf:resource="#_5a000000-0000-4000-8000-000000000002" />
+    <cim:VoltageLevel.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:VoltageLevel>
+  <cim:Bay rdf:ID="_ba000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>Bay 17</cim:IdentifiedObject.name>
+    <cim:Bay.VoltageLevel rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+  </cim:Bay>
+  <cim:ConnectivityNode rdf:ID="_c1000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>N1</cim:IdentifiedObject.name>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+  </cim:ConnectivityNode>
+  <cim:ConnectivityNode rdf:ID="_c1000000-0000-4000-8000-000000000002">
+    <cim:IdentifiedObject.name>N2</cim:IdentifiedObject.name>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+  </cim:ConnectivityNode>
+  <cim:ConnectivityNode rdf:ID="_c1000000-0000-4000-8000-000000000003">
+    <cim:IdentifiedObject.name>N3</cim:IdentifiedObject.name>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+  </cim:ConnectivityNode>
+  <cim:ConnectivityNode rdf:ID="_c1000000-0000-4000-8000-000000000004">
+    <cim:IdentifiedObject.name>N4</cim:IdentifiedObject.name>
+    <cim:ConnectivityNode.ConnectivityNodeContainer rdf:resource="#_a1000000-0000-4000-8000-000000000002" />
+  </cim:ConnectivityNode>
+  <cim:BusbarSection rdf:ID="_bb000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>BB1</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:BusbarSection>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000001">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000001" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_bb000000-0000-4000-8000-000000000001" />
+  </cim:Terminal>
+  <cim:BusbarSection rdf:ID="_bb000000-0000-4000-8000-000000000002">
+    <cim:IdentifiedObject.name>BB2</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:BusbarSection>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000002">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000002" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_bb000000-0000-4000-8000-000000000002" />
+  </cim:Terminal>
+  <cim:BusbarSection rdf:ID="_bb000000-0000-4000-8000-000000000003">
+    <cim:IdentifiedObject.name>BB3</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000002" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:BusbarSection>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000003">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000004" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_bb000000-0000-4000-8000-000000000003" />
+  </cim:Terminal>
+  <cim:Breaker rdf:ID="_5b000000-0000-4000-8000-000000000017">
+    <cim:IdentifiedObject.name>Q17</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_ba000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+    <cim:Switch.normalOpen>true</cim:Switch.normalOpen>
+    <cim:Switch.retained>true</cim:Switch.retained>
+  </cim:Breaker>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000171">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000001" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_5b000000-0000-4000-8000-000000000017" />
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000172">
+    <cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000002" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_5b000000-0000-4000-8000-000000000017" />
+  </cim:Terminal>
+  <cim:Breaker rdf:ID="_5b000000-0000-4000-8000-000000000018">
+    <cim:IdentifiedObject.name>Q18</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+    <cim:Switch.normalOpen>false</cim:Switch.normalOpen>
+    <cim:Switch.retained>true</cim:Switch.retained>
+  </cim:Breaker>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000181">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000002" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_5b000000-0000-4000-8000-000000000018" />
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000182">
+    <cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000003" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_5b000000-0000-4000-8000-000000000018" />
+  </cim:Terminal>
+  <cim:Line rdf:ID="_11000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>North to South</cim:IdentifiedObject.name>
+  </cim:Line>
+  <cim:ACLineSegment rdf:ID="_ac000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>Feeder</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_11000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+    <cim:ACLineSegment.r>1.21</cim:ACLineSegment.r>
+    <cim:ACLineSegment.x>6.05</cim:ACLineSegment.x>
+    <cim:ACLineSegment.bch>0</cim:ACLineSegment.bch>
+    <cim:ACLineSegment.gch>0</cim:ACLineSegment.gch>
+  </cim:ACLineSegment>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000031">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000003" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_ac000000-0000-4000-8000-000000000001" />
+  </cim:Terminal>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000032">
+    <cim:ACDCTerminal.sequenceNumber>2</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000004" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_ac000000-0000-4000-8000-000000000001" />
+  </cim:Terminal>
+  <cim:ExternalNetworkInjection rdf:ID="_ee000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>Grid</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000001" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+    <cim:ExternalNetworkInjection.maxP>100</cim:ExternalNetworkInjection.maxP>
+    <cim:ExternalNetworkInjection.minP>0</cim:ExternalNetworkInjection.minP>
+    <cim:ExternalNetworkInjection.maxQ>100</cim:ExternalNetworkInjection.maxQ>
+    <cim:ExternalNetworkInjection.minQ>-100</cim:ExternalNetworkInjection.minQ>
+  </cim:ExternalNetworkInjection>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000041">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000001" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_ee000000-0000-4000-8000-000000000001" />
+  </cim:Terminal>
+  <cim:EnergyConsumer rdf:ID="_ec000000-0000-4000-8000-000000000001">
+    <cim:IdentifiedObject.name>Load</cim:IdentifiedObject.name>
+    <cim:Equipment.EquipmentContainer rdf:resource="#_a1000000-0000-4000-8000-000000000002" />
+    <cim:ConductingEquipment.BaseVoltage rdf:resource="#_b1000000-0000-4000-8000-000000000001" />
+  </cim:EnergyConsumer>
+  <cim:Terminal rdf:ID="_1e000000-0000-4000-8000-000000000051">
+    <cim:ACDCTerminal.sequenceNumber>1</cim:ACDCTerminal.sequenceNumber>
+    <cim:Terminal.ConnectivityNode rdf:resource="#_c1000000-0000-4000-8000-000000000004" />
+    <cim:Terminal.ConductingEquipment rdf:resource="#_ec000000-0000-4000-8000-000000000001" />
+  </cim:Terminal>
+</rdf:RDF>

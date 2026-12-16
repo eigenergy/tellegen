@@ -299,14 +299,20 @@ change a power-flow calculation.
 When a source provides connectivity nodes and terminals, the drawing shows busbar
 sections, breakers, disconnectors and equipment connections within their declared
 substations and bays. Switch positions and connected-terminal states come from
-the imported case. Generic switches retain a generic symbol rather than acquiring
-a breaker type. The included CGMES test case exercises busbars, a bay, two
-breakers, a disconnector, load, generation and a line.
+the imported case. Generic switches keep their generic symbol.
 
-PowerIO currently retains CGMES Diagram Layout records as unsupported metadata;
-it does not expose their coordinates to this drawing. Node-breaker placement is
-therefore generated. Ordinary source bus coordinates and line routes are retained
-when available. See the [drawing measurements and representative cases](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/engineering-drawings)
+The drawing marks a breaker as a **bus coupler** when it links two distinct
+busbar nodes at the same voltage level in a substation. It follows an unbranched
+path through disconnectors and internal connections. The label stays visible
+when the breaker opens or when its two sections share one calculated bus.
+Open the [two-station CGMES example](https://github.com/eigenergy/tellegen/tree/main/tests/data/bus-coupler)
+as a folder or ZIP containing the EQ and SSH files. Select **North** to see Q17
+couple BB1 to BB2. Q18 feeds the line to South.
+
+PowerIO's transmission reader reports skipped CGMES Diagram Layout records in
+its diagnostics. It provides no coordinates from that profile, so Tellegen
+places the node-breaker symbols automatically. Ordinary source bus coordinates
+and line routes are retained when available. See the [drawing measurements and representative cases](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/engineering-drawings)
 for the separate rendering, selection, editing, layout, result and export checks.
 
 ## Engine API
