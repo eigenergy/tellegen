@@ -1,0 +1,95 @@
+<script lang="ts">
+	import type { WaterCase } from '../water.svelte.js';
+	let { current }: { current: WaterCase } = $props();
+	const access = $derived(current.tools);
+	function show(dialog: HTMLDialogElement) {
+		dialog.showModal();
+		return () => dialog.close();
+	}
+</script>
+
+<section aria-label="Water case access" class="access">
+	<strong>Browser agent</strong>
+	{#if access.signal}
+		<p>Read access applies only to {current.label}. You review each run and selection.</p>
+		<button onclick={() => access.revoke()}>Revoke water access</button>
+	{:else}
+		<p>
+			Allow an agent to read this network, file name, locations and results. Your browser may send
+			them to its AI provider.
+		</p>
+		<button onclick={() => access.allow()}>Allow water access</button>
+	{/if}
+	{#if access.canUndo}
+		<button onclick={() => access.undo()}>Undo last water action</button>
+	{/if}
+</section>
+
+{#if access.pending}
+	{@const request = access.pending}
+	<dialog {@attach show} aria-labelledby="water-action" oncancel={() => request.answer(false)}>
+		<h3 id="water-action">{request.title}</h3>
+		<p>{current.label}</p>
+		<ul>
+			{#each request.details as detail, i (i)}<li>{detail}</li>{/each}
+		</ul>
+		<p>
+			Your agent will receive the result. You can undo the latest change until the display changes.
+		</p>
+		<div>
+			<button onclick={() => request.answer(false)}>Cancel</button>
+			<button onclick={() => request.answer(true)}>Confirm water action</button>
+		</div>
+	</dialog>
+{/if}
+
+<style>
+	.access {
+		padding-block: 0.65rem;
+		border-top: 1px solid var(--line, currentColor);
+		font-size: 13px;
+		overflow-wrap: anywhere;
+	}
+	p {
+		margin: 0.3rem 0 0.6rem;
+	}
+	button {
+		font: inherit;
+		color: inherit;
+		padding: 0.55rem 0.7rem;
+		min-height: 40px;
+		border: 1px solid currentColor;
+		border-radius: 6px;
+		background: transparent;
+		cursor: pointer;
+	}
+	button:hover {
+		background: color-mix(in srgb, currentColor 9%, transparent);
+	}
+	dialog {
+		width: min(25rem, 85vw);
+		max-height: 80dvh;
+		overflow: auto;
+		overflow-wrap: anywhere;
+		color: var(--ink, CanvasText);
+		background: var(--panel, Canvas);
+		border: 1px solid var(--line, currentColor);
+		border-radius: 12px;
+		padding: 1rem;
+	}
+	dialog::backdrop {
+		background: rgb(0 0 0 / 0.42);
+	}
+	h3 {
+		margin: 0 0 0.55rem;
+	}
+	ul {
+		padding-inline-start: 1.2rem;
+	}
+	dialog div {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.5rem;
+	}
+</style>

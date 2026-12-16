@@ -1,3 +1,4 @@
+import { callTool, installWebMcpHarness, listTools } from './fixtures/planning-case';
 import { expect, test, type Page } from '@playwright/test';
 
 const pump = `[TITLE]
@@ -110,4 +111,65 @@ test('a steady state can be simulated but has no scheduling horizon', async ({ p
 	await expect(page.getByTestId('water-schedule')).toHaveAccessibleDescription(
 		'Pump scheduling requires a duration greater than zero.'
 	);
+});
+
+test('water tools require a grant and a review for each visible change', async ({ page }) => {
+	await installWebMcpHarness(page);
+	const input = await enable(page);
+	await expect.poll(() => listTools(page)).toContain('inspect_water_network');
+	await input.setInputFiles(file);
+	await expect(page.getByRole('heading', { name: 'Hill supply' })).toBeVisible();
+	const inspect = () => callTool(page, 'inspect_water_network', {});
+	const refused = await inspect();
+	expect(refused).toMatchObject({ ok: false, error: { code: 'CASE_UNAVAILABLE' } });
+	expect(JSON.stringify(refused)).not.toContain('Hill supply');
+	await page.getByRole('button', { name: 'Allow water access' }).click();
+	const report = await inspect();
+	if (!report.ok) throw new Error(report.error.message);
+	const case_id = report.data.case_id;
+	const query = () =>
+		callTool(page, 'query_water_network', { case_id, element_kind: 'node', element_ids: ['Hill'] });
+	const act = async (name: string, extra: Record<string, unknown> = {}, confirm = true) => {
+		const call = callTool(page, name, { case_id, ...extra });
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText('Hill supply');
+		await dialog
+			.getByRole('button', { name: confirm ? 'Confirm water action' : 'Cancel', exact: true })
+			.click();
+		return await call;
+	};
+	await expect(
+		callTool(page, 'simulate_water', { case_id, method: 'invalid' })
+	).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+	await expect(act('simulate_water', {}, false)).resolves.toMatchObject({
+		ok: false,
+		error: { code: 'CANCELLED' }
+	});
+	await expect(page.getByTestId('water-scrubber')).toHaveCount(0);
+	await expect(act('simulate_water', { method: 'gga' })).resolves.toMatchObject({
+		ok: true,
+		data: { instants: 3 }
+	});
+	await expect(page.getByTestId('water-scrubber')).toHaveValue('4980');
+	expect(await query()).toMatchObject({
+		ok: true,
+		data: { rows: [{ id: 'Hill', pressure_m: expect.any(Number) }] }
+	});
+	await expect(
+		act('select_water_element', { element_kind: 'node', element_id: 'Hill' })
+	).resolves.toMatchObject({ ok: true });
+	await expect(inspect()).resolves.toMatchObject({ ok: true, data: { selected: { id: 'Hill' } } });
+	await page.getByRole('button', { name: 'Undo last water action' }).click();
+	await expect(inspect()).resolves.toMatchObject({ ok: true, data: { selected: null } });
+	await expect(act('optimize_pump_schedule')).resolves.toMatchObject({
+		ok: true,
+		data: { periods: 2, energy_kwh: expect.any(Number) }
+	});
+	await expect(page.getByText('NC local solve over 1 h 23 min, 2 periods')).toBeVisible();
+	await page.getByRole('button', { name: 'Revoke water access' }).click();
+	await expect(query()).resolves.toMatchObject({ ok: false, error: { code: 'CASE_UNAVAILABLE' } });
+	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Settings' }).click();
+	await page.getByLabel('Experimental features').uncheck();
+	await expect.poll(() => listTools(page)).not.toContain('inspect_water_network');
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WaterToolAccess from './WaterToolAccess.svelte';
 	/** The active water case (experimental): summary, placement, and the
 	 * selected node or link. */
 	import { getAppState, getController } from '../context.svelte.js';
@@ -715,6 +716,7 @@
 	{:else}
 		<p class="dim">Select a node or link on the map or the diagram to inspect it.</p>
 	{/if}
+	{#key c}<WaterToolAccess current={c} />{/key}
 {/if}
 
 <style>

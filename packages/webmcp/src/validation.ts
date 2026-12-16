@@ -1168,6 +1168,9 @@ export function validateScheduleWater(input: unknown): ScheduleWaterInput {
         max,
       };
     });
+    if (new Set(variableSpeedPumps.map((s) => s.pump)).size !== variableSpeedPumps.length) {
+      throw new TellegenToolError("INVALID_INPUT", "Specify each pump only once");
+    }
   }
   const minimize = value.minimize ?? "energy";
   if (minimize !== "energy" && minimize !== "cost") {

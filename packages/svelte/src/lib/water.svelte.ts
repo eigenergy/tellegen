@@ -22,6 +22,7 @@ import type {
 	WaterNode
 } from '@tellegen/engine';
 import type { WaterScheduleForm } from './controller/water-actions.svelte.js';
+import { WaterToolAccess } from './water-tools.svelte.js';
 import { planarFit } from './multiconductor.js';
 import { placeSyntheticTopology, type PlacementCenter } from './synthetic-layout.js';
 
@@ -374,6 +375,7 @@ function positions(ids: string[]): Map<string, number> {
 
 /** An EPANET network open in the app. */
 export class WaterCase {
+	readonly tools = new WaterToolAccess();
 	readonly id: string;
 	readonly label: string;
 	readonly fileName: string;
@@ -455,6 +457,7 @@ export class WaterCase {
 	 * selection, and schedule options carry over: the elements are the
 	 * same. */
 	reproject(network: WaterNetwork) {
+		this.tools.revoke();
 		this.network = network;
 		this.coordsKind = waterCoordsKind(network);
 		if (this.coordsKind === 'geographic') {

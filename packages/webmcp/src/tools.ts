@@ -1204,7 +1204,7 @@ function createWaterTools(
       name: "inspect_water_network",
       title: "Inspect water network",
       description:
-        "Experimental water networks (EPANET .inp files the user opened). Without case_id, describes the displayed water case, or lists the open ones. Returns element counts, demand, duration, coordinates, the latest simulation and pump schedule with their headline results, and the instant shown. Units are SI: m, L/s, kWh.",
+        "Describe the displayed EPANET network after the user allows water access. Returns its case ID, element counts, demand, duration and available results.",
       inputSchema: objectSchema({ case_id: caseId }),
       execute: tracked(
         "inspect_water_network",
@@ -1218,7 +1218,7 @@ function createWaterTools(
       name: "query_water_network",
       title: "Query water network",
       description:
-        "Nodes or links of a water case, filtered and sorted, with values at one instant of its simulation or pump schedule: pressure and head for nodes (tank level as pressure), flow, velocity and pump power for links. At most 10 rows.",
+        "Query up to ten nodes or links in the shared network. Read pressure and head in metres, flow in L/s, speed in m/s and electrical power in kW. A missing pressure is null.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1279,7 +1279,7 @@ function createWaterTools(
       name: "simulate_water",
       title: "Simulate water network",
       description:
-        "Run an extended period simulation of a water case over its file's duration (its time steps and simple controls), shown in the app's time dock. By default each instant is solved as the app's panel is set (initially the global gradient method, GGA, alone: the fastest; an instant it cannot solve fails the run, and method auto adds the content model and NC as fallbacks); method picks one for this run, and the panel's choice is restored after it. Returns the instants, which methods solved them, control and tank events, the lowest pressure (where and when), the largest flow, and each tank's level range. A run still going after 5 minutes is stopped; the app keeps the instants it reached, which inspect_water_network and query_water_network read. Displays the case if another is shown; does not change the network.",
+        "Ask the user to confirm a simulation of the shared network. Returns event counts, minimum pressure, maximum flow and tank ranges. Uses the selected method unless overridden. After five minutes the app stops the run and retains completed instants.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1307,7 +1307,7 @@ function createWaterTools(
       name: "optimize_pump_schedule",
       title: "Optimize pump schedule",
       description:
-        "Optimise a water case's pump speeds over its horizon (one period per hydraulic step) with the NC or NCD formulation on POUNCE, shown in the app. Minimises energy (kWh) or cost under the file's [ENERGY] tariff, with a pressure floor and, by default, tanks ending at their starting level. The result is a locally optimal schedule; lower_bound adds a convex relaxation bound, which can be zero (uninformative) on networks whose heads it barely ties to the tanks. Returns energy, cost, bound and gap, and per pump its energy, hours running and mean speed while running. A solve still going after 5 minutes is stopped and keeps nothing (a schedule is only meaningful once solved); the panel runs without that limit. Does not change the network.",
+        "Ask the user to confirm a pump schedule for the shared network. Minimise energy or tariff cost with NC or NCD. Returns a local solution, per-pump energy and an optional lower bound. Tank recovery requires final levels at or above the initial levels.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1358,7 +1358,7 @@ function createWaterTools(
       name: "select_water_element",
       title: "Select water element",
       description:
-        "Select a node or link of a water case in the app, so the user sees its details and its place on the map or diagram.",
+        "Ask the user to select a node or link of the shared network on the map or diagram.",
       inputSchema: objectSchema(
         {
           case_id: caseId,

@@ -146,10 +146,12 @@ describe('water runs', () => {
 
 	it('stops outstanding bounds when Experimental is switched off', async () => {
 		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
-		const water = actions();
+		const water = actions([c]);
+		c.tools.allow();
 		const pending = water.schedule(c, form);
 		await vi.waitFor(() => expect(c.schedule?.status).toBe('done'));
 		water.pause();
+		expect(c.tools.signal).toBeUndefined();
 		await pending;
 		expect(engine.boundSignal?.aborted).toBe(true);
 		expect(c.schedule?.schedule?.bound).toBeNull();

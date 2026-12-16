@@ -19,13 +19,20 @@ import {
 	type ToolPayload
 } from '@tellegen/webmcp';
 import type { Controller } from './controller.svelte.js';
-import type { WaterCase, WaterRun, WaterStep } from './water.svelte.js';
+import { waterPoint } from './water-tools.svelte.js';
+import {
+	waterHead,
+	waterStepAt,
+	type WaterCase,
+	type WaterRun,
+	type WaterStep
+} from './water.svelte.js';
 
 const round = (v: number, places = 3) => {
 	const f = 10 ** places;
 	return Math.round(v * f) / f;
 };
-const hours = (s: number) => round(s / 3600, 3);
+const hours = (s: number) => s / 3600;
 const clip = (s: string, n = 200) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function available(ctrl: Controller): boolean {
@@ -50,14 +57,11 @@ function findCase(ctrl: Controller, id: string): WaterCase {
 	return c;
 }
 
-/** The last step of `run` at or before `t` seconds. */
+// Preserve the exact second when a consumer queries a displayed event time.
 function stepAt(run: WaterRun, t: number): WaterStep | null {
-	let found: WaterStep | null = null;
-	for (const s of run.steps) {
-		if (s.time > t) break;
-		found = s;
-	}
-	return found ?? run.steps[0] ?? null;
+	const second = Math.round(t);
+	const when = Math.abs(t - second) <= Number.EPSILON * Math.max(1, t) * 2 ? second : t;
+	return run.steps[waterStepAt(run.steps, when)] ?? null;
 }
 
 /** The lowest junction pressure over a run: where, when, how low. */
@@ -69,7 +73,9 @@ function lowestPressure(c: WaterCase, run: WaterRun) {
 		for (const n of junctions) {
 			const i = index.get(n.id);
 			if (i === undefined) continue;
-			const p = s.heads[i]! - n.elevation;
+			const h = waterHead(s, i);
+			if (h === null) continue;
+			const p = h - n.elevation;
 			if (!best || p < best.m) best = { m: p, node: n.id, time_h: hours(s.time) };
 		}
 	}
@@ -96,7 +102,9 @@ function simulationSummary(c: WaterCase, run: WaterRun): ToolPayload {
 		let hi = -Infinity;
 		if (i !== undefined)
 			for (const s of run.steps) {
-				const level = s.heads[i]! - z;
+				const h = waterHead(s, i);
+				if (h === null) continue;
+				const level = h - z;
 				if (level < lo) lo = level;
 				if (level > hi) hi = level;
 			}
@@ -155,14 +163,16 @@ function scheduleSummary(c: WaterCase, run: WaterRun): ToolPayload {
 		periods: run.steps.length,
 		energy_kwh: round(r.energy_kwh, 2),
 		cost: r.prices === 'Network' ? round(r.cost, 2) : null,
-		lower_bound: bound === null ? null : round(Math.max(bound, 0), 2),
+		lower_bound: bound === null ? null : round(bound, 2),
 		gap_pct:
-			bound !== null && r.cost > 0 && bound > 1e-9 * r.cost
-				? round((100 * (r.cost - bound)) / r.cost, 2)
+			bound !== null &&
+			Math.abs(r.cost) > 1e-9 &&
+			bound <= r.cost + 1e-7 * Math.max(1, Math.abs(r.cost))
+				? round((100 * Math.max(0, r.cost - bound)) / Math.abs(r.cost), 2)
 				: null,
 		bound_note:
-			bound !== null && bound <= 1e-9 * Math.max(1, r.cost)
-				? 'The relaxation allows no pumping here: the bound says nothing.'
+			bound !== null && bound > r.cost + 1e-7 * Math.max(1, Math.abs(r.cost))
+				? 'The bound exceeds the schedule objective. Check solver tolerances.'
 				: typeof r.bound === 'object' && r.bound
 					? clip(r.bound.error, 160)
 					: null,
@@ -219,20 +229,37 @@ function describe(ctrl: Controller, c: WaterCase): ToolPayload {
 	};
 }
 
-function inspect(ctrl: Controller, input: InspectWaterInput): ToolPayload {
+function shared(ctrl: Controller, id?: string) {
 	ensureAvailable(ctrl);
-	if (input.caseId) return describe(ctrl, findCase(ctrl, input.caseId));
-	const active = ctrl.app.activeWater;
-	if (active) return describe(ctrl, active);
+	const c = ctrl.app.activeWater;
+	if (!c || ctrl.app.studyView || (id !== undefined && c.id !== id) || !c.tools.signal)
+		throw new TellegenToolError(
+			'CASE_UNAVAILABLE',
+			'Display the water case and allow water access in its panel.'
+		);
+	return { c, grant: c.tools.signal };
+}
+
+function preview(input: SimulateWaterInput | ScheduleWaterInput | SelectWaterInput, c: WaterCase) {
+	if ('elementKind' in input)
+		return { title: 'Select water element', details: [input.elementKind + ' ' + input.elementId] };
+	if (!('minimize' in input))
+		return {
+			title: 'Run water simulation',
+			details: ['Method ' + (input.method ?? c.simulationMethod), 'Replace the current simulation']
+		};
 	return {
-		displayed: null,
-		open_count: ctrl.app.waterCases.length,
-		open: ctrl.app.waterCases
-			.slice(0, 10)
-			.map((w) => ({ case_id: w.id, label: clip(w.label, 60) })),
-		note: ctrl.app.waterCases.length
-			? 'No water case is displayed; name one by case_id.'
-			: 'No water case is open. The person opens one by dropping an EPANET .inp file.'
+		title: 'Optimise pump schedule',
+		details: [
+			'Replace the current schedule',
+			'Minimise ' + input.minimize + ' using ' + input.formulation.toUpperCase(),
+			'Minimum pressure ' + input.minPressureM + ' m',
+			input.tanksRecover ? 'Recover tank levels' : 'Allow lower final tank levels',
+			input.lowerBound ? 'Compute the lower bound' : 'Skip the lower bound',
+			...(input.variableSpeedPumps?.map((s) => s.pump + ' speed ' + s.min + ' to ' + s.max) ?? [
+				'All pumps at 0.5 to 1.2 times rated speed'
+			])
+		]
 	};
 }
 
@@ -265,7 +292,7 @@ function query(ctrl: Controller, input: QueryWaterInput): ToolPayload {
 			.filter((n) => (!ids || ids.has(n.id)) && (!kinds || kinds.has(n.kind)))
 			.map((n) => {
 				const i = nodeAt?.get(n.id);
-				const head = step && i !== undefined ? step.heads[i]! : null;
+				const head = step && i !== undefined ? waterHead(step, i) : null;
 				return {
 					id: n.id,
 					kind: n.kind,
@@ -325,7 +352,10 @@ function query(ctrl: Controller, input: QueryWaterInput): ToolPayload {
 		rows: rows.slice(0, input.limit),
 		// EPANET IDs have at most 31 characters; a few say enough.
 		...(missing.length
-			? { missing_count: missing.length, missing_ids: missing.slice(0, 3).map((id) => clip(id, 32)) }
+			? {
+					missing_count: missing.length,
+					missing_ids: missing.slice(0, 3).map((id) => clip(id, 32))
+				}
 			: {})
 	};
 }
@@ -407,6 +437,8 @@ async function schedule(ctrl: Controller, input: ScheduleWaterInput, signal: Abo
 			`Cannot be optimised: ${clip(c.network.unsupported)}`
 		);
 	const pumps = new Set(c.network.pumps);
+	if (!c.network.duration)
+		throw new TellegenToolError('CASE_UNAVAILABLE', 'Scheduling requires a positive duration.');
 	if (!pumps.size)
 		throw new TellegenToolError('CASE_UNAVAILABLE', 'The case has no pumps to schedule.');
 	const speeds =
@@ -463,6 +495,43 @@ export function createWaterWebMcpAdapter(
 	ctrl: Controller,
 	enqueue: <T>(operation: () => Promise<T>) => Promise<T>
 ): TellegenWaterAdapter {
+	async function change<I extends SimulateWaterInput | ScheduleWaterInput | SelectWaterInput>(
+		input: I,
+		request: AbortSignal,
+		work: (ctrl: Controller, input: I, signal: AbortSignal) => Promise<ToolPayload> | ToolPayload
+	) {
+		request.throwIfAborted();
+		const command = structuredClone(input);
+		const { c, grant } = shared(ctrl, command.caseId);
+		if (c.running)
+			throw new TellegenToolError('BUSY', 'Wait for the current water calculation to finish.');
+		const before = waterPoint(c);
+		const signal = AbortSignal.any([grant, request]);
+		const current = () => {
+			signal.throwIfAborted();
+			if (shared(ctrl, command.caseId).c !== c || !before.same())
+				throw new TellegenToolError(
+					'STALE_CASE',
+					'The displayed network or result changed. Review a new request.'
+				);
+		};
+		return enqueue(async () => {
+			current();
+			const { title, details } = preview(command, c);
+			await c.tools.review(title, details, signal);
+			current();
+			try {
+				const result = await work(ctrl, command, signal);
+				signal.throwIfAborted();
+				if (shared(ctrl, command.caseId).c !== c)
+					throw new TellegenToolError('STALE_CASE', 'The displayed water case changed.');
+				return result;
+			} finally {
+				if (!before.same() && !c.running && ctrl.app.waterCases.includes(c))
+					c.tools.remember(before, waterPoint(c));
+			}
+		});
+	}
 	return {
 		available: () => available(ctrl),
 		onAvailabilityChange(listener) {
@@ -475,18 +544,15 @@ export function createWaterWebMcpAdapter(
 		},
 		inspect: (input, signal) => {
 			signal.throwIfAborted();
-			return inspect(ctrl, input);
+			return describe(ctrl, shared(ctrl, input.caseId).c);
 		},
 		query: (input, signal) => {
 			signal.throwIfAborted();
+			shared(ctrl, input.caseId);
 			return query(ctrl, input);
 		},
-		simulate: (input, signal) => enqueue(() => simulate(ctrl, input, signal)),
-		schedule: (input, signal) => enqueue(() => schedule(ctrl, input, signal)),
-		select: (input, signal) =>
-			enqueue(async () => {
-				signal.throwIfAborted();
-				return select(ctrl, input);
-			})
+		simulate: (input, signal) => change(input, signal, simulate),
+		schedule: (input, signal) => change(input, signal, schedule),
+		select: (input, signal) => change(input, signal, select)
 	};
 }

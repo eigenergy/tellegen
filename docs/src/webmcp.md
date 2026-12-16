@@ -180,7 +180,7 @@ For balanced networks, use the returned `element_id` in queries, edits and sweep
 | `run_calculation`             | Run the selected calculation. If it fails, the preceding result stays on screen.                                                     |
 | `solve_multiconductor_pf`     | Run multiconductor AC power flow on the displayed distribution case.                                                                 |
 | `simulate_dynamics`           | Run an RMS simulation of the displayed case with its `.dyr` data after events and return the screening verdict and figures.          |
-| `inspect_water_network`       | Describe the displayed water network (experimental) or list the open ones, with its latest simulation and schedule.                 |
+| `inspect_water_network`       | Describe the shared water network and its results.                 |
 | `query_water_network`         | Return a bounded set of water nodes or links with pressures, flows, velocities or pump power at one instant.                        |
 | `simulate_water`              | Run an extended period simulation of a water network and return its lowest pressure, largest flow and tank levels.                  |
 | `optimize_pump_schedule`      | Optimise a water network's pump speeds over its horizon and return energy, cost, the lower bound and per pump results.              |

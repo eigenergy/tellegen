@@ -124,6 +124,16 @@ describe("water validation", () => {
     ).toThrow("time_h");
   });
 
+  it("rejects duplicate speed limits for a single pump", () => {
+    const range = { pump: "9", min: 0.5, max: 1.2 };
+    expect(() =>
+      validateScheduleWater({
+        case_id: "water-1",
+        variable_speed_pumps: [range, range],
+      }),
+    ).toThrow("Specify each pump only once");
+  });
+
   it("checks speed ranges and accepts an empty inspect", () => {
     expect(() =>
       validateScheduleWater({

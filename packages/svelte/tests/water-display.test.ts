@@ -30,6 +30,7 @@ function show(
 	const kind = schedule ? 'schedule' : 'simulation';
 	const run = { kind, steps, duration, status: 'done', events: [], notes: [] };
 	app.activeWater = {
+		tools: {},
 		label: 'Test',
 		network: { nodes: [node], links: [], duration, hydraulic_step: 45, pumps: ['B'] },
 		coordsKind: 'geographic',

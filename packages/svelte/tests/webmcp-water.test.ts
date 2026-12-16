@@ -72,8 +72,12 @@ const simulation: WaterRun = {
 	detail: null
 };
 
-function host(enabled = true) {
+function host(enabled = true, preauthorized = true) {
 	const c = new WaterCase({ id: 'water-1', label: 'Test', fileName: 't.inp', text: '', network });
+	if (preauthorized) {
+		c.tools.allow();
+		vi.spyOn(c.tools, 'review').mockResolvedValue();
+	}
 	const app = {
 		waterEnabled: enabled,
 		waterCases: [c],
@@ -103,7 +107,7 @@ function host(enabled = true) {
 const signal = () => new AbortController().signal;
 
 describe('water WebMCP adapter', () => {
-	it('describes the displayed case and lists open ones when none is displayed', async () => {
+	it('describes only a displayed and explicitly shared case', async () => {
 		const { app, adapter } = host();
 		expect(await adapter.inspect({}, signal())).toMatchObject({
 			case_id: 'water-1',
@@ -113,10 +117,64 @@ describe('water WebMCP adapter', () => {
 			duration_h: 2
 		});
 		app.activeWaterId = null;
-		expect(await adapter.inspect({}, signal())).toMatchObject({
-			displayed: null,
-			open: [{ case_id: 'water-1', label: 'Test' }]
-		});
+		expect(() => adapter.inspect({}, signal())).toThrow('allow water access');
+		expect(() => adapter.inspect({ caseId: 'water-1' }, signal())).toThrow('allow water access');
+	});
+
+	it('revokes pending review without exposing any private case names', async () => {
+		const { c, water, adapter } = host(true, false);
+		expect(() => adapter.inspect({}, signal())).toThrow('allow water access');
+		expect(() =>
+			adapter.query({ caseId: 'water-1', elementKind: 'node', limit: 1 }, signal())
+		).toThrow('allow water access');
+		c.tools.allow();
+		const action = adapter.simulate({ caseId: c.id }, signal());
+		expect(c.tools.pending?.title).toBe('Run water simulation');
+		const old = c.tools.pending;
+		c.tools.revoke();
+		c.tools.allow();
+		old?.answer(true);
+		await expect(action).rejects.toMatchObject({ code: 'CANCELLED' });
+		expect(c.tools.pending).toBeNull();
+		expect(water.simulate).not.toHaveBeenCalled();
+	});
+
+	it('confirms the reviewed action only and allows undo before another manual result', async () => {
+		const { c, adapter } = host(true, false);
+		c.tools.allow();
+		const request = { caseId: 'water-1', elementKind: 'node' as const, elementId: 'J1' };
+		const action = adapter.select(request, signal());
+		expect(c.tools.pending?.details).toEqual(['node J1']);
+		request.elementId = 'J2';
+		c.tools.pending?.answer(true);
+		await action;
+		expect(c.selectedNodeId).toBe('J1');
+		c.tools.undo();
+		expect(c.selectedNodeId).toBeNull();
+		const stale = adapter.simulate({ caseId: c.id }, signal());
+		c.setRun({ ...simulation });
+		c.tools.pending?.answer(true);
+		await expect(stale).rejects.toMatchObject({ code: 'STALE_CASE' });
+		expect(c.tools.canUndo).toBe(false);
+	});
+
+	it('excludes undefined heads from pressures and minima', async () => {
+		const { c, water, adapter } = host();
+		const index = simulation.nodes.indexOf('J2');
+		water.simulate.mockImplementationOnce(async () =>
+			c.setRun({
+				...simulation,
+				steps: simulation.steps.map((s) => ({ ...s, undefined_heads: [index] }))
+			})
+		);
+		const report = await adapter.simulate({ caseId: c.id }, signal());
+		expect(report.lowest_pressure).toMatchObject({ node: 'J1' });
+		expect(
+			await adapter.query(
+				{ caseId: c.id, elementKind: 'node', elementIds: ['J2'], limit: 1 },
+				signal()
+			)
+		).toMatchObject({ rows: [{ id: 'J2', pressure_m: null, head_m: null }] });
 	});
 
 	it('refuses while water is off', () => {
@@ -125,7 +183,7 @@ describe('water WebMCP adapter', () => {
 		expect(() => adapter.inspect({}, signal())).toThrow(TellegenToolError);
 	});
 
-	it('runs with the chosen method and leaves the panel\'s choice alone', async () => {
+	it("runs with the chosen method and leaves the panel's choice alone", async () => {
 		const { c, water, adapter } = host();
 		const seen: string[] = [];
 		water.simulate.mockImplementation(async () => {
@@ -141,11 +199,11 @@ describe('water WebMCP adapter', () => {
 
 	it('refuses a busy case, and a call cancelled in the queue, without switching to it', async () => {
 		const { c, app, water, adapter } = host();
-		app.activeWaterId = null;
 		c.setRun({ ...simulation, status: 'running' });
 		await expect(adapter.simulate({ caseId: 'water-1' }, signal())).rejects.toMatchObject({
 			code: 'BUSY'
 		});
+		app.activeWaterId = null;
 		const abort = new AbortController();
 		abort.abort();
 		c.setRun({ ...simulation });
@@ -222,6 +280,20 @@ describe('water WebMCP adapter', () => {
 		expect(links).toMatchObject({ time_h: 0, rows: [{ id: 'PU', flow_lps: 10 }] });
 	});
 
+	it('round trips the instant of a sub-minute hydraulic event', async () => {
+		const { c, adapter } = host();
+		c.setRun({ ...simulation, steps: simulation.steps.map((s, i) => ({ ...s, time: 43 * i })) });
+		c.stepIndex = 1;
+		const report = await adapter.inspect({}, signal());
+		const shown = report.shown as { time_h: number };
+		expect(shown.time_h).toBe(43 / 3600);
+		const rows = await adapter.query(
+			{ caseId: c.id, elementKind: 'node', elementIds: ['J2'], limit: 1, timeH: shown.time_h },
+			signal()
+		);
+		expect(rows).toMatchObject({ time_h: 43 / 3600, rows: [{ id: 'J2', pressure_m: 2 }] });
+	});
+
 	it('selects without toggling an element already selected', async () => {
 		const { water, adapter } = host();
 		await adapter.select({ caseId: 'water-1', elementKind: 'node', elementId: 'J1' }, signal());
@@ -281,6 +353,8 @@ describe('water WebMCP adapter', () => {
 		};
 		const { c, water, adapter } = host();
 		c.reproject(big);
+		expect(c.tools.signal).toBeUndefined();
+		c.tools.allow();
 		const heads = nodes.map(() => 123.456789);
 		const flows = links.map(() => -0.0123456);
 		const long = 'n'.repeat(400);

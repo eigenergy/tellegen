@@ -70,9 +70,11 @@ An embedded host supplies `waterWasmUrl` pointing to
 `tellegen_water_wasi.wasm`. The web app accepts an override through
 `PUBLIC_TELLEGEN_WATER_WASM_URL`.
 
-## Agents
+## Share a water case
 
-With Experimental on, the browser's agent tools include
-`inspect_water_network`, `query_water_network`, `simulate_water`,
-`optimize_pump_schedule` and `select_water_element`
-([Agent tools](webmcp.md)).
+**Allow water access** lets browser agents read the displayed network and
+its results. Your browser can send this information to its AI provider.
+Review each simulation, schedule and selection before it runs. **Undo last
+water action** restores the previous display until a later change replaces
+it. **Revoke water access** blocks further reads and cancels pending
+requests. See [Agent tools](webmcp.md) for the available calls.

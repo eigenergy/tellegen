@@ -197,6 +197,7 @@ export class WaterActions {
 
 	/** Stop the pending reads, simulations and bounds owned by this controller. */
 	pause() {
+		for (const c of this.host.app.waterCases) c.tools.revoke();
 		this.#session.abort();
 		this.#session = new AbortController();
 		this.#probe = null;
@@ -272,6 +273,7 @@ export class WaterActions {
 
 	/** Drop the water view's active and pending ids (another kind activates). */
 	leave = () => {
+		this.host.app.activeWater?.tools.revoke();
 		this.host.app.activeWaterId = null;
 		this.host.app.placingWaterId = null;
 	};
@@ -279,6 +281,7 @@ export class WaterActions {
 	/** Make a water case active (adding it when `add`), framing it when placed. */
 	activate = (c: WaterCase, add = false) => {
 		const app = this.host.app;
+		if (app.activeWater && app.activeWater !== c) app.activeWater.tools.revoke();
 		app.studyView = null;
 		this.host.clearSelection();
 		this.deps.leaveMulti();
@@ -669,6 +672,7 @@ export class WaterActions {
 	remove = async (c: WaterCase, event?: MouseEvent) => {
 		event?.stopPropagation();
 		this.#coordinateReads.get(c)?.abort();
+		c.tools.revoke();
 		this.stop(c);
 		c.selectedNodeId = null;
 		c.selectedLinkId = null;
