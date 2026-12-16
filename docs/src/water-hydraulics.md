@@ -7,6 +7,12 @@ Add `--features pounce` for nonlinear models and scheduling.
 
 ## Check a simulation
 
+In the viewer, leave **Time limit (s)** blank to run without a deadline.
+A positive limit applies to each simulation or pump schedule, including
+worker startup and any concurrent lower bound. **Stop** keeps completed
+simulation instants. A stopped schedule has no dispatch or cost. If only
+the bound times out, the finished schedule remains available.
+
 Use `simulate` for extended periods. Each step gives elapsed seconds, heads
 in m and signed link flows in m³/s. The node and link lists identify the
 entries in every step. To compute a volume, multiply the flow by the time

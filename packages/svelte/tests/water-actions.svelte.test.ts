@@ -81,14 +81,17 @@ function actions(waterCases: WaterCase[] = []) {
 describe('water runs', () => {
 	beforeEach(() => {
 		engine.boundSignal = null;
-		engine.schedule.mockReset().mockResolvedValue(solution);
+		engine.schedule.mockReset().mockResolvedValue({ kind: 'solved', result: solution });
 		engine.simulate.mockReset().mockResolvedValue({
-			nodes: [],
-			links: [],
-			steps: [],
-			events: [],
-			notes: [],
-			stopped: false
+			kind: 'solved',
+			result: {
+				nodes: [],
+				links: [],
+				steps: [],
+				events: [],
+				notes: [],
+				stopped: false
+			}
 		});
 		// A bound that only ends when its run is stopped.
 		engine.bound
@@ -134,9 +137,12 @@ describe('water runs', () => {
 		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
 		const changed = { ...form, bound: false, speeds: [{ pump: 'PU', min: 0.5, max: 1.2 }] };
 		engine.schedule.mockResolvedValue({
-			...solution,
-			duration: 900,
-			periods: [{ time: 0, duration: 900 }]
+			kind: 'solved',
+			result: {
+				...solution,
+				duration: 900,
+				periods: [{ time: 0, duration: 900 }]
+			}
 		});
 		const pending = actions().schedule(c, changed);
 		changed.speeds[0]!.min = 0.75;
@@ -204,7 +210,60 @@ describe('water runs', () => {
 		expect(c.simulation?.notes).toHaveLength(1);
 	});
 
-	it('keeps every instant a stopped simulation reported', async () => {
+	it('validates the wall clock limit before either operation starts', async () => {
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		for (const invalid of [NaN, Infinity, -1, 0, 1e-20, 3e6]) {
+			c.timeLimit = invalid;
+			await expect(water.simulate(c)).rejects.toThrow(/time limit/);
+			await expect(water.schedule(c, form)).rejects.toThrow(/time limit/);
+		}
+		expect(engine.simulate).not.toHaveBeenCalled();
+		expect(engine.schedule).not.toHaveBeenCalled();
+		expect(c.running).toBe(false);
+	});
+
+	it('keeps a timed simulation, stops the bound with its schedule and permits a retry', async () => {
+		const water = actions();
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		const stopped = { reason: 'time_limit', elapsed_s: 0.25, phase: 'Hydraulics' };
+		const partial = {
+			nodes: ['J'],
+			links: [],
+			events: [],
+			notes: [],
+			steps: [{ time: 0, heads: [1], flows: [], emitter_flows: [0], solver: 'Gga' }]
+		};
+		c.timeLimit = 0.25;
+		engine.simulate.mockResolvedValueOnce({ kind: 'stopped', stopped, partial });
+		await water.simulate(c);
+		expect(engine.simulate.mock.calls[0]![3].control).toEqual({ time_limit_s: 0.25 });
+		expect(c.simulation?.status).toBe('stopped');
+		expect(c.simulation?.steps).toEqual(partial.steps);
+		expect(c.simulation?.notes[0]).toMatch(/Time limit reached.*0.25.*Hydraulics/);
+		engine.schedule.mockResolvedValueOnce({ kind: 'stopped', stopped, partial: null });
+		await water.schedule(c, form);
+		expect(engine.schedule.mock.calls[0]![5].control).toEqual({ time_limit_s: 0.25 });
+		expect(engine.boundSignal?.aborted).toBe(true);
+		expect(c.schedule?.status).toBe('stopped');
+		expect(c.schedule?.schedule).toBeUndefined();
+		expect(c.shown).toBe('simulation');
+		c.timeLimit = undefined;
+		await water.simulate(c);
+		expect(engine.simulate.mock.calls[1]![3].control).toEqual({});
+		expect(c.simulation?.status).toBe('done');
+	});
+
+	it('enforces a shared deadline while only the bound is pending', async () => {
+		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+		c.timeLimit = 0.005;
+		await actions().schedule(c, form);
+		expect(engine.boundSignal?.reason.name).toBe('TimeoutError');
+		expect(c.schedule?.status).toBe('done');
+		expect(c.schedule?.schedule?.bound).toEqual({ error: 'Time limit reached.' });
+	});
+
+	it.each(['stopped', 'interrupted'])('keeps every instant on a %s simulation', async (how) => {
 		engine.simulate.mockImplementation(
 			(
 				_url: string,
@@ -223,8 +282,28 @@ describe('water runs', () => {
 							step: { time, heads: [1], flows: [0], emitter_flows: [0], solver: 'Gga' }
 						}
 					});
-				return new Promise((_, reject) =>
-					run.signal.addEventListener('abort', () => reject(new Error('stopped')))
+				run.onProgress({
+					event: 'iteration',
+					iteration: 12,
+					restoration: false,
+					objective: 3,
+					primal_infeasibility: 1e-5
+				});
+				return new Promise((resolve, reject) =>
+					run.signal.addEventListener('abort', () =>
+						how === 'stopped'
+							? resolve({
+									kind: 'stopped',
+									partial: null,
+									stopped: {
+										reason: 'requested',
+										phase: 'Hydraulics',
+										elapsed_s: 0.8,
+										iterations: 12
+									}
+								})
+							: reject(new Error('stopped'))
+					)
 				);
 			}
 		);
@@ -232,8 +311,11 @@ describe('water runs', () => {
 		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
 		const running = water.simulate(c);
 		// Stopped before the 50 ms refresh: the reported instants still land.
+		expect(c.simulation?.detail).toMatch(/Iteration 12/);
 		water.stop(c);
 		await running;
+		if (how === 'stopped')
+			expect(c.simulation?.notes[0]).toMatch(/Stopped on request.*12 iterations/);
 		expect(c.simulation?.status).toBe('stopped');
 		expect(c.simulation?.steps.map((s) => s.time)).toEqual([0, 600, 1200]);
 	});
