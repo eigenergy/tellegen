@@ -117,6 +117,32 @@ row. A projected device can lack a source branch row.
 
 Request `detail({ branch: 3 })` or `detail({ case: 0 })` on the study.
 Pass `{ verify: true }` as the second argument to rebuild the event.
+For a named AC case that opens branches and leaves the network connected,
+use single slack and supply the original `.con` text. A case position is
+zero-based, as in `detail`.
+
+```ts
+const named = await openContingencyStudy(moduleJson, {
+  mode: "ac",
+  deck: { con },
+  options: { pf: { slack: "single" } },
+});
+try {
+  const { trace, detail } = await named.continuation({ case: 0 });
+  console.log(trace.controlled_stop, trace.lambda);
+  if (detail) console.log(detail.voltages, detail.at_limits);
+  else console.log(trace.stop, trace.fold, trace.unsettled);
+} finally {
+  named.dispose();
+}
+```
+
+`lambda` is the last opening fraction reached with active controls.
+Only a full controlled opening returns `detail`. The diagnostic arc holds
+controls fixed and can reach one or find a fold without a solved outage.
+Pass `{ max_arc_steps: 0 }` as the second argument to disable the arc.
+Compare voltage slopes in `weakest` at the same `weak_at` fraction.
+
 In DC, `options.flow_table: true` returns branch-major MW values in
 `flowTable`. The cell at row `r`, range column `c` is
 `values[r * columns + c]`. Missing observations are `NaN`.

@@ -7,7 +7,7 @@ use tellegen::contingency::{
 };
 use tellegen::{EngineError, ErrorCode};
 
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 struct Output(Vec<u8>);
 

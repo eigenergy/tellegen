@@ -322,6 +322,53 @@ it("keeps worker details inside the selected sweep or named list", async () => {
   }
 });
 
+it("distinguishes a controlled opening from a partial trace", async () => {
+  const deck = {
+    con: "CONTINGENCY 'east'\nOPEN BRANCH FROM BUS 4 TO BUS 17\nEND\nEND",
+  };
+  const trace = (options: Record<string, number> = {}) => ({
+    op: "continuation" as const,
+    settings: JSON.stringify({ case: 0, options }),
+  });
+  await open({ mode: "ac", deck });
+  const base = (await call({ op: "operating_point" })).data;
+  const limited = (
+    await call(trace({ max_controlled_steps: 1, max_arc_steps: 0 }))
+  ).data;
+  expect(limited.trace).toMatchObject({
+    lambda: 0.25,
+    controlled_stop: "step_limit",
+    arclength: [],
+  });
+  expect(limited).not.toHaveProperty("detail");
+  expect(await send(trace({ first_steps: 2 }))).toMatchObject({
+    ok: false,
+    fatal: false,
+    code: "invalid_request",
+  });
+  const full = (await call(trace())).data;
+  expect(full.trace).toMatchObject({
+    lambda: 1,
+    controlled_stop: "reached_target",
+    weak_at: 1,
+  });
+  expect(full.detail.status).toBe("screened");
+  const direct = (
+    await call({ op: "detail", target: '{"case":0}', verify: true })
+  ).data;
+  expect(full.detail.vmin).toBeCloseTo(direct.vmin, 6);
+  expect((await call({ op: "operating_point" })).data).toEqual(base);
+
+  await open({ mode: "ac", deck, options: { pf: { slack: "distributed" } } });
+  expect(await send(trace())).toMatchObject({ ok: false, fatal: false });
+  await open({ mode: "dc", deck });
+  expect(await send(trace())).toMatchObject({
+    ok: false,
+    fatal: false,
+    code: "invalid_request",
+  });
+});
+
 it("rejects a stale operation version before opening the supplied case", async () => {
   const reply = await send({ op: "open", module: "", settings: "" }, 0);
   expect(reply).toMatchObject({ ok: false, code: "unsupported", fatal: true });
