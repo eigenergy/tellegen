@@ -23,7 +23,7 @@ mod alloc_stats;
 #[cfg(feature = "contingency")]
 mod contingency;
 #[cfg(feature = "contingency")]
-pub use contingency::ContingencyStudy;
+pub use contingency::{parse_contingency_list, ContingencyStudy};
 
 /// The contingency worker checks its wire version before accepting a case.
 #[wasm_bindgen]

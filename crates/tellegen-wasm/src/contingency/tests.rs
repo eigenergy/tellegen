@@ -352,3 +352,37 @@ fn ac_monitor_files_own_the_voltage_limits() {
         assert!(error.message.contains("monitor file"));
     }
 }
+
+#[test]
+fn a_list_keeps_automatic_rules_until_a_study_supplies_the_grid() {
+    let con = "SINGLE BRANCH IN SUBSYSTEM 'North'\nEND\n";
+    let list = deck::parse_list(&json!({ "con": con }).to_string()).unwrap();
+    assert_eq!(list, ContingencyList::parse_con(con).unwrap());
+    assert!(list.cases().is_empty());
+    assert_eq!(list.set.automatic[0].subsystem, "North");
+    assert!(list.notes.is_empty());
+    let sub = "SUBSYSTEM 'North'\nBUS 11\nBUS 22\nBUS 33\nEND\nEND\n";
+    let study = open(json!({"mode":"dc","deck":{"con":con,"sub":sub}}));
+    assert_eq!(study.total, 3);
+    assert!(study.list.unwrap().set.automatic.is_empty());
+}
+
+#[test]
+fn list_options_and_invalid_file_contents_have_distinct_codes() {
+    for request in [
+        json!({}),
+        json!({"con": 1}),
+        json!({"con": "END", "dialect": "other"}),
+        json!({"con": "END", "mon": ""}),
+    ] {
+        let err = deck::parse_list(&request.to_string()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidRequest);
+    }
+    let long = "x".repeat(65_537);
+    for dialect in ["psse", "tara"] {
+        let request = json!({"con": long, "dialect": dialect});
+        let err = deck::parse_list(&request.to_string()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        assert!(err.to_string().contains("line 1"));
+    }
+}

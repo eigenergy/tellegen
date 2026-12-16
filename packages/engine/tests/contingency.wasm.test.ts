@@ -87,6 +87,80 @@ function open(settings: unknown) {
   });
 }
 
+it("reads ordered cases and automatic rules before opening a network", async () => {
+  const con = `COM weekend
+CONTINGENCY 'east'
+OPEN BRANCH FROM BUS 4 TO BUS 99 CIRCUIT 3
+REMOVE MACHINE A FROM BUS 17
+END
+CONTINGENCY 'east'
+OPEN BRANCH FROM BUS 4 TO BUS 17
+END
+SINGLE BRANCH IN SUBSYSTEM 'North'
+SKIP
+FROM BUS 4 TO BUS 26 CIRCUIT 1
+END
+END
+`;
+  const parse = async (input: unknown) =>
+    (await call({ op: "parse_list", settings: JSON.stringify(input) })).data;
+  const list = await parse({ con });
+  expect(list).toEqual({
+    header: ["COM weekend"],
+    cases: [
+      {
+        name: "east",
+        actions: [
+          { kind: "open_branch", from: 4, to: 99, circuit: "3" },
+          { kind: "remove_machine", bus: 17, id: "A" },
+        ],
+      },
+      {
+        name: "east",
+        actions: [{ kind: "open_branch", from: 4, to: 17, circuit: "1" }],
+      },
+    ],
+    automatic: [
+      {
+        order: "single",
+        target: "branch",
+        subsystem: "North",
+        low_voltage_3w: false,
+      },
+    ],
+    skips: [{ from: 4, to: 26, circuit: "1" }],
+  });
+  expect(await parse({ con, dialect: "psse" })).toEqual(list);
+  const tara = await parse({
+    dialect: "tara",
+    con: "CONTINGENCY_TYPE 'weekday'\nEND\n" + con,
+  });
+  expect(tara).toMatchObject({
+    ...list,
+    dialect: "tara",
+    notes: [{ code: "TARA.CON.BLOCK_DROPPED" }],
+  });
+  expect(await parse({ con: "END" })).toEqual({});
+});
+
+it("returns list errors without changing a prepared study", async () => {
+  await open({ mode: "dc" });
+  for (const [input, code] of [
+    [{ con: "END", dialect: "typo" }, "invalid_request"],
+    [{ con: "END", sub: "" }, "invalid_request"],
+    [{ con: "CONTINGENCY 'missing end'" }, "invalid_input"],
+    [{ con: "END\nBUSNUMBERS", dialect: "tara" }, "invalid_input"],
+  ] as const) {
+    const result = await send({
+      op: "parse_list",
+      settings: JSON.stringify(input),
+    });
+    expect(result).toMatchObject({ ok: false, fatal: false, code });
+  }
+  const { data } = await call({ op: "screen", start: 0, length: 3 });
+  expect(data.coverage.solved).toBe(3);
+});
+
 it("loads the compiled study and transfers DC tables in branch order", async () => {
   expect(contingency_protocol()).toBe(1);
   expect((await call({ op: "support" })).data.available).toBe(true);

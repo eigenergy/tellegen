@@ -11,6 +11,8 @@ import {
 import type {
   ContingencyDetail,
   ContingencyInspection,
+  ContingencyList,
+  ContingencyListInput,
   ContingencyOperatingPoint,
   ContingencyResult,
   ContingencySettings,
@@ -68,6 +70,14 @@ function bounded(input: string, bytes: number): void {
     (input.length > Math.floor(bytes / 3) && new Blob([input]).size > bytes)
   )
     throw invalid(`Contingency input exceeds ${bytes / 1048576} MiB`);
+}
+
+const MAX_SETTINGS_BYTES = 16 * 1024 * 1024;
+
+function settingsJson(value: unknown): string {
+  const input = json(value);
+  bounded(input, MAX_SETTINGS_BYTES);
+  return input;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -458,22 +468,62 @@ class Session implements BrowserContingencyStudy {
   }
 }
 
+async function oneShot(
+  op: ContingencyOperation,
+  host: ContingencyHostOptions,
+): Promise<Record<string, unknown>> {
+  const channel = new Channel(host.workerFactory ?? defaultWorker);
+  try {
+    return response(await channel.send(op, host.signal));
+  } finally {
+    channel.close();
+  }
+}
+
 /** Check worker and binary compatibility without opening a case. */
 export async function contingencySupport(
   host: ContingencyHostOptions = {},
 ): Promise<{ available: boolean }> {
   if (!host.workerFactory && typeof Worker === "undefined")
     return { available: false };
-  const channel = new Channel(host.workerFactory ?? defaultWorker);
-  try {
-    const packet = await channel.send(
-      { op: "support", wasmUrl: host.wasmUrl },
-      host.signal,
-    );
-    return { available: response(packet).available === true };
-  } finally {
-    channel.close();
-  }
+  const result = await oneShot({ op: "support", wasmUrl: host.wasmUrl }, host);
+  return { available: result.available === true };
+}
+
+function validListCase(row: unknown): boolean {
+  if (!object(row) || typeof row.name !== "string") return false;
+  const { actions } = row;
+  return (
+    actions === undefined ||
+    (Array.isArray(actions) &&
+      actions.every((a) => object(a) && typeof a.kind === "string"))
+  );
+}
+
+/** Read a local .con file before choosing a network. */
+export async function parseContingencyList(
+  input: ContingencyListInput,
+  host: ContingencyHostOptions = {},
+): Promise<ContingencyList> {
+  if (typeof input?.con !== "string")
+    throw invalid("Expected contingency file contents");
+  bounded(input.con, MAX_SETTINGS_BYTES);
+  const settings = settingsJson(input);
+  const data = await oneShot(
+    { op: "parse_list", settings, wasmUrl: host.wasmUrl },
+    host,
+  );
+  const arrays = ["header", "cases", "automatic", "skips", "retained", "notes"];
+  if (
+    !Object.entries(data).every(([key, value]) =>
+      key === "dialect"
+        ? value === "tara"
+        : arrays.includes(key) && Array.isArray(value),
+    ) ||
+    (Array.isArray(data.cases) && !data.cases.every(validListCase))
+  )
+    throw invalid("Invalid contingency list response");
+  return data as ContingencyList;
 }
 
 /** Prepare a stored balanced PowerIO module for repeated local study calls. */
@@ -492,8 +542,7 @@ export async function openContingencyStudy(
   if (settings?.mode !== "dc" && settings?.mode !== "ac")
     throw invalid("Expected a DC or AC study");
   bounded(moduleJson, MAX_ENGINE_INPUT_BYTES);
-  const input = json(settings);
-  bounded(input, 16 * 1024 * 1024);
+  const input = settingsJson(settings);
   const session = new Session(
     { op: "open", module: moduleJson, settings: input, wasmUrl: host.wasmUrl },
     host,

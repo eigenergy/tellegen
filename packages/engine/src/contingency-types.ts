@@ -20,6 +20,31 @@ export interface ContingencyDeck {
   includes?: Record<string, string>;
 }
 
+/** Contents of one .con file. Equipment resolution needs an open study. */
+export interface ContingencyListInput {
+  con: string;
+  dialect?: ContingencyDeck["dialect"];
+}
+
+/** Source records in file order. Empty collections are omitted. */
+export interface ContingencyList {
+  dialect?: "tara";
+  header?: string[];
+  cases?: {
+    name: string;
+    actions?: { kind: string; [field: string]: unknown }[];
+  }[];
+  automatic?: {
+    order: "single" | "double";
+    target: "branch" | "unit" | "tie";
+    subsystem: string;
+    low_voltage_3w: boolean;
+  }[];
+  skips?: { from: number; to: number; circuit: string }[];
+  retained?: { line: number; text: string; after_end: boolean }[];
+  notes?: ContingencyNote[];
+}
+
 export interface ContingencyFilter {
   kv?: { low: number; high: number };
   areas?: number[];

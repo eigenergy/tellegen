@@ -55,10 +55,11 @@ scope.onmessage = async ({ data: req }) => {
     return;
   }
   busy = true;
+  const loadsWasm = op === "open" || op === "support" || op === "parse_list";
   try {
     let bytes: Uint8Array;
     let values: Float64Array | undefined;
-    if (op === "open" || op === "support") {
+    if (loadsWasm) {
       const binary = await wasm.default({
         module_or_path:
           req.wasmUrl ??
@@ -72,6 +73,19 @@ scope.onmessage = async ({ data: req }) => {
         wasm.contingency_protocol() === version;
       if (op === "support") {
         bytes = new TextEncoder().encode(JSON.stringify({ available }));
+      } else if (op === "parse_list") {
+        // Older study builds have the same wire format but no list reader.
+        const parse = Reflect.get(wasm, "parse_contingency_list");
+        if (
+          !available ||
+          typeof parse !== "function" ||
+          typeof Reflect.get(binary, "parse_contingency_list") !== "function"
+        )
+          throw engineError(
+            "The configured engine lacks the contingency list reader",
+            "unsupported",
+          );
+        bytes = parse(req.settings);
       } else {
         if (!available || !Study)
           throw engineError(
@@ -115,7 +129,7 @@ scope.onmessage = async ({ data: req }) => {
     scope.postMessage({ id, version, ok: true, bytes, values }, transfer);
   } catch (err) {
     const unavailable =
-      (op === "support" || op === "open") &&
+      loadsWasm &&
       errorCode(err) === undefined &&
       isPermanentWasmLoadFailure(errorText(err), err);
     const code = unavailable ? "unsupported" : errorCode(err);

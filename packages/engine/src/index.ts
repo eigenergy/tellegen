@@ -31,6 +31,14 @@ export async function contingencySupport(
   return (await import("./contingency.js")).contingencySupport(host);
 }
 
+/** Read named cases, automatic rules and reader notes without a network. */
+export async function parseContingencyList(
+  input: import("./contingency-types.js").ContingencyListInput,
+  host?: import("./contingency.js").ContingencyHostOptions,
+): Promise<import("./contingency-types.js").ContingencyList> {
+  return (await import("./contingency.js")).parseContingencyList(input, host);
+}
+
 /** Reuse one solved base for local branch and named contingency studies. */
 export async function openContingencyStudy(
   moduleJson: string,

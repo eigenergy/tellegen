@@ -4,6 +4,7 @@ export const CONTINGENCY_PROTOCOL = 1;
 
 export type ContingencyOperation =
   | { op: "support"; wasmUrl?: string }
+  | { op: "parse_list"; wasmUrl?: string; settings: string }
   | { op: "open"; wasmUrl?: string; module: string; settings: string }
   | { op: "operating_point" }
   | { op: "detail"; target: string; verify: boolean }

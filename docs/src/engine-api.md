@@ -83,6 +83,23 @@ controls return. Review each stage’s mismatch, voltage change and any
 unsettled controls. Selecting `setup.pf.start: "solved"` alone uses the
 stored voltages as a starting point without adding those injections.
 
+Use `parseContingencyList` to inspect a local `.con` file before choosing a
+network. It runs in a temporary worker and accepts the same `con` and
+`dialect` fields as a study deck. The default dialect is `"psse"`.
+
+```ts
+import { parseContingencyList } from "@tellegen/engine";
+
+const list = await parseContingencyList({ con, dialect: "tara" });
+for (const note of list.notes ?? []) console.warn(note.code, note.message);
+for (const row of list.cases ?? []) console.log(row.name, row.actions ?? []);
+```
+
+Empty collections are omitted. Named cases and actions stay in file order,
+including duplicate names. Automatic rules remain in `list.automatic`.
+Open a study with the original text to expand those rules and check
+equipment references. A successful read alone cannot establish coverage.
+
 For a named list, replace `outages` with `deck: { con, sub, mon }` using
 local file contents. A monitor file defines its own voltage checks, so omit
 `options.voltage` and `options.max_voltage_change` when supplying `deck.mon`.

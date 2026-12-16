@@ -15,6 +15,29 @@ enum Dialect {
     Tara,
 }
 
+impl Dialect {
+    fn read_con(&self, text: &str) -> Result<ContingencyList> {
+        match self {
+            Self::Psse => ContingencyList::parse_con(text),
+            Self::Tara => tara::read_con(text),
+        }
+        .map_err(invalid)
+    }
+}
+
+/// Keep automatic rules and unresolved equipment references in source order.
+pub(super) fn parse_list(request_json: &str) -> Result<ContingencyList> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ListInput {
+        con: String,
+        #[serde(default)]
+        dialect: Dialect,
+    }
+    let input: ListInput = super::read_request(request_json)?;
+    input.dialect.read_con(&input.con)
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Deck {
@@ -89,11 +112,7 @@ impl Deck {
         let list = match self.con {
             None => None,
             Some(text) => {
-                let mut list = match self.dialect {
-                    Dialect::Psse => ContingencyList::parse_con(&text),
-                    Dialect::Tara => tara::read_con(&text),
-                }
-                .map_err(invalid)?;
+                let mut list = self.dialect.read_con(&text)?;
                 if self.sub.is_some() {
                     list = list.with_subsystems(sub);
                 }

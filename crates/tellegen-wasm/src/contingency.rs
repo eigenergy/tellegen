@@ -131,11 +131,25 @@ struct Study {
     excluded: usize,
 }
 
+fn read_request<T: DeserializeOwned>(request_json: &str) -> Result<T> {
+    if request_json.len() > 16 * 1024 * 1024 {
+        return Err(request_error("study options and deck exceed 16 MiB"));
+    }
+    serde_json::from_str(request_json).map_err(request_error)
+}
+
+/// Parse a contingency file without resolving equipment or expanding subsystems.
+#[wasm_bindgen]
+pub fn parse_contingency_list(request_json: &str) -> std::result::Result<Vec<u8>, JsValue> {
+    install_panic_hook();
+    ensure_input_text(request_json)?;
+    deck::parse_list(request_json)
+        .and_then(|list| encode(&list))
+        .map_err(engine_err)
+}
+
 impl Study {
     fn new(module_json: &str, request_json: &str) -> Result<Self> {
-        if request_json.len() > 16 * 1024 * 1024 {
-            return Err(request_error("study options and deck exceed 16 MiB"));
-        }
         let Request {
             mode,
             setup,
@@ -143,7 +157,7 @@ impl Study {
             basis,
             deck,
             outages,
-        } = serde_json::from_str(request_json).map_err(request_error)?;
+        } = read_request(request_json)?;
         let outages: BranchFilter = typed(outages, &["kv", "areas"])?;
         let module = tellegen::ir::deserialize_module(module_json)
             .and_then(tellegen::ir::balanced_module)

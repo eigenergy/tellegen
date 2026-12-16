@@ -2,6 +2,7 @@ import { expect, expectTypeOf, it, vi } from "vitest";
 import {
   contingencySupport,
   openContingencyStudy,
+  parseContingencyList,
   type ContingencyDetail,
   type ContingencyWorkerLike,
   type ContingencyWorkerRequest,
@@ -63,6 +64,52 @@ function host() {
   };
   return { workers, workerFactory };
 }
+
+it("uses a short-lived worker for a file with no model", async () => {
+  const worker = new WorkerDouble();
+  worker.hold = true;
+  const input = { con: "CONTINGENCY 'line'\nEND\nEND" };
+  const pending = parseContingencyList(input, {
+    workerFactory: () => worker,
+    wasmUrl: "/local.wasm",
+  });
+  await vi.waitFor(() => expect(worker.requests).toHaveLength(1));
+  expect(worker.requests[0]).toEqual({
+    op: "parse_list",
+    settings: JSON.stringify(input),
+    wasmUrl: "/local.wasm",
+    id: 1,
+    version: 1,
+  });
+  const list = { cases: [{ name: "line" }] };
+  worker.reply({ id: 1, version: 1, ok: true, bytes: bytes(list) });
+  expect(await pending).toEqual(list);
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it("bounds a list before transfer and closes the worker on bad data or abort", async () => {
+  const h = host();
+  await expect(
+    parseContingencyList({ con: "€".repeat(6 * 1024 * 1024) }, h),
+  ).rejects.toMatchObject({ code: "invalid_request" });
+  expect(h.workers).toHaveLength(0);
+
+  const input = { con: "END" };
+  await expect(parseContingencyList(input, h)).rejects.toThrow(/list response/);
+  expect(h.workers[0].terminate).toHaveBeenCalledOnce();
+
+  const worker = new WorkerDouble();
+  worker.hold = true;
+  const stop = new AbortController();
+  const pending = parseContingencyList(input, {
+    workerFactory: () => worker,
+    signal: stop.signal,
+  });
+  await vi.waitFor(() => expect(worker.requests).toHaveLength(1));
+  stop.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
 
 it("keeps the prepared study until a caller disposes it", async () => {
   const h = host();
