@@ -347,6 +347,18 @@ pub(crate) fn timed_state(net: &WaterNetwork, controls: &[Control], t: u64) -> O
 }
 
 /// Reject unresolved control targets before either simulation or optimization.
+pub(crate) fn validate_tank_areas(first: &HydraulicSnapshot) -> Result<(), WaterFlowError> {
+    for t in &first.tanks {
+        if t.area.is_none() {
+            return Err(WaterFlowError::Solver(format!(
+                "tank `{}` has a volume curve, which the simulation does not yet represent",
+                first.nodes[t.node].id
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Simulation reuses the node index at every control event.
 pub(crate) fn validate_controls(
     first: &HydraulicSnapshot,
@@ -544,14 +556,7 @@ impl<'a> Stepper<'a> {
         let units = net.options.flow_units;
         let first = HydraulicSnapshot::build(net, 0, options.resistance).map_err(solver_err)?;
         let tanks = first.tanks.clone();
-        for t in &tanks {
-            if t.area.is_none() {
-                return Err(WaterFlowError::Solver(format!(
-                    "tank `{}` has a volume curve, which the simulation does not yet represent",
-                    first.nodes[t.node].id
-                )));
-            }
-        }
+        validate_tank_areas(&first)?;
         let node_ix = validate_controls(&first, &controls)?;
         let initial = controls
             .iter()

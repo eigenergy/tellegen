@@ -461,3 +461,49 @@ REPORT TIMESTEP 0:15
         assert!(idle > 0);
     }
 }
+
+#[test]
+fn empty_networks_never_reach_a_numeric_solver() {
+    for text in ["", "[END]"] {
+        let args = json!({"text":text}).to_string();
+        for op in [
+            "parse",
+            "simulate",
+            "energy",
+            "energy_bound",
+            "schedule",
+            "schedule_bound",
+        ] {
+            let error = api::call(op, &args, None).unwrap_err();
+            assert!(error.contains("no nodes"), "{op}: {error}");
+        }
+    }
+    for text in [
+        "[RESERVOIRS]\nR 10\n[END]",
+        "[TANKS]\nT 0 2 1 10 10 0\n[END]",
+        "[RESERVOIRS]\nR 10\nS 20\n[PIPES]\nP R S 100 150 120 0 CLOSED\n[END]",
+    ] {
+        let args = json!({"text":text,"options":{"method":"Content"}}).to_string();
+        assert!(api::call("simulate", &args, None)
+            .unwrap_err()
+            .contains("open link"));
+        for op in ["energy", "energy_bound", "schedule", "schedule_bound"] {
+            let _result = api::call(op, &json!({"text":text}).to_string(), None);
+        }
+    }
+}
+
+#[test]
+fn preview_identifies_a_volume_curve_before_simulation() {
+    let text = "[TANKS]\nT 0 2 1 10 10 0 VC\n[CURVES]\nVC 1 10\nVC 10 100\n[END]";
+    let args = json!({"text":text}).to_string();
+    let preview = api::call("parse", &args, None).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&preview).unwrap();
+    assert!(value["unsupported"]
+        .as_str()
+        .unwrap()
+        .contains("volume curve"));
+    assert!(api::call("simulate", &args, None)
+        .unwrap_err()
+        .contains("volume curve"));
+}

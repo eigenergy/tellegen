@@ -209,6 +209,11 @@ impl Conic {
     /// Solve; the bound is the smaller of the primal and dual objectives.
     fn solve(self, options: WaterFlowOptions) -> Result<(f64, u32, f64), WaterFlowError> {
         let n = self.cost.len();
+        if n == 0 {
+            return Err(WaterFlowError::Solver(
+                "the relaxation has no variables".into(),
+            ));
+        }
         let mut rows = Vec::new();
         let mut cols = Vec::new();
         let mut vals = Vec::new();

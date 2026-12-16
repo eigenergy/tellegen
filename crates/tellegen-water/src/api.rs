@@ -157,11 +157,20 @@ pub struct WaterCrs {
     pub name: String,
 }
 
+fn read_network(text: &str) -> Result<powerio_water::inp::InpRead, String> {
+    let read = read_inp(text).map_err(err)?;
+    let n = &read.network;
+    if n.junctions.is_empty() && n.tanks.is_empty() && n.reservoirs.is_empty() {
+        return Err("the water network has no nodes".into());
+    }
+    Ok(read)
+}
+
 /// Read an EPANET `.inp` file: elements, layout, tanks, controls, and the
 /// reader's diagnostics.
 #[allow(clippy::too_many_lines)] // elements, coordinates, and the layer join
 fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, String> {
-    let read = read_inp(text).map_err(err)?;
+    let read = read_network(text)?;
     let net = &read.network;
     let mut diagnostics: Vec<WaterDiagnostic> = Vec::new();
     let backdrop = net.backdrop().unwrap_or_else(|e| {
@@ -290,7 +299,9 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
             code: d.code().to_owned(),
             message: d.message().to_owned(),
         }));
-        if let Err(reason) = crate::simulation::validate_controls(snapshot, &controls) {
+        if let Err(reason) = crate::simulation::validate_controls(snapshot, &controls)
+            .and_then(|_| crate::simulation::validate_tank_areas(snapshot))
+        {
             unsupported = Some(reason.to_string());
         }
         if let Err(reason) = crate::content::check_controls(snapshot, true) {
@@ -642,7 +653,7 @@ fn formulation(name: Option<&str>) -> Result<NlpFormulation, String> {
 /// error (including `stopped on request` when `progress` stops it).
 pub fn call(op: &str, args_json: &str, progress: Option<&ProgressSink>) -> Result<String, String> {
     let args: Args = serde_json::from_str(args_json).map_err(err)?;
-    let net = || read_inp(&args.text).map(|r| r.network).map_err(err);
+    let net = || read_network(&args.text).map(|r| r.network);
     let snapshot = |net: &powerio_water::WaterNetwork| {
         if net.options.specific_gravity != 1.0 {
             return Err("pump power requires water with specific gravity 1".to_string());

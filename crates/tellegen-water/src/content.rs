@@ -173,6 +173,11 @@ pub(crate) fn check_controls(
     snapshot: &HydraulicSnapshot,
     allow_controls: bool,
 ) -> Result<(), WaterFlowError> {
+    if snapshot.nodes.is_empty() {
+        return Err(WaterFlowError::Solver(
+            "the water network has no nodes".into(),
+        ));
+    }
     if let Some(note) = snapshot.diagnostics.iter().find(|d| {
         d.code() == "BUILD.WATER.ASSUMPTION" && d.message().contains("demand driven (DDA)")
     }) {
@@ -355,6 +360,13 @@ pub fn solve_water_flow(
         }
     }
     let n_flow = n_var;
+    // A fixed-head-only island with all links shut has no columns.
+    // Do not pass a zero-dimensional KKT matrix to the factorization.
+    if n_flow == 0 {
+        return Err(WaterFlowError::Solver(
+            "the content model needs an open link or an emitter".into(),
+        ));
+    }
     let n_total = n_flow + terms.len();
     // Each epigraph carries unit cost: with κ = (K Q^(p-1) / (p H))^(1/p),
     // the term is τ ≥ |κ q̂|^p, so every cone sees an O(1) slack whatever the
