@@ -359,6 +359,8 @@ export type TellegenToolActivityEvent =
        * result then, so a committed change it never saw is visible here.
        */
       callerCancelled?: boolean;
+      /** A guarded mutation resolved before cancellation hid its receipt. */
+      committed?: true;
     };
 
 export interface TellegenToolDefinition {

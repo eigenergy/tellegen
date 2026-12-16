@@ -11,7 +11,8 @@ import type {
   ToolResponse,
 } from "./types.js";
 import { TellegenToolError } from "./types.js";
-import { responseSchema } from "./output.js";
+import { responseSchema, schemaErrors } from "./output.js";
+import { denied, follow, interruptible, observe, permission, snapshot, type RegisteredCall } from "./guard.js";
 import {
   validateSettings,
   validateAnalyzeSensitivity,
@@ -78,7 +79,15 @@ const annotations = (readOnlyHint: boolean) => ({
 const ratingDeltaUnits = "Rating change in MW for DC OPF or MVA for SOCWR and AC OPF.";
 
 function safeError(error: unknown, toolName: string): ToolResponse {
-  if (error instanceof TellegenToolError) {
+  try {
+    return errorResponse(error, toolName);
+  } catch {
+    return { ok: false, error: { code: "TOOL_FAILED", message: "tool execution failed" } };
+  }
+}
+
+function errorResponse(error: unknown, toolName: string): ToolResponse {
+  if (error instanceof TellegenToolError && typeof error.code === "string") {
     return {
       ok: false,
       error: { code: error.code, message: cleanMessage(error.message) },
@@ -155,6 +164,7 @@ function cleanMessage(message: string): string {
 function withinBudget(
   response: ToolResponse,
   outputBudget: number,
+  detach = false,
 ): ToolResponse {
   let serialized: string;
   try {
@@ -168,7 +178,8 @@ function withinBudget(
       },
     };
   }
-  if (serialized.length <= outputBudget) return response;
+  if (serialized.length <= outputBudget)
+    return detach ? JSON.parse(serialized) as ToolResponse : response;
   return {
     ok: false,
     error: {
@@ -249,10 +260,37 @@ function committedSuccess(
   }
   const compact = withinBudget({ ok: true, data: summary }, outputBudget);
   if (compact.ok) return compact;
+  if (toolName === "apply_capacity_plan" && typeof summary.undo_job_id === "string") {
+    for (const field of ["proposal_id", "applied_count", "exact_phi", "revision"]) {
+      delete summary[field];
+      const receipt = withinBudget({ ok: true, data: summary }, outputBudget);
+      if (receipt.ok) return receipt;
+    }
+  }
   return { ok: true, data: { completed: true, output_truncated: true } };
 }
 
-function execute<T>(
+function snapshotResult(toolName: string, result: ToolPayload): ToolPayload {
+  try {
+    return snapshot(result, "INVALID_OUTPUT");
+  } catch (error) {
+    // Invalid optional details cannot erase a committed Undo ID.
+    if (toolName !== "apply_capacity_plan" || !result ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(result))) throw error;
+    const field = (key: string) => {
+      const entry = Object.getOwnPropertyDescriptor(result, key);
+      return entry?.enumerable ? entry.value : undefined;
+    };
+    const undo = field("undo_job_id");
+    if (typeof undo !== "string") throw error;
+    const receipt: ToolPayload = { completed: true, output_truncated: true, undo_job_id: undo };
+    const revision = field("revision");
+    if (typeof revision === "string") receipt.revision = revision;
+    return receipt;
+  }
+}
+
+export function execute<T>(
   toolName: string,
   title: string,
   validate: (input: unknown) => T,
@@ -264,106 +302,149 @@ function execute<T>(
   completion: "abortable" | "commit-aware" = "abortable",
   recordValidatedInput = false,
 ): TellegenToolDefinition["execute"] {
-  return async (input, options) => {
+  return async (input, options?: RegisteredCall) => {
+    const scope = options?.scope;
     const id = nextActivityId();
     const startedAt = Date.now();
-    emitActivity(onActivity, {
-      type: "started",
-      id,
-      toolName,
-      title,
-      startedAt,
-    });
+    void observe(onActivity, { type: "started", id, toolName, title, startedAt });
     let response: ToolResponse;
     let recordedInput: ToolPayload | undefined;
-    const parentSignal = options?.signal;
+    let grant: AbortSignal | undefined;
+    let revocation: AbortSignal | undefined;
+    let committed = false;
+    const parentSignal = follow(options?.signal);
     const controller = new AbortController();
-    const relayAbort = () => {
+    const signal = controller.signal;
+    // Caller cancellation alone cannot undo a committed mutation. Revocation,
+    // teardown and deadlines must still interrupt a pending adapter or prompt.
+    const stop = new AbortController();
+    const cancel = () => {
       const reason = parentSignal?.reason;
       controller.abort(
-        reason instanceof DOMException &&
-          (reason.name === "AbortError" || reason.name === "TimeoutError")
+        reason instanceof DOMException && reason.name === "TimeoutError"
           ? reason
           : new DOMException("tool execution was cancelled", "AbortError"),
       );
     };
-    if (parentSignal?.aborted) relayAbort();
-    else parentSignal?.addEventListener("abort", relayAbort, { once: true });
+    const interrupt = (error: Error) => {
+      stop.abort(error);
+      controller.abort(error);
+    };
+    const revoke = () => interrupt(denied());
+    const dispose = () => interrupt(new DOMException("tool registration ended", "AbortError"));
+    const mutation = completion === "commit-aware";
+    const delivery = mutation && !scope?.authorize ? stop.signal : signal;
+    let registration = scope?.registration !== scope?.lifecycle ? follow(scope?.registration) : undefined;
+    if (parentSignal?.aborted) cancel();
+    else parentSignal?.addEventListener("abort", cancel, { once: true });
+    if (scope?.lifecycle.aborted || scope?.registration.aborted) dispose();
+    else {
+      scope?.lifecycle.addEventListener("abort", dispose, { once: true });
+      registration?.addEventListener("abort", dispose, { once: true });
+    }
     const timer = setTimeout(
-      () =>
-        controller.abort(
-          new DOMException("tool execution timed out", "TimeoutError"),
-        ),
+      () => interrupt(new DOMException("tool execution timed out", "TimeoutError")),
       timeoutMs,
     );
-    let rejectAbort: (() => void) | undefined;
     try {
-      controller.signal.throwIfAborted();
-      const validated = validate(input);
-      // Keep a bounded, detached copy for the journal. Recording must never
-      // alter execution, including for an unusual non-JSON host object.
-      if (recordValidatedInput)
-        try {
-          const text = JSON.stringify(input);
-          if (text.length <= 16_384)
-            recordedInput = JSON.parse(text) as ToolPayload;
-        } catch {
-          // The adapter can still consume the validated value.
+      try {
+        signal.throwIfAborted();
+        if (scope?.authorize) {
+          input = snapshot(input === undefined ? {} : input, "INVALID_INPUT");
+          if (schemaErrors(scope.inputSchema, input).length)
+            throw new TellegenToolError("INVALID_INPUT", "Arguments do not match the input schema.");
         }
-      const running = Promise.resolve(run(validated, controller.signal));
-      let result: ToolPayload;
-      if (completion === "commit-aware") {
-        // The adapter checks the signal immediately before its commit point.
-        // Once it resolves, the state change is final and a later abort must
-        // not turn the response into CANCELLED.
-        result = await running;
-      } else {
-        const rejectOnAbort = new Promise<never>((_resolve, reject) => {
-          rejectAbort = () => reject(controller.signal.reason);
-          controller.signal.addEventListener("abort", rejectAbort, {
-            once: true,
+        const validated = validate(input);
+        if (scope?.authorize) {
+          const start = permission(scope.authorize, {
+            toolName,
+            input: input as ToolPayload,
+            phase: "start",
+            signal,
           });
+          grant = start instanceof AbortSignal ? start : await start;
+          revocation = follow(grant);
+          if (revocation.aborted) revoke();
+          else revocation.addEventListener("abort", revoke, { once: true });
+          if (scope.registration.aborted) dispose();
+        }
+        if (recordValidatedInput)
+          try {
+            const text = JSON.stringify(input);
+            if (text.length <= 16_384) recordedInput = JSON.parse(text) as ToolPayload;
+          } catch {
+            // A non-JSON request to a legacy adapter is omitted from the journal.
+          }
+        if (parentSignal?.aborted) cancel();
+        signal.throwIfAborted();
+        // Withdrawal cancels approval. Once Apply starts it may consume its
+        // own proposal. The grant, deadline and host lifetime still apply.
+        if (mutation && (!scope?.authorize || toolName === "apply_capacity_plan")) {
+          registration?.removeEventListener("abort", dispose);
+          registration = undefined;
+        }
+        const work = run(validated, signal);
+        const result = await interruptible(
+          delivery,
+          mutation && scope?.authorize
+            ? Promise.resolve(work).then((value) => {
+                committed = true;
+                return value;
+              })
+            : work,
+        );
+        const data = scope?.strict ? snapshotResult(toolName, result) : result;
+        response = withinBudget({ ok: true, data }, outputBudget, !!scope?.authorize);
+        if (!response.ok && completion === "commit-aware")
+          response = committedSuccess(toolName, data, outputBudget);
+        if (scope?.strict && schemaErrors(scope.outputSchema, response).length)
+          throw new TellegenToolError("INVALID_OUTPUT", "Result does not match the output schema.");
+      } catch (error) {
+        response = withinBudget(safeError(error, toolName), outputBudget);
+      }
+      if (grant && scope?.authorize) {
+        const finish = permission(scope.authorize, {
+          toolName,
+          input: input as ToolPayload,
+          phase: "finish",
+          signal,
         });
-        result = await Promise.race([running, rejectOnAbort]);
-        controller.signal.throwIfAborted();
+        const current = finish instanceof AbortSignal ? finish : await finish;
+        if (current !== grant || grant.aborted) throw denied();
       }
-      response = withinBudget({ ok: true, data: result }, outputBudget);
-      if (!response.ok && completion === "commit-aware") {
-        response = committedSuccess(toolName, result, outputBudget);
-      }
+      if (parentSignal?.aborted) cancel();
+      if (registration?.aborted || scope?.lifecycle.aborted) dispose();
+      delivery.throwIfAborted();
     } catch (error) {
+      recordedInput = undefined;
       response = withinBudget(safeError(error, toolName), outputBudget);
     } finally {
       clearTimeout(timer);
-      parentSignal?.removeEventListener("abort", relayAbort);
-      if (rejectAbort) {
-        controller.signal.removeEventListener("abort", rejectAbort);
-      }
+      parentSignal?.removeEventListener("abort", cancel);
+      scope?.lifecycle.removeEventListener("abort", dispose);
+      registration?.removeEventListener("abort", dispose);
+      revocation?.removeEventListener("abort", revoke);
     }
-    emitActivity(onActivity, {
-      type: "finished",
-      id,
-      toolName,
-      title,
-      startedAt,
-      finishedAt: Date.now(),
-      ...(recordedInput ? { input: recordedInput } : {}),
-      response,
-      ...(parentSignal?.aborted ? { callerCancelled: true } : {}),
-    });
-    return response;
+    const callerCancelled = parentSignal?.aborted;
+    if (!scope?.lifecycle.aborted)
+      void observe(onActivity, {
+        type: "finished",
+        id,
+        toolName,
+        title,
+        startedAt,
+        finishedAt: Date.now(),
+        ...(recordedInput ? { input: recordedInput } : {}),
+        response: scope?.authorize ? snapshot(response, "INVALID_OUTPUT") : response,
+        ...(callerCancelled ? { callerCancelled } : {}),
+        ...(committed && callerCancelled && !grant?.aborted ? { committed: true } : {}),
+      });
+    // A synchronous activity observer can revoke access or cancel the call.
+    const cancelledDuringActivity = !callerCancelled && parentSignal?.aborted && delivery === signal;
+    if (scope?.lifecycle.aborted || registration?.aborted || cancelledDuringActivity)
+      return safeError(new DOMException("registration ended", "AbortError"), toolName);
+    return grant?.aborted ? safeError(denied(), toolName) : response;
   };
-}
-
-function emitActivity(
-  onActivity: ((event: TellegenToolActivityEvent) => void) | undefined,
-  event: TellegenToolActivityEvent,
-): void {
-  try {
-    onActivity?.(event);
-  } catch {
-    // Observability must never change a tool's behavior.
-  }
 }
 
 export interface CreateTellegenToolsOptions {
@@ -374,7 +455,7 @@ export interface CreateTellegenToolsOptions {
   recordValidatedInput?: boolean;
 }
 
-function executionLimits(options: CreateTellegenToolsOptions): {
+export function executionLimits(options: CreateTellegenToolsOptions): {
   outputBudget: number;
   timeoutMs: number;
 } {
@@ -1354,6 +1435,14 @@ export function createTellegenStudyTools(
   adapter: TellegenStudyAdapter,
   options: CreateTellegenToolsOptions = {},
 ): TellegenToolDefinition[] {
+  return selectedStudyTools(adapter, options);
+}
+
+export function selectedStudyTools(
+  adapter: TellegenStudyAdapter,
+  options: CreateTellegenToolsOptions,
+  selection?: ReadonlySet<string>,
+): TellegenToolDefinition[] {
   const { outputBudget, timeoutMs } = executionLimits(options);
   let sequence = 0;
   const descriptions: Record<StudyToolName, string> = {
@@ -1387,13 +1476,23 @@ export function createTellegenStudyTools(
     restore_base_case: "Restore the original network base case",
     record_study_evidence: "Record an observation or sensitivity result",
   };
-  return (Object.entries(descriptions) as [StudyToolName, string][]).map(
+  const entries = Object.entries(descriptions) as [StudyToolName, string][];
+  const selected = entries.filter(([name]) => !selection || selection.has(name));
+  const inputSchema = (name: StudyToolName) => {
+    const schema = adapter.inputSchema(name);
+    const type = schema?.type;
+    if (selection && (!schema || typeof schema !== "object" || Array.isArray(schema) ||
+      (type !== undefined && type !== "object" && !(Array.isArray(type) && type.includes("object")))))
+      throw new TellegenToolError("INVALID_CONFIGURATION", `Expected an object input schema for ${name}.`);
+    return schema;
+  };
+  return selected.map(
     ([name, description]) =>
       withOutputSchema({
         name,
         title: titles[name],
         description,
-        inputSchema: adapter.inputSchema(name),
+        inputSchema: inputSchema(name),
         annotations: annotations(name === "inspect_study"),
         execute: execute(
           name,
@@ -1413,7 +1512,7 @@ export function createTellegenStudyTools(
           },
           (input, signal) => adapter.execute(name, input, signal),
           outputBudget,
-          Math.max(timeoutMs, 300_000),
+          selection ? timeoutMs : Math.max(timeoutMs, 300_000),
           options.onActivity,
           () => `tellegen-study-${++sequence}`,
           "commit-aware",

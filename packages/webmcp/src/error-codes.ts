@@ -159,8 +159,8 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Call `propose_capacity_plan` again.",
   },
   APPROVAL_REQUIRED: {
-    when: "The embedding host requires a separate approval for this proposal.",
-    next: "Use the host’s approval control, then call Apply again.",
+    when: "The host requires approval for the requested operation.",
+    next: "Request access from the host. Check the current state before repeating a change.",
   },
 } as const satisfies Record<string, { when: string; next: string }>;
 
