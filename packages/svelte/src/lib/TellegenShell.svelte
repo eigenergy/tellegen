@@ -46,7 +46,12 @@
 	const config = getUiConfig();
 	const layout = getPanelLayout();
 	const starting = $derived(
-		!!start && !app.active && !app.activeLocal && !app.activeMulti && !app.studyView
+		!!start &&
+			!app.active &&
+			!app.activeLocal &&
+			!app.activeMulti &&
+			!app.activeWater &&
+			!app.studyView
 	);
 	const offline = $derived(offlineBasemap?.(config.theme));
 
