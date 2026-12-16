@@ -2374,6 +2374,13 @@
         }
       ]
     },
+    "PointStatus": {
+      "description": "A separate wire status prevents interpreting an iterate as a solution.",
+      "enum": [
+        "stopped"
+      ],
+      "type": "string"
+    },
     "Power": {
       "description": "Active or reactive power. The orthogonal P/Q sub-axis shared by prices,\ndispatch, flows, and demand.",
       "enum": [
@@ -2915,7 +2922,7 @@
           "type": "object"
         },
         {
-          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections, line states or prices; a stopped solve's final report\ncarries those.",
+          "description": "The point the solve has reached (see\n[`SolveControl::with_checkpoints`]). Not a solution. Its response is\ncompact: voltages, dispatch and the residual summary, without flows,\ninjections or prices. A stopped solve's final report also includes\nflows and injections.",
           "properties": {
             "event": {
               "const": "checkpoint",
@@ -3187,221 +3194,6 @@
       ],
       "type": "object"
     },
-    "SolveResponse": {
-      "description": "The formulation-agnostic solve result. A superset: every block is optional, and\neach formulation fills what it produces. Powers are MW/MVAr, nodal values are\nin objective units per selected power unit, angles radians, `vm` per unit, and\n`w = |V|^2` per unit squared. Element ids\nare the original bus/branch/generator ids, so the frontend joins straight onto\nits case.",
-      "properties": {
-        "branch_constraints": {
-          "description": "Thermal constraint state and marginal relief, when exposed by the formulation.",
-          "items": {
-            "$ref": "#/$defs/BranchConstraintResult"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "branch_susceptance_formula": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DcFormula"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Resolved DC convention; absent for AC results and older saved responses."
-        },
-        "constraints": {
-          "description": "The request's linear constraints, in request order (dcopf). Absent when\nthe request stated none.",
-          "items": {
-            "$ref": "#/$defs/ConstraintResult"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "diagnostics": {
-          "description": "How the solve treated the network's islands. Empty, and omitted, when\nevery island is supplied and referenced as stated.",
-          "items": {
-            "$ref": "#/$defs/SolveDiagnostic"
-          },
-          "type": "array"
-        },
-        "dispatch": {
-          "items": {
-            "$ref": "#/$defs/GenDispatch"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "flows": {
-          "items": {
-            "$ref": "#/$defs/BranchFlow"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "formulation": {
-          "$ref": "#/$defs/Problem",
-          "description": "The formulation that produced this, echoed for the client."
-        },
-        "initialization": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/AcPfInitialization"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Successful AC power-flow start. Absent for other formulations and legacy results."
-        },
-        "injections": {
-          "description": "Nodal injections (acpf), MW/MVAr.",
-          "items": {
-            "$ref": "#/$defs/BusInjection"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "iterations": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Iterations"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "limit_rounds": {
-          "description": "The solves a DC OPF ran under the request's `limits` (dcopf with\n`limits` only).",
-          "items": {
-            "$ref": "#/$defs/LimitRound"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "limit_violations": {
-          "description": "The limits a soft-limit AC OPF violated (`soft_limits` requests\nonly; empty when it met them all).",
-          "items": {
-            "$ref": "#/$defs/LimitViolation"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "lmp": {
-          "description": "Active nodal price when the solved OPF declares a network generator\ncost objective. Feasibility solves leave this absent.",
-          "items": {
-            "$ref": "#/$defs/BusScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "lmp_q": {
-          "description": "Reactive nodal price. Always `None` in this build; the field is retained for\nwire-format stability.",
-          "items": {
-            "$ref": "#/$defs/BusScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "objective": {
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "sensitivities": {
-          "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",
-          "items": {
-            "$ref": "#/$defs/SensitivityMatrix"
-          },
-          "type": "array"
-        },
-        "status": {
-          "$ref": "#/$defs/SolveStatus"
-        },
-        "va": {
-          "description": "Voltage angle, radians (every path except socwr, which is W-space).",
-          "items": {
-            "$ref": "#/$defs/BusScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "violation_cost": {
-          "description": "What those violations cost in the objective; `objective` is the\ngeneration cost alone.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "vm": {
-          "description": "Voltage magnitude, per unit (ACPF or square root of SOCWR squared magnitude).",
-          "items": {
-            "$ref": "#/$defs/BusScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "w": {
-          "description": "Squared voltage magnitude `w = |V|^2`, per unit squared (socwr). The conic\nrelaxation does not guarantee a globally consistent set of voltage angles.",
-          "items": {
-            "$ref": "#/$defs/BusScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "wi": {
-          "items": {
-            "$ref": "#/$defs/BranchScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "wr": {
-          "description": "Real and imaginary oriented branch voltage products (SOCWR).",
-          "items": {
-            "$ref": "#/$defs/BranchScalar"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "formulation",
-        "status"
-      ],
-      "type": "object"
-    },
     "SolveStatus": {
       "description": "A solve outcome that succeeded. A failed solve is the `Err` arm of a solve entry.",
       "oneOf": [
@@ -3452,31 +3244,149 @@
         }
       ]
     },
-    "StoppedSolve": {
-      "description": "A solve stopped before it converged, with the last point it reached.\n\nThe point is not a solution: `max_violation` is its largest residual\n(balance, bounds, limits) from the same independent check an accepted\npoint passes, and `response` carries its voltages, flows and dispatch\nwith no prices or sensitivities. Its `status` is not a verdict.",
+    "StoppedPoint": {
+      "description": "A partial iterate can be inspected without being accepted as a solution.\nIt contains only primal values and independently evaluated residuals.",
       "properties": {
+        "dispatch": {
+          "items": {
+            "$ref": "#/$defs/GenDispatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "flows": {
+          "items": {
+            "$ref": "#/$defs/BranchFlow"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "formulation": {
+          "$ref": "#/$defs/Problem"
+        },
+        "injections": {
+          "items": {
+            "$ref": "#/$defs/BusInjection"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "limit_violations": {
+          "items": {
+            "$ref": "#/$defs/LimitViolation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "objective": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "residuals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcOpfResiduals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PointStatus"
+        },
+        "va": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "violation_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/BusScalar"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "formulation",
+        "objective",
+        "vm",
+        "va",
+        "dispatch",
+        "injections",
+        "flows",
+        "residuals"
+      ],
+      "type": "object"
+    },
+    "StoppedSolve": {
+      "description": "A stop may precede the first usable iterate. In that case the point,\nresidual and independent feasibility assessment are all absent.",
+      "properties": {
+        "feasible": {
+          "description": "Whether the point passes the fixed primal checks and physical limits.\nA feasible iterate has no optimality or price guarantee.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "iterations": {
-          "description": "Interior point iterations across every attempt.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "max_violation": {
-          "description": "The point's largest residual, per unit.",
+          "description": "Largest independent residual, including physical limits before\nrelaxation. Powers are per unit and angles are radians.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "reason": {
           "$ref": "#/$defs/StopReason"
         },
         "response": {
-          "$ref": "#/$defs/SolveResponse"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoppedPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "reason",
         "iterations",
         "max_violation",
+        "feasible",
         "response"
       ],
       "type": "object"
