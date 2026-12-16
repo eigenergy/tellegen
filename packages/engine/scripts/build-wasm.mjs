@@ -30,7 +30,7 @@ const built = spawnSync('wasm-pack', [
   'build', '../../crates/tellegen-wasm', '--target', 'web',
   '--out-dir', '../../packages/engine/src/wasm-pkg', '--out-name', 'tellegen',
   // Include the experimental RMS models so the app can enable them at runtime.
-  '--', '--features', ['conic', 'synth', 'rms', 'rms-experimental', 'powerio-collections', ...optional].join(',')
+  '--', '--features', ['conic', 'synth', 'rms', 'rms-experimental', 'powerio-collections', 'contingency', ...optional].join(',')
 ], {
   stdio: 'inherit',
   env: { ...env, CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join('\x1f') },

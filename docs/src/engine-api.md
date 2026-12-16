@@ -41,6 +41,12 @@ The adapter returns UTF-8 JSON and transfers an optional DC flow matrix
 separately through `take_flows()`. Each result is limited to 32 MiB of JSON
 and one million flow values. Release a standalone handle with `free()`.
 
+The standard browser build includes contingency screening in the engine
+WebAssembly asset. Each active contingency study runs in a dedicated module
+worker. If you build the asset yourself, select `contingency` independently
+of `powerio-collections`. Deploy the worker, JavaScript and WebAssembly from
+the same build. The worker checks the loaded binary before opening a case.
+
 ## Case And Display Helpers
 
 - `formatOf(name)`: returns the powerio format token for a supported case name.
