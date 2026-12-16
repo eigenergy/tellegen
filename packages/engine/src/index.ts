@@ -132,6 +132,26 @@ export type {
   RmsWorkerResponse,
 } from "./rms-protocol.js";
 export {
+  inspectMcOpf,
+  probeMcOpfWorker,
+  solveMcOpf,
+  type McDispatch,
+  type McDispatchBounds,
+  type McLinearOpfOptions,
+  type McNonlinearOpfOptions,
+  type McOpfControls,
+  type McOpfRequest,
+} from "./mc-opf.js";
+export type {
+  Channel as McDispatchChannel,
+  ChannelId as McDispatchTarget,
+  Inventory as McOpfInventory,
+  Limit as McOpfLimit,
+  Point as McOpfPoint,
+  Report as McOpfReport,
+  Setpoint as McOpfSetpoint,
+} from "./generated/dispatch-types.js";
+export {
   acScenarioMetrics,
   solveAcScenario,
   optimizeAcLoadService,

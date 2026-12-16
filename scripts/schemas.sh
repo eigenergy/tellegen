@@ -22,6 +22,7 @@ synth|tellegen-synth|synth_schema|schema
 distribution|tellegen-synth|distribution_schema|schema,distribution-pf
 rms|tellegen|rms_schema|schema,conic,mc-pf,rms-experimental
 water|tellegen-water|water_schema|schema
+dispatch|tellegen|dispatch_schema|schema,distribution-opf
 http|tellegen-server|http_schema|schema
 wasm-adapter|tellegen-wasm|adapter_schema|schema,conic,synth,powerio-collections
 rms-adapter|tellegen-wasm|rms_adapter_schema|schema,conic,synth,powerio-collections,rms-experimental

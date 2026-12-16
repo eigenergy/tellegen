@@ -17,6 +17,7 @@ default = []
 # dependency (see the `tellegen` crate's `powerio-012` feature).
 powerio-012 = ["tellegen?/powerio-012"]
 acopf = ["dep:tellegen", "tellegen/sensitivity"]
+distribution-opf = ["acopf", "tellegen/distribution-opf"]
 
 [dependencies]
 serde_json.workspace = true

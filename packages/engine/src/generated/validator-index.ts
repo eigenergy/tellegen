@@ -12,6 +12,8 @@ export const resultFamilies = {
   "collection_supported": "collection",
   "commit": "study",
   "dc_grid": "ingest",
+  "dispatch_inventory": "wasi",
+  "dispatch_report": "wasi",
   "distribution_progress": "synth",
   "distribution_report": "synth",
   "edits": "study",
@@ -85,4 +87,5 @@ export const loadFamily: Record<ResultFamily, () => Promise<object>> = {
   rms: () => import("./validators/rms.js"),
   study: () => import("./validators/study.js"),
   synth: () => import("./validators/synth.js"),
+  wasi: () => import("./validators/wasi.js"),
 };

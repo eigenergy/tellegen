@@ -63,7 +63,7 @@ export function releaseAcOpfWorker(): boolean {
   return true;
 }
 
-function workerCall(
+export function workerCall(
   request: AcOpfWorkerRequest,
   signal?: AbortSignal,
   workerFactory: AcOpfWorkerFactory = defaultWorkerFactory,
@@ -168,6 +168,13 @@ function workerCall(
               console.error("AC OPF progress listener failed", error);
             }
             return;
+          case "distribution": {
+            if (request.type !== "solve" || request.operation !== "mc_opf")
+              throw new Error("Unexpected distribution OPF reply");
+            const { validateDispatch } = await import("./mc-opf-validation.js");
+            await validateDispatch(data.response, JSON.parse(request.requestJson));
+            break;
+          }
           case "result":
             await validateApiResult<SolveResponse>("solve", data.response);
             break;

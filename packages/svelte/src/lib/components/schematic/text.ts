@@ -149,7 +149,9 @@ export class SchematicText {
 			let q = 0;
 			let found = false;
 			for (const id of d.ids) {
-				const row = powers.get(id);
+				const dispatch =
+					this.c.snapshot?.kind === 'opf-linear' || this.c.snapshot?.kind === 'opf-nonlinear';
+				const row = powers.get(dispatch ? JSON.stringify([d.kind, id]) : id);
 				if (!row) continue;
 				p += row.p;
 				q += row.q;

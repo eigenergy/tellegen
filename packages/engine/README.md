@@ -119,6 +119,11 @@ manifest and lockfile at dependency versions available from the registry.
 
 ## Experimental AC OPF
 
+The optional AC OPF worker also supports
+[distribution dispatch and AC verification](../../docs/src/distribution-opf.md).
+Use `probeMcOpfWorker` to check availability, `inspectMcOpf` for the available
+power channels and `solveMcOpf` for a linear estimate or an IVR solution.
+
 The ordinary package contains no POUNCE WASI asset. A host must serve the
 separate release download or build it from source, then probe it before offering
 AC OPF:

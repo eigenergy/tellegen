@@ -48,7 +48,8 @@ export interface DeckKit {
 	layers: typeof import('@deck.gl/layers');
 }
 
-export type Colour = 'none' | 'voltage-band' | 'loading-heat';
+export type Colour =
+	'none' | 'voltage-band' | 'loading-heat' | import('../../diagram/dispatch-marks.js').DispatchMode;
 
 /** Screen radius of a spread stack of `n` buses: wider for more, so their symbols stay apart. */
 export const stackRadius = (n: number) => 8 + 4 * n;
@@ -422,8 +423,11 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 		new ScatterplotLayer({
 			...common,
 			id: `buses-${s.layout}`,
-			// Zoomed out, LV bus dots are noise unless they carry the voltage colouring.
-			data: s.zoomedOut && s.colour !== 'voltage-band' ? s.mvBuses : s.allBuses,
+			// Only omit small bus dots in views without a bus measurement.
+			data:
+				s.zoomedOut && (s.colour === 'none' || s.colour === 'loading-heat')
+					? s.mvBuses
+					: s.allBuses,
 			getPosition: point,
 			getFillColor: (i: number) => s.busColours[i],
 			// Zoomed out, small dots keep dense chains from merging into bars.

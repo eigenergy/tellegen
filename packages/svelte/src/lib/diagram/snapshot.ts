@@ -70,7 +70,7 @@ export interface BranchSnapshot {
 
 /** A result snapshot indexed like the drawing: `buses[i]` and `branches[b]` follow the network order. */
 export interface ResultSnapshot {
-	kind: 'solved' | 'stress';
+	kind: 'solved' | 'stress' | 'opf-linear' | 'opf-nonlinear';
 	label: string;
 	/** Qualification and effective settings retained by CSV exports. */
 	provenance?: string[];
@@ -133,7 +133,7 @@ export function sequenceUnbalance(a: McComplex, b: McComplex, c: McComplex): num
 	return positive > 0 ? (100 * magnitude(v2)) / positive : null;
 }
 
-function busSnapshot(bus: SnapshotBus, voltage: (terminal: string) => McComplex | undefined) {
+export function busSnapshot(bus: SnapshotBus, voltage: (terminal: string) => McComplex | undefined) {
 	// A declared neutral (or a declared absence of one) wins; aliases only when nothing is declared.
 	const neutral = neutralTerminal(bus.terminals, bus.neutral);
 	const phases = bus.terminals.filter((t) => t !== neutral);

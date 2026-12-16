@@ -103,6 +103,14 @@
 	import PickCard from './schematic/PickCard.svelte';
 	import { SchematicText, tooltip } from './schematic/text.js';
 	import { quantity } from '../format.js';
+	import {
+		available,
+		dispatchMarks,
+		dispatchModes,
+		markValue,
+		dispatchPowers,
+		isDispatchMode
+	} from '../diagram/dispatch-marks.js';
 	import { HoverPin, StoredFlag } from './schematic/view-prefs.svelte.js';
 	import { basemapCredit, type BasemapSpec, type BasemapTheme } from '../basemap.js';
 	import { BasemapUnderlay } from './schematic/basemap-underlay.svelte.js';
@@ -139,7 +147,8 @@
 	const COLOURS: Record<Colour, string> = {
 		none: 'Equipment and topology',
 		'voltage-band': 'Voltage within declared band',
-		'loading-heat': 'Loading, % of rating'
+		'loading-heat': 'Loading, % of rating',
+		...dispatchModes
 	};
 	const app = getAppState();
 	const panels = getPanelLayout();
@@ -148,7 +157,10 @@
 	let strategy = $state<SchematicStrategy>('tidy');
 	/** The geometry on screen; replaced by `show`, which animates between layouts. */
 	let shown = $state.raw<SchematicGeometry | null>(null);
-	let colour = $state<Colour>('none');
+	let requestedColour = $state<Colour>('none');
+	const dispatch = $derived(mc.dispatch.report);
+	const plotted = $derived(mc.dispatch.view === 'point' ? dispatch : null);
+	const colour = $derived(available(requestedColour, plotted) ? requestedColour : 'none');
 	let width = $state(0);
 	let height = $state(0);
 	let toolbarHeight = $state(0);
@@ -233,7 +245,15 @@
 		camera,
 		size: [width, height]
 	}));
-	const powers = $derived(mc.overviewResult ? elementPowers(mc.overviewResult) : null);
+	const powers = $derived(
+		mc.dispatch.active
+			? dispatch
+				? dispatchPowers(dispatch, mc.dispatch.view)
+				: null
+			: mc.overviewResult
+				? elementPowers(mc.overviewResult)
+				: null
+	);
 	const snapshot = $derived(mc.overviewSnapshot);
 	/** Equipment symbols on the shown layout: branch symbols interrupt their line. */
 	const equipment = $derived(shown ? schematicEquipment(graph, geometry) : null);
@@ -591,10 +611,20 @@
 	});
 	/** Per-edge and per-bus colours for the active mode; results never recolour inactive branches. */
 	const palette = $derived(SCHEMATIC_PALETTES[theme]);
+	const overlay = $derived(
+		plotted && snapshot && isDispatchMode(colour)
+			? dispatchMarks(plotted, colour, inputs, snapshot)
+			: null
+	);
 	const edgeColours = $derived(
 		graph.edges.map((e, k): RGBA => {
 			if (!live.edges[k]) return DEAD;
 			if (!e.closed || colour === 'none' || !snapshot) return palette.levels[edgeClass[k]];
+			if (overlay)
+				return (
+					overlay.edges[k]?.color ??
+					(colour === 'change-q' ? palette.levels[edgeClass[k]] : MISSING_COLOUR)
+				);
 			if (colour === 'loading-heat') {
 				const loading = snapshot.branches[k].loading;
 				return loading === null ? MISSING_COLOUR : loadingColour(loading, theme);
@@ -608,6 +638,7 @@
 	const busColours = $derived(
 		graph.buses.map((_, i): RGBA => {
 			if (!live.buses[i]) return DEAD;
+			if (overlay) return overlay.buses[i]?.color ?? MISSING_COLOUR;
 			if (colour !== 'voltage-band' || !snapshot) return palette.ink;
 			const t = worstBand(snapshot.buses[i].pairs);
 			return t === null ? MISSING_COLOUR : bandColour(t);
@@ -778,23 +809,24 @@
 		if (selectedBus >= 0) {
 			const [x, y] = [g.positions[selectedBus * 3], g.positions[selectedBus * 3 + 1]];
 			candidates.push({
-				text: names[selectedBus],
-				state: 'normal',
+				text: [names[selectedBus], overlay?.buses[selectedBus]?.text].filter(Boolean).join(' · '),
+				state: overlay?.buses[selectedBus]?.state ?? 'normal',
 				priority: Infinity,
 				selected: true,
 				screen: screen(x, y),
 				position: [x, y]
 			});
 		}
-		if (snapshot && camera.zoom > -3) {
-			if (colour === 'voltage-band') {
+		if (snapshot && (camera.zoom > -3 || overlay)) {
+			if (colour === 'voltage-band' || overlay) {
 				for (let i = 0; i < graph.buses.length && candidates.length < 4000; i++) {
 					const [x, y] = [g.positions[i * 3], g.positions[i * 3 + 1]];
 					if (i === selectedBus || !inView(x, y)) continue;
-					const c = busLabel(snapshot, i);
+					const c = overlay ? overlay.buses[i] : busLabel(snapshot, i);
 					if (c) candidates.push({ ...c, screen: screen(x, y), position: [x, y] });
 				}
-			} else if (colour === 'loading-heat') {
+			}
+			if (colour === 'loading-heat' || overlay) {
 				const seen = new Set<number>();
 				for (let s = 0; s < g.segmentEdge.length && candidates.length < 4000; s++) {
 					const k = g.segmentEdge[s];
@@ -805,7 +837,7 @@
 						(g.sources[s * 3 + 1] + g.targets[s * 3 + 1]) / 2
 					];
 					if (!inView(x, y)) continue;
-					const c = branchLabel(snapshot, k, 'loading');
+					const c = overlay ? overlay.edges[k] : branchLabel(snapshot, k, 'loading');
 					if (c)
 						candidates.push({
 							...c,
@@ -840,7 +872,12 @@
 					position: [x, y]
 				});
 			}
-		labels = placeLabels(candidates, { width, height, budget: 60 });
+		labels = placeLabels(candidates, {
+			width,
+			height,
+			budget: 60,
+			box: overlay ? [122, 16] : undefined
+		});
 		if (zoomedOut && landmarksPref.value && landmarkPool.length) {
 			const placed = placeLandmarks(landmarkPool, screen, { width, height });
 			marks = { placed, strokes: landmarkStrokes(placed, 8 / scale) };
@@ -1022,6 +1059,7 @@
 	let labelFrame = 0;
 	$effect(() => {
 		void [
+			overlay,
 			camera,
 			landmarksPref.value,
 			landmarkPool,
@@ -1269,10 +1307,12 @@
 			camera,
 			result: snapshot
 				? {
-						kind: 'solved',
+						kind: snapshot.kind,
 						label: snapshot.label,
 						iterations: snapshot.iterations,
-						revision: `solve ${mc.result?.solve_count ?? '?'}`
+						revision: mc.dispatch.active
+							? `dispatch ${mc.dispatch.sequence}`
+							: `solve ${mc.result?.solve_count ?? '?'}`
 					}
 				: null,
 			exported: new Date().toISOString()
@@ -1339,37 +1379,39 @@
 		role="toolbar"
 		aria-label="Schematic"
 	>
-		<button disabled={!mc.view} onclick={() => (editingDrawing = true)}
-			>Edit engineering drawing</button
-		>
+		<button disabled={!mc.view} onclick={() => (editingDrawing = true)}>
+			Edit engineering drawing
+		</button>
 		<div class="segmented" role="group" aria-label="Layout">
 			<button
 				aria-pressed={layout === 'source'}
 				disabled={!source}
 				onclick={() => show('source', strategy)}
-				>{mc.coordsKind === 'geographic' ? 'Geographic' : 'Source positions'}</button
 			>
-			<button aria-pressed={layout === 'schematic'} onclick={() => show('schematic', strategy)}
-				>Schematic</button
-			>
+				{mc.coordsKind === 'geographic' ? 'Geographic' : 'Source positions'}
+			</button>
+			<button aria-pressed={layout === 'schematic'} onclick={() => show('schematic', strategy)}>
+				Schematic
+			</button>
 		</div>
 		{#if layout === 'source' && mc.coordsKind === 'geographic'}
-			<label class="check"
-				><input
+			<label class="check">
+				<input
 					type="checkbox"
 					disabled={!app.mapPrivacy.allowed}
 					checked={app.mapPrivacy.allowed && basemapPref.value}
 					onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-				/> Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}</label
-			>
+				/>
+				Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}
+			</label>
 		{/if}
-		<label class="check"
-			><input
+		<label class="check">
+			<input
 				type="checkbox"
 				checked={pathPref.value}
 				onchange={(e) => pathPref.set(e.currentTarget.checked)}
-			/> Path to source</label
-		>
+			/> Path to source
+		</label>
 		{#if layout === 'schematic'}
 			<label>
 				<span class="sr-only">Schematic arrangement</span>
@@ -1384,17 +1426,25 @@
 		{/if}
 		<label class="colour">
 			<span class="sr-only">Color by</span>
-			<select bind:value={colour} disabled={!snapshot}>
-				{#each Object.entries(COLOURS) as [value, label] (value)}<option {value}>{label}</option
-					>{/each}
+			<select
+				value={colour}
+				onchange={(e) => (requestedColour = e.currentTarget.value as Colour)}
+				disabled={!snapshot}
+			>
+				{#each Object.entries(COLOURS) as [value, label] (value)}
+					{#if !isDispatchMode(value) || plotted}
+						<option {value} disabled={!available(value, plotted)}>{label}</option>
+					{/if}
+				{/each}
 			</select>
 		</label>
 		<button onclick={() => setCamera(fitCamera(geometry))} title="Fit the drawing (F)">Fit</button>
-		{#if live.deadBuses}<span class="note" role="status"
-				>Not energized: {live.deadBuses.toLocaleString()}</span
-			>{/if}
-		{#if unplaced}<span class="note" role="status">No position: {unplaced.toLocaleString()}</span
-			>{/if}
+		{#if live.deadBuses}<span class="note" role="status">
+				Not energized: {live.deadBuses.toLocaleString()}
+			</span>{/if}
+		{#if unplaced}<span class="note" role="status">
+				No position: {unplaced.toLocaleString()}
+			</span>{/if}
 		<button onclick={exportPng}>PNG</button>
 		<button onclick={exportSvg}>SVG</button>
 		<button onclick={onclose}>Close</button>
@@ -1407,16 +1457,35 @@
 			style:left={toolLeft}
 			style:max-width={toolWidth}
 		>
-			{#if colour === 'loading-heat'}
+			{#if colour === 'binding'}
+				<span>! Violation</span><span>◆ At limit</span><span>◇ Weakly active</span><span>
+					△ Near limit
+				</span>
+			{:else if overlay}
+				<span>{colour === 'ac-error' ? 'Dispatch minus AC' : 'Dispatch minus baseline'}</span>
+				<span>−</span><i style:background={sensGradient}></i><span>+</span>
+				{#if overlay.busScale !== null}
+					<span>
+						Buses ±{markValue(overlay.busScale)}
+						{colour === 'change-q' ? 'var' : 'V'}
+					</span>
+				{/if}
+				{#if overlay.edgeScale !== null}
+					<span>
+						Branches ±{markValue(overlay.edgeScale)}
+						{colour === 'ac-error' ? 'A' : 'percentage points'}
+					</span>
+				{/if}
+			{:else if colour === 'loading-heat'}
 				Loading <span>0%</span><i
 					style:background={theme === 'dark' ? priceGradientDark : priceGradient}
 				></i><span>≥ 100%</span>
 			{:else}
 				Voltage <span>min</span><i style:background={sensGradient}></i><span>max</span>
 			{/if}
-			<span class="grey">Grey: no limit</span>{#if live.deadBuses}<span class="grey"
-					>Faint: not energized</span
-				>{/if}
+			<span class="grey">
+				{overlay ? 'Grey · no mark' : 'Grey: no limit'}
+			</span>{#if live.deadBuses}<span class="grey">Faint: not energized</span>{/if}
 		</div>
 	{/if}
 	{#if colour === 'none' && zoomedOut && landmarkPool.length}
@@ -1432,32 +1501,32 @@
 				<ul class="symbols" aria-label="Voltage levels">
 					{#each levelKey as level (level.cls)}
 						<li>
-							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-								><path
+							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+								<path
 									class="level"
 									style:stroke="rgb({palette.levels[level.cls].slice(0, 3).join(' ')})"
 									d="M-2 0H26"
-								/></svg
-							>{level.label}
+								/>
+							</svg>{level.label}
 						</li>
 					{/each}
 				</ul>
 			{/if}
-			<label class="toggle"
-				><input
+			<label class="toggle">
+				<input
 					type="checkbox"
 					checked={landmarksPref.value}
 					onchange={(e) => landmarksPref.set(e.currentTarget.checked)}
-				/> Landmarks</label
-			>
+				/> Landmarks
+			</label>
 			{#if landmarksPref.value}
 				<ul class="symbols" aria-label="Landmarks">
 					{#each [['source', 'source, always shown'], ['generator', 'generator'], ['ibr', 'large inverter-based resource'], ['transformer', 'transformer']] as [kind, label] (kind)}
 						{#if landmarkPool.some((l) => l.kind === kind)}
 							<li>
-								<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true"
-									><path d={glyphPath(landmarkGlyph(kind as Landmark['kind']), 7)} /></svg
-								>{label}
+								<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true">
+									<path d={glyphPath(landmarkGlyph(kind as Landmark['kind']), 7)} />
+								</svg>{label}
 							</li>
 						{/if}
 					{/each}
@@ -1478,13 +1547,13 @@
 				<ul class="symbols" aria-label="Voltage levels">
 					{#each levelKey as level (level.cls)}
 						<li>
-							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-								><path
+							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+								<path
 									class="level"
 									style:stroke="rgb({palette.levels[level.cls].slice(0, 3).join(' ')})"
 									d="M-2 0H26"
-								/></svg
-							>{level.label}
+								/>
+							</svg>{level.label}
 						</li>
 					{/each}
 				</ul>
@@ -1492,44 +1561,41 @@
 			<ul class="symbols" aria-label="Symbols">
 				{#if equipment?.routeGroups.length || stacks?.groups.length}
 					<li>
-						<label class="toggle"
-							><input
+						<label class="toggle">
+							<input
 								type="checkbox"
 								checked={separatePref.value}
 								onchange={(e) => separatePref.set(e.currentTarget.checked)}
-							/> Spread overlaps</label
-						>
+							/> Spread overlaps
+						</label>
 					</li>
 				{/if}
 				{#if ticksOn && equipment?.ticks.edge.length}
 					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path class="wire" d="M-2 0H26" /><path
+						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path class="wire" d="M-2 0H26" /><path
 								d={glyphPath(conductorTicks(3, true), 8, 12, 0)}
-							/></svg
-						>phases, ○ neutral
+							/>
+						</svg>phases, ○ neutral
 					</li>
 				{/if}
 				{#if valuesOn && arrows?.edge.length}
 					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path class="wire" d="M-2 0H26" /><path
-								class="flow"
-								d="M9.6 -3.2L14.4 0L9.6 3.2"
-							/></svg
-						>active power flow
+						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path class="wire" d="M-2 0H26" /><path class="flow" d="M9.6 -3.2L14.4 0L9.6 3.2" />
+						</svg>active power flow
 					</li>
 				{/if}
 				{#each legendGlyphs as [kind, glyph, label], i (i)}
 					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path
+						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path
 								d={glyphPath(glyph!, 8, kind === 'transformer' || kind === 'switch' ? 12 : 2, 0)}
 							/>{#if kind === 'transformer' || kind === 'switch'}<path
 									class="wire"
 									d="M-2 0H0.8M23.2 0H26"
-								/>{:else}<path class="wire" d="M-2 -10V0H2" />{/if}</svg
-						>{label}
+								/>{:else}<path class="wire" d="M-2 -10V0H2" />{/if}
+						</svg>{label}
 					</li>
 				{/each}
 			</ul>

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { type StoppedSolve } from "./index.js";
+import {
+  inspectMcOpf,
+  probeMcOpfWorker,
+  solveMcOpf,
+  type McOpfInventory,
+  type StoppedSolve,
+} from "./index.js";
 import {
   acOpfRequest,
   probeAcOpfWorker,
@@ -459,4 +465,78 @@ it("cancels joint dispatch by terminating its worker", async () => {
   abort.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(worker.terminated).toBe(true);
+});
+
+describe("experimental distribution OPF", () => {
+  const inventory: McOpfInventory = {
+    calculation: "inspect",
+    default_objective: "source_import",
+    scope: null,
+    selection_required: false,
+    channels: [{
+      target: { kind: "generator", device: "roof", channel: 0 },
+      bus: "jetty", terminals: ["a"],
+      active_w: [0, 1450], reactive_var: [null, 350],
+      baseline_w: 340, baseline_var: 0, rating_a: null, rating_va: 1500,
+    }],
+  };
+
+  it("requires a versioned reply from the optional solver", async () => {
+    const worker = new FakeWorker();
+    const factory = () => worker;
+    const old = probeMcOpfWorker("old", factory);
+    expect(worker.request).toEqual({type:"probe",operation:"mc_opf",wasmUrl:"old"});
+    worker.reply({type:"ready"});
+    expect(await old).toBe(false);
+    const current = probeMcOpfWorker("new", factory);
+    worker.reply({type:"ready", distribution:1});
+    expect(await current).toBe(true);
+    const read = inspectMcOpf("new", "module", {workerFactory:factory});
+    expect(worker.request).toMatchObject({
+      operation:"mc_opf",
+      requestJson:'{"calculation":"inspect"}',
+      progress:false,
+    });
+    worker.reply({type:"distribution",response:inventory});
+    await expect(read).resolves.toEqual(inventory);
+  });
+
+  it("rejects non-finite controls and cancellation before starting a worker", async () => {
+    let count = 0;
+    const workerFactory = () => { count++; return new FakeWorker(); };
+    const signal = AbortSignal.abort();
+    await expect(inspectMcOpf("asset","module",{workerFactory,signal}))
+      .rejects.toMatchObject({ name:"AbortError" });
+    await expect(solveMcOpf("asset","module",{
+      calculation:"mc_linear_opf",options:{tolerance:NaN},
+    },{ workerFactory })).rejects.toThrow(/finite/);
+    expect(count).toBe(0);
+  });
+
+  it("terminates a busy worker and ignores its stale response", async () => {
+    const worker = new FakeWorker();
+    const stop = new AbortController();
+    const pending = inspectMcOpf("asset","module",{
+      workerFactory:()=>worker,signal:stop.signal,
+    });
+    const stale = worker.onmessage;
+    stop.abort();
+    await expect(pending).rejects.toMatchObject({name:"AbortError"});
+    expect(worker.terminated).toBe(true);
+    stale?.({ data: { type:"distribution",response:inventory } } as MessageEvent<AcOpfWorkerResponse>);
+    expect(worker.onmessage).toBeNull();
+  });
+
+  it("rejects malformed reports and duplicate channels before returning them", async () => {
+    for(const bad of [
+      { ...inventory, channels:[...inventory.channels,...inventory.channels] },
+      { ...inventory, channels:[{...inventory.channels[0],rating_va:NaN}] },
+    ]) {
+      const worker = new FakeWorker();
+      const pending = inspectMcOpf("asset","module",{workerFactory:()=>worker});
+      worker.reply({type:"distribution",response:bad});
+      await expect(pending).rejects.toThrow(/channel|rating_va/);
+      expect(worker.terminated).toBe(true);
+    }
+  });
 });

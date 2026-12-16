@@ -126,15 +126,26 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
   let stage: EngineFailureContext["stage"] = "initialize";
   try {
     const { exports, listen } = await instantiate(data.wasmUrl);
+    const distribution = data.operation === "mc_opf";
+    const candidate = distribution
+      ? exports.tellegen_mc_opf_solve_v1
+      : exports.tellegen_acopf_solve_controlled;
+    if (distribution && typeof candidate !== "function") {
+      scope.postMessage({
+        type: "error",
+        code: "unsupported",
+        message: "Update the AC OPF download to run distribution OPF.",
+      });
+      return;
+    }
     if (data.type === "probe") {
-      scope.postMessage({ type: "ready" });
+      scope.postMessage(distribution ? { type: "ready", distribution: 1 } : { type: "ready" });
       return;
     }
     stage = "execute";
     const request = JSON.parse(data.requestJson) as Record<string, unknown>;
-    const candidate = exports.tellegen_acopf_solve_controlled;
     const solveControlled =
-      data.progress !== undefined && typeof candidate === "function"
+      (distribution || data.progress !== undefined) && typeof candidate === "function"
         ? (candidate as ControlledSolve)
         : undefined;
     let requestJson = data.requestJson;
@@ -188,6 +199,16 @@ scope.onmessage = async ({ data }: MessageEvent<AcOpfWorkerRequest>) => {
           stage,
         };
         throw reason;
+      }
+      if (distribution) {
+        stage = "send";
+        scope.postMessage({
+          type: "distribution",
+          response: value as
+            | import("./generated/dispatch-types.js").Inventory
+            | import("./generated/dispatch-types.js").Report,
+        });
+        return;
       }
       if (solveControlled && value.outcome !== "solved" && value.outcome !== "stopped")
         throw new Error("AC OPF worker received an invalid solve outcome");

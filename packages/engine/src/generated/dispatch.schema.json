@@ -1,0 +1,1080 @@
+{
+  "$defs": {
+    "Analysis": {
+      "properties": {
+        "device_bounds": {
+          "items": {
+            "$ref": "#/$defs/Limit"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "hidden_violations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line_errors": {
+          "items": {
+            "$ref": "#/$defs/LineError"
+          },
+          "type": "array"
+        },
+        "max_current_error_a": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_voltage_error_v": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "network_limits": {
+          "items": {
+            "$ref": "#/$defs/Limit"
+          },
+          "type": "array"
+        },
+        "unchecked_limits": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unmatched_conductors": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unmatched_terminals": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "voltage_errors": {
+          "items": {
+            "$ref": "#/$defs/VoltageError"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "device_bounds",
+        "network_limits",
+        "findings",
+        "voltage_errors",
+        "line_errors",
+        "max_voltage_error_v",
+        "max_current_error_a",
+        "unmatched_terminals",
+        "unmatched_conductors",
+        "hidden_violations",
+        "unchecked_limits"
+      ],
+      "type": "object"
+    },
+    "Calculation": {
+      "enum": [
+        "mc_linear_opf",
+        "mc_ac_opf"
+      ],
+      "type": "string"
+    },
+    "Channel": {
+      "properties": {
+        "active_w": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          ],
+          "type": "array"
+        },
+        "baseline_var": {
+          "format": "double",
+          "type": "number"
+        },
+        "baseline_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "rating_a": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rating_va": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reactive_var": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          ],
+          "type": "array"
+        },
+        "target": {
+          "$ref": "#/$defs/ChannelId"
+        },
+        "terminals": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "target",
+        "bus",
+        "terminals",
+        "baseline_w",
+        "baseline_var",
+        "active_w",
+        "reactive_var",
+        "rating_va",
+        "rating_a"
+      ],
+      "type": "object"
+    },
+    "ChannelId": {
+      "additionalProperties": false,
+      "description": "Zero-based physical coil index within this device's power table. A delta\nchannel spans two terminals and cannot be addressed by a bus phase alone.",
+      "properties": {
+        "channel": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeviceKind"
+        }
+      },
+      "required": [
+        "kind",
+        "device",
+        "channel"
+      ],
+      "type": "object"
+    },
+    "Conductor": {
+      "properties": {
+        "conductor": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/Port"
+        },
+        "kind": {
+          "$ref": "#/$defs/Edge"
+        },
+        "to": {
+          "$ref": "#/$defs/Port"
+        }
+      },
+      "required": [
+        "kind",
+        "device",
+        "conductor",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "DeviceKind": {
+      "enum": [
+        "generator",
+        "inverter"
+      ],
+      "type": "string"
+    },
+    "Edge": {
+      "enum": [
+        "line",
+        "switch"
+      ],
+      "type": "string"
+    },
+    "EngineError": {
+      "description": "An engine error: a stable [`ErrorCode`] and the message for people.\n\n`Display` writes the message alone, so converting to a `String` gives the\nsame text the string-returning entry points produce.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ErrorCode": {
+      "description": "The class of an engine failure. The wire name of each code is its\n`snake_case` spelling (see [`ErrorCode::as_str`]).",
+      "oneOf": [
+        {
+          "const": "invalid_input",
+          "description": "The case or module data is malformed or inconsistent.",
+          "type": "string"
+        },
+        {
+          "const": "invalid_request",
+          "description": "The request is malformed: unreadable JSON, an unknown field, or a\nvalue that is not a usable number or id.",
+          "type": "string"
+        },
+        {
+          "const": "unknown_element",
+          "description": "The request names a bus, branch, or generator the case does not have.",
+          "type": "string"
+        },
+        {
+          "const": "out_of_range",
+          "description": "An edit or option value is outside the range the model allows, such as\nan edit that would make demand negative.",
+          "type": "string"
+        },
+        {
+          "const": "unsupported",
+          "description": "The request is well formed, but this formulation, entry point, or\nbuild does not support it.",
+          "type": "string"
+        },
+        {
+          "const": "infeasible",
+          "description": "The solver proved the problem has no feasible point.",
+          "type": "string"
+        },
+        {
+          "const": "unbounded",
+          "description": "The solver found the objective unbounded.",
+          "type": "string"
+        },
+        {
+          "const": "not_converged",
+          "description": "The solver stopped without reaching a solution.",
+          "type": "string"
+        },
+        {
+          "const": "cancelled",
+          "description": "The caller cancelled the calculation.",
+          "type": "string"
+        },
+        {
+          "const": "internal",
+          "description": "The engine failed in a way the caller could not have caused, including\na panic caught at a boundary.",
+          "type": "string"
+        }
+      ]
+    },
+    "Finding": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "group": {
+          "$ref": "#/$defs/FindingGroup"
+        },
+        "message": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group",
+        "code",
+        "message",
+        "source"
+      ],
+      "type": "object"
+    },
+    "FindingGroup": {
+      "enum": [
+        "changed",
+        "omitted",
+        "representation",
+        "applicability",
+        "unmodeled"
+      ],
+      "type": "string"
+    },
+    "Inspection": {
+      "enum": [
+        "inspect"
+      ],
+      "type": "string"
+    },
+    "Inventory": {
+      "properties": {
+        "calculation": {
+          "$ref": "#/$defs/Inspection"
+        },
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/Channel"
+          },
+          "type": "array"
+        },
+        "default_objective": {
+          "$ref": "#/$defs/Objective"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McNetworkScope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection_required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "calculation",
+        "default_objective",
+        "channels",
+        "scope",
+        "selection_required"
+      ],
+      "type": "object"
+    },
+    "Limit": {
+      "properties": {
+        "checked": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "checked_violation": {
+          "type": "boolean"
+        },
+        "hidden_violation": {
+          "type": "boolean"
+        },
+        "limit": {
+          "format": "double",
+          "type": "number"
+        },
+        "marginal": {
+          "description": "Signed change in the objective per SI unit increase in this limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quantity": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "side": {
+          "$ref": "#/$defs/Side"
+        },
+        "state": {
+          "$ref": "#/$defs/LimitState"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "target",
+        "quantity",
+        "side",
+        "state",
+        "value",
+        "limit",
+        "marginal",
+        "checked",
+        "checked_violation",
+        "hidden_violation"
+      ],
+      "type": "object"
+    },
+    "LimitState": {
+      "enum": [
+        "at_limit",
+        "weakly_active",
+        "near_limit",
+        "interior",
+        "violated",
+        "not_enforced"
+      ],
+      "type": "string"
+    },
+    "LineError": {
+      "properties": {
+        "conductor": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "device": {
+          "type": "string"
+        },
+        "from_active_error_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "from_current_error_a": {
+          "format": "double",
+          "type": "number"
+        },
+        "from_reactive_error_var": {
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/Edge"
+        },
+        "to_active_error_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "to_current_error_a": {
+          "format": "double",
+          "type": "number"
+        },
+        "to_reactive_error_var": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "device",
+        "conductor",
+        "from_current_error_a",
+        "to_current_error_a",
+        "from_active_error_w",
+        "from_reactive_error_var",
+        "to_active_error_w",
+        "to_reactive_error_var"
+      ],
+      "type": "object"
+    },
+    "Location": {
+      "enum": [
+        "from",
+        "to",
+        "both",
+        "terminal",
+        "coil",
+        "dc_link"
+      ],
+      "type": "string"
+    },
+    "McNetworkScope": {
+      "properties": {
+        "excluded_bus_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_equipment_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_island_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_load_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "excluded_island_count",
+        "excluded_bus_count",
+        "excluded_equipment_count",
+        "excluded_load_count"
+      ],
+      "type": "object"
+    },
+    "McOpfMarginalStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "failed_kkt_check",
+            "zero_limit_reduction",
+            "rank_deficient",
+            "rank_not_checked",
+            "weak_active_set",
+            "unsupported_parameter",
+            "coincident_bounds"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "conditional",
+          "description": "First-order envelope value on the same regular local branch and active\nset. No second-order or global optimality/differentiability certificate.",
+          "type": "string"
+        }
+      ]
+    },
+    "Method": {
+      "enum": [
+        "power_flow",
+        "fixed_ivr",
+        "lin_dist3_flow",
+        "ivr"
+      ],
+      "type": "string"
+    },
+    "Node": {
+      "properties": {
+        "angle_rad": {
+          "description": "The linear formulation estimates magnitudes only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bus": {
+          "type": "string"
+        },
+        "terminal": {
+          "type": "string"
+        },
+        "voltage_v": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bus",
+        "terminal",
+        "voltage_v",
+        "angle_rad"
+      ],
+      "type": "object"
+    },
+    "NonlinearStart": {
+      "enum": [
+        "case",
+        "baseline",
+        "refine"
+      ],
+      "type": "string"
+    },
+    "Objective": {
+      "description": "The source import objective is net real power in kW. At a negative price\nthe cost objective can prefer exporting less or drawing more power.",
+      "enum": [
+        "auto",
+        "dispatch_cost",
+        "source_import"
+      ],
+      "type": "string"
+    },
+    "Owner": {
+      "enum": [
+        "generator",
+        "inverter",
+        "bus",
+        "line",
+        "switch",
+        "transformer"
+      ],
+      "type": "string"
+    },
+    "Point": {
+      "properties": {
+        "conductors": {
+          "items": {
+            "$ref": "#/$defs/Conductor"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line_losses_w": {
+          "description": "Real losses across the represented lines. Linear power balance\nomits line losses and therefore supplies no loss estimate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "source_kw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method",
+        "iterations",
+        "source_kw",
+        "line_losses_w",
+        "nodes",
+        "conductors"
+      ],
+      "type": "object"
+    },
+    "Port": {
+      "description": "Positive P and Q enter the element at this end.",
+      "properties": {
+        "bus": {
+          "type": "string"
+        },
+        "current_a": {
+          "format": "double",
+          "type": "number"
+        },
+        "p_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "q_var": {
+          "format": "double",
+          "type": "number"
+        },
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bus",
+        "terminal",
+        "p_w",
+        "q_var",
+        "current_a"
+      ],
+      "type": "object"
+    },
+    "Quantity": {
+      "enum": [
+        "active_w",
+        "reactive_var",
+        "apparent_va",
+        "current_a",
+        "voltage_v",
+        "angle_rad",
+        "tap"
+      ],
+      "type": "string"
+    },
+    "Reference": {
+      "enum": [
+        "baseline",
+        "initial_point",
+        "source_propagated"
+      ],
+      "type": "string"
+    },
+    "Report": {
+      "properties": {
+        "analysis": {
+          "$ref": "#/$defs/Analysis"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calculation": {
+          "$ref": "#/$defs/Calculation"
+        },
+        "check_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "marginal_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McOpfMarginalStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The aggregate IVR qualification. Missing when no audit ran."
+        },
+        "max_residual": {
+          "format": "double",
+          "type": "number"
+        },
+        "objective": {
+          "$ref": "#/$defs/Objective"
+        },
+        "objective_value": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "point": {
+          "$ref": "#/$defs/Point",
+          "description": "For a stopped solve this is only the last iterate."
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McNetworkScope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setpoints": {
+          "items": {
+            "$ref": "#/$defs/Setpoint"
+          },
+          "type": "array"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonlinearStart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StopReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "calculation",
+        "status",
+        "stop_reason",
+        "objective",
+        "objective_value",
+        "setpoints",
+        "baseline",
+        "baseline_error",
+        "point",
+        "checked",
+        "check_error",
+        "analysis",
+        "scope",
+        "max_residual",
+        "reference",
+        "start",
+        "marginal_status"
+      ],
+      "type": "object"
+    },
+    "Setpoint": {
+      "properties": {
+        "active_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "baseline_var": {
+          "format": "double",
+          "type": "number"
+        },
+        "baseline_w": {
+          "format": "double",
+          "type": "number"
+        },
+        "bounds_var": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "bounds_w": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        "bus": {
+          "type": "string"
+        },
+        "reactive_var": {
+          "format": "double",
+          "type": "number"
+        },
+        "target": {
+          "$ref": "#/$defs/ChannelId"
+        },
+        "terminals": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "target",
+        "bus",
+        "terminals",
+        "baseline_w",
+        "baseline_var",
+        "active_w",
+        "reactive_var",
+        "bounds_w",
+        "bounds_var"
+      ],
+      "type": "object"
+    },
+    "Side": {
+      "enum": [
+        "lower",
+        "upper"
+      ],
+      "type": "string"
+    },
+    "Status": {
+      "enum": [
+        "linear_estimate",
+        "nonlinear_solution",
+        "stopped"
+      ],
+      "type": "string"
+    },
+    "StopReason": {
+      "description": "Why a solve stopped before it converged.",
+      "oneOf": [
+        {
+          "const": "requested",
+          "description": "The stop flag was set or the observer asked to stop.",
+          "type": "string"
+        },
+        {
+          "const": "time_limit",
+          "description": "The deadline passed.",
+          "type": "string"
+        },
+        {
+          "const": "iteration_limit",
+          "description": "The iteration limit, across the base solve and its recovery attempts,\nran out.",
+          "type": "string"
+        }
+      ]
+    },
+    "Target": {
+      "properties": {
+        "channel": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "element": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        },
+        "owner": {
+          "$ref": "#/$defs/Owner"
+        },
+        "terminals": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "owner",
+        "element",
+        "channel",
+        "terminals",
+        "location"
+      ],
+      "type": "object"
+    },
+    "VoltageError": {
+      "properties": {
+        "bus": {
+          "type": "string"
+        },
+        "checked_v": {
+          "format": "double",
+          "type": "number"
+        },
+        "error_v": {
+          "format": "double",
+          "type": "number"
+        },
+        "estimate_v": {
+          "format": "double",
+          "type": "number"
+        },
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bus",
+        "terminal",
+        "estimate_v",
+        "checked_v",
+        "error_v"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "inventory": {
+      "$ref": "#/$defs/Inventory"
+    },
+    "report": {
+      "$ref": "#/$defs/Report"
+    }
+  },
+  "required": [
+    "inventory",
+    "report"
+  ],
+  "title": "Outputs",
+  "type": "object"
+}

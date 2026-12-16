@@ -70,7 +70,8 @@ jobs:
       - name: Clippy (RMS and the opt-in OPF paths)
         run: |
           cargo clippy -p tellegen --all-targets --features rms-experimental -- -D warnings
-          cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency -- -D warnings
+          cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency,distribution-opf -- -D warnings
+          cargo clippy -p tellegen-acopf-wasi --all-targets --features distribution-opf -- -D warnings
           cargo clippy -p tellegen-acopf-wasi --all-targets --features acopf -- -D warnings
           cargo clippy -p tellegen-server --all-targets --features acopf -- -D warnings
           cargo clippy -p tellegen-water -p tellegen-water-wasi --all-targets -- -D warnings
@@ -220,7 +221,8 @@ jobs:
       - name: Test the opt-in AC and multiconductor OPF paths
         run: |
           python3 scripts/test_enwl_ivr_study.py
-          cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency --locked
+          cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency,distribution-opf --locked
+          cargo test -p tellegen-acopf-wasi --features distribution-opf --locked
           cargo test -p tellegen --no-default-features --features mc-opf --locked
           cargo test -p tellegen-cli --features ots --locked
           cargo test -p tellegen-acopf-wasi --features acopf --locked

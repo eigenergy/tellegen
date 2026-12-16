@@ -43,6 +43,8 @@ check_no_pounce workspace-default --workspace
 check_no_pounce cli-with-wasi -p tellegen-cli -p tellegen-acopf-wasi
 check_has_pounce tellegen-acopf -p tellegen --no-default-features --features acopf
 check_has_pounce tellegen-acopf-wasi -p tellegen-acopf-wasi --features acopf
+check_has_pounce tellegen-distribution -p tellegen --no-default-features --features distribution-opf
+check_has_pounce tellegen-distribution-wasi -p tellegen-acopf-wasi --features distribution-opf
 check_has_pounce tellegen-python-wheel -p tellegen-py --features extension-module,ots
 check_has_pounce tellegen-water-pounce -p tellegen-water --features pounce
 check_has_pounce tellegen-water-wasi -p tellegen-water-wasi --features pounce

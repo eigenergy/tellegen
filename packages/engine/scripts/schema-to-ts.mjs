@@ -1,5 +1,5 @@
 // TypeScript declarations from a JSON Schema's `$defs`, for the records the
-// Rust crates derive with schemars. Shared by the RMS and water generators.
+// Rust crates derive with schemars. Shared by the RMS, water and distribution generators.
 
 /** The TypeScript type of one schema node; `label` names the schema in
  * errors. */

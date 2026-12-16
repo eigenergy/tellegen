@@ -6,11 +6,12 @@ import type {
 } from "./generated/api-types.js";
 
 export type AcOpfWorkerRequest =
-  | { type: "probe"; wasmUrl: string }
+  | { type: "probe"; wasmUrl: string; operation?: "mc_opf" }
   | {
       type: "solve";
       operation?:
         | "acopf"
+        | "mc_opf"
         | "ac_scenario_metrics"
         | "ac_scenario_solve"
         | "load_service"
@@ -23,7 +24,13 @@ export type AcOpfWorkerRequest =
     };
 
 export type AcOpfWorkerResponse =
-  | { type: "ready" }
+  | { type: "ready"; distribution?: 1 }
+  | {
+      type: "distribution";
+      response:
+        | import("./generated/dispatch-types.js").Inventory
+        | import("./generated/dispatch-types.js").Report;
+    }
   | { type: "result"; response: SolveResponse }
   | { type: "scenario_metrics"; response: import("./index.js").ScenarioMetrics }
   | { type: "scenario_solve"; response: SolveResponse; moduleJson: string }
@@ -42,7 +49,9 @@ export type AcOpfWorkerResponse =
     };
 
 export function acWorkerOperation(request: AcOpfWorkerRequest): string {
-  return request.type === "probe" ? "ac_probe" : (request.operation ?? "acopf");
+  if (request.type === "probe")
+    return request.operation === "mc_opf" ? "mc_opf_probe" : "ac_probe";
+  return request.operation ?? "acopf";
 }
 
 /** The largest iteration limit POUNCE takes (its integer options are 32-bit). */
