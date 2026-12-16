@@ -2109,9 +2109,17 @@ async function exportCaseFile(
 	if (unavailable) throw new TellegenToolError('EXPORT_UNAVAILABLE', clip(unavailable, 240));
 	signal.throwIfAborted();
 	let written: Awaited<ReturnType<Controller['writeCaseFile']>>;
+	// The worker can finish an earlier solve or the user can change the
+	// active case while the export is encoding. Recheck before saving bytes.
+	const context = displayedContext(ctrl);
 	try {
-		written = await ctrl.writeCaseFile(c, input.format);
+		written = await ctrl.writeCaseFile(c, input.format, () => {
+			signal.throwIfAborted();
+			requireRevision(activeCase(ctrl, input.caseId), input.expectedRevision);
+		});
 	} catch (error) {
+		signal.throwIfAborted();
+		if (error instanceof TellegenToolError) throw error;
 		throw new TellegenToolError(
 			'EXPORT_UNAVAILABLE',
 			clip(error instanceof Error ? error.message : String(error), 240)
@@ -2119,7 +2127,7 @@ async function exportCaseFile(
 	}
 	return withBudgetedRows(
 		{
-			...displayedContext(ctrl),
+			...context,
 			format: input.format,
 			file_name: clip(written.fileName, 128),
 			bytes: written.bytes,

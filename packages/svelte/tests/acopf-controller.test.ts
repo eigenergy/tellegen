@@ -542,6 +542,22 @@ describe('AC OPF controller boundary', () => {
 		}
 	);
 
+	it.each(['aborted', 'solved'])('cancels an %s export before download', async (reason) => {
+		const { ctrl, c } = host();
+		const ac = new AbortController();
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const input = { caseId: c.id, expectedRevision: caseRevision(c), format: 'psse' };
+		vi.mocked(exportNetworkCase).mockImplementation(async () => {
+			if (reason === 'aborted') ac.abort();
+			else c.solution = solveResponseToSolution(response);
+			return { text: 'data', format: 'psse', extension: 'raw', diagnostics: [] };
+		});
+		await expect(adapter.files!.exportCase(input, ac.signal)).rejects.toMatchObject(
+			reason === 'aborted' ? { name: 'AbortError' } : { code: 'STALE_REVISION' }
+		);
+		ctrl.dispose();
+	});
+
 	it('preserves exporter errors and never builds a second optimizer for AC exports', async () => {
 		const { ctrl, c } = host();
 		c.deltas = { 1: 5 };

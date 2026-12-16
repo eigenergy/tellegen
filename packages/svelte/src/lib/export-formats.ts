@@ -2,6 +2,7 @@
 export const CASE_EXPORT_FORMATS: readonly { token: string; label: string }[] = [
 	{ token: 'matpower', label: 'MATPOWER (.m)' },
 	{ token: 'psse', label: 'PSS/E (.raw)' },
+	{ token: 'psse-rawx', label: 'PSS/E RAWX (.rawx)' },
 	{ token: 'psse35', label: 'PSS/E v35 (.raw)' },
 	{ token: 'powerworld', label: 'PowerWorld (.aux)' },
 	{ token: 'pslf', label: 'PSLF (.epc)' },

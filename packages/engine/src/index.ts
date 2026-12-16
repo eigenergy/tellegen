@@ -615,6 +615,8 @@ export function formatOf(name: string): string | null {
     case "aux":
     case "pwb":
       return ext;
+    case "rawx":
+      return "psse-rawx";
     case "epc":
       return "pslf";
     default:

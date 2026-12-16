@@ -455,12 +455,7 @@ impl AcNetwork {
         for &slack in &slacks {
             pf_pv[slack] = false;
         }
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
 
         Ok(AcNetwork {
             n,
@@ -640,12 +635,7 @@ impl AcNetwork {
     }
 
     fn build(raw: &BalancedNetwork, hvdc: HvdcLines) -> Result<AcNetwork, String> {
-        let has_remote_voltage_control = raw.generators().iter().any(|generator| {
-            generator.in_service
-                && generator
-                    .regulated_bus
-                    .is_some_and(|regulated| regulated != generator.bus)
-        });
+        let has_remote_voltage_control = raw.generators().iter().any(super::regulates_remote);
         super::reject_active_svcs(raw)?;
         validate_model_network(raw, hvdc)?;
 

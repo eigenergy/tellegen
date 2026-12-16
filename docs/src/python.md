@@ -31,6 +31,11 @@ for the companion Python reader. If you saved a balanced `pio-ir` case with
 original file when converting formats. Support for a saved network does
 not imply that every source format can represent every field.
 
+A generator with automatic voltage regulation switched off may retain a
+remote target. AC power flow ignores that inactive target. It reports
+active remote control as unsupported.
+Open a PSS/E RAWX file with `tellegen.load("case.rawx")`. The web app also
+accepts `.rawx` files and offers RAWX under **File → Export as**.
 RAW and RAWX exports distinguish parallel circuits in either direction.
 The PowerModels JSON writer retains the specified bus types and reports
 `EMIT.POWERMODELS.BUS_RETYPED` when PowerModels validation would change

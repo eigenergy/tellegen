@@ -51,7 +51,7 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 	await expect
 		.poll(async () => {
 			const inspected = await callTool(page, 'inspect_case', {});
-			return inspected.ok ? inspected.data.case_id : inspected.error.code;
+			return inspected.ok && !inspected.data.solving ? inspected.data.case_id : null;
 		})
 		.toBe(caseId);
 	const inspected = await callTool(page, 'inspect_case', {});
@@ -68,6 +68,7 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 
 	for (const [format, extension] of [
 		['psse', '.raw'],
+		['psse-rawx', '.rawx'],
 		['pio-module', '.pio.json']
 	] as const) {
 		const download = page.waitForEvent('download');

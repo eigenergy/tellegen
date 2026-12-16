@@ -94,6 +94,14 @@ def test_load_infers_the_format_from_the_extension(case3_path: Path, expected_ir
     assert module["value"]["type"] == "powerio.BalancedNetwork"
 
 
+def test_rawx_roundtrip_infers_a_mixed_case_extension(case3_path: Path, tmp_path: Path):
+    powerio = pytest.importorskip("powerio")
+    path = tmp_path / "case.RaWx"
+    path.write_text(powerio.emit(powerio.parse(case3_path), "psse-rawx").text)
+    case = tellegen.load(path)
+    assert case.solve() == tellegen.load(path, format="psse-rawx").solve()
+
+
 def test_an_unknown_extension_asks_for_an_explicit_format(tmp_path: Path):
     stray = tmp_path / "case.unknown"
     stray.write_bytes(b"not a case")

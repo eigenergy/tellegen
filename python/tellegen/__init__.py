@@ -67,6 +67,7 @@ DC_FORMULAS = (
 _EXTENSION_FORMATS = {
     ".m": "matpower",
     ".raw": "psse",
+    ".rawx": "psse-rawx",
     ".aux": "aux",
     ".epc": "pslf",
     ".pwb": "pwb",
