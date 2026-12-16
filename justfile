@@ -52,10 +52,12 @@ mc-pf-test:
 
 # CI gate: every shipping numerical feature and the frozen OPF references.
 mc-opf-test:
-    cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema --locked
+    cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,distribution-opf --locked
+    cargo test -p tellegen-acopf-wasi --features distribution-opf --locked
     cargo test -p tellegen --no-default-features --features mc-opf --locked
     cargo test -p tellegen-cli --features ots --locked
-    cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema --locked -- -D warnings
+    cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,distribution-opf --locked -- -D warnings
+    cargo clippy -p tellegen-acopf-wasi --all-targets --features distribution-opf --locked -- -D warnings
 
 # CI gate: the experimental water solvers. NC and NCD need the `pounce`
 # feature (EPL-2.0, off by default); release mode because the benchmarks solve
