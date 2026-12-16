@@ -2813,7 +2813,7 @@ export class Controller {
 		return [await extractGeo(c.studyInputJson)];
 	}
 
-	/** Capture a matching cached result without constructing or solving a model. */
+	/** Capture the displayed result. A precomputed local example first needs its matching Study. */
 	async captureSavedCase(c: SolvableCase): Promise<SavedCaseCapture> {
 		const base = await this.ensureStudyInputJson(c);
 		if (!base) throw new Error('The case input is unavailable.');
@@ -2824,6 +2824,19 @@ export class Controller {
 			detached.solution === c.solution
 		)
 			return detached.captured;
+		const preset =
+			c instanceof LocalCase &&
+			c.formulation === 'dcopf' &&
+			c.solution === c.baseSolution &&
+			!c.solveBackend &&
+			!c.perturbed
+				? c.solution
+				: null;
+		if (preset && !this.caseStudies.has(c)) {
+			await this.getStudy(c, base);
+			if (c.solution !== preset || c.solving || c.perturbed)
+				throw new Error('Case changed, retry');
+		}
 		const cached = this.caseStudies.get(c);
 		if (c.solution && cached?.studyInputJson === base && cached.formulation === c.formulation) {
 			const current = await cached.study.currentSolution();
@@ -2835,6 +2848,7 @@ export class Controller {
 				};
 			}
 		}
+		if (preset) throw new Error('Solve the case again before saving this result.');
 		if (
 			Object.values(this.caseDeltas(c)).some((v) => v !== 0) ||
 			Object.values(this.caseRatings(c)).some((v) => v !== 0)

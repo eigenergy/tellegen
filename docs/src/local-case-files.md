@@ -11,9 +11,13 @@ After opening a case, press **/** to find a bus by name or number. When
 no lines bind, **Peak loading** opens the most heavily loaded line with
 a stated rating. Choose **Menu → Show tour** for a guide to the controls.
 
-**Generate** builds a fictional 60-bus grid in southern Michigan from a local
-dataset. Enter a seed and press **Regenerate** to reproduce the preview. Leave
-the seed unchanged to advance to the next one. **Open grid** runs DC OPF.
+**Generate** previews a fictional 60-bus grid in southern Michigan on the
+same map as other public examples. **Open grid** shows the DC OPF result.
+The default preview includes the grid and its precomputed solution so you
+can explore them while the engine loads. Edits run in your browser.
+Open **Case details** to inspect the AC areas and scheduled DC transfers.
+Enter a seed and press **Regenerate** to rebuild the grid locally. Leave
+the seed unchanged to advance to the next one.
 **Export .pio.json** saves a PowerIO module. Reopening the exported network
 with **Choose files** runs the default AC power flow.
 

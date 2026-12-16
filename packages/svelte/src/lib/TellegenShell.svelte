@@ -236,6 +236,7 @@
 			onmapclick={ctrl.clearSelection}
 			theme={config.theme}
 			cartoApiKey={config.cartoApiKey || undefined}
+			hideBasemapLabels={!app.activeLocal || !app.mapPrivacy.isExampleGeometry(app.activeLocal)}
 			dynamicsLayers={dyn.mapLayers}
 			dynamicsTooltip={dyn.tooltip}
 			{extraLayers}

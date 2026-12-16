@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
+import { defaultSeed, michiganRequest } from './src/lib/michigan/request.js';
 
 const configDir = fileURLToPath(new URL('.', import.meta.url));
 // Hash just the pre-paint script. SvelteKit hashes its own bootstrap separately.
@@ -133,16 +134,48 @@ function integrity(path: string) {
 	return path.endsWith('.gz') ? digest(bytes) + ' ' + digest(gunzipSync(bytes)) : digest(bytes);
 }
 
+// Build the default grid with the browser's own WASM, places table and validator.
+// The page needs only the digest and URL until someone asks to generate a grid.
+async function michiganPreset() {
+	const wasm = new URL(import.meta.resolve('@tellegen/engine/wasm'));
+	const { initSync } = await import(new URL('./tellegen.js', wasm).href);
+	initSync({ module: readFileSync(wasm) });
+	const { generateSynthetic, createStudy } = await import('@tellegen/engine');
+	const places = readFileSync(new URL(import.meta.resolve('@tellegen/engine/places')));
+	const { ingest, report, moduleJson } = await generateSynthetic(michiganRequest(defaultSeed), {
+		places
+	});
+	if (ingest.module_json !== moduleJson || !ingest.view || report.provenance.seed !== defaultSeed)
+		throw new Error('Inconsistent Michigan preset');
+	// Use the same unedited operating point and DC defaults as the browser.
+	const study = await createStudy(moduleJson, 'dcopf', {
+		settings: { calculation: 'dcopf', overrides: {} }
+	});
+	const solution = await study.currentSolution().finally(() => study.free());
+	if (solution.status !== 'optimal' || solution.formulation !== 'dcopf')
+		throw new Error('Michigan DC optimal power flow did not converge');
+	const source = JSON.stringify({ ingest, report, solution });
+	const hash = createHash('sha256').update(source).digest();
+	return {
+		path: '/_app/immutable/assets/michigan-default.' + hash.toString('base64url') + '.json',
+		integrity: 'sha256-' + hash.toString('base64'),
+		source
+	};
+}
+
 // Only datasets shipped in this build are public examples. A server may also
 // answer a missing asset with the SPA fallback and HTTP 200. Pin the bytes so
 // that neither such a response nor a file from a later deployment can enter a cache.
 function offlineIntegrity(): Plugin {
 	const module = 'virtual:offline-integrity';
+	let preset: Awaited<ReturnType<typeof michiganPreset>> | undefined;
 	return {
 		name: 'tellegen-offline-integrity',
-		config(_, { command }) {
+		async config(_, { command }) {
 			const examples: Record<string, string> = {};
 			if (command === 'build') {
+				preset ??= await michiganPreset();
+				examples[preset.path] = preset.integrity;
 				const root = join(configDir, 'static/examples');
 				for (const file of readdirSync(root, { encoding: 'utf8', recursive: true })) {
 					if (
@@ -153,7 +186,16 @@ function offlineIntegrity(): Plugin {
 					}
 				}
 			}
-			return { define: { __TELLEGEN_EXAMPLES__: JSON.stringify(examples) } };
+			return {
+				define: {
+					__TELLEGEN_EXAMPLES__: JSON.stringify(examples),
+					__TELLEGEN_MICHIGAN__: JSON.stringify(preset?.path ?? null)
+				}
+			};
+		},
+		generateBundle() {
+			if (preset && this.environment.name === 'client')
+				this.emitFile({ type: 'asset', fileName: preset.path.slice(1), source: preset.source });
 		},
 		resolveId(id) {
 			if (id === module) return '\0' + id;

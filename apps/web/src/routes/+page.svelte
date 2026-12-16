@@ -17,7 +17,7 @@
 	const ctrl = getController();
 	const panels = getPanelLayout();
 	const michigan = michiganMap();
-	const layers = $derived(michigan.layers());
+	const grid = $derived(michigan.scene());
 	const workspace = new Workspace(ctrl);
 	let studies = $state<StudyWorkspace>();
 	const suggestion = $derived(michigan.suggestion());
@@ -94,10 +94,10 @@
 	networkPanel={{ caseNote }}
 	flowDirections
 	onhome={home}
-	extraLayers={layers}
+	extraLayers={grid?.layers}
 	start={defaultMap ? undefined : start}
 />
-{#if layers.length}
+{#if grid}
 	<button
 		class="fit"
 		type="button"
