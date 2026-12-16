@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case.js';
+import {
+	callTool,
+	expectPrivateReplay,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case.js';
+import { showNetwork } from './fixtures/chrome.js';
 
 // Run against the actual server serving staged data and the production build.
 test.skip(process.env.TELLEGEN_TEXAS7K !== '1', 'Requires the staged Texas7k distribution pilot');
@@ -113,9 +120,10 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 	await sampleMemory('solved');
 	console.info('Texas7k: solved');
 	const solveMs = Date.now() - solveStart;
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	if (!inspected.ok) throw new Error(inspected.error.message);
-	const webmcp = await callTool(page, 'solve_multiconductor_pf', {
+	const webmcp = await confirmTool(page, 'solve_multiconductor_pf', {
 		case_id: id,
 		expected_revision: inspected.data.revision
 	});
@@ -180,15 +188,13 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 	const originalOptions = snapshot.options;
 	console.info('Texas7k: importing');
 	await page.locator('label.file-button input[type="file"]').setInputFiles(exported);
-	await expect
-		.poll(
-			async () => {
-				const value = await callTool(page, 'inspect_case', {});
-				return value.ok ? value.data.case_id : '';
-			},
-			{ timeout: 90_000 }
-		)
-		.toMatch(/^dist-/);
+	await expectPrivateReplay(page, snapshot.id);
+	await grantCaseAccess(page);
+	// A matching snapshot reopens the hosted case without creating a duplicate.
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { case_id: id }
+	});
 	await expect(
 		page
 			.getByRole('region', { name: 'Saved analysis workspace' })
@@ -221,6 +227,7 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 		resultHash
 	);
 	console.info('Texas7k: reexported');
+	await grantCaseAccess(page);
 	const current = await callTool(page, 'inspect_case', {});
 	if (!current.ok) throw new Error(current.error.message);
 	expect(
@@ -240,6 +247,16 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 	const editStart = Date.now();
 	await power.fill(String(base * 1.01));
 	await power.press('Tab');
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeEnabled({
+		timeout: 90_000
+	});
+	await showNetwork(page);
+	await grantCaseAccess(page);
 	// A zero-count check can pass before the debounced edit starts. Wait for
 	// the accepted result's revision to advance and the calculation to finish.
 	await expect

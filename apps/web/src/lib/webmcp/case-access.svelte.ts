@@ -61,6 +61,9 @@ export class CaseAccess {
 				!c.settings.revision
 			);
 		}
+		// Diagnosis can include an uncommitted edit even when the last solution
+		// and its revision are unchanged.
+		if (c.failedCalculation && c.settings.failedAttempt) return false;
 		if (c instanceof LocalCase) {
 			if (
 				!this.ctrl.app.mapPrivacy.isExampleGeometry(c) ||
@@ -96,6 +99,10 @@ export class CaseAccess {
 			};
 		}
 		const live = app.activeMulti ?? app.activeLocal ?? app.active;
+		if (live && !(live instanceof MulticonductorCase)) {
+			void live.settings.failedAttempt;
+			void this.#manualRuns;
+		}
 		if (live instanceof LocalCase) {
 			void live.view;
 			void live.diagram;

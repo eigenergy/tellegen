@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	callTool,
+	grantCaseAccess,
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	installWebMcpHarness
@@ -200,6 +201,7 @@ test('a backend transmission case switches from cached DC OPF to browser AC OPF'
 	await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
 	await expect(calculation).toBeEnabled();
 	await expect(calculation).toHaveValue('acopf');
+	await grantCaseAccess(page);
 	expect(await sensitivity('branch')).toMatchObject({
 		ok: true,
 		data: {

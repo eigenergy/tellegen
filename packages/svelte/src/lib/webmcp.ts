@@ -550,7 +550,7 @@ async function selectCase(
 	if (hosted && visible(hosted) && hosted.unavailable_reason)
 		throw new TellegenToolError('CASE_UNAVAILABLE', clip(hosted.unavailable_reason, 240));
 	if (backend) await ctrl.activateCase(backend.id);
-	else if (hosted) await ctrl.activateHostedDistribution(hosted.id);
+	else if (hosted) await ctrl.activateHostedDistribution(hosted.id, signal);
 	else if (local) ctrl.activateLocal(local);
 	else if (multi) ctrl.activateMulti(multi);
 	await tick();

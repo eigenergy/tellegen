@@ -3,7 +3,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case.js';
+import {
+	callTool,
+	installWebMcpHarness,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
+import { showNetwork } from './fixtures/chrome.js';
 
 const dataset = process.env.TELLEGEN_NEW_ENGLAND_DIR;
 test.skip(!dataset, 'Requires the local New England dataset directory');
@@ -18,6 +24,9 @@ async function downloadLayer(page: Page, label: string) {
 }
 
 async function settledCase(page: Page) {
+	await showNetwork(page);
+	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 90_000 });
+	await grantCaseAccess(page);
 	await expect
 		.poll(
 			async () => {
@@ -91,7 +100,8 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 		)
 	).toBe(true);
 	const selected = await settledCase(page);
-	const saved = await callTool(page, 'create_study', {
+	await grantCaseAccess(page, 'Modify');
+	const saved = await confirmTool(page, 'create_study', {
 		case_id: selected.case_id,
 		expected_case_revision: selected.revision,
 		study: { title: 'New England drawing', formulation: 'dcopf' }
@@ -107,7 +117,8 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 	expect(layers.some((layer) => layer.space === 'geographic' && layer.features > 0)).toBe(true);
 	expect(layers.some((layer) => layer.space === 'diagram' && layer.features > 0)).toBe(true);
 	await expect(canvas).toBeVisible();
-	await callTool(page, 'select_case', { case_id: selected.case_id });
+	await page.getByRole('button', { name: 'Live case', exact: true }).click();
+	await showNetwork(page);
 	await input.setInputFiles([
 		{
 			name: 'BaseCase.RAW',

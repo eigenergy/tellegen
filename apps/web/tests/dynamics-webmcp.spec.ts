@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case';
+import {
+	callTool,
+	confirmTool,
+	grantCaseAccess,
+	installWebMcpHarness
+} from './fixtures/planning-case';
 
 const example = (name: string) =>
 	readFileSync(
@@ -28,42 +33,51 @@ test('an agent attaches .dyr text, runs a trip and reads a compact verdict', asy
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 
-	const opened = await callTool(page, 'import_case', {
+	await grantCaseAccess(page, 'Import');
+	const opened = await confirmTool(page, 'import_case', {
 		file_name: 'wecc240.raw',
 		text: example('case.raw')
 	});
 	expect(opened.ok).toBe(true);
-	const attached = await callTool(page, 'import_case', {
+	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page, 'Modify');
+	const attached = await confirmTool(page, 'import_case', {
 		file_name: 'wecc240.dyr',
 		text: example('case.dyr')
 	});
 	expect(attached).toMatchObject({ ok: true, data: { renewable_plants: 37 } });
-	// A second .dyr never opens a modal mid-call: it is refused unless the
-	// agent says to replace, and then the new file is what is attached.
-	const again = await callTool(page, 'import_case', {
+	// Approval cannot bypass the explicit replacement flag. Replacing the
+	// attachment needs a new approval and a read grant for the result.
+	await grantCaseAccess(page, 'Modify');
+	const again = await confirmTool(page, 'import_case', {
 		file_name: 'other.dyr',
 		text: example('case.dyr')
 	});
 	expect(again).toMatchObject({ ok: false, error: { code: 'DYNAMICS_ATTACHED' } });
-	const replaced = await callTool(page, 'import_case', {
+	const replaced = await confirmTool(page, 'import_case', {
 		file_name: 'wecc240.dyr',
 		text: example('case.dyr'),
 		replace_dynamics: true
 	});
 	expect(replaced).toMatchObject({ ok: true, data: { renewable_plants: 37 } });
 
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	if (!inspected.ok) throw new Error(inspected.error.message);
 	const { case_id, revision } = inspected.data as { case_id: string; revision: string };
 
-	const unknown = await callTool(page, 'simulate_dynamics', {
+	const unknown = await confirmTool(page, 'simulate_dynamics', {
 		case_id,
 		expected_revision: revision,
 		events: [{ kind: 'branch_trip', branch: '1101-9999', at_s: 1 }]
 	});
 	expect(unknown).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
 
-	const r = await callTool(page, 'simulate_dynamics', {
+	const r = await confirmTool(page, 'simulate_dynamics', {
 		case_id,
 		expected_revision: revision,
 		events: [{ kind: 'generator_trip', unit: '1431#N', at_s: 1 }],
@@ -99,10 +113,12 @@ test('an agent attaches .dyr text, runs a trip and reads a compact verdict', asy
 		t_end_s: 4,
 		show_in_app: false
 	};
-	const first = await callTool(page, 'simulate_dynamics', fault);
+	await grantCaseAccess(page, 'Modify');
+	const first = await confirmTool(page, 'simulate_dynamics', fault);
 	if (!first.ok) throw new Error(first.error.message);
 	const lowest = (first.data as { voltage: { min_bus: number } }).voltage.min_bus;
-	const traced = await callTool(page, 'simulate_dynamics', {
+	await grantCaseAccess(page, 'Modify');
+	const traced = await confirmTool(page, 'simulate_dynamics', {
 		...fault,
 		channels: [`vm:${lowest}`],
 		trace_points: 24
