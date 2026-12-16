@@ -386,3 +386,42 @@ fn list_options_and_invalid_file_contents_have_distinct_codes() {
         assert!(err.to_string().contains("line 1"));
     }
 }
+
+#[test]
+fn continue_an_ac_opening_with_the_same_named_position_and_base() {
+    let deck = json!({"con": "CONTINGENCY 'loop'\nOPEN BRANCH FROM BUS 11 TO BUS 22\nEND\nEND"});
+    let study = open(json!({"mode":"ac", "deck":deck}));
+    let base = study.operating_point().unwrap();
+    let full = decode(study.continuation(r#"{"case":0}"#).unwrap());
+    assert_eq!(full["trace"]["controlled_stop"], "reached_target");
+    assert_eq!(full["trace"]["lambda"], 1.);
+    assert_eq!(full["detail"]["status"], "screened");
+    assert_eq!(full["detail"]["voltages"].as_array().unwrap().len(), 3);
+
+    let short = decode(
+        study
+            .continuation(r#"{"case":0,"options":{"max_controlled_steps":1,"max_arc_steps":0}}"#)
+            .unwrap(),
+    );
+    assert_eq!(short["trace"]["controlled_stop"], "step_limit");
+    assert_eq!(short["trace"]["lambda"], 0.25);
+    assert!(short.get("detail").is_none());
+    for input in [
+        r#"{"case":1}"#,
+        r#"{"branch":1}"#,
+        r#"{"case":0,"branch":1}"#,
+        r#"{"case":0,"options":{"max_arc_stepz":1}}"#,
+        r#"{"case":0,"options":{"first_step":0}}"#,
+        r#"{"case":0,"options":{"max_arc_steps":4294967295}}"#,
+    ] {
+        assert!(study.continuation(input).is_err(), "{input}");
+    }
+    assert_eq!(study.operating_point().unwrap(), base);
+    for settings in [
+        json!({"mode":"dc","deck":deck}),
+        json!({"mode":"ac"}),
+        json!({"mode":"ac","deck":deck,"options":{"pf":{"slack":"distributed"}}}),
+    ] {
+        assert!(open(settings).continuation(r#"{"case":0}"#).is_err());
+    }
+}

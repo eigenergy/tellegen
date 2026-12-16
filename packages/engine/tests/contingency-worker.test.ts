@@ -3,6 +3,7 @@ import {
   contingencySupport,
   openContingencyStudy,
   parseContingencyList,
+  type ContingencyContinuation,
   type ContingencyDetail,
   type ContingencyWorkerLike,
   type ContingencyWorkerRequest,
@@ -28,6 +29,7 @@ class WorkerDouble implements ContingencyWorkerLike {
   onmessage: ContingencyWorkerLike["onmessage"] = null;
   terminate = vi.fn();
   requests: ContingencyWorkerRequest[] = [];
+  inspection = inspection;
   hold = false;
   version = 1;
 
@@ -45,7 +47,7 @@ class WorkerDouble implements ContingencyWorkerLike {
           ? { flows: [], status: "screened" }
           : req.op === "operating_point"
             ? { branches: [], generators: [] }
-            : inspection;
+            : this.inspection;
     this.reply({
       id: req.id,
       version: this.version,
@@ -134,6 +136,71 @@ it("keeps the prepared study until a caller disposes it", async () => {
   study.dispose();
   expect(h.workers[0].terminate).toHaveBeenCalledOnce();
   await expect(study.operatingPoint()).rejects.toThrow(/disposed/);
+});
+
+it("stops an opening trace and never turns an arc into a controlled result", async () => {
+  const workers: WorkerDouble[] = [];
+  const study = await openContingencyStudy(
+    "{}",
+    { mode: "ac", deck: { con: "END" } },
+    {
+      workerFactory() {
+        const worker = new WorkerDouble();
+        worker.inspection = { ...inspection, mode: "ac", scope: "list" };
+        workers.push(worker);
+        return worker;
+      },
+    },
+  );
+  const [first] = workers;
+  first.hold = true;
+  await expect(study.continuation({ case: 3 })).rejects.toMatchObject({
+    code: "invalid_request",
+  });
+  await expect(
+    study.continuation({ case: 0 }, { first_step: NaN }),
+  ).rejects.toThrow();
+  const cancel = new AbortController();
+  const running = study.continuation(
+    { case: 1 },
+    { signal: cancel.signal, max_arc_steps: 0 },
+  );
+  expectTypeOf(running).toEqualTypeOf<Promise<ContingencyContinuation>>();
+  expect(first.requests[1]).toMatchObject({
+    op: "continuation",
+    settings: JSON.stringify({ case: 1, options: { max_arc_steps: 0 } }),
+  });
+  cancel.abort();
+  await expect(running).rejects.toMatchObject({ name: "AbortError" });
+  expect(first.terminate).toHaveBeenCalledOnce();
+  await study.operatingPoint();
+  const second = workers[1];
+  second.hold = true;
+  const partial = study.continuation({ case: 1 });
+  const trace = {
+    controlled: [],
+    arclength: [],
+    weakest: [],
+    weakest_ehv: [],
+    stop: "reached_target",
+    controlled_stop: "minimum_step",
+    arc_reached_one: true,
+    lambda: 0.75,
+  };
+  const reply = (data: unknown) =>
+    second.reply({
+      id: second.requests.at(-1)!.id,
+      version: 1,
+      ok: true,
+      bytes: bytes(data),
+    });
+  reply({ trace });
+  expect((await partial).detail).toBeUndefined();
+  const malformed = study.continuation({ case: 1 });
+  reply({ trace, detail: { flows: [], voltages: [] } });
+  await expect(malformed).rejects.toThrow(/continuation result/);
+  expect(second.terminate).toHaveBeenCalledOnce();
+  study.dispose();
 });
 
 it("stops just one study and retries its original settings after stale replies", async () => {

@@ -10,7 +10,10 @@ use output::{encode, Packet};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tellegen::contingency::{
-    ac::{AcBase, AcModel, AcScreenOptions, AcScreener, BringUp, PowerFlowReport},
+    ac::{
+        AcBase, AcModel, AcScreenOptions, AcScreener, BringUp, CpfOptions, CpfPoint,
+        PowerFlowReport,
+    },
     engine::{BranchKey, DcSetup, Screener, Susceptance},
     report::{OutageStatus, ScreenOptions},
     Basis, BranchFilter, ContingencyList, DcModel, Note, Prepare,
@@ -351,14 +354,58 @@ impl Study {
         }
     }
 
+    fn continuation(&self, request_json: &str) -> Result<Vec<u8>> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Trace {
+            case: usize,
+            #[serde(default)]
+            options: Fields,
+        }
+
+        let request: Trace = read_request(request_json)?;
+        let Runner::Ac(study, opts) = &self.runner else {
+            return Err(request_error("continuation requires an AC study"));
+        };
+        let case = self.named_case(request.case)?;
+        let cpf: CpfOptions = typed(
+            request.options,
+            &[
+                "first_step",
+                "max_step",
+                "min_step",
+                "step_iterations",
+                "max_controlled_steps",
+                "arc_step",
+                "min_arc_step",
+                "max_arc_step",
+                "max_arc_steps",
+                "past_fold",
+                "weakest",
+                "ehv_kv",
+            ],
+        )?;
+        // Limit the vectors built before the bounded JSON writer sees them.
+        let steps = u64::from(cpf.max_controlled_steps) + u64::from(cpf.max_arc_steps);
+        if steps > (output::MAX_BYTES / std::mem::size_of::<CpfPoint>()) as u64 {
+            return Err(EngineError::new(
+                ErrorCode::OutOfRange,
+                "reduce the continuation step budgets to fit the browser result limit",
+            ));
+        }
+        encode(&study.continuation(case, opts, &cpf)?)
+    }
+
+    fn named_case(&self, index: usize) -> Result<&tellegen::contingency::ContingencyCase> {
+        self.list
+            .as_ref()
+            .and_then(|list| list.cases().get(index))
+            .ok_or_else(|| request_error("expected a resolved named case position"))
+    }
+
     fn detail(&self, target: Target, verify: bool) -> Result<Vec<u8>> {
         let case = match target {
-            Target::Case { case } => Some(
-                self.list
-                    .as_ref()
-                    .and_then(|list| list.cases().get(case))
-                    .ok_or_else(|| request_error("expected a resolved named case position"))?,
-            ),
+            Target::Case { case } => Some(self.named_case(case)?),
             Target::Branch { branch } => {
                 if self.list.is_some() {
                     return Err(request_error(
@@ -460,6 +507,12 @@ impl ContingencyStudy {
 
     pub fn operating_point(&self) -> std::result::Result<Vec<u8>, JsValue> {
         self.study.operating_point().map_err(engine_err)
+    }
+
+    /// Trace a named AC opening without replacing the study's base state.
+    pub fn continuation(&self, request_json: &str) -> std::result::Result<Vec<u8>, JsValue> {
+        ensure_input_text(request_json)?;
+        self.study.continuation(request_json).map_err(engine_err)
     }
 
     pub fn detail(&self, target_json: &str, verify: bool) -> std::result::Result<Vec<u8>, JsValue> {

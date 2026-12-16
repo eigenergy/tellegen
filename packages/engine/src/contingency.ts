@@ -9,6 +9,8 @@ import {
   type ContingencyWorkerLike,
 } from "./contingency-protocol.js";
 import type {
+  ContingencyContinuation,
+  ContingencyContinuationOptions,
   ContingencyDetail,
   ContingencyInspection,
   ContingencyList,
@@ -38,6 +40,11 @@ export interface BrowserContingencyStudy {
     target: ContingencyTarget,
     options?: ContingencyCall & { verify?: boolean },
   ): Promise<ContingencyDetail>;
+  /** Trace a connected, branch-only AC case with single slack. */
+  continuation(
+    target: { case: number },
+    options?: ContingencyCall & ContingencyContinuationOptions,
+  ): Promise<ContingencyContinuation>;
   operatingPoint(options?: ContingencyCall): Promise<ContingencyOperatingPoint>;
   stop(): void;
   dispose(): void;
@@ -444,6 +451,51 @@ class Session implements BrowserContingencyStudy {
           mode: this.#inspection?.mode,
           method: verify ? "rebuild" : "screen",
         } as ContingencyDetail;
+      },
+    );
+  }
+  async continuation(
+    target: { case: number },
+    options: ContingencyCall & ContingencyContinuationOptions = {},
+  ) {
+    if (this.mode !== "ac" || this.#inspection?.scope !== "list")
+      throw invalid("Continuation requires an AC study with a named case list");
+    if (
+      !object(target) ||
+      Object.keys(target).length !== 1 ||
+      !count(target.case) ||
+      target.case >= this.#inspection.total
+    )
+      throw invalid("Expected a zero-based named case position");
+    const { signal, ...cpf } = options;
+    const settings = settingsJson({ case: target.case, options: cpf });
+    return this.#call(
+      { op: "continuation", settings },
+      { signal },
+      (packet) => {
+        const data = response(packet);
+        const { trace, detail } = data;
+        if (
+          !object(trace) ||
+          typeof trace.lambda !== "number" ||
+          trace.lambda < 0 ||
+          trace.lambda > 1 ||
+          typeof trace.stop !== "string" ||
+          typeof trace.controlled_stop !== "string" ||
+          !Array.isArray(trace.controlled) ||
+          !Array.isArray(trace.arclength) ||
+          !Array.isArray(trace.weakest) ||
+          !Array.isArray(trace.weakest_ehv) ||
+          (trace.lambda === 1) !==
+            (trace.controlled_stop === "reached_target") ||
+          (trace.lambda === 1
+            ? !object(detail) ||
+              !Array.isArray(detail.flows) ||
+              !Array.isArray(detail.voltages)
+            : detail !== undefined)
+        )
+          throw invalid("Invalid AC continuation result");
+        return data as unknown as ContingencyContinuation;
       },
     );
   }

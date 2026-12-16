@@ -463,6 +463,76 @@ export type ContingencyDetail = { method: "screen" | "rebuild" } & (
       }[];
     })
 );
+/** Step lengths are fractions of an opening on the controlled path. */
+export interface ContingencyContinuationOptions {
+  first_step?: number;
+  min_step?: number;
+  max_step?: number;
+  step_iterations?: number;
+  max_controlled_steps?: number;
+  arc_step?: number;
+  min_arc_step?: number;
+  max_arc_step?: number;
+  /** Set to zero to stop at the last controlled point. */
+  max_arc_steps?: number;
+  past_fold?: number;
+  weakest?: number;
+  ehv_kv?: number;
+}
+
+type ContinuationStop =
+  | "unknown"
+  | "reached_target"
+  | "fold"
+  | "step_limit"
+  | "minimum_step"
+  | "singular";
+type PowerFlowStatus =
+  "converged" | "iteration_limit" | "diverged" | "singular" | "slack_limit";
+interface ContinuationPoint {
+  lambda: number;
+  iterations: number;
+  vmin: number;
+  vmin_bus: number;
+}
+interface WeakBus {
+  bus: number;
+  base_kv: number;
+  vm: number;
+  /** Signed pu voltage change per unit of opening fraction at weak_at. */
+  dv_dlambda: number;
+}
+
+export interface ContingencyContinuation {
+  trace: {
+    bus_numbering: ContingencyInspection["preparation"]["bus_numbering"];
+    /** Last active-control fraction. The diagnostic arc can advance farther. */
+    lambda: number;
+    stop: ContinuationStop;
+    controlled_stop: ContinuationStop;
+    controlled_status: PowerFlowStatus | null;
+    controlled_iterations: number;
+    arc_iterations: number;
+    arc_status: PowerFlowStatus | null;
+    controlled: ContinuationPoint[];
+    unsettled?: Control[];
+    arclength: ContinuationPoint[];
+    fold: number | null;
+    arc_reached_one: boolean;
+    weak_at: number | null;
+    weakest: WeakBus[];
+    weakest_ehv: WeakBus[];
+    beyond_limits: number;
+  };
+  /** Present only when active controls reached a full opening. */
+  detail?: Omit<
+    Extract<ContingencyDetail, { mode: "ac" }>,
+    "mode" | "method"
+  > & {
+    bus_numbering: ContingencyInspection["preparation"]["bus_numbering"];
+  };
+}
+
 export type ContingencyOperatingPoint = { base_mva: number } & (
   | {
       mode: "dc";

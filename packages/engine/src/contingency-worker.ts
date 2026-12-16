@@ -27,6 +27,7 @@ const scope = globalThis as unknown as {
 interface Handle {
   inspect(): Uint8Array;
   operating_point(): Uint8Array;
+  continuation?(settings: string): Uint8Array;
   detail(target: string, verify: boolean): Uint8Array;
   screen(
     start: number,
@@ -38,6 +39,7 @@ interface Handle {
 }
 type Constructor = new (module: string, settings: string) => Handle;
 let study: Handle | undefined;
+let canTrace = false;
 let busy = false;
 
 scope.onmessage = async ({ data: req }) => {
@@ -94,6 +96,9 @@ scope.onmessage = async ({ data: req }) => {
           );
         study?.free();
         study = new Study(req.module, req.settings);
+        canTrace =
+          typeof Reflect.get(binary, "contingencystudy_continuation") ===
+          "function";
         bytes = study.inspect();
       }
     } else {
@@ -102,6 +107,14 @@ scope.onmessage = async ({ data: req }) => {
       switch (op) {
         case "operating_point":
           bytes = study.operating_point();
+          break;
+        case "continuation":
+          if (!canTrace || typeof study.continuation !== "function")
+            throw engineError(
+              "The configured engine lacks AC continuation",
+              "unsupported",
+            );
+          bytes = study.continuation(req.settings);
           break;
         case "detail":
           bytes = study.detail(req.target, req.verify);

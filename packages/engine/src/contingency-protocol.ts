@@ -7,6 +7,7 @@ export type ContingencyOperation =
   | { op: "parse_list"; wasmUrl?: string; settings: string }
   | { op: "open"; wasmUrl?: string; module: string; settings: string }
   | { op: "operating_point" }
+  | { op: "continuation"; settings: string }
   | { op: "detail"; target: string; verify: boolean }
   | { op: "screen"; start: number; length: number };
 
