@@ -10,6 +10,12 @@ after the build. The checker uses Python 3.11 or later and reads
 | `npm` | `$RUNNER_TEMP/publish-plan.json` and `$RUNNER_TEMP/packages/` | The reviewed Changesets plan, its packed plan and one tarball per target. The checker compares each embedded package name and version with the plan. |
 | `pypi` | `$RUNNER_TEMP/dist/` | One source distribution and five CPython 3.11 ABI3 wheels for Linux x86-64 and ARM64, macOS x86-64 and ARM64, and Windows x64. Wheel tags and package metadata must match the filenames. |
 
+The checker reads each compressed archive through the end of the file.
+For npm it checks the packed dependencies against the reviewed package
+manifests and verifies that each dependency appears in an earlier batch.
+A missing npm version with a matching or newer distribution tag requires
+investigation before publishing. A prerelease must stay off `latest`.
+
 A conflicting version, checksum, yanked file or unexpected artifact stops
 preparation before the checker filters any uploads. For an identical partial
 release, it removes the published Python and npm files from the upload directory

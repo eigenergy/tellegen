@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -140,6 +141,9 @@ class Receipts(unittest.TestCase):
             plain.append([item])
             path = self.pack / "packages" / f"tellegen-{pkg}-{version}.tgz"
             data = dict(name=name, version=version, publishConfig={"access": "public"})
+            if pkg == "svelte":
+                data["dependencies"] = {"@tellegen/engine": "^" + version}
+            write_json(Path("packages", pkg, "package.json"), data)
             archive(path, [("package/package.json", checks.encode(data))])
             sha = checks.integrity(path.read_bytes(), "sha256")
             tarball = dict(path=f"packages/{path.name}", integrity=sha)
@@ -235,6 +239,7 @@ class Receipts(unittest.TestCase):
         self.dist.mkdir()
         self.source = self.dist / (ROOT + ".tar.gz")
         archive(self.source, [(ROOT + "/PKG-INFO", metadata()),
+                              (ROOT + "/pyproject.toml", b'[project]\nname="tellegen"\ndynamic=["version"]\n'),
                               (ROOT + "/crates/tellegen-py/Cargo.toml", cargo("tellegen-py"))])
         self.wheels = [wheel(self.dist, platform) for platform in PLATFORMS]
         self.urls = [dict(filename=p.name, yanked=False, digests={"sha256": digest(p)})
@@ -385,6 +390,84 @@ class Receipts(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "one sdist"):
             self.invoke("pypi", "--verify")
         self.sleep.assert_not_called()
+
+    def test_gzip_and_wheel_payload_checksums_cover_non_metadata_bytes(self):
+        self.rust()
+        data = self.crate.read_bytes()
+        corrupted = data[:-8] + bytes([data[-8] ^ 1]) + data[-7:]
+        self.crate.write_bytes(corrupted)
+        self.staging.write_bytes(corrupted)
+        with self.assertRaises(OSError):
+            self.invoke("crate")
+
+        self.python()
+        path = self.wheels[0]
+        with zipfile.ZipFile(path, "a") as zipped:
+            zipped.writestr("tellegen/_tellegen.abi3.so", b"compiled-engine")
+        path.write_bytes(path.read_bytes().replace(b"compiled-engine", b"compiled-Engine"))
+        self.invalid("pypi", "damaged wheel")
+
+    def test_sdist_requires_build_manifests_and_matching_project(self):
+        self.python()
+        archive(self.source, [(ROOT + "/PKG-INFO", metadata())])
+        self.invalid("pypi", "missing Python build")
+        archive(self.source, [(ROOT + "/PKG-INFO", metadata()),
+                              (ROOT + "/crates/tellegen-py/Cargo.toml", cargo("tellegen-py")),
+                              (ROOT + "/pyproject.toml", b'[project]\nname="other"\nversion="0.0.0"\n')])
+        self.invalid("pypi", "sdist project")
+
+    def test_npm_order_must_match_dependencies_in_both_plans(self):
+        self.npm()
+        for path in [self.temp / self.plan.name, self.plan]:
+            plan = json.loads(path.read_bytes())
+            plan["plan"].reverse()
+            write_json(path, plan)
+        self.invalid("npm", "publication order")
+
+    def test_npm_changed_dependency_range_in_tarball(self):
+        self.npm()
+        data = json.loads(Path("packages/svelte/package.json").read_bytes())
+        data["dependencies"]["@tellegen/engine"] = "^9.9.9"
+        archive(self.svelte, [("package/package.json", checks.encode(data))])
+        tar = self.packed["plan"][1][0]["tarball"]
+        tar["integrity"] = checks.integrity(self.svelte.read_bytes(), "sha256")
+        write_json(self.plan, self.packed)
+        self.invalid("npm", "changed npm dependencies")
+
+    def test_npm_404_does_not_override_current_or_newer_dist_tag(self):
+        self.npm()
+        for version in [VERSION, "1.2.10"]:
+            self.records[tags_url("engine")] = {"latest": version}
+            with self.assertRaisesRegex(SystemExit, "ambiguous or newer"):
+                self.invoke("npm")
+            self.assertEqual(json.loads(self.plan.read_bytes()), self.packed)
+            self.assertFalse(self.output.exists())
+        self.records[tags_url("engine")] = {"latest": "1.2.3"}
+        self.assertEqual(self.invoke("npm"), "true")
+
+    def test_npm_prerelease_must_not_own_latest(self):
+        self.npm("beta")
+        self.records.update(self.npm_records)
+        self.assertEqual(self.invoke("npm"), "false")
+        self.records[tags_url("engine")]["latest"] = VERSION + "-beta.0"
+        with self.assertRaisesRegex(SystemExit, "incomplete"):
+            self.invoke("npm", "--verify")
+
+    def test_npm_prerelease_requires_matching_pre_state(self):
+        self.npm("beta")
+        Path(".changeset/pre.json").unlink()
+        self.invalid("npm", "bad npm version")
+
+    def test_registry_body_interruption_is_retried(self):
+        self.rust()
+        self.invoke("crate")
+        for error in [ConnectionResetError(), http.client.IncompleteRead(b"partial")]:
+            with self.subTest(error=error), patch("urllib.request.urlopen") as fetch:
+                response = fetch.return_value.__enter__.return_value
+                response.status = 200
+                response.read.side_effect = [error, checks.encode(self.rust_record)]
+                self.invoke("crate", "--verify")
+                self.assertEqual(fetch.call_count, 2)
 
 
 if __name__ == "__main__":

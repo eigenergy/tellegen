@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -19,7 +20,7 @@ import zipfile
 from base64 import b64encode
 from email import policy
 from email.parser import BytesHeaderParser
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from release_io import MANIFEST, PACKAGES, encode, output, require
 
@@ -81,7 +82,8 @@ def directory(folder, children=()):
 def member(path, seen):
     clean = path.removesuffix("/")
     require(clean and "\\" not in clean and clean == str(PurePosixPath(clean))
-            and not clean.startswith("/") and ".." not in clean.split("/") and clean not in seen,
+            and not clean.startswith("/") and not PureWindowsPath(clean).drive
+            and ".." not in clean.split("/") and clean not in seen,
             f"unsafe or duplicate archive member {path}")
     seen.add(clean)
 
@@ -99,6 +101,9 @@ def tar_metadata(path, root, names):
             if relative in names:
                 require(entry.isfile(), f"invalid {relative}")
                 found[relative] = archive.extractfile(entry).read()
+        # Tar ends at the zero blocks, before gzip has checked its footer.
+        while tail := archive.fileobj.read(1024 * 1024):
+            require(not tail.strip(b"\0"), f"unexpected trailing data in {path.name}")
     return found
 
 
@@ -127,7 +132,11 @@ def crate(folder, version):
     root = f"tellegen-{version}"
     name = root + ".crate"
     digest = crate_digest(folder, name)
-    found = tar_metadata(folder / name, root, {"Cargo.toml", "Cargo.toml.orig"})
+    found = tar_metadata(folder / name, root, {"Cargo.toml", "Cargo.toml.orig", ".cargo_vcs_info.json"})
+    if vcs := found.pop(".cargo_vcs_info.json", None):
+        source = parse(vcs)
+        require(source.get("path_in_vcs") == "crates/tellegen"
+                and source["git"].get("dirty", False) is False, "unexpected crate source")
     require("Cargo.toml" in found, "missing Cargo.toml")
     for data in found.values():
         cargo_identity(data, "tellegen", version)
@@ -148,12 +157,19 @@ def python_identity(data, version):
 
 def sdist(path, version):
     manifests = {f"crates/{pkg}/Cargo.toml": pkg for pkg in ("tellegen", "tellegen-py")}
-    found = tar_metadata(path, f"tellegen-{version}", {"PKG-INFO", *manifests})
+    found = tar_metadata(path, f"tellegen-{version}", {"PKG-INFO", "pyproject.toml", *manifests})
     require("PKG-INFO" in found, "missing sdist PKG-INFO")
     python_identity(found["PKG-INFO"], version)
     for filename, package in manifests.items():
         if filename in found:
             cargo_identity(found[filename], package, version)
+    require("crates/tellegen-py/Cargo.toml" in found and "pyproject.toml" in found,
+            "missing Python build manifest")
+    project = tomllib.loads(found["pyproject.toml"].decode())["project"]
+    require(project.get("name") == "tellegen"
+            and (project.get("version") == version or
+                 ("version" not in project and "version" in project.get("dynamic", []))),
+            "wrong sdist project identity")
 
 
 def wheel_tags(name, version):
@@ -197,6 +213,8 @@ def wheel(path, version):
         python_identity(archive.read(info + "/METADATA"), version)
         details = headers(archive.read(info + "/WHEEL"))
         require(sorted(details.get_all("Tag", [])) == tags, "wheel tags disagree with filename")
+        require(details.get_all("Wheel-Version") == ["1.0"], "unsupported wheel version")
+        require(archive.testzip() is None, f"damaged wheel {path.name}")
 
 
 def pypi(folder, version):
@@ -212,14 +230,20 @@ def pypi(folder, version):
 
 def npm_targets(review):
     pre = Path(".changeset/pre.json")
-    tag = parse(pre.read_bytes())["tag"] if pre.exists() else "latest"
+    tag = "latest"
+    if pre.exists():
+        state = parse(pre.read_bytes())
+        tag = state["tag"]
+        require(state.get("mode") == "pre" and tag != "latest"
+                and re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", tag), "bad npm prerelease state")
     targets = {}
     for name, change in review["versions"].items():
         if name == "tellegen":
             continue
         require(name in {f"@tellegen/{pkg}" for pkg in PACKAGES}, "unknown npm package")
         version = change["to"]
-        require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version),
+        suffix = "" if tag == "latest" else rf"-{re.escape(tag)}\.(0|[1-9][0-9]*)"
+        require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}" + suffix, version),
                 "bad npm version")
         filename = f"{name[1:].replace('/', '-')}-{version}.tgz"
         targets[filename] = dict(name=name, version=version, access="public", kind="publish", tag=tag)
@@ -245,6 +269,7 @@ def npm(folder, targets):
                 for group in packed["plan"]]
     require(source == {"version": 1, "plan": original}, "pack changed the npm plan")
     files = {}
+    batches = {item["name"]: i for i, group in enumerate(original) for item in group}
     for group in packed["plan"]:
         for item in group:
             tar = item["tarball"]
@@ -261,9 +286,23 @@ def npm(folder, targets):
             check_identity(package, item["name"], item["version"])
             require(not package.get("private") and package.get("publishConfig") == {"access": "public"},
                     "unexpected npm publish settings")
+            reviewed = parse(Path("packages", item["name"].split("/")[1], "package.json").read_bytes())
+            for key in ("dependencies", "peerDependencies", "optionalDependencies"):
+                deps = package.get(key, {})
+                require(deps == reviewed.get(key, {}), f"changed npm {key} for {item['name']}")
+                require(all(batches[d] < batches[item["name"]] for d in deps if d in batches),
+                        "unsafe npm publication order")
             files[name] = integrity(data, "sha512")
     require(files.keys() == targets.keys(), "incomplete npm pack plan")
     return files, packed
+
+
+def npm_version_order(version, tag):
+    stable, _, pre = version.partition("-")
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", stable)
+            and (not pre and tag == "latest" or tag != "latest"
+                 and re.fullmatch(rf"{re.escape(tag)}\.[0-9]+", pre)), "unexpected npm dist-tag version")
+    return (*map(int, stable.split(".")), int(pre.split(".")[-1]) if pre else 0)
 
 
 def missing_npm(targets, files, verify):
@@ -272,14 +311,21 @@ def missing_npm(targets, files, verify):
         name, version = item["name"], item["version"]
         package = urllib.parse.quote(name, safe="@")
         record = registry(f"https://registry.npmjs.org/{package}/{version}")
+        tag = item["tag"]
+        url = f"https://registry.npmjs.org/-/package/{package}/dist-tags"
         if record is None:
+            if not verify:
+                current = (registry(url) or {}).get(tag)
+                if current is not None:
+                    require(npm_version_order(current, tag) < npm_version_order(version, tag),
+                            f"ambiguous or newer npm dist-tag for {name}")
             pending.add(filename)
             continue
         check_identity(record, name, version)
         require(record["dist"]["integrity"] == files[filename], f"npm checksum mismatch for {name}")
         if verify:
-            tags = registry(f"https://registry.npmjs.org/-/package/{package}/dist-tags")
-            if not tags or tags.get(item["tag"]) != version:
+            tags = registry(url)
+            if not tags or tags.get(tag) != version or tag != "latest" and tags.get("latest") == version:
                 pending.add(f"{name} dist-tag {item['tag']}={version}")
     return pending
 
@@ -374,6 +420,8 @@ def verify(target, expected, folder, identity, check_files):
     require(isinstance(files, dict), "invalid file receipts")
     if target == "npm":
         require(files.keys() == expected.keys(), "incomplete npm receipts")
+        require(re.fullmatch(r"[0-9a-f]{64}", receipt.get("plan_sha256", "")),
+                "invalid npm plan checksum")
     elif target == "pypi":
         check_python_files(files, expected)
     else:
@@ -395,7 +443,7 @@ def verify(target, expected, folder, identity, check_files):
             if error.code != 429 and not 500 <= error.code < 600:
                 raise
             pending = {str(error)}
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
             pending = {str(error)}
         if not pending:
             for name, digest in sorted(files.items()):
