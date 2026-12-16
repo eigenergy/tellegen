@@ -4,6 +4,9 @@
 //! subsystem expansion. Retain case order even when several names coincide.
 
 pub mod devices;
+pub mod equipment;
+mod error;
+pub mod impedance;
 pub mod list;
 pub mod tara;
 pub use list::{

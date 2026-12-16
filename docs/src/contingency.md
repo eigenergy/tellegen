@@ -53,3 +53,28 @@ The working copy takes each represented device out of service to count
 its injection once. Exclude these rows from dispatch using
 `devices::is_synthetic`. Pass `false` to omit the HVDC transfers and
 inspect `report.ignored`. Keep the original network for export.
+
+## Evaluate transformer impedances and switch flows
+
+Use `tellegen::contingency::impedance::prepare(&network, true)` to apply
+PowerIO correction tables at the stored taps and angles. The returned pair
+contains a working network and the number of scaled targets. Pass `false`
+to recover nominal impedances without discarding the tables. An impedance
+edited since the previous evaluation becomes the new nominal.
+
+Use `equipment::project_switches` to keep individual switch openings available.
+Its row map identifies the replacement branch for each closed switch. Check
+`notes` for ideal switches represented by a small finite reactance. When
+normalizing beforehand, select PowerIO's `ClosedSwitchPolicy::Keep` to retain
+switch rows.
+
+For a three-winding transformer with one open winding, build the numerical
+view with `equipment::analysis_network`. It preserves both terminal taps and
+ratings when a live star leg has zero impedance. An ideal leg with a grounded
+star shunt has no such series equivalent. Rebuild the view from the physical
+transformer after a tap or phase change.
+
+Use `equipment::supervise(&network, false)` to hold reactive-flow taps and
+shunts that regulate other devices at their initial values. Passing `true`
+also repairs inverted voltage bands around the stored target voltage. Inspect
+`repaired_shunts` for each changed field. Keep the source for export.
