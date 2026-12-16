@@ -154,7 +154,7 @@
 		})
 	);
 	const visible = (layer: string) => drawing.layers.find((l) => l.id === layer)?.visible !== false;
-	const bounds = $derived(
+	const contentBounds = $derived(
 		drawingBounds(
 			{
 				...drawing,
@@ -165,11 +165,30 @@
 			labels
 		)
 	);
-	const labelSize = $derived.by(() => {
+	function flowFontSize(scale: number) {
 		const width = Math.max(200, viewportWidth - (compact ? 32 : 280));
 		const height = Math.max(400, viewportHeight * 0.65);
-		const unitsPerPixel = Math.max(bounds[2] / width, bounds[3] / height) / zoom;
+		const unitsPerPixel = Math.max(contentBounds[2] / width, contentBounds[3] / height) / scale;
 		return Math.max(13, Math.min(50, unitsPerPixel * 11));
+	}
+	const labelSize = $derived(flowFontSize(zoom));
+	// A vertical wire can put the entire reading outside the equipment bounds.
+	// Fit at 1× so zooming never changes the underlying viewBox.
+	const bounds = $derived.by(() => {
+		const size = flowFontSize(1);
+		let [left, top, width, height] = contentBounds;
+		let right = left + width;
+		let bottom = top + height;
+		for (const { text, points, connection } of paths) {
+			if (!text || !visible(connection.layer)) continue;
+			const [x, y] = drawingRunMiddle(points, size, text.length);
+			const halfWidth = text.length * size * 0.35 + 3;
+			left = Math.min(left, x - halfWidth);
+			right = Math.max(right, x + halfWidth);
+			top = Math.min(top, y - size - 3);
+			bottom = Math.max(bottom, y + size * 0.25 + 3);
+		}
+		return [left, top, right - left, bottom - top];
 	});
 	const visibleFlowLabels = $derived.by(() => {
 		const visibleLabels = new Set<string>();

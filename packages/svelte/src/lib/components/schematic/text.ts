@@ -34,6 +34,7 @@ export interface TextContext {
 	snapshot: ResultSnapshot | null;
 	powers: Map<string, { p: number; q: number }> | null;
 	valuesOn: boolean;
+	wrapSource?: boolean;
 	edgeMv: Uint8Array;
 	zoneMv: boolean[];
 	/** Per bus, for source positions: 1 drawn next to a connected bus, 2 left at the origin. */
@@ -139,12 +140,13 @@ export class SchematicText {
 
 	/** An attachment's text beside its symbol: its count when several, and its solved P and Q when
 	 * values show. Generators, IBRs and sources read as output; loads and shunts as consumption. */
-	itemValue(d: EquipmentItem): string {
-		const { valuesOn, powers, labelsOn } = this.c;
+	itemValue(d: EquipmentItem, full = false): string {
+		const { valuesOn, powers, labelsOn, wrapSource } = this.c;
+		const separator = d.below || (d.kind === 'source' && wrapSource) ? '\n' : ' ';
 		const parts: string[] = [];
-		if (labelsOn && d.terminals) parts.push(terminalLabel(d.terminals, d.connection));
+		if ((full || labelsOn) && d.terminals) parts.push(terminalLabel(d.terminals, d.connection));
 		if (d.ids.length > 1) parts.push(`×${d.ids.length}`);
-		if (valuesOn && powers) {
+		if ((full || valuesOn) && powers) {
 			let p = 0;
 			let q = 0;
 			let found = false;
@@ -160,9 +162,9 @@ export class SchematicText {
 			const output = d.kind === 'generator' || d.kind === 'ibr' || d.kind === 'source';
 			// Below 1 VA (an earthing shunt, say) the value is noise, not information.
 			if (found && Math.hypot(p, q) >= 1)
-				parts.push(output ? formatPower(-p, -q) : formatPower(p, q));
+				parts.push(output ? formatPower(-p, -q, separator) : formatPower(p, q, separator));
 		}
-		return parts.join(' ');
+		return parts.join(separator);
 	}
 
 	landmark(l: Landmark): string {

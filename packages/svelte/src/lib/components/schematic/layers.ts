@@ -1,4 +1,5 @@
 import type { Layer } from '@deck.gl/core';
+import { readingPosition, readingSize } from './fit.js';
 import type { RGBA } from '../../colors.js';
 import type { DistGraph } from '@tellegen/engine';
 import {
@@ -384,13 +385,13 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 						data: cache.itemTexts([symbols.items, s.textSource], () =>
 							symbols.items.filter((item) => item.bus >= 0 && s.itemText(item))
 						),
-						getPosition: (item: EquipmentItem) => [item.x + symbols.unit * 1.1, item.y, 0],
+						getPosition: (item: EquipmentItem) => readingPosition(item, symbols.unit),
 						getText: s.itemText,
 						updateTriggers: { getText: [s.valuesOn, s.labelsOn, s.powers] },
 						getColor: SYMBOL_INK,
-						getSize: 10,
-						getTextAnchor: 'start',
-						getAlignmentBaseline: 'center',
+						getSize: readingSize,
+						getTextAnchor: (item: EquipmentItem) => (item.below ? 'middle' : 'start'),
+						getAlignmentBaseline: (item: EquipmentItem) => (item.below ? 'top' : 'center'),
 						// Legible where a label crosses a lead (a neutral earth beside a shunt).
 						background: true,
 						getBackgroundColor: paperText(200),

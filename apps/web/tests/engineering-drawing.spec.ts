@@ -361,6 +361,26 @@ for (const viewport of [
 				path: testInfo.outputPath(`drawing-${scenario}-${viewport.width}.png`),
 				fullPage: true
 			});
+			if (scenario === 'meshed') {
+				const flows = page
+					.locator('[data-drawing-content] > text')
+					.filter({ hasText: /^10\.00 MW$/ });
+				// The twelve-bus grid has eleven consecutive lines and eight verticals.
+				await expect(flows).toHaveCount(19);
+				const margins = await flows.evaluateAll((nodes) =>
+					nodes.flatMap((node) => {
+						const box = node.getBoundingClientRect();
+						const frame = node.closest('svg')!.getBoundingClientRect();
+						return [
+							box.left - frame.left,
+							frame.right - box.right,
+							box.top - frame.top,
+							frame.bottom - box.bottom
+						];
+					})
+				);
+				expect(Math.min(...margins)).toBeGreaterThan(0);
+			}
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 			).toBe(true);

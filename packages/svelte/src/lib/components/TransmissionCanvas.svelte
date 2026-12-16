@@ -206,7 +206,21 @@
 	const resultContext = $derived(
 		operatingContext(formulation, solution, !!ctrl.activeSolvable?.solving, solveFailed)
 	);
-	const operatingOn = $derived(colour === 'operating');
+	// A feeder with drawing coordinates uses this canvas for its geometry.
+	// Its per-conductor solution belongs to the phase diagram, so the
+	// transmission result tabs would incorrectly report a missing solve.
+	const feeder = $derived(
+		distributionGraph && app.activeMulti?.id === caseId ? app.activeMulti : null
+	);
+	async function showPhases() {
+		if (!feeder) return;
+		feeder.schematic = true;
+		await tick();
+		uiConfig.element
+			?.querySelector<HTMLElement>('[role="application"][aria-label="Schematic diagram"]')
+			?.focus({ preventScroll: true });
+	}
+	const operatingOn = $derived(!feeder && colour === 'operating');
 	const economicsOn = $derived(colour === 'economics');
 	/** Operating limits with solved voltage magnitudes (AC). */
 	const voltageView = $derived(operatingOn && resultContext.voltage);
@@ -788,7 +802,9 @@
 
 	/** Width of the summary docked at the right edge on a wide screen, beside the drawing. */
 	const SUMMARY_WIDTH = 340;
-	const summaryShown = $derived((colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen);
+	const summaryShown = $derived(
+		!feeder && (colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen
+	);
 	/** The toolbar's width on one wide screen: two rows of views and drawing controls. */
 	const TOOLBAR_WIDTH = 600;
 	/** The width between the left and right docks. */
@@ -1626,7 +1642,9 @@
 						? `Flows, ${calculationName}`
 						: resultsOn
 							? `${display?.copy ?? 'Bus values'}, ${calculationName}`
-							: 'Voltage',
+							: feeder
+								? 'Distribution drawing'
+								: 'Voltage',
 			camera,
 			result: solution
 				? {
@@ -1888,15 +1906,12 @@
 		role="toolbar"
 		aria-label="Single-line diagram"
 	>
-		{#if panels.compact}
+		{#if feeder}
+			<button onclick={showPhases}>{feeder.result ? 'Phase results' : 'Phase diagram'}</button>
+		{:else if panels.compact}
 			<select class="view-select" aria-label="Diagram view" bind:value={colour}>
 				{#each VIEWS as v (v.value)}<option value={v.value}>{v.label}</option>{/each}
 			</select>
-			<button
-				aria-expanded={equipmentOpen}
-				aria-controls="tx-equipment-panel"
-				onclick={() => (equipmentOpen = !equipmentOpen)}>Equipment</button
-			>
 		{:else}
 			<div
 				class="segmented views"
@@ -1917,6 +1932,13 @@
 		{/if}
 
 		{#if panels.compact}
+			<button
+				aria-expanded={equipmentOpen}
+				aria-controls="tx-equipment-panel"
+				onclick={() => (equipmentOpen = !equipmentOpen)}
+			>
+				Equipment
+			</button>
 			<!-- On a phone the drawing controls wait behind Display, so the toolbar is one row. -->
 			<div class="mobile-view">
 				<button

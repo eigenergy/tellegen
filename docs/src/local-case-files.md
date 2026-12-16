@@ -39,8 +39,10 @@ Open [tellegen.dev](https://tellegen.dev/) while connected and wait for
 **Local solver ready offline**. You can then reload the workspace, open a
 file and run the local solver without a connection. To try a bundled case,
 open **Saved analyses** and choose **Example: four-wire feeder** while
-online. You can reopen it and run power flow offline. Power and water
-examples also need a first online visit.
+online. You can reopen it and run power flow offline. On the drawing,
+choose **Phase diagram** to follow the conductors or **Phase results**
+after a solve to inspect the operating point. Power and water examples
+also need a first online visit.
 
 The hosted **Examples** list, external map backgrounds and server calculations
 need a connection. To use a bundled AC OPF or water solver offline, run it

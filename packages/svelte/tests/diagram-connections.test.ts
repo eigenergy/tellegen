@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { fitSchematic, readingPosition, readingSize } from '../src/lib/components/schematic/fit.js';
+import { toScreen } from '../src/lib/diagram/camera.js';
 import type { DistGraph, DistWindingDetail } from '@tellegen/engine';
 import {
 	schematicEquipment,
@@ -105,6 +107,60 @@ describe('attachment connections', () => {
 		expect(terminalConductors(['1', '4'], '4')).toEqual({ phases: 1, neutral: true });
 		expect(terminalConductors(['1', '2', '3'], '4')).toEqual({ phases: 3, neutral: false });
 	});
+
+	it.each([
+		{ width: 390, height: 844, free: { left: 28, right: 28, top: 218, bottom: 424 } },
+		{ width: 1280, height: 800, free: { left: 454, right: 44, top: 226, bottom: 88 } }
+	])(
+		'fits all three phase readings beyond the load bus at $width px',
+		({ width, height, free }) => {
+			const graph: DistGraph = {
+				buses: [
+					bus('src', { has_source: true }),
+					bus('load', {
+						attachments: ['1', '2', '3'].map((id) => ({
+							kind: 'load',
+							id,
+							terminals: [id, '4'],
+							connection: 'single_phase'
+						}))
+					})
+				],
+				edges: [
+					{
+						kind: 'line',
+						id: 'line',
+						from: 'src',
+						to: 'load',
+						conductors: [],
+						closed: true,
+						n_phases: 3
+					}
+				]
+			};
+			const placed = graph.buses.map((b, i) => ({ id: b.id, lon: i * 30, lat: 0 }));
+			const geometry = sourceLayout(graph, placed, false, displayTree(graph));
+			const symbols = schematicEquipment(graph, geometry);
+			const view = { width, height };
+			const camera = fitSchematic(geometry, symbols, view, free, (item) =>
+				[terminalLabel(item.terminals!, item.connection), '15.00 kW', '5.000 kvar'].join('\n')
+			);
+			// Terminal names are visible at nine pixels per symbol unit.
+			expect(symbols.unit * 2 ** camera.zoom).toBeGreaterThanOrEqual(9);
+			expect(symbols.items).toHaveLength(3);
+			let previous = free.left;
+			for (const item of symbols.items) {
+				expect(item.below).toBe(true);
+				const [x, y] = readingPosition(item, symbols.unit);
+				const [sx, sy] = toScreen([x, y], camera, view);
+				// The widest line, including padding, needs about 60 pixels.
+				expect(sx - 30).toBeGreaterThan(previous);
+				expect(sx + 30).toBeLessThan(width - free.right);
+				expect(sy + 3 * readingSize(item)).toBeLessThan(height - free.bottom);
+				previous = sx + 30;
+			}
+		}
+	);
 
 	it('splits a kind by how it connects and marks each drop with its conductors', () => {
 		const g: DistGraph = {
