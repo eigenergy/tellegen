@@ -1,3 +1,4 @@
+import { waterMapDetail } from '../src/lib/water-map.js';
 import { describe, expect, it } from 'vitest';
 import type { SimulationStep, WaterCase as WaterNetwork } from '@tellegen/engine';
 import {
@@ -129,7 +130,13 @@ describe('water placement', () => {
 			[153.02, -27.49]
 		]);
 		expect(waterCoordsKind(net)).toBe('geographic');
-		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: net
+		});
 		expect(c.placed).toBe(true);
 		expect(c.view?.links[0]?.path).toEqual([
 			[153.0, -27.5],
@@ -182,7 +189,11 @@ describe('placement by map units and coordinate system', () => {
 				[146.805, -19.26],
 				[146.81, -19.255]
 			]),
-			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55', source: 'caller' }
+			crs: {
+				code: 'EPSG:7855',
+				name: 'GDA2020 / MGA zone 55',
+				source: 'caller'
+			}
 		};
 		expect(waterCoordsKind(net)).toBe('geographic');
 		expect(looksProjected(net)).toBe(false);
@@ -226,7 +237,11 @@ describe('placement by map units and coordinate system', () => {
 				[146.805, -19.26],
 				[146.81, -19.255]
 			]),
-			crs: { code: 'EPSG:7855', name: 'GDA2020 / MGA zone 55', source: 'caller' }
+			crs: {
+				code: 'EPSG:7855',
+				name: 'GDA2020 / MGA zone 55',
+				source: 'caller'
+			}
 		});
 		expect(c.coordsKind).toBe('geographic');
 		expect(c.view?.nodes[0]).toMatchObject({ lon: 146.8, lat: -19.26 });
@@ -240,7 +255,13 @@ describe('the case run scale', () => {
 			[1, 0],
 			[2, 0]
 		]);
-		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: net
+		});
 		const nodes = ['R', 'J1', 'J2'];
 		const links = ['P1', 'P2'];
 		const steps = [step(0, [50, 40, 30], [0.02, -0.01])];
@@ -256,13 +277,24 @@ describe('the case run scale', () => {
 			detail: null
 		});
 		c.setRun(run(steps.slice()));
-		expect(c.runScale).toEqual({ minPressure: 20, maxPressure: 30, maxFlow: 0.02 });
+		expect(c.runScale).toEqual({
+			minPressure: 20,
+			maxPressure: 30,
+			maxFlow: 0.02
+		});
 		steps.push(step(3600, [50, 45, 5], [0.03, 0.005]));
 		c.setRun(run(steps.slice()));
 		expect(c.runScale).toEqual(waterRunScale(run(steps), net));
 		// A different run starts afresh.
-		c.setRun({ ...run([step(0, [50, 41, 39], [0.001, 0.001])]), nodes: [...nodes] });
-		expect(c.runScale).toEqual({ minPressure: 29, maxPressure: 31, maxFlow: 0.001 });
+		c.setRun({
+			...run([step(0, [50, 41, 39], [0.001, 0.001])]),
+			nodes: [...nodes]
+		});
+		expect(c.runScale).toEqual({
+			minPressure: 29,
+			maxPressure: 31,
+			maxFlow: 0.001
+		});
 	});
 });
 
@@ -275,8 +307,17 @@ describe('waterRunScale', () => {
 		]);
 		const j2 = net.nodes[2]!;
 		j2.demand = 0;
-		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
-		const disconnected = { ...step(45, [10, 50, 10], [0, 0]), undefined_heads: [0, 2] };
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: net
+		});
+		const disconnected = {
+			...step(45, [10, 50, 10], [0, 0]),
+			undefined_heads: [0, 2]
+		};
 		const run: WaterRun = {
 			kind: 'simulation',
 			nodes: ['J2', 'R', 'J1'],
@@ -289,7 +330,11 @@ describe('waterRunScale', () => {
 			detail: null
 		};
 		c.setRun(run);
-		expect(c.runScale).toEqual({ minPressure: null, maxPressure: null, maxFlow: 0 });
+		expect(c.runScale).toEqual({
+			minPressure: null,
+			maxPressure: null,
+			maxFlow: 0
+		});
 		const shown = waterShown(c)!;
 		expect(shown.head('J1')).toBeNull();
 		expect(shown.head('R')).toBe(50);
@@ -297,9 +342,16 @@ describe('waterRunScale', () => {
 		expect(shown.pressureColor('J2', j2.elevation)).toEqual(UNDEFINED_PRESSURE);
 		expect(waterNodeTip(c, j2).lines.join('\n')).toContain('Head undefined\nPressure undefined');
 
-		c.setRun({ ...run, steps: [disconnected, step(90, [30, 50, 40], [0.01, -0.02])] });
+		c.setRun({
+			...run,
+			steps: [disconnected, step(90, [30, 50, 40], [0.01, -0.02])]
+		});
 		c.stepIndex = 1;
-		expect(c.runScale).toEqual({ minPressure: 20, maxPressure: 30, maxFlow: 0.02 });
+		expect(c.runScale).toEqual({
+			minPressure: 20,
+			maxPressure: 30,
+			maxFlow: 0.02
+		});
 		expect(waterShown(c)?.pressure('J2', j2.elevation)).toBe(20);
 		expect(waterNodeTip(c, j2).lines.join('\n')).toContain('Pressure 20');
 		c.stepIndex = 0;
@@ -312,7 +364,13 @@ describe('waterRunScale', () => {
 			[1, 0],
 			[2, 0]
 		]);
-		const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network: net });
+		const c = new WaterCase({
+			id: 'w',
+			label: 'W',
+			fileName: 'w.inp',
+			text: '',
+			network: net
+		});
 		const instant = step(0, [0, 10, 20], [0, 0]);
 		expect(waterHead(instant, 0)).toBe(0);
 		expect(waterHead({ ...instant, undefined_heads: [] }, 0)).toBe(0);
@@ -350,14 +408,22 @@ describe('waterRunScale', () => {
 			detail: null
 		};
 		// Junctions sit at 10 m; the reservoir's head is not a pressure.
-		expect(waterRunScale(run, net)).toEqual({ minPressure: -5, maxPressure: 35, maxFlow: 0.03 });
+		expect(waterRunScale(run, net)).toEqual({
+			minPressure: -5,
+			maxPressure: 35,
+			maxFlow: 0.03
+		});
 	});
 });
 
 it('keeps names as plain text in shared tooltips', () => {
 	const text = waterNodeTip(null, node('<node & "J">', 'junction', 0, 0));
 	expect(text.title).toContain('<node & "J">');
-	const pump = { ...link('P', 'R', '<J>'), kind: 'pump' as const, curve: '<curve>' };
+	const pump = {
+		...link('P', 'R', '<J>'),
+		kind: 'pump' as const,
+		curve: '<curve>'
+	};
 	const detail = waterLinkTip(null, pump);
 	expect(detail.lines.join(' ')).toContain('<J>');
 	expect(detail.lines.join(' ')).toContain('<curve>');
@@ -573,5 +639,49 @@ describe('the experimental gate', () => {
 		expect(app.waterEnabled).toBe(false);
 		app.waterConfigured = true;
 		expect(app.waterEnabled).toBe(true);
+	});
+});
+
+describe('dense water networks', () => {
+	it('keeps sources, selected equipment and both ends of a visible bend without mutating the study', () => {
+		const n = network([
+			[179.999999, 12],
+			[-179.999999, 12],
+			[-179.99999, 12]
+		]);
+		const view = placeWaterView(n, 'geographic', { lon: 0, lat: 0 });
+		expect(waterMapDetail(view, 3, null, null)).toBe(view);
+		const a = view.links[0]!;
+		const b = view.links[1]!;
+		const pump = { ...b, kind: 'pump' as const, id: 'pump' };
+		const loop = {
+			...a,
+			id: 'loop',
+			path: [a.path[0]!, [179.9, 12], [179.9000001, 12], a.path[1]!] as [number, number][]
+		};
+		const dense = {
+			nodes: [
+				...view.nodes,
+				...Array.from({ length: 2100 }, (_, i) => ({
+					...view.nodes[1]!,
+					id: 'pipe-' + i
+				}))
+			],
+			links: [
+				a,
+				b,
+				pump,
+				{ ...a, id: 'check', check_valve: true },
+				{ ...a, id: 'shut', closed: true },
+				loop
+			]
+		};
+		const detail = waterMapDetail(dense, 10, 'J2', b.id);
+		expect(detail.nodes.map((n) => n.id)).toEqual(['R', 'J1', 'J2']);
+		expect(detail.links.map((l) => l.id)).toEqual([b.id, 'pump', 'check', 'shut', 'loop']);
+		expect(detail.links.at(-1)!.path).toEqual([a.path[0], [179.9, 12], a.path[1]]);
+		expect(loop.path).toHaveLength(4);
+		expect(dense.links[0]).toBe(a);
+		expect(waterMapDetail(dense, 21, null, null).links[0]).toBe(a);
 	});
 });

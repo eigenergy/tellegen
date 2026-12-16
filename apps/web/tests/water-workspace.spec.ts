@@ -254,3 +254,56 @@ test('the compact legend leaves room for the diagram', async ({ page }) => {
 	await diagram.press('Escape');
 	await expect(page.getByTestId('water-diagram-toggle')).toBeFocused();
 });
+
+test('Townsville downloads on request and leaves a namesake local file intact', async ({
+	page
+}) => {
+	test.setTimeout(180_000);
+	const url = '/examples/water/townsville.inp.gz';
+	const downloads: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname === url) downloads.push(r.url());
+	});
+	const input = await enable(page);
+	await input.setInputFiles({ ...file, name: 'townsville.inp' });
+	const own = page.getByRole('heading', { name: 'Hill supply' });
+	await expect(own).toBeVisible();
+	const menu = page.locator('[data-tour="case-menu"]');
+	await menu.click();
+	expect(downloads).toEqual([]);
+	await page.getByTestId('water-example-chip').getByRole('button').click();
+	await expect(page.getByTestId('water-coordinates')).toContainText('EPSG:7855', {
+		timeout: 45_000
+	});
+	expect(downloads).toHaveLength(1);
+	await menu.click();
+	await expect(page.getByTestId('water-example-chip')).toHaveCount(0);
+	const cases = page.getByTestId('water-case-chip');
+	await expect(cases).toHaveCount(2);
+	await cases.getByRole('button', { name: /^Hill supply/ }).click();
+	await expect(own).toBeVisible();
+	await menu.click();
+	await cases.getByRole('button', { name: /^Townsville/ }).click();
+	await page.getByTestId('water-simulate').click();
+	await expect(page.getByTestId('water-scrubber')).toHaveValue('86400', { timeout: 110_000 });
+	expect(downloads).toHaveLength(1);
+});
+
+test('a water link waits for permission to use experimental features', async ({ page }) => {
+	let downloads = 0;
+	page.on('request', (r) => {
+		if (r.url().endsWith('/townsville.inp.gz')) downloads++;
+	});
+	await page.goto('/?example=townsville');
+	await expect(
+		page.getByText(/To open Townsville, enable Experimental features/).last()
+	).toBeVisible();
+	expect(downloads).toBe(0);
+});
+
+test('a direct link opens the selected water example after settings restore', async ({ page }) => {
+	await enable(page);
+	await page.goto('/?example=townsville');
+	await expect(page.getByRole('heading', { name: 'Townsville' })).toBeVisible({ timeout: 40000 });
+	await expect(page.getByTestId('water-coordinates')).toContainText('EPSG:7855');
+});

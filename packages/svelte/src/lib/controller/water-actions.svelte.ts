@@ -42,16 +42,35 @@ export interface WaterExample {
 	fileName: string;
 }
 
-/** A response's text, gunzipped when it starts with the gzip magic bytes: a
- * static server may send a `.gz` file as is or decode it on the way. */
-async function textOf(response: Response): Promise<string> {
-	const blob = await response.blob();
+// The example catalog accepts plain files and static servers that expand
+// gzip before delivery. Bound both the wire body and the expanded contents.
+const exampleLimit = 32 * 1024 * 1024;
+
+function bounded(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+	let size = 0;
+	return body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				size += chunk.byteLength;
+				if (size > exampleLimit) throw new Error('water example exceeds 32 MiB');
+				controller.enqueue(chunk);
+			}
+		}),
+		{ signal }
+	);
+}
+
+async function textOf(response: Response, signal: AbortSignal): Promise<string> {
+	if (!response.body) throw new Error('empty water example');
+	const blob = await new Response(bounded(response.body, signal)).blob();
 	const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-	const stream =
+	const bytes =
 		head[0] === 0x1f && head[1] === 0x8b
-			? blob.stream().pipeThrough(new DecompressionStream('gzip'))
-			: blob.stream();
-	return new Response(stream).text();
+			? await new Response(
+					bounded(blob.stream().pipeThrough(new DecompressionStream('gzip')), signal)
+				).arrayBuffer()
+			: await blob.arrayBuffer();
+	return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
 /** The schedule options the panel offers. */
@@ -182,6 +201,8 @@ export class WaterActions {
 	readonly #coordinateReads = new WeakMap<WaterCase, AbortController>();
 	/** The bundled example being fetched and opened, by ID. */
 	loadingExample = $state<string | null>(null);
+	readonly #source = new WeakMap<WaterCase, WaterExample>();
+	#opening: AbortController | null = null;
 	#probe: Promise<boolean> | null = null;
 	#session = new AbortController();
 	/** The running simulation of each case. */
@@ -226,6 +247,7 @@ export class WaterActions {
 
 	/** Stop the pending reads, simulations and bounds owned by this controller. */
 	pause() {
+		this.#cancelExample();
 		for (const c of this.host.app.waterCases) c.tools.revoke();
 		this.#session.abort();
 		this.#session = new AbortController();
@@ -240,32 +262,61 @@ export class WaterActions {
 		releaseWaterWorker();
 	}
 
-	/** Open a bundled example, or show it if it is open already. Returns
-	 * whether a case is shown. */
+	#cancelExample() {
+		this.#opening?.abort();
+		this.#opening = null;
+		this.loadingExample = null;
+	}
+
+	/** A dropped file may share a name with an example. Only reuse cases
+	 * that this controller actually opened from the catalog. */
+	openedExample(example: WaterExample) {
+		return this.host.app.waterCases.find((c) => {
+			const source = this.#source.get(c);
+			return source?.id === example.id && source.url === example.url;
+		});
+	}
+
 	openExample = async (example: WaterExample): Promise<boolean> => {
-		const open = this.host.app.waterCases.find((c) => c.fileName === example.fileName);
+		if (this.deps.disposed || !this.configured || !this.host.app.waterEnabled) return false;
+		const open = this.openedExample(example);
 		if (open) {
 			this.activate(open);
 			return true;
 		}
-		if (this.loadingExample) return false;
-		this.loadingExample = example.id;
+		if (this.#opening) return false;
+		const source = { ...example };
+		const request = new AbortController();
+		const { signal } = request;
+		this.#opening = request;
+		this.loadingExample = source.id;
 		try {
-			const response = await fetch(example.url);
+			const response = await fetch(source.url, { signal, referrerPolicy: 'no-referrer' });
+			signal.throwIfAborted();
 			if (!response.ok) throw new Error(`could not load it (HTTP ${response.status})`);
-			const text = await textOf(response);
-			return await this.ingest(new File([text], example.fileName));
+			const text = await textOf(response, signal);
+			signal.throwIfAborted();
+			return await this.#ingest(new File([text], source.fileName), [], signal, source);
 		} catch (e) {
-			this.deps.openFailed(example.fileName, e);
+			if (!signal.aborted && !this.deps.disposed) this.deps.openFailed(source.fileName, e);
 			return false;
 		} finally {
-			this.loadingExample = null;
+			if (this.#opening === request) this.#cancelExample();
 		}
 	};
 
-	/** Open a dropped `.inp` file as a water case, joining the geographic
-	 * files dropped with it. Returns whether a case landed. */
-	ingest = async (file: File, layers: GeoLayerFile[] = []): Promise<boolean> => {
+	/** Open a dropped EPANET file and any accompanying geographic layers. */
+	ingest = (file: File, layers: GeoLayerFile[] = []): Promise<boolean> => {
+		this.#cancelExample();
+		return this.#ingest(file, layers, this.#session.signal);
+	};
+
+	async #ingest(
+		file: File,
+		layers: GeoLayerFile[],
+		signal: AbortSignal,
+		source?: WaterExample
+	): Promise<boolean> {
 		const app = this.host.app;
 		const url = this.deps.wasmUrl;
 		if (!url) {
@@ -275,8 +326,7 @@ export class WaterActions {
 			);
 			return false;
 		}
-		app.parsingFile = true;
-		const { signal } = this.#session;
+		if (!source) app.parsingFile = true;
 		try {
 			if (!(await this.load())) throw new Error('the water engine did not load');
 			const text = await file.text();
@@ -289,7 +339,7 @@ export class WaterActions {
 			if (signal.aborted || this.deps.disposed) return false;
 			const c = new WaterCase({
 				id: `water-${++this.host.localSeq}`,
-				label: caseLabel(network.title[0], file.name),
+				label: source?.label || caseLabel(network.title[0], file.name),
 				fileName: file.name,
 				text,
 				network
@@ -310,6 +360,10 @@ export class WaterActions {
 						: 'too few coordinates; click the map to place a synthetic layout'
 				);
 			}
+			if (source) {
+				if (!app.waterEnabled) return false;
+				this.#source.set(c, source);
+			}
 			this.deps.logImport(file.name, { warnings: notes });
 			this.activate(c, true);
 			app.error = null;
@@ -319,18 +373,20 @@ export class WaterActions {
 				this.deps.openFailed([file.name, ...layers.map((l) => l.name)].join(' + '), e);
 			return false;
 		} finally {
-			app.parsingFile = false;
+			if (!source) app.parsingFile = false;
 		}
-	};
+	}
 
 	/** Drop the water view's active and pending ids (another kind activates). */
 	leave = () => {
+		this.#cancelExample();
 		this.host.app.activeWaterId = null;
 		this.host.app.placingWaterId = null;
 	};
 
 	/** Make a water case active (adding it when `add`), framing it when placed. */
 	activate = (c: WaterCase, add = false) => {
+		this.#cancelExample();
 		const app = this.host.app;
 		app.studyView = null;
 		this.host.clearSelection();

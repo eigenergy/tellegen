@@ -75,6 +75,7 @@
 	} from './transformer-icon.js';
 	import { createGlobeHorizon, withGlobeHorizon } from './globe-horizon.js';
 	import { foldMapBounds } from './map-bounds.js';
+	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
 	import { getAppState, getController } from './context.svelte.js';
 	import { displayFmt, priceText, quantity, rgbaCss } from './format.js';
@@ -1425,6 +1426,24 @@
 	// short way. On the globe deck.gl ignores `wrapLongitude` and needs the
 	// unwrapped path itself; on the flat map `wrapLongitude` cuts the path at
 	// ±180 so both halves draw in every world copy.
+	const waterViews = $derived.by(() => {
+		const views = new Map<string, ReturnType<typeof waterMapDetail>>();
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			if (!c.view) continue;
+			const active = c.id === app.activeWaterId;
+			views.set(
+				c.id,
+				waterMapDetail(
+					c.view,
+					markerZoom,
+					active ? c.selectedNodeId : null,
+					active ? c.selectedLinkId : null
+				)
+			);
+		}
+		return views;
+	});
+
 	const baseLayers = $derived.by((): Layer[] => {
 		if (!overlay || !layerCtors) return [];
 		const { PathLayer, ScatterplotLayer, IconLayer } = layerCtors;
@@ -1801,7 +1820,7 @@
 		// Water networks (experimental): links styled by kind, nodes by kind.
 		// Turning Experimental off hides open water cases with the rest.
 		for (const c of app.waterEnabled ? app.waterCases : []) {
-			const view = c.view;
+			const view = waterViews.get(c.id);
 			if (!view) continue;
 			const active = c.id === app.activeWaterId;
 			// The shown instant of a simulation colours the nodes by pressure and
@@ -2088,7 +2107,11 @@
 			app.waterCases.some((c) => (target === 'all' || c.id === target) && c.view);
 		m.fitBounds(bounds, {
 			padding: framePadding(w, h, water ? 'water' : 'case'),
-			duration: prefersReducedMotion() ? 0 : 1400
+			duration:
+				prefersReducedMotion() ||
+				(water && app.waterCases.some((c) => c.view && denseWater(c.view)))
+					? 0
+					: 1400
 		});
 		lastCaseFit = { target, inset: untrack(() => app.sheetInset) };
 	});

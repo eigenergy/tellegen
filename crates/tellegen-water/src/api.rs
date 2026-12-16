@@ -240,19 +240,24 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
     };
     let file_crs = named.clone().or_else(|| declared.clone()).or_else(|| {
         match layer.as_ref().map(|l| &l.space) {
-            Some(Space::Projected(Some(_))) => layer_crs.clone().inspect(|c| {
-                if let Some(r) = report.as_mut() {
-                    r.crs_adopted = Some(c.code.clone());
-                }
-            }),
+            Some(Space::Projected(Some(_)))
+                if net.coordinate_system.is_none() && backdrop.units != MapUnits::Degrees =>
+            {
+                layer_crs.clone().inspect(|c| {
+                    if let Some(r) = report.as_mut() {
+                        r.crs_adopted = Some(c.code.clone());
+                    }
+                })
+            }
             _ => None,
         }
     });
     // A layer converts by its own system; an unnamed projected one by the
     // file's, when known; longitude and latitude stay as they are.
     let layer_conv: Option<Option<Crs>> = layer.as_ref().map(|l| match &l.space {
-        Space::Geographic(_) => Some(layer_crs.clone().unwrap_or_else(wgs84)),
-        Space::Projected(_) => layer_crs.clone().or_else(|| file_crs.clone()),
+        Space::Geographic(None) => Some(wgs84()),
+        Space::Projected(None) => file_crs.clone(),
+        Space::Geographic(Some(_)) | Space::Projected(Some(_)) => layer_crs.clone(),
         Space::Diagram => None,
     });
     // Coordinates come out as longitude and latitude when either side
@@ -266,7 +271,7 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
         match (&file_crs, geographic) {
             (Some(c), _) => Some(c.to_lon_lat(x, y)),
             (None, false) => Some((x, y)),
-            (None, true) => degrees.then_some((x, y)),
+            (None, true) => (degrees && net.coordinate_system.is_none()).then_some((x, y)),
         }
     };
     // By ID, last stated wins, as EPANET reads them.
@@ -284,10 +289,15 @@ fn parse(text: &str, crs: Option<&str>, layers: &[String]) -> Result<WaterCase, 
     }
     if let (Some(layer), Some(report)) = (&layer, report.as_mut()) {
         let conv = layer_conv.clone().flatten();
-        let usable = conv.is_some() || !geographic;
+        let usable = conv.is_some()
+            || !geographic
+                && !matches!(
+                    layer.space,
+                    Space::Projected(Some(_)) | Space::Geographic(Some(_))
+                );
         if !usable {
             report.notes.push(format!(
-                "the geographic file is {}, so its positions cannot join longitude and latitude",
+                "the geographic file is {} and its positions cannot be aligned with this network",
                 geo::describe(&layer.space)
             ));
         }

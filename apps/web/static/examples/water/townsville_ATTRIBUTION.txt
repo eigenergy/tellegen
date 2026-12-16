@@ -1,18 +1,41 @@
-Townsville water distribution example for tellegen (townsville.inp.gz).
+Townsville water network model
 
-Townsville water network model (water-network-tracing), CC BY 4.0
-(https://creativecommons.org/licenses/by/4.0/). Contains data
-(c) Townsville City Council (CC BY 4.0); (c) Commonwealth of Australia
-(Geoscience Australia) 2024 (CC BY 4.0); (c) State of Queensland (Department
-of Local Government, Water and Volunteers) (CC BY 4.0). Modified from the
-originals. Not endorsed by any of these organisations.
+frederikgeth/water-network-tracing, version 0.2
+https://github.com/frederikgeth/water-network-tracing/tree/8beca47dca5eebf2091333320ce40c2b8f390865
+https://github.com/frederikgeth/water-network-tracing/blob/8beca47dca5eebf2091333320ce40c2b8f390865/ATTRIBUTION.md
 
-Source: https://github.com/frederikgeth/water-network-tracing, release v0.2
-(commit 8beca47dca5eebf2091333320ce40c2b8f390865), models/townsville/townsville.inp,
-gzipped unchanged. That repository's ATTRIBUTION.md lists the upstream
-material and the changes made.
+The model and its source datasets are licensed under Creative Commons
+Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
 
-An approximate model traced from public GIS, not the operational network:
-the GIS was filtered, re-noded and repaired, and elevations, demands,
-roughness, pump curves, PRV settings and reservoir levels were estimated or
-assumed. Coordinates are EPSG:7855 (GDA2020 / MGA zone 55).
+Tellegen serves a gzip copy of models/townsville/townsville.inp.
+The decompressed file is identical to the source.
+
+The model uses a filtered and repaired public map of the water network.
+Its creators connected pipe junctions, resolved loops and missing diameters,
+added hydraulic controls and estimated zone boundaries. Elevations come
+from a terrain model. Demands, roughness, pump curves, pressure settings
+and reservoir levels are estimates or assumptions. Coordinates use
+GDA2020 / MGA zone 55 (EPSG:7855).
+
+Water asset locations and connections
+© Townsville City Council
+https://data-tsvcitycouncil.opendata.arcgis.com/search?tags=Water
+https://data.gov.au/data/dataset/tcc-water-utility-network
+
+Elevation model (DEM SRTM 1 Second 2024)
+© Commonwealth of Australia (Geoscience Australia) 2024. This product is
+released under the Creative Commons Attribution 4.0 International Licence.
+https://services.ga.gov.au/gis/rest/services/DEM_SRTM_1Second_2024/MapServer
+
+Service provider performance data for demand estimates and cross-checks
+© State of Queensland (Department of Local Government, Water and Volunteers)
+https://www.data.qld.gov.au/dataset/water-and-sewerage-service-provider-qld-key-performance-indicator-data
+
+Water consumption and connection counts for cross-checks
+© Townsville City Council
+https://data.gov.au/data/dataset/tcc-water-consumption
+
+The model approximates the physical network for research and teaching.
+None of the source organisations endorses this model. It is provided
+without warranties. Do not use it for operational, design or safety decisions.

@@ -190,7 +190,7 @@
 	const waterExamplesPending = $derived(
 		app.waterEnabled
 			? ctrl.waterExamples.filter(
-					(example) => !app.waterCases.some((c) => c.fileName === example.fileName)
+					(example) => !ctrl.water.openedExample(example)
 				)
 			: []
 	);

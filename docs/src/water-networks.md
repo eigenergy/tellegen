@@ -9,6 +9,9 @@ Choose **Townsville** in the case menu or open
 The browser downloads this 24,255-node example on demand. It is an
 approximate network traced from public GIS data.
 
+Zoom in to see individual junctions and short pipes. The map simplifies crowded
+areas at low zoom. Simulations use the full network at every zoom.
+
 ## Place the network
 
 Open a GeoJSON or CSV file with the network to match nodes by ID and route
@@ -125,4 +128,8 @@ requests. See [Agent tools](webmcp.md) for the available calls.
 
 Set `waterExamples` to a list of entries with an `id`, `label`, `region`,
 `url` and `fileName`. The app serves Townsville as a gzip file under
-`/examples/water/`.
+`/examples/water/`. A catalog entry may contain up to 32 MiB of UTF-8
+text after decompression. The controller identifies it by ID and URL,
+so a local file with the same name stays separate.
+
+[Townsville data sources and license](https://github.com/eigenergy/tellegen/blob/main/apps/web/static/examples/water/townsville_ATTRIBUTION.txt)

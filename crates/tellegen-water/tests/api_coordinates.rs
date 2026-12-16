@@ -247,3 +247,30 @@ fn the_file_can_name_its_coordinate_system() {
         .iter()
         .any(|d| d["message"].as_str().unwrap().contains("EPSG:2056")));
 }
+
+#[test]
+fn a_named_but_unknown_projection_cannot_borrow_a_different_one() {
+    let parse_pair = |file_code: &str, layer_code: &str| {
+        let text = NETWORK.replacen("[COORDINATES]", &format!("[COORDINATES]\n;{file_code}"), 1);
+        let external = layer(
+            "projected",
+            Some(layer_code),
+            json!([point("R", 478482.8975, 7870391.6169)]),
+        );
+        let args = json!({ "text": text, "layers": [external] });
+        serde_json::from_str::<Value>(&call("parse", &args.to_string(), None).unwrap()).unwrap()
+    };
+    // A valid layer can still place the matching node, not its neighbours.
+    let v = parse_pair("EPSG:2056", "EPSG:7855");
+    assert!(node(&v, "J1")["x"].is_null());
+    assert!(node(&v, "R")["x"].as_f64().unwrap() < 146.8);
+    assert!(v["geo"]["crs_adopted"].is_null());
+    // An unknown layer cannot move the node that the input already locates.
+    let v = parse_pair("EPSG:7855", "EPSG:2056");
+    assert!((node(&v, "R")["x"].as_f64().unwrap() - 146.8).abs() < 1e-8);
+    assert!(v["geo"]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d.as_str().unwrap().contains("2056")));
+}
