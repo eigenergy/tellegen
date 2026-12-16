@@ -51,7 +51,10 @@ combined exclusion files are limited to 16 MiB.
 - `--branch 1` uses a one-based prepared branch row. `--uid` accepts a
   unique equipment identifier. Add `--brute-force` to check one outage or
   named case by fresh factorization. DC returns the independent flow rows.
-  For an AC named case, `--continuation` traces the change with single slack.
+  Use `--continuation` with single slack for a named AC case that contains
+  only branch openings, opens at least one active branch and leaves the
+  network connected. For mixed actions or ties treated as zero impedance,
+  omit `--continuation` and keep `--case-index` to solve the case directly.
 - `--dispatch schedule.json` reads a JSON object such as `{"2":30.0}` mapping
   one-based prepared generator rows to MW. The remaining machines keep
   their schedules. Use the case schedule when requesting stated DC flows
