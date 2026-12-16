@@ -871,6 +871,23 @@ pub(crate) fn resolve_list(list: &ContingencyList, net: &DcModel, pg: &[f64]) ->
                 }
             }
         }
+        // Both screens keep the prepared reference. Check after all edits so
+        // a replacement can take over, but a converter cannot balance the case.
+        if r.generators
+            .iter()
+            .any(|&j| net.gen_bus[j as usize] == net.ref_bus)
+            && !net.gen_bus.iter().enumerate().any(|(j, &bus)| {
+                bus == net.ref_bus && !net.gen_synthetic[j] && !r.generators.contains(&(j as u32))
+            })
+            && !r.added_generators.iter().any(|&row| {
+                binding.dense_bus(source.generators()[row as usize].bus.0) == Some(net.ref_bus)
+            })
+        {
+            r.unresolved = Some(format!(
+                "reference_bus: no balancing generator remains at bus {}",
+                net.report_bus(net.ref_bus)
+            ));
+        }
         if r.unresolved.is_none() {
             out.notes.extend(case_notes.iter().cloned());
             r.notes = case_notes;

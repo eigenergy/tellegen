@@ -480,6 +480,11 @@ the sparse factor across single-branch outages and named edits. Restrict
 the outage set separately from the monitored lines. A named case applies
 all its openings and injection changes together.
 
+DC and AC keep the prepared reference bus. Tripping its last balancing
+generator leaves a case unresolved unless the same case starts a replacement
+at that bus. Dispatching generation elsewhere can change the pickup but
+cannot move the reference.
+
 ```rust
 # extern crate tellegen;
 use tellegen::contingency::{

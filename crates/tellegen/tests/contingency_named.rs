@@ -684,3 +684,61 @@ fn switches_share_monitor_and_outage_identity_in_both_dialects() {
         .tara_monitored("MONITOR BRANCHES IN SUBSYSTEM 'All\nEND\n", &sub, None)
         .is_err());
 }
+
+#[test]
+fn a_named_trip_requires_a_surviving_or_added_balancing_machine() {
+    use tellegen::contingency::ac::{AcScreenOptions, AcScreener, Slack};
+    let mut net = grid();
+    net.generators_mut()[2].bus = BusId(101);
+    for g in net.generators_mut() {
+        g.qmin = -200.;
+        g.qmax = 200.;
+    }
+    let trip = "REMOVE MACHINE 1 FROM BUS 101";
+    let cases = list(&[
+        ("trip", trip),
+        (
+            "remote",
+            &format!("{trip}\nINCREASE BUS 245 GENERATION BY 70 MW"),
+        ),
+        (
+            "isolate",
+            &format!(
+                "{trip}\nOPEN LINE FROM BUS 101 TO BUS 245\nOPEN LINE FROM BUS 101 TO BUS 390"
+            ),
+        ),
+        ("replace", &format!("{trip}\nADD MACHINE 2 TO BUS 101")),
+    ]);
+    for online in [false, true] {
+        net.generators_mut()[2].in_service = online;
+        let expected = if online { 0 } else { 3 };
+        let dc = Screener::from_network(&net, Basis::Setpoints).unwrap();
+        let opts = options();
+        let bulk = dc.screen_list(&cases, &opts).unwrap();
+        assert_eq!(bulk.unresolved, expected, "{:?}", bulk.cases);
+        assert_eq!(bulk.cases[3].status, Some(OutageStatus::Screened));
+        for (i, case) in cases.cases().iter().take(expected).enumerate() {
+            let detail = dc.case_detail(case, &opts).unwrap();
+            assert_eq!(detail.status, None);
+            assert!(detail.unresolved.unwrap().contains("reference_bus:"));
+            assert!(dc.case_brute_force(case, &opts).is_err());
+            assert_eq!(bulk.cases[i].generators, [1]);
+            assert!(bulk.monitored.iter().all(|row| row.post_mw[i].is_none()));
+        }
+        for slack in [Slack::Single, Slack::Distributed] {
+            let mut opts = AcScreenOptions::default();
+            opts.pf.slack = slack;
+            let ac = AcScreener::from_network(&net, Basis::Setpoints, &opts.pf).unwrap();
+            let report = ac.screen_list(&cases, &opts).unwrap();
+            assert_eq!(report.unresolved, expected, "{:?}", report.cases);
+            assert_eq!(
+                report.cases[3].result.as_ref().unwrap().status,
+                OutageStatus::Screened
+            );
+            for case in cases.cases().iter().take(expected) {
+                assert!(ac.case_detail(case, &opts).is_err());
+                assert!(ac.case_brute_force(case, &opts).is_err());
+            }
+        }
+    }
+}
