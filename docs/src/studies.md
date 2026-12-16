@@ -14,6 +14,27 @@ planning history. Save the current case in **Saved analyses** to start one.
 A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
 You can also save the inputs before running a calculation.
 
+## Compare scenarios
+
+For example, open a transmission case and choose **Compare scenarios**.
+To test 10 MW of new demand, keep **Compare sites** and **Bus demand**,
+enter 10 MW and check two candidate buses. You can also pick a bus on
+the network and use **Add selected**, or search by name or ID. Each
+site gets a separate trial from the live baseline, including its existing
+edits. **Build scenarios** groups multiple changes into one alternative.
+
+Under **Ranking and settings**, choose the metric and any price limit,
+then **Run comparison**. The table puts the baseline beside two alternatives.
+Use the column menus to swap them. Signed changes appear under each value.
+A line going from 80% to 85% loading changes by +5 percentage points.
+
+Qualifying trials come first. They serve demand, have the ranking metric
+and meet the optional price-dispersion limit. Check peak loading, solver
+warnings and **Details** before applying a result. **Apply** changes the
+live case. **Undo applied scenario** restores its prior inputs while the
+revision still matches. A draft stays in this tab for the same live case
+revision. Run it explicitly or save selected results for a later session.
+
 ## Case, History, and Plan
 
 - **Case** shows the selected saved state. Demand rows show base demand, current
