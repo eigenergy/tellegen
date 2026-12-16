@@ -61,11 +61,11 @@
   "scripts": {
     "types": "node scripts/generate-types.mjs",
     "types:check": "node scripts/generate-types.mjs --check",
-    "build": "npm run types:check && tsc -p tsconfig.json && node scripts/copy-wasm-assets.mjs",
+    "build": "npm run types:check && node scripts/copy-wasm-assets.mjs && tsc -p tsconfig.json",
     "wasm": "node scripts/build-wasm.mjs",
     "check": "npm run types:check && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json && npm test",
     "test": "vitest run",
-    "test:import": "node scripts/import-smoke.mjs",
+    "test:import": "node scripts/import-smoke.mjs && node scripts/packed-smoke.mjs",
     "bench:synth-handoff": "node scripts/bench-synth-handoff.mjs",
     "pack:dry-run": "npm pack --dry-run"
   },

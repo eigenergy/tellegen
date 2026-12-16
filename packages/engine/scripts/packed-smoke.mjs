@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const engine = fileURLToPath(new URL("../", import.meta.url));
+const project = mkdtempSync(join(tmpdir(), "tellegen-engine-"));
+const run = { cwd: project, stdio: "inherit" };
+const originalFetch = globalThis.fetch;
+const tsc = join(
+  dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))),
+  "bin",
+  "tsc",
+);
+
+try {
+  const [pack] = JSON.parse(
+    execFileSync("npm", ["pack", "--json", "--pack-destination", project], {
+      cwd: engine,
+      encoding: "utf8",
+    }),
+  );
+
+  writeFileSync(
+    join(project, "package.json"),
+    '{"private":true,"type":"module"}',
+  );
+  execFileSync(
+    "npm",
+    [
+      "install",
+      "--offline",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      resolve(project, pack.filename),
+    ],
+    run,
+  );
+
+  // Scan installed bytes, including panic locations embedded in the binary.
+  const installed = join(project, "node_modules", "@tellegen", "engine");
+  const prefixes = [
+    resolve(engine, "../.."),
+    homedir(),
+    process.env.CARGO_HOME,
+    process.env.CARGO_TARGET_DIR,
+  ]
+    .filter(Boolean)
+    .map((dir) => resolve(dir))
+    .flatMap((dir) => (existsSync(dir) ? [dir, realpathSync(dir)] : [dir]))
+    .filter((dir) => dirname(dir) !== dir)
+    .map((dir) => dir + sep);
+  prefixes.push("/.cargo/registry/", "\\.cargo\\registry\\");
+  for (const { path } of pack.files) {
+    assert.doesNotMatch(path, /(^|\/)(tests?|__tests__)\/|\.test\./);
+    const bytes = readFileSync(join(installed, path));
+    assert(
+      !prefixes.some((prefix) => bytes.includes(prefix)),
+      "Build path in " + path,
+    );
+    if (path.endsWith(".map")) {
+      const { sources } = JSON.parse(bytes);
+      assert(
+        sources.length &&
+          sources.every(
+            (source) => !isAbsolute(source) && !source.startsWith("file:"),
+          ),
+        "Invalid source path in " + path,
+      );
+    }
+  }
+  const files = new Set(pack.files.map(({ path }) => path));
+  for (const worker of [
+    "worker.js",
+    "acopf-worker.js",
+    "rms-worker.js",
+    "water-worker.js",
+  ]) {
+    assert(files.has("dist/" + worker), "Missing worker " + worker);
+  }
+  for (const file of files) {
+    if (file.startsWith("dist/wasm-pkg/") || !/\.(js|d\.ts)$/.test(file))
+      continue;
+    assert(files.has(file + ".map"), "Missing source map for " + file);
+  }
+
+  // Exercise asset exports without importing a bundler or ambient Node types.
+  const consumer = createRequire(join(project, "consumer.js"));
+  const wasm = consumer.resolve("@tellegen/engine/wasm");
+  const places = consumer.resolve("@tellegen/engine/places");
+  assert.match(
+    JSON.parse(readFileSync(places)).schema,
+    /^tellegen\.synth-populated-places\//,
+  );
+
+  writeFileSync(
+    join(project, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "NodeNext",
+        lib: ["ES2022", "DOM"],
+        strict: true,
+        skipLibCheck: false,
+        types: [],
+      },
+      files: ["consumer.ts"],
+    }),
+  );
+  writeFileSync(
+    join(project, "consumer.ts"),
+    `
+    import { capabilities, ENGINE_VERSION, parseApiResult, releaseWaterWorker } from "@tellegen/engine";
+    import { ENGINE_VERSION as version, type FormulationId } from "@tellegen/engine/types";
+    import "@tellegen/engine/synth";
+    import type { BBox } from "@tellegen/engine/synth";
+    import { parseApiResultSync } from "@tellegen/engine/validators";
+
+    export type Area = { mode: FormulationId; bounds: BBox };
+    if (!ENGINE_VERSION || ENGINE_VERSION !== version) throw Error("Version mismatch");
+    if (releaseWaterWorker()) throw Error("Unexpected water worker");
+    if (!(await capabilities()).length) throw Error("No engine capabilities");
+    if (!Array.isArray(await parseApiResult("capabilities", "[]"))) throw Error("Lazy validation");
+    if (!Array.isArray(parseApiResultSync("capabilities", "[]"))) throw Error("Sync validation");
+  `,
+  );
+  execFileSync(process.execPath, [tsc, "-p", project], run);
+  // Node cannot fetch file URLs. Serve only the installed binary and check
+  // that the loader requests the same URL that the public asset export names.
+  globalThis.fetch = async (url) => {
+    assert.equal(fileURLToPath(url), wasm);
+    return new Response(readFileSync(wasm), {
+      headers: { "Content-Type": "application/wasm" },
+    });
+  };
+  await import(pathToFileURL(join(project, "consumer.js")).href);
+  console.log(
+    "Packed engine passed strict TypeScript, imports and asset checks.",
+  );
+} finally {
+  globalThis.fetch = originalFetch;
+  rmSync(project, { recursive: true, force: true });
+}

@@ -22,6 +22,26 @@ A link with `?study=<id>` takes priority over a case link
 and opens a saved analysis in a browser that has it. To share it across
 browsers, export the analysis and import it in **Saved analyses** first.
 
+## Working offline
+
+Open [tellegen.dev](https://tellegen.dev/) while connected and wait for
+**Local solver ready offline**. You can then reload the workspace, open a
+file and run the local solver without a connection. To try a bundled case,
+open **Saved analyses** and choose **Example: four-wire feeder** while
+online. You can reopen it and run power flow offline. Power and water
+examples also need a first online visit.
+
+The hosted **Examples** list, external map backgrounds and server calculations
+need a connection. To use a bundled AC OPF or water solver offline, run it
+while connected after **Local solver ready offline** appears. If you ran it
+earlier, reload while online and run it again. For Townsville, enable
+**Experimental features** and open the water example while online. Custom
+solver URLs need a connection.
+
+The browser needs service workers and available storage. It can evict cached
+files. A complete update takes effect after you close all Tellegen tabs.
+Open bundled examples online again after an update.
+
 ## Supported files
 
 MATPOWER `.m`, PSS/E `.raw`, PowerWorld `.aux`/`.pwb`, and PSLF `.epc` files

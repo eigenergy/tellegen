@@ -261,6 +261,7 @@ export type WorkerResponse =
       fatal?: boolean;
     };
 
+/** @internal Keep wasm-bindgen handles out of the public request types. */
 export interface EngineHandles {
   savedLoader?: WasmModule["SavedStudyLoader"]["prototype"];
   savedDocument?: WasmModule["SavedStudySession"]["prototype"];
@@ -272,7 +273,7 @@ export interface EngineHandles {
   synthSessions: Map<number, WasmSynthSession>;
 }
 
-/** An empty handle table for one side of the boundary. */
+/** @internal An empty handle table for one side of the boundary. */
 export function emptyHandles(): EngineHandles {
   return {
     collections: new Map(),
@@ -283,7 +284,7 @@ export function emptyHandles(): EngineHandles {
   };
 }
 
-/** Run one request against a loaded wasm module. `studies` maps caller
+/** @internal Run one request against a loaded wasm module. `studies` maps caller
  * allocated handles to live wasm Study instances on this side of the
  * boundary. */
 export function runRequest(

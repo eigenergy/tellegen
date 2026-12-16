@@ -150,6 +150,16 @@ limits and solver concurrency caps then apply. `/api/compute` reports whether se
 and skip requests the server would refuse. The data endpoints, including the cached base
 `/solution`, are always served.
 
+## Offline workspace
+
+Serve the complete static build over HTTPS, including `/service-worker.js`
+and `/_app/immutable/`. Allow the browser to revalidate the worker and HTML
+on each visit. The worker verifies the public files against hashes from the
+same build. Missing files, a substituted HTML fallback or changed script
+bytes prevent installation. The existing version keeps working until a full
+update installs and its tabs close. Run `npm run smoke:web` to check the
+build before deployment. The development server skips registration.
+
 ## Local Build Deploy
 
 For a host that builds from source:
@@ -535,6 +545,11 @@ Root scripts define the package order:
 - `npm run pack:webmcp` previews the WebMCP npm package contents;
 - `npm run pack:analytics` previews the analytics npm package contents;
 - `npm run pack:svelte` previews the Svelte npm package contents.
+
+After `npm run build:engine`, run `npm run test:import` to build the browser
+example and install the packed engine in a temporary project. The check
+imports the public entry points, verifies the assets and source maps, and
+checks the declarations with strict TypeScript and only ES2022 and DOM types.
 
 <a id="release-architecture-versioning"></a>
 

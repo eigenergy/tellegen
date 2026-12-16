@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fetchExample } from '../offline.js';
 	import { trackUsage } from '#lib/analytics/client.js';
 	import { onMount, tick } from 'svelte';
 	import {
@@ -302,7 +303,7 @@
 	/** The list's example entry: a distribution case to try a study on. */
 	const EXAMPLE = 'example:four-wire';
 	async function loadMcExample() {
-		const response = await fetch('/examples/four-wire.bmopf.json');
+		const response = await fetchExample('/examples/four-wire.bmopf.json');
 		if (!response.ok) throw new Error('Example failed to load');
 		await ctrl.ingestFiles([
 			new File([await response.text()], 'four-wire.bmopf.json', { type: 'application/json' })

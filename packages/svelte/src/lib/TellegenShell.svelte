@@ -12,6 +12,7 @@
 	import LogPanel from './components/LogPanel.svelte';
 	import SettingsPanel from './components/SettingsPanel.svelte';
 	import ShellEnvironment from './components/ShellEnvironment.svelte';
+	import { ownsFileDrop } from './drop-target.js';
 	import { getAppState, getController, getUiConfig } from './context.svelte.js';
 	import TellegenMap from './TellegenMap.svelte';
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
@@ -156,7 +157,11 @@
 	});
 
 	function dragHasFiles(e: DragEvent): boolean {
-		return ctrl.showFileDropUi && (e.dataTransfer?.types.includes('Files') ?? false);
+		return (
+			ctrl.showFileDropUi &&
+			(e.dataTransfer?.types.includes('Files') ?? false) &&
+			ownsFileDrop(e, config.element)
+		);
 	}
 
 	function onDragEnter(e: DragEvent) {
@@ -178,10 +183,10 @@
 	}
 
 	function onDrop(e: DragEvent) {
-		if (!dragHasFiles(e)) return;
-		e.preventDefault();
 		dragDepth = 0;
 		app.dragOver = false;
+		if (e.defaultPrevented || !dragHasFiles(e)) return;
+		e.preventDefault();
 		if (e.dataTransfer) ctrl.ingestDrop(e.dataTransfer, config.onFileImport);
 	}
 </script>

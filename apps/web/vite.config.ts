@@ -2,7 +2,8 @@ import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
@@ -125,10 +126,73 @@ function experimentalWater(): Plugin {
 	};
 }
 
+function integrity(path: string) {
+	const bytes = readFileSync(path);
+	const digest = (data: Buffer) => 'sha256-' + createHash('sha256').update(data).digest('base64');
+	// Static servers can deliver .json.gz as a file or as decoded JSON.
+	return path.endsWith('.gz') ? digest(bytes) + ' ' + digest(gunzipSync(bytes)) : digest(bytes);
+}
+
+// Only datasets shipped in this build are public examples. A server may also
+// answer a missing asset with the SPA fallback and HTTP 200. Pin the bytes so
+// that neither such a response nor a file from a later deployment can enter a cache.
+function offlineIntegrity(): Plugin {
+	const module = 'virtual:offline-integrity';
+	return {
+		name: 'tellegen-offline-integrity',
+		config(_, { command }) {
+			const examples: Record<string, string> = {};
+			if (command === 'build') {
+				const root = join(configDir, 'static/examples');
+				for (const file of readdirSync(root, { encoding: 'utf8', recursive: true })) {
+					if (
+						/\.(?:(?:json|inp)(?:\.gz)?|geojson|m|raw|dyr|csv)$/.test(file) &&
+						!file.endsWith('provenance.json')
+					) {
+						examples['/examples/' + file] = integrity(join(root, file));
+					}
+				}
+			}
+			return { define: { __TELLEGEN_EXAMPLES__: JSON.stringify(examples) } };
+		},
+		resolveId(id) {
+			if (id === module) return '\0' + id;
+		},
+		load(id) {
+			if (id !== '\0' + module) return;
+			// Kit builds the worker after writing the client and prerendered pages.
+			const out = this.environment.config.build.outDir;
+			const digests: Record<string, string> = {};
+			const immutable = '_app/immutable/';
+			for (const file of readdirSync(join(out, immutable), { encoding: 'utf8', recursive: true })) {
+				if (
+					/\.(?:js|css)$|\/tellegen_bg[.-][\w-]+\.wasm$|populated_places\.[\w-]+\.json$|latin-[\w-]+\.[\w-]+\.woff2$/.test(
+						file
+					)
+				) {
+					digests['/' + immutable + file] = integrity(join(out, immutable, file));
+				}
+			}
+			const pages = join(out, '../prerendered/pages');
+			for (const page of readdirSync(pages, { encoding: 'utf8', recursive: true })) {
+				if (page.endsWith('index.html'))
+					digests['/' + page.slice(0, -10)] = integrity(join(pages, page));
+			}
+			digests['/experimental-acopf/tellegen_acopf_wasi.wasm'] = integrity(experimentalAcOpfAsset);
+			if (process.env.TELLEGEN_WATER_ASSET === '1') {
+				const water = 'experimental-water/tellegen_water_wasi.wasm';
+				digests['/' + water] = integrity(join(out, water));
+			}
+			return 'export default ' + JSON.stringify(digests);
+		}
+	};
+}
+
 export default defineConfig({
 	plugins: [
 		sveltekit({
 			preprocess: vitePreprocess(),
+			serviceWorker: { register: false },
 			adapter: adapter({ fallback: '200.html', precompress: true }),
 			// The policy travels with the build. `deploy/Caddyfile` is a sample that
 			// CI never copies, so a policy that lives only there protects nothing.
@@ -175,7 +239,8 @@ export default defineConfig({
 			}
 		}),
 		experimentalAcOpf(),
-		experimentalWater()
+		experimentalWater(),
+		offlineIntegrity()
 	],
 	build: {
 		// Fonts stay files: the CSP's font-src allows this origin only, and a font
