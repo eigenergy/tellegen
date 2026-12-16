@@ -7,4 +7,4 @@ import pytest
 
 @pytest.fixture(scope="session")
 def expected_ir_version() -> str:
-    return os.environ.get("TELLEGEN_POWERIO_IR_VERSION", "0.12.6")
+    return os.environ.get("TELLEGEN_POWERIO_IR_VERSION", "0.12.7")
