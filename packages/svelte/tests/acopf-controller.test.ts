@@ -369,6 +369,29 @@ describe('AC OPF progress, stops and soft limits', () => {
 });
 
 describe('AC OPF controller boundary', () => {
+	it('keeps the latest DC choice when a pending AC OPF download finishes', async () => {
+		const { ctrl, c } = host();
+		c.network = { buses: [{ id: 1 }], branches: [] } as unknown as NonNullable<typeof c.network>;
+		c.formulation = 'dcopf';
+		c.solution = solveResponseToSolution({ ...response, formulation: 'dcopf', objective: 7 });
+		ctrl.acOpfAvailable = false;
+		const probe = pending<boolean>();
+		vi.mocked(probeAcOpfWorker).mockReturnValueOnce(probe.promise);
+		vi.mocked(solveAcOpfModule).mockResolvedValue(response);
+
+		ctrl.changeFormulation(c, 'acopf');
+		expect(c.settings.request?.calculation).toBe('acopf');
+		expect(probeAcOpfWorker).toHaveBeenCalledOnce();
+		ctrl.changeFormulation(c, 'dcopf');
+		probe.resolve(true);
+		await vi.waitFor(() => expect(c.settings.request).toBeNull());
+		await ctrl.loadAcOpf();
+		expect(c.formulation).toBe('dcopf');
+		expect(c.solution?.objective).toBe(7);
+		expect(solveAcOpfModule).not.toHaveBeenCalled();
+		ctrl.dispose();
+	});
+
 	it('cancels an isolated scenario sweep when the provider disposes its controller', async () => {
 		const { ctrl, c } = host();
 		c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
@@ -1025,8 +1048,10 @@ describe('AC OPF controller boundary', () => {
 	it('requires the installed AC solver', async () => {
 		const { app, ctrl, c } = host();
 		ctrl.acOpfAvailable = false;
+		vi.mocked(probeAcOpfWorker).mockResolvedValueOnce(false);
 		ctrl.runSolve(c, null);
 		await vi.waitFor(() => expect(c.solving).toBe(false));
+		expect(probeAcOpfWorker).toHaveBeenCalledOnce();
 		expect(solveAcOpfModule).not.toHaveBeenCalled();
 		expect(app.error).toContain('AC OPF unavailable');
 	});

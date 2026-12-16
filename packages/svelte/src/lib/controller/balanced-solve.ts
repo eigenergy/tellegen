@@ -50,6 +50,7 @@ type SolveHost = Pick<
 	| 'hasRatingEdits'
 	| 'isActiveSolveCase'
 	| 'isBackendCase'
+	| 'loadAcOpf'
 	| 'localNetwork'
 	| 'previewObjective'
 	| 'serverComputeOff'
@@ -396,7 +397,10 @@ export class BalancedSolveActions {
 			}
 			const t0 = performance.now();
 			if (c.formulation === 'acopf') {
-				if (!this.host.acOpfAvailable || !this.deps.acOpfWasmUrl) {
+				// A case can declare AC OPF before any calculation has been chosen.
+				const available = this.host.acOpfAvailable || (await this.host.loadAcOpf());
+				if (this.deps.disposed || seq !== c.solveSeq) return;
+				if (!available || !this.deps.acOpfWasmUrl) {
 					c.solving = false;
 					this.clearSolvePreview(c, target);
 					restorePoint();

@@ -145,10 +145,6 @@
 		}
 	});
 
-	$effect(() => {
-		if (!starting) untrack(() => ctrl.probeAcOpf());
-	});
-
 	onMount(() => {
 		if (start) return;
 		// If the host supplies its own cases, frame those cases on mount.

@@ -1124,7 +1124,6 @@ export class Controller {
 		this.activateDefault = true;
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
-			this.probeAcOpf();
 			this.checkCompute(api);
 			try {
 				let summaries: Awaited<ReturnType<typeof api.getCases>>;
@@ -2273,12 +2272,20 @@ export class Controller {
 
 	/** Rebuild the numerical Study for a selected calculation at the current demand. */
 	changeFormulation = (c: SolvableCase, next: Formulation) => {
-		if (c.formulation === next) return;
+		if (c.formulation === next) {
+			// An earlier choice can still be waiting for the optional solver.
+			if (!c.solving && c.settings.request && c.settings.request.calculation !== next)
+				c.settings.request = null;
+			return;
+		}
 		if (c instanceof LocalCase && c.declaredFormulation && c.declaredFormulation !== next) {
 			this.fail('This PowerIO instance requires its declared calculation.');
 			return;
 		}
-		if (!this.formulationAvailable(c, next)) return;
+		if (!this.formulationAvailable(c, next)) {
+			if (next === 'acopf' && this.calculationOffered(c, next)) void this.chooseCalculation(c, next);
+			return;
+		}
 		c.formulation = next;
 		c.failedCalculation = null;
 		// Demand does not depend on the calculation, so a demand colouring stays.
