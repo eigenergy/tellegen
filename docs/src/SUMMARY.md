@@ -22,5 +22,6 @@
 - [Validation methods and references](validation.md)
 - [Benchmark results](benchmark-results.md)
 - [Deployment and releases](deployment.md)
+- [Registry verification](release-receipts.md)
 - [Privacy](privacy.md)
 - [Licenses and acknowledgments](third-party-notices.md)
