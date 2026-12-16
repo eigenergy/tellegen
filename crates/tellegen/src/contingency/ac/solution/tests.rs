@@ -244,3 +244,38 @@ fn a_resistor_connects_its_endpoints_even_with_zero_dc_slope() {
     near(s.s_to[0].1, -0.15);
     assert!(s.s_from[0].0 > 0.45);
 }
+
+#[test]
+fn report_rejects_nonfinite_measurements_and_unit_overflow() {
+    let model = AcModel::from_network(&radial()).unwrap();
+    let solved = solve(&model);
+    for change in [
+        |s: &mut AcSolution| s.vm[1] = f64::NAN,
+        |s: &mut AcSolution| s.va[1] = f64::MAX,
+        |s: &mut AcSolution| s.qg[0] = f64::MAX,
+        |s: &mut AcSolution| s.pg[0] = f64::INFINITY,
+        |s: &mut AcSolution| s.s_from[0].0 = f64::NAN,
+        |s: &mut AcSolution| s.s_to[0].1 = f64::MAX,
+        |s: &mut AcSolution| s.max_mismatch = f64::INFINITY,
+    ] {
+        let mut s = solved.clone();
+        change(&mut s);
+        assert!(PowerFlowReport::new(&model, &s, Rating::A).is_err());
+    }
+}
+
+#[test]
+fn report_preserves_a_tiny_rate_even_if_its_loading_overflows() {
+    let mut model = AcModel::from_network(&radial()).unwrap();
+    let solved = solve(&model);
+    model.branches.rate[0][0] = 1e-310;
+    let r = PowerFlowReport::new(&model, &solved, Rating::A).unwrap();
+    assert_eq!(r.branches[0].rate_mva, Some(1e-310 * model.dc.base_mva));
+    assert_eq!(r.branches[0].loading, None);
+    for invalid_rate in [f64::MAX, -1., f64::NAN, f64::NEG_INFINITY] {
+        model.branches.rate[0][0] = invalid_rate;
+        assert!(PowerFlowReport::new(&model, &solved, Rating::A).is_err());
+    }
+    model.branches.rate[0].clear();
+    assert!(PowerFlowReport::new(&model, &solved, Rating::A).is_err());
+}

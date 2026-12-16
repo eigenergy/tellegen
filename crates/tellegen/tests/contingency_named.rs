@@ -603,6 +603,57 @@ fn invalid_options_and_stale_monitors_fail_before_indexing() {
 }
 
 #[test]
+fn ac_uses_identical_positions_and_cancellable_order() {
+    use tellegen::contingency::ac::{AcScreenOptions, AcScreener, PfOptions};
+    let mut net = grid();
+    for g in net.generators_mut() {
+        g.qmin = -200.;
+        g.qmax = 200.;
+    }
+    let mut ac = AcScreener::from_network(&net, Basis::Setpoints, &PfOptions::default()).unwrap();
+    let opts = AcScreenOptions::default();
+    let cases = list(&[
+        ("one", "OPEN LINE FROM BUS 101 TO BUS 245"),
+        ("bad", "OPEN LINE FROM BUS 245 TO BUS 777"),
+        ("loss", "REMOVE MACHINE 1 FROM BUS 245"),
+    ]);
+    let all = ac.screen_list(&cases, &opts).unwrap();
+    let slice = ac.screen_list_range(&cases, &opts, 1, usize::MAX).unwrap();
+    assert_eq!(
+        (slice.start, slice.len, slice.total, slice.unresolved),
+        (1, 2, 3, 1)
+    );
+    assert_eq!(json!(slice.cases), json!(all.cases[1..]));
+    assert_eq!(
+        json!(ac.screen_list_with(&cases, &opts, 1, |_, _| true).unwrap()),
+        json!(all)
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    assert_eq!(
+        json!(ac.screen_list_parallel(&cases, &opts, 1).unwrap()),
+        json!(all)
+    );
+    let err = ac
+        .screen_all_with(&opts, 1, |done, _| done == 0)
+        .unwrap_err();
+    assert_eq!(err.code, tellegen::ErrorCode::Cancelled);
+    assert_eq!(
+        ac.restrict_outages(&BranchFilter::new(None, Some(vec![9])))
+            .unwrap(),
+        3
+    );
+    assert_eq!(ac.restrict_outages(&BranchFilter::default()).unwrap(), 4);
+    let auto = ac.screen_all(&opts).unwrap();
+    assert_eq!(
+        json!(ac.screen_all_with(&opts, 1, |_, _| true).unwrap()),
+        json!(auto)
+    );
+    let mut bad = opts;
+    bad.min_voltage_change = Some(-0.1);
+    assert!(ac.screen_all(&bad).is_err());
+}
+
+#[test]
 fn switches_share_monitor_and_outage_identity_in_both_dialects() {
     let mut net = grid();
     let mut switch = Switch::new(BusId(245), BusId(101), true);

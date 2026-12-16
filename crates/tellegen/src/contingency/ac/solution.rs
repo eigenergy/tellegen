@@ -263,7 +263,9 @@ pub struct PowerFlowReport {
 
 impl PowerFlowReport {
     /// Report `solution` against rating set `rating`. Dense rows must
-    /// belong to the prepared model that produced the solution.
+    /// belong to the prepared model that produced the solution. An
+    /// unrepresentable measurement fails before JSON can replace it with
+    /// null. Loading is absent if the ratio is undefined or overflows.
     pub fn new(
         model: &AcModel,
         solution: &AcSolution,
@@ -289,6 +291,9 @@ impl PowerFlowReport {
             })
             .collect();
         let rates = &model.branches.rate[rating.index()];
+        if rates.len() != dc.m || rates.iter().any(|&r| r.is_nan() || r < 0.) {
+            return Err(invalid("invalid AC branch rating table"));
+        }
         let (mut losses_mw, mut losses_mvar) = (0.0, 0.0);
         let branches = (0..dc.m)
             .map(|e| {
@@ -304,7 +309,7 @@ impl PowerFlowReport {
                     p_to_mw: st.0 * base,
                     q_to_mvar: st.1 * base,
                     rate_mva: rates[e].is_finite().then_some(rates[e] * base),
-                    loading: (rates[e].is_finite() && rates[e] > 0.0).then(|| worst / rates[e]),
+                    loading: super::screen::ratio(worst, rates[e]),
                 }
             })
             .collect();
@@ -317,7 +322,7 @@ impl PowerFlowReport {
                 b_mvar: b * base,
             })
             .collect();
-        Ok(PowerFlowReport {
+        let report = PowerFlowReport {
             bus_numbering: dc.bus_numbering(),
             basis: "ac".into(),
             status: solution.status,
@@ -333,7 +338,35 @@ impl PowerFlowReport {
             generators,
             branches,
             switched_shunts,
-        })
+        };
+        report.validate_measurements()?;
+        Ok(report)
+    }
+
+    fn validate_measurements(&self) -> Result<()> {
+        let finite = [
+            self.base_mva,
+            self.max_mismatch_mva,
+            self.losses_mw,
+            self.losses_mvar,
+        ]
+        .into_iter()
+        .chain(self.buses.iter().flat_map(|r| [r.vm, r.va_deg]))
+        .chain(self.generators.iter().flat_map(|r| [r.pg_mw, r.qg_mvar]))
+        .chain(self.branches.iter().flat_map(|r| {
+            [r.p_from_mw, r.q_from_mvar, r.p_to_mw, r.q_to_mvar]
+                .into_iter()
+                .chain(r.rate_mva)
+                .chain(r.loading)
+        }))
+        .chain(self.switched_shunts.iter().map(|r| r.b_mvar))
+        .all(f64::is_finite);
+        if !finite || self.base_mva <= 0. {
+            return Err(invalid(
+                "AC report needs a positive MVA base and finite measurements in physical units",
+            ));
+        }
+        Ok(())
     }
 }
 

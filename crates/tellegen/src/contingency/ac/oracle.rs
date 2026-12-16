@@ -303,3 +303,6 @@ fn unsolved(status: OutageStatus) -> AcResult {
         unsettled: Vec::new(),
     }
 }
+
+#[cfg(test)]
+mod tests;

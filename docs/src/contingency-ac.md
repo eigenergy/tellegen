@@ -48,3 +48,59 @@ For `limit = "max"`, only `q_min_mvar` can be null. For `limit = "min"`,
 only `q_max_mvar` can be null. A null represents an unbounded opposite
 side, which Rust restores as negative or positive infinity respectively.
 A numeric zero is a finite bound.
+
+## Screen AC outages
+
+Each case starts with the base dispatch and control positions. A named
+case can remove branches, generators and shunts, return an offline generator
+and change constant power, current and impedance loads. The net demand
+dropped with an island includes the edits evaluated at the solved base
+voltage. Only newly disconnected physical buses count toward system loss.
+The internal star point of a three-winding transformer has a separate count.
+
+Power loading uses the larger terminal MVA. Current loading first divides
+each terminal MVA by its own per-unit voltage. A three-winding leg uses
+its physical terminal alone. On an interface a positive coefficient selects
+real power entering the from end and a negative coefficient selects real
+power entering the to end. The magnitude scales the selected reading.
+This convention retains real losses.
+
+A missing rating leaves the flow unbounded. An explicit zero is a binding
+limit with a tolerance of 0.000001 MW or MVA and no loading multiple.
+Set rating overrides in per unit. Supply one value per prepared branch
+for each of A, B and C. Use positive infinity for an unbounded rating.
+
+Check the outage status before reading voltages and loadings. A case
+skipped by the DC prefilter has no AC mismatch, voltage extrema or settled
+controls. A solved case can still report capped or frozen controls.
+
+## Check a single AC result
+
+Use `outage_brute_force` for one branch or `case_brute_force` for a named
+case. Both start from the solved base controls and dispatch. They rebuild
+the admittance matrix, find the reference component by traversing closed
+equipment and solve the AC equations without a cached factor. They share
+the sweep's terminal models and Newton equations.
+
+```rust
+# extern crate tellegen;
+# extern crate powerio;
+use powerio::BalancedNetwork;
+use tellegen::contingency::{ac::{AcScreenOptions, AcScreener}, engine::BranchKey, Basis};
+
+fn check_first(grid: &BalancedNetwork) -> Result<(), tellegen::EngineError> {
+    let options = AcScreenOptions::default();
+    let screen = AcScreener::from_network(grid, Basis::Setpoints, &options.pf)?;
+    let key = BranchKey::Row(1);
+    let detail = screen.outage_detail(&key, &options)?;
+    let rebuilt = screen.outage_brute_force(&key, &options)?;
+    assert_eq!(detail.result.status, rebuilt.result.status);
+    Ok(())
+}
+```
+
+Sweep branch rows start at one. Named case positions start at zero and
+include unresolved cases. After checking status, compare disconnected
+buses, control moves, voltages and power at each surviving terminal.
+A failed solve retains its finite mismatch when available and leaves
+the flow and voltage tables empty.
