@@ -51,8 +51,8 @@ export type PumpScheduleProblem = { "energy"?: PumpEnergyProblem; "periods"?: nu
 /** An optimised schedule. */
 export type PumpScheduleSolution = { "cost": number; "duration": number; "energy_kwh": number; "fit_errors": Array<[string, number]>; "formulation": NlpFormulation; "iterations": number; "links": Array<string>; "max_tank_residual": number; "nodes": Array<string>; "pairs": number; "periods": Array<PeriodState>; "refits": number; "stage": string | null; "step": number; "tanks": Array<TankTrajectory>; "water_cost": number; };
 
-/** The speed range of a variable-speed pump, relative to the speed the
- * snapshot already applies (its `[PUMPS]` speed and pattern). */
+/** Speed multipliers relative to the snapshot's pump speed. A speed
+ * pattern replaces the stated speed before timed controls apply. */
 export type PumpSpeedRange = { "max": number; "min": number; "pump": string; };
 
 /** Options for [`HydraulicSnapshot::build`]. */

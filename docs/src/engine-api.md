@@ -176,6 +176,14 @@ worker and a busy worker gets a sibling.
   the same for one instant.
 - `releaseWaterWorker()`: terminate the idle kept worker.
 
+For a schedule and its bound, pass the same problem to both calls.
+Use `energy.efficiency: "Network"` to read the file's efficiency curves or
+global efficiency. Omission uses a constant 75%. Use `{ Constant: 0.8 }`
+to supply a fixed efficiency of 80%. Separately, `prices: "Network"`
+uses the file's prices per kWh and rejects nonzero peak demand charges.
+Scheduling samples timed controls at each period start and skips pressure
+and tank-level switches and `[RULES]`.
+
 The water records are generated from the Rust types
 (`src/generated/water-types.ts`, checked by `npm run types:check`; inputs
 follow serde's deserialize contract, so defaulted fields are optional, and

@@ -474,7 +474,10 @@ export function optimizeWaterEnergy(
   );
 }
 
-/** A pump schedule over the network's time steps. */
+/** A pump schedule using the file conditions at each period start.
+ * Set `problem.energy.efficiency` to "Network" for file efficiencies,
+ * independently of `problem.prices`. Network prices require a zero peak
+ * demand charge. Pass the same problem to {@link waterScheduleBound}. */
 export function scheduleWaterPumps(
   wasmUrl: string,
   text: string,

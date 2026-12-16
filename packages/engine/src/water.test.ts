@@ -5,6 +5,8 @@ import {
   releaseWaterWorker,
   scheduleWaterPumps,
   simulateWater,
+  waterScheduleBound,
+  type PumpScheduleProblem,
   type WaterProgress,
 } from "./water.js";
 import type {
@@ -68,6 +70,41 @@ describe("experimental water worker host", () => {
     expect(worker.requests).toHaveLength(2);
     worker.reply({ type: "result", value: parsed });
     await again;
+  });
+
+  it("keeps the same efficiency and price choices for the schedule and bound", async () => {
+    const worker = new FakeWorker();
+    const opts = { workerFactory: () => worker };
+    const choices: PumpScheduleProblem[] = [
+      { energy: { efficiency: "Network" }, prices: "Unit" },
+      { energy: { efficiency: { Constant: 0.8 } }, prices: "Network" },
+    ];
+    for (const problem of choices) {
+      const run = scheduleWaterPumps(
+        "/water.wasm",
+        "x",
+        problem,
+        "nc",
+        {},
+        opts,
+      );
+      expect(worker.requests.at(-1)).toMatchObject({
+        op: "schedule",
+        args: { problem },
+      });
+      worker.reply({ type: "result", value: schedule });
+      await run;
+      const bound = waterScheduleBound("/water.wasm", "x", problem, opts);
+      expect(worker.requests.at(-1)).toMatchObject({
+        op: "schedule_bound",
+        args: { problem },
+      });
+      worker.reply({
+        type: "result",
+        value: { lower_bound: 1, tolerance: 1e-8, iterations: 4 },
+      });
+      await bound;
+    }
   });
 
   it("routes progress reports until the result", async () => {

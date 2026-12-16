@@ -102,7 +102,7 @@
         },
         {
           "const": "Network",
-          "description": "Each pump's price from the network's `[ENERGY]` section at each\nperiod's start (its price, else the global one, on its pattern).",
+          "description": "Each pump's price from the network's `[ENERGY]` section at each\nperiod's start (its price, else the global one, on its pattern).\nA nonzero peak demand charge is unsupported.",
           "type": "string"
         }
       ]
@@ -877,7 +877,7 @@
       "type": "object"
     },
     "PumpSpeedRange": {
-      "description": "The speed range of a variable-speed pump, relative to the speed the\nsnapshot already applies (its `[PUMPS]` speed and pattern).",
+      "description": "Speed multipliers relative to the snapshot's pump speed. A speed\npattern replaces the stated speed before timed controls apply.",
       "properties": {
         "max": {
           "format": "double",

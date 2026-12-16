@@ -182,6 +182,42 @@ describe.skipIf(
     expect(phases.some((p) => p.includes("POUNCE MPCC"))).toBe(true);
   });
 
+  it("prices pump work with file efficiencies and rejects peak charges", async () => {
+    const w = await water();
+    const text = `[JUNCTIONS]
+J 0 10
+[RESERVOIRS]
+R 100
+[PUMPS]
+P R J HEAD C
+[CURVES]
+C 0 40
+C 10 30
+C 20 0
+[ENERGY]
+GLOBAL EFFIC 50
+GLOBAL PRICE 0.20
+[OPTIONS]
+UNITS LPS
+[TIMES]
+DURATION 1:23
+[END]`;
+    const problem = { energy: { efficiency: "Network" }, prices: "Network" };
+    const schedule = w.call("schedule", {
+      text,
+      problem,
+    }) as PumpScheduleSolution;
+    const kwh = (1000 * 9.80665 * 0.01 * 30 * 4980) / (0.5 * 3.6e6);
+    expect(schedule.energy_kwh).toBeCloseTo(kwh, 6);
+    expect(schedule.cost).toBeCloseTo(kwh * 0.2, 6);
+    const peak = text.replace("[ENERGY]", "[ENERGY]\nDEMAND CHARGE 7");
+    for (const op of ["schedule", "schedule_bound"]) {
+      expect(() => w.call(op, { text: peak, problem })).toThrow(
+        /DEMAND CHARGE/,
+      );
+    }
+  });
+
   it("returns the exact final period through the reactor", async () => {
     const w = await water();
     const sol = w.call("schedule", {
