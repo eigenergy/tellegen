@@ -602,6 +602,49 @@ fn invalid_options_and_stale_monitors_fail_before_indexing() {
     assert!(screen.screen_all(&opts).is_err());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn parallel_ac_keeps_named_cases_when_there_are_no_branches() {
+    use tellegen::contingency::ac::{AcScreenOptions, AcScreener};
+
+    let bus = BusId(101);
+    let buses = vec![Bus::new(bus, BusType::Ref, 230.)];
+    let mut net = BalancedNetwork::in_memory("One bus", 100., buses, vec![]);
+    let mut g = Generator::new(bus);
+    g.pg = 45.;
+    g.pmax = 100.;
+    g.qmin = -50.;
+    g.qmax = 50.;
+    net.generators_mut().push(g);
+    net.loads_mut().push(Load::new(bus, 45., 15.));
+    let opts = AcScreenOptions::default();
+    let ac = AcScreener::from_network(&net, Basis::Setpoints, &opts.pf).unwrap();
+    let cases = list(&[
+        ("drop", "REMOVE LOAD FROM BUS 101"),
+        ("missing", "REMOVE LOAD FROM BUS 102"),
+    ]);
+    let serial = ac.screen_list(&cases, &opts).unwrap();
+    assert_eq!((serial.len, serial.screened, serial.unresolved), (2, 1, 1));
+    assert!(serial.lines.is_empty());
+    for size in [1, 2] {
+        let parallel = ac.screen_list_parallel(&cases, &opts, size).unwrap();
+        assert_eq!(json!(parallel), json!(serial));
+    }
+
+    let mut net = grid();
+    for g in net.generators_mut() {
+        g.qmin = -200.;
+        g.qmax = 200.;
+    }
+    let ac = AcScreener::from_network(&net, Basis::Setpoints, &opts.pf).unwrap();
+    let empty = ContingencyList::new(vec![]);
+    let serial = ac.screen_list(&empty, &opts).unwrap();
+    assert_eq!(serial.len, 0);
+    assert!(!serial.lines.is_empty());
+    let parallel = ac.screen_list_parallel(&empty, &opts, 1).unwrap();
+    assert_eq!(json!(parallel), json!(serial));
+}
+
 #[test]
 fn ac_uses_identical_positions_and_cancellable_order() {
     use tellegen::contingency::ac::{AcScreenOptions, AcScreener, PfOptions};

@@ -69,6 +69,9 @@ impl Deck<'_> {
                 Monitored::resolve_dc(model, &mon, &sub).map_err(invalid)?
             }
             "tara" => {
+                if self.exc.is_none() && !self.includes.is_empty() {
+                    return Err(invalid("include files require an exclusion file"));
+                }
                 let exc = self
                     .exc
                     .as_deref()

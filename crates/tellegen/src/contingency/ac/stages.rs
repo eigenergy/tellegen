@@ -25,7 +25,8 @@ pub struct StageReport {
 }
 
 impl StageReport {
-    /// A converged solve reached before a controller hit its iteration cap.
+    /// A converged solve without a control cap or a stalled retry.
+    /// A frozen device outside its band alone does not block this stage.
     pub fn came_up(&self) -> bool {
         self.status == PfStatus::Converged && !self.unsettled.iter().any(|c| c.is_cap())
     }

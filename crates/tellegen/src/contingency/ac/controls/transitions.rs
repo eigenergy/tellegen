@@ -300,13 +300,65 @@ fn twins() -> BalancedNetwork {
     n
 }
 
-#[test]
-fn one_overshooting_bank_rests_and_the_other_moves_under_redispatch() {
+fn overshoot_target() -> (f64, f64) {
     let base = radial_v(0.2, 0., 1.);
     let predicted = base + 0.4 / db_dv(base, 0.);
     let actual = radial_v(0.2, 0.4, 1.);
     let midpoint = (predicted + actual + 2. * base) / 4.;
     assert!(predicted - midpoint < midpoint - base && actual - midpoint > midpoint - base);
+    (base, midpoint)
+}
+
+#[test]
+fn rejected_banks_exhaust_retries_without_using_device_rounds() {
+    let mut net = radial();
+    let g = &mut net.generators_mut()[0];
+    g.pg = 13. * 45.;
+    g.pmax = 1000.;
+    g.qmin = -1000.;
+    g.qmax = 1000.;
+
+    // Each predicted move improves the voltage error, but its exact
+    // two-bus solution overshoots. Every attempted group must be undone.
+    let (base, midpoint) = overshoot_target();
+    for i in 0..13 {
+        let bus = BusId(B.0 + i);
+        if bus != B {
+            net.buses_mut().push(Bus::new(bus, BusType::Pq, 230.));
+            net.branches_mut().push(Branch::new(A, bus, 0., 0.2));
+            net.loads_mut().push(Load::new(bus, 45., 15.));
+        }
+        controlled(
+            &mut net,
+            bus,
+            midpoint - 0.0001,
+            midpoint + 0.0001,
+            1,
+            40.,
+            false,
+        );
+    }
+
+    let model = AcModel::from_network(&net).unwrap();
+    let mut pf = settings();
+    pf.controls.switched_shunts = Adjust::Enabled;
+    let (sys, mut state, mut work) = machinery(&model);
+    let outcome = newton::solve(&sys, &model, &mut state, &mut work, &pf);
+    assert_eq!(outcome.status, PfStatus::Converged);
+    assert!(outcome.unsettled.devices);
+    for &v in &state.vm[1..] {
+        near(v, base);
+    }
+    assert!(state.shunt_b.iter().all(|&b| b == 0.));
+    let err = AcScreener::new(model, Basis::Setpoints, &pf).err().unwrap();
+    assert_eq!(err.code, crate::ErrorCode::NotConverged);
+    assert!(err.message.contains("retry limit"), "{}", err.message);
+    assert!(!err.message.contains("round cap"));
+}
+
+#[test]
+fn one_overshooting_bank_rests_and_the_other_moves_under_redispatch() {
+    let (base, midpoint) = overshoot_target();
     for reverse in [false, true] {
         let mut n = twins();
         controlled(
