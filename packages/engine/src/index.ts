@@ -144,6 +144,7 @@ export type {
   BranchLoading,
   SolutionFlow,
   AcPfInitialization,
+  AcPfOptions,
   AcPfStartStrategy,
   BranchRatingDeltas,
   BrowserFormulation,

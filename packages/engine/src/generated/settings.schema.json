@@ -180,21 +180,99 @@
         "available": true,
         "calculation": "acpf",
         "defaults": {
-          "start": "flat"
+          "enforce_q_limits": true,
+          "fallback_to_flat": true,
+          "max_iterations": 50,
+          "max_q_rounds": 12,
+          "q_limit_tolerance": 1e-6,
+          "restarts": 4,
+          "start": "flat",
+          "tolerance": 1e-8
         },
         "fields": [
+          {
+            "default": true,
+            "description": "Release PV voltage control when total reactive output reaches a bus limit.",
+            "group": "model",
+            "key": "enforce_q_limits",
+            "label": "Enforce reactive limits",
+            "type": "boolean",
+            "unit": ""
+          },
+          {
+            "default": true,
+            "description": "Try flat voltages when a stored start fails.",
+            "group": "numerical",
+            "key": "fallback_to_flat",
+            "label": "Allow flat fallback",
+            "type": "boolean",
+            "unit": ""
+          },
+          {
+            "default": 50,
+            "description": "Maximum steps for each reactive limit round of each start.",
+            "group": "numerical",
+            "key": "max_iterations",
+            "label": "Newton steps per round",
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer",
+            "unit": ""
+          },
+          {
+            "default": 12,
+            "description": "Maximum rounds per start, including the initial solve.",
+            "group": "numerical",
+            "key": "max_q_rounds",
+            "label": "Reactive limit rounds",
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer",
+            "unit": ""
+          },
+          {
+            "default": 1e-6,
+            "description": "Ignore reactive limit violations up to this amount.",
+            "group": "numerical",
+            "key": "q_limit_tolerance",
+            "label": "Reactive limit tolerance",
+            "minimum": 0,
+            "type": "number",
+            "unit": "pu"
+          },
+          {
+            "default": 4,
+            "description": "Maximum extra starts after the requested start and any flat fallback.",
+            "group": "numerical",
+            "key": "restarts",
+            "label": "Perturbed starts",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer",
+            "unit": ""
+          },
           {
             "choices": [
               "flat",
               "case"
             ],
             "default": "flat",
-            "description": "flat or case; a stored case start that fails falls back to flat.",
+            "description": "Start with flat voltages or the stored case voltages.",
             "group": "numerical",
             "key": "start",
             "label": "Initial voltages",
             "type": "enum",
             "unit": ""
+          },
+          {
+            "default": 1e-8,
+            "description": "Stop when the largest active or reactive mismatch is below this value.",
+            "exclusive_minimum": 0,
+            "group": "numerical",
+            "key": "tolerance",
+            "label": "Power mismatch tolerance",
+            "type": "number",
+            "unit": "pu"
           }
         ]
       },

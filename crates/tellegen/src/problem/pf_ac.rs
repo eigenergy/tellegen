@@ -11,7 +11,7 @@
 //! Each Newton step factorizes the reduced polar Jacobian with the faer sparse LU from
 //! [`crate::solve`] and backtracks on the mismatch ∞-norm so a poor iterate cannot
 //! overshoot; if a flat start does not converge it is retried from a few deterministic
-//! perturbations and the best result is kept. A caller may ask to start from the stored
+//! perturbations until one converges. A caller may ask to start from the stored
 //! case state first ([`AcStart::Case`]). Gated behind `sensitivity` with the faer
 //! paths.
 //!
@@ -26,32 +26,19 @@
 use powerio_matrix::{BusPowerInjection, PowerFlowJacobian, SparseMatrix, VoltageCoordinates};
 use powerio_tx::{calc_dense_island_labels, BusId};
 
-use crate::{AcPfInitialization, AcPfStartStrategy, PowerFlowStart};
+pub(crate) use crate::PowerFlowStart as AcStart;
+use crate::{AcPfInitialization, AcPfOptions, AcPfStartStrategy, SolveControl};
 
 use crate::error::{coded, EngineError, ErrorCode, WithCode};
 use crate::formulation::{AcPolar, Formulation};
 use crate::model::AcNetwork;
 use crate::solve::solve_sparse;
 
-/// Convergence tolerance on the bus-power mismatch ∞-norm (per unit). Loosened from
-/// machine precision so a well-converged operating point is not rejected over the last
-/// ULPs; the analytic sensitivities only need the converged Jacobian, not 1e-12.
-const TOL: f64 = 1e-8;
-/// Newton iterations per start before giving up on it.
-const MAX_ITERS: usize = 50;
-/// Perturbed restarts attempted after the flat start fails to converge.
-const RESTARTS: usize = 4;
-
-/// Where the Newton iteration starts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum AcStart {
-    /// Setpoint magnitudes and every angle at its island's reference angle.
-    #[default]
-    Flat,
-    /// The stored case state ([`AcNetwork::vm_case`], [`AcNetwork::va_case`]), with
-    /// each island's angles shifted so its slack sits at its reference angle. A start that
-    /// does not converge falls back to the flat start and its perturbations.
-    Case,
+/// One counter for the entire solve, independent of the selected start or round.
+struct NewtonProgress<'a> {
+    control: &'a SolveControl,
+    options: AcPfOptions,
+    steps: usize,
 }
 
 /// Bus role in the power flow: the reference slack, a voltage-regulating generator bus
@@ -106,7 +93,7 @@ impl AcPfLayout {
     }
 
     /// Build the layout for `net` under an explicit bus typing. The Q-limit outer loop in
-    /// [`ac_pf_with_start`] rebuilds the layout each round as it converts PV buses to PQ; the AC
+    /// [`ac_pf_controlled`] rebuilds the layout each round as it converts PV buses to PQ; the AC
     /// sensitivity ([`crate::AcNewton`]) rebuilds it from the converged solution's typing so
     /// the differentiated system matches the active constraint set.
     pub(crate) fn with_kinds(net: &AcNetwork, kind: &[BusKind]) -> Self {
@@ -337,7 +324,7 @@ pub struct AcPfSolution {
     /// Net reactive power injection per bus (per unit). At PV and slack buses this is
     /// the recovered reactive output.
     pub q: Vec<f64>,
-    /// Newton iterations taken to converge.
+    /// Total Newton steps, including earlier reactive limit rounds and failed starts.
     pub iterations: usize,
     /// Final infinity-norm power mismatch.
     pub residual: f64,
@@ -353,7 +340,7 @@ pub struct AcPfSolution {
 impl AcPfSolution {
     /// Bundle the converged voltages, injections, the final bus typing, and convergence
     /// diagnostics. Crate-internal: the typing carries [`BusKind`], and a solution is only
-    /// produced by [`ac_pf_with_start`].
+    /// produced by [`ac_pf_controlled`].
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         vm: Vec<f64>,
@@ -379,7 +366,7 @@ impl AcPfSolution {
 }
 
 /// A formulation that can drive a Newton AC power flow — the dispatch point the
-/// generic [`ac_pf_with_start`] calls, the AC analogue of
+/// generic [`ac_pf_controlled`] calls, the AC analogue of
 /// [`DcPfFormulation`](super::DcPfFormulation). The two methods are the polar physics:
 /// the bus injections and the Newton Jacobian. Not sealed.
 pub trait AcPfFormulation: Formulation {
@@ -423,7 +410,7 @@ impl AcPfFormulation for AcPolar {
 fn inf_norm(v: &[f64]) -> f64 {
     // `f64::max` returns the non-NaN operand, so a plain fold would let a NaN entry
     // norm to 0.0 and read as a converged point. Make NaN propagate so the caller's
-    // `residual < TOL` check fails and the iterate is rejected.
+    // convergence check fails and the iterate is rejected.
     let mut norm = 0.0_f64;
     for &x in v {
         if x.is_nan() {
@@ -456,8 +443,8 @@ fn take_step(
 }
 
 /// Run Newton-Raphson from a start at an explicit scheduled dispatch, backtracking on the
-/// mismatch ∞-norm. Returns the best iterate reached as `(vm, va, iterations, residual)`
-/// (converged when residual < [`TOL`]). `pg`/`qg` are the per-bus scheduled generation the
+/// mismatch ∞-norm. Returns the best iterate reached as `(vm, va, residual)`.
+/// `pg`/`qg` are the per-bus scheduled generation the
 /// residual is measured against.
 #[allow(clippy::too_many_arguments)]
 fn newton<F: AcPfFormulation>(
@@ -469,21 +456,21 @@ fn newton<F: AcPfFormulation>(
     qg: &[f64],
     mut vm: Vec<f64>,
     mut va: Vec<f64>,
-) -> (Vec<f64>, Vec<f64>, usize, f64) {
+    progress: &mut NewtonProgress<'_>,
+) -> Result<(Vec<f64>, Vec<f64>, f64), EngineError> {
     // `injection` / `r` / `residual` track the *current* iterate: measured once up
     // front and taken from the accepted trial each step, so the returned residual
     // always reflects the final stepped point (not the pre-step one), and the
     // injection the mismatch formed at a point is the one the Jacobian refreshes
     // from there.
-    let mut iters = 0;
     let Ok(mut injection) = f.injections(jacobian, &vm, &va) else {
-        return (vm, va, iters, f64::NAN);
+        return Ok((vm, va, f64::NAN));
     };
     let mut r = layout.residual(net, pg, qg, &vm, &injection.p, &injection.q);
     let mut residual = inf_norm(&r);
-    for it in 0..MAX_ITERS {
-        iters = it;
-        if residual < TOL {
+    for _ in 0..progress.options.max_iterations {
+        progress.control.check_cancelled()?;
+        if !residual.is_finite() || residual < progress.options.tolerance {
             break;
         }
         let Ok(mut jac) = f.jacobian(jacobian, &injection, layout) else {
@@ -493,11 +480,15 @@ fn newton<F: AcPfFormulation>(
         let Ok(dx) = solve_sparse(layout.dim(), &jac, &r) else {
             break; // singular Jacobian: stop at the best iterate so far
         };
+        // Count a computed direction once, including the last allowed step and
+        // directions whose line search fails. Backtracking trials cost no extra steps.
+        progress.steps += 1;
         // Backtracking line search: accept the largest step that reduces the mismatch
         // and keeps magnitudes positive.
         let mut alpha = 1.0;
         let mut accepted = false;
         for _ in 0..12 {
+            progress.control.check_cancelled()?;
             let (tvm, tva) = take_step(&vm, &va, &dx, layout, alpha);
             // Reject a non-finite trial before it poisons the iterate: a near-singular
             // reduced Jacobian can hand back a NaN angle step while the magnitudes stay
@@ -527,7 +518,7 @@ fn newton<F: AcPfFormulation>(
             break; // no descent direction reduced the mismatch: stop
         }
     }
-    (vm, va, iters, residual)
+    Ok((vm, va, residual))
 }
 
 /// Aggregate generator reactive limits to buses and flag which buses carry a generator.
@@ -542,9 +533,13 @@ fn aggregate_q(net: &AcNetwork) -> (Vec<f64>, Vec<f64>, Vec<bool>) {
     )
 }
 
-/// The result of a Q-limited power flow solve: converged `(vm, va)`, the final bus typing,
-/// the Newton iteration count of the last round, and the final mismatch ∞-norm.
-type QlimSolve = (Vec<f64>, Vec<f64>, Vec<BusKind>, usize, f64);
+/// Last iterate and its bus typing, with the mismatch measured under that typing.
+struct QlimSolve {
+    vm: Vec<f64>,
+    va: Vec<f64>,
+    kinds: Vec<BusKind>,
+    residual: f64,
+}
 
 /// Solve the AC power flow at an explicit per-bus dispatch from a start, enforcing generator
 /// reactive limits by MATPOWER-style PV→PQ switching. Each outer round runs Newton under the
@@ -554,8 +549,8 @@ type QlimSolve = (Vec<f64>, Vec<f64>, Vec<BusKind>, usize, f64);
 /// past the setpoint in the direction the limit would correct. A bus may back-switch at most
 /// once, so a pair of generators cannot trade limit violations every round and chatter the
 /// active set forever. The reference is left regulating (its reactive output absorbs the
-/// slack). Returns `(vm, va, kinds, iterations, residual)` for the best round; the caller
-/// checks `residual < TOL` for convergence.
+/// slack). Return `None` when the round cap leaves a switch pending. Such an iterate
+/// cannot be used even if the mismatch under its old typing was small.
 #[allow(clippy::too_many_arguments)]
 fn solve_qlim<F: AcPfFormulation>(
     f: &F,
@@ -569,11 +564,11 @@ fn solve_qlim<F: AcPfFormulation>(
     vm_hold: &[f64],
     mut vm: Vec<f64>,
     mut va: Vec<f64>,
-) -> QlimSolve {
-    // Tolerance on a reactive-limit violation (per unit) and on the back-switch voltage test.
-    const Q_TOL: f64 = 1e-6;
+    progress: &mut NewtonProgress<'_>,
+) -> Result<Option<QlimSolve>, EngineError> {
+    // Voltage tolerance for switching back to PV, independent of the reactive power test.
     const V_BACK: f64 = 1e-6;
-    const MAX_OUTER: usize = 12;
+    let options = progress.options;
 
     let mut kinds = default_kinds(net);
     let mut qsched = qg_bus.to_vec();
@@ -591,34 +586,19 @@ fn solve_qlim<F: AcPfFormulation>(
         }
     }
 
-    let mut result = (vm.clone(), va.clone(), kinds.clone(), 0usize, f64::INFINITY);
-    // Set once the outer loop reaches a settled verdict: Newton failing under a typing, or
-    // convergence with a stable (unchanged) typing. If the loop instead runs out of rounds
-    // mid-switch, the active set never settled and the snapshot is not a real fixed point.
-    let mut settled = false;
-    for _ in 0..MAX_OUTER {
+    for _ in 0..options.max_q_rounds {
+        progress.control.check_cancelled()?;
         let layout = AcPfLayout::with_kinds(net, &kinds);
-        let (nvm, nva, iters, residual) = newton(
-            f,
-            net,
-            jacobian,
-            &layout,
-            pg_bus,
-            &qsched,
-            vm.clone(),
-            va.clone(),
-        );
-        vm = nvm;
-        va = nva;
-        // Snapshot the typing this round's Newton actually used, alongside its
-        // (vm, va), so the returned kinds always matches the returned point — even
-        // when the outer loop exits on MAX_OUTER with a switch still pending.
-        result = (vm.clone(), va.clone(), kinds.clone(), iters, residual);
-        if residual >= TOL {
-            // Newton's own non-convergence under this typing is a settled verdict the
-            // residual already carries; report the best iterate.
-            settled = true;
-            break;
+        let residual;
+        (vm, va, residual) = newton(f, net, jacobian, &layout, pg_bus, &qsched, vm, va, progress)?;
+        progress.control.check_cancelled()?;
+        if !options.enforce_q_limits || !residual.is_finite() || residual >= options.tolerance {
+            return Ok(Some(QlimSolve {
+                vm,
+                va,
+                kinds,
+                residual,
+            }));
         }
 
         // Recover each regulating bus's reactive generation and switch on a limit violation.
@@ -635,12 +615,12 @@ fn solve_qlim<F: AcPfFormulation>(
             }
             if kinds[b] == BusKind::Pv {
                 let qg = q_calc[b] + qd[b];
-                if qg > qmax_bus[b] + Q_TOL {
+                if qg > qmax_bus[b] + options.q_limit_tolerance {
                     kinds[b] = BusKind::Pq;
                     qsched[b] = qmax_bus[b];
                     converted[b] = 1;
                     changed = true;
-                } else if qg < qmin_bus[b] - Q_TOL {
+                } else if qg < qmin_bus[b] - options.q_limit_tolerance {
                     kinds[b] = BusKind::Pq;
                     qsched[b] = qmin_bus[b];
                     converted[b] = -1;
@@ -664,8 +644,12 @@ fn solve_qlim<F: AcPfFormulation>(
             }
         }
         if !changed {
-            settled = true;
-            break; // converged with a stable typing
+            return Ok(Some(QlimSolve {
+                vm,
+                va,
+                kinds,
+                residual,
+            }));
         }
         // Re-pin the magnitude at any bus regulating this round before the next Newton.
         for b in 0..net.n {
@@ -675,15 +659,7 @@ fn solve_qlim<F: AcPfFormulation>(
         }
     }
 
-    // Exhausting MAX_OUTER with a switch still pending means the PV/PQ active set never
-    // settled: the snapshot's sub-TOL residual converged under a typing the loop had
-    // already decided to abandon (a generator still past its reactive limit). Surface
-    // non-convergence so the caller neither accepts it nor linearizes the AC sensitivity
-    // around an unstable active set; a cleaner restart can still win in `ac_pf`.
-    if !settled {
-        result.4 = f64::INFINITY;
-    }
-    result
+    Ok(None)
 }
 
 /// A deterministic value in `[-1, 1]` from `(a, b)` — a SplitMix64-style mix. Used to
@@ -748,64 +724,92 @@ fn collapsed<'a>(
     net.load_terms.iter().find(|t| t.below_floor(vm[t.bus]))
 }
 
-/// Solve the AC power flow for `net` under formulation `f` from a flat start. This
-/// convenience entry exists for numerical tests; product paths use
-/// [`ac_pf_with_start`].
+/// Convenience entry for numerical tests.
 #[cfg(test)]
 pub(crate) fn ac_pf<F: AcPfFormulation>(f: &F, net: &AcNetwork) -> Result<AcPfSolution, String> {
     ac_pf_with_start(f, net, AcStart::Flat).map_err(String::from)
 }
 
-/// Solve the AC power flow for `net` under formulation `f`: try the requested start (the
-/// stored case state for [`AcStart::Case`]), then a flat start and a few deterministic
-/// perturbations of it, and keep the lowest-residual converged result. Each start runs
-/// the Q-limit outer loop ([`solve_qlim`]), so a generator that would exceed its reactive
-/// limit is backed off to the limit and its bus released to PQ. Slack and
-/// still-regulating PV magnitudes hold their setpoints; each island's slack angle holds
-/// its reference angle. Generic over the formulation, like [`dc_pf`](super::dc_pf).
+/// Use the default power flow settings for RMS initialization and numerical tests.
+#[cfg(any(test, feature = "rms"))]
 pub(crate) fn ac_pf_with_start<F: AcPfFormulation>(
     f: &F,
     net: &AcNetwork,
     start: AcStart,
 ) -> Result<AcPfSolution, EngineError> {
+    ac_pf_with_options(f, net, start, AcPfOptions::default())
+}
+
+#[cfg(any(test, feature = "rms"))]
+fn ac_pf_with_options<F: AcPfFormulation>(
+    f: &F,
+    net: &AcNetwork,
+    start: AcStart,
+    options: AcPfOptions,
+) -> Result<AcPfSolution, EngineError> {
+    ac_pf_controlled(f, net, start, options, &SolveControl::new())
+}
+
+/// Try the requested start, optional flat fallback and deterministic perturbations
+/// in order. Each start runs its own Q-limit loop with the original bus typing.
+/// The first converged point above the voltage-dependent loads' floors wins.
+pub(crate) fn ac_pf_controlled<F: AcPfFormulation>(
+    f: &F,
+    net: &AcNetwork,
+    start: AcStart,
+    options: AcPfOptions,
+    control: &SolveControl,
+) -> Result<AcPfSolution, EngineError> {
+    control.check_cancelled()?;
+    options.validate().code(ErrorCode::OutOfRange)?;
+    let mut progress = NewtonProgress {
+        control,
+        options,
+        steps: 0,
+    };
     let (qmin_bus, qmax_bus, has_gen) = aggregate_q(net);
-    let vm_hold = net.vm_set.clone();
-    let flat_vm = net.vm_set.clone();
+    let flat_vm = &net.vm_set;
     let flat_va: Vec<f64> = island_references(net)
         .into_iter()
         .map(|(_, reference)| reference)
         .collect();
-    // The Jacobian's structure is built once; every iterate refreshes its values.
-    let mut jacobian = power_flow_jacobian(net, &flat_vm, &flat_va).code(ErrorCode::Internal)?;
+    // Build the structure once and refresh it at each Newton iteration.
+    let mut jacobian = power_flow_jacobian(net, flat_vm, &flat_va).code(ErrorCode::Internal)?;
 
-    let mut starts = Vec::with_capacity(RESTARTS + 2);
-    if start == AcStart::Case {
-        starts.push((AcPfStartStrategy::Case, None, case_start(net)));
-    }
-    starts.push((
-        AcPfStartStrategy::Flat,
-        None,
-        (flat_vm.clone(), flat_va.clone()),
-    ));
-    for restart in 1..=RESTARTS {
-        // Perturb the free unknowns: ±0.1 rad on non-slack angles, ±3% on non-slack
-        // magnitudes (released PV buses get a magnitude start too).
+    // Generate perturbations only if the previous starts fail. Memory use
+    // stays independent of the requested restart count.
+    let case = (start == AcStart::Case).then(|| (AcPfStartStrategy::Case, None, case_start(net)));
+    let flat = (start == AcStart::Flat || options.fallback_to_flat).then(|| {
+        (
+            AcPfStartStrategy::Flat,
+            None,
+            (flat_vm.clone(), flat_va.clone()),
+        )
+    });
+    let perturbations = (1..=options.restarts).map(|restart| {
         let mut vm = flat_vm.clone();
         let mut va = flat_va.clone();
         for b in 0..net.n {
             if !net.slacks.contains(&b) {
                 va[b] += 0.10 * mix(b as u64, restart as u64);
-                vm[b] = flat_vm[b] * (1.0 + 0.03 * mix(b as u64, restart as u64 + 1_000));
+                vm[b] *= 1.0 + 0.03 * mix(b as u64, restart as u64 + 1_000);
             }
         }
-        starts.push((AcPfStartStrategy::Perturbed, Some(restart), (vm, va)));
-    }
-    let start_count = starts.len();
-
-    let mut best: Option<QlimSolve> = None;
-    let mut initialization = None;
-    for (attempt, (used, restart, (vm0, va0))) in starts.into_iter().enumerate() {
-        let res = solve_qlim(
+        (AcPfStartStrategy::Perturbed, Some(restart), (vm, va))
+    });
+    let mut attempts = 0;
+    let mut best_mismatch = f64::INFINITY;
+    let mut collapse = None;
+    let mut pending = false;
+    for (used, restart, (vm, va)) in case.into_iter().chain(flat).chain(perturbations) {
+        control.check_cancelled()?;
+        attempts += 1;
+        let Some(QlimSolve {
+            vm,
+            va,
+            kinds,
+            residual,
+        }) = solve_qlim(
             f,
             net,
             &mut jacobian,
@@ -814,76 +818,70 @@ pub(crate) fn ac_pf_with_start<F: AcPfFormulation>(
             &qmin_bus,
             &qmax_bus,
             &has_gen,
-            &vm_hold,
-            vm0,
-            va0,
-        );
-        // Keep the smallest-residual restart. A non-finite (NaN) residual must never
-        // displace a finite one nor mask a later converging start: replace only when
-        // the new residual is finite and strictly better (or the current best is NaN).
-        // A converged point that is not collapsed outranks any other: a load whose
-        // terms all vanish at zero voltage has the collapsed root at every loading, and
-        // another start may still find the operating point.
-        let usable = |r: &QlimSolve| r.4 < TOL && collapsed(net, &r.0).is_none();
-        let replace = best.as_ref().is_none_or(|b| {
-            if usable(&res) == usable(b) {
-                !res.4.is_nan() && (b.4.is_nan() || res.4 < b.4)
-            } else {
-                usable(&res)
+            flat_vm,
+            vm,
+            va,
+            &mut progress,
+        )?
+        else {
+            pending = true;
+            continue;
+        };
+        if !residual.is_finite() || residual >= options.tolerance {
+            best_mismatch = best_mismatch.min(residual);
+            continue;
+        }
+        if let Some(term) = collapsed(net, &vm) {
+            // A collapsed root can have a smaller residual than an operating
+            // point. Keep the diagnostic but give later starts a chance.
+            if residual < best_mismatch {
+                best_mismatch = residual;
+                collapse = Some((term, vm[term.bus]));
             }
-        });
-        if replace {
-            best = Some(res);
-            initialization = Some(AcPfInitialization {
-                requested: match start {
-                    AcStart::Flat => PowerFlowStart::Flat,
-                    AcStart::Case => PowerFlowStart::Case,
-                },
+            continue;
+        }
+        let injection = f.injections(&jacobian, &vm, &va);
+        control.check_cancelled()?;
+        let BusPowerInjection { p, q, .. } = injection.code(ErrorCode::Internal)?;
+        return Ok(AcPfSolution::new(
+            vm,
+            va,
+            p,
+            q,
+            progress.steps,
+            residual,
+            kinds,
+            AcPfInitialization {
+                requested: start,
                 used,
-                attempts: attempt + 1,
+                attempts,
                 restart,
-            });
-        }
-        if best.as_ref().is_some_and(usable) {
-            break;
-        }
+            },
+        ));
     }
 
-    let (vm, va, kinds, iters, residual) = best.expect("at least the flat start ran");
-    // Reject NaN as well as an over-tolerance mismatch: `NaN >= TOL` is false, so a
-    // best built from an all-NaN restart set would otherwise fall through as converged.
-    if residual.is_nan() || residual >= TOL {
-        return Err(coded(
-            ErrorCode::NotConverged,
-            format!(
-            "AC power flow did not converge: best mismatch {residual:.3e} over {start_count} starts"
+    control.check_cancelled()?;
+    let reason = if let Some((term, voltage)) = collapse {
+        format!(
+            "AC power flow converged to a collapsed voltage of {voltage:.3e} pu at bus {}, below \
+             the range of its voltage-dependent load (exponent {})",
+            net.bus_ids[term.bus], term.exponent
+        )
+    } else if pending {
+        format!("AC power flow did not converge because reactive limits did not settle within max_q_rounds={}", options.max_q_rounds)
+    } else if !best_mismatch.is_finite() {
+        "AC power flow did not converge because no start produced a finite mismatch".to_owned()
+    } else {
+        format!("AC power flow did not converge: best mismatch {best_mismatch:.3e}")
+    };
+    let starts = if attempts == 1 { "start" } else { "starts" };
+    let steps = if progress.steps == 1 { "step" } else { "steps" };
+    Err(coded(
+        ErrorCode::NotConverged,
+        format!(
+            "{reason} over {attempts} {starts} ({} total Newton {steps})",
+            progress.steps
         ),
-        ));
-    }
-    // A voltage-dependent load below its ratio floor is a collapsed voltage, not an
-    // operating point (see [`collapsed`]).
-    if let Some(term) = collapsed(net, &vm) {
-        return Err(coded(
-            ErrorCode::NotConverged,
-            format!(
-                "AC power flow converged to a collapsed voltage of {:.3e} pu at bus {}, below \
-                 the range of its voltage-dependent load (exponent {})",
-                vm[term.bus], net.bus_ids[term.bus], term.exponent
-            ),
-        ));
-    }
-    let BusPowerInjection { p, q, .. } = f
-        .injections(&jacobian, &vm, &va)
-        .code(ErrorCode::Internal)?;
-    Ok(AcPfSolution::new(
-        vm,
-        va,
-        p,
-        q,
-        iters,
-        residual,
-        kinds,
-        initialization.expect("the successful start is recorded"),
     ))
 }
 
@@ -891,6 +889,7 @@ pub(crate) fn ac_pf_with_start<F: AcPfFormulation>(
 mod tests {
     use super::*;
     use crate::model::{parse_case9_ac, CASE3QLIM};
+    use crate::PowerFlowStart;
     use num_complex::Complex;
 
     fn approx(a: f64, b: f64, tol: f64, what: &str) {
@@ -925,6 +924,35 @@ mpc.gencost = [
     }
 
     #[test]
+    fn newton_total_includes_a_capped_case_start_and_the_last_flat_step() {
+        let mut net = parse_case2();
+        let flat = ac_pf(&AcPolar, &net).unwrap();
+        assert!(flat.iterations > 1);
+        // This stored voltage takes more steps than the flat start. Both starts
+        // use the entire allowance, and the flat one converges on its last step.
+        net.vm_case[1] = 3.0;
+        let options = AcPfOptions {
+            max_iterations: flat.iterations,
+            restarts: 0,
+            ..Default::default()
+        };
+        let result = ac_pf_with_options(&AcPolar, &net, AcStart::Case, options).unwrap();
+        assert_eq!(result.initialization.used, AcPfStartStrategy::Flat);
+        assert_eq!(result.initialization.attempts, 2);
+        assert_eq!(result.iterations, 2 * flat.iterations);
+        assert_eq!(result.vm, flat.vm);
+        let case_only = AcPfOptions {
+            fallback_to_flat: false,
+            ..options
+        };
+        let error = ac_pf_with_options(&AcPolar, &net, AcStart::Case, case_only).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotConverged);
+        assert!(error
+            .message
+            .contains(&format!("{} total Newton steps", flat.iterations)));
+    }
+
+    #[test]
     fn a_failed_case_start_reports_the_flat_fallback() {
         let mut net = parse_case2();
         // Finite but extreme stored voltages overflow the initial injection.
@@ -943,6 +971,73 @@ mpc.gencost = [
         let flat = ac_pf(&AcPolar::new(), &net).unwrap();
         assert_eq!(result.vm, flat.vm);
         assert_eq!(result.va, flat.va);
+    }
+
+    #[test]
+    fn ac_pf_cancellation_prevents_retries_and_supersedes_a_converged_iterate() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        struct Stop {
+            flag: Arc<AtomicBool>,
+            fail: bool,
+            initialized: std::cell::Cell<bool>,
+        }
+        impl Formulation for Stop {}
+        impl AcPfFormulation for Stop {
+            fn injections(
+                &self,
+                jacobian: &PowerFlowJacobian,
+                vm: &[f64],
+                va: &[f64],
+            ) -> Result<BusPowerInjection, String> {
+                if self.fail || self.initialized.replace(true) {
+                    assert!(
+                        !self.flag.swap(true, Ordering::Relaxed),
+                        "retried a cancelled start"
+                    );
+                    if self.fail {
+                        return Err("failed initial injection".into());
+                    }
+                }
+                ac_injections(jacobian, vm, va)
+            }
+            fn jacobian(
+                &self,
+                _: &mut PowerFlowJacobian,
+                _: &BusPowerInjection,
+                _: &AcPfLayout,
+            ) -> Result<Vec<(usize, usize, f64)>, String> {
+                unreachable!()
+            }
+        }
+
+        // Stop on the first failure, or during the final injection of a
+        // solve that accepts the initial voltage without taking a step.
+        for (fail, restarts) in [(true, 0), (true, 10), (false, 10)] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let control = SolveControl::new().with_stop(stop.clone());
+            let error = ac_pf_controlled(
+                &Stop {
+                    flag: stop,
+                    fail,
+                    initialized: std::cell::Cell::new(false),
+                },
+                &parse_case2(),
+                AcStart::Flat,
+                AcPfOptions {
+                    tolerance: 10.0,
+                    enforce_q_limits: false,
+                    restarts,
+                    ..Default::default()
+                },
+                &control,
+            )
+            .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Cancelled);
+        }
     }
 
     #[test]
@@ -975,6 +1070,20 @@ mpc.gencost = [
         }
         let net = parse_case2();
         let reference = ac_pf(&AcPolar::new(), &net).unwrap();
+        let no_restarts = AcPfOptions {
+            restarts: 0,
+            ..Default::default()
+        };
+        let error = ac_pf_with_options(&RejectFlat, &net, AcStart::Flat, no_restarts).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotConverged);
+        let skip_flat = AcPfOptions {
+            restarts: 1,
+            fallback_to_flat: false,
+            ..Default::default()
+        };
+        let perturbed = ac_pf_with_options(&RejectFlat, &net, AcStart::Case, skip_flat).unwrap();
+        assert_eq!(perturbed.initialization.attempts, 2);
+        assert_eq!(perturbed.initialization.restart, Some(1));
         for (start, requested, attempts) in [
             (AcStart::Flat, PowerFlowStart::Flat, 2),
             (AcStart::Case, PowerFlowStart::Case, 3),
@@ -1057,8 +1166,12 @@ mpc.gencost = [
     fn case9_converges_with_pv_pq_typing() {
         let net = parse_case9_ac();
         let sol = ac_pf(&AcPolar::new(), &net).expect("ac power flow case9");
-        assert!(sol.residual < TOL, "residual {}", sol.residual);
-        // Newton converges quadratically here; bound the final round's iteration count so a
+        assert!(
+            sol.residual < AcPfOptions::default().tolerance,
+            "residual {}",
+            sol.residual
+        );
+        // Newton converges quadratically here; bound the total iteration count so a
         // regression that quietly degrades convergence speed (a Jacobian-assembly or
         // line-search slowdown) trips the suite instead of shipping silently.
         assert!(
@@ -1112,6 +1225,94 @@ mpc.gencost = [
         AcNetwork::from_network(&net).expect("build AcNetwork")
     }
 
+    #[test]
+    fn newton_total_includes_both_sides_of_a_pv_to_pq_switch() {
+        // Count actual Jacobian refreshes by bus type independently of the solver.
+        use std::cell::Cell;
+        #[derive(Default)]
+        struct Count {
+            pv: Cell<usize>,
+            pq: Cell<usize>,
+        }
+        impl Formulation for Count {}
+        impl AcPfFormulation for Count {
+            fn injections(
+                &self,
+                jacobian: &PowerFlowJacobian,
+                vm: &[f64],
+                va: &[f64],
+            ) -> Result<BusPowerInjection, String> {
+                ac_injections(jacobian, vm, va)
+            }
+            fn jacobian(
+                &self,
+                jacobian: &mut PowerFlowJacobian,
+                injection: &BusPowerInjection,
+                layout: &AcPfLayout,
+            ) -> Result<Vec<(usize, usize, f64)>, String> {
+                let count = match layout.kind(1) {
+                    BusKind::Pv => &self.pv,
+                    BusKind::Pq => &self.pq,
+                    BusKind::Slack => unreachable!(),
+                };
+                count.set(count.get() + 1);
+                ac_jacobian(jacobian, injection, layout)
+            }
+        }
+        let net = parse_case3qlim();
+        let count = Count::default();
+        let result = ac_pf(&count, &net).unwrap();
+        let (pv, pq) = (count.pv.get(), count.pq.get());
+        assert!(pv > 0 && pq > 0);
+        assert_eq!(result.iterations, pv + pq);
+        let options = AcPfOptions {
+            max_iterations: pv.max(pq),
+            max_q_rounds: 2,
+            restarts: 0,
+            ..Default::default()
+        };
+        let capped = ac_pf_with_options(&AcPolar, &net, AcStart::Flat, options).unwrap();
+        assert_eq!(capped.iterations, pv + pq);
+        assert_eq!(capped.vm, result.vm);
+
+        let one_round = AcPfOptions {
+            max_q_rounds: 1,
+            ..options
+        };
+        let error = ac_pf_with_options(&AcPolar, &net, AcStart::Flat, one_round).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotConverged);
+        assert!(error.message.contains("reactive limits"));
+        let unlimited = AcPfOptions {
+            enforce_q_limits: false,
+            ..one_round
+        };
+        let held = ac_pf_with_options(&AcPolar, &net, AcStart::Flat, unlimited).unwrap();
+        assert_eq!(held.iterations, pv);
+        assert_eq!(held.kinds[1], BusKind::Pv);
+        let violation = held.q[1] + net.qd[1] - net.qmax[1];
+        assert!(violation > 1e-6);
+        let tolerated = AcPfOptions {
+            q_limit_tolerance: violation + 1e-7,
+            ..one_round
+        };
+        let strict = AcPfOptions {
+            q_limit_tolerance: violation - 1e-7,
+            ..options
+        };
+        assert_eq!(
+            ac_pf_with_options(&AcPolar, &net, AcStart::Flat, tolerated)
+                .unwrap()
+                .vm,
+            held.vm
+        );
+        assert_eq!(
+            ac_pf_with_options(&AcPolar, &net, AcStart::Flat, strict)
+                .unwrap()
+                .vm,
+            result.vm
+        );
+    }
+
     /// A PV generator that cannot supply the reactive power needed to hold its voltage
     /// setpoint hits its limit and its bus is converted PV→PQ (MATPOWER `enforce_q_lims`):
     /// the reactive output pins at `qmax` and the voltage is released below the setpoint.
@@ -1126,7 +1327,11 @@ mpc.gencost = [
             .sum();
 
         let sol = ac_pf(&AcPolar::new(), &net).expect("ac power flow");
-        assert!(sol.residual < TOL, "residual {}", sol.residual);
+        assert!(
+            sol.residual < AcPfOptions::default().tolerance,
+            "residual {}",
+            sol.residual
+        );
         // The generator's reactive limit binds, so the bus is now PQ.
         assert_eq!(
             sol.kinds[b2],
@@ -1273,7 +1478,7 @@ mpc.gencost = [
             .map(|g| net.qmax[g])
             .sum();
         let sol = ac_pf(&AcPolar::new(), &net).expect("ac power flow");
-        assert!(sol.residual < TOL);
+        assert!(sol.residual < AcPfOptions::default().tolerance);
         assert_eq!(sol.kinds[b2], BusKind::Pq);
         let v2 = sol.vm[b2];
         assert!(v2 < 1.05 - 1e-4, "released voltage {v2}");
@@ -1317,6 +1522,39 @@ mpc.gencost = [
         transformer.star_vm = 0.98;
         transformer.star_va = -1.5;
         net.transformers_3w_mut().push(transformer);
+        let module = crate::ir::serialize_module(&powerio::PioModule::new(
+            powerio::PioValue::BalancedNetwork(net.clone()),
+        ))
+        .unwrap();
+        let request = r#"{"formulation":"acpf","start":"case"}"#;
+        let output = crate::solve_module_output_json(&module, request).unwrap();
+        let solved: crate::SolveOutput = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            solved.response.initialization.unwrap().used,
+            AcPfStartStrategy::Case
+        );
+        let star = solved
+            .response
+            .injections
+            .unwrap()
+            .into_iter()
+            .find(|v| v.bus == 4)
+            .unwrap();
+        assert!(star.p.abs() < 1e-6 && star.q.abs() < 1e-6);
+        let study = crate::Study::new(&module, crate::Problem::AcPf).unwrap();
+        let saved = study.save_solution_module().unwrap();
+        let powerio::PioValue::AcPfSolution(solution) =
+            crate::ir::deserialize_module(&saved).unwrap().into_value()
+        else {
+            panic!("expected AC power flow solution");
+        };
+        let terminal = &solution.three_winding_transformer_terminal_powers()[0];
+        let branches = study.solution().flows.as_ref().unwrap();
+        for (i, branch) in branches[net.branches().len()..].iter().enumerate() {
+            approx(terminal.p_mw[i], branch.pf, 1e-8, "winding MW");
+            approx(terminal.q_mvar[i], branch.qf.unwrap(), 1e-8, "winding MVAr");
+        }
+
         let model = AcNetwork::from_network(&net).expect("model");
 
         let star = (0..model.n)

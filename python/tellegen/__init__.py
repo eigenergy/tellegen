@@ -11,7 +11,17 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Mapping,
+    Optional,
+    Sequence,
+    TypedDict,
+    Union,
+)
 
 from . import _tellegen
 from ._guard import guard, guard_class
@@ -57,6 +67,7 @@ __version__ = _tellegen.__version__
 __all__ = [
     "DC_FORMULAS",
     "PANIC_CODE",
+    "AcPfOptions",
     "Case",
     "SolveInterrupted",
     "SolveStopped",
@@ -170,6 +181,17 @@ def _solver_settings(
         error.code = "REQUEST.MALFORMED"
         raise error from exc
 
+class AcPfOptions(TypedDict, total=False):
+    """Per-call AC power flow options. Missing keys use the engine defaults."""
+
+    tolerance: float
+    max_iterations: int
+    fallback_to_flat: bool
+    restarts: int
+    enforce_q_limits: bool
+    q_limit_tolerance: float
+    max_q_rounds: int
+
 
 def _with_controls(
     request_json: str,
@@ -237,6 +259,9 @@ def solve(
     solver: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Solve a PowerIO module. The default calculation is DC OPF.
+
+    For AC power flow, put `start` and an `ac_options` object in the request.
+    Its keys are the fields of `AcPfOptions`.
 
     AC OPF accepts the same `callback`, `time_limit`, `opf_start`,
     `soft_limits` and `solver` options as `Case.solve`. Keyword arguments
@@ -377,6 +402,7 @@ class Case:
         "_ratings",
         "_solution",
         "_solution_revision",
+        "_solution_ac_controls",
         "_branch_susceptance_formula",
     )
 
@@ -393,6 +419,7 @@ class Case:
         self._ratings: Dict[str, float] = {}
         self._solution: Optional[Dict[str, Any]] = None
         self._solution_revision = 0
+        self._solution_ac_controls: Dict[str, Any] = {}
         self.branch_susceptance_formula = branch_susceptance_formula
 
     @staticmethod
@@ -408,6 +435,7 @@ class Case:
     def _invalidate_solution(self) -> None:
         self._solution_revision += 1
         self._solution = None
+        self._solution_ac_controls = {}
 
     @property
     def formulation(self) -> str:
@@ -449,10 +477,13 @@ class Case:
         self,
         sensitivities: Optional[Sequence[Mapping[str, Any]]],
         start: Optional[str],
+        ac_options: Optional[Mapping[str, Any]],
     ) -> str:
         request: Dict[str, Any] = {"formulation": self._formulation}
         if start is not None:
             request["start"] = start
+        if ac_options is not None:
+            request["ac_options"] = ac_options
         if self._branch_susceptance_formula is not None:
             request["branch_susceptance_formula"] = self._branch_susceptance_formula
         edits: Dict[str, Any] = {}
@@ -471,6 +502,14 @@ class Case:
         *,
         sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
         start: Optional[str] = None,
+        ac_options: Optional[AcPfOptions] = None,
+        tolerance: Optional[float] = None,
+        max_iterations: Optional[int] = None,
+        fallback_to_flat: Optional[bool] = None,
+        restarts: Optional[int] = None,
+        enforce_q_limits: Optional[bool] = None,
+        q_limit_tolerance: Optional[float] = None,
+        max_q_rounds: Optional[int] = None,
         callback: Optional[ProgressCallback] = None,
         time_limit: Optional[float] = None,
         opf_start: Optional[_OpfStart] = None,
@@ -483,7 +522,16 @@ class Case:
 
         For AC power flow, `start="case"` starts Newton from the voltages
         stored in the module. Omitting `start` or passing `"flat"` uses a
-        flat start. The choice applies to this call.
+        flat start. Pass `ac_options` as a dict or use individual keyword
+        arguments, which override matching entries for this call.
+
+        * `tolerance` bounds the largest absolute power mismatch (pu).
+          `max_iterations` caps Newton steps per reactive limit round.
+        * `fallback_to_flat` enables the flat fallback after a failed case
+          start. `restarts` caps further deterministic perturbations.
+        * `enforce_q_limits` switches PV buses to PQ beyond
+          `q_limit_tolerance` (pu). `max_q_rounds` counts the initial
+          solve and each subsequent round per start.
 
         The response carries only the blocks the formulation defines, so read
         `capabilities()` rather than assuming `lmp` is present: AC power flow has
@@ -512,9 +560,28 @@ class Case:
         if sensitivities is None:
             self._invalidate_solution()
         revision = self._solution_revision
+        if ac_options is not None and not isinstance(ac_options, Mapping):
+            error = TellegenInputError("ac_options must be a mapping")
+            error.code = "REQUEST.MALFORMED"
+            raise error
+        options: Dict[str, Any] = dict(ac_options) if ac_options is not None else {}
+        for key, value in (
+            ("tolerance", tolerance),
+            ("max_iterations", max_iterations),
+            ("fallback_to_flat", fallback_to_flat),
+            ("restarts", restarts),
+            ("enforce_q_limits", enforce_q_limits),
+            ("q_limit_tolerance", q_limit_tolerance),
+            ("max_q_rounds", max_q_rounds),
+        ):
+            if value is not None:
+                options[key] = value
+        request = self._request(
+            sensitivities, start, options if options or ac_options is not None else None
+        )
         solution = solve(
             self._module_json,
-            self._request(sensitivities, start),
+            request,
             callback=callback,
             time_limit=time_limit,
             opf_start=opf_start,
@@ -527,6 +594,9 @@ class Case:
         # state must survive the outer solve returning.
         if sensitivities is None and revision == self._solution_revision:
             self._solution = solution
+            if self._formulation == "acpf":
+                # options is a private copy with the keyword overrides applied.
+                self._solution_ac_controls = {"start": start, "ac_options": options}
         return solution
 
     @property
@@ -583,6 +653,8 @@ class Case:
     ) -> Dict[str, Any]:
         """One sensitivity cell against the current operating point.
 
+        AC power flow reuses the cached solution's start and Newton options.
+
         `operand` and `parameter` use the engine's externally tagged spelling,
         e.g. `{"Price": "Active"}` and `{"Demand": "Active"}`, or the bare string
         `"LineLimit"`. Any pair `capabilities()` lists for this formulation is
@@ -596,7 +668,7 @@ class Case:
         cell["parameter"] = parameter if isinstance(parameter, str) else dict(parameter)
         if indices is not None:
             cell["indices"] = [int(i) for i in indices]
-        response = self.solve(sensitivities=[cell])
+        response = self.solve(sensitivities=[cell], **self._solution_ac_controls)
         matrices = response.get("sensitivities") or []
         if not matrices:
             raise TellegenError(

@@ -293,11 +293,13 @@ impl AcNetwork {
         let mut references = Vec::new();
         let mut stated_va = vec![0.0; model.n];
         for (dense, &source_id) in model.bus_ids.iter().enumerate() {
-            let source_row = model.bus_source_rows[dense].ok_or_else(|| {
-                format!(
-                    "synthetic AC preparation bus {source_id} has no source power flow specification"
-                )
-            })?;
+            let Some(source_row) = model.bus_source_rows[dense] else {
+                // PowerIO lowers each three-winding transformer to a star.
+                // Its internal bus has zero net injection and no source row.
+                model.pg[dense] = model.pd[dense];
+                model.qg[dense] = model.qd[dense];
+                continue;
+            };
             if let Some(point) = instance.initial_point() {
                 let bus = instance.network().buses()[source_row].id;
                 if let Some(vm) = point.bus_voltage_magnitude(bus) {

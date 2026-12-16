@@ -124,6 +124,17 @@ export interface Edits {
 /** Where the AC power flow starts: the setpoint flat start, or the case's stored bus voltages. */
 export type PowerFlowStart = 'flat' | 'case';
 
+/** AC power flow controls. Omitted fields use engine defaults. */
+export interface AcPfOptions {
+\ttolerance?: number;
+\tmax_iterations?: number;
+\tfallback_to_flat?: boolean;
+\trestarts?: number;
+\tenforce_q_limits?: boolean;
+\tq_limit_tolerance?: number;
+\tmax_q_rounds?: number;
+}
+
 export type ConstraintTermKind = 'branch_flow' | 'bus_injection' | 'generator';
 
 /** \`coefficient\` times the MW quantity \`kind\` names at \`element\` (an element id
@@ -192,6 +203,7 @@ export interface SolveRequest {
 \tedits?: Edits;
 \t/** \`acpf\` only; other formulations refuse \`'case'\`. Defaults to \`'flat'\`. */
 \tstart?: PowerFlowStart;
+\tac_options?: AcPfOptions;
 \t/** Linear constraints, accepted by \`dcopf\` only. */
 \tconstraints?: LinearConstraint[];
 \t/** DC OPF only. */

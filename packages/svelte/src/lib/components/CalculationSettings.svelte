@@ -73,7 +73,7 @@
 		if (value === false) return 'Off';
 		if (typeof value === 'string') return CHOICES[value] ?? value.replaceAll('_', ' ');
 		if (typeof value === 'number')
-			return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+			return value.toLocaleString(undefined, { maximumSignificantDigits: 9 });
 		if (typeof value === 'object' && value && 'branches' in value)
 			return (value as { branches: unknown[] }).branches.length ? 'Chosen lines' : 'No lines';
 		if (typeof value === 'object' && value) return 'On';
@@ -92,9 +92,21 @@
 		'v_min_pu',
 		'v_max_pu'
 	];
-	const SOLVER = ['start', 'opf_start', 'accuracy', 'recovery', 'max_iterations', 'damping'];
+	const SOLVER = [
+		'start',
+		'opf_start',
+		'accuracy',
+		'recovery',
+		'fallback_to_flat',
+		'max_iterations',
+		'damping',
+		'restarts',
+		'enforce_q_limits',
+		'max_q_rounds'
+	];
 	const TOLERANCES = [
 		'tolerance',
+		'q_limit_tolerance',
 		'zero_voltage_tolerance',
 		'absolute_kcl_tolerance',
 		'relative_kcl_tolerance'
@@ -232,6 +244,10 @@
 			: formulationLabel(value as Formulation);
 	}
 	function fieldLabel(key: string): string {
+		if (calculation === 'acpf' && key !== 'start') {
+			const field = fields.find((entry) => entry.key === key);
+			if (field) return field.label;
+		}
 		return LABELS[key] ?? key.replaceAll('_', ' ');
 	}
 	function options(): Record<string, unknown> {

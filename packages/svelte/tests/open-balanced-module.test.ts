@@ -246,7 +246,16 @@ describe('openBalancedModule', () => {
 		expect(local.formulation).toBe('dcopf');
 		expect(local.settings.calculation).toBe('dcopf');
 		// The recorded settings stay for a switch back to AC power flow.
-		expect(local.settings.baselines.acpf).toEqual({ start: 'case' });
+		expect(local.settings.baselines.acpf).toEqual({
+			start: 'case',
+			max_iterations: 50,
+			restarts: 4,
+			fallback_to_flat: true,
+			tolerance: 1e-8,
+			max_q_rounds: 12,
+			enforce_q_limits: true,
+			q_limit_tolerance: 1e-6
+		});
 		engine.createStudy.mockClear();
 		await ctrl.getStudy(local, module_json);
 		expect(engine.createStudy).toHaveBeenCalledWith(module_json, 'dcopf', {

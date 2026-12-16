@@ -349,10 +349,25 @@ pub(crate) fn emit_ac_pf_solution(
     let m = instance.network().branches().len();
     let base = model.base_mva;
     let [pf, qf, pt, qt] = ac_terminal_flows(model, sol);
-    let transformers = vec![
-        powerio::ThreeWindingTransformerTerminalPower::default();
-        instance.network().transformers_3w().len()
-    ];
+    let mut transformers =
+        vec![
+            powerio::ThreeWindingTransformerTerminalPower::new([f64::NAN; 3], [f64::NAN; 3]);
+            instance.network().transformers_3w().len()
+        ];
+    for (dense, source) in model.branches.analysis_sources.iter().enumerate() {
+        if let AnalysisBranchSource::ThreeWindingTransformerWinding {
+            transformer_row,
+            winding,
+        } = *source
+        {
+            let terminal = transformers
+                .get_mut(transformer_row)
+                .filter(|_| winding < 3)
+                .ok_or("AC PF transformer winding is out of range")?;
+            terminal.p_mw[winding] = pf[dense] * base;
+            terminal.q_mvar[winding] = qf[dense] * base;
+        }
+    }
     powerio::AcPfSolution::new(
         instance,
         Termination::Converged,

@@ -297,6 +297,87 @@ def test_public_solve_accepts_a_json_request(case: tellegen.Case):
     assert response["initialization"]["requested"] == "case"
 
 
+def test_acpf_q_limits_and_total_work(case3_path: Path, tmp_path: Path):
+    # Bus 3 needs about 16 MVAr to hold 1 pu. Give it a 1 MVAr ceiling.
+    path = tmp_path / "case3test.m"
+    path.write_text(case3_path.read_text().replace("3 60 0 300 -300", "3 60 0 1 -300"))
+    case = tellegen.load(path)
+    case.formulation = "acpf"
+    limited = case.solve()
+    options = tellegen.AcPfOptions(
+        enforce_q_limits=True, max_q_rounds=1, restarts=0, fallback_to_flat=False
+    )
+    with pytest.raises(tellegen.TellegenSolveError, match="reactive limits") as error:
+        case.solve(ac_options=options)
+    assert error.value.code == "SOLVE.NOT_CONVERGED"
+    held = case.solve(ac_options=options, enforce_q_limits=False)
+    assert options["enforce_q_limits"] is True
+    assert held["vm"][2]["value"] == 1.0
+    assert limited["vm"][2]["value"] < 1.0
+    assert limited["iterations"]["count"] > held["iterations"]["count"] > 0
+    assert case.solve(q_limit_tolerance=0.2, max_q_rounds=1) == held
+    assert case.solve() == limited
+    request = json.dumps({"formulation": "acpf", "ac_options": {"enforce_q_limits": False}})
+    assert tellegen.solve(case.module_json, request) == held
+
+
+def test_acpf_sensitivity_replays_the_cached_solve(case3_path: Path, tmp_path: Path):
+    path = tmp_path / "case3test.m"
+    path.write_text(case3_path.read_text().replace("3 60 0 300 -300", "3 60 0 1 -300"))
+    case = tellegen.load(path)
+    case.formulation = "acpf"
+    voltage, reactive = {"Voltage": "Magnitude"}, {"Demand": "Reactive"}
+    cell = {"operand": voltage, "parameter": reactive}
+    options = tellegen.AcPfOptions(enforce_q_limits=True, tolerance=1e-11)
+    held = case.solve(start="case", ac_options=options, enforce_q_limits=False)
+    direct = case.solve(
+        start="case", ac_options=options, enforce_q_limits=False, sensitivities=[cell]
+    )
+    options["max_iterations"] = 1
+    matrix = case.sensitivity(voltage, reactive)
+    assert matrix == direct["sensitivities"][0]
+    assert len(matrix["rows"]) == 1
+    assert case.solution is held
+
+    assert case.solve()["initialization"]["requested"] == "flat"
+    assert len(case.sensitivity(voltage, reactive)["rows"]) == 2
+    case.solve(enforce_q_limits=False)
+    case.reset()
+    assert len(case.sensitivity(voltage, reactive)["rows"]) == 2
+    case.solve(enforce_q_limits=False)
+    case.formulation = "dcopf"
+    assert case.sensitivity({"Price": "Active"}, {"Demand": "Active"})["rows"]
+
+
+def test_acpf_newton_settings_apply_to_one_solve(case: tellegen.Case):
+    case.formulation = "acpf"
+    exact = case.solve(tolerance=1e-11)
+    assert exact["iterations"]["residual"] < 1e-11
+    with pytest.raises(tellegen.TellegenSolveError, match="1 total Newton step"):
+        case.solve(start="case", max_iterations=1, fallback_to_flat=False, restarts=0)
+    assert case.solve(tolerance=1.0, max_iterations=1)["iterations"]["count"] == 0
+    assert case.solve()["iterations"]["count"] > 1
+
+
+@pytest.mark.parametrize("options", [
+    {"unknown": 1}, {"tolerance": 0.0}, {"q_limit_tolerance": -1e-6},
+    {"max_iterations": 0}, {"restarts": -1}, {"max_q_rounds": 0},
+    {"fallback_to_flat": 1}, {"enforce_q_limits": "no"}, [],
+])
+def test_acpf_rejects_invalid_options(case: tellegen.Case, options):
+    case.formulation = "acpf"
+    with pytest.raises(tellegen.TellegenInputError):
+        case.solve(ac_options=options)
+
+
+@pytest.mark.parametrize("formulation", ["dcopf", "dcpf", "socwr", "acopf"])
+def test_other_formulations_refuse_acpf_options(case: tellegen.Case, formulation):
+    case.formulation = formulation
+    with pytest.raises(tellegen.TellegenInputError, match="ac_options") as error:
+        case.solve(enforce_q_limits=False)
+    assert error.value.code == "REQUEST.UNSUPPORTED"
+
+
 def test_public_solve_converts_native_panics(case: tellegen.Case, monkeypatch):
     from tellegen import _tellegen
 

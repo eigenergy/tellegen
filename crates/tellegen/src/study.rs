@@ -25,7 +25,7 @@ use powerio_prob::{AcPfInstance, DcOpfInstance};
 use serde::Serialize;
 
 use crate::api::{
-    ac_pf_assemble, ac_pf_solved, dc_opf_assemble, dc_opf_solved, run_cells,
+    ac_pf_assemble, ac_pf_solved_with_options, dc_opf_assemble, dc_opf_solved, run_cells,
     validate_canonical_edits, Edits, ElementKey, LinearConstraint, PowerFlowStart, Problem,
     SensRequest, SolveDiagnostic, SolveRequest, SolveResponse,
 };
@@ -324,6 +324,7 @@ fn solve_state(
     input: &StudyInput,
     net: &BalancedNetwork,
     req: &SolveRequest,
+    options: &crate::settings::Options,
 ) -> Result<Box<dyn SolvedState>, String> {
     match (input, req.formulation) {
         (StudyInput::BalancedNetwork, Problem::DcOpf) => {
@@ -340,11 +341,21 @@ fn solve_state(
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
             let instance = AcPfInstance::from_network(net.clone()).map_err(|e| e.to_string())?;
-            let (net, sol) = ac_pf_solved(AcNetwork::from_pf_instance(&instance)?, req)?;
+            let (net, sol) = ac_pf_solved_with_options(
+                AcNetwork::from_pf_instance(&instance)?,
+                req,
+                crate::settings::ac_options(options)?,
+                &crate::SolveControl::new(),
+            )?;
             Ok(Box::new(AcPfState { net, sol }))
         }
         (StudyInput::AcPf(instance), Problem::AcPf) => {
-            let (net, sol) = ac_pf_solved(AcNetwork::from_pf_instance(instance)?, req)?;
+            let (net, sol) = ac_pf_solved_with_options(
+                AcNetwork::from_pf_instance(instance)?,
+                req,
+                crate::settings::ac_options(options)?,
+                &crate::SolveControl::new(),
+            )?;
             Ok(Box::new(AcPfState { net, sol }))
         }
         #[cfg(feature = "conic")]
@@ -727,7 +738,7 @@ impl Study {
             ..Default::default()
         };
         apply_calculation_options(&mut req, &calculation_options)?;
-        let solved = solve_state(&input, net, &req)?;
+        let solved = solve_state(&input, net, &req, &calculation_options)?;
         let last = solved.assemble(&req)?;
         Ok(Study {
             formulation,
@@ -1257,7 +1268,7 @@ impl Study {
         apply_calculation_options(&mut req, &self.calculation_options)?;
         // Re-solve from a fresh clone of the base (the source of truth), then assemble the
         // response — including the requested sensitivity cells — from the committed state.
-        let solved = solve_state(&self.input, &self.base, &req)?;
+        let solved = solve_state(&self.input, &self.base, &req, &self.calculation_options)?;
         let mut resp = solved.assemble(&req)?;
         resp.diagnostics.extend(self.notices.iter().cloned());
         Ok((solved, resp))

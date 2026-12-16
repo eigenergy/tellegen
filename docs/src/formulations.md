@@ -193,29 +193,84 @@ $$ S_i = V_i \sum_j \overline{Y_{ij}} \overline{V_j}, $$
 is solved by Newton–Raphson on the reduced system
 $\partial(P, Q)/\partial(\theta, V_m)$. Buses are typed slack / PV / PQ (PV and
 slack buses hold the generator voltage setpoint, and at PQ buses both angle and
-magnitude are unknown). Newton’s method takes damped steps with a backtracking line search from
-the setpoint start plus a few perturbations, keeping the lowest-residual result.
+magnitude are unknown). Newton’s method takes damped steps with a backtracking
+line search and returns the first converged operating point.
 Each island's slack holds its stated reference angle (zero at a designated
 reference), and every other angle in the island is measured on it. Select `acpf`
 in `solve_module_json`.
 
-`"start": "case"` starts Newton from the case's stored bus voltages instead:
-each bus's stored magnitude, and its stored angle relative to its island's
-reference bus. Star buses of three-winding transformers start from the transformer's
+The default `"start": "flat"` uses the setpoint magnitudes and each island's
+reference angle. With `"start": "case"`, Newton uses each bus's stored
+magnitude and its angle relative to the island's reference bus.
+Star buses of three-winding transformers start from the transformer's
 stored star voltage, and a typed AC power flow instance's initial point
 overrides the stored values. A bus whose stored magnitude is not positive
-starts at its setpoint, and a stored state that does not converge falls back to
-the flat start. A case saved with converged AC power-flow voltages needs no Newton steps. The
-default is `"start": "flat"`; other formulations refuse `"case"`, since none of
-them iterates from a start.
+starts at its setpoint. A stored point that satisfies the initial equations
+and reactive limits needs zero Newton steps.
 
-The response reports the successful start in `initialization`. For example,
-`{"requested":"case","used":"flat","attempts":2}` means the stored-case
-attempt failed and the flat fallback converged. A perturbed success includes
-`restart` (1 through 4). `attempts` counts every attempted start. If none
-converges, the error reports the best mismatch and the number of starts.
-The Newton iteration count describes the successful attempt's final Q-limit
-round, so it does not measure all work spent on failed attempts.
+### AC power flow controls
+
+Set `ac_options` on one `acpf` request to change convergence, fallback or
+reactive limits. Other formulations reject these options. This request tries
+only the stored start and holds PV voltages even when reactive output exceeds
+the generator limits.
+
+```json
+{
+  "formulation": "acpf",
+  "start": "case",
+  "ac_options": {
+    "fallback_to_flat": false,
+    "restarts": 0,
+    "tolerance": 1e-10,
+    "max_iterations": 25,
+    "enforce_q_limits": false
+  }
+}
+```
+
+| Field in `ac_options` | Default | Effect |
+| --- | --- | --- |
+| `tolerance` | `1e-8` | Largest absolute active or reactive mismatch must be strictly below this positive value in pu. |
+| `max_iterations` | `50` | Maximum Newton steps in each round of each start. Must be at least one. |
+| `fallback_to_flat` | `true` | Try the flat start if the stored case start fails. |
+| `restarts` | `4` | Maximum deterministic perturbations of the flat point after earlier starts fail. Zero disables perturbations independently of the flat fallback. |
+| `enforce_q_limits` | `true` | Switch a PV bus to PQ at its aggregate generator reactive limit, releasing its voltage magnitude. The slack keeps regulating. |
+| `q_limit_tolerance` | `1e-6` | Allow violations up to this nonnegative amount in pu before switching a PV bus. |
+| `max_q_rounds` | `12` | Maximum rounds per start, including the initial solve. Must be at least one. A pending switch at the cap fails the start. |
+
+Tolerances must be finite. Counts are integers. The maximum work budget
+`(restarts + 2) × max_q_rounds × max_iterations` must fit in an unsigned
+32-bit integer, including room for the case and flat starts.
+
+In Rust, `solve_ac_pf_instance` uses the defaults. Pass a
+`ControlledRequest` to `solve_ac_pf_with_settings` to customize a solve.
+
+```rust,ignore
+use tellegen::{AcPfOptions, ControlledRequest, Problem, SolveRequest, solve_ac_pf_with_settings};
+
+let mut request = ControlledRequest::from(SolveRequest {
+    formulation: Problem::AcPf,
+    ..Default::default()
+});
+let mut options = AcPfOptions::default();
+options.tolerance = 1e-10;
+options.restarts = 0;
+request.ac_options = Some(options);
+let result = solve_ac_pf_with_settings(&instance, &request)?;
+```
+
+`initialization` records the successful start. A result of
+`{"requested":"case","used":"flat","attempts":2}` means the stored start
+failed and the flat fallback converged. A perturbed success also includes
+its one-based `restart` number.
+
+**`iterations.count` sums Newton steps across every reactive limit round
+and every start**, including failed starts. A computed Newton direction counts
+once even if backtracking rejects it. Line search trials add no steps.
+`iterations.residual` is the final mismatch infinity norm in pu. Sensitivities
+use the final PV and PQ assignments. If every start fails, the error includes
+the number of starts and total Newton steps.
 
 ### Voltage-dependent loads
 

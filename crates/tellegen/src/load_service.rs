@@ -278,6 +278,16 @@ pub(crate) fn read_request(
                 .with_overrides(overrides),
         )
         .code(ErrorCode::InvalidRequest)?;
+        if req.formulation == Problem::AcPf {
+            let ac =
+                crate::settings::ac_options(&resolved.effective).code(ErrorCode::InvalidRequest)?;
+            if !ac.enforce_q_limits {
+                return Err(coded(
+                    ErrorCode::Unsupported,
+                    "AC load service requires generator reactive limits",
+                ));
+            }
+        }
         crate::settings::apply_balanced_settings(&mut req, &resolved)?;
         return Ok((req, Some(resolved)));
     }

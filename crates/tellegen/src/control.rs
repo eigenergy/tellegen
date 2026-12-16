@@ -519,6 +519,18 @@ impl SolveControl {
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
 
+    /// Power flow and the single-result entry points report a stop as an error.
+    pub(crate) fn check_cancelled(&self) -> Result<(), crate::EngineError> {
+        if self.stop_requested() {
+            Err(crate::error::coded(
+                crate::ErrorCode::Cancelled,
+                "calculation cancelled",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Seconds left for the nonlinear solver, including all its recovery attempts.
     #[cfg(feature = "acopf")]
     pub(crate) fn remaining(&self) -> Option<Duration> {

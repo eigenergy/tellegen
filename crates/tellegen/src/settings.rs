@@ -207,7 +207,9 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
         Calculation::DcOpf => {
             serde_json::to_value(crate::LimitOptions::default()).map_err(|e| e.to_string())?
         }
-        Calculation::AcPf if cfg!(feature = "sensitivity") => json!({"start":"flat"}),
+        Calculation::AcPf if cfg!(feature = "sensitivity") => {
+            serde_json::to_value(crate::AcPfOptions::default()).map_err(|e| e.to_string())?
+        }
         Calculation::DcPf if cfg!(feature = "sensitivity") => json!({}),
         Calculation::Socwr if cfg!(feature = "conic") => json!({}),
         // Described in every build: the browser's AC OPF runs in a separate
@@ -233,6 +235,9 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
         .as_object()
         .cloned()
         .ok_or("settings defaults must be an object")?;
+    if calculation == Calculation::AcPf {
+        options.insert("start".into(), json!("flat"));
+    }
     // A disabled optional algorithm has an explicit value in the common API.
     if calculation == Calculation::DcOpf {
         options.insert("lazy".into(), Value::Null);
@@ -271,6 +276,15 @@ pub(crate) fn apply_balanced_settings(
             serde_json::from_value(effective["start"].clone()).code(ErrorCode::InvalidRequest)?;
     }
     Ok(())
+}
+
+pub(crate) fn ac_options(options: &Options) -> Result<crate::AcPfOptions, String> {
+    let mut values = options.clone();
+    values.remove("start");
+    let options: crate::AcPfOptions =
+        serde_json::from_value(Value::Object(values)).map_err(|e| e.to_string())?;
+    options.validate()?;
+    Ok(options)
 }
 
 pub(crate) fn dc_formula(options: &Options) -> Result<Option<crate::DcFormula>, String> {
@@ -506,8 +520,8 @@ fn validate(calculation: Calculation, options: &Options) -> Result<(), String> {
         }
         Calculation::AcPf => {
             serde_json::from_value::<crate::PowerFlowStart>(options["start"].clone())
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            ac_options(options).map(|_| ())
         }
         Calculation::AcOpf => acopf_options(options).map(|_| ()),
         _ => Ok(()),
@@ -663,7 +677,7 @@ pub fn describe_catalog() -> SettingsCatalog {
                 let fields = options
                     .iter()
                     .map(|(key, default)| {
-                        let (label, unit, description, group) = field(key);
+                        let (label, unit, description, group) = field(name, key);
                         let kind = if default.is_boolean() {
                             "boolean"
                         } else if default.is_number() {
@@ -722,9 +736,9 @@ pub fn describe_catalog() -> SettingsCatalog {
                         if key == "thermal" {
                             value.kind = "json".into();
                         }
-                        if key == "max_iterations" {
+                        if matches!(key.as_str(), "max_iterations" | "max_q_rounds" | "restarts") {
                             value.kind = "integer".into();
-                            value.minimum = Some(1);
+                            value.minimum = Some(u32::from(key != "restarts"));
                             value.maximum = Some(u32::MAX);
                         }
                         if matches!(
@@ -739,7 +753,7 @@ pub fn describe_catalog() -> SettingsCatalog {
                         ) {
                             value.exclusive_minimum = Some(0);
                         }
-                        if key == "relative_kcl_tolerance" {
+                        if matches!(key.as_str(), "relative_kcl_tolerance" | "q_limit_tolerance") {
                             value.minimum = Some(0);
                         }
                         if key == "damping" {
@@ -777,8 +791,15 @@ pub fn describe_catalog() -> SettingsCatalog {
     }
 }
 
-fn field(key: &str) -> (&str, &str, &str, &str) {
+fn field(calculation: Calculation, key: &str) -> (&str, &str, &str, &str) {
     match key {
+        "tolerance" if calculation == Calculation::AcPf => ("Power mismatch tolerance", "pu", "Stop when the largest active or reactive mismatch is below this value.", "numerical"),
+        "max_iterations" if calculation == Calculation::AcPf => ("Newton steps per round", "", "Maximum steps for each reactive limit round of each start.", "numerical"),
+        "restarts" => ("Perturbed starts", "", "Maximum extra starts after the requested start and any flat fallback.", "numerical"),
+        "fallback_to_flat" => ("Allow flat fallback", "", "Try flat voltages when a stored start fails.", "numerical"),
+        "enforce_q_limits" => ("Enforce reactive limits", "", "Release PV voltage control when total reactive output reaches a bus limit.", "model"),
+        "max_q_rounds" => ("Reactive limit rounds", "", "Maximum rounds per start, including the initial solve.", "numerical"),
+        "q_limit_tolerance" => ("Reactive limit tolerance", "pu", "Ignore reactive limit violations up to this amount.", "numerical"),
         "tolerance" => ("Voltage-change tolerance", "V", "Positive maximum complex-voltage change; KCL must also pass.", "numerical"),
         "max_iterations" => ("Maximum iterations", "", "Positive integer fixed-point iteration limit.", "numerical"),
         "damping" => ("Damping", "", "Voltage-update factor in (0, 1].", "numerical"),
@@ -796,7 +817,7 @@ fn field(key: &str) -> (&str, &str, &str, &str) {
         "accuracy" => ("Accuracy", "", "standard balances every bus to 1e-6 pu (0.0001 MW and Mvar at a 100 MVA base); tight to 1e-8 pu (0.000001 MW and Mvar), at the cost of a few more iterations.", "numerical"),
         "recovery" => ("Keep trying if the first solve fails", "", "Re-solve along up to four other trajectories when the base solve fails; off, a failed base solve is the answer.", "numerical"),
         "lazy" => ("Lazy thermal enforcement", "", "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.", "numerical"),
-        "start" => ("Initial voltages", "", "flat or case; a stored case start that fails falls back to flat.", "numerical"),
+        "start" => ("Initial voltages", "", "Start with flat voltages or the stored case voltages.", "numerical"),
         "opf_start" => ("Starting point", "", "case (stored voltages and dispatch), flat, power_flow (an AC power flow first) or dc_opf (a DC OPF dispatch first).", "numerical"),
         "soft_limits" => ("Allow limit violations at a cost", "", "Thermal ratings, voltage bands and angle limits may be exceeded at the penalty below; the result lists each violation.", "model"),
         "soft_limit_penalty" => ("Violation penalty", "per pu", "Objective cost of one per unit of violation: a system base of MVA over a rating, 1 pu outside a voltage band, or one radian.", "model"),
@@ -892,6 +913,8 @@ pub fn calculate_coded(
             acopf_options(&settings.effective)
                 .code(ErrorCode::InvalidRequest)?
                 .apply(&mut req);
+        } else if settings.calculation == Calculation::AcPf {
+            req.ac_options = Some(ac_options(&settings.effective).code(ErrorCode::InvalidRequest)?);
         }
         crate::api::solve_module_output_json_cancellable(
             &request.module_json,
@@ -1172,6 +1195,58 @@ mod tests {
         assert!(calculate(&request, Some(Arc::new(AtomicBool::new(true))))
             .unwrap_err()
             .contains("cancelled"));
+    }
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn ac_settings_apply_to_calculations_study_edits_and_saved_instances() {
+        let module = crate::ir::serialize_module(&powerio::PioModule::new(
+            powerio::PioValue::BalancedNetwork(
+                crate::model::parse_matpower(crate::model::CASE3).unwrap(),
+            ),
+        ))
+        .unwrap();
+        let mut settings = SettingsRequest::new(Calculation::AcPf);
+        settings.overrides.insert("max_iterations".into(), json!(1));
+        settings.overrides.insert("restarts".into(), json!(0));
+        let calculate_with = |s: &SettingsRequest| {
+            calculate(&CalculationRequest::new(module.clone(), s.clone()), None)
+        };
+        assert!(calculate_with(&settings).is_err());
+        assert!(crate::Study::new_with_settings(&module, &settings).is_err());
+        settings
+            .overrides
+            .insert("max_iterations".into(), json!(25));
+        settings
+            .overrides
+            .insert("enforce_q_limits".into(), json!(false));
+        settings.overrides.insert("tolerance".into(), json!(1e-9));
+        let actual = calculate_with(&settings).unwrap();
+        let mut study = crate::Study::new_with_settings(&module, &settings).unwrap();
+        assert_eq!(
+            serde_json::to_value(&study.solution().iterations).unwrap(),
+            actual.result["iterations"]
+        );
+        study
+            .commit(&[crate::NetworkEdit::AddLoad {
+                bus: crate::ElementKey::Id(2),
+                p_mw: 1.0,
+            }])
+            .unwrap();
+        let saved = study.save_instance_module().unwrap();
+        let restored = crate::Study::new(&saved, crate::Problem::AcPf).unwrap();
+        assert_eq!(restored.calculation_options(), &actual.settings.effective);
+        assert_eq!(study.calculation_options(), restored.calculation_options());
+        for (key, value) in [
+            ("max_q_rounds", json!(0)),
+            ("q_limit_tolerance", json!(-1)),
+            ("restarts", json!(-1)),
+            ("enforce_q_limits", json!(42)),
+        ] {
+            let mut invalid = settings.clone();
+            invalid.overrides.insert(key.into(), value);
+            assert!(resolve(&invalid).is_err(), "{key}");
+        }
     }
 
     #[cfg(feature = "sensitivity")]

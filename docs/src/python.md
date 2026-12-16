@@ -102,13 +102,29 @@ networks with positive reciprocal active-flow slopes. An unsupported input
 raises an error before SCIP starts optimization. Branch choices, opening costs and budgets
 come from the typed instance.
 
-## AC power flow starts
+## AC power flow
 
-`Case.solve(start="case")` uses the stored voltages to initialize AC power
-flow when `case.formulation = "acpf"`. The response's `initialization` field
-reports which start the solver used. AC power flow defaults to a flat start.
-For a complete JSON request, `tellegen.solve(network, request_json)`
-returns a response dict and uses the same exception guard as `Case.solve`.
+Start from the network’s stored voltages and allow 25 Newton steps.
+
+```python
+case.formulation = "acpf"
+options = tellegen.AcPfOptions(fallback_to_flat=False, restarts=0, max_iterations=25)
+solution = case.solve(start="case", ac_options=options, tolerance=1e-10)
+print(solution["initialization"], solution["iterations"])
+```
+
+By default the solver starts flat and enforces reactive limits. Set
+`q_limit_tolerance` in per unit or `max_q_rounds` to cap the rounds per
+start. The iteration limit applies to each round. The reported count
+includes all rounds and failed starts.
+
+`case.sensitivity(...)` reuses the start and AC options that produced
+`case.solution`. A fresh `case.solve()`, `case.update(...)` or `case.reset()`
+uses the defaults again.
+
+For a single solve, pass `start` and `ac_options` in the JSON request to
+`tellegen.solve(network, request_json)`. See the
+[defaults and counting rules](formulations.md#ac-power-flow-controls).
 
 ## AC OPF progress, limits and stopping
 

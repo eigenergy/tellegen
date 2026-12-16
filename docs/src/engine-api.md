@@ -72,13 +72,16 @@ benchmark assumptions and persistence semantics.
   net injections, and generator outputs; the response's `constraints` block
   reports each row's value and shadow price. See
   [Formulations](formulations.md#linear-constraints).
-  An `acpf` request may set `start: "case"` to start Newton from the case's
-  stored bus voltages (see [Formulations](formulations.md#ac-power-flow-polar)).
-  AC responses include `initialization`: the requested start, the strategy
-  that converged (`used: "case" | "flat" | "perturbed"`), and `attempts`
+  An `acpf` request may set `start: "case"` to start Newton from stored
+  bus voltages. Set [`ac_options`](formulations.md#ac-power-flow-controls)
+  to adjust Newton convergence, fallback starts and reactive limits for
+  this solve. The response's `iterations.count` sums Newton steps across
+  all reactive limit rounds and starts. The `initialization` field records
+  the requested start, the strategy that converged
+  (`used: "case" | "flat" | "perturbed"`), and `attempts`
   including failed starts. A perturbed success also gives its one-based
-  `restart` number. Compact browser and server solutions retain this block;
-  older saved results may omit it.
+  `restart` number. Compact browser and server solutions retain this block.
+  Older saved results may omit it.
 - `createStudy(moduleJson, formulation, options?)`: prepares a browser `Study` for repeated edits and calculates its starting operating point.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`

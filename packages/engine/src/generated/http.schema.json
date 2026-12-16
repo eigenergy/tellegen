@@ -1502,7 +1502,7 @@
           "type": "array"
         },
         {
-          "description": "Newton iteration count and final infinity-norm mismatch (acpf).",
+          "description": "Total Newton steps across all Q-limit rounds and starts (including\nfailed starts) and final infinity-norm mismatch in pu (acpf).",
           "properties": {
             "count": {
               "format": "uint",
@@ -2411,7 +2411,7 @@
         },
         {
           "const": "case",
-          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start.",
+          "description": "The case's stored bus voltages: each bus's magnitude and its angle\nrelative to its island's reference bus (star buses of three-winding transformers\nwhere the source carries them), or a typed instance's initial point. A\nstored state that does not converge falls back to the flat start by default.",
           "type": "string"
         }
       ]
