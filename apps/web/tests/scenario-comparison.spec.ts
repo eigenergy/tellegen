@@ -35,7 +35,13 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 	const initial = await revision();
 	await page.getByRole('button', { name: 'Compare scenarios', exact: true }).click();
 	const panel = page.locator('[data-panel=comparisons]');
-	await panel.getByLabel('Bus IDs, separated by commas').fill('1, 2');
+	await expect(panel.getByRole('button', { name: 'Run comparison' })).toBeDisabled();
+	const find = panel.getByRole('searchbox', { name: 'Search buses' });
+	await find.fill('bus:1');
+	await find.press('Enter');
+	await find.clear();
+	await expect(panel.getByRole('checkbox', { name: 'Bus 1' })).toBeChecked();
+	await panel.getByRole('checkbox', { name: 'Bus 2' }).check();
 	await panel.getByLabel('Change (MW)', { exact: true }).fill('10');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByRole('status').filter({ hasText: '2 of 2 evaluated' })).toBeVisible();
@@ -139,12 +145,15 @@ test('comparison results explain price limits and offer diagnostics for failed t
 	const { caseId, revision } = await congestCase(page);
 	await page.getByRole('button', { name: 'Compare scenarios', exact: true }).click();
 	const panel = page.locator('[data-panel=comparisons]');
+	await panel.getByText('Ranking and settings', { exact: false }).click();
 	await expect(panel.getByLabel('Rank by').locator('option[value=min_voltage]')).toHaveCount(0);
-	await panel.getByLabel('Bus IDs, separated by commas').fill('2');
+	await panel.getByRole('checkbox', { name: 'Bus 2' }).check();
 	await panel.getByLabel('Change (MW)', { exact: true }).fill('1');
 	await panel.getByLabel('Limit network-wide price dispersion').check();
 	await panel.getByLabel('Maximum increase in LMP standard deviation (%)').fill('-100');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
+	await expect(panel.getByRole('table').getByText('Price limit exceeded')).toBeVisible();
+	await panel.locator('article summary').click();
 	await expect(panel.getByText('Price dispersion exceeds the limit.')).toBeVisible();
 	await grantCaseAccess(page);
 	const run = await callTool(page, 'compare_scenarios', {
@@ -230,6 +239,7 @@ test('a solved scenario with a disconnected load is excluded and offers a diagno
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acpf');
 	await page.getByRole('button', { name: 'Compare scenarios', exact: true }).click();
 	const panel = page.locator('[data-panel=comparisons]');
+	await panel.getByRole('combobox', { name: 'Sites' }).selectOption('ids');
 	await panel.getByLabel('Bus IDs, separated by commas').fill('2');
 	await panel.getByLabel('Change (MW)', { exact: true }).fill('1');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();

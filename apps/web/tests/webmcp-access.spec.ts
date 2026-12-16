@@ -89,7 +89,10 @@ async function submitComparison(page: Page, change = '10') {
 	const tab = page.getByRole('button', { name: 'Compare scenarios', exact: true });
 	if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
 	const panel = page.locator('[data-panel=comparisons]');
-	await panel.getByLabel('Bus IDs, separated by commas').fill('1, 2');
+	const setup = panel.getByRole('button', { name: /^(Edit|New) comparison$/ });
+	if (await setup.isVisible()) await setup.click();
+	await panel.getByRole('checkbox', { name: /^Bus 1(,|$)/ }).check();
+	await panel.getByRole('checkbox', { name: /^Bus 2(,|$)/ }).check();
 	await panel.getByLabel('Change (MW)', { exact: true }).fill(change);
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByText(/2 of 2 evaluated/)).toBeVisible();
