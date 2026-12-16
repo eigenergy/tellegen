@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
+import { validateApiResult } from "../src/result-validation.js";
 import type {
   AcOpfWorkerRequest,
   AcOpfWorkerResponse,
@@ -86,6 +87,9 @@ it.runIf(existsSync(reactor))(
       controls,
     );
     expect(linear.status).toBe("linear_estimate");
+    await expect(validateApiResult("distribution_report", linear)).rejects.toThrow(
+      "Invalid engine distribution_report result",
+    );
     expect(linear.objective_value).toBeCloseTo(1.1, 7);
     expect(linear.checked?.source_kw).toBeCloseTo(1.113106688, 6);
     expect(events.some((e) => e.event === "iteration")).toBe(true);
@@ -137,6 +141,31 @@ it.runIf(existsSync(reactor))(
         controls,
       ),
     ).rejects.toMatchObject({ code: "out_of_range" });
+
+    const disconnected = JSON.parse(input);
+    const network = disconnected.value.data;
+    network.buses.push({ ...network.buses[0], id: "islet" });
+    network.generators.push({
+      ...network.generators[0],
+      bus: "islet",
+      name: "offshore",
+    });
+    const isolated = JSON.stringify(disconnected);
+    const scoped = await inspectMcOpf(url, isolated, controls);
+    expect(scoped.selection_required).toBe(true);
+    expect(scoped.channels).toHaveLength(1);
+    expect(scoped.scope?.excluded_bus_count).toBe(1);
+    await expect(solveMcOpf(url, isolated, refine, controls)).rejects.toThrow(
+      /energized_only/,
+    );
+    const selected = await solveMcOpf(
+      url,
+      isolated,
+      { ...refine, energized_only: true },
+      controls,
+    );
+    expect(selected.scope).toEqual(scoped.scope);
+    expect(selected.point.nodes).toHaveLength(2);
 
     initSync({
       module: readFileSync(

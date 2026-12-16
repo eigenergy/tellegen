@@ -12,11 +12,15 @@ enum Request {
     Inspect {},
     McLinearOpf {
         #[serde(default)]
+        energized_only: bool,
+        #[serde(default)]
         dispatch: Dispatch,
         #[serde(default)]
         options: LinearOptions,
     },
     McAcOpf {
+        #[serde(default)]
+        energized_only: bool,
         #[serde(default)]
         dispatch: Dispatch,
         #[serde(default)]
@@ -63,6 +67,8 @@ struct Inventory {
     calculation: Inspection,
     default_objective: Objective,
     channels: Vec<Channel>,
+    scope: Option<crate::mc_pf::McNetworkScope>,
+    selection_required: bool,
 }
 
 #[derive(Serialize)]
@@ -124,6 +130,7 @@ struct Report<'a> {
     checked: Option<&'a Point>,
     check_error: Option<&'a EngineError>,
     analysis: Analysis,
+    scope: Option<&'a crate::mc_pf::McNetworkScope>,
     max_residual: f64,
     reference: Option<Reference>,
     start: Option<NonlinearStart>,
@@ -136,7 +143,12 @@ fn encode<T: Serialize>(value: &T) -> Result<String> {
 }
 
 impl LinearStudy {
-    fn report(&self, plan: &DispatchPlan, options: &LinearOptions) -> Result<String> {
+    fn report(
+        &self,
+        plan: &DispatchPlan,
+        options: &LinearOptions,
+        prepared: &Prepared,
+    ) -> Result<String> {
         let reference = match self.solution.instance().reference().provenance {
             LinDist3FlowReferenceProvenance::SourcePropagated => Reference::SourcePropagated,
             LinDist3FlowReferenceProvenance::InitialPoint
@@ -164,6 +176,7 @@ impl LinearStudy {
             checked: self.checked.as_ref().ok(),
             check_error: self.checked.as_ref().err(),
             analysis: self.analyze()?,
+            scope: prepared.scope.as_ref(),
             max_residual: self.scaled_violation,
             reference: Some(reference),
             start: None,
@@ -173,7 +186,7 @@ impl LinearStudy {
 }
 
 impl NonlinearStudy {
-    fn report(&self, plan: &DispatchPlan) -> Result<String> {
+    fn report(&self, plan: &DispatchPlan, prepared: &Prepared) -> Result<String> {
         encode(&Report {
             calculation: Calculation::McAcOpf,
             status: if self.stopped.is_some() {
@@ -194,6 +207,7 @@ impl NonlinearStudy {
             checked: self.checked.as_ref().ok(),
             check_error: self.checked.as_ref().err(),
             analysis: self.analyze()?,
+            scope: prepared.scope.as_ref(),
             max_residual: self.result.residuals.maximum(),
             reference: None,
             start: Some(self.start),
@@ -214,25 +228,39 @@ pub fn run_module_json(module: &str, request: &str, control: SolveControl) -> Re
             format!("Invalid distribution OPF request. {e}"),
         )
     })?;
-    let source = instance_from_module(module)?;
+    let prepared = prepare_module(module)?;
+    let source = &prepared.instance;
     check_control(&control)?;
     match input {
         Request::Inspect {} => encode(&Inventory {
             calculation: Inspection::Inspect,
+            scope: prepared.scope.clone(),
+            selection_required: prepared.selection_required,
             default_objective: if dispatch::costs(source.network()) {
                 Objective::DispatchCost
             } else {
                 Objective::SourceImport
             },
-            channels: DispatchPlan::inventory(&source)?,
+            channels: DispatchPlan::inventory(source)?,
         }),
-        Request::McLinearOpf { dispatch, options } => {
-            let plan = DispatchPlan::new(&source, &dispatch)?;
-            plan.linear(&options, control)?.report(&plan, &options)
+        Request::McLinearOpf {
+            dispatch,
+            options,
+            energized_only,
+        } => {
+            prepared.check_scope(energized_only)?;
+            let plan = DispatchPlan::new(source, &dispatch)?;
+            plan.linear(&options, control)?
+                .report(&plan, &options, &prepared)
         }
-        Request::McAcOpf { dispatch, options } => {
-            let plan = DispatchPlan::new(&source, &dispatch)?;
-            plan.nonlinear(&options, control)?.report(&plan)
+        Request::McAcOpf {
+            dispatch,
+            options,
+            energized_only,
+        } => {
+            prepared.check_scope(energized_only)?;
+            let plan = DispatchPlan::new(source, &dispatch)?;
+            plan.nonlinear(&options, control)?.report(&plan, &prepared)
         }
     }
 }

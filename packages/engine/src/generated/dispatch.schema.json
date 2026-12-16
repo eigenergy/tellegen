@@ -373,12 +373,27 @@
         },
         "default_objective": {
           "$ref": "#/$defs/Objective"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McNetworkScope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection_required": {
+          "type": "boolean"
         }
       },
       "required": [
         "calculation",
         "default_objective",
-        "channels"
+        "channels",
+        "scope",
+        "selection_required"
       ],
       "type": "object"
     },
@@ -512,6 +527,37 @@
         "dc_link"
       ],
       "type": "string"
+    },
+    "McNetworkScope": {
+      "properties": {
+        "excluded_bus_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_equipment_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_island_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded_load_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "excluded_island_count",
+        "excluded_bus_count",
+        "excluded_equipment_count",
+        "excluded_load_count"
+      ],
+      "type": "object"
     },
     "McOpfMarginalStatus": {
       "oneOf": [
@@ -783,6 +829,16 @@
             }
           ]
         },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McNetworkScope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "setpoints": {
           "items": {
             "$ref": "#/$defs/Setpoint"
@@ -826,6 +882,7 @@
         "checked",
         "check_error",
         "analysis",
+        "scope",
         "max_residual",
         "reference",
         "start",

@@ -1012,3 +1012,62 @@ fn cancelled_before_parsing_or_during_preparation() {
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::Cancelled);
 }
+
+#[test]
+fn scope_is_explicit_and_recorded_exclusions_are_revalidated() {
+    use crate::mc_pf::energized;
+    use serde_json::json;
+    let mut net = feeder();
+    net.buses_mut().push(DistBus::new("islet", phase()));
+    let mut local = net.generators()[0].clone();
+    local.name = "offshore".into();
+    local.bus = "islet".into();
+    net.generators_mut().push(local);
+    let module = PioModule::new(PioValue::MulticonductorNetwork(net.clone()));
+    let raw = crate::ir::serialize_module(&module).unwrap();
+    let call = |text: &str, body: serde_json::Value| {
+        let wire = run_module_json(text, &body.to_string(), crate::SolveControl::new())?;
+        Ok::<_, EngineError>(serde_json::from_str::<serde_json::Value>(&wire).unwrap())
+    };
+    let inspection = call(&raw, json!({"calculation":"inspect"})).unwrap();
+    assert_eq!(inspection["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(inspection["selection_required"], true);
+    assert_eq!(inspection["scope"]["excluded_bus_count"], 1);
+    assert_eq!(inspection["scope"]["excluded_equipment_count"], 1);
+    assert!(instance_from_module(&raw).is_err());
+    for name in ["mc_linear_opf", "mc_ac_opf"] {
+        let mut body = json!({"calculation":name,"dispatch":request()});
+        assert!(call(&raw, body.clone())
+            .unwrap_err()
+            .message
+            .contains("energized_only"));
+        body["energized_only"] = true.into();
+        let solved = call(&raw, body).unwrap();
+        assert_eq!(solved["scope"], inspection["scope"]);
+        assert_eq!(solved["point"]["nodes"].as_array().unwrap().len(), 2);
+    }
+    let mut saved = module.clone();
+    let islands = energized::mc_unpowered_islands(&net).unwrap();
+    saved
+        .insert_extension(energized::EXTENSION, json!(islands))
+        .unwrap();
+    let selected = crate::ir::serialize_module(&saved).unwrap();
+    assert_eq!(
+        instance_from_module(&selected)
+            .unwrap()
+            .network()
+            .buses()
+            .len(),
+        2
+    );
+    net.buses_mut().push(DistBus::new("breakwater", phase()));
+    let mut stale = PioModule::new(PioValue::MulticonductorNetwork(net));
+    stale
+        .insert_extension(energized::EXTENSION, json!(islands))
+        .unwrap();
+    let wire = crate::ir::serialize_module(&stale).unwrap();
+    assert!(instance_from_module(&wire)
+        .unwrap_err()
+        .message
+        .contains("topology"));
+}

@@ -55,11 +55,15 @@ export interface McNonlinearOpfOptions {
 export type McOpfRequest =
   | {
       calculation: "mc_linear_opf";
+      /** Required if inspection found unselected islands without a voltage source. */
+      energized_only?: boolean;
       dispatch?: McDispatch;
       options?: McLinearOpfOptions;
     }
   | {
       calculation: "mc_ac_opf";
+      /** Required if inspection found unselected islands without a voltage source. */
+      energized_only?: boolean;
       dispatch?: McDispatch;
       options?: McNonlinearOpfOptions;
     };

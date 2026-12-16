@@ -471,6 +471,8 @@ describe("experimental distribution OPF", () => {
   const inventory: McOpfInventory = {
     calculation: "inspect",
     default_objective: "source_import",
+    scope: null,
+    selection_required: false,
     channels: [{
       target: { kind: "generator", device: "roof", channel: 0 },
       bus: "jetty", terminals: ["a"],

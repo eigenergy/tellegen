@@ -208,3 +208,14 @@ Calling `cancel.abort()` terminates a running worker and rejects its call.
 A solver stop at a configured time or iteration limit can instead return
 a stopped iterate. The caller can inspect it and must keep the stopped
 label attached.
+
+### Choose the energized network
+
+Inspection lists channels on islands with a voltage source. A non-null
+`scope` counts excluded islands, buses, loads and equipment. When
+`selection_required` is true, review these counts before passing
+`energized_only: true` in a solve request. Both methods and their AC checks
+then use the same source-connected equipment. The original module still
+contains the full network. A saved selection is rechecked against its
+current topology. Use a full network to make a new selection since a
+stored PF or OPF instance can carry values indexed by its original axes.

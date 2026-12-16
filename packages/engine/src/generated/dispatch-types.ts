@@ -32,7 +32,7 @@ export type FindingGroup = "changed" | "omitted" | "representation" | "applicabi
 
 export type Inspection = "inspect";
 
-export type Inventory = { "calculation": Inspection; "channels": Array<Channel>; "default_objective": Objective; };
+export type Inventory = { "calculation": Inspection; "channels": Array<Channel>; "default_objective": Objective; "scope": (McNetworkScope) | (null); "selection_required": boolean; };
 
 export type Limit = { "checked": number | null; "checked_violation": boolean; "hidden_violation": boolean; "limit": number; "marginal": number | null; "quantity": Quantity; "side": Side; "state": LimitState; "target": Target; "value": number; };
 
@@ -41,6 +41,8 @@ export type LimitState = "at_limit" | "weakly_active" | "near_limit" | "interior
 export type LineError = { "conductor": number; "device": string; "from_active_error_w": number; "from_current_error_a": number; "from_reactive_error_var": number; "kind": Edge; "to_active_error_w": number; "to_current_error_a": number; "to_reactive_error_var": number; };
 
 export type Location = "from" | "to" | "both" | "terminal" | "coil" | "dc_link";
+
+export type McNetworkScope = { "excluded_bus_count": number; "excluded_equipment_count": number; "excluded_island_count": number; "excluded_load_count": number; };
 
 export type McOpfMarginalStatus = ("failed_kkt_check" | "zero_limit_reduction" | "rank_deficient" | "rank_not_checked" | "weak_active_set" | "unsupported_parameter" | "coincident_bounds") | ("conditional");
 
@@ -65,7 +67,7 @@ export type Quantity = "active_w" | "reactive_var" | "apparent_va" | "current_a"
 
 export type Reference = "baseline" | "initial_point" | "source_propagated";
 
-export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
+export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "scope": (McNetworkScope) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
 
 export type Setpoint = { "active_w": number; "baseline_var": number; "baseline_w": number; "bounds_var": [number, number]; "bounds_w": [number, number]; "bus": string; "reactive_var": number; "target": ChannelId; "terminals": Array<string>; };
 

@@ -186,7 +186,10 @@ fn require_source(network: &MulticonductorNetwork) -> Result<(), String> {
     Ok(())
 }
 
-fn select(network: &MulticonductorNetwork, islands: &[McExcludedIsland]) -> MulticonductorNetwork {
+pub(crate) fn select(
+    network: &MulticonductorNetwork,
+    islands: &[McExcludedIsland],
+) -> MulticonductorNetwork {
     let excluded: BTreeSet<_> = islands
         .iter()
         .flat_map(|i| &i.buses)

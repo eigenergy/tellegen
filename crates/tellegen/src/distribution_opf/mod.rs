@@ -43,20 +43,38 @@ fn unsupported(message: impl Into<String>) -> EngineError {
 /// Extract a typed instance through the same diagnostic boundary as IVR.
 /// Reading an existing PF instance preserves its supplied voltage point.
 pub fn instance_from_module(module_json: &str) -> Result<McAcOpfInstance> {
+    let prepared = prepare_module(module_json)?;
+    prepared.check_scope(false)?;
+    Ok(prepared.instance)
+}
+
+struct Prepared {
+    instance: McAcOpfInstance,
+    scope: Option<crate::mc_pf::McNetworkScope>,
+    selection_required: bool,
+}
+
+impl Prepared {
+    fn check_scope(&self, energized_only: bool) -> Result<()> {
+        if self.selection_required && !energized_only {
+            return Err(invalid("The feeder contains islands without a voltage source. Inspect the exclusions and select energized_only to omit them."));
+        }
+        Ok(())
+    }
+}
+
+fn prepare_module(module_json: &str) -> Result<Prepared> {
+    use crate::mc_pf::energized;
     let module = crate::ir::deserialize_module(module_json).map_err(invalid)?;
     crate::validate_mc_opf_input_diagnostics(&module).map_err(|e| invalid(e.to_string()))?;
-    let result = match module.value() {
-        PioValue::McAcOpfInstance(instance) => return Ok(instance.clone()),
-        PioValue::MulticonductorNetwork(network) => McAcOpfInstance::from_network(network.clone()),
-        PioValue::McAcPfInstance(pf) => {
-            McAcOpfInstance::from_network(pf.network().clone()).map(|instance| {
-                if let Some(point) = pf.initial_point() {
-                    instance.with_initial_point(point.clone())
-                } else {
-                    instance
-                }
-            })
-        }
+    // The portable input retains the full topology. Recheck every recorded
+    // exclusion before using the same source-connected subset as power flow.
+    let recorded = module.extensions().contains_key(energized::EXTENSION);
+    let declared = energized::validate_selection(&module).map_err(invalid)?;
+    let network = match module.value() {
+        PioValue::McAcOpfInstance(opf) => opf.network(),
+        PioValue::MulticonductorNetwork(net) => net,
+        PioValue::McAcPfInstance(pf) => pf.network(),
         other => {
             return Err(unsupported(format!(
                 "Open a multiconductor network or PF/OPF instance to dispatch it. Received {}",
@@ -64,7 +82,44 @@ pub fn instance_from_module(module_json: &str) -> Result<McAcOpfInstance> {
             )))
         }
     };
-    result.map_err(|e| invalid(e.to_string()))
+    if network.sources().is_empty() {
+        return Err(invalid("Distribution dispatch requires a voltage source"));
+    }
+    let islands = if recorded {
+        declared
+    } else {
+        energized::mc_unpowered_islands(network).map_err(invalid)?
+    };
+    let scope = energized::scope(&islands);
+    let instance = if let PioValue::MulticonductorNetwork(net) = module.value() {
+        let covered = if scope.is_some() {
+            energized::select(net, &islands)
+        } else {
+            net.clone()
+        };
+        McAcOpfInstance::from_network(covered).map_err(|e| invalid(e.to_string()))?
+    } else {
+        if scope.is_some() {
+            return Err(unsupported("Open the original full distribution network to select its energized islands. The stored instance carries case-specific axes."));
+        }
+        if let PioValue::McAcOpfInstance(opf) = module.value() {
+            opf.clone()
+        } else {
+            let mut instance = McAcOpfInstance::from_network(network.clone())
+                .map_err(|e| invalid(e.to_string()))?;
+            if let PioValue::McAcPfInstance(pf) = module.value() {
+                if let Some(point) = pf.initial_point() {
+                    instance = instance.with_initial_point(point.clone());
+                }
+            }
+            instance
+        }
+    };
+    Ok(Prepared {
+        instance,
+        selection_required: scope.is_some() && !recorded,
+        scope,
+    })
 }
 
 fn failed(message: impl Into<String>) -> EngineError {

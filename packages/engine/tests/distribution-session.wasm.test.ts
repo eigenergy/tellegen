@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, it, vi } from "vitest";
+import { validateApiResult } from "../src/result-validation.js";
 import {
   createDistributionSession,
   createMcPfSession,
@@ -81,6 +82,9 @@ it("steps through three feeders and opens a retained input after freeing the des
     "done",
   ]);
   const r = await s.report();
+  await expect(validateApiResult("dispatch_report", r)).rejects.toThrow(
+    "Invalid engine dispatch_report result",
+  );
   expect(r.passed).toBe(true);
   expect(r.feeders.map((f) => f.checks.length)).toEqual([2, 2, 2]);
   await expect(s.feeder(2 ** 32)).rejects.toThrow("index");
