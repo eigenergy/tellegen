@@ -552,7 +552,7 @@ export function createTellegenTools(
               expected_revision: {
                 type: "string",
                 description:
-                  "Optional displayed revision from list_cases or inspect_case, checked before selection.",
+                  "Optional revision from list_cases, checked before selection.",
               },
             },
             ["case_id"],

@@ -582,7 +582,9 @@ host leaves capacity planning disabled. Hosts exposing
 only a subset can select those methods from the returned adapter. `caseRevision`
 and `webMcpSessionId` let host evidence use the same concurrency tokens.
 
-Pass a fourth argument to filter open cases before listing or selecting them.
+The fourth argument filters open cases and unopened distribution summaries
+before listing or selection. When the display is outside the filter, use the
+opaque revision returned by `list_cases` for `select_case`.
 For example, this adapter lists only the case stored in `shared`.
 
 ```ts

@@ -11,6 +11,7 @@ import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 import type { PlanningActivityStore } from './planning-activity.svelte.js';
 import { OperationReview } from './operation-review.svelte.js';
 
+type Summary = import('@tellegen/engine').CaseSummary;
 type Live = SolvableCase | MulticonductorCase;
 type Selection = { call: AbortSignal; start: symbol; target: string; permit: AbortController };
 
@@ -164,7 +165,10 @@ export class CaseAccess {
 		return () => authority.abort();
 	}
 
-	visible = (c: Live) => (this.allowed && this.offer.live === c) || this.#example(c);
+	visible = (c: Live | Summary) =>
+		'settings' in c
+			? (this.allowed && this.offer.live === c) || this.#example(c)
+			: this.ctrl.app.hostedDistributionCases.includes(c);
 
 	#validDestination(selection: Selection) {
 		return (

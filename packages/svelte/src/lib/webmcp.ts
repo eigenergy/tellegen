@@ -10,7 +10,7 @@ export type {
 	ScenarioMetrics,
 	LoadServiceReport
 } from './scenario-comparison.js';
-import { solveAcScenario, solveResponseToSolution } from '@tellegen/engine';
+import { type CaseSummary, solveAcScenario, solveResponseToSolution } from '@tellegen/engine';
 import { acPointSensitivity } from './controller/balanced-solve.js';
 import { electricalInventory, legacyCoordinateInput } from './controller/electrical-network.js';
 import { SESSION_ID, caseRevision, randomId, sortedEdits } from './controller/case-revision.js';
@@ -417,9 +417,21 @@ function displayedCase(ctrl: Controller, expectedCaseId?: string): ReadCase {
 	return c;
 }
 
-type CaseFilter = (candidate: SolvableCase | MulticonductorCase) => boolean;
+type CaseFilter = (candidate: SolvableCase | MulticonductorCase | CaseSummary) => boolean;
+const showAll: CaseFilter = () => true;
 
-function listCases(ctrl: Controller, input: ListCasesInput, visible: CaseFilter): ToolPayload {
+function visibleDisplay(ctrl: Controller, visible: CaseFilter) {
+	if (visible === showAll) return true;
+	const active = ctrl.app.activeMulti ?? ctrl.activeSolvable ?? ctrl.app.activeLocal;
+	return !ctrl.app.studyView && !!active && visible(active);
+}
+
+function listCases(
+	ctrl: Controller,
+	input: ListCasesInput,
+	visible: CaseFilter,
+	revision: string
+): ToolPayload {
 	const rows: ToolPayload[] = [
 		...ctrl.app.cases.filter(visible).map((c) => ({
 			case_id: c.id,
@@ -432,6 +444,7 @@ function listCases(ctrl: Controller, input: ListCasesInput, visible: CaseFilter)
 		})),
 		...ctrl.app.hostedDistributionCases
 			.filter((s) => !ctrl.app.multiCases.some((c) => c.hosted && c.id === s.id))
+			.filter(visible)
 			.map((c) => ({
 				case_id: c.id,
 				name: clip(c.name, 64),
@@ -460,7 +473,7 @@ function listCases(ctrl: Controller, input: ListCasesInput, visible: CaseFilter)
 	];
 	const selected: ToolPayload[] = [];
 	const output: ToolPayload = {
-		revision: displayedRevision(ctrl),
+		revision,
 		total: rows.length,
 		cases: selected,
 		next_offset: null
@@ -483,34 +496,40 @@ async function selectCase(
 	ctrl: Controller,
 	input: SelectCaseInput,
 	signal: AbortSignal,
-	visible: CaseFilter
+	visible: CaseFilter,
+	revision: string
 ): Promise<ToolPayload> {
 	signal.throwIfAborted();
-	if (input.expectedRevision !== undefined && input.expectedRevision !== displayedRevision(ctrl)) {
+	if (input.expectedRevision !== undefined && input.expectedRevision !== revision) {
 		throw new TellegenToolError(
 			'STALE_REVISION',
 			'The displayed state changed. Call list_cases again before retrying.'
 		);
 	}
 	const backend = ctrl.app.byId(input.caseId);
-	const hosted = ctrl.app.hostedDistributionCases.find((c) => c.id === input.caseId);
+	const hosted = backend
+		? undefined
+		: ctrl.app.hostedDistributionCases.find((c) => c.id === input.caseId);
 	const local = ctrl.app.localCases.find((c) => c.id === input.caseId);
-	const multi = ctrl.app.multiCases.find((c) => c.id === input.caseId);
-	const target = backend ?? (hosted ? multi : (local ?? multi));
-	if ((!target && !hosted) || (target && !visible(target)))
+	const multi = ctrl.app.multiCases.find((c) => c.id === input.caseId && (!hosted || c.hosted));
+	const target = backend ?? (hosted ? (multi ?? hosted) : (local ?? multi));
+	if (!target || !visible(target))
 		throw new TellegenToolError(
 			'CASE_NOT_FOUND',
 			'That case ID is not in list_cases. Call list_cases and use one of its IDs.'
 		);
 	if (backend?.unavailableReason)
 		throw new TellegenToolError('CASE_UNAVAILABLE', clip(backend.unavailableReason, 240));
-	if (hosted?.unavailable_reason)
+	if (hosted && visible(hosted) && hosted.unavailable_reason)
 		throw new TellegenToolError('CASE_UNAVAILABLE', clip(hosted.unavailable_reason, 240));
 	if (backend) await ctrl.activateCase(backend.id);
 	else if (hosted) await ctrl.activateHostedDistribution(hosted.id);
 	else if (local) ctrl.activateLocal(local);
 	else if (multi) ctrl.activateMulti(multi);
 	await tick();
+	signal.throwIfAborted();
+	if (!visibleDisplay(ctrl, visible))
+		throw new TellegenToolError('CASE_UNAVAILABLE', 'Selection changed. Call list_cases again.');
 	const context = displayedContext(ctrl);
 	return {
 		...context,
@@ -2345,8 +2364,21 @@ export function createTellegenWebMcpAdapter(
 	activities?: PlanningActivityStore,
 	workspace?: StudyWorkspace,
 	/** Applied before constructing list rows, pagination and case activation. */
-	visible: CaseFilter = () => true
+	visible: CaseFilter = showAll
 ): TellegenWebMcpAdapter {
+	// Saved and distribution revisions can include IDs outside this host's grant.
+	let hidden: { value: string; token: string; target: unknown } | undefined;
+	function listRevision() {
+		const value = displayedRevision(ctrl);
+		if (visibleDisplay(ctrl, visible)) {
+			hidden = undefined;
+			return value;
+		}
+		const target = ctrl.app.studyView ?? ctrl.app.activeMulti ?? ctrl.activeSolvable;
+		if (!hidden || hidden.value !== value || hidden.target !== target)
+			hidden = { value, target, token: randomId('view') };
+		return hidden.token;
+	}
 	let mutationTail: Promise<void> = Promise.resolve();
 	const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
 		const next = mutationTail.then(operation, operation);
@@ -2486,9 +2518,10 @@ export function createTellegenWebMcpAdapter(
 		cases: {
 			listCases(input, signal) {
 				signal.throwIfAborted();
-				return listCases(ctrl, input, visible);
+				return listCases(ctrl, input, visible, listRevision());
 			},
-			selectCase: (input, signal) => enqueue(() => selectCase(ctrl, input, signal, visible))
+			selectCase: (input, signal) =>
+				enqueue(() => selectCase(ctrl, input, signal, visible, listRevision()))
 		},
 		// Dynamics is experimental: simulate_dynamics is registered only while
 		// the user has it on in Settings.
