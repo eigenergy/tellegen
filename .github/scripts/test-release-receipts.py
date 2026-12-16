@@ -161,6 +161,7 @@ class Receipts(unittest.TestCase):
     def test_npm_partial_upload_and_verify_all_from_clean_job(self):
         self.npm()
         self.records[npm_url("engine")] = self.npm_records[npm_url("engine")]
+        self.records[tags_url("engine")] = self.npm_records[tags_url("engine")]
         self.assertEqual(self.invoke("npm"), "true")
         self.assertFalse(self.engine.exists())
         self.assertTrue(self.svelte.exists())

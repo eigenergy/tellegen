@@ -24,13 +24,22 @@ const tsc = join(
 );
 
 try {
+  // A release checks the exact tarball Changesets packed. Local smoke tests
+  // still pack the workspace when no archive was supplied.
+  const archive = process.argv[2] && resolve(process.argv[2]);
+  const args = archive
+    ? ["--offline", "--ignore-scripts", "--dry-run", archive]
+    : ["--pack-destination", project];
   const [pack] = JSON.parse(
-    execFileSync("npm", ["pack", "--json", "--pack-destination", project], {
+    execFileSync("npm", ["pack", "--json", ...args], {
       cwd: engine,
       encoding: "utf8",
     }),
   );
 
+  const expected = JSON.parse(readFileSync(join(engine, "package.json")));
+  assert.equal(pack.name, expected.name);
+  assert.equal(pack.version, expected.version);
   writeFileSync(
     join(project, "package.json"),
     '{"private":true,"type":"module"}',
@@ -43,7 +52,7 @@ try {
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
-      resolve(project, pack.filename),
+      archive || resolve(project, pack.filename),
     ],
     run,
   );
@@ -84,6 +93,7 @@ try {
   for (const worker of [
     "worker.js",
     "acopf-worker.js",
+    "contingency-worker.js",
     "rms-worker.js",
     "water-worker.js",
   ]) {
@@ -128,7 +138,7 @@ try {
     import { parseApiResultSync } from "@tellegen/engine/validators";
 
     export type Area = { mode: FormulationId; bounds: BBox };
-    if (!ENGINE_VERSION || ENGINE_VERSION !== version) throw Error("Version mismatch");
+    if (ENGINE_VERSION !== ${JSON.stringify(pack.version)} || ENGINE_VERSION !== version) throw Error("Version mismatch");
     if (releaseWaterWorker()) throw Error("Unexpected water worker");
     if (!(await capabilities()).length) throw Error("No engine capabilities");
     if (!Array.isArray(await parseApiResult("capabilities", "[]"))) throw Error("Lazy validation");
@@ -145,6 +155,31 @@ try {
     });
   };
   await import(pathToFileURL(join(project, "consumer.js")).href);
+  // ENGINE_VERSION tracks npm. The embedded solver reports the separate
+  // Rust crate version when it inspects a contingency study.
+  const root = resolve(engine, "../..");
+  const rustVersion = readFileSync(
+    join(root, "crates/tellegen/Cargo.toml"),
+    "utf8",
+  ).match(/^version = "([^"]+)"$/m)?.[1];
+  assert(rustVersion, "Missing tellegen crate version");
+  const core = await import(
+    pathToFileURL(join(dirname(wasm), "tellegen.js")).href
+  );
+  core.initSync({ module: readFileSync(wasm) });
+  const input = readFileSync(join(root, "validation/evidence/studies/case3.m"));
+  const payload = JSON.parse(core.ingest_case(input, "matpower"));
+  const study = new core.ContingencyStudy(payload.module_json, '{"mode":"dc"}');
+  try {
+    const info = JSON.parse(new TextDecoder().decode(study.inspect()));
+    assert.equal(
+      info.engine_version,
+      rustVersion,
+      "Wrong packed Rust solver version",
+    );
+  } finally {
+    study.free();
+  }
   console.log(
     "Packed engine passed strict TypeScript, imports and asset checks.",
   );

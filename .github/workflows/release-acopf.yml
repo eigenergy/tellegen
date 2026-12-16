@@ -1,4 +1,4 @@
-name: Release AC OPF asset
+name: Release separate solver assets
 
 on:
   workflow_call:
@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python3 .github/scripts/release_plan.py verify-tag
           revision=$(git rev-parse "refs/tags/$TAG^{commit}")
           git merge-base --is-ancestor "$revision" origin/main
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
@@ -49,13 +51,18 @@ jobs:
         with:
           workspaces: release-source
           shared-key: acopf-release
-      - name: Build the isolated reactor
+      - name: Build the two isolated reactors
         working-directory: release-source
         env:
           TELLEGEN_SOURCE_REVISION: ${{ steps.source.outputs.revision }}
         run: |
+          # Keep dependency downloads cached. Both linked modules must come
+          # from a fresh build of this tag, outside any restored target.
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/reactor-target"
+          mkdir "$CARGO_TARGET_DIR"
           rustup target add wasm32-wasip1
           bash scripts/build-acopf-wasi.sh
+          bash scripts/build-water-wasi.sh
       - name: Verify and package the release files
         env:
           TAG: ${{ inputs.tag }}
@@ -63,14 +70,40 @@ jobs:
         run: |
           python3 scripts/pack-acopf-release.py --source release-source \
             --output acopf-release --tag "$TAG" --revision "$REVISION"
+          python3 scripts/pack-acopf-release.py --source release-source --reactor water \
+            --output acopf-release --tag "$TAG" --revision "$REVISION"
+          for reactor in acopf water; do
+            file="tellegen_${reactor}_wasi.wasm"
+            cmp "$RUNNER_TEMP/reactor-target/wasm32-wasip1/release-$reactor/$file" "acopf-release/$file"
+          done
           node --input-type=module <<'JS'
           import { readFileSync } from 'node:fs';
-          const module = await WebAssembly.compile(readFileSync('acopf-release/tellegen_acopf_wasi.wasm'));
-          const exports = new Map(WebAssembly.Module.exports(module).map(x => [x.name, x.kind]));
-          for (const name of ['tellegen_acopf_alloc', 'tellegen_acopf_dealloc', 'tellegen_acopf_free_payload', 'tellegen_acopf_solve', 'tellegen_acopf_solve_controlled']) {
-            if (exports.get(name) !== 'function') throw new Error(`Missing reactor export: ${name}`);
+          async function check(file, names) {
+            const module = await WebAssembly.compile(readFileSync('acopf-release/' + file));
+            const exports = new Map(WebAssembly.Module.exports(module).map(x => [x.name, x.kind]));
+            if (exports.get('memory') !== 'memory') throw new Error('Missing reactor memory');
+            for (const name of names) {
+              if (exports.get(name) !== 'function') throw new Error('Missing reactor export ' + name);
+            }
+            return module;
           }
-          if (exports.get('memory') !== 'memory') throw new Error('Missing reactor memory');
+          await check('tellegen_acopf_wasi.wasm', [
+            'tellegen_acopf_alloc', 'tellegen_acopf_dealloc', 'tellegen_acopf_free_payload',
+            'tellegen_acopf_solve', 'tellegen_acopf_solve_controlled', 'tellegen_mc_opf_solve_v1',
+          ]);
+          const water = await check('tellegen_water_wasi.wasm', [
+            'tellegen_water_abi_version', 'tellegen_water_control_version', 'tellegen_water_has_pounce',
+            'tellegen_water_alloc', 'tellegen_water_dealloc', 'tellegen_water_free_payload', 'tellegen_water_call',
+          ]);
+          // These capability queries are pure and require no host services.
+          const imports = Object.create(null);
+          for (const { module, name } of WebAssembly.Module.imports(water)) {
+            (imports[module] ??= Object.create(null))[name] = () => { throw new Error('Unexpected host call ' + name); };
+          }
+          const { exports } = await WebAssembly.instantiate(water, imports);
+          for (const name of ['tellegen_water_abi_version', 'tellegen_water_control_version', 'tellegen_water_has_pounce']) {
+            if (exports[name]() !== 1) throw new Error('Unsupported water reactor capability ' + name);
+          }
           JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -96,14 +129,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha256sum --check --strict ACOPF-SHA256SUMS.txt
-          existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-          for name in tellegen_acopf_wasi.wasm POUNCE-EPL-2.0.txt POUNCE-NOTICE.txt POUNCE-SOURCE.json ACOPF-SHA256SUMS.txt; do
+          sha256sum --check --strict ACOPF-SHA256SUMS.txt WATER-SHA256SUMS.txt
+          assets=(
+            tellegen_acopf_wasi.wasm POUNCE-EPL-2.0.txt POUNCE-NOTICE.txt POUNCE-SOURCE.json ACOPF-SHA256SUMS.txt
+            tellegen_water_wasi.wasm POUNCE-WATER-EPL-2.0.txt POUNCE-WATER-NOTICE.txt POUNCE-WATER-SOURCE.json WATER-SHA256SUMS.txt
+          )
+          # A retry can reuse an earlier successful build.
+          release=$(gh release view "$TAG" --json isDraft,assets)
+          jq -e '.isDraft == false' <<< "$release" > /dev/null
+          existing=$(jq -r '.assets[].name' <<< "$release")
+          published="$RUNNER_TEMP/downloaded"
+          mkdir -p "$published"
+          pending=()
+          for name in "${assets[@]}"; do
             if grep -Fxq "$name" <<< "$existing"; then
-              mkdir -p "$RUNNER_TEMP/published-acopf"
-              gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/published-acopf"
-              cmp "$name" "$RUNNER_TEMP/published-acopf/$name"
+              gh release download "$TAG" --pattern "$name" --dir "$published"
+              cmp "$name" "$published/$name"
             else
-              gh release upload "$TAG" "$name"
+              pending+=("$name")
             fi
+          done
+          for name in "${pending[@]}"; do
+            gh release upload "$TAG" "$name"
+            gh release download "$TAG" --pattern "$name" --dir "$published"
+            cmp "$name" "$published/$name"
           done

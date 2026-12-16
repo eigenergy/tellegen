@@ -1,10 +1,5 @@
 name: Release (packages)
 
-# Setup for this workflow is in docs/src/deployment.md#release-architecture.
-#
-# The npm trusted publisher binds to this filename. If you rename this file,
-# update the publisher on npmjs.com for every package first.
-
 on:
   push:
     branches: [main]
@@ -19,197 +14,58 @@ concurrency:
   queue: max
 
 jobs:
-  select-mode:
+  plan:
     if: vars.TELLEGEN_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main'
-    name: choose version or publish
     runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.select-mode.outputs.mode }}
-      publish-plan-artifact-id: ${{ steps.select-mode.outputs.publish-plan-artifact-id }}
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: npm ci
-      - name: Select Changesets mode
-        id: select-mode
-        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
-
-  version-patch:
-    if: needs.select-mode.outputs.mode == 'version'
-    name: generate version patch
-    needs: select-mode
-    runs-on: ubuntu-latest
-    outputs:
-      patch-sha256: ${{ steps.patch.outputs.sha256 }}
-    permissions:
-      contents: read
-      # @changesets/changelog-github resolves the pull request behind each
-      # changeset through the API. Without this the generator fails with
-      # `Bad credentials`, writes nothing, and the version PR never opens.
       pull-requests: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      publish: ${{ steps.plan.outputs.publish }}
+      npm: ${{ steps.plan.outputs.npm }}
+      tag: ${{ steps.plan.outputs.tag }}
+      source: ${{ steps.plan.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: npm ci
-      - name: Version packages
-        run: npm run version:packages
+      - name: Verify the release merge and replay the version patch
+        id: plan
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: Validate and seal version patch
-        id: patch
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/validate-version-changes.py npm
-          # In pre mode the generator moves consumed changesets into
-          # .changeset/pre/, new files that `git diff` would leave out of the
-          # patch. The validator admits no other new path.
-          git ls-files -z --others --exclude-standard -- .changeset/pre \
-            | xargs -0 -r git add --intent-to-add --
-          git diff --check
-          patch="$RUNNER_TEMP/npm-version.patch"
-          git diff --binary --full-index --no-ext-diff --output="$patch"
-          sha256="$(sha256sum "$patch" | cut -d ' ' -f 1)"
-          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
-          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
-      - name: Upload sealed version patch
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-version-patch-${{ github.run_id }}
-          path: ${{ runner.temp }}/npm-version.patch
-          if-no-files-found: error
-          retention-days: 1
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_plan.py classify
 
-  version-pr:
-    if: needs.version-patch.result == 'success'
-    name: update version pull request
-    needs: version-patch
-    runs-on: ubuntu-latest
-    environment: release-bot
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download sealed version patch
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: npm-version-patch-${{ github.run_id }}
-          path: ${{ runner.temp }}/npm-version-patch
-      - name: Verify, apply, and commit version patch
-        env:
-          EXPECTED_SHA256: ${{ needs.version-patch.outputs.patch-sha256 }}
-        run: |
-          set -euo pipefail
-          patch="$RUNNER_TEMP/npm-version-patch/npm-version.patch"
-          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s  %s\n' "$EXPECTED_SHA256" "$patch" | sha256sum --check --strict
-          git apply --index --binary "$patch"
-          python3 .github/scripts/validate-version-changes.py npm
-          git diff --cached --check
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -c core.hooksPath=/dev/null commit -m "Release packages"
-      # Mint only after all dependency and repository code has finished. The
-      # remaining step executes only Git and GitHub CLI operations.
-      - name: Mint an app token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_PLZ_APP_ID }}
-          private-key: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - name: Push and update version pull request
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          VERSION_BRANCH: changeset-release/main
-        run: |
-          set -euo pipefail
-          main_sha="$(GH_TOKEN="$APP_TOKEN" gh api \
-            "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]
-          if [ "$main_sha" != "$GITHUB_SHA" ]; then
-            echo "::notice::Skipping stale version update for $GITHUB_SHA; main is $main_sha"
-            exit 0
-          fi
-
-          ref="refs/heads/$VERSION_BRANCH"
-          if expected_sha="$(GH_TOKEN="$APP_TOKEN" gh api \
-            "repos/$GITHUB_REPOSITORY/git/ref/heads/$VERSION_BRANCH" \
-            --jq '.object.sha' 2>/dev/null)"; then
-            [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
-            lease="--force-with-lease=$ref:$expected_sha"
-          else
-            lease="--force-with-lease=$ref:"
-          fi
-          auth="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w 0)"
-          git -c core.hooksPath=/dev/null \
-            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "HEAD:$ref" "$lease"
-
-          prs_output="$(GH_TOKEN="$APP_TOKEN" gh api --method GET \
-            "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$VERSION_BRANCH" \
-            -f base=main --jq '.[].number')"
-          prs=()
-          if [ -n "$prs_output" ]; then
-            mapfile -t prs <<< "$prs_output"
-          fi
-          [ "${#prs[@]}" -le 1 ] || {
-            echo "multiple open pull requests use $VERSION_BRANCH" >&2
-            exit 1
-          }
-          body="This automated pull request applies the pending package changesets. Merge it to publish the resulting versions."
-          if [ "${#prs[@]}" -eq 0 ]; then
-            GH_TOKEN="$APP_TOKEN" gh api --method POST \
-              "repos/$GITHUB_REPOSITORY/pulls" \
-              -f title="Release packages" -f head="$VERSION_BRANCH" \
-              -f base=main -f body="$body" >/dev/null
-          else
-            GH_TOKEN="$APP_TOKEN" gh api --method PATCH \
-              "repos/$GITHUB_REPOSITORY/pulls/${prs[0]}" \
-              -f title="Release packages" -f body="$body" >/dev/null
-          fi
-
-  # Only publishing runs the gates. Version mode refreshes the release pull
-  # request, whose own CI runs them, so it does not wait for runners here.
   gates-rust:
-    if: needs.select-mode.outputs.mode == 'publish'
-    needs: select-mode
+    if: needs.plan.outputs.npm == 'true'
+    needs: plan
     permissions:
       contents: read
     uses: ./.github/workflows/gates-rust.yml
 
   gates-js:
-    if: needs.select-mode.outputs.mode == 'publish'
-    needs: select-mode
+    if: needs.plan.outputs.npm == 'true'
+    needs: plan
     permissions:
       contents: read
     uses: ./.github/workflows/gates-js.yml
 
   pack:
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.plan.outputs.npm == 'true'
     name: build and pack packages
-    needs: [select-mode, gates-rust, gates-js]
+    needs: [plan, gates-rust, gates-js]
     runs-on: ubuntu-latest
     outputs:
-      pack-dir-artifact-id: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      receipts: ${{ steps.check.outputs.receipts }}
+      missing: ${{ steps.check.outputs.missing }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.source }}
           persist-credentials: false
       - uses: ./.github/actions/js-setup
         with:
@@ -217,33 +73,92 @@ jobs:
           npm-cache: "false"
       - name: Build packages
         run: npm run wasm && npm run build:engine && npm run build:webmcp && npm run build:analytics && npm run build:svelte
-      - name: Pack packages
-        id: pack
-        uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - name: Seal the reviewed packages in dependency order
+        id: check
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/publish-plan.json"
+          node_modules/.bin/changeset publish-plan --output "$plan"
+          python3 .github/scripts/release_plan.py npm
+          node_modules/.bin/changeset pack --from-publish-plan "$plan" --out-dir "$RUNNER_TEMP/packages"
+          engine=$(jq -r '.versions["@tellegen/engine"].to // empty' .github/release.json)
+          if [ -n "$engine" ]; then
+            node packages/engine/scripts/packed-smoke.mjs "$RUNNER_TEMP/packages/packages/tellegen-engine-$engine.tgz"
+          fi
+          python3 .github/scripts/release_receipts.py npm
+      - name: Keep only the missing packages and their plan
+        id: upload
+        if: steps.check.outputs.missing == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
+          path: ${{ runner.temp }}/packages
+          name: npm-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
-    name: publish to npm
-    needs: pack
+    needs: [plan, pack]
+    if: needs.pack.outputs.missing == 'true'
     runs-on: ubuntu-latest
-    # The merged version PR is the human gate. This environment binds the OIDC
-    # publisher to main; it should not add a second reviewer pause.
     environment: npm
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.source }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
-      - run: npm ci --ignore-scripts
-
-      - name: Publish packages
-        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
+          artifact-ids: ${{ needs.pack.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Recheck all packages and stage only missing tarballs
+        id: preflight
+        env:
+          RECEIPTS: ${{ needs.pack.outputs.receipts }}
+        run: python3 .github/scripts/release_receipts.py npm --preflight
+      - name: Publish verified tarballs and wait for each registry update
+        if: steps.preflight.outputs.missing == 'true'
+        env:
+          RECEIPTS: ${{ needs.pack.outputs.receipts }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/release-upload"
+          jq -er '.plan[][] | [.tarball.path, .tag] | @tsv' "$stage/publish-plan.json" > "$RUNNER_TEMP/upload.tsv"
+          while read -r file tag; do
+            (cd "$stage" && npm publish "./$file" --access public --tag "$tag" --provenance --ignore-scripts)
+            python3 .github/scripts/release_receipts.py npm --verify --check-files --npm-file "${file#packages/}"
+          done < "$RUNNER_TEMP/upload.tsv"
+      - name: Verify every reviewed tarball and dist-tag
+        env:
+          RECEIPTS: ${{ needs.pack.outputs.receipts }}
+        run: python3 .github/scripts/release_receipts.py npm --verify --check-files
+
+  tags:
+    needs: [plan, pack, publish]
+    if: >-
+      !cancelled() && needs.pack.result == 'success' &&
+      (needs.publish.result == 'success' || needs.pack.outputs.missing == 'false')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag the reviewed source after all tarballs and dist-tags agree
+        env:
+          RECEIPTS: ${{ needs.pack.outputs.receipts }}
+          GH_TOKEN: ${{ github.token }}
+          MERGE: ${{ github.sha }}
+        run: |
+          python3 .github/scripts/release_receipts.py npm --verify
+          python3 .github/scripts/release_plan.py npm-tags

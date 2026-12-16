@@ -71,7 +71,7 @@ def wasi_sources(root, reactor):
 
 def check_wasi():
     """Compare both source lists with the actual target-specific dependencies."""
-    for reactor, feature in [('water', 'pounce'), ('acopf', 'acopf')]:
+    for reactor, feature in [('water', 'pounce'), ('acopf', 'distribution-opf')]:
         tree = subprocess.check_output([
             'cargo', 'tree', '--locked', '--package', f'tellegen-{reactor}-wasi',
             '--features', feature, '--target', 'wasm32-wasip1', '--edges', 'normal',
@@ -87,9 +87,10 @@ def check_wasi():
 def python_notice(packages):
     # Cargo.lock covers the whole workspace. Select normal runtime dependencies
     # of the shipped extension, including target-specific crates across wheels.
+    features = tomllib.loads((ROOT / 'pyproject.toml').read_text())['tool']['maturin']['features']
     tree = subprocess.check_output([
         'cargo', 'tree', '--locked', '--package', 'tellegen-py', '--features',
-        'extension-module,ots', '--target', 'all', '--edges', 'normal',
+        ','.join(features), '--target', 'all', '--edges', 'normal',
         '--prefix', 'none', '--format', '{p}',
     ], cwd=ROOT, text=True)
     linked = set(re.findall(r'^(pounce-[a-z0-9_-]+) v(\S+)', tree, re.MULTILINE))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -55,6 +56,18 @@ def commit(files: dict[str, str]) -> None:
 
 
 CHANGESET = '---\n"@tellegen/engine": minor\n---\n\nA prerelease change.\n'
+
+
+def manifest(name: str, version: str) -> str:
+    return f'[package]\nname = "{name}"\nversion = "{version}"\n'
+
+
+def lock(engine: str, wheel: str) -> str:
+    return (
+        f'[[package]]\nname = "tellegen"\nversion = "{engine}"\n\n'
+        f'[[package]]\nname = "tellegen-py"\nversion = "{wheel}"\n'
+    )
+
 
 with tempfile.TemporaryDirectory() as directory:
     os.chdir(directory)
@@ -182,14 +195,6 @@ with tempfile.TemporaryDirectory() as directory:
         (" M", "crates/tellegen/CHANGELOG.md"),
         (" M", "crates/tellegen/Cargo.toml"),
     ]
-    def manifest(name: str, version: str) -> str:
-        return f'[package]\nname = "{name}"\nversion = "{version}"\n'
-
-    def lock(engine: str, wheel: str) -> str:
-        return (
-            f'[[package]]\nname = "tellegen"\nversion = "{engine}"\n\n'
-            f'[[package]]\nname = "tellegen-py"\nversion = "{wheel}"\n'
-        )
 
     # The checkout base: engine and wheel agree on 0.3.0.
     commit(
@@ -239,5 +244,145 @@ with tempfile.TemporaryDirectory() as directory:
     write("Cargo.lock", lock("0.3.1", "0.3.1"))
     os.chmod("Cargo.lock", 0o755)
     rejects(lambda: validator.validate_crate(crate_entries))
+
+
+def combined() -> None:
+    validator.validate_combined(validator.status_entries())
+
+
+def tamper(path: str, bad: str) -> None:
+    good = Path(path).read_text()
+    write(path, bad)
+    rejects(combined)
+    write(path, good)
+
+
+def notes(version: str, history: str = "") -> str:
+    return f"## {version}\n\n- Updated.\n\n" + history
+
+
+def rust(version: str) -> dict[str, str]:
+    return {
+        "crates/tellegen/Cargo.toml": manifest("tellegen", version),
+        "crates/tellegen-py/Cargo.toml": manifest("tellegen-py", version),
+        "Cargo.lock": lock(version, version),
+        validator.CRATE_LOG: "# Changelog\n\n" + notes(f"[{version}]"),
+    }
+
+
+def npm(version: str, history: str = "", app_range: str = "") -> dict[str, str]:
+    packages = {
+        "packages/engine": {"name": "@tellegen/engine", "version": version},
+        "packages/svelte": {
+            "name": "@tellegen/svelte", "version": version,
+            "dependencies": {"@tellegen/engine": "^" + version},
+        },
+        "apps/web": {
+            "name": "tellegen-frontend", "version": "0.1.1",
+            "dependencies": {"@tellegen/svelte": "^" + (app_range or version)},
+        },
+    }
+    files = {f"{path}/package.json": json.dumps(pkg) for path, pkg in packages.items()}
+    files["package-lock.json"] = json.dumps({"packages": packages})
+    files[validator.API_TYPES] = f'export const ENGINE_VERSION = "{version}" as const;\n'
+    for folder in ("packages/engine", "packages/svelte"):
+        files[f"{folder}/CHANGELOG.md"] = "# Notes\n\n" + notes(version, history)
+    return files
+
+
+def generate(files: dict[str, str]) -> None:
+    for path, text in files.items():
+        write(path, text)
+
+
+pending = ".changeset/update.md"
+patch = CHANGESET.replace("minor", "patch")
+base = rust("0.3.0") | npm("0.3.0") | {".changeset/README.md": "Instructions\n"}
+crate = rust("0.3.1")
+crate[validator.CRATE_LOG] += notes("[0.3.0]")
+js = npm("0.3.1", notes("0.3.0"))
+
+with tempfile.TemporaryDirectory() as directory:
+    os.chdir(directory)
+    git("init", "--quiet", "--initial-branch=main")
+    commit(base)
+    rejects(combined)
+    write(validator.CRATE_LOG, crate[validator.CRATE_LOG])
+    rejects(combined)  # No changelog-only release.
+    generate(crate)
+    combined()
+    for path in ("Cargo.lock", "crates/tellegen/Cargo.toml"):
+        tamper(path, crate[path] + 'dependencies = ["injected"]\n')
+    tamper(validator.CRATE_LOG, crate[validator.CRATE_LOG].replace("[0.3.1]", "[0.4.0]"))
+    tamper(validator.CRATE_LOG, crate[validator.CRATE_LOG].replace("[0.3.0]", "[0.1.0]"))
+    generate(rust("0.3.2"))
+    rejects(combined)
+    generate(base)
+    commit({pending: patch.replace("\n---\n\n", "\n'@tellegen/svelte': patch\n---\n\n")})
+    generate(crate)
+    rejects(combined)  # Rust alone cannot leave pending changesets.
+    generate(base)
+    generate(js)
+    rejects(combined)  # Hand bump without consuming the changeset.
+    os.remove(pending)
+    combined()
+    engine = "packages/engine/package.json"
+    tamper(engine, js[engine].replace("{", '{"scripts":{"install":"bad"},'))
+    tamper(engine, js[engine].replace("{", '{"version":"1.0.0",'))
+    tamper(validator.API_TYPES, js[validator.API_TYPES] + "run();\n")
+    tamper("apps/web/package.json", base["apps/web/package.json"])
+    tamper("packages/svelte/package.json", js["packages/svelte/package.json"].replace("^", "~"))
+    tamper("packages/svelte/package.json", js["packages/svelte/package.json"].replace(
+        '"dependencies": {', '"dependencies": {"added": "1", '
+    ))
+    tamper("packages/engine/CHANGELOG.md", base["packages/engine/CHANGELOG.md"])
+    tamper("package-lock.json", js["package-lock.json"].replace("^0.3.1", "^0.3.0"))
+    tamper("package-lock.json", js["package-lock.json"].replace('{"packages"', '{"other":1,"packages"'))
+    generate(crate)
+    combined()
+    write("release-manifest.json", "{}")
+    rejects(combined)
+    os.remove("release-manifest.json")
+    git("add", "--all")
+    combined()
+    git("config", "core.filemode", "false")
+    git("update-index", "--chmod=+x", engine)
+    rejects(combined)
+
+with tempfile.TemporaryDirectory() as directory:
+    os.chdir(directory)
+    git("init", "--quiet", "--initial-branch=main")
+    commit(base | {pending: patch})
+    os.remove(pending)
+    generate(js)
+    rejects(combined)  # An in-range consumer needs its own changeset.
+    generate(base)
+    commit({pending: patch, validator.PRE_STATE: '{"mode":"pre","tag":"next"}'})
+    assert validator.next_patch("0.3.1-next.3", "pre", "next") == "0.3.1-next.4"
+    rejects(lambda: validator.next_patch("0.3.1-other.3", "pre", "next"))
+    os.remove(pending)
+    moved = ".changeset/pre/update.md"
+    write(moved, patch)
+    # The first engine prerelease falls outside Svelte's caret range.
+    pre = "0.3.1-next.0"
+    generate(npm(pre, notes("0.3.0")))
+    combined()
+    git("add", "--intent-to-add", ".")
+    combined()
+    git("add", "--all")
+    combined()
+    commit({})
+    generate(crate)
+    combined()  # Archived prerelease notes are inactive until exit.
+    commit({validator.PRE_STATE: '{"mode":"exit","tag":"next"}'})
+    os.remove(validator.PRE_STATE)
+    os.remove(moved)
+    # Only Engine has a changeset. Svelte gets promoted after the graph
+    # walk, so the web app keeps its compatible prerelease range on exit.
+    history = notes(pre, notes("0.3.0"))
+    generate(npm("0.3.1", history, app_range=pre))
+    combined()
+    generate(npm("0.3.1", history))
+    rejects(combined)
 
 print("version change validator tests passed")

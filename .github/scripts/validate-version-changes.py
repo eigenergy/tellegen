@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 from sync_python_version import (
@@ -17,6 +18,7 @@ from sync_python_version import (
     PYTHON_MANIFEST,
     check_lock_versions,
     package_version,
+    parse_toml,
     read_regular,
     replace_manifest_version,
 )
@@ -29,6 +31,17 @@ DELETED = {" D", "D "}
 # it, intent-to-add while that job seals the patch, and staged once the
 # version pull request job has applied it.
 ADDED = {"??", " A", "A "}
+PUBLISHED = {f"packages/{name}" for name in ("engine", "svelte", "webmcp", "analytics")}
+CONSUMERS = {"apps/web", "examples/browser-minimal", "examples/svelte-minimal"}
+API_TYPES = "packages/engine/src/generated/api-types.ts"
+CRATE_LOG = "crates/tellegen/CHANGELOG.md"
+PACKAGE_MANIFESTS = {f"{folder}/package.json" for folder in PUBLISHED}
+NPM_FILES = (
+    PACKAGE_MANIFESTS | {"package-lock.json", API_TYPES}
+    | {f"{folder}/package.json" for folder in CONSUMERS}
+    | {f"{folder}/CHANGELOG.md" for folder in PUBLISHED}
+)
+CRATE_FILES = {CRATE_LOG, str(LOCKFILE), str(ENGINE_MANIFEST), str(PYTHON_MANIFEST)}
 
 
 def fail(message: str) -> "NoReturn":
@@ -80,6 +93,16 @@ def committed(path: str) -> bytes | None:
     return subprocess.check_output(["git", "show", f"HEAD:{path}"])
 
 
+def original(path: str) -> str:
+    raw = committed(path)
+    if raw is None:
+        fail(f"missing release input at HEAD: {path}")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeError as error:
+        fail(f"cannot read the committed {path}: {error}")
+
+
 def committed_pre_mode() -> str | None:
     """`pre` or `exit` while Changesets prerelease mode is committed.
 
@@ -102,31 +125,8 @@ def committed_pre_mode() -> str | None:
 
 
 def validate_npm(entries: list[tuple[str, str]]) -> None:
-    # `changeset version` rewrites the dependency range of every workspace
-    # consumer, including the three in the `ignore` list whose own versions it
-    # leaves alone. Their manifests are therefore expected output, not an
-    # escape: the release surfaces below still gate what may change.
-    allowed_modified = {
-        "package-lock.json",
-        "packages/engine/CHANGELOG.md",
-        "packages/engine/package.json",
-        "packages/engine/src/generated/api-types.ts",
-        "packages/svelte/CHANGELOG.md",
-        "packages/svelte/package.json",
-        "packages/webmcp/CHANGELOG.md",
-        "packages/webmcp/package.json",
-        "packages/analytics/CHANGELOG.md",
-        "packages/analytics/package.json",
-        "apps/web/package.json",
-        "examples/browser-minimal/package.json",
-        "examples/svelte-minimal/package.json",
-    }
-    package_manifests = {
-        "packages/engine/package.json",
-        "packages/svelte/package.json",
-        "packages/webmcp/package.json",
-        "packages/analytics/package.json",
-    }
+    # Changesets can rewrite dependency ranges in the three ignored workspace
+    # consumers while leaving their versions alone.
     # In pre mode, Changesets 3 leaves pre.json alone and moves each consumed
     # changeset into .changeset/pre/ unchanged, so that exiting can still
     # release it. Exiting removes pre.json and everything in .changeset/pre/.
@@ -138,11 +138,11 @@ def validate_npm(entries: list[tuple[str, str]]) -> None:
     deleted_pre_state = False
 
     for status, path in entries:
-        if path in allowed_modified:
+        if path in NPM_FILES:
             if status not in {" M", "M "}:
                 fail(f"unexpected status for generated file {path}: {status!r}")
             require_regular_nonexecutable(path)
-            if path in package_manifests:
+            if path in PACKAGE_MANIFESTS:
                 changed_manifests.add(path)
             continue
         match = CHANGESET.fullmatch(path)
@@ -178,7 +178,7 @@ def validate_npm(entries: list[tuple[str, str]]) -> None:
 
 
 def validate_crate(entries: list[tuple[str, str]]) -> None:
-    changelog = {"crates/tellegen/CHANGELOG.md"}
+    changelog = {CRATE_LOG}
     bump = changelog | {str(LOCKFILE), str(ENGINE_MANIFEST)}
     # After release-plz bumps the engine, sync_python_version.py moves the
     # wheel onto the same version, unless the wheel already carries it.
@@ -208,28 +208,274 @@ def validate_crate(entries: list[tuple[str, str]]) -> None:
         # A fourth path is not permission to change Python dependencies, build
         # settings, or comments. Check the exact version-only edit against the
         # checkout base, both before sealing and after applying the staged patch.
-        original = committed(str(PYTHON_MANIFEST))
-        if original is None:
-            fail(f"{PYTHON_MANIFEST} is not in the checkout base")
-        try:
-            original_text = original.decode("utf-8")
-        except UnicodeError as error:
-            fail(f"cannot read the committed {PYTHON_MANIFEST}: {error}")
+        original_text = original(str(PYTHON_MANIFEST))
         package_version(original_text, "tellegen-py")
         if wheel != replace_manifest_version(original_text, engine_version):
             fail("crate versioning may only synchronize the Python package version")
 
 
+def next_patch(version: str, mode: str | None = None, tag: str = "") -> str:
+    # Changesets increments the patch once on entry, then only the prerelease
+    # counter. Exiting removes that suffix without advancing the patch again.
+    number = r"(0|[1-9][0-9]*)"
+    stable, separator, suffix = version.partition("-")
+    if not re.fullmatch(r"\.".join([number] * 3), stable):
+        fail(f"invalid base version: {version}")
+    counter = 0
+    if separator:
+        match = re.fullmatch(re.escape(tag) + r"\." + number, suffix)
+        if not mode or not match:
+            fail(f"unexpected prerelease version: {version}")
+        counter = int(match[1]) + 1
+    else:
+        prefix, patch = stable.rsplit(".", 1)
+        stable = f"{prefix}.{int(patch) + 1}"
+    return f"{stable}-{tag}.{counter}" if mode == "pre" else stable
+
+
+def check_changelog(path: str, version: str) -> None:
+    header, *history = re.split(r"(?m)^## ", original(path))
+    new_header, *sections = re.split(r"(?m)^## ", read_regular(Path(path)))
+    # release-plz also refreshes the introduction from the committed config.
+    if path == CRATE_LOG and new_header.strip() != header.strip():
+        header = parse_toml(original("release-plz.toml"))["changelog"]["header"]
+    if (
+        header.strip() != new_header.strip()
+        or len(sections) != len(history) + 1
+        or sections[1:] != history
+    ):
+        fail(f"expected just one new changelog section in {path}")
+    heading, _, body = sections[0].partition("\n")
+    linked = rf"\[{re.escape(version)}\](?:\([^\n]*\))?(?: - \d{{4}}-\d{{2}}-\d{{2}})?"
+    if not body.strip() or not (
+        heading == version or path == CRATE_LOG and re.fullmatch(linked, heading)
+    ):
+        fail(f"expected changelog notes for {version} in {path}")
+
+
+def check_crate_patch() -> None:
+    base = original(str(ENGINE_MANIFEST))
+    old = package_version(base, "tellegen")
+    new = next_patch(old)
+    if package_version(original(str(PYTHON_MANIFEST)), "tellegen-py") != old:
+        fail("the wheel and engine must start on the same version")
+    if read_regular(ENGINE_MANIFEST) != replace_manifest_version(base, new):
+        fail(f"expected only a tellegen patch bump to {new}")
+    # validate_crate checks the wheel edit and both resulting local records.
+    lock = original(str(LOCKFILE))
+    check_lock_versions(lock, old)
+    for name in ("tellegen", "tellegen-py"):
+        record = f'name = "{name}"\nversion = '
+        lock = lock.replace(f'{record}"{old}"', f'{record}"{new}"', 1)
+    if read_regular(LOCKFILE) != lock:
+        fail("Cargo.lock may only update the two local package versions")
+    check_changelog(CRATE_LOG, new)
+
+
+def changeset_targets(entries: list[tuple[str, str]], mode: str | None) -> set[str]:
+    tracked = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", ".changeset"]
+    )
+    directories = {".changeset"}
+    if mode == "exit":
+        directories.add(".changeset/pre")
+    pending = set()
+    for raw in tracked.split(b"\0"):
+        path = Path(os.fsdecode(raw))
+        if (
+            str(path.parent) in directories and path.suffix == ".md"
+            and not path.name.startswith(".") and path.name.lower() != "readme.md"
+            and path.name not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
+        ):
+            pending.add(str(path))
+    if pending != {path for status, path in entries if status in DELETED and path.endswith(".md")}:
+        fail("combined release must consume every pending changeset")
+    targets = set()
+    for path in sorted(pending):
+        front = re.match(r"---\n(.+?)\n---\n", original(path), re.S)
+        if not front:
+            fail(f"missing changeset front matter in {path}")
+        for line in front[1].splitlines():
+            match = re.fullmatch(r"""(["']?)(@tellegen/[a-z]+)\1\s*:\s*patch""", line.strip())
+            if not match:
+                fail(f"expected patch changeset in {path}")
+            targets.add(match[2])
+    return targets
+
+
+def parse_json(text: str) -> dict:
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            fail("duplicate JSON key in release file")
+        return result
+
+    try:
+        return json.loads(text, object_pairs_hook=unique)
+    except ValueError as error:
+        fail(f"invalid release JSON: {error}")
+
+
+def check_json(path: str, expected: dict) -> None:
+    # Serialization also distinguishes booleans from integers and preserves
+    # key order (significant in conditional package exports).
+    if json.dumps(parse_json(read_regular(Path(path)))) != json.dumps(expected):
+        fail(f"unexpected release edits in {path}")
+
+
+def internal_ranges(manifest: dict, names: set[str]):
+    for field in ("dependencies", "peerDependencies", "optionalDependencies", "devDependencies"):
+        for name, value in manifest.get(field, {}).items():
+            if name in names:
+                yield field, name, value
+
+
+def compatible(value: str, new: str) -> bool:
+    # A caret accepts stable patches except at 0.0.x. Prereleases require
+    # dependents to opt in to the same major.minor.patch series.
+    if not value.startswith(("^", "~")):
+        return new == value
+    base, _, pre = value[1:].partition("-")
+    stable = new.partition("-")[0]
+    if "-" in new:
+        return bool(pre) and base == stable
+    parts = 2 if value.startswith("~") or base.startswith("0.") else 1
+    if value.startswith("^0.0."):
+        parts = 3
+    return base.split(".")[:parts] == stable.split(".")[:parts]
+
+
+def check_types(old: str, new: str) -> None:
+    line = f'export const ENGINE_VERSION = "{old}" as const;'
+    expected, count = re.subn(
+        rf"(?m)^{re.escape(line)}$", line.replace(old, new), original(API_TYPES)
+    )
+    if count != 1 or read_regular(Path(API_TYPES)) != expected:
+        fail(f"expected only the new ENGINE_VERSION in {API_TYPES}")
+
+
+def check_npm_patch(paths: set[str], targets: set[str], mode: str | None) -> None:
+    tag = parse_json(original(PRE_STATE))["tag"] if mode else ""
+    if mode and not re.fullmatch("[A-Za-z][A-Za-z0-9-]*", tag):
+        fail(f"unsupported prerelease tag in {PRE_STATE}")
+    lock = parse_json(original("package-lock.json"))
+    manifests = {}
+    published = {}
+    for folder in sorted(PUBLISHED | CONSUMERS):
+        raw = committed(f"{folder}/package.json")
+        if raw is None:
+            continue
+        manifest = manifests[folder] = parse_json(raw.decode())
+        name = manifest["name"]
+        if folder in PUBLISHED:
+            if name != "@tellegen/" + Path(folder).name:
+                fail(f"unexpected published package in {folder}")
+            published[name] = manifest
+
+    # Mirror Changesets' out-of-range dependent patches. The web app and
+    # examples receive range edits only, never a release of their own.
+    versions = {}
+    while targets:
+        name = targets.pop()
+        if name not in published:
+            fail(f"unknown changeset target: {name}")
+        versions[name] = next_patch(published[name]["version"], mode, tag)
+        for consumer, manifest in published.items():
+            if consumer in versions:
+                continue
+            for field, _, value in internal_ranges(manifest, {name}):
+                if field != "devDependencies" and not compatible(value, versions[name]):
+                    targets.add(consumer)
+
+    # Changesets 3 promotes remaining prereleases *after* walking the
+    # dependency graph. It edits an ignored app only if that walk reached it.
+    visited = set(versions)
+    if mode == "exit":
+        for name, manifest in published.items():
+            if name not in versions and "-" in manifest["version"]:
+                versions[name] = next_patch(manifest["version"], mode, tag)
+
+    expected = {"package-lock.json"}
+    for folder, manifest in manifests.items():
+        name, old = manifest["name"], manifest["version"]
+        entry = lock["packages"].get(folder, {})
+        if entry.get("name") != name or entry.get("version") != old:
+            fail(f"inconsistent workspace lock entry for {folder}")
+        if name in versions:
+            log = f"{folder}/CHANGELOG.md"
+            expected.update({log, f"{folder}/package.json"})
+            check_changelog(log, versions[name])
+            manifest["version"] = entry["version"] = versions[name]
+            if name == "@tellegen/engine":
+                expected.add(API_TYPES)
+                check_types(old, versions[name])
+        rewrite = name in versions or (
+            folder in CONSUMERS and any(internal_ranges(manifest, visited))
+        )
+        for field, target, value in internal_ranges(manifest, set(published)):
+            if entry.get(field, {}).get(target) != value:
+                fail(f"inconsistent workspace range for {target} in {folder}")
+            if target in versions and rewrite:
+                prefix = value[0] if value.startswith(("^", "~")) else ""
+                manifest[field][target] = entry[field][target] = prefix + versions[target]
+                expected.add(f"{folder}/package.json")
+        check_json(f"{folder}/package.json", manifest)
+    check_json("package-lock.json", lock)
+    if expected != paths:
+        fail(f"npm patch includes missing or unexpected outputs: {sorted(expected ^ paths)}")
+
+
+def validate_combined(entries: list[tuple[str, str]]) -> None:
+    if not entries:
+        fail("combined release produced no changes")
+    crate = [(s, p) for s, p in entries if p.startswith("crates/") or p == str(LOCKFILE)]
+    npm = [entry for entry in entries if entry not in crate]
+    if crate:
+        validate_crate(crate)
+        check_crate_patch()
+    mode = committed_pre_mode()
+    targets = changeset_targets(npm, mode)
+    if npm:
+        validate_npm(npm)
+        check_npm_patch({p for _, p in npm if not p.startswith(".changeset/")}, targets, mode)
+    validate_index()
+
+
+def validate_index() -> None:
+    # Check paths and both file modes before writing any staged edit to disk.
+    # The executable bit in the index can differ from the worktree's.
+    staged = subprocess.check_output(["git", "diff", "--cached", "--raw", "-z", "--no-renames"])
+    fields = staged.split(b"\0")[:-1]
+    for record, raw in zip(fields[::2], fields[1::2], strict=True):
+        old, new = record[1:].split()[:2]
+        if {old, new} - {b"100644", b"000000"}:
+            fail("unexpected staged release file mode")
+        path = os.fsdecode(raw)
+        if (path not in NPM_FILES | CRATE_FILES | {PRE_STATE}
+                and not CHANGESET.fullmatch(path) and not PRE_CHANGESET.fullmatch(path)):
+            fail(f"unexpected staged release file: {path}")
+
+
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"npm", "crate"}:
-        fail("usage: validate-version-changes.py npm|crate")
+    commands = {"npm", "crate", "combined", "index", "legacy"}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        fail("usage: validate-version-changes.py npm|crate|combined|index|legacy")
+    if sys.argv[1] == "index":
+        validate_index()
+        return
     entries = status_entries()
     if not entries:
         fail("version generator produced no changes")
     if sys.argv[1] == "npm":
         validate_npm(entries)
-    else:
+    elif sys.argv[1] in {"crate", "legacy"}:
         validate_crate(entries)
+        if sys.argv[1] == "legacy":
+            # An old release-plz tip predates the shared changeset queue.
+            check_crate_patch()
+            validate_index()
+    else:
+        validate_combined(entries)
 
 
 if __name__ == "__main__":
