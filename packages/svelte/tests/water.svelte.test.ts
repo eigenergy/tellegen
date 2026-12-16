@@ -465,6 +465,18 @@ describe('the experimental gate', () => {
 		});
 		app.addWater(c);
 		expect(app.activeWater).toBe(c);
+		c.tools.allow();
+		const grant = c.tools.signal;
+		app.activeWaterId = null;
+		expect(grant?.aborted).toBe(true);
+		app.activeWaterId = c.id;
+		expect(c.tools.signal).toBeUndefined();
+		c.tools.allow();
+		const other = c.tools.signal;
+		app.studyView = {} as NonNullable<typeof app.studyView>;
+		expect(other?.aborted).toBe(true);
+		app.studyView = null;
+		expect(c.tools.signal).toBeUndefined();
 		app.preferences.update({ experimental: false }, false);
 		expect(app.activeWater).toBeNull();
 		expect(app.waterCases).toHaveLength(1);

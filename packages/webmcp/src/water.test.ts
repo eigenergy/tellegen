@@ -134,6 +134,14 @@ describe("water validation", () => {
     ).toThrow("Specify each pump only once");
   });
 
+  it.each([
+    { minimize: null },
+    { formulation: null },
+    { variable_speed_pumps: [{ pump: "9", min: 0, max: 1 }] },
+  ])("rejects unsupported schedule options %j", (options) => {
+    expect(() => validateScheduleWater({ case_id: "water-1", ...options })).toThrow();
+  });
+
   it("checks speed ranges and accepts an empty inspect", () => {
     expect(() =>
       validateScheduleWater({

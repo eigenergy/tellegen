@@ -74,6 +74,7 @@ const simulation: WaterRun = {
 
 function host(enabled = true, preauthorized = true) {
 	const c = new WaterCase({ id: 'water-1', label: 'Test', fileName: 't.inp', text: '', network });
+	c.tools.attachReview();
 	if (preauthorized) {
 		c.tools.allow();
 		vi.spyOn(c.tools, 'review').mockResolvedValue();
@@ -175,6 +176,48 @@ describe('water WebMCP adapter', () => {
 				signal()
 			)
 		).toMatchObject({ rows: [{ id: 'J2', pressure_m: null, head_m: null }] });
+	});
+
+	it('refuses unknown elements before review and never restores a manual selection', async () => {
+		const { c, water, adapter } = host(true, false);
+		c.tools.allow();
+		await expect(
+			adapter.select({ caseId: c.id, elementKind: 'node', elementId: 'X\u202eY' }, signal())
+		).rejects.toMatchObject({ code: 'ELEMENT_NOT_FOUND' });
+		expect(c.tools.pending).toBeNull();
+		water.simulate.mockImplementationOnce(async () => {
+			c.selectedNodeId = 'J1';
+			c.setRun({ ...simulation });
+		});
+		const request = adapter.simulate({ caseId: c.id }, signal());
+		c.tools.pending!.answer(true);
+		await request;
+		c.tools.undo();
+		expect(c.selectedNodeId).toBe('J1');
+		expect(c.simulation).toBeNull();
+	});
+
+	it('refuses to replace an outstanding bound or return another run', async () => {
+		const { c, water, adapter } = host();
+		c.setRun({
+			...simulation,
+			kind: 'schedule',
+			schedule: { bound: 'running' } as NonNullable<WaterRun['schedule']>
+		});
+		await expect(adapter.simulate({ caseId: c.id }, signal())).rejects.toMatchObject({
+			code: 'BUSY'
+		});
+		c.schedule = null;
+		water.simulate.mockImplementationOnce(async () => {
+			c.runSequence++;
+			await Promise.resolve();
+			c.runSequence++;
+			c.setRun({ ...simulation });
+		});
+		await expect(adapter.simulate({ caseId: c.id }, signal())).rejects.toMatchObject({
+			code: 'STALE_CASE'
+		});
+		expect(c.tools.canUndo).toBe(false);
 	});
 
 	it('refuses while water is off', () => {
@@ -280,6 +323,32 @@ describe('water WebMCP adapter', () => {
 		expect(links).toMatchObject({ time_h: 0, rows: [{ id: 'PU', flow_lps: 10 }] });
 	});
 
+	it('uses the displayed instant across runs with different time steps', async () => {
+		const { c, adapter } = host();
+		const schedule: WaterRun = {
+			...simulation,
+			kind: 'schedule',
+			steps: [
+				step(0, [60, 50, 40], [0.005, 0]),
+				step(1200, [60, 45, 33], [0.017, 0]),
+				step(5400, [60, 45, 32], [0.022, 0])
+			]
+		};
+		c.setRun(schedule);
+		c.setRun(simulation);
+		c.stepIndex = 1;
+		const request = { caseId: c.id, elementKind: 'link' as const, elementIds: ['PU'], limit: 1 };
+		expect(await adapter.query({ ...request, run: 'schedule' }, signal())).toMatchObject({
+			time_h: 1200 / 3600,
+			rows: [{ flow_lps: 17 }]
+		});
+		c.shown = 'schedule';
+		c.stepIndex = 1;
+		expect(await adapter.query({ ...request, run: 'simulation' }, signal())).toMatchObject({
+			time_h: 0,
+			rows: [{ flow_lps: 10 }]
+		});
+	});
 	it('round trips the instant of a sub-minute hydraulic event', async () => {
 		const { c, adapter } = host();
 		c.setRun({ ...simulation, steps: simulation.steps.map((s, i) => ({ ...s, time: 43 * i })) });
@@ -330,9 +399,55 @@ describe('water WebMCP adapter', () => {
 		expect(water.stop).not.toHaveBeenCalled();
 	});
 
+	it('counts fixed-speed pump hours from power without inventing a multiplier', async () => {
+		const { c, water, adapter } = host();
+		water.schedule.mockImplementation(async () =>
+			c.setRun(
+				{
+					...simulation,
+					kind: 'schedule',
+					steps: simulation.steps.map((s, i) => ({
+						...s,
+						speeds: [],
+						pump_power: [['PU', i ? 0 : 1500]]
+					})),
+					schedule: {
+						formulation: 'Nc',
+						energy_kwh: 1.5,
+						cost: 1.5,
+						water_cost: 0,
+						prices: 'Unit',
+						bound: null,
+						tanks: [],
+						fit_errors: [],
+						refits: 0,
+						iterations: 1
+					}
+				} as WaterRun,
+				false
+			)
+		);
+		const result = await adapter.schedule(
+			{
+				caseId: 'water-1',
+				minimize: 'energy',
+				minPressureM: 0,
+				tanksRecover: true,
+				formulation: 'nc',
+				lowerBound: false,
+				variableSpeedPumps: []
+			},
+			signal()
+		);
+		expect(result).toMatchObject({
+			pumps: [{ pump: 'PU', energy_kwh: 1.5, running_h: 1, mean_running_speed: null }]
+		});
+		expect(water.schedule).toHaveBeenCalledWith(c, expect.objectContaining({ speeds: [] }));
+	});
+
 	it('keeps the largest summaries within the tool output budget', async () => {
-		// EPANET IDs have at most 31 characters: the longest everywhere.
-		const id = (k: string, i: number) => `${k}${i}`.padEnd(31, 'x');
+		// Imported identifiers may exceed the length of EPANET file identifiers.
+		const id = (k: string, i: number) => `${k}${i}`.padEnd(110, 'x');
 		const pumps = Array.from({ length: 12 }, (_, i) => id('PU', i));
 		const tanks = Array.from({ length: 8 }, (_, i) => id('T', i));
 		const nodes = [

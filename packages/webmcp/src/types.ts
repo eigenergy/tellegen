@@ -291,14 +291,14 @@ export interface QueryWaterInput {
 
 export interface SimulateWaterInput {
   caseId: string;
-  /** How each instant is solved: `gga` with fallbacks (`auto`, the
-   * default), or `gga`, `content`, or `nc` alone. */
+  /** Omit to use the panel selection (initially `gga`). Choose `auto`
+   * to try fallbacks if the global gradient method fails. */
   method?: "auto" | "gga" | "content" | "nc";
 }
 
 export interface ScheduleWaterInput {
   caseId: string;
-  /** Pumps given a relative speed range; every pump at 0.5 to 1.2 when absent. */
+  /** Speed multipliers, relative to each pump’s pattern. Omit for 0.5 to 1.2 on all pumps. Pass [] to keep file controls. */
   variableSpeedPumps?: { pump: string; min: number; max: number }[];
   minimize: "energy" | "cost";
   minPressureM: number;

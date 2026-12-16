@@ -16,6 +16,7 @@
 	import TellegenMap from './TellegenMap.svelte';
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
+	import WaterToolAccess from './components/WaterToolAccess.svelte';
 	import WaterTimeline from './components/WaterTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
@@ -232,6 +233,11 @@
 	<AppHeader start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
+	{#if !app.studyView && app.activeWater}
+		{#key app.activeWater}
+			<WaterToolAccess current={app.activeWater} dialogOnly />
+		{/key}
+	{/if}
 	<CommandPalette />
 	{#if !starting}
 		<ControlPanel

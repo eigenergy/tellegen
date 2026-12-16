@@ -1218,7 +1218,7 @@ function createWaterTools(
       name: "query_water_network",
       title: "Query water network",
       description:
-        "Query up to ten nodes or links in the shared network. Read pressure and head in metres, flow in L/s, speed in m/s and electrical power in kW. A missing pressure is null.",
+        "Query up to ten nodes or links in the shared network. Read pressure and head in metres, flow in L/s, speed in m/s and electrical power in kW. A missing pressure is null. demand_lps is initial demand, independent of the selected time.",
       inputSchema: objectSchema(
         {
           case_id: caseId,
@@ -1319,12 +1319,12 @@ function createWaterTools(
               required: ["pump", "min", "max"],
               properties: {
                 pump: { type: "string" },
-                min: { type: "number", minimum: 0, maximum: 3 },
-                max: { type: "number", minimum: 0, maximum: 3 },
+                min: { type: "number", exclusiveMinimum: 0, maximum: 3 },
+                max: { type: "number", exclusiveMinimum: 0, maximum: 3 },
               },
             },
             description:
-              "Relative speed ranges; default every pump at 0.5 to 1.2. Pumps not listed follow the file's controls.",
+              "Multipliers of each pump speed and its pattern. Defaults to 0.5 through 1.2 on all pumps. Unlisted pumps follow file controls.",
           },
           minimize: { type: "string", enum: ["energy", "cost"] },
           min_pressure_m: {
@@ -1333,7 +1333,7 @@ function createWaterTools(
           },
           tanks_recover: {
             type: "boolean",
-            description: "Tanks end at their starting level (default true).",
+            description: "Tanks finish at or above their initial levels (default true).",
           },
           formulation: { type: "string", enum: ["nc", "ncd"] },
           lower_bound: {

@@ -1156,10 +1156,10 @@ export function validateScheduleWater(input: unknown): ScheduleWaterInput {
       exactKeys(p, ["pump", "min", "max"], `variable_speed_pumps[${i}]`);
       const min = number(p.min, `variable_speed_pumps[${i}].min`);
       const max = number(p.max, `variable_speed_pumps[${i}].max`);
-      if (!(min >= 0 && max >= min && max <= 3)) {
+      if (!(min > 0 && max >= min && max <= 3)) {
         throw new TellegenToolError(
           "INVALID_INPUT",
-          `variable_speed_pumps[${i}] needs 0 <= min <= max <= 3`,
+          `variable_speed_pumps[${i}] needs 0 < min <= max <= 3`,
         );
       }
       return {
@@ -1172,14 +1172,14 @@ export function validateScheduleWater(input: unknown): ScheduleWaterInput {
       throw new TellegenToolError("INVALID_INPUT", "Specify each pump only once");
     }
   }
-  const minimize = value.minimize ?? "energy";
+  const minimize = value.minimize === undefined ? "energy" : value.minimize;
   if (minimize !== "energy" && minimize !== "cost") {
     throw new TellegenToolError(
       "INVALID_INPUT",
       "minimize must be energy or cost",
     );
   }
-  const formulation = value.formulation ?? "nc";
+  const formulation = value.formulation === undefined ? "nc" : value.formulation;
   if (formulation !== "nc" && formulation !== "ncd") {
     throw new TellegenToolError(
       "INVALID_INPUT",

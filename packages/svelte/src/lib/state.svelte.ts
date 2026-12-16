@@ -618,7 +618,14 @@ export class AppState {
 	}
 
 	/** Saved Study inspection is independent of the editable case and its solution. */
-	studyView: StudyDisplaySnapshot | null = $state.raw<StudyDisplaySnapshot | null>(null);
+	#studyView = $state.raw<StudyDisplaySnapshot | null>(null);
+	get studyView() {
+		return this.#studyView;
+	}
+	set studyView(view: StudyDisplaySnapshot | null) {
+		if (view) this.activeWater?.tools.revoke();
+		this.#studyView = view;
+	}
 	cases: CaseState[] = $state.raw<CaseState[]>([]);
 	hostedDistributionCases: CaseSummary[] = $state.raw<CaseSummary[]>([]);
 	activeCaseId = $state<string | null>(null);
@@ -761,7 +768,15 @@ export class AppState {
 	/** Water networks (experimental, behind the experimental setting). */
 	waterCases: WaterCase[] = $state.raw<WaterCase[]>([]);
 	/** Water case the panel shows; mutually exclusive with the other active ids. */
-	activeWaterId = $state<string | null>(null);
+	#activeWaterId = $state<string | null>(null);
+	get activeWaterId() {
+		return this.#activeWaterId;
+	}
+	set activeWaterId(id: string | null) {
+		if (this.#activeWaterId !== id)
+			this.waterCases.find((c) => c.id === this.#activeWaterId)?.tools.revoke();
+		this.#activeWaterId = id;
+	}
 	/** Water case awaiting placement on the map. */
 	placingWaterId = $state<string | null>(null);
 	dragOver = $state(false);
@@ -840,9 +855,7 @@ export class AppState {
 	 * water case (Experimental off) is not. */
 	get placingId(): string | null {
 		return (
-			this.placingLocalId ??
-			this.placingMultiId ??
-			(this.waterEnabled ? this.placingWaterId : null)
+			this.placingLocalId ?? this.placingMultiId ?? (this.waterEnabled ? this.placingWaterId : null)
 		);
 	}
 
@@ -879,6 +892,7 @@ export class AppState {
 	}
 
 	removeWater(id: string): FallbackTarget {
+		this.waterCases.find((c) => c.id === id)?.tools.revoke();
 		const wasActive = this.activeWaterId === id;
 		this.waterCases = this.waterCases.filter((c) => c.id !== id);
 		if (this.placingWaterId === id) this.placingWaterId = null;

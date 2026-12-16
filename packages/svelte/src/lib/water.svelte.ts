@@ -376,6 +376,10 @@ function positions(ids: string[]): Map<string, number> {
 /** An EPANET network open in the app. */
 export class WaterCase {
 	readonly tools = new WaterToolAccess();
+	runSequence = 0;
+	get toolBusy() {
+		return this.running || this.schedule?.schedule?.bound === 'running';
+	}
 	readonly id: string;
 	readonly label: string;
 	readonly fileName: string;

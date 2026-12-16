@@ -449,7 +449,12 @@
 							<div>
 								<dt>Lower bound</dt>
 								<dd class="mono" data-testid="water-bound">
-									{#if r.bound === 'running'}Computing…{:else if typeof r.bound === 'number'}{boundLabel(
+									{#if r.bound === 'running'}Computing… <button
+											class="reset"
+											onclick={() => ctrl.water.stop(c)}
+										>
+											Stop bound
+										</button>{:else if typeof r.bound === 'number'}{boundLabel(
 											r.cost,
 											r.bound,
 											r.prices

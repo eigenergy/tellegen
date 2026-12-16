@@ -1,6 +1,10 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { WaterCase } from '../water.svelte.js';
-	let { current }: { current: WaterCase } = $props();
+	let { current, dialogOnly = false }: { current: WaterCase; dialogOnly?: boolean } = $props();
+	onMount(() => {
+		if (dialogOnly) return access.attachReview();
+	});
 	const access = $derived(current.tools);
 	function show(dialog: HTMLDialogElement) {
 		dialog.showModal();
@@ -8,30 +12,32 @@
 	}
 </script>
 
-<section aria-label="Water case access" class="access">
-	<strong>Browser agent</strong>
-	{#if access.signal}
-		<p>Read access applies only to {current.label}. You review each run and selection.</p>
-		<button onclick={() => access.revoke()}>Revoke water access</button>
-	{:else}
-		<p>
-			Allow an agent to read this network, file name, locations and results. Your browser may send
-			them to its AI provider.
-		</p>
-		<button onclick={() => access.allow()}>Allow water access</button>
-	{/if}
-	{#if access.canUndo}
-		<button onclick={() => access.undo()}>Undo last water action</button>
-	{/if}
-</section>
-
-{#if access.pending}
+{#if !dialogOnly}
+	<section aria-label="Water case access" class="access">
+		<strong>Browser agent</strong>
+		{#if access.signal}
+			<p>
+				Read access applies only to <bdi>{current.label}</bdi>. You review each run and selection.
+			</p>
+			<button onclick={() => access.revoke()}>Revoke water access</button>
+		{:else}
+			<p>
+				Allow an agent to read this network, file name, locations and results. Your browser may send
+				them to its AI provider.
+			</p>
+			<button onclick={() => access.allow()}>Allow water access</button>
+		{/if}
+		{#if access.canUndo}
+			<button onclick={() => access.undo()}>Undo last water action</button>
+		{/if}
+	</section>
+{:else if access.pending}
 	{@const request = access.pending}
 	<dialog {@attach show} aria-labelledby="water-action" oncancel={() => request.answer(false)}>
 		<h3 id="water-action">{request.title}</h3>
-		<p>{current.label}</p>
+		<p><bdi>{current.label}</bdi></p>
 		<ul>
-			{#each request.details as detail, i (i)}<li>{detail}</li>{/each}
+			{#each request.details as detail, i (i)}<li><bdi>{detail}</bdi></li>{/each}
 		</ul>
 		<p>
 			Your agent will receive the result. You can undo the latest change until the display changes.
