@@ -14,6 +14,9 @@ to choose built-ins, add schema-checked custom tools and authorize calls with
 a revocable grant. The host can supply only the adapter methods its selected
 tools use. A registered tool checks the same grant before access and delivery.
 
+Try the [three-bus example](https://github.com/eigenergy/tellegen/tree/main/examples/webmcp-host)
+in a browser or run its standalone check with Node.js.
+
 To offer the full set of tools supported by a `TellegenWebMcpAdapter`, register
 it in a browser component. Both registration helpers also accept `authorize`.
 
