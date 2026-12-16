@@ -8,10 +8,16 @@ pub mod equipment;
 mod error;
 pub mod impedance;
 pub mod list;
+pub mod prepare;
 pub mod tara;
 pub use list::{
     contingency_kind, parse_sub, ContingencyAction, ContingencyCase, ContingencyKind,
     ContingencyList, ContingencySet, Note, SubsystemSet,
+};
+
+pub use prepare::{
+    prepare, BusNumbering, Hvdc, IslandChoice, MergeRule, Origin, Placed, Prepare, PrepareReport,
+    Prepared,
 };
 
 #[cfg(test)]

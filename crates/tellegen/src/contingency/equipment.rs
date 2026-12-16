@@ -439,5 +439,86 @@ pub(crate) fn repair_switched_shunts(net: &mut BalancedNetwork) -> Vec<ShuntRepa
     out
 }
 
+/// A lost voltage target becomes local for generators and switched shunts.
+/// Tap controls require an explicit target to preserve their direction.
+pub(crate) fn localize_controls(
+    net: &mut BalancedNetwork,
+    keep: &std::collections::BTreeSet<BusId>,
+    notes: &mut Vec<String>,
+) {
+    let lost = |id: &BusId| !keep.contains(id);
+    for g in net
+        .generators_mut()
+        .iter_mut()
+        .filter(|g| keep.contains(&g.bus))
+    {
+        if let Some(target) = g.regulated_bus.filter(lost) {
+            notes.push(format!("Generator at bus {} now regulates locally because target bus {target} is outside the island",g.bus));
+            g.regulated_bus = None;
+            g.regulating_terminal = None;
+        }
+    }
+    for s in net
+        .shunts_mut()
+        .iter_mut()
+        .filter(|s| keep.contains(&s.bus))
+    {
+        if let Some(c) = &mut s.control {
+            if let Some(target) = c.control_bus.filter(lost) {
+                notes.push(format!("Shunt at bus {} now regulates locally because target bus {target} is outside the island",s.bus));
+                c.control_bus = None;
+                c.regulating_terminal = None;
+            }
+        }
+    }
+    let mut freeze = |bus: BusId, control: &mut Option<powerio::TransformerControl>| {
+        let Some(c) = control else { return };
+        if let Some(target) = c.controlled_bus.filter(lost) {
+            if c.enabled && keep.contains(&bus) {
+                notes.push(format!("Transformer at bus {bus} holds its tap because target bus {target} is outside the island"));
+            }
+            c.enabled = false;
+            c.controlled_bus = None;
+            c.controlled_bus_on_winding_side = false;
+            c.regulating_terminal = None;
+        }
+    };
+    // A cut can retain isolated stubs and out-of-service branches
+    // between them. Clear both the target and its direction together.
+    for b in net.branches_mut() {
+        freeze(b.from, &mut b.control);
+    }
+    for t in net.transformers_3w_mut() {
+        for w in &mut t.windings {
+            freeze(w.bus, &mut w.control);
+        }
+    }
+}
+
+/// The secondary winding ratio is already folded into the AC impedance.
+/// Its square takes a nominal-ratio impedance to this terminal basis.
+pub(crate) fn referral_factor(branch: &Branch) -> Option<f64> {
+    let ratio = branch.extras.get("psse_winding2_ratio")?.as_f64()?;
+    let k = ratio * ratio;
+    (ratio > 0.0 && k.is_finite() && k > 0.0 && k != 1.0).then_some(k)
+}
+
+/// Use an explicitly stated threshold for regulator grouping.
+pub(crate) fn threshold(net: &BalancedNetwork) -> f64 {
+    net.solver()
+        .as_ref()
+        .and_then(|s| s.zero_impedance_threshold)
+        .unwrap_or_default()
+}
+
+pub(crate) fn zero_line(b: &Branch, threshold: f64) -> bool {
+    b.in_service
+        && b.from != b.to
+        && !b.is_transformer()
+        && threshold > 0.0
+        && b.r == 0.0
+        && b.x.abs() <= threshold
+}
+
 #[cfg(test)]
 mod tests;

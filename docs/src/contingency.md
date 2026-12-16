@@ -78,3 +78,44 @@ Use `equipment::supervise(&network, false)` to hold reactive-flow taps and
 shunts that regulate other devices at their initial values. Passing `true`
 also repairs inverted voltage bands around the stored target voltage. Inspect
 `repaired_shunts` for each changed field. Keep the source for export.
+
+## Select an island and follow the original equipment rows
+
+`prepare` builds a study copy from a PowerIO network. Keep the original
+module for its import diagnostics and for writing the case back.
+
+```rust
+use powerio::BalancedNetwork;
+use tellegen::contingency::{prepare, Hvdc, IslandChoice, MergeRule, Prepared};
+
+fn study(grid: &BalancedNetwork, bus: usize) -> Result<Prepared, tellegen::EngineError> {
+    let options = tellegen::contingency::Prepare::new(
+        MergeRule::Exact,
+        IslandChoice::Containing { bus },
+        Hvdc::Inject,
+    );
+    prepare(grid, &options)
+}
+```
+
+The default keeps all rows and de-energizes buses outside the largest AC
+island with a stated reference. The first stated reference breaks size ties.
+`Whole` requires a single energized island. Both choices need one stated
+reference with a balancing generator. `Largest` and `Containing` cut the
+network down to the selected island and let PowerIO assign a reference
+from the physical generators. A disconnected winding can retain an isolated
+bus row even when its injections have been removed.
+
+Resolve outages against `study.source()`. Call `study.place("branch", row)`
+with the original zero-based row to find its row in `study.network()` or
+learn why it was removed. For a switch opening, `study.switch_branch(row)`
+returns the equivalent branch if one remains. An explicit merge removes
+individual switch openings. `study.hvdc_terminals(row)` identifies any live
+terminal generators, including the retained end of a boundary transfer.
+
+Check `study.report()` for folded charging, control changes and trimmed
+generation and load. Positive boundary power means an import.
+`Prepare::planning()` also estimates the reactive output of regulating
+devices at the stored voltages, in source order within their limits, and
+reports any remaining mismatch. `study.for_export()` rejects a transformed
+study. Write the original PowerIO module instead.
