@@ -1,13 +1,13 @@
 # Water networks (experimental)
 
-Turn on **Experimental features** in Settings and open an EPANET `.inp` file.
-Choose **Simulate** to check pressures and flows, or **Optimise** to look for
-a pump schedule. Both calculations run in a browser worker.
+In **Menu → Settings**, turn on **Experimental features**. Open an EPANET
+`.inp` file or choose **Townsville** in the case menu. The browser downloads
+[the Townsville example](https://tellegen.dev/?example=townsville) on demand.
+Its 24,255 nodes form an approximate network traced from public GIS data.
 
-Choose **Townsville** in the case menu or open
-`/?example=townsville`.
-The browser downloads this 24,255-node example on demand. It is an
-approximate network traced from public GIS data.
+Choose **Simulate** to check pressures and flows. If the network has pumps
+and a positive duration, use **Optimise** under **Pump schedule** to look for
+a schedule. Both calculations run in a browser worker.
 
 Zoom in to see individual junctions and short pipes. The map simplifies crowded
 areas at low zoom. Simulations use the full network at every zoom.

@@ -459,8 +459,7 @@ control through `WebMcpPlanningHost.isApproved`.
 
 While an agent works, a ribbon below the header names the running tool and its
 elapsed time, then shows a one-line result or the failure for a few seconds.
-It appears with the Agent panel closed and in zen mode, so people watching see
-each call; clicking it opens the Agent panel. `focus_network`,
+It stays visible with the panels hidden. Select it to open the Agent panel. `focus_network`,
 `preview_case_update`, `update_case` and `analyze_sensitivity` also fly the map
 to the bus or branch they work on. Only `focus_network` changes the selection;
 the others move the camera, so the revision an agent holds stays valid.
@@ -584,8 +583,18 @@ Unsupported constraints, duplicate names and missing built-in handlers
 fail setup before a browser registration.
 
 The [public three-bus example](https://github.com/eigenergy/tellegen/tree/main/examples/webmcp-host)
-registers `inspect_case` and a custom `line_margin` tool. Its standalone
-check exercises approval, revocation, and page restoration.
+registers `inspect_case` and a custom `line_margin` tool. From the repository
+root with dependencies installed, test both tools without an agent or server.
+
+```sh
+npm run build:webmcp
+node examples/webmcp-host/check.mjs
+```
+
+The harness supplies `registerTool` and calls the registered descriptors.
+It checks that access starts off, that the feeder has 30 MW of demand and
+line 1–3 has 7 MW of spare capacity, and that revocation and page restoration
+leave earlier descriptors unusable.
 
 ## Testing
 

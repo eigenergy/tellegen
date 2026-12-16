@@ -5,10 +5,19 @@ PowerIO can read, a stored `.pio.json` module, or `-` for a module on stdin.
 
 ```sh
 cargo build --locked -p tellegen-cli --features contingency
-target/debug/tellegen screen case.m --rating a --threads 2
-target/debug/tellegen pf - --start flat < case.pio.json
-target/debug/tellegen screen case.m --formulation ac --rating b --base-rating a
+case_file=python/tellegen/mcp/examples/case3.m
+target/debug/tellegen screen "$case_file" --rating a --threads 2
+target/debug/tellegen pf "$case_file" --start flat
+target/debug/tellegen screen "$case_file" --formulation ac --rating b --base-rating a
 ```
+
+All three outages solve in this example. In the DC report, opening line 1–2
+leaves line 2–3 carrying −90 MW against a 60 MW rating. The sign means the
+flow goes from bus 3 to bus 2. Its `post_loading` of 1.5 means 150% of the
+rating. The AC report measures about 99.34 MVA on that line for the same
+outage and flags a second overload when line 1–3 opens.
+
+To read a stored module from stdin, run `target/debug/tellegen pf - --start flat < case.pio.json`.
 
 `screen` checks individual branch outages with a DC model by default. Use
 `--formulation ac` for AC re-solves or `pf` for one AC operating point.

@@ -40,14 +40,26 @@ test.beforeEach(async ({ page, request }) => {
 	});
 });
 
+async function openDemos(page: Page) {
+	await page.goto('/?case=default');
+	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	// Tool registration can finish before the hosted case catalogue arrives.
+	await expect
+		.poll(async () => {
+			const listed = await callTool(page, 'list_cases', {});
+			if (!listed.ok) return [];
+			return (listed.data.cases as Array<{ case_id: string }>).map((entry) => entry.case_id);
+		})
+		.toEqual(expect.arrayContaining(['case200', 'case500', 'case7000', 'cats']));
+}
+
 async function storedSummary(page: Page, selectedId?: string, selectedBus?: string) {
 	const menu = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
 	if (!selectedId) {
 		await expect(menu).toBeEnabled({ timeout: 90_000 });
 		await expect(menu).not.toHaveValue('', { timeout: 90_000 });
 	}
-	const id = selectedId ?? (await menu.inputValue({ timeout: 15_000 }));
-	const bundle = await exportStudy(page, id);
+	const bundle = await exportStudy(page, selectedId);
 	const document = bundle.document;
 	const layer = JSON.parse(bundle.artifacts[document.display!.geography].text);
 	return {
@@ -83,8 +95,7 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	const health = await request.get('/api/health');
 	expect(health.ok()).toBe(true);
 	expect(await health.json()).toMatchObject({ status: 'ok', unavailable: [] });
-	await page.goto('/?case=default');
-	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	await openDemos(page);
 	const catalogue = await callTool(page, 'list_cases', {});
 	expect(catalogue.ok, JSON.stringify(catalogue)).toBe(true);
 	if (!catalogue.ok) throw new Error(catalogue.error.message);
@@ -224,9 +235,8 @@ test('a geographic attachment copies the selected demo and preserves its result'
 	request
 }) => {
 	test.setTimeout(180_000);
-	await page.goto('/?case=default');
-	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
-	await callTool(page, 'select_case', { case_id: 'case200' });
+	await openDemos(page);
+	expect(await callTool(page, 'select_case', { case_id: 'case200' })).toMatchObject({ ok: true });
 	const network = await (await request.get('/api/cases/case200/network')).json();
 	const bus = network.buses.find((entry: { demand_mw: number }) => entry.demand_mw > 0);
 	const state = await callTool(page, 'inspect_case', {});
@@ -311,8 +321,7 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 	const source = routed.mw > 0 ? branch.from : branch.to;
 	const sink = routed.mw > 0 ? branch.to : branch.from;
 
-	await page.goto('/?case=default');
-	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	await openDemos(page);
 	expect(await callTool(page, 'select_case', { case_id: 'cats' })).toMatchObject({ ok: true });
 	await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 	await page.getByRole('button', { name: 'Close network panel', exact: true }).click();
@@ -322,16 +331,16 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 	const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram', exact: true });
 	await toolbar.getByLabel('Basemap').uncheck();
 	const view = (value: string) => toolbar.getByRole('radio', { name: value, exact: true });
-	await view('Power transfers').click();
-	const transfers = page.getByRole('region', { name: 'Power transfers', exact: true });
-	await transfers.getByText('Largest active transfers', { exact: true }).press('Enter');
-	const row = transfers.getByRole('button', { name: new RegExp(`^Branch ${branch.id} `) });
+	await view('Flows').press('Enter');
+	const transfers = page.getByRole('region', { name: 'Flows', exact: true });
+	await transfers.getByText('Largest flows', { exact: true }).press('Enter');
+	const row = transfers.getByRole('button', { name: new RegExp(`^Line ${branch.id} `) });
 	await row.press('Enter');
 	const inspector = page.getByRole('region', { name: 'Selected equipment', exact: true });
 	await expect(
-		inspector.getByRole('heading', { name: `Branch ${branch.id}`, exact: true })
+		inspector.getByRole('heading', { name: `Line ${branch.id}`, exact: true })
 	).toBeFocused();
-	await expect(inspector).toContainText(`Bus ${source} → bus ${sink}`);
+	await expect(inspector).toContainText(`from bus ${source} to bus ${sink}`);
 	const readEndpoint = async (end: string) => {
 		// Values are rounded for reading; the exact value stays on the element.
 		const value = inspector
@@ -345,24 +354,31 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 	await expect(inspector.getByRole('columnheader', { name: 'Reactive', exact: true })).toHaveCount(
 		0
 	);
-	await view('OPF economics').click();
-	const economics = page.getByRole('region', { name: 'OPF economics', exact: true });
+	await view('Prices').press('Enter');
+	const economics = page.getByRole('region', { name: 'Prices', exact: true });
 	const binding = solution.branch_constraints
 		?.filter((entry) => entry.enforced && entry.binding)
 		.sort((a, b) => (b.relief_per_mw ?? 0) - (a.relief_per_mw ?? 0) || a.branch - b.branch);
 	if (binding) {
 		expect(binding.length).toBeGreaterThan(0);
+		await economics.getByText(`Lines at limit (${binding.length})`, { exact: true }).press('Enter');
 		await economics
-			.getByText(`Binding thermal limits (${binding.length})`, { exact: true })
-			.press('Enter');
-		await economics
-			.getByRole('button', { name: new RegExp(`^Branch ${binding[0].branch} `) })
+			.getByRole('button', { name: new RegExp(`^Line ${binding[0].branch} `) })
 			.press('Enter');
 		await expect(
-			inspector.getByRole('heading', { name: `Branch ${binding[0].branch}`, exact: true })
+			inspector.getByRole('heading', { name: `Line ${binding[0].branch}`, exact: true })
 		).toBeVisible();
-		await expect(economics).toContainText('Binding, with positive marginal relief');
+		const rating = binding[0].relief_per_mw;
+		expect(rating).toBeGreaterThan(0);
+		await expect(
+			economics.locator('.pick div').filter({ hasText: `Line ${binding[0].branch}` })
+		).toContainText('At limit');
+		await expect(
+			economics.locator('.pick div').filter({ hasText: 'Value of rating' })
+		).toContainText(
+			`${rating!.toLocaleString('en-US', { maximumFractionDigits: 2 })} $/MWh per MW`
+		);
 	} else {
-		await expect(economics).toContainText('Thermal enforcement and marginal relief unavailable');
+		await expect(economics.getByText(/^Lines at limit \(/)).toHaveCount(0);
 	}
 });

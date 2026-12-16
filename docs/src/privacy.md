@@ -29,6 +29,18 @@ does not upload those files to the tellegen backend.
   files and equipment data. Turning maps off stops new requests. It cannot
   recall requests already sent.
 
+## Browser agents
+
+Check the case and access status in **Agent**. Some untouched public examples
+start with read access on. For a local file or saved state, **Allow read access**
+lets an agent read names, network data and results, including results from
+attached contingency files. The agent may send this information to its provider.
+Only share data you have permission to disclose.
+
+Review changes and downloads separately. **Revoke access** stops further
+access to the current case. It cannot recall data already shared.
+See [agent permissions](webmcp.md#manage-access).
+
 ## Offline storage
 
 The service worker stores the public workspace and local solver for this
