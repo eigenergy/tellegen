@@ -1,8 +1,12 @@
-pub(crate) fn con_tokens(line: &str) -> Vec<String> {
-    tokenize(line)
+pub(crate) fn tokens(line: &str) -> Vec<String> {
+    tokenize(line, false)
 }
 
-fn tokenize(line: &str) -> Vec<String> {
+pub(crate) fn con_tokens(line: &str) -> Vec<String> {
+    tokenize(line, true)
+}
+
+fn tokenize(line: &str, slash_ends: bool) -> Vec<String> {
     let line = line.trim();
     if line.starts_with(['/', '!', '#']) {
         return Vec::new();
@@ -17,7 +21,7 @@ fn tokenize(line: &str) -> Vec<String> {
             i += 1;
             continue;
         }
-        if comment(i) || (c == '/' && !out.is_empty()) {
+        if comment(i) || (slash_ends && c == '/' && !out.is_empty()) {
             break;
         }
         if c == '\'' || c == '"' {

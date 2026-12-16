@@ -123,3 +123,70 @@ fn directives_cannot_hide_an_early_end() {
     let lines = "\n".repeat(250_001);
     assert!(tara::read_con(&lines).unwrap_err().contains("lines"));
 }
+
+#[test]
+fn exclusion_order_and_sources_survive_relative_includes() {
+    use tara::exc::{Effect, Exclusions, Target};
+    let files=[
+        ("rules/common.exc".into(),"%INCLUDE '../extra rules.exc'\nEXCLUDE BUS 3 IN CONTINGENCY NAME 'Tie 2'".into()),
+        ("extra rules.exc".into(),"\u{feff}SOFT EXCLUDE LINE FROM BUS 2 TO BUS 3 TO BUS 4 CKT 'U' COMMENT 'manual review'".into())
+    ].into();
+    let x=Exclusions::with_includes("root.exc",
+        "EXCLUDE BUS 1 COMMENT 'skip'\n%include rules/common.exc\n%include './extra rules.exc' // extra\n",
+        &files).unwrap();
+    assert_eq!(x.items.len(), 4);
+    assert_eq!(x.notes.len(), 1);
+    assert_eq!(x.items[0].effect, Effect::Hard);
+    assert_eq!(
+        x.items[1].target,
+        Target::Branch {
+            buses: vec![2, 3, 4],
+            circuit: "U".into()
+        }
+    );
+    assert_eq!(x.items[1].effect, Effect::Soft("manual review".into()));
+    assert_eq!(x.items[1].origin, "extra rules.exc:1");
+    assert_eq!(x.items[2].effect, Effect::InCase("Tie 2".into()));
+    assert_eq!(x.items[2].origin, "rules/common.exc:2");
+    assert_eq!(x.items[1], x.items[3]);
+}
+
+#[test]
+fn explicit_files_only_and_bounded_expansion() {
+    use tara::Exclusions;
+    for line in [
+        "%include '../../x'",
+        "%include /x",
+        "%include C:\\x",
+        "%include 'x",
+        "%include",
+        "%include x y",
+        "%include x",
+        "%include ./study.exc",
+        "SOFT EXCLUDE BUS 9",
+        "EXCLUDE BUS 2 IGNORE",
+        "EXCLUDE BUS 2 IN CONTINGENCY NAME ''",
+    ] {
+        assert!(
+            Exclusions::parse(&format!("EXCLUDE BUS 1\n{line}")).is_err(),
+            "{line}"
+        );
+    }
+    let expansion = [
+        ("x".into(), "%include y\n".repeat(17)),
+        ("y".into(), String::new()),
+    ]
+    .into();
+    let result = Exclusions::with_includes("a", "%include x\n".repeat(16).as_str(), &expansion);
+    assert!(result.unwrap_err().contains("256"));
+    let recursive = [("x".into(), "%include ./b/../a".into())].into();
+    assert!(Exclusions::with_includes("a", "%include x", &recursive)
+        .unwrap_err()
+        .contains("recursive"));
+    let deep = (0..16)
+        .map(|i| (format!("{i}"), format!("%include {}", i + 1)))
+        .collect();
+    assert!(Exclusions::with_includes("a", "%include 0", &deep)
+        .unwrap_err()
+        .contains("16 nested"));
+}
