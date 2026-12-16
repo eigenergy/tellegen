@@ -1620,7 +1620,7 @@ fn solve_value(
     let output = match value {
         PioValue::BalancedNetwork(network) => solve_network_with(network, req, models)?,
         PioValue::DcOpfInstance(instance) => {
-            solve_dc_instance_with(instance, req, control.stop_flag(), models)?
+            solve_dc_instance_with(instance, req, control, models)?
         }
         #[cfg(feature = "sensitivity")]
         PioValue::AcPfInstance(instance) => solve_ac_pf_instance_config(
@@ -1763,13 +1763,13 @@ pub fn solve_instance_output_cancellable(
     req: &SolveRequest,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<SolveOutput, EngineError> {
-    solve_dc_instance_with(instance, req, cancel, None)
+    solve_dc_instance_with(instance, req, cancel.into(), None)
 }
 
 fn solve_dc_instance_with(
     instance: &DcOpfInstance,
     req: &SolveRequest,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: SolveControl,
     models: Option<&Models>,
 ) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::DcOpf {
@@ -2394,14 +2394,15 @@ fn ac_opf_start(
         OpfStart::DcOpf {} => {
             // Preserve the instance selections and apply the same request limits.
             let (dc, _) = instance.to_dc_opf();
-            let response = solve_instance_output_cancellable(
+            let response = solve_dc_instance_with(
                 &dc,
                 &SolveRequest {
                     formulation: Problem::DcOpf,
                     limits: limits.cloned(),
                     ..SolveRequest::default()
                 },
-                control.stop_flag(),
+                control.polling_only(),
+                None,
             )
             .map_err(|error| error.map_message(|m| format!("the DC OPF start did not solve: {m}")))?
             .response;
@@ -2769,7 +2770,7 @@ fn solve_dc_opf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput
         req.branch_susceptance_formula.unwrap_or_default().into(),
     )
     .code(ErrorCode::InvalidInput)?;
-    dc_opf_response(dc, req, None)
+    dc_opf_response(dc, req, SolveControl::new())
 }
 
 /// Apply the request's operating-point edits to an owned [`DcNetwork`] and solve the
@@ -2779,7 +2780,7 @@ fn solve_dc_opf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput
 pub(crate) fn dc_opf_solved(
     mut dc: DcNetwork,
     req: &SolveRequest,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: impl Into<SolveControl>,
 ) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
     dc.allow_shed = false;
     dispatch_dc(dc, req, cancel)
@@ -2788,8 +2789,10 @@ pub(crate) fn dc_opf_solved(
 fn dispatch_dc(
     mut dc: DcNetwork,
     req: &SolveRequest,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: impl Into<SolveControl>,
 ) -> Result<(DcNetwork, super::problem::DcOpfSolution), EngineError> {
+    let cancel = cancel.into();
+    cancel.check_cancelled()?;
     reject_case_start(req, "dcopf")?;
     apply_demand_deltas(&mut dc, &req.edits.deltas)?;
     apply_rating_deltas(&mut dc, &req.edits.rates)?;
@@ -2922,7 +2925,7 @@ fn solve_with_lazy_limits(
     dc: &mut DcNetwork,
     enforceable: &[bool],
     lazy: &LazyLimits,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: SolveControl,
 ) -> Result<super::problem::DcOpfSolution, EngineError> {
     dc.thermal_limit_active.fill(false);
     // An unenforced limit loaded at least this much is met: it joins the next
@@ -2930,7 +2933,7 @@ fn solve_with_lazy_limits(
     let met = 1.0 - LIMIT_VIOLATION_TOL;
     let mut rounds = Vec::new();
     loop {
-        let mut sol = dc_opf_cancellable(dc, cancel.clone()).map_err(|error| {
+        let mut sol = dc_opf_cancellable(dc, cancel.polling_only()).map_err(|error| {
             error.map_message(|message| format!("lazy limit round {}: {message}", rounds.len() + 1))
         })?;
         let mut round = limit_round(dc, &sol, enforceable);
@@ -3044,7 +3047,7 @@ pub(crate) fn dc_opf_assemble(
 fn dc_opf_response(
     dc: DcNetwork,
     req: &SolveRequest,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: SolveControl,
 ) -> Result<SolveOutput, EngineError> {
     let (dc, sol) = dc_opf_solved(dc, req, cancel)?;
     Ok(SolveOutput::new(
@@ -5487,6 +5490,26 @@ mod tests {
             assert_eq!(json["response"], value["response"]);
             assert_eq!(json["max_violation"], value["max_violation"]);
             serde_json::from_value::<SolveOutcome>(json).expect("round trip the stopped point");
+        }
+    }
+
+    #[cfg(all(feature = "acopf", feature = "sensitivity"))]
+    #[test]
+    fn preparatory_iterations_observe_the_parent_deadline_and_stop_flag() {
+        let instance = case3_acopf_instance();
+        for start in [OpfStart::PowerFlow {}, OpfStart::DcOpf {}] {
+            let flag = Arc::new(AtomicBool::new(false));
+            let control = SolveControl::new()
+                .with_stop(flag.clone())
+                .with_deadline(std::time::Instant::now());
+            // Call the preparation directly so the outer checks before and
+            // after it cannot mask an inner solve that ignored the deadline.
+            let timed = ac_opf_start(&instance, &start, None, &control).unwrap_err();
+            assert_eq!(timed.code, ErrorCode::NotConverged);
+            assert!(timed.message.contains("time limit"));
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            let stopped = ac_opf_start(&instance, &start, None, &control).unwrap_err();
+            assert_eq!(stopped.code, ErrorCode::Cancelled);
         }
     }
 

@@ -350,15 +350,39 @@ impl SolveControl {
         self.driver.as_mut().and_then(|make| make(x, iterations))
     }
 
+    /// A preparatory solve inherits the absolute deadline and stop flag.
+    /// Its iterations and candidate points belong to a different problem.
+    pub(crate) fn polling_only(&self) -> Self {
+        Self {
+            stop: self.stop_flag(),
+            deadline: self.deadline,
+            ..Self::default()
+        }
+    }
+
+    /// Clarabel requires a thread-safe callback that owns its captures.
+    pub(crate) fn poller(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let flag = self.stop_flag();
+        let deadline = self.deadline;
+        move || {
+            flag.as_ref()
+                .is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed))
+                || deadline.is_some_and(|d| std::time::Instant::now() >= d)
+        }
+    }
+
     /// Power flow and the single-result entry points report a stop as an error.
     pub(crate) fn check_cancelled(&self) -> Result<(), crate::EngineError> {
-        if self.stop_requested() {
-            Err(crate::error::coded(
+        match self.should_stop() {
+            Some(StopReason::Requested) => Err(crate::error::coded(
                 crate::ErrorCode::Cancelled,
                 "calculation cancelled",
-            ))
-        } else {
-            Ok(())
+            )),
+            Some(reason) => Err(crate::error::coded(
+                crate::ErrorCode::NotConverged,
+                format!("calculation {}", reason.describe()),
+            )),
+            None => Ok(()),
         }
     }
 
@@ -459,6 +483,22 @@ mod tests {
             .with_deadline(soon)
             .with_time_limit(Duration::from_secs(60));
         assert_eq!(control.deadline, Some(soon));
+    }
+
+    #[test]
+    fn nested_polling_keeps_the_deadline_and_observes_late_stop_requests() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let parent = SolveControl::new()
+            .with_stop(flag.clone())
+            .with_observer(|_| panic!("preparation reported a nonlinear iteration"));
+        let child = parent.polling_only();
+        assert!(!child.has_observer());
+        let poll = child.poller();
+        assert!(!poll());
+        flag.store(true, Ordering::Relaxed);
+        assert!(poll());
+        let expired = SolveControl::new().with_deadline(Instant::now());
+        assert!(expired.polling_only().poller()());
     }
 
     #[test]

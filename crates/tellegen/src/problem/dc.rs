@@ -2,9 +2,6 @@
 //! dual readout, and the DC entry points. The variable and constraint layout here
 //! is what the [`crate::sens`] KKT mirrors block-for-block.
 
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-
 use clarabel::solver::SupportedConeT::{self, NonnegativeConeT, ZeroConeT};
 
 use crate::formulation::Dc;
@@ -540,7 +537,7 @@ pub(crate) fn dc_opf(model: &DcNetwork) -> Result<DcOpfSolution, crate::EngineEr
 /// disconnected, releasing the solver permit instead of running to convergence.
 pub(crate) fn dc_opf_cancellable(
     model: &DcNetwork,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: impl Into<crate::SolveControl>,
 ) -> Result<DcOpfSolution, crate::EngineError> {
     let prog = build_opf(&Dc::new(), model);
     let raw = run(&prog, cancel)?;

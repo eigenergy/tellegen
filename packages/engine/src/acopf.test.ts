@@ -76,6 +76,16 @@ describe("controlled AC OPF", () => {
     })).toEqual({ formulation: "acopf", sensitivities: undefined, solver });
   });
 
+  it("sends a requested deadline without adding an iteration cap", () => {
+    expect(acOpfRequest({ time_limit_s: null })).toEqual(acOpfRequest());
+    expect(acOpfRequest({ time_limit_s: 0.125 }).solver).toEqual({
+      max_iterations: 2_147_483_647, print_level: 5, time_limit_s: 0.125,
+    });
+    for (const value of [0, -1, NaN, Infinity, 1e-10, 1e60, "5"]) {
+      expect(() => acOpfRequest({ time_limit_s: value })).toThrow(/time_limit_s/);
+    }
+  });
+
   it("maps limits, objective, accuracy and recovery", () => {
     expect(acOpfRequest({
       thermal: { branches: [] },
@@ -96,6 +106,7 @@ describe("controlled AC OPF", () => {
   it("only falls back to an older download for default solver settings", () => {
     expect(canUseLegacyAcOpf(acOpfRequest())).toBe(true);
     for (const setting of [
+      { time_limit_s: 1 },
       { accuracy: "tight" },
       { recovery: false },
       { objective: "losses" },
@@ -158,6 +169,19 @@ describe("controlled AC OPF", () => {
 });
 
 describe("experimental AC OPF worker host", () => {
+  it.each([null, 0.25])("omits only an unset deadline on diagnosis (%s)", async (limit) => {
+    const worker = new FakeWorker();
+    const settings = Object.freeze({ recovery: true, time_limit_s: limit });
+    const pending = optimizeAcLoadService(
+      "/acopf.wasm", "{}", { formulation: "acopf", settings },
+      { mode: "minimum_unserved" }, undefined, () => worker,
+    );
+    const sent = worker.request?.type === "solve" && JSON.parse(worker.request.requestJson);
+    expect(sent.settings).toEqual(limit === null ? { recovery: true } : settings);
+    worker.reply({ type: "error", message: "unsupported settings", code: "unsupported" });
+    await expect(pending).rejects.toMatchObject({ code: "unsupported" });
+  });
+
   it("keeps diagnosis separate from the economic solve", async () => {
     const worker = new FakeWorker();
     const policy = { mode: "minimum_unserved" } as const;

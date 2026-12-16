@@ -17,14 +17,23 @@ use std::time::Instant;
 mod runtime;
 pub use runtime::{Flow, Observer, SolveControl, SolveEvent, StopReason};
 use WaterStopped as StoppedSolve;
-type Driver = Option<usize>;
+#[derive(Default)]
+struct Driver {
+    max_iterations: Option<usize>,
+    started: Option<Instant>,
+}
 
 impl SolveControl {
+    pub(crate) fn started_at(mut self, start: Instant) -> Self {
+        self.driver.started = Some(start);
+        self
+    }
+
     /// Stop after this many POUNCE iterations across all stages, refits and
     /// simulation instants. Zero stops before the first solve.
     #[must_use]
     pub fn with_max_iterations(mut self, limit: usize) -> Self {
-        self.driver = Some(limit);
+        self.driver.max_iterations = Some(limit);
         self
     }
 }
@@ -105,6 +114,7 @@ impl Session {
             self.stopped = self.control.should_stop().or_else(|| {
                 self.control
                     .driver
+                    .max_iterations
                     .filter(|&limit| self.iterations >= limit)
                     .map(|_| StopReason::IterationLimit)
             });
@@ -276,9 +286,9 @@ pub(crate) fn controlled<T>(
     run: impl FnOnce(&Monitor) -> Result<T, WaterFlowError>,
 ) -> Result<WaterOutcome<T>, WaterFlowError> {
     let session = Rc::new(RefCell::new(Session {
+        start: control.driver.started.unwrap_or_else(Instant::now),
         control,
         phase: phase.into(),
-        start: Instant::now(),
         last_iteration: None,
         last_checkpoint: None,
         iterations: 0,

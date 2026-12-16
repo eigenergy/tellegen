@@ -1,13 +1,12 @@
 //! The Clarabel solve driver: run an assembled [`OpfProgram`] through Clarabel's
 //! pure-Rust interior-point QP solver (no BLAS), recording the iteration trace and
-//! honoring an optional cancel flag.
+//! honoring a stop flag and deadline.
 //!
 //! Clarabel solves `min 1/2 x'Px + q'x  s.t. Ax + s = b, s in K` and returns the
 //! primal `x` and the conic dual `z`. The program assembly lives in
 //! [`crate::problem`]; the sign conventions that map `z` back to named duals live
 //! with the readout there.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use clarabel::solver::{DefaultInfo, DefaultSettings, DefaultSolver, IPSolver, SolverStatus};
@@ -50,27 +49,27 @@ const STATIC_REGULARIZATION_RETRY: f64 = 1e-7;
 
 /// Solve `prog` with Clarabel and return the raw primal/dual vectors.
 ///
-/// `cancel` (when present) is polled once per interior-point iteration through
-/// Clarabel's termination callback; flipping it true halts the solve at the next
-/// iteration and returns `Err`. Tolerances are tightened past Clarabel's 1e-8
+/// Clarabel polls the stop flag and deadline at each interior-point iteration.
+/// A stop returns an error. Tolerances are tightened past Clarabel's 1e-8
 /// defaults so the dual recovery the sensitivity column needs is accurate. A
 /// solve that ends in a numerical error runs once more with stronger static
 /// regularization; iterative refinement keeps its answer to the same tolerances.
 pub(crate) fn run(
     prog: &OpfProgram,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: impl Into<crate::SolveControl>,
 ) -> Result<RawSolution, EngineError> {
     run_named(prog, cancel, "DC OPF")
 }
 
 pub(crate) fn run_named(
     prog: &OpfProgram,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: impl Into<crate::SolveControl>,
     formulation: &str,
 ) -> Result<RawSolution, EngineError> {
-    match run_with(prog, cancel.clone(), STATIC_REGULARIZATION, formulation) {
+    let cancel = cancel.into();
+    match run_with(prog, &cancel, STATIC_REGULARIZATION, formulation) {
         Err(Retry) => {
-            run_with(prog, cancel, STATIC_REGULARIZATION_RETRY, formulation).map_err(|Retry| {
+            run_with(prog, &cancel, STATIC_REGULARIZATION_RETRY, formulation).map_err(|Retry| {
                 coded(
                     ErrorCode::NotConverged,
                     format!("{formulation} solve did not converge: NumericalError"),
@@ -87,10 +86,13 @@ struct Retry;
 
 fn run_with(
     prog: &OpfProgram,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: &crate::SolveControl,
     static_regularization_constant: f64,
     formulation: &str,
 ) -> Result<Result<RawSolution, EngineError>, Retry> {
+    if let Err(error) = cancel.check_cancelled() {
+        return Ok(Err(error));
+    }
     let settings: DefaultSettings<f64> = DefaultSettings {
         verbose: false,
         tol_gap_abs: 1e-9,
@@ -110,11 +112,11 @@ fn run_with(
                 )))
             }
         };
-    // Record every interior-point iterate for the convergence plot, and (when a
-    // cancel flag is present) stop the solve at the next iteration if it flips.
+    // An AC solve can start from this dispatch. Its time limit includes this work.
     let trace: Arc<Mutex<Vec<SolveIteration>>> = Arc::new(Mutex::new(Vec::new()));
     {
         let trace = trace.clone();
+        let should_stop = cancel.poller();
         solver.set_termination_callback(move |info: &DefaultInfo<f64>| {
             trace.lock().unwrap().push(SolveIteration {
                 iter: info.iterations,
@@ -122,13 +124,19 @@ fn run_with(
                 inf_pr: info.res_primal,
                 inf_du: info.res_dual,
             });
-            cancel.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+            should_stop()
         });
+    }
+    if let Err(error) = cancel.check_cancelled() {
+        return Ok(Err(error));
     }
     solver.solve();
 
     let status = solver.solution.status;
     if matches!(status, SolverStatus::CallbackTerminated) {
+        if let Err(error) = cancel.check_cancelled() {
+            return Ok(Err(error));
+        }
         return Ok(Err(coded(
             ErrorCode::Cancelled,
             format!("{formulation} solve cancelled"),

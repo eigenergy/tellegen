@@ -223,6 +223,7 @@ fn defaults(calculation: Calculation) -> Result<Options, String> {
             "objective": "cost",
             "accuracy": "standard",
             "recovery": true,
+            "time_limit_s": null,
         }),
         _ => {
             return Err(format!(
@@ -323,6 +324,7 @@ pub(crate) struct AcOpfSettings {
     pub(crate) objective: Option<crate::OpfObjective>,
     pub(crate) accuracy: Option<crate::Accuracy>,
     pub(crate) recovery: Option<bool>,
+    pub(crate) time_limit_s: Option<f64>,
 }
 
 impl AcOpfSettings {
@@ -332,10 +334,14 @@ impl AcOpfSettings {
         req.soft_limits = self.soft;
         req.request.limits = self.limits;
         req.objective = self.objective;
-        if self.accuracy.is_some() || self.recovery.is_some() {
+        if self.accuracy.is_some() || self.recovery.is_some() || self.time_limit_s.is_some() {
             let solver = req.solver.get_or_insert_with(Default::default);
             solver.accuracy = self.accuracy.or(solver.accuracy);
             solver.recovery = self.recovery.or(solver.recovery);
+            if let Some(limit) = self.time_limit_s {
+                // A host can impose a shorter deadline on the request.
+                solver.time_limit_s = Some(solver.time_limit_s.map_or(limit, |s| s.min(limit)));
+            }
         }
     }
 
@@ -357,6 +363,7 @@ impl AcOpfSettings {
         let solver = crate::SolverSettings {
             accuracy: self.accuracy,
             recovery: self.recovery,
+            time_limit_s: self.time_limit_s,
             ..Default::default()
         };
         if !solver.is_default() {
@@ -432,6 +439,16 @@ pub(crate) fn acopf_options(options: &Options) -> Result<AcOpfSettings, String> 
         Some(name) => Some(serde_json::from_value(json!(name)).map_err(|e| e.to_string())?),
     };
     let recovery = (!flag(options, "recovery", true)?).then_some(false);
+    let time_limit_s = match options.get("time_limit_s") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let seconds = v
+                .as_f64()
+                .filter(|s| *s >= 1e-9 && std::time::Duration::try_from_secs_f64(*s).is_ok())
+                .ok_or("acopf.time_limit_s must be a duration of at least one nanosecond")?;
+            Some(seconds)
+        }
+    };
     Ok(AcOpfSettings {
         start: start.filter(|start| !matches!(start, crate::OpfStart::Case {})),
         soft: soft.then(|| crate::SoftLimits {
@@ -442,6 +459,7 @@ pub(crate) fn acopf_options(options: &Options) -> Result<AcOpfSettings, String> 
         objective,
         accuracy,
         recovery,
+        time_limit_s,
     })
 }
 
@@ -730,7 +748,10 @@ pub fn describe_catalog() -> SettingsCatalog {
                             value.choices =
                                 Some(ACCURACIES.iter().map(|s| Some((*s).to_owned())).collect());
                         }
-                        if key == "soft_limit_penalty" {
+                        if key == "time_limit_s" {
+                            value.kind = "number".into();
+                        }
+                        if key == "soft_limit_penalty" || key == "time_limit_s" {
                             value.exclusive_minimum = Some(0);
                         }
                         if key == "thermal" {
@@ -815,6 +836,7 @@ fn field(calculation: Calculation, key: &str) -> (&str, &str, &str, &str) {
         "thermal" => ("Thermal limits", "", "all, rated, or an object with branches containing element keys; {\"branches\": []} enforces none.", "model"),
         "objective" => ("Objective", "", "cost (the case's generation cost), losses (the network's active losses in MW) or feasibility (any point within the limits). Losses and feasibility solves carry no prices.", "model"),
         "accuracy" => ("Accuracy", "", "standard balances every bus to 1e-6 pu (0.0001 MW and Mvar at a 100 MVA base); tight to 1e-8 pu (0.000001 MW and Mvar), at the cost of a few more iterations.", "numerical"),
+        "time_limit_s" => ("Time limit", "s", "Wall time for one AC OPF solve including recovery attempts. The default has no deadline.", "numerical"),
         "recovery" => ("Keep trying if the first solve fails", "", "Re-solve along up to four other trajectories when the base solve fails; off, a failed base solve is the answer.", "numerical"),
         "lazy" => ("Lazy thermal enforcement", "", "null disables; otherwise {max_rounds:20, near_binding:0.98}. Solves verify omitted limits.", "numerical"),
         "start" => ("Initial voltages", "", "Start with flat voltages or the stored case voltages.", "numerical"),
@@ -987,6 +1009,10 @@ mod tests {
             field("accuracy").choices,
             Some(vec![Some("standard".into()), Some("tight".into())])
         );
+        assert_eq!(field("time_limit_s").kind, "number");
+        assert_eq!(field("time_limit_s").unit, "s");
+        assert_eq!(field("time_limit_s").exclusive_minimum, Some(0));
+        assert!(field("time_limit_s").default.is_null());
         assert_eq!(field("recovery").kind, "boolean");
         assert_eq!(field("angle_difference").kind, "boolean");
         assert_eq!(field("thermal").kind, "json");
@@ -1042,6 +1068,11 @@ mod tests {
         assert_eq!(req.objective, Some(crate::OpfObjective::Losses));
 
         for (key, value) in [
+            ("time_limit_s", json!("30")),
+            ("time_limit_s", json!(0)),
+            ("time_limit_s", json!(-0.1)),
+            ("time_limit_s", json!(1e-10)),
+            ("time_limit_s", json!(1e60)),
             ("objective", json!("profit")),
             ("accuracy", json!("loose")),
             ("recovery", json!("yes")),
@@ -1338,5 +1369,46 @@ mod tests {
             record::EXTENSION: {"version":1,"calculation":calculation,"overrides":{"start":"case"}}
         });
         value.to_string()
+    }
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn older_ac_studies_keep_their_settings_and_no_deadline() {
+        let saved = json!({"version":1,"calculation":"acopf","overrides":{"recovery":false}});
+        let old = record::read(&saved);
+        assert!(old.notes.is_empty());
+        let resolved = resolve(&old.settings.unwrap()).unwrap();
+        assert!(resolved.effective["time_limit_s"].is_null());
+        let write = |options: &Options| record::write(Calculation::AcOpf, options).unwrap();
+        assert_eq!(write(&resolved.effective), saved);
+        let mut changed = resolved.effective;
+        changed.insert("time_limit_s".to_owned(), json!(1.75));
+        let restored = record::read(&write(&changed));
+        assert_eq!(
+            resolve(&restored.settings.unwrap()).unwrap().effective,
+            changed
+        );
+    }
+
+    #[test]
+    fn an_ac_deadline_accepts_fractions_and_respects_a_shorter_request() {
+        let request = SettingsRequest::new(Calculation::AcOpf)
+            .with_overrides([("time_limit_s".into(), json!(0.25))].into_iter().collect());
+        let resolved = resolve(&request).unwrap();
+        let mapped = acopf_options(&resolved.effective).unwrap();
+        let mut json = json!({});
+        mapped.write_json(&mut json).unwrap();
+        assert_eq!(json, json!({"solver":{"time_limit_s":0.25}}));
+        for (original, expected) in [(None, 0.25), (Some(0.1), 0.1), (Some(10.0), 0.25)] {
+            let mut call = crate::ControlledRequest {
+                solver: Some(crate::SolverSettings {
+                    time_limit_s: original,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            mapped.clone().apply(&mut call);
+            assert_eq!(call.solver.unwrap().time_limit_s, Some(expected));
+        }
     }
 }

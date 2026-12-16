@@ -962,10 +962,19 @@ The worker receives phase changes, iteration updates up to ten times per
 second and a checkpoint every two seconds. Controlled solves with progress
 enabled use WASI `fd_write` on virtual descriptor `0x7fff_fffe`. Older hosts
 can call the original entry point without installing a progress handler.
-After one second, the app shows the phase, iteration, infeasibility and
-elapsed time. **Stop** terminates the worker immediately. The app reports
-the last checkpoint and keeps the previous solution on screen. The browser
-sets no iteration limit.
+Once a solver update reports at least one second of elapsed time, the
+app shows the phase, iteration, infeasibility and elapsed solver time.
+This clock starts at the nonlinear solve and includes recovery attempts.
+The chart plots up to 96 recent reports at their actual iteration numbers.
+Its lower edge marks the solver's constraint tolerance, 1e-8 for Standard
+or 1e-10 for Tight. Recovery and restoration reset the line. These samples
+stay separate from the accepted result and its Details.
+
+**Stop** terminates the worker immediately. The last reported
+iteration can be newer than the checkpoint. In that case the app shows
+both iterations and keeps the checkpoint residual with the saved point.
+If no checkpoint arrived, the app says so. The previous accepted solution
+stays on screen. The browser sets no iteration limit.
 
 Settings lists AC OPF's starting point and "Allow limit violations at a
 cost" with its penalty, what it minimizes, which line limits it enforces
@@ -1020,7 +1029,7 @@ Use these optional fields on a nonlinear AC OPF request.
 | `objective` | Minimize generation cost (`cost`), minimize real losses in MW (`losses`), or seek a feasible point (`feasibility`). |
 | `limits` | Choose `thermal` and `angle_difference` as for DC OPF. Lazy enforcement is available only for DC OPF. |
 | `soft_limits` | An empty object adds penalties for exceeding thermal ratings, voltage bounds and angle limits. Set `thermal`, `voltage` or `angle` to false to keep those limits hard. |
-| `solver` | Set `time_limit_s`, `max_iterations`, `tolerance`, `constraint_tolerance` or `acceptable_tolerance`. The iteration limit covers retries and defaults to 2,000. The deadline covers initialization. Each preparatory solve checks for expiry on return. |
+| `solver` | Set `time_limit_s`, `max_iterations`, `tolerance`, `constraint_tolerance` or `acceptable_tolerance`. The iteration limit covers retries and defaults to 2,000. The deadline includes initialization. Preparatory AC power flow and DC OPF check for expiry between iterations. Model assembly and an individual factorization can finish after the deadline. |
 
 A zero MVA limit in PowerIO 0.12 requires zero active and reactive power
 at both ends of the branch. For soft thermal limits, the penalty applies

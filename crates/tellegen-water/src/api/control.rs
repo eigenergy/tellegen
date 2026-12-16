@@ -35,12 +35,13 @@ pub struct WaterSolveControl {
 
 impl WaterSolveControl {
     pub(crate) fn build(self, observer: Option<Observer>) -> Result<SolveControl, String> {
-        let mut control = SolveControl::new();
+        let start = Instant::now();
+        let mut control = SolveControl::new().started_at(start);
         if let Some(seconds) = self.time_limit_s {
             let deadline = Duration::try_from_secs_f64(seconds)
                 .ok()
                 .filter(|d| !d.is_zero())
-                .and_then(|d| Instant::now().checked_add(d))
+                .and_then(|d| start.checked_add(d))
                 .ok_or("time_limit_s must be a positive, representable duration")?;
             control = control.with_deadline(deadline);
         }
@@ -56,5 +57,30 @@ impl WaterSolveControl {
             control = control.with_observer(report).with_checkpoints(interval);
         }
         Ok(control)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::{controlled, StopReason, WaterOutcome};
+
+    #[test]
+    fn preparation_counts_toward_the_reported_elapsed_time() {
+        let budget = Duration::from_millis(5);
+        let control = WaterSolveControl {
+            time_limit_s: Some(budget.as_secs_f64()),
+            ..Default::default()
+        }
+        .build(None)
+        .unwrap();
+        // The adapter reads the network after setting the deadline.
+        std::thread::sleep(budget);
+        let outcome = controlled(control, None, "Simulation", false, |_| Ok(())).unwrap();
+        let WaterOutcome::Stopped { stopped, .. } = outcome else {
+            panic!("expected the preparation to use the time budget");
+        };
+        assert_eq!(stopped.reason, StopReason::TimeLimit);
+        assert!(stopped.elapsed_s >= budget.as_secs_f64());
     }
 }

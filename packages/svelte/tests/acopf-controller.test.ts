@@ -164,6 +164,68 @@ describe('AC OPF progress, stops and soft limits', () => {
 		expect(c.solution?.objective).toBe(42);
 	});
 
+	it.each(['stop', 'remove'])(
+		'discards the live window on %s and ignores late events',
+		async (end) => {
+			const { ctrl, c } = host();
+			const accepted = [{ iter: 1, objective: 7, inf_pr: 1e-9, inf_du: 0 }];
+			c.iterations = accepted;
+			c.solution = solveResponseToSolution({ ...response, objective: 7 });
+			c.settings.accepted = await resolveSettings({
+				calculation: 'acopf',
+				overrides: { accuracy: 'tight' }
+			});
+			vi.mocked(solveAcOpfModuleControlled).mockImplementation((_url, _input, options) => {
+				const signal = options!.signal!;
+				return new Promise((_resolve, reject) =>
+					signal.addEventListener('abort', () => reject(signal.reason))
+				);
+			});
+			ctrl.runSolve(c, null);
+			await vi.waitFor(() => expect(solveAcOpfModuleControlled).toHaveBeenCalledOnce());
+			const report = vi.mocked(solveAcOpfModuleControlled).mock.calls[0][2]!.onProgress!;
+			const step = (iteration: number, restoration = false, primal = 0.01) =>
+				report({
+					event: 'iteration',
+					iteration,
+					restoration,
+					objective: 9,
+					primal_infeasibility: primal,
+					dual_infeasibility: 1,
+					barrier: 0.01,
+					elapsed_s: iteration / 10
+				});
+			for (let i = 1; i <= 150; i++) step(i);
+			expect(c.acOpfProgress?.samples).toHaveLength(96);
+			expect(c.acOpfProgress?.samples[0].iter).toBe(55);
+			expect(c.acOpfProgress?.constraintTolerance).toBe(1e-10);
+			expect(c.iterations).toBe(accepted);
+			step(152, true);
+			expect(c.acOpfProgress?.samples).toEqual([]);
+			step(154);
+			step(156, false, Number.NaN);
+			expect(c.acOpfProgress?.samples).toEqual([]);
+			step(159);
+			report({ event: 'phase', label: 'recovery attempt 1' });
+			expect(c.acOpfProgress?.samples).toEqual([]);
+			step(161);
+			step(165);
+			expect(c.acOpfProgress?.samples.map((s) => s.iter)).toEqual([161, 165]);
+			if (end === 'stop') {
+				ctrl.cancelSettings(c);
+				await vi.waitFor(() => expect(c.solving).toBe(false));
+				expect(c.acOpfStopped?.lastReport).toEqual({ iteration: 165, primal: 0.01 });
+			} else {
+				await ctrl.removeLocalCase(c);
+				expect(c.acOpfStopped).toBeNull();
+			}
+			step(169);
+			expect(c.acOpfProgress).toBeNull();
+			expect(c.iterations).toBe(accepted);
+			expect(c.solution?.objective).toBe(7);
+		}
+	);
+
 	it('keeps the last checkpoint when the user stops a solve, and the previous result', async () => {
 		const { ctrl, c } = host();
 		c.solution = solveResponseToSolution({ ...response, objective: 7 });
@@ -190,6 +252,71 @@ describe('AC OPF progress, stops and soft limits', () => {
 			solveMs: 123,
 			solveDetail: '12 NLP iterations'
 		});
+	});
+
+	it.each([true, false])(
+		'distinguishes a later report from a saved point (checkpoint %s)',
+		async (saved) => {
+			const { ctrl, c } = host();
+			vi.mocked(solveAcOpfModuleControlled).mockImplementation((_url, _input, options) => {
+				if (saved) options!.onProgress!({ event: 'checkpoint', point });
+				options!.onProgress!({
+					event: 'iteration',
+					iteration: 23,
+					elapsed_s: 1.6,
+					primal_infeasibility: 0.025,
+					dual_infeasibility: 0.12,
+					barrier: 0.1,
+					objective: 42,
+					restoration: false
+				});
+				const signal = options!.signal!;
+				return new Promise((_resolve, reject) =>
+					signal.addEventListener('abort', () => reject(signal.reason))
+				);
+			});
+			ctrl.runSolve(c, null);
+			await vi.waitFor(() => expect(c.acOpfProgress?.iteration).toBe(23));
+			ctrl.cancelSettings(c);
+			await vi.waitFor(() => expect(c.solving).toBe(false));
+			expect(c.acOpfProgress).toBeNull();
+			const stop = c.acOpfStopped!;
+			const words = stoppedWords(stop, false);
+			expect(words).toContain('Last report at iteration 23, infeasibility 2.5e-2');
+			expect(words).toContain('No solution was accepted');
+			if (saved) {
+				expect(stop).toMatchObject(point);
+				expect(words).toContain('Checkpoint at iteration 9. Largest residual 3.0e-3');
+			} else {
+				expect(stop.response).toBeNull();
+				expect(stop.max_violation).toBeNull();
+				expect(words).toContain('No checkpoint was available');
+			}
+		}
+	);
+
+	it('retries the interrupted settings when the next draft has changed', async () => {
+		const { ctrl, c } = host();
+		vi.mocked(probeAcOpfWorker).mockResolvedValue(true);
+		c.solution = solveResponseToSolution({ ...response, objective: 7 });
+		vi.mocked(solveAcOpfModuleControlled)
+			.mockResolvedValueOnce({ kind: 'stopped', stopped: { ...point, reason: 'time_limit' } })
+			.mockResolvedValueOnce({ kind: 'solved', response });
+		await expect(
+			ctrl.applySettings(c, 'acopf', { time_limit_s: 0.5 }, c.settings.revision)
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(c.solution.objective).toBe(7);
+		await ctrl.updateSettings(c, 'acopf', { time_limit_s: 3 }, c.settings.revision);
+		ctrl.retryAcOpf(c);
+		await vi.waitFor(() => expect(c.solution?.objective).toBe(42));
+		expect(
+			vi
+				.mocked(solveAcOpfModuleControlled)
+				.mock.calls.map((call) => call[2]?.settings?.time_limit_s)
+		).toEqual([0.5, 0.5]);
+		expect(c.settings.accepted?.effective.time_limit_s).toBe(0.5);
+		expect(ctrl.inspectSettings(c).selected.time_limit_s).toBe(3);
+		expect(c.acOpfStopped).toBeNull();
 	});
 
 	it('clears stopped and violation notices when the calculation changes', async () => {
@@ -569,6 +696,7 @@ describe('AC OPF controller boundary', () => {
 		expect(app.previewActive).toBe(false);
 		expect(app.previewDeltaMw).toBeNull();
 		expect(c.acOpfStopped).toMatchObject({ reason: 'requested', response: null });
+		expect(stoppedWords(c.acOpfStopped!, false)).toContain('No checkpoint was available');
 		expect(app.error).toBeNull();
 		expect(c.solution).toBeNull();
 		ctrl.dispose();

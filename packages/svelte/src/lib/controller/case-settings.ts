@@ -376,6 +376,7 @@ export class CaseSettingsActions {
 		c.settings.explicitRun = resolved;
 		c.settings.stoppedEdit = undefined;
 		c.solving = true;
+		c.acOpfProgress = null;
 		c.acOpfStopped = null;
 		c.failedCalculation = null;
 		if (this.host.isActiveSolveCase(c)) this.host.app.error = null;

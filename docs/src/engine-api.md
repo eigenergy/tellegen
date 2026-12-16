@@ -200,7 +200,8 @@ if (run.kind === "solved") console.log(run.result.cost);
 else console.log(run.stopped.reason, run.stopped.max_violation);
 ```
 
-The optional positive deadline covers one run. The positive integer cap
+The reactor starts its elapsed clock and optional deadline just before
+reading the network. Both include hydraulic preparation. The positive integer cap
 counts POUNCE iterations across stages, refits and instants. Set the
 checkpoint interval to zero for a diagnostic at each callback. The
 default interval is two seconds. A stopped run carries the latest available
