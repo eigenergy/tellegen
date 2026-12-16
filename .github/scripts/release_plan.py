@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -322,13 +323,18 @@ def matches_text(pr, title, body):
     return pr["title"] == title and (pr["body"] or "").replace("\r\n", "\n") == body
 
 
+def version_tip(repo):
+    ref = f"heads/{BRANCH}"
+    result = parse(subprocess.check_output(["gh", "api", f"repos/{repo}/git/ref/{ref}"]))
+    require(result["ref"] == "refs/" + ref and result["object"]["type"] == "commit",
+            "unexpected version ref")
+    return result["object"]["sha"]
+
+
 def update_pr():
     repo = os.environ["GITHUB_REPOSITORY"]
     owner = repo.split("/")[0]
-    prs = read_prs(f"repos/{repo}/pulls?state=open&base=main&head={owner}:{BRANCH}")
-    require(len(prs) <= 1, "ambiguous open version PR")
-    require((str(prs[0]["number"]) if prs else "") == os.environ["EXPECTED_PR"],
-            "version PR changed during refresh")
+    previous = os.environ["EXPECTED"]
     endpoint = f"repos/{repo}/pulls"
     head = rev("HEAD")
     plan = parse(Path(MANIFEST).read_bytes())
@@ -336,14 +342,38 @@ def update_pr():
     title, body = pr_text(repo, head, plan)
     args = ["-f", "title=" + title, "-f", "body=" + body]
 
-    def expected(pr):
-        return (pr["state"] == "open" and pr["user"]["login"] == BOT and pr["head"]["sha"] == head
+    def expected(pr, tip=head):
+        return (pr["state"] == "open" and pr["user"]["login"] == BOT and pr["head"]["sha"] == tip
                 and pr["head"]["ref"] == BRANCH and pr["base"]["ref"] == "main"
                 and pr["base"]["sha"] == plan["base"]
                 and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == repo)
 
+    # The ref and PR can lag the push independently. Only the verified lease
+    # may still be visible. Never retry the push or the PR mutation.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            print(f"Waiting {delay}s for the pushed version head to reach the GitHub API", flush=True)
+            time.sleep(delay)
+        tip = version_tip(repo)
+        require(tip and tip in (head, previous), "version branch changed during refresh")
+        prs = read_prs(f"{endpoint}?state=open&base=main&head={owner}:{BRANCH}")
+        require(len(prs) <= 1, "ambiguous open version PR")
+        require((str(prs[0]["number"]) if prs else "") == os.environ["EXPECTED_PR"],
+                "version PR changed during refresh")
+        if prs:
+            require(expected(prs[0]) or (previous and expected(prs[0], previous)),
+                    "unexpected version PR")
+        if tip == head and (not prs or expected(prs[0])):
+            break
+    else:
+        raise SystemExit("version ref and PR did not converge on the pushed commit")
+
+    # Refuse a competing push or newer main even if REST still shows our head.
+    refs = {"refs/heads/main": plan["base"], f"refs/heads/{BRANCH}": head}
+    live = git("ls-remote", "--heads", "origin", *refs).decode().splitlines()
+    require(sorted(live) == sorted(f"{sha}\t{ref}" for ref, sha in refs.items()),
+            "release refs changed during refresh")
     if prs:
-        require(expected(prs[0]), "unexpected version PR")
         endpoint += "/" + str(prs[0]["number"])
         method = "PATCH"
     else:

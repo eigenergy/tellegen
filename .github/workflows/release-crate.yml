@@ -197,8 +197,6 @@ jobs:
               -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
               push origin "HEAD:$ref" "--force-with-lease=$ref:$EXPECTED"
           fi
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$VERSION_BRANCH" \
-            --jq '.object.sha')" = "$head"
           python3 .github/scripts/release_plan.py update-pr
 
   crate:
