@@ -9,7 +9,7 @@ use crate::contingency::basis::BaseFlows;
 use crate::contingency::identity::{identities, BranchIdentity};
 use crate::contingency::model::DcModel;
 pub use crate::contingency::monitor::BranchFilter;
-use crate::contingency::monitor::{Monitored, Rating};
+use crate::contingency::monitor::{Monitored, MonitoredInterface, Rating};
 /// Base powers and monitoring choices for one screening pass.
 #[derive(Debug)]
 pub(crate) struct ScreenPoint<'a> {
@@ -21,19 +21,18 @@ pub(crate) struct ScreenPoint<'a> {
     /// Inverse per-unit line limits indexed by dense column.
     pub inv_fmax: Vec<f64>,
     /// Zero ratings have no loading ratio. Test their absolute transfer.
-    pub zero_limit: Vec<bool>,
-    pub zero_interface: Vec<bool>,
-    pub zero_tolerance_pu: f64,
+    pub limit: &'a [f64],
+    pub base_mva: f64,
 
     /// Requested table columns, including unrated ones.
     pub table: Vec<u32>,
 
-    /// Signed interface members and inverse per-unit ratings.
-    pub interfaces: Vec<(&'a [(u32, f64)], f64)>,
+    /// Signed interface members and optional MW ratings.
+    pub interfaces: &'a [MonitoredInterface],
 }
 
 impl<'a> ScreenPoint<'a> {
-    pub(crate) fn with_options(net: &DcModel, flow: &'a [f64], opts: &'a ScreenOptions) -> Self {
+    pub(crate) fn with_options(net: &'a DcModel, flow: &'a [f64], opts: &'a ScreenOptions) -> Self {
         let limit = opts.limit(net);
         let watched = opts.watched(net);
         let monitored = watched
@@ -54,35 +53,14 @@ impl<'a> ScreenPoint<'a> {
         let interfaces = opts
             .monitored
             .as_ref()
-            .map(|m| {
-                m.interfaces
-                    .iter()
-                    .map(|i| {
-                        let inv = i
-                            .rating_mw
-                            .filter(|r| *r > 0. && r.is_finite())
-                            .map_or(0., |r| net.base_mva / r);
-                        (i.members.as_slice(), inv)
-                    })
-                    .collect()
-            })
+            .map(|m| m.interfaces.as_slice())
             .unwrap_or_default();
         ScreenPoint {
             flow,
             monitored,
             inv_fmax,
-            zero_limit: limit.iter().map(|&mw| mw == 0.).collect(),
-            zero_tolerance_pu: 1e-6 / net.base_mva,
-            zero_interface: opts
-                .monitored
-                .as_ref()
-                .map(|m| {
-                    m.interfaces
-                        .iter()
-                        .map(|i| i.rating_mw == Some(0.))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            limit,
+            base_mva: net.base_mva,
             table: if opts.keeps_flow_table() {
                 watched
             } else {
@@ -91,6 +69,13 @@ impl<'a> ScreenPoint<'a> {
             interfaces,
         }
     }
+}
+
+/// A loading can overflow even when both physical quantities fit.
+pub(crate) fn loading(power: f64, limit: f64) -> Option<f64> {
+    (limit > 0. && limit.is_finite())
+        .then(|| power.abs() / limit)
+        .filter(|v| v.is_finite())
 }
 
 pub const DEFAULT_THRESHOLD: f64 = 1.0;
@@ -538,12 +523,7 @@ pub struct MonitoredRow {
 
 impl MonitoredRow {
     pub fn post_loading(&self, column: usize) -> Option<f64> {
-        let limit = self.rate_mw.filter(|&mw| mw > 0.)?;
-        self.post_mw
-            .get(column)
-            .copied()
-            .flatten()
-            .map(|mw| mw.abs() / limit)
+        loading(self.post_mw.get(column).copied().flatten()?, self.rate_mw?)
     }
 }
 
@@ -626,8 +606,7 @@ pub(crate) fn monitored_rows(
                 rate_c_mw: net.rate[2][e].is_finite().then_some(net.rate[2][e] * mva),
                 rate_mw: limit[e].is_finite().then_some(limit[e] * mva),
                 pre_mw: point.flow[e] * mva,
-                pre_loading: (rate_a > 0.0 && rate_a.is_finite())
-                    .then(|| point.flow[e].abs() / rate_a),
+                pre_loading: loading(point.flow[e], rate_a),
                 post_mw,
             }
         })
@@ -685,12 +664,7 @@ pub(crate) fn interface_rows(
                 .iter()
                 .map(|&(e, sign)| sign * point.flow[e as usize])
                 .sum();
-            let loading = |pu: f64| {
-                interface
-                    .rating_mw
-                    .filter(|&r| r > 0.0)
-                    .map(|r| (pu * mva).abs() / r)
-            };
+            let loading = |pu: f64| loading(pu * mva, interface.rating_mw?);
             let worst = chunk
                 .interface_worst_outage
                 .get(i)
@@ -805,7 +779,7 @@ impl ScreenReport {
                     uid: net.branch_uids[e].clone(),
                     pre_mw: flow[e] * net.base_mva,
                     rate_mw: limit[e] * net.base_mva,
-                    pre_loading: (limit[e] > 0.0).then(|| flow[e].abs() / limit[e]),
+                    pre_loading: loading(flow[e], limit[e]),
                     worst_loading: (limit[e] > 0.0 && chunk.line_worst_outage[e] != u32::MAX)
                         .then_some(chunk.line_worst_loading[e]),
                     worst_outage: (chunk.line_worst_outage[e] != u32::MAX)

@@ -134,6 +134,7 @@ impl Screener {
     }
 
     pub fn with_base(model: DcModel, basis: Basis, base: BaseFlows) -> Result<Self> {
+        model.validate_ratings(&model.rate)?;
         let cache = FactorCache::new(&model)?;
         let point = operating_point_using(&model, &basis, base, |injection| {
             cache.dc_flows(&model, injection)
@@ -506,7 +507,7 @@ impl Screener {
                 uid: net.branch_uids[l].clone(),
                 pre_mw: point.flow[l] * net.base_mva,
                 post_mw: post[l] * net.base_mva,
-                post_loading: (!point.zero_limit[l]).then(|| post[l].abs() * point.inv_fmax[l]),
+                post_loading: super::report::loading(post[l], point.limit[l]),
             })
             .collect()
     }

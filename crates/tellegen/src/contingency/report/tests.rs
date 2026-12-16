@@ -45,9 +45,9 @@ fn outage_sets_and_empty_reports_keep_source_dimensions() {
     let opts = ScreenOptions::default();
     let point = ScreenPoint::with_options(&net, &flow, &opts);
     assert_eq!(point.inv_fmax.len(), net.m);
-    assert_eq!(point.zero_limit.len(), net.m);
-    assert!(point.zero_tolerance_pu > 0.);
-    assert!(point.zero_interface.is_empty());
+    assert_eq!(point.limit.len(), net.m);
+    assert_eq!(point.limit, opts.limit(&net));
+    assert_eq!(point.base_mva, net.base_mva);
     assert!(point.interfaces.is_empty());
     let chunk = ScreenChunk::empty(net.m, 0);
     let base = BaseFlows::default();

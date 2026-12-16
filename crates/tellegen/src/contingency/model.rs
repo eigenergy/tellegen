@@ -307,6 +307,36 @@ impl DcModel {
         active.next().is_none().then_some(first)
     }
 
+    /// Prepared rating overrides use per-unit values. Check the three
+    /// columns before building a study that can select any of them.
+    pub(crate) fn validate_ratings(&self, rates: &[Vec<f64>; 3]) -> Result<()> {
+        if !self.base_mva.is_finite() || self.base_mva <= 0. {
+            return Err(invalid("ratings require a positive finite MVA base"));
+        }
+        for (set, column) in ['A', 'B', 'C'].into_iter().zip(rates) {
+            if column.len() != self.m {
+                return Err(invalid(format!(
+                    "rating {set} has {} entries for {} branches",
+                    column.len(),
+                    self.m
+                )));
+            }
+            for (e, &rate) in column.iter().enumerate() {
+                if rate == f64::INFINITY {
+                    continue;
+                }
+                let physical = rate * self.base_mva;
+                if rate < 0. || !physical.is_finite() || (rate > 0. && physical == 0.) {
+                    return Err(invalid(format!(
+                        "invalid rating {set} at analysis branch {}",
+                        e + 1
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_switches(&self) -> Result<()> {
         if self.sw.len() != self.m || self.sw.iter().any(|&s| s != 0. && s != 1.) {
             return Err(invalid("each branch must be closed (1) or open (0)"));

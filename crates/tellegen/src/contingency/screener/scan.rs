@@ -247,7 +247,14 @@ impl FactorCache {
                 continue;
             }
             let p = post(e);
-            let multiple = loading(p, point.inv_fmax[e]);
+            let inverse = point.inv_fmax[e];
+            let value = if inverse.is_finite() {
+                p.abs() * inverse
+            } else {
+                // A finite ratio can survive overflow of the reciprocal.
+                p.abs() / point.limit[e]
+            };
+            let multiple = (inverse > 0. && value.is_finite()).then_some(value);
             if let Some(v) = multiple {
                 if worst.0 == u32::MAX || v > worst.1 {
                     worst = (line, v);
@@ -258,10 +265,9 @@ impl FactorCache {
                 }
             }
             if exceeds(
-                p,
-                point.inv_fmax[e],
-                point.zero_limit[e],
-                point.zero_tolerance_pu,
+                p * point.base_mva,
+                value,
+                point.limit[e] == 0.,
                 options.threshold,
             ) {
                 out.violations.push(Violation {
@@ -280,8 +286,9 @@ impl FactorCache {
                 f64::NAN
             }
         }));
-        for (i, (members, inv)) in point.interfaces.iter().enumerate() {
-            let p: f64 = members
+        for (i, interface) in point.interfaces.iter().enumerate() {
+            let p: f64 = interface
+                .members
                 .iter()
                 .filter(|&&(e, _)| self.surviving(job, e as usize))
                 .map(|&(e, sign)| sign * post(e as usize))
@@ -292,14 +299,13 @@ impl FactorCache {
                 out.interface_worst_pu[i] = p;
                 out.interface_worst_outage[i] = job.id;
             }
-            let multiple = loading(p, *inv);
-            if exceeds(
-                p,
-                *inv,
-                point.zero_interface[i],
-                point.zero_tolerance_pu,
-                options.threshold,
-            ) {
+            let Some(rate) = interface.rating_mw else {
+                continue;
+            };
+            let mw = p * point.base_mva;
+            let value = if rate > 0. { mw.abs() / rate } else { 0. };
+            let multiple = (rate > 0. && value.is_finite()).then_some(value);
+            if exceeds(mw, value, rate == 0., options.threshold) {
                 out.interface_violations.push(InterfaceViolation {
                     outage: job.id,
                     interface: i as u32,
@@ -451,17 +457,11 @@ impl FactorCache {
     }
 }
 
-fn loading(power: f64, inverse: f64) -> Option<f64> {
-    let value = power.abs() * inverse;
-    (inverse > 0. && value.is_finite()).then_some(value)
-}
-
-fn exceeds(power: f64, inverse: f64, zero: bool, tolerance: f64, threshold: f64) -> bool {
+fn exceeds(mw: f64, multiple: f64, zero: bool, threshold: f64) -> bool {
     if zero {
-        power.abs() > tolerance
+        mw.abs() > 1e-6
     } else {
-        // A finite power can exceed a very small rating even when
-        // its ratio overflows. Keep the violation without a ratio.
-        inverse > 0. && power.abs() * inverse > threshold
+        // An overflowing multiple still signals a violation.
+        multiple > threshold
     }
 }

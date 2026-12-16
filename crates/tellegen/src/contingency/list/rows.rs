@@ -208,7 +208,7 @@ impl ContingencyListReport {
                     uid: net.branch_uids[e].clone(),
                     pre_mw: flow[e] * net.base_mva,
                     rate_mw: limit[e] * net.base_mva,
-                    pre_loading: (limit[e] > 0.0).then(|| flow[e].abs() / limit[e]),
+                    pre_loading: crate::contingency::report::loading(flow[e], limit[e]),
                     worst_loading: (limit[e] > 0.0 && chunk.line_worst_outage[e] != u32::MAX)
                         .then_some(chunk.line_worst_loading[e]),
                     worst_case: (chunk.line_worst_outage[e] != u32::MAX)
