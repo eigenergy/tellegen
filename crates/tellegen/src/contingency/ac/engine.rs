@@ -191,6 +191,7 @@ pub(crate) fn limit_rows(model: &AcModel, state: &AcState) -> Vec<LimitRow> {
 impl AcScreener {
     pub fn new(model: AcModel, basis: Basis, pf: &PfOptions) -> Result<AcScreener> {
         pf.validate()?;
+        model.dc.validate_ratings(&model.branches.rate)?;
         let pg = dispatch(&model.dc, &basis)?;
         let sys = AcSystem::new(&model, &[])?;
         let mut state = AcState::initial(&model, &sys, &pg, pf);

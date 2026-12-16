@@ -289,6 +289,7 @@ impl AcChunk {
         }
     }
     /// Concatenate adjacent ranges, keeping the earliest tie in the sweep.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn concat(mut chunks: Vec<AcChunk>) -> AcChunk {
         chunks.sort_by_key(|c| c.start);
         let mut it = chunks.into_iter();
