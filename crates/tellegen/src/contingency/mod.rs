@@ -10,6 +10,7 @@ pub mod identity;
 pub mod impedance;
 pub mod list;
 pub mod model;
+pub mod pi;
 pub mod prepare;
 pub mod tara;
 pub use list::{

@@ -159,3 +159,40 @@ original terminals and one-based winding number. `branch_ids` are one-based
 positions in the expanded branch table and `gen_ids` are one-based prepared
 generator positions. `branch_source_rows` and `gen_source_rows` give the
 original zero-based positions where they exist.
+
+## Evaluate AC terminal powers
+
+Build the pi models with `pi::pi_branches`. PowerIO assembles the branch
+admittances and folds self-loops into the per-bus shunts `gs` and `bs`.
+The bus and branch arrays follow the DC model, including its retained
+isolated bus positions.
+
+```rust
+use tellegen::contingency::{pi, DcModel};
+
+fn terminal_mw(
+    model: &DcModel,
+    vm: &[f64],
+    va: &[f64],
+) -> Result<Vec<(f64, f64)>, tellegen::EngineError> {
+    let ac = pi::pi_branches(model)?;
+    let power = ac.flows(vm, va, &ac.tap, &ac.shift, |e| model.sw[e] > 0.)?;
+    Ok(power.pf.into_iter().zip(power.pt)
+        .map(|(f, t)| (f * model.base_mva, t * model.base_mva))
+        .collect())
+}
+```
+
+Both signs point into the branch. Their sum gives the active loss.
+Use per-unit magnitudes and radians for bus angles and phase shifts.
+`pi::case_voltages` supplies starting values with a flat fallback for
+missing voltages.
+
+Pass a changed tap or shift array to `flows` to evaluate a new setting.
+For a single trial, `block_at` evaluates the nodal admittance block and
+`affected` identifies all columns that need a new block. Independent
+tables scale their own star legs. Coupled tables scale the three pair
+impedances at the controlling winding before converting them to a star.
+A terminal magnetizing shunt stays fixed as the winding moves. A singular
+trial produces a nonfinite block and `flows` returns an error on a closed
+branch. Keep the same branch order for each control array.
