@@ -74,10 +74,10 @@ const simulation: WaterRun = {
 
 function host(enabled = true, preauthorized = true) {
 	const c = new WaterCase({ id: 'water-1', label: 'Test', fileName: 't.inp', text: '', network });
-	c.tools.attachReview();
+	const detachReview = c.tools.attachReview();
 	if (preauthorized) {
 		c.tools.allow();
-		vi.spyOn(c.tools, 'review').mockResolvedValue();
+		vi.spyOn(c.tools, 'review').mockResolvedValue('approved');
 	}
 	const app = {
 		waterEnabled: enabled,
@@ -102,7 +102,7 @@ function host(enabled = true, preauthorized = true) {
 	};
 	const ctrl = { app, water } as unknown as Controller;
 	const adapter = createWaterWebMcpAdapter(ctrl, (op) => op());
-	return { c, app, water, adapter, stopRun };
+	return { c, app, water, adapter, stopRun, detachReview };
 }
 
 const signal = () => new AbortController().signal;
@@ -120,6 +120,18 @@ describe('water WebMCP adapter', () => {
 		app.activeWaterId = null;
 		expect(() => adapter.inspect({}, signal())).toThrow('allow water access');
 		expect(() => adapter.inspect({ caseId: 'water-1' }, signal())).toThrow('allow water access');
+	});
+
+	it('reports a busy or unavailable review without starting a calculation', async () => {
+		const { c, water, adapter, detachReview } = host(true, false);
+		c.tools.allow();
+		const run = () => adapter.simulate({ caseId: c.id }, signal());
+		const first = run();
+		await expect(run()).rejects.toMatchObject({ code: 'BUSY' });
+		detachReview();
+		await expect(first).rejects.toMatchObject({ code: 'CANCELLED' });
+		await expect(run()).rejects.toMatchObject({ code: 'CASE_UNAVAILABLE' });
+		expect(water.simulate).not.toHaveBeenCalled();
 	});
 
 	it('revokes pending review without exposing any private case names', async () => {

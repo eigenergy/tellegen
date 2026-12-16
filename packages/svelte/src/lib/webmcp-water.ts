@@ -546,7 +546,13 @@ export function createWaterWebMcpAdapter(
 		return enqueue(async () => {
 			current();
 			const { title, details } = preview(command, c);
-			await c.tools.review(title, details, signal);
+			const decision = await c.tools.review(title, details, signal);
+			if (decision === 'unavailable')
+				throw new TellegenToolError('CASE_UNAVAILABLE', 'This host cannot display the water review.');
+			if (decision === 'busy')
+				throw new TellegenToolError('BUSY', 'Another water request is awaiting review.');
+			if (decision !== 'approved')
+				throw new TellegenToolError('CANCELLED', 'Water operation cancelled.');
 			current();
 			const pending = work(ctrl, command, signal);
 			const sequence = c.runSequence;
