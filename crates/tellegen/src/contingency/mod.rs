@@ -17,6 +17,8 @@ pub mod model;
 pub mod monitor;
 pub mod pi;
 pub mod prepare;
+#[cfg(test)]
+pub mod report;
 pub mod screener;
 pub mod stated;
 pub mod tara;

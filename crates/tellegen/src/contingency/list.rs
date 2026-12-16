@@ -341,4 +341,9 @@ impl ContingencyList {
 }
 
 #[cfg(test)]
-mod resolve;
+pub(crate) mod resolve;
+
+#[cfg(test)]
+pub use rows::*;
+#[cfg(test)]
+mod rows;

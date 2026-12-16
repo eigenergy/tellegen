@@ -21,6 +21,17 @@ pub enum Rating {
     C,
 }
 
+#[cfg(test)]
+impl Rating {
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Rating::A => 0,
+            Rating::B => 1,
+            Rating::C => 2,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KvRange {
     pub low: f64,
