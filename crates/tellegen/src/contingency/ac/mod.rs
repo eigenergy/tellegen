@@ -80,3 +80,11 @@ pub mod screen;
 pub use screen::{
     AcScreenOptions, AcViolation, FlowChange, Loading, VoltageBand, VoltageIssue, VoltageViolation,
 };
+
+#[cfg(test)]
+pub mod report;
+#[cfg(test)]
+pub use report::{
+    AcBaseSummary, AcCaseRow, AcLineRow, AcListReport, AcOutageRow, AcResult, AcScreenReport,
+    AcViolationRow, BaseVoltageRow, BranchIdentity, VoltageViolationRow,
+};

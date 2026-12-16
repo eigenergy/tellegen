@@ -38,3 +38,13 @@ and switched shunt adjustments each follow their own control setting.
 headroom or downward room at participating machines. A `SlackLimit`
 result indicates insufficient room. Check control caps separately when
 the equations converge. A frozen device can remain outside its band.
+
+## Read one-sided reactive limits
+
+The optional `at_limits` and `beyond_limits` arrays in an AC detail
+contain reactive power in MVAr. Every row supplies `bus`, `limit`,
+`q_mvar`, `q_min_mvar` and `q_max_mvar`. Both bound keys are required.
+For `limit = "max"`, only `q_min_mvar` can be null. For `limit = "min"`,
+only `q_max_mvar` can be null. A null represents an unbounded opposite
+side, which Rust restores as negative or positive infinity respectively.
+A numeric zero is a finite bound.
