@@ -161,6 +161,16 @@ export interface ContingencyNote {
 export interface ContingencyInspection {
   /** Version of the Rust solver that prepared this study. */
   engine_version: string;
+  /** Active power balance when a DC study uses stated AC flows or losses. */
+  stated_check?: {
+    /** Closed ties whose transfers were recovered from bus balances. */
+    ties: number;
+    /** One-based study branches with indeterminate tie transfers set to zero. */
+    loop_branches: number[];
+    star_points: number;
+    /** Largest imbalance. Positive means the network draws more than the stated injection. */
+    worst: { bus: number; mismatch_mw: number } | null;
+  };
   /** Held injections and control stages for a stored AC base only. */
   bring_up?: {
     closure: {

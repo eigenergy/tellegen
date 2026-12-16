@@ -171,6 +171,7 @@ it("loads the compiled study and transfers DC tables in branch order", async () 
   expect(info).toMatchObject({ total: 3, mode: "dc", scope: "sweep" });
   expect(info.engine_version).toMatch(/^\d+\.\d+\.\d+/);
   expect(info.bring_up).toBeUndefined();
+  expect(info).not.toHaveProperty("stated_check");
   expect(info.equipment[0]).toMatchObject({
     source_row: 0,
     branch: 1,
@@ -204,12 +205,50 @@ it("loads the compiled study and transfers DC tables in branch order", async () 
   expect(page.data.coverage.complete).toBe(false);
 });
 
+it("reports signed MW mismatches for stated flows and losses", async () => {
+  // Flat voltages give zero terminal powers despite the 70 MW injection at bus 4.
+  for (const setup of [{ flows: "stated_ac" }, { losses: "stated" }]) {
+    const { data } = await open({ mode: "dc", setup });
+    expect(data.stated_check).toEqual({
+      ties: 0,
+      loop_branches: [],
+      star_points: 0,
+      worst: { bus: 4, mismatch_mw: -70 },
+    });
+  }
+});
+
+it("identifies the retained tie that closes a loop by its study branch", async () => {
+  const grid = JSON.parse(moduleJson);
+  grid.value.data.solver = { zero_impedance_threshold: 1e-4 };
+  // Balancing the two tree ties leaves a 10 MW deficit at the reference.
+  grid.value.data.generators[0].pg = 60;
+  for (const branch of grid.value.data.branches) {
+    branch.r = 0;
+    branch.x = 1e-5;
+  }
+  const { data } = await call({
+    op: "open",
+    module: JSON.stringify(grid),
+    settings: JSON.stringify({ mode: "dc", setup: { flows: "stated_ac" } }),
+  });
+  expect(data.equipment[2]).toMatchObject({
+    branch: 3,
+    from_bus: 26,
+    to_bus: 4,
+  });
+  expect(data.stated_check).toMatchObject({ ties: 2, loop_branches: [3] });
+  expect(data.stated_check.worst.bus).toBe(4);
+  expect(data.stated_check.worst.mismatch_mw).toBeCloseTo(10, 10);
+});
+
 it("retains all AC control stages when opening a stored base", async () => {
   const { data } = await open({
     mode: "ac",
     setup: { base: { kind: "stored", min_mva: 0.1 } },
   });
   expect(data.bring_up.closure.min_mva).toBe(0.1);
+  expect(data).not.toHaveProperty("stated_check");
   const stages = data.bring_up.stages;
   expect(stages.map((s: { stage: string }) => s.stage)).toEqual([
     "stored state",

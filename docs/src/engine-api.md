@@ -83,6 +83,13 @@ controls return. Review each stage’s mismatch, voltage change and any
 unsettled controls. Selecting `setup.pf.start: "solved"` alone uses the
 stored voltages as a starting point without adding those injections.
 
+For DC studies with `setup.flows: "stated_ac"` or `setup.losses: "stated"`,
+check `study.inspect().stated_check` before screening. Its `worst` entry
+identifies the bus with the largest active power mismatch. A positive
+`mismatch_mw` means the network draws more than the stated injection.
+Join `loop_branches` to `inspect().equipment` to find ties whose series
+transfer could not be determined from bus balances.
+
 Use `parseContingencyList` to inspect a local `.con` file before choosing a
 network. It runs in a temporary worker and accepts the same `con` and
 `dialect` fields as a study deck. The default dialect is `"psse"`.
