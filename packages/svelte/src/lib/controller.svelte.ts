@@ -29,6 +29,7 @@ import {
 } from '@tellegen/engine';
 import type {
 	BranchRatingDeltas,
+	CaseSummary,
 	Network,
 	NetworkBus,
 	SensitivityColumn,
@@ -1007,6 +1008,44 @@ export class Controller {
 
 	// ===== actions =====
 
+	private checkCompute(api: TellegenApiClient) {
+		// Check whether the server accepts solver requests before opening the event
+		// stream, which cannot read HTTP error codes. If this request fails,
+		// fetchServerColumn can still detect a 403.
+		void api
+			.getComputeStatus()
+			.then((s) => {
+				this.serverComputeOff = !s.enabled;
+			})
+			.catch(() => {});
+	}
+
+	/** Open one entry from getCases() without replacing or selecting other cases. */
+	openExample = async (summary: CaseSummary, catalog: CaseSummary[] = [], signal?: AbortSignal) => {
+		if (!this.api || !this.loadDefaultCases || this.disposed || summary.unavailable_reason) return;
+		this.checkCompute(this.api);
+		if (summary.model === 'multiconductor')
+			return this.openDistribution(summary.id, summary, signal);
+		// A fresh example needs both base responses before it can replace the current view.
+		if (!this.app.byId(summary.id)) {
+			const entry = new CaseState(summary);
+			const [network, solution] = await this.baseData(entry, this.api);
+			if (signal?.aborted || this.disposed) return;
+			entry.network = network;
+			entry.solution = entry.baseSolution = solution;
+			if (!this.app.byId(summary.id)) this.app.cases = [...this.app.cases, entry];
+		}
+		const distribution = this.app.hostedDistributionCases;
+		const related = catalog.filter(
+			(s) => s.model === 'multiconductor' && s.distribution?.related_case_id === summary.id
+		);
+		this.app.hostedDistributionCases = [
+			...distribution,
+			...related.filter((s) => !distribution.some((c) => c.id === s.id))
+		];
+		return this.activateCase(summary.id);
+	};
+
 	load = (): Promise<void> => {
 		// Default cases off, or no backend at all: nothing to fetch. The shell
 		// still needs its loaded state and a framed map, and a host that opens
@@ -1023,15 +1062,7 @@ export class Controller {
 		this.loading = (async () => {
 			this.hostedLoadAbort?.abort();
 			this.probeAcOpf();
-			// Check whether the server accepts solver requests before opening the event
-			// stream, which cannot read HTTP error codes. If this request fails,
-			// fetchServerColumn can still detect a 403.
-			void api
-				.getComputeStatus()
-				.then((s) => {
-					this.serverComputeOff = !s.enabled;
-				})
-				.catch(() => {});
+			this.checkCompute(api);
 			try {
 				let summaries: Awaited<ReturnType<typeof api.getCases>>;
 				this.casesFailed = false;
@@ -1103,6 +1134,19 @@ export class Controller {
 		return this.loading;
 	};
 
+	private baseData(c: CaseState, api: TellegenApiClient) {
+		return Promise.all([
+			c.network ? Promise.resolve(c.network) : api.getNetwork(c.id),
+			// The server caches only the DC OPF base solution. Other formulations
+			// must hydrate from the browser Study so their objective, nodal values, flows, and
+			// voltage fields all come from the selected formulation.
+			c.formulation === 'dcopf' &&
+			(!c.resultDcFormula || c.resultDcFormula === 'series_susceptance')
+				? api.getSolution(c.id)
+				: Promise.resolve(null)
+		]);
+	}
+
 	loadBackendCase = async (c: CaseState, frame = false) => {
 		if (c.unavailableReason) {
 			this.fail(`${c.name}: ${c.unavailableReason}`);
@@ -1120,16 +1164,7 @@ export class Controller {
 		this.loadingBackendCase = c.id;
 		const requestedFormulation = c.formulation;
 		try {
-			const [network, dcBaseSolution] = await Promise.all([
-				c.network ? Promise.resolve(c.network) : api.getNetwork(c.id),
-				// The server caches only the DC OPF base solution. Other formulations
-				// must hydrate from the browser Study so their objective, nodal values, flows, and
-				// voltage fields all come from the selected formulation.
-				requestedFormulation === 'dcopf' &&
-				(!c.resultDcFormula || c.resultDcFormula === 'series_susceptance')
-					? api.getSolution(c.id)
-					: Promise.resolve(null)
-			]);
+			const [network, dcBaseSolution] = await this.baseData(c, api);
 			if (!this.app.byId(c.id)) return;
 			c.network = network;
 			if (dcBaseSolution && c.formulation === requestedFormulation) {
@@ -1247,6 +1282,7 @@ export class Controller {
 	/** Add a prepared local case, make it active, frame it (unless `frame` is
 	 * false) and start its browser solve. */
 	addAndActivateLocal = (c: LocalCase, options: { frame?: boolean; solve?: boolean } = {}) => {
+		this.hostedLoadAbort?.abort();
 		c.autoSolve = options.solve ?? true;
 		this.app.studyView = null;
 		this.clearSelection();
@@ -2501,9 +2537,12 @@ export class Controller {
 	};
 
 	/** Hosted feeders use the same typed-module ingest and calculation path as local feeders. */
-	activateHostedDistribution = async (id: string) => {
+	activateHostedDistribution = (id: string) => this.openDistribution(id);
+
+	private async openDistribution(id: string, example?: CaseSummary, cancel?: AbortSignal) {
 		if (this.disposed) return;
-		const summary = this.app.hostedDistributionCases.find((s) => s.id === id);
+		const listed = this.app.hostedDistributionCases.find((s) => s.id === id);
+		const summary = listed ?? example;
 		if (!summary || summary.unavailable_reason) return;
 		const existing = this.app.multiCases.find((c) => c.hosted && c.id === id);
 		if (existing) {
@@ -2518,24 +2557,28 @@ export class Controller {
 		this.hostedLoadAbort?.abort();
 		const abort = new AbortController();
 		this.hostedLoadAbort = abort;
+		const signal = cancel ? AbortSignal.any([cancel, abort.signal]) : abort.signal;
 		this.loadingHostedDistribution = id;
 		let payload: IngestedDistCase | null = null;
 		try {
-			const text = await api.getCaseModuleJson(id, abort.signal);
-			abort.signal.throwIfAborted();
+			const text = await api.getCaseModuleJson(id, signal);
+			signal.throwIfAborted();
 			payload = await (this.mcTransport.ingestDistCaseBytes ?? ingestDistCaseBytes)(
 				new TextEncoder().encode(text),
 				'pio',
 				{ retain: true }
 			);
-			abort.signal.throwIfAborted();
-			if (!this.app.hostedDistributionCases.includes(summary)) return;
+			signal.throwIfAborted();
+			if (listed && !this.app.hostedDistributionCases.includes(listed)) return;
 			this.addMultiCase(`${id}.pio.json`, payload, summary);
 			payload = null; // The case now owns the retained input.
+			if (!listed)
+				this.app.hostedDistributionCases = [...this.app.hostedDistributionCases, summary];
 			this.app.error = null;
 			this.app.errorRetry = null;
 		} catch (error) {
-			if (!abort.signal.aborted)
+			if (!signal.aborted && example) throw error;
+			if (!signal.aborted)
 				this.failed(`Could not load ${summary.name}`, 'Open', error, {
 					message: `${summary.name}: ${errorText(error)}`,
 					retry: () => this.activateHostedDistribution(id)
@@ -2547,7 +2590,7 @@ export class Controller {
 				this.loadingHostedDistribution = null;
 			}
 		}
-	};
+	}
 
 	removeHostedDistribution = (id: string) => {
 		this.rememberHiddenDefaultCase(id);

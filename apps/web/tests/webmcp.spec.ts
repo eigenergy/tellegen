@@ -19,7 +19,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	});
 
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect
 		.poll(() =>
 			page.evaluate(() =>
@@ -285,14 +285,14 @@ test('a full page reload creates a new WebMCP session id', async ({ page }) => {
 		void route.fulfill({ json: [] });
 	});
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const first = await callTool(page, 'inspect_case', {});
 	expect(first.ok).toBe(true);
 	if (!first.ok) return;
 	expect(String(first.data.session_id)).toMatch(/^session-/);
 
 	await page.reload();
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const second = await callTool(page, 'inspect_case', {});
 	expect(second.ok).toBe(true);
 	if (!second.ok) return;
@@ -308,7 +308,7 @@ test('pending formulation settings preserve displayed-case inspection until an e
 		void route.fulfill({ json: [] });
 	});
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"][accept*=".m,"]').setInputFiles([
 		{
 			name: 'case14-coords.csv',
@@ -376,7 +376,7 @@ test('a dynamic planning registration failure is visible in the interface', asyn
 		void route.fulfill({ json: [] });
 	});
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 
 	await page.locator('input[type="file"][accept*=".m,"]').setInputFiles([
 		{

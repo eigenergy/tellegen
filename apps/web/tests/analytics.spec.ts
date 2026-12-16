@@ -68,7 +68,7 @@ test('opening a grid and using a tool without consent produces no requests or fl
 	const { names, verify } = await fixture(page, baseURL);
 	await installWebMcpHarness(page);
 	await page.goto(host);
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('header input[type=file]').setInputFiles({
 		name: 'PRIVATE_FILE.m',
 		mimeType: 'text/plain',
@@ -103,7 +103,7 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	await choice(page).check();
 	await expect.poll(names).toEqual(['visit.first']);
 	await page.goto(host + '/?PRIVATE_PATH#PRIVATE_FRAGMENT');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	expect(names()).toEqual(['visit.first']);
 	const steps = ['import.start', 'import.open', 'import.result'];
 	for (const [model, locations] of [
@@ -172,7 +172,7 @@ test('synthetic grids count explicit retries and water changes, never automatic 
 		(route) => route.fulfill({ status: 502, body: 'PRIVATE_ERROR' }),
 		{ times: 1 }
 	);
-	await page.goto(host);
+	await page.goto(host + '/?case=default');
 	await page.getByRole('button', { name: 'Retry', exact: true }).click();
 	await expect.poll(names).toEqual(['visit.first', 'feature.retry']);
 	await page.goto(host + '/water-visible/uae/');

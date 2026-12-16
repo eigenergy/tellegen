@@ -15,10 +15,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** Open the app and wait until it has hydrated: the prerendered file input exists before hydration
- * attaches its listener, so a file set earlier is lost. The empty-cases panel renders only after load. */
+ * attaches its listener, so a file set earlier is lost. Choose files is enabled after hydration. */
 async function openApp(page: Page) {
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 }
 
 const typedCase = 'tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.pio.json';

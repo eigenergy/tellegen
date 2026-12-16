@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 async function openDemo(page: import('@playwright/test').Page) {
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	// The Dynamics toggle opens the panel and switches the map to dynamics.
 	await page.locator('header').getByRole('button', { name: 'Dynamics', exact: true }).click();
 	const panel = page.getByTestId('dynamics-panel');
@@ -179,7 +179,7 @@ test('stopping a run returns to idle and the static solve still works', async ({
 test('a dropped .raw and .dyr attach', async ({ page }) => {
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'wecc.raw', mimeType: 'text/plain', buffer: example('case.raw') },
 		{ name: 'wecc.dyr', mimeType: 'text/plain', buffer: example('case.dyr') },
@@ -223,7 +223,7 @@ test('on a phone the timeline stays above the drawer', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	// The Dynamics tab opens the panel and switches the map to dynamics.
 	await page.locator('.panel-toolbar').getByRole('button', { name: 'Dynamics' }).click();
 	await page.getByTestId('dyn-open-demo').click();

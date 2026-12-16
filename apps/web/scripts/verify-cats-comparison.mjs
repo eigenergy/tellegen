@@ -68,7 +68,9 @@ try {
 			return register(tool, options);
 		};
 	});
-	await page.goto('http://127.0.0.1:' + server.address().port, { waitUntil: 'domcontentloaded' });
+	await page.goto('http://127.0.0.1:' + server.address().port + '/?case=cats', {
+		waitUntil: 'domcontentloaded'
+	});
 	await page.waitForFunction(
 		async () =>
 			(await document.modelContext?.getTools())?.some((t) => t.name === 'compare_scenarios'),

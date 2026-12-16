@@ -9,7 +9,7 @@ test('DC line model selection in Settings changes the solved problem', async ({ 
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const data = await readFile(
 		new URL('../../../crates/tellegen/tests/data/dc_variants/case3_variants.m', import.meta.url)
 	);

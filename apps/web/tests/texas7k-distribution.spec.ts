@@ -71,7 +71,7 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 		}
 	});
 	const started = Date.now();
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	// WebMCP registers before the asynchronous catalogue load completes.
 	await expect

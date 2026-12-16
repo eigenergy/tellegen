@@ -2,46 +2,12 @@ import type { Page, Route } from '@playwright/test';
 import { mockDataRoutes } from './fixtures/backend-case.js';
 import { paintedFraction } from './fixtures/painted-fraction.js';
 import { expect, test } from './fixtures/page-errors.js';
-
-// A one-source stub style: a GeoJSON land polygon in a known colour. GeoJSON
-// features need the map worker, so a painted polygon proves the production
-// worker bundle runs, which the background and the grid overlay do not.
-function stubStyle(fill: string, attribution?: string) {
-	return {
-		version: 8,
-		sources: {
-			land: {
-				type: 'geojson',
-				...(attribution ? { attribution } : {}),
-				data: {
-					type: 'Feature',
-					properties: {},
-					geometry: {
-						type: 'Polygon',
-						coordinates: [
-							[
-								[-120, 20],
-								[-60, 20],
-								[-60, 55],
-								[-120, 55],
-								[-120, 20]
-							]
-						]
-					}
-				}
-			}
-		},
-		layers: [
-			{ id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } },
-			{ id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': fill } }
-		]
-	};
-}
+import { stubStyle } from './fixtures/basemap.js';
 
 // The keyed dev server from playwright.config.ts.
 const keyedUrl = `http://127.0.0.1:${
 	process.env.TELLEGEN_KEYED_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 2
-}/`;
+}/?case=default`;
 const CARTO_STYLE = /^https:\/\/basemaps\.cartocdn\.com\/gl\/[^/]+\/style\.json/;
 
 async function stubApi(page: Page) {
@@ -55,7 +21,7 @@ test('the production map worker renders geographic background features', async (
 		route.fulfill({ json: stubStyle('#14a0c8') })
 	);
 
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const canvas = page.locator('.maplibregl-canvas');
 	await expect(canvas).toBeVisible();
 	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
@@ -72,7 +38,7 @@ test('the CARTO fallback paints, with its credit, when OpenFreeMap cannot be fet
 		})
 	);
 
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const canvas = page.locator('.maplibregl-canvas');
 	await expect(canvas).toBeVisible();
 	await expect.poll(() => paintedFraction(page, [200, 20, 50])).toBeGreaterThan(0.25);
@@ -129,7 +95,7 @@ test('with no case loaded, a local background paints to the bottom edge', async 
 		external.push(route.request().url());
 		return route.abort();
 	});
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	await expect.poll(() => paintedFraction(page, [212, 218, 221])).toBeGreaterThan(0.25);
 	const viewport = page.viewportSize()!;

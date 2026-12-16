@@ -13,7 +13,7 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('input[type=file]')
 		.first()
@@ -178,7 +178,7 @@ test('comparison results explain price limits and offer diagnostics for failed t
 test('the failed live solve reports ten MW unserved on demand', async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const limited = CASE3_PLANNING.replace('250 10 0 0', '40 10 0 0').replace(
 		'270 10 0 0',
 		'40 10 0 0'
@@ -205,7 +205,7 @@ test('a solved scenario with a disconnected load is excluded and offers a diagno
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const island = CASE3_PLANNING.replace(
 		'mpc.bus = [',
 		'mpc.bus = [\n 4 1 10 1 0 0 1 1 0 230 1 1.1 0.9;\n 5 1 0 0 0 0 1 1 0 230 1 1.1 0.9;'
@@ -240,7 +240,7 @@ test('sweeps and queries use electrical equipment and original geographic coordi
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('input[type=file]')
 		.first()

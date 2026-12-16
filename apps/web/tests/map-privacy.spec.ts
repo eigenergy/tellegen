@@ -80,7 +80,7 @@ async function openFile(page: Page, name = 'private') {
 async function noExamples(page: Page) {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	await expect(
 		page.locator(
@@ -110,7 +110,7 @@ test('a late example style failure cannot start the fallback for a file', async 
 	let hold!: (route: Route) => void;
 	const pending = new Promise<Route>((resolve) => (hold = resolve));
 	await page.route(tileHost + '/styles/*', hold, { times: 1 });
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const style = await pending;
 	try {
 		await openFile(page);
@@ -131,7 +131,7 @@ test('switching from an example detaches tiles before fitting, including on the 
 }) => {
 	const remote = await recordRequests(page);
 	await mockDataRoutes(page);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByRole('heading', { name: /Case One/ })).toBeVisible();
 	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
 	await mapPainted(page);

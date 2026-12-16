@@ -27,7 +27,8 @@ const arg = (name, fallback) => {
 	return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
 
-const url = arg('url', 'https://tellegen.dev');
+const url = new URL(arg('url', 'https://tellegen.dev'));
+if (!url.searchParams.has('case')) url.searchParams.set('case', 'default');
 const caseText = arg('case', 'Texas'); // matches the chip on its region row
 const scale = Number(arg('scale', '2'));
 const drag = arg('drag', null);
@@ -40,11 +41,12 @@ const page = await browser.newPage({
 	deviceScaleFactor: scale
 });
 
-await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.goto(url.href, { waitUntil: 'domcontentloaded' });
 // Hosted cases show the stats panel once solved; there is no solve card on
 // this path (that belongs to dropped local cases).
 const chip = page.locator('.case-activate').filter({ hasText: caseText }).first();
-await chip.waitFor({ timeout: 60_000 });
+await chip.waitFor({ state: 'attached', timeout: 60_000 });
+await page.locator('header .case-button').click();
 await chip.click();
 
 // Select the first binding line once the case solves, for the price/rating

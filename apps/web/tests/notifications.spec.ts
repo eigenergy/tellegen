@@ -1,3 +1,4 @@
+import { stubCredit } from './fixtures/basemap.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { lookupBus, mockDataRoutes } from './fixtures/backend-case.js';
 import { openLog } from './fixtures/notices.js';
@@ -5,13 +6,14 @@ import { openLog } from './fixtures/notices.js';
 test('an error shows once in the toast and the Log, counts repeats, and holds while pointed at', async ({
 	page
 }, testInfo) => {
+	await stubCredit(page);
 	await mockDataRoutes(page);
 	let requests = 0;
 	await page.route('**/api/cases/case1/sensitivity/**', (route) => {
 		requests++;
 		return route.fulfill({ status: 429, json: { error: 'sensitivity rate limit exceeded' } });
 	});
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible();
 	await lookupBus(page, 1);
 	const toast = page.getByTestId('notification-toast');

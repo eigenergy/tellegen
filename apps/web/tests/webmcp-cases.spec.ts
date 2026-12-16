@@ -185,7 +185,7 @@ test('unavailable configured cases remain visible and cannot replace the display
 		unavailable_reason: 'Case data is missing'
 	};
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [unavailable] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await openCaseMenu(page);
 	await expect(
 		page.getByRole('button', { name: 'Unavailable demo Unavailable', exact: true })

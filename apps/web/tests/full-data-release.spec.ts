@@ -76,7 +76,7 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	const health = await request.get('/api/health');
 	expect(health.ok()).toBe(true);
 	expect(await health.json()).toMatchObject({ status: 'ok', unavailable: [] });
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	const catalogue = await callTool(page, 'list_cases', {});
 	expect(catalogue.ok, JSON.stringify(catalogue)).toBe(true);
@@ -215,7 +215,7 @@ test('a geographic attachment copies the selected demo and preserves its result'
 	request
 }) => {
 	test.setTimeout(180_000);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	await callTool(page, 'select_case', { case_id: 'case200' });
 	const network = await (await request.get('/api/cases/case200/network')).json();
@@ -296,7 +296,7 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 	const source = routed.mw > 0 ? branch.from : branch.to;
 	const sink = routed.mw > 0 ? branch.to : branch.from;
 
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	expect(await callTool(page, 'select_case', { case_id: 'cats' })).toMatchObject({ ok: true });
 	await page.getByRole('button', { name: 'Show diagram', exact: true }).click();

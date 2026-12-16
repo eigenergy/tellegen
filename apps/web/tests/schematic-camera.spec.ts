@@ -30,7 +30,7 @@ async function openFeeder(page: Page) {
 		})
 	);
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles([
 		{
 			name: 'four-wire-limits.bmopf.json',

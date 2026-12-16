@@ -12,7 +12,7 @@ test('written equipment settings create an independent solvable case and survive
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('header input[type="file"][accept*=".dss"]')
 		.setInputFiles({ name: 'controls.dss', mimeType: 'text/plain', buffer: Buffer.from(source) });

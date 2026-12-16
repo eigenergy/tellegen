@@ -48,7 +48,7 @@ test('multiconductor UI solves, exposes terminal values to agents, and retains r
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles([
 		{ name: 'private-feeder.json', mimeType: 'application/json', buffer: await readFile(fixture) },
 		{

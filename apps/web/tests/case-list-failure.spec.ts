@@ -8,7 +8,7 @@ test('a failed case list shows once in the panel and is kept in the Log', async 
 	await page.route('**/api/cases', (route) =>
 		fail ? route.fulfill({ status: 502, body: 'Bad gateway' }) : route.fulfill({ json: [] })
 	);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	const panel = page.getByRole('complementary', { name: 'Network', exact: true });
 	await expect(panel.getByRole('alert')).toHaveText('Could not load the case list');
 	await expect(panel.getByRole('button', { name: 'Open case file', exact: true })).toBeVisible();

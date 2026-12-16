@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { showImportResult } from './controller/case-imports.js';
 	import NotificationCenter from './components/NotificationCenter.svelte';
 	import CommandPalette from './components/CommandPalette.svelte';
@@ -21,10 +21,14 @@
 	import type { BasemapStyle, MapTheme } from './basemap.js';
 
 	let {
+		start,
 		extraLayers = [],
 		networkPanel = {},
 		offlineBasemap
 	}: {
+		/** Show this content in place of the map when empty. Supplying it defers
+		 * default case loading to the host. Both callbacks open the header's pickers. */
+		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** The map's `offlineBasemap` for a theme, such as `plainBasemap` makes: shown
@@ -40,6 +44,9 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	const starting = $derived(
+		!!start && !app.active && !app.activeLocal && !app.activeMulti && !app.studyView
+	);
 	const offline = $derived(offlineBasemap?.(config.theme));
 
 	let dragDepth = 0;
@@ -116,8 +123,12 @@
 		}
 	});
 
+	$effect(() => {
+		if (!starting) untrack(() => ctrl.probeAcOpf());
+	});
+
 	onMount(() => {
-		ctrl.probeAcOpf();
+		if (start) return;
 		// If the host supplies its own cases, frame those cases on mount.
 		if (config.loadDefaultCases) {
 			if (!ctrl.casesLoaded) void ctrl.load();
@@ -191,31 +202,35 @@
 		? `${app.dockInset + 8 + MAP_CONTROL_ROW}px`
 		: undefined}
 >
-	<TellegenMap
-		onbusclick={ctrl.selectBus}
-		onlocalbusclick={ctrl.selectLocalBus}
-		onbranchclick={ctrl.selectBranch}
-		onlocalbranchclick={ctrl.selectLocalBranch}
-		onmultibusclick={ctrl.selectMultiBus}
-		onmultiedgeclick={ctrl.selectMultiEdge}
-		onplacecase={ctrl.placeCase}
-		onmapclick={ctrl.clearSelection}
-		theme={config.theme}
-		cartoApiKey={config.cartoApiKey || undefined}
-		dynamicsLayers={dyn.mapLayers}
-		dynamicsTooltip={dyn.tooltip}
-		{extraLayers}
-		offlineBasemap={offline}
-	/>
+	{#if !starting}
+		<TellegenMap
+			onbusclick={ctrl.selectBus}
+			onlocalbusclick={ctrl.selectLocalBus}
+			onbranchclick={ctrl.selectBranch}
+			onlocalbranchclick={ctrl.selectLocalBranch}
+			onmultibusclick={ctrl.selectMultiBus}
+			onmultiedgeclick={ctrl.selectMultiEdge}
+			onplacecase={ctrl.placeCase}
+			onmapclick={ctrl.clearSelection}
+			theme={config.theme}
+			cartoApiKey={config.cartoApiKey || undefined}
+			dynamicsLayers={dyn.mapLayers}
+			dynamicsTooltip={dyn.tooltip}
+			{extraLayers}
+			offlineBasemap={offline}
+		/>
+	{/if}
 
-	<AppHeader />
+	<AppHeader start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	<CommandPalette />
-	<ControlPanel
-		initiallyOpen={networkPanel.open ?? true}
-		followSelection={networkPanel.followSelection ?? true}
-	/>
+	{#if !starting}
+		<ControlPanel
+			initiallyOpen={networkPanel.open ?? true}
+			followSelection={networkPanel.followSelection ?? true}
+		/>
+	{/if}
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
