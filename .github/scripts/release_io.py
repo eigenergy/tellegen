@@ -3,7 +3,6 @@
 import json
 import os
 
-
 MANIFEST = ".github/release.json"
 PACKAGES = ("analytics", "webmcp", "engine", "svelte")
 
