@@ -177,3 +177,138 @@ fn identical_names_across_device_kinds_keep_separate_limits() {
     edits.controls[1].active_w = [0.0, 620.0];
     assert!(DispatchPlan::new(&instance, &edits).is_err());
 }
+
+#[test]
+fn fixed_setpoints_match_the_high_voltage_two_bus_root() {
+    let source = instance();
+    let model = DispatchPlan::new(&source, &request()).unwrap();
+    let mut dispatch = model.baseline();
+    for (p, q) in [(340., 0.), (875., 120.), (925., -40.)] {
+        dispatch[0].active_w = p;
+        dispatch[0].reactive_var = q;
+        let point = model
+            .ac_check(&dispatch, crate::SolveControl::new())
+            .unwrap();
+        assert_eq!(point.method, Method::PowerFlow);
+        let (w, var) = (2200. - p, 450. - q);
+        // Sending |E|² = |V|² + 2(RP+XQ) + |Z|²|S|²/|V|².
+        let a = 230_f64.powi(2) - 2. * (0.48 * w + 0.12 * var);
+        let b = (0.48_f64.powi(2) + 0.12_f64.powi(2)) * (w * w + var * var);
+        let v = ((a + (a * a - 4. * b).sqrt()) / 2.).sqrt();
+        let i = w.hypot(var) / v;
+        let measured = point
+            .nodes
+            .iter()
+            .find(|n| n.bus == "inland")
+            .unwrap()
+            .voltage_v;
+        assert!((measured - v).abs() < 1e-6);
+        let line = &point.conductors[0];
+        assert!((line.from.current_a - i).abs() < 1e-6);
+        assert!((line.to.p_w + w).abs() < 1e-5);
+        assert!((line.to.q_var + var).abs() < 1e-5);
+        assert!((point.source_kw * 1000. - w - 0.48 * i * i).abs() < 1e-5);
+        assert!((point.line_losses_w.unwrap() - 0.48 * i * i).abs() < 1e-5);
+        assert!(point.as_start(&source).unwrap().initial_point().is_some());
+    }
+}
+
+#[test]
+fn replay_rejects_incomplete_or_ambiguous_channels_and_pre_cancel() {
+    let plan = DispatchPlan::new(&instance(), &request()).unwrap();
+    let run = |rows: &[Injection]| plan.ac_check(rows, crate::SolveControl::new());
+    assert!(run(&[]).is_err());
+    let rows = plan.baseline();
+    assert!(run(&[rows[0].clone(), rows[0].clone()]).is_err());
+    let mut stale = rows.clone();
+    stale[0].target.channel = 9;
+    assert!(run(&stale).is_err());
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let error = plan
+        .ac_check(&rows, crate::SolveControl::new().with_stop(stop))
+        .unwrap_err();
+    assert_eq!(error.code, crate::ErrorCode::Cancelled);
+}
+
+#[test]
+fn closed_switch_replay_preserves_ideal_voltage_and_current() {
+    let mut net = feeder();
+    net.buses_mut().push(DistBus::new("meter", phase()));
+    net.loads_mut()[0].bus = "meter".into();
+    net.switches_mut().push(powerio_dist::DistSwitch::new(
+        "relay",
+        "inland",
+        "meter",
+        phase(),
+        phase(),
+        false,
+    ));
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let plan = DispatchPlan::new(&source, &request()).unwrap();
+    let point = plan
+        .ac_check(&plan.baseline(), crate::SolveControl::new())
+        .unwrap();
+    assert_eq!(point.method, Method::FixedIvr);
+    let tie = point
+        .conductors
+        .iter()
+        .find(|r| r.kind == Edge::Switch)
+        .unwrap();
+    assert!((tie.from.p_w - 2200.).abs() < 1e-3);
+    assert!((tie.to.p_w + 2200.).abs() < 1e-3);
+    assert!((tie.from.current_a - tie.to.current_a).abs() < 1e-6);
+    let terminal = |name: &str| point.nodes.iter().find(|r| r.bus == name).unwrap();
+    assert!((terminal("inland").voltage_v - terminal("meter").voltage_v).abs() < 1e-6);
+}
+
+fn split_feeder() -> MulticonductorNetwork {
+    let mut net = feeder();
+    let phases = vec!["a".into(), "b".into()];
+    for b in net.buses_mut() {
+        b.terminals = phases.clone();
+    }
+    let source = &mut net.sources_mut()[0];
+    source.terminal_map = phases.clone();
+    source.v_magnitude = vec![230., 230.];
+    source.v_angle = vec![0., -std::f64::consts::TAU / 3.];
+    net.line_codes_mut()[0] = DistLineCode::new(
+        "wire",
+        vec![vec![0.48, 0.08], vec![0.08, 0.57]],
+        vec![vec![0.12, 0.04], vec![0.04, 0.18]],
+    );
+    let line = &mut net.lines_mut()[0];
+    line.terminal_map_from = phases.clone();
+    line.terminal_map_to = phases.clone();
+    line.i_max = Some(vec![14., 14.]);
+    line.s_max = Some(vec![3000., 3000.]);
+    let g = &mut net.generators_mut()[0];
+    g.terminal_map = phases;
+    g.configuration = Configuration::Delta;
+    let mut inv = DistIbr::new(
+        "awning",
+        "inland",
+        vec!["b".into()],
+        IbrTopology::SinglePhase,
+        IbrPrimeMover::Pv,
+        vec![500.],
+    );
+    inv.p_avail = Some(250.);
+    net.ibrs_mut().push(inv);
+    net
+}
+
+#[test]
+fn delta_channel_and_grounded_inverter_preserve_signed_power() {
+    let source = McAcOpfInstance::from_network(split_feeder()).unwrap();
+    let plan = DispatchPlan::new(&source, &request()).unwrap();
+    assert_eq!(plan.channels()[0].terminals, ["a", "b"]);
+    assert_eq!(plan.channels()[1].terminals, ["b"]);
+    let mut values = plan.baseline();
+    values[1].reactive_var = -70.0;
+    values.reverse();
+    let point = plan.ac_check(&values, crate::SolveControl::new()).unwrap();
+    let p = point.conductors.iter().map(|l| l.to.p_w).sum::<f64>();
+    let q = point.conductors.iter().map(|l| l.to.q_var).sum::<f64>();
+    assert!((p + 2200. - 340. - 250.).abs() < 1e-5);
+    assert!((q + 450. + 70.).abs() < 1e-5);
+}

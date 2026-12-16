@@ -23,3 +23,22 @@ The automatic objective uses stated energy costs when present. Otherwise it
 minimizes net source import in kW, allowing negative values for export.
 Choosing the cost objective explicitly requires a stated cost. Choosing source
 import gives each source unit weight and clears device costs on the study copy.
+
+## Check a fixed dispatch
+
+Pass the complete list of channel injections to `DispatchPlan::ac_check`.
+Use `baseline()` for the starting point. The check replaces each injection
+with an equal negative constant-power withdrawal on its original connection.
+It keeps voltage-dependent loads and disables the optional low-voltage
+regularization that could change fixed powers.
+
+The check uses multiconductor power flow. On feeders with closed ideal switches,
+it solves the current-voltage equations with a fixed dispatch, without the
+optional optimization bounds. The result identifies this alternative as
+`fixed_ivr`. Both methods supply complex bus voltages and the flows into each
+line end. The sum of the two active powers gives that line's real loss.
+Convergence alone says nothing about equipment limits.
+
+`Point::as_start` transfers complete measured voltage phasors to a matching
+instance, in bus and terminal order. A stale terminal map or a point missing
+angles fails validation.

@@ -2,9 +2,13 @@
 //! objective, device identities and active constraints of a typed instance.
 
 mod dispatch;
+mod point;
+mod replay;
 pub use dispatch::{
     Channel, ChannelId, DeviceKind, Dispatch, DispatchBounds, DispatchPlan, Objective,
 };
+pub use point::{Conductor, Edge, Method, Node, Point, Port};
+pub use replay::Injection;
 #[cfg(test)]
 mod tests;
 
@@ -47,4 +51,35 @@ pub fn instance_from_module(module_json: &str) -> Result<McAcOpfInstance> {
         }
     };
     result.map_err(|e| invalid(e.to_string()))
+}
+
+fn failed(message: impl Into<String>) -> EngineError {
+    EngineError::new(ErrorCode::NotConverged, message)
+}
+
+fn ivr_error(e: crate::McOpfError) -> EngineError {
+    use crate::McOpfErrorKind as Kind;
+    let code = match e.kind {
+        Kind::Cancelled => ErrorCode::Cancelled,
+        Kind::UnsupportedInput => ErrorCode::Unsupported,
+        Kind::InvalidInput => ErrorCode::InvalidInput,
+        Kind::SerializationFailure => ErrorCode::Internal,
+        _ => ErrorCode::NotConverged,
+    };
+    EngineError::new(code, e.to_string())
+}
+
+fn check_control(control: &crate::SolveControl) -> Result<()> {
+    if let Some(reason) = control.should_stop() {
+        let code = if reason == crate::StopReason::Requested {
+            ErrorCode::Cancelled
+        } else {
+            ErrorCode::NotConverged
+        };
+        return Err(EngineError::new(
+            code,
+            format!("Distribution dispatch {}", reason.describe()),
+        ));
+    }
+    Ok(())
 }
