@@ -1,5 +1,7 @@
 //! Translate original equipment rows to the prepared model and then to dense columns.
 
+#[cfg(test)]
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use powerio::{BusId, PsseEquipmentIndex};
@@ -15,6 +17,8 @@ pub(crate) struct Binder<'a> {
     rows: HashMap<usize, usize>,
 
     buses: HashMap<usize, usize>,
+    #[cfg(test)]
+    generators: OnceCell<HashMap<usize, usize>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,6 +62,8 @@ impl<'a> Binder<'a> {
             index: dc.equipment_index(),
             rows,
             buses,
+            #[cfg(test)]
+            generators: OnceCell::new(),
         }
     }
 
@@ -83,6 +89,21 @@ impl<'a> Binder<'a> {
 
     pub(crate) fn dense_bus(&self, id: usize) -> Option<usize> {
         self.buses.get(&id).copied()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dense_generator(&self, row: usize) -> Option<usize> {
+        self.generators
+            .get_or_init(|| {
+                self.dc
+                    .gen_source_rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(dense, row)| row.map(|_| (self.dc.gen_ids[dense] - 1, dense)))
+                    .collect()
+            })
+            .get(&row)
+            .copied()
     }
 
     // Match the equipment order of a PowerIO open-branch action.

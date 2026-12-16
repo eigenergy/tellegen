@@ -339,3 +339,6 @@ impl ContingencyList {
             .filter_map(|(row, case)| screened_set_reason(case).map(|reason| (row, reason)))
     }
 }
+
+#[cfg(test)]
+mod resolve;
