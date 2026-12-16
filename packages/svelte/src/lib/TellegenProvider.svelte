@@ -23,6 +23,8 @@
 	}
 
 	let {
+		onFileImport,
+		onAction,
 		apiBase,
 		acOpfWasmUrl,
 		loadDefaultCases,
@@ -60,6 +62,8 @@
 		},
 		...untrack(() =>
 			resolveTellegenUiConfig({
+				onFileImport,
+				onAction,
 				apiBase,
 				acOpfWasmUrl,
 				loadDefaultCases,
@@ -123,12 +127,14 @@
 				id: 'run-calculation',
 				title: 'Run power flow',
 				keywords: ['solve', 'power flow', 'calculation', 'compute'],
-				run: () =>
+				run: () => {
+					config.onAction?.('analysis');
 					void ctrl
 						.runSettings(c)
 						.catch((error: unknown) =>
 							app.reportError(error, { title: 'Power flow failed', stage: 'Solve' })
-						)
+						);
+				}
 			}
 		];
 	});

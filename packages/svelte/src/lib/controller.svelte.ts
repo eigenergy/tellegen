@@ -346,7 +346,7 @@ export class Controller {
 	readonly collectionImport = new CollectionImport((label, result) => {
 		if (this.disposed) return;
 		if (result.kind === 'multiconductor') {
-			this.addMultiCase(label, result.payload, undefined, label);
+			this.caseImports.opened(this.addMultiCase(label, result.payload, undefined, label));
 		} else {
 			const local = this.localFromBalancedPayload(label, {
 				...result.payload,
@@ -357,8 +357,9 @@ export class Controller {
 			if (!result.payload.formulation && !local.settings.calculation) local.formulation = 'acpf';
 			this.placeTopologyAsDiagram(local);
 			this.addAndActivateLocal(local, { solve: false });
+			this.caseImports.opened(local);
 		}
-	});
+	}, undefined, () => this.caseImports.failed());
 	// Set by dispose(). Not $state; nothing renders it.
 	disposed = false;
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { createSubscriber } from 'svelte/reactivity';
 	import { PanelFrame, LoadServiceDiagnosis, errorText, getController } from '@tellegen/svelte';
 	import { type ComparisonSpec } from '@tellegen/svelte/webmcp';
@@ -55,6 +56,7 @@
 	let drafts = $state([makeDraft('Site A'), makeDraft('Site B')]);
 
 	async function start() {
+		trackUsage('feature.analysis');
 		working = true;
 		try {
 			const spec: ComparisonSpec = { rank_by: rankBy };
@@ -123,6 +125,7 @@
 		}
 	}
 	function exportNetwork() {
+		trackUsage('feature.export');
 		if (!active) return;
 		const current = active;
 		void act(() => ctrl.writeCaseFile(current, 'pio-module'));
@@ -293,7 +296,14 @@
 				{#if page.status === 'running'}
 					<progress aria-label="Scenarios evaluated" value={page.completed} max={page.total || 1}
 					></progress>
-					<button onclick={() => service.cancel(page.id)}>Cancel comparison</button>
+					<button
+						onclick={() => {
+							trackUsage('feature.stop');
+							service.cancel(page.id);
+						}}
+					>
+						Cancel comparison
+					</button>
 				{/if}
 				{#if page.error}<p role="alert">{page.error}</p>{/if}
 				{#if page.failure}<ScenarioFailure failure={page.failure} code={page.failure.code} />{/if}

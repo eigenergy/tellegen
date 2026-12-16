@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import { downloadText } from '../format.js';
 	import {
 		LOG_SEVERITIES,
@@ -9,6 +9,8 @@
 		type LogSeverity
 	} from '../log.svelte.js';
 	import LogEntryView from './LogEntryView.svelte';
+
+	const onAction = getActionHandler();
 	let {
 		log = getAppState().log,
 		onbus,
@@ -78,7 +80,7 @@
 			</div>
 			<div class="actions">
 				<button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-				<button type="button" onclick={() => downloadText(text(), filename, 'application/json')}
+				<button type="button" onclick={() => { onAction?.('export'); downloadText(text(), filename, 'application/json'); }}
 					>Download</button
 				>
 				<button type="button" onclick={() => log.clear()}>Clear</button>

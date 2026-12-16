@@ -1,22 +1,36 @@
 # `@tellegen/analytics`
 
-Cookieless usage analytics for Tellegen sites, built so that only an
-allowlisted vocabulary ever leaves the browser. The package has no
-dependencies and no UI framework. It does two things:
+`createUsageCounter(options, window)` counts fixed feature names after an
+explicit opt-in. Supply a website code, exact HTTPS origins and a feature
+list. Use `setEnabled(true)` only when the visitor opts in and
+`setEnabled(false)` to withdraw. Call `visit()` at startup, `track(name)` on
+a feature action and `onStorage(event.key)` on storage changes in other tabs.
+Pass `beginImport` to the optional `TellegenProvider` file import callback.
+A new counter makes no requests on construction.
+
+A visit sends one first or returning category based on a local flag that
+expires after seven days. Feature and visit flags last for a tab session.
+The counter sends just the website code and event name to Umami with no
+cookies, referrer, collector token, event properties or retries. Blocked
+storage, browser privacy signals and embedded pages disable collection.
+
+### Custom vocabularies
+
+For sites managing their own consent flow, `createAnalytics` provides the
+following lower-level functions.
 
 - **Sanitise.** A `Vocabulary` lists the page paths, event names, property
   keys and property values a site may report. Every payload is rebuilt from
-  it: an unlisted key or value is dropped, numbers become clamped
-  non-negative integers, and any other path is reported as the root. Queries,
-  fragments, titles, referrers, screen sizes and languages are never sent.
+  it. The client drops unlisted keys and values, clamps numbers to
+  non-negative integers and reports unknown paths as the root.
 - **Send.** A sender posts each payload straight to Umami Cloud's collection
   address (`https://gateway.umami.is/api/send`) from the site's own code. No
   third-party script runs on the page, so a content security policy keeps
   `script-src 'self'` and adds one host to `connect-src`.
 
-Nothing is sent unless the page is served over https from a listed host, Do
-Not Track and Global Privacy Control are off, and the visitor has not opted
-out. The opt-out is the only thing written to storage, and only when asked.
+Call this interface only with consent. It checks HTTPS, listed hosts, Do Not
+Track, Global Privacy Control and any configured opt-out. It does not require
+a saved opt-in itself.
 
 ```sh
 npm install @tellegen/analytics
@@ -27,12 +41,9 @@ import { createAnalytics, localStorageOptOut, checkVocabulary } from '@tellegen/
 
 const vocabulary = {
 	pages: { '/': 'Site', '/privacy': 'Privacy' },
-	events: { 'calculation.solve': ['calculation', 'result', 'duration_ms'] },
-	enums: {
-		calculation: new Set(['dcopf', 'acpf']),
-		result: new Set(['completed', 'failed', 'cancelled'])
-	},
-	numbers: new Set(['duration_ms'])
+	events: { 'feature.export': [] },
+	enums: {},
+	numbers: new Set<string>()
 };
 if (checkVocabulary(vocabulary).length) throw new Error('fix the vocabulary');
 
@@ -43,13 +54,9 @@ const analytics = createAnalytics({
 	optOut: localStorageOptOut('umami.disabled')
 });
 
-analytics.page(location.pathname);
-analytics.track('calculation.solve', {
-	calculation: 'dcopf',
-	result: 'completed',
-	duration_ms: 812
-});
-analytics.setOptOut(true); // a privacy page's switch
+function onExport(consented: boolean) {
+	if (consented) analytics.track('feature.export');
+}
 ```
 
 `eventCredits(vocabulary, name)` gives what one occurrence costs against an

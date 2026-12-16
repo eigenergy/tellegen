@@ -83,7 +83,7 @@
 		input.type = 'file';
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFiles(input.files);
+			if (input.files) void ctrl.ingestFiles(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -214,7 +214,7 @@
 							</details>
 						{/if}
 						<div class="load-actions">
-							<button class="reset" onclick={() => void ctrl.load()}>Retry</button>
+							<button class="reset" onclick={() => { config.onAction?.('retry'); void ctrl.load(); }}>Retry</button>
 							<button class="reset" onclick={openFile}>Open case file</button>
 						</div>
 					{:else}

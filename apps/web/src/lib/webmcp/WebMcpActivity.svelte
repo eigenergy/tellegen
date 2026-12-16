@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { trackUsage } from '../analytics/client.js';
 	import AgentGuide from './AgentGuide.svelte';
 	import { MISSING, PanelFrame, getAppState, plain, signed } from '@tellegen/svelte';
 	import type {
@@ -81,7 +82,12 @@
 	// so "Show me" asks for the Connect tab to take focus when it is attached.
 	let focusRequest = $state(0);
 	let focusHandled = 0;
+	function setup() {
+		trackUsage('feature.tools');
+		trackUsage(supported && !registrationError ? 'tools.ready' : 'tools.unavailable');
+	}
 	function showConnect() {
+		setup();
 		open = true;
 		tab = 'connect';
 		focusRequest += 1;
@@ -95,6 +101,7 @@
 	function show() {
 		open = true;
 		tab = activities.length || planning.entries.length ? 'activity' : 'connect';
+		if (tab === 'connect') setup();
 		dismiss();
 	}
 
@@ -196,7 +203,10 @@
 				{@attach takeFocus}
 				class={{ active: tab === 'connect' }}
 				aria-pressed={tab === 'connect'}
-				onclick={() => (tab = 'connect')}
+				onclick={() => {
+					setup();
+					tab = 'connect';
+				}}
 			>
 				Connect
 			</button>

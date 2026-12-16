@@ -37,7 +37,7 @@
 		voltageGradient,
 		VOLTAGE_DOMAIN
 	} from '../diagram/transmission-results.js';
-	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController, getUiConfig } from '../context.svelte.js';
 	import { docsLink } from '../diagram/transmission-explain.js';
 	import { displayFmt, extent, formulationLabel } from '../format.js';
 	import { limitWords } from '../diagram/verdict.js';
@@ -126,6 +126,8 @@
 		CASING_SHADE,
 		type TxScene
 	} from './schematic/tx-layers.js';
+
+	const onAction = getActionHandler();
 
 	const DEFAULT_BASEMAP: BasemapSpec = {
 		primary: BASEMAP_STYLE,
@@ -1610,6 +1612,7 @@
 		layout === 'schematic' ? 'Schematic' : geographic ? 'Geographic' : 'Drawing'
 	);
 	async function exportPng() {
+		onAction?.('export');
 		if (!deck || !canvas) return;
 		const title = titleBlock({
 			dataset: label,

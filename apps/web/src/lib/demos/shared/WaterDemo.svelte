@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Layer } from '@deck.gl/core';
 	import type { IconLayerProps } from '@deck.gl/layers';
@@ -212,6 +213,7 @@
 	});
 
 	function select(plant: SitedPlant) {
+		trackUsage('feature.water');
 		if (!caseId) return;
 		if (plant.bus !== null) void ctrl.selectLocalBus(caseId, plant.bus);
 		app.requestCamera({ ...plantCamera(plant), bearing: 0, pitch: 0 });
@@ -239,6 +241,7 @@
 	// Placing a data center: one click or tap on or near a bus.
 	const placing = $derived(app.busPlacement !== null);
 	function togglePlacement() {
+		trackUsage('feature.water');
 		if (app.busPlacement) {
 			app.busPlacement = null;
 			return;

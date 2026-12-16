@@ -3,20 +3,21 @@
 	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
 	import SeoHead from '#lib/components/SeoHead.svelte';
 	import { browserAnalytics } from '#lib/analytics/client.js';
-	let optedOut = $state(true);
-	let browserBlocked = $state(false);
-	let ready = $state(false);
-	onMount(() => {
-		const analytics = browserAnalytics()!;
-		const update = () => {
-			optedOut = analytics.optedOut;
-			browserBlocked = analytics.blockedByBrowser;
-			ready = true;
-		};
-		update();
-		return analytics.subscribe(update);
-	});
+	import type { UsageStatus } from '@tellegen/analytics';
+
+	let status = $state<UsageStatus | undefined>();
+	function refresh() {
+		status = browserAnalytics()?.status() ?? 'unavailable';
+	}
+	function change(event: Event & { currentTarget: HTMLInputElement }) {
+		browserAnalytics()?.setEnabled(event.currentTarget.checked);
+		refresh();
+		event.currentTarget.checked = status === 'on';
+	}
+	onMount(refresh);
 </script>
+
+<svelte:window onstorage={refresh} onpageshow={refresh} onfocus={refresh} />
 
 <SeoHead
 	path="/privacy/"
@@ -42,43 +43,48 @@
 	<section>
 		<h2>Usage analytics</h2>
 		<p>
-			Tellegen counts page visits, use of the public demos, actions, completion status, counts and
-			calculation timings with
-			<a href="https://umami.is/privacy" rel="noreferrer">Umami Cloud</a>, a service of Umami
-			Software, Inc. This site's own code sends each count straight to Umami's collection address.
-			No third-party script runs on the page, and no cookie is set.
+			Optional counts help us see where people get stuck opening a case and which features they use.
+			Analytics are off by default. You can use all features either way. This choice is separate
+			from map requests and access to agent tools.
 		</p>
 		<p>
-			Each count carries a fixed event name, values from a fixed list, and the address of one of the
-			public pages. Analytics exclude uploaded filenames and contents, study names and goals,
-			equipment identities, coordinates, electrical values, agent prompts, error text, search
-			parameters, fragments and referring addresses. There is no screen recording or replay, and
-			Tellegen does not assign persistent visitor IDs.
+			If you turn this on, the site sends a fixed event name and a site code to
+			<a href="https://umami.is/privacy" rel="noreferrer">Umami Cloud</a>. Each file selection or
+			drop can report a start, an open or an error, and the first result. We count analysis, export,
+			stop, retry, water and agent setup or first use once per tab session. We send no page
+			addresses, case details, filenames, measurements, timings, study text, prompts, tool names,
+			arguments or results.
 		</p>
 		<p>
-			The request itself carries your IP address and browser identification. Umami turns them into a
-			visitor hash with a salt that changes monthly and into an approximate country, keeps neither
-			as a field of the record, and may hold them in its operational logs. Records are kept for two
-			years in the United States.
+			The browser remembers your choice. A local flag expires after seven days and lets us count
+			this visit as first or returning once per tab session. The flag and its expiration stay here.
+			We set no visitor ID or cookie. As with other network requests, Umami receives your IP address
+			and browser information and may derive visitor statistics.
 		</p>
 		<label class="analytics-choice">
 			<input
 				type="checkbox"
-				disabled={!ready || browserBlocked}
-				checked={optedOut || browserBlocked}
-				onchange={(event) => browserAnalytics()?.setOptOut(event.currentTarget.checked)}
-			/>Disable usage analytics in this browser
+				disabled={status !== 'off' && status !== 'on'}
+				checked={status === 'on'}
+				onchange={change}
+			/>Share optional usage counts in this browser
 		</label>
 		<p class="preference" role="status">
-			{browserBlocked
-				? 'Your browser privacy setting disables analytics.'
-				: optedOut
-					? 'Analytics are disabled in this browser.'
-					: 'Analytics are enabled on the public site.'}
+			{#if status === 'on'}
+				Analytics are on. Turn them off to stop sending counts and clear the local visit flag.
+			{:else if status === 'blocked'}
+				Your browser privacy setting disables analytics.
+			{:else if status === 'unavailable'}
+				Analytics are off. Only the standalone public site can share counts.
+			{:else if status === 'storage'}
+				Analytics are off because this browser cannot save the choice.
+			{:else}
+				Analytics are off.
+			{/if}
 		</p>
 		<p>
-			Do Not Track and Global Privacy Control are respected. Local and preview addresses do not load
-			analytics. This preference is stored only in this browser.
+			We respect Do Not Track and Global Privacy Control. Turning counts off clears local analytics
+			storage and does not recall counts already sent.
 		</p>
 	</section>
 	<section>
@@ -161,22 +167,6 @@
 	}
 
 	@media (max-width: 560px) {
-		.analytics-choice {
-			display: flex;
-			align-items: center;
-			gap: 10px;
-			padding: 12px 0;
-			font-size: 15px;
-		}
-		.analytics-choice input {
-			width: 18px;
-			height: 18px;
-			accent-color: var(--accent-fill);
-		}
-		.preference {
-			color: var(--text-secondary);
-			font-size: 13px;
-		}
 		.privacy {
 			padding: 24px 16px 48px;
 		}

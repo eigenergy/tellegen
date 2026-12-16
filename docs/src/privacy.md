@@ -10,23 +10,6 @@ does not upload those files to the tellegen backend.
 - The browser uses local file contents to draw the map and calculate power flow or optimal power flow.
 - The tellegen backend receives ordinary page and API requests for the bundled
   demo cases.
-- The public site (tellegen.dev and www.tellegen.dev) sends aggregate usage
-  counts to [Umami Cloud](https://umami.is/privacy), a service of Umami
-  Software, Inc.: page visits, actions, completion status, counts and
-  calculation timings. The site's own code (`@tellegen/analytics`) posts each
-  count to Umami's collection address; no third-party script runs on the page
-  and no cookie is set. Each count carries a fixed event name, values from a
-  fixed list and one of the public page addresses. Analytics exclude uploaded
-  filenames and contents, study names and goals, equipment identities,
-  coordinates, electrical values, agent prompts, error text, search
-  parameters, fragments and referring addresses. The request carries the
-  browser's IP address and identification, which Umami turns into a visitor
-  hash with a monthly salt and an approximate country, keeps neither as a
-  field of the record, and may hold in its operational logs; records are kept
-  for two years in the United States. Do Not Track and
-  Global Privacy Control are respected, local and preview addresses send
-  nothing, and the in-app privacy page has a switch to turn the counts off in
-  your browser.
 - The map basemap comes from CARTO (`*.basemaps.cartocdn.com`) when the
   deployment has a CARTO basemap key, with OpenFreeMap
   (`tiles.openfreemap.org`) as the fallback. Without a key, OpenFreeMap leads
@@ -34,8 +17,38 @@ does not upload those files to the tellegen backend.
   and sprites directly from whichever provider is on screen, so that provider
   receives your IP address, your user agent, and the map area you view. Your
   case file is never sent, but the map area shows where a locally parsed case
-  sits. Apart from the analytics above, nothing else on the page loads from a
-  third party.
+  sits.
+
+## Optional usage counts
+
+The standalone demo sends no usage counts until you check **Share optional
+usage counts in this browser** in **Menu → Privacy**. You can turn counts off
+in the same place. This choice leaves map requests and agent access unchanged.
+An embedded demo, local or preview build, unlisted origin, browser
+privacy signal (Do Not Track or Global Privacy Control), or unavailable
+storage prevents collection. An earlier opt-out remains in force until
+you explicitly turn counts on.
+
+Each request to [Umami Cloud](https://umami.is/privacy) contains a site code
+and one fixed event name. Umami receives network information including your
+IP address and browser headers and may derive visitor statistics. Tellegen
+sends no page path, referring address, filenames, case or study details,
+measurements, error text, prompts, tool names, inputs or result values. It
+loads no tracking script and sets no analytics cookie or visitor ID.
+
+- Each selection or drop in the case importer can count the start, opening a
+  case or a generic error, and displaying the first result. Files opened
+  together share one attempt.
+- A tab session counts each feature once, including analysis, export, stop,
+  retry, water controls, agent setup, availability and first tool use.
+  Reloading the tab keeps those flags. Failed requests are dropped.
+- A local flag with a day-rounded, seven-day expiry distinguishes a first
+  visit from a return. Only the category leaves the browser, once per tab
+  session. A new tab can count as a return. Clearing site data or waiting
+  until the flag expires can count as a first visit.
+
+Turning counts off clears the choice and the local visit and feature flags.
+It stops new requests and cannot recall counts already sent.
 
 ## Future Opt In Sharing
 

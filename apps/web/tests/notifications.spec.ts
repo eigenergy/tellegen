@@ -50,20 +50,18 @@ test('an error shows once in the toast and the Log, counts repeats, and holds wh
 	await expect(log).toContainText('2 times');
 });
 
-test('local previews never request analytics and the preference persists', async ({ page }) => {
+test('local previews never enable or request analytics', async ({ page }) => {
 	let analyticsRequests = 0;
 	await page.route(/https:\/\/(?:cloud|gateway)\.umami\.is\//, (route) => {
 		analyticsRequests++;
 		return route.abort();
 	});
 	await page.goto('/privacy/');
-	const checkbox = page.getByRole('checkbox', { name: 'Disable usage analytics in this browser' });
-	await expect(checkbox).toBeEnabled();
-	await checkbox.check();
-	await page.reload();
-	await expect(checkbox).toBeChecked();
-	expect(await page.evaluate(() => localStorage.getItem('umami.disabled'))).toBe('1');
-	await checkbox.uncheck();
-	await expect(page.getByRole('status')).toContainText('Analytics are enabled on the public site');
+	const checkbox = page.getByRole('checkbox', {
+		name: 'Share optional usage counts in this browser'
+	});
+	await expect(page.getByRole('status')).toContainText('standalone public site');
+	await expect(checkbox).toBeDisabled();
+	await expect(checkbox).not.toBeChecked();
 	expect(analyticsRequests).toBe(0);
 });

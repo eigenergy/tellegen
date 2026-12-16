@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackUsage } from '#lib/analytics/client.js';
 	import { onMount, tick } from 'svelte';
 	import {
 		getController,
@@ -305,6 +306,7 @@
 		void resetScroll();
 	}
 	async function create() {
+		trackUsage('feature.analysis');
 		const active = ctrl.activeSolvable;
 		if (!active) throw new Error('No case open');
 		if (active.formulation === 'acopf') throw new Error('AC OPF studies cannot be saved');
@@ -341,6 +343,7 @@
 		await resetScroll();
 	}
 	async function operation(op: StudyOperation) {
+		trackUsage('feature.analysis');
 		if (!doc) return;
 		return workspace.execute(doc.id, doc.revision, op);
 	}
@@ -557,6 +560,7 @@
 			{#if !comparisonRecord && (multi ? multi.result : doc)}<button
 					disabled={workspace.busy || !!multi?.solving}
 					onclick={() => {
+						trackUsage('feature.export');
 						if (multi) {
 							void attempt(async () =>
 								download(await workspace.exportMulti(), 'tellegen-study.json')
@@ -585,7 +589,14 @@
 			{#if formError || workspace.error}<p class="error" role="alert">
 					{formError ?? workspace.error}
 				</p>
-				<button onclick={() => workspace.downloadDiagnostics()}>Download diagnostics</button>{/if}
+				<button
+					onclick={() => {
+						trackUsage('feature.export');
+						workspace.downloadDiagnostics();
+					}}
+				>
+					Download diagnostics
+				</button>{/if}
 			{#if comparisonRecord}
 				<SavedComparison
 					archive={comparisonRecord}
@@ -636,7 +647,10 @@
 				</button>
 				<button
 					disabled={workspace.busy || !ctrl.activeSolvable || ctrl.activeSolvable.solving}
-					onclick={() => void attempt(() => ctrl.writeCaseFile(ctrl.activeSolvable!, 'pio-module'))}
+					onclick={() => {
+						trackUsage('feature.export');
+						void attempt(() => ctrl.writeCaseFile(ctrl.activeSolvable!, 'pio-module'));
+					}}
 				>
 					Export network
 				</button>
@@ -672,11 +686,13 @@
 					<button onclick={() => workspace.closeView()}>Live case</button>
 					{#if inspectedState}
 						<button
-							onclick={() =>
+							onclick={() => {
+								trackUsage('feature.export');
 								download(
 									workspace.bundle!.artifacts[inspectedState.input].text,
 									'network.pio.json'
-								)}
+								);
+							}}
 						>
 							Export network
 						</button>
@@ -1224,7 +1240,12 @@
 					{Object.keys(doc.states).length} saved {Object.keys(doc.states).length === 1
 						? 'state'
 						: 'states'}
-				</span>{#if workspace.busy}<button onclick={() => workspace.cancel()}>
+				</span>{#if workspace.busy}<button
+						onclick={() => {
+							trackUsage('feature.stop');
+							workspace.cancel();
+						}}
+					>
 						Cancel
 					</button>{:else}<span>Saved</span>{/if}
 			</footer>{/if}

@@ -7,6 +7,7 @@
 	import '@tellegen/svelte/styles.css';
 	import { TellegenProvider } from '@tellegen/svelte';
 	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
+	import { browserAnalytics, trackUsage } from '#lib/analytics/client.js';
 	import Analytics from '#lib/analytics/Analytics.svelte';
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
 	import { PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/public';
@@ -35,6 +36,8 @@
      optional AC solver (2.5 MB compressed), which matters on a phone at a venue. -->
 <TellegenProvider
 	apiBase="/api"
+	onFileImport={() => browserAnalytics()?.beginImport()}
+	onAction={(action) => trackUsage(`feature.${action}`)}
 	loadDefaultCases={!uae}
 	showFooter={true}
 	orgHref="https://github.com/eigenergy"

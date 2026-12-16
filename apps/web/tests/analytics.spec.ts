@@ -1,90 +1,249 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
 import { CASE14 } from '../../../examples/browser-minimal/src/case14';
 import { CASE14_COORDS } from './fixtures/local-case';
+import {
+	CASE3_COORDS,
+	CASE3_PLANNING,
+	callTool,
+	installWebMcpHarness
+} from './fixtures/planning-case.js';
 
-// The public host's usage counts go straight to Umami's collection address
-// from the site's own code. The test serves the preview as tellegen.dev,
-// answers the collector itself, and reads every payload that leaves.
-test.afterEach(async ({ page }) => {
-	await page.unrouteAll({ behavior: 'wait' });
-});
+test.use({ serviceWorkers: 'block' });
+const host = 'https://tellegen.dev';
+const collector = 'https://gateway.umami.is/api/send';
+const choice = (page: Page) =>
+	page.getByRole('checkbox', { name: 'Share optional usage counts in this browser' });
 
-test('public-host usage counts post only approved fields, carry the cache token and honor opt-out', async ({
+// Serve the production build through the local preview only. Intercept all
+// other requests, including map tiles and attempts to load vendor scripts.
+async function fixture(page: Page, baseURL: string | undefined) {
+	if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw Error('Local preview required');
+	const calls: { headers: Record<string, string>; body: { payload: { name: string } } }[] = [];
+	const unexpected: string[] = [];
+	await page.context().route('**/*', async (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		if (url.origin === host) {
+			if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
+			const response = await route.fetch({
+				url: baseURL + url.pathname + url.search,
+				maxRedirects: 0
+			});
+			return route.fulfill({ response });
+		}
+		if (request.url() === collector && request.method() === 'POST') {
+			calls.push({ headers: await request.allHeaders(), body: request.postDataJSON() });
+			return route.fulfill({
+				headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+				json: { cache: 'PRIVATE_TOKEN', sessionId: 'PRIVATE_SESSION' }
+			});
+		}
+		if (url.hostname.endsWith('.umami.is')) unexpected.push(request.url());
+		return route.abort();
+	});
+	await page.addInitScript(() => localStorage.setItem('tellegen.tours', 'off'));
+	return {
+		names: () => calls.map(({ body }) => body.payload.name),
+		verify() {
+			expect(unexpected).toEqual([]);
+			expect(JSON.stringify(calls)).not.toMatch(/PRIVATE_|inspect_case|case14|case3test/i);
+			for (const { headers, body } of calls) {
+				expect(headers.referer).toBeUndefined();
+				expect(headers.cookie).toBeUndefined();
+				expect(headers['x-umami-cache']).toBeUndefined();
+				expect(body).toEqual({
+					type: 'event',
+					payload: { website: '41f22b57-b287-42b2-935c-037f82a80020', name: expect.any(String) }
+				});
+			}
+		}
+	};
+}
+
+test('opening a grid and using a tool without consent produces no requests or flags', async ({
 	page,
 	baseURL
 }) => {
-	const collected: Array<{
-		headers: Record<string, string>;
-		body: { type: string; payload: Record<string, unknown> };
-	}> = [];
-	let scripts = 0;
-	await page.route('https://tellegen.dev/**', async (route) => {
-		const address = new URL(route.request().url());
-		const response = await route.fetch({ url: `${baseURL}${address.pathname}${address.search}` });
-		await route.fulfill({ response });
-	});
-	await page.route('https://cloud.umami.is/**', (route) => {
-		scripts++;
-		return route.abort();
-	});
-	await page.route('https://gateway.umami.is/api/send', (route) => {
-		const request = route.request();
-		if (request.method() === 'POST')
-			collected.push({ headers: request.headers(), body: request.postDataJSON() });
-		return route.fulfill({
-			status: 200,
-			headers: {
-				'Access-Control-Allow-Origin': '*',
-				'Access-Control-Allow-Headers': '*'
-			},
-			json: { cache: 'c1', sessionId: 'session', visitId: 'visit' }
-		});
-	});
-	await page.route('https://tellegen.dev/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('https://tellegen.dev/?PRIVATE_SECRET#PRIVATE_SECRET');
+	const { names, verify } = await fixture(page, baseURL);
+	await installWebMcpHarness(page);
+	await page.goto(host);
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.locator('input[type=file]').setInputFiles([
-		{ name: 'PRIVATE_SECRET.m', mimeType: 'text/plain', buffer: Buffer.from(CASE14) },
-		{ name: 'PRIVATE_SECRET.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE14_COORDS) }
-	]);
-	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
+	await page.locator('header input[type=file]').setInputFiles({
+		name: 'PRIVATE_FILE.m',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(CASE3_PLANNING)
+	});
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	await page.getByRole('button', { name: 'Agent', exact: true }).click();
+	await callTool(page, 'inspect_case', {});
+	await page.goto(host + '/privacy/');
+	await expect(choice(page)).toBeEnabled();
+	expect(
+		await page.evaluate(() =>
+			[...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((key) =>
+				key.startsWith('tellegen.analytics.')
+			)
+		)
+	).toBe(false);
+	expect(names()).toEqual([]);
+	verify();
+});
+
+test('distinct synthetic grids produce identical import steps and feature counts follow user actions', async ({
+	page,
+	baseURL
+}) => {
+	const { names, verify } = await fixture(page, baseURL);
+	await installWebMcpHarness(page);
+	await page.goto(host + '/privacy/?PRIVATE_PATH#PRIVATE_FRAGMENT');
+	await expect(choice(page)).toBeEnabled();
+	await expect(choice(page)).not.toBeChecked();
+	expect(names()).toEqual([]);
+	await choice(page).check();
+	await expect.poll(names).toEqual(['visit.first']);
+	await page.goto(host + '/?PRIVATE_PATH#PRIVATE_FRAGMENT');
+	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
+	expect(names()).toEqual(['visit.first']);
+	const steps = ['import.start', 'import.open', 'import.result'];
+	for (const [model, locations] of [
+		[CASE14, CASE14_COORDS],
+		[CASE3_PLANNING, CASE3_COORDS]
+	]) {
+		const start = names().length;
+		await page.locator('header input[type=file]').setInputFiles([
+			{
+				name: 'PRIVATE_CASE.m',
+				mimeType: 'text/plain',
+				buffer: Buffer.from(model + '\n% PRIVATE_TEXT')
+			},
+			{ name: 'PRIVATE_COORDS.csv', mimeType: 'text/csv', buffer: Buffer.from(locations) }
+		]);
+		await expect
+			.poll(() => names().slice(start).sort(), { timeout: 30_000 })
+			.toEqual([...steps].sort());
+	}
+	for (const label of ['Save case', 'Save solution']) {
+		const download = page.waitForEvent('download');
+		await page.getByRole('button', { name: 'File', exact: true }).click();
+		await page.getByRole('button', { name: label, exact: true }).click();
+		await download;
+	}
+	await page.getByRole('button', { name: 'Agent', exact: true }).click();
+	await callTool(page, 'inspect_case', {});
+	await callTool(page, 'list_cases', {});
+	await page.locator('header input[type=file]').setInputFiles({
+		name: 'PRIVATE_BAD.m',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('PRIVATE_FAILURE')
+	});
+	await expect
+		.poll(() => names().sort())
+		.toEqual(
+			[
+				'visit.first',
+				...steps,
+				...steps,
+				'feature.export',
+				'feature.tools',
+				'tools.ready',
+				'tools.first_use',
+				'import.start',
+				'import.error'
+			].sort()
+		);
+	verify();
+});
+
+test('synthetic grids count explicit retries and water changes, never automatic calculations', async ({
+	page,
+	baseURL
+}) => {
+	const { names, verify } = await fixture(page, baseURL);
+	await page.goto(host + '/privacy/');
+	await choice(page).check();
+	await expect.poll(names).toEqual(['visit.first']);
+	await page.route(
+		'**/api/cases',
+		(route) => route.fulfill({ status: 502, body: 'PRIVATE_ERROR' }),
+		{ times: 1 }
+	);
+	await page.goto(host);
+	await page.getByRole('button', { name: 'Retry', exact: true }).click();
+	await expect.poll(names).toEqual(['visit.first', 'feature.retry']);
+	await page.goto(host + '/water-visible/uae/');
+	const water = page.getByRole('complementary', { name: 'Water', exact: true });
+	const cooling = water.getByRole('radio', { name: /^Air cooled/ });
+	// The UAE example prepares 24 hourly solves before enabling changes.
+	await expect(water.locator('[data-tour="results"]')).toContainText(/\$[\d,]+/, {
 		timeout: 60_000
 	});
-	await expect
-		.poll(() => collected.map((event) => event.body.payload.name))
-		.toContain('case.select');
-	await expect
-		.poll(() => collected.map((event) => event.body.payload.name))
-		.toContain('calculation.solve');
-	expect(scripts).toBe(0);
-	expect(JSON.stringify(collected)).not.toContain('PRIVATE_SECRET');
-	for (const event of collected) {
-		expect(event.body.type).toBe('event');
-		expect(event.headers['content-type']).toBe('application/json');
+	await expect(cooling).toBeAttached();
+	expect(names()).toEqual(['visit.first', 'feature.retry']);
+	await cooling.check();
+	await water.getByRole('button', { name: 'Reset', exact: true }).click();
+	await expect.poll(names).toEqual(['visit.first', 'feature.retry', 'feature.water']);
+	verify();
+});
+
+test('reload, a new tab and cross-tab withdrawal use only a local, expiring visit flag', async ({
+	page,
+	baseURL
+}) => {
+	const { names, verify } = await fixture(page, baseURL);
+	await page.goto(host + '/privacy/');
+	await choice(page).check();
+	await expect.poll(names).toEqual(['visit.first']);
+	await page.reload();
+	await expect(choice(page)).toBeChecked();
+	expect(names()).toEqual(['visit.first']);
+	const other = await page.context().newPage();
+	await other.goto(host + '/privacy/');
+	await expect.poll(names).toEqual(['visit.first', 'visit.returning']);
+	await choice(page).uncheck();
+	await expect(choice(other)).not.toBeChecked();
+	await other.reload();
+	await expect(choice(other)).toBeEnabled();
+	await expect(choice(other)).not.toBeChecked();
+	for (const tab of [page, other]) {
 		expect(
-			Object.keys(event.body.payload).every((key) =>
-				['website', 'hostname', 'url', 'title', 'referrer', 'name', 'data'].includes(key)
+			await tab.evaluate(() =>
+				[...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) =>
+					key.startsWith('tellegen.analytics.')
+				)
 			)
-		).toBe(true);
-		expect(event.body.payload.hostname).toBe('tellegen.dev');
-		expect(event.body.payload.referrer).toBe('');
-		expect(event.body.payload.url).toBe('/');
-		expect(event.body.payload.title).toBe('Tellegen');
+		).toEqual([]);
 	}
-	// The collector's cache token is kept in memory for the page and travels
-	// with every later request: the solve comes seconds after the first event.
-	const solve = collected.find((event) => event.body.payload.name === 'calculation.solve')!;
-	expect(solve.headers['x-umami-cache']).toBe('c1');
-	await page.goto('https://tellegen.dev/privacy/');
-	await expect
-		.poll(() => collected.find((event) => event.body.payload.title === 'Privacy'))
-		.toBeTruthy();
-	await page.getByRole('checkbox', { name: 'Disable usage analytics in this browser' }).check();
-	await expect(page.getByRole('status')).toContainText('Analytics are disabled in this browser.');
-	const count = collected.length;
-	// A reload would report a page view if the choice were not kept.
-	await page.goto('https://tellegen.dev/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await page.waitForTimeout(500);
-	expect(collected).toHaveLength(count);
+	expect(names()).toEqual(['visit.first', 'visit.returning']);
+	verify();
+});
+
+test('stored consent cannot override browser privacy signals or denied storage', async ({
+	page,
+	baseURL
+}) => {
+	const { names, verify } = await fixture(page, baseURL);
+	await page.addInitScript(() => {
+		localStorage.setItem('tellegen.analytics.consent.v1', 'yes');
+		if (location.hash === '#gpc')
+			Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
+		if (location.hash === '#dnt') Object.defineProperty(navigator, 'doNotTrack', { value: '1' });
+		if (location.hash === '#storage')
+			Object.defineProperty(window, 'sessionStorage', {
+				get() {
+					throw Error('PRIVATE_DENIED');
+				}
+			});
+	});
+	for (const signal of ['gpc', 'dnt', 'storage']) {
+		await page.goto(host + '/privacy/?fresh=' + signal + '#' + signal);
+		await expect(page.getByRole('status')).toContainText(
+			signal === 'storage' ? 'cannot save' : 'privacy setting'
+		);
+		await expect(choice(page)).toBeDisabled();
+		await expect(choice(page)).not.toBeChecked();
+	}
+	expect(names()).toEqual([]);
+	verify();
 });

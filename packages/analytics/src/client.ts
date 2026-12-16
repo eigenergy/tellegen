@@ -153,7 +153,7 @@ export function createAnalytics(config: AnalyticsConfig): AnalyticsClient {
 				referrer: ''
 			};
 			if (name === undefined) return payload;
-			if (!(name in config.events)) return null;
+			if (!Object.hasOwn(config.events, name)) return null;
 			payload.name = name;
 			let clean = eventData(config, name, data, maxNumber);
 			if (config.refine) clean = config.refine(name, clean);

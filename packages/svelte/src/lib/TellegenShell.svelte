@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { showImportResult } from './controller/case-imports.js';
 	import NotificationCenter from './components/NotificationCenter.svelte';
 	import CommandPalette from './components/CommandPalette.svelte';
 	import AppHeader from './components/AppHeader.svelte';
@@ -125,6 +126,15 @@
 		}
 	});
 
+	// Only a result for a case opened by this picker or drop can advance that import.
+	$effect(() => {
+		if (!config.onFileImport) return;
+		const local = app.activeLocal;
+		const multi = app.activeMulti;
+		if (local?.solution) untrack(() => showImportResult(local));
+		if (multi?.result) untrack(() => showImportResult(multi));
+	});
+
 	function dragHasFiles(e: DragEvent): boolean {
 		return ctrl.showFileDropUi && (e.dataTransfer?.types.includes('Files') ?? false);
 	}
@@ -152,7 +162,7 @@
 		e.preventDefault();
 		dragDepth = 0;
 		app.dragOver = false;
-		if (e.dataTransfer) ctrl.ingestDrop(e.dataTransfer);
+		if (e.dataTransfer) ctrl.ingestDrop(e.dataTransfer, config.onFileImport);
 	}
 </script>
 

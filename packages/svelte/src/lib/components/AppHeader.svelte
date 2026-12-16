@@ -25,7 +25,7 @@
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFolder(input.files);
+			if (input.files) void ctrl.ingestFolder(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -79,7 +79,7 @@
 							id: 'dynamics:run',
 							title: 'Run dynamics simulation',
 							keywords: ['dynamics', 'run', 'simulate'],
-							run: () => void ctrl.dynamics.run()
+							run: () => { config.onAction?.('analysis'); void ctrl.dynamics.run(); }
 						},
 						{
 							id: 'dynamics:play',
@@ -97,7 +97,7 @@
 					id: `calculation:${f.id}`,
 					title: `Run ${f.label}`,
 					keywords: ['calculation', 'solve', 'run', f.id],
-					run: () => void ctrl.chooseCalculation(c, f.id)
+					run: () => { config.onAction?.('analysis'); void ctrl.chooseCalculation(c, f.id); }
 				}));
 			})(),
 			{
@@ -511,7 +511,7 @@
 			const input = e.currentTarget;
 			// Pass the FileList through unchanged: the controller checks its declared
 			// count before materializing any entries.
-			if (input.files) ctrl.ingestFiles(input.files);
+			if (input.files) ctrl.ingestFiles(input.files, config.onFileImport);
 			input.value = '';
 		}}
 	/>

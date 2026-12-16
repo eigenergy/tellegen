@@ -1,7 +1,9 @@
 <script lang="ts">
-	import { getController } from '../context.svelte.js';
+	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { CollectionRow } from '../collection-import.svelte.js';
 	import { download } from '../format.js';
+
+	const onAction = getActionHandler();
 	const model = getController().collectionImport;
 	let dialog: HTMLDialogElement;
 	let query = $state('');
@@ -30,6 +32,7 @@
 		if (!model.open && dialog?.open) dialog.close();
 	});
 	async function saveZip(id: number, row?: CollectionRow) {
+		onAction?.('export');
 		try {
 			const bytes = await model.download(id, row, exportScope);
 			download(
@@ -48,12 +51,13 @@
 	aria-labelledby="collection-title"
 	oncancel={(event) => {
 		event.preventDefault();
+		if (model.busy) onAction?.('stop');
 		model.close();
 	}}
 >
 	<div class="heading">
 		<h2 id="collection-title">Choose cases from collection</h2>
-		<button onclick={() => model.close()}>{model.busy ? 'Cancel import' : 'Close'}</button>
+		<button onclick={() => { if (model.busy) onAction?.('stop'); model.close(); }}>{model.busy ? 'Cancel import' : 'Close'}</button>
 	</div>
 	<p class="progress" role="status">{model.progress}</p>
 	{#each model.errors as error, index (index)}<p class="error" role="alert">{error}</p>{/each}

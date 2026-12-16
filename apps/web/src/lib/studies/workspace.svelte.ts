@@ -20,7 +20,6 @@ import {
 import { downloadText, errorEntry, errorText, errorTitle } from '@tellegen/svelte';
 import type { CapacityPlanSpecJson, Controller } from '@tellegen/svelte';
 import { caseRevision } from '../webmcp/tellegen-adapter.js';
-import { trackUsage, type EventData } from '../analytics/client.js';
 import type { GoalNetwork } from './goal-form.js';
 
 import { scenarioComparisons, type CaseEvidenceContext } from '@tellegen/svelte/webmcp';
@@ -254,7 +253,6 @@ export class StudyWorkspace {
 		const c = this.grid.app.activeMulti;
 		if (!c?.result || c.solving) throw new Error('Run power flow first');
 		const snapshot = await this.grid.snapshotMultiCase(c);
-		trackUsage('study.export', { result: 'completed' });
 		// Keep large distribution snapshots below the replay input limit.
 		return JSON.stringify(snapshot);
 	}
@@ -312,7 +310,7 @@ export class StudyWorkspace {
 		run: (signal: AbortSignal) => Promise<T>,
 		signal?: AbortSignal,
 		event = 'study.operation',
-		metrics: EventData = {}
+		context: { operation?: string } = {}
 	): Promise<T> {
 		if (this.busy) throw new Error('Busy');
 		const started = performance.now();
@@ -325,25 +323,10 @@ export class StudyWorkspace {
 		if (signal?.aborted) cancel();
 		else signal?.addEventListener('abort', cancel, { once: true });
 		try {
-			const result = await run(abort.signal);
-			const experiment = (result as StudyOperationResult | undefined)?.experiment;
-			const evidence = experiment ? this.document?.experiments[experiment] : undefined;
-			trackUsage(event, {
-				...metrics,
-				result: abort.signal.aborted ? 'cancelled' : 'completed',
-				duration_ms: performance.now() - started,
-				solve_count: evidence?.solve_count,
-				trial_count: evidence?.trials.length
-			});
-			return result;
+			return await run(abort.signal);
 		} catch (error) {
-			trackUsage(event, {
-				...metrics,
-				result: abort.signal.aborted ? 'cancelled' : 'failed',
-				duration_ms: performance.now() - started
-			});
 			if (!abort.signal.aborted) {
-				const operation = String(metrics.operation ?? event);
+				const operation = context.operation ?? event;
 				const fallback =
 					(
 						{
@@ -489,7 +472,6 @@ export class StudyWorkspace {
 	exportBlob(): Blob {
 		if (!this.#controller) throw new Error('No Study is open');
 		const output = this.#controller.exportBlob();
-		trackUsage('study.export', { result: 'completed' });
 		return output;
 	}
 	closeView() {

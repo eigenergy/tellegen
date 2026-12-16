@@ -1,72 +1,73 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { range, summarize, totals } from './umami-report.mjs';
 
-test('account-wide credentials cannot put unrelated websites in public evidence', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'umami-report-'));
+function sample(edits = {}) {
+	return Object.entries({
+		'visit.first': 70, 'visit.returning': 30, 'feature.water': 25,
+		'tools.ready': 50, 'tools.first_use': 30, 'feature.export': 2,
+		'import.start': 120, 'import.open': 80, 'import.result': 60,
+		'import.error': 20, ...edits
+	}).map(([x, y]) => ({ x, y }));
+}
+
+test('first result uses attempts and adoption and returns use eligible visits', () => {
+	const report = summarize(sample({ 'unlisted.EVENT': 500, 'constructor': 100 }));
+	assert.deepEqual(report.imports.firstResult, { count: 60, denominator: 120, percent: 50 });
+	assert.equal(report.imports.opened.percent, 67);
+	assert.equal(report.imports.openError.percent, 17);
+	assert.equal(report.returningTabs.percent, 30);
+	assert.equal(report.sessions['feature.water'].percent, 25);
+	assert.equal(report.sessions['tools.first_use'].percent, 30);
+	assert.equal(report.sessions['feature.export'], null);
+	assert.doesNotMatch(JSON.stringify(report), /unlisted|constructor/);
+});
+
+test('hide small complements, inconsistent and missing samples', () => {
+	for (const edits of [
+		{ 'import.open': 67 }, { 'import.start': 101 },
+		{ 'import.result': 4 }, { 'import.error': 3 }, { 'import.open': 130 }
+	]) assert.equal(summarize(sample(edits)).imports, null);
+	for (const n of [0, 1, 9, 91, 100, 120])
+		assert.equal(summarize(sample({ 'feature.water': n })).sessions['feature.water'], null);
+	assert.equal(summarize(sample({ 'visit.first': 9 })).returningTabs, null);
+	assert.equal(summarize([]).imports, null);
+	assert.equal(summarize([]).returningTabs, null);
+	assert.throws(() => summarize([...sample(), ...sample()]));
+	for (const n of [NaN, -1, 1.1, '20', 2 ** 53])
+		assert.throws(() => summarize(sample({ 'import.open': n })));
+});
+
+test('only one fixed event metrics endpoint receives credentials', async () => {
+	const window = range('2024-02', Date.UTC(2025, 0));
+	assert.equal(window.endAt + 1, Date.UTC(2024, 2));
+	assert.throws(() => range('2024-13'));
+	assert.throws(() => range('2025-01', 0));
 	const requests = [];
-	const server = createServer((req, res) => {
-		const url = new URL(req.url, 'http://localhost');
-		const path = url.pathname;
-		requests.push(url.pathname + url.search);
-		res.setHeader('content-type', 'application/json');
-		if (path.endsWith('/event-data/values')) {
-			const event = url.searchParams.get('event');
-			const property = url.searchParams.get('propertyName');
-			const values = event === 'generate.finish' && property === 'country_verdict'
-				? [{ value: 'PRT:trusted', total: 1 }, { value: 'PRT:failed', total: 1 }]
-				: event === 'engine.load' && property === 'result'
-					? [{ value: 'ok', total: 2 }]
-					: event === 'generate.finish' && property === 'verdict'
-						? [{ value: 'trusted', total: 1 }, { value: 'failed', total: 1 }]
-						: [{ value: 'unrelated-event', total: 999 }];
-			res.end(JSON.stringify(values));
-			return;
-		}
-		if (path.includes('6e491a05-f119-4810-8e4e-64be7d9efb46') && path.endsWith('/metrics')) {
-			res.end(JSON.stringify([{ x: 'generate.finish', y: 2 }, { x: 'engine.load', y: 2 }]));
-			return;
-		}
-		res.end(JSON.stringify(path === '/websites' ? { data: [
-			{ id: '6e491a05-f119-4810-8e4e-64be7d9efb46', domain: 'maptogrid.com', name: 'MapToGrid' },
-			{ id: '41f22b57-b287-42b2-935c-037f82a80020', domain: 'tellegen.dev', name: 'tellegen' },
-			{ id: 'private-id', domain: 'confidential.example', name: 'Private client' }
-		] } : path.endsWith('/stats') ? { visitors: { value: 2 } } : []));
+	const result = await totals(window, 'fixture', async (url, init) => {
+		requests.push(url);
+		assert.equal(init.redirect, 'error');
+		assert.equal(init.headers.authorization, 'Bearer fixture');
+		return { ok: true, json: () => sample() };
 	});
-	try {
-		server.listen(0, '127.0.0.1');
-		await once(server, 'listening');
-		await mkdir(join(directory, 'scripts'));
-		await mkdir(join(directory, 'validation/evidence/usage'), { recursive: true });
-		await copyFile(new URL('./umami-report.mjs', import.meta.url), join(directory, 'scripts/umami-report.mjs'));
-		await writeFile(join(directory, 'validation/evidence/usage/README.md'), '<!-- usage:start -->\n<!-- usage:end -->\n');
-		const child = spawn(process.execPath, [join(directory, 'scripts/umami-report.mjs')], {
-			env: { ...process.env, UMAMI_API_KEY: 'fixture-only', UMAMI_API_BASE: `http://127.0.0.1:${server.address().port}` },
-			stdio: 'pipe'
-		});
-		let errors = '';
-		child.stderr.on('data', (chunk) => { errors += chunk; });
-		const [exit] = await once(child, 'close');
-		assert.equal(exit, 0, errors);
-		const month = new Date().toISOString().slice(0, 7);
-		const raw = await readFile(join(directory, `validation/evidence/usage/${month}.json`), 'utf8');
-		const report = JSON.parse(raw);
-		assert.deepEqual(report.websites.map((s) => s.domain).sort(), ['maptogrid.com', 'tellegen.dev']);
-		assert.ok(!requests.some((path) => path.includes('private-id')));
-		assert.ok(!raw.includes('confidential.example'));
-		assert.ok(!raw.includes('fixture-only'));
-		const map = report.websites.find((site) => site.domain === 'maptogrid.com');
-		assert.deepEqual(map.countries, { PRT: { runs: 2, trusted: 1, rate: 0.5 } });
-		assert.deepEqual(map.properties['engine.load.result'], { ok: 2 });
-		assert.ok(!requests.some((url) => url.includes('eventName=')));
-		assert.ok(!raw.includes('unrelated-event'));
-	} finally {
-		server.close();
-		await rm(directory, { recursive: true, force: true });
+	assert.equal(requests.length, 1);
+	assert.equal(requests[0].origin, 'https://api.umami.is');
+	assert.match(requests[0].pathname, /^\/v1\/websites\/41f22b57-[\da-f-]+\/metrics$/);
+	assert.equal(requests[0].searchParams.get('type'), 'event');
+	assert.equal(requests[0].searchParams.get('endAt'), String(window.endAt));
+	assert.doesNotMatch(requests[0].href, /fixture/);
+	assert.deepEqual(result, sample());
+	await assert.rejects(totals(window, 'fixture', async () => ({ ok: false })));
+});
+
+test('the default command is offline and never repeats invalid input', () => {
+	const script = fileURLToPath(new URL('./umami-report.mjs', import.meta.url));
+	for (const args of [[], ['--input', 'SENTINEL_missing.json'], ['--base', 'https://SENTINEL.invalid']]) {
+		const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: {} });
+		assert.equal(result.status, 1);
+		assert.equal(result.stdout, '');
+		assert.doesNotMatch(result.stderr, /SENTINEL/);
 	}
 });

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState } from '../context.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import LogEntryView from './LogEntryView.svelte';
+
+	const onAction = getActionHandler();
 	// The toast: the latest messages sent to the Log with `notify`, until they
 	// time out or are closed. The Log panel lists them all.
 	const app = getAppState();
@@ -64,7 +66,7 @@
 				{#if only && only.count > 1}<span class="count" aria-label={`${only.count} occurrences`}
 						>{only.count}</span
 					>{/if}
-				{#if only?.retry && (only.canRetry?.() ?? true)}<button onclick={only.retry}>Retry</button
+				{#if only?.retry && (only.canRetry?.() ?? true)}<button onclick={() => { onAction?.('retry'); only?.retry?.(); }}>Retry</button
 					>{/if}
 				{#if more}<button
 						aria-expanded={expanded}

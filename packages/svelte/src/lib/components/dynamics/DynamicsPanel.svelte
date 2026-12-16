@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { rmsDynamize } from '@tellegen/engine';
 	import { untrack } from 'svelte';
-	import { getAppState, getController } from '../../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../../context.svelte.js';
 	import { getPanelLayout } from '../../panels.svelte.js';
 	import PanelFrame from '../PanelFrame.svelte';
 	import DynamicsEventList from './DynamicsEventList.svelte';
@@ -13,6 +13,8 @@
 	import ModeSwitch from './ModeSwitch.svelte';
 	import StatBoxes from '../StatBoxes.svelte';
 	import { splitName } from '../../format.js';
+
+	const onAction = getActionHandler();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -295,7 +297,7 @@
 							{/if}
 							{#if dyn.modesBusy}
 								<p class="status-row" role="status">
-									Computing modes… <button class="secondary" onclick={() => dyn.stopModes()}
+									Computing modes… <button class="secondary" onclick={() => { onAction?.('stop'); dyn.stopModes(); }}
 										>Stop</button
 									>
 								</p>
