@@ -251,6 +251,9 @@ export async function grantCaseAccess(page: Page, capability?: 'Modify' | 'Expor
 	await expect(panel).toBeVisible();
 	if (capability !== 'Import') {
 		const allow = panel.getByRole('button', { name: 'Allow read access' });
+		// A saved analysis may still be projecting its network when the
+		// permissions panel opens. Wait for the case-specific controls.
+		await expect(allow.or(panel.getByText('Read access on'))).toBeVisible();
 		if (await allow.isVisible()) await allow.click();
 		await expect(panel.getByText('Read access on')).toBeVisible();
 	}

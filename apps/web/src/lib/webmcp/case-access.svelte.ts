@@ -101,9 +101,9 @@ export class CaseAccess {
 		const live = app.activeMulti ?? app.activeLocal ?? app.active;
 		if (live && !(live instanceof MulticonductorCase)) {
 			void live.settings.failedAttempt;
+			void this.#manualRuns;
 		}
 		if (live instanceof LocalCase) {
-			void this.#manualRuns;
 			void live.view;
 			void live.diagram;
 			void live.substations;

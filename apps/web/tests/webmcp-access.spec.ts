@@ -85,11 +85,12 @@ test('only a direct parent at an explicitly listed origin can expose an embedded
 	expect(toolExposure(frame([host]), origin + ',' + host)).toEqual({ exposedTo: [host] });
 });
 
-async function submitComparison(page: Page) {
-	await page.getByRole('button', { name: 'Compare scenarios', exact: true }).click();
+async function submitComparison(page: Page, change = '10') {
+	const tab = page.getByRole('button', { name: 'Compare scenarios', exact: true });
+	if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
 	const panel = page.locator('[data-panel=comparisons]');
 	await panel.getByLabel('Bus IDs, separated by commas').fill('1, 2');
-	await panel.getByLabel('Change (MW)', { exact: true }).fill('10');
+	await panel.getByLabel('Change (MW)', { exact: true }).fill(change);
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByText(/2 of 2 evaluated/)).toBeVisible();
 }
@@ -155,8 +156,13 @@ test('manual comparisons add private data to a public example', async ({ page })
 	await submitComparison(page);
 	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);
 	expect(await callTool(page, 'scenario_results', { job_id })).toEqual(denied);
-	await allow(page);
+	const grant = await allow(page);
 	expect(await callTool(page, 'scenario_results', { job_id })).toMatchObject({ ok: true });
+
+	await failManualEdit(page, grant);
+	await submitComparison(page, '39');
+	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);
+	expect(await callTool(page, 'diagnose_scenario', {})).toEqual(denied);
 });
 
 test('private tools disclose nothing until a human grants this revision', async ({ page }) => {
@@ -545,10 +551,7 @@ test('a trusted example stays available while a local file with its name stays p
 	expect(await callTool(page, 'select_case', { case_id: privateCase.case_id })).toEqual(denied);
 });
 
-test('a failed manual edit needs a new grant before diagnosis', async ({ page }) => {
-	await start(page);
-	await openFile(page, 'manual_failure');
-	const context = await allow(page);
+async function failManualEdit(page: Page, context: Awaited<ReturnType<typeof allow>>) {
 	await grantCaseAccess(page, 'Modify');
 	await expect(page.locator('#formulation-select option[value="acopf"]')).toHaveJSProperty(
 		'disabled',
@@ -575,4 +578,10 @@ test('a failed manual edit needs a new grant before diagnosis', async ({ page })
 	const accepted = await allow(page);
 	expect(accepted).toEqual(token);
 	expect(await callTool(page, 'diagnose_scenario', {})).toMatchObject({ ok: true });
+}
+
+test('a failed manual edit needs a new grant before diagnosis', async ({ page }) => {
+	await start(page);
+	await openFile(page, 'manual_failure');
+	await failManualEdit(page, await allow(page));
 });
