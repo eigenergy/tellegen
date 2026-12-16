@@ -25,7 +25,7 @@ The facade has the same methods as the direct exports:
 
 - `classifyJson(bytes)`
 - `ingestJsonDrop(bytes)`
-- `ingestCase(bytes, format)`
+- `ingestCase(bytes, format, layer?)`
 - `parseDisplay(bytes)`
 - `capabilities()`
 - `solveModule(moduleJson, request)`
@@ -184,8 +184,13 @@ Call `dispose()` to release the snapshot and worker permanently.
   Pass an opened case, its PowerIO IR text or a retained input. Save every file
   in `files` together. Check `diagnostics` and [planning limits](multiconductor-pf.md#planning-limits-and-conversion)
   before using the converted network.
-- `ingestCase(bytes, format)`: parses case bytes and returns the PowerIO
-  module used for later calculations, plus display data, summary, and topology.
+- `ingestCase(bytes, format, layer?)` returns the PowerIO module, display
+  data, summary and topology. To attach coordinates in the same call, pass
+  the `layer` string from `parseGeo`. On success, `module_json` includes the
+  coordinates and `applied` contains the placed view and match report. The
+  top-level view and summary still describe the source. If the layer could
+  not be applied, the original case is returned without `applied`. Use
+  `applyGeo` separately for the placement error.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.
 
 `ingestJsonDrop` returns a discriminated `IngestedJsonDrop` union:

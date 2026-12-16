@@ -127,9 +127,12 @@ function experimentalWater(): Plugin {
 	};
 }
 
+function digest(data: Buffer) {
+	return 'sha256-' + createHash('sha256').update(data).digest('base64');
+}
+
 function integrity(path: string) {
 	const bytes = readFileSync(path);
-	const digest = (data: Buffer) => 'sha256-' + createHash('sha256').update(data).digest('base64');
 	// Static servers can deliver .json.gz as a file or as decoded JSON.
 	return path.endsWith('.gz') ? digest(bytes) + ' ' + digest(gunzipSync(bytes)) : digest(bytes);
 }
@@ -139,7 +142,8 @@ function integrity(path: string) {
 async function michiganPreset() {
 	const wasm = new URL(import.meta.resolve('@tellegen/engine/wasm'));
 	const { initSync } = await import(new URL('./tellegen.js', wasm).href);
-	initSync({ module: readFileSync(wasm) });
+	const engine = readFileSync(wasm);
+	initSync({ module: engine });
 	const { generateSynthetic, createStudy } = await import('@tellegen/engine');
 	const places = readFileSync(new URL(import.meta.resolve('@tellegen/engine/places')));
 	const { ingest, report, moduleJson } = await generateSynthetic(michiganRequest(defaultSeed), {
@@ -157,6 +161,7 @@ async function michiganPreset() {
 	const source = JSON.stringify({ ingest, report, solution });
 	const hash = createHash('sha256').update(source).digest();
 	return {
+		engineIntegrity: digest(engine),
 		path: '/_app/immutable/assets/michigan-default.' + hash.toString('base64url') + '.json',
 		integrity: 'sha256-' + hash.toString('base64'),
 		source
@@ -188,6 +193,7 @@ function offlineIntegrity(): Plugin {
 			}
 			return {
 				define: {
+					__TELLEGEN_ENGINE_INTEGRITY__: JSON.stringify(preset?.engineIntegrity ?? null),
 					__TELLEGEN_EXAMPLES__: JSON.stringify(examples),
 					__TELLEGEN_MICHIGAN__: JSON.stringify(preset?.path ?? null)
 				}

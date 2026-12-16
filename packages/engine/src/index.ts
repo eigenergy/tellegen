@@ -1,6 +1,6 @@
 import { failureError, interruption, workerEvidence } from "./errors.js";
 export { diagnoseLoadService, optimizeLoadService, type LoadServiceReport, type LoadServicePolicy } from "./load-service.js";
-import { parseApiResult, validateApiResult } from "./result-validation.js";
+import { parseApiResult, parseResultText, validateApiResult } from "./result-validation.js";
 export {
   parseApiResult,
   preloadValidators,
@@ -168,6 +168,7 @@ import { isPermanentWasmLoadFailure } from "./errors.js";
 import {
   assertEngineInputBytes,
   assertEngineInputLength,
+  assertEngineInputText,
 } from "./input-limit.js";
 import type {
   BranchFlow,
@@ -721,15 +722,36 @@ export function formatOf(name: string): string | null {
 }
 
 /** Parse a balanced case with PowerIO. Supply the original bytes and a file
- * extension such as ".m" or an explicit reader name such as "matpower". */
+ * extension such as ".m" or an explicit reader name such as "matpower".
+ * A single geographic layer can be attached while the parsed module is
+ * still in the engine. Keep the source topology and notes distinct from
+ * the placed view. Only the final module needs to cross the worker boundary. */
 export async function ingestCase(
   bytes: Uint8Array,
   format: string,
-): Promise<IngestedCase> {
+  layer?: string,
+): Promise<IngestedCase & { applied?: AppliedGeoCase }> {
   assertEngineInputBytes(bytes);
-  return parseApiResult("ingest_balanced",
-    expectText(await engineHost().call({ op: "ingest_case", bytes, format })),
-  );
+  if (layer !== undefined) {
+    try {
+      assertEngineInputText(layer);
+    } catch {
+      // Apply separately so an oversized layer cannot hide a valid network.
+      layer = undefined;
+    }
+  }
+  const raw = expectText(await engineHost().call({
+    op: "ingest_case", bytes, format, ...(layer !== undefined && { layer }),
+  }));
+  const result = parseResultText("ingest_balanced", raw);
+  if (layer !== undefined && Array.isArray(result)) {
+    const applied = await validateApiResult<AppliedGeoCase>("ingest_balanced", result[1]);
+    const source = await validateApiResult<IngestedCase>("ingest_balanced", {
+      ...result[0], module_json: applied.module_json,
+    });
+    return { ...source, applied };
+  }
+  return validateApiResult<IngestedCase>("ingest_balanced", result);
 }
 
 /** Parse a multiconductor distribution case for viewing. `format` is a
@@ -3548,7 +3570,7 @@ export interface EngineTransport {
     bytes: Uint8Array,
     options?: IngestRetainOptions,
   ): Promise<IngestedJsonDrop>;
-  ingestCase(bytes: Uint8Array, format: string): Promise<IngestedCase>;
+  ingestCase: typeof ingestCase;
   ingestDistCase(text: string, format: string): Promise<IngestedDistCase>;
   ingestDistCaseBytes(
     bytes: Uint8Array,

@@ -95,6 +95,8 @@ const engines = walk(appDir).filter((file) => /tellegen_bg[.-][\w-]+\.wasm$/.tes
 if (engines.length !== 2 || !readFileSync(engines[0]).equals(readFileSync(engines[1]))) {
 	fail('expected matching page and worker engines');
 }
+const worker = walk(appDir).find((file) => /[/\\]worker-[\w-]+\.js$/.test(file));
+if (!worker) fail('missing dedicated engine worker');
 for (const file of [
 	indexPath,
 	...engines,
@@ -105,6 +107,8 @@ for (const file of [
 ]) {
 	const digest = createHash('sha256').update(readFileSync(file)).digest('base64');
 	if (!offline.includes(digest)) fail('offline integrity mismatch for ' + relative(buildDir, file));
+	if (file === engines[0] && !read(worker).includes('sha256-' + digest))
+		fail('engine worker and offline installer must request the same pinned bytes');
 }
 
 for (const file of walk(appDir).filter((path) => path.endsWith('.js'))) {

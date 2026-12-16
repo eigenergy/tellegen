@@ -57,7 +57,7 @@ export type EngineRequest =
   /** With `input`, a multiconductor module stays in the engine under that
    * handle and the payload carries no `module_json`. */
   | { op: "ingest_json_drop"; bytes: Uint8Array; input?: number }
-  | { op: "ingest_case"; bytes: Uint8Array; format: string }
+  | { op: "ingest_case"; bytes: Uint8Array; format: string; layer?: string }
   | { op: "ingest_dist_case"; text: string; format: string }
   | {
       op: "ingest_dist_case_bytes";
@@ -450,7 +450,7 @@ export function runRequest(
         ? mod.ingest_json_drop(req.bytes)
         : retain(mod.ingest_json_drop_retained(req.bytes), req.input);
     case "ingest_case":
-      return mod.ingest_case(req.bytes, req.format);
+      return mod.ingest_case(req.bytes, req.format, req.layer);
     case "ingest_dist_case":
       return mod.ingest_dist_case(req.text, req.format);
     case "ingest_dist_case_bytes":

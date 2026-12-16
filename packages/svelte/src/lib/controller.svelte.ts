@@ -43,6 +43,7 @@ import { BalancedSolveActions } from './controller/balanced-solve.js';
 import { electricalInventory } from './controller/electrical-network.js';
 import {
 	CaseImportActions,
+	isDiagramLayer,
 	type DisplayFile,
 	type GeoLayerFile
 } from './controller/case-imports.js';
@@ -1446,14 +1447,16 @@ export class Controller {
 	 * `module_json` replaces the case IR — so a saved module or export
 	 * carries exactly what is on screen. A live Study is synced the same way.
 	 * Throws when a layer matches nothing. */
-	applyGeoLayers = async (c: LocalCase, layers: GeoLayerFile[]): Promise<void> => {
+	applyGeoLayers = async (
+		c: LocalCase,
+		layers: GeoLayerFile[],
+		applied?: AppliedGeoCase
+	): Promise<void> => {
 		if (!c.studyInputJson || layers.length === 0) return;
 		let payload: AppliedGeoCase | null = null;
 		const geographic = [];
 		for (const entry of layers) {
-			const document = JSON.parse(entry.layer);
-			const space = document.powerio_geo?.space;
-			if (space === 'diagram' || space?.kind === 'diagram') {
+			if (!applied && isDiagramLayer(entry.layer)) {
 				const payload = await applyGeo(c.studyInputJson, entry.layer);
 				if (payload.view) {
 					c.diagram = {
@@ -1473,7 +1476,7 @@ export class Controller {
 		let routes = 0;
 		let unmatched = 0;
 		for (const l of layers) {
-			payload = await applyGeo(moduleJson, l.layer);
+			payload = applied && layers.length === 1 ? applied : await applyGeo(moduleJson, l.layer);
 			moduleJson = payload.module_json;
 			routes += payload.report.matched_branches;
 			unmatched += payload.report.unmatched_features;

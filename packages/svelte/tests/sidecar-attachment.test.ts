@@ -183,6 +183,30 @@ describe('coordinate attachments', () => {
 		expect(createStudy).not.toHaveBeenCalled();
 	});
 
+	it('adopts the preplaced view once and keeps the source import notes', async () => {
+		const { ctrl, app } = host();
+		vi.mocked(ingestCase).mockResolvedValueOnce({
+			...payload('placed'),
+			warnings: ['source warning'],
+			view: null,
+			applied: {
+				...payload('placed'),
+				warnings: ['placement warning'],
+				report: { matched_buses: 2, matched_branches: 0, unmatched_features: 0, notes: ['joined'] }
+			}
+		} as never);
+		await ctrl.ingestFiles(files().slice(0, 2));
+		expect(ingestCase).toHaveBeenCalledWith(expect.any(Uint8Array), '.m', '{"id":"coordinates"}');
+		expect(applyGeo).not.toHaveBeenCalled();
+		expect(app.activeLocal?.view).toEqual(geographic);
+		expect(app.activeLocal?.studyInputJson).toBe('placed');
+		expect(app.activeLocal?.summary?.warnings).toEqual(['source warning']);
+		expect(app.activeLocal?.geoWarnings).toEqual(
+			expect.arrayContaining(['positions.csv: joined', 'placement warning'])
+		);
+		expect(app.activeLocal?.geoSource).toBe('positions.csv');
+	});
+
 	it('retains co-dropped geographic coordinates and a drawing without preparing an extra solve', async () => {
 		const { app, ctrl } = host();
 		await ctrl.ingestFiles(files());

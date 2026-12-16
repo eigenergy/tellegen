@@ -57,6 +57,29 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		engine.createStudy.mockReset();
 	});
 
+	it('reads a new unedited solution once and commits later edits normally', async () => {
+		const ctrl = controller();
+		const point = {
+			solution: { objective: 10, prices: [], va: [], w: [], flows: [], dispatch: [] },
+			iterations: [{ iter: 0, objective: 10, inf_pr: 0, inf_du: 0 }],
+			sensitivity: null
+		};
+		const study = { ...fakeStudy(), commit: vi.fn(async () => point) };
+		engine.createStudy.mockResolvedValueOnce(study);
+		const local = await ctrl.openBalancedModule({ name: 'new', payload, activate: false });
+		ctrl.runSolve(local, null);
+		await vi.waitFor(() => expect(local.solving).toBe(false));
+		expect(study.currentSolution).not.toHaveBeenCalled();
+		expect(study.commit).toHaveBeenCalledExactlyOnceWith(local.id, {}, {}, null);
+		expect(local.baseSolution).toEqual(point.solution);
+		expect(local.solution).toEqual(point.solution);
+		expect(local.iterations).toEqual(point.iterations);
+		local.deltas = { 2: 5 };
+		ctrl.runSolve(local, null);
+		await vi.waitFor(() => expect(local.solving).toBe(false));
+		expect(study.commit).toHaveBeenLastCalledWith(local.id, { 2: 5 }, {}, null);
+	});
+
 	it('uses the given Study for the case instead of building one', async () => {
 		const ctrl = controller();
 		const study = fakeStudy();
