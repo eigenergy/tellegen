@@ -7,7 +7,9 @@ const context = {
   async registerTool(tool, { signal }) {
     if (tools.has(tool.name)) throw new Error("Duplicate registration");
     tools.set(tool.name, tool);
-    signal.addEventListener("abort", () => tools.delete(tool.name), { once: true });
+    signal.addEventListener("abort", () => tools.delete(tool.name), {
+      once: true,
+    });
   },
 };
 
@@ -35,7 +37,9 @@ if (tools.size) throw new Error("Leaked registration");
 grant = new AbortController();
 await check(inspect, {}, null, "CANCELLED");
 
-const page = Object.assign(new EventTarget(), { document: { modelContext: context } });
+const page = Object.assign(new EventTarget(), {
+  document: { modelContext: context },
+});
 const button = { disabled: true, textContent: "Allow access" };
 const status = {};
 await attachFeeder(page, button, status);
@@ -50,7 +54,7 @@ for (let i = 0; i < 2; i++) {
   assert.equal(button.disabled, true);
   assert.equal(button.textContent, "Allow access");
   page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(tools.size, 2);
   assert.equal(button.disabled, false);
   await check(before, {}, null, "CANCELLED");

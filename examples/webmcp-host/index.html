@@ -1,15 +1,21 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Public feeder tools</title>
-<h1>Public feeder tools</h1>
-<p>Bus 1 supplies 12 MW to bus 2 and 18 MW to bus 3.
-Allow an agent to inspect this example and read the capacity left on either line.</p>
-<button id="access" disabled>Allow access</button>
-<output id="status" aria-live="polite">Checking this browser…</output>
-<script type="module">
-  import { attachFeeder } from "./feeder.mjs";
-  await attachFeeder(window, document.querySelector("#access"), document.querySelector("#status"));
-</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Public feeder tools</title>
+  <h1>Public feeder tools</h1>
+  <p>
+    Bus 1 supplies 12 MW to bus 2 and 18 MW to bus 3. Allow an agent to inspect
+    this example and read the capacity left on either line.
+  </p>
+  <button id="access" disabled>Allow access</button>
+  <output id="status" aria-live="polite">Checking this browser…</output>
+  <script type="module">
+    import { attachFeeder } from "./feeder.mjs";
+    await attachFeeder(
+      window,
+      document.querySelector("#access"),
+      document.querySelector("#status"),
+    );
+  </script>
 </html>
