@@ -4,6 +4,7 @@ import { Controller, NOTICES } from '../src/lib/controller.svelte.js';
 import { showImportResult } from '../src/lib/controller/case-imports.js';
 import { resolveTellegenUiConfig } from '../src/lib/context.svelte.js';
 import type { TellegenApiClient } from '../src/lib/api.js';
+import type { WaterCase } from '../src/lib/water.svelte.js';
 import {
 	applyDisplayGeo,
 	applyGeo,
@@ -371,6 +372,27 @@ describe('coordinate attachments', () => {
 		expect(applyGeo).not.toHaveBeenCalled();
 		expect(original.studyInputJson).toBe('a');
 		expect(other.studyInputJson).toBe('b');
+	});
+
+	it('keeps water coordinates tied to the object selected at the start of the read', async () => {
+		const { app, ctrl } = host();
+		const water = { id: 'water-1' } as WaterCase;
+		const selected = vi.spyOn(app, 'activeWater', 'get').mockReturnValue(water);
+		const apply = vi.spyOn(ctrl.water, 'applyGeo').mockResolvedValue(null);
+		vi.mocked(parseGeo).mockImplementationOnce(async () => {
+			// Even an object with the same ID is a different target.
+			selected.mockReturnValue({ id: water.id } as WaterCase);
+			return { layer: '{}', diagnostics: [], n_points: 1, n_routes: 0 };
+		});
+		await ctrl.ingestFiles(files().slice(1, 2));
+		expect(app.error).toBe(NOTICES.caseChanged);
+		expect(apply).not.toHaveBeenCalled();
+
+		selected.mockReturnValue(water);
+		await ctrl.ingestFiles(files().slice(1, 2));
+		expect(apply).toHaveBeenCalledExactlyOnceWith(water, [
+			{ name: 'positions.csv', layer: '{"id":"coordinates"}', diagnostics: [] }
+		]);
 	});
 
 	it('refuses attachment to an inspected saved state', async () => {

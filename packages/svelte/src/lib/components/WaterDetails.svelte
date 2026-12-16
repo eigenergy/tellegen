@@ -12,6 +12,7 @@
 	} from '../water.svelte.js';
 	import {
 		rememberedCrs,
+		scheduleControlNote,
 		scheduleOptions,
 		sameOptions,
 		scheduleError
@@ -413,6 +414,7 @@
 		{@const error = scheduleError(options)}
 		<div class="section run">
 			<h3>Pump schedule</h3>
+			<p class="footnote">{scheduleControlNote}</p>
 			{#if sch?.options && !sameOptions(options, sch.options)}
 				<p role="status" data-testid="water-options-changed">
 					Options changed. The last run used a {sch.options.minPressure} m pressure floor. Optimise again
@@ -510,15 +512,22 @@
 								/>
 							</div>
 						{/each}
-						<p class="footnote">Other pumps follow the file's controls.</p>
+						<p class="footnote">
+							Multipliers apply to the speed at each period start. A speed pattern replaces the
+							stated speed before timed controls apply. Unselected pumps keep that period's speed.
+						</p>
 					</fieldset>
 					<label class="row">
 						Minimise
 						<select bind:value={f.prices}>
 							<option value="Unit">Energy (kWh)</option>
-							<option value="Network">Cost ([ENERGY] tariff)</option>
+							<option value="Network">Cost ([ENERGY] prices per kWh)</option>
 						</select>
 					</label>
+					<p class="footnote">
+						Both objectives use the file's pump efficiencies (default 75%).
+						{#if f.prices === 'Network'}Peak demand charges are unsupported.{/if}
+					</p>
 					<label class="row">
 						Pressure floor (m)
 						<input type="number" step="1" bind:value={f.minPressure} />

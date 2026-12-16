@@ -237,6 +237,7 @@ export class CaseImportActions {
 	ingestFileBatch = async (all: File[], guard?: CaseImportGuard) => {
 		const sidecarTarget =
 			this.host.app.activeMulti ?? this.host.app.activeLocal ?? this.host.app.active;
+		const waterTarget = this.host.app.studyView ? null : this.host.app.activeWater;
 		let parsedCaseCount = 0;
 
 		// PSS/E dynamic data (.dyr, or a .txt that reads as DYR) attaches to
@@ -433,7 +434,11 @@ export class CaseImportActions {
 		if (droppedWater && parsedCaseCount === 0) {
 			// The water file's own error (or the experimental note) stands.
 		} else if (parsedCaseCount === 0 && water && !this.host.app.studyView && geoLayers.length > 0) {
-			// Geographic files dropped onto a water case place its nodes and links.
+			// The selected case can change while the file is read and parsed.
+			if (water !== waterTarget) {
+				this.host.app.error = NOTICES.caseChanged;
+				return;
+			}
 			await this.deps.applyWaterGeo(water, geoLayers);
 			if (displays.length)
 				this.host.app.error = 'Water networks take GeoJSON or CSV coordinates, not drawings';

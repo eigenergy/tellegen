@@ -30,10 +30,19 @@ pressure and flow controls. Both require a connected supply.
 ## Schedule pumps
 
 Set a positive duration in the input file. Under **Options**, select the
-pumps you can adjust and enter their speed ranges relative to rated speed.
-Other pumps follow the file's controls. Choose energy in kWh or cost under
-the file's `[ENERGY]` tariff. Set a pressure floor in metres and choose
+pumps you can adjust. Enter positive multipliers of the speed at each
+period start. A speed pattern replaces the stated speed before timed
+controls apply. Unselected pumps keep the resulting speed for that period.
+
+Choose energy in kWh or cost using the file's `[ENERGY]` prices per kWh.
+Both objectives use each pump's efficiency curve or the global efficiency
+(default 75%). For a tariff with a nonzero `DEMAND CHARGE`, only the
+energy objective is available. Set a pressure floor in metres and choose
 whether each tank must finish at or above its initial level.
+
+Scheduling samples demand, prices and timed controls at each period start.
+It skips pressure and tank-level switches on every link and ignores
+`[RULES]`. Use **Simulate** to inspect controls between period starts.
 
 **Optimise** uses one decision per hydraulic step, shortening the final
 period to fit the horizon. NC and NCD search for a local solution. Select

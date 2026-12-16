@@ -67,8 +67,8 @@ const solution = {
 	iterations: 3
 };
 
-function actions() {
-	return new WaterActions({} as never, {
+function actions(waterCases: WaterCase[] = []) {
+	return new WaterActions({ app: { waterCases } } as never, {
 		disposed: false,
 		wasmUrl: 'water.wasm',
 		hydrateFallback: async () => {},
@@ -102,6 +102,18 @@ describe('water runs', () => {
 				}
 			);
 	});
+
+	it.each(['Unit', 'Network'] as const)(
+		'uses file efficiencies for the %s schedule and its bound',
+		async (prices) => {
+			const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+			engine.bound.mockResolvedValueOnce({ lower_bound: 0.5 });
+			await actions().schedule(c, { ...form, prices });
+			const problem = engine.schedule.mock.calls[0]![2];
+			expect(problem).toMatchObject({ prices, energy: { efficiency: 'Network' } });
+			expect(engine.bound.mock.calls[0]![2]).toEqual(problem);
+		}
+	);
 
 	it('stops a schedule bound still solving when a new run starts', async () => {
 		const water = actions();
@@ -221,4 +233,26 @@ describe('water runs', () => {
 		expect(c.simulation?.status).toBe('stopped');
 		expect(c.simulation?.steps.map((s) => s.time)).toEqual([0, 600, 1200]);
 	});
+});
+
+it('a delayed removal cannot replace a newer layer', async () => {
+	const c = new WaterCase({ id: 'w', label: 'W', fileName: 'w.inp', text: '', network });
+	const water = actions([c]);
+	c.geo = { names: ['old.csv'], layers: ['old'] };
+	let release!: (value: WaterNetwork) => void;
+	const pending = new Promise<WaterNetwork>((resolve) => {
+		release = resolve;
+	});
+	const replacement = { ...network };
+	engine.parse.mockReset().mockReturnValueOnce(pending).mockResolvedValueOnce(replacement);
+	const removal = water.removeGeo(c);
+	const signal: AbortSignal = engine.parse.mock.calls[0]![2].signal;
+	const layer = { name: 'new.csv', layer: 'new', diagnostics: [] };
+	expect(await water.applyGeo(c, [layer])).toBeNull();
+	// A worker reply can already have been queued when cancellation arrives.
+	release(network);
+	await removal;
+	expect(c.geo?.names).toEqual(['new.csv']);
+	expect(c.network).toBe(replacement);
+	expect(signal.aborted).toBe(true);
 });

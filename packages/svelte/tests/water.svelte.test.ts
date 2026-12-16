@@ -435,7 +435,11 @@ describe('scheduleProblem', () => {
 				bound: true
 			})
 		).toEqual({
-			energy: { min_pressure: 14, speeds: [{ pump: '9', min: 0.5, max: 1.2 }] },
+			energy: {
+				efficiency: 'Network',
+				min_pressure: 14,
+				speeds: [{ pump: '9', min: 0.5, max: 1.2 }]
+			},
 			prices: 'Network',
 			tanks_recover: false
 		});

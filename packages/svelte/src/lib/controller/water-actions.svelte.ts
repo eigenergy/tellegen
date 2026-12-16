@@ -81,9 +81,12 @@ export function scheduleError(f: WaterScheduleForm): string | null {
 		: null;
 }
 
+export const scheduleControlNote =
+	'Schedules sample demand, prices and timed controls at each period start. They skip pressure and tank-level switches and [RULES].';
+
 export function scheduleProblem(form: WaterScheduleForm): PumpScheduleProblem {
 	return {
-		energy: { min_pressure: form.minPressure, speeds: form.speeds },
+		energy: { efficiency: 'Network', min_pressure: form.minPressure, speeds: form.speeds },
 		prices: form.prices,
 		tanks_recover: form.tanksRecover
 	};
@@ -149,6 +152,7 @@ export class WaterActions {
 	loading = $state(false);
 	/** The asset was probed and did not load. */
 	failed = $state(false);
+	readonly #coordinateReads = new WeakMap<WaterCase, AbortController>();
 	#probe: Promise<boolean> | null = null;
 	#session = new AbortController();
 	/** The running simulation of each case. */
@@ -358,15 +362,19 @@ export class WaterActions {
 		const url = this.deps.wasmUrl;
 		if (!url) return 'this build has no water engine';
 		const app = this.host.app;
+		// Drops and the panel can request coordinate changes concurrently.
+		this.#coordinateReads.get(c)?.abort();
+		const read = new AbortController();
+		this.#coordinateReads.set(c, read);
+		const signal = AbortSignal.any([this.#session.signal, read.signal]);
 		try {
-			const { signal } = this.#session;
 			const network = await parseWaterInp(url, c.text, {
 				signal,
 				crs: next.namedCrs ?? undefined,
 				layers: next.geo?.layers
 			});
-			if (signal.aborted || this.deps.disposed || this.#case(c.id) !== c)
-				return 'The water case is no longer open.';
+			signal.throwIfAborted();
+			if (this.deps.disposed || this.#case(c.id) !== c) return 'The water case is no longer open.';
 			c.namedCrs = next.namedCrs;
 			c.geo = next.geo;
 			c.reproject(network);
@@ -378,7 +386,9 @@ export class WaterActions {
 			}
 			return null;
 		} catch (e) {
-			return errorText(e);
+			return signal.aborted ? 'The coordinate change was cancelled.' : errorText(e);
+		} finally {
+			if (this.#coordinateReads.get(c) === read) this.#coordinateReads.delete(c);
 		}
 	}
 
@@ -658,6 +668,7 @@ export class WaterActions {
 
 	remove = async (c: WaterCase, event?: MouseEvent) => {
 		event?.stopPropagation();
+		this.#coordinateReads.get(c)?.abort();
 		this.stop(c);
 		c.selectedNodeId = null;
 		c.selectedLinkId = null;
