@@ -157,7 +157,9 @@ except tellegen.SolveStopped as stopped:
 With `tellegen.solve`, keyword arguments override fields in the JSON
 request. The `solver` dict updates individual settings. `time_limit` takes
 precedence over `solver.time_limit_s`, and `soft_limits=False` restores hard
-limits.
+limits. Use a single entry for each field. Duplicate JSON keys in a request
+with control overrides raise `TellegenInputError` with code
+`REQUEST.MALFORMED`.
 
 ```python
 solution = tellegen.solve(

@@ -450,6 +450,28 @@ def test_unknown_or_duplicate_solution_seed_is_an_input_error(case, buses):
     assert caught.value.code == "REQUEST.MALFORMED"
 
 
+@pytest.mark.parametrize("overrides", [{"solver": {}}, {"soft_limits": False}])
+def test_controls_do_not_hide_malformed_requests(case, overrides):
+    for request in (
+        '{"formulation":"acpf","formulation":"acopf"}',
+        '{"formulation":"acopf","solver":{"max_iterations":-1,"max_iterations":10}}',
+    ):
+        with pytest.raises(tellegen.TellegenInputError, match="duplicate") as exc:
+            tellegen.solve(case.module_json, request, **overrides)
+        assert exc.value.code == "REQUEST.MALFORMED"
+
+
+def test_invalid_python_control_values_use_the_input_error_contract(case):
+    for kwargs in (
+        {"solver": {"tolerance": object()}},
+        {"sensitivities": [{"operand": object()}]},
+        {"time_limit": float("nan")},
+    ):
+        with pytest.raises(tellegen.TellegenInputError) as exc:
+            case.solve(**kwargs)
+        assert exc.value.code == "REQUEST.MALFORMED"
+
+
 def test_public_solve_overrides_json_controls_and_preserves_other_settings(case):
     request = json.dumps({
         "formulation": "acopf", "opf_start": {"from": "unknown"},

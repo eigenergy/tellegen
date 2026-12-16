@@ -137,6 +137,24 @@ _OpfStart = Union[str, Mapping[str, Any]]
 _SoftLimits = Union[bool, Mapping[str, Any]]
 
 
+def _request_object(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate request field {key!r}")
+        result[key] = value
+    return result
+
+
+def _encode_request(request: Dict[str, Any]) -> str:
+    try:
+        return json.dumps(request, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad request JSON: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+
+
 def _with_controls(
     request_json: str,
     time_limit: Optional[float],
@@ -147,7 +165,10 @@ def _with_controls(
     if time_limit is None and opf_start is None and soft_limits is None and solver is None:
         return request_json
     try:
-        request = json.loads(request_json) if request_json.strip() else {}
+        request = (
+            json.loads(request_json, object_pairs_hook=_request_object)
+            if request_json.strip() else {}
+        )
         if not isinstance(request, dict):
             raise ValueError("expected a JSON object")
         if solver is not None or time_limit is not None:
@@ -169,11 +190,11 @@ def _with_controls(
             request.pop("soft_limits", None)
         elif soft_limits is not None:
             request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         error = TellegenInputError(f"bad request JSON: {exc}")
         error.code = "REQUEST.MALFORMED"
         raise error from exc
-    return json.dumps(request)
+    return _encode_request(request)
 
 
 @guard
@@ -385,7 +406,7 @@ class Case:
             request["edits"] = edits
         if sensitivities:
             request["sensitivities"] = list(sensitivities)
-        return json.dumps(request)
+        return _encode_request(request)
 
     def solve(
         self,
