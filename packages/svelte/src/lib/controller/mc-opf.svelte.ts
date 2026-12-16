@@ -293,6 +293,7 @@ export class DistributionOpf {
 			if (!valid() || key !== JSON.stringify(this.request())) return false;
 			this.view = 'point';
 			this.completed = { key, report };
+			if (c.graph) c.schematic = true;
 			this.sequence++;
 			return true;
 		} catch (reason) {

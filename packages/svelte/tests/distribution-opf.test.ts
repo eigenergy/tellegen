@@ -7,6 +7,12 @@ import type {
 	McOpfRequest
 } from '@tellegen/engine';
 import { DistributionOpf, dispatchId } from '../src/lib/controller/mc-opf.svelte.js';
+import {
+	available,
+	dispatchMarks,
+	dispatchPowers,
+	markValue
+} from '../src/lib/diagram/dispatch-marks.js';
 import { binding, compareViews, deviceIndex } from '../src/lib/diagram/dispatch-insights.js';
 import { dispatchBar } from '../src/lib/diagram/phase-bars.js';
 import { snapshotFromMcOpf } from '../src/lib/diagram/dispatch.js';
@@ -189,6 +195,81 @@ describe('distribution dispatch snapshots', () => {
 			expect(idx.range({ ...row, target: changed }, 'active_w').upper).toBeUndefined();
 		expect(idx.address(r.analysis.device_bounds[0].target)).toEqual({ kind: 'bus', id: 'load' });
 		expect(idx.address(r.analysis.network_limits[0].target)).toEqual({ kind: 'edge', id: 'run' });
+	});
+	it('preserves the sign and three significant figures of small errors', () => {
+		expect(markValue(0.014694, true)).toBe('+0.0147');
+		expect(markValue(-0.00000008113)).toBe('-8.11e-8');
+	});
+	it('compares terminal magnitudes and loading in separate units and rejects unavailable modes', () => {
+		const r = structuredClone(report);
+		r.baseline!.nodes[1].voltage_v = 221;
+		const solved = snapshotFromMcOpf(r, 'point', buses, branches)!;
+		const layer = dispatchMarks(r, 'change', { buses, branches }, solved);
+		expect(layer.busScale).toBe(3);
+		expect(layer.buses[0]?.text).toMatch(/a \+3(?:\.0*)? V/);
+		expect(layer.edges[0]?.value).toBeCloseTo(-14);
+		expect(layer.edgeScale).toBeCloseTo(14);
+		expect(layer.edges[1]).toBeUndefined();
+		expect(layer.buses[1]).toBeUndefined();
+		expect(available('change', r)).toBe(true);
+		expect(available('change', { ...r, baseline: null })).toBe(false);
+		expect(available('ac-error', { ...r, checked: null })).toBe(false);
+		expect(available('binding', { ...r, status: 'stopped' })).toBe(false);
+	});
+	it('keeps the sign of the largest current error and marks an AC violation before a tight limit', () => {
+		const r = structuredClone(report);
+		r.analysis.line_errors = [
+			{
+				device: 'run',
+				kind: 'line',
+				conductor: 0,
+				from_active_error_w: 0,
+				to_active_error_w: 0,
+				from_reactive_error_var: 0,
+				to_reactive_error_var: 0,
+				from_current_error_a: 0.12,
+				to_current_error_a: -0.18
+			}
+		];
+		const solved = snapshotFromMcOpf(r, 'point', buses, branches)!;
+		const error = dispatchMarks(r, 'ac-error', { buses, branches }, solved);
+		expect(error.edges[0]?.value).toBe(-0.18);
+		expect(error.edges[0]?.text).toContain('1T');
+		r.analysis.network_limits.unshift({
+			...r.analysis.network_limits[0],
+			state: 'at_limit',
+			checked_violation: false,
+			hidden_violation: false
+		});
+		const active = dispatchMarks(r, 'binding', { buses, branches }, solved);
+		expect(active.edges[0]?.state).toBe('violation');
+		expect(active.edges[0]?.text).toContain('!');
+		expect(active.edges[1]).toBeUndefined();
+	});
+	it('projects generation per equipment class and sums changes at a shared bus', () => {
+		const r = structuredClone(report);
+		const first = {
+			target,
+			bus: 'load',
+			terminals: ['a'],
+			baseline_w: 100,
+			baseline_var: 2,
+			active_w: 120,
+			reactive_var: 8,
+			bounds_w: [80, 140] as [number, number],
+			bounds_var: [0, 10] as [number, number]
+		};
+		r.setpoints = [first, { ...first, target: { ...target, kind: 'inverter' }, reactive_var: 4 }];
+		const view = dispatchPowers(r, 'point');
+		expect(view.get(JSON.stringify(['generator', 'roof']))).toEqual({ p: -120, q: -8 });
+		expect(view.get(JSON.stringify(['ibr', 'roof']))).toEqual({ p: -120, q: -4 });
+		expect(view.has('roof')).toBe(false);
+		expect(dispatchPowers(r, 'baseline').get(JSON.stringify(['generator', 'roof']))).toEqual({
+			p: -100,
+			q: -2
+		});
+		const solved = snapshotFromMcOpf(r, 'point', buses, branches)!;
+		expect(dispatchMarks(r, 'change-q', { buses, branches }, solved).buses[0]?.value).toBe(8);
 	});
 	it('places the marker and brackets at fixed and narrow bounds', () => {
 		expect(dispatchBar(0, 0, 0, 0)).toEqual({ lower: 50, upper: 50, baseline: 50, marker: 50 });

@@ -280,3 +280,24 @@ Review the model assumptions before interpreting these values. Errors
 give the dispatch point minus the AC check. The measurement lists follow
 the displayed operating point and preserve both ends of each conductor.
 Positive power flows into the device at that end.
+
+## Read the schematic
+
+A completed dispatch opens the schematic for feeders with a graph.
+Select the dispatch point and use **Color by** to highlight changes
+and limits. The baseline and AC check retain their own measurements.
+
+| View | Buses | Branches |
+| --- | --- | --- |
+| Change · voltage and loading | Largest absolute terminal voltage change, with sign | Change in peak loading, in percentage points |
+| Change · reactive generation | Sum of changes in generated vars | Equipment colors |
+| Binding limits | Bus and device limits | Equipment limits |
+| AC error | Largest signed terminal voltage difference in magnitude | Largest signed current difference in magnitude across conductors and ends |
+
+Each numeric scale spans the positive and negative of the largest
+absolute difference for that quantity. Voltage changes use the same
+terminal and ground reference. In **AC error**, F and T identify the
+from and to ends. The binding view shows the most severe mark per
+element. An exclamation mark indicates a model or AC violation. Filled
+and hollow diamonds mark active and weakly active limits, and triangles
+mark nearby limits. Review the lists to see all rows at a shared bus.
