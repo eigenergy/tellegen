@@ -66,6 +66,8 @@ pub struct ProjectionReport {
     pub svcs: usize,
     /// Active links omitted by request.
     pub ignored: usize,
+    /// In-service link rows omitted because a terminal was already inactive.
+    pub inactive_hvdc: Vec<usize>,
 }
 
 /// A working network for the solver. Keep the original PowerIO module for export.
@@ -192,10 +194,14 @@ pub(crate) fn build(
     let mut built = ProjectionReport::default();
     let mut machines = Vec::new();
     if inject_hvdc {
-        for (row, line) in net.hvdc().iter().enumerate() {
-            if !line.in_service {
-                continue;
-            }
+        // Each injecting line has two ordered terminals. A link whose
+        // source already isolates one end injects at neither end. A later
+        // island cut can still retain one side of an active transfer.
+        let injections = net.calc_hvdc_injections();
+        built.inactive_hvdc = injections.inactive_terminal;
+        for pair in injections.terminals.chunks_exact(2) {
+            let row = pair[0].row;
+            let line = &net.hvdc()[row];
             let ends = match kind(line, row)? {
                 Kind::Lcc => lcc(line, row, &buses, base, &mut built)?,
                 Kind::Vsc => vsc(net, line, row, &buses, base)?,
