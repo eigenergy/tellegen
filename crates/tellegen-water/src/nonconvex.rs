@@ -94,6 +94,7 @@ use power::MAX_REFITS;
 use power::{
     fit_errors, homologous_flows, power_laws, power_terms, pump_powers, settled, PowerLaw,
 };
+pub(crate) use schedule::pump_schedule;
 pub use schedule::{
     optimize_pump_schedule, optimize_pump_schedule_controlled, optimize_pump_schedule_with,
     EnergyPrices, PeriodState, PumpScheduleProblem, PumpScheduleSolution, TankTrajectory,
@@ -1771,7 +1772,7 @@ pub fn optimize_pump_energy_controlled(
     })
 }
 
-fn pump_energy(
+pub(crate) fn pump_energy(
     snapshot: &HydraulicSnapshot,
     formulation: NlpFormulation,
     problem: &PumpEnergyProblem,

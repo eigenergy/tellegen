@@ -374,7 +374,7 @@ pub fn optimize_pump_schedule_controlled(
 }
 
 #[allow(clippy::too_many_lines)] // build, solve, and report, in order
-fn pump_schedule(
+pub(crate) fn pump_schedule(
     net: &WaterNetwork,
     formulation: NlpFormulation,
     problem: &PumpScheduleProblem,

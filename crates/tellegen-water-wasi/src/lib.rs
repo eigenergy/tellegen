@@ -21,12 +21,19 @@ use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
-use tellegen_water::{Flow, Progress, ProgressSink};
+use tellegen_water::{Flow, Observer, Progress, ProgressSink, SolveEvent};
 
 /// The wire protocol includes streamed progress and the JSON result envelope.
 /// Increment this number for incompatible changes to those contracts.
 #[no_mangle]
 pub extern "C" fn tellegen_water_abi_version() -> u32 {
+    1
+}
+
+/// An explicit opt-in to controlled requests, events and stopped reports.
+/// Legacy reactors only implement version one of the base ABI.
+#[no_mangle]
+pub extern "C" fn tellegen_water_control_version() -> u32 {
     1
 }
 
@@ -187,7 +194,17 @@ pub unsafe extern "C" fn tellegen_water_call(
         // SAFETY: forwarded from this function's caller contract.
         let args = unsafe { input(args_ptr, args_len, "arguments") }?;
         let sink = (with_progress != 0).then(progress_sink);
-        tellegen_water::api::call(op, args, sink.as_ref())
+        let observer = (with_progress != 0).then(|| {
+            let observe: Observer = Box::new(|event: &SolveEvent| {
+                if serde_json::to_string(event).is_ok_and(|json| report(&json)) {
+                    Flow::Continue
+                } else {
+                    Flow::Stop
+                }
+            });
+            observe
+        });
+        tellegen_water::api::call_with_observer(op, args, sink.as_ref(), observer)
     })) {
         Ok(Ok(result)) => to_payload(&format!("{{\"ok\":{result}}}")),
         Ok(Err(error)) => error_payload(error),
@@ -293,5 +310,113 @@ mod tests {
         HOST.with(|h| *h.borrow_mut() = None);
         assert_eq!(sim["ok"]["stopped"], true);
         assert_eq!(sim["ok"]["steps"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn controlled_reports_and_streamed_steps_are_opt_in() {
+        assert_eq!(tellegen_water_abi_version(), 1);
+        assert_eq!(tellegen_water_control_version(), 1);
+        let text = NET.replace(
+            "[END]",
+            "[TIMES]\nDuration 2:00\nHydraulic Timestep 1:00\n[END]",
+        );
+        let args = serde_json::json!({"text":text, "control":{}, "omit_steps":true});
+        let full = call("simulate", &args, false);
+        assert_eq!(full["ok"]["kind"], "solved");
+        assert_eq!(full["ok"]["result"]["steps"].as_array().unwrap().len(), 3);
+        let phases = Rc::new(RefCell::new(Vec::new()));
+        let seen = phases.clone();
+        HOST.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |m| {
+                let event: serde_json::Value = serde_json::from_str(m).unwrap();
+                if event["event"] == "phase" {
+                    seen.borrow_mut().push(event["label"].clone());
+                }
+                event.get("Instant").is_none()
+            }));
+        });
+        let stopped = call("simulate", &args, true);
+        HOST.with(|h| *h.borrow_mut() = None);
+        assert_eq!(phases.borrow().len(), 1);
+        let outcome = &stopped["ok"];
+        assert_eq!(outcome["kind"], "stopped");
+        assert_eq!(outcome["stopped"]["reason"], "requested");
+        assert!(outcome["stopped"]["feasible"].is_null());
+        assert!(outcome["stopped"]["max_violation"].is_null());
+        assert_eq!(outcome["partial"]["steps_streamed"], 1);
+        assert_eq!(outcome["partial"]["steps"], serde_json::json!([]));
+        assert_eq!(outcome["partial"]["stopped"], true);
+    }
+
+    #[test]
+    fn invalid_or_unsupported_controls_never_start_an_unlimited_solve() {
+        use serde_json::json;
+        for control in [
+            json!(null),
+            json!({"time_limit_s":0}),
+            json!({"time_limit_s":null}),
+            json!({"time_limit_s":1e60}),
+            json!({"max_iterations":0}),
+            json!({"max_iterations":2.5}),
+            json!({"max_iterations":2147483648_u32}),
+            json!({"checkpoint_interval_s":-1}),
+            json!({"time_limit":1}),
+        ] {
+            let value = call("simulate", &json!({"text":NET, "control":control}), false);
+            assert!(value["error"].is_string(), "accepted {control}");
+        }
+        for op in ["parse", "energy_bound", "schedule_bound"] {
+            let value = call(op, &json!({"text":NET, "control":{}}), false);
+            assert!(value["error"].as_str().unwrap().contains("control"));
+        }
+        let stop = call(
+            "simulate",
+            &json!({"text":NET, "control":{"time_limit_s":1e-9}}),
+            false,
+        );
+        assert_eq!(stop["ok"]["stopped"]["reason"], "time_limit");
+        assert!(stop["ok"]["partial"].is_null());
+    }
+
+    #[cfg(feature = "pounce")]
+    #[test]
+    fn bounded_pump_calls_report_diagnostics_at_the_wire_boundary() {
+        use serde_json::json;
+        let text = NET
+            .replace(
+                "[PIPES]\nP R J 100 300 130 0 Open",
+                "[PUMPS]\nP R J HEAD C\n[CURVES]\nC 20 45",
+            )
+            .replace("[END]", "[TIMES]\nDuration 2:00\n[END]");
+        let energy = json!({"speeds":[{"pump":"P","min":0.5,"max":1.25}],"min_pressure":70});
+        for (op, problem) in [
+            ("energy", energy.clone()),
+            ("schedule", json!({"energy":energy})),
+        ] {
+            let mut args = json!({"text":text, "problem":problem, "control":{"max_iterations":2}});
+            let limited = call(op, &args, false);
+            assert_eq!(
+                limited["ok"]["stopped"]["reason"], "iteration_limit",
+                "{limited}"
+            );
+            assert_eq!(limited["ok"]["stopped"]["iterations"], 2);
+            assert!(limited["ok"]["stopped"]["max_violation"].is_number());
+            assert!(limited["ok"]["partial"].is_null());
+            args["control"] = json!({"checkpoint_interval_s":0});
+            HOST.with(|h| {
+                *h.borrow_mut() = Some(Box::new(|m| {
+                    let event: serde_json::Value = serde_json::from_str(m).unwrap();
+                    assert!(event.get("Iteration").is_none() && event.get("Phase").is_none());
+                    event["event"] != "checkpoint"
+                }));
+            });
+            let requested = call(op, &args, true);
+            HOST.with(|h| *h.borrow_mut() = None);
+            assert_eq!(
+                requested["ok"]["stopped"]["reason"], "requested",
+                "{requested}"
+            );
+            assert!(requested["ok"]["stopped"]["response"].is_null());
+        }
     }
 }

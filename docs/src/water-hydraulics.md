@@ -50,6 +50,11 @@ POUNCE primal infeasibility on scaled rows. The driver has no checked
 physical point to return for an interrupted optimization. Its
 `response` and `feasible` fields are null, even for a small residual.
 
+The separate WASI asset advertises these controls through
+`tellegen_water_control_version() == 1`. Pass a `control` object to
+`simulate`, `energy` or `schedule` to receive a solved or stopped outcome.
+Omit it to keep the original result and progress formats.
+
 ## Evaluate a pump schedule
 
 `optimize_pump_schedule` optimizes continuous speed ratios over hydraulic

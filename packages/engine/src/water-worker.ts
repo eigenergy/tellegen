@@ -62,7 +62,19 @@ scope.onmessage = async ({ data }: MessageEvent<WaterWorkerRequest>) => {
       },
     );
     if (data.type === "probe") {
-      scope.postMessage({ type: "ready" });
+      if (data.control) {
+        if (water.controlVersion !== 1) {
+          if (modules.get(data.wasmUrl) === pending)
+            modules.delete(data.wasmUrl);
+          throw new Error(
+            "water wasm requires solve control version 1. Update the water asset.",
+          );
+        }
+        scope.postMessage({
+          type: "ready",
+          controlVersion: water.controlVersion,
+        });
+      } else scope.postMessage({ type: "ready" });
       return;
     }
     let last = 0;

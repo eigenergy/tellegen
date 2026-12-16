@@ -27,6 +27,8 @@ export type WaterProgressListener = (report: string) => boolean | void;
 
 /** One instantiated reactor. */
 export interface WaterInstance {
+  /** Zero for an older reactor without the optional control contract. */
+  readonly controlVersion: number;
   /** Run `op` on `args`; the result value, or a thrown error. */
   call(op: string, args: unknown, onProgress?: WaterProgressListener): unknown;
 }
@@ -82,6 +84,10 @@ export async function instantiateWater(
   if (bound.tellegen_water_has_pounce() !== 1)
     throw new Error("water wasm requires a build with POUNCE");
   exports = bound;
+  const controlVersion =
+    typeof bound.tellegen_water_control_version === "function"
+      ? Number(bound.tellegen_water_control_version())
+      : 0;
 
   const copy = (value: string): [number, number] => {
     const bytes = encoder.encode(value);
@@ -108,7 +114,15 @@ export async function instantiateWater(
   };
 
   return {
+    controlVersion,
     call(op, args, onProgress) {
+      if (
+        args &&
+        typeof args === "object" &&
+        "control" in args &&
+        controlVersion !== 1
+      )
+        throw new Error("water wasm requires solve control version 1");
       // JSON.stringify normally maps non-finite numbers to null, which
       // would silently clear optional limits and period counts.
       const serialized = JSON.stringify(args, (_key, value: unknown) => {

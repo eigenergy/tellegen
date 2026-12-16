@@ -176,6 +176,42 @@ takes that URL; calls share one kept worker and a busy worker gets a sibling.
   the same for one instant.
 - `releaseWaterWorker()`: terminate the idle kept worker.
 
+### Control a run
+
+Use `await probeWaterWorker(url, { control: true })` to check for the
+controlled water asset. Pass `control` in the final options of
+`simulateWater`, `optimizeWaterEnergy` or `scheduleWaterPumps` to select
+a `WaterOutcome`. Calls without `control` keep their original return types.
+The engine loads the control helpers on the first controlled water call.
+When serving the package directly, retain the generated chunks alongside
+the entry module.
+
+```ts
+const run = await scheduleWaterPumps(url, text, problem, "nc", {}, {
+  control: { time_limit_s: 30, max_iterations: 500, checkpoint_interval_s: 2 },
+  signal,
+  onProgress(event) {
+    if ("event" in event && event.event === "iteration") {
+      console.log(event.iteration, event.primal_infeasibility);
+    }
+  },
+});
+if (run.kind === "solved") console.log(run.result.cost);
+else console.log(run.stopped.reason, run.stopped.max_violation);
+```
+
+The optional positive deadline covers one run. The positive integer cap
+counts POUNCE iterations across stages, refits and instants. Set the
+checkpoint interval to zero for a diagnostic at each callback. The
+default interval is two seconds. A stopped run carries the latest available
+scaled POUNCE residual or null. Physical feasibility and the optimization
+response are unavailable. A cooperative simulation stop can include
+`partial` with completed instants. Aborting the worker returns
+`partial: null` and the last received diagnostics. Keep the `Layout` and
+`Instant` events to display any completed states after an abrupt abort.
+
+### Compare schedules
+
 For a schedule and its bound, pass the same problem to both calls.
 Use `energy.efficiency: "Network"` to read the file's efficiency curves or
 global efficiency. Omission uses a constant 75%. Use `{ Constant: 0.8 }`

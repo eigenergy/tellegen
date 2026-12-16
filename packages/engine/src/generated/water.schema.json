@@ -1232,6 +1232,26 @@
         }
       ]
     },
+    "StopReason": {
+      "description": "Why a solve stopped before it converged.",
+      "oneOf": [
+        {
+          "const": "requested",
+          "description": "The stop flag was set or the observer asked to stop.",
+          "type": "string"
+        },
+        {
+          "const": "time_limit",
+          "description": "The deadline passed.",
+          "type": "string"
+        },
+        {
+          "const": "iteration_limit",
+          "description": "The iteration limit, across the base solve and its recovery attempts,\nran out.",
+          "type": "string"
+        }
+      ]
+    },
     "TankTrajectory": {
       "description": "One tank's head at the start of every period and at the end.",
       "properties": {
@@ -1754,6 +1774,82 @@
         "elevation",
         "demand",
         "fixed_head"
+      ],
+      "type": "object"
+    },
+    "WaterSolveControl": {
+      "additionalProperties": false,
+      "description": "Optional controls for a complete water run.",
+      "properties": {
+        "checkpoint_interval_s": {
+          "default": null,
+          "description": "Minimum seconds between diagnostic checkpoints. Defaults to two.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "default": null,
+          "description": "Positive total POUNCE iteration budget.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "time_limit_s": {
+          "default": null,
+          "description": "Positive wall clock budget in seconds.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "WaterStopped": {
+      "description": "Last available diagnostics. A checkpoint uses the reason a caller would\nget by requesting a stop at that point.",
+      "properties": {
+        "elapsed_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "feasible": {
+          "description": "Unknown without a decoded point and independent hydraulic checks.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "iterations": {
+          "description": "POUNCE iterations across all stages and instants.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_violation": {
+          "description": "Latest finite POUNCE primal infeasibility on its scaled constraints.\nAbsent before an iterate and for an entirely GGA or content run.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "response": {
+          "description": "Always null. The driver does not expose a checked physical point at\nevery callback. A simulation can return separate completed instants.",
+          "type": "null"
+        }
+      },
+      "required": [
+        "reason",
+        "iterations",
+        "max_violation",
+        "feasible",
+        "elapsed_s",
+        "phase",
+        "response"
       ],
       "type": "object"
     },
