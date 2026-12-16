@@ -30,6 +30,17 @@ The engine package resolves wasm assets relative to its packaged modules with
 `new URL(..., import.meta.url)`. Vite and SvelteKit handle that path for the
 Svelte package and for custom engine consumers.
 
+### Updating an existing host
+
+Keep the optional `@tellegen/webmcp` peer in sync with the viewer when using
+the adapter. Use Svelte 5's `mount` to render components such as `PlacementCue`.
+
+If your app uses exhaustive TypeScript switches or label tables, update them
+for the new values. `ObjectiveKind` includes `losses` and `QuantityUnit` adds
+`m`, `mm`, `m²` and `L/s`. Check `ResultName` for the new dispatch, solver and
+progress records and `TellegenErrorCode` for storage, study and water errors.
+Keep unknown results separate from successful solves.
+
 ## Svelte Viewer
 
 ```svelte
@@ -271,18 +282,15 @@ must start a word of the command or its keywords. Use the arrow keys to move
 and Enter to run. The shell lists its commands in three groups:
 
 - **Actions**: run the calculation for the displayed case, fit the network to
-  the view, switch between the light and dark themes, enter or exit zen mode,
+  the view, switch between the light and dark themes, hide or show panels,
   and reset the panel layout.
 - **Cases**: open a case file, or switch to any case in the header.
 - **Panels**: open or close each panel, including panels a host registers, such
   as the web app's Agent panel.
 
-**Zen mode** hides the panel toolbar, every panel, the footer and the zoom
-buttons so only the map and header remain. The case strip collapses to the
-active case and shows the rest on hover or focus, and the map attribution
-collapses to its (i) button. Escape, the **Exit zen** button in the header, or
-running the command again restores the previous view. Zen mode is saved with
-the display preferences, so it survives a reload.
+**Hide panels** hides the panel toolbar, open panels, footer and zoom
+buttons. Press Escape or choose **Show panels** in the header to restore
+the previous view. The browser remembers this preference across reloads.
 
 Components under `TellegenProvider` can add commands. `register` adds one
 command; `registerSource` adds a function the palette calls each time it

@@ -128,7 +128,17 @@ page, with the full API reference in the
 
 ## Demo
 
-Use **Compare scenarios** on the live case to compare independent edits or sweep candidate sites. Results identify the source case and explain why a site missed the ranking. Check sites across result pages to save them together, or apply one result to the live case and export its network. Undo is available until the next electrical change. Browser agents can run the same comparison through WebMCP. [Scenario comparison guide](docs/src/webmcp.md#compare-operating-points)
+Drop a case on [tellegen.dev](https://tellegen.dev/) or choose **Generate → Open grid**
+to try the synthetic Michigan network. With the default seed (42), choose
+**Compare two sites** to see how the same 250 MW load affects costs and line
+loading at two locations. In [Compare](docs/src/studies.md#compare-scenarios),
+edit the trials, save selected results or apply one to the live case. Browser
+agents can [run the comparison](docs/src/webmcp.md#compare-operating-points) too.
+
+Use [N−1](docs/src/contingency.md#screen-outages-in-the-browser) to check
+which outages overload a line. For a hydraulic simulation, open
+[the Townsville example](docs/src/water-networks.md). Check
+[privacy settings](docs/src/privacy.md) before sharing case data with an agent.
 
 The demo serves three TAMU ACTIVSg synthetic grids and the CATS California
 Test System. These are synthetic networks on geographic footprints, not

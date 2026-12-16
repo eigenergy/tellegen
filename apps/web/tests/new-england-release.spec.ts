@@ -77,7 +77,7 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 		})
 	).toBe(true);
 	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
-	const canvas = page.getByRole('application', { name: 'Network diagram' });
+	const canvas = page.getByRole('application', { name: 'Single-line diagram', exact: true });
 	await expect(canvas).toBeVisible();
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);

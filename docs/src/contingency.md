@@ -2,7 +2,7 @@
 
 ## Screen outages in the browser
 
-Open a balanced case and choose **N−1 analysis**. The screen starts from
+Open a live balanced case and choose **N−1** in the panel strip. The screen starts from
 the case dispatch with committed demand and rating edits. A worker runs
 the study in this tab. Changing the case or accepting a new solution
 clears results from the previous revision.
@@ -26,9 +26,9 @@ clears results from the previous revision.
    branches to check. Detail and verification use the same selection.
    For an attached list select an event by its position, including when
    the event opens a single branch. The first event is numbered 1 in this panel.
-4. Run the screen. **Stop** cancels the active operation. **Retry** opens
-   the worker again if needed. Export the current range before moving to
-   another one.
+4. Choose **Run DC screen** or **Run AC screen**. **Stop** cancels the
+   active operation. **Retry** opens the worker again if needed. Export
+   the current range before moving to another one.
 
 Read **Coverage and limits** alongside the violations. A solved event
 can still have dropped islands or unsettled controls. The incomplete count

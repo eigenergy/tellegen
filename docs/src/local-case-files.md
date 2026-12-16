@@ -26,8 +26,9 @@ back into view. Return to **Compare** to **Undo applied scenario**.
 **Examples** lists hosted cases, including synthetic ACTIVSg and CATS grids.
 Only selecting a case opens its network. Use `/?examples` to open the list,
 `/?case=<id>` to open a specific example or `/?case=default` to open the
-server's default workspace. [Power and water examples](https://tellegen.dev/water-visible/)
-open in a new tab if you already have a case open.
+server's default workspace. Choose **Examples → Power and water examples**
+for [the guided demos](https://tellegen.dev/water-visible/). They open in
+a new tab if you already have a case open.
 
 A link with `?study=<id>` takes priority over a case link
 and opens a saved analysis in a browser that has it. To share it across
@@ -192,9 +193,10 @@ The browser package on npm supports ZIP and folder imports. Custom builds can
 omit the `powerio-collections` feature. Hosts can check `collectionSupported()`
 before offering these controls.
 
-Drop a ZIP onto Tellegen, choose it with **Open a case file**, or use **Open
-folder**. Folder drops preserve relative paths. Each ZIP has its own namespace:
-a missing OpenDSS include cannot be supplied by another uploaded archive.
+Drop a ZIP onto Tellegen or use **Choose files** or **Choose folder** on
+the home screen. With a case open, use **Open case file** or **Open folder**
+in the case menu. Folder drops preserve relative paths. Each ZIP has its own
+namespace. Keep the OpenDSS master and its includes in the same ZIP.
 
 The chooser lists candidate paths and formats before parsing. Select the cases
 you want and choose **Import selected cases**. Several masters may share the

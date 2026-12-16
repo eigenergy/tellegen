@@ -96,7 +96,7 @@ belongs in a layout that stays mounted.
 A development host can pass `acOpfWasmUrl="/experimental-acopf/tellegen_acopf_wasi.wasm"`
 to `TellegenViewer` or `TellegenProvider`. The asset must be built and served
 separately; the selector enables AC OPF only after a worker probe succeeds.
-See the [AC OPF asset and release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download).
+See the [AC OPF asset and release instructions](https://eigenergy.github.io/tellegen/deployment.html#release-architecture-separate-ac-opf-download).
 
 Balanced networks support demand and branch-rating edits through the AC OPF
 worker. The selected bus or branch can request local result derivatives when
@@ -145,18 +145,15 @@ must start a word of the command or its keywords. Use the arrow keys to move
 and Enter to run. The shell lists its commands in three groups:
 
 - **Actions**: run the calculation for the displayed case, fit the network to
-  the view, switch between the light and dark themes, enter or exit zen mode,
+  the view, switch between the light and dark themes, hide or show panels,
   and reset the panel layout.
 - **Cases**: open a case file, or switch to any case in the header.
 - **Panels**: open or close each panel, including panels a host registers, such
   as the web app's Agent panel.
 
-**Zen mode** hides the panel toolbar, every panel, the footer and the zoom
-buttons so only the map and header remain. The case strip collapses to the
-active case and shows the rest on hover or focus, and the map attribution
-collapses to its (i) button. Escape, the **Exit zen** button in the header, or
-running the command again restores the previous view. Zen mode is saved with
-the display preferences, so it survives a reload.
+**Hide panels** hides the panel toolbar, open panels, footer and zoom
+buttons. Press Escape or choose **Show panels** in the header to restore
+the previous view. The browser remembers this preference across reloads.
 
 Components under `TellegenProvider` can add commands. `register` adds one
 command; `registerSource` adds a function the palette calls each time it

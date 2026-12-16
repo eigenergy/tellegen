@@ -97,9 +97,7 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 		expect(await callTool(page, 'select_case', { case_id: 'case7000' })).toMatchObject({
 			ok: true
 		});
-		await page
-			.getByRole('button', { name: 'Explore associated distribution', exact: true })
-			.click();
+		await page.getByRole('button', { name: 'Open distribution', exact: true }).click();
 	} else {
 		expect(await callTool(page, 'select_case', { case_id: id })).toMatchObject({ ok: true });
 	}

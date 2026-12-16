@@ -42,7 +42,7 @@ Pass a case from `ingestDistCaseBytes`, a retained input or a PowerIO IR string 
 `await session.export("bmopf-json")` to include its load edits. Save all files in
 `result.files`, including any coordinate file. Check `result.diagnostics` and
 `result.provenance` for omitted constraints and conversion risks.
-See the [feeder export example](../../docs/src/multiconductor-pf.md#write-one-feeder).
+See the [feeder export example](https://eigenergy.github.io/tellegen/multiconductor-pf.html#write-one-feeder).
 
 ## Browser Ingestion
 
@@ -120,7 +120,7 @@ manifest and lockfile at dependency versions available from the registry.
 ## Experimental AC OPF
 
 The optional AC OPF worker also supports
-[distribution dispatch and AC verification](../../docs/src/distribution-opf.md).
+[distribution dispatch and AC verification](https://eigenergy.github.io/tellegen/distribution-opf.html).
 Use `probeMcOpfWorker` to check availability, `inspectMcOpf` for the available
 power channels and `solveMcOpf` for a linear estimate or an IVR solution.
 
@@ -154,7 +154,7 @@ materialized input. `exportNetworkCase` writes a balanced network or AC OPF
 instance with selected edits through PowerIO. An accepted AC solution passed
 the nonlinear solver’s physical checks and establishes local feasibility.
 
-See the [AC OPF asset and release instructions](../../docs/src/deployment.md#release-architecture-separate-ac-opf-download)
+See the [AC OPF asset and release instructions](https://eigenergy.github.io/tellegen/deployment.html#release-architecture-separate-ac-opf-download)
 for the required license, source information, and checksum.
 
 Probe calls accept an optional third `AbortSignal` argument. Abort it when the
