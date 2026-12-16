@@ -23,6 +23,19 @@ same state as once. `reset()` returns to the base case. Engine errors arrive as
 `TellegenError` with code `BIND.PY.PANIC` rather than escaping as a
 `BaseException`.
 
+## Saved cases and interchange
+
+The compiled reader and writer use PowerIO 0.12.6. Install `tellegen[mcp]`
+for the companion Python reader. If you saved a balanced `pio-ir` case with
+0.12.5, pass its **text** to `tellegen.load_ir` and solve as usual. Keep the
+original file when converting formats. Support for a saved network does
+not imply that every source format can represent every field.
+
+RAW and RAWX exports distinguish parallel circuits in either direction.
+The PowerModels JSON writer retains the specified bus types and reports
+`EMIT.POWERMODELS.BUS_RETYPED` when PowerModels validation would change
+a type. Inspect the export diagnostics before comparing solutions.
+
 ## Optimal transmission switching
 
 ```python
@@ -37,7 +50,7 @@ if report["best"]:
 if report["ac_solution_ir"]:
     solution = powerio.deserialize(io.StringIO(report["ac_solution_ir"])).value
     print(solution.objective, solution.branches_open)
-    # PowerIO 0.12.5 exposes the fixed-topology dispatch and stable branch IDs.
+    # Read the fixed-topology dispatch and stable branch IDs from the solution.
     print(solution.instance.branch_order, solution.ac_solution)
 ```
 
