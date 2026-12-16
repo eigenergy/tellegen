@@ -84,7 +84,7 @@
           "transformer_id": "t1"
         }
       },
-      "powerio_source": "/Users/uqfgeth/Documents/GitHub/BMOPFTools.jl/test/data/pf_comparison/pf_dy_xfmr.dss",
+      "powerio_source": "pf_dy_xfmr.dss",
       "migration_notes": [
         {
           "fields": [

@@ -4,7 +4,7 @@
   "provenance": {
     "backend": "OpenDSSDirect.py 0.9.4; DSS-Python 0.15.7; DSS C-API 0.14.5",
     "source_bmopftools": "8ca84ab12c0c91aaa8ad4c9986d6adbeb969ea0b",
-    "input_sha256": "167743d1560a1f806cb8e32754554c9b574e80138a9648353730b9fb8af656d1",
+    "input_sha256": "156bc3864cded86597a773d92e185333ecb617871d26aba0ee3bad98f3f69551",
     "dss_sha256": "ddb7ec76f88523c09daf78020371551665f7f5b5d4e779c116009e8585512ab1",
     "upstream_license_sha256": "331e77cd102c8777902e2785f1fd7809236707e16b79ede4de353ca0e7e0ae24",
     "configuration": "controlmode=off; algorithm=normal; tolerance=1e-11; maxiterations=1000; load vminpu=0 vmaxpu=2; vsource model=ideal puZideal=[1e-12,0]; transformer ppm_antifloat=0",

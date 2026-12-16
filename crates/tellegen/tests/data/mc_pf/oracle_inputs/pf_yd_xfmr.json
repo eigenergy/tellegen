@@ -84,7 +84,7 @@
           "transformer_id": "t1"
         }
       },
-      "powerio_source": "/Users/uqfgeth/Documents/GitHub/BMOPFTools.jl/test/data/pf_comparison/pf_yd_xfmr.dss",
+      "powerio_source": "pf_yd_xfmr.dss",
       "earth_terminal_routing": {
         "message": "OpenDSS earth terminal \"5\" routed to the bus neutral \"n\"; an earthed star point is grounded through the bus neutral rather than solidly.",
         "buses": [
