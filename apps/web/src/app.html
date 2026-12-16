@@ -5,7 +5,7 @@
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="theme-color" content="#ece9e2" />
+		<meta name="color-scheme" content="light dark" />
 
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="tellegen" />
@@ -21,6 +21,16 @@
 		<meta name="twitter:image" content="https://tellegen.dev/og.png" />
 
 		%sveltekit.head%
+		<!-- Apply a saved theme before the prerendered workspace paints. -->
+		<script id="initial-theme">
+			try {
+				const saved = JSON.parse(localStorage.getItem('tellegen.preferences.v1'));
+				const theme = saved?.version === 1 && saved.values?.theme;
+				if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+			} catch {
+				// Storage may be unavailable.
+			}
+		</script>
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>

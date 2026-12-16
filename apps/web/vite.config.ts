@@ -1,12 +1,20 @@
 import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 
 const configDir = fileURLToPath(new URL('.', import.meta.url));
+// Hash just the pre-paint script. SvelteKit hashes its own bootstrap separately.
+const themeScript = readFileSync(join(configDir, 'src/app.html'), 'utf8').match(
+	/<script id="initial-theme">([\s\S]*?)<\/script>/
+)?.[1];
+if (!themeScript) throw new Error('Missing initial theme script');
+const themeHash = createHash('sha256').update(themeScript.replace(/\r\n?/g, '\n')).digest('base64');
+
 const experimentalAcOpfAsset = fileURLToPath(
 	new URL('../../target/experimental-acopf/tellegen_acopf_wasi.wasm', import.meta.url)
 );
@@ -75,7 +83,7 @@ export default defineConfig({
 					'form-action': ['self'],
 					// The engine is wasm, which needs `wasm-unsafe-eval`. That allows
 					// wasm compilation only. Never widen it to `unsafe-eval`.
-					'script-src': ['self', 'wasm-unsafe-eval'],
+					'script-src': ['self', 'wasm-unsafe-eval', `sha256-${themeHash}`],
 					// Svelte and maplibre both write inline style attributes.
 					'style-src': ['self', 'unsafe-inline'],
 					// Basemap: CARTO leads when the build has PUBLIC_CARTO_BASEMAP_KEY and

@@ -49,6 +49,36 @@ test.describe('before hydration', () => {
 	});
 });
 
+for (const theme of ['dark', 'light'] as const) {
+	test(`first paint uses the saved ${theme} theme before hydration`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' });
+		await page.addInitScript((theme) => {
+			localStorage.setItem(
+				'tellegen.preferences.v1',
+				JSON.stringify({ version: 1, values: { theme } })
+			);
+		}, theme);
+		let resume!: () => void;
+		const loading = new Promise<void>((resolve) => (resume = resolve));
+		await page.route('**/_app/**/*.js', async (route) => {
+			await loading;
+			await route.continue();
+		});
+		try {
+			await page.goto('/', { waitUntil: 'commit' });
+			await expect(picker(page)).toBeVisible();
+			await expect(picker(page)).toBeDisabled();
+			await expect(page.locator('.tellegen')).toHaveCSS('color-scheme', theme);
+			await expectStartHeader(page);
+		} finally {
+			resume();
+		}
+		await expect(picker(page)).toBeEnabled();
+		await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', theme);
+		await expectStartHeader(page);
+	});
+}
+
 test.describe('first visit', () => {
 	test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' });
 

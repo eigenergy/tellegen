@@ -12,6 +12,12 @@
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
 	import { PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/public';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+
+	// Once mounted, the provider owns live changes and resets to the system theme.
+	onMount(() => {
+		delete document.documentElement.dataset.theme;
+	});
 
 	let { children } = $props();
 	const uae = $derived(page.route.id?.startsWith('/water-visible') ?? false);
