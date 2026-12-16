@@ -233,8 +233,48 @@
       {
         "available": false,
         "calculation": "acopf",
-        "fields": [],
-        "reason": "calculation \"acopf\" is unavailable in this build"
+        "defaults": {
+          "opf_start": "case",
+          "soft_limit_penalty": 100000.0,
+          "soft_limits": false
+        },
+        "fields": [
+          {
+            "choices": [
+              "case",
+              "flat",
+              "power_flow",
+              "dc_opf"
+            ],
+            "default": "case",
+            "description": "case (stored voltages and dispatch), flat, power_flow (an AC power flow first) or dc_opf (a DC OPF dispatch first).",
+            "group": "numerical",
+            "key": "opf_start",
+            "label": "Starting point",
+            "type": "enum",
+            "unit": ""
+          },
+          {
+            "default": 100000.0,
+            "description": "Objective cost of one per unit of violation: a system base of MVA over a rating, 1 pu outside a voltage band, or one radian.",
+            "exclusive_minimum": 0,
+            "group": "model",
+            "key": "soft_limit_penalty",
+            "label": "Violation penalty",
+            "type": "number",
+            "unit": "per pu"
+          },
+          {
+            "default": false,
+            "description": "Thermal ratings, voltage bands and angle limits may be exceeded at the penalty below; the result lists each violation.",
+            "group": "model",
+            "key": "soft_limits",
+            "label": "Allow limit violations at a cost",
+            "type": "boolean",
+            "unit": ""
+          }
+        ],
+        "reason": "AC OPF solves in its separate worker; this build describes its settings"
       }
     ],
     "version": 1

@@ -201,20 +201,22 @@ pub unsafe extern "C" fn tellegen_acopf_solve(
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[link(wasm_import_module = "tellegen_acopf")]
-extern "C" {
-    /// The host's progress listener: one `SolveEvent` as UTF-8 JSON; zero
-    /// stops the solve.
-    #[link_name = "progress"]
-    fn host_progress(ptr: *const u8, len: usize) -> i32;
-}
-
-/// Hand one event to the host; whether to go on.
+/// Optional progress messages use a reserved virtual descriptor on the
+/// existing WASI fd_write import. A host predating controlled solves can
+/// instantiate the same reactor and never receives a progress write.
 #[cfg(target_arch = "wasm32")]
 fn report(json: &str) -> bool {
-    // SAFETY: the host reads `len` bytes at `ptr` during the call only.
-    unsafe { host_progress(json.as_ptr(), json.len()) != 0 }
+    #[link(wasm_import_module = "wasi_snapshot_preview1")]
+    extern "C" {
+        #[link_name = "fd_write"]
+        fn write(fd: u32, iovs: *const usize, count: usize, written: *mut usize) -> i32;
+    }
+    let iov = [json.as_ptr() as usize, json.len()];
+    let mut written = 0;
+    // SAFETY: a Preview 1 ciovec is a pointer and length. The host reads
+    // the live string and writes a byte count only during this call.
+    let errno = unsafe { write(0x7fff_fffe, iov.as_ptr(), 1, &mut written) };
+    errno == 0 && written == json.len()
 }
 
 /// A stand-in for the host's progress listener in native builds (tests).
@@ -236,7 +238,7 @@ fn report(json: &str) -> bool {
 const CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Solve one canonical PowerIO module as nonlinear AC OPF, reporting
-/// progress to the host's `tellegen_acopf.progress` import when
+/// progress on virtual WASI descriptor 0x7fff_fffe when
 /// `with_progress` is nonzero: every iteration event (at most ten a second),
 /// each phase, and a checkpoint with the current point every two seconds.
 ///
@@ -327,28 +329,7 @@ mod tests {
         value
     }
 
-    const CASE3: &str = "function mpc = case3test
-mpc.version = '2';
-mpc.baseMVA = 100;
-mpc.bus = [
- 1 3 0  0  0 0 1 1 0 230 1 1.1 0.9;
- 2 1 90 30 0 0 1 1 0 230 1 1.1 0.9;
- 3 2 0  0  0 0 1 1 0 230 1 1.1 0.9;
-];
-mpc.gen = [
- 1 0  0 300 -300 1 100 1 250 10 0 0 0 0 0 0 0 0 0 0 0;
- 3 60 0 300 -300 1 100 1 270 10 0 0 0 0 0 0 0 0 0 0 0;
-];
-mpc.branch = [
- 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 1 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
-];
-mpc.gencost = [
- 2 0 0 3 0.11  5   0;
- 2 0 0 3 0.085 1.2 0;
-];
-";
+    const CASE3: &str = include_str!("../../../validation/evidence/studies/case3.m");
 
     fn case3_module() -> String {
         let source =

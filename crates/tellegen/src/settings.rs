@@ -293,7 +293,7 @@ pub(crate) fn acopf_options(
     options: &Options,
 ) -> Result<(Option<crate::OpfStart>, Option<crate::SoftLimits>), String> {
     let start = match options.get("opf_start") {
-        None | Some(Value::Null) => None,
+        None => None,
         Some(Value::String(name)) if OPF_STARTS.contains(&name.as_str()) => {
             Some(serde_json::from_value(json!({ "from": name })).map_err(|e| e.to_string())?)
         }
@@ -305,7 +305,7 @@ pub(crate) fn acopf_options(
         }
     };
     let soft = match options.get("soft_limits") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        None | Some(Value::Bool(false)) => false,
         Some(Value::Bool(true)) => true,
         Some(other) => {
             return Err(format!(
@@ -314,7 +314,7 @@ pub(crate) fn acopf_options(
         }
     };
     let penalty = match options.get("soft_limit_penalty") {
-        None | Some(Value::Null) => None,
+        None => None,
         Some(value) => match value.as_f64() {
             Some(p) if p.is_finite() && p > 0.0 => Some(p),
             _ => {
@@ -774,6 +774,11 @@ pub fn calculate_coded(
             ..Default::default()
         };
         apply_balanced_settings(&mut req, &settings)?;
+        let mut req = crate::ControlledRequest::from(req);
+        if settings.calculation == Calculation::AcOpf {
+            (req.opf_start, req.soft_limits) =
+                acopf_options(&settings.effective).code(ErrorCode::InvalidRequest)?;
+        }
         crate::api::solve_module_output_json_cancellable(
             &request.module_json,
             &serde_json::to_string(&req).code(ErrorCode::Internal)?,

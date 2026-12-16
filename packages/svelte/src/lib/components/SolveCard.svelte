@@ -4,6 +4,7 @@
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
+		costPerHour,
 		duration,
 		iterationCount,
 		savedVerdict,
@@ -38,7 +39,11 @@
 	/** A solve started (it picked a backend) but ended without a time: it failed. */
 	const failed = $derived(
 		!!attempted ||
-			(!!active && !active.solving && active.solveBackend !== null && active.solveMs == null)
+			(!!active &&
+				!active.solving &&
+				!active.acOpfStopped &&
+				active.solveBackend !== null &&
+				active.solveMs == null)
 	);
 	const verdict = $derived(
 		saved
@@ -93,15 +98,14 @@
 	);
 	const stopped = $derived(!saved && !active?.solving ? (active?.acOpfStopped ?? null) : null);
 	const violations = $derived(
-		!saved && !active?.solving ? (active?.limitViolations ?? null) : null
+		!saved && !active?.solving ? active?.solution?.limit_violations : null
 	);
 	/** Amounts are in their kind's units (MVA, pu, radians), so they rank
 	 * within a kind: ratings first, then voltage, then angle. */
-	const KIND_ORDER = ['thermal', 'voltage_min', 'voltage_max', 'angle_min', 'angle_max'];
+	const group = (v: LimitViolation) =>
+		v.kind === 'thermal' ? 0 : v.kind.startsWith('voltage') ? 1 : 2;
 	const rankedViolations = $derived(
-		[...(violations ?? [])].sort(
-			(a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.amount - a.amount
-		)
+		[...(violations ?? [])].sort((a, b) => group(a) - group(b) || b.amount - a.amount)
 	);
 	const VIOLATION_WORDS: Record<string, [string, string, number]> = {
 		thermal: ['over its rating', 'MVA', 1],
@@ -112,9 +116,10 @@
 	};
 	function violationText(v: LimitViolation): string {
 		const [words, unit, digits] = VIOLATION_WORDS[v.kind] ?? [v.kind, '', 3];
-		const scale = unit === '°' ? 180 / Math.PI : 1;
+		const amount = v.amount * (unit === '°' ? 180 / Math.PI : 1);
+		const size = amount < 10 ** -digits ? amount.toExponential(1) : amount.toFixed(digits);
 		const where = v.branch !== undefined ? `Line ${v.uid ?? v.branch}` : `Bus ${v.uid ?? v.bus}`;
-		return `${where} ${words} by ${(v.amount * scale).toFixed(digits)} ${unit}`;
+		return `${where} ${words} by ${size} ${unit}`;
 	}
 	function selectViolation(v: LimitViolation) {
 		if (!active) return;
@@ -157,9 +162,11 @@
 			<div class="live">
 				<div class="live-head">
 					<!-- Only the phase is announced; the numbers change ten times a second. -->
-					<span role="status">{live.restoration ? 'Recovering feasibility' : live.phase}</span>
+					<span role="status">{live.phase}</span>
 					{#if ctrl.canCancelSettings(active)}
-						<button class="text" onclick={() => ctrl.cancelSettings(active)}>Stop</button>
+						<button type="button" class="text" onclick={() => ctrl.cancelSettings(active)}>
+							Stop
+						</button>
 					{/if}
 				</div>
 				<dl>
@@ -176,30 +183,35 @@
 						<dd class="num">{live.elapsed.toFixed(1)} s</dd>
 					</div>
 				</dl>
-				{#if active.iterations.length > 1}
-					<Sparkline iterations={active.iterations} />
-				{/if}
 			</div>
 		{/if}
-		{#if stopped}
-			<p class="stopped" role="status">{stoppedWords(stopped)}</p>
+		{#if stopped && active}
+			<p class="stopped" role="status">{stoppedWords(stopped, !!active.solution)}</p>
+			<button type="button" class="text" onclick={() => ctrl.retryAcOpf(active)}>
+				Run again
+			</button>
 		{/if}
 		{#if violations}
 			<div class="violations" role="group" aria-label="Limit violations">
 				<p class="violations-head">
-					{violations.length === 0
-						? 'Every limit holds.'
-						: `${violations.length} limit${violations.length === 1 ? '' : 's'} violated at a cost`}
+					{#if failed || stopped}Previous result · {/if}
+					{#if violations.length}
+						{violations.length} limit{violations.length === 1 ? '' : 's'} exceeded
+						{#if active?.solution?.violation_cost != null}
+							· {costPerHour(active.solution.violation_cost)} penalty
+						{/if}
+					{:else}All limits satisfied{/if}
 				</p>
 				{#if violations.length}
 					<ul>
-						{#each rankedViolations.slice(0, 12) as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
+						{#each rankedViolations as v (`${v.kind}:${v.branch ?? ''}:${v.bus ?? ''}`)}
 							<li>
-								<button class="text" onclick={() => selectViolation(v)}>{violationText(v)}</button>
+								<button type="button" class="text" onclick={() => selectViolation(v)}>
+									{violationText(v)}
+								</button>
 							</li>
 						{/each}
 					</ul>
-					{#if violations.length > 12}<p class="more">and {violations.length - 12} more</p>{/if}
 				{/if}
 			</div>
 		{/if}
@@ -426,31 +438,14 @@
 	}
 
 	.violations ul {
+		max-height: 13.5rem;
+		overflow: auto;
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
 
-	.violations li button {
-		display: block;
-		width: 100%;
-		border: 0;
-		background: none;
-		font: inherit;
-		color: var(--text-primary);
-		text-align: left;
-		/* A comfortable tap target on a phone. */
-		min-height: 2.25rem;
-		padding: var(--space-2xs, 4px) 0;
-		cursor: pointer;
-	}
-
-	.violations li button:hover {
-		color: var(--text-link, var(--accent));
-		text-decoration: underline;
-	}
-
-	.live-head button {
+	button.text {
 		border: 0;
 		background: none;
 		font: inherit;
@@ -462,8 +457,28 @@
 		padding: 0 var(--space-2xs, 4px);
 	}
 
-	.more {
-		margin: var(--space-3xs) 0 0;
-		color: var(--text-secondary);
+	.violations button {
+		display: block;
+		width: 100%;
+		font-weight: 400;
+		color: var(--text-primary);
+		text-align: left;
+		padding: var(--space-2xs, 4px) 0;
+	}
+
+	button.text:hover {
+		color: var(--text-link, var(--accent));
+		text-decoration: underline;
+	}
+
+	button.text:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: -2px;
+	}
+
+	@media (hover: none), (pointer: coarse) {
+		button.text {
+			min-height: 44px;
+		}
 	}
 </style>

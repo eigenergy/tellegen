@@ -859,7 +859,7 @@ pub enum Iterations {
 
 /// Independent AC OPF checks, with units stated per family. Objective agreement
 /// is separate from primal feasibility. Bounds are evaluated only when selected.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AcOpfResiduals {
     pub active_balance_mw: f64,
@@ -877,7 +877,7 @@ pub struct AcOpfResiduals {
 /// A scalar keyed by original bus id (LMP, voltage, angle, squared magnitude).
 /// `uid` is the bus's powerio row uid when the solved network carried one, so an
 /// overlay can re-key on stable identity instead of the positional id.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BusScalar {
     pub bus: usize,
@@ -888,7 +888,7 @@ pub struct BusScalar {
 
 /// A nodal net injection (MW / MVAr), keyed by original bus id (plus the row uid
 /// when carried, as in [`BusScalar`]). Injections describe the net nodal power balance.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BusInjection {
     pub bus: usize,
@@ -951,7 +951,7 @@ pub struct BranchLoading {
 /// [`BusScalar`]). `pf` (from-end active, MW) and `loading` (|S|/limit,
 /// dimensionless) are present on every formulation that has flows; the reactive
 /// and to-end legs are `None` on the DC paths.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BranchFlow {
     pub branch: usize,
@@ -970,7 +970,7 @@ pub struct BranchFlow {
 }
 
 /// Generator dispatch, keyed by original generator id. `qg` is `None` on the DC paths.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GenDispatch {
     pub gen: usize,
@@ -1606,7 +1606,7 @@ pub enum SolveOutcome {
 
 /// A partial iterate can be inspected without being accepted as a solution.
 /// It contains only primal values and independently evaluated residuals.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct StoppedPoint {
@@ -1626,7 +1626,7 @@ pub struct StoppedPoint {
 }
 
 /// A separate wire status prevents interpreting an iterate as a solution.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PointStatus {
@@ -1635,7 +1635,7 @@ pub enum PointStatus {
 
 /// A stop may precede the first usable iterate. In that case the point,
 /// residual and independent feasibility assessment are all absent.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct StoppedSolve {
@@ -1795,16 +1795,14 @@ fn ac_opf_controlled(
     let checkpoint = control.checkpoint_interval().map(|_| {
         let network = instance.network().clone();
         Box::new(move |point: &super::model::AcOpfSolved| {
-            ac_opf_assemble(&network, point)
-                .ok()
-                .map(|response| crate::SolveEvent::Checkpoint {
-                    point: Box::new(StoppedSolve {
-                        reason: StopReason::Requested,
-                        iterations: point.recovery.total_iterations,
-                        max_violation: point.residuals.max_violation(),
-                        response: compact_point(response),
-                    }),
-                })
+            let response = ac_opf_assemble(&network, point).ok()?;
+            let mut checkpoint = stopped_report(point, response, None, StopReason::Requested);
+            let response = checkpoint.response.as_mut()?;
+            response.flows = None;
+            response.injections = None;
+            Some(crate::SolveEvent::Checkpoint {
+                point: Box::new(checkpoint),
+            })
         }) as super::model::CheckpointEvent
     });
     let solved = match super::model::solve_ac_opf_controlled(
@@ -1837,31 +1835,9 @@ fn ac_opf_controlled(
         .transpose()
         .code(ErrorCode::Internal)?;
     if let Some(reason) = solved.stopped {
-        let residual = solved.residuals.max_violation();
-        let feasible = solved.physically_feasible();
-        let point = StoppedPoint {
-            status: PointStatus::Stopped,
-            formulation: response.formulation,
-            objective: response.objective,
-            vm: response.vm,
-            va: response.va,
-            dispatch: response.dispatch,
-            injections: response.injections,
-            flows: response.flows,
-            residuals: match response.iterations {
-                Some(Iterations::Nlp { residuals, .. }) => residuals,
-                _ => None,
-            },
-            limit_violations: violations,
-            violation_cost: solved.violation_cost,
-        };
-        return Ok(SolveOutcome::Stopped(Box::new(StoppedSolve {
-            reason,
-            iterations: solved.recovery.total_iterations,
-            max_violation: Some(residual),
-            feasible: Some(feasible),
-            response: Some(point),
-        })));
+        return Ok(SolveOutcome::Stopped(Box::new(stopped_report(
+            &solved, response, violations, reason,
+        ))));
     }
     #[cfg(feature = "sensitivity")]
     if !req.sensitivities.is_empty() {
@@ -1873,23 +1849,39 @@ fn ac_opf_controlled(
     Ok(SolveOutcome::Solved(Box::new(output)))
 }
 
-/// A checkpoint's response: the point itself (voltages and dispatch) and the
-/// small summaries, without the per-element blocks derived from it (flows,
-/// injections, line states, prices), which are most of a large case's
-/// response and which a stopped solve's final report carries in full.
+/// Keep final reports and compact snapshots on the same physical checks.
 #[cfg(feature = "acopf")]
-fn compact_point(mut response: SolveResponse) -> SolveResponse {
-    response.flows = None;
-    response.injections = None;
-    response.branch_constraints = None;
-    response.constraints = None;
-    response.lmp = None;
-    response.lmp_q = None;
-    response.w = None;
-    response.wr = None;
-    response.wi = None;
-    response.diagnostics = Vec::new();
-    response
+fn stopped_report(
+    solved: &super::model::AcOpfSolved,
+    response: SolveResponse,
+    violations: Option<Vec<LimitViolation>>,
+    reason: StopReason,
+) -> StoppedSolve {
+    let residual = solved.residuals.max_violation();
+    let feasible = solved.physically_feasible();
+    let point = StoppedPoint {
+        status: PointStatus::Stopped,
+        formulation: response.formulation,
+        objective: response.objective,
+        vm: response.vm,
+        va: response.va,
+        dispatch: response.dispatch,
+        injections: response.injections,
+        flows: response.flows,
+        residuals: match response.iterations {
+            Some(Iterations::Nlp { residuals, .. }) => residuals,
+            _ => None,
+        },
+        limit_violations: violations,
+        violation_cost: solved.violation_cost,
+    };
+    StoppedSolve {
+        reason,
+        iterations: solved.recovery.total_iterations,
+        max_violation: Some(residual),
+        feasible: Some(feasible),
+        response: Some(point),
+    }
 }
 
 /// The model's starting point for `start`, solving the power flow or DC OPF
@@ -4740,12 +4732,13 @@ mod tests {
                 if let crate::SolveEvent::Checkpoint { point } = event {
                     seen.lock()
                         .unwrap()
-                        .push((point.iterations, point.max_violation));
-                    assert_eq!(point.response.vm.as_ref().map(Vec::len), Some(3));
-                    assert_eq!(point.response.dispatch.as_ref().map(Vec::len), Some(2));
+                        .push((point.iterations, point.max_violation.unwrap()));
+                    let response = point.response.as_ref().unwrap();
+                    assert_eq!(response.vm.as_ref().map(Vec::len), Some(3));
+                    assert_eq!(response.dispatch.as_ref().map(Vec::len), Some(2));
                     // Compact: the derived per-element blocks are left out.
-                    assert!(point.response.flows.is_none());
-                    assert!(point.response.injections.is_none());
+                    assert!(response.flows.is_none());
+                    assert!(response.injections.is_none());
                 }
                 crate::control::Flow::Continue
             });

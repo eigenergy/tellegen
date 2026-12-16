@@ -4,26 +4,20 @@ import {
 	isPermanentEngineFailure,
 	resolveSettings,
 	sensitivityColumn,
-	solveAcOpfModule,
 	solveAcOpfModuleControlled,
 	solveResponseToSolution,
 	type BrowserStudy,
-	type SensTarget,
-	type StoppedSolve
+	type Edits,
+	type ResolvedSettings,
+	type SensTarget
 } from '@tellegen/engine';
+import { solveAcCasePoint } from './acopf-progress.js';
 import type { CaseEdits } from '../settings.svelte.js';
-import {
-	acOpfSettings,
-	applyAcOpfEvent,
-	clearAcOpfNotices,
-	limitViolationsOf,
-	restoreResultRecord,
-	resultRecord,
-	startAcOpfProgress
-} from './acopf-progress.js';
 import type { SensitivityColumn } from '../api.js';
 import {
 	acOpfSolveDetail,
+	acPointSettings,
+	calculationSettings,
 	optionalAcBaseSolution,
 	defaultCalculationSettings,
 	hasCustomCalculationSettings,
@@ -94,7 +88,8 @@ export async function acPointSensitivity(
 	caseId: string,
 	solution: SolvableCase['solution'],
 	target: SensTarget,
-	edits?: Parameters<typeof solveAcOpfModule>[5],
+	settings: Record<string, unknown> | undefined,
+	edits?: Edits,
 	signal?: AbortSignal
 ): Promise<SensitivityColumn | null> {
 	const index =
@@ -102,12 +97,10 @@ export async function acPointSensitivity(
 			? solution?.prices.findIndex((entry) => entry.bus === target.bus)
 			: solution?.flows.findIndex((entry) => entry.branch === target.branch);
 	if (index === undefined || index < 0) return null;
-	const response = await solveAcOpfModule(
-		wasmUrl,
-		studyInputJson,
+	const result = await solveAcOpfModuleControlled(wasmUrl, studyInputJson, {
 		signal,
-		undefined,
-		[
+		settings,
+		sensitivities: [
 			{
 				operand: { Price: 'Active' },
 				parameter: 'bus' in target ? { Demand: 'Active' } : 'LineLimit',
@@ -115,8 +108,10 @@ export async function acPointSensitivity(
 			}
 		],
 		edits
-	);
-	return sensitivityColumn(caseId, response.sensitivities ?? []);
+	});
+	return result.kind === 'solved'
+		? sensitivityColumn(caseId, result.response.sensitivities ?? [])
+		: null;
 }
 /** Owns browser Study creation, cancellation, sensitivity and the server fallback. */
 export class BalancedSolveActions {
@@ -128,7 +123,14 @@ export class BalancedSolveActions {
 		const c = this.host.app.localCases.find((lc) => lc.id === id);
 		if (!c?.studyInputJson || (!c.view && !c.diagram) || !c.summary) return;
 		c.network = this.host.localNetwork(c) ?? c.network ?? null;
-		if (c.autoSolve && c.network && !c.solution && !c.solving && !c.settings.request)
+		if (
+			c.autoSolve &&
+			c.network &&
+			!c.solution &&
+			!c.solving &&
+			!c.settings.request &&
+			!c.acOpfStopped
+		)
 			this.host.runSolve(c, null);
 	};
 	getStudy = async (c: SolvableCase, studyInputJson: string): Promise<BrowserStudy | null> => {
@@ -234,6 +236,7 @@ export class BalancedSolveActions {
 				c.id,
 				c.solution,
 				target,
+				acPointSettings(c),
 				c.perturbed
 					? { deltas: this.host.caseDeltas(c), rates: this.host.caseRatings(c) }
 					: undefined,
@@ -354,8 +357,9 @@ export class BalancedSolveActions {
 		};
 		c.settings.request = null;
 		c.settings.explicitRun = null;
-		const previous = resultRecord(c);
-		clearAcOpfNotices(c);
+		c.settings.stoppedEdit = undefined;
+		c.acOpfStopped = null;
+		c.acOpfProgress = null;
 		this.host.app.error = null;
 		c.solving = true;
 		c.failedCalculation = null;
@@ -400,33 +404,19 @@ export class BalancedSolveActions {
 				}
 				const cancellation = new AbortController();
 				this.deps.calculationAbortControllers.set(c, cancellation);
-				c.solveBackend = 'pounce-wasi';
-				startAcOpfProgress(c);
-				let checkpoint: StoppedSolve | undefined;
+				let settings: ResolvedSettings | undefined;
 				try {
-					const accepted = c.settings.accepted;
-					const settings =
-						accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf');
-					const outcome = await solveAcOpfModuleControlled(this.deps.acOpfWasmUrl, studyInputJson, {
-						signal: cancellation.signal,
-						settings: acOpfSettings(c),
-						edits: { deltas: this.host.caseDeltas(c), rates: this.host.caseRatings(c) },
-						onProgress: (event) => {
-							if (seq !== (c.solveSeq ?? 0)) return;
-							checkpoint = applyAcOpfEvent(c, event) ?? checkpoint;
-						}
-					});
-					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
-					c.acOpfProgress = null;
-					if (outcome.kind === 'stopped') {
-						// A limit stopped it: the previous result stays on screen.
-						restoreResultRecord(c, previous);
-						c.acOpfStopped = outcome.stopped;
-						this.clearSolvePreview(c, target);
-						c.solving = false;
-						return;
-					}
-					const response = outcome.response;
+					settings = await calculationSettings(c);
+					cancellation.signal.throwIfAborted();
+					const response = await solveAcCasePoint(
+						this.deps.acOpfWasmUrl,
+						studyInputJson,
+						edit?.deltas ?? this.host.caseDeltas(c),
+						edit?.ratings ?? this.host.caseRatings(c),
+						settings,
+						cancellation.signal,
+						c
+					);
 					const solution = solveResponseToSolution(response);
 					const perturbed = edit
 						? Object.keys(edit.deltas).length || Object.keys(edit.ratings).length
@@ -452,31 +442,23 @@ export class BalancedSolveActions {
 					c.settings.accepted = settings;
 					c.solveBackend = 'pounce-wasi';
 					c.iterations = [];
-					c.limitViolations = limitViolationsOf(response);
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
 					this.host.finishSolve(c, seq, target);
 					this.host.refreshPointSensitivity(c);
 				} catch (error) {
 					if (seq !== (c.solveSeq ?? 0)) return;
-					if (cancellation.signal.aborted) {
-						// Stopped: keep the last checkpoint, and the previous result.
-						c.acOpfProgress = null;
-						restoreResultRecord(c, previous);
-						c.acOpfStopped = checkpoint ?? null;
-						c.solving = false;
-						return;
-					}
-					c.acOpfProgress = null;
 					c.solving = false;
 					this.clearSolvePreview(c, target);
 					restorePoint();
+					if (cancellation.signal.aborted || c.acOpfStopped) return;
 					c.failedCalculation = 'acopf';
-					c.settings.failedAttempt = { sequence: seq, settings, edit };
+					if (settings) c.settings.failedAttempt = { sequence: seq, settings, edit };
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
 						message: `${this.host.caseName(c)}: AC OPF failed in the isolated browser worker: ${errorText(error)}`
 					});
 				} finally {
+					if (seq === c.solveSeq && c.acOpfStopped) c.settings.stoppedEdit = edit;
 					if (seq === c.solveSeq && cancellation.signal.aborted) {
 						c.solving = false;
 						this.clearSolvePreview(c, target);

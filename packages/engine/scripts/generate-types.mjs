@@ -589,6 +589,8 @@ export interface SolutionFlow extends Omit<BranchFlow, 'pf'> {
 }
 
 export interface Solution {
+\tlimit_violations?: LimitViolation[];
+\tviolation_cost?: number;
     branch_susceptance_formula?: DcFormula;
 \t/** Solver context, absent in legacy display payloads. */
 \tformulation?: string;

@@ -145,6 +145,12 @@
 			: 'Need low < min < max voltage';
 	});
 
+	const penaltyError = $derived(
+		draft.soft_limits === true &&
+			typeof draft.soft_limit_penalty === 'number' &&
+			!(draft.soft_limit_penalty > 0 && Number.isFinite(draft.soft_limit_penalty))
+	);
+
 	function fill(value: Record<string, unknown>) {
 		draft = { ...value };
 		thermalMode = typeof value.thermal === 'string' ? value.thermal : 'branches';
@@ -228,7 +234,7 @@
 	async function apply(reset = false) {
 		onAction?.('analysis');
 		const target = current;
-		if (!target || busy || solving || (!reset && bandError)) return;
+		if (!target || busy || solving || (!reset && (bandError || penaltyError))) return;
 		failure = '';
 		try {
 			await ctrl.applySettings(
@@ -249,20 +255,20 @@
 		if (current && !current.solving) void apply(true);
 	}
 	function set(key: string, value: unknown) {
+		if (key === 'soft_limits' && value === false)
+			draft.soft_limit_penalty = selected?.selected.soft_limit_penalty;
 		draft = { ...draft, [key]: value };
 		void apply();
 	}
 	/** The failure in a few words; the full message is in Details. */
 	const failureWords = $derived(
-		/^Stopped/.test(failure)
-			? 'Stopped'
-			: /infeasib/i.test(failure)
-				? 'Infeasible'
-				: /converge/i.test(failure)
-					? 'Did not converge'
-					: /changed/i.test(failure)
-						? 'Settings changed; run again'
-						: `${calculationLabel(calculation)} failed`
+		/infeasib/i.test(failure)
+			? 'Infeasible'
+			: /converge/i.test(failure)
+				? 'Did not converge'
+				: /changed/i.test(failure)
+					? 'Settings changed; run again'
+					: `${calculationLabel(calculation)} failed`
 	);
 </script>
 
@@ -287,15 +293,19 @@
 						field.key,
 						(field.choices ?? []).find((choice) => String(choice) === e.currentTarget.value)
 					)}
-				>{#each field.choices ?? [] as choice (choice)}<option
-						value={String(choice)}
-						title={CHOICE_TITLES[String(choice)]}>{valueWords(choice)}</option
-					>{/each}</select
 			>
+				{#each field.choices ?? [] as choice (choice)}<option
+						value={String(choice)}
+						title={CHOICE_TITLES[String(choice)]}
+					>
+						{valueWords(choice)}
+					</option>{/each}
+			</select>
 		{:else}
 			<input
 				{id}
 				type="number"
+				disabled={field.key === 'soft_limit_penalty' && draft.soft_limits !== true}
 				step={field.type === 'integer' ? 1 : 'any'}
 				min={field.minimum}
 				max={field.maximum}
@@ -313,6 +323,9 @@
 		{#if byKey(MODEL).length}<h3>Model</h3>{/if}
 		<fieldset disabled={busy || solving}>
 			{#each byKey(MODEL) as field (field.key)}{@render control(field)}{/each}
+			{#if penaltyError}<p class="error" role="alert">
+					Violation penalty must be greater than zero.
+				</p>{/if}
 			{#if bandError}<p class="error" role="alert">{bandError}</p>{/if}
 		</fieldset>
 
@@ -325,10 +338,13 @@
 						id="setting-thermal"
 						bind:value={thermalMode}
 						onchange={() => thermalMode !== 'branches' && void apply()}
-						><option value="all">All lines</option><option value="rated">Rated lines</option><option
-							value="branches">Chosen lines</option
-						></select
 					>
+						<option value="all">All lines</option><option value="rated">Rated lines</option><option
+							value="branches"
+						>
+							Chosen lines
+						</option>
+					</select>
 				</div>
 				{#if thermalMode === 'branches'}
 					<div class="row">
@@ -404,9 +420,16 @@
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
-						onclick={() => { onAction?.('stop'); ctrl.cancelSettings(current); }}
-						>{calculation === 'acopf' ? 'Stop' : 'Cancel'}</button
-					>{/if}
+						onclick={() => {
+							onAction?.('stop');
+							ctrl.cancelSettings(current);
+						}}
+					>
+						{!(current instanceof MulticonductorCase) &&
+						(current.settings.explicitRun?.calculation ?? current.formulation) === 'acopf'
+							? 'Stop'
+							: 'Cancel'}
+					</button>{/if}
 			{:else if failure}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
 			{:else if selected.pending && !unavailable && !busy}

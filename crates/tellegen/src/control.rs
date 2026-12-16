@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// One progress report from a running solve.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "event", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -47,8 +47,8 @@ pub enum SolveEvent {
     /// The point the solve has reached (see
     /// [`SolveControl::with_checkpoints`]). Not a solution. Its response is
     /// compact: voltages, dispatch and the residual summary, without flows,
-    /// injections, line states or prices; a stopped solve's final report
-    /// carries those.
+    /// injections or prices. A stopped solve's final report also includes
+    /// flows and injections.
     Checkpoint { point: Box<crate::StoppedSolve> },
 }
 

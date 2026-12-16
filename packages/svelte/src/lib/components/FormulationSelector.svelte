@@ -72,9 +72,9 @@
 
 {#if c}
 	{@const target = c}
-	{@const chosen = target.settings.explicitRun?.calculation ??
-		target.settings.request?.calculation ??
-		target.formulation}
+	{@const chosen = target.solving
+		? (target.settings.explicitRun?.calculation ?? target.formulation)
+		: (target.settings.request?.calculation ?? target.formulation)}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
 	<div class="formulation">
@@ -135,7 +135,7 @@
 				</span>
 				{#if ctrl.canCancelSettings(target)}
 					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>
-						{target.formulation === 'acopf' ? 'Stop' : 'Cancel'}
+						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}
 			</p>

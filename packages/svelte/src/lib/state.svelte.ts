@@ -1,4 +1,4 @@
-import type { DcFormula, LimitViolation, StoppedSolve } from '@tellegen/engine';
+import type { DcFormula, StoppedSolve } from '@tellegen/engine';
 import type { AcOpfProgress } from './controller/acopf-progress.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -208,8 +208,6 @@ export class LocalCase {
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
-	/** The limits a soft-limit AC OPF violated; null with hard limits. */
-	limitViolations = $state.raw<LimitViolation[] | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */
@@ -307,8 +305,6 @@ export class CaseState {
 	acOpfProgress = $state.raw<AcOpfProgress | null>(null);
 	/** The last point of an AC OPF that was stopped before it converged. */
 	acOpfStopped = $state.raw<StoppedSolve | null>(null);
-	/** The limits a soft-limit AC OPF violated; null with hard limits. */
-	limitViolations = $state.raw<LimitViolation[] | null>(null);
 	solveFallbackReason = $state<string | null>(null);
 	/** A calculation the user chose that failed; the result on screen (if any) is still
 	 * the previous one. Cleared by the next solve. */

@@ -254,7 +254,9 @@ fn dc_service(
     ))
 }
 
-pub(crate) fn read_request(request_json: &str) -> Result<SolveRequest, EngineError> {
+pub(crate) fn read_request(
+    request_json: &str,
+) -> Result<(SolveRequest, Option<crate::settings::ResolvedSettings>), EngineError> {
     let mut value: serde_json::Value =
         serde_json::from_str(request_json).code(ErrorCode::InvalidRequest)?;
     let settings = value.as_object_mut().and_then(|v| v.remove("settings"));
@@ -277,8 +279,9 @@ pub(crate) fn read_request(request_json: &str) -> Result<SolveRequest, EngineErr
         )
         .code(ErrorCode::InvalidRequest)?;
         crate::settings::apply_balanced_settings(&mut req, &resolved)?;
+        return Ok((req, Some(resolved)));
     }
-    Ok(req)
+    Ok((req, None))
 }
 
 /// Optimize service using the requested physics and the original instance's
@@ -292,7 +295,17 @@ pub fn optimize_json(
     let policy: LoadServicePolicy =
         serde_json::from_str(policy_json).code(ErrorCode::InvalidRequest)?;
     policy.validate()?;
-    let req = read_request(request_json)?;
+    let (req, settings) = read_request(request_json)?;
+    if let Some(options) = settings.filter(|_| req.formulation == Problem::Acopf) {
+        let (start, soft) =
+            crate::settings::acopf_options(&options.effective).code(ErrorCode::InvalidRequest)?;
+        if soft.is_some() || !matches!(start, None | Some(OpfStart::Case {})) {
+            return Err(coded(
+                ErrorCode::Unsupported,
+                "load service requires hard AC limits and the case starting point",
+            ));
+        }
+    }
     #[cfg(feature = "sensitivity")]
     if !req.sensitivities.is_empty() {
         return Err(coded(
