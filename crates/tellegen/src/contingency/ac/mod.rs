@@ -73,3 +73,10 @@ pub fn stored_state_mismatch(model: &AcModel, basis: &Basis) -> Result<Vec<(f64,
         })
         .collect())
 }
+
+#[cfg(test)]
+pub mod screen;
+#[cfg(test)]
+pub use screen::{
+    AcScreenOptions, AcViolation, FlowChange, Loading, VoltageBand, VoltageIssue, VoltageViolation,
+};
