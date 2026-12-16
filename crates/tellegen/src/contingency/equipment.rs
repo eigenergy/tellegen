@@ -517,12 +517,24 @@ pub(crate) fn referral_factor(branch: &Branch) -> Option<f64> {
     (ratio > 0.0 && k.is_finite() && k > 0.0 && k != 1.0).then_some(k)
 }
 
-/// Use an explicitly stated threshold for regulator grouping.
+/// Use one line threshold for regulator groups and stated transfers.
 pub(crate) fn threshold(net: &BalancedNetwork) -> f64 {
-    net.solver()
+    use powerio::SourceFormat;
+    if let Some(value) = net
+        .solver()
         .as_ref()
         .and_then(|s| s.zero_impedance_threshold)
-        .unwrap_or_default()
+    {
+        return value;
+    }
+    // Recover retained tie transfers on physical PSS/E cases only. A
+    // normalized model can lose both the source threshold and line type.
+    match net.source_format() {
+        SourceFormat::Psse | SourceFormat::PsseRawx => {
+            powerio_tx::PSSE_DEFAULT_ZERO_IMPEDANCE_THRESHOLD
+        }
+        _ => 0.,
+    }
 }
 
 pub(crate) fn zero_line(b: &Branch, threshold: f64) -> bool {

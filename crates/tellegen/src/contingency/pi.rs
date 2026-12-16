@@ -515,8 +515,9 @@ pub fn pi_branches(dc: &DcModel) -> Result<AcBranches> {
     Ok(br)
 }
 
-/// Mark retained ties using the network's explicit threshold and the same
-/// zero-resistance line rule used in preparation.
+/// Mark retained ties for regulator groups and stated flows. A PSS/E case
+/// without a threshold uses 0.0001 pu. Explicit zero disables this rule.
+/// Selecting buses to merge is a separate preparation option.
 pub fn zero_z_lines(dc: &DcModel) -> Vec<bool> {
     let threshold = equipment::threshold(&dc.network);
     let rows = dc.network.branches();
