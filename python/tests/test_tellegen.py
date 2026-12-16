@@ -8,14 +8,18 @@ pytest from a directory where the repo tree cannot shadow it.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import pickle
 import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import requires
 from pathlib import Path
+from threading import Barrier, Event
 from typing import get_type_hints
 
 import pytest
@@ -338,6 +342,9 @@ def test_acpf_sensitivity_replays_the_cached_solve(case3_path: Path, tmp_path: P
     assert matrix == direct["sensitivities"][0]
     assert len(matrix["rows"]) == 1
     assert case.solution is held
+    restored = pickle.loads(pickle.dumps(case))
+    assert restored.solution == held
+    assert restored.sensitivity(voltage, reactive) == matrix
 
     assert case.solve()["initialization"]["requested"] == "flat"
     assert len(case.sensitivity(voltage, reactive)["rows"]) == 2
@@ -839,3 +846,235 @@ def test_ots_rejects_invalid_topology_limits_with_a_stable_code(limit):
     with pytest.raises(tellegen.TellegenInputError, match="topology_limit") as caught:
         tellegen.solve_ots("unused", topology_limit=limit)
     assert caught.value.code == "REQUEST.MALFORMED"
+
+
+# -- repeated and overlapping solves ------------------------------------------
+
+
+@pytest.mark.parametrize("formulation", ["dcpf", "dcopf", "acpf", "socwr", "acopf"])
+def test_repeated_solves_match_fresh_requests_after_edits_and_reset(case, formulation):
+    case.formulation = formulation
+    text = case.module_json
+
+    def fresh(**options):
+        return tellegen.solve(text, json.dumps({"formulation": formulation, **options}))
+
+    base = fresh()
+    # Dict equality would miss changes to key order and int/float types.
+    assert json.dumps(case.solve()) == json.dumps(base)
+    first = case.solve()
+    assert case.solution is first
+    first["flows"].clear()
+    assert case.solve() == base  # A returned dict cannot edit the retained network.
+    edits = {"deltas": {"2": 2.0}}
+    kwargs = {"demand": {2: 2.0}}
+    if formulation in ("dcopf", "socwr", "acopf"):
+        edits["rates"] = {"3": 5.0}
+        kwargs["ratings"] = {3: 5.0}
+    expected = fresh(edits=edits)
+    assert case.update(**kwargs) == expected
+    assert case.update(**kwargs) == expected
+    with pytest.raises(tellegen.TellegenInputError) as caught:
+        case.update(demand={9999: 1})
+    assert caught.value.code == "EDIT.UNKNOWN_ELEMENT"
+    with pytest.raises(tellegen.TellegenInputError):
+        _ = case.solution  # A failed edit cannot expose the older solution.
+    assert case.reset() == base
+    assert case.module_json == text
+
+
+def test_case_uses_one_handle_even_when_the_formulation_changes(case, monkeypatch):
+    from tellegen import _tellegen
+
+    original = _tellegen._ParsedCase
+    handles = []
+
+    def create(text):
+        handles.append(original(text))
+        return handles[-1]
+
+    def unexpected(*args):
+        pytest.fail("a Case routed through the text-only solve entry")
+
+    monkeypatch.setattr(_tellegen, "_ParsedCase", create)
+    monkeypatch.setattr(_tellegen, "solve_module_controlled", unexpected)
+    retained = tellegen.load_ir(case.module_json)
+    retained.solve()
+    retained.update(demand={2: 1})
+    retained.sensitivity({"Price": "Active"}, {"Demand": "Active"})
+    retained.formulation = "dcpf"
+    retained.reset()
+    assert len(handles) == 1
+
+
+def test_replacing_module_text_invalidates_model_and_solution(case, case3_path):
+    from tellegen import _tellegen
+
+    original = case.solution
+    changed = case3_path.read_bytes().replace(b"2 1 90 30", b"2 1 95 30")
+    case._module_json = _tellegen.parse_case(changed, "matpower")
+    assert case.solution == tellegen.solve(case.module_json, "{}")
+    assert case.solution["objective"] != original["objective"]
+    case._module_json = "bad IR"
+    invalid = tellegen.load_ir("bad IR")
+    for bad in [case, invalid, invalid]:
+        with pytest.raises(tellegen.TellegenError) as error:
+            _ = bad.solution
+        assert error.value.code == "ENGINE.FAILED"
+
+
+def test_cases_can_still_be_copied_and_pickled(case):
+    case.update(demand={2: 1.0})
+    _, slots = case.__getstate__()
+    assert set(slots) == {
+        "_module_json", "_formulation", "_demand", "_ratings",
+        "_solution", "_branch_susceptance_formula",
+    }
+    for other in (copy.deepcopy(case), pickle.loads(pickle.dumps(case))):
+        assert other.solution == case.solution
+        assert other.solve() == case.solution
+        assert other.reset() != case.solution
+        assert case.edits["demand"] == {"2": 1.0}
+
+
+def test_implicit_solves_respect_case_subclass(case):
+    class CaseStart(tellegen.Case):
+        def solve(self, **kwargs):
+            return super().solve(start="case", **kwargs)
+
+    specialized = CaseStart(case.module_json, formulation="acpf")
+    expected = tellegen.Case(case.module_json, formulation="acpf").solve(start="case")
+    assert specialized.solution == expected
+    changed = specialized.update(demand={2: 8.0})
+    assert changed["initialization"] == expected["initialization"]
+    assert changed["va"] != expected["va"]
+    assert specialized.solution is changed
+    assert specialized.reset() == expected
+
+
+def test_restore_case_saved_before_the_dc_line_option(case):
+    case.formulation = "dcpf"
+    expected = case.update(demand={2: 1.0})
+    attrs, slots = case.__getstate__()
+    del slots["_branch_susceptance_formula"]
+    restored = type(case).__new__(type(case))
+    restored.__setstate__((attrs, slots))
+    assert restored.branch_susceptance_formula is None
+    assert restored.solution == expected
+    assert restored.solve() == expected
+
+
+def test_concurrent_first_use_and_demand_updates_get_independent_results(case):
+    case.formulation = "dcpf"
+    deltas = list(range(1, 9))
+    barrier = Barrier(len(deltas))
+
+    def update(delta):
+        barrier.wait(timeout=10)
+        return case.update(demand={2: delta})
+
+    with ThreadPoolExecutor(max_workers=len(deltas)) as pool:
+        results = list(pool.map(update, deltas))
+    for delta, result in zip(deltas, results, strict=True):
+        request = {"formulation": "dcpf", "edits": {"deltas": {"2": delta}}}
+        assert result == tellegen.solve(case.module_json, json.dumps(request))
+    newest = case.edits["demand"]["2"]
+    assert case.solution is results[deltas.index(newest)]
+
+
+@pytest.mark.parametrize("stop", [True, False])
+def test_older_solve_cannot_replace_a_new_result_or_cancel_a_peer(case, stop):
+    entered, resume = Event(), Event()
+    case.formulation = "acopf"
+
+    def pause(event):
+        if event["event"] == "phase":
+            entered.set()
+            assert resume.wait(timeout=10)
+            return not stop
+        return None
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(case.solve, callback=pause)
+        try:
+            assert entered.wait(timeout=10)
+            peer = case.solve()
+            assert peer["status"] == "feasible"
+            case.formulation = "dcopf"
+            current = case.update(demand={2: 5.0})
+        finally:
+            resume.set()
+        if stop:
+            with pytest.raises(tellegen.SolveStopped) as caught:
+                first.result(timeout=10)
+            assert caught.value.reason == "requested"
+        else:
+            assert first.result(timeout=10) == peer
+    assert case.solution is current
+
+
+def test_case_converts_prepared_solve_panics(case, monkeypatch):
+    from tellegen import _tellegen
+
+    class PanickingCase:
+        def solve(self, request, callback):
+            raise _tellegen._PanicException("prepared solve")
+
+    monkeypatch.setattr(case, "_parsed", PanickingCase())
+    with pytest.raises(tellegen.TellegenError, match="prepared solve") as caught:
+        case.solve()
+    assert caught.value.code == tellegen.PANIC_CODE
+
+
+@pytest.mark.parametrize("formulation", ["dcpf", "acpf"])
+def test_direct_rows_keep_unicode_and_omit_missing_ratings(case, formulation):
+    module = json.loads(case.module_json)
+    branch = module["value"]["data"]["branches"][0]
+    branch.update(uid="α/宮崎", rate_a=0.0)
+    text = json.dumps(module, ensure_ascii=False)
+    result = tellegen.Case(text, formulation).solve()
+    fresh = tellegen.solve(text, json.dumps({"formulation": formulation}))
+    assert json.dumps(result) == json.dumps(fresh)
+    flow = result["flows"][0]
+    assert flow["uid"] == "α/宮崎"
+    assert "rating" not in flow["loading_info"]
+
+
+def test_case_skips_json_round_trips_for_large_tables(case, monkeypatch):
+    decode = json.loads
+
+    def check_payload(text):
+        value = decode(text)
+        if isinstance(value, dict) and value.get("outcome") == "solved":
+            for key in ("lmp", "va", "flows", "dispatch", "branch_constraints"):
+                assert not value.get(key), key
+        return value
+
+    monkeypatch.setattr(json, "loads", check_payload)
+    solution = case.solve()
+    assert solution["lmp"] and solution["va"] and solution["flows"]
+    assert solution["dispatch"] and solution["branch_constraints"]
+
+
+@pytest.mark.parametrize(("factory", "formulation"), [
+    ("to_dc_opf_instance", "dcopf"),
+    ("to_ac_pf_instance", "acpf"),
+    ("to_ac_opf_instance", "socwr"),
+    ("to_ac_opf_instance", "acopf"),
+])
+def test_typed_powerio_input_matches_one_shot_after_a_formulation_error(
+    case3_path, factory, formulation,
+):
+    powerio = pytest.importorskip("powerio")
+    module = powerio.parse(str(case3_path))
+    text = powerio.serialize(getattr(module, factory)()).text
+    case = tellegen.load_ir(text)
+    case.formulation = formulation
+    expected = tellegen.solve(text, json.dumps({"formulation": formulation}))
+    assert case.solve() == expected
+    case.formulation = "dcpf"
+    with pytest.raises(tellegen.TellegenInputError) as wrong:
+        case.solve()
+    assert wrong.value.code == "REQUEST.UNSUPPORTED"
+    case.formulation = formulation
+    assert case.solve() == expected

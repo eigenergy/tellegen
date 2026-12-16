@@ -1,12 +1,10 @@
 """Type stub for the compiled extension.
 
-Hand-written to match `crates/tellegen-py/src/lib.rs`. The seam is deliberately
-narrow — JSON strings in, JSON strings out — so this file stays short and a
-Rust-side rename is caught by `mypy.stubtest` in CI rather than shipping as a
-stale stub.
+Hand-written to match `crates/tellegen-py/src/lib.rs`. CI checks the installed
+wheel against this file with `mypy.stubtest`.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Self, Tuple, final
 
 __all__ = [
     "ENGINE_VERSION",
@@ -16,6 +14,7 @@ __all__ = [
     "TellegenInputError",
     "TellegenSolveError",
     "_PanicException",
+    "_ParsedCase",
     "__version__",
     "_classify",
     "_grid_extensions",
@@ -62,6 +61,17 @@ class TellegenInputError(TellegenError):
 
 class TellegenSolveError(TellegenError):
     """The solver ran without producing an answer."""
+
+@final
+class _ParsedCase:
+    def __new__(cls, module_json: str) -> Self: ...
+    @property
+    def module_json(self) -> str: ...
+    def solve(
+        self,
+        request_json: str = ...,
+        callback: Optional[Callable[[Dict[str, Any]], Optional[bool]]] = ...,
+    ) -> Tuple[Dict[str, Any], bool]: ...
 
 def solve_module(module_json: str, request_json: str = ...) -> str:
     """Solve a stored PowerIO `pio-ir` module. Returns a SolveResponse as JSON."""

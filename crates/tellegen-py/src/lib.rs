@@ -1,24 +1,20 @@
 //! Python bindings for the tellegen engine.
 //!
-//! The seam is JSON in, JSON out, mirroring `crates/tellegen-wasm` almost line
-//! for line. That is not a shortcut: several engine enums (`NetworkEdit`,
-//! `Operand`, `Parameter`, `SensitivityMatrix`) are `#[non_exhaustive]`, so a
-//! crate outside `tellegen` cannot build them with struct literals even from
-//! inside this workspace, and `SolveRequest`/`Edits`/`SensRequest` derive
-//! `Deserialize` only. Serde is the only available boundary, and it is the one
-//! the browser already proves.
-//!
-//! Every entry releases the GIL around engine work (`Python::detach`, which is
-//! what pyo3 0.29 calls the old `allow_threads`). The engine is single
-//! threaded, allocation local and free of global mutable state, so a solve is
-//! safe to run with the interpreter unlocked.
+//! Requests and results follow the browser JSON protocol. A Python `Case`
+//! retains a parsed module and converts its large tables directly into
+//! Python lists of dicts. Parsing and solving run with the GIL released.
+
+mod response;
 
 #[cfg(feature = "ots")]
 mod switching;
 
+use std::sync::OnceLock;
+
 use powerio::Source;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyString};
 
 pyo3::create_exception!(
     tellegen,
@@ -239,12 +235,61 @@ fn solve_module_controlled(
     request_json: &str,
     callback: Option<Py<PyAny>>,
 ) -> PyResult<(String, bool)> {
-    let module = module_json.to_owned();
-    let request = request_json.to_owned();
+    controlled(py, callback, |control| {
+        tellegen::solve_module_controlled_json(module_json, request_json, control)
+    })
+}
+
+/// One immutable Python string and its lazy native representation. Loading IR
+/// historically defers validation to solve time. Even concurrent first solves
+/// share the parse, and invalid IR never enters the solver.
+#[pyclass(frozen, module = "tellegen._tellegen", name = "_ParsedCase")]
+struct ParsedCase {
+    #[pyo3(get)]
+    module_json: Py<PyString>,
+    parsed: OnceLock<Result<tellegen::PreparedModule, tellegen::EngineError>>,
+}
+
+#[pymethods]
+impl ParsedCase {
+    #[new]
+    fn new(module_json: Py<PyString>) -> Self {
+        Self {
+            module_json,
+            parsed: OnceLock::new(),
+        }
+    }
+
+    #[pyo3(signature = (request_json = "", callback = None))]
+    fn solve(
+        &self,
+        py: Python<'_>,
+        request_json: &str,
+        callback: Option<Py<PyAny>>,
+    ) -> PyResult<(Py<PyDict>, bool)> {
+        let text = self.module_json.to_str(py)?;
+        let (outcome, interrupted) = controlled(py, callback, |control| {
+            let module = self
+                .parsed
+                .get_or_init(|| tellegen::PreparedModule::from_json(text))
+                .as_ref()
+                .map_err(Clone::clone)?;
+            module.solve_controlled(request_json, control)
+        })?;
+        Ok((response::as_dict(py, outcome)?, interrupted))
+    }
+}
+
+// Every call owns its observer, interrupt state, and limits, including nested
+// solves initiated by a callback. Neither entry holds the GIL while solving.
+fn controlled<T: Send>(
+    py: Python<'_>,
+    callback: Option<Py<PyAny>>,
+    solve: impl FnOnce(tellegen::SolveControl) -> Result<T, tellegen::EngineError> + Send,
+) -> PyResult<(T, bool)> {
     let watch = Watch::new();
     let control = watch.control(callback);
-    let result =
-        py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
+    let result = py.detach(move || solve(control));
     watch.finish(py, result)
 }
 
@@ -633,6 +678,7 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(switching::solve_ots_module, m)?)?;
     #[cfg(feature = "ots")]
     m.add_function(wrap_pyfunction!(switching::lacots_perspective_data, m)?)?;
+    m.add_class::<ParsedCase>()?;
     m.add_function(wrap_pyfunction!(solve_module, m)?)?;
     m.add_function(wrap_pyfunction!(solve_module_controlled, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities_json, m)?)?;

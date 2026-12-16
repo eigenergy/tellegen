@@ -13,14 +13,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[cfg(any(feature = "conic", feature = "acopf"))]
 use powerio::AcOpfInstance;
 #[cfg(feature = "sensitivity")]
 use powerio::AcPfInstance;
 use powerio::BalancedNetwork;
-use powerio::DcOpfInstance;
+use powerio::{DcOpfInstance, PioValue};
 use serde::{Deserialize, Serialize};
 
 use super::control::{SolveControl, SolverSettings, StopReason};
@@ -719,7 +719,22 @@ pub(crate) fn validate_canonical_edits(
     net: &BalancedNetwork,
     edits: &Edits,
 ) -> Result<(), EngineError> {
-    validate_canonical_identity(net).code(ErrorCode::InvalidInput)?;
+    validate_edits(net, edits, None)
+}
+
+fn validate_edits(
+    net: &BalancedNetwork,
+    edits: &Edits,
+    models: Option<&Models>,
+) -> Result<(), EngineError> {
+    // Only the identity check is invariant. The requested source rows still
+    // need validation on every solve, including after a failed edit.
+    let validate = || validate_canonical_identity(net).code(ErrorCode::InvalidInput);
+    if let Some(models) = models {
+        models.identity.get_or_init(validate).clone()?;
+    } else {
+        validate()?;
+    }
     if edits.deltas.is_empty() && edits.rates.is_empty() {
         return Ok(());
     }
@@ -1438,15 +1453,114 @@ fn solve_module_with(
     module_json: &str,
     request_json: &str,
     control: SolveControl,
-    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] keep_stopped: bool,
+    keep_stopped: bool,
 ) -> Result<SolveOutcome, EngineError> {
     if !keep_stopped {
         control.check_cancelled()?;
     }
-    let cancel = control.stop_flag();
-    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))]
-    let control = control;
     let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
+    let request = read_request(request_json, &control)?;
+    let value = promote(module.into_value(), &request.request)?;
+    solve_value(&value, &request, control, keep_stopped, None)
+}
+
+/// A parsed PowerIO module for repeated solves. The last formulation and DC
+/// convention retain their unedited model. A new request gets its own workspace,
+/// including when two threads solve the same module at once.
+pub struct PreparedModule {
+    source: PioValue,
+    current: Mutex<Option<Arc<PreparedProblem>>>,
+}
+
+struct PreparedProblem {
+    formulation: Problem,
+    formula: Option<crate::DcFormula>,
+    value: PioValue,
+    models: Models,
+}
+
+impl PreparedModule {
+    /// Parse a stored module once. Preparation waits for the first request
+    /// because a balanced network can supply several different problems.
+    pub fn from_json(module_json: &str) -> Result<Self, EngineError> {
+        let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
+        Ok(Self {
+            source: module.into_value(),
+            current: Mutex::new(None),
+        })
+    }
+
+    /// As [`solve_module_controlled`], using the retained input. The lock covers
+    /// only problem selection. Solving and progress callbacks may re-enter.
+    pub fn solve_controlled(
+        &self,
+        request_json: &str,
+        control: SolveControl,
+    ) -> Result<SolveOutcome, EngineError> {
+        let request = read_request(request_json, &control)?;
+        let req = &request.request;
+        let problem = {
+            let mut current = self.current.lock().unwrap_or_else(|err| err.into_inner());
+            match current.as_ref() {
+                Some(problem)
+                    if problem.formulation == req.formulation
+                        && problem.formula == req.branch_susceptance_formula =>
+                {
+                    Arc::clone(problem)
+                }
+                _ => {
+                    let problem = Arc::new(PreparedProblem {
+                        formulation: req.formulation,
+                        formula: req.branch_susceptance_formula,
+                        value: promote(self.source.clone(), req)?,
+                        models: Models::default(),
+                    });
+                    *current = Some(Arc::clone(&problem));
+                    problem
+                }
+            }
+        };
+        solve_value(
+            &problem.value,
+            &request,
+            control,
+            true,
+            Some(&problem.models),
+        )
+    }
+}
+
+// A problem uses at most one of these cells. Only immutable base data enters
+// them. Exact AC OPF retains its typed instance and builds a fresh nonlinear
+// problem from the edited network, starts and limits for each solve.
+#[derive(Default)]
+struct Models {
+    identity: OnceLock<Result<(), EngineError>>,
+    dc: Base<DcNetwork>,
+    #[cfg(feature = "sensitivity")]
+    ac: Base<super::model::AcNetwork>,
+}
+
+type Base<T> = OnceLock<Result<Box<T>, EngineError>>;
+
+fn lower<T: Clone>(
+    base: Option<&Base<T>>,
+    build: impl FnOnce() -> Result<T, String>,
+) -> Result<T, EngineError> {
+    let Some(base) = base else {
+        // A one-shot caller takes the built model directly.
+        return build().code(ErrorCode::InvalidInput);
+    };
+    base.get_or_init(|| build().map(Box::new).code(ErrorCode::InvalidInput))
+        .as_deref()
+        .cloned()
+        .map_err(Clone::clone)
+}
+
+fn read_request(
+    request_json: &str,
+    control: &SolveControl,
+) -> Result<ControlledRequest, EngineError> {
     let request: ControlledRequest = if request_json.trim().is_empty() {
         ControlledRequest::default()
     } else {
@@ -1462,68 +1576,68 @@ fn solve_module_with(
     if req.formulation != Problem::Acopf {
         control.check_cancelled()?;
     }
-    let output = match module.into_value() {
-        powerio::PioValue::BalancedNetwork(network) => match req.formulation {
-            Problem::DcOpf => {
-                let instance = DcOpfInstance::from_network(network)
-                    .code(ErrorCode::InvalidInput)?
-                    .with_branch_susceptance_formula(
-                        req.branch_susceptance_formula.unwrap_or_default().into(),
-                    );
-                solve_instance_output_cancellable(&instance, req, cancel.clone())?
-            }
-            #[cfg(feature = "sensitivity")]
-            Problem::AcPf => {
-                let instance = super::model::AcNetwork::infer_pf_instance(network)
-                    .code(ErrorCode::InvalidInput)?;
-                solve_ac_pf_instance_config(
-                    &instance,
-                    req,
-                    request.ac_options.unwrap_or_default(),
-                    request.report_q_limits,
-                    &control,
-                )?
-            }
-            #[cfg(feature = "conic")]
-            Problem::Socwr => {
-                let instance =
-                    AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                solve_ac_instance_output(&instance, req)?
-            }
-            #[cfg(feature = "acopf")]
-            Problem::Acopf => {
-                let instance =
-                    AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?;
-                return ac_opf_controlled(&instance, &request, control, keep_stopped);
-            }
-            _ => solve_network_output(&network, req)?,
-        },
-        powerio::PioValue::DcOpfInstance(instance) => {
-            solve_instance_output_cancellable(&instance, req, cancel.clone())?
+    Ok(request)
+}
+
+// A stored instance already declares its objective, constraints or bus
+// specifications. Only a bare network takes defaults from the request.
+fn promote(source: PioValue, req: &SolveRequest) -> Result<PioValue, EngineError> {
+    let PioValue::BalancedNetwork(network) = source else {
+        return Ok(source);
+    };
+    Ok(match req.formulation {
+        Problem::DcOpf => PioValue::DcOpfInstance(
+            DcOpfInstance::from_network(network)
+                .code(ErrorCode::InvalidInput)?
+                .with_branch_susceptance_formula(
+                    req.branch_susceptance_formula.unwrap_or_default().into(),
+                ),
+        ),
+        #[cfg(feature = "sensitivity")]
+        Problem::AcPf => PioValue::AcPfInstance(
+            super::model::AcNetwork::infer_pf_instance(network).code(ErrorCode::InvalidInput)?,
+        ),
+        #[cfg(feature = "conic")]
+        Problem::Socwr => PioValue::AcOpfInstance(
+            AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?,
+        ),
+        #[cfg(feature = "acopf")]
+        Problem::Acopf => PioValue::AcOpfInstance(
+            AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?,
+        ),
+        _ => PioValue::BalancedNetwork(network),
+    })
+}
+
+fn solve_value(
+    value: &PioValue,
+    request: &ControlledRequest,
+    control: SolveControl,
+    #[cfg_attr(not(feature = "acopf"), allow(unused_variables))] keep_stopped: bool,
+    models: Option<&Models>,
+) -> Result<SolveOutcome, EngineError> {
+    let req = &request.request;
+    let output = match value {
+        PioValue::BalancedNetwork(network) => solve_network_with(network, req, models)?,
+        PioValue::DcOpfInstance(instance) => {
+            solve_dc_instance_with(instance, req, control.stop_flag(), models)?
         }
         #[cfg(feature = "sensitivity")]
-        powerio::PioValue::AcPfInstance(instance) => solve_ac_pf_instance_config(
-            &instance,
+        PioValue::AcPfInstance(instance) => solve_ac_pf_instance_config(
+            instance,
             req,
             request.ac_options.unwrap_or_default(),
             request.report_q_limits,
             &control,
+            models,
         )?,
         #[cfg(any(feature = "conic", feature = "acopf"))]
-        powerio::PioValue::AcOpfInstance(instance) => match req.formulation {
+        PioValue::AcOpfInstance(instance) => match req.formulation {
             #[cfg(feature = "conic")]
-            Problem::Socwr => solve_ac_instance_output(&instance, req)?,
+            Problem::Socwr => solve_socwr_with(instance, req, models)?,
             #[cfg(feature = "acopf")]
-            Problem::Acopf => return ac_opf_controlled(&instance, &request, control, keep_stopped),
-            _ => {
-                return Err(coded(
-                    ErrorCode::Unsupported,
-                    format!(
-                        "an ac_opf_instance cannot be solved as {:?}",
-                        req.formulation
-                    ),
-                ));
-            }
+            Problem::Acopf => return ac_opf_controlled(instance, request, control, keep_stopped),
+            _ => return Err(wrong_formulation("an ac_opf_instance", req.formulation)),
         },
         other => {
             return Err(coded(
@@ -1556,13 +1670,21 @@ pub(crate) fn solve_network_output(
     net: &BalancedNetwork,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
+    solve_network_with(net, req, None)
+}
+
+fn solve_network_with(
+    net: &BalancedNetwork,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(net, &req.edits)?;
+    validate_edits(net, &req.edits, models)?;
     match req.formulation {
         Problem::DcOpf => solve_dc_opf(net, req),
         #[cfg(feature = "sensitivity")]
-        Problem::DcPf => solve_dc_pf(net, req),
+        Problem::DcPf => solve_dc_pf(net, req, models),
         #[cfg(not(feature = "sensitivity"))]
         Problem::DcPf => Err(coded(
             ErrorCode::Unsupported,
@@ -1641,16 +1763,25 @@ pub fn solve_instance_output_cancellable(
     req: &SolveRequest,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<SolveOutput, EngineError> {
+    solve_dc_instance_with(instance, req, cancel, None)
+}
+
+fn solve_dc_instance_with(
+    instance: &DcOpfInstance,
+    req: &SolveRequest,
+    cancel: Option<Arc<AtomicBool>>,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::DcOpf {
         return Err(wrong_formulation("a dc_opf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
+    validate_edits(instance.network(), &req.edits, models)?;
     crate::dc_formula::validate_instance(instance, req.branch_susceptance_formula)
         .code(ErrorCode::InvalidRequest)?;
     dc_opf_response(
-        DcNetwork::from_instance(instance).code(ErrorCode::InvalidInput)?,
+        lower(models.map(|m| &m.dc), || DcNetwork::from_instance(instance))?,
         req,
         cancel,
     )
@@ -1682,6 +1813,7 @@ pub fn solve_ac_pf_instance_output(
         AcPfOptions::default(),
         false,
         &SolveControl::new(),
+        None,
     )
 }
 
@@ -1699,6 +1831,7 @@ pub fn solve_ac_pf_with_settings(
         req.ac_options.unwrap_or_default(),
         req.report_q_limits,
         &SolveControl::new(),
+        None,
     )
 }
 
@@ -1709,15 +1842,18 @@ fn solve_ac_pf_instance_config(
     options: AcPfOptions,
     report_q_limits: bool,
     control: &SolveControl,
+    models: Option<&Models>,
 ) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::AcPf {
         return Err(wrong_formulation("an ac_pf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
+    validate_edits(instance.network(), &req.edits, models)?;
     let (model, solution) = ac_pf_solved_with_options(
-        super::model::AcNetwork::from_pf_instance(instance).code(ErrorCode::InvalidInput)?,
+        lower(models.map(|m| &m.ac), || {
+            super::model::AcNetwork::from_pf_instance(instance)
+        })?,
         req,
         options,
         control,
@@ -1748,14 +1884,25 @@ pub fn solve_ac_instance_output(
     instance: &AcOpfInstance,
     req: &SolveRequest,
 ) -> Result<SolveOutput, EngineError> {
+    solve_socwr_with(instance, req, None)
+}
+
+#[cfg(feature = "conic")]
+fn solve_socwr_with(
+    instance: &AcOpfInstance,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     if req.formulation != Problem::Socwr {
         return Err(wrong_formulation("an ac_opf_instance", req.formulation));
     }
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
-    validate_canonical_edits(instance.network(), &req.edits)?;
+    validate_edits(instance.network(), &req.edits, models)?;
     let (model, solution) = socwr_solved(
-        super::model::AcNetwork::from_instance(instance).code(ErrorCode::InvalidInput)?,
+        lower(models.map(|m| &m.ac), || {
+            super::model::AcNetwork::from_instance(instance)
+        })?,
         req,
     )?;
     Ok(SolveOutput::new(
@@ -2224,6 +2371,7 @@ fn ac_opf_start(
                     AcPfOptions::default(),
                     false,
                     control,
+                    None,
                 )
                 .map_err(|error| {
                     error.map_message(|m| format!("the power flow start did not solve: {m}"))
@@ -2906,7 +3054,11 @@ fn dc_opf_response(
 }
 
 #[cfg(feature = "sensitivity")]
-fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput, EngineError> {
+fn solve_dc_pf(
+    net: &BalancedNetwork,
+    req: &SolveRequest,
+    models: Option<&Models>,
+) -> Result<SolveOutput, EngineError> {
     // Flow limits do not constrain a power flow, so a rating edit cannot enter
     // the model, and neither can a linear constraint.
     reject_rating_deltas(&req.edits.rates, "dcpf")?;
@@ -2921,11 +3073,12 @@ fn solve_dc_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
             "sensitivities are not supported by dcpf; request them with dcopf or acpf",
         ));
     }
-    let mut dc = DcNetwork::from_network_with_formula(
-        net,
-        req.branch_susceptance_formula.unwrap_or_default().into(),
-    )
-    .code(ErrorCode::InvalidInput)?;
+    let mut dc = lower(models.map(|m| &m.dc), || {
+        DcNetwork::from_network_with_formula(
+            net,
+            req.branch_susceptance_formula.unwrap_or_default().into(),
+        )
+    })?;
     let base = dc.base_mva;
     apply_demand_deltas(&mut dc, &req.edits.deltas)?;
 

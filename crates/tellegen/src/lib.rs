@@ -117,8 +117,9 @@ pub use api::{
     ConstraintResult, ConstraintTerm, ConstraintTermKind, ControlledRequest, Edits, ElementKey,
     GenDispatch, Iterations, LazyLimits, LimitKind, LimitOptions, LimitRound, LimitViolation,
     LinearConstraint, LoadingBasis, LoadingEnd, ObjectiveKind, OpfObjective, OpfStart, PointStatus,
-    PowerFlowStart, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome, SolveOutput,
-    SolveRequest, SolveResponse, SolveStatus, StoppedPoint, StoppedSolve, ThermalLimits,
+    PowerFlowStart, PreparedModule, Problem, ProblemCaps, RatingSource, SoftLimits, SolveOutcome,
+    SolveOutput, SolveRequest, SolveResponse, SolveStatus, StoppedPoint, StoppedSolve,
+    ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};

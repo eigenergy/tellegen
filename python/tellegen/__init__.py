@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from threading import RLock
 from typing import (
     Any,
     Callable,
@@ -21,6 +22,7 @@ from typing import (
     Sequence,
     TypedDict,
     Union,
+    cast,
 )
 
 from . import _tellegen
@@ -264,17 +266,42 @@ def solve(
     Its keys are the fields of `AcPfOptions`.
 
     AC OPF accepts the same `callback`, `time_limit`, `opf_start`,
-    `soft_limits` and `solver` options as `Case.solve`. Keyword arguments
+    `soft_limits`, `limits`, `objective` and `solver` options as `Case.solve`. Keyword arguments
     override the corresponding request fields. `solver` updates individual
     settings and `time_limit` takes precedence over `solver.time_limit_s`.
     A stop raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
     """
+    return _solve(
+        lambda request, observer: _tellegen.solve_module_controlled(
+            module_text(module_json), request, observer
+        ),
+        request_json,
+        callback=callback,
+        time_limit=time_limit,
+        opf_start=opf_start,
+        soft_limits=soft_limits,
+        limits=limits,
+        objective=objective,
+        solver=solver,
+    )
+
+
+def _solve(
+    run: Callable[[str, Optional[ProgressCallback]], tuple[Union[str, Dict[str, Any]], bool]],
+    request_json: str,
+    *,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    opf_start: Optional[_OpfStart] = None,
+    soft_limits: Optional[_SoftLimits] = None,
+    limits: Optional[Mapping[str, Any]] = None,
+    objective: Optional[str] = None,
+    solver: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
     try:
         request = _with_controls(request_json, time_limit, opf_start, soft_limits, solver, limits, objective)
-        outcome_json, interrupted = _tellegen.solve_module_controlled(
-            module_text(module_json), request, callback
-        )
-        outcome = json.loads(outcome_json)
+        result, interrupted = run(request, callback)
+        outcome = json.loads(result) if isinstance(result, str) else result
     except SolveInterrupted:
         raise
     except KeyboardInterrupt as exc:
@@ -396,7 +423,8 @@ class Case:
     """
 
     __slots__ = (
-        "_module_json",
+        "_lock",
+        "_parsed",
         "_formulation",
         "_demand",
         "_ratings",
@@ -413,7 +441,8 @@ class Case:
         *,
         branch_susceptance_formula: Optional[str] = None,
     ) -> None:
-        self._module_json = module_text(module_json)
+        self._lock = RLock()
+        self._parsed = _tellegen._ParsedCase(module_text(module_json))
         self._formulation = self._checked_formulation(formulation)
         self._demand: Dict[str, float] = {}
         self._ratings: Dict[str, float] = {}
@@ -421,6 +450,30 @@ class Case:
         self._solution_revision = 0
         self._solution_ac_controls: Dict[str, Any] = {}
         self.branch_susceptance_formula = branch_susceptance_formula
+
+    def __getstate__(self) -> tuple[Any, Dict[str, Any]]:
+        # Keep the original slot-based pickle format for multiprocessing.
+        # Each copy prepares its own native model on demand.
+        with self._lock:
+            attrs, slots = cast(tuple[Any, Dict[str, Any]], super().__getstate__())
+            del slots["_lock"], slots["_solution_revision"]
+            if not slots["_solution_ac_controls"]:
+                del slots["_solution_ac_controls"]
+            slots["_module_json"] = slots.pop("_parsed").module_json
+            return attrs, slots
+
+    def __setstate__(self, state: tuple[Any, Dict[str, Any]]) -> None:
+        attrs, slots = state
+        self._lock = RLock()
+        self._parsed = _tellegen._ParsedCase(slots["_module_json"])
+        self._solution_ac_controls = {}
+        self._solution_revision = 0  # Older pickles have no in-flight solve counter.
+        self._branch_susceptance_formula: Optional[str] = None  # Absent in early saved cases.
+        if attrs:
+            vars(self).update(attrs)
+        for key, value in slots.items():
+            if key != "_module_json":
+                setattr(self, key, value)
 
     @staticmethod
     def _checked_formulation(name: str) -> str:
@@ -445,9 +498,10 @@ class Case:
     @formulation.setter
     def formulation(self, name: str) -> None:
         name = self._checked_formulation(name)
-        if name != self._formulation:
-            self._formulation = name
-            self._invalidate_solution()
+        with self._lock:
+            if name != self._formulation:
+                self._formulation = name
+                self._invalidate_solution()
 
     @property
     def branch_susceptance_formula(self) -> Optional[str]:
@@ -458,32 +512,38 @@ class Case:
     def branch_susceptance_formula(self, name: Optional[str]) -> None:
         if name is not None and name not in DC_FORMULAS:
             raise TellegenInputError(f"unknown branch_susceptance_formula {name!r}")
-        self._branch_susceptance_formula = name
-        self._invalidate_solution()
+        with self._lock:
+            self._branch_susceptance_formula = name
+            self._invalidate_solution()
 
     @property
     def module_json(self) -> str:
         """The stored PowerIO module, as the engine received it."""
-        return self._module_json
+        return self._parsed.module_json
+
+    @property
+    def _module_json(self) -> str:
+        return self.module_json
+
+    @_module_json.setter
+    def _module_json(self, text: str) -> None:
+        # Some callers replace the private source string between solves.
+        with self._lock:
+            self._parsed = _tellegen._ParsedCase(text)
+            self._invalidate_solution()
 
     @property
     def edits(self) -> Dict[str, Dict[str, float]]:
         """The current absolute edit set, as MW deltas from the base case."""
-        return {"demand": dict(self._demand), "ratings": dict(self._ratings)}
+        with self._lock:
+            return {"demand": dict(self._demand), "ratings": dict(self._ratings)}
 
     # -- solving -------------------------------------------------------------
 
-    def _request(
-        self,
-        sensitivities: Optional[Sequence[Mapping[str, Any]]],
-        start: Optional[str],
-        ac_options: Optional[Mapping[str, Any]],
-    ) -> str:
+    def _request(self, start: Optional[str]) -> Dict[str, Any]:
         request: Dict[str, Any] = {"formulation": self._formulation}
         if start is not None:
             request["start"] = start
-        if ac_options is not None:
-            request["ac_options"] = ac_options
         if self._branch_susceptance_formula is not None:
             request["branch_susceptance_formula"] = self._branch_susceptance_formula
         edits: Dict[str, Any] = {}
@@ -493,9 +553,7 @@ class Case:
             edits["rates"] = self._ratings
         if edits:
             request["edits"] = edits
-        if sensitivities:
-            request["sensitivities"] = list(sensitivities)
-        return _encode_request(request)
+        return request
 
     def solve(
         self,
@@ -557,31 +615,19 @@ class Case:
           "voltage": ..., "angle": ...}`) allows violations at a cost and
           lists each one in `limit_violations`.
         """
-        if sensitivities is None:
-            self._invalidate_solution()
-        revision = self._solution_revision
-        if ac_options is not None and not isinstance(ac_options, Mapping):
-            error = TellegenInputError("ac_options must be a mapping")
-            error.code = "REQUEST.MALFORMED"
-            raise error
-        options: Dict[str, Any] = dict(ac_options) if ac_options is not None else {}
-        for key, value in (
-            ("tolerance", tolerance),
-            ("max_iterations", max_iterations),
-            ("fallback_to_flat", fallback_to_flat),
-            ("restarts", restarts),
-            ("enforce_q_limits", enforce_q_limits),
-            ("q_limit_tolerance", q_limit_tolerance),
-            ("max_q_rounds", max_q_rounds),
-        ):
-            if value is not None:
-                options[key] = value
-        request = self._request(
-            sensitivities, start, options if options or ac_options is not None else None
-        )
-        solution = solve(
-            self._module_json,
-            request,
+        return self._run(
+            sensitivities=sensitivities,
+            start=start,
+            ac_options=ac_options,
+            overrides={
+                "tolerance": tolerance,
+                "max_iterations": max_iterations,
+                "fallback_to_flat": fallback_to_flat,
+                "restarts": restarts,
+                "enforce_q_limits": enforce_q_limits,
+                "q_limit_tolerance": q_limit_tolerance,
+                "max_q_rounds": max_q_rounds,
+            },
             callback=callback,
             time_limit=time_limit,
             opf_start=opf_start,
@@ -590,21 +636,67 @@ class Case:
             objective=objective,
             solver=solver,
         )
-        # A callback may change the case or start another solve. Its newer
-        # state must survive the outer solve returning.
-        if sensitivities is None and revision == self._solution_revision:
-            self._solution = solution
-            if self._formulation == "acpf":
-                # options is a private copy with the keyword overrides applied.
-                self._solution_ac_controls = {"start": start, "ac_options": options}
+
+    def _run(
+        self,
+        *,
+        demand: Optional[Dict[str, float]] = None,
+        ratings: Optional[Dict[str, float]] = None,
+        sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
+        start: Optional[str] = None,
+        reuse: bool = False,
+        replay: bool = False,
+        ac_options: Optional[Mapping[str, Any]] = None,
+        overrides: Optional[Dict[str, Any]] = None,
+        **controls: Any,
+    ) -> Dict[str, Any]:
+        # Publish edits together with the snapshot that will be solved.
+        # We replace the edit dicts wholesale, so older snapshots remain valid.
+        with self._lock:
+            if reuse and self._solution is not None:
+                return self._solution
+            if demand is not None:
+                self._demand = demand
+            if ratings is not None:
+                self._ratings = ratings
+            if sensitivities is None:
+                self._invalidate_solution()
+            revision = self._solution_revision
+            parsed = self._parsed
+            # Implicit solves historically dispatch through a subclass override.
+            implicit = reuse or demand is not None or ratings is not None
+            override = implicit and type(self).solve is not Case.solve
+            if replay:
+                start = self._solution_ac_controls.get("start")
+                ac_options = self._solution_ac_controls.get("ac_options")
+            request = {} if override else self._request(start)
+
+        if override:
+            return self.solve()
+        # Neither the solver nor caller code (including callbacks) needs the lock.
+        if ac_options is not None and not isinstance(ac_options, Mapping):
+            error = TellegenInputError("ac_options must be a mapping")
+            error.code = "REQUEST.MALFORMED"
+            raise error
+        options = dict(ac_options) if ac_options is not None else {}
+        if overrides:
+            options.update({k: v for k, v in overrides.items() if v is not None})
+        if options or ac_options is not None:
+            request["ac_options"] = options
+        if sensitivities:
+            request["sensitivities"] = list(sensitivities)
+        solution = _solve(parsed.solve, _encode_request(request), **controls)
+        with self._lock:
+            if sensitivities is None and revision == self._solution_revision:
+                self._solution = solution
+                if self._formulation == "acpf":
+                    self._solution_ac_controls = {"start": start, "ac_options": options}
         return solution
 
     @property
     def solution(self) -> Dict[str, Any]:
         """The solved response at the current edit set, solving if needed."""
-        if self._solution is None:
-            return self.solve()
-        return self._solution
+        return self._run(reuse=True)
 
     def update(
         self,
@@ -619,11 +711,10 @@ class Case:
         """
         if demand is None and ratings is None:
             raise TellegenInputError("pass demand=..., ratings=..., or both")
-        self._demand, self._ratings = (
-            self._checked_deltas(demand) if demand is not None else self._demand,
-            self._checked_deltas(ratings) if ratings is not None else self._ratings,
+        return self._run(
+            demand=self._checked_deltas(demand) if demand is not None else None,
+            ratings=self._checked_deltas(ratings) if ratings is not None else None,
         )
-        return self.solve()
 
     @staticmethod
     def _checked_deltas(deltas: Mapping[Any, float]) -> Dict[str, float]:
@@ -639,9 +730,7 @@ class Case:
 
     def reset(self) -> Dict[str, Any]:
         """Drop every edit, returning to the base case, and re-solve."""
-        self._demand = {}
-        self._ratings = {}
-        return self.solve()
+        return self._run(demand={}, ratings={})
 
     def sensitivity(
         self,
@@ -668,7 +757,7 @@ class Case:
         cell["parameter"] = parameter if isinstance(parameter, str) else dict(parameter)
         if indices is not None:
             cell["indices"] = [int(i) for i in indices]
-        response = self.solve(sensitivities=[cell], **self._solution_ac_controls)
+        response = self._run(sensitivities=[cell], replay=True)
         matrices = response.get("sensitivities") or []
         if not matrices:
             raise TellegenError(
