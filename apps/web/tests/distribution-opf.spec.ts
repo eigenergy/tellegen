@@ -12,16 +12,18 @@ const calculation = (page: Page) =>
 const settings = (page: Page) =>
 	page.getByRole('button', { name: 'Close settings panel', exact: true });
 
-async function feeder(page: Page) {
+async function feeder(page: Page, minimumVoltage?: number) {
 	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	const input = JSON.parse(await readFile(harbor, 'utf8'));
+	if (minimumVoltage !== undefined) input.value.data.buses[1].v_min = minimumVoltage;
 	await page.locator('input[type=file][multiple]').setInputFiles({
 		name: 'harbor.pio.json',
 		mimeType: 'application/json',
-		buffer: await readFile(harbor)
+		buffer: Buffer.from(JSON.stringify(input))
 	});
 	await expect(page.getByRole('button', { name: 'Power flow settings', exact: true })).toBeVisible({
 		timeout: 30000
@@ -115,4 +117,46 @@ test('stop during dispatch startup releases the controls', async ({ page }) => {
 	}
 	await page.getByRole('button', { name: 'Read current feeder' }).click();
 	await expect(page.getByRole('button', { name: 'Run linear OPF' })).toBeEnabled();
+});
+
+test('a tight voltage bound exposes a violation hidden by the linear dispatch', async ({
+	page
+}) => {
+	// Inland estimates 227.455 V but replays at 227.441 V.
+	await feeder(page, 227.45);
+	const dispatch = page.getByRole('region', { name: 'Distribution dispatch' });
+	await dispatch.getByRole('checkbox', { name: /Generator roof/ }).check();
+	await dispatch.getByLabel(/minimum W$/).fill('75');
+	await dispatch.getByLabel(/maximum W$/).fill('1100');
+	await dispatch.getByLabel(/minimum var$/).fill('0');
+	await dispatch.getByLabel(/maximum var$/).fill('0');
+	await dispatch.getByRole('button', { name: 'Run linear OPF' }).click();
+	const result = page.getByRole('region', { name: 'Experimental dispatch result' });
+	await expect(result).toContainText('1 hidden');
+	const detail = page.getByRole('region', { name: 'Dispatch details' });
+	await expect(detail.getByRole('table', { name: 'Operating point comparison' })).toContainText(
+		'227.44'
+	);
+	await expect(detail).toContainText('At limit');
+	await expect(detail).toContainText('kW/W');
+	await detail.getByRole('button', { name: /generator roof/ }).click();
+	await expect(detail.getByRole('button', { name: /generator roof/ })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await detail.getByLabel('Show limits').selectOption('hidden');
+	await detail.getByText(/Network limits · 1/).click();
+	await expect(detail.getByText('Hidden violation', { exact: true })).toBeVisible();
+	await detail.getByText(/Voltage errors · 2/).click();
+	await expect(detail.getByText(/227.455.*227.441/)).toBeVisible();
+	await detail.getByText(/Conductor errors · 1/).click();
+	await expect(detail.getByText(/From .*13.106/)).toBeVisible();
+	await detail.getByText(/Applicability · /).click();
+	await expect(
+		detail.getByText(/generator .*roof.* has no active-power dispatch cost/)
+	).toBeVisible();
+	await detail.getByText(/Terminal voltages · 2/).click();
+	await expect(detail.getByText(/No angle/).first()).toBeVisible();
+	await result.getByRole('button', { name: 'AC check', exact: true }).click();
+	await expect(detail.getByText(/No angle/)).toHaveCount(0);
 });

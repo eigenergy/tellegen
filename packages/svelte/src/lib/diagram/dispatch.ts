@@ -85,7 +85,12 @@ function branchSnapshot(
 		if (!wire || !(l.limit > 0) || l.side !== 'upper') continue;
 		const amps = l.quantity === 'current_a';
 		if (!amps && l.quantity !== 'apparent_va') continue;
-		for (const port of [wire.from, wire.to]) {
+		const location = l.target.location;
+		for (const port of location === 'from'
+			? [wire.from]
+			: location === 'to'
+				? [wire.to]
+				: [wire.from, wire.to]) {
 			const value = amps ? port.current_a : Math.hypot(port.p_w, port.q_var);
 			const ratio = (100 * value) / l.limit;
 			if (!Number.isFinite(ratio) || (row.loading !== null && ratio <= row.loading)) continue;

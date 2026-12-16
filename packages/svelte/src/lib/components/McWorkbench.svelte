@@ -80,6 +80,7 @@
 	const theme = uiTheme();
 	const ISSUE_LIMIT = 50;
 	const issues = $derived(snapshot ? rankIssues(snapshot) : []);
+	const dispatch = $derived(snapshot?.kind === 'opf-linear' || snapshot?.kind === 'opf-nonlinear');
 	const summary = $derived(snapshot ? snapshotSummary(snapshot, issues) : null);
 	const limitsDeclared = $derived(
 		inputs.buses.some((b) => b.limits) || inputs.branches.some((b) => b.rating)
@@ -245,8 +246,10 @@
 		{#if onschematic}<button
 				class="schematic-toggle"
 				aria-pressed={schematic}
-				onclick={() => onschematic(!schematic)}>{schematic ? 'Show map' : 'Show diagram'}</button
-			>{/if}
+				onclick={() => onschematic(!schematic)}
+			>
+				{schematic ? 'Show map' : 'Show diagram'}
+			</button>{/if}
 	</div>
 	{#if snapshot}<p class="result-provenance">{snapshot.label}</p>{/if}
 	<OmniSearch
@@ -265,22 +268,26 @@
 				onclick={() => issues[0] && select(issues[0].target.kind, issues[0].target.index)}
 				title="Select the worst issue"
 			>
-				<span class="label">Violations</span>
-				<span class="value"
-					>{voltage + overload ? (voltage + overload).toLocaleString() : 'None'}</span
-				>
-				<span class="sub"
-					>{warning
+				<span class="label">{dispatch ? 'Drawing violations' : 'Violations'}</span>
+				<span class="value">
+					{voltage + overload ? (voltage + overload).toLocaleString() : dispatch ? '—' : 'None'}
+				</span>
+				<span class="sub">
+					{warning
 						? `+ ${warning} warning${warning === 1 ? '' : 's'}`
-						: limitsDeclared
+						: limitsDeclared && !dispatch
 							? 'OK'
-							: '—'}</span
-				>
+							: '—'}
+				</span>
 			</button>
 			<div class="kpi">
 				<span class="label">Branch losses</span>
-				<span class="value">{quantity(summary.loss.p, 'kW')}</span>
-				<span class="sub">{quantity(summary.loss.q, 'kvar')}</span>
+				<span class="value">
+					{quantity(dispatch && !summary.loss.branches ? null : summary.loss.p, 'kW')}
+				</span>
+				<span class="sub">
+					{quantity(dispatch && !summary.loss.branches ? null : summary.loss.q, 'kvar')}
+				</span>
 			</div>
 			{#each summary.zones as zone (zone.zone)}
 				{@const bad =
@@ -331,7 +338,11 @@
 		</div>
 
 		<h4>Issues <span class="count">{issues.length.toLocaleString()}</span></h4>
-		{#if !limitsDeclared}
+		{#if dispatch && !issues.length}
+			<p class="hint">
+				No drawing issues to rank. See network limits for complete checks and omissions.
+			</p>
+		{:else if !limitsDeclared && !dispatch}
 			<p class="hint">No limits</p>
 		{:else if !issues.length}
 			<p class="hint ok">No violations</p>
@@ -345,9 +356,9 @@
 							onclick={() => revealOrSelect(issue.target.kind, issue.target.index)}
 							title={`${t.id}, ${t.detail}`}
 						>
-							<span class="sev" aria-label={issue.severity}
-								>{issue.severity === 'violation' ? '!' : '▲'}</span
-							>
+							<span class="sev" aria-label={issue.severity}>
+								{issue.severity === 'violation' ? '!' : '▲'}
+							</span>
 							<span class="id">{t.id}</span>
 							<span class="num">{t.value}</span>
 							<span class="detail">{t.detail}</span>
@@ -366,10 +377,10 @@
 				<div class="bars" role="list" aria-label="Pair voltages against declared limits">
 					{#each busSelection.pairs.map(pairBar) as bar, k (k)}
 						<div class="bar {bar.state}" role="listitem">
-							<span class="mono"
-								><i class="phase" style:background={phaseCss(bar.pair[0], theme.current)}
-								></i>{bar.label}</span
-							>
+							<span class="mono">
+								<i class="phase" style:background={phaseCss(bar.pair[0], theme.current)}
+								></i>{bar.label}
+							</span>
 							<span class="track">
 								{#if bar.band}<i
 										class="band"
@@ -378,11 +389,11 @@
 									></i>{/if}
 								<i class="mark" style:left="{bar.marker}%"></i>
 							</span>
-							<span class="num"
-								>{pairVolts(bar.volts, busSelection.pairs[k].zone)}{bar.state === 'violation'
+							<span class="num">
+								{pairVolts(bar.volts, busSelection.pairs[k].zone)}{bar.state === 'violation'
 									? ' !'
-									: ''}</span
-							>
+									: ''}
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -411,17 +422,17 @@
 					>
 						{#each end.bars as bar, k (k)}
 							<div class="bar" role="listitem">
-								<span class="mono"
-									><i class="phase" style:background={phaseCss(bar.terminal, theme.current)}
-									></i>{bar.label}</span
-								>
-								<span class="track"
-									><i
+								<span class="mono">
+									<i class="phase" style:background={phaseCss(bar.terminal, theme.current)}
+									></i>{bar.label}
+								</span>
+								<span class="track">
+									<i
 										class="fill"
 										style:width="{bar.fill}%"
 										style:background={phaseCss(bar.terminal, theme.current)}
-									></i></span
-								>
+									></i>
+								</span>
 								<span class="num">{quantity(bar.amps, 'A')}</span>
 							</div>
 						{/each}
@@ -442,9 +453,13 @@
 				<summary>Results table</summary>
 				<div class="tabs" role="tablist" aria-label="Results table">
 					{#each ['bus', 'branch'] as const as kind (kind)}
-						<button role="tab" aria-selected={tableKind === kind} onclick={() => (tableKind = kind)}
-							>{kind === 'bus' ? 'Buses' : 'Branches'}</button
+						<button
+							role="tab"
+							aria-selected={tableKind === kind}
+							onclick={() => (tableKind = kind)}
 						>
+							{kind === 'bus' ? 'Buses' : 'Branches'}
+						</button>
 					{/each}
 				</div>
 				{#key tableKind}

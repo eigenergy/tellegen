@@ -99,3 +99,18 @@ export function conductorBars(
 		neutralShare: n && phaseMax > 0 ? (100 * n.amps) / phaseMax : null
 	};
 }
+
+/** Leave room for the baseline when a chosen control interval
+ * excludes it. Equal bounds meet at a single position. */
+export function dispatchBar(low: number, high: number, before: number, after: number) {
+	const left = Math.min(before, after, low);
+	const right = Math.max(before, after, high);
+	const position = (v: number) =>
+		left === right ? 50 : clampPercent(((v - left) / (right - left)) * 100);
+	return {
+		lower: position(low),
+		upper: position(high),
+		baseline: position(before),
+		marker: position(after)
+	};
+}

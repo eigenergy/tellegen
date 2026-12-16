@@ -3,6 +3,7 @@
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import McWorkbench from './McWorkbench.svelte';
 	import McResults from './McResults.svelte';
+	import McDispatchInsights from './McDispatchInsights.svelte';
 	import McDispatchResult from './McDispatchResult.svelte';
 	let { caseState }: { caseState: MulticonductorCase } = $props();
 	const ctrl = getController();
@@ -11,6 +12,7 @@
 
 {#if opf && caseState.dispatch.report}
 	<McDispatchResult study={caseState.dispatch} report={caseState.dispatch.report} />
+	<McDispatchInsights mc={caseState} report={caseState.dispatch.report} />
 {/if}
 {#if (opf ? caseState.dispatch.report : caseState.result) && caseState.graph && caseState.overviewInputs && caseState.overviewSearch}<McWorkbench
 		snapshot={caseState.overviewSnapshot}

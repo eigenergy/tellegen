@@ -7,6 +7,8 @@ import type {
 	McOpfRequest
 } from '@tellegen/engine';
 import { DistributionOpf, dispatchId } from '../src/lib/controller/mc-opf.svelte.js';
+import { binding, compareViews, deviceIndex } from '../src/lib/diagram/dispatch-insights.js';
+import { dispatchBar } from '../src/lib/diagram/phase-bars.js';
 import { snapshotFromMcOpf } from '../src/lib/diagram/dispatch.js';
 import { MulticonductorCase } from '../src/lib/state.svelte.js';
 
@@ -134,6 +136,69 @@ describe('distribution dispatch snapshots', () => {
 		{ ...edge, kind: 'line' },
 		{ ...edge, kind: 'switch' }
 	];
+	it('respects the rated end and separates voltage references across views', () => {
+		const { points, zones } = compareViews(report, { buses, branches });
+		for (const [i, p] of points.entries()) expect(p.peak).toBeCloseTo([102, 88, 102][i]);
+		expect(points.map((p) => p.losses)).toEqual([12, null, 12]);
+		expect(zones).toEqual(['phase–neutral', 'phase–ground']);
+		expect(points.map((p) => p.violations)).toEqual([1, 0, 1]);
+		const both = structuredClone(report);
+		both.analysis.network_limits[0].target.location = 'both';
+		expect(snapshotFromMcOpf(both, 'point', buses, branches)?.branches[0].loading).toBe(90);
+		both.analysis.network_limits[0].limit = 0;
+		expect(snapshotFromMcOpf(both, 'point', buses, branches)?.branches[0].loading).toBeNull();
+	});
+	it('addresses device limits by class, name, channel and axis', () => {
+		const r = structuredClone(report);
+		r.setpoints = [
+			{
+				target,
+				bus: 'load',
+				terminals: ['a'],
+				baseline_w: 250,
+				baseline_var: 0,
+				active_w: 500,
+				reactive_var: 0,
+				bounds_w: [300, 500],
+				bounds_var: [0, 0]
+			}
+		];
+		r.analysis.device_bounds = [
+			{
+				...r.analysis.network_limits[0],
+				target: {
+					owner: 'generator',
+					element: 'roof',
+					channel: 0,
+					terminals: ['a'],
+					location: 'coil'
+				},
+				quantity: 'active_w',
+				state: 'weakly_active',
+				marginal: -0.0001
+			}
+		];
+		const idx = deviceIndex(r);
+		const row = r.setpoints[0];
+		expect(binding(idx.range(row, 'active_w').upper)).toBe(true);
+		expect(idx.range(row, 'reactive_var').upper).toBeUndefined();
+		for (const changed of [
+			{ ...target, kind: 'inverter' as const },
+			{ ...target, channel: 1 }
+		])
+			expect(idx.range({ ...row, target: changed }, 'active_w').upper).toBeUndefined();
+		expect(idx.address(r.analysis.device_bounds[0].target)).toEqual({ kind: 'bus', id: 'load' });
+		expect(idx.address(r.analysis.network_limits[0].target)).toEqual({ kind: 'edge', id: 'run' });
+	});
+	it('places the marker and brackets at fixed and narrow bounds', () => {
+		expect(dispatchBar(0, 0, 0, 0)).toEqual({ lower: 50, upper: 50, baseline: 50, marker: 50 });
+		expect(dispatchBar(300, 500, 250, 500)).toEqual({
+			lower: 20,
+			upper: 100,
+			baseline: 0,
+			marker: 100
+		});
+	});
 	it('keeps magnitude-only estimates grounded and never fabricates a neutral, angle or loss', () => {
 		const result = snapshotFromMcOpf(report, 'point', buses, branches)!;
 		expect(result.kind).toBe('opf-linear');
@@ -142,7 +207,7 @@ describe('distribution dispatch snapshots', () => {
 		]);
 		expect(result.buses[1].pairs).toEqual([]);
 		expect(result.branches[0].ends[0]?.p).toBe(-1);
-		expect(result.branches[0].loading).toBeCloseTo(90);
+		expect(result.branches[0].loading).toBeCloseTo(88);
 		expect(result.branches[0].loss).toBeNull();
 		expect(result.branches[1].ends).toEqual([null, null]);
 	});

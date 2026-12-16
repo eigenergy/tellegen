@@ -258,3 +258,25 @@ The drawing and tables follow the selected point. **Refine with nonlinear
 OPF** solves the same linear problem and uses its checked dispatch to
 initialize the nonlinear model. The calculated dispatch is temporary.
 Switch back to power flow to save or export a power flow Study.
+
+## Compare limits and control changes
+
+The comparison lists measured line losses and voltage ranges for each
+reference. A linear point supplies terminal magnitudes only. Compare
+values across columns with the same reference and unbalance metric.
+The drawing counts buses and branches with usable measurements and
+ratings. The limit lists show the individual bounds, including those
+that the drawing cannot evaluate.
+
+Select a device or limit to locate its bus or branch. A circle on a
+channel range marks its baseline and a vertical tick marks its current
+dispatch. Brackets mark active bounds. Filter limits to find hidden AC
+violations or rows without enforcement or a check. A weakly active bound
+can have little effect on the objective. A marginal of −0.001 kW/W on
+an upper bound means raising that bound by 1 W would reduce source import
+by about 0.001 kW locally.
+
+Review the model assumptions before interpreting these values. Errors
+give the dispatch point minus the AC check. The measurement lists follow
+the displayed operating point and preserve both ends of each conductor.
+Positive power flows into the device at that end.

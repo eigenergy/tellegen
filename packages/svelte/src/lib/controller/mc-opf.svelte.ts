@@ -4,7 +4,6 @@ import {
 	solveMcOpf,
 	type McDispatchBounds,
 	type McDispatchChannel,
-	type McDispatchTarget,
 	type McOpfInventory,
 	type McOpfReport,
 	type McOpfRequest,
@@ -12,6 +11,7 @@ import {
 	type McNonlinearOpfOptions,
 	type SolveEvent
 } from '@tellegen/engine';
+import { deviceKey as dispatchId } from '../diagram/dispatch-insights.js';
 import type { MulticonductorCase } from '../state.svelte.js';
 import { snapshotFromMcOpf, type DispatchView } from '../diagram/dispatch.js';
 
@@ -24,9 +24,7 @@ type Host = {
 };
 type Run = { key: string; report: McOpfReport };
 
-export function dispatchId(c: McDispatchTarget) {
-	return JSON.stringify([c.kind, c.device, c.channel]);
-}
+export { dispatchId };
 
 /** Case-local experiment. Never replace the feeder's stored PF session,
  * saved Study, load edits or overview with a dispatch calculation. */
