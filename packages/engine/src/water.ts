@@ -11,14 +11,14 @@
  * Nothing limits a call's running time or its input's size. Every call
  * streams progress to `onProgress` (phases, POUNCE iterations, simulation
  * instants), and aborting `signal` terminates the worker at once; the next
- * call starts a fresh one. The asset contains EPL-2.0 POUNCE code; unlike the AC OPF
- * asset, its distribution is not yet approved.
+ * call starts a fresh one. Distribute this separate asset with its
+ * POUNCE source manifest, EPL-2.0 license and notice.
  *
  * The records are generated from `tellegen-water`'s Rust types
  * (`src/generated/water-types.ts`, checked by `npm run types:check`); the
  * names below keep the engine's own spellings for them. */
 
-import { errorText } from "./errors.js";
+import { errorText, interruption } from "./errors.js";
 import type {
   WaterWorkerRequest,
   WaterWorkerResponse,
@@ -132,11 +132,52 @@ export function releaseWaterWorker(): boolean {
   return true;
 }
 
+// Reject an unrelated or stale reply before reusing the worker. These are
+// the distinguishing fields of each operation, not a second schema.
+function matchesOperation(op: string, value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  const topology = Array.isArray(v.nodes) && Array.isArray(v.links);
+  switch (op) {
+    case "parse":
+      return (
+        topology && Array.isArray(v.pumps) && Number.isSafeInteger(v.duration)
+      );
+    case "simulate":
+      return (
+        topology &&
+        Array.isArray(v.steps) &&
+        v.steps.length === 0 &&
+        Number.isSafeInteger(v.steps_streamed) &&
+        typeof v.stopped === "boolean"
+      );
+    case "schedule":
+      return topology && Array.isArray(v.periods) && Number.isFinite(v.cost);
+    case "energy":
+      return (
+        Number.isFinite(v.total_power) && Array.isArray(v.speeds) && !!v.state
+      );
+    case "energy_bound":
+    case "schedule_bound":
+      return Number.isFinite(v.lower_bound) && Number.isFinite(v.tolerance);
+    default:
+      return false;
+  }
+}
+
 function workerCall(
   request: WaterWorkerRequest,
   { onProgress, signal, workerFactory = defaultWorkerFactory }: WaterRunOptions,
 ): Promise<unknown> {
-  signal?.throwIfAborted();
+  const started = performance.now();
+  const cancelled = () =>
+    interruption(
+      signal,
+      request.type === "call" ? request.op : "probe",
+      started,
+      "water calculation cancelled",
+    );
+  if (signal?.aborted) return Promise.reject(cancelled());
   if (typeof Worker === "undefined" && workerFactory === defaultWorkerFactory) {
     return Promise.reject(
       new Error("water requires a browser with dedicated Worker support"),
@@ -190,7 +231,7 @@ function workerCall(
     };
     const abort = () => {
       if (finish(false)) {
-        reject(new DOMException("water calculation cancelled", "AbortError"));
+        reject(cancelled());
       }
     };
     signal?.addEventListener("abort", abort, { once: true });
@@ -214,13 +255,22 @@ function workerCall(
           }
           return;
         case "ready":
-          if (finish(true)) resolve(true);
+          if (request.type !== "probe") {
+            if (finish(false))
+              reject(new Error("unexpected water worker readiness reply"));
+          } else if (finish(true)) resolve(true);
           return;
         case "result":
-          if (finish(true)) resolve(data.value);
+          if (
+            request.type !== "call" ||
+            !matchesOperation(request.op, data.value)
+          ) {
+            if (finish(false)) reject(new Error("invalid water worker result"));
+          } else if (finish(true)) resolve(data.value);
           return;
         case "error":
-          if (finish(true)) reject(new Error(errorText(data.message)));
+          if (finish(request.type !== "probe"))
+            reject(new Error(errorText(data.message)));
           return;
         default:
           if (finish(false))
@@ -235,7 +285,14 @@ function workerCall(
         reject(new Error("water worker returned an unreadable message"));
     };
     try {
-      worker.postMessage(request);
+      // Resolve a host's relative URL against its document. Worker chunks
+      // can live in another directory or on a different origin.
+      const wasmUrl =
+        typeof document === "undefined" ||
+        workerFactory !== defaultWorkerFactory
+          ? request.wasmUrl
+          : new URL(request.wasmUrl, document.baseURI).href;
+      worker.postMessage({ ...request, wasmUrl });
     } catch (error) {
       if (finish(false)) reject(error);
     }
@@ -263,7 +320,6 @@ export async function probeWaterWorker(
   } catch {
     // Fall through: water stays unavailable.
   }
-  releaseWaterWorker();
   return false;
 }
 
@@ -301,9 +357,28 @@ export async function simulateWater(
   // the steps out of the result (`omit_steps`) and they are put back here,
   // so a long run crosses the worker boundary once instead of twice.
   const streamed: SimulationStep[] = [];
+  let duration: number | undefined;
+  let malformed = false;
   const onProgress = (report: WaterProgress) => {
-    if ("Instant" in report) streamed.push(report.Instant.step);
-    opts.onProgress?.(report);
+    if ("Instant" in report) {
+      const instant = report.Instant;
+      const step = instant?.step;
+      duration ??= instant?.duration;
+      if (
+        !step ||
+        !Number.isSafeInteger(instant.duration) ||
+        duration !== instant.duration ||
+        instant.time !== step.time ||
+        instant.solver !== step.solver ||
+        instant.time > duration
+      ) {
+        malformed = true;
+        return;
+      }
+      streamed.push(step);
+      // The caller may mutate its progress objects.
+      opts.onProgress?.(structuredClone(report));
+    } else opts.onProgress?.(report);
   };
   const sim = await call<WaterSimulation & { steps_streamed?: number }>(
     wasmUrl,
@@ -311,14 +386,33 @@ export async function simulateWater(
     { text, options, omit_steps: true },
     { ...opts, onProgress },
   );
-  if (sim.steps_streamed !== undefined) {
-    if (sim.steps_streamed !== streamed.length)
-      throw new Error(
-        `water worker streamed ${streamed.length} of ${sim.steps_streamed} simulation steps`,
-      );
-    delete sim.steps_streamed;
-    sim.steps = streamed;
+  if (malformed) throw new Error("inconsistent water simulation report");
+  if (sim.steps_streamed !== streamed.length)
+    throw new Error(
+      `water worker streamed ${streamed.length} of ${sim.steps_streamed} simulation steps`,
+    );
+  const vector = (values: number[], length: number) =>
+    Array.isArray(values) &&
+    values.length === length &&
+    values.every(Number.isFinite);
+  let previous = -1;
+  for (const step of streamed) {
+    if (
+      !Number.isSafeInteger(step.time) ||
+      step.time <= previous ||
+      (previous < 0 && step.time !== 0) ||
+      !vector(step.flows, sim.links.length) ||
+      !vector(step.heads, sim.nodes.length) ||
+      !vector(step.emitter_flows, sim.nodes.length)
+    ) {
+      throw new Error("invalid or out-of-order water simulation step");
+    }
+    previous = step.time;
   }
+  if (!sim.stopped && (previous < 0 || previous !== duration))
+    throw new Error("incomplete water simulation");
+  delete sim.steps_streamed;
+  sim.steps = streamed;
   return sim;
 }
 

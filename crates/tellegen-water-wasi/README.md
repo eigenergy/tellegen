@@ -1,23 +1,31 @@
 # Experimental water WASI adapter
 
-`npm run wasm:water` writes `tellegen_water_wasi.wasm` under
-`target/experimental-water/`, with the POUNCE EPL-2.0 license, its notice,
-and a `POUNCE-SOURCE.json` provenance manifest (the same checks and files as
-the AC OPF asset). The browser engine loads it in a dedicated water worker
-(`packages/engine/src/water.ts`); the shipping wasm-bindgen adapter does not
-include it.
+Run `npm run wasm:water` to build the water reactor under
+`target/experimental-water/`. The browser engine loads it on demand in a
+dedicated worker. Each operation gets fresh linear memory, so a trap or
+cancellation cannot leave solver state for the next request.
 
 Build or test the reactor with
 `cargo build -p tellegen-water-wasi --features pounce --profile release-water --target wasm32-wasip1`
 or `cargo test -p tellegen-water-wasi --features pounce`. Without the `pounce`
 feature it links no POUNCE, and NC, NCD and pump schedules return an error.
 
-It is a WASI reactor rather than a wasm-bindgen module because POUNCE reads
-the standard library clock, which `wasm32-unknown-unknown` does not provide;
-the worker's WASI host (shared with the AC OPF worker) supplies
-`clock_time_get` from `performance.now()`.
+The worker supplies the WASI clock that POUNCE needs. It checks for water
+ABI 1 and the nonlinear solver before accepting a request.
 
-The asset contains EPL-2.0 POUNCE code. Unlike the AC OPF asset, its
-distribution has not been approved: its notice
-(`licenses/POUNCE-WATER-NOTICE.txt`) says so, and it is for development
-builds until the release owner approves it.
+## Release files
+
+Build the tagged source archive with `TELLEGEN_SOURCE_REVISION` set to its
+full commit SHA. Run `python3 scripts/pack-acopf-release.py --reactor water`
+with `--source`, `--output`, `--tag` and `--revision`. Keep these files together
+outside the npm packages.
+
+- `tellegen_water_wasi.wasm`
+- `POUNCE-WATER-EPL-2.0.txt`
+- `POUNCE-WATER-NOTICE.txt`
+- `POUNCE-WATER-SOURCE.json`
+- `WATER-SHA256SUMS.txt`
+
+The web build stores the notices and manifest in the reactor's own directory
+without the `WATER-` qualifier. Run `just epl-guard` to compare the source
+list with the resolved dependencies for each WASI target.

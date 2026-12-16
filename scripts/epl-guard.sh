@@ -46,4 +46,5 @@ check_has_pounce tellegen-acopf-wasi -p tellegen-acopf-wasi --features acopf
 check_has_pounce tellegen-python-wheel -p tellegen-py --features extension-module,ots
 check_has_pounce tellegen-water-pounce -p tellegen-water --features pounce
 check_has_pounce tellegen-water-wasi -p tellegen-water-wasi --features pounce
+"${PYTHON:-python3}" "$(dirname "$0")/acopf-release.py" --check-wasi
 echo "ok: default workspace excludes pounce; AC OPF targets, water NC and NCD, and the Python wheel include it"

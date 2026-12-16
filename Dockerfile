@@ -34,7 +34,7 @@ FROM wasm AS acopf
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup target add wasm32-wasip1
-COPY scripts/build-acopf-wasi.sh scripts/acopf-release.py /build/scripts/
+COPY scripts/build-acopf-wasi.sh scripts/wasi-flags.sh scripts/acopf-release.py /build/scripts/
 COPY licenses /build/licenses
 ARG TELLEGEN_SOURCE_REVISION=""
 RUN bash /build/scripts/build-acopf-wasi.sh

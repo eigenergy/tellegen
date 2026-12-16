@@ -32,6 +32,9 @@ class FakeWorker {
   }
 }
 
+const parsed = { nodes: [], links: [], pumps: [], duration: 0 };
+const schedule = { nodes: [], links: [], periods: [], cost: 2 };
+
 // The kept worker is module state; no test may leave one behind.
 afterEach(() => {
   releaseWaterWorker();
@@ -50,13 +53,13 @@ describe("experimental water worker host", () => {
       op: "parse",
       args: { text: "[END]\n" },
     });
-    worker.reply({ type: "result", value: { nodes: [] } });
-    await expect(pending).resolves.toEqual({ nodes: [] });
+    worker.reply({ type: "result", value: parsed });
+    await expect(pending).resolves.toEqual(parsed);
     expect(worker.terminated).toBe(false);
     // The next call reuses the kept worker.
     const again = parseWaterInp("/water.wasm", "x", { workerFactory: factory });
     expect(worker.requests).toHaveLength(2);
-    worker.reply({ type: "result", value: 1 });
+    worker.reply({ type: "result", value: parsed });
     await again;
   });
 
@@ -84,8 +87,8 @@ describe("experimental water worker host", () => {
       report:
         '{"Iteration":{"iteration":3,"objective":1,"primal_infeasibility":0.1,"dual_infeasibility":0.2,"barrier":0.01,"restoration":false}}',
     });
-    worker.reply({ type: "result", value: { cost: 2 } });
-    await expect(pending).resolves.toEqual({ cost: 2 });
+    worker.reply({ type: "result", value: schedule });
+    await expect(pending).resolves.toEqual(schedule);
     expect(reports).toHaveLength(2);
     expect("Phase" in reports[0]).toBe(true);
   });
@@ -105,7 +108,7 @@ describe("experimental water worker host", () => {
       workerFactory: () => second,
     });
     expect(second.requests).toHaveLength(1);
-    second.reply({ type: "result", value: 0 });
+    second.reply({ type: "result", value: parsed });
     await next;
   });
 
@@ -139,7 +142,13 @@ describe("experimental water worker host", () => {
       "/water.wasm",
       "[END]\n",
       {},
-      { workerFactory: () => worker, onProgress: (r) => seen.push(r) },
+      {
+        workerFactory: () => worker,
+        onProgress: (r) => {
+          seen.push(r);
+          if ("Instant" in r) r.Instant.step.time = 555;
+        },
+      },
     );
     expect(worker.requests[0]).toMatchObject({
       op: "simulate",
@@ -160,7 +169,7 @@ describe("experimental water worker host", () => {
         report: JSON.stringify({
           Instant: {
             time,
-            duration: 7200,
+            duration: 3600,
             solver: "Gga",
             events: 0,
             step: step(time),
@@ -171,7 +180,7 @@ describe("experimental water worker host", () => {
       type: "result",
       value: {
         nodes: [],
-        links: [],
+        links: ["pipe"],
         steps: [],
         events: [],
         notes: [],
@@ -184,6 +193,110 @@ describe("experimental water worker host", () => {
     expect("steps_streamed" in sim).toBe(false);
     // The caller's listener still sees every report.
     expect(seen).toHaveLength(2);
+  });
+
+  it("rejects wrong replies and terminates an incompatible worker", async () => {
+    for (const bad of [
+      { type: "ready" },
+      { type: "result", value: null },
+      { type: "result", value: [] },
+      { type: "result", value: schedule },
+      { type: "other" },
+      null,
+    ]) {
+      const worker = new FakeWorker();
+      const run = parseWaterInp("/water.wasm", "x", {
+        workerFactory: () => worker,
+      });
+      worker.reply(bad as WaterWorkerResponse);
+      await expect(run).rejects.toThrow(/water worker/);
+      expect(worker.terminated).toBe(true);
+    }
+    const worker = new FakeWorker();
+    const probe = probeWaterWorker("/water.wasm", {
+      workerFactory: () => worker,
+    });
+    worker.reply({ type: "result", value: parsed });
+    await expect(probe).resolves.toBe(false);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("starts no cancelled work and distinguishes a deadline", async () => {
+    const worker = new FakeWorker();
+    const factory = () => worker;
+    await expect(
+      parseWaterInp("/water.wasm", "x", {
+        workerFactory: factory,
+        signal: AbortSignal.abort(),
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(worker.requests).toHaveLength(0);
+    const controller = new AbortController();
+    const run = parseWaterInp("/water.wasm", "x", {
+      workerFactory: factory,
+      signal: controller.signal,
+    });
+    controller.abort(new DOMException("deadline", "TimeoutError"));
+    await expect(run).rejects.toThrow(/deadline/);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("keeps a concurrent worker separate from the warm one", async () => {
+    const idle = new FakeWorker();
+    const extra = new FakeWorker();
+    const first = parseWaterInp("one", "a", { workerFactory: () => idle });
+    const second = parseWaterInp("two", "b", { workerFactory: () => extra });
+    expect(releaseWaterWorker()).toBe(false);
+    extra.reply({ type: "result", value: parsed });
+    await second;
+    expect(extra.terminated).toBe(true);
+    expect(idle.terminated).toBe(false);
+    idle.reply({ type: "result", value: parsed });
+    await first;
+    expect(releaseWaterWorker()).toBe(true);
+  });
+
+  it("rejects duplicate, reversed, incomplete or corrupt simulation steps", async () => {
+    for (const times of [
+      [0, 0, 2],
+      [0, 2, 1],
+      [0, 1],
+      [1, 2],
+      [0, 2.5],
+      [0, 2],
+      [],
+    ]) {
+      const worker = new FakeWorker();
+      const run = simulateWater("x", "x", {}, { workerFactory: () => worker });
+      for (const time of times) {
+        const flows =
+          times.length === 2 && times[0] === 0 && time === 2 ? [null] : [0];
+        const step = {
+          time,
+          flows,
+          heads: [],
+          emitter_flows: [],
+          solver: "Gga",
+        };
+        worker.reply({
+          type: "progress",
+          report: JSON.stringify({
+            Instant: { time, duration: 2, solver: "Gga", step },
+          }),
+        });
+      }
+      worker.reply({
+        type: "result",
+        value: {
+          links: ["p"],
+          nodes: [],
+          steps: [],
+          steps_streamed: times.length,
+          stopped: false,
+        },
+      });
+      await expect(run).rejects.toThrow(/water simulation/);
+    }
   });
 
   it("refuses a result whose streamed steps went missing", async () => {

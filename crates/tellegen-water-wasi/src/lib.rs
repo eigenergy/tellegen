@@ -23,6 +23,19 @@ use std::rc::Rc;
 
 use tellegen_water::{Flow, Progress, ProgressSink};
 
+/// The wire protocol includes streamed progress and the JSON result envelope.
+/// Increment this number for incompatible changes to those contracts.
+#[no_mangle]
+pub extern "C" fn tellegen_water_abi_version() -> u32 {
+    1
+}
+
+/// The browser advertises the nonlinear operations only with a solver build.
+#[no_mangle]
+pub extern "C" fn tellegen_water_has_pounce() -> u32 {
+    u32::from(cfg!(feature = "pounce"))
+}
+
 const PREFIX: usize = std::mem::size_of::<u32>();
 
 fn layout_for(len: usize) -> Option<Layout> {

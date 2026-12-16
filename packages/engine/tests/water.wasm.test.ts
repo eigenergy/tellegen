@@ -3,7 +3,11 @@
  * asset is not built, unless `TELLEGEN_WATER_ASSET_REQUIRED` is set (the JS
  * gate, which builds it): then a missing asset fails. */
 import { existsSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  WaterWorkerRequest,
+  WaterWorkerResponse,
+} from "../src/water-protocol.js";
 import { instantiateWater } from "../src/water-wasi.js";
 import type {
   PumpScheduleSolution,
@@ -67,6 +71,85 @@ describe.skipIf(
 )("water reactor", () => {
   const water = async () =>
     instantiateWater(await WebAssembly.compile(readFileSync(asset)));
+
+  it("retries stale reactors at the same URL and runs the replacement in the worker", async () => {
+    const bytes = readFileSync(asset);
+    const stale = Buffer.from(bytes);
+    const index = stale.indexOf("tellegen_water_abi_version");
+    expect(index).toBeGreaterThan(0);
+    // A valid module without the expected ABI export.
+    stale.write("tellegen_water_old_version", index);
+    const fetchAsset = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response("invalid"))
+      .mockResolvedValueOnce(new Response(new Uint8Array(stale)))
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(new Uint8Array(bytes), {
+            headers: { "content-type": "application/wasm" },
+          }),
+        ),
+      );
+    const replies: WaterWorkerResponse[] = [];
+    vi.stubGlobal("fetch", fetchAsset);
+    vi.stubGlobal("postMessage", (r: WaterWorkerResponse) => replies.push(r));
+    vi.stubGlobal("onmessage", null);
+    try {
+      await import("../src/water-worker.js");
+      const scope = globalThis as unknown as {
+        onmessage(event: { data: WaterWorkerRequest }): Promise<void>;
+      };
+      const wasmUrl = "https://example.invalid/water.wasm";
+      const probe = async (url = wasmUrl) => {
+        await scope.onmessage({ data: { type: "probe", wasmUrl: url } });
+        return replies.pop();
+      };
+      expect(await probe()).toMatchObject({
+        type: "error",
+        message: expect.stringContaining("404"),
+      });
+      expect(await probe()).toMatchObject({ type: "error" });
+      expect(await probe()).toMatchObject({
+        type: "error",
+        message: expect.stringContaining("abi_version"),
+      });
+      expect(await probe()).toEqual({ type: "ready" });
+      await scope.onmessage({
+        data: {
+          type: "call",
+          wasmUrl,
+          op: "simulate",
+          args: { text: NETWORK },
+        },
+      });
+      expect(replies.at(-1)).toMatchObject({ type: "result" });
+      expect(
+        replies.filter(
+          (r) => r.type === "progress" && r.report.startsWith('{"Instant"'),
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(fetchAsset).toHaveBeenCalledTimes(4);
+      expect(await probe(wasmUrl + "?next")).toEqual({ type: "ready" });
+      expect(await probe()).toEqual({ type: "ready" });
+      expect(fetchAsset).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses empty networks and non-finite optional limits before a solve", async () => {
+    const w = await water();
+    for (const op of ["parse", "simulate", "energy", "energy_bound"]) {
+      expect(() => w.call(op, { text: "[END]" })).toThrow(/no nodes/);
+    }
+    expect(() =>
+      w.call("simulate", { text: NETWORK, options: { max_steps: NaN } }),
+    ).toThrow(/finite numbers/);
+    expect(() =>
+      w.call("schedule", { text: NETWORK, problem: { periods: Infinity } }),
+    ).toThrow(/finite numbers/);
+  });
 
   it("parses, simulates with progress, and schedules", async () => {
     const w = await water();

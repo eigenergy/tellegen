@@ -118,6 +118,7 @@ wasm-acopf:
 # CI gate: source manifests work in the Git-free container build context.
 acopf-release-test:
     python3 scripts/test-acopf-release.py
+    python3 scripts/test-pack-acopf-release.py
 
 # Type-check the engine package.
 engine-check:

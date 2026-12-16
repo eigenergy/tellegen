@@ -20,7 +20,7 @@ const scope = globalThis as unknown as {
  * times a second, more than a page wants to redraw. */
 const ITERATION_INTERVAL_MS = 100;
 
-/** Compiled modules by URL, kept for the life of the worker. */
+/** One idle worker holds at most one compiled asset across changes of URL. */
 const modules = new Map<string, Promise<WebAssembly.Module>>();
 
 async function fetchAndCompile(url: string): Promise<WebAssembly.Module> {
@@ -40,17 +40,27 @@ async function fetchAndCompile(url: string): Promise<WebAssembly.Module> {
 function compiled(url: string): Promise<WebAssembly.Module> {
   let module = modules.get(url);
   if (!module) {
+    modules.clear();
     module = fetchAndCompile(url);
     modules.set(url, module);
     // A failed fetch or compile is not remembered: the next request retries.
-    module.catch(() => modules.delete(url));
+    module.catch(() => {
+      if (modules.get(url) === module) modules.delete(url);
+    });
   }
   return module;
 }
 
 scope.onmessage = async ({ data }: MessageEvent<WaterWorkerRequest>) => {
   try {
-    const water = await instantiateWater(await compiled(data.wasmUrl));
+    const pending = compiled(data.wasmUrl);
+    const water = await instantiateWater(await pending).catch(
+      (error: unknown) => {
+        // A compatible asset may replace a stale response at this URL.
+        if (modules.get(data.wasmUrl) === pending) modules.delete(data.wasmUrl);
+        throw error;
+      },
+    );
     if (data.type === "probe") {
       scope.postMessage({ type: "ready" });
       return;

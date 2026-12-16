@@ -94,3 +94,8 @@ publish = false
 name = "tellegen-water"
 release = false
 publish = false
+
+[[package]]
+name = "tellegen-water-wasi"
+release = false
+publish = false

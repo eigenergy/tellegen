@@ -1569,7 +1569,7 @@
       "properties": {
         "max_iter": {
           "default": null,
-          "description": "POUNCE's `max_iter` per solve; `None` (the default) runs until POUNCE\nconverges, fails, or a progress sink stops it.",
+          "description": "POUNCE's iteration limit per solve. Omitting it uses the solver\ndefault, allowing a stalled continuation to reach its fallback.",
           "format": "uint32",
           "minimum": 0,
           "type": [

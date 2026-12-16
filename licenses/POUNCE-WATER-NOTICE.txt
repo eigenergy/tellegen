@@ -8,6 +8,6 @@ published source archives and SHA-256 checksums. It also records the
 Tellegen source revision, and the WASI artifact's SHA-256. A dirty-worktree
 manifest denotes a development build rather than a reproducible release.
 
-Distribution of this asset has not been approved. It is for development builds
-until Tellegen's release owner approves it under EPL-2.0, as was done for the
-AC OPF artifact.
+Distribute the water reactor together with this notice, the license and
+the corresponding source manifest. A development manifest is for local
+testing. Use the checksummed release files for distribution.
