@@ -457,6 +457,8 @@ pub struct DispatchValue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bus: Option<usize>,
     pub mw: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mvar: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -487,6 +489,8 @@ pub struct SolutionPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initialization: Option<tellegen::AcPfInitialization>,
     pub prices: Vec<PriceValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vm: Option<Vec<ScalarValue>>,
     pub va: Vec<ScalarValue>,
     pub w: Vec<ScalarValue>,
     pub flows: Vec<FlowValue>,
@@ -521,8 +525,7 @@ struct StreamSolution<'a> {
     iterations: &'a [tellegen::SolveIteration],
 }
 
-/// An AC OPF stream's `stopped` event: the solve ended before it converged,
-/// and `point` is where it was. The point is not a solution.
+/// A stopped AC OPF stream includes the last iterate when one was available.
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
@@ -532,11 +535,13 @@ struct StreamStopped<'a> {
     reason: tellegen::StopReason,
     /// Interior point iterations across every attempt.
     iterations: usize,
-    /// The point's largest residual, per unit.
-    max_violation: f64,
+    /// Largest physical residual. Powers use per unit and angles use radians.
+    max_violation: Option<f64>,
+    /// Independent primal checks on the last point, when available.
+    feasible: Option<bool>,
     /// The stop in words.
     message: String,
-    point: SolutionPayload,
+    point: Option<tellegen::StoppedPoint>,
 }
 
 /// The serialized HTTP result records, also consumed by browser validation.
@@ -574,6 +579,7 @@ struct DemandQuery {
 /// with the `acopf` feature) and, for AC OPF, a time limit in seconds that the
 /// server caps at its maximum.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SolveQuery {
     d: Option<String>,
     sens: Option<usize>,
@@ -1170,23 +1176,12 @@ async fn solve_stream(
     headers: HeaderMap,
     connect_info: ConnectInfo<SocketAddr>,
     AxumPath(id): AxumPath<String>,
-    Query(query): Query<SolveQuery>,
+    query: Result<Query<SolveQuery>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<Sse<ReceiverStream<Result<Event, Infallible>>>> {
     let client = expensive_client_key(&headers, &connect_info);
     state.check_expensive_rate_limit(ExpensiveEndpoint::Solve, &client)?;
+    let Query(query) = query.map_err(|error| ApiError::bad_request(error.body_text()))?;
     let entry = state.case(&id)?;
-    if let Some(bus) = query.sens {
-        if !entry.network.buses().iter().any(|b| b.id.0 == bus) {
-            return Err(ApiError::not_found(format!("unknown bus {bus}")));
-        }
-    }
-    #[cfg(not(feature = "sensitivity"))]
-    if query.sens.is_some() {
-        return Err(ApiError::service_unavailable("sensitivity disabled"));
-    }
-
-    let deltas = parse_deltas(query.d.as_deref())?;
-    validate_deltas(&entry, &deltas)?;
     match query.formulation.unwrap_or_default() {
         tellegen::Problem::DcOpf => {}
         tellegen::Problem::Acopf => {
@@ -1195,9 +1190,9 @@ async fn solve_stream(
                     "the AC OPF stream computes no sensitivities",
                 ));
             }
-            if !deltas.is_empty() {
+            if query.d.is_some() {
                 return Err(ApiError::bad_request(
-                    "the AC OPF stream solves the unedited case; it takes no d",
+                    "the AC OPF stream requires an unedited case without d",
                 ));
             }
             let time_limit = stream_time_limit(query.time_limit_s, state.max_time_limit)?;
@@ -1215,6 +1210,18 @@ async fn solve_stream(
             "solver.time_limit_s applies to formulation=acopf",
         ));
     }
+    if let Some(bus) = query.sens {
+        if !entry.network.buses().iter().any(|b| b.id.0 == bus) {
+            return Err(ApiError::not_found(format!("unknown bus {bus}")));
+        }
+    }
+    #[cfg(not(feature = "sensitivity"))]
+    if query.sens.is_some() {
+        return Err(ApiError::service_unavailable("sensitivity disabled"));
+    }
+
+    let deltas = parse_deltas(query.d.as_deref())?;
+    validate_deltas(&entry, &deltas)?;
     let request = build_request(
         &entry,
         deltas,
@@ -1275,6 +1282,11 @@ fn stream_time_limit(requested: Option<f64>, max: Duration) -> ApiResult<Duratio
         ..Default::default()
     };
     settings.validate().map_err(ApiError::bad_request)?;
+    if requested.is_some_and(|seconds| seconds < 1e-9) {
+        return Err(ApiError::bad_request(
+            "time_limit_s must be at least one nanosecond",
+        ));
+    }
     Ok(match requested {
         Some(seconds) if seconds < max.as_secs_f64() => Duration::from_secs_f64(seconds),
         _ => max,
@@ -1334,6 +1346,7 @@ fn ac_opf_stream(
 ) -> ApiResult<Sse<ReceiverStream<Result<Event, Infallible>>>> {
     let mut request = build_request(&entry, HashMap::new(), None);
     request.formulation = tellegen::Problem::Acopf;
+    let mut request = tellegen::ControlledRequest::from(request);
     request.solver = Some(tellegen::SolverSettings {
         time_limit_s: Some(time_limit.as_secs_f64()),
         ..Default::default()
@@ -1384,7 +1397,6 @@ async fn send_ac_opf_outcome(
             send_event(tx, "done", &serde_json::json!({ "ok": true })).await;
         }
         Ok(tellegen::SolveOutcome::Stopped(stopped)) => {
-            let point = solution_payload(&stopped.response, None);
             send_event(
                 tx,
                 "stopped",
@@ -1394,8 +1406,9 @@ async fn send_ac_opf_outcome(
                     reason: stopped.reason,
                     iterations: stopped.iterations,
                     max_violation: stopped.max_violation,
+                    feasible: stopped.feasible,
                     message: stopped.to_error().message,
-                    point,
+                    point: stopped.response,
                 },
             )
             .await;
@@ -1423,7 +1436,7 @@ async fn send_ac_opf_outcome(
 async fn run_ac_opf_limited(
     state: Arc<AppState>,
     entry: Arc<CaseEntry>,
-    request: SolveRequest,
+    request: tellegen::ControlledRequest,
     time_limit: Duration,
     cancel: Arc<AtomicBool>,
     progress: mpsc::Sender<Result<Event, Infallible>>,
@@ -2073,6 +2086,7 @@ fn solution_payload(
                 value: s.value,
             })
             .collect(),
+        vm: resp.vm.as_deref().map(|values| scalar_values(Some(values))),
         va: scalar_values(resp.va.as_deref()),
         w: scalar_values(resp.w.as_deref()),
         flows: resp
@@ -2099,6 +2113,7 @@ fn solution_payload(
                 gen: g.gen,
                 bus: g.bus,
                 mw: g.pg,
+                mvar: g.qg,
             })
             .collect(),
     }
@@ -3391,7 +3406,11 @@ mod tests {
             stream_time_limit(Some(2.5), max).unwrap(),
             Duration::from_secs_f64(2.5)
         );
-        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            stream_time_limit(Some(1e-9), max).unwrap(),
+            Duration::from_nanos(1)
+        );
+        for bad in [0.0, 1e-12, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(
                 stream_time_limit(Some(bad), max).unwrap_err().status,
                 StatusCode::BAD_REQUEST,
@@ -3408,12 +3427,28 @@ mod tests {
                 "applies to formulation=acopf",
             ),
             (
+                "/api/cases/case200/solve?formulation=acopf&d=",
+                "unedited case",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&solver.max_iterations=1",
+                "unknown field",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&soft_limits=true",
+                "unknown field",
+            ),
+            (
                 "/api/cases/case200/solve?formulation=socwr",
                 "runs dcopf or acopf, not socwr",
             ),
             (
                 "/api/cases/case200/solve?formulation=acopf&solver.time_limit_s=0",
                 "time_limit_s must be a positive number",
+            ),
+            (
+                "/api/cases/case200/solve?formulation=acopf&solver.time_limit_s=1e-12",
+                "time_limit_s must be at least one nanosecond",
             ),
         ] {
             let (status, body) = get(path).await;
@@ -3452,6 +3487,13 @@ mod tests {
         assert_eq!(status["time_limit_s"], 30.0);
         let solution = &stream_data(&body, "solution")[0];
         assert_eq!(solution["formulation"], "acopf");
+        let vm = solution["vm"].as_array().unwrap();
+        assert!(!vm.is_empty());
+        assert_eq!(vm.len(), solution["va"].as_array().unwrap().len());
+        assert!(vm.iter().all(|v| v["value"].as_f64().unwrap() > 0.0));
+        let dispatch = solution["dispatch"].as_array().unwrap();
+        assert!(!dispatch.is_empty());
+        assert!(dispatch.iter().all(|g| g["mvar"].is_number()));
         assert_eq!(solution["case"], "case200");
     }
 
@@ -3487,11 +3529,44 @@ mod tests {
                 _ => tellegen::Flow::Continue,
             });
         let outcome = tokio::task::spawn_blocking(move || {
-            tellegen::solve_ac_opf_instance_controlled(&instance, &request, control)
+            tellegen::solve_ac_opf_instance_controlled(&instance, &request.into(), control)
         })
         .await
         .unwrap()
         .unwrap();
+        let stopped = stopped_event(outcome).await;
+        assert_eq!(stopped["reason"], "requested");
+        assert!(stopped["iterations"].is_u64());
+        assert!(stopped["max_violation"].as_f64().unwrap() >= 0.0);
+        assert!(stopped["message"].as_str().unwrap().contains("cancelled"));
+        assert_eq!(stopped["point"]["formulation"], "acopf");
+        assert_eq!(stopped["point"]["status"], "stopped");
+        assert!(stopped["feasible"].is_boolean());
+        assert!(stopped["point"].get("lmp").is_none());
+    }
+
+    #[cfg(feature = "acopf")]
+    #[tokio::test]
+    async fn a_stop_before_the_first_iterate_leaves_the_point_unavailable() {
+        let entry = fallback_state().case("case200").unwrap();
+        let instance = powerio::AcOpfInstance::from_network(entry.network.clone()).unwrap();
+        let request = SolveRequest {
+            formulation: tellegen::Problem::Acopf,
+            ..Default::default()
+        };
+        let control = tellegen::SolveControl::new().with_stop(Arc::new(AtomicBool::new(true)));
+        let outcome =
+            tellegen::solve_ac_opf_instance_controlled(&instance, &request.into(), control)
+                .unwrap();
+        let stopped = stopped_event(outcome).await;
+        assert_eq!(stopped["reason"], "requested");
+        for key in ["point", "max_violation", "feasible"] {
+            assert_eq!(stopped.get(key), Some(&serde_json::Value::Null));
+        }
+    }
+
+    #[cfg(feature = "acopf")]
+    async fn stopped_event(outcome: tellegen::SolveOutcome) -> serde_json::Value {
         let (tx, mut rx) = mpsc::channel(8);
         send_ac_opf_outcome(&tx, "case200", Instant::now(), Ok(outcome)).await;
         drop(tx);
@@ -3504,13 +3579,8 @@ mod tests {
             body.push_str(std::str::from_utf8(&bytes).unwrap());
         }
         assert_eq!(stream_events(&body), ["stopped", "done"], "{body}");
-        let stopped = &stream_data(&body, "stopped")[0];
-        assert_eq!(stopped["reason"], "requested");
-        assert!(stopped["iterations"].is_u64());
-        assert!(stopped["max_violation"].as_f64().unwrap() >= 0.0);
-        assert!(stopped["message"].as_str().unwrap().contains("cancelled"));
-        assert_eq!(stopped["point"]["formulation"], "acopf");
         assert_eq!(stream_data(&body, "done")[0]["ok"], false);
+        stream_data(&body, "stopped").remove(0)
     }
 
     #[cfg(feature = "acopf")]

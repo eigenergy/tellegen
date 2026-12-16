@@ -1085,6 +1085,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "mvar": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "mw": {
           "format": "double",
           "type": "number"
@@ -2792,6 +2799,15 @@
           },
           "type": "array"
         },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/ScalarValue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "w": {
           "items": {
             "$ref": "#/$defs/ScalarValue"
@@ -3479,6 +3495,15 @@
           },
           "type": "array"
         },
+        "vm": {
+          "items": {
+            "$ref": "#/$defs/ScalarValue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "w": {
           "items": {
             "$ref": "#/$defs/ScalarValue"
@@ -3502,10 +3527,17 @@
       "type": "object"
     },
     "StreamStopped": {
-      "description": "An AC OPF stream's `stopped` event: the solve ended before it converged,\nand `point` is where it was. The point is not a solution.",
+      "description": "A stopped AC OPF stream includes the last iterate when one was available.",
       "properties": {
         "case": {
           "type": "string"
+        },
+        "feasible": {
+          "description": "Independent primal checks on the last point, when available.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "iterations": {
           "description": "Interior point iterations across every attempt.",
@@ -3514,16 +3546,26 @@
           "type": "integer"
         },
         "max_violation": {
-          "description": "The point's largest residual, per unit.",
+          "description": "Largest physical residual. Powers use per unit and angles use radians.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "message": {
           "description": "The stop in words.",
           "type": "string"
         },
         "point": {
-          "$ref": "#/$defs/SolutionPayload"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoppedPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "reason": {
           "$ref": "#/$defs/StopReason"
@@ -3539,6 +3581,7 @@
         "reason",
         "iterations",
         "max_violation",
+        "feasible",
         "message",
         "point"
       ],

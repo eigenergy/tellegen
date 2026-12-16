@@ -324,26 +324,33 @@ constraints and the rest of the solve request go through the engine's
 
 ### AC OPF on the stream
 
-`?formulation=acopf` (a server built with `--features acopf`; otherwise 503)
-solves the unedited case's AC OPF: it takes no `d` and no `sens`.
-`?solver.time_limit_s=SECONDS` sets the solve's time limit, a positive number
-capped at `TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS` (default 30), which is also
-the limit when the request names none. DC OPF refuses the parameter.
+Build the server with `--features acopf` to solve an unedited case.
+For example, `GET /api/cases/case200/solve?formulation=acopf&solver.time_limit_s=5`
+requests a five-second limit. Omit the limit to use the server maximum
+(`TELLEGEN_SOLVER_MAX_TIME_LIMIT_SECS`, 30 seconds by default). The server
+caps longer requests and rejects limits under one nanosecond. AC OPF
+rejects `d` and `sens`. DC OPF rejects `solver.time_limit_s`. A server
+built without AC OPF returns HTTP 503 for an AC OPF request.
 
-The stream sends `status` (with `formulation` and the `time_limit_s` in
-force), then a `progress` event for each solver event: the engine's
-`SolveEvent` as JSON, `{"event": "phase", "label": ...}` when a phase begins
-and `{"event": "iteration", "iteration": ..., "primal_infeasibility": ...,
-"elapsed_s": ...}` at most ten times a second. Progress is best effort: an
-event that finds a slow client's buffer full is dropped. The stream ends with
-one of:
+The first event, `status`, reports the formulation and effective time limit.
+Each `progress` event carries a phase change or an iteration record. The
+server sends at most ten iterations per second and drops progress updates
+when the reader falls behind.
 
-- `solution` and `done` `{"ok": true}`, as for DC OPF;
-- `stopped` and `done` `{"ok": false}` when the solve reached its time limit:
-  `reason`, `iterations`, `max_violation` (the point's largest residual, per
-  unit), `message`, and `point`, the last iterate in the shape of a solution.
-  The point is not a solution and should not be drawn as one;
-- `fail` with `error`.
+| End of stream | Meaning |
+| --- | --- |
+| `solution`, then `done` with `ok: true` | The solver returned an optimized result. |
+| `stopped`, then `done` with `ok: false` | The solver stopped before convergence. |
+| `fail` | The `error` field describes the failure. |
+
+An AC `solution` includes voltage magnitudes in `vm` (per unit) and
+each generator’s reactive output in `dispatch[].mvar` (MVAr).
+
+A `stopped` event reports `reason`, `iterations` and `message`. If the
+solver reached an iterate, `point.status` is `"stopped"`. The field
+`feasible` reports the physical checks and `max_violation` gives the
+largest residual (powers in per unit and angles in radians). Before the
+first iterate, `point`, `feasible` and `max_violation` are all null.
 
 Hanging up stops the solve at its next iteration. A solve that has not stopped
 ten seconds past its limit is abandoned.

@@ -551,7 +551,7 @@ export interface Solution {
 	va: { bus: number; value: number }[];
 	w: { bus: number; value: number }[];
 	flows: SolutionFlow[];
-	dispatch: { gen: number; bus?: number; mw: number }[];
+	dispatch: { gen: number; bus?: number; mw: number; mvar?: number }[];
 	constraints?: ConstraintResult[];
 	branch_constraints?: BranchConstraintResult[];
 	/** How the solve treated the network: islands, HVDC transfers. Absent when it
