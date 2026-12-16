@@ -101,6 +101,7 @@ export type EngineRequest =
     }
   | { op: "mc_pf_session_input"; session: number; input: number }
   | { op: "mc_input_prepare_energized"; input: number; output: number }
+  | { op: "mc_dist_export"; input: number | string; format: string; options: string }
   | { op: "mc_input_module_json"; input: number }
   | { op: "mc_input_free"; input: number }
   | { op: "mc_pf_session_result"; session: number }
@@ -198,14 +199,23 @@ export interface McPfResultBuffersValue {
   values: Float64Array;
 }
 
+export interface DistExportValue {
+  kind: "mc_dist_export";
+  metadata: string;
+  files: Uint8Array[];
+}
+
 /** One engine answer: wasm JSON text, nothing, a numeric array, a synthetic
  * preview, or packed result columns. */
 export type EngineValue =
-  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue;
+  string | null | Float64Array | Uint8Array | SynthPreviewValue | McPfResultBuffersValue | DistExportValue;
 
 /** The buffers an answer moves to the caller instead of copying. */
 export function transferables(value: EngineValue): Transferable[] {
   if (value instanceof Float64Array || value instanceof Uint8Array) return [value.buffer];
+  if (value && typeof value === "object" && value.kind === "mc_dist_export") {
+    return value.files.map((bytes) => bytes.buffer);
+  }
   if (
     value !== null &&
     typeof value === "object" &&
@@ -497,6 +507,25 @@ export function runRequest(
       return null;
     case "mc_input_prepare_energized":
       return retain(mcInput(req.input).prepare_energized(), req.output);
+    case "mc_dist_export": {
+      const input = typeof req.input === "string"
+        ? new mod.McInput(req.input)
+        : mcInput(req.input);
+      try {
+        const out = input.export_dist(req.format, req.options);
+        try {
+          return {
+            kind: "mc_dist_export",
+            metadata: out.take_metadata(),
+            files: Array.from({ length: out.file_count() }, (_, i) => out.take_file(i)),
+          };
+        } finally {
+          out.free();
+        }
+      } finally {
+        if (typeof req.input === "string") input.free();
+      }
+    }
     case "mc_input_module_json":
       return mcInput(req.input).module_json();
     case "mc_input_free":

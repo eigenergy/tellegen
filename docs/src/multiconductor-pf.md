@@ -8,13 +8,34 @@ Geographic GeoJSON can accompany the case or be attached to the selected case la
 
 ## Write one feeder
 
-Call `tellegen::dist_export::export(&module, "dss", &options)` on a multiconductor PowerIO module. The first file is the entry point. Save each companion beside it, including `buscoords.csv` for an OpenDSS circuit with bus locations. With `options.gzip`, decompress each file before opening the circuit. Raw and compressed files each have a 128 MiB limit.
+In `@tellegen/engine`, export an opened case, a retained input or a PowerIO IR string. Use `session.export("bmopf-json")` to include the current load edits from a live power-flow session. Export and save one feeder before opening the next.
+
+```ts
+import { exportDistCase, ingestDistCaseBytes } from "@tellegen/engine";
+
+const feeder = await ingestDistCaseBytes(bytes, "bmopf-json", { retain: true });
+try {
+  const result = await exportDistCase(feeder, "dss");
+  for (const { name, bytes } of result.files) {
+    await saveFile(name, bytes);
+  }
+  console.log(result.diagnostics, result.provenance);
+} finally {
+  feeder.input?.free();
+}
+```
+
+Here `saveFile` is your application's file handler. The result's `bytes` aliases the entry file. A retained input also offers `input.export(format, options)`.
+
+In Rust, call `tellegen::dist_export::export(&module, "dss", &options)` on a multiconductor PowerIO module. The first file is the entry point. Save each companion beside it, including `buscoords.csv` for an OpenDSS circuit with bus locations. With `options.gzip`, decompress each file before opening the circuit. Raw and compressed files each have a 128 MiB limit.
 
 The writer accepts `dss`, `bmopf-json`, `pmd-json`, `pmd-math-json`, `cim-dist` and `ravens-json`. It can also try `gridlabd` and `gridlabd-arras` when PowerIO supports the source equipment. Check diagnostics on every write. Calculations can lose settings or results. Verify center-tap voltages and powers after conversion to PMD MATHEMATICAL, distribution CIM or Ravens. Check grounding, controls and line impedances when writing an OpenDSS case to GridLAB-D. Keep the PowerIO module for a recoverable copy.
 
 ### Planning limits and conversion
 
 Set `options.planning.buses` by exact bus name. Phase-to-neutral arrays (`vpn_min`, `vpn_max`) use volts in phase order and need a neutral. Phase-to-phase arrays (`vpp_min`, `vpp_max`) use volts in pair order, such as AB, AC, BC. Set `options.planning.lines` by line name with one `i_max` in amperes or `s_max` in volt-amperes per conductor. A zero bound stays zero. Only supplied fields change, on a copy. Apply limits to a network before creating a calculation.
+
+The `UNRATED_LINES` finding gives the exact line names in `details.lines` when a conductor lacks a finite current or apparent-power limit. This can include a source equivalent created on import. Supply the known ratings in `planning.lines` and export again.
 
 BMOPF carries these limits directly. PMD ENGINEERING drops the phase-to-neutral and phase-to-phase bounds. PMD MATHEMATICAL can carry them as voltage pairs for numeric terminal names. PowerIO reads those pairs as metadata. Its converter can also introduce unrated branches. Check which constraints the receiving solver enforces. Read `provenance` for the original physical limits, winding bases, code defaults, terminals pruned and buses written as voltage pairs. A null entry in a limit array represents an unknown or unbounded value. Set `transformer_rating_factor` only to record a sizing factor already used to select nameplates. Changing the power base can change winding impedance.
 

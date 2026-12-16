@@ -401,3 +401,42 @@ New Line.last bus1=b bus2=t linecode=Alpha length=0.2 units=km
     assert_eq!(dss.matches("new linecode.alpha ").count(), 1);
     assert_eq!(dss.matches(" linecode=alpha ").count(), 2);
 }
+
+#[test]
+fn converter_equivalent_accepts_an_explicit_rating_and_keeps_zero() {
+    let m = read(
+        br#"New Circuit.test phases=3 basekv=11 bus1=station MVAsc3=2000 MVAsc1=2100
+New Line.link phases=3 bus1=station bus2=end length=1 units=km emergamps=80
+"#,
+        "dss",
+    );
+    let net = network(m.value()).unwrap();
+    let equivalent = net.lines().iter().find(|l| l.name != "link").unwrap();
+    assert_eq!(equivalent.terminal_map_from.len(), 3);
+    let out = export(&m, "bmopf-json", &ExportOptions::default()).unwrap();
+    let finding = out
+        .diagnostics
+        .iter()
+        .find(|d| d.code() == "PARTNER.TELLEGEN.UNRATED_LINES")
+        .unwrap();
+    assert_eq!(
+        finding.details()["lines"],
+        serde_json::json!([equivalent.name])
+    );
+    let declared =
+        options(serde_json::json!({"lines":{(equivalent.name.clone()):{"i_max":[71,70,0]}}}));
+    let rated = export(&m, "bmopf-json", &declared).unwrap();
+    assert!(!rated
+        .diagnostics
+        .iter()
+        .any(|d| d.code() == "PARTNER.TELLEGEN.UNRATED_LINES"));
+    let back = read(&rated.files[0].bytes, "bmopf-json");
+    let line = network(back.value())
+        .unwrap()
+        .lines()
+        .iter()
+        .find(|l| l.name == equivalent.name)
+        .unwrap();
+    assert_eq!(line.i_max.as_deref(), Some(&[71., 70., 0.][..]));
+    assert!(equivalent.i_max.is_none());
+}

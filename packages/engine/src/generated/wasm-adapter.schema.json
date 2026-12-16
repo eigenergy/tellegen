@@ -2422,6 +2422,276 @@
       ],
       "type": "object"
     },
+    "DistExportFidelity": {
+      "enum": [
+        "canonical",
+        "exact_same_format"
+      ],
+      "type": "string"
+    },
+    "DistExportFileInfo": {
+      "properties": {
+        "byte_length": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "byte_length"
+      ],
+      "type": "object"
+    },
+    "DistExportLineLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "i_max": {
+          "default": null,
+          "description": "Amperes per conductor, in line terminal order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "s_max": {
+          "default": null,
+          "description": "Volt-amperes per conductor.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "i_max",
+        "s_max"
+      ],
+      "type": "object"
+    },
+    "DistExportMetadata": {
+      "properties": {
+        "diagnostics": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "extension": {
+          "type": "string"
+        },
+        "fidelity": {
+          "$ref": "#/$defs/DistExportFidelity"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/DistExportFileInfo"
+          },
+          "type": "array"
+        },
+        "format": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/DistExportProvenance"
+        }
+      },
+      "required": [
+        "format",
+        "extension",
+        "fidelity",
+        "diagnostics",
+        "provenance",
+        "files"
+      ],
+      "type": "object"
+    },
+    "DistExportPlanningLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "buses": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DistExportVoltageLimits"
+          },
+          "default": {},
+          "description": "Only supplied fields are replaced. Use exact bus identifiers.",
+          "type": "object"
+        },
+        "lines": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DistExportLineLimits"
+          },
+          "default": {},
+          "description": "Only supplied fields are replaced. Use exact line names.",
+          "type": "object"
+        },
+        "transformer_rating_factor": {
+          "default": null,
+          "description": "Sizing factor already used to select transformer nameplates. Recording\nthis number never rescales winding bases or impedance percentages.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "buses",
+        "lines",
+        "transformer_rating_factor"
+      ],
+      "type": "object"
+    },
+    "DistExportProvenance": {
+      "properties": {
+        "linecodes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DistExportLineLimits"
+          },
+          "description": "Code-level defaults, kept separate from explicit line declarations.",
+          "type": "object"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "planning": {
+          "$ref": "#/$defs/DistExportPlanningLimits",
+          "description": "Effective declarations before conversion. A nonfinite native limit\nbecomes null in JSON and never means a zero rating."
+        },
+        "pmd_pair_buses": {
+          "description": "Numeric terminals written as PMD MATHEMATICAL voltage pairs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pruned_grounded": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "description": "Bus and terminal names omitted from this copy.",
+          "type": "object"
+        },
+        "winding_s_rating_va": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "description": "Winding bases in source order, volt-amperes. None means unknown.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "pmd_pair_buses",
+        "planning",
+        "linecodes",
+        "winding_s_rating_va",
+        "pruned_grounded"
+      ],
+      "type": "object"
+    },
+    "DistExportVoltageLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "vpn_max": {
+          "default": null,
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "vpn_min": {
+          "default": null,
+          "description": "Volts per phase, in bus phase order. Requires a neutral terminal.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "vpp_max": {
+          "default": null,
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "vpp_min": {
+          "default": null,
+          "description": "Volts per unordered phase pair, in BMOPF order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "vpn_min",
+        "vpn_max",
+        "vpp_min",
+        "vpp_max"
+      ],
+      "type": "object"
+    },
     "DistributionCoordinates": {
       "enum": [
         "geographic",
@@ -8196,6 +8466,9 @@
     "json_drop": {
       "$ref": "#/$defs/JsonDropOutput"
     },
+    "mc_dist_export": {
+      "$ref": "#/$defs/DistExportMetadata"
+    },
     "mc_layout": {
       "$ref": "#/$defs/SchematicLayout"
     },
@@ -8232,6 +8505,7 @@
     "ingest_balanced",
     "ingest_balanced_view",
     "ingest_distribution",
+    "mc_dist_export",
     "json_drop",
     "parsed_geo",
     "geo_report",

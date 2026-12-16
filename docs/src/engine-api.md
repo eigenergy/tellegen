@@ -145,6 +145,10 @@ Call `dispose()` to release the snapshot and worker permanently.
   and the payload's `input` holds a `BrowserMcInput` in place of `module_json`
   (see [Multiconductor PF](multiconductor-pf.md)). `ingestDistCaseBytes(bytes,
   format, { retain })` takes the same option.
+- `exportDistCase(source, format, options)` writes one multiconductor feeder.
+  Pass an opened case, its PowerIO IR text or a retained input. Save every file
+  in `files` together. Check `diagnostics` and [planning limits](multiconductor-pf.md#planning-limits-and-conversion)
+  before using the converted network.
 - `ingestCase(bytes, format)`: parses case bytes and returns the PowerIO
   module used for later calculations, plus display data, summary, and topology.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.

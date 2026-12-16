@@ -32,6 +32,7 @@ export const resultFamilies = {
   "json_drop": "ingest",
   "load_service": "study",
   "mc_detail": "mc",
+  "mc_dist_export": "mc",
   "mc_layout": "mc",
   "mc_load_branches": "mc",
   "mc_metadata": "mc",

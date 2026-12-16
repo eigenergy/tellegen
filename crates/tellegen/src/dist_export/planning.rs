@@ -10,28 +10,40 @@ use super::{invalid, prune, warning, EngineError, ErrorCode, ExportOptions};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistExportVoltageLimits"))]
 #[non_exhaustive]
 pub struct VoltageLimits {
     /// Volts per phase, in bus phase order. Requires a neutral terminal.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub vpn_min: Option<Vec<f64>>,
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub vpn_max: Option<Vec<f64>>,
     /// Volts per unordered phase pair, in BMOPF order.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub vpp_min: Option<Vec<f64>>,
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub vpp_max: Option<Vec<f64>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistExportLineLimits"))]
 #[non_exhaustive]
 pub struct LineLimits {
     /// Amperes per conductor, in line terminal order.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub i_max: Option<Vec<f64>>,
     /// Volt-amperes per conductor.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<Option<f64>>>"))]
     pub s_max: Option<Vec<f64>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistExportPlanningLimits"))]
 #[non_exhaustive]
 pub struct PlanningLimits {
     /// Only supplied fields are replaced. Use exact bus identifiers.
@@ -44,6 +56,8 @@ pub struct PlanningLimits {
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "DistExportProvenance"))]
 #[non_exhaustive]
 pub struct Provenance {
     pub name: Option<String>,
@@ -175,6 +189,40 @@ impl PlanningLimits {
     }
 }
 
+/// A source equivalent created during import can have a terminal map but
+/// no thermal limit. Surface its typed line name for an explicit declaration.
+/// An OpenDSS normal operating current alone does not supply an emergency cap.
+fn unrated_lines(net: &MulticonductorNetwork) -> Vec<&str> {
+    let codes: BTreeMap<_, _> = net
+        .line_codes()
+        .iter()
+        .map(|c| (c.name.to_ascii_lowercase(), c))
+        .collect();
+    let mut missing = vec![];
+    for l in net.lines() {
+        let code = codes.get(&l.linecode.to_ascii_lowercase());
+        let amps = l
+            .i_max
+            .as_ref()
+            .or_else(|| code.and_then(|c| c.i_max.as_ref()));
+        let va = l
+            .s_max
+            .as_ref()
+            .or_else(|| code.and_then(|c| c.s_max.as_ref()));
+        let rated = |i| {
+            [amps, va]
+                .into_iter()
+                .flatten()
+                .any(|v| v.get(i).is_some_and(|x: &f64| x.is_finite() && *x >= 0.))
+        };
+        if !(0..l.terminal_map_from.len()).all(rated) {
+            missing.push(l.name.as_str());
+        }
+    }
+    missing.sort_unstable();
+    missing
+}
+
 impl Provenance {
     fn collect(&mut self, net: &MulticonductorNetwork) {
         self.name = net.name().clone();
@@ -227,6 +275,16 @@ impl Provenance {
         target: DistTargetFormat,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Result<(), EngineError> {
+        let missing = unrated_lines(net);
+        if !missing.is_empty() {
+            let mut note = warning(
+                "UNRATED_LINES",
+                format!("{} lines lack a finite i_max or s_max on at least one conductor. Check source equivalents and declare known limits in planning.lines.", missing.len()),
+            )?;
+            note.insert_detail("lines", serde_json::json!(missing))
+                .map_err(invalid)?;
+            diagnostics.push(note);
+        }
         if !self.pmd_pair_buses.is_empty() {
             diagnostics.push(warning(
                 "PMD_RETAINED_PAIRS",

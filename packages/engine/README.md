@@ -35,6 +35,15 @@ Under a Content Security Policy the engine needs `script-src 'wasm-unsafe-eval'`
 (to compile WebAssembly; never `'unsafe-eval'`) and `worker-src 'self'`: its
 workers are same-origin module workers.
 
+## Export a distribution feeder
+
+Pass a case from `ingestDistCaseBytes`, a retained input or a PowerIO IR string to
+`await exportDistCase(source, "dss")`. A power-flow session can call
+`await session.export("bmopf-json")` to include its load edits. Save all files in
+`result.files`, including any coordinate file. Check `result.diagnostics` and
+`result.provenance` for omitted constraints and conversion risks.
+See the [feeder export example](../../docs/src/multiconductor-pf.md#write-one-feeder).
+
 ## Browser Ingestion
 
 Case and JSON entry points accept the original bytes:
