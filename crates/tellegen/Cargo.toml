@@ -60,7 +60,7 @@ default = ["sensitivity", "mc-pf"]
 # keep resolving.
 powerio-012 = []
 # Opt in to equipment outage studies without changing the core browser build.
-contingency = []
+contingency = ["dep:faer"]
 # The multiconductor fixed-point solver is deliberately independent of the
 # sensitivity feature, including in browser builds.
 mc-pf = ["dep:faer", "dep:num-complex"]

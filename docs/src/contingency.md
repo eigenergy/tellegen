@@ -349,3 +349,68 @@ choose how the initial flows use the stored operating point.
 Stored bus voltages belong to the original schedule. Use `Basis::Setpoints`
 whenever you include stated AC flows or losses. Check `point.stated` for
 the remaining active imbalance and any ambiguous tie transfers.
+
+## Reuse the DC factor across schedules
+
+Build `screener::DcFactor` once for repeated injections on the same
+network. The factor borrows the model. Build a new factor after changing
+the topology, switches or voltage scaling.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{screener::DcFactor, DcModel};
+
+fn compare(
+    model: &DcModel,
+    first: &[f64],
+    second: &[f64],
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let factor = DcFactor::new(model)?;
+    let before = factor.flows(first)?;
+    let after = factor.flows(second)?;
+    Ok(after.iter().zip(before).map(|(a, b)| (a - b) * model.base_mva).collect())
+}
+```
+
+The inputs follow the same per-unit convention as `assembly::dc_pf`.
+`factor.operating_point` also accepts a schedule and a base flow choice.
+The solver checks the grounded equations and recovery of a known angle
+vector before accepting a factor. It tries Cholesky first, then symmetric
+LDLᵀ and pivoted LU if needed. A singular system returns an error.
+
+`factor.stats()` reports the accepted method, ordering and storage.
+The symmetric storage count includes any supernode padding. The LU
+backend leaves the storage count and fill ratio at zero.
+
+## Combine openings and injection changes
+
+Call `DcFactor::post_flows` to open several branches and change injections
+in a single calculation. Supply the initial net injections in per unit,
+the zero-based dense branch columns to open, and the changes as pairs of
+dense bus index and per-unit power. Multiple changes at one bus add up.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{screener::DcFactor, DcModel};
+
+fn post(
+    model: &DcModel,
+    injection: &[f64],
+    first: u32,
+    second: u32,
+    load_bus: u32,
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let factor = DcFactor::new(model)?;
+    let additional_load = -5.0 / model.base_mva;
+    factor.post_flows(injection, &[first, second], &[(load_bus, additional_load)])
+}
+```
+
+An opened column returns zero power. The model and initial dispatch stay
+unchanged. This calculation requires the remaining network to stay
+connected. Use distinct closed columns for each request.
+
+The calculation solves a block of unit transfers and a small coupled
+system for the opened columns. An unstable division returns a numerical
+error. Large simultaneous openings use a fresh sparse solve to limit
+dense workspace.
