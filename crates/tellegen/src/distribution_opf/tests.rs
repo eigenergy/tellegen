@@ -530,3 +530,97 @@ fn thermal_infeasibility_preserves_the_input_and_a_retry_can_solve() {
     assert!(retry.estimate.conductors[0].from.p_w > 250.0);
     assert_eq!(limited.network().lines()[0].s_max, Some(vec![250.0]));
 }
+
+#[test]
+fn linear_bound_prices_match_symmetric_perturbations_and_fixed_sides_have_no_price() {
+    let solve = |upper| {
+        let mut input = request();
+        input.controls[0].active_w[1] = upper;
+        let plan = DispatchPlan::new(&instance(), &input).unwrap();
+        plan.linear(&LinearOptions::default(), crate::SolveControl::new())
+            .unwrap()
+    };
+    let a = solve(1100.).analyze().unwrap();
+    let d = (solve(1100.5).solution.objective() - solve(1099.5).solution.objective()) / 1.;
+    let active = a
+        .device_bounds
+        .iter()
+        .find(|r| r.quantity == Quantity::ActiveW && r.side == Side::Upper)
+        .unwrap();
+    assert_eq!(active.state, LimitState::AtLimit);
+    assert!((active.marginal.unwrap() - d).abs() < 1e-7);
+    assert!((active.marginal.unwrap() + 0.001).abs() < 1e-7);
+    assert!(a
+        .device_bounds
+        .iter()
+        .filter(|r| r.quantity == Quantity::ReactiveVar)
+        .all(|r| r.marginal.is_none()));
+}
+
+#[test]
+fn a_lossless_estimate_can_hide_an_apparent_power_overload() {
+    let mut net = feeder();
+    net.lines_mut()[0].s_max = Some(vec![1100_f64.hypot(450.) + 1.]);
+    net.buses_mut()[1].vn_max = Some(2.0);
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let solve = |model: &McAcOpfInstance| {
+        let plan = DispatchPlan::new(model, &request()).unwrap();
+        plan.linear(&LinearOptions::default(), crate::SolveControl::new())
+            .unwrap()
+            .analyze()
+            .unwrap()
+    };
+    let analysis = solve(&source);
+    assert_eq!(analysis.hidden_violations, 1);
+    let line = analysis
+        .network_limits
+        .iter()
+        .find(|l| l.hidden_violation)
+        .unwrap();
+    assert_eq!(line.quantity, Quantity::ApparentVa);
+    assert_eq!(line.target.element, "pier");
+    assert!(line.value < line.limit && line.checked.unwrap() > line.limit);
+    assert_eq!(analysis.voltage_errors.len(), 2);
+    assert_eq!(analysis.line_errors.len(), 1);
+    assert!(analysis.max_voltage_error_v.unwrap() > 0.);
+    assert!(analysis.max_current_error_a.unwrap() > 0.);
+    assert!(analysis
+        .findings
+        .iter()
+        .any(|f| f.group == FindingGroup::Unmodeled && f.code == "neutral_voltage"));
+    let mut selection = source.constraints().clone();
+    selection.conductor_limits = powerio_prob::ConstraintSelection::None;
+    let monitored = solve(&source.with_constraints(selection));
+    assert_eq!(monitored.hidden_violations, 0);
+    assert!(monitored
+        .network_limits
+        .iter()
+        .any(|l| l.state == LimitState::NotEnforced
+            && l.checked_violation
+            && l.marginal.is_none()));
+}
+
+#[test]
+fn physical_current_price_accounts_for_both_rotated_cone_rows() {
+    let solve = |amps| {
+        let mut net = feeder();
+        net.lines_mut()[0].i_max = Some(vec![amps]);
+        net.generators_mut()[0].cost = Some(vec![0.30]);
+        net.sources_mut()[0].energy_cost_rate = Some(vec![0.15]);
+        let source = McAcOpfInstance::from_network(net).unwrap();
+        DispatchPlan::new(&source, &request())
+            .unwrap()
+            .linear(&LinearOptions::default(), crate::SolveControl::new())
+            .unwrap()
+    };
+    let a = solve(6.5).analyze().unwrap();
+    let d = (solve(6.501).solution.objective() - solve(6.499).solution.objective()) / 0.002;
+    let to = a
+        .network_limits
+        .iter()
+        .find(|r| r.quantity == Quantity::CurrentA && r.target.location == Location::To)
+        .unwrap();
+    assert_eq!(to.state, LimitState::AtLimit);
+    assert!(d < 0.);
+    assert!((d - to.marginal.unwrap()).abs() < 2e-5);
+}

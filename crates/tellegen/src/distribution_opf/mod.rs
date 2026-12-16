@@ -1,7 +1,11 @@
 //! Experimental multiconductor dispatch. Both formulations inherit the
 //! objective, device identities and active constraints of a typed instance.
 
+mod compare;
 mod dispatch;
+mod limits;
+pub use compare::{Analysis, Finding, FindingGroup, LineError, VoltageError};
+pub use limits::{Limit, LimitState, Location, Owner, Quantity, Side, Target};
 mod linear;
 pub use linear::{LinearOptions, LinearReference, LinearStudy};
 mod point;

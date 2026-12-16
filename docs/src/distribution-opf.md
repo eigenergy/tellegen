@@ -68,3 +68,25 @@ Only the full solved status passes. The adapter independently evaluates scaled
 equality, bound and second-order cone violations and rejects violations over
 ten times the selected tolerance. `SolveControl` spans the baseline, optimization
 and AC check. An interruption leaves the source unchanged.
+
+## Find limits and missed violations
+
+Call `LinearStudy::analyze` to compare each retained bus terminal and both
+ends of each conductor. The signed errors are linear estimates minus AC
+measurements. Check `unmatched_terminals`, `unmatched_conductors` and
+`unchecked_limits` before drawing conclusions about the entire feeder.
+A hidden violation means the linear estimate satisfied an enforced limit
+and the fixed-dispatch AC solution exceeded it. A disabled bound can still
+show an AC violation, reported separately.
+
+The report ranks device and network rows separately by absolute marginal
+value. Each available marginal is the signed change in the objective per
+unit increase in that bound. It describes the linear program locally.
+Coincident bounds and disabled limits have no such value.
+
+The reported limit state uses a tolerance of one part per million of the
+bound magnitude, with a minimum scale of one physical unit. A row within
+tolerance is weakly active if the absolute marginal times that scale is at
+most 1e-7. Interior rows within two percent of the same scale are near
+their limit. The findings identify omitted controls, approximations,
+representation changes and voltage restrictions outside this formulation.
