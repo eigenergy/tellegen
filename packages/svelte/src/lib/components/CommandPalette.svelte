@@ -28,7 +28,7 @@
 	}
 
 	function onWindowKeydown(e: KeyboardEvent) {
-		if (e.defaultPrevented) return;
+		if (e.defaultPrevented || document.querySelector('dialog:modal')) return;
 		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			commands.toggle();

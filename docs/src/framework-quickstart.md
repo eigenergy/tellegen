@@ -231,6 +231,16 @@ persistent layout and render the shell on the page:
 <TellegenShell />
 ```
 
+Pass an optional `start` snippet to show your own content while there is no
+active case or study. The snippet receives `chooseFiles` and `chooseFolder`,
+which open the shell's pickers. With a snippet the host decides when to call
+`controller.load()`. Omit it to keep the usual startup behavior.
+To open a single hosted case, pass a summary from `controller.api.getCases()`
+to `controller.openExample(summary, catalog)`. The optional catalog lets the
+Network panel offer associated distribution cases. Pass an `AbortSignal` as
+the third argument to cancel the selection while it loads. The previous case
+stays open if the new example fails to load.
+
 The Network panel opens with the shell and comes forward whenever a bus or
 branch is selected. A page that leads with its own panel can start it closed
 and keep it closed on selection; the panel still updates, and opens from its

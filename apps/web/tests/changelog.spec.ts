@@ -4,7 +4,7 @@ import { expect, test } from './fixtures/page-errors.js';
 test("Menu > What's new opens the changelog, and Back to the map returns", async ({ page }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
 	await page.getByRole('menuitem', { name: "What's new", exact: true }).click();
 	await expect(page).toHaveURL(/\/changelog\/?$/);
@@ -13,5 +13,5 @@ test("Menu > What's new opens the changelog, and Back to the map returns", async
 	).toBeVisible();
 	await page.getByRole('link', { name: 'Back to the map', exact: true }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 });

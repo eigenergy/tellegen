@@ -90,7 +90,7 @@ test('Firefox gets no first-visit hint', async ({ page }) => {
 	});
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect(page.getByRole('complementary', { name: 'About AI agents' })).toHaveCount(0);
 });
 

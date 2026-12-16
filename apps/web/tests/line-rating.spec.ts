@@ -44,8 +44,8 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 
 	await page.goto('/');
 	// The prerendered input exists before hydration attaches its listener; a
-	// drop fired earlier is lost. The empty-cases panel renders only after load.
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	// drop fired earlier is lost. Choose files is enabled after hydration.
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3congested.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_CONGESTED) }

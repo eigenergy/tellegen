@@ -9,7 +9,7 @@ test('on a phone, Menu > Settings brings Settings back after another tab took th
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	await openSettings(page);
 	const experimental = page.getByLabel('Experimental features');
@@ -29,7 +29,7 @@ test('on a wide screen, Menu > Settings brings Settings to the front of its dock
 	page
 }) => {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
 	await openSettings(page);
 	const experimental = page.getByLabel('Experimental features');

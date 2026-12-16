@@ -32,7 +32,7 @@ test('hosted distribution cases load, solve, remain unique in WebMCP, and restor
 		}
 		throw new Error(`Unexpected balanced/server-compute request: ${path}`);
 	});
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeEnabled();
 	await expect(
 		page.getByRole('application', { name: 'Single-line diagram', exact: true })

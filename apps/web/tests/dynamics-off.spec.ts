@@ -23,7 +23,7 @@ async function openPage(page: import('@playwright/test').Page) {
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => void route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 }
 

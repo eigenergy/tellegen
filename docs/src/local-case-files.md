@@ -1,8 +1,28 @@
 # Local Case Files
 
-Dropped case files stay in the browser. The current public demo does not upload
-local `.m`, `.raw`, `.aux`, `.epc`, `.pwb`, `.dss`, `.pwd`, `.csv`, `.json`,
-or `.geojson` files.
+The public app opens an empty workspace. Drop a case or use **Choose files**.
+Tellegen reads the files and runs the calculation in your browser. Select a
+network and its companion files together, such as `case14.m` and a CSV of bus
+coordinates. For relative paths, use **Choose folder** where supported or open
+a ZIP.
+
+**Generate** builds a fictional 60-bus grid in southern Michigan from a local
+dataset. Enter a seed and press **Regenerate** to reproduce the preview. Leave
+the seed unchanged to advance to the next one. **Open grid** runs DC OPF.
+**Export .pio.json** saves a PowerIO module. Reopening the exported network
+with **Choose files** runs the default AC power flow.
+
+**Examples** lists hosted cases, including synthetic ACTIVSg and CATS grids.
+Only selecting a case opens its network. Use `/?examples` to open the list,
+`/?case=<id>` to open a specific example or `/?case=default` to open the
+server's default workspace. [Power and water examples](https://tellegen.dev/water-visible/)
+open in a new tab if you already have a case open.
+
+A link with `?study=<id>` takes priority over a case link
+and opens a saved analysis in a browser that has it. To share it across
+browsers, export the analysis and import it in **Saved analyses** first.
+
+## Supported files
 
 MATPOWER `.m`, PSS/E `.raw`, PowerWorld `.aux`/`.pwb`, and PSLF `.epc` files
 describe balanced network topology; OpenDSS `.dss` opens the multiconductor

@@ -19,7 +19,7 @@ test('compute reported off up front: notice shown, no server sensitivity request
 		void route.fulfill({ status: 403, json: { error: 'server compute is disabled' } });
 	});
 
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible({ timeout: 30_000 });
 
 	await lookupBus(page, 1);
@@ -39,7 +39,7 @@ test('compute status unavailable: first 403 shows the notice and latches', async
 		void route.fulfill({ status: 403, json: { error: 'server compute is disabled' } });
 	});
 
-	await page.goto('/');
+	await page.goto('/?case=case1');
 	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible({ timeout: 30_000 });
 
 	await lookupBus(page, 1);

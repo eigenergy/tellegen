@@ -30,7 +30,7 @@ for (const status of [404, 200]) {
 				route.fulfill({ status, contentType: 'application/wasm', body: 'invalid WASM' })
 			);
 		await mockDataRoutes(page);
-		await page.goto('/');
+		await page.goto('/?case=case1');
 		await expect.poll(() => probeClosed).toBe(true);
 		const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
 		await expect(calculation).toHaveValue('dcopf');
@@ -63,7 +63,7 @@ for (const mode of ['preview', 'development']) {
 			process.env.TELLEGEN_KEYED_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 2
 		);
 		await page.goto(mode === 'preview' ? '/' : `http://127.0.0.1:${keyedPort}/`);
-		await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 		await page.locator('input[type="file"][multiple]').setInputFiles([
 			{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 			{ name: 'case3opf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
@@ -173,7 +173,7 @@ test('a backend transmission case switches from cached DC OPF to browser AC OPF'
 		serverSolves++;
 		return route.abort();
 	});
-	await page.goto('/');
+	await page.goto('/?case=transmission');
 	const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
 	await expect(calculation).toHaveValue('dcopf');
 	await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
@@ -228,7 +228,7 @@ test('imports and solves a retained canonical AC OPF instance', async ({ page })
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type="file"][multiple]').setInputFiles([
 		{ name: 'canonical.pio.json', mimeType: 'application/json', buffer: Buffer.from(moduleJson) },
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) }

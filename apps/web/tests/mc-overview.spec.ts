@@ -12,8 +12,8 @@ test('multiconductor overview ranks declared-limit issues and links them to the 
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	// The prerendered input exists before hydration attaches its listener; a file set earlier is
-	// lost. The empty-cases panel renders only after load.
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	// lost. Choose files is enabled after hydration.
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles({
 		name: 'four-wire-limits.bmopf.json',
 		mimeType: 'application/json',
@@ -68,7 +68,7 @@ test('multiconductor overview ranks declared-limit issues and links them to the 
 async function solveDocument(page: Page, name: string, doc: unknown) {
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles({
 		name,
 		mimeType: 'application/json',

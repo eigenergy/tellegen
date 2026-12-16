@@ -14,7 +14,7 @@ test('sweep IDs round-trip to the correct source equipment through queries, Appl
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const source = JSON.parse(
 		await readFile(
 			new URL('../../../validation/evidence/studies/native-webmcp/input.pio.json', import.meta.url),
@@ -123,7 +123,7 @@ test('a selected line permits Apply and Undo on a feasibility objective', async 
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const fixture = new URL(
 		'../../../validation/evidence/studies/native-webmcp/input.pio.json',
 		import.meta.url
@@ -291,7 +291,7 @@ test('applied runs on other cases expire from the four-comparison history', asyn
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	const invoke = async (name: string, args: Record<string, unknown> = {}) => {
 		const response = await callTool(page, name, args);
 		if (!response.ok) throw new Error(response.error.message);

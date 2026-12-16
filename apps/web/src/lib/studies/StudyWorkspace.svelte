@@ -34,7 +34,7 @@
 	} from './goal-form.js';
 
 	const ctrl = getController();
-	const workspace = new StudyWorkspace(ctrl);
+	let { workspace = new StudyWorkspace(ctrl) }: { workspace?: StudyWorkspace } = $props();
 	let expanded = $state(false);
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
@@ -185,16 +185,36 @@
 	// A saved distribution study is addressable: `?study=<id>&sel=bus:<id>|branch:<id>&view=schematic`
 	// reopens it in any browser that holds the study (saved here, or imported from an export).
 	const panels = getPanelLayout();
-	// Read a saved view link once when the page opens.
-	const linkParams =
-		typeof window === 'undefined' ? null : new URL(window.location.href).searchParams;
-	async function openLinkedStudy() {
-		await openLinkedStudyFrom(linkParams);
+	/** The landing page, the Saved analyses list and study links share one opener. */
+	export async function openSaved(id?: string) {
+		ctrl.app.zen = false;
+		panels.show('studies');
+		if (!id) return;
+		await attempt(async () => {
+			if (id.startsWith('cmp:')) await workspace.showComparison(id.slice(4));
+			else if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
+			else if (id.startsWith('study:')) await workspace.open(id.slice(6));
+			creating = false;
+			editingGoal = false;
+			goalForComparison = '';
+			tab = 'case';
+			await resetScroll();
+		});
 	}
-	async function openLinkedStudyFrom(params: URLSearchParams | null) {
-		const id = params?.get('study');
-		if (!params || !id || !workspace.mcSaved.some((s) => s.id === id)) return;
-		await attempt(() => workspace.openMulti(id));
+
+	async function openLinkedStudy() {
+		const params = new URL(window.location.href).searchParams;
+		const id = params.get('study');
+		if (!id || ctrl.app.activeLocalId || ctrl.app.activeMultiId || workspace.busy) return;
+		if (workspace.saved.some((s) => s.id === id)) return openSaved('study:' + id);
+		if (workspace.savedComparisons.some((s) => s.id === id)) return openSaved('cmp:' + id);
+		if (!workspace.mcSaved.some((s) => s.id === id)) {
+			ctrl.app.error =
+				workspace.storageError ??
+				'Study not found in this browser. Import its export in Saved analyses.';
+			return;
+		}
+		await openSaved('mc:' + id);
 		const c = ctrl.app.activeMulti;
 		if (!c || c.mcSnapshot?.id !== id) return;
 		const sel = params.get('sel') ?? '';
@@ -205,12 +225,6 @@
 		if (kind === 'branch' && c.graph?.edges.some((e) => e.id === target))
 			ctrl.selectMultiEdge(c.id, target);
 		c.schematic = params.get('view') === 'schematic';
-		const studies = panels.panels.find((p) => p.id === 'studies');
-		if (studies) {
-			studies.setOpen(true);
-			panels.activate(studies);
-			if (panels.compact) panels.drawer = studies.id;
-		}
 	}
 	let linkCopied = $state(false);
 	async function copyLink() {
@@ -434,7 +448,9 @@
 </script>
 
 <TellegenWebMcp {workspace} studyExpanded={expanded} closeStudy={() => (expanded = false)} />
-<ScenarioComparison {workspace} />
+{#if ctrl.app.active || ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.studyView}
+	<ScenarioComparison {workspace} />
+{/if}
 <PanelFrame
 	id="studies"
 	title="Saved analyses"
@@ -466,19 +482,7 @@
 							workspace.openComparison = null;
 							event.currentTarget.value = '';
 							void attempt(loadMcExample);
-						} else if (id)
-							void attempt(async () => {
-								if (id.startsWith('cmp:')) await workspace.showComparison(id.slice(4));
-								else {
-									if (id.startsWith('mc:')) await workspace.openMulti(id.slice(3));
-									else if (id.startsWith('study:')) await workspace.open(id.slice(6));
-								}
-								creating = false;
-								editingGoal = false;
-								goalForComparison = '';
-								tab = 'case';
-								await resetScroll();
-							});
+						} else if (id) void openSaved(id);
 					}}
 				>
 					<option value="">Open a saved analysis</option>
@@ -1263,13 +1267,14 @@
 	}
 	.storage {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: 8px;
 		padding: 10px 18px;
 		flex: none;
 	}
 	.storage label:first-child {
-		flex: 1;
+		flex: 1 0 150px;
 		min-width: 0;
 	}
 	.storage label {
@@ -1336,6 +1341,7 @@
 		overscroll-behavior: contain;
 	}
 	h3 {
+		overflow-wrap: anywhere;
 		margin: 0 0 14px;
 		font-size: 15px;
 		font-weight: 600;
@@ -1467,6 +1473,12 @@
 		min-width: 0;
 		text-align: right;
 		overflow-wrap: anywhere;
+	}
+	@media (max-width: 960px), (max-height: 499px) {
+		.study-workspace {
+			flex: none;
+			height: auto;
+		}
 	}
 	/* A finger's worth of height on a phone, as the Network panel's buttons have. */
 	@media (max-width: 760px) {
