@@ -1,3 +1,4 @@
+import { assessLoading, isRated } from './diagram/transmission-results.js';
 import { NOTICES, caseLabel } from './controller/messages.js';
 import { SvelteMap } from 'svelte/reactivity';
 export { NOTICES, caseLabel } from './controller/messages.js';
@@ -816,6 +817,32 @@ export class Controller {
 		};
 	});
 
+	// The Network panel and an applied comparison inspect the same solved branch.
+	// Compare reported loading only where the solve supplied a stated rating.
+	peakRatedLine = $derived.by(() => {
+		const c = this.activeSolvable;
+		if (
+			!c?.network ||
+			!c.solution ||
+			c.solving ||
+			(c.solution.formulation && c.solution.formulation !== c.formulation) ||
+			c.failedCalculation ||
+			c.acOpfStopped ||
+			(c.solveBackend && c.solveMs == null)
+		)
+			return;
+		let best: (typeof c.solution.flows)[number] | undefined;
+		for (const f of c.solution.flows) {
+			if ((!best || f.loading > best.loading) && isRated(assessLoading(f, true))) best = f;
+		}
+		if (!best) return;
+		const id = best.branch;
+		const branch = c.network.branches.find((b) => b.id === id);
+		if (!branch || branch.status !== 1) return;
+		const state = assessLoading(best, true);
+		return { branch, loading: best.loading, state };
+	});
+
 	displayOptions = $derived(displayMetaFor(this.activeSolvable));
 	activeDisplay = $derived.by(() => {
 		const activeMeta =
@@ -833,10 +860,15 @@ export class Controller {
 	});
 	displayStats = $derived.by(() => {
 		if (!this.activeDisplay) return null;
-		return displayRange(
-			this.activeDisplay.mode,
-			this.activeDisplay.values.map((entry) => entry.value)
+		const { mode, values } = this.activeDisplay;
+		const stats = displayRange(
+			mode,
+			values.map((entry) => entry.value)
 		);
+		// A single observed price need not cover the rest of the network.
+		if (stats && mode === 'price' && values.length !== this.activeSolvable?.network?.buses.length)
+			return { ...stats, uniform: null };
+		return stats;
 	});
 
 	selectedBusData = $derived.by(() => {

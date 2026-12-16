@@ -68,6 +68,7 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 		.selectOption({ label: 'Two candidate sites, comparison' });
 	await expect(saved.getByRole('heading', { name: 'Two candidate sites' })).toBeVisible();
 	await expect(saved.locator('article')).toHaveCount(1);
+	await expect(saved).toContainText('+10 MW demand in each trial');
 	await expect(saved.locator('article')).toContainText('3 of 3 bus prices available');
 	await expect(saved.locator('article')).toContainText(
 		'case cost units/MWh LMP standard deviation'
@@ -130,6 +131,7 @@ test('saved selections survive paging and reset when WebMCP starts a new compari
 	});
 	expect(edit.ok).toBe(true);
 	await expect(panel.getByRole('button', { name: 'Apply Only site' })).toBeDisabled();
+	await expect(panel).toContainText('The live case changed after this comparison.');
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	const saved = page.locator('[data-panel=studies]');
 	await saved
@@ -153,6 +155,8 @@ test('comparison results explain price limits and offer diagnostics for failed t
 	await panel.getByLabel('Maximum increase in LMP standard deviation (%)').fill('-100');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByRole('table').getByText('Price limit exceeded')).toBeVisible();
+	// The binding line in both solves can be within floating-point noise of its rating.
+	await expect(panel.getByRole('table').getByText('At rating', { exact: true })).toHaveCount(2);
 	await panel.locator('article summary').click();
 	await expect(panel.getByText('Price dispersion exceeds the limit.')).toBeVisible();
 	await grantCaseAccess(page);

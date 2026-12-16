@@ -17,7 +17,7 @@ export type DisplayOption = {
 export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
 	if (!c?.solution) return [];
 	const options: DisplayOption[] = [];
-	if (c.formulation !== 'acpf' && c.solution.prices.length > 0) {
+	if (c.formulation !== 'acpf' && c.solution.prices.some((p) => Number.isFinite(p.value))) {
 		options.push({
 			mode: 'price',
 			label: 'Price',
@@ -61,7 +61,8 @@ export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
 
 /** Bus LMPs, voltage angles in radians, voltage magnitudes in per unit, or
  * demand in MW with the case's committed changes. SOCWR supplies squared
- * voltages, which are converted to magnitudes here. */
+ * voltages, which are converted to magnitudes here. The price series includes
+ * only buses with finite prices, keyed by their electrical IDs. */
 export function displaySeriesFor(
 	c: SolvableCase | null,
 	mode: DisplayMode
@@ -83,7 +84,26 @@ export function displaySeriesFor(
 			value: Math.sqrt(Math.max(0, s.value))
 		}));
 	}
-	return sol.prices.map((s) => ({ bus: s.bus, value: s.value }));
+	// Resolve partial results by electrical ID. Omit unknown and non-finite
+	// entries so an unpriced bus stays neutral in the map and diagram.
+	const buses = c.network?.buses;
+	if (!sol.prices.length) return [];
+	if (
+		!buses?.length ||
+		(buses.length === sol.prices.length && sol.prices.every((p, i) => p.bus === buses[i].id))
+	) {
+		return sol.prices
+			.filter((p) => Number.isFinite(p.value))
+			.map(({ bus, value }) => ({ bus, value }));
+	}
+	const byId = new Map<number, number>();
+	for (const { bus, value } of sol.prices) if (Number.isFinite(value)) byId.set(bus, value);
+	const matched: { bus: number; value: number }[] = [];
+	for (const { id: bus } of buses) {
+		const value = byId.get(bus);
+		if (value !== undefined) matched.push({ bus, value });
+	}
+	return matched;
 }
 
 /** The committed demand deltas for a case (MW from base, keyed by bus). A backend

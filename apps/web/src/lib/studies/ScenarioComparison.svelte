@@ -5,6 +5,7 @@
 	// Keep user input in this tab only. Reopening a file creates a new case
 	// object even if the file name and equipment IDs are identical.
 	const drafts = new WeakMap<SolvableCase, { revision: string; plan: Plan }>();
+	type Notice = { text: string; when?: 'can_apply' | 'can_undo' };
 	type Selection = { editing: boolean; selected: string[]; title: string };
 	const selections = new WeakMap<
 		SolvableCase,
@@ -17,12 +18,20 @@
 	import { tick, untrack } from 'svelte';
 	import { createSubscriber } from 'svelte/reactivity';
 	import { FORMULATIONS } from '@tellegen/engine';
-	import { PanelFrame, LoadServiceDiagnosis, errorText, getController } from '@tellegen/svelte';
+	import {
+		PanelFrame,
+		LoadServiceDiagnosis,
+		errorText,
+		getController,
+		getPanelLayout,
+		getUiConfig
+	} from '@tellegen/svelte';
 	import { caseRevision, type ComparisonSpec, type ComparisonRow } from '@tellegen/svelte/webmcp';
 	import type { StudyWorkspace } from './workspace.svelte.js';
 	import { configuredComparisons } from './comparisons.js';
 	import {
 		changeText,
+		loadingStatus,
 		format,
 		priorities,
 		resultStatus,
@@ -37,6 +46,8 @@
 
 	let { workspace }: { workspace: StudyWorkspace } = $props();
 	const ctrl = getController();
+	const panels = getPanelLayout();
+	const ui = getUiConfig();
 	const service = configuredComparisons(ctrl);
 	const observe = createSubscriber((update) => service.subscribe(update));
 	const current = $derived.by(() => {
@@ -68,7 +79,8 @@
 			selection: selectionFor(source, jobId),
 			first: null as ComparisonRow | null,
 			second: null as ComparisonRow | null,
-			message: '',
+			notice: null as Notice | null,
+			undoPlan: null as Plan | null,
 			error: ''
 		});
 		return view;
@@ -104,21 +116,57 @@
 	}
 	function switchView(editing: boolean) {
 		selection.editing = editing;
-		view.error = view.message = '';
+		view.error = '';
+		view.notice = null;
 		void focusStart();
+	}
+
+	// Offer an example only while the simple picker is untouched. Switching
+	// panels must never overwrite a draft, an agent run or an undo opportunity.
+	const emptyPicker = $derived(
+		!working &&
+			!page &&
+			!plan.lastRun &&
+			!plan.grouped &&
+			plan.kind === 'bus' &&
+			!plan.priority &&
+			!plan.useLimit &&
+			plan.scope === 'pick' &&
+			!plan.ids.length &&
+			plan.delta === 10
+	);
+	export function siteSuggestion(names: string[], delta: number) {
+		const source = active;
+		if (!source?.network || source.solving || !emptyPicker) return;
+		const sites = service.sites('bus');
+		const ids: string[] = [];
+		for (const name of names) {
+			const matching = sites.filter((site) => site.name === name);
+			if (matching.length !== 1) return;
+			ids.push(matching[0].id);
+		}
+		return () => {
+			if (active !== source || !emptyPicker || source.solving) return;
+			plan.delta = delta;
+			plan.priority = 'max_loading';
+			plan.ids = ids;
+			panels.show('comparisons');
+			switchView(true);
+		};
 	}
 	function fail(cause: unknown) {
 		view.error = errorText(cause);
 	}
-	async function act(action: () => Promise<unknown>, success = '') {
+	async function act(action: () => Promise<unknown>, notice: Notice | null = null) {
 		const original = view;
 		working = true;
-		view.error = view.message = '';
+		view.error = '';
+		view.notice = null;
 		try {
 			await action();
 			if (original !== view) return;
-			view.message = success;
-			if (success) await focusStart();
+			view.notice = notice;
+			if (notice) await focusStart();
 		} catch (cause) {
 			if (original === view) fail(cause);
 		} finally {
@@ -132,6 +180,38 @@
 			submitted.lastRun = await service.start(spec);
 			await focusStart();
 		});
+	}
+
+	async function apply(id: string, row: string) {
+		const original = view;
+		const pending = plan;
+		await service.apply(id, row);
+		if (view === original && pending.lastRun === id) original.undoPlan = pending;
+	}
+	async function undo(id: string) {
+		const source = active;
+		const prior = view.undoPlan;
+		await service.undo(id);
+		// A successful undo accepts a new result (and revision) for the original inputs.
+		// Restore the matching draft only after the service confirms that exact baseline.
+		if (source && source === active && prior?.lastRun === id && service.belongsToActiveCase(id)) {
+			drafts.set(source, { revision: caseRevision(source), plan: prior });
+			plan = prior;
+			view.undoPlan = null;
+		}
+	}
+	async function inspectPeak() {
+		const peak = ctrl.peakRatedLine;
+		if (!active || !peak || !page?.can_undo) return;
+		panels.show('network');
+		if (ctrl.isBackendCase(active)) ctrl.selectBranch(active.id, peak.branch.id, { focus: true });
+		else ctrl.selectLocalBranch(active.id, peak.branch.id, { focus: true });
+		// The originating button leaves the panel. Continue keyboard navigation
+		// at the line reading without moving the drawer away from the selection.
+		await tick();
+		ui.element
+			?.querySelector<HTMLElement>('[data-panel="network"] [data-selection-title]')
+			?.focus({ preventScroll: true });
 	}
 	function paginate(offset: number) {
 		view.first ??= page?.rows[0] ?? null;
@@ -154,7 +234,7 @@
 	side="left"
 	order={18}
 	width={410}
-	activeWidth={results ? 760 : 530}
+	activeWidth={680}
 	picking={!active?.network || results
 		? undefined
 		: plan.grouped
@@ -187,7 +267,8 @@
 			</header>
 			<div class="summary">
 				<p role="status">
-					{page.completed} of {page.total} evaluated · {page.successful} solved · {page.qualified} qualify
+					{page.completed} of {page.total} evaluated · {page.successful} solved · {page.qualified}
+					{page.qualified === 1 ? 'qualifies' : 'qualify'}
 				</p>
 				{#if page.status === 'cancelled'}<strong>Cancelled</strong>{/if}
 				{#if running}<progress
@@ -209,15 +290,24 @@
 					No editable sites matched the selection.
 				</p>{/if}
 			{#if page.can_undo}
-				<button
-					disabled={working}
-					onclick={() => void act(() => service.undo(page.id), 'Restored the previous live case.')}
-				>
-					Undo applied scenario
-				</button>
+				<div class="actions">
+					{#if ctrl.peakRatedLine}<button disabled={working} onclick={inspectPeak}>
+							Inspect peak line
+						</button>{/if}
+					<button
+						disabled={working}
+						onclick={() =>
+							void act(() => undo(page.id), {
+								text: 'Restored the previous live case.',
+								when: 'can_apply'
+							})}
+					>
+						Undo applied scenario
+					</button>
+				</div>
 			{:else if !page.can_apply && !active?.solving}
 				<p class="warning">
-					The live case differs from this baseline. Run a new comparison to apply changes.
+					The live case changed after this comparison. Run a new comparison to apply changes.
 				</p>
 			{/if}
 		{:else if active?.network}
@@ -262,12 +352,14 @@
 		{#if view.error || (results && (page?.error || page?.failed || page?.infeasible || page?.rows.some((row) => row.ineligible_reason === 'unserved_demand')))}
 			<button onclick={() => workspace.downloadDiagnostics()}>Download diagnostics</button>
 		{/if}
-		{#if view.message}<p role="status">{view.message}</p>{/if}
+		{#if view.notice && (!view.notice.when || page?.[view.notice.when])}<p role="status">
+				{view.notice.text}
+			</p>{/if}
 		{#if results && page && description}
 			<section aria-label="Comparison results">
 				{#if page.baseline || page.rows.length}
 					<p>
-						Ranked by {priorities[description.rankBy].toLowerCase()}. Qualifying results come first.
+						Ranked by {priorities[description.rankBy].toLowerCase()}. Qualifying trials first.
 						{#if description.priceRatio !== undefined}
 							LMP standard deviation limit {format(description.priceRatio * 100)}% of baseline.
 						{/if}
@@ -293,6 +385,7 @@
 						<span class="muted">Check rows to save</span>
 					</header>
 					{#each page.rows as row, index (row.id)}
+						{@const name = service.description(page.id, row.id).siteName}
 						<article>
 							<div class="entry">
 								<span class="rank">{row.eligible ? view.offset + index + 1 : '—'}</span>
@@ -306,6 +399,7 @@
 										}}
 									/>
 									<strong>{row.id}</strong>
+									{#if name && name !== row.id}<span class="muted">{name}</span>{/if}
 								</label>
 								{#if row.metrics}<span class="value">
 										{rankingValue(row, page, description.rankBy)}
@@ -314,7 +408,7 @@
 									<span class="value">{readout(row.metrics.max_loading * 100)}% peak loading</span>
 								{/if}
 								<span class={{ warning: !row.eligible }}>{resultStatus(row)}</span>
-								{#if (row.metrics?.max_loading ?? 0) > 1}<span class="warning">
+								{#if loadingStatus(row.metrics?.max_loading) === 'over'}<span class="warning">
 										Over rating
 									</span>{/if}
 								{#if row.metrics?.solver_termination === 'AlmostSolved'}<span class="warning">
@@ -324,10 +418,10 @@
 									<button
 										disabled={working || running || !page.can_apply}
 										onclick={() =>
-											void act(
-												() => service.apply(page.id, row.id),
-												'Applied ' + row.id + ' to the live case.'
-											)}
+											void act(() => apply(page.id, row.id), {
+												text: 'Applied ' + row.id + ' to the live case.',
+												when: 'can_undo'
+											})}
 									>
 										Apply {row.id}
 									</button>
@@ -376,7 +470,7 @@
 								void act(
 									() =>
 										workspace.saveComparison(selection.title.trim(), page.id, selection.selected),
-									'Saved in Saved analyses.'
+									{ text: 'Saved in Saved analyses.' }
 								)}
 						>
 							Save analysis
@@ -408,7 +502,7 @@
 	.comparison,
 	section {
 		display: grid;
-		gap: 10px;
+		gap: var(--space-sm);
 		grid-template-columns: minmax(0, 1fr);
 	}
 	header,
@@ -507,6 +601,13 @@
 	}
 	.summary {
 		font-weight: 600;
+	}
+	@container (min-width: 540px) {
+		article:has(> details:not([open])) {
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			column-gap: var(--space-sm);
+		}
 	}
 	@container (max-width:395px) {
 		h3 {

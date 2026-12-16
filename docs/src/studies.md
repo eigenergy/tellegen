@@ -16,7 +16,7 @@ You can also save the inputs before running a calculation.
 
 ## Compare scenarios
 
-For example, open a transmission case and choose **Compare scenarios**.
+Open a transmission case and choose **Compare** in the panel strip.
 To test 10 MW of new demand, keep **Compare sites** and **Bus demand**,
 enter 10 MW and check two candidate buses. You can also pick a bus on
 the network and use **Add selected**, or search by name or ID. Each
@@ -27,13 +27,21 @@ Under **Ranking and settings**, choose the metric and any price limit,
 then **Run comparison**. The table puts the baseline beside two alternatives.
 Use the column menus to swap them. Signed changes appear under each value.
 A line going from 80% to 85% loading changes by +5 percentage points.
+Each loading bar ends at the line rating. The number gives the full
+percentage even when the line exceeds its rating. The peak can move to
+a different line in each trial.
 
 Qualifying trials come first. They serve demand, have the ranking metric
 and meet the optional price-dispersion limit. Check peak loading, solver
 warnings and **Details** before applying a result. **Apply** changes the
-live case. **Undo applied scenario** restores its prior inputs while the
-revision still matches. A draft stays in this tab for the same live case
-revision. Run it explicitly or save selected results for a later session.
+live case. **Inspect peak line** opens the most heavily loaded rated line
+when one is available. Return to **Compare** and choose **Undo applied
+scenario** to restore the prior inputs. Use **Edit comparison** to try a
+different change at the same sites. If you edit the live case separately,
+run a new comparison before applying another result.
+
+A draft stays in this tab for the same live case revision. Save selected
+results to review them in a later session.
 
 ## Case, History, and Plan
 

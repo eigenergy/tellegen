@@ -20,10 +20,10 @@
 {#if bus || branch}
 	<section class="equipment" aria-label="Power-flow equipment results">
 		<div class="mode header">
-			{#if bus}<h3>
+			{#if bus}<h3 tabindex="-1" data-selection-title>
 					Bus {bus.id}{#if bus.name}<span>{bus.name}</span>{/if}
 				</h3>
-			{:else if branch}<h3>
+			{:else if branch}<h3 tabindex="-1" data-selection-title>
 					Line {branch.id}<span>Bus {branch.from} to bus {branch.to}</span>
 				</h3>{/if}
 			<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>

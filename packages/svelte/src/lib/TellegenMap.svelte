@@ -445,7 +445,7 @@
 		const addCase = (c: CaseState | LocalCase) => {
 			if (!c.network || !c.solution) return;
 			const prices = new Map<number, number>();
-			for (const e of c.solution.prices) prices.set(e.bus, e.value);
+			for (const e of c.solution.prices) if (Number.isFinite(e.value)) prices.set(e.bus, e.value);
 			// Resolve the active display mode against what this case can show, falling
 			// back to LMPs when the chosen mode doesn't apply (e.g. |V| under DC OPF).
 			const meta = displayMetaFor(c);
@@ -453,7 +453,7 @@
 			const scalarMode = activeMeta?.mode ?? 'price';
 			const seriesValues = displaySeriesFor(c, scalarMode);
 			const scalar = new Map<number, number>();
-			for (const e of seriesValues) scalar.set(e.bus, e.value);
+			for (const e of seriesValues) if (Number.isFinite(e.value)) scalar.set(e.bus, e.value);
 			const { lo: scalarLo, hi: scalarHi } = scalarDomain(
 				scalarMode,
 				seriesValues.map((e) => e.value)
@@ -558,12 +558,9 @@
 			}
 			if (d.scalarMode === 'demand')
 				return demandStepColor(d.scalar.get(bus.id) ?? 0, d.demandEdges, theme);
-			const mid = (d.scalarLo + d.scalarHi) / 2;
-			return scalarColor(
-				d.scalarMode,
-				((d.scalar.get(bus.id) ?? mid) - d.scalarLo) / (d.scalarHi - d.scalarLo),
-				theme
-			);
+			const value = d.scalar.get(bus.id);
+			if (value === undefined) return busNeutral;
+			return scalarColor(d.scalarMode, (value - d.scalarLo) / (d.scalarHi - d.scalarLo), theme);
 		};
 	}
 
@@ -1028,7 +1025,26 @@
 		return { ...tip, x, y, translate };
 	});
 
-	function tooltip(info: PickingInfo): { html: string } | null {
+	// Deck anchors the tip at the picked pixel. Place it on the side with
+	// room for its contents, taking the visible docks and drawer into account.
+	// CSS translate works alongside Deck's transform without measuring the tip.
+	function tooltip(info: PickingInfo) {
+		const content = tooltipContent(info);
+		if (!content || !map) return content;
+		const { clientWidth, clientHeight } = map.getContainer();
+		const left = info.x - (panels.compact ? 0 : panels.dockWidth('left'));
+		const right = clientWidth - info.x - (panels.compact ? 0 : panels.dockWidth('right'));
+		const below = clientHeight - info.y - Math.max(app.sheetInset, app.dockInset);
+		const horizontal = left > right && right < 280 ? 'calc(-100% - 10px)' : '10px';
+		const vertical = info.y - panels.top > below && below < 160 ? 'calc(-100% - 10px)' : '10px';
+		const width = Math.max(80, Math.min(260, Math.max(left, right) - 20));
+		return {
+			...content,
+			style: { translate: horizontal + ' ' + vertical, maxWidth: width + 'px' }
+		};
+	}
+
+	function tooltipContent(info: PickingInfo): { html: string } | null {
 		const { object } = info;
 		if (!object) return null;
 		if (info.layer?.id.startsWith('dyn-') && dynamicsTooltip) return dynamicsTooltip(info);
@@ -1568,7 +1584,7 @@
 					radiusScale: busScale,
 					getFillColor: (b) => {
 						const value = values.get(b.id);
-						return value === undefined
+						return value === undefined || !Number.isFinite(value)
 							? palette.grey
 							: scalarColor(
 									mode,
@@ -2644,6 +2660,8 @@
 	}
 
 	.map :global(.deck-tooltip) {
+		box-sizing: border-box;
+		overflow-wrap: anywhere;
 		background: var(--panel) !important;
 		border: 1px solid var(--line);
 		color: var(--ink) !important;

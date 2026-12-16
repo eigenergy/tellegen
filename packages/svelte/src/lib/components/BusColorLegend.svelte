@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getController, getUiConfig } from '../context.svelte.js';
 	import { DEMAND_NONE, demandStepColor, demandSteps } from '../colors.js';
-	import { displayFmt } from '../format.js';
+	import { displayFmt, priceText } from '../format.js';
 
 	/** The key to the active bus colours: a title, then the ramp and its two ends, or
 	 * for demand its steps with the round numbers between them. `compact` is the
@@ -14,6 +14,25 @@
 	const stats = $derived(ctrl.displayStats);
 	const unit = $derived(display?.unit ? ` (${display.unit})` : '');
 	const title = $derived(display ? `${compact ? display.label : display.copy}${unit}` : '');
+	// Report the measured extremes separately from the colour bar's
+	// percentile limits and minimum span.
+	const prices = $derived.by(() => {
+		if (display?.mode !== 'price') return;
+		let lo = Infinity,
+			hi = -Infinity,
+			count = 0;
+		for (const { value } of display.values) {
+			if (!Number.isFinite(value)) continue;
+			count++;
+			lo = Math.min(lo, value);
+			hi = Math.max(hi, value);
+		}
+		const total = ctrl.activeSolvable?.network?.buses.length ?? 0;
+		if (!count) return;
+		const low = priceText(lo),
+			high = priceText(hi);
+		return { count, total, range: low === high ? low : low + ' – ' + high };
+	});
 	const theme = $derived(config.theme === 'dark' ? 'dark' : 'light');
 	/** Demand steps: each edge and the colour of the step that starts there. */
 	const steps = $derived.by(() => {
@@ -31,7 +50,15 @@
 
 {#if display && stats}
 	<div class={['bus-color-legend', { compact }]}>
-		<p class="legend-title">{title}</p>
+		<p class="legend-title">
+			{title}{#if prices && (stats.uniform === null || prices.count !== prices.total)}
+				<strong class="observed">{prices.range}</strong>{/if}
+		</p>
+		{#if prices && prices.count !== prices.total}
+			<p class="coverage">
+				{prices.count}{prices.total ? ' of ' + prices.total : ''} buses with prices
+			</p>
+		{/if}
 		{#if steps && stats.uniform === null}
 			<div class="steps" style:--count={steps.colors.length}>
 				<span class="step none" style:background={css(DEMAND_NONE[theme])}></span>
@@ -45,13 +72,16 @@
 					</span>
 				{/each}
 			</div>
+		{:else if prices && stats.uniform !== null && prices.count === prices.total}
+			<div class="legend-labels"><span>{prices.range} at every bus</span></div>
 		{:else}
 			<div class="legend" style:background={display.gradient}></div>
 			<div class="legend-labels">
-				{#if stats.uniform !== null}
+				{#if stats.uniform !== null && !prices}
 					<span>{displayFmt(display.mode, stats.uniform)}{unit} at every bus</span>
 				{:else}
 					<span>{stats.lo.clamped ? '≤' : ''}{displayFmt(display.mode, stats.lo.value)}</span>
+					{#if prices}<span>Color scale</span>{/if}
 					<span>{stats.hi.clamped ? '≥' : ''}{displayFmt(display.mode, stats.hi.value)}</span>
 				{/if}
 			</div>
@@ -60,7 +90,22 @@
 {/if}
 
 <style>
+	.observed {
+		font-size: var(--fs-label);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+	.coverage {
+		margin: 0;
+		color: var(--text-secondary);
+		font-size: var(--fs-label);
+	}
 	.legend-title {
+		display: flex;
+		align-items: baseline;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: var(--space-xs);
 		margin: 10px 0 0;
 		font-size: 12px;
 		font-weight: 600;

@@ -68,3 +68,19 @@ describe('legend gradients', () => {
 		expect(voltage).toBe(price);
 	});
 });
+
+it('keeps partial prices aligned with buses and offers no all-invalid price series', () => {
+	const c = solvedCase();
+	c.solution!.prices = [
+		{ bus: 2, value: 12 },
+		{ bus: 2, value: 12 },
+		{ bus: 80, value: 14 },
+		{ bus: 1, value: -Infinity }
+	];
+	expect(displaySeriesFor(c, 'price')).toEqual([{ bus: 2, value: 12 }]);
+	c.solution!.prices = [{ bus: 1, value: Infinity }];
+	expect(displayMetaFor(c).map((option) => option.mode)).not.toContain('price');
+	expect(displaySeriesFor(c, 'price')).toEqual([]);
+	c.solution!.prices = [];
+	expect(displayMetaFor(c).map((option) => option.mode)).not.toContain('price');
+});

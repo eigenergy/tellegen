@@ -241,6 +241,9 @@ Network panel offer associated distribution cases. Pass an `AbortSignal` as
 the third argument to cancel the selection while it loads. The previous case
 stays open if the new example fails to load.
 
+Pass a snippet as `networkPanel.caseNote` to add a host action below a local
+case’s statistics. The snippet receives that `LocalCase`.
+
 The Network panel opens with the shell and comes forward whenever a bus or
 branch is selected. A page that leads with its own panel can start it closed
 and keep it closed on selection; the panel still updates, and opens from its
@@ -755,7 +758,9 @@ instead of copying them:
   variable and its values, such as the controller's `activeDisplay`. It gives
   `stops` (offset and RGBA, demand on its square-root scale), `gradient`,
   `label`, `unit`, the `lo` and `hi` ends with `clamped` set when buses lie
-  beyond them, and `uniform` when every bus has one value.
+  beyond them, and `uniform` when all inputs are finite and agree at display
+  precision. The Network panel reports the actual bus price range separately
+  from the colour scale, which trims outliers and spans at least one unit.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
 - Demand is drawn in steps: `demandSteps(values)` gives the edges between

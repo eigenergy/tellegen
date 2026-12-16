@@ -218,8 +218,8 @@ export function scalarStops(mode: DisplayMode, theme: RampTheme = 'light'): Colo
  * noise that an exact scale would stretch into fake structure. Values beyond
  * the domain clamp to the ramp ends. */
 export function priceDomain(values: number[]): { lo: number; hi: number } {
-	if (values.length === 0) return { lo: 0, hi: 1 };
-	const sorted = [...values].sort((a, b) => a - b);
+	const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+	if (!sorted.length) return { lo: 0, hi: 1 };
 	const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
 	const lo = q(0.05);
 	const hi = q(0.95);

@@ -61,7 +61,9 @@
 </script>
 
 <div class="mode readout-head">
-	<h3 class="readout-title" data-testid="sensitivity-title">{title}</h3>
+	<h3 tabindex="-1" data-selection-title class="readout-title" data-testid="sensitivity-title">
+		{title}
+	</h3>
 	<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
 </div>
 

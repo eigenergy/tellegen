@@ -14,6 +14,7 @@
 	import ShellEnvironment from './components/ShellEnvironment.svelte';
 	import { ownsFileDrop } from './drop-target.js';
 	import { getAppState, getController, getUiConfig } from './context.svelte.js';
+	import type { LocalCase } from './state.svelte.js';
 	import TellegenMap from './TellegenMap.svelte';
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
@@ -46,7 +47,12 @@
 		/** How the Network panel behaves: `open` (default true) when the shell mounts,
 		 * and `followSelection` (default true) to open it and bring it forward when a
 		 * bus or branch is selected. */
-		networkPanel?: { open?: boolean; followSelection?: boolean };
+		networkPanel?: {
+			open?: boolean;
+			followSelection?: boolean;
+			/** Optional host content below a local case's statistics. */
+			caseNote?: Snippet<[LocalCase]>;
+		};
 	} = $props();
 
 	const app = getAppState();
@@ -254,6 +260,7 @@
 	{#if !starting}
 		<ControlPanel
 			{flowDirections}
+			caseNote={networkPanel.caseNote}
 			initiallyOpen={networkPanel.open ?? true}
 			followSelection={networkPanel.followSelection ?? true}
 		/>

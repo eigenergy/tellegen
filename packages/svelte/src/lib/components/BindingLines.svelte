@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState, getController } from '../context.svelte.js';
 	import { lineName } from '../format.js';
-	import { assessLoading, isRated, gaugeText } from '../diagram/transmission-results.js';
+	import { gaugeText } from '../diagram/transmission-results.js';
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -23,32 +23,11 @@
 			.sort((a, b) => b.loading - a.loading);
 	});
 
-	// With no binding constraints, offer one concrete line to inspect.
-	// Compare reported loading only where the solve supplied a stated rating.
-	const peak = $derived.by(() => {
-		const c = ctrl.activeSolvable;
-		if (
-			!c?.network ||
-			!c.solution ||
-			ctrl.bindingRule?.count ||
-			c.solution.limit_violations ||
-			c.solving ||
-			c.failedCalculation ||
-			c.acOpfStopped ||
-			(c.solveBackend && c.solveMs == null)
-		)
-			return;
-		let best: (typeof c.solution.flows)[number] | undefined;
-		for (const f of c.solution.flows) {
-			if ((!best || f.loading > best.loading) && isRated(assessLoading(f, true))) best = f;
-		}
-		if (!best) return;
-		const id = best.branch;
-		const branch = c.network.branches.find((b) => b.id === id);
-		if (!branch || branch.status !== 1) return;
-		const state = assessLoading(best, true);
-		return { branch, loading: best.loading, state };
-	});
+	const peak = $derived(
+		ctrl.bindingRule?.count || ctrl.activeSolvable?.solution?.limit_violations
+			? undefined
+			: ctrl.peakRatedLine
+	);
 	/** Rows shown before "Show all": the panel scrolls as one, with no list scrolling inside it. */
 	const FIRST = 5;
 	/** The case whose list is unfolded: another case starts folded again. */
@@ -110,9 +89,9 @@
 		<strong>{lineName(row.branch)}</strong>
 		<span class="value">
 			{gaugeText(row.loading)}{#if row.state === 'warning'}
-				· Near limit{:else if row.state === 'at-limit'}
-				· At rating{:else if row.state === 'violation'}
-				· Over rating{/if}
+				&nbsp;· Near limit{:else if row.state === 'at-limit'}
+				&nbsp;· At rating{:else if row.state === 'violation'}
+				&nbsp;· Over rating{/if}
 		</span>
 		<svg
 			aria-hidden="true"

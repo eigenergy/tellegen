@@ -17,6 +17,12 @@ the seed unchanged to advance to the next one. **Open grid** runs DC OPF.
 **Export .pio.json** saves a PowerIO module. Reopening the exported network
 with **Choose files** runs the default AC power flow.
 
+On the default seed (42), choose **Compare two sites**. Review 250 MW of
+additional demand in Grand Rapids or Kalamazoo, then **Run comparison**.
+Check how close the DC generation costs are and compare peak line loading.
+Apply one trial to inspect the live flows. **Fit grid** brings the region
+back into view. Return to **Compare** to **Undo applied scenario**.
+
 **Examples** lists hosted cases, including synthetic ACTIVSg and CATS grids.
 Only selecting a case opens its network. Use `/?examples` to open the list,
 `/?case=<id>` to open a specific example or `/?case=default` to open the

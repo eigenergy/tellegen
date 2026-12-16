@@ -66,6 +66,17 @@ describe('bus colour scale', () => {
 		expect(scale?.stops).toEqual(scalarStops('price', 'dark'));
 	});
 
+	it('distinguishes reported prices from the padded scale, including tiny rounding boundaries', () => {
+		expect(displayRange('price', [17.23, 17.52, 17.52])?.uniform).toBeNull();
+		expect(displayRange('price', [6.00499, 6.00501])?.uniform).toBeNull();
+		expect(displayRange('price', [12, 12, 12])?.uniform).toBe(12);
+		expect(displayRange('price', [12.001, 12.004])?.uniform).toBe(12.001);
+		const gap = displayRange('price', [12, NaN, 12, Infinity]);
+		expect(gap?.uniform).toBeNull();
+		expect(gap?.lo.value).toBe(11.5);
+		expect(gap?.hi.value).toBe(12.5);
+		expect(displayRange('price', [Infinity, -Infinity, NaN])).toBeNull();
+	});
 	it('reports one value at every bus, and nothing without a finite value', () => {
 		expect(displayRange('voltage', [1.02, 1.02, 1.020001])?.uniform).toBe(1.02);
 		expect(displayRange('price', [Number.NaN])).toBeNull();
