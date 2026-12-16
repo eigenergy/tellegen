@@ -37,6 +37,8 @@ use tellegen::plan::CapacityPlanSpec;
 
 #[cfg(feature = "ots")]
 mod ots;
+#[cfg(feature = "contingency")]
+mod screen;
 mod synth;
 
 const USAGE: &str =
@@ -94,6 +96,8 @@ fn main() -> ExitCode {
     let arg = std::env::args().nth(1).unwrap_or_default();
 
     match arg.as_str() {
+        #[cfg(feature = "contingency")]
+        "screen" => return screen::command(std::env::args().skip(2).collect()),
         #[cfg(feature = "ots")]
         "ots-compare" => return run(|| ots::compare(std::env::args().skip(2))),
         "settings" => {
@@ -134,6 +138,8 @@ fn main() -> ExitCode {
         "study" => return run(study_command),
         "-h" | "--help" => {
             println!("{USAGE}");
+            #[cfg(feature = "contingency")]
+            println!("tellegen screen CASE [OPTIONS]  Screen branch outages or named cases. See tellegen screen --help.");
             #[cfg(feature = "ots")]
             println!("{}", ots::USAGE);
             return ExitCode::SUCCESS;
