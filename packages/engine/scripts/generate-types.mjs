@@ -604,7 +604,7 @@ export interface Solution {
 \tva: { bus: number; value: number }[];
 \tw: { bus: number; value: number }[];
 \tflows: SolutionFlow[];
-\tdispatch: { gen: number; bus?: number; mw: number }[];
+\tdispatch: { gen: number; bus?: number; mw: number; mvar?: number }[];
 \tconstraints?: ConstraintResult[];
 \tbranch_constraints?: BranchConstraintResult[];
 \t/** How the solve treated the network: islands, HVDC transfers. Absent when it
