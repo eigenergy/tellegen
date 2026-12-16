@@ -333,3 +333,22 @@ fn inspection_retains_the_stored_case_and_control_stages() {
     };
     assert_eq!(report, &json!(s.bring_up().unwrap()));
 }
+
+#[test]
+fn ac_monitor_files_own_the_voltage_limits() {
+    let mon = "MONITOR BRANCH FROM BUS 11 TO BUS 22\nEND\n";
+    let study = open(json!({"mode":"ac","deck":{"mon":mon}}));
+    let (page, _) = run(&study, 0, 3);
+    assert_eq!(page["coverage"]["thermal_limits"], 1);
+    assert_eq!(page["coverage"]["voltage_buses"], 0);
+
+    for options in [
+        json!({"voltage":{"kind":"fixed","low":0.99,"high":1.01}}),
+        json!({"max_voltage_change":0.01}),
+    ] {
+        let request = json!({"mode":"ac","deck":{"mon":mon},"options":options});
+        let error = Study::new(&module(), &request.to_string()).err().unwrap();
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
+        assert!(error.message.contains("monitor file"));
+    }
+}

@@ -175,6 +175,8 @@ impl Study {
             }
             Mode::Ac => {
                 let setup: AcSetup = typed(setup, &["prepare", "base", "pf"])?;
+                let explicit_voltage =
+                    options.contains_key("voltage") || options.contains_key("max_voltage_change");
                 let mut opts: AcScreenOptions = typed(
                     options,
                     &[
@@ -195,6 +197,11 @@ impl Study {
                 )?;
                 let model = AcModel::from_module(&module, &setup.prepare)?;
                 let mut bound = deck.bind(&model.dc)?;
+                if explicit_voltage && bound.monitored.is_some() {
+                    return Err(request_error(
+                        "the monitor file defines AC voltage limits. Omit voltage and max_voltage_change",
+                    ));
+                }
                 opts.monitored = bound.monitored.take();
                 let mut solver = AcScreener::brought_up(
                     model,

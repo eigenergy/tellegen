@@ -180,7 +180,9 @@ AC screens check normal rating A and post-event rating B by default.
 `base_rating` and `rating` override them. Choose `power` or `current` for
 `line_loading` and `transformer_loading`. `min_flow_change` takes an MVA floor
 and a fraction of rating. Set `voltage` to `emergency`, `normal`, `off` or a
-pair of bounds in pu. Voltage changes also use pu. A DC `prefilter` can skip
+pair of bounds in pu. Voltage changes also use pu. With `monitoring`, the
+monitor file supplies voltage limits. Omit `voltage` and `max_voltage_change`.
+Use `min_voltage_change` to filter reported violations. A DC `prefilter` can skip
 cases before the AC solve. Check skipped and failed counts separately.
 
 Use `ac.detail(branch)` or `ac.brute_force(case_dict)` for a full re-solve.

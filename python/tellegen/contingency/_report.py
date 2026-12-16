@@ -26,6 +26,13 @@ def schedule(threads: int, chunk: int, start: int, count: int | None) -> str:
     return encode({"threads": threads, "chunk": chunk, "start": start, "count": count})
 
 
+def _loading(mw: float | None, limit: float | None) -> float | None:
+    if mw is None or limit is None or limit <= 0:
+        return None
+    ratio = abs(mw) / limit
+    return ratio if isfinite(ratio) else None
+
+
 class ScreenReport:
     """Summary and row snapshots of a single screen or a slice of it.
 
@@ -61,8 +68,8 @@ class ScreenReport:
             limit = meta["rate_mw"]
             block = values[i * width : (i + 1) * width]
             mw = [v if isfinite(v) else None for v in block]
-            loading = [abs(v) / limit if v is not None and limit else None for v in mw]
-            yield {**meta, "post_mw": mw, "post_loading": loading}
+            loading = [_loading(v, limit) for v in mw]
+            yield {**deepcopy(meta), "post_mw": mw, "post_loading": loading}
 
     @property
     def flow_table(self) -> list[Row]:
@@ -119,8 +126,18 @@ class ScreenReport:
         ):
             if key in self._data:
                 summary[key] = len(self._data[key])
+        # A violated zero limit or an overflowing ratio has no numeric loading.
+        no_ratio = {
+            row["line"]
+            for row in self._data["violations"]
+            if row["post_loading"] is None
+        }
         summary["lines_above_threshold"] = sum(
-            row["worst_loading"] is not None and row["worst_loading"] > self.threshold
+            row["branch"] in no_ratio
+            or (
+                row["worst_loading"] is not None
+                and row["worst_loading"] > self.threshold
+            )
             for row in self._data["lines"]
         )
         return summary

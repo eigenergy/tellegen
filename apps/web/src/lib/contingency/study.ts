@@ -161,8 +161,17 @@ export async function readDeck(
 	return deck;
 }
 
-export const percent = (x: number | null | undefined) =>
-	x == null ? '—' : (x * 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + '%';
+export function percent(x: number | null | undefined) {
+	if (x == null || !Number.isFinite(x)) return '—';
+	// Let the formatter apply the percent scale before rounding large exponents.
+	if (Math.abs(x) >= 1e6)
+		return x.toLocaleString(undefined, {
+			style: 'percent',
+			notation: 'scientific',
+			maximumFractionDigits: 2
+		});
+	return (x * 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + '%';
+}
 export const num = (x: number | null | undefined, digits = 3) =>
 	x == null ? '—' : x.toLocaleString(undefined, { maximumFractionDigits: digits });
 export function label(e?: ContingencyEquipment) {

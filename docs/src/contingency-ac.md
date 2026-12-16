@@ -72,7 +72,8 @@ for each of A, B and C. Use positive infinity for an unbounded rating.
 
 Check the outage status before reading voltages and loadings. A case
 skipped by the DC prefilter has no AC mismatch, voltage extrema or settled
-controls. A solved case can still report capped or frozen controls.
+controls. A DC violation still triggers an AC solve when its loading
+ratio overflows. A solved case can still report capped or frozen controls.
 
 ## Check a single AC result
 

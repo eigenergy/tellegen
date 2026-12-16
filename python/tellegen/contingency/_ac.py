@@ -187,7 +187,19 @@ class ScreenOptions(RunOptions, ACOptions):
     pass
 
 
-def _options(
+def _options(**options: Unpack[ACOptions]) -> tuple[str, str]:
+    if options.get("monitoring") is not None and (
+        "voltage" in options or options.get("max_voltage_change") is not None
+    ):
+        error = _tellegen.TellegenInputError(
+            "monitoring defines voltage limits. Omit voltage and max_voltage_change."
+        )
+        error.code = "REQUEST.MALFORMED"
+        raise error
+    return _encode_options(**options)
+
+
+def _encode_options(
     *,
     threshold: float = 1.0,
     islands: str = "drop",

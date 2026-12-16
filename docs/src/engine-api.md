@@ -84,7 +84,9 @@ unsettled controls. Selecting `setup.pf.start: "solved"` alone uses the
 stored voltages as a starting point without adding those injections.
 
 For a named list, replace `outages` with `deck: { con, sub, mon }` using
-local file contents. A TARA deck can also supply `dialect: "tara"`, `exc`
+local file contents. A monitor file defines its own voltage checks, so omit
+`options.voltage` and `options.max_voltage_change` when supplying `deck.mon`.
+A TARA deck can also supply `dialect: "tara"`, `exc`
 and `includes`, a mapping from relative slash-separated names to text.
 Settings and deck contents together must fit in 16 MiB. Nothing in the
 deck loads files or URLs.
