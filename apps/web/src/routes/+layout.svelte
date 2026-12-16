@@ -10,6 +10,7 @@
 	import { browserAnalytics, trackUsage } from '#lib/analytics/client.js';
 	import Analytics from '#lib/analytics/Analytics.svelte';
 	import { PUBLIC_TELLEGEN_ACOPF_WASM_URL } from '$app/env/public';
+	import { PUBLIC_TELLEGEN_WATER_WASM_URL } from '$app/env/public';
 	import { PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/public';
 	import { page } from '$app/state';
 
@@ -18,6 +19,17 @@
 	// Chrome and Edge run separate WebMCP trials, each with its own token, so the
 	// setting may hold several, separated by commas or whitespace (tokens are base64).
 	// Svelte's meta typings predate origin trials, so the attributes go through a spread.
+	// Bundled water networks for the case menu (with the water engine and
+	// Experimental features on). `/?example=townsville` opens one.
+	const waterExamples = [
+		{
+			id: 'townsville',
+			label: 'Townsville',
+			region: 'Water, Queensland',
+			url: '/examples/water/townsville.inp.gz',
+			fileName: 'townsville.inp'
+		}
+	];
 	const originTrials: Record<string, string>[] = (PUBLIC_WEBMCP_ORIGIN_TRIAL_TOKEN ?? '')
 		.split(/[\s,]+/)
 		.filter(Boolean)
@@ -33,7 +45,8 @@
 
 <Analytics />
 <!-- The UAE demo solves a DC dispatch only: it loads neither the default cases nor the
-     optional AC solver (2.5 MB compressed), which matters on a phone at a venue. -->
+     optional AC and water solvers (the AC one alone is 2.5 MB compressed), which matters on
+     a phone at a venue. -->
 <TellegenProvider
 	apiBase="/api"
 	onFileImport={() => browserAnalytics()?.beginImport()}
@@ -50,6 +63,8 @@
 	distributionResultsPanel="studies"
 	dynamicsExample={true}
 	acOpfWasmUrl={uae ? undefined : PUBLIC_TELLEGEN_ACOPF_WASM_URL}
+	waterWasmUrl={uae ? undefined : PUBLIC_TELLEGEN_WATER_WASM_URL}
+	{waterExamples}
 	cartoApiKey={PUBLIC_CARTO_BASEMAP_KEY}
 	externalMaps={PUBLIC_TELLEGEN_EXTERNAL_MAPS === 'on'}
 >

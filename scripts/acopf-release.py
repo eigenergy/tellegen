@@ -20,15 +20,15 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
 
 
-def release_packages():
-    deps = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['dependencies']
+def release_packages(root=ROOT):
+    deps = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['dependencies']
     version = deps['pounce-rs']
     if not isinstance(version, str) or not re.fullmatch(r'=\d+\.\d+\.\d+', version):
         raise SystemExit('pounce-rs must pin an exact published release')
     if deps['pounce-nl'] != version:
         raise SystemExit('pounce-nl and pounce-rs must pin the same release')
     version = version[1:]
-    packages = [p for p in tomllib.loads((ROOT / 'Cargo.lock').read_text())['package']
+    packages = [p for p in tomllib.loads((root / 'Cargo.lock').read_text())['package']
                 if p['name'].startswith('pounce-')]
     if not {'pounce-nl', 'pounce-rs'} <= {p['name'] for p in packages}:
         raise SystemExit('POUNCE dependencies missing from Cargo.lock')
@@ -37,6 +37,51 @@ def release_packages():
                 or not re.fullmatch(r'[0-9a-f]{64}', package.get('checksum', ''))):
             raise SystemExit(f"{package['name']} must resolve to checksummed crates.io {version}")
     return version, packages
+
+
+def wasi_sources(root, reactor):
+    """Return the exact locked POUNCE dependency closure for one reactor."""
+    version, packages = release_packages(root)
+    index = {p['name']: p for p in packages}
+    pending = ['pounce-rs']
+    if reactor == 'acopf':
+        pending.append('pounce-nl')
+    elif reactor != 'water':
+        raise ValueError('unknown reactor')
+    linked = set()
+    while pending:
+        name = pending.pop()
+        if name not in linked:
+            linked.add(name)
+            pending.extend(dep.split()[0] for dep in index[name].get('dependencies', [])
+                           if dep.startswith('pounce-'))
+    return {
+        'solver': 'POUNCE',
+        'version': version,
+        'license': 'EPL-2.0',
+        'upstream_source': f'https://github.com/jkitchin/pounce/tree/v{version}',
+        'abi': f'tellegen-{reactor}-wasi/1',
+        'cargo_lock_sha256': digest(root / 'Cargo.lock'),
+        'crates': [{
+            'name': name, 'version': version, 'sha256': index[name]['checksum'],
+            'source_archive': f'https://crates.io/api/v1/crates/{name}/{version}/download',
+        } for name in sorted(linked)],
+    }
+
+
+def check_wasi():
+    """Compare both source lists with the actual target-specific dependencies."""
+    for reactor, feature in [('water', 'pounce'), ('acopf', 'acopf')]:
+        tree = subprocess.check_output([
+            'cargo', 'tree', '--locked', '--package', f'tellegen-{reactor}-wasi',
+            '--features', feature, '--target', 'wasm32-wasip1', '--edges', 'normal',
+            '--prefix', 'none', '--format', '{p}',
+        ], cwd=ROOT, text=True)
+        linked = set(re.findall(r'^(pounce-[a-z0-9_-]+) v(\S+)', tree, re.MULTILINE))
+        sources = {(p['name'], p['version']) for p in wasi_sources(ROOT, reactor)['crates']}
+        if linked != sources:
+            raise SystemExit(f'{reactor} source manifest differs from cargo tree: {linked ^ sources}')
+        print(f'ok: {reactor} reactor, {len(sources)} linked solver crates')
 
 
 def python_notice(packages):
@@ -75,7 +120,10 @@ def main():
                         help='refresh the wheel source notice after a POUNCE update')
     parser.add_argument('--check-python-wheel', type=Path,
                         help='verify the EPL license and resolved sources in a wheel')
+    parser.add_argument('--check-wasi', action='store_true')
     args = parser.parse_args()
+    if args.check_wasi:
+        check_wasi()
     version, packages = release_packages()
     if args.write_python_notice or args.check_python_wheel:
         notice_path = 'licenses/POUNCE-PYTHON-NOTICE.txt'
@@ -109,22 +157,17 @@ def main():
         if (ROOT / '.git').exists():
             revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True))
+        match = re.fullmatch(r'tellegen_(acopf|water)_wasi\.wasm', args.asset.name)
+        if not match:
+            raise SystemExit('unknown WASI asset name')
         info = {
+            **wasi_sources(ROOT, match[1]),
             'development_only': not release,
-            'solver': 'POUNCE',
-            'version': version,
-            'license': 'EPL-2.0',
-            'upstream_source': f'https://github.com/jkitchin/pounce/tree/v{version}',
             'tellegen_source': (f'https://github.com/eigenergy/tellegen/tree/{revision}'
                                 if revision else 'https://github.com/eigenergy/tellegen'),
             'tellegen_worktree_dirty': dirty,
             'artifact_sha256': digest(args.asset),
             'artifact_bytes': args.asset.stat().st_size,
-            'cargo_lock_sha256': digest(ROOT / 'Cargo.lock'),
-            'crates': [{
-                'name': p['name'], 'version': p['version'], 'sha256': p['checksum'],
-                'source_archive': f"https://crates.io/api/v1/crates/{p['name']}/{p['version']}/download",
-            } for p in packages],
         }
         (args.asset.parent / 'POUNCE-SOURCE.json').write_text(json.dumps(info, indent=2) + '\n')
     print(f'ok: {len(packages)} POUNCE crates use checksummed release {version}')

@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert "powerio-archive" in pin.read_toml(manifest_path)['patch']['crates-io']
     pin.set_manifest_revision(manifest_path, OLD, version='0.12.1')
     assert pin.manifest_revision(manifest_path) == OLD
-    assert "powerio-water" not in pin.read_toml(manifest_path)['patch']['crates-io']
+    assert "powerio-water" in pin.read_toml(manifest_path)['patch']['crates-io']
     assert "powerio-archive" not in pin.read_toml(manifest_path)['patch']['crates-io']
 
     # Final releases and prereleases of the series are both candidates.

@@ -709,3 +709,4 @@ if (check) {
   writeFileSync(outputPath, generated);
 }
 import "./generate-rms-types.mjs";
+import "./generate-water-types.mjs";

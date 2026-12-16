@@ -258,9 +258,94 @@ export interface SimulateDynamicsInput {
   showInApp: boolean;
 }
 
+/** Which run of a water case a query reads. */
+export type WaterRunKind = "simulation" | "schedule";
+
+export interface InspectWaterInput {
+  /** A water case; the displayed one when absent. */
+  caseId?: string;
+}
+
+export interface QueryWaterInput {
+  caseId: string;
+  elementKind: "node" | "link";
+  /** Junction, reservoir, tank (nodes); pipe, pump, valve (links). */
+  kinds?: string[];
+  elementIds?: string[];
+  sortBy?:
+    | "id"
+    | "pressure_m"
+    | "head_m"
+    | "demand_lps"
+    | "flow_lps"
+    | "velocity_mps"
+    | "power_kw";
+  direction: SortDirection;
+  limit: number;
+  /** Hours from the start: the instant at or before it. The displayed
+   * instant when absent. */
+  timeH?: number;
+  /** The run read; the one displayed when absent. */
+  run?: WaterRunKind;
+}
+
+export interface SimulateWaterInput {
+  caseId: string;
+  /** Omit to use the panel selection (initially `gga`). Choose `auto`
+   * to try fallbacks if the global gradient method fails. */
+  method?: "auto" | "gga" | "content" | "nc";
+}
+
+export interface ScheduleWaterInput {
+  caseId: string;
+  /** Speed multipliers, relative to each pump’s pattern. Omit for 0.5 to 1.2 on all pumps. Pass [] to keep file controls. */
+  variableSpeedPumps?: { pump: string; min: number; max: number }[];
+  minimize: "energy" | "cost";
+  minPressureM: number;
+  tanksRecover: boolean;
+  formulation: "nc" | "ncd";
+  lowerBound: boolean;
+}
+
+export interface SelectWaterInput {
+  caseId: string;
+  elementKind: "node" | "link";
+  elementId: string;
+}
+
+/**
+ * Water networks (experimental): EPANET cases the host has open. A host that
+ * keeps water behind a setting registers these tools only while `available`
+ * returns true.
+ */
+export interface TellegenWaterAdapter {
+  available(): boolean;
+  /** Subscribe to changes of `available`. Returns the unsubscribe function. */
+  onAvailabilityChange?(listener: () => void): () => void;
+  inspect(
+    input: InspectWaterInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+  query(input: QueryWaterInput, signal: AbortSignal): MaybePromise<ToolPayload>;
+  simulate(
+    input: SimulateWaterInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+  schedule(
+    input: ScheduleWaterInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+  select(
+    input: SelectWaterInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
+}
+
 export interface TellegenWebMcpAdapter {
   comparison?(name:import("./comparisons.js").ComparisonToolName,input:Record<string,unknown>,signal:AbortSignal): MaybePromise<ToolPayload>;
   saveAnalysis?(input:Record<string,unknown>,signal:AbortSignal):MaybePromise<ToolPayload>;
+  /** Water networks, when the host opens them. */
+  water?: TellegenWaterAdapter;
   /** RMS dynamic simulation of the displayed case with its .dyr data. */
   simulateDynamics?(
     input: SimulateDynamicsInput,

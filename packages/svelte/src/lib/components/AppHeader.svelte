@@ -77,7 +77,10 @@
 							id: 'dynamics:run',
 							title: 'Run dynamics simulation',
 							keywords: ['dynamics', 'run', 'simulate'],
-							run: () => { config.onAction?.('analysis'); void ctrl.dynamics.run(); }
+							run: () => {
+								config.onAction?.('analysis');
+								void ctrl.dynamics.run();
+							}
 						},
 						{
 							id: 'dynamics:play',
@@ -95,7 +98,10 @@
 					id: `calculation:${f.id}`,
 					title: `Run ${f.label}`,
 					keywords: ['calculation', 'solve', 'run', f.id],
-					run: () => { config.onAction?.('analysis'); void ctrl.chooseCalculation(c, f.id); }
+					run: () => {
+						config.onAction?.('analysis');
+						void ctrl.chooseCalculation(c, f.id);
+					}
 				}));
 			})(),
 			{
@@ -162,6 +168,8 @@
 	const distributionDetail = (name: string) => (/distribution/i.test(name) ? '' : 'Distribution');
 	/** The open case, named as the case list names it. */
 	const current = $derived.by((): { name: string; detail: string; perturbed: boolean } | null => {
+		const water = app.activeWater;
+		if (water) return { name: water.label, detail: 'Water', perturbed: false };
 		const multi = app.activeMulti;
 		if (multi) {
 			const name = splitName(multi.label)[0];
@@ -178,6 +186,14 @@
 			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
+	// Bundled water networks not open yet; an open one is its case's chip.
+	const waterExamplesPending = $derived(
+		app.waterEnabled
+			? ctrl.waterExamples.filter(
+					(example) => !ctrl.water.openedExample(example)
+				)
+			: []
+	);
 	const hostedPending = $derived(
 		app.hostedDistributionCases.filter(
 			(s) => !app.multiCases.some((c) => c.hosted && c.id === s.id)
@@ -305,9 +321,9 @@
 					>{start || ctrl.casesLoaded || ctrl.casesFailed ? 'Open a case' : 'Loading…'}</span
 				>
 			{/if}
-			<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-				><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
-			>
+			<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+				<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
+			</svg>
 		</button>
 		<div
 			class="popover case-list"
@@ -342,13 +358,13 @@
 								onclick={() => pick(() => ctrl.activateHostedDistribution(c.id))}
 							>
 								<span class="cname">{splitName(c.name)[0]}</span>
-								<span class="cregion"
-									>{c.unavailable_reason
+								<span class="cregion">
+									{c.unavailable_reason
 										? 'Unavailable'
 										: ctrl.loadingHostedDistribution === c.id
 											? 'Loading…'
-											: distributionRegion(c.id, splitName(c.name)[0])}</span
-								>
+											: distributionRegion(c.id, splitName(c.name)[0])}
+								</span>
 							</button>
 						</li>
 					{/each}
@@ -369,10 +385,11 @@
 								aria-label="Remove {c.label}"
 								title="Remove {c.label}"
 								onclick={(e) => ctrl.removeLocalCase(c, e)}
-								><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-									><path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" /></svg
-								></button
 							>
+								<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+									<path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" />
+								</svg>
+							</button>
 						</li>
 					{/each}
 					{#each app.multiCases as c (c.id)}
@@ -394,11 +411,51 @@
 									aria-label="Remove {c.label}"
 									title="Remove {c.label}"
 									onclick={(e) => ctrl.removeMultiCase(c, e)}
-									><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-										><path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" /></svg
-									></button
 								>
+									<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+										<path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" />
+									</svg>
+								</button>
 							{/if}
+						</li>
+					{/each}
+					{#each waterExamplesPending as example (example.id)}
+						<li class="case-chip" data-testid="water-example-chip">
+							<button
+								class="case-activate"
+								disabled={ctrl.water.loadingExample !== null}
+								onclick={() => pick(() => ctrl.water.openExample(example))}
+							>
+								<span class="cname">{example.label}</span>
+								<span class="cregion"
+									>{ctrl.water.loadingExample === example.id ? 'Loading…' : example.region}</span
+								>
+							</button>
+						</li>
+					{/each}
+					{#each app.waterEnabled ? app.waterCases : [] as c (c.id)}
+						<li
+							class={['case-chip', 'local', { active: app.activeWaterId === c.id }]}
+							data-testid="water-case-chip"
+						>
+							<button
+								class="case-activate"
+								aria-current={app.activeWaterId === c.id ? 'true' : undefined}
+								onclick={() => pick(() => ctrl.water.activate(c))}
+							>
+								<span class="cname">{splitName(c.label)[0]}</span>
+								<span class="cregion">Water</span>
+							</button>
+							<button
+								class="case-remove"
+								aria-label="Remove {c.label}"
+								title="Remove {c.label}"
+								onclick={(e) => ctrl.water.remove(c, e)}
+							>
+								<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+									<path d="m3 3 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.4" />
+								</svg>
+							</button>
 						</li>
 					{/each}
 				</ul>
@@ -423,9 +480,9 @@
 
 	<div class="tools">
 		{#if app.zen}
-			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}
-				>Show panels</button
-			>
+			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
+				Show panels
+			</button>
 		{/if}
 		<!-- A panel that docks on the right (Dynamics) opens here, apart from the left tabs. -->
 		{#each sidePanels as panel (panel.id)}
@@ -435,8 +492,10 @@
 				onclick={() => {
 					if (app.zen) app.zen = false;
 					layout.toggle(panel);
-				}}>{panel.title}</button
+				}}
 			>
+				{panel.title}
+			</button>
 		{/each}
 		<button
 			class="tool wide-only"
@@ -444,8 +503,9 @@
 			onclick={() => commands.show()}
 			aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
 			title="Search commands, cases and panels"
-			>Commands <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd></button
 		>
+			Commands <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+		</button>
 		<a class="tool wide-only" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
 		<div class="app-menu">
 			<button
@@ -457,10 +517,11 @@
 				aria-haspopup="menu"
 				aria-controls="tellegen-app-menu"
 				onclick={toggleAppMenu}
-				>Menu<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-					><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
-				></button
 			>
+				Menu<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+					<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
+				</svg>
+			</button>
 			<div
 				class="popover app-list"
 				id="tellegen-app-menu"
@@ -471,15 +532,15 @@
 				hidden={!appMenuOpen}
 				onkeydown={menuKeys}
 			>
-				<button role="menuitem" class="narrow-only" onclick={() => pick(() => commands.show())}
-					>Commands</button
-				>
+				<button role="menuitem" class="narrow-only" onclick={() => pick(() => commands.show())}>
+					Commands
+				</button>
 				<button role="menuitem" onclick={openSettings}>Settings</button>
 				<button role="menuitem" onclick={() => pick(() => layout.reset())}>Reset layout</button>
 				{#each commands.commands.filter((c) => c.menu) as command (command.id)}
-					<button role="menuitem" onclick={() => pick(() => command.run())}
-						>{commandTitle(command)}</button
-					>
+					<button role="menuitem" onclick={() => pick(() => command.run())}>
+						{commandTitle(command)}
+					</button>
 				{/each}
 				<hr />
 				<a
@@ -488,8 +549,10 @@
 					href={config.docsHref}
 					target="_blank"
 					rel="noreferrer"
-					onclick={() => closeMenus()}>Docs</a
+					onclick={() => closeMenus()}
 				>
+					Docs
+				</a>
 				{#each config.menuLinks ?? [] as link (link.href)}
 					<a role="menuitem" href={link.href} onclick={() => closeMenus()}>{link.label}</a>
 				{/each}
@@ -500,15 +563,17 @@
 						href={config.orgHref}
 						target="_blank"
 						rel="noreferrer"
-						onclick={() => closeMenus()}>{config.orgLabel}</a
+						onclick={() => closeMenus()}
 					>
+						{config.orgLabel}
+					</a>
 				{/if}
 			</div>
 		</div>
 	</div>
 	<input
 		type="file"
-		accept={`${start || ctrl.collectionsAvailable ? '.zip,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
+		accept={`${start || ctrl.collectionsAvailable ? '.zip,' : ''}${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
 		multiple
 		hidden
 		bind:this={fileInput}

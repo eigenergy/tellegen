@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,8 @@ class PackagingTests(unittest.TestCase):
             directory.mkdir(parents=True)
         (self.source / "crates/tellegen/Cargo.toml").write_text('[package]\nversion = "0.6.1"\n')
         (self.source / "packages/engine/package.json").write_text('{"version":"0.7.0"}')
+        for name in ["Cargo.lock", "Cargo.toml"]:
+            shutil.copyfile(Path(__file__).resolve().parents[1] / name, self.source / name)
         self.wasm = b"\0asm\x01\0\0\0"
         (self.assets / PACK.FILES[0]).write_bytes(self.wasm)
         for name in PACK.FILES[1:3]:
@@ -36,8 +39,7 @@ class PackagingTests(unittest.TestCase):
             "tellegen_source": f"https://github.com/eigenergy/tellegen/tree/{self.revision}",
             "artifact_sha256": hashlib.sha256(self.wasm).hexdigest(),
             "artifact_bytes": len(self.wasm),
-            "license": "EPL-2.0",
-            "crates": [{"name": "pounce-rs", "version": "0.15.0"}],
+            **PACK.wasi_sources(self.source, "acopf"),
         }
 
     def package(self, tag="v0.6.1"):
@@ -57,13 +59,49 @@ class PackagingTests(unittest.TestCase):
     def test_rejects_development_dirty_mismatched_and_unlicensed_artifacts(self):
         for key, value in [("development_only", True), ("tellegen_worktree_dirty", True),
                            ("tellegen_source", "wrong"), ("artifact_sha256", "0" * 64),
-                           ("artifact_bytes", 1), ("license", "MIT"), ("crates", [])]:
+                           ("artifact_bytes", 1), ("license", "MIT"), ("crates", []),
+                           ("abi", "tellegen-water-wasi/1"), ("version", "0.0.1"),
+                           ("upstream_source", "wrong"), ("solver", "other"),
+                           ("cargo_lock_sha256", "1" * 64)]:
             with self.subTest(key=key):
                 previous = self.manifest[key]
                 self.manifest[key] = value
                 with self.assertRaises(ValueError):
                     self.package()
                 self.manifest[key] = previous
+
+    def test_distinct_reactors_have_separate_sources_licenses_and_checksums(self):
+        self.package()
+        assets = self.source / "target/experimental-water"
+        assets.mkdir()
+        notice = b"See POUNCE-EPL-2.0.txt and POUNCE-SOURCE.json"
+        (self.source / "licenses" / PACK.WATER_FILES[2]).write_bytes(notice)
+        (assets / PACK.FILES[2]).write_bytes(notice)
+        shutil.copyfile(self.assets / PACK.FILES[1], assets / PACK.FILES[1])
+        (assets / PACK.WATER_FILES[0]).write_bytes(self.wasm)
+        manifest = {**self.manifest, **PACK.wasi_sources(self.source, "water")}
+
+        def pack():
+            (assets / PACK.FILES[3]).write_text(json.dumps(manifest))
+            PACK.package(self.source, self.output, "v0.6.1", self.revision, "water")
+
+        pack()
+        self.assertEqual(len(list(self.output.iterdir())), 10)
+        water = json.loads((self.output / PACK.WATER_FILES[3]).read_text())
+        self.assertEqual(water["abi"], "tellegen-water-wasi/1")
+        ac = {c["name"] for c in self.manifest["crates"]}
+        self.assertEqual({c["name"] for c in water["crates"]}, ac - {"pounce-nl"})
+        self.assertEqual((self.output / PACK.WATER_FILES[2]).read_bytes(),
+                         b"See POUNCE-WATER-EPL-2.0.txt and POUNCE-WATER-SOURCE.json")
+        for row in (self.output / "WATER-SHA256SUMS.txt").read_text().splitlines():
+            digest, name = row.split("  ")
+            self.assertEqual(digest, hashlib.sha256((self.output / name).read_bytes()).hexdigest())
+        manifest["crates"][0]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "locked"):
+            pack()
+        manifest["crates"] = self.manifest["crates"]
+        with self.assertRaisesRegex(ValueError, "locked"):
+            pack()
 
     def test_rejects_wrong_release_and_changed_notices(self):
         with self.assertRaisesRegex(ValueError, "crate version"):

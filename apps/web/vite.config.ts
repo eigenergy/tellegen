@@ -56,6 +56,67 @@ const acOpfFiles = [
 	'POUNCE-SOURCE.json'
 ];
 
+const experimentalWaterDir = fileURLToPath(
+	new URL('../../target/experimental-water/', import.meta.url)
+);
+const waterFiles = [
+	'tellegen_water_wasi.wasm',
+	'POUNCE-EPL-2.0.txt',
+	'POUNCE-NOTICE.txt',
+	'POUNCE-SOURCE.json'
+];
+
+/** Emit the optional water worker together with its licence and source
+ * manifest. The deployment image opts in. Embedded hosts choose their URL. */
+function experimentalWater(): Plugin {
+	const emit = process.env.TELLEGEN_WATER_ASSET === '1';
+	// The app offers water only where the asset is served: name it for the
+	// dev server and an emitting build, and leave a plain build without one
+	// (an enabled Experimental toggle would lead to an engine that cannot
+	// load). An explicit PUBLIC_TELLEGEN_WATER_WASM_URL always wins.
+	if (emit || !process.argv.includes('build')) {
+		process.env.PUBLIC_TELLEGEN_WATER_WASM_URL ||= '/experimental-water/tellegen_water_wasi.wasm';
+	}
+	return {
+		name: 'tellegen-experimental-water',
+		buildStart() {
+			if (!emit) return;
+			for (const name of waterFiles) {
+				if (!existsSync(join(experimentalWaterDir, name))) {
+					this.error(`water asset ${name} is missing; run \`npm run wasm:water\` first`);
+				}
+			}
+		},
+		configureServer(server) {
+			server.middlewares.use((req, res, next) => {
+				if (!req.url?.startsWith('/experimental-water/')) return next();
+				const name = req.url.split('?')[0]!.replace(/^\/experimental-water\//, '');
+				const file = join(experimentalWaterDir, name);
+				if (!waterFiles.includes(name) || !existsSync(file)) return next();
+				res.setHeader(
+					'Content-Type',
+					name.endsWith('.wasm')
+						? 'application/wasm'
+						: name.endsWith('.json')
+							? 'application/json'
+							: 'text/plain; charset=utf-8'
+				);
+				res.end(readFileSync(file));
+			});
+		},
+		generateBundle() {
+			if (!emit) return;
+			for (const name of waterFiles) {
+				this.emitFile({
+					type: 'asset',
+					fileName: `experimental-water/${name}`,
+					source: readFileSync(join(experimentalWaterDir, name))
+				});
+			}
+		}
+	};
+}
+
 export default defineConfig({
 	plugins: [
 		sveltekit({
@@ -105,7 +166,8 @@ export default defineConfig({
 				}
 			}
 		}),
-		experimentalAcOpf()
+		experimentalAcOpf(),
+		experimentalWater()
 	],
 	build: {
 		// Fonts stay files: the CSP's font-src allows this origin only, and a font

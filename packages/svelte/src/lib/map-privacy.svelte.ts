@@ -19,14 +19,19 @@ function currentView(app: AppState, examples: WeakMap<FileCase, FileCase['view']
 	// Saved states replace all layers and may carry their own camera, even if
 	// their case id is a public example's. Every inspection starts privately.
 	if (app.studyView) return { kind: 'study', label: app.studyView.label };
-	const active = app.activeLocal ?? app.activeMulti ?? app.active;
+	const active = app.activeLocal ?? app.activeMulti ?? app.activeWater ?? app.active;
 	// The map overlays all open cases. One file's consent cannot cover another
 	// file in the same view, even when the active case is a public example.
-	const files = [...app.localCases, ...app.multiCases].filter((c) => {
+	const electrical = [...app.localCases, ...app.multiCases].filter((c) => {
 		const view = c.view;
 		const sidecar = 'diagram' in c && (c.substations || c.diagram);
 		return !!sidecar || !view || examples.get(c) !== view;
 	});
+	// Water layers share the same map and camera. Replacing geometry
+	// invalidates the permission even when the case id stays the same.
+	const water = app.waterEnabled ? app.waterCases : [];
+	for (const c of water) void c.view;
+	const files = [...electrical, ...water];
 	if (files.length === 0) return active ? EXAMPLE : EMPTY;
 	if (files.length === 1 && active === files[0]) {
 		return { kind: 'case', label: files[0].label };

@@ -16,6 +16,8 @@
 	import TellegenMap from './TellegenMap.svelte';
 	import DynamicsPanel from './components/dynamics/DynamicsPanel.svelte';
 	import DynamicsTimeline from './components/dynamics/DynamicsTimeline.svelte';
+	import WaterToolAccess from './components/WaterToolAccess.svelte';
+	import WaterTimeline from './components/WaterTimeline.svelte';
 	import { getPanelLayout } from './panels.svelte.js';
 	import type { Layer } from '@deck.gl/core';
 	import type { BasemapStyle, MapTheme } from './basemap.js';
@@ -45,7 +47,12 @@
 	const config = getUiConfig();
 	const layout = getPanelLayout();
 	const starting = $derived(
-		!!start && !app.active && !app.activeLocal && !app.activeMulti && !app.studyView
+		!!start &&
+			!app.active &&
+			!app.activeLocal &&
+			!app.activeMulti &&
+			!app.activeWater &&
+			!app.studyView
 	);
 	const offline = $derived(offlineBasemap?.(config.theme));
 
@@ -58,21 +65,23 @@
 	const dynamicsShown = $derived(
 		app.mode === 'dynamics' && !!dyn.current?.run && dyn.current.localId === app.activeLocal?.id
 	);
+	const waterShown = $derived(!app.studyView && !dynamicsShown && !!app.activeWater?.run);
 	$effect(() => {
 		dyn.theme = config.theme;
 	});
-	// Turning experimental features off stops any dynamics playback.
+	// Keep hidden calculations from running after Experimental is turned off.
 	$effect(() => {
 		if (!app.dynamicsEnabled) untrack(() => dyn.player.pause());
+		if (!app.waterEnabled) untrack(() => ctrl.water.pause());
 	});
 	/** Phone with a panel open: the playback bar sits flush on the bottom edge and the
 	 * sheet stands on top of it, so the bar never covers the sheet's content. */
 	const sheetOpen = $derived(app.compactLayout && !!layout.drawer && !app.zen);
 	// What the playback dock covers, from the bottom edge (it sits 12 px up,
-	// 40 px on the compact layout, flush under an open sheet).
+	// with room for each compact timeline, flush under an open sheet).
 	$effect(() => {
-		const gap = app.compactLayout ? (sheetOpen ? 0 : 40) : 12;
-		app.dockInset = dynamicsShown && timelineHeight > 0 ? timelineHeight + gap : 0;
+		const gap = app.compactLayout ? (sheetOpen ? 0 : waterShown ? 8 : 40) : 12;
+		app.dockInset = (dynamicsShown || waterShown) && timelineHeight > 0 ? timelineHeight + gap : 0;
 	});
 	// Chrome anchored at the bottom (toasts, map controls, the host app's own
 	// notices outside this shell) clears the dock through this variable.
@@ -224,6 +233,11 @@
 	<AppHeader start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
+	{#if !app.studyView && app.activeWater}
+		{#key app.activeWater}
+			<WaterToolAccess current={app.activeWater} dialogOnly />
+		{/key}
+	{/if}
 	<CommandPalette />
 	{#if !starting}
 		<ControlPanel
@@ -234,6 +248,8 @@
 	{#if !app.studyView && app.dynamicsEnabled}<DynamicsPanel />{/if}
 	{#if dynamicsShown}
 		<DynamicsTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
+	{:else if waterShown}
+		<WaterTimeline bind:dockHeight={timelineHeight} flush={sheetOpen} />
 	{/if}
 	<LogPanel />
 	<SettingsPanel />

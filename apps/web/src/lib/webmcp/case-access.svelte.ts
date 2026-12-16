@@ -6,7 +6,7 @@ import {
 	type SolvableCase
 } from '@tellegen/svelte';
 import { caseRevision, scenarioComparisons } from '@tellegen/svelte/webmcp';
-import type { TellegenAuthorizationRequest } from '@tellegen/webmcp';
+import { WATER_TOOL_NAMES, type TellegenAuthorizationRequest } from '@tellegen/webmcp';
 import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 import type { PlanningActivityStore } from './planning-activity.svelte.js';
 import { OperationReview } from './operation-review.svelte.js';
@@ -214,6 +214,18 @@ export class CaseAccess {
 
 	authorize = (request: TellegenAuthorizationRequest) => {
 		const { input, toolName } = request;
+		if (WATER_TOOL_NAMES.includes(toolName)) {
+			// Water actions have their own review and undo in the water panel.
+			// The SDK checks this same grant before execution and before delivery.
+			const { activeWater, studyView } = this.ctrl.app;
+			if (
+				!activeWater ||
+				studyView ||
+				(input.case_id !== undefined && input.case_id !== activeWater.id)
+			)
+				return false;
+			return activeWater.tools.signal ?? false;
+		}
 		const write =
 			(toolName !== 'select_case' && !reads.has(toolName)) ||
 			(toolName === 'propose_capacity_plan' && input.study_id !== undefined);

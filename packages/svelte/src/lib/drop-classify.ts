@@ -18,3 +18,8 @@ export function isGeoFileName(name: string): boolean {
 	const ext = name.slice(dot + 1).toLowerCase();
 	return ext === 'csv' || ext === 'json' || ext === 'geojson';
 }
+
+/** An EPANET input file, opened as a water network (experimental). */
+export function isWaterFileName(name: string): boolean {
+	return name.toLowerCase().endsWith('.inp');
+}

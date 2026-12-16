@@ -1,0 +1,22 @@
+[JUNCTIONS]
+J 0 10
+
+[RESERVOIRS]
+R 60
+
+[TANKS]
+T 0 5 1 10 10 0 *
+
+[PIPES]
+P1 R J 100 300 130 0 Open
+P2 J T 100 300 130 0 Open
+
+[OPTIONS]
+Units LPS
+Headloss H-W
+
+[TIMES]
+Duration 6:00
+Hydraulic Timestep 1:00
+
+[END]

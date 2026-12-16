@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
 	import type { Layer, LayerExtension, PickingInfo } from '@deck.gl/core';
@@ -58,6 +59,15 @@
 		phaseLabel,
 		wiresLabel
 	} from './multiconductor.js';
+	import { NO_FLOW, type PlacedWaterLink, type PlacedWaterNode } from './water.svelte.js';
+	import {
+		WATER_NODE_FILL,
+		waterLinkColor,
+		waterLinkTip,
+		waterNodeTip,
+		waterShown
+	} from './water-style.js';
+	import type { WaterLink, WaterNode } from '@tellegen/engine';
 	import {
 		TRANSFORMER_ICON,
 		transformerIconAtlas,
@@ -65,6 +75,7 @@
 	} from './transformer-icon.js';
 	import { createGlobeHorizon, withGlobeHorizon } from './globe-horizon.js';
 	import { foldMapBounds } from './map-bounds.js';
+	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
 	import { getAppState, getController } from './context.svelte.js';
 	import { displayFmt, priceText, quantity, rgbaCss } from './format.js';
@@ -74,6 +85,7 @@
 	import { solveResponseToSolution } from '@tellegen/engine';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
 	import TransmissionCanvas from './components/TransmissionCanvas.svelte';
+	import WaterCanvas from './components/WaterCanvas.svelte';
 
 	const DEFAULT_CAMERA: CameraSnapshot = { center: [-85, 36], zoom: 4.5, bearing: 0, pitch: 0 };
 
@@ -212,6 +224,10 @@
 	/** A multiconductor case shown as a schematic replaces both the map and the diagram canvas. */
 	const schematicCase = $derived(
 		!app.studyView && app.activeMulti?.graph && app.activeMulti.schematic ? app.activeMulti : null
+	);
+	/** A water case shown as its diagram, likewise replacing the map. */
+	const waterDiagramCase = $derived(
+		!app.studyView && app.activeWater?.diagram ? app.activeWater : null
 	);
 	/** A balanced case shown as a single-line diagram, likewise replacing the map. */
 	const txCase = $derived(ctrl.singleLineShown);
@@ -626,7 +642,8 @@
 			layerId?.startsWith('branches-') ||
 			layerId?.startsWith('local-branches-') ||
 			layerId?.startsWith('multi-buses-') ||
-			layerId?.startsWith('multi-edges-')
+			layerId?.startsWith('multi-edges-') ||
+			layerId?.startsWith('water-')
 		);
 	}
 
@@ -853,7 +870,7 @@
 	}
 
 	/** Camera framing reserves the dock columns and the active compact drawer. */
-	function framePadding(width: number, height: number, kind: 'case' | 'branch') {
+	function framePadding(width: number, height: number, kind: 'case' | 'branch' | 'water') {
 		const clearance = kind === 'branch' ? 16 : 28;
 		if (panels.compact) {
 			return {
@@ -866,10 +883,15 @@
 				)
 			};
 		}
+		const left = panels.dockWidth('left') + 44;
+		const right = panels.dockWidth('right') + 44;
+		// Reserve the open docks when framing a water route. Shrink the
+		// margins together if they would leave no central map.
+		const scale = Math.max(0, Math.min(1, (width - 96) / (left + right)));
 		return {
 			top: panels.top + 16,
-			left: Math.min(panels.dockWidth('left') + 44, width * 0.34),
-			right: Math.min(panels.dockWidth('right') + 44, width * 0.34),
+			left: kind === 'water' ? left * scale : Math.min(left, width * 0.34),
+			right: kind === 'water' ? right * scale : Math.min(right, width * 0.34),
 			// The dynamics dock covers the bottom of the map during playback.
 			bottom: Math.min(Math.max(80, app.dockInset + clearance), Math.round(height * 0.6))
 		};
@@ -930,6 +952,28 @@
 			.replace(/"/g, '&quot;')
 			.replace(/'/g, '&#39;');
 
+	// Track the selected object so scrubbing time updates a stationary tip.
+	let waterHover = $state.raw<PickingInfo | null>(null);
+	function onWaterHover(info: PickingInfo) {
+		waterHover = info.object && info.layer?.id.startsWith('water-') ? info : null;
+	}
+	const waterTip = $derived.by(() => {
+		if (!waterHover || !map || !app.waterEnabled || app.studyView) return null;
+		const { object, x, y } = waterHover;
+		const layer = waterHover.layer?.id ?? '';
+		const node = layer.startsWith('water-nodes-');
+		if (node ? !multiBusesVisible : !showBranches) return null;
+		const c = app.waterCases.find((w) => layer === (node ? 'water-nodes-' : 'water-links-') + w.id);
+		if (!c?.view) return null;
+		const tip = node ? waterNodeTip(c, object as WaterNode) : waterLinkTip(c, object as WaterLink);
+		const el = map.getContainer();
+		const left = x > el.clientWidth / 2;
+		const above = y > el.clientHeight - app.dockInset - 110;
+		const translate =
+			(left ? 'calc(-100% - 10px)' : '10px') + ' ' + (above ? 'calc(-100% - 10px)' : '10px');
+		return { ...tip, x, y, translate };
+	});
+
 	function tooltip(info: PickingInfo): { html: string } | null {
 		const { object } = info;
 		if (!object) return null;
@@ -967,6 +1011,7 @@
 				html: `<div class="tt"><b>${esc(e.kind)} ${esc(e.from)}&#8201;&ndash;&#8201;${esc(e.to)}</b><br>${wiresLabel(e.n_phases, e.conductors.length > e.n_phases)}${state}</div>`
 			};
 		}
+		if (layerId?.startsWith('water-')) return null;
 		if (layerId?.startsWith('multi-buses-')) {
 			const b = object as PlacedMultiBus;
 			const roles = b.attachmentKinds.length ? b.attachmentKinds.join(', ') : 'None';
@@ -1071,6 +1116,7 @@
 			},
 			// a touch tooltip opens under the finger and stays until the next tap
 			getTooltip: touch ? undefined : tooltip,
+			onHover: touch ? undefined : onWaterHover,
 			getCursor: ({ isHovering, isDragging }: CursorState) =>
 				app.placingId || app.busPlacement
 					? 'crosshair'
@@ -1284,6 +1330,9 @@
 				// 'move' fires for every camera change, including zooms.
 				m.on('load', syncCues);
 				m.on('move', syncCues);
+				m.on('movestart', () => {
+					waterHover = null;
+				});
 				m.on('resize', syncCues);
 				// 'zoom' does not fire while the camera only pans.
 				m.on('zoom', sampleZoom);
@@ -1313,6 +1362,7 @@
 					detachReady?.();
 					app.settleFrame();
 					m.remove();
+					waterHover = null;
 					mountedMap = null;
 					mountedOverlay = null;
 					lastCaseFit = null;
@@ -1376,6 +1426,24 @@
 	// short way. On the globe deck.gl ignores `wrapLongitude` and needs the
 	// unwrapped path itself; on the flat map `wrapLongitude` cuts the path at
 	// ±180 so both halves draw in every world copy.
+	const waterViews = $derived.by(() => {
+		const views = new Map<string, ReturnType<typeof waterMapDetail>>();
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			if (!c.view) continue;
+			const active = c.id === app.activeWaterId;
+			views.set(
+				c.id,
+				waterMapDetail(
+					c.view,
+					markerZoom,
+					active ? c.selectedNodeId : null,
+					active ? c.selectedLinkId : null
+				)
+			);
+		}
+		return views;
+	});
+
 	const baseLayers = $derived.by((): Layer[] => {
 		if (!overlay || !layerCtors) return [];
 		const { PathLayer, ScatterplotLayer, IconLayer } = layerCtors;
@@ -1749,6 +1817,87 @@
 				})
 			);
 		}
+		// Water networks (experimental): links styled by kind, nodes by kind.
+		// Turning Experimental off hides open water cases with the rest.
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			const view = waterViews.get(c.id);
+			if (!view) continue;
+			const active = c.id === app.activeWaterId;
+			// The shown instant of a simulation colours the nodes by pressure and
+			// sizes the links by flow; links without flow fade.
+			const shown = waterShown(c);
+			const selectedNode = active ? c.selectedNodeId : null;
+			const selectedLink = active ? c.selectedLinkId : null;
+			layers.push(
+				new PathLayer<PlacedWaterLink>({
+					id: `water-links-${c.id}`,
+					visible: showBranches,
+					data: view.links,
+					getPath: (l) => unwrapLongitudePath(l.path),
+					wrapLongitude: true,
+					getColor: (l) =>
+						l.id === selectedLink
+							? [39, 71, 184, 255]
+							: waterLinkColor(l.kind, shown ? Math.abs(shown.flow(l.id)) < NO_FLOW : l.closed),
+					getWidth: (l) =>
+						(shown ? 1.5 + 5 * shown.flowShare(l.id) : l.kind === 'pipe' ? 2 : 4) +
+						(l.kind === 'pipe' ? 0 : 1.5) +
+						(l.id === selectedLink ? 2 : 0),
+					widthUnits: 'pixels',
+					widthMinPixels: 1.2,
+					capRounded: true,
+					jointRounded: true,
+					miterLimit: 2,
+					pickable: true,
+					autoHighlight: true,
+					highlightColor: palette.highlight,
+					onClick: (info: PickingInfo) => {
+						const l = info.object as PlacedWaterLink | undefined;
+						if (!l) return false;
+						ctrl.water.selectLink(c.id, l.id);
+						return true;
+					},
+					updateTriggers: {
+						getColor: [selectedLink, shown?.key],
+						getWidth: [selectedLink, shown?.key]
+					}
+				}),
+				new ScatterplotLayer<PlacedWaterNode>({
+					id: `water-nodes-${c.id}`,
+					visible: multiBusesVisible,
+					data: view.nodes,
+					getPosition: (n) => [n.lon, n.lat],
+					// Junctions grow with results so their pressure colour reads.
+					getRadius: (n) => (n.kind === 'junction' ? (shown ? 4.5 : 3) : 7),
+					radiusUnits: 'pixels',
+					radiusMinPixels: 2.5,
+					getFillColor: (n) =>
+						shown && n.kind === 'junction'
+							? shown.pressureColor(n.id, n.elevation)
+							: (WATER_NODE_FILL[n.kind] ?? WATER_NODE_FILL.junction!),
+					stroked: true,
+					billboard: true,
+					getLineColor: (n) => (n.id === selectedNode ? palette.selected : palette.outlineStrong),
+					getLineWidth: (n) => (n.id === selectedNode ? 2.5 : 1),
+					lineWidthUnits: 'pixels',
+					pickable: true,
+					autoHighlight: true,
+					highlightColor: palette.highlightSoft,
+					onClick: (info: PickingInfo) => {
+						const n = info.object as PlacedWaterNode | undefined;
+						if (!n) return false;
+						ctrl.water.selectNode(c.id, n.id);
+						return true;
+					},
+					updateTriggers: {
+						getRadius: [!!shown],
+						getFillColor: [shown?.key],
+						getLineColor: [selectedNode, theme],
+						getLineWidth: [selectedNode]
+					}
+				})
+			);
+		}
 		return layers;
 	});
 
@@ -1886,13 +2035,30 @@
 			if (target !== 'all' && c.id !== target) continue;
 			if (c.view) fold(c.view.buses);
 		}
+		for (const c of app.waterEnabled ? app.waterCases : []) {
+			if (target !== 'all' && c.id !== target) continue;
+			if (c.view) {
+				fold(c.view.nodes);
+				for (const { path } of c.view.links) {
+					for (let i = 1; i + 1 < path.length; i++) points.push(path[i]!);
+				}
+			}
+		}
 		return foldMapBounds(points);
 	}
 
 	$effect(() => {
 		const seq = app.cameraSeq;
 		const snapshot = app.cameraRequest;
-		if (diagramNetwork || schematicCase || txCase || !map || !snapshot || seq === handledCameraSeq)
+		if (
+			diagramNetwork ||
+			schematicCase ||
+			txCase ||
+			waterDiagramCase ||
+			!map ||
+			!snapshot ||
+			seq === handledCameraSeq
+		)
 			return;
 		handledCameraSeq = seq;
 		handledFrameSeq = app.frameSeq;
@@ -1905,7 +2071,15 @@
 	// until its cue exists; anything unframeable settles immediately.
 	$effect(() => {
 		const seq = app.frameSeq;
-		if (diagramNetwork || schematicCase || txCase || !map || seq === handledFrameSeq) return;
+		if (
+			diagramNetwork ||
+			schematicCase ||
+			txCase ||
+			waterDiagramCase ||
+			!map ||
+			seq === handledFrameSeq
+		)
+			return;
 		const m = map;
 		const target = app.frameTarget;
 		const settle = () => app.settleFrame();
@@ -1928,9 +2102,16 @@
 		}
 		const { clientWidth: w, clientHeight: h } = m.getContainer();
 		m.once('moveend', settle);
+		const water =
+			app.waterEnabled &&
+			app.waterCases.some((c) => (target === 'all' || c.id === target) && c.view);
 		m.fitBounds(bounds, {
-			padding: framePadding(w, h, 'case'),
-			duration: prefersReducedMotion() ? 0 : 1400
+			padding: framePadding(w, h, water ? 'water' : 'case'),
+			duration:
+				prefersReducedMotion() ||
+				(water && app.waterCases.some((c) => c.view && denseWater(c.view)))
+					? 0
+					: 1400
 		});
 		lastCaseFit = { target, inset: untrack(() => app.sheetInset) };
 	});
@@ -1977,7 +2158,16 @@
 	});
 </script>
 
-{#if schematicCase}
+{#if waterDiagramCase}
+	{#key waterDiagramCase.id}
+		<WaterCanvas
+			c={waterDiagramCase}
+			{theme}
+			{basemap}
+			onclose={() => (waterDiagramCase.diagram = false)}
+		/>
+	{/key}
+{:else if schematicCase}
 	<!-- One canvas per graph: its layouts, camera and geometry belong to that graph, so another
 	     case, or the same case with coordinates attached, starts afresh. -->
 	{#key schematicCase.graph}
@@ -2058,6 +2248,7 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
+			{#if waterTip}<WaterTooltip tooltip={waterTip} />{/if}
 			{#if selectedBusCue}
 				{#key selectedBusCue.key}
 					<div class="selected-bus-cue" bind:this={selectedCueEl} aria-hidden="true"></div>

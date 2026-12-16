@@ -77,8 +77,12 @@ jobs:
       - run: rustup target add wasm32-wasip1
       # The website bundles this separate reactor and its EPL/source notices.
       - run: npm run wasm:acopf
+      # The site loads the water reactor on the first hydraulic case.
+      - run: npm run wasm:water
       - run: npm run build:engine
       - run: npm run build:web
+        env:
+          TELLEGEN_WATER_ASSET: "1"
       - name: Build the native Study interface for browser parity
         run: cargo build -p tellegen-cli --features conic
       # Everything the build wrote that git ignores, except installed
@@ -88,7 +92,7 @@ jobs:
         run: |
           git ls-files --others --ignored --exclude-standard -z -- apps packages examples \
             | grep -zv -e '\(^\|/\)node_modules/' > /tmp/built.list
-          printf '%s\0' target/experimental-acopf target/debug/tellegen >> /tmp/built.list
+          printf '%s\0' target/experimental-acopf target/experimental-water target/debug/tellegen >> /tmp/built.list
           tar --null --files-from=/tmp/built.list --zstd -cf /tmp/js-build.tar.zst
           ls -l /tmp/js-build.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -117,7 +121,10 @@ jobs:
           name: js-build
           path: /tmp
       - run: tar --zstd -xf /tmp/js-build.tar.zst
+      # The build job made the water reactor; its tests must not skip.
       - run: npm run check:engine
+        env:
+          TELLEGEN_WATER_ASSET_REQUIRED: "1"
       - run: npm run test:import
       # check:svelte builds WebMCP. Reuse that fresh output for test:svelte
       # and check:web. test-ci-scope.py checks these steps against the root
@@ -136,6 +143,8 @@ jobs:
       # them unnoticed.
       - run: npm run build:example
       - run: npm run smoke:web
+        env:
+          TELLEGEN_WATER_ASSET: "1"
 
   browser:
     needs: build

@@ -3,6 +3,7 @@ import {
   createTellegenPlanningTools,
   selectedStudyTools,
   createTellegenTools,
+  WATER_TOOL_NAMES,
   DEFAULT_OUTPUT_BUDGET,
   DEFAULT_TOOL_TIMEOUT_MS,
   type CreateTellegenToolsOptions,
@@ -248,7 +249,9 @@ async function register(
     const selected = (tool: TellegenToolDefinition) => !selection || selection.has(tool.name);
     const general = createTellegenTools(adapter, options).filter(selected);
     const dynamics = general.filter((tool) => tool.name === "simulate_dynamics" && adapter.dynamicsAvailable);
-    tools.push(...general.filter((tool) => !dynamics.includes(tool)));
+    const water = adapter.water;
+    const waterTools = general.filter((tool) => WATER_TOOL_NAMES.includes(tool.name));
+    tools.push(...general.filter((tool) => !dynamics.includes(tool) && !waterTools.includes(tool)));
     if (adapter.studies) tools.push(...selectedStudyTools(adapter.studies, options, selection));
     tools.push(...custom);
     if (!selection && options.debugTool)
@@ -267,6 +270,9 @@ async function register(
       );
 
     if (dynamics.length) groups.push({ tools: dynamics, available: () => adapter.dynamicsAvailable!() });
+    if (water && waterTools.length)
+      groups.push({ tools: waterTools, available: () => water.available() });
+    const independentGroups = groups.length;
     const planning = adapter.planning;
     if (planning) {
       const { planning: plan, proposal } = createTellegenPlanningTools(planning, options);
@@ -288,7 +294,8 @@ async function register(
       else unsubscribers.push(unsubscribe);
     };
     if (dynamics.length) subscribe(adapter.onDynamicsAvailabilityChange?.bind(adapter));
-    if (planning && groups.length > dynamics.length) subscribe(planning.onAvailabilityChange.bind(planning));
+    if (water && waterTools.length) subscribe(water.onAvailabilityChange?.bind(water));
+    if (planning && groups.length > independentGroups) subscribe(planning.onAvailabilityChange.bind(planning));
     await refresh();
     return handle;
   } catch (error) {

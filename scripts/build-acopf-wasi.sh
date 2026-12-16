@@ -10,7 +10,8 @@ asset_dir="$repo_root/target/experimental-acopf"
 # with LTO); the main browser module keeps the size-first `release` profile.
 # Fixed-width SIMD is part of every browser and Node version that can run the
 # worker. The flag is scoped to this target so no other build sees it.
-CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="${CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS:-} -C target-feature=+simd128" \
+# shellcheck source=scripts/wasi-flags.sh
+source "$repo_root/scripts/wasi-flags.sh"
 cargo build \
   --manifest-path "$repo_root/Cargo.toml" \
   --locked \
@@ -21,7 +22,7 @@ cargo build \
 
 mkdir -p "$asset_dir"
 install -m 0644 \
-  "$repo_root/target/wasm32-wasip1/release-acopf/tellegen_acopf_wasi.wasm" \
+  "${CARGO_TARGET_DIR:-$repo_root/target}/wasm32-wasip1/release-acopf/tellegen_acopf_wasi.wasm" \
   "$asset_dir/tellegen_acopf_wasi.wasm"
 
 install -m 0644 "$repo_root/licenses/POUNCE-EPL-2.0.txt" "$asset_dir/POUNCE-EPL-2.0.txt"

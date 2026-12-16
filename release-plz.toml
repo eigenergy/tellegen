@@ -89,3 +89,13 @@ release = false
 # Mirror `publish = false` in this crate's Cargo.toml. release-plz defaults a
 # package to publishable and refuses to run when the two disagree.
 publish = false
+
+[[package]]
+name = "tellegen-water"
+release = false
+publish = false
+
+[[package]]
+name = "tellegen-water-wasi"
+release = false
+publish = false

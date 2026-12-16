@@ -44,6 +44,16 @@ class AcOpfReleaseTests(unittest.TestCase):
         self.assertEqual(source['artifact_sha256'], hashlib.sha256(self.asset.read_bytes()).hexdigest())
         self.assertTrue(source['crates'])
 
+    def test_water_names_only_its_own_pounce_crates(self):
+        self.asset = self.asset.rename(self.root / "tellegen_water_wasi.wasm")
+        result = self.manifest('d' * 40)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        source = json.loads((self.root / 'POUNCE-SOURCE.json').read_text())
+        self.assertEqual(source['abi'], 'tellegen-water-wasi/1')
+        names = {p['name'] for p in source['crates']}
+        self.assertIn('pounce-rs', names)
+        self.assertNotIn('pounce-nl', names)
+
     def test_manual_container_does_not_invent_a_revision(self):
         result = self.manifest('')
         self.assertEqual(result.returncode, 0, result.stderr)

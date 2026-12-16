@@ -268,3 +268,50 @@ test('disabling external maps persists across reloads and includes public exampl
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
 	expect(remote.filter(easternTile)).toEqual([]);
 });
+
+test('a water file keeps tiles off when the public example becomes active again', async ({
+	page
+}) => {
+	const remote = await recordRequests(page);
+	await mockDataRoutes(page);
+	await page.goto('/?case=default');
+	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
+	await openSettings(page);
+	const toggle = page.getByLabel('Experimental features');
+	await toggle.check();
+	await toggle.press('Escape');
+	const inp = `[JUNCTIONS]
+J 20 1
+[RESERVOIRS]
+R 60
+[PIPES]
+L R J 2000 180 110
+[OPTIONS]
+UNITS LPS
+[COORDINATES]
+R 135 -24
+J 135.1 -24.1
+[BACKDROP]
+UNITS DEGREES
+[END]
+`;
+	const picker = page.locator('header input[type=file]');
+	await expect(picker).toHaveAttribute('accept', /\.inp/);
+	await mapPainted(page);
+	remote.length = 0;
+	await picker.setInputFiles({
+		name: 'hill.inp',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(inp)
+	});
+	await expect(page.getByTestId('water-simulate')).toBeVisible();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+	await openSettings(page);
+	const menu = await openCaseMenu(page);
+	await menu.getByRole('button', { name: /Case One/ }).click();
+	await expect(page.getByText(/External maps stay off while files share the map/)).toBeVisible();
+	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+	await mapPainted(page);
+	expect(remote.some(easternTile)).toBe(false);
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+});

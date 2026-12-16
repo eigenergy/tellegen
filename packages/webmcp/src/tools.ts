@@ -6,6 +6,7 @@ import type {
   StudyToolName,
   TellegenToolDefinition,
   TellegenToolActivityEvent,
+  TellegenWaterAdapter,
   TellegenWebMcpAdapter,
   ToolPayload,
   ToolResponse,
@@ -30,6 +31,11 @@ import {
   validateUpdateCase,
   validateExportCase,
   validateImportCase,
+  validateInspectWater,
+  validateQueryWater,
+  validateScheduleWater,
+  validateSelectWater,
+  validateSimulateWater,
   IMPORT_EXTENSIONS,
   MAX_IMPORT_TEXT,
   MAX_TRACE_SAMPLES,
@@ -494,6 +500,7 @@ export function createTellegenTools(
     validate: (input: unknown) => T,
     run: (input: T, signal: AbortSignal) => Promise<ToolPayload> | ToolPayload,
     completion: "abortable" | "commit-aware" = "abortable",
+    minTimeoutMs = 0,
   ) =>
     execute(
       name,
@@ -501,7 +508,7 @@ export function createTellegenTools(
       validate,
       run,
       outputBudget,
-      timeoutMs,
+      Math.max(timeoutMs, minTimeoutMs),
       options.onActivity,
       nextActivityId,
       completion,
@@ -824,6 +831,9 @@ export function createTellegenTools(
   const fileTools: ToolSpec[] = adapter.files
     ? createFileTools(adapter.files, tracked)
     : [];
+  const waterTools: ToolSpec[] = adapter.water
+    ? createWaterTools(adapter.water, tracked)
+    : [];
   const tools: ToolSpec[] = [
     ...settingsTools,
     ...caseTools,
@@ -840,6 +850,7 @@ export function createTellegenTools(
     ...fileTools,
     ...mcTools,
     ...dynamicsTools,
+    ...waterTools,
     {
       name: "inspect_case",
       title: "Inspect network",
@@ -1159,9 +1170,214 @@ type Tracked = <T>(
   validate: (input: unknown) => T,
   run: (input: T, signal: AbortSignal) => Promise<ToolPayload> | ToolPayload,
   completion?: "abortable" | "commit-aware",
+  /** A floor on the call's timeout, for runs that take minutes. */
+  minTimeoutMs?: number,
 ) => TellegenToolDefinition["execute"];
 
+/** Water simulations and schedules on large networks take minutes: they
+ * get the longest call the tool contract allows, as Study tools do. A run
+ * cut off there is stopped, not lost: the app keeps what it computed. */
+const WATER_RUN_TIMEOUT_MS = 300_000;
+
 const MAX_IMPORT_TEXT_LENGTH = MAX_IMPORT_TEXT;
+
+/** The water tools' names: registered together, and only while the host's
+ * water adapter says water is available. */
+export const WATER_TOOL_NAMES: readonly string[] = [
+  "inspect_water_network",
+  "query_water_network",
+  "simulate_water",
+  "optimize_pump_schedule",
+  "select_water_element",
+];
+
+function createWaterTools(
+  water: TellegenWaterAdapter,
+  tracked: Tracked,
+): ToolSpec[] {
+  const caseId = {
+    type: "string",
+    description: "Water case ID from inspect_water_network.",
+  };
+  return [
+    {
+      name: "inspect_water_network",
+      title: "Inspect water network",
+      description:
+        "Describe the displayed EPANET network after the user allows water access. Returns its case ID, element counts, demand, duration and available results.",
+      inputSchema: objectSchema({ case_id: caseId }),
+      execute: tracked(
+        "inspect_water_network",
+        "Inspect water network",
+        validateInspectWater,
+        (input, signal) => water.inspect(input, signal),
+      ),
+      annotations: { ...annotations(true), untrustedContentHint: true },
+    },
+    {
+      name: "query_water_network",
+      title: "Query water network",
+      description:
+        "Query up to ten nodes or links in the shared network. Read pressure and head in metres, flow in L/s, speed in m/s and electrical power in kW. A missing pressure is null. demand_lps is initial demand, independent of the selected time.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          element_kind: { type: "string", enum: ["node", "link"] },
+          kinds: {
+            type: "array",
+            maxItems: 3,
+            items: {
+              type: "string",
+              enum: ["junction", "reservoir", "tank", "pipe", "pump", "valve"],
+            },
+            description: "Element kinds to keep.",
+          },
+          element_ids: {
+            type: "array",
+            maxItems: 10,
+            items: { type: "string" },
+          },
+          sort_by: {
+            type: "string",
+            enum: [
+              "id",
+              "pressure_m",
+              "head_m",
+              "demand_lps",
+              "flow_lps",
+              "velocity_mps",
+              "power_kw",
+            ],
+            description:
+              "Nodes: id, pressure_m, head_m, demand_lps. Links: id, flow_lps (absolute), velocity_mps, power_kw.",
+          },
+          direction: { type: "string", enum: ["asc", "desc"] },
+          limit: { type: "integer", minimum: 1, maximum: 10 },
+          time_h: {
+            type: "number",
+            minimum: 0,
+            description:
+              "Hours from the start; the instant at or before it. Default: the instant shown.",
+          },
+          run: {
+            type: "string",
+            enum: ["simulation", "schedule"],
+            description: "Default: the run shown.",
+          },
+        },
+        ["case_id", "element_kind"],
+      ),
+      execute: tracked(
+        "query_water_network",
+        "Query water network",
+        validateQueryWater,
+        (input, signal) => water.query(input, signal),
+      ),
+      annotations: { ...annotations(true), untrustedContentHint: true },
+    },
+    {
+      name: "simulate_water",
+      title: "Simulate water network",
+      description:
+        "Ask the user to confirm a simulation of the shared network. Returns event counts, minimum pressure, maximum flow and tank ranges. Uses the selected method unless overridden. After five minutes the app stops the run and retains completed instants.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          method: {
+            type: "string",
+            enum: ["auto", "gga", "content", "nc"],
+            description:
+              "gga: the global gradient method alone (fastest); auto: with the content model and NC as fallbacks; content (convex, no active control valves) or nc (POUNCE) alone. Omitted: as the app's panel is set.",
+          },
+        },
+        ["case_id"],
+      ),
+      execute: tracked(
+        "simulate_water",
+        "Simulate water network",
+        validateSimulateWater,
+        (input, signal) => water.simulate(input, signal),
+        "abortable",
+        WATER_RUN_TIMEOUT_MS,
+      ),
+      // Not read only: it replaces the simulation the app shows.
+      annotations: annotations(false),
+    },
+    {
+      name: "optimize_pump_schedule",
+      title: "Optimize pump schedule",
+      description:
+        "Ask the user to confirm a pump schedule for the shared network. NC and NCD use file efficiencies to minimise energy or its cost at the file’s prices per kWh. Cost scheduling rejects peak demand charges. Returns a local solution, per-pump energy and an optional lower bound. Tank recovery requires final levels at or above the initial levels.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          variable_speed_pumps: {
+            type: "array",
+            maxItems: 32,
+            items: {
+              type: "object",
+              required: ["pump", "min", "max"],
+              properties: {
+                pump: { type: "string" },
+                min: { type: "number", exclusiveMinimum: 0, maximum: 3 },
+                max: { type: "number", exclusiveMinimum: 0, maximum: 3 },
+              },
+            },
+            description:
+              "Multipliers of each pump's speed at the start of a period. Defaults to 0.5 through 1.2 on all pumps. Unlisted pumps keep that period's speed. Scheduling samples timed controls at period starts and skips pressure and tank-level switches and [RULES].",
+          },
+          minimize: { type: "string", enum: ["energy", "cost"] },
+          min_pressure_m: {
+            type: "number",
+            description: "Pressure floor at every junction, m (default 0).",
+          },
+          tanks_recover: {
+            type: "boolean",
+            description: "Tanks finish at or above their initial levels (default true).",
+          },
+          formulation: { type: "string", enum: ["nc", "ncd"] },
+          lower_bound: {
+            type: "boolean",
+            description: "Also compute the relaxation's bound (default true).",
+          },
+        },
+        ["case_id"],
+      ),
+      execute: tracked(
+        "optimize_pump_schedule",
+        "Optimize pump schedule",
+        validateScheduleWater,
+        (input, signal) => water.schedule(input, signal),
+        "abortable",
+        WATER_RUN_TIMEOUT_MS,
+      ),
+      // Not read only: it replaces the schedule the app shows.
+      annotations: annotations(false),
+    },
+    {
+      name: "select_water_element",
+      title: "Select water element",
+      description:
+        "Ask the user to select a node or link of the shared network on the map or diagram.",
+      inputSchema: objectSchema(
+        {
+          case_id: caseId,
+          element_kind: { type: "string", enum: ["node", "link"] },
+          element_id: { type: "string" },
+        },
+        ["case_id", "element_kind", "element_id"],
+      ),
+      execute: tracked(
+        "select_water_element",
+        "Select water element",
+        validateSelectWater,
+        (input, signal) => water.select(input, signal),
+      ),
+      // Not read only, as select_case: it changes the selection shown.
+      annotations: annotations(false),
+    },
+  ];
+}
 
 function createFileTools(
   files: TellegenFileAdapter,

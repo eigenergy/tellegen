@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 import { normalizeCartoApiKey } from './basemap.js';
 import type { AppState } from './state.svelte.js';
 import type { Controller } from './controller.svelte.js';
+import type { WaterExample } from './controller/water-actions.svelte.js';
 
 const APP = Symbol('tellegen.app');
 const CTRL = Symbol('tellegen.controller');
@@ -15,6 +16,10 @@ export interface TellegenUiConfig {
 	apiBase: string | null;
 	/** URL of the separately built, development-only AC OPF WASI asset. */
 	acOpfWasmUrl: string | null;
+	/** The experimental water engine asset; null when this host has none. */
+	waterWasmUrl: string | null;
+	/** Water networks the host bundles, offered in the case menu. */
+	waterExamples: readonly WaterExample[];
 	loadDefaultCases: boolean;
 	docsHref: string;
 	orgHref: string;
@@ -44,6 +49,8 @@ export type TellegenUiOptions = Partial<TellegenUiConfig>;
 export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	apiBase: null,
 	acOpfWasmUrl: null,
+	waterWasmUrl: null,
+	waterExamples: [],
 	loadDefaultCases: false,
 	docsHref: 'https://eigenergy.github.io/tellegen/',
 	orgHref: '',
@@ -78,6 +85,8 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		apiBase: options.apiBase === undefined ? DEFAULT_TELLEGEN_UI_CONFIG.apiBase : options.apiBase,
 		loadDefaultCases: options.loadDefaultCases ?? DEFAULT_TELLEGEN_UI_CONFIG.loadDefaultCases,
 		acOpfWasmUrl: options.acOpfWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.acOpfWasmUrl,
+		waterWasmUrl: options.waterWasmUrl ?? DEFAULT_TELLEGEN_UI_CONFIG.waterWasmUrl,
+		waterExamples: options.waterExamples ?? DEFAULT_TELLEGEN_UI_CONFIG.waterExamples,
 		docsHref: options.docsHref ?? DEFAULT_TELLEGEN_UI_CONFIG.docsHref,
 		orgHref: options.orgHref ?? DEFAULT_TELLEGEN_UI_CONFIG.orgHref,
 		orgLabel: options.orgLabel ?? DEFAULT_TELLEGEN_UI_CONFIG.orgLabel,

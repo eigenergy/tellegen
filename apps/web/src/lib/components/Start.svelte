@@ -69,7 +69,9 @@
 				</g>
 			</svg>
 			<h2 id="start-title">Drop your case here</h2>
-			<p id="file-types">Open MATPOWER, PSS/E, OpenDSS or PowerIO files in your browser.</p>
+			<p id="file-types">
+				Open MATPOWER, PSS/E, OpenDSS{app.waterEnabled ? ', EPANET' : ''} or PowerIO files in your browser.
+			</p>
 			<div class="pick">
 				<button
 					class="primary"

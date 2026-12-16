@@ -57,6 +57,14 @@ mc-opf-test:
     cargo test -p tellegen-cli --features ots --locked
     cargo clippy -p tellegen --all-targets --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema --locked -- -D warnings
 
+# CI gate: the experimental water solvers. NC and NCD need the `pounce`
+# feature (EPL-2.0, off by default); release mode because the benchmarks solve
+# them on networks of a few hundred links.
+water-test:
+    cargo clippy -p tellegen-water -p tellegen-water-wasi --all-targets -- -D warnings
+    cargo clippy -p tellegen-water -p tellegen-water-wasi --all-targets --features tellegen-water/schema,tellegen-water-wasi/pounce -- -D warnings
+    cargo test --release -p tellegen-water -p tellegen-water-wasi --features tellegen-water-wasi/pounce --locked
+
 # CI gate: the RMS dynamic simulation, both feature levels (neither is a
 # default feature, so `test` skips it). The 20 s WECC 240 validation runs
 # against PowerSimulationsDynamics.jl are ignored in the debug profile.
@@ -107,9 +115,15 @@ wasm-acopf:
     rustup target add wasm32-wasip1
     npm run wasm:acopf
 
+# Build the optional water reactor for the worker integration tests.
+wasm-water:
+    rustup target add wasm32-wasip1
+    npm run wasm:water
+
 # CI gate: source manifests work in the Git-free container build context.
 acopf-release-test:
     python3 scripts/test-acopf-release.py
+    python3 scripts/test-pack-acopf-release.py
 
 # Type-check the engine package.
 engine-check:
@@ -163,9 +177,9 @@ evidence-test:
 js-import:
     npm run test:import
 
-# Build the web app (expects `just wasm`, `just wasm-acopf`, and `just engine-build`).
+# Build the demo with both reactors after wasm, wasm-acopf, wasm-water and engine-build.
 web-build:
-    npm run build:web
+    TELLEGEN_WATER_ASSET=1 npm run build:web
 
 # Type-check + svelte-check the web app.
 web-check:
@@ -182,7 +196,7 @@ audit:
 
 # CI gate: smoke-check the static build output.
 web-smoke:
-    npm run smoke:web
+    TELLEGEN_WATER_ASSET=1 npm run smoke:web
 
 # CI gate: browser coverage for the hosted demo local file flow.
 web-browser:
@@ -248,4 +262,4 @@ changeset-status:
 # ---- aggregate ----
 
 # Everything CI enforces locally, in order (gates-rust.yml, then gates-js.yml).
-ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit
+ci: powerio-pin fmt-check clippy deny epl-guard test mc-pf-test mc-opf-test water-test conic-test rms-test rms-validation acopf-probe wasm-adapter-test mc-pf-regression crate-package web-lint webmcp-check webmcp-pack analytics-check analytics-pack acopf-release-test wasm wasm-acopf wasm-water engine-check engine-build js-import svelte-check svelte-test web-check svelte-packed web-build example-build web-smoke web-browser evidence-test audit

@@ -2,7 +2,14 @@
 	import { getAppState } from '../context.svelte.js';
 
 	const app = getAppState();
-	const cue = $derived(app.placingId ? 'Click to place' : (app.busPlacement?.cue ?? null));
+	// The cues are for the map: none while a water diagram covers it.
+	const cue = $derived(
+		app.activeWater?.diagram
+			? null
+			: app.placingId
+				? 'Click to place'
+				: (app.busPlacement?.cue ?? null)
+	);
 </script>
 
 {#if cue}
