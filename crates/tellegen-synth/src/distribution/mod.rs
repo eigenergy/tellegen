@@ -1,6 +1,7 @@
-//! Road-constrained radial feeder planning from a caller-supplied Overpass extract.
+//! Road-constrained radial feeder planning and circuit generation from a caller-supplied Overpass extract.
 //! Every position is a (longitude, latitude) pair in WGS84 degrees.
 
+mod circuit;
 mod input;
 mod roads;
 mod territories;

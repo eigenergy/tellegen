@@ -59,7 +59,7 @@ jobs:
         run: |
           docs_toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
           echo "RUSTUP_TOOLCHAIN=$docs_toolchain" >> "$GITHUB_ENV"
-          cargo build -p tellegen -p tellegen-synth --features tellegen/acopf,tellegen/mc-opf,tellegen/contingency
+          cargo build -p tellegen -p tellegen-synth --features tellegen/acopf,tellegen/mc-opf,tellegen/contingency,tellegen-synth/distribution-pf
       - name: Test Rust examples
         run: mdbook test -L target/debug/deps
       - name: Configure Pages
