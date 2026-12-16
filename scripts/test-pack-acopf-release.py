@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("pack_acopf", Path(__file__).with_name("pack-acopf-release.py"))
 PACK = importlib.util.module_from_spec(SPEC)
@@ -15,6 +16,9 @@ SPEC.loader.exec_module(PACK)
 
 class PackagingTests(unittest.TestCase):
     def setUp(self):
+        notices = patch.object(PACK, "third_party_notices", side_effect=lambda root, name: name.encode())
+        notices.start()
+        self.addCleanup(notices.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -49,6 +53,7 @@ class PackagingTests(unittest.TestCase):
     def test_release_contains_checksums_and_exact_source(self):
         self.package()
         manifest = json.loads((self.output / "POUNCE-SOURCE.json").read_text())
+        self.assertEqual((self.output / PACK.FILES[2]).read_bytes(), b"POUNCE-NOTICE.txt\n\nacopf")
         self.assertEqual(manifest["release_tag"], "v0.6.1")
         self.assertEqual(manifest["abi"], "tellegen-acopf-wasi/1")
         self.assertIn(self.revision, manifest["tellegen_source_archive"])
@@ -92,7 +97,7 @@ class PackagingTests(unittest.TestCase):
         ac = {c["name"] for c in self.manifest["crates"]}
         self.assertEqual({c["name"] for c in water["crates"]}, ac - {"pounce-nl"})
         self.assertEqual((self.output / PACK.WATER_FILES[2]).read_bytes(),
-                         b"See POUNCE-WATER-EPL-2.0.txt and POUNCE-WATER-SOURCE.json")
+                         b"See POUNCE-WATER-EPL-2.0.txt and POUNCE-WATER-SOURCE.json\n\nwater")
         for row in (self.output / "WATER-SHA256SUMS.txt").read_text().splitlines():
             digest, name = row.split("  ")
             self.assertEqual(digest, hashlib.sha256((self.output / name).read_bytes()).hexdigest())

@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 wasi_sources = runpy.run_path(str(Path(__file__).with_name("acopf-release.py")))["wasi_sources"]
+third_party_notices = runpy.run_path(str(Path(__file__).with_name("third-party-notices.py")))["render"]
 FILES = (
     "tellegen_acopf_wasi.wasm",
     "POUNCE-EPL-2.0.txt",
@@ -63,6 +64,8 @@ def package(source: Path, output: Path, tag: str, revision: str, reactor="acopf"
     # both sets in one directory, so keep the references in each notice valid.
     for index in [1, 3]:
         notice = notice.replace(FILES[index].encode(), files[index].encode())
+    # Keep the original solver notice and seal the dependency texts with it.
+    notice += b"\n\n" + third_party_notices(source, reactor)
     manifest.update({
         "release_tag": tag,
         "engine_version": json.loads((source / "packages/engine/package.json").read_text())["version"],
