@@ -260,11 +260,13 @@
 		await tick();
 		content?.scrollTo({ top: 0 });
 	}
-	// Show each completed power flow once, even when the user starts it in Network
+	// Show each completed power flow or dispatch once, even when the user starts it in Network
 	// and opens Studies afterwards. Wait until the result appears before scrolling.
 	$effect(() => {
 		const current = multi;
-		const sequence = current?.mcCompletedSolveSeq ?? 0;
+		const sequence = current?.dispatch.active
+			? -current.dispatch.sequence
+			: (current?.mcCompletedSolveSeq ?? 0);
 		const container = content;
 		const target = mcResultsStart;
 		if (
@@ -280,7 +282,8 @@
 			if (
 				multi !== current ||
 				current.solving ||
-				current.mcCompletedSolveSeq !== sequence ||
+				(current.dispatch.active ? -current.dispatch.sequence : current.mcCompletedSolveSeq) !==
+					sequence ||
 				content !== container ||
 				mcResultsStart !== target
 			)
@@ -562,7 +565,7 @@
 					}}
 				/>
 			</label>
-			{#if !comparisonRecord && (multi ? multi.result : doc)}<button
+			{#if !comparisonRecord && (multi ? !multi.dispatch.active && multi.result : doc)}<button
 					disabled={workspace.busy || !!multi?.solving}
 					onclick={() => {
 						trackUsage('feature.export');
@@ -610,7 +613,10 @@
 			{:else if multi}
 				<h3>{multi.label}</h3>
 				<McNetworkScope scope={multi.mcPreparedScope} islands={multi.mcExcludedIslands} preview />
-				{#if multi.result}<McModelQualification model={multi.result.load_model} compact />{/if}
+				{#if !multi.dispatch.active && multi.result}<McModelQualification
+						model={multi.result.load_model}
+						compact
+					/>{/if}
 				<McSolveControls
 					mc={multi}
 					busy={workspace.busy}
@@ -635,7 +641,9 @@
 							</button>{/if}
 					{/snippet}
 				</McSolveControls>
-				{#if multi.result}<div bind:this={mcResultsStart}></div>{/if}
+				{#if multi.dispatch.active ? multi.dispatch.report : multi.result}<div
+						bind:this={mcResultsStart}
+					></div>{/if}
 				<DistributionResults caseState={multi} />
 			{:else if !doc || creating}
 				<label>Analysis name<input bind:value={title} maxlength="200" /></label>

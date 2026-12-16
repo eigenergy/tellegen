@@ -126,6 +126,7 @@
 	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import { formulationLabel } from '../format.js';
 	import { recordedCalculationSettings } from '../settings.svelte.js';
+	import McOpfSettings from './McOpfSettings.svelte';
 	import { MulticonductorCase, type SolvableCase } from '../state.svelte.js';
 
 	const onAction = getActionHandler();
@@ -307,7 +308,9 @@
 	}
 	/** Restore the case's own settings and rerun. */
 	export function restoreDefaults() {
-		if (current && !current.solving) void apply(true);
+		if (current instanceof MulticonductorCase && current.dispatch.active) {
+			current.dispatch.restoreDefaults();
+		} else if (current && !current.solving) void apply(true);
 	}
 	function set(key: string, value: unknown) {
 		if (key === 'soft_limits' && value === false)
@@ -376,7 +379,9 @@
 {/snippet}
 
 <div class="calculation-settings" role="region" aria-label="Calculation settings">
-	{#if current && selected}
+	{#if current instanceof MulticonductorCase && current.dispatch.active}
+		<McOpfSettings study={current.dispatch} disabled={current.solving || busy} />
+	{:else if current && selected}
 		<!-- The calculation is chosen in the Network panel; these are its options, by topic. -->
 		{#if byKey(MODEL).length}<h3>Model</h3>{/if}
 		<fieldset disabled={busy || solving}>

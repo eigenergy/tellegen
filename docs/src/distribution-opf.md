@@ -234,3 +234,27 @@ values. Missing measurements leave a gap, including on excluded islands.
 Current or apparent-power loading uses the worse terminal against its
 positive conductor rating. A zero rating has no percentage and remains
 visible in the limit analysis.
+
+## Run an experimental dispatch
+
+Open a distribution case and enable **Experimental features** in Settings.
+Choose **Linear OPF** or **Nonlinear AC OPF** under Calculation. The host
+must configure a compatible AC OPF reactor. A failed capability check
+leaves power flow available for supported cases.
+
+Choose the generator and inverter channels that may move. The controls
+show a baseline and accept lower and upper bounds in watts and vars.
+Equal bounds fix a channel's P or Q. Unselected channels keep both
+values. Select dispatch cost or net source import. Automatic selection
+uses import in kW when the feeder has no cost data.
+
+**Model and solver settings** controls the linear approximation, reference
+voltages, neutral records and solver tolerances. Set a time or iteration
+limit for the nonlinear run. A limit can return a stopped iterate, which
+might violate constraints. **Stop** cancels a running worker.
+
+Switch between **Baseline**, the estimated or solved point and **AC check**.
+The drawing and tables follow the selected point. **Refine with nonlinear
+OPF** solves the same linear problem and uses its checked dispatch to
+initialize the nonlinear model. The calculated dispatch is temporary.
+Switch back to power flow to save or export a power flow Study.

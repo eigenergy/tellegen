@@ -174,6 +174,24 @@ export class DistributionOpf {
 		};
 	}
 
+	restoreDefaults() {
+		if (this.owner.solving) return;
+		this.preparation = 'lower';
+		this.reference = 'baseline';
+		this.neutral = false;
+		this.linearTolerance = 1e-9;
+		this.linearIterations = 200;
+		this.start = 'case';
+		this.tolerance = 1e-9;
+		this.acceptable = 1e-8;
+		this.constraint = 1e-9;
+		this.iterations = 1000;
+		this.seconds = undefined;
+		this.acceptance = 1e-6;
+		this.duals = false;
+		this.error = '';
+	}
+
 	stop() {
 		if (this.pending) {
 			this.pending.abort();
@@ -264,7 +282,14 @@ export class DistributionOpf {
 				onProgress: (event) => {
 					if (!valid()) return;
 					if (event.event === 'phase') this.phase = event.label;
-					if (event.event === 'iteration') this.samples = [...this.samples.slice(-119), event];
+					if (event.event === 'iteration') {
+						const previous = this.samples.at(-1);
+						this.samples =
+							previous &&
+							(previous.elapsed_s > event.elapsed_s || previous.iteration >= event.iteration)
+								? [event]
+								: [...this.samples.slice(-119), event];
+					}
 				}
 			});
 			if (!valid() || key !== JSON.stringify(this.request())) return false;

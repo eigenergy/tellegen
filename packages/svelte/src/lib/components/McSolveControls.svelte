@@ -1,9 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { validateMcPfOptions } from '@tellegen/engine';
-	import { getActionHandler, getAppState } from '../context.svelte.js';
+	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import { MC_PF_UNAVAILABLE, MC_PF_UNAVAILABLE_TITLE } from '../multiconductor.js';
+
+	import McOpfControls from './McOpfControls.svelte';
+	import type { DistributionCalculation } from '../controller/mc-opf.svelte.js';
 
 	const onAction = getActionHandler();
 
@@ -12,6 +15,7 @@
 		busy = false,
 		onsolve,
 		onsettings,
+		onresults,
 		actions
 	}: {
 		/** The distribution case to solve. */
@@ -22,45 +26,107 @@
 		onsolve: () => void;
 		/** Open the power flow settings. */
 		onsettings: () => void;
+		/** Reveal the case's dispatch report after a run or when revisiting it. */
+		onresults?: () => void;
 		/** Further buttons for the same row, such as saving the result. */
 		actions?: Snippet;
 	} = $props();
 
-	const log = getAppState().log;
+	const app = getAppState();
+	const ctrl = getController();
+	const log = app.log;
+	function choose(value: DistributionCalculation) {
+		const url = ctrl.acOpfWasmUrl;
+		if (!url) return;
+		const owner = mc;
+		void owner.dispatch.choose(value, {
+			url,
+			enabled: () => app.preferences.experimental && !!ctrl.acOpfWasmUrl,
+			current: () => app.activeMulti === owner
+		});
+	}
 	const invalid = $derived(validateMcPfOptions(mc.mcOptions));
 </script>
 
 <div class="mc-solve">
-	{#if !mc.mcPfSupported && mc.mcPfReason}<p class="note">{mc.mcPfReason}</p>{/if}
-	{#if invalid}<p class="note">{invalid}</p>{/if}
-	<button class="quiet" onclick={onsettings}>Power flow settings</button>
-	<div class="actions">
-		{#if mc.solving}
-			<span role="status">Solving…</span>{#if mc.solveAbort}<button
-					class="quiet"
-					onclick={() => { onAction?.('stop'); mc.solveAbort?.abort(); }}>Cancel</button
-				>{/if}
-		{:else}
-			<button class="primary" disabled={!mc.mcPfSupported || busy || !!invalid} onclick={() => { onAction?.('analysis'); onsolve(); }}
-				>{mc.mcSolveLabel}</button
+	{#if app.preferences.experimental && ctrl.acOpfConfigured}
+		<label class="calculation">
+			Calculation
+			<select
+				value={mc.dispatch.calculation}
+				disabled={busy || mc.solving}
+				onchange={(e) => choose(e.currentTarget.value as DistributionCalculation)}
 			>
-		{/if}
-		{@render actions?.()}
-	</div>
-	{#if !mc.mcPfSupported}<button
-			class="text"
-			onclick={() =>
-				log.notify({
-					severity: 'warning',
-					title: MC_PF_UNAVAILABLE_TITLE,
-					message: mc.mcPfReason ?? MC_PF_UNAVAILABLE,
-					stage: 'Solve',
-					subject: mc.fileName
-				})}>Why unavailable</button
-		>{/if}
+				<option value="mc_ac_pf">Distribution AC power flow</option>
+				<option value="mc_linear_opf">Linear OPF (experimental)</option>
+				<option value="mc_ac_opf">Nonlinear AC OPF (experimental)</option>
+			</select>
+		</label>
+	{/if}
+	{#if mc.dispatch.active}
+		<McOpfControls {mc} {busy} {onsettings} {onresults} />
+	{:else}
+		{#if !mc.mcPfSupported && mc.mcPfReason}<p class="note">{mc.mcPfReason}</p>{/if}
+		{#if invalid}<p class="note">{invalid}</p>{/if}
+		<button class="quiet" onclick={onsettings}>Power flow settings</button>
+		<div class="actions">
+			{#if mc.solving}
+				<span role="status">Solving…</span>{#if mc.solveAbort}<button
+						class="quiet"
+						onclick={() => {
+							onAction?.('stop');
+							mc.solveAbort?.abort();
+						}}
+					>
+						Cancel
+					</button>{/if}
+			{:else}
+				<button
+					class="primary"
+					disabled={!mc.mcPfSupported || busy || !!invalid}
+					onclick={() => {
+						onAction?.('analysis');
+						onsolve();
+					}}
+				>
+					{mc.mcSolveLabel}
+				</button>
+			{/if}
+			{@render actions?.()}
+		</div>
+		{#if !mc.mcPfSupported}<button
+				class="text"
+				onclick={() =>
+					log.notify({
+						severity: 'warning',
+						title: MC_PF_UNAVAILABLE_TITLE,
+						message: mc.mcPfReason ?? MC_PF_UNAVAILABLE,
+						stage: 'Solve',
+						subject: mc.fileName
+					})}
+			>
+				Why unavailable
+			</button>{/if}
+	{/if}
 </div>
 
 <style>
+	.calculation {
+		display: grid;
+		gap: 5px;
+		margin-bottom: 10px;
+		font-weight: 550;
+	}
+	.calculation select {
+		min-width: 0;
+		padding: 6px;
+		font: inherit;
+		color: var(--ink);
+		background: var(--panel-bg);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+	}
+
 	.mc-solve {
 		margin: 10px 0 14px;
 	}

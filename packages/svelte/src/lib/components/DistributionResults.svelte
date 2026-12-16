@@ -3,16 +3,21 @@
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import McWorkbench from './McWorkbench.svelte';
 	import McResults from './McResults.svelte';
+	import McDispatchResult from './McDispatchResult.svelte';
 	let { caseState }: { caseState: MulticonductorCase } = $props();
 	const ctrl = getController();
+	const opf = $derived(caseState.dispatch.active);
 </script>
 
-{#if caseState.result && caseState.graph && caseState.overviewInputs && caseState.overviewSearch}<McWorkbench
+{#if opf && caseState.dispatch.report}
+	<McDispatchResult study={caseState.dispatch} report={caseState.dispatch.report} />
+{/if}
+{#if (opf ? caseState.dispatch.report : caseState.result) && caseState.graph && caseState.overviewInputs && caseState.overviewSearch}<McWorkbench
 		snapshot={caseState.overviewSnapshot}
 		graph={caseState.graph}
 		inputs={caseState.overviewInputs}
 		search={caseState.overviewSearch}
-		loading={caseState.overviewLoading}
+		loading={!opf && caseState.overviewLoading}
 		selectedBus={caseState.selectedBusId}
 		selectedEdge={caseState.selectedEdgeId}
 		onselectbus={(id) => ctrl.selectMultiBus(caseState.id, id)}
@@ -23,9 +28,11 @@
 		hovered={caseState.hovered}
 		onhover={(h) => (caseState.hovered = h)}
 		onreveal={() => caseState.revealSeq++}
-		onanalyse={ctrl.overviewOnRequest(caseState) ? () => ctrl.readOverview(caseState) : undefined}
+		onanalyse={!opf && ctrl.overviewOnRequest(caseState)
+			? () => ctrl.readOverview(caseState)
+			: undefined}
 	/>{/if}
-{#if caseState.result}<McResults
+{#if !opf && caseState.result}<McResults
 		result={caseState.result}
 		excludedIslands={caseState.mcExcludedIslands}
 		detail={(query) => ctrl.multiResultDetail(caseState, query)}

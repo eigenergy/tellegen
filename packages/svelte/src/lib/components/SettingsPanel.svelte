@@ -9,6 +9,9 @@
 	const ctrl = getController();
 	const layout = getPanelLayout();
 	const support = $derived(ctrl.dynamics.support);
+	const unavailable = $derived(
+		support !== null && !support.rms && !ctrl.water.configured && !ctrl.acOpfConfigured
+	);
 	let calculation = $state<ReturnType<typeof CalculationSettings>>();
 	$effect(() => {
 		if (app.settingsOpen) void ctrl.dynamics.probe();
@@ -97,10 +100,13 @@
 					app.preferences.update({
 						theme: e.currentTarget.value === 'host' ? null : e.currentTarget.value
 					})}
-				><option value="host">System</option><option value="light">Light</option><option
-					value="dark">Dark</option
-				></select
 			>
+				<option value="host">System</option><option value="light">Light</option><option
+					value="dark"
+				>
+					Dark
+				</option>
+			</select>
 		</div>
 		<div class="row">
 			<label for="setting-bus-sizing">Bus sizing</label>
@@ -108,8 +114,9 @@
 				id="setting-bus-sizing"
 				value={app.busSizing}
 				onchange={(e) => app.preferences.update({ busSizing: e.currentTarget.value })}
-				><option value="power">By power</option><option value="uniform">Uniform</option></select
 			>
+				<option value="power">By power</option><option value="uniform">Uniform</option>
+			</select>
 		</div>
 		<div class="row">
 			<label for="setting-experimental">Experimental features</label>
@@ -118,11 +125,16 @@
 				type="checkbox"
 				class="switch"
 				checked={app.preferences.experimental}
-				disabled={support !== null && !support.rms && !ctrl.water.configured}
-				title={support !== null && !support.rms && !ctrl.water.configured
+				disabled={unavailable}
+				title={unavailable
 					? 'Not in this build'
-					: 'Dynamics and water networks'}
-				onchange={(e) => app.preferences.update({ experimental: e.currentTarget.checked })}
+					: 'Dynamics, water networks and distribution optimization'}
+				onchange={(e) => {
+					if (!e.currentTarget.checked) {
+						for (const mc of app.multiCases) mc.dispatch.stop();
+					}
+					app.preferences.update({ experimental: e.currentTarget.checked });
+				}}
 			/>
 		</div>
 		{#if app.preferences.error}<p class="error" role="alert">{app.preferences.error}</p>{/if}
@@ -134,8 +146,10 @@
 					app.preferences.reset();
 					if (ctrl.displayOptions.some((x) => x.mode === 'price')) app.displayMode = 'price';
 					calculation?.restoreDefaults();
-				}}>Restore defaults</button
+				}}
 			>
+				Restore defaults
+			</button>
 		</div>
 	</div>
 </PanelFrame>

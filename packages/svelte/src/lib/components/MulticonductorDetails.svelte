@@ -60,16 +60,18 @@
 			{#if mc.distribution.source_url}<a
 					href={mc.distribution.source_url}
 					target="_blank"
-					rel="noreferrer">Source data</a
-				>{/if}
+					rel="noreferrer"
+				>
+					Source data
+				</a>{/if}
 		</p>
 	{/if}
 	{#if s}
 		<details class="case-details">
-			<summary
-				>{s.n_bus.toLocaleString('en-US')} buses, {s.n_edge.toLocaleString('en-US')}
-				{s.n_edge === 1 ? 'branch' : 'branches'}</summary
-			>
+			<summary>
+				{s.n_bus.toLocaleString('en-US')} buses, {s.n_edge.toLocaleString('en-US')}
+				{s.n_edge === 1 ? 'branch' : 'branches'}
+			</summary>
 			<dl>
 				<div>
 					<dt>Buses</dt>
@@ -144,12 +146,15 @@
 					} finally {
 						preparingFixed = false;
 					}
-				}}>Use written equipment settings</button
+				}}
 			>
+				Use written equipment settings
+			</button>
 		{/if}
 		{#if fixedError}<p role="alert">{fixedError}</p>{/if}
 		<McSolveControls
 			{mc}
+			onresults={openResults}
 			onsettings={() => (app.settingsOpen = true)}
 			onsolve={() => {
 				void ctrl
@@ -158,7 +163,10 @@
 					.catch(() => {});
 			}}
 		/>
-		{#if mc.result}<McModelQualification model={mc.result.load_model} compact />
+		{#if mc.result && !mc.dispatch.active}<McModelQualification
+				model={mc.result.load_model}
+				compact
+			/>
 			<p class="footnote">{mc.result.iterations} iterations</p>
 			<button class="reset" onclick={openResults}>View results</button>{/if}
 	{/if}
@@ -182,8 +190,9 @@
 					style={`--tc:${terminalColor(t)}`}
 					title={`Terminal ${label}${label === t ? '' : ` (${t} in the file)`}${b.grounded.includes(t) ? ', grounded' : ''}`}
 				>
-					{label}{#if b.grounded.includes(t)}<span class="gnd" aria-hidden="true">&#9178;</span
-						>{/if}
+					{label}{#if b.grounded.includes(t)}<span class="gnd" aria-hidden="true">
+							&#9178;
+						</span>{/if}
 				</span>
 			{/each}
 		</div>
@@ -204,11 +213,11 @@
 				<h4>Load power</h4>
 				{#each loadBranches as load (`${load.load}:${load.branch}`)}
 					<div class="load-row">
-						<span class="mono"
-							>{load.load}{loadBranches.length > 1 ? ` (${load.branch + 1})` : ''}</span
-						>
-						<label
-							>P kW<input
+						<span class="mono">
+							{load.load}{loadBranches.length > 1 ? ` (${load.branch + 1})` : ''}
+						</span>
+						<label>
+							P kW<input
 								type="number"
 								step="any"
 								value={load.p_w / 1000}
@@ -220,10 +229,10 @@
 									}
 									ctrl.queueMultiLoadPower(mc, load.load, load.branch, kw * 1000, load.q_var);
 								}}
-							/></label
-						>
-						<label
-							>Q kvar<input
+							/>
+						</label>
+						<label>
+							Q kvar<input
 								type="number"
 								step="any"
 								value={load.q_var / 1000}
@@ -235,8 +244,8 @@
 									}
 									ctrl.queueMultiLoadPower(mc, load.load, load.branch, load.p_w, kvar * 1000);
 								}}
-							/></label
-						>
+							/>
+						</label>
 						<button
 							class="quiet"
 							disabled={load.p_w === load.base_p_w && load.q_var === load.base_q_var}
@@ -247,8 +256,10 @@
 									load.branch,
 									load.base_p_w,
 									load.base_q_var
-								)}>Reset</button
+								)}
 						>
+							Reset
+						</button>
 					</div>
 				{/each}
 			</div>
@@ -304,8 +315,9 @@
 			class="reset"
 			aria-pressed={mc.schematic}
 			onclick={() => (mc.schematic = !mc.schematic)}
-			>{mc.schematic ? 'Show map' : 'Show diagram'}</button
-		>{/if}
+		>
+			{mc.schematic ? 'Show map' : 'Show diagram'}
+		</button>{/if}
 	<button class="reset" onclick={() => app.requestFrame(mc.id)}>Fit case</button>
 	<button class="reset" onclick={() => ctrl.removeMultiCase(mc)}>Remove</button>
 {/if}
