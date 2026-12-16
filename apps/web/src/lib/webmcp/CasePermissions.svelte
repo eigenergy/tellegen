@@ -39,6 +39,12 @@
 				</bdi>
 			</div>
 			<p>With read access, agents can send names, network data and results to their providers.</p>
+			{#if offer.live && !offer.study && !('mcEditRevision' in offer.live)}
+				<p>
+					Read access includes contingency results from attached study files. Changing the files
+					ends access.
+				</p>
+			{/if}
 			{#if !offer.current}
 				<p>Show the current saved state to grant access.</p>
 			{:else if embedded}

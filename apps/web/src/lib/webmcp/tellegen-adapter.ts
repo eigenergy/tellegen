@@ -7,6 +7,7 @@ import { LocalCase, type Controller } from '@tellegen/svelte';
 import { TellegenToolError, type MaybePromise, type ToolPayload } from '@tellegen/webmcp';
 import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 import { createStudyAdapter } from '../studies/adapter.js';
+import { bindContingencyTools } from './contingency.js';
 import type { CaseAccess } from './case-access.svelte.js';
 import { configuredComparisons } from '../studies/comparisons.js';
 export { caseRevision, webMcpSessionId } from '@tellegen/svelte/webmcp';
@@ -148,5 +149,6 @@ export function createTellegenWebMcpAdapter(
 		);
 		return { analysis_id: id };
 	};
+	bindContingencyTools(adapter, ctrl, access);
 	return adapter;
 }

@@ -364,6 +364,11 @@ export interface TellegenWebMcpAdapter {
     input: SettingsInput,
     signal: AbortSignal,
   ): MaybePromise<ToolPayload>;
+  /** Read-only, revision-bound outage studies when a host provides them. */
+  contingency?(
+    input: import("./contingency.js").ContingencyInput,
+    signal: AbortSignal,
+  ): MaybePromise<ToolPayload>;
   /** Case discovery and display selection, when supported by the host. */
   cases?: TellegenCaseAdapter;
   solveMulticonductorPowerFlow?(

@@ -25,6 +25,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+frames = ["pandas>=2.1", "numpy>=1.26"]
 switching = ["pyscipopt>=6.3,<7", "networkx>=3,<4"]
 # The MCP server. `mcp` 2.x moved the server class to
 # `mcp.server.mcpserver.MCPServer`. `powerio` supplies the filesystem path policy
@@ -52,7 +53,7 @@ Repository = "https://github.com/eigenergy/tellegen"
 manifest-path = "crates/tellegen-py/Cargo.toml"
 module-name = "tellegen._tellegen"
 python-source = "python"
-features = ["extension-module", "ots"]
+features = ["extension-module", "ots", "contingency"]
 # Not the root `release` profile: that one is opt-level = "s" for wasm size.
 profile = "release-py"
 strip = true

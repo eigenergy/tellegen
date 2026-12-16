@@ -38,6 +38,18 @@ const CONTEXT: Record<string, Schema> = {
   units: { type: "object" },
 };
 
+const CONTINGENCY = {
+  ...CONTEXT,
+  mode: { enum: ["dc", "ac"] },
+  scope: { enum: ["list", "sweep"] },
+  deck_revision: nullable("string"),
+  rating: { enum: ["a", "b", "c"] },
+  threshold: { type: "number", minimum: 0 },
+  rows: { type: "array", maxItems: 6, items: { type: "object" } },
+  next_offset: nullable("integer"),
+  matched: { type: "integer", minimum: 0 },
+};
+
 const SETTINGS: Record<string, Schema> = {
   ...CONTEXT,
   scope: { type: "string", enum: ["calculation", "display"] },
@@ -142,7 +154,20 @@ export const DATA_FIELDS: Record<string, Record<string, Schema>> = {
     traces: { type: "object" },
     failure: { type: "string" },
   },
-  inspect_case: CONTEXT,
+  inspect_case: { ...CONTEXT, deck_revision: nullable("string") },
+  screen_contingencies: {
+    ...CONTINGENCY,
+    coverage: { type: "object" },
+    next_start: nullable("integer"),
+    violations: { type: "object" },
+  },
+  inspect_contingency: {
+    ...CONTINGENCY,
+    status: { type: "string" },
+    section: { enum: ["flows", "voltages"] },
+    method: { enum: ["screen", "rebuild"] },
+    verification: { type: "object" },
+  },
   compare_scenarios: {
     job_id: { type: "string" },
     total: { type: "integer" },

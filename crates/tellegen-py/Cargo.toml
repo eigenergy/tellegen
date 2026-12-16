@@ -26,6 +26,7 @@ powerio-012 = ["tellegen/powerio-012"]
 extension-module = ["pyo3/extension-module"]
 # The published wheel opts in. Bare workspace builds keep the default dependency set.
 ots = ["tellegen/ots"]
+contingency = ["tellegen/contingency", "dep:serde", "dep:rayon"]
 
 [dependencies]
 # No `version` field, deliberately: this unpublished adapter uses the workspace
@@ -45,6 +46,8 @@ powerio.workspace = true
 # keeps PowerMCP from needing a per-version support gate (as surge-py does).
 pyo3 = { version = "0.30", features = ["abi3-py311"] }
 serde_json.workspace = true
+serde = { workspace = true, optional = true }
+rayon = { version = "1.12", optional = true }
 
 [lints]
 workspace = true

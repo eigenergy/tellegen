@@ -10,6 +10,7 @@ import { WATER_TOOL_NAMES, type TellegenAuthorizationRequest } from '@tellegen/w
 import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 import type { PlanningActivityStore } from './planning-activity.svelte.js';
 import { OperationReview } from './operation-review.svelte.js';
+import { contingencyAttachment } from '../contingency/input.svelte.js';
 
 type Summary = import('@tellegen/engine').CaseSummary;
 type Live = SolvableCase | MulticonductorCase;
@@ -23,6 +24,8 @@ const reads = new Set([
 	'inspect_settings',
 	'focus_network',
 	'analyze_sensitivity',
+	'screen_contingencies',
+	'inspect_contingency',
 	'preview_case_update',
 	'compare_scenarios',
 	'scenario_results',
@@ -61,6 +64,7 @@ export class CaseAccess {
 				!c.settings.revision
 			);
 		}
+		if (contingencyAttachment(c)) return false;
 		// Diagnosis can include an uncommitted edit even when the last solution
 		// and its revision are unchanged.
 		if (c.failedCalculation && c.settings.failedAttempt) return false;
@@ -100,6 +104,8 @@ export class CaseAccess {
 		}
 		const live = app.activeMulti ?? app.activeLocal ?? app.active;
 		if (live && !(live instanceof MulticonductorCase)) {
+			// Replacing files always ends the old grant, even for an already private case.
+			void contingencyAttachment(live);
 			void live.settings.failedAttempt;
 			void this.#manualRuns;
 		}
@@ -243,7 +249,13 @@ export class CaseAccess {
 		} else if (input.study_id !== undefined) return false;
 		if (
 			study &&
-			['diagnose_scenario', 'compare_scenarios', 'propose_capacity_plan'].includes(toolName)
+			[
+				'diagnose_scenario',
+				'compare_scenarios',
+				'propose_capacity_plan',
+				'screen_contingencies',
+				'inspect_contingency'
+			].includes(toolName)
 		)
 			return false;
 		if (input.job_id !== undefined) {

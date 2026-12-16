@@ -12,6 +12,42 @@ export type { DcFormula, StudyOptions } from "./generated/api-types.js";
 import type { DcGrid, DcGridSolution } from "./dc-grid.js";
 export type { DcGrid, DcGridSolution } from "./dc-grid.js";
 export * from "./settings.js";
+export type {
+  BrowserContingencyStudy,
+  ContingencyCall,
+  ContingencyHostOptions,
+  ContingencyRange,
+} from "./contingency.js";
+export type * from "./contingency-types.js";
+export type {
+  ContingencyWorkerLike,
+  ContingencyWorkerRequest,
+  ContingencyWorkerResponse,
+} from "./contingency-protocol.js";
+/** Probe the dedicated worker and its WebAssembly asset without loading a case. */
+export async function contingencySupport(
+  host?: import("./contingency.js").ContingencyHostOptions,
+): Promise<{ available: boolean }> {
+  return (await import("./contingency.js")).contingencySupport(host);
+}
+
+/** Read named cases, automatic rules and reader notes without a network. */
+export async function parseContingencyList(
+  input: import("./contingency-types.js").ContingencyListInput,
+  host?: import("./contingency.js").ContingencyHostOptions,
+): Promise<import("./contingency-types.js").ContingencyList> {
+  return (await import("./contingency.js")).parseContingencyList(input, host);
+}
+
+/** Reuse one solved base for local branch and named contingency studies. */
+export async function openContingencyStudy(
+  moduleJson: string,
+  settings: import("./contingency-types.js").ContingencySettings,
+  host?: import("./contingency.js").ContingencyHostOptions,
+): Promise<import("./contingency.js").BrowserContingencyStudy> {
+  return (await import("./contingency.js")).openContingencyStudy(moduleJson, settings, host);
+}
+
 import { settingsCatalog } from "./generated/settings-types.js";
 /** The browser engine API. Requests run in a dedicated Web Worker when the
  * browser allows one — a solve never blocks the page — and on the calling

@@ -20,6 +20,21 @@ use tellegen::geo::{
 use tellegen::substations::{group_for_display, Substation};
 
 mod alloc_stats;
+#[cfg(feature = "contingency")]
+mod contingency;
+#[cfg(feature = "contingency")]
+pub use contingency::{parse_contingency_list, ContingencyStudy};
+
+/// The contingency worker checks its wire version before accepting a case.
+#[wasm_bindgen]
+pub fn contingency_protocol() -> u32 {
+    if cfg!(feature = "contingency") {
+        1
+    } else {
+        0
+    }
+}
+
 #[cfg(feature = "sensitivity")]
 #[cfg_attr(
     not(feature = "powerio-collections"),

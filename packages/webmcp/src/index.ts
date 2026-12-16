@@ -81,5 +81,6 @@ export type {
   ToolResponse,
   UpdateCaseInput,
 } from "./types.js";
+export type { ContingencyInput } from "./contingency.js";
 export type { TellegenHostOptions, TellegenHostTool } from "./host.js";
 export type { TellegenAuthorization, TellegenAuthorizationRequest } from "./guard.js";

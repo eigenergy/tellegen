@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { LearnMore, TellegenShell, Tour, getController, getPanelLayout } from '@tellegen/svelte';
 	import SeoHead from '#lib/components/SeoHead.svelte';
+	import ContingencyPanel from '#lib/contingency/ContingencyPanel.svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import { WORKSPACE_TOUR } from '#lib/tours.js';
 	import WaterExampleLink from '#lib/components/WaterExampleLink.svelte';
@@ -73,6 +74,11 @@
 {/if}
 <StudyWorkspace {workspace} bind:this={studies} />
 <CaseDialog bind:this={dialog} openGenerated={michigan.open} />
+{#if ctrl.activeSolvable?.network && !ctrl.app.studyView && !ctrl.app.activeMulti}
+	{#key ctrl.activeSolvable}
+		<ContingencyPanel c={ctrl.activeSolvable} />
+	{/key}
+{/if}
 <Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />
 <LearnMore />
 <WaterExampleLink />
