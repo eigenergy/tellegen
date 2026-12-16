@@ -7,6 +7,8 @@ pub use model::{
 };
 
 #[cfg(test)]
+mod chord;
+#[cfg(test)]
 pub mod controls;
 #[cfg(test)]
 pub mod newton;

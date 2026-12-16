@@ -3,11 +3,20 @@
 //! Constraint rows are scaled for the linear solve. The stopping norm
 //! always uses the unscaled physical mismatch.
 
+use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
+use faer::perm::PermRef;
+use faer::sparse::linalg::lu::simplicial::{
+    factorize_simplicial_numeric_lu, factorize_simplicial_numeric_lu_scratch,
+    solve_in_place_scratch, SimplicialLu,
+};
+use faer::sparse::SparseColMatRef;
+use faer::{Conj, Mat, Par};
 use serde::{Deserialize, Serialize};
 
 use super::controls::{Moves, QLimit, QLimits, Switching, NO_SHUNT};
 use crate::contingency::ac::model::{AcModel, BusRole, C};
 use crate::contingency::ac::system::AcSystem;
+use crate::contingency::screener::{column, column_mut};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -540,6 +549,80 @@ impl AcState {
     }
 }
 
+pub(crate) struct AcWorkspace {
+    values: Vec<f64>,
+    lu: SimplicialLu<usize, f64>,
+    row_perm: Vec<usize>,
+    row_perm_inv: Vec<usize>,
+    mem: MemBuffer,
+
+    pub(crate) rhs: Mat<f64>,
+
+    pub(crate) adj: Mat<f64>,
+    pub f: Vec<f64>,
+    pub s: Vec<C>,
+}
+
+impl AcWorkspace {
+    pub fn new(sys: &AcSystem) -> AcWorkspace {
+        let dim = 2 * sys.n;
+        let req = StackReq::any_of(&[
+            factorize_simplicial_numeric_lu_scratch::<usize, f64>(dim, dim),
+            solve_in_place_scratch::<usize, f64>(dim, 2, Par::Seq),
+        ]);
+        AcWorkspace {
+            values: vec![0.0; sys.symbolic.row_idx().len()],
+            lu: SimplicialLu::new(),
+            row_perm: vec![0; dim],
+            row_perm_inv: vec![0; dim],
+            mem: MemBuffer::new(req),
+            rhs: Mat::zeros(dim, 1),
+            adj: Mat::zeros(dim, 1),
+            f: vec![0.0; dim],
+            s: vec![(0.0, 0.0); sys.n],
+        }
+    }
+
+    pub(crate) fn solve(&mut self, sys: &AcSystem, x: &mut Mat<f64>) -> bool {
+        let (rows, inv) = (&self.row_perm, &self.row_perm_inv);
+        lu_solve(sys, &self.lu, rows, inv, &mut self.mem, x, false)
+    }
+
+    pub(crate) fn solve_rhs(&mut self, sys: &AcSystem) -> bool {
+        let (rows, inv) = (&self.row_perm, &self.row_perm_inv);
+        lu_solve(
+            sys,
+            &self.lu,
+            rows,
+            inv,
+            &mut self.mem,
+            &mut self.rhs,
+            false,
+        )
+    }
+}
+
+fn lu_solve(
+    sys: &AcSystem,
+    lu: &SimplicialLu<usize, f64>,
+    row_perm: &[usize],
+    row_perm_inv: &[usize],
+    mem: &mut MemBuffer,
+    x: &mut Mat<f64>,
+    transpose: bool,
+) -> bool {
+    let dim = 2 * sys.n;
+    let order = PermRef::new_checked(&sys.order, &sys.order_inv, dim);
+    let rows = PermRef::new_checked(row_perm, row_perm_inv, dim);
+    let stack = MemStack::new(mem);
+    if transpose {
+        lu.solve_transpose_in_place_with_conj(rows, order, Conj::No, x.as_mut(), Par::Seq, stack);
+    } else {
+        lu.solve_in_place_with_conj(rows, order, Conj::No, x.as_mut(), Par::Seq, stack);
+    }
+    (0..x.ncols()).all(|j| column(x, j).iter().all(|v| v.is_finite()))
+}
+
 pub(crate) fn injections(sys: &AcSystem, state: &AcState, va: &[f64], vm: &[f64], s: &mut [C]) {
     with_phasors(va, vm, |v| {
         for k in 0..sys.n {
@@ -580,6 +663,10 @@ fn load(c: &[f64; 3], v: f64) -> f64 {
 #[inline]
 fn with_zip_change(c: &[f64; 3], change: &[f64; 2]) -> [f64; 3] {
     [c[0], c[1] + change[0], c[2] + change[1]]
+}
+
+fn load_slope(c: &[f64; 3], v: f64) -> f64 {
+    c[1] + 2.0 * c[2] * v
 }
 
 pub(crate) fn mismatch(
@@ -626,3 +713,125 @@ pub(crate) fn mismatch(
     }
     worst
 }
+
+pub(crate) fn jacobian(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    s: &[C],
+    values: &mut [f64],
+) {
+    jacobian_at(sys, model, state, &state.va, &state.vm, s, values);
+}
+
+pub(crate) fn jacobian_at(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    va: &[f64],
+    vm: &[f64],
+    s: &[C],
+    values: &mut [f64],
+) {
+    values.fill(0.0);
+    with_phasors(va, vm, |v| {
+        jacobian_fill(sys, model, state, vm, v, s, values)
+    });
+}
+
+fn jacobian_fill(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    vm: &[f64],
+    v: &[C],
+    s: &[C],
+    values: &mut [f64],
+) {
+    for k in 0..sys.n {
+        let (p_phys, q_phys) = state.aux[k].physical_rows();
+        let (vr, vi) = v[k];
+        if p_phys || q_phys {
+            for p in sys.ybus.row_ptr[k] as usize..sys.ybus.row_ptr[k + 1] as usize {
+                let m = sys.ybus.col[p] as usize;
+                let (g, b) = (state.g[p], state.b[p]);
+                if g == 0.0 && b == 0.0 {
+                    continue;
+                }
+                let (wr, wi) = v[m];
+
+                let (yr, yi) = (g * wr - b * wi, g * wi + b * wr);
+                let (tr, ti) = (vr * yr + vi * yi, vi * yr - vr * yi);
+                let [pp, qp, pv, qv] = sys.jac[p];
+                if p_phys {
+                    values[pp as usize] += ti;
+                    values[pv as usize] += tr / vm[m];
+                }
+                if q_phys {
+                    values[qp as usize] -= tr;
+                    values[qv as usize] += ti / vm[m];
+                }
+            }
+        }
+        let d = sys.ybus.diag[k] as usize;
+        let [pp, qp, pv, qv] = sys.jac[d];
+        let w = sys.w[k];
+        if p_phys {
+            values[pp as usize] -= s[k].1;
+            values[pv as usize] += s[k].0 / vm[k] + load_slope(&state.p_load(model, k), vm[k]);
+        } else {
+            values[pp as usize] = w;
+        }
+        if q_phys {
+            values[qp as usize] += s[k].0;
+            values[qv as usize] += s[k].1 / vm[k] + load_slope(&state.q_load(model, k), vm[k]);
+        } else {
+            match state.aux[k] {
+                Aux::Hold { bus, .. } => {
+                    values[sys.voltage_slot(k, bus as usize) as usize] = w;
+                }
+                _ => values[qv as usize] = w,
+            }
+        }
+    }
+}
+
+fn factored_step(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
+    for (r, f) in column_mut(&mut work.rhs, 0).iter_mut().zip(&work.f) {
+        *r = -f;
+    }
+    work.solve_rhs(sys)
+}
+
+fn factor(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
+    let dim = 2 * sys.n;
+    let mat = SparseColMatRef::new(sys.symbolic.as_ref(), &work.values);
+    let order = PermRef::new_checked(&sys.order, &sys.order_inv, dim);
+    factorize_simplicial_numeric_lu(
+        &mut work.row_perm,
+        &mut work.row_perm_inv,
+        &mut work.lu,
+        mat,
+        order,
+        MemStack::new(&mut work.mem),
+    )
+    .is_ok()
+}
+
+pub(crate) fn factor_here(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    work: &mut AcWorkspace,
+) -> bool {
+    jacobian(sys, model, state, &work.s, &mut work.values);
+    factor(sys, work)
+}
+
+pub(crate) fn adjoint(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
+    let (rows, inv) = (&work.row_perm, &work.row_perm_inv);
+    lu_solve(sys, &work.lu, rows, inv, &mut work.mem, &mut work.adj, true)
+}
+
+#[cfg(test)]
+mod tests;

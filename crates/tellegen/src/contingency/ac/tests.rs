@@ -3,11 +3,11 @@ use super::system::AcSystem;
 use super::{share, AcModel};
 use powerio::{BalancedNetwork, Branch, Bus, BusId, BusType, Generator, Load};
 
-fn near(a: f64, b: f64) {
+pub(super) fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-9, "{a} != {b}");
 }
 
-fn radial() -> BalancedNetwork {
+pub(super) fn radial() -> BalancedNetwork {
     let buses = vec![
         Bus::new(BusId(77), BusType::Ref, 230.),
         Bus::new(BusId(42), BusType::Pq, 230.),
