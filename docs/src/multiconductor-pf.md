@@ -6,6 +6,22 @@ Import a BMOPF JSON case or choose **Example: four-wire feeder** in **Saved anal
 
 Geographic GeoJSON can accompany the case or be attached to the selected case later. Bus points use equipment identities; line routes can use `bus_from` and `bus_to`. Geographic positions appear on the map. Drawing positions appear on a plain canvas. Attaching geometry retains the electrical input and any current result.
 
+## Write one feeder
+
+Call `tellegen::dist_export::export(&module, "dss", &options)` on a multiconductor PowerIO module. The first file is the entry point. Save each companion beside it, including `buscoords.csv` for an OpenDSS circuit with bus locations. With `options.gzip`, decompress each file before opening the circuit. Raw and compressed files each have a 128 MiB limit.
+
+The writer accepts `dss`, `bmopf-json`, `pmd-json`, `pmd-math-json`, `cim-dist` and `ravens-json`. It can also try `gridlabd` and `gridlabd-arras` when PowerIO supports the source equipment. Check diagnostics on every write. Calculations can lose settings or results. Verify center-tap voltages and powers after conversion to PMD MATHEMATICAL, distribution CIM or Ravens. Check grounding, controls and line impedances when writing an OpenDSS case to GridLAB-D. Keep the PowerIO module for a recoverable copy.
+
+### Planning limits and conversion
+
+Set `options.planning.buses` by exact bus name. Phase-to-neutral arrays (`vpn_min`, `vpn_max`) use volts in phase order and need a neutral. Phase-to-phase arrays (`vpp_min`, `vpp_max`) use volts in pair order, such as AB, AC, BC. Set `options.planning.lines` by line name with one `i_max` in amperes or `s_max` in volt-amperes per conductor. A zero bound stays zero. Only supplied fields change, on a copy. Apply limits to a network before creating a calculation.
+
+BMOPF carries these limits directly. PMD ENGINEERING drops the phase-to-neutral and phase-to-phase bounds. PMD MATHEMATICAL can carry them as voltage pairs for numeric terminal names. PowerIO reads those pairs as metadata. Its converter can also introduce unrated branches. Check which constraints the receiving solver enforces. Read `provenance` for the original physical limits, winding bases, code defaults, terminals pruned and buses written as voltage pairs. A null entry in a limit array represents an unknown or unbounded value. Set `transformer_rating_factor` only to record a sizing factor already used to select nameplates. Changing the power base can change winding impedance.
+
+By default a network export removes unused grounded earth and neutral terminals when references can be checked. Source return conductors, terminals of open switches and neutrals with declared voltage bounds stay. Set `prune_grounded` to false to keep all declared terminals. Calculation and solution modules keep their original network.
+
+A file that opens can still require preparation before a power-flow solve. In particular, converted source metadata and OpenDSS voltage envelopes can prevent a multiconductor solve. Validate voltage and power differences on the intended solver before using the export as a reference case.
+
 ## Supported calculations
 
 The solver uses one complex sparse LU factorization and updates compensated load currents until both voltage changes and physical KCL residuals meet their tolerances. Constant-power, constant-current, constant-impedance, ZIP, and exponential loads are included, along with ideal voltage sources, lines, shunts, explicit neutral conductors, and supported winding equipment. Phase-to-phase single-phase transformers, a two-winding entry expressed using BMOPF's n-winding representation, and PowerIO's three-coupled-winding lowering of a BMOPF centre-tap transformer are supported.

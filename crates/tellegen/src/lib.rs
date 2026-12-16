@@ -36,6 +36,7 @@ mod content_id;
 #[cfg(feature = "contingency")]
 pub mod contingency;
 pub mod dc_grid;
+pub mod dist_export;
 #[cfg(feature = "sensitivity")]
 pub mod document;
 mod emit;
