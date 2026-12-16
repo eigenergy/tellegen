@@ -83,6 +83,9 @@ fn converters_follow_the_dc_balance_and_the_regulated_voltage_base() {
             vec![None, Some(0), Some(0)]
         );
         assert!(project(&projection.network, true).is_err());
+        let mut invalid = source.clone();
+        invalid.hvdc_mut()[0].qmint = f64::NAN;
+        assert!(project(&invalid, true).is_err());
         let omitted = project(source, false).unwrap();
         assert_eq!(omitted.report.ignored, 1);
         assert!(!omitted.network.hvdc()[0].in_service);
@@ -149,4 +152,51 @@ fn a_shunt_compensator_retains_the_remote_bus_and_participation() {
     near(shares(&projected.network)[g.uid.as_deref().unwrap()], 27.);
     assert!(m.value().static_var_compensators()[0].in_service);
     assert!(!projected.network.static_var_compensators()[0].in_service);
+}
+
+#[test]
+fn scheduled_injections_must_be_finite() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut net = grid(2, vec![line(1, 2, 0.1)]);
+        let mut link = Hvdc::new(BusId(1), BusId(2));
+        link.pf = bad;
+        link.pt = 10.;
+        net.hvdc_mut().push(link);
+        assert!(project(&net, true).is_err());
+    }
+}
+
+#[test]
+fn voltage_regulation_keeps_active_terminal_power_in_both_unit_systems() {
+    let mut net = grid(2, vec![line(1, 2, 0.1)]);
+    let mut svc = StaticVarCompensator::new(BusId(2), -0.01, 0.01);
+    svc.regulating = true;
+    svc.voltage_setpoint_kv = 115.;
+    svc.p = 1.75;
+    net.static_var_compensators_mut().push(svc);
+    for source in [&net, &net.to_normalized().unwrap()] {
+        let projection = project(source, true).unwrap();
+        let generator = &projection.network.generators()[1];
+        assert!(generator.voltage_regulation_on);
+        near(generator.pg / source.per_unit_base(), -0.0175);
+        assert_eq!(
+            (generator.pmin, generator.pmax),
+            (generator.pg, generator.pg)
+        );
+    }
+}
+
+#[test]
+fn missing_endpoints_fail_while_existing_isolated_terminals_are_omitted() {
+    let mut net = grid(2, vec![]);
+    net.buses_mut()[1].kind = BusType::Isolated;
+    let mut link = Hvdc::new(BusId(1), BusId(2));
+    link.pf = 12.;
+    link.pt = 11.;
+    net.hvdc_mut().push(link);
+    let projected = project(&net, true).unwrap();
+    assert_eq!(projected.report.inactive_hvdc, [0]);
+    assert_eq!(projected.network.generators().len(), 1);
+    net.hvdc_mut()[0].to = BusId(7);
+    assert!(project(&net, true).is_err());
 }
