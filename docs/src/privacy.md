@@ -31,7 +31,8 @@ you explicitly turn counts on.
 
 Each request to [Umami Cloud](https://umami.is/privacy) contains a site code
 and one fixed event name. Umami receives network information including your
-IP address and browser headers and may derive visitor statistics. Tellegen
+IP address and browser headers. It can derive session identifiers and store
+event times, device details and approximate location. Tellegen
 sends no page path, referring address, filenames, case or study details,
 measurements, error text, prompts, tool names, inputs or result values. It
 loads no tracking script and sets no analytics cookie or visitor ID.

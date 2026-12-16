@@ -34,3 +34,32 @@ export function browserAnalytics() {
 export function trackUsage(name: Feature) {
 	return browserAnalytics()?.track(name);
 }
+
+// An opt-out can outlive a failed local storage write. Share only a refusal
+// across same-origin tabs. A grant always requires the persisted choice.
+let channel: BroadcastChannel | undefined;
+export function listenForWithdrawal() {
+	const client = browserAnalytics();
+	if (!client || client.status() === 'unavailable') return;
+	try {
+		const open = new BroadcastChannel('tellegen.analytics.withdraw');
+		open.onmessage = (event) => {
+			if (event.data !== 'off') return;
+			client.setEnabled(false);
+			window.dispatchEvent(new Event('tellegen-usage-withdrawn'));
+		};
+		channel = open;
+		return () => {
+			if (channel === open) channel = undefined;
+			open.close();
+		};
+	} catch {
+		// Storage events and local checks still apply if cross-tab messages are disabled.
+	}
+}
+
+export function withdrawUsage() {
+	const client = browserAnalytics();
+	client?.setEnabled(false);
+	if (client?.status() === 'storage') channel?.postMessage('off');
+}

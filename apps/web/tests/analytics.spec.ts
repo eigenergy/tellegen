@@ -251,3 +251,42 @@ test('stored consent cannot override browser privacy signals or denied storage',
 	expect(names()).toEqual([]);
 	verify();
 });
+
+test('withdrawing with blocked writes warns here and stops counts in another tab', async ({
+	page,
+	baseURL
+}) => {
+	const { verify } = await fixture(page, baseURL);
+	await page.goto(host + '/privacy/');
+	await choice(page).check();
+	const other = await page.context().newPage();
+	try {
+		await other.goto(host + '/privacy/');
+		await expect(choice(other)).toBeChecked();
+		await page.evaluate(() => {
+			const set = Storage.prototype.setItem;
+			const remove = Storage.prototype.removeItem;
+			Storage.prototype.setItem = function (key, value) {
+				if (this === localStorage) throw Error('blocked');
+				return set.call(this, key, value);
+			};
+			Storage.prototype.removeItem = function (key) {
+				if (this === localStorage) throw Error('blocked');
+				return remove.call(this, key);
+			};
+		});
+		await choice(page).uncheck();
+		await expect(choice(other)).not.toBeChecked();
+		await expect(choice(page)).not.toBeChecked();
+		await expect
+			.poll(() =>
+				other.evaluate(() =>
+					Object.keys(localStorage).some((k) => k.startsWith('tellegen.analytics.consent.'))
+				)
+			)
+			.toBe(false);
+		verify();
+	} finally {
+		await other.close();
+	}
+});

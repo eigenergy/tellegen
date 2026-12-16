@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { PUBLIC_CARTO_BASEMAP_KEY } from '$app/env/public';
 	import SeoHead from '#lib/components/SeoHead.svelte';
-	import { browserAnalytics } from '#lib/analytics/client.js';
+	import { browserAnalytics, withdrawUsage } from '#lib/analytics/client.js';
 	import type { UsageStatus } from '@tellegen/analytics';
 
 	let status = $state<UsageStatus | undefined>();
@@ -10,15 +10,20 @@
 		status = browserAnalytics()?.status() ?? 'unavailable';
 	}
 	function retryWithdrawal() {
-		browserAnalytics()?.setEnabled(false);
+		withdrawUsage();
 		refresh();
 	}
 	function change(event: Event & { currentTarget: HTMLInputElement }) {
-		browserAnalytics()?.setEnabled(event.currentTarget.checked);
+		if (event.currentTarget.checked) browserAnalytics()?.setEnabled(true);
+		else withdrawUsage();
 		refresh();
 		event.currentTarget.checked = status === 'on';
 	}
-	onMount(refresh);
+	onMount(() => {
+		refresh();
+		window.addEventListener('tellegen-usage-withdrawn', refresh);
+		return () => window.removeEventListener('tellegen-usage-withdrawn', refresh);
+	});
 </script>
 
 <svelte:window onstorage={refresh} onpageshow={refresh} onfocus={refresh} />
@@ -62,8 +67,9 @@
 		<p>
 			The browser remembers your choice. A local flag expires after seven days and lets us count
 			this visit as first or returning once per tab session. The flag and its expiration stay here.
-			We set no visitor ID or cookie. As with other network requests, Umami receives your IP address
-			and browser information and may derive visitor statistics.
+			Tellegen sets no visitor ID or cookie. Umami receives your IP address and browser headers. It
+			can derive session identifiers and store event times, device details and approximate location,
+			including region or city.
 		</p>
 		<label class="analytics-choice">
 			<input

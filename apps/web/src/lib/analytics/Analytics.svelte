@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browserAnalytics } from './client.js';
+	import { browserAnalytics, listenForWithdrawal } from './client.js';
 
-	onMount(() => browserAnalytics()?.visit());
+	onMount(() => {
+		const disconnect = listenForWithdrawal();
+		browserAnalytics()?.visit();
+		return disconnect;
+	});
 </script>
 
 <svelte:window
