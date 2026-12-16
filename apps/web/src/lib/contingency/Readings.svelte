@@ -32,7 +32,6 @@
 		base.mode === 'ac' ? new Map(base.buses.map((b) => [b.bus, b.vm])) : undefined
 	);
 	const comparison = $derived(session.verification);
-	let show = $state<'flows' | 'voltages'>('flows');
 	let term = $state('');
 	let page = $state(0);
 	const flagged = $derived(
@@ -45,7 +44,7 @@
 		report.basis === 'ac' ? report.voltage_violations.filter((v) => v.outage === row.id) : []
 	);
 	const rows = $derived.by(() => {
-		if (show === 'voltages' && detail.mode === 'ac') {
+		if (session.section === 'voltages' && detail.mode === 'ac') {
 			return detail.voltages.filter((b) => String(b.bus).includes(term));
 		}
 		const matches = readings.filter(
@@ -138,7 +137,7 @@
 	<div class="pair">
 		<label>
 			Readings<select
-				bind:value={show}
+				bind:value={session.section}
 				onchange={() => {
 					term = '';
 					page = 0;
@@ -158,7 +157,7 @@
 		</label>
 	</div>
 	<p>
-		Base → post-event{detail.mode === 'ac' && show === 'flows'
+		Base → post-event{detail.mode === 'ac' && session.section === 'flows'
 			? ' · power entering each terminal'
 			: ''}
 	</p>

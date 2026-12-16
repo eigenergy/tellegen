@@ -178,6 +178,56 @@ END
   expect((await call({ op: "operating_point" })).data).toEqual(base.data);
 });
 
+it("keeps worker details inside the selected sweep or named list", async () => {
+  const mixed = example.replace(
+    "26 1 30 4 0 0 1 1 0 138",
+    "26 1 30 4 0 0 1 1 0 230",
+  );
+  const module = JSON.parse(
+    ingest_case(new TextEncoder().encode(mixed), "matpower"),
+  ).module_json;
+  for (const mode of ["dc", "ac"]) {
+    const selected = await call({
+      op: "open",
+      module,
+      settings: JSON.stringify({
+        mode,
+        outages: { kv: { low: 100, high: 150 } },
+      }),
+    });
+    expect(selected.data).toMatchObject({ total: 1, excluded: 2 });
+    for (const verify of [false, true]) {
+      const rejected = await send({
+        op: "detail",
+        target: '{"branch":2}',
+        verify,
+      });
+      expect(rejected).toMatchObject({
+        ok: false,
+        code: "invalid_request",
+        fatal: false,
+      });
+      const kept = await call({ op: "detail", target: '{"branch":1}', verify });
+      expect(kept.data.status).toBe("screened");
+    }
+    await open({
+      mode,
+      deck: {
+        con: "CONTINGENCY 'one'\nOPEN BRANCH FROM BUS 4 TO BUS 17\nEND\nEND\n",
+      },
+    });
+    expect(
+      await send({ op: "detail", target: '{"branch":1}', verify: true }),
+    ).toMatchObject({ ok: false, code: "invalid_request", fatal: false });
+    const kept = await call({
+      op: "detail",
+      target: '{"case":0}',
+      verify: true,
+    });
+    expect(kept.data.status).toBe("screened");
+  }
+});
+
 it("rejects a stale operation version before opening the supplied case", async () => {
   const reply = await send({ op: "open", module: "", settings: "" }, 0);
   expect(reply).toMatchObject({ ok: false, code: "unsupported", fatal: true });

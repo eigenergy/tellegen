@@ -12,6 +12,7 @@ interface Selection {
   mode: "dc" | "ac";
   rating?: Rating;
   base_rating?: Rating;
+  base_start?: "auto" | "case" | "flat" | "solved";
   islands?: "drop" | "report";
   threshold?: number;
   prefilter?: number;
@@ -75,6 +76,11 @@ const common = {
       "Minimum loading multiple. A binding zero limit uses physical units.",
   },
   islands: { enum: ["report", "drop"] },
+  base_start: {
+    enum: ["auto", "case", "flat", "solved"],
+    description:
+      "Initial voltages for the AC base solve. Use solved for a case with a stored solution.",
+  },
   prefilter: {
     ...nonnegative,
     description:
@@ -198,10 +204,11 @@ export function contingencyInput(
     input.mode === "dc" &&
     (input.prefilter !== undefined ||
       input.base_rating !== undefined ||
+      input.base_start !== undefined ||
       ("section" in input && input.section === "voltages"))
   )
     invalid(
-      "DC screening has no AC base rating, prefilter or voltage results.",
+      "DC screening has no AC base start, base rating, prefilter or voltage results.",
     );
   if (
     tool.name === "inspect_contingency" &&

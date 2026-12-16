@@ -94,7 +94,10 @@ test('AC detail exposes reactive and voltage comparisons and the prefilter keeps
 	page
 }) => {
 	const ui = await show(page);
+	await expect(ui.getByLabel('Initial voltages')).toHaveCount(0);
 	await ui.getByLabel('Method').selectOption('ac');
+	await expect(ui.getByLabel('Initial voltages')).toHaveValue('auto');
+	await ui.getByLabel('Initial voltages').selectOption('solved');
 	await ui.getByRole('button', { name: 'Run AC screen' }).click();
 	await expect(ui.locator('button.event')).toHaveCount(3);
 	await ui.locator('button.event').first().click();
@@ -105,6 +108,19 @@ test('AC detail exposes reactive and voltage comparisons and the prefilter keeps
 	expect(report.comparison.max_delta_mvar).toBeLessThan(1e-5);
 	await ui.getByRole('combobox', { name: 'Readings', exact: true }).selectOption('voltages');
 	await expect(ui.getByRole('button', { name: 'Bus 1' })).toBeVisible();
+	const [screen, check] = await download(page, 'Save tool calls');
+	expect(screen.arguments.base_start).toBe('solved');
+	expect(check.arguments).toMatchObject({
+		section: 'voltages',
+		verify: true,
+		base_start: 'solved'
+	});
+	await grantCaseAccess(page);
+	expect(await callTool(page, check.name, check.arguments)).toMatchObject({
+		ok: true,
+		data: { section: 'voltages', verification: { compared: true } }
+	});
+	await show(page);
 	await ui.getByRole('button', { name: 'Change settings' }).click();
 	await ui.getByLabel('DC prefilter').fill('2000');
 	await ui.getByText('Outages, monitors and range').click();
@@ -138,6 +154,53 @@ const deck = [
 	'END',
 	''
 ].join('\n');
+
+test('attaching files keeps electrical choices and resets positions for a new list', async ({
+	page
+}) => {
+	const ui = await show(page);
+	await ui.getByLabel('Method').selectOption('ac');
+	await ui.getByLabel('Rating').selectOption('c');
+	await ui.getByLabel('Loading limit').fill('83');
+	const range = ui.getByText('Outages, monitors and range');
+	await range.click();
+	const outages = ui.getByRole('group', { name: 'Outage branches' });
+	const monitors = ui.getByRole('group', { name: 'Monitored branches' });
+	await outages.getByLabel('Max kV').fill('250');
+	await monitors.getByLabel('Min kV').fill('200');
+	await ui.getByLabel('First event').fill('2');
+	await ui.getByLabel('Event count').fill('1');
+	await ui.getByText(/Study files · optional/).click();
+	await ui.getByLabel('File format').selectOption('tara');
+	await ui.getByLabel('Main files').setInputFiles(source('events.con', deck));
+	await ui.getByRole('button', { name: 'Attach study files' }).click();
+	await expect(ui.getByText(/Named cases · TARA/)).toBeVisible();
+	await expect(ui.getByLabel('Method')).toHaveValue('ac');
+	await expect(ui.getByLabel('Rating')).toHaveValue('c');
+	await expect(ui.getByLabel('Loading limit')).toHaveValue('83');
+	await expect(ui.getByLabel('File format')).toHaveValue('tara');
+	await range.click();
+	await expect(monitors.getByLabel('Min kV')).toHaveValue('200');
+	await expect(ui.getByLabel('First event')).toHaveValue('1');
+	await expect(ui.getByLabel('Event count')).toHaveValue('');
+	await ui.getByRole('button', { name: 'Remove files' }).click();
+	await expect(ui.getByText('Single branch outages')).toBeVisible();
+	await range.click();
+	await expect(outages.getByLabel('Max kV')).toHaveValue('');
+	await expect(monitors.getByLabel('Min kV')).toHaveValue('200');
+
+	await page
+		.locator('header input[type=file]')
+		.setInputFiles([
+			source('next.csv', CASE3_COORDS),
+			source('next.m', CASE3_PLANNING.replace('case3test', 'next'))
+		]);
+	await expect(page.locator('.case-chip.local')).toHaveCount(2);
+	await show(page);
+	await expect(ui.getByLabel('Method')).toHaveValue('dc');
+	await expect(ui.getByLabel('Rating')).toHaveValue('');
+	await expect(ui.getByLabel('Loading limit')).toHaveValue('100');
+});
 
 test('file replacement and removal revoke agent access and unresolved cases retain absolute positions', async ({
 	page

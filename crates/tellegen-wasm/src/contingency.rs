@@ -125,6 +125,7 @@ enum Runner {
 struct Study {
     runner: Runner,
     list: Option<ContingencyList>,
+    outages: BranchFilter,
     notes: Vec<Note>,
     total: usize,
     excluded: usize,
@@ -224,6 +225,7 @@ impl Study {
         Ok(Self {
             runner,
             list,
+            outages,
             notes,
             total,
             excluded: available - remaining,
@@ -328,7 +330,25 @@ impl Study {
                     .and_then(|list| list.cases().get(case))
                     .ok_or_else(|| request_error("expected a resolved named case position"))?,
             ),
-            Target::Branch { .. } => None,
+            Target::Branch { branch } => {
+                if self.list.is_some() {
+                    return Err(request_error(
+                        "select a case position from the attached list",
+                    ));
+                }
+                // The general solver can inspect any branch. A browser study
+                // restricts details to the same live rows as its outage sweep.
+                let dc = self.model();
+                let selected = dc
+                    .branch_ids
+                    .iter()
+                    .enumerate()
+                    .any(|(e, &id)| id == branch && dc.sw[e] > 0. && self.outages.keeps(dc, e));
+                if !selected {
+                    return Err(request_error("select a branch from this outage sweep"));
+                }
+                None
+            }
         };
         match (&self.runner, case, target) {
             (Runner::Dc(s, opts), None, Target::Branch { branch }) => {

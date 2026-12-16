@@ -141,7 +141,7 @@ export interface ContingencyInspection {
   max_length: number;
   base_mva: number;
   preparation: {
-    bus_numbering: "source" | "survivor";
+    bus_numbering: "source" | "survivor" | "unknown";
     reference_bus: number;
     buses: number;
     merged_buses: number;

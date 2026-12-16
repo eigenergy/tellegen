@@ -7,7 +7,7 @@
 	let { session }: { session: OutageStudy } = $props();
 	const form = $derived(session.choices);
 	const files = $derived(session.attachment?.deck);
-	let dialect = $state<'psse' | 'tara'>('psse');
+	let dialect = $derived(files?.dialect ?? 'psse');
 	let openFiles = $derived(!!files);
 	let primary = $state<FileList>();
 	let extra = $state<FileList>();
@@ -67,6 +67,16 @@
 				</label>
 			</div>
 			{#if form.mode === 'ac'}
+				<label>
+					Initial voltages
+					<select bind:value={form.baseStart}>
+						<option value="auto">Automatic</option>
+						<option value="solved">Stored solution</option>
+						<option value="case">Case setpoints</option>
+						<option value="flat">Flat start</option>
+					</select>
+				</label>
+				<p>For a solved case, stored voltages can help the base solve recognize reactive limits.</p>
 				<label>
 					DC prefilter (%)<input
 						type="number"

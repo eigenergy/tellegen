@@ -2,6 +2,7 @@ import {
 	openContingencyStudy,
 	type BrowserContingencyStudy,
 	type ContingencyInspection,
+	type ContingencyDeck,
 	type ContingencyResult,
 	type ContingencyOperatingPoint,
 	type ContingencyDetail,
@@ -24,13 +25,14 @@ import {
 	request,
 	toolCalls,
 	type Screen,
+	type Choices,
 	type EventRow,
 	type Rank,
 	type Filter
 } from './study.js';
 
 export class OutageStudy {
-	choices = $state(initialChoices());
+	section = $state<'flows' | 'voltages'>('flows');
 	busy = $state('');
 	error = $state('');
 	stopped = $state(false);
@@ -50,7 +52,8 @@ export class OutageStudy {
 		readonly ctrl: Controller,
 		readonly c: SolvableCase,
 		readonly revision: string,
-		readonly attachment: ContingencyAttachment | null
+		readonly attachment: ContingencyAttachment | null,
+		readonly choices: Choices
 	) {}
 
 	#active() {
@@ -137,16 +140,26 @@ export class OutageStudy {
 		this.#again = undefined;
 	}
 
+	#replaceDeck(deck: ContingencyDeck | null) {
+		if (this.attachment?.deck.con || deck?.con) {
+			// A named list replaces the automatic sweep and its event numbering.
+			this.choices.outages = initialChoices().outages;
+			this.choices.start = 1;
+			this.choices.length = undefined;
+		}
+		setContingencyDeck(this.c, deck);
+	}
+
 	attach(files: File[], dialect: 'psse' | 'tara', includes: File[]) {
 		return this.#task('Reading study files', async (signal) => {
 			const deck = await readDeck(files, dialect, includes);
 			this.#check(signal);
-			setContingencyDeck(this.c, deck);
+			this.#replaceDeck(deck);
 		});
 	}
 
 	clearDeck() {
-		if (!this.busy && this.#active()) setContingencyDeck(this.c, null);
+		if (!this.busy && this.#active()) this.#replaceDeck(null);
 	}
 
 	run() {
@@ -194,6 +207,7 @@ export class OutageStudy {
 			const study = this.#study;
 			if (!study) return;
 			this.selected = row;
+			this.section = 'flows';
 			this.rebuilt = undefined;
 			this.detail = undefined;
 			const detail = await study.detail(row.target, { signal });
@@ -253,7 +267,8 @@ export class OutageStudy {
 					rank,
 					filter,
 					this.detail ? this.selected?.target : undefined,
-					!!this.rebuilt
+					!!this.rebuilt,
+					this.section
 				)
 			: {
 					input,

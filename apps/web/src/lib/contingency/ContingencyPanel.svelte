@@ -3,13 +3,21 @@
 	import { caseRevision } from '@tellegen/svelte/webmcp';
 	import { contingencyAttachment } from './input.svelte.js';
 	import { OutageStudy } from './session.svelte.js';
+	import { initialChoices } from './study.js';
 
 	let { c }: { c: SolvableCase } = $props();
 	const ctrl = getController();
 	let open = $state(false);
 	let used = $state(false);
+	// Keep the form for this case revision. Changing files retires the
+	// previous worker and results without losing compatible choices.
+	const form = $derived.by(() => {
+		if (!used) return null;
+		const choices = $state(initialChoices());
+		return { revision: caseRevision(c), choices };
+	});
 	const session = $derived(
-		used ? new OutageStudy(ctrl, c, caseRevision(c), contingencyAttachment(c)) : null
+		form && new OutageStudy(ctrl, c, form.revision, contingencyAttachment(c), form.choices)
 	);
 	$effect(() => {
 		const current = session;

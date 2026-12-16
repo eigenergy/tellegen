@@ -15,13 +15,13 @@ const denied = {
 	error: { code: 'APPROVAL_REQUIRED', message: 'Host approval is required for this call.' }
 };
 
-async function open(page: Page, name: string, count: number) {
+async function open(page: Page, name: string, count: number, text = CASE3_PLANNING) {
 	await page.locator('header input[type=file]').setInputFiles([
 		{ name: name + '.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{
 			name: name + '.m',
 			mimeType: 'text/plain',
-			buffer: Buffer.from(CASE3_PLANNING.replace('case3test', name))
+			buffer: Buffer.from(text.replace('case3test', name))
 		}
 	]);
 	await expect(page.locator('.case-chip.local')).toHaveCount(count);
@@ -82,6 +82,22 @@ test('reads require a current grant and never follow a different case', async ({
 	const second = await read(page);
 	expect(second.case_id).not.toBe(first.case_id);
 	expect(await callTool(page, 'inspect_contingency', { ...request, branch: 1 })).toEqual(denied);
+});
+
+test('detail respects the selected outage voltage range even for rebuilds', async ({ page }) => {
+	const mixed = CASE3_PLANNING.replace('3 2 0  0  0 0 1 1 0 230', '3 2 0  0  0 0 1 1 0 138');
+	await open(page, 'mixed', 2, mixed);
+	const current = await read(page);
+	for (const mode of ['dc', 'ac']) {
+		const args = { ...current, mode, outage_kv: { low: 210, high: 250 } };
+		const result = await invoke(page, 'screen_contingencies', args);
+		expect(result.coverage).toMatchObject({ total: 1, excluded: 2, complete: false });
+		expect(
+			await callTool(page, 'inspect_contingency', { ...args, branch: 2, verify: true })
+		).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+		const detail = await invoke(page, 'inspect_contingency', { ...args, branch: 1 });
+		expect(detail.status).toBe('screened');
+	}
 });
 
 test('screens are reproducible and partial AC checks remain explicit', async ({ page }) => {

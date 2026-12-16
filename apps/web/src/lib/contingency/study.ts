@@ -17,6 +17,7 @@ export function initialChoices() {
 	return {
 		mode: 'dc' as ContingencyMode,
 		rating: '' as ContingencyRating | '',
+		baseStart: 'auto' as NonNullable<Screen['base_start']>,
 		threshold: 100 as number | undefined,
 		islands: 'drop' as 'report' | 'drop',
 		prefilter: undefined as number | undefined,
@@ -84,6 +85,7 @@ export function request(
 		expected_revision: revision,
 		deck_revision: attachment?.revision,
 		mode: c.mode,
+		base_start: c.mode === 'ac' ? c.baseStart : undefined,
 		rating: c.rating || (c.mode === 'dc' ? 'a' : 'b'),
 		threshold: c.threshold / 100,
 		islands: c.islands,
@@ -246,7 +248,8 @@ export function toolCalls(
 	rank_by: Rank,
 	filter: Filter,
 	target?: ContingencyTarget,
-	verify = false
+	verify = false,
+	section: 'flows' | 'voltages' = 'flows'
 ) {
 	const {
 		action: _action,
@@ -271,7 +274,7 @@ export function toolCalls(
 	if (target)
 		calls.push({
 			name: 'inspect_contingency',
-			arguments: { ...args, ...target, verify, section: 'flows' }
+			arguments: { ...args, ...target, verify, section }
 		});
 	return calls;
 }

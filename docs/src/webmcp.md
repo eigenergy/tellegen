@@ -208,6 +208,10 @@ violation counts together. Skipped AC checks, unresolved events, islands
 and partial ranges can all leave work incomplete. A zero limit can
 produce a violation without a loading multiple.
 
+For AC, set `base_start` to `solved` to initialize from stored voltages,
+`case` to apply setpoints or `flat` for a flat start. The default is `auto`.
+Use the same start for screening and inspection.
+
 Each call ranks one range, by violation count unless you change `rank_by`.
 Use `next_offset` as `offset` to continue that ranking. Once the page
 ends, use `next_start` as `start` and reset `offset` to zero. A null

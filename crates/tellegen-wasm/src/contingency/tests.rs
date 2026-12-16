@@ -142,6 +142,26 @@ fn unresolved_and_duplicate_labels_keep_their_columns() {
 }
 
 #[test]
+fn details_follow_the_study_outages_and_target_kind() {
+    for mode in ["dc", "ac"] {
+        let sweep = open(json!({"mode":mode,"outages":{"kv":{"low":100,"high":150}}}));
+        let list = open(json!({"mode":mode,"deck":{"con":CASES}}));
+        for verify in [false, true] {
+            for (study, target) in [
+                (&sweep, Target::Branch { branch: 2 }),
+                (&sweep, Target::Case { case: 0 }),
+                (&list, Target::Branch { branch: 1 }),
+            ] {
+                let error = study.detail(target, verify).unwrap_err();
+                assert_eq!(error.code, ErrorCode::InvalidRequest);
+            }
+            assert!(sweep.detail(Target::Branch { branch: 1 }, verify).is_ok());
+            assert!(list.detail(Target::Case { case: 2 }, verify).is_ok());
+        }
+    }
+}
+
+#[test]
 fn selection_is_distinct_from_monitoring_and_empty_ranges_are_stable() {
     for mode in ["dc", "ac"] {
         let study = open(json!({"mode":mode,"outages":{"kv":{"low":100,"high":150}}}));

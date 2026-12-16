@@ -29,6 +29,7 @@ export function settings(input: ContingencyInput, deck?: ContingencyDeck): Conti
 		? { mode: 'dc', options, outages, deck }
 		: {
 				mode: 'ac',
+				setup: input.base_start ? { pf: { start: input.base_start } } : undefined,
 				options: { ...options, prefilter: input.prefilter, base_rating: input.base_rating },
 				outages,
 				deck

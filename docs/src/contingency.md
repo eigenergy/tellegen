@@ -16,9 +16,16 @@ clears results from the previous revision.
 2. Choose **DC** or **AC**, the post-event rating and a loading threshold
    in percent. DC defaults to rating A. AC defaults to B after an event
    and checks the base at A. An optional DC prefilter can skip AC solves.
+   For an input with a solved operating point, try **Stored solution** under
+   **Initial voltages** if the AC base fails to converge. This starts from
+   stored voltages and checks which machines are already at reactive limits.
+   **Automatic** uses this start for PSS/E cases and applies case setpoints
+   otherwise. A flat start uses 1 pu before applying setpoints.
 3. Expand **Outages, monitors and range**. Outage filters choose which
    branches to open in an automatic sweep. Monitor filters choose which
-   branches to check. The first event is numbered 1 in this panel.
+   branches to check. Detail and verification use the same selection.
+   For an attached list select an event by its position, including when
+   the event opens a single branch. The first event is numbered 1 in this panel.
 4. Run the screen. **Stop** cancels the active operation. **Retry** opens
    the worker again if needed. Export the current range before moving to
    another one.
@@ -41,8 +48,11 @@ statuses agree.
 Treat that report as case data. **Save tool calls** records the choices and
 revision tokens for the [browser tools](webmcp.md#screen-a-balanced-network).
 Run the calls in the same tab on the same revision. Each call ranks up to
-512 events. Local text search affects only the panel. Changing attached
-files ends the current agent grant. Granting a new read can expose study
+512 events. Calls for a selected event retain the current flow or voltage
+view. Local text search affects only the panel. Changing attached files
+ends the current agent grant and clears previous results. Changing a named
+list also resets outage filters and event positions. Other settings stay
+with the current case revision. Granting a new read can expose study
 results to the agent provider.
 
 ## Build an equipment index in Rust

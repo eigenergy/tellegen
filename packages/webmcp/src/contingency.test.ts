@@ -66,7 +66,12 @@ it("exposes only selected read tools and sends a detached request to both grant 
     readOnlyHint: true,
     untrustedContentHint: true,
   });
-  const input = { ...request, monitor_kv: { low: 30, high: 400 } };
+  const input = {
+    ...request,
+    mode: "ac",
+    base_start: "solved",
+    monitor_kv: { low: 30, high: 400 },
+  };
   const result = await screen.execute(input);
   expect(result.ok).toBe(true);
   expect(schemaErrors(screen.outputSchema, result)).toEqual([]);
@@ -109,6 +114,8 @@ it("rejects unknown fields, side channels and invalid selections before the adap
     { ...request, start: 2 ** 32 },
     { ...request, mode: "dc", prefilter: 1 },
     { ...request, mode: "dc", base_rating: "a" },
+    { ...request, mode: "dc", base_start: "solved" },
+    { ...request, mode: "ac", base_start: "unknown" },
     { ...request, action: "detail", branch: 1 },
   ])
     await expect(screen.execute(invalid)).resolves.toMatchObject(
