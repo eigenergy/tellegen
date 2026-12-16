@@ -70,7 +70,7 @@
     "pack:dry-run": "npm pack --dry-run"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "ajv": "^8.20.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2",
