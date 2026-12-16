@@ -160,3 +160,51 @@ The browser loads the generated validators for the inspection and solve
 reports when a distribution OPF first returns a result. Rebuild the
 schemas with `scripts/schemas.sh` and then the TypeScript declarations and
 validators with `npm run types` after changing the Rust report.
+
+## Use the worker from JavaScript
+
+Pass the same asset URL used by balanced AC OPF. The distribution probe
+returns false for an older worker or a balanced-only asset. Load the
+current edited input from a multiconductor power flow session, or use
+`await input.moduleJson()` on a retained distribution input.
+
+```ts
+import { inspectMcOpf, probeMcOpfWorker, solveMcOpf } from "@tellegen/engine";
+
+const wasm = "/experimental-acopf/tellegen_acopf_wasi.wasm";
+const cancel = new AbortController();
+const controls = { signal: cancel.signal, onProgress: console.log };
+if (!(await probeMcOpfWorker(wasm))) throw new Error("Update the AC OPF solver");
+const module = await session.inputModule();
+const inventory = await inspectMcOpf(wasm, module, controls);
+const dispatch = {
+  objective: inventory.default_objective,
+  controls: inventory.channels.flatMap((row) => {
+    const [min, max] = row.active_w;
+    if (min === null || max === null) return [];
+    return [{
+      target: row.target,
+      active_w: [min, max] as [number, number],
+      reactive_var: [row.baseline_var, row.baseline_var] as [number, number],
+    }];
+  }),
+};
+const estimate = await solveMcOpf(
+  wasm, module, { calculation: "mc_linear_opf", dispatch }, controls,
+);
+console.log(estimate.status, estimate.check_error, estimate.analysis);
+```
+
+The example lets every device with a bounded active range move within
+that range and holds its reactive power fixed. To refine the dispatch,
+pass the same `module` and `dispatch` with `calculation: "mc_ac_opf"` and
+`options: { start: "refine", options: { collect_duals: true } }`. The worker
+reruns the linear step using those inputs so that a stale point cannot
+seed a different case. Supply the previous linear options in `options.linear`
+when changing a default. The browser validates reports before returning
+them and keeps the compiled module for further calls.
+
+Calling `cancel.abort()` terminates a running worker and rejects its call.
+A solver stop at a configured time or iteration limit can instead return
+a stopped iterate. The caller can inspect it and must keep the stopped
+label attached.

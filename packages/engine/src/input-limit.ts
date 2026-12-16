@@ -32,3 +32,19 @@ export function assertEngineInputText(
   }
   throw new RangeError(`input exceeds ${limit / 1024 / 1024} MiB limit`);
 }
+
+/** Reject non-JSON settings before serialization can change their meaning. */
+export function assertJson(value: unknown): void {
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return;
+  if (typeof value === "number" && Number.isFinite(value)) return;
+  if (Array.isArray(value)) {
+    value.forEach(assertJson);
+    return;
+  }
+  if (typeof value === "object" && value) {
+    Object.values(value).forEach(assertJson);
+    return;
+  }
+  throw new Error("Every setting must have a valid finite JSON value");
+}

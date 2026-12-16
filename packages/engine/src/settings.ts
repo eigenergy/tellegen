@@ -1,6 +1,6 @@
 import { parseApiResult, validateApiResult } from "./result-validation.js";
 import { engineHost, isolatedEngineHost } from "./host.js";
-import { assertEngineInputLength } from "./input-limit.js";
+import { assertEngineInputLength, assertJson } from "./input-limit.js";
 import type {
   Calculation,
   SettingsRequest,
@@ -50,20 +50,6 @@ export async function describeSettings(): Promise<SettingsCatalog> {
   );
 }
 /** Rust validates the full candidate; no selected case state changes here. */
-function assertJson(value: unknown): void {
-  if (value === null || typeof value === "string" || typeof value === "boolean")
-    return;
-  if (typeof value === "number" && Number.isFinite(value)) return;
-  if (Array.isArray(value)) {
-    value.forEach(assertJson);
-    return;
-  }
-  if (typeof value === "object" && value) {
-    Object.values(value).forEach(assertJson);
-    return;
-  }
-  throw new Error("Every setting must have a valid finite JSON value");
-}
 export async function resolveSettings(
   request: SettingsRequest,
 ): Promise<ResolvedSettings> {
