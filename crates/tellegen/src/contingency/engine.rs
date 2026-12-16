@@ -135,6 +135,7 @@ impl Screener {
 
     pub fn with_base(model: DcModel, basis: Basis, base: BaseFlows) -> Result<Self> {
         model.validate_ratings(&model.rate)?;
+        model.validate_dc_links()?;
         let cache = FactorCache::new(&model)?;
         let point = operating_point_using(&model, &basis, base, |injection| {
             cache.dc_flows(&model, injection)
@@ -623,8 +624,13 @@ impl Screener {
             return Err(unsolved_island("case", status));
         }
         let (model, injection) = self.oracle_model();
-        let post =
-            brute_force_case_flows(&model, &injection, &resolved.branches, &resolved.injections)?;
+        let post = crate::contingency::screener::brute_force_after_trips(
+            &model,
+            &injection,
+            &resolved.branches,
+            &resolved.injections,
+            &resolved.generators,
+        )?;
         Ok(self.contingency_flows(&point, &resolved.branches, &post))
     }
 

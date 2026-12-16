@@ -13,6 +13,7 @@ use crate::contingency::monitor::{Monitored, MonitoredInterface, Rating};
 /// Base powers and monitoring choices for one screening pass.
 #[derive(Debug)]
 pub(crate) struct ScreenPoint<'a> {
+    pub model: &'a DcModel,
     /// Per-unit active flows in the full dense column order.
     pub flow: &'a [f64],
 
@@ -56,6 +57,7 @@ impl<'a> ScreenPoint<'a> {
             .map(|m| m.interfaces.as_slice())
             .unwrap_or_default();
         ScreenPoint {
+            model: net,
             flow,
             monitored,
             inv_fmax,

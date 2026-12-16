@@ -307,6 +307,46 @@ impl DcModel {
         active.next().is_none().then_some(first)
     }
 
+    pub(crate) fn validate_dc_links(&self) -> Result<()> {
+        let mut terminals = std::collections::HashSet::new();
+        for link in &self.dc_links {
+            for &b in &link.buses {
+                if b as usize >= self.n || self.live.get(b as usize).is_none() {
+                    return Err(invalid("invalid projected DC terminal bus"));
+                }
+            }
+            for &j in &link.machines {
+                let i = j as usize;
+                if i >= self.k
+                    || self.gen_synthetic.get(i) != Some(&true)
+                    || !self
+                        .gen_bus
+                        .get(i)
+                        .is_some_and(|&bus| link.buses.iter().any(|&b| b as usize == bus))
+                    || !terminals.insert(j)
+                {
+                    return Err(invalid("invalid or repeated projected DC terminal machine"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Machines on a link that lost a live terminal.
+    /// An endpoint outside the original study island is a fixed boundary.
+    pub(crate) fn cut_terminals<'a>(
+        &'a self,
+        cut: impl Fn(usize) -> bool + 'a,
+    ) -> impl Iterator<Item = u32> + 'a {
+        self.dc_links.iter().flat_map(move |link| {
+            let blocked = link
+                .buses
+                .iter()
+                .any(|&b| self.live[b as usize] && cut(b as usize));
+            link.machines.iter().copied().filter(move |_| blocked)
+        })
+    }
+
     /// Prepared rating overrides use per-unit values. Check the three
     /// columns before building a study that can select any of them.
     pub(crate) fn validate_ratings(&self, rates: &[Vec<f64>; 3]) -> Result<()> {

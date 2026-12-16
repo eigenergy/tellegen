@@ -24,7 +24,7 @@ use super::{BaseFlows, Basis, DcModel};
 use factor::Factor;
 pub(crate) use factor::{column, column_mut};
 pub use factor::{FactorKind, FactorStats};
-pub(crate) use outage::brute_force_case_flows;
+pub(crate) use outage::{brute_force_after_trips, brute_force_case_flows};
 
 /// A reusable sparse solve tied to an unchanged study model.
 /// The borrow fixes its topology, slope and phase settings.

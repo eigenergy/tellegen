@@ -266,6 +266,16 @@ pub(crate) fn brute_force_case_flows(
     opened: &[u32],
     changes: &[(u32, f64)],
 ) -> Result<Vec<f64>> {
+    brute_force_after_trips(net, injection, opened, changes, &[])
+}
+
+pub(crate) fn brute_force_after_trips(
+    net: &DcModel,
+    injection: &[f64],
+    opened: &[u32],
+    changes: &[(u32, f64)],
+    tripped: &[u32],
+) -> Result<Vec<f64>> {
     if injection.len() != net.n {
         return Err(invalid("incorrect DC injection count"));
     }
@@ -289,6 +299,12 @@ pub(crate) fn brute_force_case_flows(
     }
     let labels = components(post.n, &post.br_from, &post.br_to, &dc_closed(&post));
     let main = labels[post.ref_bus];
+    for j in net.cut_terminals(|b| labels[b] != main) {
+        let bus = net.gen_bus[j as usize];
+        if labels[bus] == main && !tripped.contains(&j) {
+            p[bus] -= net.gen_pg[j as usize];
+        }
+    }
     for (i, &label) in labels.iter().enumerate() {
         if label != main {
             post.live[i] = false;

@@ -101,12 +101,31 @@ impl FactorCache {
         id: u32,
         request: Request<'a>,
     ) -> Job<'a> {
-        let plan = self
+        let mut plan = self
             .island_plan(point, request.opened(), request.injections())
             .map(Box::new);
         let unsolved = plan
             .as_ref()
             .and_then(|p| self.island_status(p.buses, policy));
+        if let (Some(plan), None) = (&mut plan, unsolved) {
+            // Named edits can already have tripped a converter. For every
+            // remaining terminal in the reference island, undo its fixed
+            // setpoint once. Keep pre-outage imports in the island report.
+            let tripped: &[u32] = match &request {
+                Request::Named(case) => &case.generators,
+                _ => &[],
+            };
+            let net = point.model;
+            let cut = |b| self.cut_off(&plan.mask, b);
+            for j in net.cut_terminals(cut) {
+                let bus = net.gen_bus[j as usize];
+                if !cut(bus) && !tripped.contains(&j) {
+                    plan.case
+                        .injections
+                        .push((bus as u32, -net.gen_pg[j as usize]));
+                }
+            }
+        }
         // Avoid searching a long list for every monitored branch.
         let removed = (request.opened().len() > 8).then(|| {
             let mut mask = vec![false; self.m];
