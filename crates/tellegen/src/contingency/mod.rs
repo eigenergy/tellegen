@@ -3,6 +3,9 @@
 //! PowerIO supplies the source model, equipment index, standard cases and
 //! subsystem expansion. Retain case order even when several names coincide.
 
+pub mod assembly;
+pub mod basis;
+pub mod bridges;
 pub mod devices;
 pub mod equipment;
 mod error;
@@ -19,6 +22,7 @@ pub use list::{
     ContingencyList, ContingencySet, Note, SubsystemSet,
 };
 
+pub use basis::{BaseFlows, Basis, FlowBase, Losses};
 pub use identity::BranchIdentity;
 pub use model::DcModel;
 pub use prepare::{

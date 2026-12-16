@@ -274,3 +274,78 @@ closes a cycle and receives zero series transfer. This choice preserves
 terminal charging. Other cycle splits can satisfy the same bus balances.
 The group's remaining imbalance appears at its reference or its first
 dense bus. An explicit merge removes the contracted rows from the result.
+
+## Solve a switched DC network
+
+Use `assembly::dc_pf` with one net injection in per unit per analysis bus.
+Include generation, demand and DC links. The solver subtracts conductance
+withdrawals and accounts for each closed phase shifter. It fixes the
+reference angle at zero and returns the net injection needed there.
+Isolated bus rows need zero injections and keep zero angles.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{assembly, bridges::BridgeTree, DcModel};
+
+fn solve(
+    model: &DcModel,
+    injection: &[f64],
+    column: usize,
+) -> Result<(f64, Option<u32>), tellegen::EngineError> {
+    let solution = assembly::dc_pf(model, injection)?;
+    let tree = BridgeTree::from_model(model)?;
+    Ok((solution.reference_injection * model.base_mva, tree.cut_size(column)))
+}
+```
+
+`solution.va` gives radians and `solution.f` gives per-unit active power.
+Branch orientation follows `model.br_from` and `model.br_to`. A closed
+branch with zero slope cannot establish a DC path. Every energized bus
+needs such a path to the reference through branches with nonzero slope,
+even a bus with no net injection.
+
+`cut_size` counts the analysis buses, including synthetic star points,
+that would lose their path to the reference if this column opened.
+`separates(column, bus)` checks one dense bus. Parallel circuits have
+distinct columns. Rebuild the tree when you change switches or slopes.
+
+## Set the generator schedule and initial flows
+
+Use `basis::operating_point` to solve a lossless DC power flow at the
+case setpoints or a partial generator schedule. Each dispatch pair gives a
+one-based prepared generator row from `model.gen_ids` and an output in MW.
+Use the IDs of the model being solved. Normalization can remove offline
+rows and change these positions. Unspecified machines keep their
+setpoints. The reference balances any
+remaining mismatch. The schedule stays separate from the model.
+
+```rust
+# extern crate tellegen;
+use tellegen::contingency::{basis, Basis, DcModel};
+
+fn flow_mw(
+    model: &DcModel,
+    changes: Vec<(usize, f64)>,
+) -> Result<Vec<f64>, tellegen::EngineError> {
+    let point = basis::operating_point(model, &Basis::Dispatch(changes))?;
+    Ok(point.flow.iter().map(|p| p * model.base_mva).collect())
+}
+```
+
+A dispatch must name each machine at most once. Out-of-service machines
+and projected converter or compensator rows cannot be redispatched here.
+The calculation evaluates a schedule without enforcing generator limits.
+
+Use `basis::operating_point_with` and `BaseFlows::new(flows, losses)` to
+choose how the initial flows use the stored operating point.
+
+| Flows | Losses | Active flow |
+| --- | --- | --- |
+| `FlowBase::Dc` | `Losses::None` | Lossless DC solution |
+| `FlowBase::Dc` | `Losses::Stated` | DC solution after withdrawing half the estimated AC loss at each end |
+| `FlowBase::StatedAc` | `Losses::None` | Midpoint of the stated terminal powers in the direction of the branch |
+| `FlowBase::StatedAc` | `Losses::Stated` | Stated active power entering the first terminal |
+
+Stored bus voltages belong to the original schedule. Use `Basis::Setpoints`
+whenever you include stated AC flows or losses. Check `point.stated` for
+the remaining active imbalance and any ambiguous tie transfers.
