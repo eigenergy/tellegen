@@ -136,6 +136,14 @@ pub enum BusNumbering {
     #[default]
     Source,
     Survivor,
+    /// A saved report did not record the bus numbering convention.
+    Unknown,
+}
+
+impl BusNumbering {
+    pub(crate) fn missing() -> Self {
+        Self::Unknown
+    }
 }
 
 /// Aggregate changes in execution order. Powers are in MW and MVAr for
@@ -143,6 +151,7 @@ pub enum BusNumbering {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PrepareReport {
+    #[serde(default = "BusNumbering::missing")]
     pub bus_numbering: BusNumbering,
     /// Zero when correction is disabled.
     pub impedance_corrected: usize,

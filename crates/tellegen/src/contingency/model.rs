@@ -125,6 +125,14 @@ impl DcModel {
         {
             return Err(invalid(format!("{} {}", d.code(), d.message())));
         }
+        // PowerIO 0.12 groups omitted PSS/E sections under one code.
+        // Only the section header identifies unmodeled series FACTS.
+        if let Some(d) = module.diagnostics().iter().find(|d| {
+            d.code() == powerio_tx::diagnostics::codes::READ_PSSE_SECTION_UNSUPPORTED.code
+                && d.message().starts_with("PSS/E FACTS DEVICE section:")
+        }) {
+            return Err(unsupported(format!("{} {}", d.code(), d.message())));
+        }
         let mut model = Self::prepared(module.value(), options)?;
         model.diagnostics = module.diagnostics().to_vec();
         model.preparation.notes.extend(
@@ -240,7 +248,9 @@ impl DcModel {
     /// Reuse the original circuit and machine identifiers for each binding.
     pub fn equipment_index(&self) -> PsseEquipmentIndex<'_> {
         self.equipment
-            .get_or_init(|| SharedPsseEquipmentIndex::new(self.parsed().clone()))
+            .get_or_init(|| {
+                SharedPsseEquipmentIndex::new(super::identity::indexed_source(self.parsed()))
+            })
             .index()
     }
 

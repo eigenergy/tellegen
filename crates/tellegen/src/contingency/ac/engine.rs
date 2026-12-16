@@ -67,7 +67,7 @@ pub struct AcFlowRow {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct AcContingencyDetail {
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     #[serde(flatten)]
     pub result: AcResult,

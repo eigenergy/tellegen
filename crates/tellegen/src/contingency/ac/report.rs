@@ -188,7 +188,7 @@ pub struct BaseVoltageRow {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct AcScreenReport {
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     pub basis: String,
     pub threshold: f64,
@@ -263,7 +263,7 @@ pub struct AcCaseRow {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct AcListReport {
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     pub basis: String,
     pub threshold: f64,

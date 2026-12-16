@@ -238,7 +238,7 @@ pub struct SwitchedShuntRow {
 #[non_exhaustive]
 pub struct PowerFlowReport {
     /// Numbering of bus results; equipment identities retain file endpoints.
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     /// Always `"ac"`.
     pub basis: String,

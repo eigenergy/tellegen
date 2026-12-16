@@ -32,6 +32,7 @@ impl Rating {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KvRange {
     pub low: f64,
     pub high: f64,
@@ -44,7 +45,7 @@ impl KvRange {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct BranchFilter {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,6 +156,46 @@ pub(crate) fn ordered(low: f64, high: f64, what: &str) -> Result<(), String> {
             "{what} requires finite nonnegative bounds in increasing order"
         ))
     }
+}
+
+// Check the individual statement before selecting buses. Intersecting two
+// ranges can hide invalid endpoints, as can resolving an empty scope.
+fn check_limits(statement: &MonitorStatement) -> Result<(), String> {
+    use powerio::MonitorScope;
+    let scope = match statement {
+        MonitorStatement::BranchesInSubsystemKvRange { kv_range, .. }
+        | MonitorStatement::TiesFromSubsystemKvRange { kv_range, .. } => {
+            return ordered(kv_range.0, kv_range.1, "monitor kV");
+        }
+        MonitorStatement::VoltageRange { scope, vmin, vmax } => {
+            ordered(*vmin, *vmax, "monitored voltage")?;
+            scope
+        }
+        MonitorStatement::VoltageRangeWithPre {
+            scope,
+            vmin,
+            vmax,
+            pre_min,
+            pre_max,
+        } => {
+            ordered(*vmin, *vmax, "monitored voltage")?;
+            ordered(*pre_min, *pre_max, "base voltage")?;
+            scope
+        }
+        MonitorStatement::VoltageDeviation { scope, down, up } => {
+            if !down.is_finite() || *down < 0. || up.is_some_and(|x| !x.is_finite() || x < 0.) {
+                return Err("voltage changes must be finite and nonnegative".into());
+            }
+            scope
+        }
+        _ => return Ok(()),
+    };
+    if let MonitorScope::Kv { kv } | MonitorScope::SubsystemKv { kv, .. } = scope {
+        if !kv.is_finite() || *kv < 0. {
+            return Err("monitor kV must be finite and nonnegative".into());
+        }
+    }
+    Ok(())
 }
 
 // Include source identities and orientation. Equal vector lengths alone cannot
@@ -277,7 +318,8 @@ impl Monitored {
             .iter()
             .map(|r| format!("line {}: {} is outside the grammar", r.line, r.text))
             .collect();
-        for statement in &mon.statements {
+        for (row, statement) in mon.statements.iter().enumerate() {
+            check_limits(statement).map_err(|e| format!("monitor statement {}: {e}", row + 1))?;
             match statement {
                 MonitorStatement::Interface { retained, .. }
                 | MonitorStatement::Branches { retained, .. } => refused.extend(
@@ -290,7 +332,7 @@ impl Monitored {
         }
 
         let binding = dc.binding();
-        let parsed = dc.parsed();
+        let parsed = binding.parsed();
         // PowerIO's monitor scopes operate on branch rows. On a network with
         // switches, give that resolver the same physical rows as the study.
         // Resolve explicit circuit IDs on the source first: a projected

@@ -558,7 +558,11 @@ pub(crate) fn read(
                     Some("SUBSYSTEM") => {
                         let name = at.value().ok_or_else(|| fail(GRAMMAR))?;
                         let level: Option<f64> = if at.keyword("KV") {
-                            Some(at.number().ok_or_else(|| fail(GRAMMAR))?)
+                            let kv: f64 = at.number().ok_or_else(|| fail(GRAMMAR))?;
+                            if !kv.is_finite() || kv < 0. {
+                                return Err(fail("monitor kV must be finite and nonnegative"));
+                            }
+                            Some(kv)
                         } else {
                             None
                         };
@@ -586,6 +590,9 @@ pub(crate) fn read(
                     .map(|t| t.parse::<f64>())
                     .collect::<Result<_, _>>()
                     .map_err(|_| fail(GRAMMAR))?;
+                if values.iter().any(|&x| !x.is_finite() || x < 0.) {
+                    return Err(fail("voltage limits must be finite and nonnegative"));
+                }
                 if buses.iter().all(|&p| carrier[p].is_none()) {
                     out.notes
                         .push(Note::new("TARA.MON.SCOPE_EMPTY", fail("checks no bus")));
@@ -603,13 +610,6 @@ pub(crate) fn read(
                         ids[k]
                     ))
                 };
-                let unsigned = |x: f64| {
-                    if x >= 0.0 {
-                        Ok(x)
-                    } else {
-                        Err(fail("a deviation is not negative"))
-                    }
-                };
                 match (kind, values.as_slice()) {
                     ("RANGE", &[a, b]) => bands
                         .narrow(n, &buses, ordered(a, b)?, number)
@@ -623,15 +623,10 @@ pub(crate) fn read(
                             .narrow(n, &buses, base, number)
                             .map_err(|e| overlap("base case", e))?;
                     }
-                    ("DEVIATION", &[drop]) => {
-                        deviate(&mut deviations, &buses, unsigned(drop)?, None)
+                    ("DEVIATION", &[drop]) => deviate(&mut deviations, &buses, drop, None),
+                    ("DEVIATION", &[drop, rise]) => {
+                        deviate(&mut deviations, &buses, drop, Some(rise))
                     }
-                    ("DEVIATION", &[drop, rise]) => deviate(
-                        &mut deviations,
-                        &buses,
-                        unsigned(drop)?,
-                        Some(unsigned(rise)?),
-                    ),
                     _ => return Err(fail(GRAMMAR)),
                 }
             }

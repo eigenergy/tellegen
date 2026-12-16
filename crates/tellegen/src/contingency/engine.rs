@@ -48,7 +48,7 @@ pub struct GenDispatch {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DcOperatingPoint {
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<crate::contingency::monitor::Rating>,

@@ -123,7 +123,7 @@ pub enum CpfStop {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CpfTrace {
-    #[serde(default)]
+    #[serde(default = "crate::contingency::BusNumbering::missing")]
     pub bus_numbering: crate::contingency::BusNumbering,
     #[serde(default)]
     /// Last path attempted. Check controlled_stop for an operating point.
