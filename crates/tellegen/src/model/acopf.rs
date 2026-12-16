@@ -1425,11 +1425,13 @@ fn validate_primal_with(
         .iter()
         .map(|&bus| va[bus].abs())
         .fold(0.0, f64::max);
-    // A softened limit is checked as its slack widened it.
+    // A negative slack from bound relaxation cannot tighten a physical
+    // limit. The raw solution is still checked against its variable bounds
+    // above and independently costed below.
     let slack = |columns: Option<&Vec<Option<usize>>>, index: usize| {
         columns
             .and_then(|c| c[index])
-            .map_or(0.0, |column| x[column])
+            .map_or(0.0, |column| x[column].max(0.0))
     };
     let soft = model.soft.as_ref();
     let angle_limits = (0..prep.n_branches())
@@ -1974,7 +1976,9 @@ fn solve_compiled_with(
     };
     let status = outcome.status;
     let statistics = &outcome.statistics;
-    let total_iterations = outcome.total_iteration_count();
+    // Report what we charged against the shared iteration budget. POUNCE
+    // can reuse an iteration number on return from restoration.
+    let total_iterations = tnlp.borrow().total_iterations();
     let converged = matches!(
         status,
         ApplicationReturnStatus::SolveSucceeded | ApplicationReturnStatus::SolvedToAcceptableLevel
@@ -3284,6 +3288,49 @@ mpc.gencost = [
         let instance = AcOpfInstance::from_network(network).expect("concave objective instance");
         let error = compile_ac_opf_model(&instance).expect_err("reject concave cost");
         assert!(error.contains("concave cost"), "{error}");
+    }
+
+    #[test]
+    fn negative_slack_roundoff_cannot_increase_the_measured_thermal_violation() {
+        let mut net = parse_matpower(CASE3_FULL_PI).unwrap();
+        for line in net.branches_mut() {
+            line.rate_a = 0.1;
+        }
+        let instance = AcOpfInstance::from_network(net).unwrap();
+        let model = compile_soft_ac_opf_model(
+            &instance,
+            SoftLimitPolicy {
+                penalty: 100.,
+                thermal: true,
+                voltage: false,
+                angle: false,
+            },
+        )
+        .unwrap();
+        let measured = |slack: f64| {
+            let mut x = model.problem.x0.clone();
+            x[model.columns.va[1]] = 0.015;
+            for &column in model.soft.as_ref().unwrap().thermal.iter().flatten() {
+                x[column] = slack;
+            }
+            validate_primal_with(
+                &model,
+                &x,
+                f64::NAN,
+                20,
+                ApplicationReturnStatus::UserRequestedStop,
+                f64::NAN,
+                f64::NAN,
+                AcOpfRecovery::default(),
+                PRIMAL_TOLERANCE,
+                Some(StopReason::IterationLimit),
+            )
+            .unwrap()
+            .residuals
+            .thermal_limits
+        };
+        assert!(measured(0.) > PRIMAL_TOLERANCE);
+        assert_eq!(measured(-1e-8), measured(0.));
     }
 
     #[test]

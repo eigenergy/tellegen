@@ -107,6 +107,23 @@ def test_powerio_module_solves_without_manual_serialization(case3_path: Path):
     assert tellegen.solve(module) == expected
 
 
+def test_controlled_solve_accepts_powerio_networks(case3_path: Path):
+    powerio = pytest.importorskip("powerio")
+    network = powerio.parse(case3_path)
+    request = '{"formulation":"acopf"}'
+    with pytest.raises(tellegen.SolveStopped) as error:
+        tellegen.solve(network, request, solver={"max_iterations": 1})
+    assert error.value.reason == "iteration_limit"
+    events = []
+    result = tellegen.solve(
+        network, request, callback=events.append, opf_start="dc_opf",
+        soft_limits={"voltage": False, "angle": False}, time_limit=30,
+    )
+    assert any(event["event"] == "iteration" for event in events)
+    assert result["objective"] > 0
+    assert result["limit_violations"] == []
+
+
 def test_open_a_saved_case_with_the_same_file_api(case, tmp_path: Path):
     path = tmp_path / "saved.pio.json"
     path.write_text(case.module_json)

@@ -1873,8 +1873,7 @@ fn ac_opf_start(
         OpfStart::PowerFlow {} => {
             #[cfg(feature = "sensitivity")]
             {
-                let pf = AcPfInstance::from_network(instance.network().clone())
-                    .code(ErrorCode::InvalidInput)?;
+                let (pf, _) = instance.to_ac_pf().code(ErrorCode::InvalidInput)?;
                 let response = solve_ac_pf_instance_output(
                     &pf,
                     &SolveRequest {
@@ -1901,8 +1900,8 @@ fn ac_opf_start(
             }
         }
         OpfStart::DcOpf {} => {
-            let dc = DcOpfInstance::from_network(instance.network().clone())
-                .code(ErrorCode::InvalidInput)?;
+            // Carry the caller's objective and active limits into the DC start.
+            let (dc, _) = instance.to_dc_opf();
             let response = solve_instance_output_cancellable(
                 &dc,
                 &SolveRequest {
@@ -4775,6 +4774,90 @@ mod tests {
             assert_eq!(json["max_violation"], value["max_violation"]);
             serde_json::from_value::<SolveOutcome>(json).expect("round trip the stopped point");
         }
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn dc_warm_start_keeps_the_active_ac_constraints() {
+        use powerio_prob::ConstraintSelection;
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        for branch in network.branches_mut() {
+            branch.rate_a = 5.;
+        }
+        let constrained = AcOpfInstance::from_network(network).unwrap();
+        let start = OpfStart::DcOpf {};
+        assert!(ac_opf_start(&constrained, &start, &SolveControl::new()).is_err());
+        let mut selection = constrained.constraints().clone();
+        selection.thermal_limits = ConstraintSelection::None;
+        let instance = constrained.with_constraints(selection);
+        let expected = solved_output(&instance, &acopf_request(None));
+        let actual = solved_output(
+            &instance,
+            &ControlledRequest {
+                opf_start: Some(start),
+                ..acopf_request(None)
+            },
+        );
+        let difference = actual.response.objective.unwrap() - expected.response.objective.unwrap();
+        assert!(difference.abs() < 1e-4, "objective changed by {difference}");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn dc_start_of_a_feasibility_problem_needs_no_generator_cost() {
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        network.generators_mut()[1].cost = None;
+        let instance = AcOpfInstance::from_network(network)
+            .unwrap()
+            .with_objective(powerio_prob::Objective::none());
+        ac_opf_start(&instance, &OpfStart::DcOpf {}, &SolveControl::new())
+            .expect("DC feasibility start");
+    }
+
+    #[cfg(feature = "acopf")]
+    #[test]
+    fn a_solved_iteration_count_matches_the_budget_including_restoration() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut network = crate::model::parse_matpower(CASE3).unwrap();
+        network.branches_mut()[2].rate_a = 40.;
+        let instance = AcOpfInstance::from_network(network).unwrap();
+        let mut req = ControlledRequest {
+            opf_start: Some(OpfStart::Flat {}),
+            soft_limits: Some(SoftLimits {
+                penalty: Some(5.),
+                ..SoftLimits::default()
+            }),
+            ..acopf_request(None)
+        };
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&count);
+        let control = SolveControl::new()
+            .with_min_interval(std::time::Duration::ZERO)
+            .with_observer(move |event| {
+                if let crate::SolveEvent::Iteration { iteration, .. } = event {
+                    observed.store(*iteration, Ordering::Relaxed);
+                }
+                crate::control::Flow::Continue
+            });
+        let SolveOutcome::Solved(output) =
+            solve_ac_opf_instance_controlled(&instance, &req, control).unwrap()
+        else {
+            panic!("uncapped solve should converge");
+        };
+        let Some(Iterations::Nlp {
+            total_nlp_iterations: Some(total),
+            ..
+        }) = output.response.iterations
+        else {
+            panic!("missing total");
+        };
+        assert_eq!(total, count.load(Ordering::Relaxed));
+        req.solver = Some(SolverSettings {
+            max_iterations: Some(total.try_into().unwrap()),
+            ..Default::default()
+        });
+        let repeated = solved_output(&instance, &req);
+        assert_eq!(repeated.response.objective, output.response.objective);
     }
 
     #[cfg(feature = "acopf")]

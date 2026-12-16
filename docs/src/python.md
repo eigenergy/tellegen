@@ -163,7 +163,7 @@ with control overrides raise `TellegenInputError` with code
 
 ```python
 solution = tellegen.solve(
-    case.module_json, '{"formulation":"acopf"}',
+    network, '{"formulation":"acopf"}',
     soft_limits={"voltage": False, "angle": False}, time_limit=30,
 )
 ```
@@ -381,10 +381,9 @@ number, ...). Example: {...}``.
 
 ### Resources
 
-| URI                      | Content                                                                                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tellegen://cases`       | JSON index of case files under the allowed roots (up to 200, four directories deep, by suffix: `.m`, `.raw`, `.rawx`, `.aux`, `.epc`, `.dss`, `.xiidm`, `.uct`, `.ucte`, `.cdf`, `.pio.json`) with absolute paths. |
-| `tellegen://cases/case3` | A bundled three-bus MATPOWER case. Its URI also works as a tool's `path`.                                                                                                                                          |
+Use `tellegen://cases` to list up to 200 case paths under the allowed
+roots, four directories deep. Try `tellegen://cases/case3` as a tool’s
+`path` to run the bundled three-bus example.
 
 In Claude Code, `@tellegen:tellegen://cases` attaches the index to a message.
 
