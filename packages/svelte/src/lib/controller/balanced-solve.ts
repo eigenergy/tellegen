@@ -325,12 +325,12 @@ export class BalancedSolveActions {
 		}
 		try {
 			const moduleJson = await api.getCaseModuleJson(c.id);
-			c.studyInputJson = moduleJson;
-			return moduleJson;
+			// A save or another request may have loaded this case while we waited.
+			c.studyInputJson ||= moduleJson;
 		} catch (e) {
-			c.solveFallbackReason = `case fetch failed: ${errorText(e)}`;
-			return null;
+			if (!c.studyInputJson) c.solveFallbackReason = `case fetch failed: ${errorText(e)}`;
 		}
+		return c.studyInputJson;
 	};
 	runSolve = (c: SolvableCase, target: SensTarget | null, edit?: CaseEdits) => {
 		if (this.deps.disposed) return;

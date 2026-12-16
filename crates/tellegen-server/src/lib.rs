@@ -13,6 +13,7 @@ use std::{
 
 mod distribution;
 mod settings;
+mod snapshot;
 
 use axum::{
     extract::{ConnectInfo, Path as AxumPath, Query, Request, State},
@@ -1061,8 +1062,9 @@ async fn cases(State(state): State<Arc<AppState>>) -> Json<Vec<CaseSummary>> {
 async fn saved_case(
     State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
-) -> ApiResult<Json<SavedCase>> {
-    Ok(Json(state.case(&id)?.saved_case.clone()))
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    Ok(snapshot::response(&state.case(&id)?.saved_case, &headers))
 }
 
 async fn case_module_json(
@@ -2973,6 +2975,64 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("not staged"));
+    }
+
+    #[tokio::test]
+    async fn compact_snapshot_needs_an_explicit_offer_and_preserves_every_module() {
+        let state = fallback_state();
+        let saved = &state.case("case200").unwrap().saved_case;
+        let full = serde_json::to_vec(saved).unwrap();
+        let offer = "application/json; profile=tellegen-snapshot-v1, application/json";
+        for accept in [
+            "*/*",
+            "application/json",
+            "application/json; profile=tellegen-snapshot-v1;q=0, application/json",
+            offer,
+        ] {
+            let response = router(Arc::clone(&state), None)
+                .oneshot(
+                    http::Request::get("/api/cases/case200/snapshot")
+                        .header("accept", accept)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["vary"], "accept");
+            let kind = response.headers()[CONTENT_TYPE].clone();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            if accept != offer {
+                assert_eq!(kind, "application/json");
+                assert_eq!(bytes, full);
+                continue;
+            }
+            assert_eq!(kind, "application/json; profile=tellegen-snapshot-v1");
+            assert!(bytes.len() < full.len());
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(body.get("base_input").is_none());
+            let id = |text: &str| tellegen::document::content_id(text.as_bytes());
+            assert_eq!(body["base_id"], id(&saved.base_input));
+            for (name, source, target) in [
+                ("input", &saved.base_input, &saved.input),
+                ("solution", &saved.input, &saved.solution),
+            ] {
+                let part = &body[name];
+                let start = part["start"].as_u64().unwrap() as usize;
+                let end = part["end"].as_u64().unwrap() as usize;
+                let head = part["head"].as_str().unwrap();
+                let tail = part["tail"].as_str().unwrap();
+                assert_eq!(
+                    format!("{head}{}{tail}", source[start..end].replace('\n', "\n  ")),
+                    *target
+                );
+                assert_eq!(part["id"], id(target));
+            }
+            let original: serde_json::Value = serde_json::from_slice(&full).unwrap();
+            for field in ["view", "display_solution"] {
+                assert_eq!(body[field], original[field]);
+            }
+        }
     }
 
     #[tokio::test]

@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
 import { noticeDetails } from './fixtures/notices.js';
+import { mockDataRoutes } from './fixtures/backend-case.js';
 import {
 	installWebMcpHarness,
 	congestCase,
@@ -22,6 +23,22 @@ async function bundle(page: Page): Promise<StudyBundle> {
 	const file = await download;
 	return JSON.parse(await readFile((await file.path())!, 'utf8'));
 }
+
+test('saving stops if the original hosted input could not load', async ({ page }) => {
+	await mockDataRoutes(page);
+	let requests = 0;
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname === '/api/cases/case1/case') requests++;
+	});
+	await page.goto('/?case=case1');
+	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible();
+	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await expect(
+		page.getByRole('region', { name: 'Saved analysis workspace' }).getByRole('alert')
+	).toContainText('case input is unavailable');
+	expect(requests).toBe(1);
+});
 
 async function create(page: Page) {
 	await installWebMcpHarness(page);

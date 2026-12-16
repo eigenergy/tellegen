@@ -383,6 +383,7 @@ export class StudyWorkspace {
 				if (!c || c.id !== caseId || caseRevision(c) !== expectedCaseRevision || c.solving)
 					throw new Error('Case changed, retry');
 				const base_input = await this.grid.ensureStudyInputJson(c);
+				if (!base_input) throw new Error('The case input is unavailable.');
 				const captured = await this.grid.captureSavedCase(c);
 				const geometry = c.network;
 				const display = geometry
@@ -405,7 +406,11 @@ export class StudyWorkspace {
 						}
 					: undefined;
 				abort.throwIfAborted();
-				if (this.grid.activeSolvable !== c || caseRevision(c) !== expectedCaseRevision)
+				if (
+					this.grid.activeSolvable !== c ||
+					c.studyInputJson !== base_input ||
+					caseRevision(c) !== expectedCaseRevision
+				)
 					throw new Error('Case changed, retry');
 				const controller = await StudyDocumentController.create(
 					{

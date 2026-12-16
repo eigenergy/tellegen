@@ -14,6 +14,10 @@ planning history. Save the current case in **Saved analyses** to start one.
 A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
 You can also save the inputs before running a calculation.
 
+The first save of a hosted example retrieves its complete source network.
+Later saves of the same revision can reuse the verified local copy. The
+exported analysis includes its data so it can reopen offline.
+
 ## Compare scenarios
 
 Open a transmission case and choose **Compare** in the panel strip.

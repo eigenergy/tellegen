@@ -349,7 +349,10 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
             )?
         }
         (None, None) => {
-            let input = bundle.add_artifact(ArtifactKind::PowerioIr, request.input)?;
+            let input = bundle.insert_artifact(StudyArtifact {
+                kind: ArtifactKind::PowerioIr,
+                text: request.input,
+            })?;
             bundle.add_state(StateNode {
                 parent: None,
                 formulation: request.formulation,
@@ -392,8 +395,7 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
             termination: "completed".into(),
         })?;
     }
-    bundle.validate()?;
-    Ok(bundle)
+    bundle.finish_creation()
 }
 
 /// Apply one operation to a validated copy. Persistence adapters save the updated
@@ -1549,6 +1551,42 @@ mod tests {
         })
         .unwrap();
         bundle
+    }
+
+    #[test]
+    fn generated_study_keys_are_checked_on_import() {
+        let mut bundle = demand_fixture(true);
+        let saved = bundle.serialize_validated().unwrap();
+        assert_eq!(
+            StudyBundle::import(&saved).unwrap().export().unwrap(),
+            saved
+        );
+        let base = bundle.document.base_input.as_ref().unwrap();
+        bundle.artifacts.get_mut(base).unwrap().text.push(' ');
+        let changed = serde_json::to_string(&bundle).unwrap();
+        assert!(StudyBundle::import(&changed)
+            .unwrap_err()
+            .contains("hash mismatch"));
+    }
+
+    #[test]
+    fn a_solution_cannot_serve_as_a_base_or_unsolved_input() {
+        let mut bundle = demand_fixture(true);
+        let root = bundle.document.applied_state.as_ref().unwrap();
+        let solution = bundle.document.states[root].solution.clone().unwrap();
+        bundle.document.base_input = Some(solution.clone());
+        assert!(bundle
+            .validate()
+            .unwrap_err()
+            .contains("input must contain"));
+        let request = serde_json::from_value(serde_json::json!({
+            "id": "unsolved", "title": "Saved case", "formulation": "dcopf",
+            "input": bundle.artifacts[&solution].text,
+        }))
+        .unwrap();
+        assert!(create_study(request)
+            .unwrap_err()
+            .contains("input must contain"));
     }
 
     #[test]
