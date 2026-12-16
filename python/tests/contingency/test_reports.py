@@ -97,12 +97,36 @@ def test_tara_includes_require_an_exclusion_file(triangle, screener):
     study = screener(triangle)
     text = "MONITOR BRANCH FROM BUS 1 TO BUS 2\nMONITOR BRANCH FROM BUS 2 TO BUS 3\nEND"
     files = {"skip.exc": "EXCLUDE LINE FROM BUS 1 TO BUS 2 CKT 1"}
-    with pytest.raises(tellegen.TellegenInputError, match="require an exclusion file"):
+    with pytest.raises(tellegen.TellegenInputError) as error:
         study.screen(monitoring=Monitoring(text, dialect="tara", includes=files))
+    assert str(error.value) == "include files require an exclusion file"
+    assert error.value.engine_code == "invalid_request"
     monitor = Monitoring(
         text, dialect="tara", exc="%include 'skip.exc'", includes=files
     )
     assert [row["branch"] for row in study.screen(monitoring=monitor).lines] == [2]
+
+
+@pytest.mark.parametrize("screener", [Screener, AcScreener])
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("missing.exc", "missing include parts/missing.exc"),
+        ("drop.exc", "recursive include of parts/drop.exc"),
+    ],
+)
+def test_tara_invalid_include_content(triangle, screener, target, message):
+    monitor = Monitoring(
+        "MONITOR BRANCH FROM BUS 1 TO BUS 2\nEND",
+        dialect="tara",
+        exc="%include 'parts/drop.exc'",
+        includes={"parts/drop.exc": f"%include '{target}'"},
+    )
+    with pytest.raises(tellegen.TellegenInputError) as error:
+        screener(triangle).screen(monitoring=monitor)
+    assert str(error.value) == f"parts/drop.exc:1: {message}"
+    assert error.value.code == "REQUEST.MALFORMED"
+    assert error.value.engine_code == "invalid_input"
 
 
 def test_tara_include_text_participates_in_monitor_cache_identity(triangle):

@@ -1,7 +1,7 @@
 //! Resolve named monitoring instructions once per study and exact input.
 //! Release the cache before a screen or a Python callback can run.
 
-use super::{detached, grid, invalid, read, write, DcModel, Result};
+use super::{detached, grid, invalid, read, write, DcModel, EngineError, ErrorCode, Result};
 use grid::{ContingencyList, Monitored};
 use pyo3::prelude::*;
 use serde::Deserialize;
@@ -79,7 +79,7 @@ impl Deck<'_> {
                         grid::tara::Exclusions::with_includes(&self.name, text, &self.includes)
                     })
                     .transpose()
-                    .map_err(invalid)?;
+                    .map_err(|message| EngineError::new(ErrorCode::InvalidInput, message))?;
                 grid::tara::monitored(model, &self.mon, &sub, exc.as_ref()).map_err(invalid)?
             }
             _ => return Err(invalid("expected psse or tara monitor syntax")),
