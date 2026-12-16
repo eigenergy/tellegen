@@ -192,7 +192,11 @@
 		<a
 			href="/water-visible/"
 			data-sveltekit-reload
-			target={ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.active || ctrl.app.studyView
+			target={ctrl.app.localCases.length ||
+			ctrl.app.multiCases.length ||
+			ctrl.app.cases.length ||
+			ctrl.app.waterCases.length ||
+			ctrl.app.studyView
 				? '_blank'
 				: undefined}
 			rel="noopener"

@@ -95,7 +95,7 @@
 					<path d="M109 39H121L115 48Z" />
 				</g>
 			</svg>
-			<h2 id="start-title">Drop your case here</h2>
+			<h2 id="start-title" tabindex="-1">Drop your case here</h2>
 			<p id="file-types">
 				Open MATPOWER, PSS/E, OpenDSS{app.waterEnabled ? ', EPANET' : ''} or PowerIO files in your browser.
 			</p>

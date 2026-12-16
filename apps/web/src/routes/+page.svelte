@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { LearnMore, TellegenShell, Tour, getController } from '@tellegen/svelte';
+	import { onMount, tick } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { LearnMore, TellegenShell, Tour, getController, getPanelLayout } from '@tellegen/svelte';
 	import SeoHead from '#lib/components/SeoHead.svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import { WORKSPACE_TOUR } from '#lib/tours.js';
@@ -11,10 +13,25 @@
 	import CaseDialog from '#lib/components/CaseDialog.svelte';
 
 	const ctrl = getController();
+	const panels = getPanelLayout();
 	const workspace = new Workspace(ctrl);
 	let studies: StudyWorkspace;
 	let dialog: CaseDialog;
 	let defaultMap = $state(false);
+
+	async function home() {
+		ctrl.deactivateCase();
+		defaultMap = false;
+		for (const panel of panels.panels) {
+			if (panel.open || panels.drawer === panel.id) panels.hide(panel);
+		}
+		const url = new URL(location.href);
+		for (const key of ['case', 'study', 'examples', 'example', 'sel', 'view'])
+			url.searchParams.delete(key);
+		if (url.href !== location.href) replaceState(url, page.state);
+		await tick();
+		document.getElementById('start-title')?.focus();
+	}
 
 	onMount(() => {
 		const params = new URL(location.href).searchParams;
@@ -44,7 +61,7 @@
 		examples={() => dialog.examples()}
 	/>
 {/snippet}
-<TellegenShell start={defaultMap ? undefined : start} />
+<TellegenShell onhome={home} start={defaultMap ? undefined : start} />
 <StudyWorkspace {workspace} bind:this={studies} />
 <CaseDialog bind:this={dialog} />
 <Tour id="workspace" steps={WORKSPACE_TOUR} ready={!!ctrl.activeSolvable?.network} />

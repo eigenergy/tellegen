@@ -180,6 +180,37 @@ test('the picker recovers from errors and reopens the same files', async ({ page
 	}
 });
 
+test('the logo and wordmark open Home without dropping an edited local case', async ({ page }) => {
+	await page.goto('/');
+	const chooser = page.waitForEvent('filechooser');
+	await picker(page).click();
+	await (await chooser).setFiles(files);
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	const lookup = page.locator('#bus-lookup-input');
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	const exact = page.getByRole('spinbutton', { name: 'Exact change (MW)' });
+	await exact.fill('5');
+	await page.getByRole('button', { name: 'Set demand', exact: true }).click();
+	await expect(page.locator('header .edited').first()).toBeVisible();
+	const home = page.getByRole('button', { name: 'Tellegen home' });
+	await home.locator('svg').click();
+	await expect(picker(page)).toBeEnabled();
+	await expect(page.locator('#start-title')).toBeFocused();
+	await expect(page.getByText('Saved in this browser')).toHaveCount(0);
+	await expect(page.locator('.map')).toHaveCount(0);
+	await expectStartHeader(page);
+	const menu = await openCaseMenu(page);
+	await menu.getByRole('button', { name: /Local.*Edited/ }).click();
+	await expect(page.locator('header .edited').first()).toBeVisible();
+	await expect(page.locator('.solvecard')).toBeVisible();
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	await expect(exact).toHaveValue('5');
+	await home.click({ position: { x: 45, y: 16 } });
+	await expect(picker(page)).toBeEnabled();
+});
+
 test('Home can remove a migrated result without opening it or copying it back on reload', async ({
 	page
 }) => {
@@ -282,6 +313,18 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await expect(header).toContainText('Saved analysis');
 	await unobscured(page.getByRole('combobox', { name: 'Saved analysis', exact: true }));
 	await page.screenshot({ path: info.outputPath('workspace-saved-phone.png') });
+	await page.getByRole('button', { name: 'Tellegen home' }).press('Enter');
+	await expect(picker(page)).toBeEnabled();
+	await expect(page).toHaveURL('/');
+	await page.reload();
+	await expect(saved).toBeVisible();
+	await expect(picker(page)).toBeEnabled();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: /Delete transmission.*West line/ }).click();
+	await expect(saved).toHaveCount(0);
+	await page.reload();
+	await expect(picker(page)).toBeEnabled();
+	await expect(saved).toHaveCount(0);
 });
 
 test('a seed reproduces a grid and its exported PowerIO module', async ({ page }, info) => {
