@@ -1016,7 +1016,7 @@ fn multiplier([ab, bb, ac, bc, cc]: [f64; 5]) -> f64 {
     const GRID: usize = 64;
     let (lo, hi) = (1e-3, 2.0);
     let mut candidates = vec![1.0];
-    if dg(lo) > 0.0 {
+    if dg(lo) >= 0.0 {
         candidates.push(lo);
     }
     if dg(hi) < 0.0 {

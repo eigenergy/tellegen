@@ -326,3 +326,10 @@ fn a_negative_root_of_the_voltage_equation_is_not_an_operating_point() {
     assert_eq!(out.status, PfStatus::Converged);
     near(state.vm[1], exact(0., -0.15).0);
 }
+
+#[test]
+fn optimal_step_can_be_stationary_at_the_lower_bound() {
+    let (a, b, c) = (3e-6, -3e-6, -2.997);
+    let mu = multiplier([a * b, b * b, a * c, b * c, c * c]);
+    assert_eq!(mu, 1e-3);
+}
