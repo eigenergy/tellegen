@@ -6,7 +6,7 @@
  * headlosses metres per kilometre of pipe. */
 
 import type { WaterCase as WaterNetwork, WaterLink } from '@tellegen/engine';
-import type { WaterRun } from './water.svelte.js';
+import { waterHead, type WaterRun } from './water.svelte.js';
 
 export type WaterView = 'network' | 'pressure' | 'head' | 'flow' | 'stress';
 
@@ -47,7 +47,13 @@ export function readLimits(value: unknown): WaterLimits {
 	if (!value || typeof value !== 'object') return out;
 	for (const key of Object.keys(DEFAULT_LIMITS) as (keyof WaterLimits)[]) {
 		const v = (value as Record<string, unknown>)[key];
-		if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[key] = v;
+		if (
+			typeof v === 'number' &&
+			Number.isFinite(v) &&
+			v >= 0 &&
+			(v > 0 || (key !== 'maxVelocity' && key !== 'maxHeadloss'))
+		)
+			out[key] = v;
 	}
 	if (out.maxPressure <= out.minPressure) {
 		out.minPressure = DEFAULT_LIMITS.minPressure;
@@ -82,7 +88,9 @@ export function pressureState(p: number, limits: WaterLimits): PressureState {
 /** Where `p` lies in the service band: −1 at the minimum, 0 mid-band, +1 at
  * the maximum; beyond ±1 is a violation (as `bandPosition` for voltages). */
 export function pressureBand(p: number, limits: WaterLimits): number {
-	return (2 * p - limits.minPressure - limits.maxPressure) / (limits.maxPressure - limits.minPressure);
+	return (
+		(2 * p - limits.minPressure - limits.maxPressure) / (limits.maxPressure - limits.minPressure)
+	);
 }
 
 export type LinkStress = 'fast' | 'steep' | 'stagnant' | 'ok';
@@ -92,20 +100,17 @@ export type LinkStress = 'fast' | 'steep' | 'stagnant' | 'ok';
 export function linkStress(
 	v: number | null,
 	hl: number | null,
-	limits: WaterLimits
+	limits: WaterLimits,
+	slowest = v
 ): LinkStress {
 	if (v !== null && v > limits.maxVelocity) return 'fast';
 	if (hl !== null && hl > limits.maxHeadloss) return 'steep';
-	if (v !== null && v < limits.stagnant) return 'stagnant';
+	if (slowest !== null && slowest < limits.stagnant) return 'stagnant';
 	return 'ok';
 }
 
 /** A tank within a tenth of its range of empty or full. */
-export function tankState(
-	head: number,
-	minHead: number,
-	maxHead: number
-): 'empty' | 'full' | 'ok' {
+export function tankState(head: number, minHead: number, maxHead: number): 'empty' | 'full' | 'ok' {
 	const span = maxHead - minHead;
 	if (!(span > 0)) return 'ok';
 	const f = (head - minHead) / span;
@@ -117,6 +122,9 @@ export function tankState(
 export interface RunExtremes {
 	minPressure: Float64Array;
 	maxPressure: Float64Array;
+	maxFlow: Float64Array;
+	minVelocity: Float64Array;
+	tankHead: Float64Array;
 	maxVelocity: Float64Array;
 	maxHeadloss: Float64Array;
 }
@@ -142,7 +150,15 @@ export function runExtremes(network: WaterNetwork, run: WaterRun, noFlow = 1e-9)
 			length: l?.kind === 'pipe' ? l.length : null
 		};
 	});
+	const tanks = new Map((network.tanks ?? []).map((t) => [t.id, t]));
+	const middle = Float64Array.from(run.nodes, (id) => {
+		const t = tanks.get(id);
+		return t ? (t.min_head + t.max_head) / 2 : NaN;
+	});
 	const out: RunExtremes = {
+		maxFlow: new Float64Array(run.links.length),
+		minVelocity: new Float64Array(run.links.length).fill(NaN),
+		tankHead: new Float64Array(run.nodes.length).fill(NaN),
 		minPressure: new Float64Array(run.nodes.length).fill(NaN),
 		maxPressure: new Float64Array(run.nodes.length).fill(NaN),
 		maxVelocity: new Float64Array(run.links.length).fill(NaN),
@@ -157,8 +173,14 @@ export function runExtremes(network: WaterNetwork, run: WaterRun, noFlow = 1e-9)
 	for (const s of run.steps) {
 		for (let i = 0; i < run.nodes.length; i++) {
 			const z = elevation[i]!;
-			const h = s.heads[i];
-			if (Number.isNaN(z) || h === undefined) continue;
+			const h = waterHead(s, i);
+			if (h === null) continue;
+			if (!Number.isNaN(middle[i])) {
+				const other = out.tankHead[i]!;
+				if (Number.isNaN(other) || Math.abs(h - middle[i]!) > Math.abs(other - middle[i]!))
+					out.tankHead[i] = h;
+			}
+			if (Number.isNaN(z)) continue;
 			lower(out.minPressure, i, h - z);
 			higher(out.maxPressure, i, h - z);
 		}
@@ -167,9 +189,16 @@ export function runExtremes(network: WaterNetwork, run: WaterRun, noFlow = 1e-9)
 			const q = s.flows[k];
 			if (q === undefined) continue;
 			const v = velocity(e.d, q);
-			if (v !== null) higher(out.maxVelocity, k, v);
+			higher(out.maxFlow, k, Math.abs(q));
+			if (v !== null) {
+				higher(out.maxVelocity, k, v);
+				lower(out.minVelocity, k, v);
+			}
 			if (e.from >= 0 && e.to >= 0 && Math.abs(q) >= noFlow) {
-				const hl = headlossPerKm(e.length, s.heads[e.from]!, s.heads[e.to]!);
+				const from = waterHead(s, e.from);
+				const to = waterHead(s, e.to);
+				if (from === null || to === null) continue;
+				const hl = headlossPerKm(e.length, from, to);
 				if (hl !== null) higher(out.maxHeadloss, k, hl);
 			}
 		}

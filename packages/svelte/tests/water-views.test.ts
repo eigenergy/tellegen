@@ -89,6 +89,15 @@ describe('run extremes', () => {
 		detail: null
 	} as unknown as WaterRun;
 
+	it('ignores disconnected heads for pressure and headloss but retains measured zero', () => {
+		const missing = { ...step(3600, 0, 0.04), undefined_heads: [1] };
+		const x = runExtremes(net, { ...run, steps: [run.steps[0]!, missing] });
+		expect(x.minPressure[1]).toBe(40);
+		expect(x.maxHeadloss[0]).toBe(10);
+		const y = runExtremes(net, { ...run, steps: [step(0, 0, 0.04)] });
+		expect(y.minPressure[1]).toBe(-10);
+		expect(y.maxHeadloss[0]).toBe(60);
+	});
 	it('keeps each element’s extremes over the steps', () => {
 		const x = runExtremes(net, run);
 		// J: 40 and 30 m of pressure; R has no elevation of its own here.
@@ -96,6 +105,9 @@ describe('run extremes', () => {
 		expect(Number.isNaN(x.minPressure[0]!)).toBe(true);
 		expect(x.maxVelocity[0]).toBeCloseTo(0.04 / ((Math.PI * 0.04) / 4), 9);
 		expect(x.maxHeadloss[0]).toBe(20);
+		expect(x.maxFlow[0]).toBeCloseTo(0.04);
+		expect(x.minVelocity[0]).toBeCloseTo(0.02 / ((Math.PI * 0.04) / 4), 9);
+		expect(linkStress(1, 0.1, DEFAULT_LIMITS, 0)).toBe('stagnant');
 		// S never carries water: its 100 to 200 m/km head difference is no loss.
 		expect(Number.isNaN(x.maxHeadloss[1]!)).toBe(true);
 	});

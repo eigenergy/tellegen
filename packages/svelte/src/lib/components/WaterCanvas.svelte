@@ -4,7 +4,7 @@
 	 * generated layout, with tank, reservoir, pump, and valve symbols, labels,
 	 * selection, and the shown instant of a run, in place of the map. */
 	import type { Deck, OrthographicView, OrthographicViewState, PickingInfo } from '@deck.gl/core';
-	import { untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { getAppState, getController } from '../context.svelte.js';
 	import { placeLandmarks } from '../diagram/landmarks.js';
 	import { pressureZones, traceToSupply, zoneName } from '../water-zones.js';
@@ -149,9 +149,63 @@
 	const markers = $derived(geometry ? waterMarkers(geometry) : []);
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
+	let toolbarHeight = $state(0);
+	let legendHeight = $state(0);
+	let legendWidth = $state(0);
+	let legendOpen = $state(false);
+	let keyboardTarget: HTMLDivElement;
+	let more: HTMLDetailsElement | undefined = $state();
+	let restoreSheet = false;
+	// Close the sheet on entry into a compact viewport. Reopening it
+	// afterwards is a deliberate choice, even while the diagram stays open.
+	$effect(() => {
+		if (!panels.compact) return;
+		untrack(() => {
+			if (panels.drawer === 'network') {
+				restoreSheet = true;
+				panels.drawer = null;
+			}
+		});
+	});
+	onMount(() => {
+		const before = document.activeElement;
+		const opened = c;
+		const host = keyboardTarget.closest('.tellegen');
+		const stage = keyboardTarget.parentElement;
+		keyboardTarget.focus({ preventScroll: true });
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || !more?.open || !more.contains(event.target as Node)) return;
+			event.preventDefault();
+			more.open = false;
+			more.querySelector('summary')?.focus();
+		};
+		stage?.addEventListener('keydown', dismiss);
+		return () => {
+			stage?.removeEventListener('keydown', dismiss);
+			const restore =
+				restoreSheet && panels.compact && !panels.drawer && app.activeWater === opened;
+			if (restore) panels.drawer = 'network';
+			if (!stage?.contains(document.activeElement) && document.activeElement !== document.body)
+				return;
+			// A compact sheet remounts its button after the diagram closes.
+			// Leave focus alone when another action already moved it.
+			void tick().then(() => {
+				if (
+					app.activeWater !== opened ||
+					opened.diagram ||
+					(document.activeElement !== document.body && !stage?.contains(document.activeElement))
+				)
+					return;
+				const opener =
+					before instanceof HTMLElement && before.isConnected && before !== document.body
+						? before
+						: host?.querySelector<HTMLButtonElement>('[data-testid="water-diagram-toggle"]');
+				opener?.focus({ preventScroll: true });
+			});
+		};
+	});
 	let width = $state(0);
 	let height = $state(0);
-	let toolbarHeight = $state(0);
 	let deck = $state.raw<Deck<OrthographicView> | null>(null);
 	let modules: {
 		core: typeof import('@deck.gl/core');
@@ -168,6 +222,7 @@
 		basemapPref.value && layout === 'drawing' && !!geometry?.mercatorOrigin
 	);
 	const underlay = new BasemapUnderlay(() => ({
+		allowed: app.mapPrivacy.allowed,
 		wanted: basemapWanted,
 		container: mapBox,
 		spec: basemapSpec,
@@ -193,14 +248,15 @@
 	 * with room for the symbols and labels at the edges. */
 	const fit = () => {
 		const free = freeArea();
+		const beside = panels.compact && legendOpen && height < 480 && width > 580;
 		const pad = {
-			top: free.top + 96,
-			right: free.right + 32,
+			top: panels.top + 8 + toolbarHeight + 6 + (beside ? 0 : legendHeight) + 34,
+			right: free.right + (panels.compact ? 48 : 40),
 			// On a phone the sheet inset already includes the dock below it.
 			bottom: panels.compact
-				? Math.max(free.bottom, app.dockInset) + 8
+				? Math.max(free.bottom, app.dockInset) + 16
 				: free.bottom + app.dockInset + 24,
-			left: free.left + 32
+			left: free.left + 32 + (beside ? legendWidth : 0)
 		};
 		const bounds = geometry?.bounds ?? [0, 0, 1, 1];
 		return fitBounds(bounds, { width, height }, pad, maxZoomFor(bounds));
@@ -209,7 +265,9 @@
 	/** deck.gl ignores an initial view identical to the previous request,
 	 * even after the user has panned or zoomed away from it. */
 	let cameraSeq = 0;
-	function setCamera(next: DiagramCamera) {
+	let moved = false;
+	function setCamera(next: DiagramCamera, fitting = false) {
+		moved = !fitting;
 		hover = null;
 		camera = next;
 		const view: OrthographicViewState & { seq: number } = {
@@ -230,16 +288,12 @@
 	/** The markers placed for the current view: sources always, then by tier
 	 * within the budget, one per screen cell; the selection is always shown. */
 	const MARKER_BUDGET = 60;
-	let placed = $state.raw<WaterMarker[]>([]);
-	$effect(() => {
+	const placed: WaterMarker[] = $derived.by(() => {
 		const all = markers;
 		const [w, h] = [width, height];
 		const { target, zoom } = camera;
 		const sel = c.selectedLinkId ?? c.selectedNodeId;
-		if (!all.length || !w || !h) {
-			placed = [];
-			return;
-		}
+		if (!all.length || !w || !h) return [];
 		const scale = 2 ** zoom;
 		const toScreen = (x: number, y: number): [number, number] => [
 			(x - target[0]) * scale + w / 2,
@@ -249,7 +303,7 @@
 			? [...all.filter((m) => m.id === sel).map((m) => ({ ...m, tier: 0 })), ...all]
 			: all;
 		const seen = new Set<string>();
-		placed = placeLandmarks(ranked, toScreen, {
+		return placeLandmarks(ranked, toScreen, {
 			width: w,
 			height: h,
 			budget: MARKER_BUDGET
@@ -272,7 +326,12 @@
 			return;
 		}
 		const half = [width / 2 ** zoom / 2, height / 2 ** zoom / 2];
-		const view = [target[0] - half[0]!, target[1] - half[1]!, target[0] + half[0]!, target[1] + half[1]!];
+		const view = [
+			target[0] - half[0]!,
+			target[1] - half[1]!,
+			target[0] + half[0]!,
+			target[1] + half[1]!
+		];
 		const win = untrack(() => labelWindow);
 		if (win && view[0]! >= win[0] && view[1]! >= win[1] && view[2]! <= win[2] && view[3]! <= win[3])
 			return;
@@ -287,8 +346,14 @@
 		x >= win[0] && x <= win[2] && y >= win[1] && y <= win[3];
 	/** The previous list while its key is unchanged, so deck.gl keeps its
 	 * laid-out text while the view pans. */
-	function keep<T>(cache: { key: string; value: T[] }, key: string, make: () => T[]): T[] {
-		if (cache.key !== key) {
+	function keep<T>(
+		cache: { key: string; value: T[]; source?: unknown },
+		key: string,
+		make: () => T[],
+		source: unknown = geometry
+	): T[] {
+		if (cache.key !== key || cache.source !== source) {
+			cache.source = source;
 			cache.key = key;
 			cache.value = make();
 		}
@@ -324,7 +389,7 @@
 		const near =
 			win && legible
 				? junctions.filter((n) => n.id !== c.selectedNodeId && inWindow(n.px, n.py, win))
-			: [];
+				: [];
 		return [...sources.filter((n) => n.id !== c.selectedNodeId), ...near, ...selected];
 	}
 	const linkLabels = $derived.by(() => {
@@ -420,25 +485,36 @@
 			(x - target[0]) * scale + w / 2,
 			(y - target[1]) * scale + h / 2
 		];
-		zoneLabels = placeLandmarks(anchors, toScreen, { width: w, height: h, cell: 70, budget: 24 }).map(
-			(a) => {
-				const z = zones.zones[a.zone]!;
-				const grade = untrack(() => zoneGrade(a.zone));
-				return {
-					zone: a.zone,
-					x: a.x,
-					y: a.y,
-					text: grade === null ? zoneName(z) : `${zoneName(z)} · HGL ${quantity(grade, 'm')}`
-				};
-			}
-		);
+		zoneLabels = placeLandmarks(anchors, toScreen, {
+			width: w,
+			height: h,
+			cell: 70,
+			budget: 24
+		}).map((a) => {
+			const z = zones.zones[a.zone]!;
+			const grade = untrack(() => zoneGrade(a.zone));
+			return {
+				zone: a.zone,
+				x: a.x,
+				y: a.y,
+				text: grade === null ? zoneName(z) : `${zoneName(z)} · HGL ${quantity(grade, 'm')}`
+			};
+		});
 	});
 
 	/** "Trace to supply": the hovered junction (else the selected one) and
 	 * the way water reaches it, along the shown instant's flows or, without
 	 * a run, the shortest paths in its zone. */
 	const tracePref = new StoredFlag('tellegen.water.trace', ['on', 'off'], true);
-	let hoverNode = $state<string | null>(null);
+	// The downstream end can change while the pointer stays over a pipe.
+	const hoverNode = $derived.by(() => {
+		const hit = hover?.hit;
+		if (!hit) return null;
+		if (hit.kind === 'node') return hit.id;
+		const link = linkById.get(hit.id);
+		if (!link) return null;
+		return (shown?.flow(link.id) ?? 0) < 0 ? link.from : link.to;
+	});
 	const traceFrom = $derived(tracePref.value ? (hoverNode ?? c.selectedNodeId) : null);
 	const trace = $derived.by(() => {
 		const from = traceFrom;
@@ -472,21 +548,40 @@
 		WATER_VIEWS.find((v) => v.value === stored(VIEW_KEY))?.value ?? 'network'
 	);
 	function setView(next: WaterView) {
+		limitMessage = '';
+		if (panels.compact) legendOpen = false;
 		view = next;
 		store(VIEW_KEY, next);
 	}
 	let limits = $state<WaterLimits>(
-		readLimits((() => {
-			try {
-				return JSON.parse(stored(LIMITS_KEY) ?? 'null');
-			} catch {
-				return null;
-			}
-		})())
+		readLimits(
+			(() => {
+				try {
+					return JSON.parse(stored(LIMITS_KEY) ?? 'null');
+				} catch {
+					return null;
+				}
+			})()
+		)
 	);
-	function setLimit(key: keyof WaterLimits, value: number) {
-		if (!Number.isFinite(value) || value < 0) return;
-		const next = readLimits({ ...limits, [key]: value });
+	let limitMessage = $state('');
+	function setLimit(key: keyof WaterLimits, input: HTMLInputElement) {
+		const value = input.valueAsNumber;
+		const invalidPressure =
+			(key === 'minPressure' && value >= limits.maxPressure) ||
+			(key === 'maxPressure' && value <= limits.minPressure);
+		const positive = key === 'maxVelocity' || key === 'maxHeadloss';
+		if (!Number.isFinite(value) || value < 0 || invalidPressure || (positive && value === 0)) {
+			input.value = String(limits[key]);
+			limitMessage = invalidPressure
+				? 'The lower pressure must be below the upper pressure.'
+				: positive
+					? 'Enter a positive limit.'
+					: 'Enter a nonnegative limit.';
+			return;
+		}
+		limitMessage = '';
+		const next = { ...limits, [key]: value };
 		limits = next;
 		store(LIMITS_KEY, JSON.stringify(next));
 	}
@@ -513,6 +608,27 @@
 			return Math.abs(pressureBand(lo, limits)) >= Math.abs(pressureBand(hi, limits)) ? lo : hi;
 		}
 		return s.pressure(id, elevation);
+	}
+	function magnitude(l: DiagramLink) {
+		const i = c.runIndex?.links.get(l.id);
+		return extremes && i !== undefined ? extremes.maxFlow[i]! : Math.abs(shown?.flow(l.id) ?? 0);
+	}
+	function level(id: string) {
+		const i = c.runIndex?.nodes.get(id);
+		if (drawn === 'stress' && extremes && i !== undefined) {
+			const h = extremes.tankHead[i]!;
+			return Number.isNaN(h) ? null : h;
+		}
+		return shown?.head(id) ?? null;
+	}
+	function stressOf(l: DiagramLink) {
+		const i = c.runIndex?.links.get(l.id);
+		return linkStress(
+			velocityOf(l),
+			headlossOf(l),
+			limits,
+			extremes && i !== undefined ? extremes.minVelocity[i] : undefined
+		);
 	}
 	function velocityOf(l: DiagramLink): number | null {
 		const s = shown;
@@ -592,7 +708,7 @@
 		if (drawn === 'stress' || drawn === 'flow')
 			for (const l of geometry?.links ?? []) {
 				if (l.kind !== 'pipe') continue;
-				const st = linkStress(velocityOf(l), headlossOf(l), limits);
+				const st = stressOf(l);
 				if (st !== 'ok') counts[st]++;
 			}
 		return counts;
@@ -600,7 +716,14 @@
 
 	/** Value labels for the drawn view, worst first: every candidate, sorted
 	 * once per instant; each frame places those near the view. */
-	type ValueLabel = { id: string; x: number; y: number; text: string; state: LabelState; priority: number };
+	type ValueLabel = {
+		id: string;
+		x: number;
+		y: number;
+		text: string;
+		state: LabelState;
+		priority: number;
+	};
 	const valueCandidates = $derived.by((): ValueLabel[] => {
 		const g = geometry;
 		if (!g || !shown || drawn === 'network' || drawn === 'head') return [];
@@ -626,7 +749,7 @@
 			for (const l of g.links) {
 				const v = velocityOf(l);
 				const hl = headlossOf(l);
-				const st = linkStress(v, hl, limits);
+				const st = stressOf(l);
 				// Standing water is a tint, not a label: most mains run slowly at night.
 				if (drawn === 'stress' && (st === 'ok' || st === 'stagnant')) continue;
 				if (v === null) continue;
@@ -653,15 +776,13 @@
 		const severity = { violation: 2, warning: 1, normal: 0 };
 		return out.sort((a, b) => severity[b.state] - severity[a.state] || b.priority - a.priority);
 	});
-	let valueLabels = $state.raw<ValueLabel[]>([]);
 	const valueLabelCache = { key: '', value: [] as ValueLabel[] };
-	$effect(() => {
+	const valueLabels = $derived.by(() => {
 		const all = valueCandidates;
 		const { target, zoom } = camera;
 		const [w, h] = [width, height];
 		if (!labels || !all.length || !w || !h) {
-			valueLabels = [];
-			return;
+			return [];
 		}
 		const scale = 2 ** zoom;
 		// The worst 2000, or those near a zoomed-in view: enough to fill the
@@ -676,17 +797,28 @@
 					number
 				]
 			})),
-			{ width: w, height: h }
+			{ width: w, height: h, margin: [0, 8, 0, 12] }
 		);
-		valueLabels = keep(valueLabelCache, placedLabels.map((p) => p.id).join('\u0000') + `|${all.length}`, () =>
-			placedLabels.map(({ id, x, y, text, state, priority }) => ({ id, x, y, text, state, priority }))
+		return keep(
+			valueLabelCache,
+			placedLabels.map((p) => p.id).join('\u0000') + `|${all.length}`,
+			() =>
+				placedLabels.map(({ id, x, y, text, state, priority }) => ({
+					id,
+					x,
+					y,
+					text,
+					state,
+					priority
+				})),
+			all
 		);
 	});
 	/** Flow arrows near a zoomed-in view, in the Flow view. */
 	const arrows = $derived.by(() => {
 		const win = labelWindow;
 		const s = shown;
-		if (drawn !== 'flow' || !win || !s || !geometry) return [];
+		if (worst || drawn !== 'flow' || !win || !s || !geometry) return [];
 		void s.key;
 		return geometry.links.filter(
 			(l) => inWindow(l.mid[0], l.mid[1], win) && Math.abs(s.flow(l.id)) >= NO_FLOW
@@ -712,7 +844,7 @@
 		const water: RGBA = [86, 150, 214, 230];
 		const key = `${s?.key}|${selNode}|${selLink}|${theme}`;
 		/** No flow at the shown instant, else closed as stated. */
-		const isShut = (l: DiagramLink) => (s ? Math.abs(s.flow(l.id)) < NO_FLOW : l.closed);
+		const isShut = (l: DiagramLink) => (s ? magnitude(l) < NO_FLOW : l.closed);
 		/** Without a run, pipes inside a zone take its colour. */
 		const zoneOf = (l: DiagramLink) => (s ? undefined : zones.linkZone.get(l.id));
 		const v = drawn;
@@ -731,7 +863,7 @@
 					? DANGER
 					: priceColor(0.15 + 0.85 * Math.min(1, vel / limits.maxVelocity), theme);
 			}
-			if (v === 'stress') return STRESS_INK[linkStress(velocityOf(l), headlossOf(l), limits)];
+			if (v === 'stress') return STRESS_INK[stressOf(l)];
 			if (v === 'head' && s) {
 				// The mean of its ends' heads: the grade reads at every zoom,
 				// before junction dots appear.
@@ -749,11 +881,14 @@
 			if (l.kind !== 'pipe') return 2.5 + extra;
 			if (v === 'network')
 				return 0.8 + 3.2 * Math.sqrt(Math.min(1, (l.diameter ?? 0) / maxDiameter)) + extra;
-			if (v === 'flow') return (s ? 1.2 + 5 * s.flowShare(l.id) : 1.5) + extra;
+			if (v === 'flow') {
+				const max = c.runScale?.maxFlow ?? 0;
+				return 1.2 + (max > 0 ? (5 * magnitude(l)) / max : 0) + extra;
+			}
 			if (v === 'stress') {
 				// Thick for the hard limits; standing water is a soft tint
 				// (most mains run slowly at night).
-				const st = linkStress(velocityOf(l), headlossOf(l), limits);
+				const st = stressOf(l);
 				return (st === 'fast' || st === 'steep' ? 3.5 : 1.2) + extra;
 			}
 			return (v === 'head' ? 1.6 : 1.2) + extra;
@@ -823,7 +958,7 @@
 		}
 		const levels: Poly[] = tanks.flatMap((n) => {
 			const t = tankRange.get(n.id);
-			const h = s?.head(n.id) ?? null;
+			const h = level(n.id);
 			if (!t || h === null || !(t.max_head > t.min_head)) return [];
 			const f = (h - t.min_head) / (t.max_head - t.min_head);
 			return [
@@ -928,7 +1063,7 @@
 				getLineColor: (n) => {
 					if (n.id === selNode) return selected;
 					const t = tankRange.get(n.id);
-					const h = s?.head(n.id) ?? null;
+					const h = level(n.id);
 					if (v === 'stress' && t && h !== null && tankState(h, t.min_head, t.max_head) !== 'ok')
 						return DANGER;
 					return WATER_NODE_FILL.tank!;
@@ -1113,6 +1248,9 @@
 			camera = fit();
 			deck = new core.Deck({
 				canvas: element,
+				onLoad: () => {
+					element.tabIndex = -1;
+				},
 				width: '100%',
 				height: '100%',
 				views: new core.OrthographicView({ id: 'water-diagram', flipY: true }),
@@ -1126,22 +1264,10 @@
 				getCursor: ({ isDragging, isHovering }) =>
 					isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
 				onViewStateChange: ({ viewState }) => {
+					moved = true;
 					hover = null;
 					const v = viewState as OrthographicViewState;
 					camera = { target: v.target as [number, number, number], zoom: v.zoom as number };
-				},
-				onHover: (info: PickingInfo) => {
-					// A junction, or the downstream end of a pipe (its end at the
-					// shown instant's flow): dots are hidden when zoomed out.
-					const hit = hitOf(info);
-					let id: string | null = null;
-					if (hit?.kind === 'node') id = hit.id;
-					else if (hit?.kind === 'link') {
-						const l = linkById.get(hit.id);
-						const q = l ? (shown?.flow(l.id) ?? 0) : 0;
-						id = l ? (q < 0 ? l.from : l.to) : null;
-					}
-					if (id !== hoverNode) hoverNode = id;
 				},
 				onClick: (info: PickingInfo) => {
 					const hit = hitOf(info);
@@ -1189,8 +1315,12 @@
 		if (!deck || !width || !height || !g) return;
 		if (fittedFor !== g) {
 			fittedFor = g;
-			setCamera(fit());
+			moved = false;
 		}
+		// Adapt the initial fit as the toolbar, timeline and sheet change.
+		// A pan or zoom puts the camera under manual control until Fit.
+		const next = fit();
+		if (!moved) setCamera(next, true);
 	});
 
 	/** Arrow keys move between views, as in any radio group. */
@@ -1228,7 +1358,7 @@
 		switch (e.key) {
 			case 'f':
 			case 'F':
-				setCamera(fit());
+				setCamera(fit(), true);
 				break;
 			case 'Escape':
 				onclose();
@@ -1264,6 +1394,7 @@
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas pans with the arrow keys, zooms with + and -, fits with F, and closes with Escape.) -->
 	<div
 		class="canvas"
+		bind:this={keyboardTarget}
 		role="application"
 		aria-label="Water network diagram: arrow keys pan, plus and minus zoom, F fits, Escape closes"
 		tabindex="0"
@@ -1275,7 +1406,7 @@
 			style:opacity={underlay.opacity}
 			aria-hidden="true"
 		></div>
-		<canvas bind:this={canvas}></canvas>
+		<canvas tabindex="-1" bind:this={canvas}></canvas>
 		{#if tooltip}
 			<WaterTooltip {tooltip} />
 		{/if}
@@ -1283,196 +1414,243 @@
 	<!-- The toolbar and the chips below it in one column, so a wrapped
 	     toolbar (narrow windows, phones) pushes the legend down. -->
 	<div class="overlay" style:top="{panels.top + 8}px" style:left={toolLeft}>
-	<div class="toolbar" role="toolbar" aria-label="Water diagram">
-		<div class="segmented" role="group" aria-label="Layout">
-			<button
-				aria-pressed={layout === 'drawing'}
-				disabled={!drawable}
-				onclick={() => (layout = 'drawing')}
-			>
-				Drawing
-			</button>
-			<button aria-pressed={layout === 'schematic'} onclick={() => (layout = 'schematic')}>
-				Schematic
-			</button>
-		</div>
-		{#snippet toggles()}
-			{#if layout === 'drawing' && geographic}
-				<label class="check"
-					><input
-						type="checkbox"
-						checked={basemapPref.value}
-						onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-					/> Basemap</label
+		<div
+			class="toolbar"
+			bind:offsetHeight={toolbarHeight}
+			role="toolbar"
+			aria-label="Water diagram"
+		>
+			<div class="segmented" role="group" aria-label="Layout">
+				<button
+					aria-pressed={layout === 'drawing'}
+					disabled={!drawable}
+					onclick={() => (layout = 'drawing')}
 				>
-			{/if}
-			<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
-			<label class="check" title="Hover or select a junction to trace the way water reaches it"
-				><input
-					type="checkbox"
-					checked={tracePref.value}
-					onchange={(e) => tracePref.set(e.currentTarget.checked)}
-				/> Trace to supply</label
-			>
-		{/snippet}
-		{#if panels.compact}
-			<!-- A phone: one row, the view as a menu, the toggles behind ⋯. -->
-			<select
-				class="view-select"
-				aria-label="View"
-				value={view}
-				onchange={(e) => setView(e.currentTarget.value as WaterView)}
-			>
-				{#each WATER_VIEWS as option (option.value)}
-					<option value={option.value}>{option.label}</option>
-				{/each}
-			</select>
-			<details class="more">
-				<summary aria-label="More diagram options">⋯</summary>
-				<div class="more-menu">
-					{@render toggles()}
-					<button onclick={() => setCamera(fit())}>Fit</button>
+					Drawing
+				</button>
+				<button aria-pressed={layout === 'schematic'} onclick={() => (layout = 'schematic')}>
+					Schematic
+				</button>
+			</div>
+			{#snippet toggles()}
+				{#if layout === 'drawing' && geographic}
+					<label class="check">
+						<input
+							type="checkbox"
+							disabled={!app.mapPrivacy.allowed}
+							checked={app.mapPrivacy.allowed && basemapPref.value}
+							onchange={(e) => basemapPref.set(e.currentTarget.checked)}
+						/>
+						Basemap{app.mapPrivacy.allowed ? '' : ' (see Settings)'}
+					</label>
+				{/if}
+				<label class="check"><input type="checkbox" bind:checked={labels} /> Labels</label>
+				<label class="check" title="Hover or select a junction to trace the way water reaches it">
+					<input
+						type="checkbox"
+						checked={tracePref.value}
+						onchange={(e) => tracePref.set(e.currentTarget.checked)}
+					/> Trace to supply
+				</label>
+			{/snippet}
+			{#if panels.compact}
+				<!-- A phone: one row, the view as a menu, the toggles behind ⋯. -->
+				<select
+					class="view-select"
+					aria-label="View"
+					value={view}
+					onchange={(e) => setView(e.currentTarget.value as WaterView)}
+				>
+					{#each WATER_VIEWS as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+				<details class="more" bind:this={more}>
+					<summary aria-label="More diagram options">⋯</summary>
+					<div class="more-menu">
+						{@render toggles()}
+						<button onclick={() => setCamera(fit(), true)}>Fit</button>
+					</div>
+				</details>
+			{:else}
+				{@render toggles()}
+				<div
+					class="segmented"
+					role="radiogroup"
+					aria-label="View"
+					tabindex="-1"
+					onkeydown={viewKey}
+				>
+					{#each WATER_VIEWS as option (option.value)}
+						<button
+							role="radio"
+							aria-checked={view === option.value}
+							tabindex={view === option.value ? 0 : -1}
+							title={option.needsRun && !shown ? 'Simulate to see this view' : undefined}
+							onclick={() => setView(option.value)}
+						>
+							{option.label}
+						</button>
+					{/each}
 				</div>
-			</details>
-		{:else}
-			{@render toggles()}
-			<div class="segmented" role="radiogroup" aria-label="View" tabindex="-1" onkeydown={viewKey}>
-				{#each WATER_VIEWS as option (option.value)}
+				<button onclick={() => setCamera(fit(), true)} title="Fit the drawing (F)">Fit</button>
+			{/if}
+			{#if layingOut !== null}<span class="note" role="status">
+					<!-- Tenths: a status region read out at every percent floods. -->
+					Laying out the schematic… {Math.floor(10 * layingOut) * 10}%
+				</span>{/if}
+			{#if layoutError}<span class="note" role="alert">
+					The schematic layout failed: {layoutError}
+				</span>{/if}
+			{#if geometry?.unplaced}<span class="note" role="status">
+					No position: {geometry.unplaced}
+				</span>{/if}
+			<button onclick={onclose} data-testid="water-diagram-close">Close</button>
+		</div>
+		<div class="chips">
+			<div
+				class="water-legend"
+				bind:offsetHeight={legendHeight}
+				bind:offsetWidth={legendWidth}
+				data-testid="water-legend"
+				class:collapsed={panels.compact && !legendOpen}
+			>
+				{#if panels.compact}
 					<button
-						role="radio"
-						aria-checked={view === option.value}
-						tabindex={view === option.value ? 0 : -1}
-						title={option.needsRun && !shown ? 'Simulate to see this view' : undefined}
-						onclick={() => setView(option.value)}>{option.label}</button
+						class="legend-toggle"
+						aria-expanded={legendOpen}
+						onclick={() => (legendOpen = !legendOpen)}
 					>
-				{/each}
+						{legendOpen ? 'Hide legend' : 'Legend'}{!legendOpen && worst ? ' · Worst' : ''}
+					</button>
+				{/if}
+				{#if !panels.compact || legendOpen}
+					{#if view !== 'network' && !shown}
+						<span class="grey">Simulate to see {view}; showing the network.</span>
+					{:else if drawn === 'network'}
+						{#if shown}Width: diameter · colour: link kind{:else}Colour: pressure zone · width:
+							diameter{/if}
+					{:else if drawn === 'pressure'}
+						Pressure <i style:background={sensGradient}></i>
+						<label>
+							below <input
+								type="number"
+								min="0"
+								step="1"
+								value={limits.minPressure}
+								onchange={(e) => setLimit('minPressure', e.currentTarget)}
+							/> m
+						</label>
+						<label>
+							above <input
+								type="number"
+								min="0"
+								step="1"
+								value={limits.maxPressure}
+								onchange={(e) => setLimit('maxPressure', e.currentTarget)}
+							/> m
+						</label>
+						<span class="count low">{flagged.low + flagged.negative} low</span>
+						<span class="count high">{flagged.high} high</span>
+					{:else if drawn === 'head'}
+						Head <span>≤{headRange ? quantity(headRange.lo, 'm') : '–'}</span><i
+							style:background={priceGradient}
+						></i><span>≥{headRange ? quantity(headRange.hi, 'm') : '–'}</span>
+					{:else if drawn === 'flow'}
+						Velocity <i style:background={priceGradient}></i>
+						<label>
+							to <input
+								type="number"
+								min="0"
+								step="0.1"
+								value={limits.maxVelocity}
+								onchange={(e) => setLimit('maxVelocity', e.currentTarget)}
+							/> m/s
+						</label>
+						<span class="grey">
+							{worst ? 'width: peak flow' : 'width: flow · arrows show direction when zoomed in'}
+						</span>
+						<span class="count low">{flagged.fast} too fast</span>
+					{:else if drawn === 'stress'}
+						<span class="swatch" style:background="rgb(184 50 42)"></span>
+						<label>
+							faster than <input
+								type="number"
+								min="0"
+								step="0.1"
+								value={limits.maxVelocity}
+								onchange={(e) => setLimit('maxVelocity', e.currentTarget)}
+							/>
+							m/s ({flagged.fast})
+						</label>
+						<span class="swatch" style:background="rgb(178 94 0)"></span>
+						<label>
+							losing over <input
+								type="number"
+								min="0"
+								step="1"
+								value={limits.maxHeadloss}
+								onchange={(e) => setLimit('maxHeadloss', e.currentTarget)}
+							/>
+							m/km ({flagged.steep})
+						</label>
+						<span class="swatch" style:background="rgb(96 150 205)"></span>
+						<label>
+							standing below <input
+								type="number"
+								min="0"
+								step="0.01"
+								value={limits.stagnant}
+								onchange={(e) => setLimit('stagnant', e.currentTarget)}
+							/>
+							m/s ({flagged.stagnant})
+						</label>
+						<span class="count low">
+							{flagged.low + flagged.negative + flagged.high} junctions outside
+							{limits.minPressure}–{limits.maxPressure} m
+						</span>
+					{/if}
+					{#if shown && (view === 'pressure' || view === 'flow' || view === 'stress')}
+						<label class="check" title="The extremes over every instant of the run">
+							<input
+								type="checkbox"
+								checked={worstPref.value}
+								onchange={(e) => worstPref.set(e.currentTarget.checked)}
+							/> Worst over the run
+						</label>
+					{/if}
+					{#if limitMessage}<span role="alert">{limitMessage}</span>{/if}
+					{#if drawn !== 'network' && limitsKey !== JSON.stringify(DEFAULT_LIMITS)}
+						<button
+							class="reset-limits"
+							onclick={() => {
+								limitMessage = '';
+								limits = { ...DEFAULT_LIMITS };
+								store(LIMITS_KEY, JSON.stringify(limits));
+							}}
+						>
+							Default limits
+						</button>
+					{/if}
+				{/if}
 			</div>
-			<button onclick={() => setCamera(fit())} title="Fit the drawing (F)">Fit</button>
-		{/if}
-		{#if layingOut !== null}<span class="note" role="status">
-				<!-- Tenths: a status region read out at every percent floods. -->
-				Laying out the schematic… {Math.floor(10 * layingOut) * 10}%
-			</span>{/if}
-		{#if layoutError}<span class="note" role="alert">
-				The schematic layout failed: {layoutError}
-			</span>{/if}
-		{#if geometry?.unplaced}<span class="note" role="status">
-				No position: {geometry.unplaced}
-			</span>{/if}
-		<button onclick={onclose} data-testid="water-diagram-close">Close</button>
-	</div>
-	<div class="chips">
-		<div class="water-legend" data-testid="water-legend">
-			{#if view !== 'network' && !shown}
-				<span class="grey">Simulate to see {view}; showing the network.</span>
-			{:else if drawn === 'network'}
-				{#if shown}Width: diameter · colour: link kind{:else}Colour: pressure zone · width: diameter{/if}
-			{:else if drawn === 'pressure'}
-				Pressure <i style:background={sensGradient}></i>
-				<label
-					>below <input
-						type="number"
-						min="0"
-						step="1"
-						value={limits.minPressure}
-						onchange={(e) => setLimit('minPressure', e.currentTarget.valueAsNumber)}
-					/> m</label
-				>
-				<label
-					>above <input
-						type="number"
-						min="0"
-						step="1"
-						value={limits.maxPressure}
-						onchange={(e) => setLimit('maxPressure', e.currentTarget.valueAsNumber)}
-					/> m</label
-				>
-				<span class="count low">{flagged.low + flagged.negative} low</span>
-				<span class="count high">{flagged.high} high</span>
-			{:else if drawn === 'head'}
-				Head <span>≤{headRange ? quantity(headRange.lo, 'm') : '–'}</span><i
-					style:background={priceGradient}
-				></i><span>≥{headRange ? quantity(headRange.hi, 'm') : '–'}</span>
-			{:else if drawn === 'flow'}
-				Velocity <i style:background={priceGradient}></i>
-				<label
-					>to <input
-						type="number"
-						min="0"
-						step="0.1"
-						value={limits.maxVelocity}
-						onchange={(e) => setLimit('maxVelocity', e.currentTarget.valueAsNumber)}
-					/> m/s</label
-				>
-				<span class="grey">width: flow · arrows: direction when zoomed in</span>
-				<span class="count low">{flagged.fast} too fast</span>
-			{:else if drawn === 'stress'}
-				<span class="swatch" style:background="rgb(184 50 42)"></span>
-				<label
-					>faster than <input
-						type="number"
-						min="0"
-						step="0.1"
-						value={limits.maxVelocity}
-						onchange={(e) => setLimit('maxVelocity', e.currentTarget.valueAsNumber)}
-					/> m/s ({flagged.fast})</label
-				>
-				<span class="swatch" style:background="rgb(178 94 0)"></span>
-				<label
-					>losing over <input
-						type="number"
-						min="0"
-						step="1"
-						value={limits.maxHeadloss}
-						onchange={(e) => setLimit('maxHeadloss', e.currentTarget.valueAsNumber)}
-					/> m/km ({flagged.steep})</label
-				>
-				<span class="swatch" style:background="rgb(96 150 205)"></span>
-				<label
-					>standing below <input
-						type="number"
-						min="0"
-						step="0.01"
-						value={limits.stagnant}
-						onchange={(e) => setLimit('stagnant', e.currentTarget.valueAsNumber)}
-					/> m/s ({flagged.stagnant})</label
-				>
-				<span class="count low">{flagged.low + flagged.negative + flagged.high} junctions outside
-					{limits.minPressure}–{limits.maxPressure} m</span
-				>
-			{/if}
-			{#if shown && (view === 'pressure' || view === 'flow' || view === 'stress')}
-				<label class="check" title="The extremes over every instant of the run"
-					><input
-						type="checkbox"
-						checked={worstPref.value}
-						onchange={(e) => worstPref.set(e.currentTarget.checked)}
-					/> Worst over the run</label
-				>
-			{/if}
-			{#if drawn !== 'network' && limitsKey !== JSON.stringify(DEFAULT_LIMITS)}
-				<button class="reset-limits" onclick={() => {
-					limits = { ...DEFAULT_LIMITS };
-					store(LIMITS_KEY, JSON.stringify(limits));
-				}}>Default limits</button>
+			{#if trace && traceFrom}
+				<div class="water-legend" data-testid="water-trace">
+					{traceFrom} ← {trace.supplies.length
+						? trace.supplies.slice(0, 3).join(', ') +
+							(trace.supplies.length > 3 ? ` +${trace.supplies.length - 3}` : '')
+						: 'no supply'}
+				</div>
 			{/if}
 		</div>
-		{#if trace && traceFrom}
-			<div class="water-legend" data-testid="water-trace">
-				{traceFrom} ← {trace.supplies.length
-					? trace.supplies.slice(0, 3).join(', ') +
-						(trace.supplies.length > 3 ? ` +${trace.supplies.length - 3}` : '')
-					: 'no supply'}
-			</div>
-		{/if}
 	</div>
-	</div>
-	{#if underlay.opacity > 0}
+	{#if app.mapPrivacy.allowed && underlay.opacity > 0}
 		<p
 			class="attribution"
 			style:opacity={underlay.opacity}
 			style:right="{panels.compact ? 12 : panels.dockWidth('right') + 24}px"
-			style:bottom="{panels.compact ? app.sheetInset + 8 : 8}px"
+			style:bottom="{(panels.compact ? Math.max(app.sheetInset, app.dockInset) : app.dockInset) +
+				8}px"
 		>
 			{basemapCredit(underlay.provider)}
 		</p>
@@ -1627,10 +1805,30 @@
 	.more summary::-webkit-details-marker {
 		display: none;
 	}
+	.water-legend.collapsed {
+		padding: 2px;
+	}
+	.legend-toggle {
+		padding: 3px 6px;
+	}
+	@media (max-width: 480px), (max-height: 480px) {
+		.chips .water-legend {
+			max-height: min(32vh, 180px);
+			overflow-y: auto;
+		}
+		.overlay > .toolbar {
+			gap: 4px;
+		}
+	}
+	@media (min-width: 581px) and (max-height: 479px) {
+		.chips .water-legend:not(.collapsed) {
+			max-width: min(36vw, 320px);
+		}
+	}
 	.more-menu {
 		position: absolute;
 		top: calc(100% + 4px);
-		left: 0;
+		right: 0;
 		z-index: 2;
 		display: flex;
 		flex-direction: column;

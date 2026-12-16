@@ -45,9 +45,12 @@ With a run, the views show its state at the instant the time dock shows:
 | Flow | Pipes by velocity and width by flow, with arrows when zoomed in |
 | Stress | Pipes too fast or losing too much head, standing water, junctions outside the band, tanks near empty or full |
 
-The limits are editable in the legend. **Worst over the run** shows each
-element's extreme over every instant instead of the shown one. The worst
-values are labelled, as many as fit.
+Edit service limits in the legend. **Worst over the run** checks each
+element across all instants. In Flow, line width shows peak flow and colour
+shows peak speed. Arrows return when you choose a single instant. In Stress,
+high speed and headloss take precedence over standing water. Tank symbols
+show the level furthest from the middle of their range. Tooltips and supply
+traces follow the time slider.
 
 The default **Global gradient** method uses the previous instant as a
 starting point. Check the run notes for unbalanced steps and junctions

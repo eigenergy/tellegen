@@ -869,7 +869,7 @@
 	}
 
 	/** Camera framing reserves the dock columns and the active compact drawer. */
-	function framePadding(width: number, height: number, kind: 'case' | 'branch') {
+	function framePadding(width: number, height: number, kind: 'case' | 'branch' | 'water') {
 		const clearance = kind === 'branch' ? 16 : 28;
 		if (panels.compact) {
 			return {
@@ -882,10 +882,15 @@
 				)
 			};
 		}
+		const left = panels.dockWidth('left') + 44;
+		const right = panels.dockWidth('right') + 44;
+		// Reserve the open docks when framing a water route. Shrink the
+		// margins together if they would leave no central map.
+		const scale = Math.max(0, Math.min(1, (width - 96) / (left + right)));
 		return {
 			top: panels.top + 16,
-			left: Math.min(panels.dockWidth('left') + 44, width * 0.34),
-			right: Math.min(panels.dockWidth('right') + 44, width * 0.34),
+			left: kind === 'water' ? left * scale : Math.min(left, width * 0.34),
+			right: kind === 'water' ? right * scale : Math.min(right, width * 0.34),
 			// The dynamics dock covers the bottom of the map during playback.
 			bottom: Math.min(Math.max(80, app.dockInset + clearance), Math.round(height * 0.6))
 		};
@@ -2013,7 +2018,12 @@
 		}
 		for (const c of app.waterEnabled ? app.waterCases : []) {
 			if (target !== 'all' && c.id !== target) continue;
-			if (c.view) fold(c.view.nodes);
+			if (c.view) {
+				fold(c.view.nodes);
+				for (const { path } of c.view.links) {
+					for (let i = 1; i + 1 < path.length; i++) points.push(path[i]!);
+				}
+			}
 		}
 		return foldMapBounds(points);
 	}
@@ -2073,8 +2083,11 @@
 		}
 		const { clientWidth: w, clientHeight: h } = m.getContainer();
 		m.once('moveend', settle);
+		const water =
+			app.waterEnabled &&
+			app.waterCases.some((c) => (target === 'all' || c.id === target) && c.view);
 		m.fitBounds(bounds, {
-			padding: framePadding(w, h, 'case'),
+			padding: framePadding(w, h, water ? 'water' : 'case'),
 			duration: prefersReducedMotion() ? 0 : 1400
 		});
 		lastCaseFit = { target, inset: untrack(() => app.sheetInset) };

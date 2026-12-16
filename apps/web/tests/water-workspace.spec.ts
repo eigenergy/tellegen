@@ -186,3 +186,71 @@ test('water tools require a grant and a review for each visible change', async (
 	await page.getByLabel('Experimental features').uncheck();
 	await expect.poll(() => listTools(page)).not.toContain('inspect_water_network');
 });
+
+test('water diagram uses the shown run and requires permission for geographic tiles', async ({
+	page
+}) => {
+	const input = await enable(page);
+	await input.setInputFiles(file);
+	await page.getByTestId('water-diagram-toggle').click();
+	const legend = page.getByTestId('water-legend');
+	const canvas = page.getByRole('application', { name: /Water network diagram/ });
+	await expect(canvas).toBeFocused();
+	await expect(canvas.locator('canvas').last()).toHaveAttribute('tabindex', '-1');
+	await canvas.press('Tab');
+	await expect(page.getByRole('button', { name: 'Drawing', exact: true })).toBeFocused();
+
+	const tool = page.getByRole('toolbar', { name: 'Water diagram' });
+	const basemap = tool.getByRole('checkbox', { name: /Basemap/ });
+	await expect(basemap).toBeDisabled();
+	await expect(basemap).not.toBeChecked();
+	await tool.getByRole('radio', { name: 'Pressure' }).click();
+	await expect(legend).toContainText('Simulate');
+	await page.getByTestId('water-simulate').click();
+	await expect(legend).toContainText('Pressure');
+	const upper = legend.getByRole('spinbutton', { name: /above/ });
+	await upper.fill('-2');
+	await upper.press('Tab');
+	await expect(upper).toHaveValue('80');
+	await expect(legend.getByRole('alert')).toBeVisible();
+	await upper.fill('61');
+	await upper.press('Tab');
+	await expect(upper).toHaveValue('61');
+	await expect(legend.getByRole('alert')).toHaveCount(0);
+
+	await tool.getByRole('radio', { name: 'Pressure' }).press('ArrowRight');
+	await expect(legend).toContainText('Head');
+	await tool.getByRole('button', { name: 'Fit', exact: true }).click();
+	await tool.getByRole('radio', { name: 'Flow' }).click();
+	await expect(legend).toContainText('Velocity');
+	await page.getByTestId('water-diagram-close').click();
+	await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('External maps off');
+});
+
+test('the compact legend leaves room for the diagram', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	const input = await enable(page);
+	await input.setInputFiles(file);
+	await page.getByRole('button', { name: 'Hill supply' }).waitFor();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	await page.getByTestId('water-simulate').click();
+	await expect(page.getByTestId('water-scrubber')).toBeVisible();
+	await page.getByTestId('water-diagram-toggle').click();
+	await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('stress');
+	const legend = page.getByTestId('water-legend');
+	await expect(legend.getByRole('button', { name: 'Legend' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await legend.getByRole('button').click();
+	await expect(legend.getByRole('checkbox', { name: 'Worst over the run' })).toBeInViewport();
+	await legend.getByRole('button', { name: 'Hide legend' }).click();
+	await page.locator('summary[aria-label="More diagram options"]').click();
+	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeInViewport();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeHidden();
+	await page.setViewportSize({ width: 844, height: 390 });
+	const diagram = page.getByRole('application', { name: /Water network diagram/ });
+	await diagram.press('Escape');
+	await expect(page.getByTestId('water-diagram-toggle')).toBeFocused();
+});
