@@ -1,9 +1,14 @@
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 import { openSettings } from './fixtures/chrome.js';
 import { paintedFraction } from './fixtures/painted-fraction.js';
 import { expect, test } from './fixtures/page-errors.js';
 
-test.beforeEach(async ({ page }) => {
+async function openFeeder(page: Page) {
+	const requests: string[] = [];
+	page.context().on('request', (request) => {
+		if (request.url().startsWith('https://')) requests.push(request.url());
+	});
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
@@ -48,11 +53,13 @@ test.beforeEach(async ({ page }) => {
 			)
 		}
 	]);
-});
+	return requests;
+}
 
 test('a geographic feeder opens at a useful size after zooming the map out', async ({
 	page
 }, info) => {
+	const requests = await openFeeder(page);
 	const open = page.getByRole('button', { name: 'Show diagram' });
 	await expect(open).toBeEnabled({ timeout: 60_000 });
 	// Reduced motion makes each camera step immediate, so the carried map view is deliberately
@@ -62,6 +69,7 @@ test('a geographic feeder opens at a useful size after zooming the map out', asy
 	await open.click();
 	const diagram = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(diagram).toBeVisible();
+	expect(requests).toEqual([]);
 	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
 	await expect(toolbar.getByRole('button', { name: 'Geographic', exact: true })).toHaveAttribute(
 		'aria-pressed',
@@ -79,12 +87,19 @@ test('a geographic feeder opens at a useful size after zooming the map out', asy
 	await page.screenshot({ path: info.outputPath('schematic-opening.png') });
 });
 
-test('a geographic diagram follows light and dark themes in place', async ({ page }) => {
+test('a geographic diagram requests tiles only with permission and follows themes in place', async ({
+	page
+}) => {
+	const requests = await openFeeder(page);
 	await page.getByRole('button', { name: 'Show diagram' }).click();
 	const diagram = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(diagram).toBeVisible();
-	await expect.poll(() => paintedFraction(page, [206, 214, 226])).toBeGreaterThan(0.15);
+	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeDisabled();
+	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
 	await openSettings(page);
+	expect(requests).toEqual([]);
+	await page.getByRole('button', { name: 'Allow external maps for this case' }).click();
+	await expect.poll(() => paintedFraction(page, [206, 214, 226])).toBeGreaterThan(0.15);
 	const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
 	const swatch = page
 		.getByRole('list', { name: 'Voltage levels', includeHidden: true })
@@ -98,4 +113,11 @@ test('a geographic diagram follows light and dark themes in place', async ({ pag
 	await expect.poll(() => paintedFraction(page, [206, 214, 226])).toBeGreaterThan(0.15);
 	await expect(swatch).toHaveCSS('stroke', lightStroke);
 	await expect(diagram).toBeVisible();
+	await page.getByRole('button', { name: 'Turn off external maps for this case' }).click();
+	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
+	requests.length = 0;
+	await theme.selectOption('dark');
+	await expect(swatch).not.toHaveCSS('stroke', lightStroke);
+	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
+	expect(requests).toEqual([]);
 });

@@ -111,13 +111,7 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 		[-81, 34.1],
 		[-80.9, 34]
 	]);
-	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
-	await page.getByLabel('Analysis name', { exact: true }).fill('Same case, same view');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
-	await expect(
-		page.getByRole('heading', { name: 'Same case, same view', exact: true })
-	).toBeVisible();
-	const second = await exported(page);
+	const second = await saveAgain(page);
 	expect(second.document.display?.geography).toBe(geography);
 	expect(second.artifacts[geography]).toEqual(first.artifacts[geography]);
 	const before = first.document.display!.camera!;
@@ -129,11 +123,30 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 	expect(after.pitch).toBeCloseTo(before.pitch, 8);
 });
 
-test('demand edits accumulate across buses and reset retains the saved history', async ({
-	page
-}) => {
+async function saveAgain(page: Page) {
+	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
+	await page.getByLabel('Analysis name', { exact: true }).fill('Same case, same view');
+	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Same case, same view', exact: true })
+	).toBeVisible();
+	return exported(page);
+}
+
+test('demand edits and reset retain saved history and the current map view', async ({ page }) => {
 	test.setTimeout(120_000);
+	const external: string[] = [];
+	await page.context().route(
+		(url) => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1',
+		(route) => {
+			external.push(route.request().url());
+			return route.abort();
+		}
+	);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const original = await saveCase(page);
+	// An edit should keep the user's zoom, even when it differs from the saved view.
+	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 	await page.getByText('Bus demand', { exact: true }).click();
 	const row = (bus: number) =>
 		page.locator('.demand-editor tbody tr').filter({
@@ -163,5 +176,14 @@ test('demand edits accumulate across buses and reset retains the saved history',
 		expect(reset.document.states[id]).toEqual(state);
 	}
 	expect(reset.document.applied_state).toBe(reset.document.inspected_state);
-	expect(reset.document.display?.geography).toBe(original.document.display?.geography);
+	expect(reset.document.display).toEqual(original.document.display);
+	// Saving a new analysis captures the current camera, unlike exporting the original.
+	const next = await saveAgain(page);
+	const initial = original.document.display!.camera!;
+	expect(next.document.display!.camera).toEqual({
+		...initial,
+		center: initial.center.map((value) => expect.closeTo(value, 8)),
+		zoom: initial.zoom + 1
+	});
+	expect(external).toEqual([]);
 });

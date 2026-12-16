@@ -119,6 +119,7 @@ export class DistributionSolveActions {
 			view
 		});
 		c.distribution = hosted?.distribution;
+		if (hosted) this.host.app.mapPrivacy.markExampleGeometry(c);
 		c.mcOptions = {
 			...DEFAULT_MC_PF_OPTIONS,
 			...hosted?.distribution?.pf_options
@@ -289,6 +290,7 @@ export class DistributionSolveActions {
 		const existing = this.host.app.multiCases.find((c) => c.mcSnapshot?.id === snapshot.id);
 		if (existing) {
 			this.deps.hostedLoadAbort?.abort();
+			this.host.app.mapPrivacy.reopenSnapshot(existing);
 			this.host.app.studyView = null;
 			this.host.app.activeCaseId = this.host.app.activeLocalId = null;
 			this.host.app.activeMultiId = existing.id;

@@ -321,6 +321,13 @@ fallback without one), in both `img-src` and
 stays blank behind it. A deployment that points `TellegenMap` at another style
 adds that host in both places.
 
+Set `PUBLIC_TELLEGEN_EXTERNAL_MAPS=off` when building the web app to disable
+external maps for all cases and examples. For a Docker image, pass
+`--build-arg PUBLIC_TELLEGEN_EXTERNAL_MAPS=off`. This also disables the
+geographic diagram underlay and map fallbacks. An unset variable or `on`
+allows maps for public examples. Files and saved studies still require
+permission.
+
 To lead with CARTO's basemap, set the repository variable
 `CARTO_BASEMAP_KEY` to a CARTO basemap key from
 [carto.com/basemaps/apikey](https://carto.com/basemaps/apikey). Keys are free

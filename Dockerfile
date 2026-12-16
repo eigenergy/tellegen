@@ -71,6 +71,8 @@ COPY --from=acopf /build/target/experimental-acopf ./target/experimental-acopf
 # sends it with every tile request, so restrict it to the deployment's hosts
 # on CARTO's side. Empty leaves OpenFreeMap as the primary basemap.
 ARG PUBLIC_CARTO_BASEMAP_KEY=""
+# Set to off to disable external maps, including public examples.
+ARG PUBLIC_TELLEGEN_EXTERNAL_MAPS="on"
 # Optional WebMCP origin trial tokens for the deployment's origin (Chrome and
 # Edge run separate trials; separate their tokens with a comma or space), and
 # the origins allowed to call the tools when they embed the app. Both ship in

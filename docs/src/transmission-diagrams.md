@@ -11,6 +11,10 @@ other views.
 
 ## Geographic
 
+The geographic diagram uses the same external map permission as the main map.
+For files and saved studies, allow external maps in **Settings** to use **Basemap**.
+Without permission, the network remains visible on a plain background.
+
 The diagram first draws the case on its own positions: geographic coordinates over the map's
 basemap, or drawing coordinates as given. Zoomed out, the largest generators and the transformers
 stay findable as fixed-size landmarks, placed by priority so the view never fills with markers.
