@@ -116,6 +116,7 @@ CASES = {
         gates(),
     ),
     "pull request rules script": ([".github/scripts/pr-rules.py"], gates("image")),
+    "feeder comparison": (["validation/mc-pf/feeder_oracle.py"], gates(*RUST)),
     "the wheel's test case": (["validation/evidence/studies/case3.m"], gates(*RUST, *JS, *PYTHON)),
     "shared example": (["python/tellegen/mcp/examples/case3.m"], gates(*RUST, *JS, *PYTHON)),
     "python-only PR": (
