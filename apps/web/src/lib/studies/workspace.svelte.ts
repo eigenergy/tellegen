@@ -25,6 +25,8 @@ import type { GoalNetwork } from './goal-form.js';
 
 import { scenarioComparisons, type CaseEvidenceContext } from '@tellegen/svelte/webmcp';
 
+type StudyUpdate = 'create' | 'open' | 'edit';
+
 export type GoalDraft = Omit<
 	CreateStudy,
 	'input' | 'base_input' | 'id' | 'solution' | 'view' | 'display'
@@ -442,7 +444,7 @@ export class StudyWorkspace {
 					state: controller.bundle.document.applied_state!
 				};
 				this.comparison = null;
-				await this.#refreshAfterSave(false, show);
+				await this.#refreshAfterSave('create', show);
 				return this.summary();
 			},
 			signal,
@@ -455,7 +457,7 @@ export class StudyWorkspace {
 				this.#setController(await StudyDocumentController.open(id, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
-				await this.#refreshAfterSave(false);
+				await this.#refreshAfterSave('open');
 			},
 			undefined,
 			'study.open'
@@ -480,7 +482,7 @@ export class StudyWorkspace {
 				this.#setController(await StudyDocumentController.import(text, this.store));
 				this.#caseAnchor = null;
 				this.comparison = null;
-				await this.#refreshAfterSave(false);
+				await this.#refreshAfterSave('open');
 			},
 			undefined,
 			'study.import'
@@ -496,7 +498,7 @@ export class StudyWorkspace {
 		this.grid.app.studyView = null;
 	}
 	async showView() {
-		await this.#display(true);
+		await this.#display('focus');
 	}
 	async execute(
 		studyId: string,
@@ -517,7 +519,7 @@ export class StudyWorkspace {
 					this.#syncDocument();
 				} else {
 					this.comparison = result.comparison ?? null;
-					await this.#refreshAfterSave(false, show);
+					await this.#refreshAfterSave('edit', show);
 				}
 				return result;
 			},
@@ -532,7 +534,7 @@ export class StudyWorkspace {
 				if (!this.#controller) throw new Error('No Study is open');
 				const token = this.#controller.recordUserApproval(proposal);
 				const result = await this.#controller.applyApprovedProposal(token, abort);
-				await this.#refreshAfterSave(false);
+				await this.#refreshAfterSave('edit');
 				return result;
 			},
 			undefined,
@@ -564,7 +566,7 @@ export class StudyWorkspace {
 					const token = this.#controller.recordUserApproval(result.experiment);
 					await this.#controller.applyApprovedProposal(token, abort);
 				}
-				await this.#refreshAfterSave(false);
+				await this.#refreshAfterSave('edit');
 				return result;
 			},
 			undefined,
@@ -730,7 +732,7 @@ export class StudyWorkspace {
 				const c = this.grid.activeSolvable!;
 				this.#caseAnchor = { caseId: c.id, revision: caseRevision(c), state: binding.state };
 			}
-			await this.#refreshAfterSave(false, false);
+			await this.#refreshAfterSave('edit', false);
 			return result;
 		}, signal);
 	}
@@ -762,12 +764,12 @@ export class StudyWorkspace {
 			recent_experiments: recent
 		};
 	}
-	async #refreshAfterSave(frame: boolean, show = true) {
+	async #refreshAfterSave(update: StudyUpdate, show = true) {
 		this.#syncDocument();
 		const listing = this.refreshSavedList();
 		// The save has finished. Report any display error separately.
 		try {
-			if (show) await this.#display(frame, this.#feederViewAtOperationStart);
+			if (show) await this.#display(update, this.#feederViewAtOperationStart);
 		} catch (error) {
 			this.#clearNetworks();
 			this.grid.app.studyView = null;
@@ -779,7 +781,7 @@ export class StudyWorkspace {
 		}
 		await listing;
 	}
-	async #display(frame: boolean, feederView = this.grid.app.distributionViewSeq) {
+	async #display(update: StudyUpdate | 'focus', feederView = this.grid.app.distributionViewSeq) {
 		const b = this.bundle,
 			d = b?.document;
 		if (!b || !d?.inspected_state) {
@@ -814,6 +816,11 @@ export class StudyWorkspace {
 			branches
 		};
 		if (feederView !== this.grid.app.distributionViewSeq) return;
+		// Replacing the snapshot starts a new map permission scope. Carry only the
+		// current camera through a save or an edit of the study already on screen.
+		const keepView =
+			update === 'create' || (update === 'edit' && this.grid.app.studyView?.studyId === d.id);
+		const camera = keepView && network.coordinate_space !== 'diagram' ? this.grid.app.camera : null;
 		this.grid.app.activeMultiId = null;
 		this.grid.app.studyView = {
 			id: d.inspected_state,
@@ -827,7 +834,8 @@ export class StudyWorkspace {
 			inputJson: b.artifacts[state.input].text,
 			baseDemandMw: Object.fromEntries(this.#baseBuses.map((b) => [String(b.id), b.demand_mw]))
 		};
-		if (frame) {
+		if (camera) this.grid.app.camera = camera;
+		if (update === 'focus') {
 			if (network.coordinate_space === 'diagram' && d.display?.diagram_camera) {
 				this.grid.app.requestDiagramCamera(d.display.case_id, {
 					center: [d.display.diagram_camera.center[0], d.display.diagram_camera.center[1]],
