@@ -6,8 +6,8 @@ const site = {
 	origins: ['https://public.test'],
 	features: ['feature.export', 'feature.retry']
 } as const;
-const flag = 'tellegen.analytics.prior.v1';
-const grant = 'tellegen.analytics.consent.v1';
+const flag = 'tellegen.analytics.prior.v1.site';
+const grant = 'tellegen.analytics.consent.v1.site';
 
 function storage() {
 	const values = new Map<string, string>();
@@ -58,6 +58,48 @@ describe('opt-in usage counts', () => {
 		expect(requests).toEqual([]);
 		client.setEnabled(true);
 		expect(names()).toEqual(['visit.first']);
+		expect(win.localStorage.getItem('umami.disabled')).toBe('1');
+	});
+
+	it('binds grants, flags and payloads to the original website and ignores unscoped grants', () => {
+		const { win, client, requests, names } = browser();
+		const features = ['feature.retry', 'visit.first', 'Save case'];
+		const options = { ...site, website: 'other', features };
+		const other = createUsageCounter(options, win as unknown as Window);
+		win.localStorage.setItem('tellegen.analytics.consent.v1', 'yes');
+		expect(client.status()).toBe('off');
+		client.setEnabled(true);
+		options.website = 'site';
+		other.track('feature.retry');
+		expect(other.status()).toBe('off');
+		expect(names()).toEqual(['visit.first']);
+		other.setEnabled(true);
+		other.track('visit.first');
+		other.track('Save case');
+		expect(JSON.parse(String(requests.at(-1)?.body)).payload.website).toBe('other');
+		other.setEnabled(false);
+		expect(client.status()).toBe('on');
+		expect(win.localStorage.getItem(flag)).not.toBeNull();
+		expect(names()).toEqual(['visit.first', 'visit.first']);
+	});
+
+	it('counts the visit in an already-open tab even if a feature beats the storage event', () => {
+		const a = browser();
+		const b = browser();
+		b.win.localStorage = a.win.localStorage;
+		b.client.visit();
+		a.client.setEnabled(true);
+		expect(b.client.track('feature.retry')).toBe(true);
+		b.client.onStorage(grant, 'yes');
+		expect(b.requests[0].signal?.aborted).toBe(false);
+		expect(b.client.track('feature.retry')).toBe(false);
+		a.client.setEnabled(false);
+		b.client.onStorage(grant, null);
+		a.client.setEnabled(true);
+		b.client.onStorage(grant, 'yes');
+		expect(b.names()).toEqual(['visit.returning', 'feature.retry']);
+		b.client.beginImport();
+		expect(b.names().slice(-2)).toEqual(['visit.returning', 'import.start']);
 	});
 
 	it('rejects unlisted origins, frames, signals and inaccessible storage even with stored consent', () => {
@@ -147,7 +189,7 @@ describe('opt-in usage counts', () => {
 		expect(names()).toEqual(['visit.first', 'visit.returning', 'visit.first']);
 		const step = client.beginImport()!;
 		const signal = requests.at(-1)?.signal;
-		client.setEnabled(false);
+		reload().setEnabled(false);
 		expect(signal?.aborted).toBe(true);
 		expect(win.localStorage.getItem(flag)).toBeNull();
 		expect(win.sessionStorage.values.size).toBe(0);
@@ -161,13 +203,54 @@ describe('opt-in usage counts', () => {
 		const { client, win, reload } = browser();
 		client.setEnabled(true);
 		win.navigator.globalPrivacyControl = true;
-		client.track('feature.retry');
+		expect(client.status()).toBe('blocked');
 		win.navigator.globalPrivacyControl = false;
 		expect(reload().status()).toBe('off');
+		client.setEnabled(true);
+		win.localStorage.setItem('umami.disabled', '1');
+		client.onStorage('umami.disabled');
+		win.localStorage.removeItem('umami.disabled');
+		client.onStorage('umami.disabled');
+		expect(client.status()).toBe('off');
 		client.setEnabled(true);
 		win.localStorage.removeItem = () => {};
 		client.setEnabled(false);
 		expect(reload().status()).toBe('off');
+	});
+
+	it.each(['throw', 'ignore'])('keeps a tab veto when both local writes %s', (failure) => {
+		const { client, win, names } = browser();
+		client.setEnabled(true);
+		const storage = win.localStorage;
+		const fail = (): undefined => {
+			if (failure === 'throw') throw Error();
+		};
+		win.localStorage = { ...storage, setItem: fail, removeItem: fail };
+		client.setEnabled(false);
+		expect(client.status()).toBe('storage');
+		expect(storage.getItem(grant)).toBe('yes');
+		const next = browser();
+		next.win.sessionStorage = win.sessionStorage;
+		next.win.localStorage = storage;
+		next.client.visit();
+		expect(next.client.status()).toBe('off');
+		expect(storage.getItem(grant)).toBeNull();
+		expect(next.win.sessionStorage.values.size).toBe(0);
+		expect(next.names()).toEqual([]);
+		expect(names()).toEqual(['visit.first']);
+	});
+
+	it('rechecks the grant after testing storage writes', () => {
+		const { client, win, names } = browser();
+		client.setEnabled(true);
+		const storage = win.localStorage;
+		const write = storage.setItem;
+		storage.setItem = (key, value) => {
+			write(key, value);
+			if (key === 'tellegen.analytics.check.site') storage.removeItem(grant);
+		};
+		client.track('feature.retry');
+		expect(names()).toEqual(['visit.first']);
 	});
 
 	it('clears a saved choice when the browser stops accepting session flags', () => {
@@ -177,6 +260,8 @@ describe('opt-in usage counts', () => {
 		client.track('feature.retry');
 		expect(client.status()).toBe('storage');
 		expect(reload().status()).toBe('off');
+		client.setEnabled(false);
+		expect(client.status()).toBe('off');
 		expect(win.localStorage.getItem(flag)).toBeNull();
 		expect(names()).toEqual(['visit.first']);
 	});

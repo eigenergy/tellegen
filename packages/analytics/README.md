@@ -1,10 +1,12 @@
 # `@tellegen/analytics`
 
 `createUsageCounter(options, window)` counts fixed feature names after an
-explicit opt-in. Supply a website code, exact HTTPS origins and a feature
-list. Use `setEnabled(true)` only when the visitor opts in and
+explicit opt-in for that website code and origin. Supply exact HTTPS origins
+and fixed feature names of up to 50 ASCII letters, digits, dots, underscores
+or hyphens. The `visit` and `import` namespaces are reserved.
+Use `setEnabled(true)` only when the visitor opts in and
 `setEnabled(false)` to withdraw. Call `visit()` at startup, `track(name)` on
-a feature action and `onStorage(event.key)` on storage changes in other tabs.
+a feature action and `onStorage(event.key, event.newValue)` on storage changes.
 Pass `beginImport` to the optional `TellegenProvider` file import callback.
 A new counter makes no requests on construction.
 
@@ -13,6 +15,8 @@ expires after seven days. Feature and visit flags last for a tab session.
 The counter sends just the website code and event name to Umami with no
 cookies, referrer, collector token, event properties or retries. Blocked
 storage, browser privacy signals and embedded pages disable collection.
+When `status()` returns `storage`, warn that a previous opt-in may persist
+and offer a retry with `setEnabled(false)`.
 
 ### Custom vocabularies
 

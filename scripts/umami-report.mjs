@@ -7,10 +7,10 @@ import { parseArgs } from 'node:util';
 
 const ENDPOINT = 'https://api.umami.is/v1/websites/41f22b57-b287-42b2-935c-037f82a80020/metrics';
 const MINIMUM = 10;
+const SETUP = ['feature.tools', 'tools.ready', 'tools.unavailable'];
 const FEATURES = [
 	'feature.analysis', 'feature.export', 'feature.stop', 'feature.retry',
-	'feature.tools', 'feature.water', 'feature.n1',
-	'tools.ready', 'tools.first_use', 'tools.unavailable'
+	'feature.water', 'tools.first_use', ...SETUP
 ];
 const ALLOWED = new Set([
 	'visit.first', 'visit.returning', 'import.start', 'import.open',
@@ -40,6 +40,11 @@ export function summarize(rows) {
 	const opened = counts.get('import.open');
 	const results = counts.get('import.result');
 	const errors = counts.get('import.error');
+	// Every sampled setup has exactly one availability outcome. A successful
+	// tool call can happen without opening Connect, so first use is independent.
+	const [setups, ready, unavailable] = SETUP.map((name) => counts.get(name));
+	const publishSetup = setups === ready + unavailable &&
+		[setups, ready, unavailable].every((count) => share(count, visits));
 	// Hold back the whole funnel if subtracting any two released stages
 	// could reveal a small cell, or delivery loss made a stage inconsistent.
 	const cells = [results, opened - results, errors, attempts - opened - errors];
@@ -58,7 +63,9 @@ export function summarize(rows) {
 		limits: 'Delivery loss, tab reuse and consent bias affect estimates. Counts cannot identify people or explain drop-off.',
 		imports,
 		returningTabs: share(returning, visits),
-		sessions: Object.fromEntries(FEATURES.map((name) => [name, share(counts.get(name), visits)]))
+		sessions: Object.fromEntries(FEATURES.map((name) => [
+			name, SETUP.includes(name) && !publishSetup ? null : share(counts.get(name), visits)
+		]))
 	};
 }
 

@@ -14,6 +14,7 @@ import {
 } from '@tellegen/engine';
 import { captureDrop, namedFiles } from '../collection-files.js';
 import { CollectionImport } from '../collection-import.svelte.js';
+import { guardObserver, type TellegenUiConfig } from '../context.svelte.js';
 import { distExtensionFormat, isGeoFileName } from '../drop-classify.js';
 import { FileImportLock, readDropFileBytes, validateDropBatch } from '../drop-limits.js';
 import { DEMO_LABEL } from '../dynamics/controller.svelte.js';
@@ -78,7 +79,7 @@ type JsonDropRoute =
 	| { outcome: 'multiconductor'; payload: IngestedDistCase }
 	| { outcome: 'failed' }
 	| { outcome: 'unrouted'; bytes: Uint8Array | null };
-type OnFileImport = import('../context.svelte.js').TellegenUiConfig['onFileImport'];
+type OnFileImport = TellegenUiConfig['onFileImport'];
 type Progress = ReturnType<NonNullable<OnFileImport>>;
 const waitingForResult = new WeakMap<LocalCase | MulticonductorCase, NonNullable<Progress>>();
 
@@ -95,7 +96,8 @@ export class CaseImportActions {
 	private errorAtStart = 0;
 
 	private start(report?: OnFileImport) {
-		this.progress = report?.();
+		const begin = guardObserver(report);
+		this.progress = guardObserver(begin?.());
 		this.errorAtStart = this.host.app.errorRevision;
 	}
 

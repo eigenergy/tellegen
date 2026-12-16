@@ -9,6 +9,10 @@
 	function refresh() {
 		status = browserAnalytics()?.status() ?? 'unavailable';
 	}
+	function retryWithdrawal() {
+		browserAnalytics()?.setEnabled(false);
+		refresh();
+	}
 	function change(event: Event & { currentTarget: HTMLInputElement }) {
 		browserAnalytics()?.setEnabled(event.currentTarget.checked);
 		refresh();
@@ -77,14 +81,16 @@
 			{:else if status === 'unavailable'}
 				Analytics are off. Only the standalone public site can share counts.
 			{:else if status === 'storage'}
-				Analytics are off because this browser cannot save the choice.
+				Analytics are off on this page. This browser cannot save your choice. A previous opt-in may
+				still apply in other tabs or on your next visit.
+				<button onclick={retryWithdrawal}>Retry turning counts off</button>
 			{:else}
 				Analytics are off.
 			{/if}
 		</p>
 		<p>
 			We respect Do Not Track and Global Privacy Control. Turning counts off clears local analytics
-			storage and does not recall counts already sent.
+			storage when the browser allows it. Counts already sent cannot be recalled.
 		</p>
 	</section>
 	<section>

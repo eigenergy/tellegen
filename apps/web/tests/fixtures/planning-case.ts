@@ -78,10 +78,15 @@ export const PROPOSAL_TOOLS = [...PLANNING_TOOLS, 'apply_capacity_plan'].sort();
 export async function installWebMcpHarness(
 	page: Page,
 	failTool: string | null = null,
-	{ pageToolCalls = false }: { pageToolCalls?: boolean } = {}
+	{ pageToolCalls = false, delay = false }: { pageToolCalls?: boolean; delay?: boolean } = {}
 ) {
 	await page.addInitScript(
-		([rejectedTool, withCalls]) => {
+		([rejectedTool, withCalls, delayed]) => {
+			const ready = delayed
+				? new Promise<void>((resolve) =>
+						addEventListener('allow-registration', () => resolve(), { once: true })
+					)
+				: null;
 			type Tool = {
 				name: string;
 				inputSchema?: object;
@@ -105,6 +110,7 @@ export async function installWebMcpHarness(
 					tool: Tool,
 					options: { signal?: AbortSignal; exposedTo?: string[] } = {}
 				) {
+					if (ready) await ready;
 					if (tool.name === rejectedTool) throw new Error(`registration refused for ${tool.name}`);
 					if (!/^[A-Za-z0-9_.-]{1,128}$/.test(tool.name))
 						throw new DOMException('invalid tool name', 'InvalidStateError');
@@ -168,7 +174,7 @@ export async function installWebMcpHarness(
 				}
 			});
 		},
-		[failTool, pageToolCalls] as const
+		[failTool, pageToolCalls, delay] as const
 	);
 }
 

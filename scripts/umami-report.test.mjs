@@ -7,7 +7,8 @@ import { range, summarize, totals } from './umami-report.mjs';
 function sample(edits = {}) {
 	return Object.entries({
 		'visit.first': 70, 'visit.returning': 30, 'feature.water': 25,
-		'tools.ready': 50, 'tools.first_use': 30, 'feature.export': 2,
+		'feature.tools': 60, 'tools.ready': 50, 'tools.unavailable': 10,
+		'tools.first_use': 30, 'feature.export': 2,
 		'import.start': 120, 'import.open': 80, 'import.result': 60,
 		'import.error': 20, ...edits
 	}).map(([x, y]) => ({ x, y }));
@@ -21,8 +22,22 @@ test('first result uses attempts and adoption and returns use eligible visits', 
 	assert.equal(report.returningTabs.percent, 30);
 	assert.equal(report.sessions['feature.water'].percent, 25);
 	assert.equal(report.sessions['tools.first_use'].percent, 30);
+	assert.equal(report.sessions['tools.unavailable'].percent, 10);
 	assert.equal(report.sessions['feature.export'], null);
 	assert.doesNotMatch(JSON.stringify(report), /unlisted|constructor/);
+});
+
+test('withhold linked setup counts together when a difference would expose a small cell', () => {
+	for (const [total, ready, unavailable] of [
+		[21, 20, 1], [21, 1, 20], [18, 20, 10], [55, 20, 25], [91, 60, 31]
+	]) {
+		const { sessions } = summarize(sample({
+			'feature.tools': total, 'tools.ready': ready, 'tools.unavailable': unavailable
+		}));
+		for (const name of ['feature.tools', 'tools.ready', 'tools.unavailable'])
+			assert.equal(sessions[name], null);
+		assert.equal(sessions['tools.first_use'].count, 30);
+	}
 });
 
 test('hide small complements, inconsistent and missing samples', () => {

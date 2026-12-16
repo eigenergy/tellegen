@@ -845,7 +845,7 @@ const counter = createUsageCounter({
 	origins: ['https://example.org'],
 	features: ['feature.export']
 }, window);
-window.addEventListener('storage', (event) => counter.onStorage(event.key));
+window.addEventListener('storage', (event) => counter.onStorage(event.key, event.newValue));
 counter.visit(); // Only with a saved opt-in, once per tab session.
 ```
 

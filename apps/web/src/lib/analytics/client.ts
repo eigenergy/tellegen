@@ -7,7 +7,6 @@ const FEATURES = [
 	'feature.retry',
 	'feature.tools',
 	'feature.water',
-	'feature.n1',
 	'tools.ready',
 	'tools.first_use',
 	'tools.unavailable'
@@ -33,5 +32,5 @@ export function browserAnalytics() {
 }
 
 export function trackUsage(name: Feature) {
-	browserAnalytics()?.track(name);
+	return browserAnalytics()?.track(name);
 }

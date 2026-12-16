@@ -1,10 +1,11 @@
 import { UMAMI_SEND } from './sender.js';
+import { EVENT_NAME_LIMIT } from './vocabulary.js';
 
-const CONSENT = 'tellegen.analytics.consent.v1';
-const PRIOR = 'tellegen.analytics.prior.v1';
-const SESSION = 'tellegen.analytics.session.v1';
 const LEGACY = 'umami.disabled';
 const DAY = 86_400_000;
+// Multiple hosts of the same counter in one document must cancel the same work.
+type Activity = { pending?: AbortController; revoking?: boolean };
+const activity = new WeakMap<Window, Map<string, Activity>>();
 
 export type UsageStatus = 'off' | 'on' | 'unavailable' | 'blocked' | 'storage';
 
@@ -14,27 +15,37 @@ export interface UsageOptions<Name extends string> {
 	features: readonly Name[];
 }
 
-/**
- * Counts only fixed event names. Construction does no IO. The host explicitly
- * starts visits, wires the consent control and observes changes in other tabs.
- */
+/** Construction does no IO. The host starts visits and handles consent changes. */
 export function createUsageCounter<Name extends string>(options: UsageOptions<Name>, win: Window) {
-	const features = new Set(options.features);
+	const { website } = options;
+	const CONSENT = `tellegen.analytics.consent.v1.${website}`;
+	const PRIOR = `tellegen.analytics.prior.v1.${website}`;
+	const SESSION = `tellegen.analytics.session.v1.${website}`;
+	const token = /^(?!(?:visit|import)(?:\.|$))[\w.-]+$/;
+	const names = options.features.filter(
+		(name) => typeof name === 'string' && name.length <= EVENT_NAME_LIMIT && token.test(name)
+	);
+	const features = new Set(names);
 	const origins = new Set(options.origins);
-	let generation = 0;
-	let pending: AbortController | undefined;
-	let withdrawn = false;
+	const sites = activity.get(win) ?? new Map<string, Activity>();
+	activity.set(win, sites);
+	const site = sites.get(website) ?? {};
+	sites.set(website, site);
 	let writeFailed = false;
 
 	function interrupt() {
-		generation++;
-		pending?.abort();
-		pending = undefined;
+		site.pending?.abort();
+		site.pending = undefined;
 	}
+
+	// A coarse-count opt-in must never re-enable a legacy tracker in another tab.
+	const choice = () => (win.localStorage.getItem(LEGACY) === null ? 'yes' : 'counts-only');
 
 	function status(): UsageStatus {
 		try {
 			if (
+				typeof website !== 'string' ||
+				!website.trim() ||
 				win.top !== win ||
 				win.location.protocol !== 'https:' ||
 				!origins.has(win.location.origin)
@@ -51,83 +62,88 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 					nav.msDoNotTrack,
 					(win as Window & { doNotTrack?: string }).doNotTrack
 				].some((signal) => signal === '1' || signal?.toLowerCase() === 'yes')
-			)
-				return 'blocked';
+			) {
+				withdraw();
+				return site.revoking ? 'storage' : 'blocked';
+			}
+			const grant = win.localStorage.getItem(CONSENT);
+			const veto = site.revoking || win.sessionStorage.getItem(CONSENT) === 'no';
+			if (veto || (grant !== null && grant !== choice())) {
+				withdraw();
+				return site.revoking ? 'storage' : 'off';
+			}
 			if (writeFailed) return 'storage';
-			if (
-				withdrawn ||
-				win.localStorage.getItem(LEGACY) !== null ||
-				win.localStorage.getItem(CONSENT) !== 'yes'
-			)
-				return 'off';
-			return 'on';
+			return grant === null ? 'off' : 'on';
 		} catch {
 			return 'storage';
 		}
 	}
 
+	function clear(area: 'localStorage' | 'sessionStorage', key: string) {
+		try {
+			const store = win[area];
+			if (store.getItem(key) !== null) store.removeItem(key);
+		} catch {
+			/* Storage denied. */
+		}
+	}
+
 	function forget() {
 		interrupt();
-		try {
-			if (win.sessionStorage.getItem(SESSION) !== null) win.sessionStorage.removeItem(SESSION);
-		} catch {
-			/* Storage denied. */
-		}
-		try {
-			if (win.localStorage.getItem(PRIOR) !== null) win.localStorage.removeItem(PRIOR);
-		} catch {
-			/* Storage denied. */
-		}
+		clear('sessionStorage', SESSION);
+		clear('localStorage', PRIOR);
 	}
 
 	function withdraw() {
-		withdrawn = true;
-		try {
-			const store = win.localStorage;
-			if (store.getItem(CONSENT) !== null) {
-				// Revoke before removing in case removal is silently ignored.
-				try {
-					store.setItem(CONSENT, 'no');
-				} finally {
-					store.removeItem(CONSENT);
-				}
-			}
-		} catch {
-			/* A blocked store cannot override the in-memory refusal. */
-		}
+		site.revoking = true;
 		forget();
+		clear('localStorage', CONSENT);
+		try {
+			// Removal can silently fail. Try a refusal and verify the result.
+			const store = win.localStorage;
+			if (store.getItem(CONSENT) !== null) store.setItem(CONSENT, 'no');
+			const saved = store.getItem(CONSENT);
+			site.revoking = saved !== null && saved !== 'no';
+		} catch {
+			/* Keep retrying until the stored grant is gone. */
+		}
+		try {
+			if (site.revoking) win.sessionStorage.setItem(CONSENT, 'no');
+			else win.sessionStorage.removeItem(CONSENT);
+		} catch {
+			/* The page still refuses requests if neither store works. */
+		}
 	}
 
 	function allowed(checkWrites = false) {
-		const current = status();
-		if (current === 'on') {
-			if (!checkWrites) return true;
+		let current = status();
+		if (current === 'on' && checkWrites) {
 			try {
 				// A browser can allow reads but refuse writes. Never rebuild a
 				// missing consent choice here, even if another tab just removed it.
 				for (const store of [win.localStorage, win.sessionStorage]) {
-					const probe = 'tellegen.analytics.check';
+					const probe = `tellegen.analytics.check.${website}`;
 					store.setItem(probe, '1');
 					if (store.getItem(probe) !== '1') throw new Error();
 					store.removeItem(probe);
+					if (store.getItem(probe) !== null) throw new Error();
 				}
-				return true;
+				current = status();
 			} catch {
 				writeFailed = true;
 				withdraw();
 				return false;
 			}
 		}
-		if (current === 'blocked') withdraw();
-		else if (current === 'off') forget();
-		else interrupt();
-		return false;
+		if (current === 'off') forget();
+		else if (current === 'storage') interrupt();
+		return current === 'on';
 	}
 
 	function send(name: string) {
 		try {
 			if (!allowed(true) || win.navigator.onLine === false) return false;
-			pending ??= new AbortController();
+			const pending = (site.pending ??= new AbortController());
 			// Never consume a collector token or follow a redirect. No page
 			// view, path, referrer, event properties, credentials or retries.
 			void win
@@ -139,11 +155,11 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 					credentials: 'omit',
 					referrerPolicy: 'no-referrer',
 					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ type: 'event', payload: { website: options.website, name } }),
+					body: JSON.stringify({ type: 'event', payload: { website, name } }),
 					signal: pending.signal
 				})
 				.catch(() => {});
-			return true;
+			return pending.signal;
 		} catch {
 			return false;
 		}
@@ -158,10 +174,7 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 			const value = [...seen].sort().join(' ');
 			win.sessionStorage.setItem(SESSION, value);
 			if (win.sessionStorage.getItem(SESSION) !== value) throw new Error();
-			if (name !== 'visit') {
-				send(name);
-				return;
-			}
+			if (name !== 'visit') return Boolean(send(name));
 			// A day-rounded expiry is the entire local prior-visit flag.
 			const today = Math.floor(Date.now() / DAY);
 			const expiry = Number(win.localStorage.getItem(PRIOR));
@@ -177,18 +190,21 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 
 	return {
 		status,
-		visit: () => once('visit'),
+		visit: () => void once('visit'),
 		track(name: Name) {
-			if (features.has(name)) once(name);
+			if (!features.has(name)) return false;
+			once('visit');
+			return once(name) === true;
 		},
 		// A file selection or drop can yield several cases, sidecars and solves.
 		// A single closure follows it and expires on withdrawal.
 		beginImport() {
-			if (!send('import.start')) return;
-			const started = generation;
+			once('visit');
+			const signal = send('import.start');
+			if (!signal) return;
 			let state: 'start' | 'open' | 'done' = 'start';
 			return (step: 'open' | 'error' | 'result') => {
-				if (started !== generation || state === 'done') return;
+				if (signal.aborted || state === 'done') return;
 				if (step === 'open' && state === 'start') {
 					state = 'open';
 					if (!send('import.open')) state = 'done';
@@ -205,13 +221,12 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 			const current = status();
 			if (current === 'unavailable') return;
 			if (enabled === false) {
+				writeFailed = false;
 				withdraw();
 			} else if (enabled === true && current === 'off') {
 				try {
 					forget();
-					win.localStorage.setItem(CONSENT, 'yes');
-					win.localStorage.removeItem(LEGACY);
-					withdrawn = false;
+					win.localStorage.setItem(CONSENT, choice());
 					if (!allowed(true)) throw new Error();
 					once('visit');
 				} catch {
@@ -220,10 +235,13 @@ export function createUsageCounter<Name extends string>(options: UsageOptions<Na
 				}
 			}
 		},
-		onStorage(key: string | null) {
+		onStorage(key: string | null, value?: string | null) {
 			if (key !== null && key !== CONSENT && key !== LEGACY) return;
-			interrupt();
-			withdrawn = false;
+			// A grant can arrive after the tab's first action. Never count an idle tab.
+			if (key !== CONSENT || value === null || value === 'no') {
+				interrupt();
+				clear('sessionStorage', SESSION);
+			}
 			allowed();
 		}
 	};

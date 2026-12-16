@@ -47,8 +47,9 @@ loads no tracking script and sets no analytics cookie or visitor ID.
   session. A new tab can count as a return. Clearing site data or waiting
   until the flag expires can count as a first visit.
 
-Turning counts off clears the choice and the local visit and feature flags.
-It stops new requests and cannot recall counts already sent.
+Turning counts off stops new requests and clears local analytics flags when
+storage works. If the site cannot save your choice, retry on the Privacy page.
+A previous opt-in may still apply in other tabs or on your next visit.
 
 ## Future Opt In Sharing
 

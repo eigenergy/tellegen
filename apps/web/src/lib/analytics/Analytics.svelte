@@ -6,6 +6,6 @@
 </script>
 
 <svelte:window
-	onstorage={(event) => browserAnalytics()?.onStorage(event.key)}
+	onstorage={(event) => browserAnalytics()?.onStorage(event.key, event.newValue)}
 	onpageshow={() => browserAnalytics()?.visit()}
 />

@@ -24,5 +24,7 @@ event changes or comparing a partial month with a complete month.
   seven-day window. Several tabs can represent the same person.
 - A missing, inconsistent or small count produces `null`. Counts and their
   complements must each reach ten. Linked import stages are withheld together.
+  Setup and its two availability outcomes must also pass together and add up.
+  First use is independent because tools work without opening Connect.
   Consent, cleared storage, lost events and visits spanning a month boundary
   can bias the estimates. They cannot establish why someone left.

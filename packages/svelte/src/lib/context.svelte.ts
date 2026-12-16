@@ -54,9 +54,23 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	cartoApiKey: ''
 };
 
+/** Optional host observers must never interrupt an action or an import. */
+export function guardObserver<A extends unknown[], R>(callback?: (...args: A) => R) {
+	if (!callback) return;
+	return (...args: A) => {
+		try {
+			const value = callback(...args);
+			if (value instanceof Promise) void value.catch(() => {});
+			return value;
+		} catch {
+			return undefined;
+		}
+	};
+}
+
 export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): TellegenUiConfig {
 	return {
-		onAction: options.onAction,
+		onAction: guardObserver(options.onAction),
 		onFileImport: options.onFileImport,
 		apiBase: options.apiBase === undefined ? DEFAULT_TELLEGEN_UI_CONFIG.apiBase : options.apiBase,
 		loadDefaultCases: options.loadDefaultCases ?? DEFAULT_TELLEGEN_UI_CONFIG.loadDefaultCases,

@@ -95,7 +95,7 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	baseURL
 }) => {
 	const { names, verify } = await fixture(page, baseURL);
-	await installWebMcpHarness(page);
+	await installWebMcpHarness(page, null, { delay: true });
 	await page.goto(host + '/privacy/?PRIVATE_PATH#PRIVATE_FRAGMENT');
 	await expect(choice(page)).toBeEnabled();
 	await expect(choice(page)).not.toBeChecked();
@@ -104,7 +104,6 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	await expect.poll(names).toEqual(['visit.first']);
 	await page.goto(host + '/?PRIVATE_PATH#PRIVATE_FRAGMENT');
 	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	expect(names()).toEqual(['visit.first']);
 	const steps = ['import.start', 'import.open', 'import.result'];
 	for (const [model, locations] of [
@@ -131,6 +130,10 @@ test('distinct synthetic grids produce identical import steps and feature counts
 		await download;
 	}
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
+	await expect(page.getByTestId('webmcp-status')).toContainText('Loading');
+	await page.evaluate(() => dispatchEvent(new Event('allow-registration')));
+	await expect(page.getByTestId('webmcp-status')).toContainText('Connected');
+	await page.getByRole('button', { name: 'Connect', exact: true }).click();
 	await callTool(page, 'inspect_case', {});
 	await callTool(page, 'list_cases', {});
 	await page.locator('header input[type=file]').setInputFiles({
@@ -225,7 +228,8 @@ test('stored consent cannot override browser privacy signals or denied storage',
 }) => {
 	const { names, verify } = await fixture(page, baseURL);
 	await page.addInitScript(() => {
-		localStorage.setItem('tellegen.analytics.consent.v1', 'yes');
+		const site = '41f22b57-b287-42b2-935c-037f82a80020';
+		localStorage.setItem(`tellegen.analytics.consent.v1.${site}`, 'yes');
 		if (location.hash === '#gpc')
 			Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
 		if (location.hash === '#dnt') Object.defineProperty(navigator, 'doNotTrack', { value: '1' });

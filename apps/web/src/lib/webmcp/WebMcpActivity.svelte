@@ -15,6 +15,7 @@
 	} from './capacity-plan-metrics.js';
 	import type { CapacityPlanActivity, PlanningActivityStore } from './planning-activity.svelte.js';
 	import type { WebMcpBrowserState } from './browser-support.js';
+	import { connectStatus } from './connect-status.js';
 
 	let {
 		supported,
@@ -82,12 +83,15 @@
 	// so "Show me" asks for the Connect tab to take focus when it is attached.
 	let focusRequest = $state(0);
 	let focusHandled = 0;
-	function setup() {
-		trackUsage('feature.tools');
-		trackUsage(supported && !registrationError ? 'tools.ready' : 'tools.unavailable');
-	}
+	// Sample the first settled status seen on Connect, even if registration
+	// finishes while the panel is open. Later state changes cannot count twice.
+	$effect(() => {
+		if (!open || tab !== 'connect') return;
+		const { id } = connectStatus({ supported, registrationError, browser });
+		if (id !== 'loading' && trackUsage('feature.tools'))
+			trackUsage(id === 'connected' ? 'tools.ready' : 'tools.unavailable');
+	});
 	function showConnect() {
-		setup();
 		open = true;
 		tab = 'connect';
 		focusRequest += 1;
@@ -101,7 +105,6 @@
 	function show() {
 		open = true;
 		tab = activities.length || planning.entries.length ? 'activity' : 'connect';
-		if (tab === 'connect') setup();
 		dismiss();
 	}
 
@@ -203,10 +206,7 @@
 				{@attach takeFocus}
 				class={{ active: tab === 'connect' }}
 				aria-pressed={tab === 'connect'}
-				onclick={() => {
-					setup();
-					tab = 'connect';
-				}}
+				onclick={() => (tab = 'connect')}
 			>
 				Connect
 			</button>
