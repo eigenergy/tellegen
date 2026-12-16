@@ -1,10 +1,12 @@
 # Python
 
-Read a network with PowerIO and pass it to Tellegen.
+Install Tellegen and PowerIO with Python 3.11 or newer.
 
 ```sh
 python -m pip install tellegen powerio
 ```
+
+Read a network with PowerIO. Keep a Tellegen case open to solve it more than once.
 
 ```python
 import powerio
@@ -21,9 +23,7 @@ The default calculation is DC optimal power flow. The edit adds 50 MW at
 bus 2 relative to the original network. Repeating the same edit gives the
 same demand. Use `case.reset()` to return to the base case.
 
-For a single calculation, call `tellegen.solve(network)`. If you have only
-the Tellegen wheel, `tellegen.load("case30.m")` opens the file with its
-bundled PowerIO reader.
+For a single calculation, call `tellegen.solve(network)`.
 
 Catch `tellegen.TellegenError` and check its `code` to distinguish an
 invalid edit (`EDIT.UNKNOWN_ELEMENT`) from an infeasible solve
@@ -90,20 +90,6 @@ angle bounds from declared angle or terminal limits, or from nodal balance on
 networks with positive reciprocal active-flow slopes. An unsupported input
 raises an error before SCIP starts optimization. Branch choices, opening costs and budgets
 come from the typed instance.
-
-## Installing
-
-The Tellegen wheel supports Python 3.11 or newer on Linux x86_64 and
-aarch64, macOS arm64 and x86_64, and Windows x64. Install `tellegen[mcp]`
-for the [MCP server](python.md#mcp).
-
-To build a wheel from source, run these commands in the repository root.
-
-```sh
-python -m pip install "maturin>=1.9.3,<2.0"
-maturin build --profile release-py --out dist
-python -m pip install dist/tellegen-*.whl
-```
 
 ## AC power flow starts
 
@@ -195,6 +181,20 @@ keep the selected convention, as does reset. `None` inherits a typed instance's 
 network default. The engine rejects conflicts with typed instances and rejects
 DC options for AC calculations. See the [optimality compatibility matrix](formulations.md#dc-compatibility).
 
+
+## Installing
+
+Wheels are available for Linux x86_64 and aarch64, macOS arm64 and
+x86_64, and Windows x64. Install `tellegen[mcp]`
+for the [MCP server](python.md#mcp).
+
+To build a wheel from source, run these commands in the repository root.
+
+```sh
+python -m pip install "maturin>=1.9.3,<2.0"
+maturin build --profile release-py --out dist
+python -m pip install dist/tellegen-*.whl
+```
 
 <a id="mcp"></a>
 

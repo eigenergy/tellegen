@@ -1,6 +1,5 @@
 import {
 	applyDisplayGeo,
-	formatOf,
 	ingestCase,
 	ingestDistCaseBytes,
 	ingestJsonDrop,
@@ -134,10 +133,8 @@ export class CaseImportActions {
 		private deps: ImportDependencies
 	) {}
 
-	/** Parse dropped files in the browser via the powerio wasm module. Case
-	 * files (.m, .raw, .aux, .epc, .pwb) become local networks; geographic files can
-	 * place those networks; a PowerWorld .pwd becomes a substation point
-	 * preview. Files run serially; nothing uploads. */
+	/** Open files locally in order. PowerIO reads the case bytes. The host
+	 * pairs coordinates, diagrams and dynamic data with the chosen network. */
 	ingestFiles = async (files: FileList | File[], report?: OnFileImport, guard?: CaseImportGuard) => {
 		if (guard && (files.length !== 1 || guard.signal.aborted)) return;
 		if (this.host.collectionImport.open) {
@@ -363,7 +360,9 @@ export class CaseImportActions {
 				}
 				continue;
 			}
-			const format = formatOf(file.name);
+			// Keep the local filename in the UI. PowerIO detects the reader from
+			// the extension and the original bytes.
+			const format = /\.[a-z0-9]+$/i.exec(file.name)?.[0].toLowerCase();
 			if (!format) {
 				this.host.app.error = `${file.name}: unsupported format`;
 				continue;
@@ -373,7 +372,7 @@ export class CaseImportActions {
 				const bytes = new Uint8Array(await file.arrayBuffer());
 				const { module_json, topology, view, ...summary } = await ingestCase(bytes, format);
 				if (guard?.signal.aborted) return;
-				if (format === 'aux' && (summary.n_branch === 0 || summary.n_gen === 0)) {
+				if (format === '.aux' && (summary.n_branch === 0 || summary.n_gen === 0)) {
 					this.host.app.error = `${file.name}: incomplete network`;
 					continue;
 				}
@@ -381,7 +380,7 @@ export class CaseImportActions {
 				// The bundled demo's RAW header is a sentence cut off at its
 				// field width, not a name.
 				const label =
-					this.host.dynamics.attachingDemo && format === 'raw'
+					this.host.dynamics.attachingDemo && format === '.raw'
 						? DEMO_LABEL
 						: caseLabel(summary.name, file.name);
 				this.deps.logImport(file.name, summary, module_json, label === DEMO_LABEL);

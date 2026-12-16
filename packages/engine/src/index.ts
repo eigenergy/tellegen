@@ -611,7 +611,8 @@ function expectFloat64(value: EngineValue): Float64Array {
   return value;
 }
 
-/** powerio format token from a file name; null for non-case files. */
+/** Legacy filename hints. For a local case, pass its extension including
+ * the leading dot to ingestCase so PowerIO chooses the reader. */
 export function formatOf(name: string): string | null {
   const ext = name.split(".").pop()?.toLowerCase();
   switch (ext) {
@@ -627,9 +628,8 @@ export function formatOf(name: string): string | null {
   }
 }
 
-/** Parse a balanced case file for viewing. Takes the upload's bytes rather than
- * decoded text: powerio refuses a text format whose bytes are not UTF-8, where
- * `File.text()` would have replaced each offending byte with U+FFFD. */
+/** Parse a balanced case with PowerIO. Supply the original bytes and a file
+ * extension such as ".m" or an explicit reader name such as "matpower". */
 export async function ingestCase(
   bytes: Uint8Array,
   format: string,
