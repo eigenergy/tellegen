@@ -67,6 +67,84 @@ python scripts/benchmark-python-case.py "$case_path"
 python scripts/benchmark-python-case.py "$case_path" --formulation acpf --demand 2 0.02
 ```
 
+## Contingency studies
+
+Open a network once. A DC study snapshots its demand and rating edits, prepares
+a grid and factors the network. Later case edits leave that study unchanged.
+Generator schedules come from the case setpoints unless you supply a dispatch.
+
+```python
+import tellegen
+from tellegen.contingency import Screener
+
+study = Screener(tellegen.load("case30.m"))
+print(study.info["preparation"])
+point = study.operating_point(rating="a")
+branch = point["branches"][0]["branch"]
+result = study.detail(branch)
+if result["status"] == "screened":
+    direct = study.brute_force(branch)
+```
+
+A serialized PowerIO module or a PowerIO Python module also works as input.
+For in-memory files use `tellegen.contingency.load_bytes(data, format="matpower")`.
+A supplied PowerIO DC instance already fixes the preparation and DC formula.
+Balanced networks use series susceptance. Conflicting case options raise an error.
+
+Branch and generator rows in the prepared network start at one. Use
+`study.set_dispatch({2: 35.0})` to schedule generator 2 at 35 MW and
+`study.set_dispatch()` to restore the setpoints. To study the stored voltage
+profile, construct a study with `flows="stated_ac"`, `losses="stated"` or
+`susceptance="stated"`. Stored powers or losses require the original setpoints.
+Inspect `study.info["stated_check"]` for mismatches when using stored powers.
+
+`Preparation(merge="exact", island="largest", hvdc="inject")` contracts ties
+and selects the largest island. Pass it as `prepare=` at construction.
+The default retains individual branches and selects the reference island.
+You can also supply a numeric zero-impedance threshold in pu as `merge`,
+or an original bus number as `island`. Preparation records any renumbering.
+
+Pass CON text or a `pathlib.Path` to `ContingencyList`. Use `dialect="tara"`
+for TARA syntax. The optional `sub` argument supplies subsystem definitions.
+`study.expand(deck).cases` resolves automatic entries on the source network.
+Pass one resulting case to `detail` or `brute_force`. For monitor files,
+supply `monitoring=Monitoring(mon, sub)`. TARA exclusions use `exc` and
+`includes`, a mapping of include names to text. Only explicit paths read files.
+
+### Batch and range screening
+
+```python
+report = study.screen(chunk=128, threshold=1.0)
+print(report.summary())
+for line in report.lines:
+    print(line["branch"], line["worst_loading"], line.get("worst_outage"))
+
+part = study.screen(start=0, count=50, flow_table=True)
+rows, columns = part.flow_shape
+mw = part.flow_values
+```
+
+`start` is a zero-based offset. `count` clips to the available entries.
+`report.total` counts the full study. Use `screen_list(deck)` for named
+outages, including unresolved positions. Reset automatic filters with
+`study.restrict_outages()` before screening a named list.
+`kv=(low, high)` and `areas=[...]` select monitors for any one call.
+`rating="a"` selects the normal limits. An explicit zero limit is binding.
+Unrated branches have no loading ratio.
+
+Serial screening calls `progress(done, total)` before the first batch and
+after each `chunk`. Returning `False` or raising `StopIteration` raises
+`TellegenSolveError` with code `SOLVE.CANCELLED`. Other exceptions propagate.
+Use `threads=0` for available CPUs or request up to 256 workers. Parallel
+screens cover the full study. Ranges and parallel runs omit callbacks and
+reject a supplied callback. Set `block` for the DC solve block size.
+
+DC flow tables are opt-in and limited to 20 million cells. Rows follow
+branch order and columns follow report order. `flow_values` is a read-only
+memoryview of native doubles in MW. It owns its storage independently of
+the report. An unavailable flow is NaN there, `None` in `flow_table` and
+`null` in `to_json()`. Accessing `raw` or `to_json()` expands the whole table.
+
 ## Optimal transmission switching
 
 ```python

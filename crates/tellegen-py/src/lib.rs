@@ -4,6 +4,8 @@
 //! retains a parsed module and converts its large tables directly into
 //! Python lists of dicts. Parsing and solving run with the GIL released.
 
+#[cfg(feature = "contingency")]
+mod contingency;
 mod response;
 
 #[cfg(feature = "ots")]
@@ -678,6 +680,8 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(switching::solve_ots_module, m)?)?;
     #[cfg(feature = "ots")]
     m.add_function(wrap_pyfunction!(switching::lacots_perspective_data, m)?)?;
+    #[cfg(feature = "contingency")]
+    contingency::register(m)?;
     m.add_class::<ParsedCase>()?;
     m.add_function(wrap_pyfunction!(solve_module, m)?)?;
     m.add_function(wrap_pyfunction!(solve_module_controlled, m)?)?;

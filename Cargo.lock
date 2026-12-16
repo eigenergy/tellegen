@@ -2409,6 +2409,8 @@ version = "0.8.4"
 dependencies = [
  "powerio",
  "pyo3",
+ "rayon",
+ "serde",
  "serde_json",
  "tellegen",
 ]
