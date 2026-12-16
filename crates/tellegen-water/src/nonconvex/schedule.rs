@@ -37,6 +37,7 @@ use super::{
     Period, PumpEnergyProblem, Row, Solved, Term, WaterNlp, WaterNlpOptions, WATER_DENSITY,
 };
 use crate::content::{check_solvable, WaterFlowError};
+use crate::control::{controlled, Monitor, SolveControl, WaterOutcome};
 use crate::progress::{emit, Flow, Progress, ProgressSink};
 use crate::residuals::{check_solution, HydraulicResiduals};
 use powerio_water::hydraulics::{NodeKind, GRAVITY};
@@ -347,7 +348,29 @@ pub fn optimize_pump_schedule_with(
     options: WaterNlpOptions,
     progress: &ProgressSink,
 ) -> Result<PumpScheduleSolution, WaterFlowError> {
-    pump_schedule(net, formulation, problem, options, Some(progress))
+    pump_schedule(
+        net,
+        formulation,
+        problem,
+        options,
+        Some(&Monitor::legacy(progress)),
+    )
+}
+
+/// [`optimize_pump_schedule`] with a stop flag, shared limits and a solve observer.
+///
+/// # Errors
+/// As [`optimize_pump_schedule`]. A stop is reported separately in [`WaterOutcome`].
+pub fn optimize_pump_schedule_controlled(
+    net: &WaterNetwork,
+    formulation: NlpFormulation,
+    problem: &PumpScheduleProblem,
+    options: WaterNlpOptions,
+    control: SolveControl,
+) -> Result<WaterOutcome<PumpScheduleSolution>, WaterFlowError> {
+    controlled(control, None, "Pump schedule", false, |progress| {
+        pump_schedule(net, formulation, problem, options, Some(progress))
+    })
 }
 
 #[allow(clippy::too_many_lines)] // build, solve, and report, in order
@@ -356,7 +379,7 @@ fn pump_schedule(
     formulation: NlpFormulation,
     problem: &PumpScheduleProblem,
     options: WaterNlpOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
 ) -> Result<PumpScheduleSolution, WaterFlowError> {
     let energy = &problem.energy;
     let horizon = problem.horizon(net)?;

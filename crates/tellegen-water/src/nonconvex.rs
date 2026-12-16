@@ -73,6 +73,7 @@ use {
 };
 
 use crate::content::{check_solvable, WaterFlowError};
+use crate::control::{controlled, Monitor, SolveControl, WaterOutcome};
 use crate::gga::CSMALL;
 use crate::progress::{emit, Flow, Progress, ProgressSink};
 
@@ -94,8 +95,8 @@ use power::{
     fit_errors, homologous_flows, power_laws, power_terms, pump_powers, settled, PowerLaw,
 };
 pub use schedule::{
-    optimize_pump_schedule, optimize_pump_schedule_with, EnergyPrices, PeriodState,
-    PumpScheduleProblem, PumpScheduleSolution, TankTrajectory,
+    optimize_pump_schedule, optimize_pump_schedule_controlled, optimize_pump_schedule_with,
+    EnergyPrices, PeriodState, PumpScheduleProblem, PumpScheduleSolution, TankTrajectory,
 };
 
 /// Per-unit magnitude below which the Hessian evaluates curvature of a
@@ -326,7 +327,7 @@ pub(crate) struct WaterNlp {
     objective_slots: Vec<Slots>,
     hessian: Vec<(usize, usize)>,
     solution: Option<Vec<f64>>,
-    progress: Option<ProgressSink>,
+    progress: Option<Monitor>,
     /// The sink asked to stop.
     stopped: bool,
 }
@@ -1139,6 +1140,7 @@ fn control_valve(
 #[cfg(feature = "pounce")]
 fn application(
     options: WaterNlpOptions,
+    remaining: Option<std::time::Duration>,
     strategy: &str,
 ) -> Result<IpoptApplication, WaterFlowError> {
     let fail = |e: &dyn std::fmt::Debug| WaterFlowError::Solver(format!("POUNCE setup: {e:?}"));
@@ -1164,6 +1166,10 @@ fn application(
         o.set_string_value("complementarity_strategy", strategy, true, false)
             .map_err(|e| fail(&e))?;
         crate::tuning::apply(o).map_err(|e| fail(&e))?;
+        if let Some(time) = remaining {
+            o.set_numeric_value("max_wall_time", time.as_secs_f64().max(1e-9), true, false)
+                .map_err(|e| fail(&e))?;
+        }
     }
     app.initialize().map_err(|e| fail(&e))?;
     // Restoration wired as POUNCE's own driver tests do.
@@ -1205,6 +1211,38 @@ pub fn solve_water_flow_nlp_with(
     options: WaterNlpOptions,
     progress: &ProgressSink,
 ) -> Result<WaterNlpSolution, WaterFlowError> {
+    run(
+        snapshot,
+        formulation,
+        None,
+        &[],
+        options,
+        Some(&Monitor::legacy(progress)),
+    )
+    .map(|(state, _)| state)
+}
+
+/// [`solve_water_flow_nlp`] with a stop flag, shared limits and a solve observer.
+///
+/// # Errors
+/// As [`solve_water_flow_nlp`]. A stop is reported separately in [`WaterOutcome`].
+pub fn solve_water_flow_nlp_controlled(
+    snapshot: &HydraulicSnapshot,
+    formulation: NlpFormulation,
+    options: WaterNlpOptions,
+    control: SolveControl,
+) -> Result<WaterOutcome<WaterNlpSolution>, WaterFlowError> {
+    controlled(control, None, "Water flow", false, |progress| {
+        run(snapshot, formulation, None, &[], options, Some(progress)).map(|(state, _)| state)
+    })
+}
+
+pub(crate) fn flow_with_monitor(
+    snapshot: &HydraulicSnapshot,
+    formulation: NlpFormulation,
+    options: WaterNlpOptions,
+    progress: &Monitor,
+) -> Result<WaterNlpSolution, WaterFlowError> {
     run(snapshot, formulation, None, &[], options, Some(progress)).map(|(state, _)| state)
 }
 
@@ -1225,7 +1263,7 @@ pub(crate) fn solve(
     pairs: Vec<ComplementarityPair>,
     formulation: NlpFormulation,
     options: WaterNlpOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
     if !options.tolerance.is_finite() || options.tolerance <= 0.0 || options.max_iter == Some(0) {
         return Err(WaterFlowError::Solver(
@@ -1263,12 +1301,15 @@ pub(crate) fn solve(
         Err(WaterFlowError::Stopped) => Err(WaterFlowError::Stopped),
         Err(first) => match fallback {
             Some(nlp) => {
-                let _ = emit(
+                if emit(
                     progress,
                     &Progress::Phase(format!(
                         "the Scholtes continuation failed ({first}); trying the exact product"
                     )),
-                );
+                ) == Flow::Stop
+                {
+                    return Err(WaterFlowError::Stopped);
+                }
                 attempt(nlp, pairs, options, "exact", progress)
             }
             None => Err(first),
@@ -1284,7 +1325,7 @@ pub(crate) fn solve(
     _pairs: Vec<ComplementarityPair>,
     formulation: NlpFormulation,
     _options: WaterNlpOptions,
-    _progress: Option<&ProgressSink>,
+    _progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
     Err(WaterFlowError::Solver(format!(
         "{formulation:?} needs POUNCE: build tellegen-water with its `pounce` feature"
@@ -1298,17 +1339,41 @@ fn attempt(
     pairs: Vec<ComplementarityPair>,
     options: WaterNlpOptions,
     strategy: &str,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
     let n_pairs = pairs.len();
-    let mut app = application(options, strategy)?;
+    if progress.is_some_and(Monitor::stopped) {
+        return Err(WaterFlowError::Stopped);
+    }
+    let mut app = application(options, progress.and_then(Monitor::remaining), strategy)?;
     let model = Rc::new(RefCell::new(nlp));
-    let stopped = |model: &Rc<RefCell<WaterNlp>>| model.borrow().stopped;
+    let stopped = |status| {
+        use crate::control::StopReason;
+        if model.borrow().stopped || status == ApplicationReturnStatus::UserRequestedStop {
+            return true;
+        }
+        progress.is_some_and(|monitor| {
+            if monitor.stopped() {
+                return true;
+            }
+            match status {
+                ApplicationReturnStatus::MaximumWallTimeExceeded => {
+                    monitor.limited(StopReason::TimeLimit)
+                }
+                ApplicationReturnStatus::MaximumIterationsExceeded
+                    if options.max_iter.is_some() =>
+                {
+                    monitor.limited(StopReason::IterationLimit)
+                }
+                _ => false,
+            }
+        })
+    };
     let inner: Rc<RefCell<dyn TNLP>> = model.clone();
 
     let (iterations, stage, max_abs_product) = if pairs.is_empty() {
         let status = app.optimize_tnlp(inner);
-        if stopped(&model) || status == ApplicationReturnStatus::UserRequestedStop {
+        if stopped(status) {
             return Err(WaterFlowError::Stopped);
         }
         if !matches!(
@@ -1335,7 +1400,7 @@ fn attempt(
         };
         let outcome = solve_mpcc(&mut app, inner, pairs, &mut report)
             .map_err(|e| WaterFlowError::Solver(format!("POUNCE refused the pairs: {e}")))?;
-        if stopped(&model) || outcome.status == ApplicationReturnStatus::UserRequestedStop {
+        if stopped(outcome.status) {
             return Err(WaterFlowError::Stopped);
         }
         let Some(stage) = outcome.accepted_by else {
@@ -1391,7 +1456,7 @@ fn run(
     energy: Option<&PumpEnergyProblem>,
     centres: &[Option<f64>],
     options: WaterNlpOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
 ) -> Result<(WaterNlpSolution, Vec<f64>), WaterFlowError> {
     check_solvable(snapshot, true)?;
     crate::content::refuse_pump_tables(snapshot, "NC and NCD")?;
@@ -1681,7 +1746,29 @@ pub fn optimize_pump_energy_with(
     options: WaterNlpOptions,
     progress: &ProgressSink,
 ) -> Result<PumpEnergySolution, WaterFlowError> {
-    pump_energy(snapshot, formulation, problem, options, Some(progress))
+    pump_energy(
+        snapshot,
+        formulation,
+        problem,
+        options,
+        Some(&Monitor::legacy(progress)),
+    )
+}
+
+/// [`optimize_pump_energy`] with a stop flag, shared limits and a solve observer.
+///
+/// # Errors
+/// As [`optimize_pump_energy`]. A stop is reported separately in [`WaterOutcome`].
+pub fn optimize_pump_energy_controlled(
+    snapshot: &HydraulicSnapshot,
+    formulation: NlpFormulation,
+    problem: &PumpEnergyProblem,
+    options: WaterNlpOptions,
+    control: SolveControl,
+) -> Result<WaterOutcome<PumpEnergySolution>, WaterFlowError> {
+    controlled(control, None, "Pump energy", false, |progress| {
+        pump_energy(snapshot, formulation, problem, options, Some(progress))
+    })
 }
 
 fn pump_energy(
@@ -1689,7 +1776,7 @@ fn pump_energy(
     formulation: NlpFormulation,
     problem: &PumpEnergyProblem,
     options: WaterNlpOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
 ) -> Result<PumpEnergySolution, WaterFlowError> {
     problem.validate(snapshot)?;
     let mut laws = power_laws(snapshot, &problem.efficiency, &[])?;

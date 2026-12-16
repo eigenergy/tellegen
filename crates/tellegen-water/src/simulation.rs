@@ -39,10 +39,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 use crate::content::{solve_water_flow, WaterFlowError, WaterFlowOptions};
+use crate::control::{controlled, Monitor, SolveControl, WaterOutcome};
 use crate::gga::GgaOptions;
-use crate::nonconvex::{
-    solve_water_flow_nlp, solve_water_flow_nlp_with, NlpFormulation, WaterNlpOptions,
-};
+use crate::nonconvex::{flow_with_monitor, solve_water_flow_nlp, NlpFormulation, WaterNlpOptions};
 use crate::progress::{emit, Flow, Progress, ProgressSink};
 use crate::residuals::HydraulicResiduals;
 
@@ -191,12 +190,12 @@ struct Solved {
 fn solve_instant(
     snap: &HydraulicSnapshot,
     options: &SimulationOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
     previous: Option<&crate::gga::GgaStart>,
 ) -> Result<Solved, WaterFlowError> {
     let nc = |gga_failure: Option<String>| -> Result<Solved, WaterFlowError> {
         let s = match progress {
-            Some(p) => solve_water_flow_nlp_with(snap, NlpFormulation::Nc, options.nlp, p)?,
+            Some(p) => flow_with_monitor(snap, NlpFormulation::Nc, options.nlp, p)?,
             None => solve_water_flow_nlp(snap, NlpFormulation::Nc, options.nlp)?,
         };
         Ok(Solved {
@@ -466,7 +465,39 @@ pub fn simulate_with(
     options: SimulationOptions,
     progress: &ProgressSink,
 ) -> Result<Simulation, WaterFlowError> {
-    run_simulation(net, options, Some(progress), true).map(|(sim, _)| sim)
+    run_simulation(net, options, Some(&Monitor::legacy(progress)), true).map(|(sim, _)| sim)
+}
+
+/// [`simulate`] with a stop flag, shared limits and a solve observer.
+///
+/// # Errors
+/// As [`simulate`]. A stop is reported separately in [`WaterOutcome`].
+pub fn simulate_controlled(
+    net: &WaterNetwork,
+    options: SimulationOptions,
+    control: SolveControl,
+) -> Result<WaterOutcome<Simulation>, WaterFlowError> {
+    controlled_simulation(net, options, control, None, true)
+        .map(|result| result.map(|(sim, _)| sim))
+}
+
+pub(crate) fn controlled_simulation(
+    net: &WaterNetwork,
+    options: SimulationOptions,
+    control: SolveControl,
+    sink: Option<&ProgressSink>,
+    keep_steps: bool,
+) -> Result<WaterOutcome<(Simulation, usize)>, WaterFlowError> {
+    let mut outcome = controlled(control, sink, "Hydraulic simulation", true, |progress| {
+        run_simulation(net, options, Some(progress), keep_steps)
+    })?;
+    if let WaterOutcome::Stopped { partial, .. } = &mut outcome {
+        *partial = partial.take().filter(|(_, count)| *count > 0);
+        if let Some((sim, _)) = partial {
+            sim.stopped = true;
+        }
+    }
+    Ok(outcome)
 }
 
 /// [`simulate_with`] for a watcher that keeps the steps itself: each
@@ -481,7 +512,7 @@ pub fn simulate_streamed(
     options: SimulationOptions,
     progress: &ProgressSink,
 ) -> Result<(Simulation, usize), WaterFlowError> {
-    run_simulation(net, options, Some(progress), false)
+    run_simulation(net, options, Some(&Monitor::legacy(progress)), false)
 }
 
 /// What a simulation fixes before its first instant: the controls with
@@ -706,11 +737,14 @@ impl<'a> Stepper<'a> {
         previous: &mut Option<crate::gga::GgaStart>,
         events: &mut Vec<SimulationEvent>,
         tally: &mut Tally,
-        progress: Option<&ProgressSink>,
+        progress: Option<&Monitor>,
     ) -> Result<Option<Instant>, WaterFlowError> {
         let mut closed: Vec<String> = Vec::new();
         let mut resolves = 0;
         loop {
+            if progress.is_some_and(Monitor::stopped) {
+                return Ok(None);
+            }
             let mut instant = state.clone();
             for id in &closed {
                 instant
@@ -981,7 +1015,7 @@ impl Tally {
 fn run_simulation(
     net: &WaterNetwork,
     options: SimulationOptions,
-    progress: Option<&ProgressSink>,
+    progress: Option<&Monitor>,
     keep_steps: bool,
 ) -> Result<(Simulation, usize), WaterFlowError> {
     let stepper = Stepper::new(net, options)?;
@@ -1005,7 +1039,13 @@ fn run_simulation(
     let mut max_tank_residual: f64 = 0.0;
     let mut t: u64 = 0;
     let mut stopped = false;
+    let mut completed = (0, 0.0);
+    let watcher = progress.filter(|m| m.streams_steps());
     loop {
+        if progress.is_some_and(|m| m.start_instant(t) == Flow::Stop) {
+            stopped = true;
+            break;
+        }
         if let Some(max) = options.max_steps {
             if count >= max {
                 return Err(WaterFlowError::Solver(format!(
@@ -1034,7 +1074,7 @@ fn run_simulation(
             break;
         };
         let inflow = stepper.tank_inflows(&snap, &solved.flows);
-        if count == 0 && progress.is_some() {
+        if count == 0 && watcher.is_some() {
             let layout = Progress::Layout {
                 nodes: snap.nodes.iter().map(|n| n.id.clone()).collect(),
                 links: snap.links.iter().map(|l| l.id.clone()).collect(),
@@ -1057,7 +1097,8 @@ fn run_simulation(
             tank_closed: closed,
         };
         count += 1;
-        if let Some(progress) = progress {
+        completed = (events.len(), max_tank_residual);
+        if let Some(progress) = watcher {
             // A kept step is cloned for the watcher; an unkept one moves.
             let step = if keep_steps {
                 let report = Box::new(step.clone());
@@ -1089,6 +1130,11 @@ fn run_simulation(
         max_tank_residual =
             max_tank_residual.max(stepper.advance_tanks(dt, &inflow, &mut tank_heads));
         t = next;
+    }
+    if stopped {
+        // Discard tentative actions and volume adjustments for an unfinished instant.
+        events.truncate(completed.0);
+        max_tank_residual = completed.1;
     }
     let first = &stepper.first;
     Ok((

@@ -57,18 +57,12 @@ pub enum Progress {
     },
 }
 
-/// Whether a solve goes on after a report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum Flow {
-    Continue,
-    Stop,
-}
+pub(crate) use crate::control::Flow;
 
 /// Where progress goes. Shared and single-threaded, as a browser worker is.
 pub type ProgressSink = Rc<RefCell<dyn FnMut(&Progress) -> Flow>>;
 
 /// Report `p`; `Flow::Continue` without a sink.
-pub(crate) fn emit(sink: Option<&ProgressSink>, p: &Progress) -> Flow {
-    sink.map_or(Flow::Continue, |s| (s.borrow_mut())(p))
+pub(crate) fn emit(sink: Option<&crate::control::Monitor>, p: &Progress) -> Flow {
+    sink.map_or(Flow::Continue, |s| s.report(p))
 }
