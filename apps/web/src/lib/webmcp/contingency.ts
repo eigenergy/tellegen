@@ -17,7 +17,7 @@ import { contingencyAttachment, loadContingencyInput } from '../contingency/inpu
 import type { CaseAccess } from './case-access.svelte.js';
 import { ranked, readings } from './contingency-report.js';
 
-function settings(input: ContingencyInput, deck?: ContingencyDeck): ContingencySettings {
+export function settings(input: ContingencyInput, deck?: ContingencyDeck): ContingencySettings {
 	const options = {
 		rating: input.rating,
 		threshold: input.threshold,

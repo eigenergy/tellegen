@@ -1,3 +1,4 @@
+import { order, records } from '../contingency/study.js';
 import type {
 	ContingencyDetail,
 	ContingencyEquipment,
@@ -67,56 +68,7 @@ export function ranked(input: Screen, info: ContingencyInspection, result: Conti
 	const lines = new Map(info.equipment.map((e) => [e.branch, e]));
 	const voltage = report.basis === 'ac' ? report.voltage_violations : [];
 	const interfaces = report.interface_violations ?? [];
-	const counts = new Map<number, number>();
-	function count(rows: ({ outage: number } | { case: number })[]) {
-		for (const row of rows) {
-			const event = 'case' in row ? row.case : row.outage;
-			counts.set(event, (counts.get(event) ?? 0) + 1);
-		}
-	}
-	count(report.violations);
-	count(voltage);
-	count(interfaces);
-	const events = 'cases' in report ? report.cases : report.outages;
-	const selected = events
-		.map((event, i) => {
-			const position = report.start + i;
-			const key = 'branch' in event ? event.branch : position;
-			const complete =
-				event.status === 'screened' && (!('controls_settled' in event) || event.controls_settled);
-			const violations = counts.get(key) ?? 0;
-			const row: ToolPayload = {
-				position,
-				...('branch' in event
-					? { branch: event.branch, ...location(lines.get(event.branch)) }
-					: { case: position }),
-				status: event.status ?? 'unresolved',
-				violations,
-				worst_line: event.worst_line ?? null,
-				worst_loading: event.worst_loading ?? null,
-				...('controls_settled' in event
-					? { controls_settled: event.controls_settled === true }
-					: {}),
-				...(event.island_buses == null
-					? {}
-					: { island_buses: event.island_buses, island_mw: event.island_mw ?? null })
-			};
-			return { position, complete, violations, loading: event.worst_loading, row };
-		})
-		.filter((e) => {
-			if (input.filter === 'violations' && !e.violations) return false;
-			if (input.filter === 'incomplete' && e.complete) return false;
-			return input.rank_by !== 'loading' || e.loading != null;
-		});
-	selected.sort((a, b) => {
-		const order =
-			input.rank_by === 'loading'
-				? b.loading! - a.loading!
-				: input.rank_by === 'violations'
-					? b.violations - a.violations
-					: 0;
-		return order || a.position - b.position;
-	});
+	const selected = order(records(info, result), input.filter, input.rank_by, '');
 	const end = report.start + report.len;
 	return page(
 		input,
@@ -132,11 +84,23 @@ export function ranked(input: Screen, info: ContingencyInspection, result: Conti
 			},
 			next_start: end < report.total ? end : null
 		},
-		selected.map((e) => e.row)
+		// Keep labels, file contents and parser diagnostics local. Enumerate every exposed field.
+		selected.map((e): ToolPayload => ({
+			position: e.index,
+			...(e.branch === undefined
+				? { case: e.index }
+				: { branch: e.branch, ...location(lines.get(e.branch)) }),
+			status: e.status,
+			violations: e.count,
+			worst_line: e.worst ?? null,
+			worst_loading: e.loading ?? null,
+			...(e.controlsSettled === undefined ? {} : { controls_settled: e.controlsSettled }),
+			...(e.island == null ? {} : { island_buses: e.island, island_mw: e.lost ?? null })
+		}))
 	);
 }
 
-function differences(screen: ContingencyDetail, rebuild: ContingencyDetail): ToolPayload {
+export function differences(screen: ContingencyDetail, rebuild: ContingencyDetail): ToolPayload {
 	const result: ToolPayload = { screen_status: screen.status ?? 'unresolved', compared: false };
 	if (
 		screen.status !== rebuild.status ||

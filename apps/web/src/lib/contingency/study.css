@@ -1,0 +1,191 @@
+.outage {
+	display: grid;
+	gap: 10px;
+	padding: 10px;
+	color: var(--ink);
+	font-size: 13px;
+	line-height: 1.45;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	container-type: inline-size;
+}
+.outage :where(.subject, .summary, fieldset, details[open], .reading, .values) {
+	display: grid;
+	gap: 7px;
+	min-width: 0;
+}
+.outage .subject {
+	gap: 1px;
+}
+.outage .subject span,
+.outage p,
+.outage dt {
+	margin: 0;
+	color: var(--ink-dim);
+}
+.outage .subject strong {
+	font-size: 14px;
+}
+.outage fieldset {
+	padding: 0;
+	margin: 0;
+	border: 0;
+}
+.outage legend,
+.outage summary,
+.outage .strong {
+	font-weight: 600;
+}
+.outage legend {
+	padding: 6px 0;
+}
+.outage details,
+.outage .values {
+	border-top: 1px solid var(--line);
+	padding-top: 6px;
+}
+.outage details[open] > :not(summary) {
+	margin-top: 6px;
+}
+.outage summary {
+	padding: 3px 0;
+	cursor: pointer;
+}
+.outage :where(.pair, .counts) {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+.outage label {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+	color: var(--ink-dim);
+}
+.outage :where(button, select, input) {
+	font: inherit;
+	color: var(--ink);
+	background: var(--raised);
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	min-width: 0;
+	padding: 6px 8px;
+	min-height: 34px;
+}
+.outage :where(input, select, progress, .run) {
+	width: 100%;
+	box-sizing: border-box;
+}
+.outage input[type='file'] {
+	font-size: 12px;
+}
+.outage :where(button, select):enabled {
+	cursor: pointer;
+}
+.outage .primary {
+	background: var(--accent-fill);
+	color: var(--on-accent);
+	font-weight: 600;
+	border-color: transparent;
+}
+.outage button:disabled,
+.outage fieldset:disabled {
+	cursor: default;
+	opacity: 0.68;
+}
+.outage button:enabled:hover {
+	border-color: var(--accent);
+}
+.outage :focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+.outage .actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.outage .summary {
+	border-left: 3px solid var(--accent);
+	background: var(--accent-soft);
+	padding: 9px 10px;
+	gap: 2px;
+}
+.outage .summary.warn {
+	border-color: currentColor;
+	background: var(--raised);
+}
+.outage .counts {
+	margin: 0;
+	gap: 0 12px;
+}
+.outage .counts div {
+	display: flex;
+	justify-content: space-between;
+	gap: 5px;
+	border-bottom: 1px solid var(--line);
+	padding: 4px 0;
+}
+.outage dd {
+	margin: 0;
+	font-weight: 600;
+}
+.outage .events {
+	display: grid;
+	gap: 3px;
+}
+.outage .event {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 8px;
+	text-align: left;
+}
+.outage .event :nth-child(even) {
+	text-align: right;
+}
+.outage .event[aria-pressed='true'] {
+	background: var(--accent-soft);
+	border-color: var(--accent);
+}
+.outage .event .wide {
+	grid-column: 1 / -1;
+}
+.outage .link {
+	padding: 2px 0;
+	background: none;
+	border-color: transparent;
+	min-height: 26px;
+	text-align: left;
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.outage .reading {
+	background: var(--raised);
+	border: 1px solid var(--accent);
+	border-radius: 6px;
+	padding: 9px;
+	scroll-margin-top: 10px;
+}
+.outage .values {
+	gap: 1px;
+}
+.outage .warn {
+	color: var(--text-warning);
+}
+.outage .danger,
+.outage [role='alert'] {
+	color: var(--text-danger);
+}
+@container (max-width:265px) {
+	.outage :where(.pair, .counts) {
+		grid-template-columns: 1fr;
+	}
+}
+@media (pointer: coarse) {
+	.outage :where(button, select, input) {
+		min-height: 40px;
+	}
+}

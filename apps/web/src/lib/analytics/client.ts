@@ -7,6 +7,7 @@ const FEATURES = [
 	'feature.retry',
 	'feature.tools',
 	'feature.water',
+	'feature.contingency',
 	'tools.ready',
 	'tools.first_use',
 	'tools.unavailable'
