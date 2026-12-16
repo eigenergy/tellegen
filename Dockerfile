@@ -25,7 +25,8 @@ COPY crates /build/crates
 # script in packages/engine/package.json, including the places table the
 # generator reads beside the module.
 RUN RUSTFLAGS="--remap-path-prefix=/build=. --remap-path-prefix=${CARGO_HOME}/registry/src=registry --remap-path-prefix=${CARGO_HOME}/git/checkouts=git" \
-    wasm-pack build /build/crates/tellegen-wasm --target web --out-dir /out/wasm-pkg --out-name tellegen -- --features conic,synth,rms,rms-experimental,powerio-collections \
+    wasm-pack build /build/crates/tellegen-wasm --target web --out-dir /out/wasm-pkg --out-name tellegen \
+    -- --config browser.toml --features conic,synth,rms,rms-experimental,powerio-collections,contingency \
     && mkdir -p /out/data \
     && cp /build/crates/tellegen-synth/data/populated_places.json /out/data/
 

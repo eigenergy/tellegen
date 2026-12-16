@@ -1,0 +1,13 @@
+# Used only by wasm-pack for the browser engine. Keep numerical kernels
+# at the default release optimization level and shrink interchange code.
+[profile.release]
+codegen-units = 1
+
+[profile.release.package]
+powerio = { opt-level = "z" }
+powerio-core = { opt-level = "z" }
+powerio-tx = { opt-level = "z" }
+powerio-dist = { opt-level = "z" }
+powerio-prob = { opt-level = "z" }
+powerio-water = { opt-level = "z" }
+powerio-tnd = { opt-level = "z" }
