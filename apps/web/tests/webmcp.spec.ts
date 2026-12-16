@@ -4,6 +4,8 @@ import { CASE14 } from '../../../examples/browser-minimal/src/case14';
 import { CASE14_COORDS } from './fixtures/local-case';
 import {
 	callTool,
+	confirmTool,
+	grantCaseAccess,
 	describeTool,
 	installWebMcpHarness,
 	type ToolResponse,
@@ -80,6 +82,8 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		timeout: 60_000
 	});
 
+	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected.ok).toBe(true);
 	if (!inspected.ok) return;
@@ -176,7 +180,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		}
 	});
 
-	const infeasible = await callTool(page, 'update_case', {
+	const infeasible = await confirmTool(page, 'update_case', {
 		case_id: caseId,
 		expected_revision: focusedRevision,
 		mode: 'set',
@@ -196,7 +200,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		}
 	});
 
-	const raced = await page.evaluate(
+	const racing = page.evaluate(
 		async ({ caseId, revision, busId }) => {
 			const harness = (
 				window as unknown as {
@@ -216,9 +220,13 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		},
 		{ caseId, revision: focusedRevision, busId }
 	);
+	const review = page.getByRole('dialog', { name: 'Review agent request' });
+	await expect(review).toContainText('"delta_mw": 5');
+	await review.getByRole('button', { name: 'Confirm once' }).click();
+	const raced = await racing;
 	const updated = raced.find((response) => response.ok);
 	const refused = raced.find((response) => !response.ok);
-	expect(refused).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+	expect(refused).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 	expect(updated).toBeDefined();
 	if (!updated) return;
 	expect(updated).toMatchObject({ ok: true, data: { demand_edit_count: 1 } });
@@ -231,6 +239,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 
 	// Tool deltas are exact values, not slider gestures. A valid update below
 	// the UI slider's deadband must survive the transactional solve.
+	await grantCaseAccess(page, 'Modify');
 	const branchQuery = await callTool(page, 'query_network', {
 		case_id: caseId,
 		element_kind: 'branch',
@@ -250,7 +259,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	};
 	const ratingPreview = await callTool(page, 'preview_case_update', ratingRequest);
 	expect(ratingPreview.ok).toBe(true);
-	const smallRating = await callTool(page, 'update_case', ratingRequest);
+	const smallRating = await confirmTool(page, 'update_case', ratingRequest);
 	expect(smallRating).toMatchObject({ ok: true, data: { rating_edit_count: 1 } });
 	await expect(page.getByTestId('experiment-prediction-check').first()).toBeVisible();
 	const downloadPromise = page.waitForEvent('download');
@@ -276,7 +285,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		mode: 'increment',
 		demand: [{ bus_id: busId, delta_mw: 5 }]
 	});
-	expect(replay).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+	expect(replay).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 });
 
 test('a full page reload creates a new WebMCP session id', async ({ page }) => {
@@ -300,9 +309,7 @@ test('a full page reload creates a new WebMCP session id', async ({ page }) => {
 	expect(String(second.data.session_id)).not.toBe(String(first.data.session_id));
 });
 
-test('pending formulation settings preserve displayed-case inspection until an explicit run', async ({
-	page
-}) => {
+test('a formulation change revokes the prior grant before an explicit run', async ({ page }) => {
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => {
 		void route.fulfill({ json: [] });
@@ -328,6 +335,7 @@ test('pending formulation settings preserve displayed-case inspection until an e
 	// Race a permitted settings change with inspection, not a synthetic event on a disabled control.
 	await expect(page.locator('#formulation-select')).toBeEnabled();
 
+	await grantCaseAccess(page);
 	const raced = await page.evaluate(async () => {
 		const harness = (
 			window as unknown as {
@@ -343,8 +351,20 @@ test('pending formulation settings preserve displayed-case inspection until an e
 		formulation.dispatchEvent(new Event('change', { bubbles: true }));
 		return pending;
 	});
-	expect(raced).toMatchObject({ ok: true, data: { formulation: 'dcopf' } });
+	// The settings draft is resolved asynchronously. Inspection can only
+	// finish with the previous result or the generic revocation error.
+	if (raced.ok) expect(raced.data.formulation).toBe('dcopf');
+	else expect(raced.error.code).toBe('APPROVAL_REQUIRED');
 	// Choosing a calculation in the panel runs it.
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'socwr', {
+		timeout: 60_000
+	});
+	await expect(page.locator('#formulation-select')).toBeEnabled();
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page, 'Modify');
 	await expect
 		.poll(
 			async () => {
@@ -360,12 +380,13 @@ test('pending formulation settings preserve displayed-case inspection until an e
 	const selected = await callTool(page, 'inspect_settings', {});
 	if (!selected.ok) throw new Error(selected.error.message);
 	expect(selected.data.calculation).toBe('socwr');
-	const run = await callTool(page, 'run_calculation', {
+	const run = await confirmTool(page, 'run_calculation', {
 		case_id: selected.data.case_id,
 		expected_revision: selected.data.revision,
 		settings_revision: selected.data.settings_revision
 	});
 	expect(run).toMatchObject({ ok: true, data: { calculation: 'socwr' } });
+	await grantCaseAccess(page);
 	const retried = await callTool(page, 'inspect_case', {});
 	expect(retried).toMatchObject({ ok: true, data: { formulation: 'socwr' } });
 });
@@ -394,6 +415,7 @@ test('a dynamic planning registration failure is visible in the interface', asyn
 		timeout: 60_000
 	});
 
+	await grantCaseAccess(page);
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'error');
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	await page.getByRole('button', { name: 'Activity', exact: true }).click();
@@ -475,7 +497,7 @@ test('an agent call shows the activity ribbon with the Agent panel closed, and t
 	expect(failed.ok).toBe(false);
 	await expect(ribbon).toHaveAttribute('data-status', 'failed');
 	await expect(ribbon).toContainText('Focus network element');
-	await expect(page.getByTestId('agent-ribbon-summary')).toHaveText('Case changed');
+	await expect(page.getByTestId('agent-ribbon-summary')).toHaveText('Needs approval');
 
 	await ribbon.click();
 	await expect(page.locator('[data-webmcp-activity="open"]')).toBeVisible();

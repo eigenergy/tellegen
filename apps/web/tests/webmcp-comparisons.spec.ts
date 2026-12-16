@@ -1,15 +1,31 @@
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
 import {
 	CASE3_PLANNING,
 	congestCase,
+	confirmTool,
+	grantCaseAccess,
 	installWebMcpHarness,
 	callTool
 } from './fixtures/planning-case.js';
 
+/** Authorize one exact edit and reopen the new revision for inspection. */
+async function change(
+	page: Page,
+	name: 'update_case' | 'control_comparison',
+	args: Record<string, unknown>
+) {
+	await grantCaseAccess(page, 'Modify');
+	const result = await confirmTool(page, name, args);
+	if (!result.ok) throw new Error(result.error.message);
+	await grantCaseAccess(page);
+}
+
 test('sweep IDs round-trip to the correct source equipment through queries, Apply and Undo', async ({
 	page
 }) => {
+	test.setTimeout(180_000);
 	await installWebMcpHarness(page);
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
@@ -37,6 +53,7 @@ test('sweep IDs round-trip to the correct source equipment through queries, Appl
 			buffer: Buffer.from(JSON.stringify(source))
 		});
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	await grantCaseAccess(page);
 	const invoke = async (name: string, args: Record<string, unknown> = {}) => {
 		const reply = await callTool(page, name, args);
 		if (!reply.ok) throw new Error(name + ' ' + reply.error.message);
@@ -91,7 +108,7 @@ test('sweep IDs round-trip to the correct source equipment through queries, Appl
 		}
 		expect(resultIds.sort()).toEqual([...ids[kind]].sort());
 		for (const [index, scenario_id] of ids[kind].entries()) {
-			await invoke('control_comparison', {
+			await change(page, 'control_comparison', {
 				...(await context()),
 				job_id,
 				action: 'apply',
@@ -99,7 +116,7 @@ test('sweep IDs round-trip to the correct source equipment through queries, Appl
 			});
 			for (const [i, id] of ids[kind].entries())
 				expect((await query(id))[value]).toBe(base[i] + Number(i === index));
-			await invoke('control_comparison', { ...(await context()), job_id, action: 'undo' });
+			await change(page, 'control_comparison', { ...(await context()), job_id, action: 'undo' });
 		}
 		const filtered = await sweep([ids[kind][0], '1']);
 		expect(await invoke('scenario_results', { job_id: filtered, limit: 1 })).toMatchObject({
@@ -109,7 +126,7 @@ test('sweep IDs round-trip to the correct source equipment through queries, Appl
 		});
 		const edit = kind === 'bus' ? 'demand' : 'ratings';
 		const key = kind === 'bus' ? 'bus_id' : 'branch_id';
-		await invoke('update_case', {
+		await change(page, 'update_case', {
 			...(await context()),
 			mode: 'set',
 			[edit]: [{ [key]: ids[kind][0], delta_mw: 2 }]
@@ -157,6 +174,7 @@ test('a selected line permits Apply and Undo on a feasibility objective', async 
 		if (!reply.ok) throw new Error(name + ' ' + reply.error.message);
 		return reply.data;
 	};
+	await grantCaseAccess(page);
 	const initial = await invoke('inspect_case');
 	const case_id = initial.case_id;
 	const focus = await invoke('focus_network', {
@@ -177,7 +195,7 @@ test('a selected line permits Apply and Undo on a feasibility objective', async 
 		.toBe('complete');
 	const results = await invoke('scenario_results', { job_id, limit: 0 });
 	expect(results).toMatchObject({ qualified: 1, baseline: { price_count: 0 } });
-	await invoke('control_comparison', {
+	await change(page, 'control_comparison', {
 		case_id,
 		expected_revision: initial.revision,
 		job_id,
@@ -186,7 +204,7 @@ test('a selected line permits Apply and Undo on a feasibility objective', async 
 	});
 	const applied = await invoke('inspect_case');
 	expect(applied.edits).toMatchObject({ demand_count: 1 });
-	await invoke('control_comparison', {
+	await change(page, 'control_comparison', {
 		case_id,
 		expected_revision: applied.revision,
 		job_id,
@@ -262,18 +280,23 @@ test('a failed trial leaves the other scenarios available to apply and undo', as
 		).elements as { demand_mw: number }[];
 	const base = await changes();
 	const apply = () =>
-		invoke('control_comparison', { ...initial, job_id, action: 'apply', scenario_id: 'two edits' });
+		change(page, 'control_comparison', {
+			...initial,
+			job_id,
+			action: 'apply',
+			scenario_id: 'two edits'
+		});
 	await apply();
 	expect((await changes()).map((r, i) => r.demand_mw - base[i].demand_mw)).toEqual([1, 2, 0]);
-	await invoke('control_comparison', { ...(await context()), job_id, action: 'undo' });
+	await change(page, 'control_comparison', { ...(await context()), job_id, action: 'undo' });
 	expect(await changes()).toEqual(base);
-	await invoke('control_comparison', {
+	await change(page, 'control_comparison', {
 		...(await context()),
 		job_id,
 		action: 'apply',
 		scenario_id: 'two edits'
 	});
-	await invoke('update_case', {
+	await change(page, 'update_case', {
 		...(await context()),
 		mode: 'increment',
 		demand: [{ bus_id: '2', delta_mw: 1 }]
@@ -283,11 +306,12 @@ test('a failed trial leaves the other scenarios available to apply and undo', as
 		job_id,
 		action: 'undo'
 	});
-	expect(stale).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+	expect(stale).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
 	expect((await changes()).map((r, i) => r.demand_mw - base[i].demand_mw)).toEqual([1, 3, 0]);
 });
 
-test('applied runs on other cases expire from the four-comparison history', async ({ page }) => {
+test('applied runs on other cases are inaccessible across comparison history', async ({ page }) => {
+	test.setTimeout(180_000);
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
@@ -299,14 +323,20 @@ test('applied runs on other cases expire from the four-comparison history', asyn
 	};
 	const ids: string[] = [];
 	for (let i = 0; i < 5; i++) {
-		await invoke('import_case', {
-			file_name: 'grid' + i + '.m',
-			text: CASE3_PLANNING.replace('case3test', 'grid' + i).replace(
-				'2 1 90 30',
-				'2 1 ' + (90 + i) + ' 30'
+		await page.locator('header input[type=file]').setInputFiles({
+			name: 'grid' + i + '.m',
+			mimeType: 'text/plain',
+			buffer: Buffer.from(
+				CASE3_PLANNING.replace('case3test', 'grid' + i).replace(
+					'2 1 90 30',
+					'2 1 ' + (90 + i) + ' 30'
+				)
 			)
 		});
+		await expect(page.locator('.case-chip.local')).toHaveCount(i + 1);
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+		await expect(page.locator('#formulation-select')).toBeEnabled();
+		await grantCaseAccess(page);
 		const source = await invoke('inspect_case');
 		const context = { case_id: source.case_id, expected_revision: source.revision };
 		const result = await invoke('compare_scenarios', {
@@ -318,7 +348,7 @@ test('applied runs on other cases expire from the four-comparison history', asyn
 		await expect
 			.poll(async () => (await invoke('scenario_results', { job_id })).status)
 			.toBe('complete');
-		await invoke('control_comparison', {
+		await change(page, 'control_comparison', {
 			...context,
 			job_id,
 			action: 'apply',
@@ -327,10 +357,11 @@ test('applied runs on other cases expire from the four-comparison history', asyn
 	}
 	expect(await callTool(page, 'scenario_results', { job_id: ids[0] })).toMatchObject({
 		ok: false,
-		error: { code: 'INVALID_INPUT' }
+		error: { code: 'APPROVAL_REQUIRED' }
 	});
-	expect(await invoke('scenario_results', { job_id: ids[1] })).toMatchObject({
-		status: 'complete'
+	expect(await callTool(page, 'scenario_results', { job_id: ids[1] })).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
 	});
 	expect(await invoke('scenario_results', { job_id: ids[4] })).toMatchObject({ can_undo: true });
 });

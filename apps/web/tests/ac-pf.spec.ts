@@ -7,6 +7,7 @@ import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	callTool,
+	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
 
@@ -38,6 +39,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	);
 	await expect(page.getByRole('button', { name: 'Price', exact: true })).toHaveCount(0);
 	await expect(page.locator('dl.stats')).not.toContainText('Operational cost');
+	await grantCaseAccess(page);
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected).toMatchObject({
 		ok: true,
@@ -89,6 +91,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	// The saved result's details are in the Network panel, behind the Studies tab.
 	await showNetwork(page);
 	await expect(page.getByRole('region', { name: 'Saved network details' })).toBeVisible();
+	await grantCaseAccess(page);
 	const saved = await callTool(page, 'query_network', {
 		case_id: caseId,
 		element_kind: 'bus',
@@ -128,6 +131,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 		'aria-pressed',
 		'true'
 	);
+	await grantCaseAccess(page);
 	const dropped = await callTool(page, 'inspect_case', {});
 	expect(dropped).toMatchObject({
 		ok: true,

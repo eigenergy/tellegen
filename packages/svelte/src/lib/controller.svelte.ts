@@ -346,23 +346,27 @@ export class Controller {
 			});
 		else if (!this.disposed) await this.collectionImport.start(read);
 	};
-	readonly collectionImport = new CollectionImport((label, result) => {
-		if (this.disposed) return;
-		if (result.kind === 'multiconductor') {
-			this.caseImports.opened(this.addMultiCase(label, result.payload, undefined, label));
-		} else {
-			const local = this.localFromBalancedPayload(label, {
-				...result.payload,
-				name: label
-			});
-			// Saved modules restore their calculation and overrides in LocalCase.
-			// Only a raw network without recorded settings defaults to power flow.
-			if (!result.payload.formulation && !local.settings.calculation) local.formulation = 'acpf';
-			this.placeTopologyAsDiagram(local);
-			this.addAndActivateLocal(local, { solve: false });
-			this.caseImports.opened(local);
-		}
-	}, undefined, () => this.caseImports.failed());
+	readonly collectionImport = new CollectionImport(
+		(label, result) => {
+			if (this.disposed) return;
+			if (result.kind === 'multiconductor') {
+				this.caseImports.opened(this.addMultiCase(label, result.payload, undefined, label));
+			} else {
+				const local = this.localFromBalancedPayload(label, {
+					...result.payload,
+					name: label
+				});
+				// Saved modules restore their calculation and overrides in LocalCase.
+				// Only a raw network without recorded settings defaults to power flow.
+				if (!result.payload.formulation && !local.settings.calculation) local.formulation = 'acpf';
+				this.placeTopologyAsDiagram(local);
+				this.addAndActivateLocal(local, { solve: false });
+				this.caseImports.opened(local);
+			}
+		},
+		undefined,
+		() => this.caseImports.failed()
+	);
 	// Set by dispose(). Not $state; nothing renders it.
 	disposed = false;
 
@@ -2558,10 +2562,11 @@ export class Controller {
 	};
 
 	/** Hosted feeders use the same typed-module ingest and calculation path as local feeders. */
-	activateHostedDistribution = (id: string) => this.openDistribution(id);
+	activateHostedDistribution = (id: string, caller?: AbortSignal) =>
+		this.openDistribution(id, undefined, caller);
 
 	private async openDistribution(id: string, example?: CaseSummary, cancel?: AbortSignal) {
-		if (this.disposed) return;
+		if (this.disposed || cancel?.aborted) return;
 		const listed = this.app.hostedDistributionCases.find((s) => s.id === id);
 		const summary = listed ?? example;
 		if (!summary || summary.unavailable_reason) return;
@@ -2580,6 +2585,14 @@ export class Controller {
 		this.hostedLoadAbort = abort;
 		const signal = cancel ? AbortSignal.any([cancel, abort.signal]) : abort.signal;
 		this.loadingHostedDistribution = id;
+		// Ingest can finish after cancellation. Clear this load's spinner now,
+		// without letting a late completion clear a newer selection.
+		const settle = () => {
+			if (this.hostedLoadAbort !== abort) return;
+			this.hostedLoadAbort = null;
+			this.loadingHostedDistribution = null;
+		};
+		signal.addEventListener('abort', settle, { once: true });
 		let payload: IngestedDistCase | null = null;
 		try {
 			const text = await api.getCaseModuleJson(id, signal);
@@ -2605,11 +2618,9 @@ export class Controller {
 					retry: () => this.activateHostedDistribution(id)
 				});
 		} finally {
+			signal.removeEventListener('abort', settle);
+			settle();
 			releaseMcInput(payload?.input);
-			if (this.hostedLoadAbort === abort) {
-				this.hostedLoadAbort = null;
-				this.loadingHostedDistribution = null;
-			}
 		}
 	}
 

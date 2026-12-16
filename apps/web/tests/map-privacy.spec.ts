@@ -2,7 +2,13 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
 import { mockDataRoutes } from './fixtures/backend-case.js';
 import { openCaseMenu, openSettings } from './fixtures/chrome.js';
-import { callTool, CASE3_PLANNING, installWebMcpHarness } from './fixtures/planning-case.js';
+import {
+	callTool,
+	CASE3_PLANNING,
+	installWebMcpHarness,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
 
 const tileHost = 'https://tiles.openfreemap.org';
 const transparentPixel = Buffer.from(
@@ -177,6 +183,7 @@ test('agent settings, a saved diagram preference and a second file cannot enable
 	const diagram = page.getByRole('application', { name: 'Single-line diagram' });
 	await expect(diagram).toHaveAttribute('data-renderer-ready', 'true');
 	await expect(page.getByRole('checkbox', { name: /Basemap/ })).toBeDisabled();
+	await grantCaseAccess(page, 'Modify');
 	const settings = await callTool(page, 'inspect_settings', { scope: 'display' });
 	if (!settings.ok) throw new Error(settings.error.message);
 	const edit = { scope: 'display', settings_revision: settings.data.settings_revision };
@@ -184,7 +191,7 @@ test('agent settings, a saved diagram preference and a second file cannot enable
 		await callTool(page, 'update_settings', { ...edit, patch: { externalMaps: true } })
 	).toMatchObject({ ok: false });
 	expect(
-		await callTool(page, 'update_settings', { ...edit, patch: { theme: 'dark' } })
+		await confirmTool(page, 'update_settings', { ...edit, patch: { theme: 'dark' } })
 	).toMatchObject({ ok: true });
 	await expect(page.locator('.tellegen')).toHaveAttribute('data-theme', 'dark');
 	await expect(diagram.locator('.maplibregl-canvas')).toHaveCount(0);

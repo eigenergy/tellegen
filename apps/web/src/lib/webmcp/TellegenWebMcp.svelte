@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import { CaseAccess } from './case-access.svelte.js';
+	import { toolExposure } from './exposure.js';
+	import ReviewDialog from './ReviewDialog.svelte';
 	import { PUBLIC_WEBMCP_EXPOSED_TO } from '$app/env/public';
 	import { trackUsage } from '../analytics/client.js';
 	import { downloadText, getController } from '@tellegen/svelte';
@@ -25,7 +29,6 @@
 	import { unavailableTools } from './connect-status.js';
 
 	import type { StudyWorkspace } from '../studies/workspace.svelte.js';
-	import { createStudyAdapter } from '../studies/adapter.js';
 	let {
 		workspace,
 		studyExpanded,
@@ -33,6 +36,9 @@
 	}: { workspace: StudyWorkspace; studyExpanded: boolean; closeStudy: () => void } = $props();
 	const ctrl = getController();
 	const planning = new PlanningActivityStore(() => workspace);
+	const access = new CaseAccess(ctrl, () => workspace, planning);
+	beforeNavigate(access.revoke);
+	$effect.pre(() => access.watch());
 	let host: ReturnType<typeof createTellegenWebMcpAdapter>;
 	function canUndo(entry: CapacityPlanActivity) {
 		const c = ctrl.activeSolvable;
@@ -100,7 +106,7 @@
 	// readiness, its formulation, and its revision. Any change expires a stale
 	// proposal and pulses the planning store's availability listeners.
 	$effect(() => {
-		const c = ctrl.app.studyView ? null : ctrl.activeSolvable;
+		const c = !access.allowed || ctrl.app.studyView ? null : ctrl.activeSolvable;
 		// Solving and solution readiness also control dynamic planning registration.
 		void c?.solving;
 		void c?.solution;
@@ -114,19 +120,24 @@
 	});
 
 	onMount(() => {
+		const exposure = toolExposure(window, PUBLIC_WEBMCP_EXPOSED_TO);
+		if (!exposure) {
+			registrationError = 'Agent tools are disabled in this frame.';
+			return;
+		}
 		const lifecycle = new AbortController();
 		let disposed = false;
 		let handle: Awaited<ReturnType<typeof registerDocumentTellegenWebMcp>> | null = null;
 		browser = detectWebMcpBrowser(readBrowserSignals(document, navigator));
-		const adapter = (host = createTellegenWebMcpAdapter(ctrl, planning, workspace));
-		adapter.studies = createStudyAdapter(workspace);
+		const adapter = (host = createTellegenWebMcpAdapter(ctrl, planning, workspace, access));
 		void registerDocumentTellegenWebMcp(document, adapter, {
+			...exposure,
+			authorize: access.authorize,
 			signal: lifecycle.signal,
 			onActivity: recordActivity,
 			recordValidatedInput: true,
 			// The registration check is for developers: dev builds, or `?debug`.
 			debugTool: import.meta.env.DEV || new URL(location.href).searchParams.has('debug'),
-			...(PUBLIC_WEBMCP_EXPOSED_TO ? { exposedTo: PUBLIC_WEBMCP_EXPOSED_TO.split(',') } : {}),
 			onToolsChange: (names) => {
 				if (!disposed) toolNames = [...names];
 			},
@@ -159,6 +170,7 @@
 			});
 		return () => {
 			disposed = true;
+			access.revoke();
 			supported = false;
 			registrationError = null;
 			lifecycle.abort();
@@ -168,7 +180,10 @@
 	});
 </script>
 
+<svelte:window onpagehide={access.revoke} onpopstate={access.revoke} onhashchange={access.revoke} />
+
 <WebMcpActivity
+	{access}
 	{studyExpanded}
 	{closeStudy}
 	{supported}
@@ -184,3 +199,4 @@
 	{exportJournal}
 />
 <AgentRibbon {activities} />
+<ReviewDialog {access} />

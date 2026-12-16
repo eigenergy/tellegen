@@ -2,6 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import { trackUsage } from '../analytics/client.js';
 	import AgentGuide from './AgentGuide.svelte';
+	import CasePermissions from './CasePermissions.svelte';
+	import type { CaseAccess } from './case-access.svelte.js';
 	import { MISSING, PanelFrame, getAppState, plain, signed } from '@tellegen/svelte';
 	import type {
 		ExperimentRecord,
@@ -18,6 +20,7 @@
 	import { connectStatus } from './connect-status.js';
 
 	let {
+		access,
 		supported,
 		registrationError,
 		browser = null,
@@ -30,6 +33,7 @@
 		experiments,
 		exportJournal
 	}: {
+		access: CaseAccess;
 		studyExpanded: boolean;
 		closeStudy: () => void;
 		supported: boolean;
@@ -219,6 +223,7 @@
 				</button>{/if}
 		</nav>
 		<div class="agent-content">
+			{#if supported}<CasePermissions {access} />{/if}
 			{#if tab === 'connect'}<AgentGuide
 					{supported}
 					{registrationError}

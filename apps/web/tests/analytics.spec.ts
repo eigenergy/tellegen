@@ -6,6 +6,7 @@ import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
 	callTool,
+	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
 
@@ -75,8 +76,14 @@ test('opening a grid and using a tool without consent produces no requests or fl
 		buffer: Buffer.from(CASE3_PLANNING)
 	});
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	await expect(page.locator('#formulation-select')).toBeEnabled();
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
-	await callTool(page, 'inspect_case', {});
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	await grantCaseAccess(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({ ok: true });
 	await page.goto(host + '/privacy/');
 	await expect(choice(page)).toBeEnabled();
 	expect(
@@ -134,7 +141,13 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	await page.evaluate(() => dispatchEvent(new Event('allow-registration')));
 	await expect(page.getByTestId('webmcp-status')).toContainText('Connected');
 	await page.getByRole('button', { name: 'Connect', exact: true }).click();
-	await callTool(page, 'inspect_case', {});
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: false,
+		error: { code: 'APPROVAL_REQUIRED' }
+	});
+	expect(names()).not.toContain('tools.first_use');
+	await grantCaseAccess(page);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({ ok: true });
 	await callTool(page, 'list_cases', {});
 	await page.locator('header input[type=file]').setInputFiles({
 		name: 'PRIVATE_BAD.m',

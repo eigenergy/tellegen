@@ -40,13 +40,25 @@
 	<section>
 		<h2>Case files and saved studies</h2>
 		<p>
-			Dropped case files and coordinate files are processed in the browser. Their contents stay on
-			the device. Saved studies, changes, and results use this browser's local storage. Exporting
-			creates a local download.
+			Dropped case files and coordinate files are processed in the browser. Saved studies, changes
+			and results use this browser's local storage. Exporting creates a local download.
 		</p>
 		<p>
 			The server receives ordinary page and API requests for the public demo cases. Loading a local
 			file does not upload it.
+		</p>
+	</section>
+	<section>
+		<h2>Browser agents</h2>
+		<p>
+			In the Agent panel, choose <strong>Allow read access</strong> to share the current case with browser
+			agents. An agent may send names, network data and results to its AI provider. Each private case
+			needs its own permission.
+		</p>
+		<p>
+			You can enable requests to modify or export a case. Review each request before confirming.
+			Choose <strong>Revoke access</strong> to stop sharing. Revocation cannot recall data an agent has
+			already received.
 		</p>
 	</section>
 	<section>

@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/page-errors.js';
-import { callTool, installWebMcpHarness } from './fixtures/planning-case.js';
+import { openSettings } from './fixtures/chrome.js';
+import {
+	callTool,
+	installWebMcpHarness,
+	grantCaseAccess,
+	confirmTool
+} from './fixtures/planning-case.js';
 import { quantity } from '../../../packages/svelte/src/lib/format.js';
 
 const sourcePQ = (p: number, q: number) => `${quantity(p, 'kW')} / ${quantity(q, 'kvar')}`;
@@ -570,6 +576,7 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await study.getByText('Power flow settings', { exact: true }).click();
 	await expect(settings.getByLabel('Min voltage (pu)', { exact: true })).toHaveValue('0.85');
 	await expect(settings.getByLabel('Max voltage (pu)', { exact: true })).toHaveValue('1.15');
+	await grantCaseAccess(page);
 	const initialSettings = await callTool(page, 'inspect_settings', {});
 	expect(initialSettings).toMatchObject({ ok: true });
 	const vmin = settings.getByLabel('Min voltage (pu)', { exact: true });
@@ -587,6 +594,8 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await expect(iterations).toBeEnabled({ timeout: 60_000 });
 	await iterations.fill('200');
 	await iterations.press('Tab');
+	await expect(iterations).toBeEnabled({ timeout: 60_000 });
+	await grantCaseAccess(page);
 	await expect
 		.poll(
 			async () => {
@@ -652,6 +661,7 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await study.getByText('Power flow settings', { exact: true }).click();
 	await expect(settings.getByLabel('Min voltage (pu)', { exact: true })).toHaveValue('1.01');
 	await expect(settings.getByLabel('Max iterations', { exact: true })).toHaveValue('200');
+	await grantCaseAccess(page, 'Modify');
 	const restored = await callTool(page, 'inspect_settings', {});
 	if (!restored.ok) throw new Error('Restored settings could not be inspected');
 	const binding = {
@@ -659,13 +669,17 @@ test('settings reruns qualify modified results and preserve provenance through e
 		expected_revision: restored.data.revision,
 		settings_revision: restored.data.settings_revision
 	};
-	const patched = await callTool(page, 'update_settings', { ...binding, patch: { damping: 0.8 } });
+	const patched = await confirmTool(page, 'update_settings', {
+		...binding,
+		patch: { damping: 0.8 }
+	});
 	expect(patched).toMatchObject({
 		ok: true,
 		data: { selected: { damping: 0.8, v_min_pu: 1.01, max_iterations: 200 } }
 	});
 	if (!patched.ok) throw new Error('Restored settings could not be patched');
-	const reset = await callTool(page, 'reset_settings', {
+	await grantCaseAccess(page, 'Modify');
+	const reset = await confirmTool(page, 'reset_settings', {
 		...binding,
 		settings_revision: patched.data.settings_revision
 	});
@@ -679,11 +693,15 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await expect(results.getByText(/^Load envelope used \(\d+\)$/)).toBeVisible();
 
 	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.locator('.panel-toolbar.compact')).toBeVisible();
+	// The last active desktop tab after granting access is Saved analyses.
+	// Compact mode keeps only one panel open.
+	if (!(await settings.isVisible())) await openSettings(page);
 	const restore = settings.getByRole('button', { name: 'Restore defaults', exact: true });
 	// The resize re-renders the panel, which can detach the button mid-scroll; retry until it settles.
 	await expect(async () => {
 		await restore.scrollIntoViewIfNeeded({ timeout: 2_000 });
-	}).toPass();
+	}).toPass({ timeout: 15_000 });
 	await expect(restore).toBeVisible();
 	await page.screenshot({
 		path: testInfo.outputPath('modified-model-settings-mobile.png'),
@@ -727,6 +745,7 @@ test('energized-network selection retains excluded islands through solve, CSV an
 	await study.getByText('Power flow settings', { exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Common settings' });
 	await expect(settings.getByLabel('Max iterations', { exact: true })).toHaveValue('100');
+	await grantCaseAccess(page);
 	const initialSettings = await callTool(page, 'inspect_settings', {});
 	expect(initialSettings).toMatchObject({ ok: true });
 	await settings.getByLabel('Max iterations', { exact: true }).fill('0');
@@ -748,6 +767,8 @@ test('energized-network selection retains excluded islands through solve, CSV an
 	await voltageTolerance.press('Tab');
 	await currentTolerance.fill('1e-5');
 	await currentTolerance.press('Tab');
+	await expect(currentTolerance).toBeEnabled({ timeout: 60_000 });
+	await grantCaseAccess(page);
 	await expect
 		.poll(
 			async () => {
