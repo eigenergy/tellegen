@@ -2,11 +2,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	resolveSettings: vi.fn(),
+	probeAcOpfWorker: vi.fn(),
+	solveAcOpfModule: vi.fn(),
 	createStudy: vi.fn(),
 	diagnoseLoadService: vi.fn()
 }));
 import {
 	resolveSettings,
+	probeAcOpfWorker,
+	solveAcOpfModule,
 	createStudy,
 	diagnoseLoadService,
 	type ResolvedSettings,
@@ -26,7 +30,11 @@ const resolved: ResolvedSettings = {
 };
 function setup() {
 	const app = new AppState();
-	const ctrl = new Controller(app, { apiBase: null, loadDefaultCases: false });
+	const ctrl = new Controller(app, {
+		apiBase: null,
+		loadDefaultCases: false,
+		acOpfWasmUrl: '/acopf.wasm'
+	});
 	const c = new LocalCase({
 		id: 'case',
 		label: 'Case',
@@ -49,6 +57,133 @@ it('does not commit settings if permission ends during validation', async () => 
 	).rejects.toMatchObject({ name: 'AbortError' });
 	expect(c.settings.revision).toBe(0);
 	expect(c.settings.options.acpf).toBeUndefined();
+	ctrl.dispose();
+});
+
+
+function pending<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => (resolve = done));
+	return { promise, resolve };
+}
+
+function mockDcStudy() {
+	const settings = { ...resolved, calculation: 'dcopf' as const };
+	vi.mocked(resolveSettings).mockResolvedValue(settings);
+	const solution = { objective: 31, prices: [] } as unknown as Solution;
+	const commit = vi.fn().mockResolvedValue({ solution, iterations: [], sensitivity: null });
+	vi.mocked(createStudy).mockResolvedValue({
+		currentSolution: async () => solution,
+		commit,
+		free: vi.fn()
+	} as unknown as Awaited<ReturnType<typeof createStudy>>);
+	return { commit, solution };
+}
+
+async function pendingChoice(stage: string) {
+	const { ctrl, c } = setup();
+	ctrl.app.addLocal(c);
+	const { solution } = mockDcStudy();
+	const asset = pending<boolean>();
+	const validation = pending<ResolvedSettings>();
+	if (stage === 'asset') vi.mocked(probeAcOpfWorker).mockReturnValueOnce(asset.promise);
+	else {
+		if (stage === 'run') vi.mocked(resolveSettings).mockResolvedValueOnce(resolved);
+		vi.mocked(resolveSettings).mockReturnValueOnce(validation.promise);
+	}
+	const next = stage === 'asset' ? 'acopf' : 'acpf';
+	const first = ctrl.chooseCalculation(c, next);
+	if (stage === 'run') await vi.waitFor(() => expect(resolveSettings).toHaveBeenCalledTimes(2));
+	expect(c.settings.request?.calculation).toBe(next);
+	const finish = () => {
+		asset.resolve(true);
+		validation.resolve(resolved);
+		return first;
+	};
+	return { ctrl, c, solution, finish };
+}
+
+it.each(['asset', 'update', 'run'])(
+	'keeps a later choice of the original formulation during a slow %s',
+	async (stage) => {
+		const { ctrl, c, solution, finish } = await pendingChoice(stage);
+		await ctrl.chooseCalculation(c, 'dcopf');
+		await finish();
+		expect(c.settings.request).toBeNull();
+		expect(c.settings.calculation).toBe('dcopf');
+		expect(c.formulation).toBe('dcopf');
+		expect(c.solution).toBe(solution);
+		expect(c.failedCalculation).toBeNull();
+		expect(ctrl.app.error).toBeNull();
+		expect(createStudy).toHaveBeenCalledOnce();
+		expect(solveAcOpfModule).not.toHaveBeenCalled();
+		ctrl.dispose();
+	}
+);
+
+it.each(['asset', 'update', 'run'])(
+	'does not start a removed background case after a pending %s',
+	async (stage) => {
+		const { ctrl, c, finish } = await pendingChoice(stage);
+		ctrl.app.activeLocalId = null;
+		await ctrl.removeLocalCase(c);
+		await finish();
+		expect(c.settings.request).toBeNull();
+		expect(c.failedCalculation).toBeNull();
+		expect(ctrl.app.error).toBeNull();
+		expect(createStudy).not.toHaveBeenCalled();
+		expect(solveAcOpfModule).not.toHaveBeenCalled();
+		ctrl.dispose();
+	}
+);
+
+it('skips Study construction if the case closes during baseline validation', async () => {
+	const { ctrl, c } = setup();
+	ctrl.app.addLocal(c);
+	c.settings.baselines = { dcopf: { thermal: 'all' } };
+	const validation = pending<ResolvedSettings>();
+	vi.mocked(resolveSettings).mockReturnValueOnce(validation.promise);
+	const study = ctrl.getStudy(c, 'input');
+	await ctrl.removeLocalCase(c);
+	validation.resolve({ ...resolved, calculation: 'dcopf' });
+	await expect(study).resolves.toBeNull();
+	expect(createStudy).not.toHaveBeenCalled();
+	ctrl.dispose();
+});
+
+it('keeps pending settings local to the case as the panel switches from A to B', async () => {
+	const { ctrl, c: a } = setup();
+	const b = new LocalCase({ id: 'b', label: 'B', fileName: 'b.json', studyInputJson: 'b' });
+	ctrl.app.addLocal(a);
+	const { solution } = mockDcStudy();
+	const validation = pending<ResolvedSettings>();
+	vi.mocked(resolveSettings).mockReturnValueOnce(validation.promise);
+	const first = ctrl.applySettings(a, 'acpf', {}, 0, false, () => ctrl.app.activeLocal === a);
+	expect(a.settings.request).not.toBeNull();
+	ctrl.app.addLocal(b);
+	expect(b.settings.request).toBeNull();
+	await ctrl.applySettings(b, 'dcopf', {}, 0, false, () => ctrl.app.activeLocal === b);
+	expect(b.solution).toBe(solution);
+	expect(b.settings.request).toBeNull();
+	validation.resolve(resolved);
+	await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+	expect(a.settings.revision).toBe(0);
+	expect(a.settings.request).toBeNull();
+	expect(createStudy).toHaveBeenCalledOnce();
+	ctrl.dispose();
+});
+
+it('uses the column returned by the candidate Study for an explicit calculation', async () => {
+	const { ctrl, c } = setup();
+	ctrl.app.addLocal(c);
+	ctrl.app.selectedBranch = 2;
+	const { commit, solution } = mockDcStudy();
+	const column = { branch: 2, values: [{ bus: 1, value: 0.12 }] };
+	commit.mockResolvedValue({ solution, iterations: [], sensitivity: column });
+	await ctrl.runSettings(c);
+	expect(commit).toHaveBeenCalledWith(c.id, {}, {}, { branch: 2 }, expect.any(AbortSignal));
+	expect(c.sensitivity).toBe(column);
+	ctrl.dispose();
 });
 
 it('forks a hosted DC result with its displayed convention while new controls are pending', async () => {

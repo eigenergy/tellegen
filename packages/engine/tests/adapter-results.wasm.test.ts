@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, it } from "vitest";
+import { exportNetworkCase, resolveSettings } from "../src/index.js";
 import * as wasm from "../src/wasm-pkg/tellegen.js";
 import type { NetworkEquipment } from "../src/generated/api-types.js";
 import { parseApiResult, validateApiResult } from "../src/result-validation.js";
@@ -248,4 +249,29 @@ it("validates detailed drawing output from the licensed CGMES fixture", async ()
     await validateApiResult("http_network", { ...network, equipment: legacy });
     await validateApiResult("ingest_balanced", { ...imported.payload, topology: { ...imported.payload.topology, equipment: legacy } });
   } finally { collection.free(); }
+});
+
+it("exports the accepted settings without rounding unrelated module metadata", async () => {
+  const { module_json } = await balanced();
+  const original = "tellegen.calculation_settings";
+  const input = JSON.parse(module_json);
+  input.extensions = {
+    [original]: { version: 1, calculation: "acpf", overrides: {} },
+    "example.sequence": { id: "exact-id" },
+  };
+  const source = JSON.stringify(input).replace('"exact-id"', "9007199254740993");
+  const first = await exportNetworkCase(source, {}, "pio-module");
+  expect(JSON.parse(first.text).extensions[original]).toEqual(input.extensions[original]);
+  const accepted = await resolveSettings({
+    calculation: "dcpf",
+    overrides: { branch_susceptance_formula: "series_susceptance" },
+  });
+  const saved = await exportNetworkCase(source, {}, "pio-module", accepted);
+  expect(saved.text).toContain("9007199254740993");
+  expect(JSON.parse(saved.text).extensions[original]).toEqual({
+    version: 1,
+    calculation: "dcpf",
+    overrides: accepted.overrides,
+  });
+  await expect(exportNetworkCase(source, {}, "psse", accepted)).rejects.toThrow();
 });

@@ -41,7 +41,8 @@
 
 	function choose(target: SolvableCase, value: Formulation) {
 		onAction?.('analysis');
-		if (target.solving || value === target.formulation) return;
+		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
+			return;
 		if (!ctrl.calculationOffered(target, value)) return;
 		void ctrl.chooseCalculation(target, value);
 	}
@@ -71,9 +72,9 @@
 
 {#if c}
 	{@const target = c}
-	{@const chosen = target.solving
-		? (target.settings.calculation ?? target.formulation)
-		: target.formulation}
+	{@const chosen = target.settings.explicitRun?.calculation ??
+		target.settings.request?.calculation ??
+		target.formulation}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
 	<div class="formulation">

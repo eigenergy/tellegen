@@ -1115,6 +1115,14 @@ async function sensitivity(
 		);
 	const revision = displayedRevision(ctrl);
 	const view = ctrl.app.studyView;
+	const check = () => {
+		signal.throwIfAborted();
+		if (displayedRevision(ctrl) !== revision)
+			throw new TellegenToolError(
+				'STALE_REVISION',
+				'The displayed state changed during sensitivity analysis. Call inspect_case, then retry.'
+			);
+	};
 	signal.throwIfAborted();
 	const resolved =
 		input.target.kind === 'bus'
@@ -1123,6 +1131,7 @@ async function sensitivity(
 	const target = input.target.kind === 'bus' ? { bus: resolved.id } : { branch: resolved.id };
 	frameElement(ctrl, c.id, target);
 	const studyInputJson = view ? view.inputJson : await ctrl.ensureStudyInputJson(c as SolvableCase);
+	check();
 	if (!studyInputJson)
 		throw new TellegenToolError(
 			'CASE_DATA_UNAVAILABLE',
@@ -1135,6 +1144,7 @@ async function sensitivity(
 				'FORMULATION_UNAVAILABLE',
 				'The nonlinear AC optimizer is unavailable in this browser build.'
 			);
+		check();
 		const edits =
 			Object.keys(c.deltas).length || Object.keys(c.ratings).length
 				? { deltas: c.deltas, rates: c.ratings }
@@ -1150,6 +1160,7 @@ async function sensitivity(
 		);
 	} else {
 		const settings = view ? undefined : await calculationSettings(c as SolvableCase);
+		check();
 		const study = await createStudy(studyInputJson, c.formulation, {
 			isolated: true,
 			signal,
@@ -1169,12 +1180,7 @@ async function sensitivity(
 			study.free();
 		}
 	}
-	signal.throwIfAborted();
-	if (displayedRevision(ctrl) !== revision)
-		throw new TellegenToolError(
-			'STALE_REVISION',
-			'The displayed state changed during sensitivity analysis. Call inspect_case, then retry.'
-		);
+	check();
 	if (!column) {
 		throw new TellegenToolError(
 			'SENSITIVITY_UNAVAILABLE',
@@ -1499,7 +1505,13 @@ async function prepareExactSolve(
 	formulation: Formulation,
 	signal: AbortSignal
 ): Promise<PreparedCaseSolve> {
+	const revision = caseRevision(c);
+	const check = () => {
+		signal.throwIfAborted();
+		requireRevision(activeCase(ctrl, c.id), revision);
+	};
 	const studyInputJson = await ctrl.ensureStudyInputJson(c);
+	check();
 	if (!studyInputJson) {
 		throw new TellegenToolError(
 			'CASE_DATA_UNAVAILABLE',
@@ -1510,15 +1522,18 @@ async function prepareExactSolve(
 	let study: BrowserStudy | null = null;
 	try {
 		const settings = await calculationSettings(c, formulation);
+		check();
 		if (formulation === 'acopf') {
 			if (!ctrl.acOpfWasmUrl || (!ctrl.acOpfAvailable && !(await ctrl.loadAcOpf())))
 				throw new TellegenToolError(
 					'FORMULATION_UNAVAILABLE',
 					'The nonlinear AC optimizer is unavailable in this browser build.'
 				);
+			check();
 			const solve = (deltas: Record<number, number>, rates: Record<number, number>) =>
 				solveAcScenario(ctrl.acOpfWasmUrl!, studyInputJson, { deltas, rates }, settings, signal);
 			const result = await solve(demand, ratings);
+			check();
 			const solution = solveResponseToSolution(result.response);
 			let baseSolution = c.formulation === formulation ? c.baseSolution : null;
 			if (!baseSolution)
@@ -1545,7 +1560,7 @@ async function prepareExactSolve(
 			settings: { calculation: formulation, overrides: settings.effective }
 		});
 		const baseSolution = await study.currentSolution();
-		signal.throwIfAborted();
+		check();
 		const result = await study.commit(c.id, demand, ratings, ctrl.selectionTarget, signal);
 		signal.throwIfAborted();
 		return {
@@ -1578,6 +1593,7 @@ function applyCalculatedState(
 	}
 	c.solveSeq += 1;
 	ctrl.disposeStudy(c);
+	c.settings.request = null;
 	c.formulation = prepared.formulation;
 	c.settings.accepted = prepared.settings;
 	ctrl.app.displayMode = prepared.formulation === 'acpf' ? 'voltage' : ctrl.app.displayMode;

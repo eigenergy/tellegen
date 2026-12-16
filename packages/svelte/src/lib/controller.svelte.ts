@@ -67,7 +67,7 @@ import { atLimit, downloadText, errorText, formulationLabel } from './format.js'
 import { errorTitle, powerIoEntry, type ErrorContext, type LogEntryInput } from './log.svelte.js';
 import { displayRange } from './map-legend.js';
 import { buildDiagramView, buildGeographicView, placeMultiView } from './multiconductor.js';
-import { recordedCalculationSettings } from './settings.svelte.js';
+import { recordedCalculationSettings, type CaseEdits } from './settings.svelte.js';
 import { DEAD_ZONE_MW } from './slider.js';
 import {
 	CaseState,
@@ -675,13 +675,18 @@ export class Controller {
 
 	acceptSensitivity = this.balancedSolve.acceptSensitivity;
 
-	clearPointSensitivity(c: SolvableCase) {
+	/** Cancel a pending column without discarding the accepted point's column. */
+	cancelPointSensitivity(c: SolvableCase) {
 		c.sensitivitySeq = (c.sensitivitySeq ?? 0) + 1;
-		c.sensitivity = null;
 		if (this.isActiveSolveCase(c) && !this.app.studyView) {
 			this.abort?.abort();
 			this.app.sensitivityLoading = false;
 		}
+	}
+
+	clearPointSensitivity(c: SolvableCase) {
+		this.cancelPointSensitivity(c);
+		c.sensitivity = null;
 	}
 
 	/** Refresh the selected sensitivity column after the operating point changes. */
@@ -1268,12 +1273,9 @@ export class Controller {
 
 	removeLocalCase = async (c: LocalCase, event?: MouseEvent) => {
 		event?.stopPropagation();
-		if (this.app.activeLocalId === c.id) {
-			// Local cases solve in the browser only (no server stream); the seq bump
-			// invalidates any in-flight browser solve.
-			c.solveSeq = (c.solveSeq ?? 0) + 1;
-			this.clearSelection();
-		}
+		// Even an inactive case may still be resolving its settings.
+		c.solveSeq++;
+		if (this.app.activeLocalId === c.id) this.clearSelection();
 		this.disposeStudy(c);
 		this.dynamics.forget(c.id);
 		await this.hydrateFallback(this.app.removeLocal(c.id));
@@ -1722,6 +1724,7 @@ export class Controller {
 				// may reconcile a null column via the server; AC OPF / SOCWR are browser
 				// only, so a null column there is terminal.
 				const studyInputJson = await this.ensureStudyInputJson(c);
+				if (ac.signal.aborted) return;
 				if (studyInputJson) {
 					const sensitivity = await this.browserSensitivity(c, studyInputJson, target, ac.signal);
 					if (!ac.signal.aborted && sensitivity) {
@@ -2048,6 +2051,15 @@ export class Controller {
 
 	serverSolve = this.balancedSolve.serverSolve;
 
+	/** Keep AC edits separate from the accepted solution until a solve succeeds. */
+	private solveEdit(c: SolvableCase, target: SensTarget | null, edit: CaseEdits) {
+		if (c.formulation === 'acopf') return this.runSolve(c, target, edit);
+		c.deltas = edit.deltas;
+		c.ratings = edit.ratings;
+		this.bumpRevision(c);
+		this.runSolve(c, target);
+	}
+
 	commitDelta = (value: number) => {
 		const c = this.activeSolvable;
 		const bus = this.app.selectedBus;
@@ -2056,11 +2068,9 @@ export class Controller {
 		// driven a drag), then score the commit with the engine's predicted Δobjective.
 		this.runPreview(c, bus, value);
 		c.predictedObjective = this.predictedDeltaObj;
-		c.deltas = this.previewDeltas(c, bus, value);
-		this.bumpRevision(c);
 		this.app.previewDeltaMw = value;
 		this.app.previewActive = true;
-		this.runSolve(c, { bus });
+		this.solveEdit(c, { bus }, { deltas: this.previewDeltas(c, bus, value), ratings: c.ratings });
 	};
 
 	commitExactDemand = (value: number) => {
@@ -2075,10 +2085,8 @@ export class Controller {
 		const deltas = { ...c.deltas };
 		if (value === 0) delete deltas[bus.id];
 		else deltas[bus.id] = value;
-		c.deltas = deltas;
-		this.bumpRevision(c);
 		c.predictedObjective = null;
-		this.runSolve(c, { bus: bus.id });
+		this.solveEdit(c, { bus: bus.id }, { deltas, ratings: c.ratings });
 	};
 
 	finishDemandInput = (value: number) => {
@@ -2094,9 +2102,6 @@ export class Controller {
 	};
 
 	resetCase = (c: SolvableCase) => {
-		c.deltas = {};
-		c.ratings = {};
-		this.bumpRevision(c);
 		c.predictedObjective = null;
 		this.app.previewPrices = null;
 		this.previewObjective = null;
@@ -2106,12 +2111,11 @@ export class Controller {
 		this.app.previewActive = this.app.selectedBus !== null || this.app.selectedBranch !== null;
 		this.app.demandRangeMode = 'local';
 		if (this.app.selectedBus !== null) this.setNearbyRangeAnchor(c, this.app.selectedBus, 0);
-		if (c.baseSolution) c.solution = c.baseSolution;
-		this.runSolve(c, this.selectionTarget);
+		if (c.formulation !== 'acopf' && c.baseSolution) c.solution = c.baseSolution;
+		this.solveEdit(c, this.selectionTarget, { deltas: {}, ratings: {} });
 	};
 
-	/** Undo the selected bus's demand change. When it is the case's only edit, the base
-	 * result returns at once, as a whole-case reset does. */
+	/** Undo the selected bus's demand change, resetting the case if it's the only edit. */
 	resetDemand = (c: SolvableCase) => {
 		const bus = this.app.selectedBus;
 		if (bus === null) return;
@@ -2145,14 +2149,14 @@ export class Controller {
 			return;
 		}
 		try {
-			await this.updateSettings(
+			await this.applySettings(
 				c,
 				'dcopf',
 				{ branch_susceptance_formula: next },
 				c.settings.revision
 			);
-			await this.runSettings(c);
 		} catch (error) {
+			if ((error as Error)?.name === 'AbortError') return;
 			this.failed('DC line model change failed', 'Solve', error);
 		}
 	};
@@ -2161,10 +2165,7 @@ export class Controller {
 	 * The current result stays on screen until the new one succeeds. */
 	chooseCalculation = async (c: SolvableCase, next: Formulation) => {
 		try {
-			if (next === 'acopf' && !(await this.loadAcOpf()))
-				throw new Error('AC OPF solver failed to load');
-			await this.updateSettings(c, next, {}, c.settings.revision);
-			await this.runSettings(c);
+			await this.applySettings(c, next, {}, c.settings.revision);
 		} catch (error) {
 			if ((error as Error)?.name === 'AbortError') return;
 			if (!c.solving) c.failedCalculation = next;
@@ -2179,6 +2180,7 @@ export class Controller {
 		calculationAbortControllers: this.calculationAbortControllers
 	});
 	inspectSettings = this.settingsActions.inspectSettings;
+	applySettings = this.settingsActions.applySettings;
 	updateSettings = this.settingsActions.updateSettings;
 	canCancelSettings = this.settingsActions.canCancelSettings;
 	cancelSettings = this.settingsActions.cancelSettings;
@@ -2517,6 +2519,7 @@ export class Controller {
 
 	removeMultiCase = async (c: MulticonductorCase, event?: MouseEvent) => {
 		event?.stopPropagation();
+		c.solveSeq++;
 		if (c.hosted) {
 			this.rememberHiddenDefaultCase(c.id);
 			this.app.hostedDistributionCases = this.app.hostedDistributionCases.filter(
@@ -3350,13 +3353,12 @@ export class Controller {
 			this.runRatingPreview(c, branch, value);
 		}
 		c.predictedObjective = this.predictedDeltaObj;
-		c.ratings = this.previewRatings(c, branch, value);
-		this.bumpRevision(c);
+		const ratings = this.previewRatings(c, branch, value);
 		// The slope was taken at the old committed point; the next drag re-derives it.
 		this.ratingSlope = null;
 		this.app.previewRatingMw = value;
 		this.app.previewActive = true;
-		this.runSolve(c, this.selectionTarget);
+		this.solveEdit(c, this.selectionTarget, { deltas: c.deltas, ratings });
 	};
 
 	finishRatingInput = (value: number) => {

@@ -55,6 +55,14 @@ For an interactive Svelte host, `controller.inspectSettings(case)` reads next-ru
 
 Reopening restores the recorded options over the current engine defaults. A recorded option this engine does not know, such as one written by a newer version, is dropped with a warning rather than refusing the file: Rust `Study::new` reports it in a `settings_ignored` diagnostic with every calculation, and the Svelte app logs it when the file opens. `Study::new` also ignores, with the same diagnostic, a record of another format version and settings recorded for a different calculation than the one it opens. Known options keep their full validation. Legacy inputs without this extension retain their existing defaults and do not acquire invented historical source information. Existing versioned multiconductor snapshots keep their own effective options and replay checks.
 
+To save an edited balanced network, call
+`exportNetworkCase(moduleJson, edits, "pio-module", accepted)` with the resolved
+settings from a successful calculation. The module records only the options
+that differ from engine defaults. Before the first successful calculation,
+omit the fourth argument to keep the file's existing settings. The exporter
+handles other metadata inside the engine, including integer identifiers
+larger than JavaScript's safe range. Text formats take no settings argument.
+
 ## Native and CLI
 
 ```rust,ignore

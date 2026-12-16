@@ -9,6 +9,7 @@ import {
 	type BrowserStudy,
 	type SensTarget
 } from '@tellegen/engine';
+import type { CaseEdits } from '../settings.svelte.js';
 import type { SensitivityColumn } from '../api.js';
 import {
 	acOpfSolveDetail,
@@ -26,9 +27,10 @@ import type { Controller } from '../controller.svelte.js';
 type SolveHost = Pick<
 	Controller,
 	| 'getStudy'
+	| 'bumpRevision'
 	| 'disposeStudy'
 	| 'acceptSensitivity'
-	| 'clearPointSensitivity'
+	| 'cancelPointSensitivity'
 	| 'refreshPointSensitivity'
 	| 'finishSolve'
 	| 'ensureStudyInputJson'
@@ -116,7 +118,8 @@ export class BalancedSolveActions {
 		const c = this.host.app.localCases.find((lc) => lc.id === id);
 		if (!c?.studyInputJson || (!c.view && !c.diagram) || !c.summary) return;
 		c.network = this.host.localNetwork(c) ?? c.network ?? null;
-		if (c.autoSolve && c.network && !c.solution) this.host.runSolve(c, null);
+		if (c.autoSolve && c.network && !c.solution && !c.solving && !c.settings.request)
+			this.host.runSolve(c, null);
 	};
 	getStudy = async (c: SolvableCase, studyInputJson: string): Promise<BrowserStudy | null> => {
 		// A disposed controller builds nothing that would outlive it.
@@ -152,14 +155,15 @@ export class BalancedSolveActions {
 		const token = {};
 		const build = (async (): Promise<BrowserStudy | null> => {
 			try {
-				const accepted =
-					(c.settings.accepted?.calculation === formulation ? c.settings.accepted : null) ??
-					(c.settings.baselines[formulation]
-						? await resolveSettings({
-								calculation: formulation,
-								baseline: c.settings.baselines[formulation]
-							})
-						: null);
+				let accepted =
+					c.settings.accepted?.calculation === formulation ? c.settings.accepted : null;
+				if (!accepted && c.settings.baselines[formulation]) {
+					accepted = await resolveSettings({
+						calculation: formulation,
+						baseline: c.settings.baselines[formulation]
+					});
+					if (this.host.studyBuilds.get(c)?.token !== token) return null;
+				}
 				// Settings are always explicit, so the engine never reads a module's
 				// record made for another calculation and warns on every solve.
 				const study = await createStudy(studyInputJson, formulation, {
@@ -304,10 +308,10 @@ export class BalancedSolveActions {
 			return null;
 		}
 	};
-	runSolve = (c: SolvableCase, target: SensTarget | null) => {
+	runSolve = (c: SolvableCase, target: SensTarget | null, edit?: CaseEdits) => {
 		if (this.deps.disposed) return;
 		if (c.formulation === 'acpf') target = null;
-		if (c.formulation === 'acopf') this.host.clearPointSensitivity(c);
+		if (c.formulation === 'acopf') this.host.cancelPointSensitivity(c);
 		this.deps.calculationAbortControllers.get(c)?.abort();
 		this.deps.calculationAbortControllers.delete(c);
 		// Cancel this case's own previous server stream, if any (backend only).
@@ -317,14 +321,18 @@ export class BalancedSolveActions {
 		}
 		c.solveSeq = (c.solveSeq ?? 0) + 1;
 		const seq = c.solveSeq;
+		c.settings.request = null;
+		c.settings.explicitRun = null;
 		this.host.app.error = null;
 		c.solving = true;
 		c.failedCalculation = null;
-		c.solveBackend = null;
-		c.solveDetail = null;
 		c.solveFallbackReason = null;
-		c.iterations = [];
-		c.solveMs = null;
+		if (c.formulation !== 'acopf') {
+			c.solveBackend = null;
+			c.solveDetail = null;
+			c.iterations = [];
+			c.solveMs = null;
+		}
 		this.host.ensureStudyInputJson(c).then(async (studyInputJson) => {
 			if (this.deps.disposed || seq !== (c.solveSeq ?? 0)) return;
 			if (!studyInputJson) {
@@ -357,23 +365,26 @@ export class BalancedSolveActions {
 				}
 				const cancellation = new AbortController();
 				this.deps.calculationAbortControllers.set(c, cancellation);
-				c.solveBackend = 'pounce-wasi';
+				const accepted = c.settings.accepted;
+				const settings =
+					accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf');
 				try {
-					const accepted = c.settings.accepted;
-					const settings =
-						accepted?.calculation === 'acopf' ? accepted : defaultCalculationSettings('acopf');
 					const response = await solveAcCasePoint(
 						this.deps.acOpfWasmUrl,
 						studyInputJson,
-						this.host.caseDeltas(c),
-						this.host.caseRatings(c),
+						edit?.deltas ?? this.host.caseDeltas(c),
+						edit?.ratings ?? this.host.caseRatings(c),
 						settings,
 						cancellation.signal
 					);
+					if (seq !== c.solveSeq || cancellation.signal.aborted) return;
 					const solution = solveResponseToSolution(response);
+					const perturbed = edit
+						? Object.keys(edit.deltas).length || Object.keys(edit.ratings).length
+						: c.perturbed;
 					const base =
 						c.baseSolution ??
-						(c.perturbed
+						(perturbed
 							? await optionalAcBaseSolution(
 									this.deps.acOpfWasmUrl,
 									studyInputJson,
@@ -382,8 +393,16 @@ export class BalancedSolveActions {
 								)
 							: solution);
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
+					if (edit) {
+						c.deltas = edit.deltas;
+						c.ratings = edit.ratings;
+						this.host.bumpRevision(c);
+					}
 					c.baseSolution = base;
 					c.solution = solution;
+					c.settings.accepted = settings;
+					c.solveBackend = 'pounce-wasi';
+					c.iterations = [];
 					c.solveDetail = acOpfSolveDetail(response);
 					c.solveMs = Math.round(performance.now() - t0);
 					this.host.finishSolve(c, seq, target);
@@ -392,6 +411,8 @@ export class BalancedSolveActions {
 					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
 					c.solving = false;
 					this.clearSolvePreview(c, target);
+					c.failedCalculation = 'acopf';
+					c.settings.failedAttempt = { sequence: seq, settings, edit };
 					this.deps.failed(errorTitle(error, 'AC OPF failed'), 'Solve', error, {
 						message: `${this.host.caseName(c)}: AC OPF failed in the isolated browser worker: ${errorText(error)}`
 					});
@@ -402,7 +423,8 @@ export class BalancedSolveActions {
 						if (this.host.isActiveSolveCase(c) && !this.host.app.studyView)
 							this.host.app.error = 'AC OPF calculation cancelled.';
 					}
-					if (this.deps.calculationAbortControllers.get(c) === cancellation) this.deps.calculationAbortControllers.delete(c);
+					if (this.deps.calculationAbortControllers.get(c) === cancellation)
+						this.deps.calculationAbortControllers.delete(c);
 				}
 				return;
 			}

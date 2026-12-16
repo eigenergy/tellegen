@@ -814,6 +814,17 @@ license. See [licenses](third-party-notices.md) and
 [release instructions](deployment.md#release-architecture-separate-ac-opf-download).
 The app must finish loading that file before AC OPF is available.
 
+In the Network panel, a demand change, line rating change or reset takes
+effect when AC OPF succeeds. Cancelling the calculation keeps the last
+accepted inputs, result and price sensitivity. If the calculation fails,
+load-service diagnosis uses the proposed demand and ratings so you can
+investigate the failure while the previous result stays on screen.
+
+Each case tracks its own calculation choice. You can change that choice
+while the solver loads or the app checks settings. After a successful run,
+the app refreshes the price sensitivity for the selected bus or line when
+the calculation provides prices.
+
 The worker and compiled module are reused between calls. Each AC OPF run gets fresh
 WebAssembly memory. Cancellation terminates the active worker, and the next
 call creates another. `releaseAcOpfWorker()` releases an idle worker.
