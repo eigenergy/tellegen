@@ -2,6 +2,8 @@
 //! objective, device identities and active constraints of a typed instance.
 
 mod dispatch;
+mod linear;
+pub use linear::{LinearOptions, LinearReference, LinearStudy};
 mod point;
 mod replay;
 pub use dispatch::{

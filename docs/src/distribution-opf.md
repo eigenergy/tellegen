@@ -42,3 +42,29 @@ Convergence alone says nothing about equipment limits.
 `Point::as_start` transfers complete measured voltage phasors to a matching
 instance, in bus and terminal order. A stale terminal map or a point missing
 angles fails validation.
+
+## Solve a linear dispatch
+
+`DispatchPlan::linear` calculates a baseline power flow, solves the PowerIO
+LinDist3Flow conic program with Clarabel and checks the chosen setpoints on the
+original feeder. Read the `baseline` and `checked` results individually. When
+an AC check fails, the linear point remains an estimate and the error explains
+why the check is missing. Positive power at a line end flows into the line.
+The linear model omits real line losses and does not determine voltage angles.
+
+`LinearOptions` controls two separate modeling choices.
+
+| Choice | Values |
+| --- | --- |
+| Preparation | `reject` refuses unsupported equipment. The default `lower` allows representation changes. `approximate` also allows load and inverter approximations and frozen controls. `permissive` also lets PowerIO omit data outside the formulation. |
+| Reference | The default `baseline` uses measured baseline voltages when available and falls back to `auto`. Use `explicit` to require that baseline. `auto` uses a case initial point or propagates source phasors. `source_propagated` always uses the no-load reference. |
+
+Request neutral reduction provenance with `require_neutral_provenance`.
+The solution instance preserves the preparation actions and applicability
+findings. Check these before comparing cases, especially for meshed networks.
+
+The default Clarabel feasibility and gap tolerance is 1e-9, with 200 iterations.
+Only the full solved status passes. The adapter independently evaluates scaled
+equality, bound and second-order cone violations and rejects violations over
+ten times the selected tolerance. `SolveControl` spans the baseline, optimization
+and AC check. An interruption leaves the source unchanged.

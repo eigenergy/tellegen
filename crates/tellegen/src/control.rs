@@ -14,14 +14,14 @@
 use crate::StoppedSolve;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
-#[cfg(any(feature = "ots", test))]
+#[cfg(any(feature = "ots", feature = "distribution-opf", test))]
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-#[cfg(feature = "ots")]
+#[cfg(any(feature = "ots", feature = "distribution-opf"))]
 use std::sync::{Mutex, MutexGuard};
 #[cfg(any(feature = "mc-opf", feature = "ots", test))]
 use std::time::Duration;
-#[cfg(any(feature = "ots", test))]
+#[cfg(any(feature = "ots", feature = "distribution-opf", test))]
 use std::time::Instant;
 
 #[cfg_attr(not(feature = "acopf"), allow(dead_code))]
@@ -392,7 +392,7 @@ impl SolveControl {
     }
 
     /// Share the observer, flag and deadline across a sequence of dispatches.
-    #[cfg(feature = "ots")]
+    #[cfg(any(feature = "ots", feature = "distribution-opf"))]
     pub(crate) fn into_shared(self) -> Arc<SharedControl> {
         Arc::new(SharedControl {
             inner: Mutex::new(self),
@@ -402,14 +402,14 @@ impl SolveControl {
     }
 }
 
-#[cfg(feature = "ots")]
+#[cfg(any(feature = "ots", feature = "distribution-opf"))]
 pub(crate) struct SharedControl {
     inner: Mutex<SolveControl>,
     observer_stopped: AtomicBool,
     started: Instant,
 }
 
-#[cfg(feature = "ots")]
+#[cfg(any(feature = "ots", feature = "distribution-opf"))]
 impl SharedControl {
     fn control(&self) -> MutexGuard<'_, SolveControl> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())

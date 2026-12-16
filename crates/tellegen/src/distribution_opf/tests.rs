@@ -312,3 +312,221 @@ fn delta_channel_and_grounded_inverter_preserve_signed_power() {
     assert!((p + 2200. - 340. - 250.).abs() < 1e-5);
     assert!((q + 450. + 70.).abs() < 1e-5);
 }
+
+#[test]
+fn linear_import_flow_and_squared_voltage_have_a_closed_form() {
+    use powerio_prob::LinDist3FlowReferenceProvenance;
+    let model = DispatchPlan::new(&instance(), &request()).unwrap();
+    let run = model
+        .linear(&LinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    assert_eq!(
+        run.solution.instance().reference().provenance,
+        LinDist3FlowReferenceProvenance::InitialPoint
+    );
+    assert!(run.baseline.is_ok());
+    assert!(run.scaled_violation < 1e-8);
+    assert!(run.row_multipliers().iter().all(|v| v.is_finite()));
+    assert!((run.dispatch[0].active_w - 1100.).abs() < 1e-4);
+    assert!(run.dispatch[0].reactive_var.abs() < 1e-4);
+    assert!((run.estimate.source_kw - 1.1).abs() < 1e-6);
+    assert!((run.solution.objective() - 1.1).abs() < 1e-6);
+    let voltage = run
+        .estimate
+        .nodes
+        .iter()
+        .find(|n| n.bus == "inland")
+        .unwrap();
+    let expected = 230_f64.powi(2) - 2. * (0.48 * 1100. + 0.12 * 450.);
+    assert!((voltage.voltage_v.powi(2) - expected).abs() < 1e-3);
+    assert_eq!(voltage.angle_rad, None);
+    let line = &run.estimate.conductors[0];
+    assert!((line.from.p_w - 1100.).abs() < 1e-4);
+    assert!((line.to.p_w + 1100.).abs() < 1e-4);
+    let actual = run.checked.unwrap();
+    assert!(actual.source_kw > 1.1);
+    assert!(actual.source_kw < run.baseline.unwrap().source_kw);
+    assert!(
+        actual
+            .nodes
+            .iter()
+            .find(|n| n.bus == "inland")
+            .unwrap()
+            .voltage_v
+            < voltage.voltage_v
+    );
+}
+
+#[test]
+fn reference_and_direction_follow_the_request_and_original_line_order() {
+    let mut net = feeder();
+    let line = &mut net.lines_mut()[0];
+    std::mem::swap(&mut line.bus_from, &mut line.bus_to);
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let model = DispatchPlan::new(&source, &request()).unwrap();
+    let options = LinearOptions {
+        preparation: powerio_prob::LinDist3FlowUnsupported::Reject,
+        reference: LinearReference::SourcePropagated,
+        ..Default::default()
+    };
+    let run = model.linear(&options, crate::SolveControl::new()).unwrap();
+    assert_eq!(
+        run.solution.instance().reference().provenance,
+        powerio_prob::LinDist3FlowReferenceProvenance::SourcePropagated
+    );
+    let line = &run.estimate.conductors[0];
+    assert_eq!(line.from.bus, "inland");
+    assert!((line.from.p_w + 1100.).abs() < 1e-4);
+    assert!((line.to.p_w - 1100.).abs() < 1e-4);
+    assert_eq!(run.checked.unwrap().conductors[0].to.bus, "quay");
+}
+
+#[test]
+fn transient_stops_and_bad_settings_never_become_accepted_points() {
+    let model = DispatchPlan::new(&instance(), &request()).unwrap();
+    let stop = crate::SolveControl::new().with_observer(|event| {
+        if matches!(event, crate::SolveEvent::Iteration { .. }) {
+            crate::Flow::Stop
+        } else {
+            crate::Flow::Continue
+        }
+    });
+    assert_eq!(
+        model
+            .linear(&LinearOptions::default(), stop)
+            .unwrap_err()
+            .code,
+        ErrorCode::Cancelled
+    );
+    for (options, code) in [
+        (
+            LinearOptions {
+                tolerance: f64::NAN,
+                ..Default::default()
+            },
+            ErrorCode::OutOfRange,
+        ),
+        (
+            LinearOptions {
+                max_iterations: 0,
+                ..Default::default()
+            },
+            ErrorCode::OutOfRange,
+        ),
+        (
+            LinearOptions {
+                max_iterations: 1,
+                ..Default::default()
+            },
+            ErrorCode::NotConverged,
+        ),
+        (
+            LinearOptions {
+                require_neutral_provenance: true,
+                ..Default::default()
+            },
+            ErrorCode::Unsupported,
+        ),
+    ] {
+        assert_eq!(
+            model
+                .linear(&options, crate::SolveControl::new())
+                .unwrap_err()
+                .code,
+            code
+        );
+    }
+}
+
+#[test]
+fn inverter_approximation_is_opt_in_and_preserves_source_identity() {
+    let source = McAcOpfInstance::from_network(split_feeder()).unwrap();
+    let model = DispatchPlan::new(&source, &request()).unwrap();
+    assert!(model
+        .linear(&LinearOptions::default(), crate::SolveControl::new())
+        .is_err());
+    let options = LinearOptions {
+        preparation: powerio_prob::LinDist3FlowUnsupported::Approximate,
+        ..Default::default()
+    };
+    let run = model.linear(&options, crate::SolveControl::new()).unwrap();
+    let pv = run
+        .dispatch
+        .iter()
+        .find(|r| r.target.kind == DeviceKind::Inverter)
+        .unwrap();
+    assert_eq!(pv.target.device, "awning");
+    assert!((pv.active_w - 250.).abs() < 1e-4);
+    assert!(run.checked.is_ok());
+    assert!(!run.solution.instance().preparation().actions.is_empty());
+}
+
+#[test]
+fn cost_and_import_choose_opposite_ends_of_the_allowed_range() {
+    let mut net = feeder();
+    net.generators_mut()[0].cost = Some(vec![0.27]);
+    net.sources_mut()[0].energy_cost_rate = Some(vec![0.12]);
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let solve = |objective| {
+        let request = Dispatch {
+            objective,
+            ..request()
+        };
+        let model = DispatchPlan::new(&source, &request).unwrap();
+        model
+            .linear(&LinearOptions::default(), crate::SolveControl::new())
+            .unwrap()
+    };
+    let cost = solve(Objective::DispatchCost);
+    assert!((cost.dispatch[0].active_w - 75.).abs() < 1e-4);
+    assert!((cost.solution.objective() - (0.12 * 2.125 + 0.27 * 0.075)).abs() < 1e-6);
+    assert!((solve(Objective::SourceImport).dispatch[0].active_w - 1100.).abs() < 1e-4);
+}
+
+#[test]
+fn a_closed_switch_preserves_the_contact_identity_in_both_models() {
+    let mut net = feeder();
+    net.buses_mut().push(DistBus::new("meter", phase()));
+    net.loads_mut()[0].bus = "meter".into();
+    net.switches_mut().push(powerio_dist::DistSwitch::new(
+        "relay.1",
+        "inland",
+        "meter",
+        phase(),
+        phase(),
+        false,
+    ));
+    let source = McAcOpfInstance::from_network(net).unwrap();
+    let plan = DispatchPlan::new(&source, &request()).unwrap();
+    let study = plan
+        .linear(&LinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    for point in [&study.estimate, study.checked.as_ref().unwrap()] {
+        let tie = point
+            .conductors
+            .iter()
+            .find(|c| c.kind == Edge::Switch)
+            .unwrap();
+        assert_eq!(tie.device, "relay.1");
+        assert!((tie.from.p_w - 2200.).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn thermal_infeasibility_preserves_the_input_and_a_retry_can_solve() {
+    let mut net = feeder();
+    net.lines_mut()[0].s_max = Some(vec![250.0]);
+    let limited = McAcOpfInstance::from_network(net).unwrap();
+    let plan = DispatchPlan::new(&limited, &request()).unwrap();
+    let answer = plan.linear(&LinearOptions::default(), crate::SolveControl::new());
+    assert_eq!(answer.unwrap_err().code, ErrorCode::Infeasible);
+    let mut constraints = limited.constraints().clone();
+    constraints.conductor_limits = powerio_prob::ConstraintSelection::None;
+    let relaxed = limited.clone().with_constraints(constraints);
+    let retry = DispatchPlan::new(&relaxed, &request())
+        .unwrap()
+        .linear(&LinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    assert!(retry.estimate.conductors[0].from.p_w > 250.0);
+    assert_eq!(limited.network().lines()[0].s_max, Some(vec![250.0]));
+}
