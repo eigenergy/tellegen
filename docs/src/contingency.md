@@ -40,3 +40,16 @@ keeps repeated entries in order and records their file and line.
 The expanded input shares the file size and line limits above and allows
 up to 256 includes and 16 levels including the root. An unresolved file,
 cycle or malformed exclusion rejects the whole list.
+
+## Represent converter terminals in a study
+
+Use `tellegen::contingency::devices::project(&network, true)` to examine
+the injections at the AC ends of a scheduled HVDC transfer. The returned
+report maps each link to its two generator rows and totals the reactive
+demand of line-commutated converters. A static var compensator can hold
+a regulated bus voltage within its limits.
+
+The working copy takes each represented device out of service to count
+its injection once. Exclude these rows from dispatch using
+`devices::is_synthetic`. Pass `false` to omit the HVDC transfers and
+inspect `report.ignored`. Keep the original network for export.

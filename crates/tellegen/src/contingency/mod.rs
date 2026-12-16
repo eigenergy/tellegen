@@ -3,6 +3,7 @@
 //! PowerIO supplies the source model, equipment index, standard cases and
 //! subsystem expansion. Retain case order even when several names coincide.
 
+pub mod devices;
 pub mod list;
 pub mod tara;
 pub use list::{
