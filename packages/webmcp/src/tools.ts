@@ -581,7 +581,7 @@ export function createTellegenTools(
           name: "solve_multiconductor_pf",
           title: "Solve distribution",
           description:
-            "Calculate terminal voltages, currents, and powers for the displayed multiconductor case. Uses prescribed demand and source voltages. Rejects unsupported equipment physics. Does not optimize dispatch or change electrical inputs. Use query_network for terminal results.",
+            "Solve the displayed multiconductor power flow with prescribed demand and source voltages. Replaces the result without optimizing dispatch. Report convergence, KCL residual and any load model modification. On success use the new revision with query_network for bus terminal_values in V and A.",
           inputSchema: objectSchema(
             {
               case_id: {
@@ -628,15 +628,16 @@ export function createTellegenTools(
           action === "inspect"
             ? "Inspect selected and accepted calculation settings or browser display preferences. Use field to inspect one setting descriptor. Returns settings_revision."
             : action === "run"
-              ? "Explicitly calculate with the selected settings. Requires current case and settings revisions. Failed calculations retain the preceding result."
+              ? "Run the selected calculation. Use case_id, revision (as expected_revision) and settings_revision from inspect_settings. Failure retains the preceding result."
               : "Validate all requested settings before updating or resetting any of them. Use run_calculation to calculate with the new case settings. Calculation settings belong to the case. Display preferences belong to this browser.",
         inputSchema: objectSchema(
           {
             scope: {
               type: "string",
-              enum: ["calculation", "display"],
-              description:
-                "Calculation settings for the selected case, or preferences for this browser. Defaults to calculation.",
+              enum: action === "run" ? ["calculation"] : ["calculation", "display"],
+              description: action === "run"
+                ? "Use the selected calculation settings."
+                : "Calculation settings for the selected case, or preferences for this browser. Defaults to calculation.",
             },
             case_id: {
               type: "string",
@@ -654,28 +655,39 @@ export function createTellegenTools(
               description:
                 "Revision returned by inspect_settings; required for all mutations.",
             },
-            calculation: {
-              type: "string",
-              description:
-                "Calculation to select when updating or resetting. Other actions use the selected calculation.",
-            },
-            field: {
-              type: "string",
-              description:
-                "Inspect one calculation setting descriptor, including its units, default and constraints.",
-            },
-            patch: {
-              type: "object",
-              maxProperties: 24,
-              description:
-                "Values to change with update_settings. If any value is invalid, the tool rejects all changes.",
-            },
+            ...(action === "update" || action === "reset"
+              ? {
+                  calculation: {
+                    type: "string",
+                    description: "Calculation to select.",
+                  },
+                }
+              : {}),
+            ...(action === "inspect"
+              ? {
+                  field: {
+                    type: "string",
+                    description: "Inspect one setting, including units, default and constraints.",
+                  },
+                }
+              : {}),
+            ...(action === "update"
+              ? {
+                  patch: {
+                    type: "object",
+                    maxProperties: 24,
+                    description: "Values to change. Invalid input rejects the entire update.",
+                  },
+                }
+              : {}),
           },
           action === "inspect"
             ? []
             : action === "update"
               ? ["settings_revision", "patch"]
-              : ["settings_revision"],
+              : action === "run"
+                ? ["case_id", "expected_revision", "settings_revision"]
+                : ["settings_revision"],
         ),
         execute: tracked(
           action === "run" ? "run_calculation" : `${action}_settings`,
@@ -869,7 +881,7 @@ export function createTellegenTools(
       name: "query_network",
       title: "Query network elements",
       description:
-        "Query buses or branches in the displayed network by stable ID or metric. For the highest LMP use element_kind bus, sort_by price, direction desc, limit 1. Returns saved-state values when a Study state is shown.",
+        "Read the displayed case or saved state. Use inspect_case for case_id and revision. For balanced branches rank by loading and request loading_state and rating_source. Only violation means overloaded. At-limit includes rounding tolerance. For multiconductor buses request terminal_values. Use element_ids and fields for details. If next_offset is present, pass it as offset with the same query and expected_revision.",
       inputSchema: objectSchema(
         {
           case_id: {
@@ -883,7 +895,7 @@ export function createTellegenTools(
           },
           offset: {type:"integer",minimum:0,description:"Use next_offset to continue."},
           expected_revision: {type:"string",description:"Pass the previous page's revision to guard the ordering."},
-          fields: {type:"array",items:{type:"string"},maxItems:24,description:"Columns to return, for example price or demand_mw. element_id is always included."},
+          fields: {type:"array",items:{type:"string"},maxItems:24,description:"Return these plus element_id. Try flow_mw, loading, loading_state and rating_source on balanced branches, or terminal_values on distribution buses."},
           element_ids: {
             type: "array",
             items: { type: "string" },
@@ -905,7 +917,7 @@ export function createTellegenTools(
               "rating_mw",
             ],
             description:
-              "Metric for ranking. Defaults to demand_mw for buses and loading for branches.",
+              "Defaults to demand_mw for buses, loading for balanced branches and id for distribution branches. voltage_v ranks peak terminal voltage per bus.",
           },
           direction: {
             type: "string",

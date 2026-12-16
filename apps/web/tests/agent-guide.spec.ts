@@ -13,13 +13,10 @@ test('first-visit introduction dismisses persistently and agent help stays avail
 	await expect(page.getByRole('complementary', { name: 'About AI agents' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	await expect(page.getByRole('region', { name: 'Use Tellegen with an agent' })).toBeVisible();
-	await expect(page.getByText('Watch two sites compared', { exact: true })).toBeVisible();
+	await expect(page.getByText('Try the four-wire feeder', { exact: true })).toBeVisible();
 	const status = page.getByTestId('webmcp-status');
-	await expect(status).toContainText('Connected');
-	const counts = page.locator('dl[aria-label="Agent tools"]');
-	await expect(counts.locator('.stat', { hasText: 'Tools' }).locator('.value')).toHaveText(
-		/^[1-9]\d*$/
-	);
+	await expect(status).toContainText('Tools ready');
+	await expect(page.getByText(/[1-9]\d* tools in this tab/)).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('complementary', { name: 'About AI agents' })).toHaveCount(0);
 });

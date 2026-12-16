@@ -80,7 +80,6 @@
 	let registrationError = $state<string | null>(null);
 	let browser = $state.raw<WebMcpBrowserState | null>(null);
 	let toolNames = $state.raw<readonly string[]>([]);
-	const toolCount = $derived(toolNames.length);
 	let activities = $state<TellegenToolActivityEvent[]>([]);
 
 	function recordActivity(event: TellegenToolActivityEvent) {
@@ -132,7 +131,13 @@
 		const lifecycle = new AbortController();
 		let disposed = false;
 		let handle: Awaited<ReturnType<typeof registerDocumentTellegenWebMcp>> | null = null;
-		browser = detectWebMcpBrowser(readBrowserSignals(document, navigator));
+		try {
+			browser = detectWebMcpBrowser(readBrowserSignals(document, navigator));
+		} catch {
+			// Reading an optional API can itself require permission.
+			browser = { kind: 'blocked' };
+			return;
+		}
 		const adapter = (host = createTellegenWebMcpAdapter(ctrl, planning, workspace, access));
 		void registerDocumentTellegenWebMcp(document, adapter, {
 			...exposure,
@@ -159,6 +164,7 @@
 				}
 				handle = registered;
 				supported = registered.supported;
+				if (!supported && browser?.kind === 'ready') browser = { kind: 'blocked' };
 				toolNames = [...registered.toolNames];
 				registrationError = registered.registrationError?.message ?? null;
 				if (registered.supported) {
@@ -193,7 +199,7 @@
 	{supported}
 	{registrationError}
 	{browser}
-	{toolCount}
+	{toolNames}
 	unavailableTools={unavailableTools(toolNames)}
 	{activities}
 	{planning}

@@ -139,7 +139,7 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	await expect(page.getByTestId('webmcp-status')).toContainText('Loading');
 	await page.evaluate(() => dispatchEvent(new Event('allow-registration')));
-	await expect(page.getByTestId('webmcp-status')).toContainText('Connected');
+	await expect(page.getByTestId('webmcp-status')).toContainText('Tools ready');
 	await page.getByRole('button', { name: 'Connect', exact: true }).click();
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,

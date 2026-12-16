@@ -1,55 +1,42 @@
 # WebMCP
 
-WebMCP is a browser feature that lets a web page offer tools to an AI agent.
-Tellegen's page offers tools such as `inspect_case`, `query_network` and
-`update_case`, so an agent reads and changes the case you see by calling them,
-instead of reading the screen and clicking. Every call shows in the **Agent**
-panel and runs the same solver in your browser as the interface does.
-
-There is no server to add and nothing to install in Tellegen. You need two
-things: a browser that has WebMCP, and an agent that can use that browser.
+WebMCP lets an agent call the tools in your Tellegen tab. It can inspect
+the current network, request a calculation and explain selected results.
+Open **Agent** and choose **Connect** to check availability and permissions.
+You can keep using the workspace without an agent.
 
 ## Getting started {#getting-started}
 
 ### 1. Open Tellegen in a browser that has WebMCP
 
-Open <https://tellegen.dev> in Chrome 149 or later, or in Brave, on a computer.
-Then open **Agent** and its **Connect** tab.
+Open <https://tellegen.dev> in a desktop browser and check **Agent → Connect**.
 
 <!-- webmcp:status:start -->
 | The Connect tab says | What to do |
 | --- | --- |
 | Loading… | Wait. It changes within a few seconds. |
-| Connected | The tools are registered. Connect your browser agent to this tab and ask it to inspect the displayed case. |
-| Off in this browser | The browser has WebMCP but this page may not use it. Copy the address shown (`chrome://flags/#enable-webmcp-testing`), paste it into the address bar, set it to **Enabled** and relaunch. |
+| Tools ready | The page has registered tools. Select this tab in a WebMCP client and ask it to list the Tellegen tools. The page cannot tell whether a client is connected. |
+| WebMCP unavailable here | This page cannot register tools. You can continue without an agent. To try WebMCP, open the address shown and look for the testing flag. If present, enable it and relaunch. |
 | Needs Chrome 149+ (or Edge 150+) | Update the browser to the version named. |
-| Not available in this browser | Firefox, Safari and phones have no WebMCP. Use Chrome, Edge or Brave on a computer. |
-| Tools failed to load | Press **Reload**. **Details** shows the error; report it if it comes back. |
+| Not available in this browser | Continue using the workspace here. For agent tools, try a desktop browser that exposes WebMCP. |
+| WebMCP access blocked | The browser blocked page tools. Keep working here or check site permissions. |
+| Tools failed to load | Check **Details** and save your work before reloading. |
 <!-- webmcp:status:end -->
 
-On tellegen.dev, Chrome and Brave need no setting: the site takes part in
-Chrome's WebMCP trial, which runs until 30 March 2027. Edge has its own trial
-that tellegen.dev has not joined, so Edge 150 or later needs the flag. Any
-other address, such as a copy you run yourself, needs the flag in every
-browser.
-
-When the tab says **Connected** it also shows how many tools the page offers.
-Some tools appear only in some states, and the tab lists the reason when one is
-missing: `simulate_dynamics` needs Dynamics turned on in Settings,
-`propose_capacity_plan` needs a solved DC OPF on the live case, and the water
-network tools need Experimental features turned on in Settings and a build
-that supplies the water engine.
+Expand **tools in this tab** to see the actual registered names and why
+some tools are unavailable. The set changes with settings, case access and
+solve status. A browser version alone cannot establish support.
 
 ### 2. Connect an agent
 
-An agent can call the tools only if it controls a browser tab with Tellegen
-open. Three ways to do that:
+Select the tab where you opened Tellegen in a client with WebMCP support.
+Ask the client to list its page tools and look for `inspect_case` and
+`query_network`. If it cannot find them, check the selected tab and the
+client’s site tool permissions. Client setup varies by version.
 
 **ChatGPT desktop app.** Open <https://tellegen.dev> in the app's built-in
-browser and ask. It finds the tools by itself; the **Site tools** button in
-the address bar lists them. If the button is missing, check **Settings >
-Browser > Permissions > Enable site tools**. This does not work in the Codex
-CLI, the IDE extension or the Chrome connector.
+browser and ask. Check **Site tools** in the address bar. If the button is missing, check **Settings >
+Browser > Permissions > Enable site tools**.
 
 **Claude Code with the Claude in Chrome extension.** Install
 [Claude in Chrome](https://code.claude.com/docs/en/chrome), sign it in to the
@@ -76,23 +63,69 @@ To use Brave or another Chromium browser instead of Chrome, add
 `--executablePath` with the path to it. Ask the agent to open
 <https://tellegen.dev> and list its WebMCP tools.
 
-Gemini in Chrome and Copilot in Edge do not call page tools yet.
+### 3. Solve the public four-wire feeder
 
-### 3. Ask
+1. In **Saved analyses**, choose the four-wire example from the list.
+   Tellegen opens a local copy named `pf_3ph_line` with access off.
+2. In **Agent**, verify the case and choose **Allow read access**. Turn on
+   **Modify requests** so the agent can request a solve.
+3. Copy the prompt from **Connect** into your agent.
 
-- Which lines are congested right now, and which buses pay the highest prices?
-- If demand at the most expensive bus rises by 50 MW, how do prices and the
-  total cost change? Preview it before applying anything.
-- Propose the cheapest line capacity upgrade that relieves congestion, and wait
-  for my approval before applying it.
+> Solve only the four-wire example pf_3ph_line. Report convergence and any
+> load model changes. Explain the load bus phase voltages to ground in V
+> and neutral current in A.
 
-Each call appears under **Activity** in the Agent panel, with its input and
-result.
+Review **Run calculation** and its settings. **Confirm once** replaces the
+displayed result. You can decline. Allow read access again for the new result.
+Check calls in **Activity** and choose **Revoke access** when finished.
+
+The agent should call `inspect_case` and pass `case_id` and `revision`
+(as `expected_revision`) to `solve_multiconductor_pf`. With the example
+defaults, the voltage envelope modifies one load branch. The result converges
+for that model. The load bus has about 222, 229 and 214 V to ground and
+46.6 A in the neutral. Unequal phase currents leave a nonzero neutral
+current. These values alone do not establish a thermal overload.
+
+To request only the load bus, use `query_network` with the new revision.
+
+```json
+{
+  "case_id": "<case_id>",
+  "expected_revision": "<revision>",
+  "element_kind": "bus",
+  "sort_by": "demand_mw",
+  "fields": ["terminal_values"],
+  "limit": 1
+}
+```
+
+### Check a balanced network
+
+On a solved balanced network, ask for the three highest branch loadings.
+Use `query_network` with `element_kind: "branch"`, `sort_by: "loading"`,
+`direction: "desc"`, `limit: 3` and the fields `loading`, `flow_mw`,
+`loading_state` and `rating_source`.
+Loading is a fraction of rating. The diagram and agent classify a stated
+limit as `at-limit` within 0.00001 of 1. Only `violation` means overload.
+The agent uses 90% for `warning`. A synthesized rating is `unrated`.
+Missing or unknown results cannot establish compliance.
+Request details with `element_ids`.
+For more rows, pass `next_offset` as `offset` with the same revision until
+`next_offset` is null. Reinspect after a change or a stale revision.
+
+### Manage access
+
+Read access covers the displayed network, names and results. Some untouched
+public examples start with read access on. Check **Agent** for the actual
+case and access state. Changes and downloads require separate requests and
+review. Access ends when you switch cases or leave. Solves use the same
+engine as the interface. Browser agents may send data to their providers.
+Revocation stops further access and cannot recall data already shared.
 
 ### Check it without an agent
 
-The tools are ordinary page objects, so you can try them from the browser's
-developer console on the Tellegen tab:
+If your browser also exposes `getTools` and `executeTool`, you can inspect
+the example from the console after granting read access in **Agent**.
 
 ```js
 const tools = await document.modelContext.getTools();
@@ -101,9 +134,8 @@ const inspect = tools.find((tool) => tool.name === "inspect_case");
 JSON.parse(await document.modelContext.executeTool(inspect, {}));
 ```
 
-`executeTool` takes the tool object from `getTools()` and a plain object of
-arguments. If `document.modelContext` is `undefined`, the browser has not
-turned WebMCP on for this page; see the table in step 1.
+`executeTool` takes a tool from `getTools()` and an input object.
+If the page only supports registration, use a WebMCP client.
 
 ## Running it locally {#local}
 
@@ -261,7 +293,8 @@ Annotations: read-only tools set `readOnlyHint`. Every tool except
 `inspect_webmcp_registration` sets `untrustedContentHint`, because case names
 and identifiers come from imported files. No tool sets `consequentialHint`:
 the hosted app applies a staged capacity proposal only on an explicit Apply.
-The browser separately decides whether a tool call needs user confirmation.
+The browser can request additional confirmation. Tellegen still checks case
+access and requires review of changes and downloads.
 `inspect_webmcp_registration` sets `debugging`, so agents for end users can
 leave it out. The web app registers it only in a development build or when the
 page URL has `?debug`.

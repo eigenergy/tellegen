@@ -59,6 +59,16 @@ describe("registerTellegenWebMcp", () => {
 });
 
 describe("document registration", () => {
+  it("keeps the host usable when the browser denies access to page tools", async () => {
+    const blocked = Object.defineProperty({}, "modelContext", {
+      get() { throw new DOMException("Blocked", "SecurityError"); },
+    }) as Document;
+    expect(documentModelContext(blocked)).toBeNull();
+    const handle = await registerDocumentTellegenWebMcp(blocked, adapter);
+    expect(handle).toMatchObject({ supported: false, toolNames: [] });
+    handle.dispose();
+  });
+
   it("uses progressive feature detection without a navigator fallback", async () => {
     const plain = {} as Document;
     expect(documentModelContext(plain)).toBeNull();

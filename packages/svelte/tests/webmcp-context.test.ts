@@ -418,6 +418,106 @@ describe('WebMCP displayed-state context', () => {
 		});
 	});
 
+	it('qualifies stated branch limits and preserves unavailable rating information', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const query = {
+			caseId: live.id,
+			elementKind: 'branch' as const,
+			fields: ['loading_state', 'rating_source'],
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			limit: 1
+		};
+		const read = () => adapter.queryNetwork(query, signal());
+		const flow = {
+			branch: 1,
+			loading: 1 + 2.35e-13,
+			mw: 100,
+			loading_info: {
+				basis: 'mw' as const,
+				rating: 100,
+				rating_source: 'stated' as const
+			}
+		};
+		const check = async (loading_state: string, rating_source: string | null) => {
+			expect(await read()).toMatchObject({
+				elements: [{ loading_state, rating_source }]
+			});
+		};
+		await check('missing', null);
+		live.solution = { ...live.solution!, flows: [flow] };
+		await check('at-limit', 'stated');
+		live.solution = {
+			...live.solution!,
+			flows: [{ ...flow, loading: 1.00002 }]
+		};
+		await check('violation', 'stated');
+		live.solution = {
+			...live.solution!,
+			flows: [
+				{
+					...flow,
+					loading: 1.2,
+					loading_info: { ...flow.loading_info, rating_source: 'synthesized' }
+				}
+			]
+		};
+		await check('unrated', 'synthesized');
+		live.solution = {
+			...live.solution!,
+			flows: [{ branch: 1, loading: 1.2, mw: 120 }]
+		};
+		await check('unknown', null);
+		live.solution = {
+			...live.solution!,
+			flows: [{ ...flow, loading_info: { basis: 'mw' } }]
+		};
+		await check('unrated', null);
+		live.solution = {
+			...live.solution!,
+			flows: [flow],
+			diagnostics: [{ code: 'island_deenergized', message: 'Island', buses: [2] }]
+		};
+		await check('deenergized', 'stated');
+		live.solving = true;
+		await expect(async () => read()).rejects.toMatchObject({
+			code: 'CASE_SOLVING'
+		});
+	});
+
+	it('uses the saved solve rating independently of the live calculation', async () => {
+		const { ctrl, saved } = host();
+		saved.solution = {
+			...saved.solution!,
+			flows: [
+				{
+					branch: 1,
+					pf: 150,
+					loading: 1.5,
+					loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+				}
+			]
+		};
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		expect(
+			await adapter.queryNetwork(
+				{
+					caseId: saved.caseId,
+					elementKind: 'branch',
+					direction: 'desc',
+					limit: 1,
+					fields: ['loading', 'loading_state', 'rating_source']
+				},
+				signal()
+			)
+		).toMatchObject({
+			state_id: saved.id,
+			elements: [{ loading: 1.5, loading_state: 'violation', rating_source: 'stated' }]
+		});
+	});
+
 	it('prevents price pages from mixing solutions, including during and after a failed live solve', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;

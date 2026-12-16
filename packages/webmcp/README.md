@@ -51,6 +51,17 @@ descriptors in their dynamic registration groups. Tests and browser runners
 can call every descriptor's `execute` function with or without an
 `AbortSignal`.
 
+For a focused result, call `query_network` with `case_id` and `expected_revision`
+from `inspect_case`. Ask for `element_kind: "branch"`, `sort_by: "loading"`,
+`fields: ["flow_mw", "loading", "loading_state", "rating_source"]` and
+`limit: 3` to rank balanced branches. The Svelte adapter reports a fraction
+of rating and checks the stated limit with the diagram’s tolerance. Only
+`violation` means overload. For a solved multiconductor feeder, request
+`element_kind: "bus"` and `fields: ["terminal_values"]` for voltages to ground
+in volts and net currents in amperes. Check convergence and `load_model.status`
+before interpreting a solve. Continue a page with `offset: next_offset` and
+the same revision while `next_offset` is non-null.
+
 Pass `onActivity` to `createTellegenTools` or a registration helper to observe
 bounded start and finish events. Events contain the tool identity and response.
 Request recording is opt-in through `recordValidatedInput: true`; only inputs

@@ -38,15 +38,15 @@
 						(offer.live && ('label' in offer.live ? offer.live.label : offer.live.name))}
 				</bdi>
 			</div>
-			<p>Browser agents can send names, network data and results to their providers.</p>
+			<p>With read access, agents can send names, network data and results to their providers.</p>
 			{#if !offer.current}
 				<p>Show the current saved state to grant access.</p>
 			{:else if embedded}
 				<p>Open this page in its own tab to manage access.</p>
 			{:else}
-				<p>Permission ends when you change cases, edit the case or leave this page.</p>
+				<p>Access ends on a case change or exit. Check again after a solve.</p>
 				{#if access.allowed}
-					<p>You review each request before an agent can make a change or start a download.</p>
+					<p>Review each change or download before it runs.</p>
 					<div class="actions">
 						{#each offer.live ? ['modify', 'export'] : ['modify'] as key (key)}
 							{@const permission = key === 'modify' ? 'modify' : 'export'}
@@ -61,6 +61,7 @@
 									: 'off'}
 							</button>
 						{/each}
+						<button onclick={access.revoke}>Revoke access</button>
 					</div>
 					{#if access.review.linked}
 						{@const linked = access.review.linked}
@@ -75,7 +76,6 @@
 							Linked planning requests {access.review.linkedAllowed ? 'on' : 'off'}
 						</button>
 					{/if}
-					<button onclick={access.revoke}>Revoke access</button>
 				{:else}
 					<button onclick={(event) => access.setRead(offer.token, true, event)}>
 						Allow read access
@@ -93,10 +93,7 @@
 		{@const token = access.offer.token}
 		<section aria-label="Case permissions">
 			<strong>No case open</strong>
-			<p>
-				Let an agent ask to open a file. Review the text first. Reading the new case needs separate
-				permission.
-			</p>
+			<p>Review imports before opening. Read access is separate.</p>
 			<button
 				aria-pressed={access.review.enabled('modify')}
 				onclick={(event) => toggleImport(token, event)}
@@ -109,7 +106,7 @@
 
 <style>
 	section {
-		margin: 12px 18px 2px;
+		margin: 10px 18px 4px;
 		padding: 10px 12px;
 		background: var(--raised);
 		border: 1px solid var(--line);
@@ -136,6 +133,25 @@
 	}
 	button {
 		margin: 8px 3px 0 0;
+		padding: 5px 8px;
+		background: var(--surface-control);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		font: inherit;
+		color: var(--ink);
+		cursor: pointer;
+	}
+	button:hover {
+		background: var(--surface-hover);
+	}
+	button:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 2px;
+	}
+	@media (pointer: coarse) {
+		button {
+			min-height: 44px;
+		}
 	}
 	button[aria-pressed='true'] {
 		color: var(--text-accent);
