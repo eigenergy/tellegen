@@ -124,9 +124,11 @@ row. A projected device can lack a source branch row.
 
 Request `detail({ branch: 3 })` or `detail({ case: 0 })` on the study.
 Pass `{ verify: true }` as the second argument to rebuild the event.
-For a named AC case that opens branches and leaves the network connected,
-use single slack and supply the original `.con` text. A case position is
-zero-based, as in `detail`.
+For AC continuation, supply the original `.con` text and use single slack.
+The named case must contain only branch openings, open at least one active
+branch and leave the network connected. For a case that also changes a
+load or opens a tie treated as zero impedance, use `detail({ case: 0 })`
+instead. Both methods count cases from zero.
 
 ```ts
 const named = await openContingencyStudy(moduleJson, {
