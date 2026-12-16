@@ -749,7 +749,7 @@ impl AcScreener {
         opts: &AcScreenOptions,
     ) -> Result<AcContingencyDetail> {
         self.validate(opts)?;
-        let resolved = self.resolve_one(case)?;
+        let resolved = self.resolve_one(case, opts)?;
         let ac = AcCase::from(&resolved);
         Ok(self.detail(&ac, 0, opts))
     }
@@ -767,7 +767,7 @@ impl AcScreener {
                 "CPF requires single slack; arclength does not carry distributed participation",
             ));
         }
-        let resolved = self.resolve_one(case)?;
+        let resolved = self.resolve_one(case, opts)?;
         if !resolved
             .branches
             .iter()
@@ -797,10 +797,7 @@ impl AcScreener {
                 case.name
             )));
         }
-        let ac = AcCase {
-            branches: &resolved.branches,
-            ..AcCase::default()
-        };
+        let ac = AcCase::from(&resolved);
         let kernel = self.kernel();
         let mut scratch = Scratch::new(&kernel);
         if !matches!(
@@ -822,9 +819,9 @@ impl AcScreener {
         Ok(AcContinuation { trace, detail })
     }
 
-    fn resolve_one(&self, case: &ContingencyCase) -> Result<ResolvedCase> {
+    fn resolve_one(&self, case: &ContingencyCase, opts: &AcScreenOptions) -> Result<ResolvedCase> {
         let list = ContingencyList::new(vec![case.clone()]);
-        let resolved = self.resolve(&list).cases.remove(0);
+        let resolved = self.resolve_for(&list, opts).cases.remove(0);
         match &resolved.unresolved {
             Some(reason) => Err(invalid(format!(
                 "case '{}' is unresolved: {reason}",
@@ -855,7 +852,7 @@ impl AcScreener {
         opts: &AcScreenOptions,
     ) -> Result<AcContingencyDetail> {
         self.validate(opts)?;
-        let resolved = self.resolve_one(case)?;
+        let resolved = self.resolve_one(case, opts)?;
         let ac = AcCase::from(&resolved);
         crate::contingency::ac::oracle::brute_force(self, &ac, opts)
     }

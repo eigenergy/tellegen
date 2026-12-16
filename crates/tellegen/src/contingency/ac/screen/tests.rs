@@ -213,3 +213,33 @@ fn skipped_and_invalid_rows_remain_distinct_through_json() {
         assert!(restored.violations.is_empty());
     });
 }
+
+#[test]
+fn case_voltage_exclusions_follow_all_detail_paths() {
+    use crate::contingency::{ac::AcScreener, tara};
+    let mut net = radial();
+    net.branches_mut()
+        .push(Branch::new(BusId(77), BusId(42), 0., 0.2));
+    let mut opts = AcScreenOptions::default();
+    let s = AcScreener::from_network(&net, Default::default(), &opts.pf).unwrap();
+    opts.monitored = Some(Monitored {
+        bands: vec![Some((0.9, 1.1)); 2],
+        case_buses: vec![("cut".into(), 1)],
+        ..Default::default()
+    });
+    let list = tara::read_con("CONTINGENCY 'cut'\nOPEN LINE FROM BUS 77 TO BUS 42 CKT 1\nEND\nEND")
+        .unwrap();
+    let case = &list.cases()[0];
+    let bulk = s.screen_list(&list, &opts).unwrap();
+    let expected = bulk.cases[0].result.as_ref().unwrap().vmin_bus;
+    assert_eq!(expected, Some(77));
+    let path = s.continuation(case, &opts, &Default::default()).unwrap();
+    for detail in [
+        s.case_detail(case, &opts).unwrap(),
+        s.case_brute_force(case, &opts).unwrap(),
+        path.detail.unwrap(),
+    ] {
+        assert_eq!(detail.result.vmin_bus, expected);
+        assert_eq!(detail.voltages.len(), 2);
+    }
+}
