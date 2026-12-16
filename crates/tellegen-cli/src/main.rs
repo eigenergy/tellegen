@@ -24,6 +24,7 @@
 
 use std::io::Read;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use powerio::DcOpfInstance;
@@ -39,12 +40,17 @@ mod ots;
 mod synth;
 
 const USAGE: &str =
-    "usage: tellegen [REQUEST_JSON | capabilities | --help]   (PowerIO module on stdin)\n\
+    "usage: tellegen [REQUEST_JSON [--progress] | capabilities | --help]   (PowerIO module on stdin)\n\
      \n\
      REQUEST_JSON  a solve request; default '{}' is a base-case DC OPF. A dcopf\n\
                    request may carry linear constraints (`describe`: solve_request).\n\
                    '@PATH' reads the request from a file, for requests larger\n\
-                   than the operating system's argument limit.\n\
+                   than the operating system's argument limit. An acopf request\n\
+                   may carry \"solver\" limits and tolerances, an \"opf_start\"\n\
+                   and \"soft_limits\" (`describe`: solve_request). --progress writes\n\
+                   AC OPF progress events to stderr as JSON lines. Ctrl-C stops\n\
+                   AC OPF and reports its last point if available. A second\n\
+                   Ctrl-C quits immediately.\n\
      settings [describe|resolve]  describe settings or resolve JSON from stdin.\n\
      calculate     calculate with settings; CalculationRequest JSON on stdin.\n\
      capabilities  print the formulation/operand/parameter capability matrix.\n\
@@ -175,7 +181,7 @@ fn main() -> ExitCode {
             let args: Vec<String> = std::env::args().skip(2).collect();
             return run(|| {
                 let parsed = synth::parse_generate_args(&args)?;
-                synth::generate_command(&parsed, Some(&synth::ctrlc_cancel))
+                synth::generate_command(&parsed, Some(cancel_on_termination))
             });
         }
         "synth-overpass-queries" => {
@@ -208,11 +214,130 @@ fn main() -> ExitCode {
         _ => {}
     }
 
-    run(|| {
-        let request = request_text(&arg)?;
-        let module_json = read_stdin()?;
-        tellegen::solve_module_json(&module_json, &request)
+    let progress = match std::env::args().nth(2).as_deref() {
+        None => false,
+        Some("--progress") if std::env::args().nth(3).is_none() => true,
+        Some(_) => {
+            eprintln!(
+                "tellegen: a solve takes one REQUEST_JSON and an optional --progress\n\n{USAGE}"
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    match solve_request(&arg, progress) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("tellegen: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Study and generate also use SIGTERM and SIGHUP for cooperative cancellation.
+fn cancel_on_termination(stop: Arc<AtomicBool>) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+        for signal in [SIGINT, SIGTERM, SIGHUP] {
+            signal_hook::flag::register(signal, stop.clone())
+                .map_err(|error| format!("cannot install cancellation handler: {error}"))?;
+        }
+    }
+    #[cfg(not(unix))]
+    ctrlc::set_handler(move || stop.store(true, Ordering::Relaxed))
+        .map_err(|error| format!("cannot install cancellation handler: {error}"))?;
+    Ok(())
+}
+
+fn announce_interrupt() {
+    // A fast solve may return before the notification thread runs.
+    static ANNOUNCED: std::sync::Once = std::sync::Once::new();
+    ANNOUNCED.call_once(|| {
+        eprintln!("tellegen: stopping after this iteration (Ctrl-C again to quit now)");
+    });
+}
+
+#[cfg(unix)]
+fn interrupt_ac_opf(stop: Arc<AtomicBool>) -> std::io::Result<()> {
+    use signal_hook::{consts::SIGINT, flag, iterator::Signals};
+    // Order matters. A second SIGINT exits even if the solver or stderr
+    // blocks. The first sets the flag before scheduling any thread.
+    flag::register_conditional_shutdown(SIGINT, 130, stop.clone())?;
+    flag::register(SIGINT, stop)?;
+    let mut signals = Signals::new([SIGINT])?;
+    std::thread::Builder::new().spawn(move || {
+        if signals.forever().next().is_some() {
+            announce_interrupt();
+        }
+    })?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn interrupt_ac_opf(stop: Arc<AtomicBool>) -> Result<(), ctrlc::Error> {
+    ctrlc::set_handler(move || {
+        if stop.swap(true, Ordering::Relaxed) {
+            std::process::exit(130);
+        }
+        announce_interrupt();
     })
+}
+
+fn solve_request(arg: &str, progress: bool) -> Result<ExitCode, String> {
+    // Keep the default signal behavior while waiting for input, and for
+    // solvers that cannot return an interrupted iterate.
+    let request = request_text(arg)?;
+    let module = read_stdin()?;
+    if !cfg!(any(feature = "acopf", feature = "ots"))
+        || !serde_json::from_str::<tellegen::ControlledRequest>(&request)
+            .is_ok_and(|r| r.request.formulation == tellegen::Problem::Acopf)
+    {
+        return Ok(run(|| tellegen::solve_module_json(&module, &request)));
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    interrupt_ac_opf(stop.clone())
+        .map_err(|error| format!("cannot install AC OPF interrupt handler: {error}"))?;
+    let mut control = tellegen::SolveControl::new().with_stop(stop.clone());
+    if progress {
+        control = control.with_observer(|event| {
+            eprintln!("{}", serde_json::json!(event));
+            tellegen::Flow::Continue
+        });
+    }
+    let result = tellegen::solve_module_controlled(&module, &request, control);
+    // After the solve there is no next iteration to poll. A Ctrl-C while
+    // serializing or writing a large result must exit immediately.
+    let interrupted = stop.swap(true, Ordering::SeqCst);
+    if interrupted {
+        announce_interrupt();
+    }
+    match result {
+        Ok(tellegen::SolveOutcome::Solved(_)) if interrupted => {
+            eprintln!("tellegen: interrupted before writing the solution");
+            Ok(ExitCode::from(130))
+        }
+        Ok(tellegen::SolveOutcome::Solved(output)) => Ok(run(|| {
+            serde_json::to_string(&output).map_err(|e| e.to_string())
+        })),
+        Ok(ref outcome @ tellegen::SolveOutcome::Stopped(ref stopped)) => {
+            eprintln!("tellegen: {}", stopped.to_error());
+            let json = serde_json::to_string(outcome).map_err(|e| e.to_string())?;
+            println!("{json}");
+            Ok(
+                if interrupted || stopped.reason == tellegen::StopReason::Requested {
+                    ExitCode::from(130)
+                } else {
+                    ExitCode::FAILURE
+                },
+            )
+        }
+        Ok(_) => Err("the engine returned an outcome this CLI does not know".into()),
+        Err(error) if interrupted => {
+            eprintln!("tellegen: {error}");
+            Ok(ExitCode::from(130))
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// The output a `solve-mc` call asks for, taken from its OPTIONS_JSON
@@ -436,10 +561,8 @@ fn study_command() -> Result<String, String> {
                 serde_json::from_str(&read_stdin()?).map_err(|e| e.to_string())?;
             let expected = request.expected_revision;
             let mut bundle = store.load()?;
-            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let signal = cancelled.clone();
-            ctrlc::set_handler(move || signal.store(true, std::sync::atomic::Ordering::Relaxed))
-                .map_err(|error| format!("cannot install Study cancellation handler: {error}"))?;
+            let cancelled = Arc::new(AtomicBool::new(false));
+            cancel_on_termination(cancelled.clone())?;
             let mut checkpoint = 0usize;
             let result = execute_study(&mut bundle, request, || {
                 checkpoint += 1;
@@ -449,7 +572,7 @@ fn study_command() -> Result<String, String> {
                         serde_json::json!({ "event": "study_checkpoint", "index": checkpoint })
                     );
                 }
-                cancelled.load(std::sync::atomic::Ordering::Relaxed)
+                cancelled.load(Ordering::Relaxed)
             })?;
             store.commit(expected, &bundle)?;
             serde_json::to_string(&result.output(&bundle)?).map_err(|e| e.to_string())
@@ -623,8 +746,8 @@ fn describe_value() -> Result<serde_json::Value, String> {
             "plan_response": serde_json::to_value(schemars::schema_for!(PlanResponse))
                 .map_err(|error| error.to_string())?,
             "solve_response": ir_schema()?,
-            "solve_request": serde_json::to_value(schemars::schema_for!(tellegen::SolveRequest))
-                .map_err(|error| error.to_string())?,
+            "solve_request": schemars::schema_for!(tellegen::ControlledRequest),
+            "solve_outcome": schemars::schema_for!(tellegen::SolveOutcome),
             "solve_result": serde_json::to_value(schemars::schema_for!(tellegen::SolveOutput))
                 .map_err(|error| error.to_string())?,
             "capabilities_response":
@@ -954,6 +1077,10 @@ mpc.gencost = [
         let description = describe_value().expect("describe output");
         let request = &description["schemas"]["solve_request"];
         assert!(request["properties"]["constraints"].is_object());
+        for control in ["solver", "soft_limits", "opf_start"] {
+            assert!(request["properties"][control].is_object(), "{control}");
+        }
+        assert!(description["schemas"]["solve_outcome"].is_object());
         let term = &request["$defs"]["ConstraintTermKind"];
         let kinds: Vec<&str> = term["oneOf"]
             .as_array()

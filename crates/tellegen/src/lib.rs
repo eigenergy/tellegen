@@ -68,8 +68,10 @@ pub use mc_opf::{
     McOpfTerminalVoltage, McOpfTransformerAxis, McOpfTransformerResult, McOpfViolation,
     McOpfVoltagePart, MC_OPF_RESULT_EXTENSION,
 };
+pub mod control;
 mod model;
 mod network_edit;
+pub use control::{Flow, SolveControl, SolveEvent, SolverSettings, StopReason};
 #[cfg(feature = "acopf")]
 mod nlp;
 #[cfg(feature = "sensitivity")]
@@ -104,20 +106,23 @@ pub mod tx_schematic;
 
 pub use api::{
     capabilities_json, solve_instance, solve_instance_cancellable, solve_instance_output,
-    solve_instance_output_cancellable, solve_module_json, solve_module_output_json,
-    validate_canonical_identity, AcOpfResiduals, AcPfInitialization, AcPfStartStrategy,
-    BranchConstraintResult, BranchFlow, BranchLoading, BranchScalar, BusInjection, BusScalar,
-    ConstraintResult, ConstraintTerm, ConstraintTermKind, Edits, ElementKey, GenDispatch,
-    Iterations, LazyLimits, LimitOptions, LimitRound, LinearConstraint, LoadingBasis, LoadingEnd,
-    ObjectiveKind, PowerFlowStart, Problem, ProblemCaps, RatingSource, SolveOutput, SolveRequest,
-    SolveResponse, SolveStatus, ThermalLimits,
+    solve_instance_output_cancellable, solve_module_controlled, solve_module_controlled_json,
+    solve_module_json, solve_module_output_json, validate_canonical_identity, AcOpfResiduals,
+    AcPfInitialization, AcPfStartStrategy, BranchConstraintResult, BranchFlow, BranchLoading,
+    BranchScalar, BusInjection, BusScalar, ConstraintResult, ConstraintTerm, ConstraintTermKind,
+    ControlledRequest, Edits, ElementKey, GenDispatch, Iterations, LazyLimits, LimitKind,
+    LimitOptions, LimitRound, LimitViolation, LinearConstraint, LoadingBasis, LoadingEnd,
+    ObjectiveKind, OpfStart, PointStatus, PowerFlowStart, Problem, ProblemCaps, RatingSource,
+    SoftLimits, SolveOutcome, SolveOutput, SolveRequest, SolveResponse, SolveStatus, StoppedPoint,
+    StoppedSolve, ThermalLimits,
 };
 #[cfg(feature = "conic")]
 pub use api::{solve_ac_instance, solve_ac_instance_output};
 #[cfg(feature = "acopf")]
 pub use api::{
-    solve_ac_opf_instance, solve_ac_opf_instance_cancellable, solve_ac_opf_instance_output,
-    solve_ac_opf_instance_output_cancellable,
+    solve_ac_opf_instance, solve_ac_opf_instance_cancellable, solve_ac_opf_instance_controlled,
+    solve_ac_opf_instance_output, solve_ac_opf_instance_output_cancellable,
+    solve_ac_opf_with_settings,
 };
 #[cfg(feature = "sensitivity")]
 pub use api::{solve_ac_pf_instance, solve_ac_pf_instance_output, SensRequest};

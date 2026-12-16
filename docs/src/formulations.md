@@ -850,6 +850,81 @@ fn solve(module_json: &str) -> Result<(), String> {
 }
 ```
 
+### Start, limit and stop an AC OPF solve
+
+Use these optional fields on a nonlinear AC OPF request.
+
+| Field | Effect |
+| --- | --- |
+| `opf_start` | Set `from` to `case` for stored values, `flat` for unit magnitudes and zero angles, `power_flow` for solved voltages, or `dc_opf` for dispatch and angles. With `solution`, include `vm`, `va` or `dispatch` from a previous result. Omitted entries keep their case values. |
+| `soft_limits` | An empty object adds penalties for exceeding thermal ratings, voltage bounds and angle limits. Set `thermal`, `voltage` or `angle` to false to keep those limits hard. |
+| `solver` | Set `time_limit_s`, `max_iterations`, `tolerance`, `constraint_tolerance` or `acceptable_tolerance`. The iteration limit covers retries and defaults to 2,000. The deadline covers initialization. Each preparatory solve checks for expiry on return. |
+
+The objective minimizes generation cost plus the price of excess MVA per
+system base, voltage deviation in per unit and angle deviation in radians.
+The default `penalty` is 100,000 per unit of excess. A local optimum can
+still violate physical limits. The solver initializes each penalty slack
+from the starting voltages and the larger apparent power at either end
+of a line. Different starts can lead to different local optima. Check
+the angle differences and total cost when comparing them.
+
+A full turn leaves power flows unchanged but can add a large angle penalty.
+Along a spanning forest the solver searches the 360° interval centered on
+each soft angle band narrower than a turn. Other branches can span a full
+turn around a loop. All penalties use the returned angle differences.
+The solver reports nonconvergence if an artificial bound sets the price
+or if shifting a group of buses by a full turn would reduce the penalty.
+
+Read `objective` for generation cost and `violation_cost` for the penalty
+on the reported physical excesses. `limit_violations` lists amounts above
+1e-6 per unit or radians, in MVA, per unit or radians. Changing the
+solver tolerance leaves this reporting threshold unchanged. Prices measure
+the marginal cost of demand including penalties. Sensitivity requests
+require hard limits.
+
+Controlled solves return `SolveOutcome::Stopped` with the reason, iteration
+count and last available point. A stopped point carries no prices. Check
+`feasible` separately before interpreting the voltages, flows or dispatch.
+Physical residuals include excesses over the original limits even when
+the optimizer can pay to exceed them. The maximum uses per-unit powers
+and voltages, with angle errors in radians.
+A stop before the first point leaves `response`, `max_violation` and
+`feasible` null. The original entry points return `cancelled` or
+`not_converged` errors on a stop.
+
+Use `ControlledRequest::from(request)` with a native `SolveRequest`.
+The JSON request keeps all fields at the top level. A progress observer
+can request a stop during an iteration.
+
+```rust,no_run
+# extern crate tellegen;
+# extern crate powerio;
+use tellegen::{Flow, SolveControl, SolveEvent, SolveOutcome, ControlledRequest};
+
+fn solve(instance: &powerio::AcOpfInstance, request: &ControlledRequest) -> Result<(), String> {
+    let control = SolveControl::new()
+        .with_time_limit(std::time::Duration::from_secs(30))
+        .with_observer(|event| {
+            if let SolveEvent::Iteration { iteration, primal_infeasibility, .. } = event {
+                eprintln!("{iteration}: {primal_infeasibility:.2e}");
+            }
+            Flow::Continue
+        });
+    match tellegen::solve_ac_opf_instance_controlled(instance, request, control)? {
+        SolveOutcome::Solved(output) => println!("{:?}", output.response.objective),
+        SolveOutcome::Stopped(stopped) => println!("{:?}  residual {:?}", stopped.reason, stopped.max_violation),
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+With `--progress`, the CLI writes one JSON event per line to stderr.
+Diagnostics, including interrupt messages, may also appear on stderr.
+Read the result from stdout. During AC OPF the first Ctrl-C requests
+a stop and returns the last available point (exit code 130). A second
+Ctrl-C exits immediately.
+
 With the `sensitivity` feature, `SolveRequest.sensitivities` can request local
 AC OPF derivatives with respect to active/reactive demand, branch ratings and
 generator bounds. They describe the returned local optimum while its active

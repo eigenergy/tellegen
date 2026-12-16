@@ -192,6 +192,84 @@ fn solve_module(py: Python<'_>, module_json: &str, request_json: &str) -> PyResu
         .map_err(|error| engine_error(py, error))
 }
 
+fn observe_solve(
+    py: Python<'_>,
+    callback: Option<&Py<PyAny>>,
+    event: &tellegen::SolveEvent,
+) -> PyResult<tellegen::Flow> {
+    py.check_signals()?;
+    let Some(callback) = callback else {
+        return Ok(tellegen::Flow::Continue);
+    };
+    let json = serde_json::to_string(event)
+        .map_err(|error| PyValueError::new_err(format!("cannot encode solve event: {error}")))?;
+    let event = py.import("json")?.call_method1("loads", (json,))?;
+    match callback.call1(py, (event,)) {
+        // Only the singleton False requests a stop. None and 0 both continue.
+        Ok(answer) if answer.bind(py).is(pyo3::types::PyBool::new(py, false)) => {
+            Ok(tellegen::Flow::Stop)
+        }
+        Ok(_) => Ok(tellegen::Flow::Continue),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
+            Ok(tellegen::Flow::Stop)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Solve one stored PowerIO module under a progress `callback`, with Ctrl-C.
+///
+/// Returns `(outcome_json, interrupted)`: the JSON of the engine's
+/// `SolveOutcome` (`{"outcome": "solved", ...}` or `{"outcome": "stopped",
+/// ...}` with the last point of an AC OPF solve stopped before it converged)
+/// and whether Ctrl-C stopped it. The Python layer turns a stop into the
+/// exception it raises.
+///
+/// At each progress event the solve takes the GIL back briefly to run
+/// pending signal handlers and the callback: every iteration with a
+/// callback, about ten times a second without one. The callback receives
+/// the event as a dict. Returning `False` or
+/// raising `StopIteration` stops the solve at that iteration. Any other
+/// exception it raises stops the solve and is raised again here.
+#[pyfunction]
+#[pyo3(signature = (module_json, request_json = "", callback = None))]
+fn solve_module_controlled(
+    py: Python<'_>,
+    module_json: &str,
+    request_json: &str,
+    callback: Option<Py<PyAny>>,
+) -> PyResult<(String, bool)> {
+    use std::sync::{Arc, Mutex};
+    let module = module_json.to_owned();
+    let request = request_json.to_owned();
+    let every_iteration = callback.is_some();
+    let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
+    let seen_error = raised.clone();
+    let observer = move |event: &tellegen::SolveEvent| -> tellegen::Flow {
+        Python::attach(|py| observe_solve(py, callback.as_ref(), event)).unwrap_or_else(|error| {
+            // Preserve the original Python exception, including failures
+            // while converting the event. Only callbacks may use StopIteration.
+            seen_error.lock().unwrap().get_or_insert(error);
+            tellegen::Flow::Stop
+        })
+    };
+    let mut control = tellegen::SolveControl::new().with_observer(observer);
+    if every_iteration {
+        control = control.with_min_interval(std::time::Duration::ZERO);
+    }
+    let result =
+        py.detach(move || tellegen::solve_module_controlled_json(&module, &request, control));
+    if let Some(error) = raised.lock().unwrap().take() {
+        if error.is_instance_of::<pyo3::exceptions::PyKeyboardInterrupt>(py) {
+            return result.map(|json| (json, true)).map_err(|_| error);
+        }
+        return Err(error);
+    }
+    result
+        .map(|json| (json, false))
+        .map_err(|error| engine_error(py, error))
+}
+
 /// The formulation, operand and parameter support matrix of this build, as JSON.
 ///
 /// Reports the enabled formulations for this build, including AC OPF in the wheel.
@@ -520,6 +598,7 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "ots")]
     m.add_function(wrap_pyfunction!(switching::lacots_perspective_data, m)?)?;
     m.add_function(wrap_pyfunction!(solve_module, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_module_controlled, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities_json, m)?)?;
     m.add_function(wrap_pyfunction!(parse_case, m)?)?;
     m.add_function(wrap_pyfunction!(resolve_format, m)?)?;

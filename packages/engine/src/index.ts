@@ -173,6 +173,11 @@ export type {
   SolveIteration,
   SolveRequest,
   SolveResponse,
+  SolverSettings,
+  SoftLimits,
+  OpfStart,
+  LimitViolation,
+  LimitKind,
   ThermalLimits,
 } from "./generated/api-types.js";
 

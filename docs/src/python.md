@@ -113,6 +113,74 @@ reports which start the solver used. AC power flow defaults to a flat start.
 For a complete JSON request, `tellegen.solve(network, request_json)`
 returns a response dict and uses the same exception guard as `Case.solve`.
 
+## AC OPF progress, limits and stopping
+
+Use the same keyword arguments with `Case.solve` and `tellegen.solve` for
+AC OPF. Each option applies to one call.
+
+```python
+case.formulation = "acopf"
+try:
+    solution = case.solve(
+        callback=print, time_limit=30, opf_start="dc_opf",
+        solver={"max_iterations": 200, "tolerance": 1e-8},
+    )
+except tellegen.SolveStopped as stopped:
+    report = stopped.result
+    print(stopped.reason, report["iterations"])
+    if report["response"] is not None:
+        print(report["feasible"], report["max_violation"])
+```
+
+- `callback` receives a dict at each phase and iteration. Phase events have
+  `event="phase"` and a `label`. Iteration events have `event="iteration"`,
+  `iteration`, `objective`, `primal_infeasibility`, `dual_infeasibility`,
+  `barrier`, `restoration` and `elapsed_s`. Return `False` or raise
+  `StopIteration` to stop. Other callback errors propagate.
+- `time_limit` sets a positive wall clock limit in seconds. The solver
+  checks limits at iteration boundaries.
+- `solver` accepts `time_limit_s` and `max_iterations` (default 2,000),
+  shared across the initial solve and all recovery attempts. Set
+  `tolerance` for scaled convergence, `constraint_tolerance` for constraint
+  violations and `acceptable_tolerance` for an acceptable fallback.
+- `opf_start` accepts `"case"` (the default), `"flat"`, `"power_flow"` or
+  `"dc_opf"`. To reuse an earlier solution on the same network, pass
+  `{"from": "solution", "vm": solution["vm"], "va": solution["va"], "dispatch": solution["dispatch"]}`.
+  Repeated or unknown bus and generator identifiers raise `TellegenInputError`.
+- `soft_limits=True` allows violations of thermal, voltage and angle limits
+  at a cost. A dict can set a positive `penalty` per unit of violation
+  (default 100,000) and switch individual limits back to hard constraints
+  with `thermal=False`, `voltage=False` or `angle=False`. The result reports
+  `limit_violations` and `violation_cost` separately from `objective`.
+  Sensitivities require hard limits.
+
+With `tellegen.solve`, keyword arguments override fields in the JSON
+request. The `solver` dict updates individual settings. `time_limit` takes
+precedence over `solver.time_limit_s`, and `soft_limits=False` restores hard
+limits. Use a single entry for each field. Duplicate JSON keys in a request
+with control overrides raise `TellegenInputError` with code
+`REQUEST.MALFORMED`.
+
+```python
+solution = tellegen.solve(
+    network, '{"formulation":"acopf"}',
+    soft_limits={"voltage": False, "angle": False}, time_limit=30,
+)
+```
+
+A callback or limit raises `SolveStopped`, a `TellegenSolveError` with
+`.reason` set to `"requested"`, `"iteration_limit"` or `"time_limit"`.
+Ctrl+C and Jupyter interrupts raise `SolveInterrupted`, a subclass of
+`KeyboardInterrupt`, so a batch loop stops too.
+
+The stop report on `.result` includes `iterations`, `max_violation`,
+`feasible` and `response`. A response with `status="stopped"` contains
+voltages, flows and dispatch without prices or sensitivities. Even a
+feasible point may be suboptimal. Before the first point, `response`,
+`max_violation` and `feasible` are all `None`. An interrupt outside the
+solver's progress checks may leave `.result` itself as `None`.
+After a stopped solve, reading `case.solution` starts a fresh solve.
+
 ## DC branch conventions
 
 ```python
@@ -313,10 +381,9 @@ number, ...). Example: {...}``.
 
 ### Resources
 
-| URI                      | Content                                                                                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tellegen://cases`       | JSON index of case files under the allowed roots (up to 200, four directories deep, by suffix: `.m`, `.raw`, `.rawx`, `.aux`, `.epc`, `.dss`, `.xiidm`, `.uct`, `.ucte`, `.cdf`, `.pio.json`) with absolute paths. |
-| `tellegen://cases/case3` | A bundled three-bus MATPOWER case. Its URI also works as a tool's `path`.                                                                                                                                          |
+Use `tellegen://cases` to list up to 200 case paths under the allowed
+roots, four directories deep. Try `tellegen://cases/case3` as a tool’s
+`path` to run the bundled three-bus example.
 
 In Claude Code, `@tellegen:tellegen://cases` attaches the index to a message.
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Union
 
 from . import _tellegen
 from ._guard import guard, guard_class
@@ -23,12 +23,43 @@ TellegenInputError = _tellegen.TellegenInputError
 TellegenSolveError = _tellegen.TellegenSolveError
 PANIC_CODE = _tellegen.PANIC_CODE
 
+
+class SolveStopped(TellegenSolveError):
+    """A time limit, iteration limit or callback stopped the solve.
+
+    `.reason` is `"time_limit"`, `"iteration_limit"` or `"requested"`.
+    `.result` includes the iteration count. Its `response` holds the last
+    voltages, flows and dispatch without prices. If no point was available,
+    `response`, `max_violation` and `feasible` are all None.
+    """
+
+    def __init__(self, message: str, reason: str, result: Dict[str, Any]) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.result = result
+        self.code = "SOLVE.CANCELLED" if reason == "requested" else "SOLVE.NOT_CONVERGED"
+
+
+class SolveInterrupted(KeyboardInterrupt):
+    """Ctrl-C stopped a solve. This interrupts a loop over cases as usual.
+
+    `.result` is the same report as on `SolveStopped`, or `None` if the
+    interrupt occurred outside the solver's progress checks.
+    """
+
+    def __init__(self, result: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__("solve interrupted")
+        self.result = result
+
+
 __version__ = _tellegen.__version__
 
 __all__ = [
     "DC_FORMULAS",
     "PANIC_CODE",
     "Case",
+    "SolveInterrupted",
+    "SolveStopped",
     "TellegenError",
     "TellegenInputError",
     "TellegenSolveError",
@@ -96,10 +127,129 @@ def versions() -> Dict[str, str]:
     }
 
 
+#: A progress callback: receives each progress event as a dict (`{"event":
+#: "phase", "label": ...}` or `{"event": "iteration", "iteration": ...,
+#: "objective": ..., "primal_infeasibility": ..., "dual_infeasibility": ...,
+#: "barrier": ..., "restoration": ..., "elapsed_s": ...}`). Returning `False`
+#: or raising `StopIteration` stops the solve.
+ProgressCallback = Callable[[Dict[str, Any]], Optional[bool]]
+_OpfStart = Union[str, Mapping[str, Any]]
+_SoftLimits = Union[bool, Mapping[str, Any]]
+
+
+def _request_object(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate request field {key!r}")
+        result[key] = value
+    return result
+
+
+def _encode_request(request: Dict[str, Any]) -> str:
+    try:
+        return json.dumps(request, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad request JSON: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+
+
+def _with_controls(
+    request_json: str,
+    time_limit: Optional[float],
+    opf_start: Optional[_OpfStart],
+    soft_limits: Optional[_SoftLimits],
+    solver: Optional[Mapping[str, Any]],
+) -> str:
+    if time_limit is None and opf_start is None and soft_limits is None and solver is None:
+        return request_json
+    try:
+        request = (
+            json.loads(request_json, object_pairs_hook=_request_object)
+            if request_json.strip() else {}
+        )
+        if not isinstance(request, dict):
+            raise ValueError("expected a JSON object")
+        if solver is not None or time_limit is not None:
+            settings = request.get("solver")
+            if settings is None:
+                settings = {}
+            if not isinstance(settings, dict):
+                raise ValueError("solver must be a JSON object")
+            if solver is not None:
+                settings.update(solver)
+            if time_limit is not None:
+                settings["time_limit_s"] = float(time_limit)
+            request["solver"] = settings
+        if opf_start is not None:
+            request["opf_start"] = (
+                {"from": opf_start} if isinstance(opf_start, str) else dict(opf_start)
+            )
+        if soft_limits is False:
+            request.pop("soft_limits", None)
+        elif soft_limits is not None:
+            request["soft_limits"] = {} if soft_limits is True else dict(soft_limits)
+    except (ValueError, TypeError, OverflowError) as exc:
+        error = TellegenInputError(f"bad request JSON: {exc}")
+        error.code = "REQUEST.MALFORMED"
+        raise error from exc
+    return _encode_request(request)
+
+
 @guard
-def solve(module_json: ModuleInput, request_json: str = "") -> Dict[str, Any]:
-    """Solve a PowerIO module. The default calculation is DC OPF."""
-    return json.loads(_tellegen.solve_module(module_text(module_json), request_json))
+def solve(
+    module_json: ModuleInput,
+    request_json: str = "",
+    *,
+    callback: Optional[ProgressCallback] = None,
+    time_limit: Optional[float] = None,
+    opf_start: Optional[_OpfStart] = None,
+    soft_limits: Optional[_SoftLimits] = None,
+    solver: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Solve a PowerIO module. The default calculation is DC OPF.
+
+    AC OPF accepts the same `callback`, `time_limit`, `opf_start`,
+    `soft_limits` and `solver` options as `Case.solve`. Keyword arguments
+    override the corresponding request fields. `solver` updates individual
+    settings and `time_limit` takes precedence over `solver.time_limit_s`.
+    A stop raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
+    """
+    try:
+        request = _with_controls(request_json, time_limit, opf_start, soft_limits, solver)
+        outcome_json, interrupted = _tellegen.solve_module_controlled(
+            module_text(module_json), request, callback
+        )
+        outcome = json.loads(outcome_json)
+    except SolveInterrupted:
+        raise
+    except KeyboardInterrupt as exc:
+        # Ctrl-C ended a solve that left no point to report.
+        raise SolveInterrupted(None) from exc
+    kind = outcome.pop("outcome")
+    if kind == "solved":
+        if interrupted:
+            raise SolveInterrupted(None)
+        return outcome
+    if interrupted:
+        raise SolveInterrupted(outcome)
+    reason = outcome["reason"]
+    words = {
+        "time_limit": "stopped at its time limit",
+        "iteration_limit": "stopped at its iteration limit",
+    }.get(reason, "stopped on request")
+    residual = outcome["max_violation"]
+    detail = (
+        "no point available"
+        if residual is None
+        else f"largest residual {residual:.3e} per unit"
+    )
+    raise SolveStopped(
+        f"AC OPF solve {words} after {outcome['iterations']} total iterations ({detail})",
+        reason,
+        outcome,
+    )
 
 
 @guard
@@ -168,6 +318,7 @@ class Case:
         "_demand",
         "_ratings",
         "_solution",
+        "_solution_revision",
         "_branch_susceptance_formula",
     )
 
@@ -183,6 +334,7 @@ class Case:
         self._demand: Dict[str, float] = {}
         self._ratings: Dict[str, float] = {}
         self._solution: Optional[Dict[str, Any]] = None
+        self._solution_revision = 0
         self.branch_susceptance_formula = branch_susceptance_formula
 
     @staticmethod
@@ -195,6 +347,10 @@ class Case:
 
     # -- state ---------------------------------------------------------------
 
+    def _invalidate_solution(self) -> None:
+        self._solution_revision += 1
+        self._solution = None
+
     @property
     def formulation(self) -> str:
         """The formulation the next solve will use."""
@@ -205,7 +361,7 @@ class Case:
         name = self._checked_formulation(name)
         if name != self._formulation:
             self._formulation = name
-            self._solution = None
+            self._invalidate_solution()
 
     @property
     def branch_susceptance_formula(self) -> Optional[str]:
@@ -217,7 +373,7 @@ class Case:
         if name is not None and name not in DC_FORMULAS:
             raise TellegenInputError(f"unknown branch_susceptance_formula {name!r}")
         self._branch_susceptance_formula = name
-        self._solution = None
+        self._invalidate_solution()
 
     @property
     def module_json(self) -> str:
@@ -232,7 +388,9 @@ class Case:
     # -- solving -------------------------------------------------------------
 
     def _request(
-        self, sensitivities: Optional[Sequence[Mapping[str, Any]]], start: Optional[str]
+        self,
+        sensitivities: Optional[Sequence[Mapping[str, Any]]],
+        start: Optional[str],
     ) -> str:
         request: Dict[str, Any] = {"formulation": self._formulation}
         if start is not None:
@@ -248,13 +406,18 @@ class Case:
             request["edits"] = edits
         if sensitivities:
             request["sensitivities"] = list(sensitivities)
-        return json.dumps(request)
+        return _encode_request(request)
 
     def solve(
         self,
         *,
         sensitivities: Optional[Sequence[Mapping[str, Any]]] = None,
         start: Optional[str] = None,
+        callback: Optional[ProgressCallback] = None,
+        time_limit: Optional[float] = None,
+        opf_start: Optional[_OpfStart] = None,
+        soft_limits: Optional[_SoftLimits] = None,
+        solver: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Solve at the current edit set and return the response.
 
@@ -265,9 +428,37 @@ class Case:
         The response carries only the blocks the formulation defines, so read
         `capabilities()` rather than assuming `lmp` is present: AC power flow has
         no prices, and DC power flow has neither prices nor dispatch.
+
+        For AC OPF, `callback` receives each phase and iteration. Return
+        `False` or raise `StopIteration` to stop. A callback stop or a limit
+        raises `SolveStopped`. Ctrl-C raises `SolveInterrupted`.
+
+        * `solver` accepts `time_limit_s`, `max_iterations`, `tolerance`,
+          `constraint_tolerance` and `acceptable_tolerance`. `time_limit`
+          overrides the wall clock limit in seconds.
+        * `opf_start` is where it starts: `"case"` (the default), `"flat"`,
+          `"power_flow"`, `"dc_opf"`, or a previous solution as
+          `{"from": "solution", "vm": ..., "va": ..., "dispatch": ...}` taken
+          from a response.
+        * `soft_limits=True` (or `{"penalty": ..., "thermal": ...,
+          "voltage": ..., "angle": ...}`) allows violations at a cost and
+          lists each one in `limit_violations`.
         """
-        solution = solve(self._module_json, self._request(sensitivities, start))
         if sensitivities is None:
+            self._invalidate_solution()
+        revision = self._solution_revision
+        solution = solve(
+            self._module_json,
+            self._request(sensitivities, start),
+            callback=callback,
+            time_limit=time_limit,
+            opf_start=opf_start,
+            soft_limits=soft_limits,
+            solver=solver,
+        )
+        # A callback may change the case or start another solve. Its newer
+        # state must survive the outer solve returning.
+        if sensitivities is None and revision == self._solution_revision:
             self._solution = solution
         return solution
 
@@ -275,8 +466,7 @@ class Case:
     def solution(self) -> Dict[str, Any]:
         """The solved response at the current edit set, solving if needed."""
         if self._solution is None:
-            self.solve()
-        assert self._solution is not None
+            return self.solve()
         return self._solution
 
     def update(
@@ -292,11 +482,10 @@ class Case:
         """
         if demand is None and ratings is None:
             raise TellegenInputError("pass demand=..., ratings=..., or both")
-        if demand is not None:
-            self._demand = self._checked_deltas(demand)
-        if ratings is not None:
-            self._ratings = self._checked_deltas(ratings)
-        self._solution = None
+        self._demand, self._ratings = (
+            self._checked_deltas(demand) if demand is not None else self._demand,
+            self._checked_deltas(ratings) if ratings is not None else self._ratings,
+        )
         return self.solve()
 
     @staticmethod
@@ -315,7 +504,6 @@ class Case:
         """Drop every edit, returning to the base case, and re-solve."""
         self._demand = {}
         self._ratings = {}
-        self._solution = None
         return self.solve()
 
     def sensitivity(
