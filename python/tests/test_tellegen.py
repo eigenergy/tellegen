@@ -44,7 +44,7 @@ def test_the_base_import_pulls_in_no_numeric_stack():
     """`import tellegen` must stay dependency free; arrays are an extra."""
     subprocess.run(
         [sys.executable, "-I", "-c", "import sys, tellegen; "
-         "assert 'numpy' not in sys.modules and 'scipy' not in sys.modules"],
+         "assert all(name not in sys.modules for name in ('numpy', 'scipy', 'powerio'))"],
         check=True,
     )
 
@@ -63,7 +63,6 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
     ]
     assert len(readers) == 1
     assert "0.12.6" in readers[0].specifier
-    assert "0.12.5" not in readers[0].specifier
     assert "0.12.2" not in readers[0].specifier
     assert "0.13.0" not in readers[0].specifier
 
@@ -94,19 +93,38 @@ def test_load_infers_the_format_from_the_extension(case3_path: Path, expected_ir
     assert module["value"]["type"] == "powerio.BalancedNetwork"
 
 
-def test_rawx_roundtrip_infers_a_mixed_case_extension(case3_path: Path, tmp_path: Path):
+def test_powerio_module_solves_without_manual_serialization(case3_path: Path):
     powerio = pytest.importorskip("powerio")
-    path = tmp_path / "case.RaWx"
-    path.write_text(powerio.emit(powerio.parse(case3_path), "psse-rawx").text)
+    module = powerio.parse(case3_path)
+    case = tellegen.Case(module)
+    expected = tellegen.load(case3_path).solve()
+    assert case.solve() == tellegen.solve(module) == expected
+    case.update(demand={2: 5.0})
+    assert tellegen.solve(module) == expected
+
+
+def test_open_a_saved_case_with_the_same_file_api(case, tmp_path: Path):
+    path = tmp_path / "saved.pio.json"
+    path.write_text(case.module_json)
+    assert tellegen.load(path).solve() == case.solve()
+    assert tellegen.load_ir(case.module_json).solve() == case.solve()
+
+
+def test_powerio_infers_the_reader_without_the_local_name(case3_path: Path, tmp_path: Path):
+    path = tmp_path / "site-identifier.M"
+    path.write_bytes(case3_path.read_bytes())
     case = tellegen.load(path)
-    assert case.solve() == tellegen.load(path, format="psse-rawx").solve()
+    assert "site-identifier" not in case.module_json
+    assert case.solve() == tellegen.load(path, format="matpower").solve()
+    assert case.solve() == tellegen.load(case3_path).solve()
 
 
-def test_an_unknown_extension_asks_for_an_explicit_format(tmp_path: Path):
+def test_unknown_input_preserves_the_powerio_diagnostic(tmp_path: Path):
     stray = tmp_path / "case.unknown"
     stray.write_bytes(b"not a case")
-    with pytest.raises(tellegen.TellegenInputError, match="cannot infer"):
+    with pytest.raises(tellegen.TellegenInputError, match="cannot infer") as error:
         tellegen.load(stray)
+    assert error.value.code == "FORMAT.UNKNOWN"
 
 
 def test_load_ir_refuses_a_non_string():

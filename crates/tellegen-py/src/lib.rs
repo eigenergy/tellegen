@@ -200,31 +200,51 @@ fn capabilities_json() -> String {
     tellegen::capabilities_json()
 }
 
-/// Parse a case file and return it as a stored PowerIO `pio-ir` module.
-///
-/// Takes bytes rather than decoded text, because powerio refuses a text format
-/// whose bytes are not UTF-8 where a lossy decode would have parsed on, and
-/// because PowerWorld `.pwb` has no text form at all.
+/// Use the anonymous source name to keep local paths out of saved cases.
+/// PowerIO chooses the reader unless the caller requests a specific format.
 #[pyfunction]
-fn parse_case(py: Python<'_>, bytes: &[u8], format: &str) -> PyResult<String> {
+#[pyo3(signature = (bytes, format=None, *, suffix=""))]
+fn parse_case(
+    py: Python<'_>,
+    bytes: &[u8],
+    format: Option<&str>,
+    suffix: &str,
+) -> PyResult<String> {
     let owned = bytes.to_vec();
-    let token = format.to_owned();
+    let token = format.map(str::to_owned);
+    let name = format!("<case>{suffix}");
     py.detach(move || -> Result<String, Failure> {
-        let info = powerio::resolve_format(&token).ok_or_else(|| {
-            Failure::new(
-                "FORMAT.UNKNOWN",
-                format!("unknown PowerIO format {token:?}"),
-            )
+        let stored =
+            token.is_none() && powerio::classify_json_bytes(&owned) == powerio::JsonClass::Module;
+        let mut source = Source::from_memory(name, owned).map_err(|e| e.to_string())?;
+        if let Some(token) = token {
+            let info = powerio::resolve_format(&token).ok_or_else(|| {
+                Failure::new(
+                    "FORMAT.UNKNOWN",
+                    format!("unknown PowerIO format {token:?}"),
+                )
+            })?;
+            source =
+                source.with_format(powerio::FormatId::new(info.token).map_err(|e| e.to_string())?);
+        }
+        let module = if stored {
+            powerio::deserialize(source)
+        } else {
+            powerio::parse(source)
+        }
+        .map_err(|error| {
+            if error
+                .info()
+                .is_some_and(|info| info.code == "REQUEST.FORMAT.UNKNOWN")
+            {
+                Failure::new("FORMAT.UNKNOWN", error.to_string())
+            } else {
+                Failure::from(error.to_string())
+            }
         })?;
-        let id = powerio::FormatId::new(info.token).map_err(|error| error.to_string())?;
-        // The angle-bracketed name marks an anonymous in-memory source, so the
-        // reader takes the case's own name over a file-stem hint.
-        let source = Source::from_memory("<case>", owned)
-            .map_err(|error| error.to_string())?
-            .with_format(id);
-        let module = powerio::parse(source).map_err(|error| error.to_string())?;
-        let balanced = tellegen::ir::balanced_module(module)?;
-        Ok(tellegen::ir::serialize_module(&balanced)?)
+        Ok(tellegen::ir::serialize_module(
+            &tellegen::ir::balanced_module(module)?,
+        )?)
     })
     .map_err(|message| engine_error(py, message))
 }

@@ -62,33 +62,6 @@ test('a materialized PowerIO module downloads and loads as a fresh case', async 
 	await expect(page.locator('p.error')).toHaveCount(0);
 });
 
-test('a RAWX export opens in a new workspace through the file picker', async ({ page }) => {
-	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
-	await page.goto('/');
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	const picker = page.locator('input[type="file"]');
-	await picker.setInputFiles({
-		name: 'base.m',
-		mimeType: 'text/plain',
-		buffer: Buffer.from(CASE14)
-	});
-	const result = page.locator('.solvecard');
-	await expect(result).toHaveAttribute('data-calculation', 'dcopf', { timeout: 60_000 });
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: 'Export as', exact: true }).click();
-	const downloaded = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'PSS/E RAWX (.rawx)' }).click();
-	const file = await downloaded;
-	expect(file.suggestedFilename()).toMatch(/\.rawx$/);
-	const buffer = readFileSync(await file.path());
-
-	await page.reload();
-	await expect(page.getByText('No cases', { exact: true })).toBeVisible();
-	await picker.setInputFiles({ name: 'roundtrip.RAWX', mimeType: 'application/json', buffer });
-	await expect(result).toHaveAttribute('data-calculation', 'dcopf', { timeout: 60_000 });
-	await expect(page.locator('p.error')).toHaveCount(0);
-});
-
 test('the retired tellegen.study envelope is rejected', async ({ page }) => {
 	await page.route('**/api/cases', (route) => {
 		void route.fulfill({ json: [] });

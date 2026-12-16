@@ -14,7 +14,7 @@ def test_typed_switching_roundtrip(model):
     import powerio
 
     instance = powerio.parse(CASE).to_ac_ots_instance(max_switched=0)
-    report = tellegen.solve_ots(powerio.serialize(instance).text, model=model)
+    report = tellegen.solve_ots(instance, model=model)
     assert report["exhausted"] and report["visited"] == 1
     assert report["best"]["closed"] == [True] * 3
     assert report["branch_ids"] == [row["id"] for row in instance.value.branches]
@@ -58,7 +58,7 @@ def test_relaxation_preserves_fixed_topology_and_rejects_islanding():
     import powerio
 
     module = powerio.parse(CASE)
-    fixed = powerio.serialize(module.to_ac_ots_instance(switchable="none")).text
+    fixed = module.to_ac_ots_instance(switchable="none")
     report = tellegen.solve_lacots_gap(fixed)
     assert report["integer"]["closed"] == report["relaxed"]["closed"] == [1.0] * 3
     islands = powerio.serialize(module.to_ac_ots_instance(islanding="allowed")).text

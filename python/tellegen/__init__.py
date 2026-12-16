@@ -1,14 +1,9 @@
-"""Power flow and optimal power flow in the browser's engine, from Python.
+"""Solve a network with Tellegen.
 
-`load` reads a case file, `Case` holds the solved operating point, and the
-edit methods re-solve it. Results come back as plain dicts, so nothing here
-imports numpy or scipy.
-
+    >>> import powerio
     >>> import tellegen
-    >>> case = tellegen.load("case30.m")
-    >>> sol = case.solve()
-    >>> sol["objective"]  # doctest: +SKIP
-    576.89
+    >>> case = tellegen.Case(powerio.parse("case30.m"))
+    >>> result = case.solve()
 """
 
 from __future__ import annotations
@@ -20,6 +15,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Union
 
 from . import _tellegen
 from ._guard import guard, guard_class
+from ._module import ModuleInput, module_text
 from ._switching import solve_lacots_gap
 
 TellegenError = _tellegen.TellegenError
@@ -62,31 +58,7 @@ DC_FORMULAS = (
     "reactance_only",
 )
 
-# Extension -> PowerIO format token. `.epc` is PSLF, whose token is not its
-# extension; everything else is spelled the same as the suffix.
-_EXTENSION_FORMATS = {
-    ".m": "matpower",
-    ".raw": "psse",
-    ".rawx": "psse-rawx",
-    ".aux": "aux",
-    ".epc": "pslf",
-    ".pwb": "pwb",
-    ".json": "json",
-}
-
 _PathLike = Union[str, "os.PathLike[str]"]
-
-
-def _format_for(path: str, explicit: Optional[str]) -> str:
-    if explicit is not None:
-        return explicit
-    suffix = os.path.splitext(path)[1].lower()
-    token = _EXTENSION_FORMATS.get(suffix)
-    if token is None:
-        raise TellegenInputError(
-            f"cannot infer a PowerIO format from {suffix!r}; pass format=..."
-        )
-    return token
 
 
 @guard
@@ -125,19 +97,19 @@ def versions() -> Dict[str, str]:
 
 
 @guard
-def solve(module_json: str, request_json: str) -> Dict[str, Any]:
-    """Solve a PowerIO IR module with a JSON request and return the response dict."""
-    return json.loads(_tellegen.solve_module(module_json, request_json))
+def solve(module_json: ModuleInput, request_json: str = "") -> Dict[str, Any]:
+    """Solve a PowerIO module. The default calculation is DC OPF."""
+    return json.loads(_tellegen.solve_module(module_text(module_json), request_json))
 
 
 @guard
 def solve_ots(
-    module_json: str, *, model: str = "lacots", topology_limit: int = 1000,
+    module_json: ModuleInput, *, model: str = "lacots", topology_limit: int = 1000,
     restore: bool = True,
 ) -> Dict[str, Any]:
     """Search a PowerIO network, AC OPF or AC OTS module for a switching plan.
 
-    Supply `powerio.serialize(module).text`. A typed instance retains its branch
+    A typed instance retains its branch
     choices, costs, limits and islanding policy. The search visits status vectors
     in increasing number of changes. `topology_limit` bounds work and
     `exhausted` reports whether the search finished. A local AC failure is
@@ -153,7 +125,7 @@ def solve_ots(
         error = TellegenInputError("topology_limit must be a positive integer that fits in usize")
         error.code = "REQUEST.MALFORMED"
         raise error
-    return json.loads(_tellegen.solve_ots_module(module_json, model, topology_limit, restore))
+    return json.loads(_tellegen.solve_ots_module(module_text(module_json), model, topology_limit, restore))
 
 
 @guard
@@ -163,31 +135,18 @@ def load(
     format: Optional[str] = None,
     branch_susceptance_formula: Optional[str] = None,
 ) -> "Case":
-    """Read a case file and solve it.
-
-    `source` is a path. The format is inferred from the extension unless
-    `format` names a PowerIO token explicitly. Parsing happens in Rust through
-    the compiled PowerIO reader, so no `powerio` wheel is required.
-    """
+    """Open a file with the bundled PowerIO reader and return an unsolved case."""
     path = os.fspath(source)
-    token = _format_for(path, format)
     with open(path, "rb") as handle:
-        raw = handle.read()
-    return load_ir(
-        _tellegen.parse_case(raw, token),
-        branch_susceptance_formula=branch_susceptance_formula,
-    )
+        text = _tellegen.parse_case(handle.read(), format, suffix=os.path.splitext(path)[1])
+    return Case(text, branch_susceptance_formula=branch_susceptance_formula)
 
 
 @guard
 def load_ir(
     module_json: str, *, branch_susceptance_formula: Optional[str] = None
 ) -> "Case":
-    """Wrap a stored PowerIO `pio-ir` module that is already in hand.
-
-    This is the boundary the engine speaks, so it is also how a module produced
-    by the `powerio` wheel (`powerio.serialize(module).text`) enters tellegen.
-    """
+    """Create a case from serialized PowerIO module text."""
     if not isinstance(module_json, str):
         raise TellegenInputError("module_json must be a str of PowerIO IR")
     return Case(module_json, branch_susceptance_formula=branch_susceptance_formula)
@@ -195,7 +154,7 @@ def load_ir(
 
 @guard_class
 class Case:
-    """A network and its solved operating point.
+    """A PowerIO module and its current operating point.
 
     Demand and rating edits are absolute deltas from the base case, the way the
     browser's protocol treats them: `update(demand={2: 50})` twice is the same
@@ -213,12 +172,12 @@ class Case:
 
     def __init__(
         self,
-        module_json: str,
+        module_json: ModuleInput,
         formulation: str = "dcopf",
         *,
         branch_susceptance_formula: Optional[str] = None,
     ) -> None:
-        self._module_json = module_json
+        self._module_json = module_text(module_json)
         self._formulation = self._checked_formulation(formulation)
         self._demand: Dict[str, float] = {}
         self._ratings: Dict[str, float] = {}

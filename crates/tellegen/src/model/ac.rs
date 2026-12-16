@@ -983,6 +983,21 @@ mod tests {
         let ac = AcNetwork::from_network(&net).expect("SOCWR model remains constructible");
         assert!(ac.has_remote_voltage_control);
 
+        // Disabling the regulator leaves the target recorded on the unit.
+        net.generators_mut()[0].voltage_regulation_on = false;
+        assert!(
+            !AcNetwork::from_network(&net)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+        let pf = AcPfInstance::from_network(net.clone()).unwrap();
+        assert!(
+            !AcNetwork::from_pf_instance(&pf)
+                .unwrap()
+                .has_remote_voltage_control
+        );
+
+        net.generators_mut()[0].voltage_regulation_on = true;
         net.generators_mut()[0].regulated_bus = None;
         let ac = AcNetwork::from_network(&net).expect("terminal regulation");
         assert!(!ac.has_remote_voltage_control);

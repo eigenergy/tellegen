@@ -2999,8 +2999,7 @@ export class Controller {
 	 * cannot be written; the error banner then names the reason. */
 	writeCaseFile = async (
 		c: SolvableCase,
-		format: string,
-		beforeDownload?: () => void
+		format: string
 	): Promise<{
 		fileName: string;
 		bytes: number;
@@ -3036,7 +3035,6 @@ export class Controller {
 					? { text: await study.saveModule(), extension: 'pio.json' }
 					: await study.export(format);
 		}
-		beforeDownload?.();
 		const { text, extension, diagnostics = [] } = file;
 		const fileName = `${stem}.${extension}`;
 		downloadText(
