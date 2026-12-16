@@ -775,6 +775,18 @@ pub(crate) fn mismatch(
     f: &mut [f64],
 ) -> f64 {
     injections(sys, state, va, vm, s);
+    mismatch_from_power(sys, model, state, va, vm, s, f)
+}
+
+pub(super) fn mismatch_from_power(
+    sys: &AcSystem,
+    model: &AcModel,
+    state: &AcState,
+    va: &[f64],
+    vm: &[f64],
+    s: &[C],
+    f: &mut [f64],
+) -> f64 {
     let mut worst = 0.0f64;
     for k in 0..sys.n {
         let w = sys.w[k];
@@ -908,7 +920,7 @@ fn jacobian_fill(
     }
 }
 
-fn factored_step(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
+pub(super) fn factored_step(sys: &AcSystem, work: &mut AcWorkspace) -> bool {
     for (r, f) in column_mut(&mut work.rhs, 0).iter_mut().zip(&work.f) {
         *r = -f;
     }

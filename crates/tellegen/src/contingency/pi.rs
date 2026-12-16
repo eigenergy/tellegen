@@ -240,7 +240,7 @@ impl AcBranches {
             .map(|y| (y.re, y.im))
     }
 
-    fn model(
+    pub(super) fn model(
         &self,
         e: usize,
         taps: &[f64],

@@ -365,3 +365,121 @@ fn an_adaptive_arc_resolves_the_turn_on_a_lossy_parallel_pair() {
         }
     }
 }
+
+#[test]
+fn a_near_turn_tangent_uses_the_same_forward_fraction() {
+    // Two parallel 0.5 pu reactances with P=1.375, Q=0. The fold
+    // occurs at lambda=0.625, exactly representable in binary.
+    let mut net = radial();
+    net.branches_mut().clear();
+    net.branches_mut()
+        .extend(vec![Branch::new(BusId(77), BusId(42), 0., 0.5); 2]);
+    net.loads_mut().clear();
+    net.loads_mut().push(Load::new(BusId(42), 137.5, 0.));
+    let g = &mut net.generators_mut()[0];
+    g.pg = 137.5;
+    g.pmax = 500.;
+    g.qmax = 500.;
+    let model = AcModel::from_network(&net).unwrap();
+    let sys = AcSystem::new(&model, &[]).unwrap();
+    for tolerance in [1e-8, 1e-10] {
+        let pf = PfOptions {
+            tolerance,
+            max_iterations: 60,
+            ..Default::default()
+        };
+        let mut base = AcState::initial(&model, &sys, &model.dc.gen_pg, &pf);
+        let res = newton::solve(&sys, &model, &mut base, &mut AcWorkspace::new(&sys), &pf);
+        assert_eq!(res.status, PfStatus::Converged);
+        let event = Outage::new(&model, &sys, &base, &[0]);
+        for step in [0.02, 0.0201402, 0.0201403] {
+            let opts = CpfOptions {
+                min_step: 0.25,
+                arc_step: step,
+                max_arc_step: step,
+                max_arc_steps: 30,
+                ..Default::default()
+            };
+            let (t, end) = trace(&model, &sys, &base, &event, &pf, &opts);
+            assert!(end.is_none() && t.stop == CpfStop::Fold && !t.arc_reached_one);
+            assert_eq!(t.controlled_stop, CpfStop::MinimumStep);
+            assert_eq!(t.lambda, 0.5);
+            let total = t
+                .arclength
+                .iter()
+                .map(|p| u64::from(p.iterations))
+                .sum::<u64>();
+            if step == 0.0201403 {
+                // Roundoff can put the last forward point on either side
+                // of the exact singularity. Never infer a full opening.
+                continue;
+            }
+            assert_eq!(t.weak_at, Some(t.arclength[13].lambda));
+            let lambda = t.weak_at.unwrap();
+            let gap = 0.625 - lambda;
+            assert!(gap > 0.);
+            if step > 0.02 {
+                assert!(gap < 1e-11);
+            }
+            assert_eq!(t.arc_iterations, total + u64::from(step > 0.02));
+            // Factor the discriminant to preserve accuracy at the turn.
+            let den = 2. - lambda;
+            let root = (gap * (1.375 + den)).sqrt() / den;
+            let v = ((1. + root) * 0.5).sqrt();
+            let expected = -(1. - root * root) / (4. * v * root * den);
+            let point = t.weakest[0];
+            assert_eq!(point.bus, 42);
+            assert!((point.vm - v).abs() < 2e-7);
+            assert!(
+                (expected / point.dv_dlambda - 1.).abs() < 1e-4,
+                "{point:?} vs {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn series_differences_match_the_frozen_network_and_opening() {
+    use powerio::BranchCharging;
+    let mut net = radial();
+    net.branches_mut()[0].tap = 1.12;
+    net.branches_mut()[0].shift = -5.;
+    net.branches_mut()[0].r = 0.012;
+    net.branches_mut()
+        .push(Branch::new(BusId(77), BusId(42), 0.03, 0.15));
+    net.branches_mut()[0].charging = Some(BranchCharging::new(0.002, 0.014, 0.003, -0.008));
+    net.branches_mut()[1].charging = Some(BranchCharging::new(0.001, 0.02, 0., 0.014));
+    let model = AcModel::from_network(&net).unwrap();
+    let sys = AcSystem::new(&model, &[]).unwrap();
+    let mut st = AcState::initial(&model, &sys, &model.dc.gen_pg, &PfOptions::default());
+    st.va[1] = -0.22;
+    st.vm[1] = 0.93;
+    st.gs[1] += 0.012;
+    st.bs[1] -= 0.017;
+    st.g[sys.ybus.diag[1] as usize] += 0.012;
+    st.b[sys.ybus.diag[1] as usize] -= 0.017;
+    let mut work = AcWorkspace::new(&sys);
+    let event = Outage::new(&model, &sys, &st, &[1, 1]);
+    event.open(&mut st);
+    event.take(&mut st, 0.713);
+    let err = newton::mismatch(&sys, &model, &st, &st.va, &st.vm, &mut work.s, &mut work.f);
+    let powers = work.s.clone();
+    near(
+        terminal_balance(&sys, &model, &event, &st, 0.713, &mut work),
+        err,
+    );
+    for (a, b) in powers.iter().zip(&work.s) {
+        near(a.0, b.0);
+        near(a.1, b.1);
+    }
+}
+
+#[test]
+fn a_fold_just_before_full_opening_is_still_a_diagnostic() {
+    let gap = 1e-6;
+    let (path, end) = run((1. + gap) / (2. * X), CpfOptions::default());
+    assert_eq!(path.stop, CpfStop::Fold);
+    assert_eq!(path.controlled_stop, CpfStop::MinimumStep);
+    assert!(path.lambda < 1. && !path.arc_reached_one && end.is_none());
+    assert!((path.fold.unwrap() - (1. - gap)).abs() < 1e-7);
+}

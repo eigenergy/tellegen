@@ -104,6 +104,7 @@ pub struct WeakBus {
     pub vm: f64,
 
     /// Signed voltage derivative, pu per unit opening fraction.
+    /// Near a fold this can be ill-conditioned even at a small mismatch.
     pub dv_dlambda: f64,
 }
 
@@ -139,12 +140,15 @@ pub struct CpfTrace {
     pub controlled_status: Option<PfStatus>,
     #[serde(default)]
     pub controlled_iterations: u64,
-    /// Total Newton corrections, including rejected arclength steps.
+    /// Total Newton corrections, including rejected arclength steps and
+    /// any fixed-fraction sensitivity correction after a confirmed fold.
     #[serde(default)]
     pub arc_iterations: u64,
     #[serde(default)]
     pub arc_status: Option<PfStatus>,
     /// Opening fraction of the forward-branch sensitivity calculation.
+    /// A near-fold sensitivity may receive one further correction at
+    /// this same fraction without changing the recorded arc trajectory.
     #[serde(default)]
     pub weak_at: Option<f64>,
     pub controlled: Vec<CpfPoint>,
@@ -600,7 +604,129 @@ fn arclength(
         };
     }
 
+    // A simple turn has |dV/dλ| proportional to 1/sqrt(λ_fold - λ).
+    // Once its square can amplify roundoff past sqrt(epsilon), check
+    // the reported derivative at fixed λ, after the path is complete.
+    if out.stop == CpfStop::Fold && peak.0 > lambda0 {
+        let (_, d, at) = &peak;
+        let gain = d
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .map(|v| v.abs())
+            .fold(0., f64::max);
+        if gain * gain * f64::EPSILON.sqrt() >= 1. {
+            st.clone_from(at);
+            if let Some(corrected) = refine(
+                sys,
+                model,
+                outage,
+                &mut st,
+                work,
+                (peak.0, pf.tolerance),
+                &mut out.arc_iterations,
+            ) {
+                // Keep the local forward tangent. A jump across a singularity
+                // can satisfy a residual bound on the other branch.
+                let change = d
+                    .iter()
+                    .zip(&corrected)
+                    .skip(1)
+                    .step_by(2)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0., f64::max);
+                if change < gain * 0.5 {
+                    peak.1 = corrected;
+                    peak.2 = st;
+                }
+            }
+        }
+    }
     rank_buses(model, sys, opts, pf, out, (peak.0, &peak.1, &peak.2));
+}
+
+// Sum terminal powers from the series voltage differences. Subtracting
+// large, rounded entries of YV can swamp the correction near a fold.
+fn terminal_balance(
+    sys: &AcSystem,
+    model: &AcModel,
+    outage: &Outage<'_>,
+    st: &AcState,
+    lambda: f64,
+    work: &mut AcWorkspace,
+) -> f64 {
+    for (k, s) in work.s.iter_mut().enumerate() {
+        let v2 = st.vm[k].powi(2);
+        *s = (st.gs[k] * v2, -st.bs[k] * v2);
+    }
+    for (e, &closed) in st.closed.iter().enumerate() {
+        if !closed {
+            continue;
+        }
+        let (i, j) = (model.dc.br_from[e], model.dc.br_to[e]);
+        let y = model.branches.model(e, &st.tap, &st.shift, None);
+        // Refer the from voltage to the line side, with the to angle zero.
+        let (sin, cos) = (st.va[i] - st.va[j] - y.shift).sin_cos();
+        let (u, v) = (st.vm[i] / y.tap, st.vm[j]);
+        let (re, im) = (u * cos, u * sin);
+        let drop = u.mul_add(cos, -v);
+        let ir = y.series.re * drop - y.series.im * im;
+        let ii = y.series.im * drop + y.series.re * im;
+        work.s[i].0 += re * ir + im * ii + u * u * y.from_charging.re;
+        work.s[i].1 += im * ir - re * ii - u * u * y.from_charging.im;
+        work.s[j].0 += -v * ir + v * v * y.to_charging.re;
+        work.s[j].1 += v * ii - v * v * y.to_charging.im;
+    }
+    // An opening retains the original branch block, including charging.
+    let v = |i: usize| (st.vm[i], st.va[i]);
+    for (&(_, y), &(i, j)) in outage.blocks.iter().zip(&outage.ends) {
+        let (a, b) = super::controls::injection_at(y, v(i), v(j));
+        for (k, s) in [(i, a), (j, b)] {
+            work.s[k].0 += (1. - lambda) * s.0;
+            work.s[k].1 += (1. - lambda) * s.1;
+        }
+    }
+    newton::mismatch_from_power(sys, model, st, &st.va, &st.vm, &work.s, &mut work.f)
+}
+
+// One fixed-parameter Newton correction, with the same controls and
+// branch status. Never resume the path or promote it to an operating point.
+fn refine(
+    sys: &AcSystem,
+    model: &AcModel,
+    outage: &Outage<'_>,
+    st: &mut AcState,
+    work: &mut AcWorkspace,
+    (lambda, tol): (f64, f64),
+    iterations: &mut u64,
+) -> Option<Vec<f64>> {
+    let err = terminal_balance(sys, model, outage, st, lambda, work);
+    if err == 0.
+        || err > tol
+        || !newton::factor_here(sys, model, st, work)
+        || !newton::factored_step(sys, work)
+    {
+        return None;
+    }
+    let step = column(&work.rhs, 0);
+    // At a simple turn the leading residual is quadratic in displacement.
+    // A larger update leaves the local neighborhood of the arc point.
+    if step.iter().any(|x| x.abs() > tol.sqrt()) {
+        return None;
+    }
+    *iterations += 1;
+    for k in 0..sys.n {
+        st.va[k] += step[2 * k];
+        st.vm[k] += step[2 * k + 1];
+        if st.vm[k] <= 0. && !matches!(st.aux[k], Aux::Dead { .. }) {
+            return None;
+        }
+    }
+    let worst = newton::mismatch(sys, model, st, &st.va, &st.vm, &mut work.s, &mut work.f);
+    if worst > tol || terminal_balance(sys, model, outage, st, lambda, work) > tol {
+        return None;
+    }
+    slope(sys, model, outage, st, work)
 }
 
 // Refactor at the corrected point. The last corrector uses a different
