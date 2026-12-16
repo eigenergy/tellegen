@@ -44,6 +44,8 @@ export default defineConfig({
 	expect: { timeout: 15_000 },
 	use: {
 		baseURL: previewUrl,
+		// Most specs mock requests. Opt into the real worker in offline.spec.ts.
+		serviceWorkers: 'block',
 		trace: 'retain-on-failure',
 		storageState: toursOff,
 		viewport: { width: 1280, height: 800 }

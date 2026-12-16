@@ -1,3 +1,4 @@
+import { fetchExample } from '../../offline.js';
 /** A water network's map layer and its day, solved ahead of time with EPANET 2.2. */
 
 /** Said once in each view that shows the network's results. Both networks' check.md record
@@ -157,7 +158,7 @@ const MGD = 3785.41;
  * region has none. */
 export async function loadWater(root: string, name: string): Promise<WaterNetwork | null> {
 	const get = async (file: string) => {
-		const response = await fetch(`${root}water/${file}`);
+		const response = await fetchExample(`${root}water/${file}`);
 		return response.ok ? response.json() : null;
 	};
 	const [geo, power, day] = (await Promise.all([

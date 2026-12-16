@@ -85,6 +85,25 @@ checkReactor('acopf');
 if (process.env.TELLEGEN_WATER_ASSET === '1' || existsSync(join(buildDir, 'experimental-water')))
 	checkReactor('water');
 
+// The service worker must use this release's HTML, solver and example hashes.
+// Vite emits two copies of the same engine. Offline they share one cache entry.
+const offline = read(join(buildDir, 'service-worker.js'));
+const { version } = JSON.parse(read(join(appDir, 'version.json')));
+if (!version || !offline.includes(version)) fail('worker and page versions differ');
+const engines = walk(appDir).filter((file) => /tellegen_bg[.-][\w-]+\.wasm$/.test(file));
+if (engines.length !== 2 || !readFileSync(engines[0]).equals(readFileSync(engines[1]))) {
+	fail('expected matching page and worker engines');
+}
+for (const file of [
+	indexPath,
+	...engines,
+	join(buildDir, 'experimental-acopf', 'tellegen_acopf_wasi.wasm'),
+	join(buildDir, 'examples/four-wire.bmopf.json')
+]) {
+	const digest = createHash('sha256').update(readFileSync(file)).digest('base64');
+	if (!offline.includes(digest)) fail('offline integrity mismatch for ' + relative(buildDir, file));
+}
+
 for (const file of walk(appDir).filter((path) => path.endsWith('.js'))) {
 	for (const id of svelteKitIds(read(file))) {
 		if (id !== bootstrapId) fail(`runtime chunk references stale SvelteKit id ${id}`);

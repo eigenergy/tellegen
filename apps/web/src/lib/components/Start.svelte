@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { localSolverReady } from '../offline.js';
 	import { onMount } from 'svelte';
 	import { getAppState, getPanelLayout } from '@tellegen/svelte';
 	import type { StudyWorkspace } from '../studies/workspace.svelte.js';
@@ -35,9 +36,11 @@
 
 	let ready = $state(false);
 	let folders = $state(false);
+	let offline = $state(false);
 	onMount(() => {
 		folders = 'webkitdirectory' in document.createElement('input');
 		ready = true;
+		void localSolverReady().then((cached) => (offline = cached));
 	});
 </script>
 
@@ -104,19 +107,22 @@
 				{#if app.parsingFile}
 					Opening files…
 				{:else}
-					<svg
-						width="14"
-						height="14"
-						viewBox="0 0 16 16"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.4"
-						aria-hidden="true"
-					>
-						<rect x="3" y="7" width="10" height="7" rx="1" />
-						<path d="M5 7V5a3 3 0 0 1 6 0V7" />
-					</svg>
-					Files stay on this device
+					<span class="local">
+						<svg
+							width="14"
+							height="14"
+							viewBox="0 0 16 16"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.4"
+							aria-hidden="true"
+						>
+							<rect x="3" y="7" width="10" height="7" rx="1" />
+							<path d="M5 7V5a3 3 0 0 1 6 0V7" />
+						</svg>
+						Files stay on this device
+					</span>
+					{#if offline}<span class="offline">Local solver ready offline</span>{/if}
 				{/if}
 			</div>
 		</section>
@@ -263,6 +269,24 @@
 	.privacy {
 		gap: 6px;
 		margin-top: 6px;
+	}
+	.local {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.offline::before {
+		content: '·';
+		margin-right: 6px;
+	}
+	@container (max-width: 360px) {
+		.privacy {
+			flex-direction: column;
+			gap: 0;
+		}
+		.offline::before {
+			display: none;
+		}
 	}
 	.alternatives {
 		margin: 12px 0;

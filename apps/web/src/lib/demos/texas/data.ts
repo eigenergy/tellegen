@@ -1,3 +1,4 @@
+import { fetchExample } from '../../offline.js';
 import type { Day } from '../shared/hour.js';
 import type { Precomputed } from '../shared/region.js';
 
@@ -5,7 +6,7 @@ const root = '/examples/texas/';
 
 /** A file under `examples/texas/`. A static server may send a gzip file as is or decode it. */
 async function text(asset: string): Promise<string> {
-	const response = await fetch(root + asset);
+	const response = await fetchExample(root + asset);
 	if (!response.ok) throw new Error(`Could not load ${asset} (HTTP ${response.status}).`);
 	const blob = await response.blob();
 	const header = new Uint8Array(await blob.slice(0, 2).arrayBuffer());

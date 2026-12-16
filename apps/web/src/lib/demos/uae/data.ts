@@ -1,10 +1,11 @@
+import { fetchExample } from '../../offline.js';
 import type { Day } from '../shared/hour.js';
 import type { Plant } from '../shared/plants.js';
 
 const root = '/examples/uae/';
 
 async function get(asset: string) {
-	const response = await fetch(root + asset);
+	const response = await fetchExample(root + asset);
 	if (!response.ok) throw new Error(`Could not load ${asset} (HTTP ${response.status}).`);
 	return response;
 }
