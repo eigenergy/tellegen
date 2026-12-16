@@ -41,7 +41,18 @@ run with hourly steps uses a 60-minute period and a 23-minute period.
 Use each period’s `duration` in seconds to compute energy and volume.
 Set `periods` to request an explicit number of full steps.
 
-Set speed bounds, pressure floors, energy prices and pump efficiencies.
+Each period uses the demand, pattern values, prices and timed controls
+in force at its start. Events within a period do not split the schedule.
+Scheduling skips pressure and tank-level switches on every link, including
+fixed-speed pumps, and ignores `[RULES]`. Simulate to check these events.
+
+Set speed bounds and pressure floors. Use `EfficiencyModel::Network` for
+the file's pump efficiency curves or global efficiency (default 75%).
+`EnergyPrices::Network` selects the file's prices per kWh independently.
+A nonzero `DEMAND CHARGE` requires peak power pricing, which the schedule
+and its bound cannot model. Choose `Unit` or `PerPeriod` to supply a
+different objective.
+
 Use `tanks_recover` to require each terminal level to reach at least its
 starting level. Reservoir costs use currency per m³. Use one currency
 throughout.

@@ -4,9 +4,9 @@
 //! Period `k` starts at `t_k = k Δt` and is the single-instant program of
 //! the snapshot at `t_k` (its demands, patterns, `[STATUS]`, and the
 //! `AT TIME` and `AT CLOCKTIME` controls in force then), except that each
-//! tank's head is a variable `h_{j,k}` instead of a fixed head. Level and
-//! pressure controls are not applied: the speeds they would switch are the
-//! program's to choose. A listed pump closed in a period has no speed
+//! tank's head is a variable `h_{j,k}` instead of a fixed head. Scheduling
+//! skips level and pressure controls on all links, including fixed-speed
+//! pumps. A listed pump closed in a period has no speed
 //! decision there and reports speed zero. The period lasts `Δt_k` seconds,
 //! a full step or the time left in the schedule, whichever is shorter.
 //! Tank levels follow EPANET's explicit step,
@@ -52,6 +52,7 @@ pub enum EnergyPrices {
     PerPeriod(Vec<f64>),
     /// Each pump's price from the network's `[ENERGY]` section at each
     /// period's start (its price, else the global one, on its pattern).
+    /// A nonzero peak demand charge is unsupported.
     Network,
 }
 
@@ -163,6 +164,20 @@ impl PumpScheduleProblem {
         last_start
             .checked_add(net.times.pattern_start)
             .ok_or_else(too_long)?;
+        // A peak charge depends on the maximum combined power across
+        // periods. A sum of per-pump kWh costs would omit it entirely.
+        if matches!(self.prices, EnergyPrices::Network) {
+            let tariff = net
+                .energy()
+                .map_err(|e| WaterFlowError::Solver(e.to_string()))?;
+            if tariff.demand_charge != 0.0 {
+                return Err(WaterFlowError::Solver(
+                    "cost scheduling does not support a nonzero DEMAND CHARGE. \
+                     Choose energy (kWh) or supply per-period prices"
+                        .into(),
+                ));
+            }
+        }
         if let EnergyPrices::PerPeriod(prices) = &self.prices {
             if prices.len() != n_periods {
                 return Err(WaterFlowError::Solver(format!(

@@ -107,6 +107,42 @@ fn reject(net: &WaterNetwork, problem: &PumpScheduleProblem, reason: &str) {
 }
 
 #[test]
+fn peak_charges_only_block_file_prices_and_efficiency_is_independent() {
+    let mut problem = pump_problem();
+    problem.water_costs.clear();
+    problem.energy.efficiency = EfficiencyModel::Network;
+    let text = PUMP.replace("[ENERGY]", "[ENERGY]\nGLOBAL EFFIC 50\nDEMAND CHARGE 7");
+    let net = read_inp(&text).unwrap().network;
+    reject(&net, &problem, "DEMAND CHARGE");
+
+    // 36 and 6.9 m³ lifted 20 m at 50% efficiency. The same floor
+    // is tight in the relaxation. The helper kwh() assumes 80%.
+    let energy = kwh(36.0 + 6.9, 20.0) * 0.8 / 0.5;
+    let cost = kwh(0.25 * 36.0 + 6.9, 20.0) * 0.8 / 0.5;
+    let no_peak = read_inp(&text.replace("CHARGE 7", "CHARGE 0"))
+        .unwrap()
+        .network;
+    for (network, prices, expected) in [
+        (&net, EnergyPrices::Unit, energy),
+        (&net, EnergyPrices::PerPeriod(vec![0.25, 1.0]), cost),
+        (&no_peak, EnergyPrices::Network, cost),
+    ] {
+        problem.prices = prices;
+        let bound = pump_schedule_lower_bound(network, &problem, Default::default()).unwrap();
+        close(bound.lower_bound, expected);
+        #[cfg(feature = "pounce")]
+        for f in [NlpFormulation::Nc, NlpFormulation::Ncd] {
+            let sol = optimize_pump_schedule(network, f, &problem, Default::default()).unwrap();
+            close(sol.energy_kwh, energy);
+            close(sol.cost, expected);
+        }
+    }
+    problem.energy.efficiency = EfficiencyModel::Constant(0.8);
+    let bound = pump_schedule_lower_bound(&no_peak, &problem, Default::default()).unwrap();
+    close(bound.lower_bound, cost * 0.5 / 0.8);
+}
+
+#[test]
 fn both_solvers_reject_empty_or_excessive_horizons_and_missing_prices() {
     let mut net = read_inp(PUMP).unwrap().network;
     let mut p = pump_problem();

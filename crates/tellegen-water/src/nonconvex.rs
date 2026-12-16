@@ -1539,8 +1539,8 @@ fn seed(
 /// Water's density, kg/m³ (EPANET's specific gravity 1).
 pub const WATER_DENSITY: f64 = 1000.0;
 
-/// The speed range of a variable-speed pump, relative to the speed the
-/// snapshot already applies (its `[PUMPS]` speed and pattern).
+/// Speed multipliers relative to the snapshot's pump speed. A speed
+/// pattern replaces the stated speed before timed controls apply.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PumpSpeedRange {
