@@ -5,6 +5,8 @@ index for the network as received. Expand automatic selections before changing
 the network topology.
 
 ```rust
+# extern crate tellegen;
+# extern crate powerio;
 use powerio::{BalancedNetwork, PsseEquipmentIndex};
 use tellegen::contingency::{parse_sub, ContingencyList};
 
@@ -47,7 +49,8 @@ Use `tellegen::contingency::devices::project(&network, true)` to examine
 the injections at the AC ends of a scheduled HVDC transfer. The returned
 report maps each link to its two generator rows and totals the reactive
 demand of line-commutated converters. A static var compensator can hold
-a regulated bus voltage within its limits.
+a regulated bus voltage within its limits while retaining its stated active
+power withdrawal.
 
 The working copy takes each represented device out of service to count
 its injection once. Exclude these rows from dispatch using
@@ -85,6 +88,8 @@ also repairs inverted voltage bands around the stored target voltage. Inspect
 module for its import diagnostics and for writing the case back.
 
 ```rust
+# extern crate tellegen;
+# extern crate powerio;
 use powerio::BalancedNetwork;
 use tellegen::contingency::{prepare, Hvdc, IslandChoice, MergeRule, Prepared};
 
@@ -128,6 +133,7 @@ and retains other findings in `diagnostics()`. Review those findings for
 equipment omitted or approximated during import.
 
 ```rust
+# extern crate tellegen;
 use tellegen::contingency::{DcModel, Prepared};
 
 fn branch_mw(study: Prepared, angles: &[f64]) -> Result<Vec<f64>, tellegen::EngineError> {
