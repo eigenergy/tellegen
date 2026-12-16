@@ -2295,7 +2295,7 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
-			{#if !privacy.locked && privacy.view.kind !== 'empty' && !app.zen && !(panels.compact && panels.drawer)}
+			{#if !privacy.locked && privacy.view.kind !== 'empty' && !(panels.compact && panels.drawer)}
 				<button
 					type="button"
 					class="map-tiles"
@@ -2631,8 +2631,9 @@
 	}
 
 	/* Zen mode keeps the basemap attribution (a licensing requirement) and
-	   drops the zoom buttons; wheel, pinch and keyboard zoom still work. The
+	   hides the map controls. Wheel, pinch and keyboard zoom still work. The
 	   buttons keep their space so the attribution does not shift. */
+	.map.zen + .map-tiles,
 	.map.zen :global(.maplibregl-ctrl-group) {
 		visibility: hidden;
 	}
