@@ -205,7 +205,12 @@ Custom panels can join the same layout inside `TellegenProvider`:
 
 Import `PanelFrame` from `@tellegen/svelte`. Its optional `open` prop is bindable;
 `width` sets its preferred width, and the `headerActions` snippet adds compact
-controls beside its title.
+controls beside its title. For a wide workspace, pass an optional
+`activeWidth` in pixels. It can expand the frontmost left panel while
+leaving room for the map. Other tabs, floating panels and phone sheets
+keep their usual sizing. Set `picking` to `bus`, `branch` or `both` on
+an active equipment picker so a matching selection keeps that panel
+visible in the Network dock.
 
 ### Custom shells
 

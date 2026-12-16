@@ -131,6 +131,50 @@ function host() {
 }
 const signal = () => new AbortController().signal;
 
+describe('Comparison workspace', () => {
+	it('uses canonical site IDs, live edits and only editable equipment', () => {
+		const { ctrl, live, app } = host();
+		const service = scenarioComparisons(ctrl);
+		expect(service.sites('bus')).toEqual([]);
+		app.studyView = null;
+		const network = live.network!;
+		network.buses[0].uid = '2';
+		network.buses[1].name = 'South';
+		network.buses.push({ ...network.buses[1], id: 3, editable: false });
+		network.branches.push({ ...network.branches[0], id: 2, rate_mw: 0 });
+		live.ratings = { 1: 7 };
+		expect(service.sites('bus')).toEqual([
+			{ id: '2', number: 1, name: '', current: 19 },
+			{ id: 'bus:2', number: 2, name: 'South', current: 20 }
+		]);
+		expect(service.sites('branch')).toEqual([
+			{ id: 'branch:1', number: 1, name: '1 to 2', current: 107 }
+		]);
+		live.formulation = 'acpf';
+		expect(service.sites('branch')).toEqual([]);
+	});
+
+	it('keeps the submitted ranking and changes separate from tool pages', async () => {
+		const { ctrl, app } = host();
+		app.studyView = null;
+		const service = scenarioComparisons(ctrl);
+		const id = await service.start({
+			rank_by: 'max_loading',
+			max_lmp_stddev_ratio: 1.1,
+			sweep: { kind: 'bus', delta_mw: 4, ids: ['1'] }
+		});
+		const detail = service.description(id, 'bus:1');
+		expect(detail).toMatchObject({
+			rankBy: 'max_loading',
+			priceRatio: 1.1,
+			changes: [{ kind: 'bus', id: 'bus:1', delta: 4 }]
+		});
+		detail.changes[0].delta = 0;
+		expect(service.description(id, 'bus:1').changes[0].delta).toBe(4);
+		expect(service.page(id)).not.toHaveProperty('changes');
+	});
+});
+
 describe('WebMCP displayed-state context', () => {
 	it('filters before reading labels, counting or paging cases and before selection', async () => {
 		const { ctrl, app, live } = host();

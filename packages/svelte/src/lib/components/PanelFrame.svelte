@@ -7,6 +7,8 @@
 		side,
 		order = 0,
 		width = 340,
+		activeWidth,
+		picking,
 		open = $bindable(false),
 		children,
 		headerActions,
@@ -19,6 +21,10 @@
 		side: PanelSide;
 		order?: number;
 		width?: number;
+		/** Extra width requested only when this panel is frontmost in the left dock. */
+		activeWidth?: number;
+		/** Keep a visible picker in front when the matching equipment is selected. */
+		picking?: 'bus' | 'branch' | 'both';
 		open?: boolean;
 		children: Snippet;
 		headerActions?: Snippet;
@@ -36,6 +42,8 @@
 			side,
 			order,
 			width,
+			activeWidth,
+			picking,
 			open,
 			children,
 			headerActions,
@@ -48,7 +56,17 @@
 		})
 	);
 	$effect(() => {
-		const values = { id, open, title, width, badge };
-		untrack(() => layout.update(values.id, values.open, values.title, values.width, values.badge));
+		const values = { id, open, title, width, badge, activeWidth, picking };
+		untrack(() =>
+			layout.update(
+				values.id,
+				values.open,
+				values.title,
+				values.width,
+				values.badge,
+				values.activeWidth,
+				values.picking
+			)
+		);
 	});
 </script>

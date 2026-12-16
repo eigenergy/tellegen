@@ -14,6 +14,8 @@ export interface PanelRegistration {
 	side: PanelSide;
 	order: number;
 	width: number;
+	activeWidth?: number;
+	picking?: 'bus' | 'branch' | 'both';
 	open: boolean;
 	setOpen: (open: boolean) => void;
 	children: Snippet;
@@ -135,17 +137,29 @@ export class PanelLayout {
 			this.panels = this.panels.filter((p) => p.id !== panel.id);
 		};
 	}
-	update(id: string, open: boolean, title: string, width: number, badge?: number) {
+	update(
+		id: string,
+		open: boolean,
+		title: string,
+		width: number,
+		badge?: number,
+		activeWidth?: number,
+		picking?: PanelRegistration['picking']
+	) {
 		const previous = this.panels.find((p) => p.id === id);
 		if (
 			!previous ||
 			(previous.open === open &&
 				previous.title === title &&
 				previous.width === width &&
+				previous.activeWidth === activeWidth &&
+				previous.picking === picking &&
 				previous.badge === badge)
 		)
 			return;
-		this.panels = this.panels.map((p) => (p.id === id ? { ...p, open, title, width, badge } : p));
+		this.panels = this.panels.map((p) =>
+			p.id === id ? { ...p, open, title, width, badge, activeWidth, picking } : p
+		);
 		if (open && !previous.open) {
 			this.#rememberOpener(id);
 			this.activate(previous);
@@ -216,6 +230,16 @@ export class PanelLayout {
 	shown(panel: PanelRegistration): boolean {
 		if (this.compact) return this.drawer === panel.id;
 		return panel.open && (this.position(panel) === 'floating' || this.preferred(panel));
+	}
+	/** A selection should not replace an active equipment picker in its own dock. */
+	picking(kind: 'bus' | 'branch', target: PanelRegistration) {
+		return this.panels.some(
+			(p) =>
+				(p.picking === kind || p.picking === 'both') &&
+				this.shown(p) &&
+				(this.compact ||
+					(this.position(p) === this.position(target) && this.position(p) !== 'floating'))
+		);
 	}
 	/** The control that had focus when the panel last opened, while it is still
 	 * in the document: where focus returns when the panel closes. */
@@ -308,13 +332,19 @@ export class PanelLayout {
 			}
 		});
 	}
-	/** One width per dock, the widest panel that docks there, open or not, so
-	 * switching tabs never resizes the panel or rewraps its text. */
-	dockWidth(side: PanelSide) {
+	/** Keep a stable width across ordinary tabs. A wider left workspace may
+	 * temporarily expand into the map while it is at the front. */
+	dockWidth(side: PanelSide): number {
 		const panels = this.ordered(side);
 		if (!panels.some((p) => p.open)) return 0;
 		const width = Math.max(...panels.map((p) => p.width), side === 'left' ? this.stripMin : 0);
-		return Math.min(width, this.viewportWidth * (side === 'left' ? 0.36 : 0.29));
+		const base = Math.min(width, this.viewportWidth * (side === 'left' ? 0.36 : 0.29));
+		if (this.compact || side !== 'left') return base;
+		const front =
+			panels.find((p) => p.open && p.id === this.dockActive.left) ?? panels.find((p) => p.open);
+		if (!front?.activeWidth || !Number.isFinite(front.activeWidth)) return base;
+		const room = this.viewportWidth - this.dockWidth('right') - 360;
+		return Math.max(base, Math.min(front.activeWidth, this.viewportWidth * 0.58, room));
 	}
 	reset() {
 		this.placements = {};
