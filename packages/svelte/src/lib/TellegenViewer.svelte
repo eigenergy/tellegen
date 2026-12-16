@@ -4,8 +4,12 @@
 	import type { TellegenUiOptions } from './context.svelte.js';
 
 	let {
+		onFileImport,
+		onAction,
 		apiBase,
 		acOpfWasmUrl,
+		waterWasmUrl,
+		waterExamples,
 		loadDefaultCases,
 		docsHref,
 		orgHref,
@@ -21,8 +25,12 @@
 </script>
 
 <TellegenProvider
+	{onFileImport}
+	{onAction}
 	{apiBase}
 	{acOpfWasmUrl}
+	{waterWasmUrl}
+	{waterExamples}
 	{loadDefaultCases}
 	{docsHref}
 	{orgHref}
