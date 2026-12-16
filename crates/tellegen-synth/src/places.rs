@@ -24,7 +24,7 @@ use crate::report::BBox;
 /// measured against its own admin-0 polygons, which treat harbours and
 /// estuaries narrower than their generalization as water: at 1:50m, New York
 /// lies 1.9 km outside the United States, Lagos 1.6 km outside Nigeria and
-/// Lisbon 1.6 km outside Portugal; at 1:110m (the MapToGrid selection layer),
+/// Lisbon 1.6 km outside Portugal. At 1:110m,
 /// Durban lies 5.3 km, São Luís 10.1 km and Dalian 12.4 km outside. 15 km keeps
 /// such cities in their country and stays below the 25 km a transmission
 /// substation serves (`LOAD_IDW_RADIUS_KM`).

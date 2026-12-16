@@ -7,9 +7,8 @@
   panels, file imports, and calculation controls.
 - `webmcp/` is `@tellegen/webmcp`, the WebMCP tool definitions,
   registration lifecycle, and test surface without a UI framework dependency.
-- `analytics/` is `@tellegen/analytics`, the allowlisted vocabulary sanitiser
-  and first-party Umami Cloud sender the hosted demo and MapToGrid share, with
-  no dependencies.
+- `analytics/` is `@tellegen/analytics`, a dependency-free client for
+  opt-in usage counts. The host lists the events it can send to Umami Cloud.
 
 `apps/web`, `examples/browser-minimal`, and `examples/svelte-minimal` are private npm
 workspaces. `apps/web` is the hosted demo.
