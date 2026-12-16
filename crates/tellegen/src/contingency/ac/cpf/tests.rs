@@ -485,6 +485,37 @@ fn a_fold_just_before_full_opening_is_still_a_diagnostic() {
 }
 
 #[test]
+fn a_small_accepted_mismatch_can_distort_the_forward_slope() {
+    let p = 1.5;
+    let (model, sys, mut st, _) = parallel(p);
+    let event = Outage::new(&model, &sys, &st, &[0]);
+    let lambda = 2. - 2. * X * p - 2_f64.powi(-22);
+    event.open(&mut st);
+    event.take(&mut st, lambda);
+
+    // For a unit sending voltage, Im(V) fixes P and Q = 0 gives
+    // (Re(V) - 1/2)² = 1/4 - Im(V)². Perturb the distance to the
+    // double root, keeping the active balance exact.
+    let im = -X * p / (2. - lambda);
+    let re = 0.5 + (1. + 1. / 256.) * (0.25 - im * im).sqrt();
+    st.vm[1] = im.hypot(re);
+    st.va[1] = im.atan2(re);
+    let tol = 1e-8;
+    let mut work = AcWorkspace::new(&sys);
+    assert!(terminal_balance(&sys, &model, &event, &st, lambda, &mut work) < tol);
+    let d = slope(&sys, &model, &event, &st, &mut work).unwrap();
+    let (v, expected) = voltage(p, lambda);
+    assert!((st.vm[1] - v).abs() > 2e-7);
+    assert!((expected / d[3] - 1.).abs() > 1e-4);
+    let mut peak = (lambda, d, st.clone());
+    let count = refine_peak(&sys, &model, &event, &mut work, st, &mut peak, tol);
+    assert_eq!(peak.0, lambda);
+    assert!((peak.2.vm[1] - v).abs() < 2e-7);
+    assert!((expected / peak.1[3] - 1.).abs() < 1e-4);
+    assert_eq!(count, 1);
+}
+
+#[test]
 fn a_stiff_leaf_keeps_the_forward_tangent_at_the_same_fraction() {
     use powerio::{Bus, BusType};
     let mut net = radial();
