@@ -89,34 +89,29 @@ A maintainer can lift a rule with a label.
 
 ## Changesets
 
-A pull request that changes `packages/engine`, `packages/svelte`,
-`packages/webmcp` or `packages/analytics` needs a changeset, or the change
-ships in no package release:
+For changes to `packages/engine`, `packages/svelte`, `packages/webmcp` or
+`packages/analytics`, run `npm run changeset` and commit the generated file
+with a `patch` bump. Changes confined to `apps/web`, `examples/` or the Rust
+crates need no changeset.
 
-```sh
-npm run changeset
-```
-
-Commit the file it writes, with `patch` as the bump. A pull request that
-changes only `apps/web`, `examples/`, or the Rust crates needs none: the
-`tellegen` crate's changelog lists each merged pull request under its title, so
-write the title for a reader of the changelog. Start it with `feat:` for
-something new or `fix:` for a fix to file it under Added or Fixed; anything
-else goes under Changed.
+Write the pull request title for readers of the crate changelog. Use `feat:`
+for an addition and `fix:` for a fix.
 
 ## Merging
 
-Every pull request is merged with a merge commit. Do not squash and do not
-rebase-merge: the generated release pull requests are recognised by their
-release commit, and contributors' commits and trailers stay as they wrote them.
+Use a merge commit for every pull request. This preserves contributor commits
+and trailers and lets the release workflows verify both parents.
 
 ## Releases
 
-Nobody tags by hand. Two bots open version pull requests on every push to
-`main`: release-plz for the `tellegen` crate (`release-plz-main`) and
-changesets for the npm packages (`changeset-release/main`). Reviewing and
-merging those pull requests starts the release to crates.io or npm. The workflows
-authenticate through OIDC trusted publishing.
+One pull request from `release-plz-main` covers all pending versions. Review
+`.github/release.json`, the changelogs and the checks against current `main`.
+If the base changes, wait for the bot to refresh the proposal and review it
+again. Merging starts publication for the listed targets. The workflows create
+the tags.
+
+See [release setup and publication](docs/src/deployment.md#releasing) and
+[recovery after an interrupted release](docs/src/release-receipts.md#recover-an-interrupted-release).
 
 ## Reporting problems
 

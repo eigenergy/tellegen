@@ -143,8 +143,11 @@ continue to work for balanced cases.
 Local website builds require `npm run wasm:acopf` before `npm run build:web`
 or the Vite development server. `PUBLIC_TELLEGEN_ACOPF_WASM_URL` can override
 the bundled solver URL; an unset or empty value uses the bundled asset.
-For the license, source manifest and checksums that accompany the asset, see
-[the release instructions](deployment.md#release-architecture-separate-ac-opf-download).
+The production image also serves the
+[water worker](water-networks.md#serve-the-water-worker) under
+`/experimental-water/`. Keep the
+[license, notices and source manifest](#release-architecture-separate-ac-opf-download)
+with each solver.
 
 The compute endpoints (`/api/cases/{id}/solve` over SSE and the
 `/api/cases/{id}/sensitivity/...` routes) ship disabled and answer 403
@@ -251,16 +254,16 @@ the host, the workflow checks which commit most recently passed CI. Per-run
 bundles keep an interrupted remote process from observing files uploaded by its successor; the host lock serializes their
 use. After a healthy deploy, bundles older than seven days are removed.
 
-Required repository secrets:
+Restrict the `demo` environment to `main` and store the deployment secrets
+there. Only the deploy job needs them.
 
 - `TELLEGEN_DEPLOY_HOST`
 - `TELLEGEN_DEPLOY_USER`
 - `TELLEGEN_DEPLOY_SSH_KEY`
 - `TELLEGEN_DEPLOY_PATH`, for example `/opt/tellegen`
 - `TELLEGEN_DEMO_URL`, for example `https://tellegen.dev`
-- `TELLEGEN_DEPLOY_KNOWN_HOSTS`: the recorded SSH host key for the deploy host,
-  the verified output of `ssh-keyscan -H <host>` or an equivalent known hosts
-  entry. The workflow refuses to deploy without this secret.
+- `TELLEGEN_DEPLOY_KNOWN_HOSTS`, the verified output of `ssh-keyscan -H <host>`
+  or an equivalent known hosts entry for the deploy host
 
 The deployment job has read-only package access. It sends its temporary
 `GITHUB_TOKEN` through SSH stdin for `docker login`, with a private temporary
@@ -537,8 +540,8 @@ npm ci
 
 Root scripts define the package order:
 
-- `npm run wasm` builds the one wasm module (features `conic` and `synth`) into
-  `packages/engine`;
+- `npm run wasm` builds the browser engine in `packages/engine`. The two
+  [WASI solvers](#release-architecture-separate-ac-opf-download) build separately.
 - `npm run build:engine` builds `@tellegen/engine`;
 - `npm run build:webmcp` builds `@tellegen/webmcp`;
 - `npm run build:analytics` builds `@tellegen/analytics`;
@@ -560,31 +563,14 @@ checks the declarations with strict TypeScript and only ES2022 and DOM types.
 
 ### Versioning
 
-`@tellegen/engine`, `@tellegen/svelte`, `@tellegen/webmcp` and
-`@tellegen/analytics` use independent package versions.
+The four npm packages use independent versions. The automated workflow
+accepts patch bumps for fixes and compatible additions, including optional
+fields and component props with defaults.
 
-Before `1.0`, releases can refine public APIs while preserving the examples and
-hosted demo behavior. After `1.0`, breaking public TypeScript, Svelte prop, or
-Rust API changes require a semver major version.
-
-Examples of breaking changes after `1.0`:
-
-- removing or renaming public exports;
-- removing or renaming request or response fields;
-- changing enum tags, formulation ids, solve status tags, operand tags, or
-  parameter tags;
-- changing field units or meanings;
-- tightening optional fields to required fields; and
-- changing serialized request or response shapes.
-
-Nonbreaking changes can ship in a minor version:
-
-- adding optional fields;
-- adding formulations, operands, parameters, statuses, or helper exports while
-  preserving existing meanings; and
-- adding component props with defaults.
-
-Patch versions are for bug fixes and docs that do not change public APIs.
+Discuss breaking changes with a maintainer first. Removing an export,
+requiring a previously optional field, or changing tags, units or serialized
+data can break existing callers. Check exhaustive matches when adding enum
+values. After `1.0`, breaking changes to a public API require a major version.
 
 <a id="release-architecture-saved-cases"></a>
 
@@ -602,236 +588,144 @@ instance that was solved.
 
 ### Releasing
 
-The npm packages and the Rust crate have separate version pull requests.
-Merging an npm version pull request starts the checks and uploads for npm.
-Merging the crate version pull request starts the Rust checks and the upload
-to crates.io. A successful stable crate release also starts the Python release
-to PyPI and attaches the AC OPF WebAssembly files to the GitHub release.
+On pushes to `main`, `release-crate.yml` maintains one version pull request
+from `release-plz-main`. It runs release-plz for the Rust crate, keeps the
+Python version in sync and applies pending npm Changesets. A release can
+cover Rust and Python, npm packages, or both.
 
-The workflows create release tags automatically. Registry uploads authenticate
-with OIDC through the `npm`, `crates-io` and `pypi` deployment environments.
+Check `.github/release.json` in the pull request for the base commit, version
+changes and expected artifacts. Review the changelogs, Rust API comparison
+and CI results. If `main` moves, wait for a fresh proposal and review it
+again. Merging with a merge commit starts publication.
 
-Each environment allows deployments from `main` only and has no required
-reviewer. Set the same environment on the registry's trusted publisher, along
-with the repository and workflow filename. The workflow also rejects non-main
-refs; the publisher binding makes the registry enforce that identity.
+Both `release-crate.yml` and `release-npm.yml` verify the merged bot pull
+request. They replay the version patch on the recorded base and require the
+merge tree to match the reviewed head. Each workflow starts only the
+publishers for the listed targets. They use the reviewed head as the source
+and create the tags automatically.
+
+If a job stops, follow the recovery steps for a
+[version update](release-receipts.md#recover-an-interrupted-version-update)
+or a [partial release](release-receipts.md#recover-an-interrupted-release).
+Keep the original receipts and retry only missing artifacts. Stop on a
+conflicting checksum or tag. Never replace published files or move a tag.
 
 <a id="release-architecture-enabling-the-pipeline"></a>
 
 #### Enabling the pipeline
 
-The release workflows do nothing until the `TELLEGEN_RELEASE_ENABLED` repository
-variable is `true`. What they need lives outside the repository. Set the
-variable after you make all of these:
+Restrict the `release-bot` environment and each registry environment to
+`main`. Install the release GitHub App on this repository with write access
+to contents and pull requests. Its account must match `BOT` in
+`.github/scripts/release_plan.py`. Set `RELEASE_PLZ_APP_ID` as a variable
+and store `RELEASE_PLZ_APP_PRIVATE_KEY` as a secret in `release-bot`. Keep
+branch protections in force for the app.
 
-1. a `crates-io` environment and an `npm` environment, each with a deployment
-   branch rule limited to `main` and no required reviewers;
-2. a crates.io trusted publisher for `tellegen`, set to this repository,
-   `release-crate.yml`, **and the `crates-io` environment**;
-3. an npm trusted publisher for `@tellegen/engine`, `@tellegen/svelte`,
-   `@tellegen/webmcp` and `@tellegen/analytics`, each set to this repository,
-   `release-npm.yml`, **and the `npm` environment**. The publisher binds to the workflow filename. If you
-   rename the workflow, update the publisher or npm will refuse uploads;
-4. a GitHub App on this repository with `contents: write` and
-   `pull-requests: write`. Put its id in the `RELEASE_PLZ_APP_ID` variable and
-   its private key in the `release-bot` environment's
-   `RELEASE_PLZ_APP_PRIVATE_KEY` secret. Restrict that environment to `main`.
-   Both release
-   bots use it so their version pull requests start CI. Pull requests opened by
-   `GITHUB_TOKEN` do not start workflows.
+A read-only job generates the version patch. A fresh runner checks branch
+ownership, the patch digest, the allowed edits, the tree and the manifest
+before requesting an app token to update the proposal. Package builds run
+without registry credentials.
 
-Keep deployment credentials in the main-only `demo` environment. No deployment
-or Release App credentials belong at repository scope; only the jobs bound to
-their environments receive them. The temporary migration workflow is removed
-after its environment-only aliases prove that all copied credentials match.
+Configure each registry's trusted publisher for this repository, workflow
+filename and environment. Only the upload jobs get OIDC permissions.
 
-The current `main` ruleset requires pull requests, merge commits and CI checks;
-it blocks force pushes and deletion. It does not require the branch to be
-up to date before merging. It requires zero
-approvals and does not require approval of the last push, so a sole maintainer
-can release after reviewing the final changes and checks. Merging the version
-pull request authorizes the registry upload. If independent approval becomes
-required, set at least one approval and dismiss stale approvals or require
-approval of the last reviewable push. Do not give the Release App a ruleset bypass.
+| Registry | Workflow and environment |
+| --- | --- |
+| crates.io | `release-crate.yml` in `crates-io` |
+| npm, for each package | `release-npm.yml` in `npm` |
+| PyPI | `release-python.yml` in `pypi` |
 
-For npm and crates.io, bootstrap a missing package before configuring its
-trusted publisher. PyPI supports a pending publisher that creates the project
-on the first OIDC upload; its setup is described below.
-
-Check all four npm publishers with `npm trust list @tellegen/<name>`. A package
-first uploaded by hand still needs its own trusted publisher. Configure it
-separately for each package. After `npm login`, the command is
-`npm trust github @tellegen/<name> --file release-npm.yml --repo eigenergy/tellegen --env npm --allow-publish`.
-It requires npm's interactive two-factor confirmation. If some uploads fail, rerun the same workflow. It skips versions already on
-npm and uploads the remaining packages.
+Set the repository variable `TELLEGEN_RELEASE_ENABLED=true` after verifying
+these bindings. A manual release run on `main` can publish. Use
+[Package Inspect](#inspecting-an-artifact) to examine archives without
+publishing. [Demo deployment](#github-actions-deploy) has its own switch and
+can deploy the latest `main` push that passed CI independently of publication.
 
 <a id="release-architecture-separate-ac-opf-download"></a>
 
-#### Separate AC OPF download
+<a id="separate-ac-opf-download"></a>
 
-Each stable crate release also builds the isolated POUNCE WASI reactor from
-that exact tag and attaches it to the existing GitHub release. The download
-contains `tellegen_acopf_wasi.wasm`, `POUNCE-EPL-2.0.txt`, `POUNCE-NOTICE.txt`,
-`POUNCE-SOURCE.json` and `ACOPF-SHA256SUMS.txt`. It remains separate from the MIT
-engine packages. The manifest records the reactor ABI, engine version, full
-source revision, source archive and POUNCE crate checksums. This preserves the
-license and corresponding-source information distributed with the website.
+#### Separate AC OPF and water downloads
 
-Consumers specify a release URL and file checksum, rather than the changing demo
-URL. The publisher never replaces existing release assets: a retry verifies
-identical bytes and uploads only missing files. A source or toolchain change
-needs a new release. To backfill an existing stable tag, dispatch
-`release-acopf.yml` on `main` with `tag=vX.Y.Z`; it accepts only an existing
-release whose tagged commit is part of `main`.
+After the crate upload is verified, `release-acopf.yml` builds both WASI
+reactors from the stable tag and attaches them to the GitHub release.
+The npm packages omit both binaries. Pin the release URL and keep each
+solver with its source manifest, license and notice.
 
-Delete any `NPM_TOKEN` or `CARGO_REGISTRY_TOKEN` repository secrets. The
-workflows do not read long-lived registry credentials.
+- **AC OPF** ships as `tellegen_acopf_wasi.wasm`. Verify
+  `ACOPF-SHA256SUMS.txt` and retain `POUNCE-SOURCE.json`,
+  `POUNCE-EPL-2.0.txt` and `POUNCE-NOTICE.txt`.
+- **Water** ships as `tellegen_water_wasi.wasm`. Verify
+  `WATER-SHA256SUMS.txt` and retain `POUNCE-WATER-SOURCE.json`,
+  `POUNCE-WATER-EPL-2.0.txt` and `POUNCE-WATER-NOTICE.txt`.
+
+The manifests record the engine version, source revision, archive URL and
+POUNCE checksums. Review the
+[POUNCE distribution requirements](third-party-notices.md#optional-pounce-backend)
+before publication. The upload job compares existing assets byte for byte
+before attaching missing files.
 
 <a id="release-architecture-packages"></a>
 
 #### Packages
 
-`@tellegen/engine`, `@tellegen/svelte`, `@tellegen/webmcp` and
-`@tellegen/analytics` release through changesets.
+Commit a changeset for each change to `@tellegen/engine`, `@tellegen/svelte`,
+`@tellegen/webmcp` or `@tellegen/analytics`. Run `npm run changeset` from the
+repository root. The version workflow updates package manifests, changelogs,
+generated types and the lockfile.
 
-A change to any of these packages needs a changeset. Run `npm run changeset`
-and commit the file it writes. See `.changeset/README.md`.
-
-On a push to `main`, `.github/workflows/release-npm.yml` keeps a "Release
-packages" pull request open. That pull request applies every pending changeset:
-version bumps, changelog entries, the engine `ENGINE_VERSION`, and the
-lockfile. Merging it runs the Rust and JavaScript checks and uploads the new
-package versions to npm. Tags take the form
-`@tellegen/<name>@X.Y.Z`.
-
-The workflow decides whether to update versions or release packages before
-it requests privileged permissions. A release runs the Rust and JavaScript
-checks. A version update refreshes the pull request, which runs its own CI.
-Versioning runs without the GitHub App, validates an exact output allowlist, and passes a SHA-256-verified patch to a fresh runner. That runner
-revalidates and commits the patch before minting the App token; only `git` and
-`gh` run afterward. The release workflow builds immutable tarballs in an unprivileged
-job, then gives only the final npm job the `npm` environment and OIDC
-permission. Merging the version pull request is therefore the only manual
-release action.
-
-`@tellegen/svelte` resolves `@tellegen/engine` from the registry, so a release
-that updates both uploads the engine to npm first.
+After Rust and JavaScript checks pass, `release-npm.yml` packs the reviewed
+packages. It publishes with provenance in dependency order, checking each
+tarball's integrity and distribution tag before proceeding. Prereleases
+use their Changesets tag and stay off `latest`. When both change, the engine
+ships before Svelte. The workflow creates Git tags of the form
+`@tellegen/<name>@X.Y.Z` after verifying the full set.
 
 <a id="release-architecture-crate"></a>
 
 #### Crate
 
-`tellegen` is the only workspace crate released to crates.io. `tellegen-wasm`,
-`tellegen-server`, `tellegen-cli`, `tellegen-py`, and `benchmarks` carry
-`publish = false`, and the release-plz workspace defaults to `release = false`.
-A new crate needs an explicit package opt-in.
+Only `tellegen` publishes to crates.io. The Rust checks build the archive
+against registry dependencies with the same feature list used for the
+release pull request's API comparison.
 
-On a push to `main`, `.github/workflows/release-crate.yml` keeps a pull request
-open that bumps the version. Merging it runs the Rust checks, creates the next
-`vX.Y.Z` tag and GitHub release, and uploads the crate to crates.io.
-`release_always = false` limits uploads to merged release-plz pull requests.
-Before requesting a registry credential, the workflow runs
-`cargo package -p tellegen --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema`
-to build the packaged crate with those features and its registry dependencies.
-The upload skips the build already verified at that commit. release-plz obtains
-its short-lived crates.io credential directly from OIDC.
+```sh
+cargo package -p tellegen --locked --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency
+```
 
-While the workspace resolves PowerIO from a temporary Git dependency (a
-`[patch.crates-io]` section, used only until a PowerIO release reaches
-crates.io), this packaging check fails, because packaging ignores `[patch]`;
-the crate release waits until crates.io has the required PowerIO version. The
-`powerio-012` feature is a no-op and is not in the list.
-The release API comparison also uses `--only-explicit-features` with that list:
-`cargo-semver-checks` otherwise enables non-default features heuristically.
-`release-plz` itself has `semver_check = false` because the read-only CI check
-compares public APIs. Ordinary Cargo release and documentation builds use default features.
+`release-crate.yml` verifies the registry checksum, the `vX.Y.Z` tag at the
+reviewed head and the published GitHub release before starting the solver
+downloads and dispatching `release-python.yml` on `main`. Both workflows
+verify the tag against the merged version pull request.
 
-For a push to trigger a crate release, its engine version must have no
-`v<version>` tag yet and the push must write
-`crates/tellegen/CHANGELOG.md`, which only the release pull request does. Only
-then do the Rust checks and registry upload job run. Any other push, including every
-push between a version raised by hand and its release, only refreshes the
-version pull request, which runs CI itself. A manual run, or a tag list or diff
-that cannot be read, defers the release decision to release-plz.
-During a release, the version update waits for the Rust checks.
-
-The crate update uses the same sealed-patch privilege boundary as package
-versioning. After `release-plz update`, an unprivileged step
-(`.github/scripts/sync_python_version.py`) sets the Python wheel's package
-version and its `Cargo.lock` entry to the engine's, without resolving or
-updating any dependency, and `cargo metadata --locked` checks the result. The
-patch then holds one of three path sets: the engine changelog alone (a version
-already raised by hand on `main`); the engine manifest, its changelog, and the
-lockfile; or those three and `crates/tellegen-py/Cargo.toml`, in which only the
-package version may differ from the checkout. In every case the validator
-requires both manifests and both lock entries to carry the engine's version,
-before the patch is sealed and again after it is applied, before the App token
-is minted. A wheel already on the new version needs no edit, and an update with
-no release stays a no-op.
-
-After a crate release succeeds, `release-crate.yml` dispatches
-`release-python.yml` on `main` with the release tag. It verifies that the tagged
-commit belongs to `main` and has a GitHub release, then checks the installed
-extension's type stubs, tests Python 3.11 and 3.13, builds five platform
-wheels, and installs the source archive to run a test case. Test fixtures are
-excluded from the source archive; the package includes its MIT licence and
-all solver build inputs.
-
-Only the final, checkout-free job has `id-token: write`. Its `pypi` environment
-is restricted to main, and its trusted publisher is `eigenergy/tellegen`,
-workflow `release-python.yml`, environment `pypi`. PyPI requires the named upload workflow to run directly. The crate workflow
-starts it on `main` and supplies the release tag as an input. A pending publisher configured at
-<https://pypi.org/manage/account/publishing/> creates the project on its first
-OIDC upload; no bootstrap API token or manual first upload is necessary.
-
-To retry an interrupted PyPI upload, dispatch `release-python.yml` on main
-with the same stable tag. The workflow skips distributions already on PyPI
-and preserves their original source commits.
-
-Its fixed `release-plz-main` branch is intentional: with
-`release_always = false`, release-plz recognizes a release commit by the
-`release-plz-` head prefix. Merge this generated pull request with a normal
-merge commit, not squash, so its release commit remains unambiguous if another
-change reaches `main` nearby.
-
-An emergency repair to a generated crate release must retain its
-`release-plz-*` branch name; that is how `release_always = false` recognizes the
-merged release commit.
+The Python workflow checks that the binding version matches the tag,
+tests the installed extension on Python 3.11 and 3.13, and builds five
+platform wheels and a source distribution. The
+[registry checks](release-receipts.md) cover every file.
 
 <a id="release-architecture-inspecting-an-artifact"></a>
 
 #### Inspecting an artifact
 
-`.github/workflows/package-inspect.yml` is a manual run. It builds the artifacts
-a release would upload, `cargo package` and all four `npm pack` tarballs, and
-attaches them to the run for inspection.
+Run `package-inspect.yml` manually to download the Cargo archive and all
+four npm tarballs for inspection. Publishers build their own artifacts
+from the verified source.
 
 <a id="release-architecture-changelogs"></a>
 
 #### Changelogs
 
-Each surface keeps its own generated changelog:
-`crates/tellegen/CHANGELOG.md`, `packages/engine/CHANGELOG.md`,
-`packages/svelte/CHANGELOG.md`, `packages/webmcp/CHANGELOG.md` and
-`packages/analytics/CHANGELOG.md`. The root `CHANGELOG.md` is the archive of
-the releases before the split. Nobody edits a changelog by hand, including on a
-release pull request.
+The version workflow generates `CHANGELOG.md` in `crates/tellegen` and in
+each npm package. The root `CHANGELOG.md` archives releases before the split.
+Leave these files to the generators.
 
-The crate changelog lists the pull requests merged since the previous release,
-one entry each, under its title. release-plz writes a section for the new
-version from commit subjects, but on this repository most of those read "Merge
-pull request #N", and it walks the history along one parent at a time, which
-can miss a pull request. So the crate release workflow then runs
-`.github/scripts/write-crate-changelog.py`, which replaces that section's body.
-It reads first-parent merges since the last `v*` tag and includes changes to
-the crate distributed on crates.io, the Python wheel, or a workspace dependency the crate uses.
-The PR title supplies the entry. If a one-commit PR has an empty merge message,
-the generator uses that commit’s subject. It records both solver versions when
-Dependabot updates the paired POUNCE pins. Other Dependabot updates and version
-merges are skipped. A `feat:` title goes under Added and a `fix:` title under
-Fixed. The section itself must stay, because
-`release-plz release` takes the GitHub release body from it, so the
-`commit_parsers` in `release-plz.toml` keep merge commits.
+`.github/scripts/write-crate-changelog.py` fills the new release-plz section
+from first-parent merges since the last crate tag. It includes changes to the
+crate, the Python binding and relevant workspace dependencies. The pull
+request title supplies the entry. A `feat:` title goes under Added and a
+`fix:` title goes under Fixed. The script records both POUNCE versions for a
+paired update and skips other Dependabot updates and version merges.
+Release-plz uses this section for the GitHub release.
 
 <a id="release-architecture-ci-gates"></a>
 
@@ -875,9 +769,10 @@ skip. Update the rules and tests when a check starts reading a new path.
 
 The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
 shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
-`conic` tests. It tests `tellegen-wasm` separately with `conic,synth,rms,rms-experimental,powerio-collections`
-because the adapter's default feature list is empty. It also builds the crates.io
-archive with the [crate packaging command](#release-architecture-crate).
+`conic` tests. It tests `tellegen-wasm` separately with
+`conic,synth,rms,rms-experimental,powerio-collections,contingency` because the
+adapter's default feature list is empty. It also builds the crates.io archive
+with the [crate packaging command](#release-architecture-crate).
 
 The JavaScript jobs install dependencies from the root lockfile. CI checks and packs
 `packages/webmcp` and `packages/analytics`, then builds and checks `packages/engine`
