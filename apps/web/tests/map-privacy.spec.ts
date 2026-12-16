@@ -274,7 +274,7 @@ test('a water file keeps tiles off when the public example becomes active again'
 }) => {
 	const remote = await recordRequests(page);
 	await mockDataRoutes(page);
-	await page.goto('/');
+	await page.goto('/?case=default');
 	await expect.poll(() => remote.some((url) => url.includes('/tile/'))).toBe(true);
 	await openSettings(page);
 	const toggle = page.getByLabel('Experimental features');
