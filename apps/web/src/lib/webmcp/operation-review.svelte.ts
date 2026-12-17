@@ -31,7 +31,7 @@ const studyActions: Record<string, string> = {
 	propose_study: 'Find and save a proposal',
 	edit_demand: 'Propose changes to saved demand',
 	restore_base_case: 'Propose restoring the base case',
-	record_study_evidence: 'Append evidence to the saved analysis'
+	record_study_evidence: 'Append evidence to the saved study'
 };
 
 function trusted(event: MouseEvent) {
@@ -180,9 +180,9 @@ export class OperationReview {
 			)
 				return null;
 			return {
-				title: 'Save a new analysis',
+				title: 'Save a new study',
 				effect:
-					'Save the case, edits, results and geographic layers in this browser. Returning to the live case keeps the saved copy. Delete it in Saved analyses.',
+					'Save the case, edits, results and geographic layers in this browser. Returning to the live case keeps the saved copy. Delete it in Saved studies.',
 				details: input
 			};
 		}
@@ -196,7 +196,7 @@ export class OperationReview {
 			return {
 				title: 'Save comparison results',
 				effect:
-					'Save the case and selected scenarios in this browser. The record remains until you delete it in Saved analyses.',
+					'Save the case and selected scenarios in this browser. The record remains until you delete it in Saved studies.',
 				details: input
 			};
 		}
@@ -292,7 +292,7 @@ export class OperationReview {
 				if (!this.linkedAllowed || this.linked?.id !== input.study_id || workspace.busy)
 					return null;
 				return {
-					title: 'Plan with a linked saved analysis',
+					title: 'Plan with a linked saved study',
 					effect:
 						'Use this linked state, revise its goal if necessary and save the planning results. The history cannot be undone. Applying line changes is a separate action.',
 					details: { linked_analysis: this.linked, request: input }

@@ -58,7 +58,7 @@ function failure(error: unknown): never {
 		case 'invalid_request':
 			throw new TellegenToolError(
 				'INVALID_INPUT',
-				'Check the selected events, filters, ratings and attached files in the local contingency study.'
+				'Check the selected contingencies, filters, ratings and attached files in the local contingency study.'
 			);
 		default:
 			throw new TellegenToolError(
@@ -160,7 +160,7 @@ export function bindContingencyTools(
 				if (input.start > info.total)
 					throw new TellegenToolError(
 						'INVALID_INPUT',
-						'The requested range starts after the last event.'
+						'The requested range starts after the last contingency.'
 					);
 				const result = await study.screen({
 					start: input.start,

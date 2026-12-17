@@ -80,7 +80,7 @@
 	{#if ready}
 		<h3>Try the four-wire feeder</h3>
 		<ol>
-			<li>In <strong>Saved analyses</strong>, choose the four-wire example.</li>
+			<li>In <strong>Saved studies</strong>, choose the four-wire example.</li>
 			<li>
 				In <strong>Agent</strong>, allow read access for the local copy <code>pf_3ph_line</code> and
 				turn on <strong>Modify requests</strong>.
