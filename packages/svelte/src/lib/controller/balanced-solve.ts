@@ -324,7 +324,7 @@ export class BalancedSolveActions {
 			return null;
 		}
 		try {
-			const moduleJson = await api.getCaseModuleJson(c.id);
+			const moduleJson = await api.getCaseModuleJson(c.id, undefined, c.network ?? undefined);
 			// A save or another request may have loaded this case while we waited.
 			c.studyInputJson ||= moduleJson;
 		} catch (e) {

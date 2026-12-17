@@ -12,6 +12,7 @@ use std::{
 };
 
 mod distribution;
+mod routes;
 mod settings;
 mod snapshot;
 
@@ -364,6 +365,7 @@ struct CaseEntry {
     name: String,
     network: BalancedNetwork,
     module: ModulePayload,
+    routes_gzip: Option<axum::body::Bytes>,
     /// The declared problem supplied to Tellegen. Dense solver workspaces stay
     /// behind the engine boundary.
     dc_instance: Arc<DcOpfInstance>,
@@ -1072,22 +1074,30 @@ async fn case_module_json(
     AxumPath(id): AxumPath<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let module = if let Some(entry) = state.distribution_cases.get(&id) {
-        entry.module.clone()
+    let (module, routes_gzip) = if let Some(entry) = state.distribution_cases.get(&id) {
+        (entry.module.clone(), None)
     } else {
-        state.case(&id)?.module.clone()
+        let entry = state.case(&id)?;
+        (entry.module.clone(), entry.routes_gzip.clone())
     };
-    let json = HeaderValue::from_static("application/json");
-    let vary = HeaderValue::from_static("accept-encoding");
+    let json = "application/json";
+    let vary = if routes_gzip.is_some() {
+        "accept, accept-encoding"
+    } else {
+        "accept-encoding"
+    };
     Ok(if accepts_gzip(&headers) {
-        let gzip = HeaderValue::from_static("gzip");
+        let (kind, body) = match routes_gzip {
+            Some(compact) if routes::accepted(&headers) => (routes::PROFILE, compact),
+            _ => (json, module.gzip),
+        };
         (
             [
-                (CONTENT_TYPE, json),
-                (http::header::CONTENT_ENCODING, gzip),
+                (CONTENT_TYPE, kind),
+                (http::header::CONTENT_ENCODING, "gzip"),
                 (http::header::VARY, vary),
             ],
-            module.gzip,
+            body,
         )
             .into_response()
     } else {
@@ -2000,11 +2010,15 @@ fn build_entry(
     view.model_details = model_details;
     let network_json =
         DisplayJson::new(&network_output(&view, &network).map_err(|e| e.to_string())?)?;
+    let module = ModulePayload::new(module_json)?;
+    let routes_gzip = routes::gzip(&saved_case.base_input, &view.branches)
+        .filter(|body| body.len() < module.gzip.len());
     Ok(CaseEntry {
         id: id.into(),
         name: name.into(),
         network,
-        module: ModulePayload::new(module_json)?,
+        module,
+        routes_gzip,
         dc_instance,
         dc_bus_ids,
         dc_branch_ids,

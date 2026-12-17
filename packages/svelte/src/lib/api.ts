@@ -1,4 +1,4 @@
-import { compactProfile, expandSnapshot } from './snapshot.js';
+import { compactProfile, expandRoutes, expandSnapshot, routeProfile } from './snapshot.js';
 import { parseApiResult, preloadValidators, validateApiResult } from '@tellegen/engine';
 import type {
 	CaseSummary,
@@ -35,9 +35,12 @@ export interface TellegenApiClientOptions {
 export interface TellegenApiClient {
 	getCases(): Promise<CaseSummary[]>;
 	getNetwork(caseId: string): Promise<Network>;
-	getCaseModuleJson(caseId: string, signal?: AbortSignal): Promise<string>;
+	getCaseModuleJson(caseId: string, signal?: AbortSignal, network?: Network): Promise<string>;
 	getSolution(caseId: string): Promise<Solution>;
-	getSavedCase?(caseId: string, base?: string): Promise<{
+	getSavedCase?(
+		caseId: string,
+		base?: string
+	): Promise<{
 		base_input: string;
 		input: string;
 		solution: string;
@@ -188,19 +191,38 @@ export function createApiClient(options: TellegenApiClientOptions = {}): Tellege
 				undefined,
 				'http_network'
 			),
-		async getCaseModuleJson(caseId, signal) {
+		async getCaseModuleJson(caseId, signal, network) {
 			const url = apiPath(apiBase, `/cases/${caseId}/case`);
-			const res = await checkedFetch(fetchImpl, url, signal);
+			const offer =
+				network?.id === caseId &&
+				globalThis.crypto?.subtle &&
+				network.branches.some((b) => b.path.length > 2)
+					? `application/json; ${routeProfile}, application/json`
+					: undefined;
+			const res = await checkedFetch(fetchImpl, url, signal, offer);
+			const type = res.headers
+				.get('content-type')
+				?.split(';')
+				.map((s) => s.trim());
+			if (type?.[0].toLowerCase() === 'application/json' && type.includes(routeProfile)) {
+				if (!offer || !network) throw new Error('Unexpected compact server case');
+				return expandRoutes(network, await res.json());
+			}
 			return res.text();
 		},
 		async getSavedCase(caseId, base) {
-			const offer = base && globalThis.crypto?.subtle
-				? `application/json; ${compactProfile}, application/json`
-				: undefined;
+			const offer =
+				base && globalThis.crypto?.subtle
+					? `application/json; ${compactProfile}, application/json`
+					: undefined;
 			const url = apiPath(apiBase, `/cases/${caseId}/snapshot`);
 			const response = await checkedFetch(fetchImpl, url, undefined, offer);
-			const type = response.headers.get('content-type')?.split(';').map((s) => s.trim());
-			const compact = type?.[0].toLowerCase() === 'application/json' && type.includes(compactProfile);
+			const type = response.headers
+				.get('content-type')
+				?.split(';')
+				.map((s) => s.trim());
+			const compact =
+				type?.[0].toLowerCase() === 'application/json' && type.includes(compactProfile);
 			if (compact && !offer) throw new Error('Unexpected compact server snapshot');
 			const wire: unknown = await response.json();
 			const value = compact ? await expandSnapshot(base, wire) : wire;

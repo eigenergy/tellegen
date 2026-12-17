@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApiClient } from '../src/lib/api.js';
+import { createApiClient, type Network } from '../src/lib/api.js';
 import { Controller } from '../src/lib/controller.svelte.js';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
 
@@ -54,6 +54,130 @@ function server(body: unknown, type = media) {
 		offer: () => new Headers(fetch.mock.calls[0][1]?.headers).get('Accept')
 	};
 }
+
+describe('hosted case paths', () => {
+	const type = 'application/json; profile=tellegen-routes-v1';
+	const network: Network = {
+		id: 'c1',
+		name: 'Case 1',
+		base_mva: 100,
+		synthetic_coords: false,
+		buses: [],
+		branches: [
+			{
+				id: 1,
+				from: 1,
+				to: 2,
+				rate_mw: 10,
+				status: 1,
+				path: [
+					[-73.2, 41.25],
+					[-73.75, 41.375],
+					[-74.5, 41.99700000000001]
+				]
+			},
+			{
+				id: 2,
+				from: 2,
+				to: 1,
+				rate_mw: 10,
+				status: 1,
+				path: [
+					[0, 0],
+					[1, 1]
+				]
+			}
+		]
+	};
+	const begin = '{"name":"Łódź", "route": ';
+	const end = ', "other": -0.0}';
+	const text =
+		begin +
+		`[
+            {
+              "x": -73.2,
+              "y": 41.25
+            },
+            {
+              "x": -73.75,
+              "y": 41.375
+            },
+            {
+              "x": -74.5,
+              "y": 41.99700000000001
+            }
+          ]` +
+		end;
+	const wire = { id: id(text), pieces: [begin, 0, end] };
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('verifies every source byte before retaining the input, without sending the displayed network', async () => {
+		const controller = new Controller(new AppState(), { apiBase: null, loadDefaultCases: false });
+		const hosted = new CaseState({ id: 'c1', name: 'Hosted', n_bus: 2, n_gen: 1, n_branch: 2 });
+		hosted.network = network;
+		const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+			Response.json(wire, { headers: { 'Content-Type': type } })
+		);
+		controller.api = createApiClient({ fetch });
+		try {
+			fetch.mockResolvedValueOnce(
+				Response.json({ ...wire, id: id('different') }, { headers: { 'Content-Type': type } })
+			);
+			await expect(controller.captureSavedCase(hosted)).rejects.toThrow();
+			expect(hosted.studyInputJson).toBeNull();
+			expect(hosted.solveFallbackReason).toContain('Server case changed');
+			await expect(controller.captureSavedCase(hosted)).resolves.toEqual({ input: text });
+			expect(hosted.studyInputJson).toBe(text);
+			expect(fetch).toHaveBeenCalledTimes(2);
+			expect(fetch).toHaveBeenCalledWith('/api/cases/c1/case', {
+				signal: undefined,
+				headers: { Accept: type + ', application/json' }
+			});
+		} finally {
+			controller.dispose();
+		}
+	});
+
+	it('rejects unexpected, changed, duplicate and invalid paths', async () => {
+		const client = (pieces: unknown = wire.pieces) =>
+			createApiClient({
+				fetch: async () => Response.json({ ...wire, pieces }, { headers: { 'Content-Type': type } })
+			});
+		await expect(client().getCaseModuleJson('c1')).rejects.toThrow('Unexpected compact');
+		await expect(client().getCaseModuleJson('other', undefined, network)).rejects.toThrow(
+			'Unexpected compact'
+		);
+		const changed = structuredClone(network);
+		changed.branches[0].path[1][0] += 1e-10;
+		await expect(client().getCaseModuleJson('c1', undefined, changed)).rejects.toThrow(
+			'Server case changed'
+		);
+		for (const pieces of [
+			[begin, 0],
+			[begin, 0, '', 0, end],
+			[begin, -1, end],
+			[begin, 2, end],
+			[begin, 1, end],
+			[begin, 0.1, end],
+			[begin, '0', end],
+			[begin, 0, null]
+		]) {
+			await expect(client(pieces).getCaseModuleJson('c1', undefined, network)).rejects.toThrow(
+				'Invalid compact'
+			);
+		}
+	});
+
+	it('retains plain responses and never requests paths without Web Crypto', async () => {
+		const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(text));
+		const api = createApiClient({ fetch });
+		const signal = new AbortController().signal;
+		await expect(api.getCaseModuleJson('c1', signal, network)).resolves.toBe(text);
+		vi.stubGlobal('crypto', undefined);
+		await expect(api.getCaseModuleJson('c1', signal, network)).resolves.toBe(text);
+		expect(fetch).toHaveBeenLastCalledWith('/api/cases/c1/case', { signal });
+	});
+});
 
 describe('hosted snapshot content negotiation', () => {
 	afterEach(() => vi.unstubAllGlobals());
