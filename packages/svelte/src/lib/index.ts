@@ -23,6 +23,12 @@ export { default as LoadServiceDiagnosis } from './components/LoadServiceDiagnos
 export { default as ModelDetails } from './components/ModelDetails.svelte';
 export { default as PanelFrame } from './components/PanelFrame.svelte';
 export { default as BusColorLegend } from './components/BusColorLegend.svelte';
+export { default as MarksKey } from './components/MarksKey.svelte';
+export { default as ResponseTrace } from './components/ResponseTrace.svelte';
+export { default as LineSample } from './components/LineSample.svelte';
+export { markInk, outageMarks, readResponse, responseMarks } from './network-marks.js';
+export type { BranchMark, NetworkMarks, ResponseReading } from './network-marks.js';
+export { channelScale, channelWidth, fillWidth } from './channels.js';
 export { default as MapActionBar } from './components/MapActionBar.svelte';
 export { default as MapActionButton } from './components/MapActionButton.svelte';
 export { getPanelLayout } from './panels.svelte.js';

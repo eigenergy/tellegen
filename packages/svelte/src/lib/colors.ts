@@ -282,6 +282,9 @@ export interface MapPalette {
 	highlightSoft: RGBA;
 	selected: RGBA;
 	grey: RGBA;
+	/** Every bus when the price is the same everywhere: one calm slate, so no
+	 * ramp colour stands in for a value that does not vary. */
+	uniform: RGBA;
 	greyLine: RGBA;
 	substation: RGBA;
 	substationLine: RGBA;
@@ -297,6 +300,7 @@ export const MAP_PALETTE: Record<'light' | 'dark', MapPalette> = {
 		highlightSoft: [24, 32, 43, 70],
 		selected: [39, 71, 184, 255],
 		grey: [110, 117, 126, 200],
+		uniform: [86, 98, 116, 235],
 		greyLine: [124, 132, 143, 150],
 		substation: [70, 92, 124, 190],
 		substationLine: [38, 52, 78, 220],
@@ -309,6 +313,7 @@ export const MAP_PALETTE: Record<'light' | 'dark', MapPalette> = {
 		highlightSoft: [232, 238, 244, 70],
 		selected: [143, 166, 255, 255],
 		grey: [150, 160, 170, 200],
+		uniform: [176, 188, 204, 235],
 		greyLine: [150, 160, 170, 150],
 		substation: [120, 150, 200, 190],
 		substationLine: [180, 205, 235, 220],

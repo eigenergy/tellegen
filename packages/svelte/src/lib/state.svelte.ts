@@ -1,5 +1,6 @@
 import type { DcFormula } from '@tellegen/engine';
 import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
+import type { NetworkMarks } from './network-marks.js';
 import type { WaterCase } from './water.svelte.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -654,6 +655,10 @@ export class AppState {
 		units: string;
 	} | null>(null);
 	demandRangeMode = $state<DemandRangeMode>('local');
+	/** Change ink a panel draws over the active network, such as one outage
+	 * of a screen. It takes the place of the selection's demand response while
+	 * set. Clear it when the result leaves the screen. */
+	networkMarks = $state.raw<NetworkMarks | null>(null);
 	#mode = $state<'steady' | 'dynamics'>('steady');
 	/** Dynamics (RMS simulation) is experimental: it shows only after the
 	 * user turns on Settings → Experimental features. */

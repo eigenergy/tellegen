@@ -33,7 +33,9 @@
 <section class="outage" aria-label="Contingency analysis">
 	<div class="subject">
 		<strong><bdi>{session.c.network?.name || session.c.id}</bdi></strong>
-		<span>{headline}{files ? ' · ' + (files.dialect === 'tara' ? 'TARA' : 'PSS/E') : ''}</span>
+		<span>
+			{headline}{files ? (files.dialect === 'tara' ? ', TARA files' : ', PSS/E files') : ''}
+		</span>
 	</div>
 	{#if !session.batch}
 		<p>Start from the case dispatch and committed load and rating edits. Screens run locally.</p>
@@ -91,13 +93,13 @@
 				</p>
 			{/if}
 			<details bind:open={openFiles}>
-				<summary>Study files {files ? '· attached' : '· optional'}</summary>
+				<summary>Study files {files ? '(attached)' : '(optional)'}</summary>
 				{#if files}
 					<div class="actions">
 						<strong>
 							{['con', 'sub', 'mon', 'exc']
 								.filter((k) => k in files)
-								.join(' · ')
+								.join(', ')
 								.toUpperCase()}
 						</strong>
 						<button onclick={() => session.clearDeck()}>Remove files</button>
@@ -173,7 +175,7 @@
 		<div class="actions">
 			<span role="status">
 				{session.busy}{session.progress
-					? ' · ' + session.progress.done + ' / ' + session.progress.total
+					? ' ' + session.progress.done + ' of ' + session.progress.total
 					: '…'}
 			</span>
 			<button onclick={() => session.stop()}>Stop</button>

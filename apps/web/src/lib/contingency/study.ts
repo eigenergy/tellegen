@@ -178,11 +178,13 @@ export function label(e?: ContingencyEquipment) {
 	if (!e) return 'Unavailable';
 	const kind =
 		e.switch_row != null
-			? 'Switch ' + (e.switch_row + 1)
+			? 'switch ' + (e.switch_row + 1)
 			: e.winding != null
-				? 'Winding ' + e.winding
-				: e.circuit;
-	return e.from_bus + ' → ' + e.to_bus + (kind ? ' · ' + kind : '');
+				? 'winding ' + e.winding
+				: e.circuit
+					? 'circuit ' + e.circuit
+					: '';
+	return e.from_bus + ' → ' + e.to_bus + (kind ? ', ' + kind : '');
 }
 
 export function records(info: ContingencyInspection, result: ContingencyResult) {

@@ -18,6 +18,7 @@ import {
 	probeAcOpfWorker,
 	type AppliedGeoCase,
 	type BrowserStudy,
+	type DemandResponse,
 	type EngineTransport,
 	type Formulation,
 	type IngestedCase,
@@ -67,6 +68,7 @@ import {
 import { DynamicsController } from './dynamics/controller.svelte.js';
 import { PIO_MODULE_EXPORT } from './export-formats.js';
 import { atLimit, downloadText, errorText, formulationLabel } from './format.js';
+import { readResponse, responseMarks, type NetworkMarks } from './network-marks.js';
 import { errorTitle, powerIoEntry, type ErrorContext, type LogEntryInput } from './log.svelte.js';
 import { displayRange } from './map-legend.js';
 import { buildDiagramView, buildGeographicView, placeMultiView } from './multiconductor.js';
@@ -694,7 +696,67 @@ export class Controller {
 	}
 	disposeStudy = this.balancedSolve.disposeStudy;
 
-	acceptSensitivity = this.balancedSolve.acceptSensitivity;
+	acceptSensitivity: BalancedSolveActions['acceptSensitivity'] = (c, col, target, seq) => {
+		this.balancedSolve.acceptSensitivity(c, col, target, seq);
+		void this.loadResponse(c);
+	};
+
+	/** The flow and dispatch response to demand at the selected bus, taken at the
+	 * point its price column was solved at. Keyed by that column, so a new
+	 * selection or a new solve retires it. */
+	private response = $state.raw<{ column: SensitivityColumn; value: DemandResponse } | null>(null);
+	private async loadResponse(c: SolvableCase) {
+		const column = c.sensitivity;
+		if (!column || column.bus === undefined || c.formulation !== 'dcopf') return;
+		if (this.response?.column === column) return;
+		const study = this.caseStudies.get(c)?.study;
+		if (!study) return;
+		try {
+			const value = await study.demandResponse(this.caseDeltas(c), this.caseRatings(c), column.bus);
+			if (c.sensitivity === column) this.response = { column, value };
+		} catch {
+			// The price column stands without it.
+		}
+	}
+	/** The response for the live bus selection, or null while it loads, for a
+	 * calculation that has none, and under a saved study view. */
+	selectedResponse = $derived.by(() => {
+		const column = this.selectedSensitivity;
+		return column &&
+			this.response?.column === column &&
+			this.app.selectedBus === column.bus &&
+			!this.app.studyView &&
+			!this.activeSolvable?.solution?.limit_violations
+			? this.response.value
+			: null;
+	});
+	/** The demand step the response is read at: the live drag past the
+	 * committed demand, or zero, which reads per MW. */
+	responseStep = $derived.by(() => {
+		const step = this.sliderValue - this.committedDelta;
+		return this.app.previewDeltaMw !== null && Math.abs(step) >= DEAD_ZONE_MW ? step : 0;
+	});
+	responseReading = $derived.by(() => {
+		const solution = this.activeSolvable?.solution;
+		return this.selectedResponse && solution
+			? readResponse(this.selectedResponse, solution, this.responseStep)
+			: null;
+	});
+	/** The marks for the selection's demand response. */
+	responseMarks = $derived.by((): NetworkMarks | null => {
+		const c = this.activeSolvable;
+		if (!c || c.solving || !this.selectedResponse || !c.solution) return null;
+		return responseMarks(c.id, this.selectedResponse, c.solution, this.responseStep);
+	});
+	/** What the map draws over the active network: a panel's marks, else the
+	 * selection's demand response. */
+	networkMarks = $derived.by((): NetworkMarks | null => {
+		const c = this.activeSolvable;
+		if (!c || c.solving) return null;
+		if (this.app.networkMarks)
+			return this.app.networkMarks.caseId === c.id ? this.app.networkMarks : null;
+		return this.responseMarks;
+	});
 
 	/** Cancel a pending column without discarding the accepted point's column. */
 	cancelPointSensitivity(c: SolvableCase) {
@@ -1009,7 +1071,7 @@ export class Controller {
 	// engine preview (Study.preview at the committed point, plus the committed part);
 	// fall back to a second-order gradient estimate when no Study preview is available
 	// (server-only cases, or a browser that can't load the sensitivity module): the
-	// exact committed part plus price·step + S_bb·step²/2 along the gradient. The
+	// exact committed part plus price×step + S_bb×step²/2 along the gradient. The
 	// gradient fallback is demand-only — a rating step has no corresponding bus term —
 	// so a branch selection without an engine slope shows no prediction.
 	predictedDeltaObj = $derived.by(() => {

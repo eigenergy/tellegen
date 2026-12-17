@@ -17,6 +17,7 @@
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
 	import DynamicsLegend from './dynamics/DynamicsLegend.svelte';
 	import RatingSlider from './RatingSlider.svelte';
+	import ResponseTrace from './ResponseTrace.svelte';
 	import SensitivityReadout from './SensitivityReadout.svelte';
 	import SizeLegend from './SizeLegend.svelte';
 	import SolveCard from './SolveCard.svelte';
@@ -87,6 +88,8 @@
 	const mapKeyOnly = $derived(
 		!!ctrl.singleLineShown && !dynamicsSelection && !busReadout && !branchReadout
 	);
+	/** The key is drawn over the map (`MapKey`), so this panel leaves it out. */
+	const keyOnMap = $derived(layout.keyOnMap && !ctrl.singleLineShown);
 	const blockEmpty = $derived(mapKeyOnly && ctrl.activeFormulation !== 'acpf');
 
 	/** The case list failed to load: a case file still opens. */
@@ -147,16 +150,20 @@
 		{#snippet selectionBlock()}
 			{#if dynamicsSelection}
 				<DynamicsElementActions />
-				{#if dynamicsKey}<div class="dyn-key"><DynamicsLegend theme={config.theme} /></div>{/if}
+				{#if dynamicsKey && !keyOnMap}
+					<div class="dyn-key"><DynamicsLegend theme={config.theme} /></div>
+				{/if}
 			{:else if dynamicsKey}
-				<DynamicsLegend theme={config.theme} />
+				{#if !keyOnMap}<DynamicsLegend theme={config.theme} />{/if}
 			{:else if ctrl.activeFormulation === 'acpf'}
 				<PowerFlowDetails />
-				{#if !mapKeyOnly}<DisplayControls {flowDirections} />{/if}
+				{#if !mapKeyOnly && !keyOnMap}<DisplayControls {flowDirections} />{/if}
 			{:else if busReadout}
 				<SensitivityReadout />
 
 				<DemandSlider />
+
+				<ResponseTrace />
 
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
@@ -169,7 +176,7 @@
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
 				{/if}
-			{:else if !mapKeyOnly}
+			{:else if !mapKeyOnly && !keyOnMap}
 				<DisplayControls {flowDirections} />
 			{/if}
 		{/snippet}
@@ -270,7 +277,7 @@
 					<NetworkStats {lead} />
 				{/if}
 
-				{#if ctrl.activeSolvable?.network && !app.activeMulti}
+				{#if ctrl.activeSolvable?.network && !app.activeMulti && !layout.toolbar}
 					{@const c = ctrl.activeSolvable}
 					<button
 						class="reset diagram-toggle"
@@ -291,7 +298,7 @@
 					<div class="compact-key">{@render selectionBlock()}</div>
 				{/if}
 
-				{#if ctrl.activeSolvable}
+				{#if ctrl.activeSolvable && !layout.toolbar}
 					<div class="solve-controls">
 						<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
 						<div class="learn"><LearnMoreButton /></div>
@@ -299,7 +306,7 @@
 				{/if}
 
 				<ModelDetails details={ctrl.activeSolvable?.network?.model_details} />
-				<BusPicker inline />
+				{#if !layout.toolbar}<BusPicker inline />{/if}
 
 				<!-- Each section brings its own rule, and an empty one shows nothing, rule included. -->
 				{#if !selectionLeads && !app.compactLayout && !blockEmpty}
@@ -307,7 +314,7 @@
 				{/if}
 
 				<!-- The diagram does not size buses by power, so the map's size key would mislead. -->
-				{#if app.busSizing === 'power' && !ctrl.singleLineShown}
+				{#if app.busSizing === 'power' && !ctrl.singleLineShown && !keyOnMap}
 					<div class="section"><SizeLegend /></div>
 				{/if}
 			{/if}

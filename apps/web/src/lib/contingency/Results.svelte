@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { StatBoxes } from '@tellegen/svelte';
 	import type { OutageStudy } from './session.svelte.js';
 	import { order, records, num, percent, type Filter, type Rank } from './study.js';
 	import Readings from './Readings.svelte';
@@ -8,9 +9,42 @@
 	const info = $derived(batch.info);
 	const report = $derived(batch.result.report);
 	const scope = $derived(batch.result.coverage);
-	let coverageOpen = $derived(!scope.complete);
 	const events = $derived(records(info, batch.result));
 	const violations = $derived(events.reduce((n, r) => n + r.count, 0));
+	/** Why events are incomplete, by cause, for the line under the figures. */
+	const causes = $derived(
+		(
+			[
+				[scope.island_dropped, 'solved on the main island only', 'solved on the main island only'],
+				[scope.splits_network, 'splits the network', 'split the network'],
+				[scope.system_loss, 'loses the system', 'lose the system'],
+				[scope.unsettled, 'left controls unsettled', 'left controls unsettled'],
+				[scope.skipped, 'skipped', 'skipped'],
+				[scope.failed, 'failed', 'failed'],
+				[scope.invalid, 'invalid', 'invalid'],
+				[scope.excluded, 'excluded', 'excluded'],
+				[scope.total - scope.length, 'outside this range', 'outside this range']
+			] as const
+		)
+			.filter(([n]) => n > 0)
+			.map(([n, one, many]) => num(n) + ' ' + (n === 1 ? one : many))
+	);
+	const stats = $derived([
+		{ label: 'Events solved', value: num(scope.solved), sub: 'of ' + num(scope.total) },
+		{
+			label: 'Limit violations',
+			value: num(violations),
+			tone: violations ? ('failure' as const) : undefined
+		}
+	]);
+	/** A status worth a word in the list. A plain screened event has none. */
+	const note = (event: (typeof events)[number]) =>
+		[
+			event.status === 'screened' ? '' : event.status.replaceAll('_', ' '),
+			event.unsettled ? 'controls unsettled' : ''
+		]
+			.filter(Boolean)
+			.join(', ');
 	const notes = $derived([
 		...info.preparation.notes,
 		...info.notes.map((n) => n.message),
@@ -47,24 +81,23 @@
 </script>
 
 <div class="actions">
-	<strong>
-		{batch.result.mode.toUpperCase()} · Rating {report.rating.toUpperCase()} · {percent(
-			report.threshold
-		)}
-	</strong>
+	<span>
+		<strong>{batch.result.mode.toUpperCase()} screen</strong>
+		against rating {report.rating.toUpperCase()} at {percent(report.threshold)}
+	</span>
 	<button disabled={!!session.busy} onclick={() => session.revise()}>Change settings</button>
 </div>
-<div class={['summary', { warn: !scope.complete }]} role="status">
-	<strong>{scope.complete ? 'Full event coverage' : 'Incomplete coverage'}</strong>
-	<span>
-		{num(scope.solved)} solved · {num(violations)}
-		{violations === 1 ? 'violation' : 'violations'} in this range
-	</span>
-	{#if !scope.complete}
-		<span>Review coverage before interpreting the result.</span>
+<StatBoxes {stats} label="Screen result" inline />
+<p class={{ warn: !scope.complete }} role="status">
+	{#if scope.complete}
+		Every event in the study was solved.
+	{:else if causes.length}
+		Incomplete events: {causes.join(', ')}.
+	{:else}
+		Some events are incomplete.
 	{/if}
-</div>
-<details bind:open={coverageOpen}>
+</p>
+<details>
 	<summary>Coverage and limits</summary>
 	<dl class="counts">
 		{#each counts as item (item[0])}
@@ -79,7 +112,7 @@
 		dropped, unsettled or out-of-range event once.
 	</p>
 	<p>
-		{scope.thermal_limits} thermal limits · {scope.rated_interfaces} rated interfaces · {scope.voltage_buses}
+		{scope.thermal_limits} thermal limits, {scope.rated_interfaces} rated interfaces, {scope.voltage_buses}
 		voltage checks
 	</p>
 	{#if !scope.base_settled}<p class="warn">Base controls did not settle.</p>{/if}
@@ -88,18 +121,18 @@
 		</p>{/if}
 	{#if scope.unmonitored || scope.trimmed_buses || scope.excluded}
 		<p class="warn">
-			{scope.unmonitored} unmonitored · {scope.trimmed_buses} buses outside the study island · {scope.excluded}
+			{scope.unmonitored} unmonitored, {scope.trimmed_buses} buses outside the study island, {scope.excluded}
 			excluded
 		</p>
 	{/if}
 	{#if report.basis === 'ac'}
 		<p>
-			Base losses {num(report.base.losses_mw)} MW · {report.base.limited_buses} buses at reactive limits
-			· {report.base_voltage_violations?.length ?? 0} base voltage violations
+			Base losses {num(report.base.losses_mw)} MW, {report.base.limited_buses} buses at reactive limits,
+			{report.base_voltage_violations?.length ?? 0} base voltage violations
 		</p>
 	{/if}
 	<p>
-		Reference bus {info.preparation.reference_bus} · {num(info.base_mva)} MVA · {info.preparation
+		Reference bus {info.preparation.reference_bus}, {num(info.base_mva)} MVA base, {info.preparation
 			.merged_buses} merged buses
 	</p>
 	{#if notes.length || info.diagnostics.length}
@@ -173,6 +206,11 @@
 </label>
 {#if rank === 'loading'}<p>Only events with a finite loading multiple are ranked.</p>{/if}
 <div class="events">
+	{#if rows.length}
+		<div class="event-head" aria-hidden="true">
+			<span>Event</span><span>Peak loading</span><span>Violations</span>
+		</div>
+	{/if}
 	{#each rows.slice(offset, offset + page) as event (event.index)}
 		<button
 			class="event"
@@ -180,15 +218,14 @@
 			disabled={!!session.busy || event.status === 'unresolved'}
 			onclick={() => session.inspect(event)}
 		>
-			<span class="strong">{event.index + 1}. <bdi>{event.name}</bdi></span>
-			<strong>{percent(event.loading)}</strong>
-			<span class={{ warn: event.incomplete }}>
-				{event.status.replaceAll('_', ' ')}{event.unsettled ? ' · controls unsettled' : ''}
+			<span class="name"><span class="index">{event.index + 1}</span><bdi>{event.name}</bdi></span>
+			<span class="figure" title="Peak loading">{percent(event.loading)}</span>
+			<span class={['figure', { danger: event.count > 0 }]}>
+				{event.count}<span class="sr-only">
+					{event.count === 1 ? ' violation' : ' violations'}
+				</span>
 			</span>
-			<span class={{ danger: event.count > 0 }}>
-				{event.count}
-				{event.count === 1 ? 'violation' : 'violations'}
-			</span>
+			{#if note(event)}<span class={['wide', { warn: event.incomplete }]}>{note(event)}</span>{/if}
 			{#if event.reason}<span class="wide">{event.reason}</span>{/if}
 		</button>
 	{:else}

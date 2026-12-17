@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LineSample from './LineSample.svelte';
 	import { getAppState, getController } from '../context.svelte.js';
 	import { lineName } from '../format.js';
 	import { gaugeText } from '../diagram/transmission-results.js';
@@ -88,10 +89,9 @@
 		<span>Peak loading</span>
 		<strong>{lineName(row.branch)}</strong>
 		<span class="value">
-			{gaugeText(row.loading)}{#if row.state === 'warning'}
-				&nbsp;· Near limit{:else if row.state === 'at-limit'}
-				&nbsp;· At rating{:else if row.state === 'violation'}
-				&nbsp;· Over rating{/if}
+			<LineSample rating={row.branch.rate_mw} loading={row.loading} />
+			{gaugeText(row.loading)}{#if row.state === 'warning'}, near limit{:else if row.state === 'at-limit'},
+				at rating{:else if row.state === 'violation'}, over rating{/if}
 		</span>
 		<svg
 			aria-hidden="true"
@@ -209,8 +209,7 @@
 	}
 
 	li button.selected {
-		background: var(--surface-hover);
-		box-shadow: inset 2px 0 0 var(--accent);
+		background: var(--accent-soft);
 	}
 
 	.more {

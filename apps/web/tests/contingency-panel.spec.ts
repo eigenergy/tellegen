@@ -56,7 +56,7 @@ test('ranked DC events, branch readings and a fresh solve agree with granted too
 }) => {
 	const ui = await show(page);
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByText('Full event coverage')).toBeVisible();
+	await expect(ui.getByText('Every event in the study was solved.')).toBeVisible();
 	await expect(ui.locator('button.event')).toHaveCount(3);
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('violations');
 	await expect(ui.locator('button.event')).toHaveCount(1);
@@ -127,7 +127,7 @@ test('AC detail exposes reactive and voltage comparisons and the prefilter keeps
 	await ui.getByText('Outages, monitors and range').click();
 	await ui.getByLabel('Event count').fill('1');
 	await ui.getByRole('button', { name: 'Run AC screen' }).click();
-	await expect(ui.getByText('Incomplete coverage')).toBeVisible();
+	await expect(ui.getByText(/^Incomplete events: .*outside this range/)).toBeVisible();
 	await expect(ui.getByText('Events 1–1 of 3')).toBeVisible();
 	await ui.getByRole('button', { name: 'Next range' }).click();
 	await expect(ui.getByText('Events 2–2 of 3')).toBeVisible();
@@ -171,11 +171,11 @@ test('attaching files keeps electrical choices and resets positions for a new li
 	await monitors.getByLabel('Min kV').fill('200');
 	await ui.getByLabel('First event').fill('2');
 	await ui.getByLabel('Event count').fill('1');
-	await ui.getByText(/Study files · optional/).click();
+	await ui.getByText('Study files (optional)').click();
 	await ui.getByLabel('File format').selectOption('tara');
 	await ui.getByLabel('Main files').setInputFiles(source('events.con', deck));
 	await ui.getByRole('button', { name: 'Attach study files' }).click();
-	await expect(ui.getByText(/Named cases · TARA/)).toBeVisible();
+	await expect(ui.getByText('Named cases, TARA files')).toBeVisible();
 	await expect(ui.getByLabel('Method')).toHaveValue('ac');
 	await expect(ui.getByLabel('Rating')).toHaveValue('c');
 	await expect(ui.getByLabel('Loading limit')).toHaveValue('83');
@@ -209,13 +209,13 @@ test('file replacement and removal revoke agent access and unresolved cases reta
 	await grantCaseAccess(page);
 	const ui = await show(page);
 	const control = async () => callTool(page, 'inspect_case', {});
-	await ui.getByText(/Study files · optional/).click();
+	await ui.getByText('Study files (optional)').click();
 	await ui.getByLabel('Main files').setInputFiles(source('events.con', deck));
 	await ui.getByRole('button', { name: 'Attach study files' }).click();
 	await expect(ui.getByText(/Named cases/)).toBeVisible();
 	expect(await control()).toMatchObject({ ok: false });
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByText('Incomplete coverage')).toBeVisible();
+	await expect(ui.getByText(/^Incomplete events: /)).toBeVisible();
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('incomplete');
 	await expect(ui.locator('button.event')).toHaveCount(1);
 	await expect(ui.locator('button.event')).toBeDisabled();
@@ -268,7 +268,7 @@ test('stopping an opening worker keeps the case usable and retry starts a new wo
 		release();
 	}
 	await ui.getByRole('button', { name: 'Retry', exact: true }).click();
-	await expect(ui.getByText('Full event coverage')).toBeVisible();
+	await expect(ui.getByText('Every event in the study was solved.')).toBeVisible();
 	expect(hits).toBe(2);
 	await expect(ui.locator('button.event')).toHaveCount(3);
 });
@@ -277,7 +277,7 @@ test('selected TARA includes stay local and an invalid replacement keeps the pri
 	page
 }) => {
 	const ui = await show(page);
-	await ui.getByText(/Study files · optional/).click();
+	await ui.getByText('Study files (optional)').click();
 	await ui.getByRole('combobox', { name: 'File format' }).selectOption('tara');
 	await ui
 		.getByLabel('Main files')
@@ -289,7 +289,7 @@ test('selected TARA includes stay local and an invalid replacement keeps the pri
 		.getByLabel('Exclusion includes')
 		.setInputFiles(source('local.exc', "EXCLUDE BUS 3 COMMENT 'other area'"));
 	await ui.getByRole('button', { name: 'Attach study files' }).click();
-	await expect(ui.getByText(/Single branch outages · TARA/)).toBeVisible();
+	await expect(ui.getByText('Single branch outages, TARA files')).toBeVisible();
 	await ui
 		.getByLabel('Main files')
 		.setInputFiles([source('events.con', deck), source('copy.con', deck)]);
