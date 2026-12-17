@@ -679,6 +679,29 @@ fn switch_orientation_retains_typed_zero_and_raw_emergency_semantics() {
 }
 
 #[test]
+fn bare_bus_terminator_keeps_load_in_screening_demand() {
+    let raw = "0,100,33,0,0,60
+SIMPLE TRANSFER
+ONE GENERATOR AND ONE LOAD
+1,'SOURCE',138,3,1,1,1,1,0
+2,'LOAD',138,1,1,1,1,1,0
+0
+2,'1',1,1,1,32,8,0,0,0,0,1,1,0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+1,'1',32,0,60,-60,1,0,100,0,0.2,0,0,1,1,100,100,0
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+1,2,'1',0,0.1,0,90,100,110,0,0,0,0,1
+0 / END OF BRANCH DATA
+Q
+";
+    let source = powerio::Source::from_memory("transfer.raw", raw.as_bytes().to_vec()).unwrap();
+    let typed = crate::ir::balanced_module(powerio::parse(source).unwrap()).unwrap();
+    let model = DcModel::from_module(&typed, &Prepare::default()).unwrap();
+    near(model.demand[1], 0.32);
+}
+
+#[test]
 fn omitted_series_facts_cannot_be_screened_as_a_passive_line() {
     let doc = json!({"network":{
         "caseid":{"fields":["rev","sbase","basfrq"],"data":[35,100,60]},
@@ -693,6 +716,7 @@ fn omitted_series_facts_cannot_be_screened_as_a_passive_line() {
     let err = DcModel::from_module(&typed, &Prepare::default()).unwrap_err();
     assert_eq!(err.code, crate::ErrorCode::Unsupported);
     assert!(err.message.contains("FACTS") && err.message.contains("SECTION_UNSUPPORTED"));
+    assert!(err.message.contains("Series"));
 }
 
 #[test]
