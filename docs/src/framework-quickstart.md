@@ -717,6 +717,24 @@ instead of copying them:
   map and brighter on a dark one. The greens stay apart from the price ramp,
   the selection blue, the line colours, and the blues and yellows a host may
   use for its own marks.
+- A rated line is drawn as a channel and its fill. `channelWidth(rating)` is
+  the track in pixels, `fillWidth(channel, loading)` is the fill inside it,
+  and `channelScale(zoom, span)` is the factor the map applies as the view
+  closes in. `LineSample` draws the same piece of line beside a number.
+- `MapKey` draws the key over the map's top right corner on a window at least
+  1,360 px wide, and `ControlPanel` then leaves the key out. A shell that
+  does not mount `MapKey` keeps the key in the Network panel.
+- `AppState.networkMarks` takes a `NetworkMarks` value, such as the result of
+  `outageMarks`, and the map draws it on the active network: an outage as an
+  empty channel, an overload as a spill, and a changed flow in the change
+  colours. `MarksKey` is the key to those marks.
+
+`AppHeader` shows the active network's File menu (`CaseFileMenu`),
+calculation, diagram switch and bus lookup on a window at least 1,180 px
+wide, and `ControlPanel` then leaves them out. A shell without `AppHeader`,
+a narrower window and a phone keep them in the Network panel.
+`PanelLayout.toolbar` and `PanelLayout.keyOnMap` report which arrangement is
+in use.
 
 ```svelte
 <script lang="ts">

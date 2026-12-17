@@ -5,6 +5,10 @@
 	import { FORMULATIONS } from '@tellegen/engine';
 	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
+	import BusPicker from './BusPicker.svelte';
+	import CaseFileMenu from './CaseFileMenu.svelte';
+	import FormulationSelector from './FormulationSelector.svelte';
+	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 
 	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
 		$props();
@@ -12,6 +16,13 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	// The network's own controls are in this bar when it has room for them; the
+	// Network panel shows them otherwise (see `PanelLayout.toolbar`).
+	$effect(() => {
+		layout.headerTools = true;
+		return () => (layout.headerTools = false);
+	});
+	const networkTools = $derived(layout.toolbar && !app.studyView && !start);
 	/** Panels with a tab that dock on the right: on a wide screen their toggle is in the top bar. */
 	const sidePanels = $derived(
 		layout.compact ? [] : layout.ordered().filter((p) => p.tab && layout.position(p) === 'right')
@@ -512,7 +523,28 @@
 		</div>
 	</div>
 
+	{#if networkTools}
+		<div class="workbar" role="group" aria-label="Network">
+			{#if app.activeLocal}<CaseFileMenu bar />{/if}
+			{#if ctrl.networkStats && ctrl.activeSolvable}
+				<div class="calculation" data-tour="calculation"><FormulationSelector bar /></div>
+				<LearnMoreButton compact />
+				{#if ctrl.activeSolvable.network && !app.activeMulti}
+					{@const c = ctrl.activeSolvable}
+					<button
+						class="tool diagram-toggle"
+						aria-pressed={c.schematic}
+						onclick={() => (c.schematic = !c.schematic)}
+					>
+						{c.schematic ? 'Show map' : 'Show diagram'}
+					</button>
+				{/if}
+			{/if}
+		</div>
+	{/if}
+
 	<div class="tools">
+		{#if networkTools && ctrl.networkStats}<BusPicker bar />{/if}
 		{#if app.zen}
 			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
 				Show panels
@@ -798,7 +830,6 @@
 
 	.case-chip.active {
 		background: var(--accent-soft);
-		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	.case-activate {
@@ -908,6 +939,24 @@
 		border-radius: 50%;
 		background: currentColor;
 		vertical-align: 0.08em;
+	}
+
+	/* The active network's controls: File, calculation and the diagram switch. */
+	.workbar {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		white-space: nowrap;
+		padding-left: 12px;
+		border-left: 1px solid var(--line);
+	}
+	.workbar:empty {
+		display: none;
+	}
+	.workbar .diagram-toggle {
+		border-color: var(--line);
+		background: var(--raised);
 	}
 
 	.tools {

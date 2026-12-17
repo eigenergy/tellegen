@@ -24,7 +24,8 @@
 	let {
 		currentCase,
 		id = 'formulation-select',
-		variant = 'select'
+		variant = 'select',
+		bar = false
 	}: {
 		/** The case the calculation is for. Defaults to the active case. */
 		currentCase?: SolvableCase | null;
@@ -32,6 +33,8 @@
 		id?: string;
 		/** `select` is a labelled menu; `segmented` is a compact row of buttons. */
 		variant?: 'select' | 'segmented';
+		/** Lay the menu and its solving status on one line, for a toolbar. */
+		bar?: boolean;
 	} = $props();
 
 	const ctrl = getController();
@@ -77,7 +80,7 @@
 		: (target.settings.request?.calculation ?? target.formulation)}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
-	<div class="formulation">
+	<div class={['formulation', { bar, 'panel-select': bar }]}>
 		{#if variant === 'segmented'}
 			<div
 				{id}
@@ -109,7 +112,7 @@
 			</div>
 		{:else}
 			<label class="formulation-row" for={id}>
-				<span>Calculation</span>
+				<span class={{ 'sr-only': bar }}>Calculation</span>
 				<select
 					{id}
 					disabled={target.solving}
@@ -147,6 +150,18 @@
 	.formulation {
 		display: grid;
 		gap: 6px;
+	}
+
+	.formulation.bar {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.bar .formulation-row {
+		gap: 0;
+	}
+	.bar .solving {
+		white-space: nowrap;
 	}
 
 	.formulation-row {

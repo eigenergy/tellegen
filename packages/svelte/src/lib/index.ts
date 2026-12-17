@@ -26,6 +26,8 @@ export { default as BusColorLegend } from './components/BusColorLegend.svelte';
 export { default as MarksKey } from './components/MarksKey.svelte';
 export { default as ResponseTrace } from './components/ResponseTrace.svelte';
 export { default as LineSample } from './components/LineSample.svelte';
+export { default as MapKey } from './components/MapKey.svelte';
+export { default as CaseFileMenu } from './components/CaseFileMenu.svelte';
 export { markInk, outageMarks, readResponse, responseMarks } from './network-marks.js';
 export type { BranchMark, NetworkMarks, ResponseReading } from './network-marks.js';
 export { channelScale, channelWidth, fillWidth } from './channels.js';

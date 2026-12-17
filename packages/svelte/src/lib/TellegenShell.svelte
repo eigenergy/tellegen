@@ -5,6 +5,7 @@
 	import CommandPalette from './components/CommandPalette.svelte';
 	import AppHeader from './components/AppHeader.svelte';
 	import ControlPanel from './components/ControlPanel.svelte';
+	import MapKey from './components/MapKey.svelte';
 	import DropZone from './components/DropZone.svelte';
 	import CollectionChooser from './components/CollectionChooser.svelte';
 	import PlacementCue from './components/PlacementCue.svelte';
@@ -255,6 +256,7 @@
 	{/if}
 	<CommandPalette />
 	{#if !starting}
+		<MapKey {flowDirections} />
 		<ControlPanel
 			{flowDirections}
 			caseNote={networkPanel.caseNote}
