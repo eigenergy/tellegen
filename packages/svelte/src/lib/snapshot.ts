@@ -1,5 +1,8 @@
-// Only request the compact variant when we can verify the exact hosted module.
+import type { Network } from '@tellegen/engine';
+
+// Only request compact variants when we can verify the exact hosted module.
 export const compactProfile = 'profile=tellegen-snapshot-v1';
+export const routeProfile = 'profile=tellegen-routes-v1';
 
 // Same bound as a portable study. The wire format has exactly two operations,
 // never recursive references or server-controlled allocation sizes.
@@ -19,6 +22,47 @@ async function verify(bytes: Uint8Array<ArrayBuffer>, id: unknown) {
 	const hash = await crypto.subtle.digest('SHA-256', bytes);
 	const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 	if (id !== 'sha256:' + hex) throw new Error('Server case changed; reload before saving');
+}
+
+// Alternate untouched source text with indices into the displayed branch paths.
+// Each path can be referenced once. The server leaves noncanonical text literal.
+export async function expandRoutes(network: Network, wire: unknown) {
+	if (!wire || typeof wire !== 'object') throw malformed();
+	const { id, pieces } = wire as Record<string, unknown>;
+	const branches = network.branches;
+	if (
+		!Array.isArray(pieces) ||
+		pieces.length < 3 ||
+		pieces.length % 2 === 0 ||
+		pieces.length > branches.length * 2 + 1
+	)
+		throw malformed();
+	let previous = -1;
+	let remaining = maxBytes;
+	const parts = pieces.map((piece, i) => {
+		if (i % 2 === 0) {
+			if (typeof piece !== 'string' || piece.length > remaining) throw malformed();
+			remaining -= piece.length;
+			return piece;
+		}
+		if (!Number.isInteger(piece) || piece <= previous || piece >= branches.length)
+			throw malformed();
+		previous = piece;
+		const path = branches[piece].path;
+		// Each point in the indented array occupies at least 64 ASCII bytes.
+		if (path.length < 3 || path.length * 64 > remaining) throw malformed();
+		const text = JSON.stringify(
+			path.map(([x, y]) => ({ x, y })),
+			null,
+			2
+		).replaceAll('\n', '\n          ');
+		remaining -= text.length;
+		if (remaining < 0) throw malformed();
+		return text;
+	});
+	const source = parts.join('');
+	await verify(utf8(source, maxBytes), id);
+	return source;
 }
 
 // Use UTF-8 byte ranges. Parsing and re-serializing the module would change
