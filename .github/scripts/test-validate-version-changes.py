@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -48,11 +49,11 @@ def git(*args: str) -> None:
     )
 
 
-def commit(files: dict[str, str]) -> None:
+def commit(files: dict[str, str], message: str = "fixture") -> None:
     for path, text in files.items():
         write(path, text)
     git("add", "--all")
-    git("commit", "--quiet", "--allow-empty", "--message", "fixture")
+    git("commit", "--quiet", "--allow-empty", "--message", message)
 
 
 CHANGESET = '---\n"@tellegen/engine": minor\n---\n\nA prerelease change.\n'
@@ -310,6 +311,8 @@ with tempfile.TemporaryDirectory() as directory:
     write(validator.CRATE_LOG, crate[validator.CRATE_LOG])
     rejects(combined)  # No changelog-only release.
     generate(crate)
+    rejects(combined)  # Missing tag must not default to patch.
+    git("tag", "v0.3.0")
     combined()
     for path in ("Cargo.lock", "crates/tellegen/Cargo.toml"):
         tamper(path, crate[path] + 'dependencies = ["injected"]\n')
@@ -353,13 +356,14 @@ with tempfile.TemporaryDirectory() as directory:
     os.chdir(directory)
     git("init", "--quiet", "--initial-branch=main")
     commit(base | {pending: patch})
+    git("tag", "v0.3.0")
     os.remove(pending)
     generate(js)
     rejects(combined)  # An in-range consumer needs its own changeset.
     generate(base)
     commit({pending: patch, validator.PRE_STATE: '{"mode":"pre","tag":"next"}'})
-    assert validator.next_patch("0.3.1-next.3", "pre", "next") == "0.3.1-next.4"
-    rejects(lambda: validator.next_patch("0.3.1-other.3", "pre", "next"))
+    assert validator.next_version("0.3.1-next.3", "pre", "next") == "0.3.1-next.4"
+    rejects(lambda: validator.next_version("0.3.1-other.3", "pre", "next"))
     os.remove(pending)
     moved = ".changeset/pre/update.md"
     write(moved, patch)
@@ -375,6 +379,7 @@ with tempfile.TemporaryDirectory() as directory:
     generate(crate)
     combined()  # Archived prerelease notes are inactive until exit.
     commit({validator.PRE_STATE: '{"mode":"exit","tag":"next"}'})
+    git("tag", "v0.3.1")
     os.remove(validator.PRE_STATE)
     os.remove(moved)
     # Only Engine has a changeset. Svelte gets promoted after the graph
@@ -384,5 +389,92 @@ with tempfile.TemporaryDirectory() as directory:
     combined()
     generate(npm("0.3.1", history))
     rejects(combined)
+
+rejects(lambda: validator.next_version("1.2.3", minor=True))
+rejects(lambda: validator.next_version("0.3.1", "pre", "next", minor=True))
+
+# The crate and npm packages take independent version decisions. Replaying a
+# patch on a parent from before a breaking change must continue to work.
+minor_crate = rust("0.4.0")
+minor_crate[validator.CRATE_LOG] += notes("[0.3.0]")
+with tempfile.TemporaryDirectory() as directory:
+    os.chdir(directory)
+    git("init", "--quiet", "--initial-branch=main")
+    commit(base)
+    git("tag", "v0.3.0")
+    commit({"apps/web/readme": "Web only"}, "feat!: change the app")
+    generate(minor_crate)
+    rejects(combined)
+    generate(crate)
+    combined()
+    generate(base)
+    commit({"crates/tellegen/src/api.rs": "// Changed."}, "feat!: change the Rust API")
+    generate(crate)
+    rejects(combined)
+    generate(base)
+    both_patch = patch.replace("\n---\n\n", "\n'@tellegen/svelte': patch\n---\n\n")
+    commit({pending: both_patch})
+    os.remove(pending)
+    generate(js)
+    rejects(combined)  # npm alone would omit the breaking crate change.
+    generate(minor_crate)
+    combined()
+    git("add", "--all")
+    combined()
+    commit({})
+    git("tag", "v0.4.0")
+    following = rust("0.4.1")
+    following[validator.CRATE_LOG] += notes("[0.4.0]", notes("[0.3.0]"))
+    generate(following)
+    combined()
+
+with tempfile.TemporaryDirectory() as directory:
+    os.chdir(directory)
+    git("init", "--quiet", "--initial-branch=main")
+    commit(base)
+    git("tag", "v0.3.0")
+    minor_js = npm("0.4.0", notes("0.3.0"))
+    another = ".changeset/another.md"
+    both = CHANGESET.replace("\n---\n\n", "\n'@tellegen/svelte': minor\n---\n\n")
+    for first, second in [(both, patch), (patch, both)]:
+        commit(base | {pending: first, another: second})
+        os.remove(pending)
+        os.remove(another)
+        generate(js)
+        rejects(combined)
+        generate(minor_js)
+        combined()
+        tamper("apps/web/package.json", js["apps/web/package.json"])
+        tamper(validator.API_TYPES, js[validator.API_TYPES])
+        generate(crate)
+        combined()
+        git("add", "--all")
+        combined()
+        generate(base)
+    commit({pending: CHANGESET.replace("minor", "major")})
+    os.remove(pending)
+    generate(minor_js)
+    rejects(combined)
+
+# The PR label gate and the version job must read the same intent.
+with tempfile.TemporaryDirectory() as directory:
+    os.chdir(directory)
+    git("init", "--quiet", "--initial-branch=main")
+    extra = "Updated a public interface.\n" * 8
+    commit(base | {pending: patch + extra})
+    git("tag", "v0.3.0")
+    os.remove(pending)
+    commit({
+        ".changeset/host-README.md": CHANGESET + extra,
+        "crates/tellegen/src/api.rs": "// Changed.",
+    }, "feat: change the Rust API\nBREAKING CHANGE: renamed type")
+    assert validator.breaking_crate_change("0.3.0")
+    command = [
+        sys.executable, str(SCRIPT.with_name("pr-rules.py")),
+        "--base", "v0.3.0", "--head", "HEAD",
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 1 and result.stdout.count("::error::") == 2, result
+    subprocess.run([*command, "--labels", "release:minor"], check=True)
 
 print("version change validator tests passed")

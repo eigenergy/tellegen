@@ -557,7 +557,11 @@ fields and component props with defaults.
 Discuss breaking changes with a maintainer first. Removing an export,
 requiring a previously optional field, or changing tags, units or serialized
 data can break existing callers. Check exhaustive matches when adding enum
-values. After `1.0`, breaking changes to a public API require a major version.
+values. For stable `0.x` releases, a breaking commit in the Rust crate since
+its last tag advances Rust and Python together by one minor version. Each npm
+package takes the highest bump in its pending changesets. Both exceptions to
+the usual patch policy require the `release:minor` label on the feature PR.
+After `1.0`, breaking changes to a public API require a major version.
 
 <a id="release-architecture-saved-cases"></a>
 

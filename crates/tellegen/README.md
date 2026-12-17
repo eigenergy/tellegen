@@ -50,6 +50,11 @@ let response_json = tellegen::solve_module_json(&module_json, request)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+Entries in `SolveResponse.diagnostics` report known unserved load in MW. Use
+`PartialEq` in place of `Eq` for comparisons because `unserved_mw` is an
+`Option<f64>`. Older JSON without that field deserializes to `None`. Keep this
+distinct from a measured zero.
+
 `Study` keeps one module for repeated preview and commit calls. Each commit
 recalculates the operating point from the original module and all current edits.
 
