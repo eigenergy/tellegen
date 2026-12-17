@@ -167,6 +167,7 @@ const familyRules = [
         "plan",
         "plan_spec",
         "preview",
+        "demand_sensitivity",
         "regulated",
         "sensitivity",
         "settings",

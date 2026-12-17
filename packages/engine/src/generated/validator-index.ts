@@ -12,6 +12,7 @@ export const resultFamilies = {
   "collection_supported": "collection",
   "commit": "study",
   "dc_grid": "ingest",
+  "demand_sensitivity": "study",
   "dispatch_inventory": "wasi",
   "dispatch_report": "wasi",
   "distribution_progress": "synth",

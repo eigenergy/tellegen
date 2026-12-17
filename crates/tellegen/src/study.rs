@@ -112,6 +112,35 @@ pub struct PreviewValue {
     pub value: f64,
 }
 
+/// The price sensitivity requested for a bus, plus the corresponding
+/// dispatch and flow response when suitable for an interactive estimate.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct DemandSensitivity {
+    pub bus: usize,
+    /// The same derivative as a price/demand sensitivity request, including
+    /// at points where the regularized derivative cannot predict an edit.
+    pub prices: PreviewColumn,
+    pub response: Option<DemandResponse>,
+}
+
+/// Local DC OPF derivatives with respect to active demand at one bus.
+/// The open interval bounds the change in MW from this operating point.
+/// A step outside the interval needs an exact solve. Input restrictions,
+/// including nonnegative demand, still apply within it.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct DemandResponse {
+    pub minimum_step_mw: f64,
+    pub maximum_step_mw: f64,
+    /// Signed active flow at the from terminal, in MW per MW.
+    pub flows: PreviewColumn,
+    /// Generator output change in MW per MW.
+    pub dispatch: PreviewColumn,
+}
+
 /// A committed solve together with its convergence record and sensitivities.
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1353,6 +1382,19 @@ impl Study {
             state.objective_kind(),
             state.solver_termination(),
         ))
+    }
+
+    /// Read one price, flow and dispatch column at the committed DC OPF
+    /// point. Returns `None` for an unknown bus or an unsupported formulation.
+    /// Use the column for estimates only when `response` is present.
+    pub fn demand_sensitivity(&self, bus: usize) -> Result<Option<DemandSensitivity>, String> {
+        let Some((model, sol)) = self.solved.dc_exact() else {
+            return Ok(None);
+        };
+        if !self.solved.has_economic_objective() {
+            return Ok(None);
+        }
+        DcKkt::demand_sensitivity(model, sol, bus).map_err(|err| err.to_string())
     }
 
     /// First-order prediction of applying `edits` at the committed point, for each

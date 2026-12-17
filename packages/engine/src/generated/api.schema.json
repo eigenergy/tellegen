@@ -1355,6 +1355,63 @@
         }
       ]
     },
+    "DemandResponse": {
+      "description": "Local DC OPF derivatives with respect to active demand at one bus.\nThe open interval bounds the change in MW from this operating point.\nA step outside the interval needs an exact solve. Input restrictions,\nincluding nonnegative demand, still apply within it.",
+      "properties": {
+        "dispatch": {
+          "$ref": "#/$defs/PreviewColumn",
+          "description": "Generator output change in MW per MW."
+        },
+        "flows": {
+          "$ref": "#/$defs/PreviewColumn",
+          "description": "Signed active flow at the from terminal, in MW per MW."
+        },
+        "maximum_step_mw": {
+          "format": "double",
+          "type": "number"
+        },
+        "minimum_step_mw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "minimum_step_mw",
+        "maximum_step_mw",
+        "flows",
+        "dispatch"
+      ],
+      "type": "object"
+    },
+    "DemandSensitivity": {
+      "description": "The price sensitivity requested for a bus, plus the corresponding\ndispatch and flow response when suitable for an interactive estimate.",
+      "properties": {
+        "bus": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prices": {
+          "$ref": "#/$defs/PreviewColumn",
+          "description": "The same derivative as a price/demand sensitivity request, including\nat points where the regularized derivative cannot predict an edit."
+        },
+        "response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DemandResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "bus",
+        "prices"
+      ],
+      "type": "object"
+    },
     "DiagramCamera": {
       "additionalProperties": false,
       "properties": {
@@ -5591,6 +5648,16 @@
     },
     "commit": {
       "$ref": "#/$defs/StudyCommit"
+    },
+    "demand_sensitivity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DemandSensitivity"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "edits": {
       "$ref": "#/$defs/Edits"

@@ -1,4 +1,4 @@
-import { failureError, interruption, workerEvidence } from "./errors.js";
+import { errorCode, failureError, interruption, workerEvidence } from "./errors.js";
 export { diagnoseLoadService, optimizeLoadService, type LoadServiceReport, type LoadServicePolicy } from "./load-service.js";
 import { parseApiResult, parseResultText, validateApiResult } from "./result-validation.js";
 export {
@@ -7,7 +7,7 @@ export {
   validateApiResult,
   type ResultName,
 } from "./result-validation.js";
-import type { DcFormula, SensitivityMatrix } from "./generated/api-types.js";
+import type { DcFormula, Operand, SensitivityMatrix } from "./generated/api-types.js";
 export type { DcFormula, StudyOptions } from "./generated/api-types.js";
 import type { DcGrid, DcGridSolution } from "./dc-grid.js";
 export type { DcGrid, DcGridSolution } from "./dc-grid.js";
@@ -2366,18 +2366,76 @@ export const DEFAULT_FORMULATION: Formulation = "dcopf";
 /** The `Operand[]` JSON `Study.preview` watches (the active nodal value column). */
 const PREVIEW_OPERANDS_JSON = JSON.stringify([STUDY_CAPABILITY.operand]);
 
-/** The operands `BrowserStudy.demandResponse` watches: active flow at each
- * branch's from end, then active dispatch of each generator. */
-const RESPONSE_OPERANDS_JSON = JSON.stringify([
-  { Flow: { power: "Active", end: "From" } },
-  { Dispatch: "Active" },
-]);
-
-/** The first-order response to 1 MW more demand at `bus`, in MW per MW. */
+/** The first-order response to 1 MW more demand at `bus`, in MW per MW.
+ * Empty lists and no bounds mean the operating point does not support an
+ * estimate. Use only steps strictly inside the interval, relative to the
+ * committed demand. The edited demand must also be nonnegative. */
 export interface DemandResponse {
   bus: number;
   flows: { branch: number; value: number }[];
   dispatch: { gen: number; value: number }[];
+  minimumStepMw?: number;
+  maximumStepMw?: number;
+}
+
+type PreviewColumn = StudyPreview["operands"][number];
+interface StudyDemandSensitivity {
+  bus: number;
+  prices: PreviewColumn;
+  response?: {
+    flows: PreviewColumn;
+    dispatch: PreviewColumn;
+    minimum_step_mw: number;
+    maximum_step_mw: number;
+  } | null;
+}
+
+interface PendingRead<T> {
+  key?: number | string;
+  result?: Promise<T>;
+}
+
+interface CommittedPoint {
+  edits: string;
+  demand?: PendingRead<StudyDemandSensitivity | null>;
+  preview?: PendingRead<StudyPreview>;
+}
+
+// The same absolute edits can arrive in a different order. Compare a
+// snapshot of what went over the wire, including both ratings and demand.
+function editKey(edits: NetworkEdit[]): string {
+  return edits.map((edit) => JSON.stringify(edit)).sort().join("\n");
+}
+
+function solutionAxes(sol: StudySolveResponse) {
+  // A feasibility solve can return flows without economic prices.
+  const prices = sol.objective_kind === "feasibility" ? [] : sol.lmp ?? [];
+  return {
+    buses: new Map(prices.map((p, i) => [p.bus, i])),
+    branches: new Map((prices.length ? sol.flows ?? [] : []).map((f, i) => [f.branch, i])),
+    generators: new Map((sol.dispatch ?? []).map((g, i) => [g.gen, i])),
+  };
+}
+
+function matchesAxis(
+  column: PreviewColumn,
+  element: "Bus" | "Branch" | "Generator",
+  axis: Map<number, number>,
+): boolean {
+  return (
+    (element !== "Bus" || ("Price" in column.operand && column.operand.Price === "Active")) &&
+    column.values.length === axis.size &&
+    column.values.every((row, i) => {
+      const id = row.element[element];
+      return id !== undefined && row.index === i && axis.get(id) === i;
+    })
+  );
+}
+
+function priceValues(column: PreviewColumn) {
+  return column.values
+    .filter((v) => v.element.Bus !== undefined)
+    .map((v) => ({ bus: v.element.Bus!, value: v.value }));
 }
 
 /** The `SensRequest[]` JSON for `Study.commit`: the nodal-value/demand column at a dense bus
@@ -2423,7 +2481,7 @@ interface StudySolveResponse {
  * predicted objective change, with no re-solve. */
 interface StudyPreview {
   operands: {
-    operand: unknown;
+    operand: Operand;
     values: {
       element: { Bus?: number; Branch?: number; Generator?: number };
       index: number;
@@ -2462,10 +2520,13 @@ export function sensitivityColumn(
 ): SensitivityColumn | null {
   const m = matrices[0];
   const el = m?.cols[0]?.element;
-  if (!m || !el) return null;
-  const values = m.rows
-    .map((row, r) => ({ bus: "Bus" in row.element ? row.element.Bus : undefined, value: m.values[r]?.[0] ?? 0 }))
-    .filter((v): v is { bus: number; value: number } => v.bus !== undefined);
+  if (!m || !el || !m.rows.length || m.values.length !== m.rows.length) return null;
+  const values = [];
+  for (const [i, row] of m.rows.entries()) {
+    const value = m.values[i]?.[0];
+    if (!("Bus" in row.element) || !Number.isFinite(value)) return null;
+    values.push({ bus: row.element.Bus, value });
+  }
   const shared = { case: caseId, operand: "price", units: m.units, values };
   if ("Bus" in el) {
     return { ...shared, parameter: "d", bus: el.Bus };
@@ -2603,10 +2664,11 @@ export class BrowserStudy {
   #formulation: Formulation;
   #planningHost: () => EngineHost;
   /** External equipment IDs in the solver's sensitivity column order. */
-  #priceAxes: { buses: Map<number, number>; branches: Map<number, number> } | null = null;
-  /** True while the committed point is the base case the Study solved when
-   * it was built: no edits have been committed since. */
-  #atBase = true;
+  #priceAxes: ReturnType<typeof solutionAxes> | null = null;
+  // The constructor has already solved the unedited case. No response is
+  // current while a replacement is pending or after one fails.
+  #point: CommittedPoint | null = { edits: "" };
+  #revision = 0;
 
   constructor(
     host: EngineHost,
@@ -2635,21 +2697,38 @@ export class BrowserStudy {
     );
   }
 
+  #cancelOwnedHost(reason: Error) {
+    if (this.ownedHost && this.#host.cancel?.(reason)) {
+      this.ownedHost = false;
+      this.#revision++;
+      this.#point = null;
+    }
+  }
+
   async #replaceEdits(
     deltas: DemandDeltas,
     rates: BranchRatingDeltas,
     target: SensTarget | null,
     signal?: AbortSignal,
   ): Promise<StudyCommitOutput> {
-    const sense = await this.#senseTarget(target);
     signal?.throwIfAborted();
     const edits = toEdits(deltas, rates);
-    // The Study solved its base case when it was built. Replacing an empty
-    // edit set with an empty one, with no sensitivity column asked for, would
-    // solve that same problem again: answer the retained base solution.
-    if (this.#atBase && edits.length === 0 && sense === null) {
-      const solution = await this.#solution();
+    const atBase = this.#point?.edits === "";
+    const revision = ++this.#revision;
+    this.#point = null;
+    const checkCurrent = () => {
       signal?.throwIfAborted();
+      if (revision !== this.#revision)
+        throw new DOMException("Study solve superseded", "AbortError");
+    };
+    const sense = await this.#senseTarget(target);
+    checkCurrent();
+    // Without edits or a requested column, reuse the original base solve.
+    if (atBase && edits.length === 0 && sense === null) {
+      const solution = await this.#solution();
+      checkCurrent();
+      this.#point = { edits: "" };
+      if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(solution);
       return {
         solution,
         iterations: solution.iterations ?? [],
@@ -2657,11 +2736,12 @@ export class BrowserStudy {
       };
     }
     const cancel = () => {
-      this.#host.cancel?.(new DOMException("solve cancelled", "AbortError"));
+      // Terminating a shared worker would invalidate every study it owns.
+      // An old signal must also leave a newer replacement alone.
+      if (revision === this.#revision)
+        this.#cancelOwnedHost(new DOMException("solve cancelled", "AbortError"));
     };
     signal?.addEventListener("abort", cancel, { once: true });
-    // A failed or cancelled replacement may have moved the committed point.
-    this.#atBase = false;
     try {
       const result = await this.#host.call({
         op: "study_replace_edits",
@@ -2669,9 +2749,11 @@ export class BrowserStudy {
         edits: JSON.stringify(edits),
         sensitivities: sensitivitiesJson(sense),
       });
-      signal?.throwIfAborted();
-      this.#atBase = edits.length === 0;
-      return await parseApiResult("commit", expectText(result));
+      const out = await parseApiResult<StudyCommitOutput>("commit", expectText(result));
+      checkCurrent();
+      this.#point = { edits: editKey(edits) };
+      if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(out.solution);
+      return out;
     } catch (error) {
       signal?.throwIfAborted();
       throw error;
@@ -2680,23 +2762,12 @@ export class BrowserStudy {
     }
   }
 
-  /** The dense-axis sensitivity target the engine expects for a selection (external
-   * ids), or null when nothing is selected or the id is unknown. Memoizes the
-   * id->index maps from the committed solution's nodal value and flow order — the same axis
-   * orders the engine's dense sensitivity columns use. */
+  /** Translate a selection to the dense order of the committed solution. */
   async #senseTarget(
     target: SensTarget | null,
   ): Promise<{ kind: "bus" | "branch"; index: number } | null> {
     if (target === null || this.#formulation === "acpf") return null;
-    if (!this.#priceAxes) {
-      const sol = await this.#solution();
-      // A feasibility solve can return line flows without economic prices.
-      const prices = sol.objective_kind === "feasibility" ? [] : sol.lmp ?? [];
-      this.#priceAxes = {
-        buses: new Map(prices.map((p, i) => [p.bus, i])),
-        branches: new Map((prices.length ? sol.flows ?? [] : []).map((f, i) => [f.branch, i])),
-      };
-    }
+    this.#priceAxes ??= solutionAxes(await this.#solution());
     if ("bus" in target) {
       const index = this.#priceAxes.buses.get(target.bus);
       return index === undefined ? null : { kind: "bus", index };
@@ -2734,7 +2805,11 @@ export class BrowserStudy {
   async scenarioMetrics(demand: DemandDeltas, ratings: BranchRatingDeltas, signal?: AbortSignal): Promise<ScenarioMetrics> {
     signal?.throwIfAborted();
     const started = performance.now();
-    const stop = () => { if (this.ownedHost) this.#host.cancel?.(interruption(signal, "study_scenario", started, "Comparison cancelled")); };
+    const revision = this.#revision;
+    const stop = () => {
+      if (revision === this.#revision)
+        this.#cancelOwnedHost(interruption(signal, "study_scenario", started, "Comparison cancelled"));
+    };
     signal?.addEventListener("abort", stop, {once: true});
     try {
       const value = await this.#host.call({op: "study_scenario", study: this.#handle, edits: JSON.stringify(toEdits(demand, ratings))});
@@ -2749,11 +2824,75 @@ export class BrowserStudy {
     }
   }
 
-  /** The nodal-value/parameter column at `target` for this study's formulation, computed by
-   * an exact re-solve at the edited point (the same one-call path `commit` uses, but
-   * returning only the column). Used when a bus or branch is selected so the overlay
-   * matches the active formulation rather than always the DC sensitivity. `caseId`
-   * labels the column; returns null when no recognized column comes back. */
+  /** Share the last read of each kind, including requests in flight. */
+  async #read<T>(
+    point: CommittedPoint,
+    entry: PendingRead<T>,
+    key: number | string,
+    request: () => Promise<T>,
+  ): Promise<T | null> {
+    if (!entry.result || entry.key !== key) {
+      entry.key = key;
+      entry.result = request();
+    }
+    const pending = entry.result;
+    try {
+      const value = await pending;
+      return this.#point === point ? value : null;
+    } catch (error) {
+      if (entry.result === pending) entry.result = undefined;
+      if (this.#point !== point) return null;
+      throw error;
+    }
+  }
+
+  #pricePreview(point: CommittedPoint, target: NetworkEdit[]) {
+    const edits = JSON.stringify(target);
+    return this.#read(point, point.preview ??= {}, edits, async () =>
+      parseApiResult<StudyPreview>("preview", await this.#host.call({
+        op: "study_preview",
+        study: this.#handle,
+        edits,
+        operands: PREVIEW_OPERANDS_JSON,
+      })),
+    );
+  }
+
+  #demandColumn(point: CommittedPoint, bus: number) {
+    return this.#read(point, point.demand ??= {}, bus, async () => {
+      if (!(await this.#senseTarget({ bus })) || point !== this.#point) return null;
+      const out = await parseApiResult<StudyDemandSensitivity | null>(
+        "demand_sensitivity",
+        await this.#host.call({
+          op: "study_demand_sensitivity",
+          study: this.#handle,
+          bus,
+        }),
+      );
+      const axes = this.#priceAxes;
+      if (
+        !out || out.bus !== bus || !axes ||
+        !matchesAxis(out.prices, "Bus", axes.buses)
+      ) return null;
+      const r = out.response;
+      if (r && (
+        r.minimum_step_mw >= 0 ||
+        r.maximum_step_mw <= 0 ||
+        !("Flow" in r.flows.operand) ||
+        r.flows.operand.Flow.power !== "Active" ||
+        r.flows.operand.Flow.end !== "From" ||
+        !("Dispatch" in r.dispatch.operand) ||
+        r.dispatch.operand.Dispatch !== "Active" ||
+        !matchesAxis(r.flows, "Branch", axes.branches) ||
+        !matchesAxis(r.dispatch, "Generator", axes.generators)
+      )) return null;
+      return out;
+    });
+  }
+
+  /** Price sensitivity to demand or rating reuses the current DC OPF solve.
+   * Other requests commit the supplied edits. Check `demandResponse` for a
+   * valid demand interval before using the derivative to estimate prices. */
   async sensitivity(
     caseId: string,
     deltas: DemandDeltas,
@@ -2761,6 +2900,52 @@ export class BrowserStudy {
     target: SensTarget,
   ): Promise<SensitivityColumn | null> {
     if (this.#formulation === "acpf") return null;
+    if (this.#formulation === "dcopf") {
+      const point = this.#point;
+      if (!point) return null;
+      if (point.edits === editKey(toEdits(deltas, rates))) {
+        if ("branch" in target) {
+          // Restore the denominator of the one-unit rating preview.
+          const { branch } = target;
+          const next = toEdits(deltas, {
+            ...rates,
+            [branch]: (rates[branch] ?? 0) + 1,
+          });
+          if (!(await this.#senseTarget({ branch })) || point !== this.#point) return null;
+          let price;
+          try {
+            price = (await this.#pricePreview(point, next))?.operands[0];
+          } catch (error) {
+            // Three-winding transformer legs can appear in the solution
+            // without a corresponding branch in the source network.
+            if (errorCode(error) === "unknown_element") return null;
+            throw error;
+          }
+          if (
+            !price || point !== this.#point || !this.#priceAxes ||
+            !matchesAxis(price, "Bus", this.#priceAxes.buses)
+          ) return null;
+          return {
+            case: caseId,
+            operand: "price",
+            parameter: "fmax",
+            branch,
+            units: `(${price.units})/MVA`,
+            values: priceValues(price),
+          };
+        }
+        const col = await this.#demandColumn(point, target.bus);
+        if (!col || point !== this.#point) return null;
+        return {
+          case: caseId,
+          operand: "price",
+          parameter: "d",
+          bus: col.bus,
+          units: col.prices.units,
+          values: priceValues(col.prices),
+        };
+      }
+    }
     const out = await this.#replaceEdits(deltas, rates, target);
     return sensitivityColumn(caseId, out.sensitivities);
   }
@@ -2776,66 +2961,39 @@ export class BrowserStudy {
     objectiveDelta: number | null;
     units: string | null;
   }> {
-    if (this.#formulation === "acpf") {
-      return { prices: [], objectiveDelta: null, units: null };
-    }
-    const out: StudyPreview = await parseApiResult(
-      "preview",
-      expectText(
-        await this.#host.call({
-          op: "study_preview",
-          study: this.#handle,
-          edits: JSON.stringify(toEdits(deltas, rates)),
-          operands: PREVIEW_OPERANDS_JSON,
-        }),
-      ),
-    );
-    const prices = (out.operands[0]?.values ?? [])
-      .filter((v) => v.element.Bus !== undefined)
-      .map((v) => ({ bus: v.element.Bus as number, value: v.value }));
+    const point = this.#point;
+    const out = point && this.#formulation !== "acpf"
+      ? await this.#pricePreview(point, toEdits(deltas, rates))
+      : null;
+    if (!out || point !== this.#point) return { prices: [], objectiveDelta: null, units: null };
     return {
-      prices,
+      prices: out.operands[0] ? priceValues(out.operands[0]) : [],
       objectiveDelta: out.objective_delta,
       units: out.operands[0]?.units ?? null,
     };
   }
 
-  /** How branch flows and generator dispatch respond to demand at `bus`, per
-   * MW, at the point committed with `deltas` and `rates`. This is the same
-   * linearization as `preview`, with no re-solve. A DC OPF solution is
-   * piecewise linear in demand, so the response is exact until a line or
-   * generator limit starts or stops binding. `flows` are signed like the
-   * solution's `mw`, positive from the branch's from bus. */
+  /** Signed active flow at the from terminal and generator dispatch per
+   * MW of added demand. The absolute edits must match the current DC OPF
+   * point. Returns empty lists for a stale or unsupported estimate, including
+   * ambiguous dispatch and changes of binding constraints. */
   async demandResponse(
     deltas: DemandDeltas,
     rates: BranchRatingDeltas,
     bus: number,
   ): Promise<DemandResponse> {
-    if (this.#formulation !== "dcopf") return { bus, flows: [], dispatch: [] };
-    const out: StudyPreview = await parseApiResult(
-      "preview",
-      expectText(
-        await this.#host.call({
-          op: "study_preview",
-          study: this.#handle,
-          edits: JSON.stringify(
-            toEdits({ ...deltas, [bus]: (deltas[bus] ?? 0) + 1 }, rates),
-          ),
-          operands: RESPONSE_OPERANDS_JSON,
-        }),
-      ),
-    );
-    const column = <K extends "Branch" | "Generator">(index: number, key: K) =>
-      (out.operands[index]?.values ?? []).flatMap((v) => {
-        const id = v.element[key];
-        return id === undefined || !Number.isFinite(v.value)
-          ? []
-          : [{ id, value: v.value }];
-      });
+    const empty = { bus, flows: [], dispatch: [] };
+    const point = this.#point;
+    if (this.#formulation !== "dcopf" || !point ||
+        point.edits !== editKey(toEdits(deltas, rates))) return empty;
+    const response = (await this.#demandColumn(point, bus))?.response;
+    if (!response || point !== this.#point) return empty;
     return {
       bus,
-      flows: column(0, "Branch").map(({ id, value }) => ({ branch: id, value })),
-      dispatch: column(1, "Generator").map(({ id, value }) => ({ gen: id, value })),
+      minimumStepMw: response.minimum_step_mw,
+      maximumStepMw: response.maximum_step_mw,
+      flows: response.flows.values.map((v) => ({ branch: v.element.Branch!, value: v.value })),
+      dispatch: response.dispatch.values.map((v) => ({ gen: v.element.Generator!, value: v.value })),
     };
   }
 
@@ -2891,12 +3049,15 @@ export class BrowserStudy {
    * Its embedded problem instance contains the materialized case that was
    * solved. */
   async saveSolutionModule(): Promise<string> {
-    return expectText(
-      await this.#host.call({
-        op: "study_save_solution_module",
-        study: this.#handle,
-      }),
-    );
+    const point = this.#point;
+    if (!point) throw new Error("Solve the case before saving a solution");
+    const result = await this.#host.call({
+      op: "study_save_solution_module",
+      study: this.#handle,
+    });
+    if (point !== this.#point)
+      throw new Error("The operating point changed while saving the solution");
+    return expectText(result);
   }
 
   /** Write the current materialized case to one PowerIO target format. */
@@ -2951,6 +3112,8 @@ export class BrowserStudy {
       this.#formulation,
       this.#planningHost(),
       signal,
+      undefined,
+      true,
     );
     try {
       return await planningStudy.#planInPlace(spec, signal);
@@ -2968,7 +3131,7 @@ export class BrowserStudy {
   ): Promise<CapacityPlanOutcomeJson> {
     signal?.throwIfAborted();
     const cancel = () => {
-      this.#host.cancel?.(new DOMException("planning cancelled", "AbortError"));
+      this.#cancelOwnedHost(new DOMException("planning cancelled", "AbortError"));
     };
     signal?.addEventListener("abort", cancel, { once: true });
     try {
@@ -3007,11 +3170,13 @@ export class BrowserStudy {
    * module input changed, or the case was removed). Fire and forget: the
    * handle is invalid from this call on. */
   free() {
+    this.#revision++;
+    this.#point = null;
     void this.#host
       .call({ op: "study_free", study: this.#handle })
       .catch(() => {})
       .finally(() => {
-        if (this.ownedHost) this.#host.cancel?.(new Error("Study released"));
+        this.#cancelOwnedHost(new Error("Study released"));
       });
   }
 }
@@ -3052,6 +3217,7 @@ export async function createStudy(
       },
     };
   }
+  options.signal?.throwIfAborted();
   const host = options.isolated ? isolatedEngineHost() : engineHost();
   return createStudyOnHost(
     moduleJson,
@@ -3076,7 +3242,8 @@ async function createStudyOnHost(
   const handle = ++studySeq;
   signal?.throwIfAborted();
   const cancel = () => {
-    host.cancel?.(new DOMException("study creation cancelled", "AbortError"));
+    if (ownedHost)
+      host.cancel?.(new DOMException("study creation cancelled", "AbortError"));
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
@@ -3092,7 +3259,7 @@ async function createStudyOnHost(
     // A late cancellation on the direct fallback can leave an allocated handle;
     // an isolated worker that rejects construction otherwise has no owner to free it.
     void host.call({ op: "study_free", study: handle }).catch(() => {});
-    if (ownedHost)
+    if (ownedHost && !signal?.aborted)
       host.cancel?.(
         error instanceof Error ? error : new Error("Study creation failed"),
       );
