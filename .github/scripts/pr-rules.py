@@ -28,12 +28,12 @@ import re
 import subprocess
 import sys
 
+from release_io import commit_messages, is_breaking
+
 MINOR_LABEL = "release:minor"
 LARGE_LABEL = "large-pr"
 MAX_ADDED = 1500
 
-BREAKING_SUBJECT = re.compile(r"^[A-Za-z]+(\([^)]*\))?!:")
-BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:", re.MULTILINE)
 CHANGESET_BUMP = re.compile(r"""^\s*["']?([^"':]+)["']?\s*:\s*(patch|minor|major)\s*$""")
 
 # Added lines in these paths do not count towards MAX_ADDED: nobody writes
@@ -68,10 +68,6 @@ def changeset_bumps(text: str) -> list[tuple[str, str]]:
         if match:
             bumps.append((match.group(1).strip(), match.group(2)))
     return bumps
-
-
-def is_breaking(subject: str, body: str = "") -> bool:
-    return bool(BREAKING_SUBJECT.match(subject) or BREAKING_FOOTER.search(body))
 
 
 def counted(path: str) -> bool:
@@ -148,25 +144,17 @@ def main() -> int:
 
     span = f"{args.base}...{args.head}"
     changed = git(
-        "diff", "--name-only", "--diff-filter=AM", span, "--", ".changeset"
-    ).splitlines()
+        "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", span, "--", ".changeset"
+    ).split("\0")
     changesets = {
         path: git("show", f"{args.head}:{path}")
         for path in changed
-        if path.endswith(".md") and not path.endswith("README.md")
+        if path.endswith(".md") and path != ".changeset/README.md"
     }
-    commits = []
-    log = git(
-        "log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", f"{args.base}..{args.head}"
-    )
-    for record in log.split("\x1e"):
-        if record.strip():
-            sha, subject, body = record.strip("\n").split("\x1f")
-            commits.append((sha, subject, body))
 
     problems = check(
         changesets=changesets,
-        commits=commits,
+        commits=commit_messages(f"{args.base}..{args.head}"),
         title=args.title,
         numstat=git("diff", "--numstat", "-M", span),
         labels={label.strip() for label in args.labels.split(",") if label.strip()},

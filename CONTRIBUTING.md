@@ -143,8 +143,13 @@ A maintainer can lift a rule with a label.
 
 For changes to `packages/engine`, `packages/svelte`, `packages/webmcp` or
 `packages/analytics`, run `npm run changeset` and commit the generated file
-with a `patch` bump. Changes confined to `apps/web`, `examples/` or the Rust
-crates need no changeset.
+with a `patch` bump by default. Changes confined to `apps/web`, `examples/` or
+the Rust crates need no changeset.
+
+For a maintainer-approved breaking change in a stable `0.x` release, use the
+`release:minor` label. Mark the commit changing the Rust crate with `!` before
+the colon, as in `feat!:`. For npm, declare `minor` in the changeset for each
+affected package. Describe how existing callers should migrate.
 
 Write the pull request title for readers of the crate changelog. Use `feat:`
 for an addition and `fix:` for a fix.

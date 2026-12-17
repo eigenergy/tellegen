@@ -32,14 +32,24 @@ Svelte package and for custom engine consumers.
 
 ### Updating an existing host
 
-Keep the optional `@tellegen/webmcp` peer in sync with the viewer when using
-the adapter. Use Svelte 5's `mount` to render components such as `PlacementCue`.
+Before upgrading, [export any Studies](studies.md#save-reopen-and-continue)
+you may need after a rollback. `IndexedDbStudyStore` upgrades the browser
+database on first open. It reads existing Studies and converts each on its
+next save. The previous engine cannot open the upgraded database. To roll
+back, import the earlier exports into a fresh browser profile.
 
-If your app uses exhaustive TypeScript switches or label tables, update them
-for the new values. `ObjectiveKind` includes `losses` and `QuantityUnit` adds
-`m`, `mm`, `m²` and `L/s`. Check `ResultName` for the new dispatch, solver and
-progress records and `TellegenErrorCode` for storage, study and water errors.
-Keep unknown results separate from successful solves.
+Match `@tellegen/engine` and the optional `@tellegen/webmcp` peer to the
+dependency ranges in `@tellegen/svelte`. Deploy the engine JavaScript,
+workers, WebAssembly and places table from the same build. Use Svelte’s
+`mount` to render components such as `PlacementCue`.
+
+Update exhaustive TypeScript switches and label tables. `ObjectiveKind` now
+includes `losses` for AC OPF. Display losses in MW and omit prices.
+`QuantityUnit` adds `m`, `mm`, `m²` and `L/s`. Check `ResultName` for new
+dispatch, distribution, load service, reactive limit, scenario, solve and
+streaming records. A progress or stopped message does not mean the solve
+succeeded. For `TellegenErrorCode`, handle `WATER_OFF` and the new
+[storage and Study errors](webmcp.md#errors).
 
 ## Svelte Viewer
 
