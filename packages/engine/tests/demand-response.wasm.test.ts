@@ -356,6 +356,28 @@ it("requires identical committed edits, including ratings, and a successful solv
   }
 });
 
+it("uses the displayed base solution to index demand and rating sensitivities", async () => {
+  const study = await createStudy(input, "dcopf");
+  const call = vi.spyOn(directHost, "call");
+  try {
+    const base = await study.currentSolution();
+    expect(base.prices).toHaveLength(3);
+    const column = await study.sensitivity("test", {}, {}, { bus: 3 });
+    expect(column?.values).toHaveLength(3);
+    expect((await study.demandResponse({}, {}, 3)).dispatch).toHaveLength(2);
+    const rating = await study.sensitivity("test", {}, {}, { branch: 1 });
+    expect(rating?.branch).toBe(1);
+    expect(call.mock.calls.map(([req]) => req.op)).toEqual([
+      "study_solution",
+      "study_demand_sensitivity",
+      "study_preview",
+    ]);
+  } finally {
+    call.mockRestore();
+    study.free();
+  }
+});
+
 it("shares one column per selection and never mutates the committed point", async () => {
   const study = await createStudy(input, "dcopf");
   const call = vi.spyOn(directHost, "call");

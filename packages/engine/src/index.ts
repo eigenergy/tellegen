@@ -3011,7 +3011,11 @@ export class BrowserStudy {
   }
 
   async currentSolution(): Promise<Solution> {
-    return solveResponseToSolution(await this.#solution());
+    const solution = await this.#solution();
+    // Index the response already fetched for display. A first selection
+    // should not serialize and transfer the whole solution a second time.
+    if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(solution);
+    return solveResponseToSolution(solution);
   }
 
   /** Read the PV buses held at reactive limits in the last committed AC
