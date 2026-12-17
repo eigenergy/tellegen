@@ -99,12 +99,12 @@ export function pressureZones(network: WaterNetwork): PressureZones {
 }
 
 /** A zone's name for its label: its number and what supplies it, e.g.
- * `Zone 3 · PRV_12` or `Zone 1 · R1 +3`; `unsupplied` when nothing does. */
+ * `Zone 3, PRV_12` or `Zone 1, R1 +3`; `unsupplied` when nothing does. */
 export function zoneName(z: PressureZone): string {
 	const supply = z.sources.length ? z.sources : z.inlets;
 	const shown = supply[0] ?? '';
 	const more = supply.length > 1 ? ` +${supply.length - 1}` : '';
-	return `Zone ${z.index + 1} · ${supply.length ? shown + more : 'unsupplied'}`;
+	return `Zone ${z.index + 1}, ${supply.length ? shown + more : 'unsupplied'}`;
 }
 
 type Adjacent = { link: WaterLink; other: string; out: boolean };

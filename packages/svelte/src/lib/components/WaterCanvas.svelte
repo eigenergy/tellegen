@@ -496,7 +496,7 @@
 				zone: a.zone,
 				x: a.x,
 				y: a.y,
-				text: grade === null ? zoneName(z) : `${zoneName(z)} · HGL ${quantity(grade, 'm')}`
+				text: grade === null ? zoneName(z) : `${zoneName(z)}, HGL ${quantity(grade, 'm')}`
 			};
 		});
 	});
@@ -1519,14 +1519,14 @@
 						aria-expanded={legendOpen}
 						onclick={() => (legendOpen = !legendOpen)}
 					>
-						{legendOpen ? 'Hide legend' : 'Legend'}{!legendOpen && worst ? ' · Worst' : ''}
+						{legendOpen ? 'Hide legend' : 'Legend'}{!legendOpen && worst ? ' (worst)' : ''}
 					</button>
 				{/if}
 				{#if !panels.compact || legendOpen}
 					{#if view !== 'network' && !shown}
 						<span class="grey">Simulate to see {view}; showing the network.</span>
 					{:else if drawn === 'network'}
-						{#if shown}Width: diameter · colour: link kind{:else}Colour: pressure zone · width:
+						{#if shown}Width: diameter, colour: link kind{:else}Colour: pressure zone, width:
 							diameter{/if}
 					{:else if drawn === 'pressure'}
 						Pressure <i style:background={sensGradient}></i>
@@ -1566,7 +1566,7 @@
 							/> m/s
 						</label>
 						<span class="grey">
-							{worst ? 'width: peak flow' : 'width: flow · arrows show direction when zoomed in'}
+							{worst ? 'width: peak flow' : 'width: flow; arrows show direction when zoomed in'}
 						</span>
 						<span class="count low">{flagged.fast} too fast</span>
 					{:else if drawn === 'stress'}

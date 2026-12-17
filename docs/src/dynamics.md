@@ -219,7 +219,7 @@ further out): that unit's clamp is widened to its starting value, and a note
 names the unit, the limit and the value. With `TE = 0` (`TA = 0`) the lag is
 algebraic and cannot rest past its limit, so that breach fails as below. No steady state exists when the
 dispatch needs ESAC1A's `VR` beyond `VRMIN`/`VRMAX`, EXST1's voltage error
-beyond `VIMIN`/`VIMAX` or its field voltage beyond `VT·VRMIN − KC·Ifd`/`VT·VRMAX − KC·Ifd`, a TGOV1 or GAST
+beyond `VIMIN`/`VIMAX` or its field voltage beyond `VT×VRMIN − KC×Ifd`/`VT×VRMAX − KC×Ifd`, a TGOV1 or GAST
 valve beyond `VMIN`/`VMAX`, GAST power above `AT`, or a HYGOV gate beyond
 `GMIN`/`GMAX`. Then the initialization fails with an error that names the unit,
 the limit and the value.
@@ -325,7 +325,7 @@ default; every field can be changed), from the run's own samples. It needs
 them) and names any that are missing.
 
 - **Centre of inertia (COI).** Per island, the machines in service weighted
-  by `H · MBASE`; a tripped machine leaves the COI from its trip, and each
+  by `H × MBASE`; a tripped machine leaves the COI from its trip, and each
   island formed by the events is screened on its own COI. An island holding
   a voltage source (an infinite bus) is referred to the source.
 - **Pole slip.** A machine whose rotor angle relative to its island's COI
@@ -397,7 +397,7 @@ zero time constant makes a state algebraic. The reference frame is the speed of
 a dynamic machine at the slack bus, or the synchronous frame when a source
 holds it. Each step solves the implicit trapezoidal rule with Newton's method
 (device Jacobian blocks by forward differences with the step
-`1e-7 · max(|x|, 1)` rounded to the step actually taken, the network and load
+`1e-7 × max(|x|, 1)` rounded to the step actually taken, the network and load
 blocks exactly). The rule is of second order: halving a 4 ms step quarters
 the difference to the next finer run (`tests/rms_physics.rs`; on a
 single-machine line trip, 3.3e-5 rad of rotor angle from 4 to 2 ms, 8.2e-6

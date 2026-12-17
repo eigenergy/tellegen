@@ -118,7 +118,7 @@ for (const compact of [false, true]) {
 		}
 		// A reopened file uses the same tiles without inheriting the preset's commands.
 		await page.locator('header input[type=file]').setInputFiles({
-			name: 'Synthetic grid · seed 42.pio.json',
+			name: 'Synthetic grid, seed 42.pio.json',
 			mimeType: 'application/json',
 			buffer
 		});
@@ -198,7 +198,7 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	await change.fill('150');
 	await run.click();
 	await expect(table).toContainText('Infeasible');
-	await expect(panel.getByRole('status')).toHaveText('2 of 2 evaluated · 1 solved · 1 qualifies');
+	await expect(panel.getByRole('status')).toHaveText('2 of 2 evaluated, 1 solved, 1 qualifies');
 	await expect(near.getByRole('button', { name: /^Apply / })).toHaveCount(0);
 	expect(remote).toEqual([]);
 });

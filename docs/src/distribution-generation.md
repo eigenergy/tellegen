@@ -216,7 +216,7 @@ Conductor data come from the IEEE13_Assets example in PowerIO’s
 and a 340 A neutral. Laterals and four-wire services use 340 A conductors.
 Triplex uses 100 A copper with the spacing in PowerIO’s `glm_triplex_lines`
 example. Four-wire service conductors form a 30 mm square. PowerIO’s
-simplified Carson equations use 100 Ω·m earth resistivity and retain
+simplified Carson equations use 100 Ω m earth resistivity and retain
 mutual impedances in Ω/m. Overhead lines include shunt charging in S/m at
 each end. Short bundled services omit charging. Identical parallel runs
 share current equally with no mutual coupling between runs. Sizing allows

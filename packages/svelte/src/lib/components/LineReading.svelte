@@ -44,9 +44,9 @@
 		<div class={['loading', { metered: r.load !== undefined }]}>
 			<dt>Loading</dt>
 			<dd title={r.load === undefined ? undefined : readable(r.load * 100, '%').exact}>
-				{#if r.state === 'warning'}Near rating ·
-				{:else if r.state === 'at-limit'}At rating ·
-				{:else if r.state === 'violation'}Over rating ·
+				{#if r.state === 'warning'}Near rating,
+				{:else if r.state === 'at-limit'}At rating,
+				{:else if r.state === 'violation'}Over rating,
 				{/if}<strong>{r.loading}</strong>
 				{#if r.load !== undefined}
 					<span class="scale" aria-hidden="true">
@@ -67,8 +67,7 @@
 		{#if branch.status === 1}
 			<div>
 				<dt>
-					Flow{#if r.direction !== '—'}
-						&nbsp;· {r.direction}{/if}
+					Flow{#if r.direction !== '—'}, {r.direction}{/if}
 				</dt>
 				<dd title={r.power.exact}>{r.power.text}</dd>
 			</div>
@@ -83,8 +82,7 @@
 			{#if r.load !== undefined}
 				<div>
 					<dt>
-						Rating{#if r.limitingBus != null}
-							&nbsp;· limiting end {r.limitingBus}{/if}
+						Rating{#if r.limitingBus != null}, limiting end {r.limitingBus}{/if}
 					</dt>
 					<dd title={r.rating.exact}>{r.rating.text}</dd>
 				</div>

@@ -340,7 +340,7 @@ test('a seed reproduces a grid and its exported PowerIO module', async ({ page }
 	await page.getByRole('button', { name: 'Generate' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
 	const status = dialog.getByRole('status');
-	await expect(status).toContainText('Seed 42 · 60 buses');
+	await expect(status).toContainText('Seed 42, 60 buses');
 	await page.screenshot({ path: info.outputPath('workspace-generator.png') });
 	async function exported() {
 		const download = page.waitForEvent('download');
@@ -362,7 +362,7 @@ test('a seed reproduces a grid and its exported PowerIO module', async ({ page }
 	await expect(page.locator('.palette')).toHaveCount(0);
 	expect(await exported()).toBe(first);
 	await dialog.getByRole('button', { name: 'Open grid' }).click();
-	await expect(page.getByRole('heading', { name: /Synthetic grid · seed 42/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: /Synthetic grid, seed 42/ })).toBeVisible();
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	await page.reload();
 	await expect(picker(page)).toBeEnabled();

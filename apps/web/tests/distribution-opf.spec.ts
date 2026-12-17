@@ -145,18 +145,18 @@ test('a tight voltage bound exposes a violation hidden by the linear dispatch', 
 		'true'
 	);
 	await detail.getByLabel('Show limits').selectOption('hidden');
-	await detail.getByText(/Network limits · 1/).click();
+	await detail.getByText(/Network limits \(1\)/).click();
 	await expect(detail.getByText('Hidden violation', { exact: true })).toBeVisible();
-	await detail.getByText(/Voltage errors · 2/).click();
+	await detail.getByText(/Voltage errors \(2\)/).click();
 	await expect(detail.getByText(/227.455.*227.441/)).toBeVisible();
-	await detail.getByText(/Conductor errors · 1/).click();
-	await expect(detail.getByText(/From .*13.106/)).toBeVisible();
-	await detail.getByText(/Applicability · /).click();
+	await detail.getByText(/Conductor errors \(1\)/).click();
+	await expect(detail.getByText(/From: .*13.106/)).toBeVisible();
+	await detail.getByText(/Applicability \(/).click();
 	await expect(
 		detail.getByText(/generator .*roof.* has no active-power dispatch cost/)
 	).toBeVisible();
-	await detail.getByText(/Terminal voltages · 2/).click();
-	await expect(detail.getByText(/No angle/).first()).toBeVisible();
+	await detail.getByText(/Terminal voltages \(2\)/).click();
+	await expect(detail.getByText(/no angle/).first()).toBeVisible();
 	const overview = page.getByRole('region', { name: 'Operating point overview' });
 	const show = overview.getByRole('button', { name: 'Show diagram' });
 	if (await show.isVisible()) await show.click();
@@ -177,7 +177,7 @@ test('a tight voltage bound exposes a violation hidden by the linear dispatch', 
 	await expect(page.getByText('Dispatch minus AC')).toBeVisible();
 	await expect(page.locator('.colour-key')).toContainText('Buses ±0.0147 V');
 	await result.getByRole('button', { name: 'AC check', exact: true }).click();
-	await expect(detail.getByText(/No angle/)).toHaveCount(0);
+	await expect(detail.getByText(/no angle/)).toHaveCount(0);
 	await expect(color.locator('option[value="binding"]')).toHaveCount(0);
 	await expect(color).toHaveValue('none');
 });

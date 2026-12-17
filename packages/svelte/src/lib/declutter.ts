@@ -54,7 +54,7 @@ function busPower(bus: DeclutterBus): number {
 
 /** The buses a map at `zoom` draws markers for, so that a crowded grid does
  * not cover the map. Each bus is placed in Web Mercator world pixels (at a
- * MapLibre zoom the world is 512·2^zoom CSS pixels square) and binned into
+ * MapLibre zoom the world is 512×2^zoom CSS pixels square) and binned into
  * square cells of `cellPx`; each cell keeps its strongest bus. A generator
  * outranks a substation or converter, which outranks any other bus. Then the
  * larger |generation| + |demand| wins, then the lower id, so the result does

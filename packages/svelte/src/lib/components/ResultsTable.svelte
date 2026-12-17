@@ -269,11 +269,10 @@
 		text-align: right;
 	}
 	.row.hovered {
-		box-shadow: inset 3px 0 var(--line-strong, var(--text-secondary));
+		background: var(--surface-hover);
 	}
 	.row[aria-selected='true'] {
 		background: var(--accent-soft);
-		box-shadow: inset 3px 0 var(--accent);
 	}
 	.violation span:last-child {
 		color: var(--text-danger);

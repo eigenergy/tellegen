@@ -95,10 +95,10 @@ describe('pressure zones', () => {
 	});
 
 	it('names each zone by its sources, else by its inlets', () => {
-		expect(z.zones.map(zoneName)).toEqual(['Zone 1 · R', 'Zone 2 · V1', 'Zone 3 · PU']);
+		expect(z.zones.map(zoneName)).toEqual(['Zone 1, R', 'Zone 2, V1', 'Zone 3, PU']);
 		expect(z.zones[1]!.inlets).toEqual(['V1']);
 		const lone = pressureZones(network([node('A'), node('B')], [link('P', 'A', 'B')]));
-		expect(zoneName(lone.zones[0]!)).toBe('Zone 1 · unsupplied');
+		expect(zoneName(lone.zones[0]!)).toBe('Zone 1, unsupplied');
 	});
 });
 

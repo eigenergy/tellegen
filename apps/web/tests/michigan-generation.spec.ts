@@ -22,7 +22,7 @@ test('the first preview downloads only the requested preset and rejects stale by
 	const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
 	const preview = async () => {
 		await generate.click();
-		await expect(dialog.getByRole('status')).toContainText('Seed 42 · 60 buses');
+		await expect(dialog.getByRole('status')).toContainText('Seed 42, 60 buses');
 		const download = page.waitForEvent('download');
 		await dialog.getByRole('button', { name: 'Export .pio.json' }).click();
 		return readFile(await (await download).path(), 'utf8');
@@ -78,7 +78,7 @@ test('closing a pending preview cancels it without starting the generator', asyn
 		release();
 	}
 	await generate.click();
-	await expect(dialog.getByRole('status')).toContainText('Seed 42 · 60 buses');
+	await expect(dialog.getByRole('status')).toContainText('Seed 42, 60 buses');
 	expect(loads).toEqual([]);
 });
 

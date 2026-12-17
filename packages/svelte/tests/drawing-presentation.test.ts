@@ -103,7 +103,7 @@ it('honors branch label overrides without assigning a rating to unrated lines', 
 		f = solution.flows[0];
 	d.showFlows = true;
 	d.presentation = { active: 'kW', reactive: 'kVAr', showReactive: true, showLoading: true };
-	expect(connectionLabel(d, c, f)).toBe('10000.00 kW · −2000.00 kVAr · 110.00 %');
+	expect(connectionLabel(d, c, f)).toBe('10000.00 kW, −2000.00 kVAr, 110.00 %');
 	d.presentation.loading = 'pu';
 	d.resultPrecision = 3;
 	c.resultFields = ['loading'];

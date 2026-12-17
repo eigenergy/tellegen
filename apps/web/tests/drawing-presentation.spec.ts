@@ -33,16 +33,13 @@ test('drawing labels, units, colours and filters survive undo, JSON import, save
 	await page.getByRole('group', { name: 'Bus label', exact: true }).getByLabel('Price').uncheck();
 	await expect(bus).not.toContainText('¢/kWh');
 	const wires = page.locator('polyline[role="button"]');
-	await expect(wires.first()).toHaveAttribute(
-		'aria-label',
-		/10000.00 kW · −2000.00 kVAr · 110.00 %/
-	);
+	await expect(wires.first()).toHaveAttribute('aria-label', /10000.00 kW, −2000.00 kVAr, 110.00 %/);
 	await wires.first().press('Enter');
 	await page
 		.getByRole('group', { name: 'Connection label' })
 		.getByLabel('Reactive power')
 		.uncheck();
-	await expect(wires.first()).toHaveAttribute('aria-label', /10000.00 kW · 110.00 %/);
+	await expect(wires.first()).toHaveAttribute('aria-label', /10000.00 kW, 110.00 %/);
 	await combo('Show connections').selectOption('connected');
 	await expect(wires).toHaveCount(2);
 	await combo('Show connections').selectOption('overloaded');
@@ -76,7 +73,7 @@ test('drawing labels, units, colours and filters survive undo, JSON import, save
 	let text = '';
 	for await (const chunk of stream!) text += chunk.toString();
 	expect(text).toContain('118.800 kV');
-	expect(text).toContain('10000.00 kW · 110.00 %');
+	expect(text).toContain('10000.00 kW, 110.00 %');
 	expect(text).toContain('215, 38, 30');
 	expect(text).not.toContain('Bus 2');
 	expect(text).not.toContain('selected-wire');

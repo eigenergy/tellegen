@@ -251,7 +251,7 @@
 		<details>
 			<summary>
 				Ranking and settings <span>
-					{priorities[rank]}{prices && plan.useLimit ? ' · Price limit on' : ''}
+					{priorities[rank]}{prices && plan.useLimit ? ', price limit on' : ''}
 				</span>
 			</summary>
 			<label>

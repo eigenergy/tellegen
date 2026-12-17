@@ -1858,7 +1858,7 @@ function canonicalBranchIdentity(
 	return `branches:${row}`;
 }
 
-/** `Phi = Σ w · price` over the objective's buses at the case's current
+/** `Phi = Σ w × price` over the objective's buses at the case's current
  * solution, or null when a bus or its price cannot be resolved. */
 function phiAt(c: SolvableCase, weights: CapacityPlanBusWeightJson[]): number | null {
 	if (!c.solution) return null;

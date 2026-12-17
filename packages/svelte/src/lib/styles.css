@@ -744,11 +744,11 @@
 	white-space: nowrap !important;
 }
 
-/* Experimental tools: a tag with the word and a caution rule, never colour alone. */
+/* Experimental tools: a tag with the word and a caution outline, never colour alone. */
 :where(.tellegen) .pill-experimental {
 	display: inline-block;
 	padding: 0 6px;
-	border-left: 3px solid var(--warn);
+	border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
 	border-radius: var(--radius-control);
 	background: rgb(var(--ink-rgb) / 0.06);
 	color: var(--text-secondary);

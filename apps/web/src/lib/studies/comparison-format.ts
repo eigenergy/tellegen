@@ -68,7 +68,7 @@ export function changeText(service: Service, job: string, row: string, formulati
 			const change = trialChange(kind, delta, formulation);
 			return row === id ? change : change + ' at ' + id;
 		})
-		.join(' · ');
+		.join(', ');
 }
 
 export const metricKeys = {

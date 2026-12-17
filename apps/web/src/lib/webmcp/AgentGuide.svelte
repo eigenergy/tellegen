@@ -150,8 +150,9 @@
 	}
 	blockquote {
 		margin: 10px 0 8px;
-		border-left: 2px solid var(--accent);
-		padding-left: 10px;
+		border-radius: var(--radius-control);
+		padding: 8px 10px;
+		background: var(--surface-hover);
 		user-select: text;
 	}
 	.follow {

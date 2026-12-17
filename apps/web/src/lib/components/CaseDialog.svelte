@@ -227,7 +227,7 @@
 			{:else if opening}
 				Opening the grid…
 			{:else if current}
-				Seed {generatedSeed} · {current.ingest.n_bus} buses · {current.ingest.n_branch} lines · {Math.round(
+				Seed {generatedSeed}, {current.ingest.n_bus} buses, {current.ingest.n_branch} lines, {Math.round(
 					current.ingest.load_mw
 				)} MW
 			{:else if !error}

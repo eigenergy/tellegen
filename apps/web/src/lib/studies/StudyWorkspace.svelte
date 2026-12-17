@@ -1672,7 +1672,8 @@
 	.error {
 		color: var(--negative, #a62922);
 		background: var(--paper);
-		border-left: 2px solid currentColor;
+		border: 1px solid currentColor;
+		border-radius: var(--radius-control);
 		padding: 8px 12px;
 	}
 	.workspace-status {

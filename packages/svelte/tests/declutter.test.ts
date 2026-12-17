@@ -155,7 +155,7 @@ describe('declutterBuses', () => {
 	});
 
 	it('lays the cells out in screen pixels at a MapLibre zoom', () => {
-		// At zoom 6 the world is 512·64 px across; on the equator a pixel is
+		// At zoom 6 the world is 512×64 px across; on the equator a pixel is
 		// 360 / 32768 degrees in both directions.
 		const zoom = 6;
 		const px = 360 / (512 * 2 ** zoom);

@@ -204,13 +204,11 @@
 		{#if violations}
 			<div class="violations" role="group" aria-label="Limit violations">
 				<p class="violations-head">
-					{#if failed || stopped}Previous result ·
+					{#if failed || stopped}Previous result:
 					{/if}
 					{#if violations.length}
-						{violations.length} limit{violations.length === 1 ? '' : 's'} exceeded
-						{#if active?.solution?.violation_cost != null}
-							· {costPerHour(active.solution.violation_cost)} penalty
-						{/if}
+						{violations.length} limit{violations.length === 1 ? '' : 's'} exceeded{#if active?.solution?.violation_cost != null},
+							{costPerHour(active.solution.violation_cost)} penalty{/if}
 					{:else}All limits satisfied{/if}
 				</p>
 				{#if violations.length}
@@ -232,12 +230,11 @@
 					<span>Details</span>
 					{#if embedded && calculation && (active?.solution || saved?.solution)}
 						<span class="result-state">
-							{#if failed || stopped}Previous result ·
+							{#if failed || stopped}Previous result:
 							{/if}
 							{formulationLabel(
 								calculation
-							)}{#if status && !failed && !stopped && cleanStatus(status)}
-								&nbsp;· {statusText}{/if}
+							)}{#if status && !failed && !stopped && cleanStatus(status)}, {statusText}{/if}
 						</span>
 					{/if}
 				</summary>

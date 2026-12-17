@@ -180,7 +180,7 @@ export function connectionLabel(
 			: undefined;
 		labels.push(quantity(value, precision, p.loading ?? '%', 'loading'));
 	}
-	return labels.join(' · ');
+	return labels.join(', ');
 }
 
 export function showObject(o: DrawingObject, d: DrawingDocument) {

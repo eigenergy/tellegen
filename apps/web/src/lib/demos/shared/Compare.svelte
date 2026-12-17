@@ -119,7 +119,6 @@
 		background: var(--accent-soft);
 	}
 	tbody tr[aria-current='true'] th {
-		box-shadow: inset 3px 0 0 var(--accent);
 		padding-left: var(--space-sm);
 		font-weight: 600;
 	}

@@ -616,7 +616,7 @@
 		margin: 7px 0 0 16px;
 		padding: 6px 9px;
 		list-style: none;
-		border-left: 2px solid var(--accent);
+		border-radius: var(--radius-control);
 		background: rgb(var(--paper-rgb) / 0.55);
 		font-size: 12px;
 	}
@@ -692,7 +692,6 @@
 
 	li.running {
 		background: var(--agent-soft);
-		box-shadow: inset 2px 0 0 var(--agent);
 	}
 
 	.running .status {
@@ -725,7 +724,7 @@
 	.preview-result,
 	.comparison {
 		margin: 9px 0 0 16px;
-		border-left: 2px solid var(--accent);
+		border-radius: var(--radius-control);
 		background: rgb(var(--paper-rgb) / 0.55);
 	}
 

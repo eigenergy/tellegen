@@ -6,7 +6,7 @@ import type { Layer, LayerExtension } from '@deck.gl/core';
 // so the test also cut away parts of a network facing the camera. Instead
 // each vertex measures itself against the horizon in deck's own common space,
 // where the globe is a sphere at the origin and `project.cameraPosition` is
-// the eye: a surface point p faces the eye when (eye − p)·p > 0. Fragments
+// the eye: a surface point p faces the eye when dot(eye − p, p) > 0. Fragments
 // past it are discarded; on the flat map nothing changes.
 const INJECT = {
 	'vs:#decl': 'out float tgHorizon;',

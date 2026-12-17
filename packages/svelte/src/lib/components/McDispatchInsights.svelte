@@ -46,7 +46,7 @@
 	}
 	function title(row: McOpfLimit) {
 		const t = row.target;
-		return `${t.owner} ${t.element} · ${t.location.replaceAll('_', ' ')} ${t.channel + 1} ${t.terminals.join('–')} · ${row.side} ${row.quantity.replaceAll('_', ' ')}`;
+		return `${t.owner} ${t.element}, ${t.location.replaceAll('_', ' ')} ${t.channel + 1} ${t.terminals.join('–')}, ${row.side} ${row.quantity.replaceAll('_', ' ')}`;
 	}
 	function reveal(kind: 'bus' | 'edge', id: string) {
 		if (kind === 'bus') ctrl.selectMultiBus(mc.id, id);
@@ -84,7 +84,7 @@
 				<strong>{title(row)}</strong>
 			{/if}
 			<p>
-				<strong>{stateLabel[row.state]}</strong> · {numeric(row.value)} / {numeric(row.limit)}
+				<strong>{stateLabel[row.state]}</strong>, {numeric(row.value)} / {numeric(row.limit)}
 				{u}
 			</p>
 			<p>
@@ -115,13 +115,13 @@
 			{@render linked(
 				'bus',
 				row.bus,
-				`${row.target.kind} ${row.target.device}, channel ${row.target.channel + 1} · ${row.bus} ${row.terminals.join('–')}`
+				`${row.target.kind} ${row.target.device}, channel ${row.target.channel + 1} at ${row.bus} ${row.terminals.join('–')}`
 			)}
 			{#each axes as axis (axis)}
 				{@const r = index.range(row, axis)}
 				{@const bar = dispatchBar(r.low, r.high, r.before, r.after)}
 				<p>
-					{numeric(r.before)} → <strong>{numeric(r.after)} {unit[axis]}</strong> · Δ {numeric(
+					{numeric(r.before)} → <strong>{numeric(r.after)} {unit[axis]}</strong>, Δ {numeric(
 						r.after - r.before,
 						true
 					)}
@@ -139,11 +139,11 @@
 				<p>
 					{numeric(r.low)} to {numeric(r.high)}
 					{unit[axis]}
-					{r.low === r.high ? '· fixed' : ''}
+					{r.low === r.high ? '(fixed)' : ''}
 				</p>
 				{#each [r.lower, r.upper] as side, i (i)}
 					{#if side && (binding(side) || side.state === 'violated')}
-						<p>{side.side} · {stateLabel[side.state]} · {@render marginal(side)}</p>
+						<p>{side.side}: {stateLabel[side.state]}, {@render marginal(side)}</p>
 					{/if}
 				{/each}
 			{/each}
@@ -155,7 +155,7 @@
 		increase in that bound.
 	</p>
 	{#if report.calculation === 'mc_ac_opf'}
-		<p>Local marginal audit · {report.marginal_status?.replaceAll('_', ' ') ?? 'unavailable'}</p>
+		<p>Local marginal audit: {report.marginal_status?.replaceAll('_', ' ') ?? 'unavailable'}</p>
 	{/if}
 	<label>
 		Show limits
@@ -196,7 +196,7 @@
 			describe={(r) => r.bus + ' ' + r.terminal}
 		>
 			{#snippet children(row)}
-				{@render linked('bus', row.bus, row.bus + ' · ' + row.terminal)}
+				{@render linked('bus', row.bus, row.bus + ' ' + row.terminal)}
 				<p>{numeric(row.estimate_v)} − {numeric(row.checked_v)} = {numeric(row.error_v, true)} V</p>
 			{/snippet}
 		</McDispatchRows>
@@ -209,16 +209,16 @@
 				{@render linked(
 					'edge',
 					row.device,
-					`${row.kind} ${row.device} · conductor ${row.conductor + 1}`
+					`${row.kind} ${row.device}, conductor ${row.conductor + 1}`
 				)}
 				<p>
-					From · {numeric(row.from_current_error_a, true)} A · {numeric(
+					From: {numeric(row.from_current_error_a, true)} A, {numeric(
 						row.from_active_error_w,
 						true
-					)} W · {numeric(row.from_reactive_error_var, true)} var
+					)} W, {numeric(row.from_reactive_error_var, true)} var
 				</p>
 				<p>
-					To · {numeric(row.to_current_error_a, true)} A · {numeric(row.to_active_error_w, true)} W ·
+					To: {numeric(row.to_current_error_a, true)} A, {numeric(row.to_active_error_w, true)} W,
 					{numeric(row.to_reactive_error_var, true)} var
 				</p>
 			{/snippet}
@@ -227,7 +227,7 @@
 
 	{#if point}
 		<h4>
-			Measurements · {mc.dispatch.view === 'point'
+			Measurements: {mc.dispatch.view === 'point'
 				? model
 				: mc.dispatch.view === 'checked'
 					? 'AC check'
@@ -239,10 +239,10 @@
 			describe={(r) => r.bus + ' ' + r.terminal}
 		>
 			{#snippet children(row)}
-				{@render linked('bus', row.bus, row.bus + ' · ' + row.terminal)}
+				{@render linked('bus', row.bus, row.bus + ' ' + row.terminal)}
 				<p>
-					{numeric(row.voltage_v)} V to ground · {row.angle_rad === null
-						? 'No angle'
+					{numeric(row.voltage_v)} V to ground, {row.angle_rad === null
+						? 'no angle'
 						: quantity((row.angle_rad * 180) / Math.PI, '°')}
 				</p>
 			{/snippet}
@@ -256,13 +256,13 @@
 				{@render linked(
 					'edge',
 					row.device,
-					`${row.kind} ${row.device} · conductor ${row.conductor + 1}`
+					`${row.kind} ${row.device}, conductor ${row.conductor + 1}`
 				)}
 				{#each [row.from, row.to] as end, i (i)}
 					<p>
 						{i ? 'To' : 'From'}
 						{end.bus}
-						{end.terminal} · {numeric(end.current_a)} A · {numeric(end.p_w, true)} W · {numeric(
+						{end.terminal}: {numeric(end.current_a)} A, {numeric(end.p_w, true)} W, {numeric(
 							end.q_var,
 							true
 						)} var

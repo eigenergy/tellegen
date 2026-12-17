@@ -814,7 +814,7 @@
 		if (selectedBus >= 0) {
 			const [x, y] = [g.positions[selectedBus * 3], g.positions[selectedBus * 3 + 1]];
 			candidates.push({
-				text: [names[selectedBus], overlay?.buses[selectedBus]?.text].filter(Boolean).join(' · '),
+				text: [names[selectedBus], overlay?.buses[selectedBus]?.text].filter(Boolean).join(': '),
 				state: overlay?.buses[selectedBus]?.state ?? 'normal',
 				priority: Infinity,
 				selected: true,
@@ -1492,7 +1492,7 @@
 				Voltage <span>min</span><i style:background={sensGradient}></i><span>max</span>
 			{/if}
 			<span class="grey">
-				{overlay ? 'Grey · no mark' : 'Grey: no limit'}
+				{overlay ? 'Grey: no mark' : 'Grey: no limit'}
 			</span>{#if live.deadBuses}<span class="grey">Faint: not energized</span>{/if}
 		</div>
 	{/if}

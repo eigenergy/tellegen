@@ -17,7 +17,7 @@ export interface TransformerInfo {
 	/** The windings at the edge's from and to buses (the first, for a split secondary). */
 	from: DistWindingDetail | null;
 	to: DistWindingDetail | null;
-	/** "Dyn · 500 kVA", "1φ split · 25 kVA": vector group without its clock number, and rating. */
+	/** "Dyn 500 kVA", "1φ split 25 kVA": vector group without its clock number, and rating. */
 	label: string;
 }
 

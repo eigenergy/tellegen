@@ -172,9 +172,7 @@
 		</svg>
 		<figcaption class="footnote">
 			{label}
-			{quantity(g.lo, unit)} – {quantity(g.hi, unit)}
-			{#if g.gaps}
-				· Gaps indicate undefined values{/if}
+			{quantity(g.lo, unit)} – {quantity(g.hi, unit)}{#if g.gaps}. Gaps indicate undefined values{/if}
 		</figcaption>
 	</figure>
 {/snippet}
@@ -373,7 +371,7 @@
 			     tenth of the horizon, so a screen reader is not flooded. -->
 			<p class="dim">
 				Simulated {durationLabel(reached)} of {durationLabel(sim.duration)}
-				({sim.steps.length} instants){sim.detail ? ` · ${sim.detail}` : ''}
+				({sim.steps.length} instants){sim.detail ? `. ${sim.detail}` : ''}
 			</p>
 			<p class="sr-only" aria-live="polite">
 				{#if reached > 0 && sim.duration > 10 * reached}
