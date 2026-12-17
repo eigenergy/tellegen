@@ -24,6 +24,18 @@ export function sortedEdits(edits: Record<number, number>): Array<[number, numbe
 		.sort(([a], [b]) => a - b);
 }
 
+/** A previous solution can remain visible during a retry or after failure.
+ * It must not be returned as the answer for the current inputs. A hosted
+ * result loaded directly need not have a local solve time. */
+export function resultPendingOrFailed(c: SolvableCase): boolean {
+	return (
+		c.solving ||
+		!!c.failedCalculation ||
+		!!(c.solution?.formulation && c.solution.formulation !== c.formulation) ||
+		(c.solveSeq > 0 && c.solveMs == null && (c.solveBackend != null || !!c.solveFallbackReason))
+	);
+}
+
 function caseFingerprint(c: SolvableCase): string {
 	return JSON.stringify([
 		c.id,

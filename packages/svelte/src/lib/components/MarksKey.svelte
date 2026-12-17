@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getUiConfig } from '../context.svelte.js';
-	import { drawnMark, markInk, type NetworkMarks } from '../network-marks.js';
+	import { drawnMark, inked, markInk, type NetworkMarks } from '../network-marks.js';
 	import LineSample from './LineSample.svelte';
 
 	/** The key to a set of marks on the map: only the marks it actually draws,
@@ -21,6 +21,7 @@
 			const mark = drawnMark(marks, branch);
 			if (!mark) continue;
 			if (mark.state) has[mark.state] = true;
+			else if (!inked(mark, marks.scale)) continue;
 			else if (mark.change > 0) has.more = true;
 			else if (mark.change < 0) has.less = true;
 		}

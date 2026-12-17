@@ -14,12 +14,12 @@ function source(name: string, text: string) {
 	return { name, mimeType: 'text/plain', buffer: Buffer.from(text) };
 }
 function panel(page: Page) {
-	return page.getByRole('region', { name: 'Contingency analysis' });
+	return page.getByRole('region', { name: 'Contingency analysis', exact: true });
 }
 async function show(page: Page) {
 	const body = panel(page);
 	// A case edit replaces the form while the panel can stay open.
-	const toggle = page.getByRole('button', { name: 'N−1 analysis', exact: true });
+	const toggle = page.getByRole('button', { name: /^(N−1|Contingency) analysis$/ });
 	if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
 	await expect(body).toBeVisible();
 	return body;
@@ -51,18 +51,18 @@ test.beforeEach(async ({ page }) => {
 	await expect(page.locator('#formulation-select')).toBeEnabled();
 });
 
-test('ranked DC events, branch readings and a fresh solve agree with granted tools', async ({
+test('ranked DC contingencies, branch readings and a fresh solve agree with granted tools', async ({
 	page
 }) => {
 	const ui = await show(page);
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByText('Every event in the study was solved.')).toBeVisible();
+	await expect(ui.getByText('All contingencies were solved.')).toBeVisible();
 	await expect(ui.locator('button.event')).toHaveCount(3);
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('violations');
 	await expect(ui.locator('button.event')).toHaveCount(1);
 	await ui.locator('button.event').first().click();
-	await expect(ui.getByText(/Base → post-event/)).toBeVisible();
-	await ui.getByRole('button', { name: 'Verify event' }).click();
+	await expect(ui.getByText(/Base case → post-contingency/)).toBeVisible();
+	await ui.getByRole('button', { name: 'Verify contingency' }).click();
 	await expect(ui.getByText('Largest absolute differences')).toBeVisible();
 	const report = await download(page, 'Export JSON');
 	expect(report.coverage).toMatchObject({ solved: 3, incomplete: 0, complete: true });
@@ -102,7 +102,7 @@ test('AC detail exposes reactive and voltage comparisons and the prefilter keeps
 	await ui.getByRole('button', { name: 'Run AC screen' }).click();
 	await expect(ui.locator('button.event')).toHaveCount(3);
 	await ui.locator('button.event').first().click();
-	await ui.getByRole('button', { name: 'Verify event' }).click();
+	await ui.getByRole('button', { name: 'Verify contingency' }).click();
 	await expect(ui.getByText('Largest absolute differences')).toBeVisible();
 	const report = await download(page, 'Export JSON');
 	expect(report.comparison.max_delta_pu).toBeLessThan(1e-7);
@@ -125,12 +125,12 @@ test('AC detail exposes reactive and voltage comparisons and the prefilter keeps
 	await ui.getByRole('button', { name: 'Change settings' }).click();
 	await ui.getByLabel('DC prefilter').fill('2000');
 	await ui.getByText('Outages, monitors and range').click();
-	await ui.getByLabel('Event count').fill('1');
+	await ui.getByLabel('Contingency count').fill('1');
 	await ui.getByRole('button', { name: 'Run AC screen' }).click();
-	await expect(ui.getByText(/^Incomplete events: .*outside this range/)).toBeVisible();
-	await expect(ui.getByText('Events 1–1 of 3')).toBeVisible();
+	await expect(ui.getByText(/^Incomplete contingencies .*outside this range/)).toBeVisible();
+	await expect(ui.getByText('Contingencies 1–1 of 3')).toBeVisible();
 	await ui.getByRole('button', { name: 'Next range' }).click();
-	await expect(ui.getByText('Events 2–2 of 3')).toBeVisible();
+	await expect(ui.getByText('Contingencies 2–2 of 3')).toBeVisible();
 	await expect(ui.locator('button.event')).not.toContainText('controls unsettled');
 	expect((await download(page, 'Export JSON')).coverage).toMatchObject({
 		start: 1,
@@ -162,29 +162,33 @@ test('attaching files keeps electrical choices and resets positions for a new li
 	const ui = await show(page);
 	await ui.getByLabel('Method').selectOption('ac');
 	await ui.getByLabel('Rating').selectOption('c');
-	await ui.getByLabel('Loading limit').fill('83');
+	await ui.getByLabel('Reporting threshold').fill('83');
 	const range = ui.getByText('Outages, monitors and range');
 	await range.click();
 	const outages = ui.getByRole('group', { name: 'Outage branches' });
 	const monitors = ui.getByRole('group', { name: 'Monitored branches' });
 	await outages.getByLabel('Max kV').fill('250');
 	await monitors.getByLabel('Min kV').fill('200');
-	await ui.getByLabel('First event').fill('2');
-	await ui.getByLabel('Event count').fill('1');
+	await ui.getByLabel('First contingency').fill('2');
+	await ui.getByLabel('Contingency count').fill('1');
 	await ui.getByText('Study files (optional)').click();
 	await ui.getByLabel('File format').selectOption('tara');
 	await ui.getByLabel('Main files').setInputFiles(source('events.con', deck));
 	await ui.getByRole('button', { name: 'Attach study files' }).click();
-	await expect(ui.getByText('Named cases, TARA files')).toBeVisible();
+	await expect(ui.getByText('Named contingencies, TARA files')).toBeVisible();
 	await expect(ui.getByLabel('Method')).toHaveValue('ac');
 	await expect(ui.getByLabel('Rating')).toHaveValue('c');
-	await expect(ui.getByLabel('Loading limit')).toHaveValue('83');
+	await expect(ui.getByLabel('Reporting threshold')).toHaveValue('83');
 	await expect(ui.getByLabel('File format')).toHaveValue('tara');
 	await range.click();
 	await expect(monitors.getByLabel('Min kV')).toHaveValue('200');
-	await expect(ui.getByLabel('First event')).toHaveValue('1');
-	await expect(ui.getByLabel('Event count')).toHaveValue('');
+	await expect(ui.getByLabel('First contingency')).toHaveValue('1');
+	await expect(ui.getByLabel('Contingency count')).toHaveValue('');
 	await ui.getByRole('button', { name: 'Remove files' }).click();
+	await expect(page.getByRole('button', { name: 'N−1 analysis', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(ui.getByText('Single branch outages')).toBeVisible();
 	await range.click();
 	await expect(outages.getByLabel('Max kV')).toHaveValue('');
@@ -200,7 +204,7 @@ test('attaching files keeps electrical choices and resets positions for a new li
 	await show(page);
 	await expect(ui.getByLabel('Method')).toHaveValue('dc');
 	await expect(ui.getByLabel('Rating')).toHaveValue('');
-	await expect(ui.getByLabel('Loading limit')).toHaveValue('100');
+	await expect(ui.getByLabel('Reporting threshold')).toHaveValue('100');
 });
 
 test('file replacement and removal revoke agent access and unresolved cases retain absolute positions', async ({
@@ -212,17 +216,20 @@ test('file replacement and removal revoke agent access and unresolved cases reta
 	await ui.getByText('Study files (optional)').click();
 	await ui.getByLabel('Main files').setInputFiles(source('events.con', deck));
 	await ui.getByRole('button', { name: 'Attach study files' }).click();
-	await expect(ui.getByText(/Named cases/)).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'Contingency analysis', exact: true })
+	).toHaveAttribute('aria-pressed', 'true');
+	await expect(ui.getByText(/Named contingencies/)).toBeVisible();
 	expect(await control()).toMatchObject({ ok: false });
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByText(/^Incomplete events: /)).toBeVisible();
+	await expect(ui.getByText(/^Incomplete contingencies /)).toBeVisible();
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('incomplete');
 	await expect(ui.locator('button.event')).toHaveCount(1);
 	await expect(ui.locator('button.event')).toBeDisabled();
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('all');
-	await ui.getByLabel('Find an event').fill('three');
+	await ui.getByLabel('Find a contingency').fill('three');
 	await ui.locator('button.event').click();
-	await expect(ui.getByText(/Base → post-event/)).toBeVisible();
+	await expect(ui.getByText(/Base case → post-contingency/)).toBeVisible();
 	const calls = await download(page, 'Save tool calls');
 	expect(calls[1].arguments.case).toBe(2);
 	expect(JSON.stringify(calls)).not.toContain('feeder three');
@@ -241,6 +248,10 @@ test('file replacement and removal revoke agent access and unresolved cases reta
 	});
 	await show(page);
 	await ui.getByRole('button', { name: 'Remove files' }).click();
+	await expect(page.getByRole('button', { name: 'N−1 analysis', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(ui.getByText('Single branch outages')).toBeVisible();
 	expect(await control()).toMatchObject({ ok: false });
 });
@@ -268,7 +279,7 @@ test('stopping an opening worker keeps the case usable and retry starts a new wo
 		release();
 	}
 	await ui.getByRole('button', { name: 'Retry', exact: true }).click();
-	await expect(ui.getByText('Every event in the study was solved.')).toBeVisible();
+	await expect(ui.getByText('All contingencies were solved.')).toBeVisible();
 	expect(hits).toBe(2);
 	await expect(ui.locator('button.event')).toHaveCount(3);
 });
@@ -320,12 +331,12 @@ test('outage filters validate before solving and mobile results fit the panel', 
 	await expect(ui.getByRole('alert')).toContainText('increasing kV');
 	await group.getByLabel('Max kV').fill('600');
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByRole('alert')).toContainText('No events');
+	await expect(ui.getByRole('alert')).toContainText('No contingencies');
 	await group.getByLabel('Min kV').fill('200');
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
 	await expect(ui.locator('button.event')).toHaveCount(3);
 	await ui.locator('button.event').first().click();
-	await expect(ui.getByText(/Base → post-event/)).toBeVisible();
+	await expect(ui.getByText(/Base case → post-contingency/)).toBeVisible();
 	expect(await ui.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -358,7 +369,7 @@ test('the diagram follows an inspected branch and a committed edit retires the r
 	await expect(ui.getByRole('button', { name: 'Export JSON' })).toHaveCount(0);
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
 	await ui.locator('button.event').first().click();
-	await expect(ui.getByText(/Base → post-event/)).toBeVisible();
+	await expect(ui.getByText(/Base case → post-contingency/)).toBeVisible();
 	const revised = await download(page, 'Export JSON');
 	expect(revised.input.expected_revision).not.toBe(input.expected_revision);
 	expect(

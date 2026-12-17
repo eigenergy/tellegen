@@ -71,7 +71,7 @@ export class StudyWorkspace {
 		this.#controller?.close();
 		if (this.#disposed && next) {
 			next.close();
-			throw new DOMException('Analysis workspace closed', 'AbortError');
+			throw new DOMException('Study workspace closed', 'AbortError');
 		}
 		this.#controller = next;
 		if (next) this.openComparison = null;
@@ -332,10 +332,10 @@ export class StudyWorkspace {
 				const fallback =
 					(
 						{
-							'study.save': 'Could not save the analysis',
-							'study.open': 'Could not open the analysis',
-							'study.import': 'Could not import the analysis',
-							'study.operation': 'Could not update the analysis'
+							'study.save': 'Could not save the study',
+							'study.open': 'Could not open the study',
+							'study.import': 'Could not import the study',
+							'study.operation': 'Could not update the study'
 						} as Record<string, string>
 					)[operation] ?? `Could not complete ${operation.replaceAll('_', ' ')}`;
 				const stage =
@@ -389,7 +389,10 @@ export class StudyWorkspace {
 				const display = geometry
 					? {
 							case_id: c.id,
-							camera: geometry.coordinate_space === 'diagram' ? null : this.grid.app.camera,
+							camera:
+								geometry.coordinate_space === 'diagram'
+									? null
+									: await this.grid.app.captureCamera(abort),
 							diagram_camera:
 								geometry.coordinate_space === 'diagram' &&
 								this.grid.app.diagramCamera?.caseId === c.id
@@ -632,7 +635,7 @@ export class StudyWorkspace {
 	) {
 		const context = this.captureCaseEvidence();
 		if (!context || context.caseId !== caseId || context.caseRevision !== revision)
-			throw new Error('The saved analysis is no longer bound to this case revision');
+			throw new Error('The saved study is no longer bound to this case revision');
 		const { request, interpretation, objective, decisions } = capacityGoal(spec, elements);
 		const existing = this.document?.goals[context.goal ?? ''];
 		if (
@@ -661,7 +664,7 @@ export class StudyWorkspace {
 		}
 		const d = this.document!;
 		if (d.id !== context.studyId || this.captureCaseEvidence()?.caseRevision !== revision)
-			throw new Error('The saved analysis changed during planning');
+			throw new Error('The saved study changed during planning');
 		const result = await this.execute(
 			d.id,
 			d.revision,

@@ -26,7 +26,7 @@
 		type SearchMatch,
 		type TableKind
 	} from '../diagram/index.js';
-	import { neutralTerminal, pairLabel, phaseCss } from '../multiconductor.js';
+	import { neutralTerminal, pairLabel, phaseCss, schematicAction } from '../multiconductor.js';
 	import { uiTheme } from './ui-theme.js';
 	import { downloadText, quantity, quantityRange, voltsWithPu } from '../format.js';
 
@@ -45,6 +45,7 @@
 		label = 'Multiconductor power flow',
 		onanalyse,
 		schematic = false,
+		sourceView = 'map',
 		onschematic,
 		hovered = null,
 		onhover,
@@ -69,6 +70,8 @@
 		onanalyse?: () => void;
 		/** Whether the case is shown as a schematic, and how to toggle it. */
 		schematic?: boolean;
+		/** View restored when the schematic closes. */
+		sourceView?: 'map' | 'drawing';
 		onschematic?: (show: boolean) => void;
 		/** Bus or branch under the pointer in any linked view. */
 		hovered?: { kind: 'bus' | 'branch'; id: string } | null;
@@ -248,7 +251,7 @@
 				aria-pressed={schematic}
 				onclick={() => onschematic(!schematic)}
 			>
-				{schematic ? 'Show map' : 'Show diagram'}
+				{schematicAction(schematic, sourceView)}
 			</button>{/if}
 	</div>
 	{#if snapshot}<p class="result-provenance">{snapshot.label}</p>{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resultPendingOrFailed } from './controller/case-revision.js';
 	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
@@ -17,11 +18,8 @@
 		demandSteps,
 		priceColor,
 		scalarColor,
-		scalarDomain,
 		sensColor,
-		sensFlatColor,
-		sensitivityDomain,
-		type SensitivityDomain
+		sensFlatColor
 	} from './colors.js';
 	import {
 		applyBasemapTuning,
@@ -67,7 +65,7 @@
 		waterShown
 	} from './water-style.js';
 	import { lineReading } from './diagram/line-reading.js';
-	import { isDc } from './diagram/transmission-results.js';
+	import { assessLoading, gaugeText, isDc, isRated } from './diagram/transmission-results.js';
 	import { projectTransfers, transferSegments } from './flow-directions.js';
 	import type { SolutionFlow, WaterLink, WaterNode } from '@tellegen/engine';
 	import {
@@ -80,11 +78,20 @@
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
 	import { getAppState, getController } from './context.svelte.js';
-	import { displayFmt, priceText, quantity, readable, rgbaCss } from './format.js';
+	import {
+		demandText,
+		displayFmt,
+		priceText,
+		quantity,
+		readable,
+		rgbaCss,
+		signedSmall
+	} from './format.js';
 	import { getPanelLayout } from './panels.svelte.js';
 	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
-	import { drawnMark, markLayers } from './network-marks.js';
+	import { dispatchByBus } from './diagram/transmission-inspection.js';
+	import { drawnMark, flowSize, markLayers, pointFlows } from './network-marks.js';
 	import { FILL_MIN, channelScale, fillWidth, medianSpan } from './channels.js';
 	import {
 		type LineStroke,
@@ -95,7 +102,6 @@
 		plainStroke
 	} from './line-stroke.js';
 	import { displayRange } from './map-legend.js';
-	import { studyDiagramSolution } from './diagram/study-solution.js';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
 	import TransmissionCanvas from './components/TransmissionCanvas.svelte';
 	import WaterCanvas from './components/WaterCanvas.svelte';
@@ -388,190 +394,124 @@
 		scalarLabel: string;
 		scalarUnit: string;
 		flows: Map<number, SolutionFlow>;
-		mode: 'price' | 'sens' | 'preview';
-		sens: Map<number, number>;
-		sensDomain: SensitivityDomain | null;
-		preview: Map<number, number>;
-		previewDomain: SensitivityDomain | null;
-		/** Fixed drag normalization (column scale × full slider deflection); the
-		 * per-frame previewDomain is degree-1 homogeneous in the step, which would
-		 * cancel the step out of the color and freeze the intensity. */
-		previewScale: number | null;
+		field?: typeof ctrl.priceField;
+		loading?: boolean;
 	}
 	type SolvableCase = CaseState | LocalCase;
 
-	// Everything the accessors need, rebuilt when any case's data moves. The
-	// The LMP scale normalizes per network: each case is an islanded network, so
-	// within network structure beats cross network color comparability (the
-	// panel legend and tooltips carry the actual numbers). Preview values
-	// shift individual buses without rescaling.
-	const display = $derived.by(() => {
-		const active = app.active ?? app.activeLocal;
-		const selectedBus = app.selectedBus;
-		const selectedBranch = app.selectedBranch;
-		// The active case's column for the live selection: the price-demand column at the
-		// selected bus, or the price-rating column at the selected branch. Both are
-		// bus-keyed value maps, so the color pipeline below is target-agnostic.
-		const activeSensitivity =
-			active &&
-			((selectedBus !== null && active.sensitivity?.bus === selectedBus) ||
-				(selectedBranch !== null && active.sensitivity?.branch === selectedBranch))
-				? active.sensitivity
-				: null;
-		const activeDeltas = active ? caseDeltas(active) : {};
-		const activeRatings = active ? caseRatings(active) : {};
-		// Engine first order preview (Study.preview): predicted per-bus LMP change for
-		// the live drag, scoped to this case + selection target. Preferred over the JS
-		// gradient shift when present; the gradient path stays for server and browser
-		// fallbacks.
-		const enginePreview =
-			active &&
-			app.previewPrices &&
-			app.previewPrices.caseId === active.id &&
-			('bus' in app.previewPrices.target
-				? app.previewPrices.target.bus === selectedBus
-				: app.previewPrices.target.branch === selectedBranch)
-				? app.previewPrices.delta
-				: null;
-		const previewStep =
-			active && activeSensitivity
-				? selectedBus !== null && app.previewDeltaMw !== null
-					? app.previewDeltaMw - (activeDeltas[selectedBus] ?? 0)
-					: selectedBranch !== null && app.previewRatingMw !== null
-						? app.previewRatingMw - (activeRatings[selectedBranch] ?? 0)
-						: 0
-				: 0;
-		const previewing = Boolean(
-			active?.solving || app.previewActive || enginePreview || Math.abs(previewStep) >= 0.25
-		);
+	// Change ink for the active network: a panel's marks or the selection's
+	// demand response. See network-marks.ts.
+	const marks = $derived.by(() => (dynamicsView || app.studyView ? null : ctrl.networkMarks));
+	// Keep input and dispatch joins outside the per-frame colour update.
+	const generation = $derived.by(() => {
+		const result = new Map<string, Map<number, number>>();
+		if (app.studyView) {
+			const saved = ctrl.displayCase;
+			if (saved?.solution) result.set(saved.id, dispatchByBus(saved.solution.dispatch));
+			return result;
+		}
+		for (const c of [...app.cases, ...app.localCases]) {
+			if (c.solution && !resultPendingOrFailed(c))
+				result.set(c.id, dispatchByBus(c.solution.dispatch));
+		}
+		return result;
+	});
+	// A contingency replaces the solution, including its dispatch. Without a
+	// bus injection for that operating point draw a uniform marker.
+	const point = $derived(marks?.point ? { caseId: marks.caseId, flows: pointFlows(marks)! } : null);
 
+	function power(c: SolvableCase, bus: NetworkBus) {
+		if (point?.caseId === c.id) return 0;
+		const demand = bus.demand_mw + (caseDeltas(c)[bus.id] ?? 0);
+		const dispatch = generation.get(c.id);
+		return Math.max(demand, dispatch ? (dispatch.get(bus.id) ?? 0) : bus.gen_mw);
+	}
+
+	// Network geometry, solved values and each case's scale stay fixed
+	// throughout a drag. Only the selected case's price field changes.
+	const baseDisplay = $derived.by(() => {
 		const perCase = new Map<string, CaseDisplay>();
-		const addCase = (c: CaseState | LocalCase) => {
-			if (!c.network || !c.solution) return;
-			const prices = new Map<number, number>();
-			for (const e of c.solution.prices) if (Number.isFinite(e.value)) prices.set(e.bus, e.value);
-			// Resolve the active display mode against what this case can show, falling
-			// back to LMPs when the chosen mode doesn't apply (e.g. |V| under DC OPF).
-			const meta = displayMetaFor(c);
-			const activeMeta = meta.find((o) => o.mode === app.displayMode) ?? meta[0] ?? null;
-			const scalarMode = activeMeta?.mode ?? 'price';
-			const seriesValues = displaySeriesFor(c, scalarMode);
+		const addCase = (c: NonNullable<typeof ctrl.displayCase>) => {
+			const inspected = point?.caseId === c.id ? point.flows : null;
+			if (!c.network || (!inspected && !c.solution)) return;
+			const active = c === ctrl.displayCase;
+			const meta = active ? ctrl.displayOptions : displayMetaFor(c);
+			const selected = active ? ctrl.activeDisplay : null;
+			const mode = selected ?? meta.find((o) => o.mode === app.displayMode) ?? meta[0];
+			const scalarMode = mode?.mode ?? 'price';
+			// A named contingency can change loads or drop an island. Only
+			// measurements of this operating point can colour its buses.
+			const series = inspected ? [] : (selected?.values ?? displaySeriesFor(c, scalarMode));
 			const scalar = new Map<number, number>();
-			for (const e of seriesValues) if (Number.isFinite(e.value)) scalar.set(e.bus, e.value);
-			const { lo: scalarLo, hi: scalarHi } = scalarDomain(
-				scalarMode,
-				seriesValues.map((e) => e.value)
-			);
-			const flows = new Map<number, SolutionFlow>();
-			for (const f of c.solution.flows) flows.set(f.branch, f);
-
-			const sens = new Map<number, number>();
-			const preview = new Map<number, number>();
-			let domain: SensitivityDomain | null = null;
-			const isActive = c === active;
-			if (isActive && enginePreview) {
-				// Engine preview owns the LMP shift.
-				for (const [bus, deltaPrice] of enginePreview) {
-					preview.set(bus, deltaPrice);
-					prices.set(bus, (prices.get(bus) ?? 0) + deltaPrice);
-				}
-			}
-			if (isActive && activeSensitivity) {
-				const values = activeSensitivity.values.map((v) => v.value);
-				domain = sensitivityDomain(values);
-				for (const v of activeSensitivity.values) {
-					sens.set(v.bus, v.value);
-				}
-				if (!enginePreview && previewStep !== 0) {
-					// Fallback first order preview: shift LMPs along the gradient.
-					for (const v of activeSensitivity.values) {
-						const deltaPrice = v.value * previewStep;
-						preview.set(v.bus, deltaPrice);
-						prices.set(v.bus, (prices.get(v.bus) ?? 0) + deltaPrice);
-					}
-				}
-			}
-			const previewValues = [...preview.values()];
-			const previewDomain = previewValues.length > 0 ? sensitivityDomain(previewValues) : null;
-			const showPreview = Boolean(
-				isActive &&
-				previewDomain &&
-				(app.previewActive || c.solving || enginePreview || Math.abs(previewStep) >= 0.25)
-			);
-			// The sensitivity and demand preview overlays are LMP fields. They only paint the map under the price display mode;
-			// under angle or |V| the map stays on the chosen scalar and the sensitivity
-			// shows in the side panel, so selecting a bus never silently overrides the
-			// angle/|V| coloring with the price ramp.
-			const sensEligible = scalarMode === 'price';
-			// While a sensitivity is still loading for the selected bus, stay in sens
-			// mode (renders neutral, not the prior price palette) so the node colors
-			// don't flash orange->purple between the old and new selection.
-			const mode: 'price' | 'sens' | 'preview' =
-				sensEligible && showPreview
-					? 'preview'
-					: sensEligible &&
-						  isActive &&
-						  (selectedBus !== null || selectedBranch !== null) &&
-						  (domain || app.sensitivityLoading) &&
-						  !previewing
-						? 'sens'
-						: 'price';
+			for (const e of series) if (Number.isFinite(e.value)) scalar.set(e.bus, e.value);
+			const prices = scalarMode === 'price' ? scalar : new Map<number, number>();
+			if (prices !== scalar && !inspected)
+				for (const e of c.solution!.prices)
+					if (Number.isFinite(e.value)) prices.set(e.bus, e.value);
+			const range = inspected
+				? null
+				: active
+					? ctrl.displayStats
+					: displayRange(
+							scalarMode,
+							series.map((e) => e.value)
+						);
+			const flows = inspected ?? new Map<number, SolutionFlow>();
+			if (!inspected) for (const f of c.solution!.flows) flows.set(f.branch, f);
 			perCase.set(c.id, {
 				prices,
 				scalar,
 				uniform:
 					scalarMode === 'price' &&
-					seriesValues.length === c.network.buses.length &&
-					displayRange(
-						'price',
-						seriesValues.map((e) => e.value)
-					)?.uniform != null,
-				scalarLo,
-				scalarHi,
-				demandEdges: scalarMode === 'demand' ? demandSteps(seriesValues.map((e) => e.value)) : [],
+					scalar.size === c.network.buses.length &&
+					range?.uniform != null,
+				scalarLo: range?.lo.value ?? 0,
+				scalarHi: range?.hi.value ?? 1,
+				demandEdges: scalarMode === 'demand' ? demandSteps(series.map((e) => e.value)) : [],
 				scalarMode,
-				scalarLabel: activeMeta?.label ?? 'Price',
-				scalarUnit: activeMeta?.unit ?? '$/MWh',
-				flows,
-				mode,
-				sens,
-				sensDomain: domain,
-				preview,
-				previewDomain,
-				previewScale: isActive ? ctrl.previewScale : null
+				scalarLabel: mode?.label ?? 'Price',
+				scalarUnit: mode?.unit ?? '$/MWh',
+				flows
 			});
 		};
-		for (const c of app.cases) addCase(c);
-		for (const c of app.localCases) addCase(c);
+		if (app.studyView) {
+			if (ctrl.displayCase) addCase(ctrl.displayCase);
+		} else {
+			for (const c of [...app.cases, ...app.localCases]) {
+				if (point?.caseId === c.id || !resultPendingOrFailed(c)) addCase(c);
+			}
+		}
 		return perCase;
+	});
+
+	const display = $derived.by(() => {
+		const base = baseDisplay;
+		const id = app.studyView ? undefined : ctrl.activeSolvable?.id;
+		if (!id || id === point?.caseId) return base;
+		const d = base.get(id);
+		if (d?.scalarMode !== 'price') return base;
+		const field = ctrl.priceField;
+		const loading = app.sensitivityLoading;
+		if (!field && !loading) return base;
+		const result = new Map(base);
+		result.set(id, { ...d, field, loading });
+		return result;
 	});
 
 	function busFill(caseId: string) {
 		const d = display.get(caseId);
 		return (bus: NetworkBus): [number, number, number, number] => {
 			if (!d) return busNeutral;
-			if (d.mode === 'sens') {
-				if (!d.sensDomain) return busNeutral;
-				if (d.sensDomain.flat) return sensFlatColor(d.sensDomain);
-				return sensColor((d.sens.get(bus.id) ?? 0) / d.sensDomain.scale);
+			if (d.field) {
+				const change = d.field.valueAt(bus.id);
+				if (change === undefined) return busNeutral;
+				return d.field.scale ? sensColor(change / d.field.scale) : sensFlatColor(d.field);
 			}
-			if (d.mode === 'preview') {
-				// Fixed drag scale first, so intensity tracks the step. It also bypasses
-				// the per-frame domain's flat guard, whose absolute epsilon misreads a
-				// structured column at a tiny step as flat. previewScale is null when the
-				// committed column itself is flat, which falls through to the flat tint.
-				if (d.previewScale) {
-					return sensColor((d.preview.get(bus.id) ?? 0) / d.previewScale);
-				}
-				if (!d.previewDomain) return busNeutral;
-				if (d.previewDomain.flat) return sensFlatColor(d.previewDomain);
-				return sensColor((d.preview.get(bus.id) ?? 0) / d.previewDomain.scale);
-			}
-			if (d.scalarMode === 'demand')
-				return demandStepColor(d.scalar.get(bus.id) ?? 0, d.demandEdges, theme);
+			if (d.loading) return busNeutral;
 			const value = d.scalar.get(bus.id);
 			if (value === undefined) return busNeutral;
-			if (d.uniform) return palette.uniform;
+			if (d.scalarMode === 'demand') return demandStepColor(value, d.demandEdges, theme);
+			if (d.uniform) return palette.uniform ?? palette.grey;
 			return scalarColor(d.scalarMode, (value - d.scalarLo) / (d.scalarHi - d.scalarLo), theme);
 		};
 	}
@@ -677,10 +617,10 @@
 			? { key: `${app.studyView?.id ?? caseId}-${bus.id}`, id: bus.id, lon: bus.lon, lat: bus.lat }
 			: null;
 	});
-	const selectedBranchCue = $derived.by(() => {
+	const selectedRoute = $derived.by(() => {
 		const branchId = app.selectedBranch;
 		const caseId = app.studyView?.caseId ?? app.active?.id ?? app.activeLocal?.id;
-		if (!caseId || branchId === null) return null;
+		if (!caseId || branchId === null || !showBranches) return null;
 		const branch = displayedGeometry(caseId)?.branches.find((b) => b.id === branchId);
 		const path = branch?.path.filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat));
 		return branch && path && path.length >= 2
@@ -688,13 +628,48 @@
 					key: `${app.studyView?.id ?? caseId}-${branch.id}`,
 					caseId,
 					branchId: branch.id,
+					branch,
 					path: unwrapLongitudePath(path)
 				}
 			: null;
 	});
 
+	// Keep the open channel hollow, but still bring it into view on selection.
+	const selectedBranchCue = $derived(
+		selectedRoute &&
+			marks?.caseId === selectedRoute.caseId &&
+			marks.branches.get(selectedRoute.branchId)?.state === 'out'
+			? null
+			: selectedRoute
+	);
+
 	const transfers = $derived.by(() => {
+		if (app.studyView) {
+			const saved = ctrl.displayCase;
+			return flowDirections && projection === 'mercator' && showBranches && saved?.solution
+				? transferSegments(
+						app.studyView.network,
+						saved.solution.flows,
+						isDc(app.studyView.formulation),
+						app.selectedBranch
+					)
+				: [];
+		}
 		const c = diagramCase;
+		if (
+			c &&
+			point?.caseId === c.id &&
+			showBranches &&
+			flowDirections &&
+			projection === 'mercator' &&
+			!c.schematic
+		) {
+			// The inspected point's own direction and size. Both ends are stated.
+			const geometry = displayedGeometry(c.id);
+			return geometry
+				? transferSegments(geometry, [...point.flows.values()], false, app.selectedBranch)
+				: [];
+		}
 		if (
 			!flowDirections ||
 			projection !== 'mercator' ||
@@ -703,11 +678,8 @@
 			dynamicsView ||
 			c?.schematic ||
 			!c?.solution ||
-			c.solving ||
-			c.failedCalculation ||
-			c.acOpfStopped ||
-			(c.solveBackend && c.solveMs == null) ||
-			(c.solution.formulation && c.solution.formulation !== c.formulation)
+			resultPendingOrFailed(c) ||
+			c.acOpfStopped
 		)
 			return [];
 		const geometry = displayedGeometry(c.id);
@@ -742,6 +714,10 @@
 	let selectedBranchCueEl = $state.raw<SVGSVGElement | null>(null);
 	let selectedBranchHaloPath = $state.raw<SVGPathElement | null>(null);
 	let selectedBranchLinePath = $state.raw<SVGPathElement | null>(null);
+	// A short or colocated branch can vanish inside the 14 px selection halo.
+	let shortLine = $state.raw<{ key: string; x: number; y: number; dx: number; dy: number } | null>(
+		null
+	);
 	let handledFrameSeq = 0;
 	let handledCameraSeq = 0;
 
@@ -799,6 +775,7 @@
 			.map(([lon, lat]) => activeMap.project([lon + shift, lat]))
 			.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
 		if (clientWidth === 0 || clientHeight === 0 || points.length < 2) {
+			shortLine = null;
 			selectedBranchCueEl.style.display = 'none';
 			return;
 		}
@@ -826,6 +803,15 @@
 		selectedBranchCueEl.style.display = inRange ? 'block' : 'none';
 		selectedBranchHaloPath.setAttribute('d', d);
 		selectedBranchLinePath.setAttribute('d', d);
+		if (inRange && Math.hypot(maxX - minX, maxY - minY) <= 14) {
+			const x = (minX + maxX) / 2;
+			const y = (minY + maxY) / 2;
+			const left = panels.compact ? 0 : panels.dockWidth('left');
+			const right = clientWidth - (panels.compact ? 0 : panels.dockWidth('right'));
+			const dx = Math.max(left + 64, Math.min(right - 64, x)) - x;
+			const dy = y - panels.top - panels.keyInset > 76 ? -56 : 56;
+			shortLine = { key: selectedBranchCue.key, x, y, dx, dy };
+		} else shortLine = null;
 	}
 
 	const col = (c: RGBA) => rgbaCss(c);
@@ -947,12 +933,12 @@
 			};
 		}
 		const left = panels.dockWidth('left') + 44;
-		const right = panels.dockWidth('right') + 44 + panels.keyInset;
-		// Reserve both docks and the map's key. Shrink the margins together only when the
+		const right = panels.dockWidth('right') + 44;
+		// Reserve both docks. Shrink the margins together only when the
 		// remaining map would be narrower than 96 pixels.
 		const scale = Math.max(0, Math.min(1, (width - 96) / (left + right)));
 		return {
-			top: panels.top + 16,
+			top: Math.max(panels.top, app.headerInset + panels.keyInset) + 16,
 			left: left * scale,
 			right: right * scale,
 			// The dynamics dock covers the bottom of the map during playback.
@@ -984,6 +970,7 @@
 			maxZoom: Math.min(map.getZoom() + 2, BRANCH_FOCUS_MAX_ZOOM)
 		});
 		if (!camera?.center) return false;
+		map.stop();
 		map.once('moveend', settle);
 		map.easeTo({
 			center: camera.center,
@@ -1056,25 +1043,46 @@
 		};
 	}
 
+	// The drawing can put a bus or parallel path beneath a short line.
+	// Use the same five-pixel centre for inspection and selection.
+	function pinnedBranch(info: PickingInfo, caseId?: string) {
+		if (app.busPlacement || app.placingId) return null;
+		return shortLine &&
+			selectedBranchCue &&
+			selectedBranchCue.key === shortLine.key &&
+			selectedBranchCue.caseId === caseId &&
+			Math.hypot(info.x - shortLine.x, info.y - shortLine.y) <= 5
+			? selectedBranchCue.branch
+			: null;
+	}
+
+	function selectEquipment(
+		info: PickingInfo,
+		caseId: string,
+		source: 'study' | 'local' | 'hosted',
+		kind: 'bus' | 'branch'
+	): boolean {
+		const object = info.object as NetworkBus | NetworkBranch | undefined;
+		if (!object) return false;
+		if (pinnedBranch(info, caseId)) return true;
+		if (source === 'study') {
+			app.selectedBus = kind === 'bus' ? object.id : null;
+			app.selectedBranch = kind === 'branch' ? object.id : null;
+		} else if (kind === 'bus') {
+			// The map's placement handler owns bus clicks during placement.
+			if (!app.busPlacement) (source === 'local' ? onlocalbusclick : onbusclick)(caseId, object.id);
+		} else {
+			const select = source === 'local' ? onlocalbranchclick : onbranchclick;
+			if (!select) return false;
+			select(caseId, object.id);
+		}
+		return true;
+	}
+
 	function tooltipContent(info: PickingInfo): { html: string } | null {
 		const { object } = info;
 		if (!object) return null;
 		if (info.layer?.id.startsWith('dyn-') && dynamicsTooltip) return dynamicsTooltip(info);
-		if (app.studyView && info.layer?.id.startsWith('study-')) {
-			const view = app.studyView.solution;
-			const id = Number((object as { id: number }).id);
-			if (info.layer.id === 'study-branches') {
-				const flow = view?.flows?.find((f) => f.branch === id);
-				return {
-					html: `<b>Branch ${id}</b><br>Saved state: ${esc(app.studyView.label)}${flow ? `<br>P from ${flow.pf.toFixed(3)} MW<br>Loading ${(100 * flow.loading).toFixed(1)}%` : ''}`
-				};
-			}
-			const p = view?.lmp?.find((v) => v.bus === id),
-				v = view?.vm?.find((v) => v.bus === id);
-			return {
-				html: `<b>Bus ${id}</b><br>Saved state: ${esc(app.studyView.label)}${p ? `<br>Price ${p.value.toFixed(2)} $/MWh` : ''}${v ? `<br>Voltage ${v.value.toFixed(5)} pu` : ''}`
-			};
-		}
 		if (info.layer?.id.startsWith('local-subs-')) {
 			// PowerWorld .pwd substation: display data only, position inferred from the diagram.
 			// The name is free text from a dropped file, so escape it; the number
@@ -1101,66 +1109,126 @@
 				html: `<div class="tt"><b>Bus ${esc(b.id)}</b><br>${b.terminals.length} terminals${b.grounded.length ? `, ${b.grounded.length} grounded` : ''}<br>Load ${quantity(b.load_kw, 'kW')}<br>Generation ${quantity(b.gen_kw, 'kW')}<br>Attachments: ${esc(roles)}</div>`
 			};
 		}
-		const c = caseOf(info);
+		const saved = info.layer?.id.startsWith('study-') ? app.studyView : null;
+		const c = saved ? ctrl.displayCase : caseOf(info);
+		const state = saved ? '<br>Saved state ' + esc(saved.label) : '';
 		const d = c ? display.get(c.id) : undefined;
-		if ('path' in object) {
-			const b = object as NetworkBranch;
-
+		const pinned = pinnedBranch(info, c?.id);
+		if (pinned || 'path' in object) {
+			const b = pinned ?? (object as NetworkBranch);
+			const title = `<b>Line ${b.id} (${b.from}&#8201;&ndash;&#8201;${b.to})</b>` + state;
+			const mark = c && marks?.caseId === c.id ? drawnMark(marks, b.id) : undefined;
+			const inspected = c && point?.caseId === c.id ? marks! : null;
+			if (inspected && (mark?.state === 'out' || !mark?.reading)) {
+				// The inspected point has nothing of the live solution to show here.
+				return {
+					html: `<div class="tt">${title}<br>${esc(inspected.point!)}<br>${mark?.state === 'out' ? 'Out of service' : 'No result'}</div>`
+				};
+			}
 			const r = lineReading(
 				b,
 				d?.flows.get(b.id),
-				isDc(c?.solution?.formulation ?? c?.formulation ?? '')
+				inspected ? inspected.unit === 'MW' : isDc(c?.solution?.formulation ?? c?.formulation ?? '')
 			);
 			const power =
 				r.transfer.magnitude === undefined
 					? ''
 					: '<br>' + esc(r.power.text) + ', ' + esc(r.direction);
-			const load = r.load === undefined ? r.loading : r.loading + ' of ' + r.rating.text;
-			const mark = c && marks?.caseId === c.id ? drawnMark(marks, b.id) : undefined;
+			const load =
+				r.load === undefined
+					? inspected && mark?.reading?.flow.loading_info?.rating == null
+						? inspected.unit === 'MW'
+							? 'Unrated'
+							: 'Unmonitored'
+						: inspected && mark?.reading?.flow.loading_info?.rating === 0
+							? 'Zero rating'
+							: r.loading
+					: r.loading + ' of ' + r.rating.text;
+			if (inspected) {
+				const before = mark!.reading!.before;
+				const basis =
+					inspected.baseRatingSet && inspected.baseRatingSet !== inspected.ratingSet
+						? ' on rating ' + esc(inspected.baseRatingSet)
+						: '';
+				const measured =
+					inspected.unit === 'MVA'
+						? '<br>' +
+							esc(readable(flowSize(mark!.reading!.flow), 'MVA').text) +
+							(r.limitingBus != null ? ' at bus ' + r.limitingBus : '')
+						: '';
+				return {
+					html: `<div class="tt">${title}<br>${esc(inspected.point!)}${inspected.ratingSet ? ', rating ' + esc(inspected.ratingSet) : ''}${power}${measured}<br>${esc(load)}${before === null ? '' : '<br>Base case ' + esc(gaugeText(before)) + basis}</div>`
+				};
+			}
 			const change = !mark
 				? ''
 				: mark.state === 'out'
 					? '<br>Out of service'
 					: `<br>${marks!.basis === 'estimate' ? 'Estimated change' : 'Change'} ${esc(readable(mark.change, marks!.unit, true).text)}`;
 			return {
-				html: `<div class="tt"><b>Line ${b.id} (${b.from}&#8201;&ndash;&#8201;${b.to})</b>${power}<br>${esc(load)}${change}</div>`
+				html: `<div class="tt">${title}${power}<br>${esc(load)}${change}</div>`
 			};
 		}
 		// A host's own layer (`extraLayers`) gets no bus tooltip.
 		if (typeof (object as Partial<NetworkBus>).demand_mw !== 'number') return null;
 		const bus = object as NetworkBus;
-		const named = bus.name ? ' ' + esc(bus.name) : '';
+		const named = (bus.name ? ' ' + esc(bus.name) : '') + state;
 		if (!c) {
 			return {
 				html: `<div class="tt"><b>Bus ${bus.id}</b>${named}<br>Load ${bus.demand_mw.toFixed(0)} MW<br>Generation ${bus.gen_mw.toFixed(0)} MW</div>`
 			};
 		}
+		if (point?.caseId === c.id) {
+			// Prices and voltages belong to the live solution, not to this point.
+			const voltage = marks?.voltages?.get(bus.id);
+			return {
+				html: `<div class="tt"><b>Bus ${bus.id}</b>${named}<br>${esc(marks!.point!)}${voltage ? '<br>' + esc(readable(voltage.vm, 'pu').text) + ', ' + esc(readable(voltage.va_deg, '°').text) : ''}</div>`
+			};
+		}
 		const price = d?.prices.get(bus.id);
 		const scalar = d?.scalar.get(bus.id);
-		const sens = d?.mode === 'sens' ? d.sens.get(bus.id) : undefined;
-		const preview = d?.mode === 'preview' ? d.preview.get(bus.id) : undefined;
-		const delta = caseDeltas(c)[bus.id] ?? 0;
+		const change = d?.field?.valueAt(bus.id);
+		const delta = c.deltas[bus.id] ?? 0;
 		const loadRow =
-			delta === 0
-				? `Load ${bus.demand_mw.toFixed(0)} MW`
-				: `Load ${(bus.demand_mw + delta).toFixed(0)} MW (${delta > 0 ? '+' : ''}${delta.toFixed(0)})`;
-		const sensRow =
-			sens === undefined
+			'Demand ' +
+			esc(demandText(bus.demand_mw, delta)) +
+			(delta ? ' (' + esc(readable(delta, 'MW', true).exact) + ')' : '');
+		const generated = d ? (generation.get(c.id)?.get(bus.id) ?? 0) : undefined;
+		if (!d)
+			return {
+				html:
+					'<div class="tt"><b>Bus ' +
+					bus.id +
+					'</b>' +
+					named +
+					'<br>' +
+					loadRow +
+					'<br>' +
+					(c.solving ? 'Solving…' : 'No result') +
+					'</div>'
+			};
+		const changeRow =
+			change === undefined || !d.field
 				? ''
-				: `<br>Price change per MW ${sens >= 0 ? '+' : ''}${sens.toExponential(2)}`;
-		const previewRow =
-			preview === undefined
-				? ''
-				: `<br>Price change ${preview >= 0 ? '+' : ''}${preview.toExponential(2)} $/MWh`;
-		// Demand already has its own row below, so the demand colouring shows the price here alone.
+				: '<br>Price change ' + esc(signedSmall(change)) + ' ' + esc(d.field.unit);
+		const estimate =
+			d.field?.preview && change !== undefined && price !== undefined
+				? '<br>Estimated price ' + priceText(price + change) + ' $/MWh'
+				: '';
+		const priceRow = d.prices.size
+			? 'Price ' + (price === undefined ? '&mdash;' : priceText(price)) + ' $/MWh'
+			: '';
 		const scalarRow =
-			!d || d.scalarMode === 'price' || d.scalarMode === 'demand'
-				? `Price ${price === undefined ? '&mdash;' : priceText(price)} $/MWh`
-				: `${d.scalarLabel} ${
-						scalar === undefined ? '&mdash;' : displayFmt(d.scalarMode, scalar)
-					} ${d.scalarUnit}<br>Price ${price === undefined ? '&mdash;' : priceText(price)} $/MWh`;
+			d.scalarMode === 'price' || d.scalarMode === 'demand'
+				? priceRow
+				: esc(d.scalarLabel) +
+					' ' +
+					(scalar === undefined ? '&mdash;' : displayFmt(d.scalarMode, scalar)) +
+					' ' +
+					esc(d.scalarUnit) +
+					(priceRow ? '<br>' + priceRow : '');
 		return {
-			html: `<div class="tt"><b>Bus ${bus.id}</b>${named}<br>${scalarRow}<br>${loadRow}<br>Generation ${bus.gen_mw.toFixed(0)} MW${sensRow}${previewRow}</div>`
+			html: `<div class="tt"><b>Bus ${bus.id}</b>${named}${scalarRow ? '<br>' + scalarRow : ''}<br>${loadRow}<br>Generation ${esc(readable(generated, 'MW').text)}${changeRow}${estimate}</div>`
 		};
 	}
 
@@ -1198,10 +1266,17 @@
 	// writes no depth we can trust (on the globe, deck's sphere and maplibre's
 	// disagree near the surface), so the overlay always draws on top, and on
 	// the globe the horizon extension hides what lies on the far side.
-	function buildOverlay(MapLibreOverlay: MapModules['MapLibreOverlay']): MapLibreOverlay {
+	function buildOverlay(
+		MapLibreOverlay: MapModules['MapLibreOverlay'],
+		m: MapLibreMap
+	): MapLibreOverlay {
 		const touch = coarsePointer();
 		return new MapLibreOverlay({
 			interleaved: true,
+			// MapLibre can draw a resized frame before Deck measures its new
+			// viewport. Redraw once at the measured size so the network and
+			// screen-space arrows agree even without another pointer event.
+			onResize: () => m.triggerRepaint(),
 			layers: [],
 			parameters: {
 				depthWriteEnabled: false,
@@ -1319,7 +1394,7 @@
 						if (reason.kind !== 'webgl') showOffline();
 					}
 				});
-				const o = buildOverlay(MapLibreOverlay);
+				const o = buildOverlay(MapLibreOverlay, m);
 				m.addControl(o);
 				m.on('click', (e) => {
 					if (app.placingId) onplacecase(e.lngLat.lng, e.lngLat.lat);
@@ -1348,7 +1423,10 @@
 				const onVisible = () => {
 					if (document.visibilityState === 'visible') repaint();
 				};
-				const syncCues = () => scheduleCueSync();
+				const syncCues = () => {
+					m.triggerRepaint();
+					scheduleCueSync();
+				};
 				let zoomTimer: ReturnType<typeof setTimeout> | null = null;
 				const readZoom = () => {
 					if (zoomTimer !== null) {
@@ -1361,8 +1439,12 @@
 					zoomTimer ??= setTimeout(readZoom, MARKER_ZOOM_SAMPLE_MS);
 				};
 				readZoom();
-				const saveCamera = () => {
+				const saveCamera = (event: { originalEvent?: unknown }) => {
 					if (cancelled || session !== owner) return;
+					// Finish an automatic fit even if the style is offline. MapLibre
+					// already redraws each user move. Requesting another frame there
+					// draws the entire network twice during a slow pan.
+					if (!event.originalEvent) m.triggerRepaint();
 					const center = m.getCenter();
 					app.camera = {
 						center: [center.lng, center.lat],
@@ -1419,7 +1501,7 @@
 				m.on('webglcontextrestored', rebuild);
 				// 'move' fires for every camera change, including zooms.
 				m.on('load', syncCues);
-				m.on('move', syncCues);
+				m.on('move', scheduleCueSync);
 				m.on('movestart', () => {
 					waterHover = null;
 				});
@@ -1440,7 +1522,8 @@
 					window.removeEventListener('focus', repaint);
 					window.removeEventListener('pageshow', repaint);
 					m.off('load', syncCues);
-					m.off('move', syncCues);
+					m.off('move', scheduleCueSync);
+					m.off('moveend', saveCamera);
 					m.off('resize', syncCues);
 					m.off('zoom', sampleZoom);
 					m.off('zoomend', readZoom);
@@ -1450,7 +1533,7 @@
 					if (offlineTimer !== null) clearTimeout(offlineTimer);
 					detachFallback();
 					detachReady?.();
-					app.settleFrame();
+					app.settleFrame(handledFrameSeq);
 					m.remove();
 					waterHover = null;
 					mountedMap = null;
@@ -1536,10 +1619,6 @@
 		return views;
 	});
 
-	// Change ink for the active network: a panel's marks or the selection's
-	// demand response. See network-marks.ts.
-	const marks = $derived(dynamicsView || !showBranches ? null : ctrl.networkMarks);
-
 	// Channel and fill (channels.ts). Channels open as the view closes in on a
 	// network: the scale follows the zoom the markers are thinned at.
 	const spans = new WeakMap<readonly NetworkBranch[], number>();
@@ -1552,10 +1631,6 @@
 	const ratingEdits = $derived(
 		new Map([...app.cases, ...app.localCases].map((c) => [c.id, caseRatings(c)]))
 	);
-	/** A line's rating in force: the stated rating plus the case's edit. The
-	 * channel follows it, as the solved loading does. */
-	const ratingOf = (caseId: string, b: NetworkBranch) =>
-		b.rate_mw + (ratingEdits.get(caseId)?.[b.id] ?? 0);
 	/** `stroke`, worked out once for each line: a layer reads a line's stroke
 	 * for its colour, its width and each of its bands. */
 	function once(stroke: (b: NetworkBranch) => LineStroke): (b: NetworkBranch) => LineStroke {
@@ -1570,24 +1645,28 @@
 	 * its fill and the mark an analysis draws on it, in one layer. */
 	function solvedStroke(
 		caseId: string,
-		loading: (b: NetworkBranch) => number,
+		flows: ReadonlyMap<number, SolutionFlow>,
 		scale: number,
 		picked: (b: NetworkBranch) => boolean,
 		minPixels: number
 	) {
 		const marked = marks?.caseId === caseId ? marks : null;
-		return once((b) =>
-			lineStroke(b, {
+		// Under an inspected point a line without a reading has no loading and no
+		// channel: nothing of the live solution is drawn beside the point's flows.
+		return once((b) => {
+			const flow = !marked?.point ? flows.get(b.id) : undefined;
+			const rated = flow && isRated(assessLoading(flow, b.status === 1));
+			return lineStroke(b, {
 				theme,
 				scale,
-				loading: loading(b),
-				rating: ratingOf(caseId, b),
+				loading: rated ? flow.loading : 0,
+				rating: rated ? flow.loading_info!.rating! : 0,
 				mark: marked ? drawnMark(marked, b.id) : undefined,
 				markScale: marked?.scale,
 				selected: picked(b) ? palette.selected : null,
 				minPixels
-			})
-		);
+			});
+		});
 	}
 	/** A branch layer's props for `stroke`, and the values they depend on. */
 	function strokeProps(stroke: (b: NetworkBranch) => LineStroke, depends: unknown[]) {
@@ -1613,26 +1692,8 @@
 		const busScale = phoneBusScale;
 		const study = app.studyView;
 		if (study) {
-			const s = study.solution;
-			const mode = app.displayMode;
-			const series =
-				mode === 'demand'
-					? study.network.buses.map((b) => ({ bus: b.id, value: b.demand_mw }))
-					: mode === 'angle'
-						? (s?.va ?? [])
-						: mode === 'voltage'
-							? (s?.vm ??
-								(s?.w ?? []).map((v) => ({
-									...v,
-									value: Math.sqrt(Math.max(0, v.value))
-								})))
-							: (s?.lmp ?? []);
-			const values = new Map(series.map((v) => [v.bus, v.value]));
-			const domain = scalarDomain(
-				mode,
-				series.map((v) => v.value)
-			);
-			const flows = new Map((s?.flows ?? []).map((f) => [f.branch, f.loading]));
+			const dispatch = generation.get(study.caseId);
+			const d = display.get(study.caseId);
 			const studyScale = channelScaleFor(study.network.branches);
 			layers.push(
 				new PathLayer<NetworkBranch>({
@@ -1642,61 +1703,44 @@
 					getPath: (b) => unwrapLongitudePath(b.path),
 					wrapLongitude: true,
 					...strokeProps(
-						once((b) =>
-							lineStroke(b, {
-								theme,
-								scale: studyScale,
-								loading: flows.get(b.id) ?? 0,
-								rating: b.rate_mw,
-								minPixels: FILL_MIN
-							})
-						),
-						[study, studyScale, theme]
+						d
+							? solvedStroke(
+									study.caseId,
+									d.flows,
+									studyScale,
+									(b) => b.id === app.selectedBranch,
+									FILL_MIN
+								)
+							: once(() => plainStroke(1.5, palette.greyLine, studyScale)),
+						[study, studyScale, theme, app.selectedBranch]
 					),
 					widthUnits: 'pixels',
 					widthScale: studyScale,
 					widthMinPixels: FILL_MIN,
 					pickable: true,
-					onClick: (info: PickingInfo) => {
-						const branch = info.object as NetworkBranch | undefined;
-						if (!branch) return false;
-						app.selectedBus = null;
-						app.selectedBranch = branch.id;
-						return true;
-					}
+					onClick: (info: PickingInfo) => selectEquipment(info, study.caseId, 'study', 'branch')
 				}),
 				new ScatterplotLayer<NetworkBus>({
 					id: 'study-buses',
 					visible: busesVisible,
 					data: busMarkers.get('study-buses') ?? study.network.buses,
 					getPosition: (b) => [b.lon, b.lat],
-					getRadius: (b) => marker.radius(Math.max(b.demand_mw, b.gen_mw)),
+					getRadius: (b) =>
+						marker.radius(Math.max(b.demand_mw, dispatch ? (dispatch.get(b.id) ?? 0) : b.gen_mw)),
 					radiusUnits: marker.radiusUnits,
 					radiusMinPixels: marker.radiusMinPixels,
 					radiusMaxPixels: marker.radiusMaxPixels,
 					radiusScale: busScale,
-					getFillColor: (b) => {
-						const value = values.get(b.id);
-						return value === undefined || !Number.isFinite(value)
-							? palette.grey
-							: scalarColor(
-									mode,
-									(value - domain.lo) / Math.max(domain.hi - domain.lo, 1e-12),
-									theme
-								);
-					},
+					getFillColor: busFill(study.caseId),
 					pickable: true,
 					stroked: true,
 					getLineColor: palette.outline,
 					lineWidthUnits: 'pixels',
-					onClick: (info: PickingInfo) => {
-						const bus = info.object as NetworkBus | undefined;
-						if (!bus) return false;
-						app.selectedBranch = null;
-						app.selectedBus = bus.id;
-						return true;
-					},
-					updateTriggers: { getFillColor: [study, mode, theme], getRadius: [app.busSizing] }
+					onClick: (info: PickingInfo) => selectEquipment(info, study.caseId, 'study', 'bus'),
+					updateTriggers: {
+						getFillColor: [study, d?.scalarMode, theme],
+						getRadius: [app.busSizing, study]
+					}
 				})
 			);
 			return layers;
@@ -1718,13 +1762,13 @@
 					// wider, so the price-rating source line reads at a glance.
 					...strokeProps(
 						d
-							? solvedStroke(c.id, (b) => d.flows.get(b.id)?.loading ?? 0, scale, picked, FILL_MIN)
+							? solvedStroke(c.id, d.flows, scale, picked, FILL_MIN)
 							: once((b) =>
 									picked(b)
 										? plainStroke(SELECTED_MIN, palette.selected)
 										: plainStroke(fillWidth(0, 0), branchColor(0, b.status === 1))
 								),
-						[display, app.selectedBranch, app.activeCaseId, theme, marks, scale, ratingEdits]
+						[d?.flows, app.selectedBranch, app.activeCaseId, theme, marks, scale]
 					),
 					widthUnits: 'pixels',
 					widthScale: scale,
@@ -1735,19 +1779,14 @@
 					pickable: true,
 					autoHighlight: true,
 					highlightColor: palette.highlight,
-					onClick: (info: PickingInfo) => {
-						const branch = info.object as NetworkBranch | undefined;
-						if (!branch || !onbranchclick) return false;
-						onbranchclick(c.id, branch.id);
-						return true;
-					}
+					onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'hosted', 'branch')
 				}),
 				new ScatterplotLayer<NetworkBus>({
 					id: `buses-${c.id}`,
 					visible: busesVisible,
 					data: busMarkers.get(`buses-${c.id}`) ?? c.network.buses,
 					getPosition: (b) => [b.lon, b.lat],
-					getRadius: (b) => marker.radius(Math.max(b.demand_mw, b.gen_mw)),
+					getRadius: (b) => marker.radius(power(c, b)),
 					radiusUnits: marker.radiusUnits,
 					radiusMinPixels: marker.radiusMinPixels,
 					radiusMaxPixels: marker.radiusMaxPixels,
@@ -1764,15 +1803,10 @@
 					pickable: true,
 					autoHighlight: true,
 					highlightColor: palette.highlightSoft,
-					onClick: (info: PickingInfo) => {
-						const bus = info.object as NetworkBus | undefined;
-						if (!bus) return false;
-						if (!app.busPlacement) onbusclick(c.id, bus.id);
-						return true;
-					},
+					onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'hosted', 'bus'),
 					updateTriggers: {
-						getRadius: [app.busSizing],
-						getFillColor: [display, theme],
+						getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
+						getFillColor: [d, theme],
 						getLineColor: [app.selectedBus, app.activeCaseId, theme],
 						getLineWidth: [app.selectedBus, app.activeCaseId]
 					}
@@ -1801,22 +1835,13 @@
 						wrapLongitude: true,
 						...strokeProps(
 							d
-								? solvedStroke(c.id, (b) => d.flows.get(b.id)?.loading ?? 0, scale, picked, 1.2)
+								? solvedStroke(c.id, d.flows, scale, picked, 1.2)
 								: once((b) =>
 										picked(b)
 											? plainStroke(SELECTED_MIN, palette.selected)
 											: plainStroke(1.5, palette.greyLine)
 									),
-							[
-								display,
-								app.selectedBranch,
-								app.activeLocalId,
-								theme,
-								dynamicsView,
-								marks,
-								scale,
-								ratingEdits
-							]
+							[d?.flows, app.selectedBranch, app.activeLocalId, theme, dynamicsView, marks, scale]
 						),
 						widthUnits: 'pixels',
 						widthScale: scale,
@@ -1827,19 +1852,14 @@
 						pickable: true,
 						autoHighlight: true,
 						highlightColor: palette.highlight,
-						onClick: (info: PickingInfo) => {
-							const branch = info.object as NetworkBranch | undefined;
-							if (!branch || !onlocalbranchclick) return false;
-							onlocalbranchclick(c.id, branch.id);
-							return true;
-						}
+						onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'local', 'branch')
 					}),
 					new ScatterplotLayer<NetworkBus>({
 						id: `local-buses-${c.id}`,
 						visible: busesVisible,
 						data: busMarkers.get(`local-buses-${c.id}`) ?? c.markerBuses,
 						getPosition: (b) => [b.lon, b.lat],
-						getRadius: (b) => marker.radius(Math.max(b.demand_mw, b.gen_mw)),
+						getRadius: (b) => marker.radius(power(c, b)),
 						radiusUnits: marker.radiusUnits,
 						radiusMinPixels: marker.radiusMinPixels,
 						radiusMaxPixels: marker.radiusMaxPixels,
@@ -1856,16 +1876,10 @@
 						pickable: true,
 						autoHighlight: true,
 						highlightColor: palette.highlightSoft,
-						onClick: (info: PickingInfo) => {
-							const bus = info.object as NetworkBus | undefined;
-							if (!bus) return false;
-							// The map's click handler places at the nearest bus.
-							if (!app.busPlacement) onlocalbusclick(c.id, bus.id);
-							return true;
-						},
+						onClick: (info: PickingInfo) => selectEquipment(info, c.id, 'local', 'bus'),
 						updateTriggers: {
-							getRadius: [app.busSizing],
-							getFillColor: [display, theme],
+							getRadius: [app.busSizing, generation, c.deltas, point?.caseId],
+							getFillColor: [d, theme],
 							getLineColor: [app.selectedBus, app.activeLocalId, theme],
 							getLineWidth: [app.selectedBus, app.activeLocalId]
 						}
@@ -2084,11 +2098,13 @@
 
 	const markedLayers = $derived.by(() => {
 		const geometry = marks && displayedGeometry(marks.caseId);
-		if (!marks || !geometry || !layerCtors) return { under: [], over: [] };
+		if (!marks || !showBranches || !geometry || !layerCtors) return { under: [], over: [] };
 		const edits = ratingEdits.get(marks.caseId);
 		return markLayers(layerCtors, marks, geometry, theme, {
-			rating: (b) => b.rate_mw + (edits?.[b.id] ?? 0),
-			scale: channelScaleFor(geometry.branches)
+			rating: (b) => (marks?.point ? 0 : b.rate_mw + (edits?.[b.id] ?? 0)),
+			scale: channelScaleFor(geometry.branches),
+			selected: app.selectedBranch,
+			selectedColor: palette.selected
 		});
 	});
 	// The overlay gets tellegen's layers, the dynamics playback layers (a
@@ -2193,24 +2209,75 @@
 		void tick().then(scheduleCueSync);
 	});
 
-	// Pan the selected bus into the band the sheet leaves. The delay outlasts the
-	// sheet's snap transition; sheetInset is read inside the timeout so the effect
-	// does not re-run (and re-pan) on every frame of a sheet drag.
+	// Only a selection or layout change can start a reveal. A manual camera
+	// move cancels it, so the user can pan away to inspect something else.
 	$effect(() => {
 		const cue = selectedBusCue;
-		if (!map || !cue || !app.compactLayout || app.studyView) return;
-		void cue.key;
+		const route = selectedRoute;
 		const m = map;
-		const timer = setTimeout(() => {
+		if (!m || (!cue && !route) || app.zen) return;
+		const width = panels.viewportWidth;
+		const height = panels.viewportHeight;
+		const frame = framePadding(width, height, 'branch');
+		const compact = panels.compact;
+		const bottom = compact ? Math.max(app.sheetInset, app.dockInset) + CUE_MARGIN_PX : frame.bottom;
+		const left = frame.left;
+		const right = width - Math.max(frame.right, compact ? 46 : 106);
+		const top = frame.top + (compact ? 52 : 20);
+		const floor = height - bottom;
+		if (right <= left || floor <= top) return;
+		const reveal = () => {
 			if (m !== map) return;
-			const { clientHeight } = m.getContainer();
-			const y = m.project([cue.lon, cue.lat]).y;
-			const floor = clientHeight - app.sheetInset - CUE_MARGIN_PX;
-			const ceiling = 104;
-			const dy = y > floor ? y - floor : y < ceiling ? y - ceiling : 0;
-			if (dy !== 0) m.panBy([0, dy], { duration: prefersReducedMotion() ? 0 : 320 });
-		}, 340);
-		return () => clearTimeout(timer);
+			if (m.isMoving()) {
+				m.once('moveend', reveal);
+				return;
+			}
+			const duration = prefersReducedMotion() ? 0 : 320;
+			if (route) {
+				// A phone sheet can cover even a route whose midpoint is
+				// visible. Keep the whole route, including both ends, clear.
+				const offset = nearestLongitude(route.path[0][0], m.getCenter().lng) - route.path[0][0];
+				const visible = route.path.every(([lon, lat]) => {
+					const { x, y } = m.project([lon + offset, lat]);
+					return x >= left - 1 && x <= right + 1 && y >= top - 1 && y <= floor + 1;
+				});
+				if (visible) return;
+				const bounds = branchBounds(route.path);
+				if (!bounds) return;
+				const camera = m.cameraForBounds(bounds, {
+					padding: { left, right: width - right, top, bottom },
+					bearing: m.getBearing(),
+					maxZoom: m.getZoom()
+				});
+				if (camera?.center) m.easeTo({ center: camera.center, zoom: camera.zoom, duration });
+				return;
+			}
+			if (!cue) return;
+			const point = projectNear(m, [cue.lon, cue.lat]);
+			// Give a newly revealed bus room for its connections.
+			const shift = (p: number, start: number, end: number) => {
+				const inset = Math.min((end - start) / 4, 96);
+				return p < start ? p - start - inset : p > end ? p - end + inset : 0;
+			};
+			const dx = shift(point.x, left, right);
+			const dy = shift(point.y, top, floor);
+			if (Number.isFinite(dx + dy) && (Math.abs(dx) > 1 || Math.abs(dy) > 1))
+				m.panBy([dx, dy], { duration });
+		};
+		// Wait for the sheet, panel and MapLibre resize to settle.
+		const timer = setTimeout(reveal, compact ? 340 : 180);
+		const cancel = () => {
+			clearTimeout(timer);
+			m.off('moveend', reveal);
+		};
+		const onMove = (event: { originalEvent?: unknown }) => {
+			if (event.originalEvent) cancel();
+		};
+		m.on('movestart', onMove);
+		return () => {
+			m.off('movestart', onMove);
+			cancel();
+		};
 	});
 
 	function boundsFor(target: string): LngLatBoundsLike | null {
@@ -2259,6 +2326,7 @@
 		)
 			return;
 		handledCameraSeq = seq;
+		lastCaseFit = null;
 		handledFrameSeq = app.frameSeq;
 		map.jumpTo(snapshot);
 	});
@@ -2280,7 +2348,7 @@
 			return;
 		const m = map;
 		const target = app.frameTarget;
-		const settle = () => app.settleFrame();
+		const settle = () => app.settleFrame(seq);
 		if (typeof target === 'object') {
 			const geometry = displayedGeometry(target.caseId);
 			const bus =
@@ -2299,25 +2367,31 @@
 			return;
 		}
 		const { clientWidth: w, clientHeight: h } = m.getContainer();
+		// Stopping the previous flight fires its own moveend. Finish it
+		// before installing the listener for this fit.
+		m.stop();
 		m.once('moveend', settle);
 		const water =
 			app.waterEnabled &&
 			app.waterCases.some((c) => (target === 'all' || c.id === target) && c.view);
+		const padding = framePadding(w, h, 'case');
 		m.fitBounds(bounds, {
-			padding: framePadding(w, h, 'case'),
+			padding,
 			duration:
 				prefersReducedMotion() ||
 				(water && app.waterCases.some((c) => c.view && denseWater(c.view)))
 					? 0
-					: 1400
+					: seq === layoutFrame
+						? 400
+						: 1400
 		});
-		lastCaseFit = { target, inset: untrack(() => app.sheetInset) };
+		lastCaseFit = { target, padding };
 	});
 
-	// On a phone the sheet covers the lower part of the map. When it opens or
-	// closes, a case the reader has not moved since it was framed is framed
-	// again for the space now free, so a closed sheet leaves no empty band.
-	let lastCaseFit: { target: string; inset: number } | null = null;
+	// Keep the automatically fitted case clear of a new dock or phone
+	// sheet. A manual pan, a saved view or a selection owns its own camera.
+	let lastCaseFit: { target: string; padding: ReturnType<typeof framePadding> } | null = null;
+	let layoutFrame = 0;
 	$effect(() => {
 		const m = map;
 		if (!m) return;
@@ -2330,25 +2404,24 @@
 		};
 	});
 	$effect(() => {
-		const inset = app.sheetInset;
 		const m = map;
-		if (!m || !panels.compact) return;
-		// Wait for the sheet to settle, so a drag reframes once, not every frame.
+		if (!m || app.studyView || selectedBusCue || selectedRoute) return;
+		const padding = framePadding(panels.viewportWidth, panels.viewportHeight, 'case');
+		// Wait for resizing to finish, then route the fit through the same
+		// request as Fit case so an immediate save waits for its final camera.
 		const timer = setTimeout(
 			() =>
 				untrack(() => {
-					if (m !== map) return;
 					const fit = lastCaseFit;
-					if (!fit || Math.abs(inset - fit.inset) < 40 || selectedBusCue || selectedBranchCue)
+					if (!fit || m !== map || app.frameSeq !== handledFrameSeq) return;
+					if (
+						Math.abs(padding.left - fit.padding.left) < 40 &&
+						Math.abs(padding.right - fit.padding.right) < 40 &&
+						Math.abs(padding.bottom - fit.padding.bottom) < 40
+					)
 						return;
-					const bounds = boundsFor(fit.target);
-					if (!bounds) return;
-					fit.inset = inset;
-					const { clientWidth: w, clientHeight: h } = m.getContainer();
-					m.fitBounds(bounds, {
-						padding: framePadding(w, h, 'case'),
-						duration: prefersReducedMotion() ? 0 : 400
-					});
+					void app.requestFrame(fit.target);
+					layoutFrame = app.frameSeq;
 				}),
 			250
 		);
@@ -2409,9 +2482,7 @@
 			label={app.studyView?.label ??
 				(diagramCase && ('label' in diagramCase ? diagramCase.label : diagramCase.name)) ??
 				'Drawing'}
-			solution={app.studyView?.solution
-				? studyDiagramSolution(app.studyView.solution)
-				: diagramCase?.solution}
+			solution={ctrl.displayCase?.solution}
 			onselectbus={selectDiagramBus}
 			onselectbranch={selectDiagramBranch}
 			onclear={onmapclick}
@@ -2429,7 +2500,7 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
-			{#if !privacy.locked && privacy.view.kind !== 'empty' && !(panels.compact && panels.drawer)}
+			{#if !privacy.locked && privacy.view.kind !== 'empty'}
 				<button
 					type="button"
 					class="map-tiles"
@@ -2464,6 +2535,16 @@
 					<svg class="selected-branch-cue" bind:this={selectedBranchCueEl} aria-hidden="true">
 						<path class="selected-branch-halo" bind:this={selectedBranchHaloPath}></path>
 						<path class="selected-branch-line" bind:this={selectedBranchLinePath}></path>
+						{#if shortLine && shortLine.key === selectedBranchCue.key}
+							{@const pin = shortLine}
+							<g class="short-line" transform={`translate(${pin.x} ${pin.y})`}>
+								<line x1="0" y1="0" x2={pin.dx} y2={pin.dy * 0.78} />
+								<circle r="5" />
+								<text x={pin.dx} y={pin.dy} dy="0.35em" text-anchor="middle">
+									Line {selectedBranchCue.branchId}
+								</text>
+							</g>
+						{/if}
 					</svg>
 				{/key}
 			{/if}
@@ -2511,7 +2592,7 @@
 
 	.selected-bus-cue {
 		position: absolute;
-		z-index: calc(var(--z-chrome) - 1);
+		z-index: var(--z-map-mark);
 		display: none;
 		width: 28px;
 		height: 28px;
@@ -2530,7 +2611,7 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		z-index: calc(var(--z-chrome) - 1);
+		z-index: var(--z-map-mark);
 		pointer-events: none;
 		fill: var(--ink);
 		stroke: var(--paper);
@@ -2551,7 +2632,7 @@
 	.selected-branch-cue {
 		position: absolute;
 		inset: 0;
-		z-index: calc(var(--z-chrome) - 1);
+		z-index: var(--z-map-mark);
 		display: none;
 		width: 100%;
 		height: 100%;
@@ -2562,7 +2643,7 @@
 	.multi-detail {
 		position: absolute;
 		inset: 0;
-		z-index: calc(var(--z-chrome) - 1);
+		z-index: var(--z-map-mark);
 		display: none;
 		width: 100%;
 		height: 100%;
@@ -2599,6 +2680,22 @@
 		vector-effect: non-scaling-stroke;
 	}
 
+	.short-line {
+		fill: var(--accent);
+		stroke: var(--paper);
+		stroke-width: 2px;
+	}
+	.short-line line {
+		stroke: var(--accent);
+		stroke-width: 1.5px;
+	}
+	.short-line text {
+		font: 600 var(--fs-body) var(--font-sans);
+		font-variant-numeric: tabular-nums;
+		stroke-linejoin: round;
+		stroke-width: 4px;
+		paint-order: stroke;
+	}
 	.selected-branch-halo {
 		stroke: rgb(var(--accent-rgb) / 0.22);
 		stroke-width: 14;
@@ -2707,6 +2804,13 @@
 		border-radius: var(--radius-control);
 		cursor: pointer;
 		transition: bottom var(--dur-med) var(--ease-out);
+	}
+
+	/* Move the credits and tile switch with the sheet. A separate slide
+	   can leave them temporarily covered by the panel toolbar. */
+	.map.sheet-open + .map-tiles,
+	.map.sheet-open :global(.maplibregl-ctrl-bottom-right) {
+		transition-property: opacity;
 	}
 
 	.map-tiles:hover {

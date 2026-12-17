@@ -15,9 +15,10 @@
 	const shown = $derived(marks !== null && ctrl.networkMarks === marks);
 	const network = $derived(ctrl.activeSolvable?.network);
 	const mw = (value: number) => readable(value, 'MW', true);
+	const labels = $derived(new Map(network?.buses.map((b) => [b.id, b.name])));
 </script>
 
-{#if reading && network && shown && reading.supply.length}
+{#if reading && network && shown}
 	<section class="response" aria-label="Network response" data-testid="response-trace">
 		<header>
 			<h4>
@@ -29,17 +30,23 @@
 			<tbody>
 				<tr><th colspan="2" scope="rowgroup">Generation change</th></tr>
 				{#each reading.supply as source (source.bus)}
-					{@const bus = network.buses.find((b) => b.id === source.bus)}
+					{@const name = labels.get(source.bus)}
 					<tr>
 						<td>
 							<i
 								class="ring"
 								style:border-color={markInk(theme, source.change >= 0 ? 'more' : 'less')}
-							></i>Bus {source.bus}{#if bus?.name}<span class="name">{bus.name}</span>{/if}
+							></i>Bus {source.bus}{#if name}<span class="name">{name}</span>{/if}
 						</td>
 						<td title={mw(source.change).exact}>{mw(source.change).text}</td>
 					</tr>
 				{/each}
+				{#if reading.remaining}
+					<tr>
+						<td>{reading.remaining} other {reading.remaining === 1 ? 'bus' : 'buses'}, net</td>
+						<td title={mw(reading.remainingChange).exact}>{mw(reading.remainingChange).text}</td>
+					</tr>
+				{/if}
 			</tbody>
 		</table>
 		{#if marks}<MarksKey {marks} rings={false} />{/if}

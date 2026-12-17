@@ -128,8 +128,15 @@ Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` an
 
 ## Panel layout
 
+The map shows active power direction in MW. Fill width measures loading
+against the rating at the monitored terminal. The map scales sit between the
+docks or in Network when space is tight. In a custom shell, `MapKey` shows
+the shared scales. Use `BusColorLegend` for just the bus readings. While a
+contingency is selected, pass the study's own readings and rating sets to
+`contingencyMarks`. Clear `app.networkMarks` when inspection ends.
+
 The shell docks Network on the left and Solver on the right. The hosted app
-adds Compare scenarios, Saved analyses and Agent to the left dock.
+adds Compare scenarios, Saved studies and Agent to the left dock.
 The most recently opened panel gets more room in its dock; click another
 heading to expand it. Drag a panel heading to detach it; use the corner handle to resize it.
 Panel options dock it on either side, and **Reset layout** restores the default

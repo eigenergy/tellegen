@@ -5,8 +5,9 @@ import { type RGBA, branchColor } from './colors.js';
 import {
 	type BranchMark,
 	TINT_MIN,
-	loadingAfter,
+	inked,
 	markColor,
+	markedLoading,
 	markWidth,
 	tintAlpha
 } from './network-marks.js';
@@ -43,7 +44,13 @@ export const SELECTED_MIN = 3;
 
 /** A stroke of one colour and one width on screen at every scale. */
 export function plainStroke(pixels: number, color: RGBA, scale = 1): LineStroke {
-	return { width: pixels / scale, bands: [1, 1], color, edgeColor: NONE, trackColor: NONE };
+	return {
+		width: pixels / scale,
+		bands: [1, 1],
+		color,
+		edgeColor: NONE,
+		trackColor: NONE
+	};
 }
 
 /**
@@ -56,8 +63,12 @@ export function plainStroke(pixels: number, color: RGBA, scale = 1): LineStroke 
  * keeps one width on screen. `mark` is the mark an analysis draws on the line
  * (network-marks.ts) and `markScale` the change that draws at full strength.
  * The fill then covers the lesser of the loading before and after, the edge
- * the difference, and the track takes the tint of the change. A line the mark
- * takes out of service draws nothing: its empty channel is a layer of its own.
+ * the difference, and the track takes the tint of the change. A mark with a
+ * reading of its own (a contingency) supplies the loading and the rating
+ * itself, and `loading` and `rating` are not used; it takes change ink only
+ * when its change is large enough to show. A line the mark takes out of
+ * service draws nothing, selected or not: its empty channel is a layer of its
+ * own.
  */
 export function lineStroke(
 	b: Pick<NetworkBranch, 'status'>,
@@ -84,28 +95,32 @@ export function lineStroke(
 	}
 ): LineStroke {
 	const active = b.status === 1;
-	const channel = active ? channelWidth(rating) : 0;
 	const out = mark?.state === 'out';
 	const moved = mark && !out ? mark : undefined;
-	const after = moved ? loadingAfter(moved, loading, rating) : loading;
+	const at = moved
+		? markedLoading(moved, loading, rating)
+		: { before: loading, after: loading, rating };
+	const channel = active ? channelWidth(at.rating) : 0;
 	// Widths in pixels on screen from here to the return.
 	const filled = (share: number) =>
 		channel ? fillWidth(channel, share) * scale : fillWidth(0, share);
-	let fill = Math.max(minPixels, filled(Math.min(loading, after)));
+	const showChange = moved && inked(moved, markScale);
+	const solved = moved?.reading ? at.after : at.before;
+	let fill = Math.max(minPixels, filled(showChange ? Math.min(at.before, at.after) : solved));
 	if (selected) fill = Math.max(fill, SELECTED_MIN);
 	let edge = fill;
 	let outer = Math.max(fill, channel * scale);
 	let edgeColor = NONE;
 	let trackColor = channel ? CHANNEL_TRACK[theme] : NONE;
-	if (moved) {
+	if (showChange) {
 		const tone = markColor(
 			theme,
 			moved.state === 'over' ? 'over' : moved.change >= 0 ? 'more' : 'less'
 		);
 		const share = moved.change / Math.max(markScale, 1e-9);
 		// A change too small to show at this scale draws no edge of its own.
-		if (channel && Math.abs(after - loading) * channel * scale >= 0.25) {
-			edge = Math.max(fill, filled(Math.max(loading, after)));
+		if (channel && Math.abs(at.after - at.before) * channel * scale >= 0.25) {
+			edge = Math.max(fill, filled(Math.max(at.before, at.after)));
 			edgeColor = tone;
 		}
 		// The tint shows either side of the thinnest fill, and on a line without
@@ -116,7 +131,7 @@ export function lineStroke(
 	return {
 		width: outer / scale,
 		bands: [fill / outer, edge / outer],
-		color: selected ?? (out ? NONE : branchColor(loading, active)),
+		color: out ? NONE : (selected ?? branchColor(solved, active)),
 		edgeColor: out ? NONE : edgeColor,
 		trackColor: out ? NONE : trackColor
 	};

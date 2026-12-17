@@ -37,7 +37,7 @@
 		onclear,
 		onpreview,
 		brief = false,
-		limitName = 'Lines at limit'
+		limitName = 'Lines over limit'
 	}: {
 		exceptions: ReturnType<typeof operatingExceptions>;
 		showExceptions?: boolean;
@@ -59,7 +59,7 @@
 		onpreview?: (item: PreviewItem | null) => void;
 		/** Collapsed: the selection's heading and flow only, no exception list. */
 		brief?: boolean;
-		/** The name for lines at or over their rating, which depends on the calculation. */
+		/** The transfer view lists measured overloads only. */
 		limitName?: string;
 	} = $props();
 	const preview = (kind: PreviewItem['kind'], id: number) =>
@@ -133,9 +133,9 @@
 <!-- A rounded quantity; the exact value is kept for hover and for checks. -->
 {#snippet q(value: number | null | undefined, unit: string, signed = false)}
 	{@const r = readable(value, unit, signed)}
-	<span data-exact={r.exact} title={r.exact === r.text ? undefined : `Exact: ${r.exact}`}
-		>{r.text}</span
-	>
+	<span data-exact={r.exact} title={r.exact === r.text ? undefined : `Exact: ${r.exact}`}>
+		{r.text}
+	</span>
 {/snippet}
 
 {#if bus || branch}
@@ -276,11 +276,12 @@
 				<ol>
 					{#each buses.slice(0, limit) as b (b.id)}
 						<li>
-							<button onclick={() => inspect('bus', b.id)} {...preview('bus', b.id)}
-								><strong>Bus {b.id}{b.name ? ` (${b.name})` : ''}</strong><span class="over"
-									>{@render q(b.value, 'pu')} {b.state === 'low' ? 'Low' : 'High'}</span
-								></button
-							>
+							<button onclick={() => inspect('bus', b.id)} {...preview('bus', b.id)}>
+								<strong>Bus {b.id}{b.name ? ` (${b.name})` : ''}</strong><span class="over">
+									{@render q(b.value, 'pu')}
+									{b.state === 'low' ? 'Low' : 'High'}
+								</span>
+							</button>
 						</li>
 					{/each}
 				</ol>
@@ -290,12 +291,14 @@
 				<ol>
 					{#each branches.slice(0, limit) as b (b.id)}
 						<li>
-							<button onclick={() => inspect('branch', b.id)} {...preview('branch', b.id)}
-								><strong>{lineName(b)}</strong><span
+							<button onclick={() => inspect('branch', b.id)} {...preview('branch', b.id)}>
+								<strong>{lineName(b)}</strong><span
 									class={b.state === 'warning' ? 'near' : 'over'}
-									title="Exact: {(b.loading * 100).toPrecision(6)}%">{gaugeText(b.loading)}</span
-								></button
-							>
+									title="Exact: {(b.loading * 100).toPrecision(6)}%"
+								>
+									{gaugeText(b.loading)}
+								</span>
+							</button>
 						</li>
 					{/each}
 				</ol>

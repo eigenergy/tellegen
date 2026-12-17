@@ -443,9 +443,9 @@ test('a new calculation or saved snapshot requires a fresh grant', async ({ page
 	const next = await allow(page);
 	expect(next.case_id).toBe(first.case_id);
 	expect(next.expected_revision).not.toBe(first.expected_revision);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('Private draft');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('Private draft');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Private draft' })).toBeVisible();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
 	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);

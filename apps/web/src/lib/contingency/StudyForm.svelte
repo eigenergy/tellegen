@@ -12,7 +12,7 @@
 	let primary = $state<FileList>();
 	let extra = $state<FileList>();
 	const pending = $derived(!!primary?.length || (dialect === 'tara' && !!extra?.length));
-	const headline = $derived(files?.con ? 'Named cases' : 'Single branch outages');
+	const headline = $derived(files?.con ? 'Named contingencies' : 'Single branch outages');
 </script>
 
 {#snippet selection(title: string, field: Choices['outages'])}
@@ -57,7 +57,12 @@
 					</select>
 				</label>
 				<label>
-					Loading limit (%)<input type="number" min="0" step="any" bind:value={form.threshold} />
+					Reporting threshold (%)<input
+						type="number"
+						min="0"
+						step="any"
+						bind:value={form.threshold}
+					/>
 				</label>
 				<label>
 					Island handling
@@ -145,9 +150,11 @@
 				{@render selection('Monitored branches', form.monitors)}
 				<p>Separate area numbers with spaces or commas. Leave blank to include all.</p>
 				<div class="pair">
-					<label>First event<input type="number" min="1" step="1" bind:value={form.start} /></label>
 					<label>
-						Event count<input
+						First contingency<input type="number" min="1" step="1" bind:value={form.start} />
+					</label>
+					<label>
+						Contingency count<input
 							type="number"
 							min="1"
 							step="1"

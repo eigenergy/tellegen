@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+	import { calculationChoice } from '../display.js';
 	import { formulationLabel } from '../format.js';
 	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { SolvableCase } from '../state.svelte.js';
@@ -44,8 +45,7 @@
 
 	function choose(target: SolvableCase, value: Formulation) {
 		onAction?.('analysis');
-		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
-			return;
+		if (target.solving || value === calculationChoice(target).id) return;
 		if (!ctrl.calculationOffered(target, value)) return;
 		void ctrl.chooseCalculation(target, value);
 	}
@@ -75,9 +75,8 @@
 
 {#if c}
 	{@const target = c}
-	{@const chosen = target.solving
-		? (target.settings.explicitRun?.calculation ?? target.formulation)
-		: (target.settings.request?.calculation ?? target.formulation)}
+	{@const choice = calculationChoice(target)}
+	{@const chosen = choice.id}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
 	<div class={['formulation', { bar, 'panel-select': bar }]}>
@@ -87,7 +86,7 @@
 				class="segmented"
 				role="toolbar"
 				aria-label="Calculation"
-				aria-busy={target.solving}
+				aria-busy={choice.busy}
 				tabindex="-1"
 				onfocusout={leave}
 			>
@@ -116,6 +115,7 @@
 				<select
 					{id}
 					disabled={target.solving}
+					aria-busy={choice.busy}
 					value={chosen}
 					onchange={(e) => choose(target, e.currentTarget.value as Formulation)}
 				>
@@ -131,13 +131,23 @@
 			</label>
 		{/if}
 		<!-- Once an AC OPF reports its progress, the solve card shows it with its Stop. -->
-		{#if target.solving && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
+		{#if choice.busy && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
 			<p class="solving" role="status">
 				<span>
-					{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}
+					{chosen === 'acopf' && ctrl.acOpfLoading
+						? 'Loading…'
+						: choice.starting
+							? 'Starting…'
+							: 'Solving…'}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>
+					<button
+						class="cancel"
+						onclick={() => {
+							onAction?.('stop');
+							ctrl.cancelSettings(target);
+						}}
+					>
 						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}

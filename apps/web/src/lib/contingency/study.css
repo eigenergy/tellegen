@@ -215,24 +215,47 @@
 	padding-block: 10px;
 	scroll-margin-top: 10px;
 }
-/* Readings and violations are tables: equipment, megawatts, loading. */
-.outage :where(.read-head, .read) {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) 10.5em 6.5em;
-	gap: 0 10px;
-	align-items: center;
+/* Keep equipment names and readings aligned in a dock of any width. */
+.outage table {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
 }
-/* The size is set on the cells so the head keeps the rows' column widths. */
-.outage .read-head > span {
-	color: var(--ink-dim);
-	font-size: 12px;
+.outage :is(th, td) {
+	text-align: right;
+	padding: 6px 0 6px 6px;
+	font-weight: 400;
+	line-height: 1.35;
+	vertical-align: middle;
+}
+.outage :is(th, td):first-child {
+	text-align: left;
+	padding-left: 0;
+}
+.outage th:nth-child(2) {
+	width: 41%;
+}
+.outage th:nth-child(3) {
+	width: 26%;
+}
+.outage thead th,
+.outage .terminal td {
+	color: var(--text-secondary);
+	font-size: var(--fs-label);
 }
 .outage .read {
 	border-top: 1px solid var(--line);
-	padding: 5px 0;
 }
-.outage :where(.read-head, .read) > :not(:first-child) {
-	text-align: right;
+.outage .terminal td {
+	padding: 0 0 6px;
+}
+.outage td .sample {
+	margin-right: 3px;
+}
+@container (max-width: 335px) {
+	.outage td .sample {
+		display: none;
+	}
 }
 /* Focus lands here so the reading is announced; it is not a control. */
 .outage .reading:focus-visible {

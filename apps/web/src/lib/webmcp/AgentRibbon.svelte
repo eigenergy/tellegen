@@ -104,6 +104,12 @@
 		white-space: nowrap;
 	}
 
+	/* The host ribbon is outside the shell's stacking context. Leave
+	   header menus and their targets unobstructed while they are open. */
+	:global(.tellegen:has(header [aria-haspopup][aria-expanded='true'])) .anchor {
+		visibility: hidden;
+	}
+
 	.anchor {
 		position: fixed;
 		left: 50%;

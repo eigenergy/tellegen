@@ -19,7 +19,7 @@
 	const layout = getPanelLayout();
 	const learn = getLearnMore();
 
-	const id = $derived(learn.noteFor(ctrl.activeSolvable?.formulation));
+	const id = $derived(learn.noteFor(ctrl.displayCase?.formulation));
 	const panel = $derived(layout.panels.find((candidate) => candidate.id === 'learn-more'));
 	const shown = $derived(!!panel && layout.shown(panel));
 </script>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NetworkBranch } from '@tellegen/engine';
-import { CHANNEL_TRACK, FILL_MIN } from '../src/lib/channels.js';
+import { CHANNEL_TRACK, FILL_MIN, channelWidth } from '../src/lib/channels.js';
 import { branchColor } from '../src/lib/colors.js';
 import { SELECTED_MIN, bandProps, lineStroke, plainStroke } from '../src/lib/line-stroke.js';
 import { markColor } from '../src/lib/network-marks.js';
@@ -44,7 +44,12 @@ describe('lineStroke', () => {
 	});
 
 	it('scales the channel and keeps the thinnest fill on screen', () => {
-		const s = lineStroke(line, { ...base, scale: 0.3, loading: 0.05, rating: 100 });
+		const s = lineStroke(line, {
+			...base,
+			scale: 0.3,
+			loading: 0.05,
+			rating: 100
+		});
 		const px = screen(s, 0.3);
 		expect(px.outer).toBeCloseTo(5.5 * 0.3);
 		expect(px.fill).toBeCloseTo(FILL_MIN);
@@ -60,13 +65,24 @@ describe('lineStroke', () => {
 		}
 		// The same width on screen at every scale.
 		const wide = lineStroke(line, { ...base, loading: 0.4, rating: 0 });
-		const small = lineStroke(line, { ...base, scale: 0.3, loading: 0.4, rating: 0 });
+		const small = lineStroke(line, {
+			...base,
+			scale: 0.3,
+			loading: 0.4,
+			rating: 0
+		});
 		expect(small.width * 0.3).toBeCloseTo(wide.width);
 	});
 
 	it('draws the selected line in the selection colour, wide enough to read', () => {
 		const blue = [10, 20, 30, 255] as [number, number, number, number];
-		const s = lineStroke(line, { ...base, scale: 0.3, loading: 0.05, rating: 100, selected: blue });
+		const s = lineStroke(line, {
+			...base,
+			scale: 0.3,
+			loading: 0.05,
+			rating: 100,
+			selected: blue
+		});
 		expect(s.color).toEqual(blue);
 		expect(screen(s, 0.3).fill).toBeCloseTo(SELECTED_MIN);
 	});
@@ -175,6 +191,80 @@ describe('lineStroke', () => {
 			markScale: 40
 		});
 		expect([s.color[3], s.edgeColor[3], s.trackColor[3]]).toEqual([0, 0, 0]);
+	});
+
+	it('keeps a line out of service empty when it is selected', () => {
+		const s = lineStroke(line, {
+			...base,
+			loading: 0.4,
+			rating: 100,
+			mark: { change: 0, state: 'out' },
+			selected: [10, 20, 30, 255]
+		});
+		expect([s.color[3], s.edgeColor[3], s.trackColor[3]]).toEqual([0, 0, 0]);
+	});
+
+	// A branch of a contingency: 66.667 MW in the study's base case and 100 MW
+	// after the outage, on the 110 MW the study screened against.
+	const reading = (pre: number, post: number, rating: number) => ({
+		flow: {
+			branch: 3,
+			mw: post,
+			pt: -post,
+			loading: post / rating,
+			loading_info: {
+				basis: 'mw' as const,
+				rating_source: 'stated' as const,
+				rating
+			}
+		},
+		before: pre / rating,
+		beforeSize: pre
+	});
+
+	it('draws a reading at its own loading and rating, not the live ones', () => {
+		// The live solution has the line at 35% of 250 MW. Neither is drawn.
+		const s = lineStroke(line, {
+			...base,
+			loading: 0.35,
+			rating: 250,
+			mark: { change: 33.333, reading: reading(66.667, 100, 110) },
+			markScale: 33.333
+		});
+		const channel = channelWidth(110);
+		const px = screen(s);
+		expect(px.outer).toBeCloseTo(channel);
+		expect(px.fill).toBeCloseTo((66.667 / 110) * channel, 4);
+		expect(px.edge).toBeCloseTo((100 / 110) * channel, 4);
+		expect(s.edgeColor).toEqual(markColor('light', 'more'));
+		// 90.9% after the outage is in the warning range.
+		expect(s.color).toEqual(branchColor(100 / 110, true));
+		expect(s.color).not.toEqual(branchColor(66.667 / 110, true));
+	});
+
+	it('draws a reading that barely moves as a solved line, with no change ink', () => {
+		const s = lineStroke(line, {
+			...base,
+			loading: 0.9,
+			rating: 250,
+			mark: { change: 0.2, reading: reading(40, 40.2, 100) },
+			markScale: 50
+		});
+		expect(s.edgeColor[3]).toBe(0);
+		expect(s.trackColor).toEqual(CHANNEL_TRACK.light);
+		expect(screen(s).fill).toBeCloseTo(0.402 * channelWidth(100), 4);
+	});
+
+	it('clears a base-case overload when the contingency relieves it', () => {
+		const s = lineStroke(line, {
+			...base,
+			loading: 1.12,
+			rating: 200,
+			mark: { change: -45, reading: reading(120, 75, 100) },
+			markScale: 45
+		});
+		expect(s.color).toEqual(branchColor(0.75, true));
+		expect(s.edgeColor).toEqual(markColor('light', 'less'));
 	});
 });
 

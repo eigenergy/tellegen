@@ -13,8 +13,27 @@ export type DisplayOption = {
 	gradient: string;
 };
 
+// Both a live case and a read-only study supply this minimal view. The
+// latter already stores the edited demand in the snapshot's bus records.
+export type DisplayCase = Pick<
+	SolvableCase,
+	'id' | 'network' | 'solution' | 'formulation' | 'deltas' | 'solving' | 'failedCalculation'
+>;
+
+/** The calculation control follows the latest choice, including the
+ * optional solver download and settings validation. Until solving starts
+ * the user can still supersede a request by choosing another calculation. */
+export function calculationChoice(c: SolvableCase) {
+	const request = c.settings.request;
+	return {
+		id: (c.solving ? c.settings.explicitRun?.calculation : request?.calculation) ?? c.formulation,
+		busy: c.solving || !!request,
+		starting: !!request && !c.solving
+	};
+}
+
 /** Variables present in the current result. Power flow has no LMP values. */
-export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
+export function displayMetaFor(c: DisplayCase | null): DisplayOption[] {
 	if (!c?.solution) return [];
 	const options: DisplayOption[] = [];
 	if (c.formulation !== 'acpf' && c.solution.prices.some((p) => Number.isFinite(p.value))) {
@@ -64,13 +83,13 @@ export function displayMetaFor(c: SolvableCase | null): DisplayOption[] {
  * voltages, which are converted to magnitudes here. The price series includes
  * only buses with finite prices, keyed by their electrical IDs. */
 export function displaySeriesFor(
-	c: SolvableCase | null,
+	c: DisplayCase | null,
 	mode: DisplayMode
 ): { bus: number; value: number }[] {
 	const sol = c?.solution;
 	if (!c || !sol) return [];
 	if (mode === 'demand') {
-		const deltas = caseDeltas(c);
+		const deltas = c.deltas ?? {};
 		return (c.network?.buses ?? []).map((b) => ({
 			bus: b.id,
 			value: b.demand_mw + (deltas[b.id] ?? 0)
@@ -116,6 +135,13 @@ export function caseDeltas(c: SolvableCase): DemandDeltas {
  * The rating counterpart of `caseDeltas`. */
 export function caseRatings(c: SolvableCase): BranchRatingDeltas {
 	return c instanceof CaseState ? c.ratings : (c.ratings ?? {});
+}
+
+export function priceChangeUnit(units: string | undefined, denominator: 'MW' | 'MVA') {
+	return dollarUnits(units ?? '($/MWh)/MW').replace(
+		/\(\$\/MWh\)\/(MW|MVA)\b/,
+		() => '$/MWh per ' + denominator
+	);
 }
 
 /** Engine cost units in dollars. MATPOWER generator costs are in $/h, so an objective is in $/h

@@ -1388,7 +1388,13 @@
 		role="toolbar"
 		aria-label="Schematic"
 	>
-		<button disabled={!mc.view} onclick={() => (editingDrawing = true)}>
+		<button
+			disabled={!mc.view}
+			onclick={(event) => {
+				event.currentTarget.focus({ preventScroll: true });
+				editingDrawing = true;
+			}}
+		>
 			Edit engineering drawing
 		</button>
 		<div class="segmented" role="group" aria-label="Layout">
@@ -1685,7 +1691,8 @@
 {#if editingDrawing && mc.view}<EngineeringDrawing
 		network={networkWithDrawingGeometry(multiDiagramNetwork(mc.id, mc.label, mc.view), geometry)}
 		mercatorOrigin={layout === 'source' && mc.coordsKind === 'geographic'
-			? source?.mercatorOrigin : undefined}
+			? source?.mercatorOrigin
+			: undefined}
 		distributionGraph={mc.graph ?? undefined}
 		label={mc.label}
 		onselectbus={(id) => {

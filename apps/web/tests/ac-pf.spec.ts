@@ -33,11 +33,10 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await runCalculation(page, 'acpf');
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acpf');
 	await expect(calculation).toBeEnabled();
-	await expect(page.getByRole('button', { name: 'Voltage', exact: true })).toHaveAttribute(
-		'aria-pressed',
-		'true'
-	);
-	await expect(page.getByRole('button', { name: 'Price', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('combobox', { name: 'Bus color' })).toHaveValue('voltage');
+	await expect(
+		page.getByRole('combobox', { name: 'Bus color' }).locator('option[value="price"]')
+	).toHaveCount(0);
 	await expect(page.locator('dl.stats')).not.toContainText('Operational cost');
 	await grantCaseAccess(page);
 	const inspected = await callTool(page, 'inspect_case', {});
@@ -81,9 +80,9 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(equipment).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('ac-power-flow-mobile.png') });
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('Three-bus power flow');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('Three-bus power flow');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Three-bus power flow', exact: true })
 	).toBeVisible();
@@ -109,11 +108,32 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await page.getByRole('button', { name: 'Return to live case', exact: true }).click();
 	await runCalculation(page, 'dcopf');
 	await expect(calculation).toBeEnabled();
-	await expect(page.getByRole('button', { name: 'Price', exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('combobox', { name: 'Bus color' }).locator('option[value="price"]')
+	).toHaveText('Price');
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	await expect(page.locator('.error')).toHaveCount(0);
-	// Export is in the Studies panel.
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	// Reopen the AC state over DC OPF. The saved view must not offer the live
+	// calculation's mathematical note or commands that would solve the live case.
+	await expect(page.locator('[data-tour="learn-more"]')).toBeVisible();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await showNetwork(page);
+	await expect(page.getByRole('region', { name: 'Saved network details' })).toContainText(
+		'AC power flow'
+	);
+	await expect(page.locator('[data-tour="learn-more"]')).toHaveCount(0);
+	await page.keyboard.press('ControlOrMeta+k');
+	const palette = page.getByRole('dialog', { name: 'Command palette' });
+	await palette.getByRole('combobox').fill('math');
+	await expect(palette.getByRole('option', { name: /Learn more/ })).toHaveCount(0);
+	await palette.getByRole('combobox').fill('Run DC');
+	await expect(palette.getByRole('option', { name: /Run DC/ })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Return to live case', exact: true }).click();
+	await expect(page.locator('[data-tour="learn-more"]')).toBeVisible();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const bundle: StudyBundle = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
@@ -127,10 +147,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(calculation).toHaveValue('acpf');
 	await expect(calculation).toBeEnabled();
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acpf');
-	await expect(page.getByRole('button', { name: 'Voltage', exact: true })).toHaveAttribute(
-		'aria-pressed',
-		'true'
-	);
+	await expect(page.getByRole('combobox', { name: 'Bus color' })).toHaveValue('voltage');
 	await grantCaseAccess(page);
 	const dropped = await callTool(page, 'inspect_case', {});
 	expect(dropped).toMatchObject({

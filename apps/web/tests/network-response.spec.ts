@@ -47,14 +47,14 @@ test('a selected bus names the buses that supply each megawatt added there', asy
 	await expect(trace.getByRole('heading')).toHaveText('Each MW added here');
 });
 
-test('an outage event is drawn on the map while its readings are open', async ({ page }) => {
+test('a contingency is drawn on the map while its readings are open', async ({ page }) => {
 	await page.getByRole('button', { name: 'N−1 analysis', exact: true }).click();
 	const ui = page.getByRole('region', { name: 'Contingency analysis' });
 	await ui.getByRole('button', { name: 'Run DC screen' }).click();
-	await expect(ui.getByText('Every event in the study was solved.')).toBeVisible();
+	await expect(ui.getByText('All contingencies were solved.')).toBeVisible();
 	await ui.getByRole('combobox', { name: 'Show', exact: true }).selectOption('violations');
 	await ui.locator('button.event').first().click();
-	await expect(ui.getByText(/Base → post-event/)).toBeVisible();
+	await expect(ui.getByText(/Base case → post-contingency/)).toBeVisible();
 	const key = ui.getByRole('list', { name: 'Map key' });
 	await expect(key).toContainText('Out of service');
 	await expect(key).toContainText('Over its rating');

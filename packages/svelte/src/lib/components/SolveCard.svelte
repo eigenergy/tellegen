@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { diagnoseLiveCase } from '../controller/diagnose.js';
-	import { caseRevision } from '../controller/case-revision.js';
+	import { caseRevision, resultPendingOrFailed } from '../controller/case-revision.js';
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
@@ -36,14 +36,8 @@
 	);
 	const trace = $derived(Array.isArray(record) ? record : []);
 	const count = $derived(iterationCount(record));
-	/** A solve started (it picked a backend) but ended without a time: it failed. */
 	const failed = $derived(
-		!!attempted ||
-			(!!active &&
-				!active.solving &&
-				!active.acOpfStopped &&
-				active.solveBackend !== null &&
-				active.solveMs == null)
+		!saved && !!active && !active.solving && !active.acOpfStopped && resultPendingOrFailed(active)
 	);
 	const verdict = $derived(
 		saved
@@ -85,7 +79,8 @@
 			!!active?.solution &&
 			!active.solving &&
 			active.solution === active.baseSolution &&
-			!active.solveBackend &&
+			(!active.solveBackend ||
+				(active.solveSeq === 0 && active.solveBackend === 'clarabel-wasm-server-sensitivity')) &&
 			count === null &&
 			active.solveMs == null
 	);
@@ -142,7 +137,8 @@
 			: null
 	);
 	const hasDetails = $derived(
-		!!failure ||
+		precomputed ||
+			!!failure ||
 			!!solverLog ||
 			trace.length > 1 ||
 			!!status ||

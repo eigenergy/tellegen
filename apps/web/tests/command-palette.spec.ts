@@ -1,9 +1,11 @@
+import { installWebMcpHarness } from './fixtures/planning-case.js';
 import { stubCredit } from './fixtures/basemap.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { openCaseMenu } from './fixtures/chrome.js';
 import { CASE_SUMMARY, NETWORK, SOLUTION, mockDataRoutes } from './fixtures/backend-case.js';
 
 test('Cmd+K opens the palette and Hide panels hides the panels until Escape', async ({ page }) => {
+	await installWebMcpHarness(page);
 	await stubCredit(page);
 	await mockDataRoutes(page);
 	await page.goto('/?case=default');
@@ -138,7 +140,7 @@ test('Hide panels hides the compact drawer and Show panels restores it', async (
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/?case=default');
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(page.locator('[data-panel]:visible')).toHaveCount(1);
 	await page.keyboard.press('ControlOrMeta+k');
 	const dialog = page.getByRole('dialog', { name: 'Command palette' });

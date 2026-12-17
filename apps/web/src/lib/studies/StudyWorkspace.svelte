@@ -14,6 +14,7 @@
 		download as downloadBlob,
 		downloadText
 	} from '@tellegen/svelte';
+	import { DisplayControls } from '@tellegen/svelte/components';
 	import type { StudyOperation } from '@tellegen/engine';
 	import TellegenWebMcp from '../webmcp/TellegenWebMcp.svelte';
 	import { caseRevision } from '../webmcp/tellegen-adapter.js';
@@ -44,7 +45,7 @@
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
 	let editingGoal = $state(false);
-	let title = $state('Grid analysis');
+	let title = $state('Grid study');
 	let form = $state(defaultGoalForm('dcopf'));
 	let formError = $state<string | null>(null);
 	let busSearch = $state('');
@@ -190,7 +191,7 @@
 	// A saved distribution study is addressable: `?study=<id>&sel=bus:<id>|branch:<id>&view=schematic`
 	// reopens it in any browser that holds the study (saved here, or imported from an export).
 	const panels = getPanelLayout();
-	/** The landing page, the Saved analyses list and study links share one opener. */
+	/** The landing page, the Saved studies list and study links share one opener. */
 	export async function openSaved(id?: string) {
 		ctrl.app.zen = false;
 		panels.show('studies');
@@ -216,7 +217,7 @@
 		if (!workspace.mcSaved.some((s) => s.id === id)) {
 			ctrl.app.error =
 				workspace.storageError ??
-				'Study not found in this browser. Import its export in Saved analyses.';
+				'Study not found in this browser. Import its export in Saved studies.';
 			return;
 		}
 		await openSaved('mc:' + id);
@@ -323,7 +324,7 @@
 		creating = true;
 		tab = 'case';
 		goalForComparison = '';
-		title = network ? `${network.name} analysis` : 'Grid analysis';
+		title = network ? `${network.name} study` : 'Grid study';
 		formError = null;
 		void resetScroll();
 	}
@@ -461,7 +462,7 @@
 {/if}
 <PanelFrame
 	id="studies"
-	title="Saved analyses"
+	title="Saved studies"
 	tabLabel="Saved"
 	side="left"
 	order={20}
@@ -472,7 +473,7 @@
 		{#if workspace.storageError}<p role="status">{workspace.storageError}</p>{/if}
 		<div class="storage">
 			<label>
-				<span class="sr-only">Saved analysis</span><select
+				<span class="sr-only">Saved study</span><select
 					value={comparisonRecord
 						? `cmp:${comparisonRecord.id}`
 						: multi
@@ -494,7 +495,7 @@
 						} else if (id) void openSaved(id);
 					}}
 				>
-					<option value="">Open a saved analysis</option>
+					<option value="">Open a saved study</option>
 					{#each workspace.savedComparisons as record (record.id)}
 						<option value={`cmp:${record.id}`}>{record.title}, comparison</option>
 					{/each}
@@ -513,7 +514,7 @@
 					onclick={() => {
 						const saved = selectedSaved;
 						if (!saved) return;
-						const name = window.prompt('Analysis name', saved.title);
+						const name = window.prompt('Study name', saved.title);
 						if (name !== null)
 							void attempt(() =>
 								comparisonRecord
@@ -528,7 +529,7 @@
 					disabled={workspace.busy}
 					onclick={() => {
 						const saved = selectedSaved;
-						if (saved && window.confirm(`Delete saved analysis “${saved.title}”?`))
+						if (saved && window.confirm(`Delete saved study “${saved.title}”?`))
 							void attempt(() =>
 								comparisonRecord
 									? workspace.manageComparison(saved.id)
@@ -544,7 +545,7 @@
 					disabled={workspace.busy}
 					onclick={newStudy}
 				>
-					New analysis
+					New study
 				</button>{/if}
 			<label class="file-button">
 				Import<input
@@ -598,7 +599,7 @@
 						{{ case: 'Case', history: 'History', plan: 'Plan' }[section]}
 					</button>{/each}
 			</nav>{/if}
-		<section class="workspace-content" aria-label="Saved analysis workspace" bind:this={content}>
+		<section class="workspace-content" aria-label="Saved study workspace" bind:this={content}>
 			{#if formError || workspace.error}<p class="error" role="alert">
 					{formError ?? workspace.error}
 				</p>
@@ -651,7 +652,7 @@
 					></div>{/if}
 				<DistributionResults caseState={multi} />
 			{:else if !doc || creating}
-				<label>Analysis name<input bind:value={title} maxlength="200" /></label>
+				<label>Study name<input bind:value={title} maxlength="200" /></label>
 				{#if network}<p class="case-name">
 						{network.name}<span>{network.buses.length.toLocaleString()} buses</span>
 					</p>{/if}
@@ -661,7 +662,7 @@
 					title={ctrl.activeSolvable?.formulation === 'acopf' ? 'Not for AC OPF' : undefined}
 					onclick={() => void attempt(create)}
 				>
-					Save analysis
+					Save study
 				</button>
 				<button
 					disabled={workspace.busy || !ctrl.activeSolvable || ctrl.activeSolvable.solving}
@@ -716,28 +717,8 @@
 						</button>
 					{/if}
 				</div>
-				{#if ctrl.app.studyView}
-					{@const solved = ctrl.app.studyView.solution}
-					<!-- The same switch as the Network panel's map colours. -->
-					<div class="values-row">
-						<span id="study-map-values">
-							{network?.coordinate_space === 'diagram' ? 'Diagram values' : 'Map values'}
-						</span>
-						<div class="segment" role="group" aria-labelledby="study-map-values">
-							{#each [{ mode: 'price', label: 'Price', on: !!solved?.lmp?.length }, { mode: 'voltage', label: 'Voltage', on: !!solved?.vm?.length }, { mode: 'angle', label: 'Angle', on: !!solved?.va?.length }] as option (option.mode)}
-								<button
-									type="button"
-									class={{ active: ctrl.app.displayMode === option.mode }}
-									aria-pressed={ctrl.app.displayMode === option.mode}
-									disabled={!option.on}
-									onclick={() =>
-										(ctrl.app.displayMode = option.mode as typeof ctrl.app.displayMode)}
-								>
-									{option.label}
-								</button>
-							{/each}
-						</div>
-					</div>
+				{#if ctrl.app.studyView?.solution && ctrl.drawnOnMap && !panels.keyOnMap && !panels.visible('network')}
+					<div class="values-row"><DisplayControls flowDirections /></div>
 				{/if}
 				{#if latestProposal && doc.recommended_state !== doc.applied_state}<div
 						class="recommendation"
@@ -1503,32 +1484,7 @@
 		}
 	}
 	.values-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
 		margin: 0 0 16px;
-		font-size: 12px;
-	}
-	/* The shared segmented control; the panel's own button rule would box each segment. */
-	.segment button {
-		padding: 3px 10px;
-		border: 0;
-		border-radius: 0;
-		background: transparent;
-		font-size: var(--fs-body);
-		color: var(--text-secondary);
-	}
-	.segment button + button {
-		border-left: 1px solid var(--line);
-	}
-	.segment button.active {
-		background: var(--accent-fill);
-		color: var(--on-accent);
-	}
-	.segment button:hover:enabled:not(.active) {
-		color: var(--ink);
-		background: var(--surface-hover);
 	}
 	.recommendation {
 		display: grid;

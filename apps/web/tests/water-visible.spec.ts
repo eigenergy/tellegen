@@ -106,6 +106,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 			water.locator('.assumption', { hasText: `Site power per MW of computing, ${ratio}` })
 		).toContainText('Assumption');
 	await expect(water.getByRole('link', { name: '2016 US average (LBNL)' })).toBeVisible();
+	await expect(water.getByText('Desalination and pumping by delivery point')).toBeVisible();
 	await expect(water.getByText(SYNTHETIC)).toHaveCount(1);
 	await expect(water.getByRole('spinbutton', { name: 'Own desalination electricity' })).toHaveValue(
 		'3.5'
@@ -138,6 +139,13 @@ test('data centers are placed from the action bar, several at once, and removed'
 	await expect(place).toBeEnabled();
 	await expect(bar).toContainText('Demand');
 	await expect(water.getByText('Data center 1')).toBeVisible();
+
+	// A wide map already shows electrical scales. Keep the water symbols beside the action.
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await expect(page.getByRole('complementary', { name: 'Map scales' })).toBeVisible();
+	await expect(bar).toContainText('Water main');
+	await expect(bar).not.toContainText('Demand');
+	await expect(bar).not.toContainText('Near limit');
 
 	// The button and Escape turn placement on and off.
 	await place.click();
@@ -194,6 +202,25 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 	for (const radio of await choices.locator('label').all())
 		expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+	// The solver can fill in the scale after first paint. Even the narrowest
+	// layout must keep both controls inside their toolbar and clear of zoom.
+	await page.setViewportSize({ width: 320, height: 670 });
+	const bar = page.getByRole('toolbar', { name: 'Map actions' });
+	await expect(bar).toContainText('Demand');
+	const remove = bar.getByRole('button', { name: 'Remove data center 1' });
+	await expect(remove).toBeVisible();
+	await expect
+		.poll(() =>
+			bar.evaluate((element) => {
+				const bounds = element.getBoundingClientRect();
+				return [...element.querySelectorAll('button')].every((button) => {
+					const box = button.getBoundingClientRect();
+					return box.height >= 44 && box.left >= bounds.left && box.right <= bounds.right;
+				});
+			})
+		)
+		.toBe(true);
 });
 
 test('the slides drive the live grid', async ({ page }) => {
@@ -240,7 +267,7 @@ test('the slides drive the live grid', async ({ page }) => {
 	await page.keyboard.press('ArrowRight');
 	await expect(status).toHaveText('4 / 7');
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
-	await expect(page.getByText('MW at the water plants')).toBeVisible();
+	await expect(page.getByText('MW for desalination and pumping')).toBeVisible();
 
 	// The costs come from the day's solves.
 	await page.keyboard.press('ArrowRight');

@@ -6,6 +6,7 @@ import {
 	LOADING_RED,
 	branchColor,
 	demandColor,
+	demandStepColor,
 	priceColor,
 	ramp,
 	scalarGradient,
@@ -19,11 +20,12 @@ describe('line loading key', () => {
 		expect(key.map((step) => step.color)).toEqual([LOADING_BASE, LOADING_AMBER, LOADING_RED]);
 		for (const step of key) expect(branchColor(step.from, true)).toEqual(step.color);
 		expect(branchColor(LOADING_ATTENTION - 0.01, true)).toEqual(LOADING_BASE);
-		expect(key.map((step) => step.label)).toEqual(['Below 90%', 'Near limit', 'At limit']);
+		expect(key.map((step) => step.label)).toEqual(['Below 90%', 'Near limit', 'At or over limit']);
 	});
 
-	it('says over limit for a power flow', () => {
-		expect(lineLoadingKey('acpf')[2].label).toBe('Over limit');
+	it('includes the rating in the red interval for power flow', () => {
+		expect(lineLoadingKey('acpf')[2].label).toBe('At or over limit');
+		expect(branchColor(1, true)).toEqual(lineLoadingKey('acpf')[2].color);
 	});
 });
 
@@ -44,6 +46,21 @@ describe('bus colour scale', () => {
 				1
 			)
 		).toEqual(demandColor(1));
+	});
+
+	it('draws the map’s exact demand steps, including the nonpositive swatch', () => {
+		const values = [-2, 0, 20, 80, 100, 120, 160, 580].map((value) => ({ value }));
+		for (const theme of ['light', 'dark'] as const) {
+			const scale = busColorScale({ mode: 'demand', label: 'Demand', unit: 'MW', values }, theme)!;
+			expect(scale.gradient).not.toBe(scalarGradient('demand', theme));
+			const { edges, colors } = scale.demand!;
+			expect(edges).toEqual([100, 200]);
+			expect(colors).toEqual([0, 1, ...edges].map((v) => demandStepColor(v, edges, theme)));
+			for (let i = 1; i < colors.length; i++) {
+				expect(scale.stops[2 * i - 1].offset).toBe(scale.stops[2 * i].offset);
+				expect(scale.stops[2 * i].color).toEqual(colors[i]);
+			}
+		}
 	});
 
 	it('describes the domain, its clamped ends and the theme ramp', () => {

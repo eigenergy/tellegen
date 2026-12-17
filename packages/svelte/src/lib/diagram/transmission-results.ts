@@ -1,10 +1,25 @@
-import type { BranchLoading, NetworkBus, SolutionFlow, Solution } from '@tellegen/engine';
+import type {
+	BranchLoading,
+	NetworkBranch,
+	NetworkBus,
+	SolutionFlow,
+	Solution,
+	SolveDiagnostic
+} from '@tellegen/engine';
 import type { RGBA } from '../colors.js';
-import { cleanStatus, percent, statusWords } from './verdict.js';
+import {
+	bindingBranches,
+	cleanStatus,
+	limitWords,
+	LOADING_TOLERANCE,
+	percent,
+	statusWords
+} from './verdict.js';
+
+export { LOADING_TOLERANCE };
 
 /** Display tolerances suppress rounding noise; they are not solver feasibility tolerances. */
 export const VOLTAGE_TOLERANCE_PU = 1e-5;
-export const LOADING_TOLERANCE = 1e-5;
 export const DEFAULT_LOADING_WARNING = 0.9;
 /** Fixed across solves. Values outside the domain clamp; case limits determine violations. */
 export const VOLTAGE_DOMAIN = { lo: 0.9, hi: 1.1 } as const;
@@ -67,12 +82,12 @@ export function assessLoading(
 	if (deenergized) return 'deenergized';
 	if (!flow || !Number.isFinite(flow.loading) || flow.loading < 0) return 'missing';
 	const info = flow.loading_info;
-	if (!info) return 'unknown';
+	if (!info || (info.basis !== 'mw' && info.basis !== 'mva')) return 'unknown';
 	if (info.rating_source === 'synthesized' || info.rating === undefined) return 'unrated';
 	if (!Number.isFinite(info.rating) || info.rating <= 0 || info.rating_source !== 'stated')
 		return 'unknown';
 	if (flow.loading > 1 + LOADING_TOLERANCE) return 'violation';
-	if (Math.abs(flow.loading - 1) <= LOADING_TOLERANCE) return 'at-limit';
+	if (flow.loading >= 1 - LOADING_TOLERANCE) return 'at-limit';
 	return flow.loading >= warning ? 'warning' : 'normal';
 }
 
@@ -84,6 +99,72 @@ const RATED_STATES: ReadonlySet<LoadingState> = new Set([
 	'violation'
 ]);
 export const isRated = (state: LoadingState | undefined) => !!state && RATED_STATES.has(state);
+
+/** Read the committed flow metadata once for the network totals, line list and
+ * peak. The topology supplies status only. Its editable rating may have changed. */
+export function flowSummary(
+	formulation: string,
+	solution: Pick<Solution, 'vm' | 'flows'> & {
+		branch_constraints?: Parameters<typeof bindingBranches>[1];
+		diagnostics?: readonly Pick<SolveDiagnostic, 'code' | 'buses'>[] | null;
+	},
+	branches: readonly Pick<NetworkBranch, 'id' | 'status' | 'from' | 'to'>[]
+) {
+	const flagged = bindingBranches(formulation, solution.branch_constraints);
+	const powerFlow = formulation === 'acpf' || formulation === 'dcpf';
+	const deenergized = new Set(
+		(solution.diagnostics ?? [])
+			.filter((d) => d.code === 'island_deenergized')
+			.flatMap((d) => d.buses)
+	);
+	const inactive = new Set<number>();
+	for (const b of branches) {
+		if (b.status !== 1 || deenergized.has(b.from) || deenergized.has(b.to)) inactive.add(b.id);
+	}
+	const at = flagged ?? new Set<number>();
+	const over = new Set<number>();
+	let peak: SolutionFlow | null = null;
+	let losses: number | null = null;
+	for (const flow of solution.flows) {
+		if (inactive.has(flow.branch)) continue;
+		// Active power enters the branch at both terminals. Losses do not
+		// depend on the availability of a thermal rating.
+		if (flow.pt != null && Number.isFinite(flow.mw + flow.pt))
+			losses = (losses ?? 0) + flow.mw + flow.pt;
+		const state = assessLoading(flow, true);
+		if (!isRated(state)) continue;
+		if (!peak || flow.loading > peak.loading) peak = flow;
+		if (state === 'violation') over.add(flow.branch);
+		if (!powerFlow && !flagged && state === 'at-limit') at.add(flow.branch);
+	}
+
+	let voltage: { min: number; max: number } | null = null;
+	for (const { bus, value } of solution.vm ?? []) {
+		if (deenergized.has(bus) || !Number.isFinite(value)) continue;
+		if (!voltage) voltage = { min: value, max: value };
+		else {
+			voltage.min = Math.min(voltage.min, value);
+			voltage.max = Math.max(voltage.max, value);
+		}
+	}
+	const limits = powerFlow ? over : at;
+	return {
+		label:
+			over.size && !powerFlow && at.size
+				? 'Lines at or over limit'
+				: over.size
+					? 'Lines over limit'
+					: limitWords(formulation).lines,
+		flagged: flagged !== null,
+		binds: (flow: Pick<SolutionFlow, 'branch' | 'loading'>) => limits.has(flow.branch),
+		count: limits.size,
+		// Without a stated rating or solver flags there is no count to report.
+		reportedCount: flagged || peak ? limits.size : null,
+		overloaded: (flow: Pick<SolutionFlow, 'branch' | 'loading'>) => over.has(flow.branch),
+		peak,
+		stats: { voltage, losses, maxLoading: peak?.loading ?? null, overloads: over.size }
+	};
+}
 
 /** DC power flow and DC OPF solve angles only, never voltage magnitudes. */
 export const isDc = (formulation: string) => formulation === 'dcopf' || formulation === 'dcpf';

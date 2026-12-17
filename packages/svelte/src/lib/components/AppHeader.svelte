@@ -34,13 +34,16 @@
 	);
 
 	let fileInput = $state.raw<HTMLInputElement | undefined>(undefined);
+	// Keep the picker on the user's click. Import checks the engine's
+	// collection capability before reading the selected files.
+	const folders = $derived(!!fileInput && 'webkitdirectory' in fileInput);
 	function openFolder() {
 		const input = document.createElement('input');
 		input.type = 'file';
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFolder(input.files, config.onFileImport);
+			if (input.files?.length) void ctrl.ingestFolder(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -110,7 +113,7 @@
 			// One command per calculation the open case can run, so typing "dc" or "ac" finds it.
 			...(() => {
 				const c = ctrl.activeSolvable;
-				if (!c || c.solving) return [];
+				if (!c || c.solving || app.studyView) return [];
 				return FORMULATIONS.filter((f) => ctrl.calculationOffered(c, f.id)).map((f): Command => ({
 					id: `calculation:${f.id}`,
 					title: `Run ${f.label}`,
@@ -130,7 +133,7 @@
 			},
 			// The open case is not offered: switching to it would do nothing.
 			...app.cases
-				.filter((c) => !c.unavailableReason && c.id !== app.activeCaseId)
+				.filter((c) => !c.unavailableReason && (app.studyView || c.id !== app.activeCaseId))
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.name}`,
@@ -149,7 +152,7 @@
 					run: () => void ctrl.activateHostedDistribution(c.id)
 				})),
 			...app.localCases
-				.filter((c) => c !== app.activeLocal)
+				.filter((c) => app.studyView || c !== app.activeLocal)
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.label}`,
@@ -185,6 +188,8 @@
 	const distributionDetail = (name: string) => (/distribution/i.test(name) ? '' : 'Distribution');
 	/** The open case, named as the case list names it. */
 	const current = $derived.by((): { name: string; detail: string; perturbed: boolean } | null => {
+		if (app.studyView)
+			return { name: ctrl.savedNetworkName[0], detail: 'Saved study', perturbed: false };
 		const water = app.activeWater;
 		if (water) return { name: water.label, detail: 'Water', perturbed: false };
 		const multi = app.activeMulti;
@@ -199,8 +204,6 @@
 		}
 		const local = app.activeLocal;
 		if (local) return { name: local.label, detail: 'Local', perturbed: local.perturbed };
-		if (app.studyView)
-			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
 	// Bundled water networks not open yet; an open one is its case's chip.
@@ -231,9 +234,6 @@
 		caseMenuOpen = !caseMenuOpen;
 		appMenuOpen = false;
 		if (caseMenuOpen) {
-			// Only the menu needs to discover the folder action. A case with
-			// precomputed results can open without starting a solver worker.
-			void ctrl.probeCollections();
 			await tick();
 			caseList
 				?.querySelector<HTMLElement>('.case-chip.active .case-activate, .case-activate')
@@ -385,12 +385,12 @@
 				<ul>
 					{#each app.cases as c (c.id)}
 						{@const [cname, cregion] = splitName(c.name)}
-						<li class="case-chip" class:active={app.activeCaseId === c.id}>
+						<li class={['case-chip', { active: !app.studyView && app.activeCaseId === c.id }]}>
 							<button
 								class="case-activate"
 								disabled={!!c.unavailableReason}
 								title={c.unavailableReason ?? undefined}
-								aria-current={app.activeCaseId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeCaseId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateCase(c.id))}
 							>
 								<span class="cname">{cname}</span>
@@ -419,11 +419,17 @@
 						</li>
 					{/each}
 					{#each app.localCases as c (c.id)}
-						<li class="case-chip local" class:active={app.activeLocalId === c.id}>
+						<li
+							class={[
+								'case-chip',
+								'local',
+								{ active: !app.studyView && app.activeLocalId === c.id }
+							]}
+						>
 							<button
 								class="case-activate"
 								title={c.label}
-								aria-current={app.activeLocalId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeLocalId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateLocal(c))}
 							>
 								<span class="cname">{c.label}</span>
@@ -514,7 +520,7 @@
 				<button class="action" onclick={() => pick(() => fileInput?.click())}>
 					<span>Open case file…</span>
 				</button>
-				{#if ctrl.collectionsAvailable}
+				{#if folders}
 					<button class="action" onclick={() => pick(openFolder)}>
 						<span>Open folder…</span>
 					</button>
@@ -534,8 +540,8 @@
 			{#if ctrl.networkStats && ctrl.activeSolvable}
 				<div class="calculation" data-tour="calculation"><FormulationSelector bar /></div>
 				<LearnMoreButton compact />
-				{#if ctrl.activeSolvable.network && !app.activeMulti}
-					{@const c = ctrl.activeSolvable}
+				{#if ctrl.singleLineCase}
+					{@const c = ctrl.singleLineCase}
 					<button
 						class="tool diagram-toggle"
 						aria-pressed={c.schematic}

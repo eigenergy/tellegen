@@ -77,9 +77,20 @@ async function workshop(page: Page, phone: boolean) {
 	if (phone) {
 		// A swipe to the left turns the page.
 		await page.evaluate(() => {
-			const touch = (x: number) => [
-				new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 400 })
-			];
+			const touch = (x: number) => {
+				// WebKit exposes Touch and TouchList through document factories.
+				if (
+					'createTouch' in document &&
+					typeof document.createTouch === 'function' &&
+					'createTouchList' in document &&
+					typeof document.createTouchList === 'function'
+				) {
+					return document.createTouchList(
+						document.createTouch(window, document.body, 1, x, 400, x, 400)
+					);
+				}
+				return [new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 400 })];
+			};
 			const at = (type: string, x: number, list: 'touches' | 'changedTouches') =>
 				document.body.dispatchEvent(
 					new TouchEvent(type, { bubbles: true, [list]: touch(x), changedTouches: touch(x) })

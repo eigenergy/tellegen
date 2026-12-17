@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resultPendingOrFailed } from '../controller/case-revision.js';
 	import type { DistGraph } from '@tellegen/engine';
 	import EngineeringDrawing from './EngineeringDrawing.svelte';
 	import { networkWithDrawingGeometry } from '../diagram/drawing.js';
@@ -201,7 +202,7 @@
 	 * the app does not make this result out of date. */
 	const solveFailed = $derived.by(() => {
 		const active = ctrl.activeSolvable;
-		return !!active && !active.solving && active.solveBackend !== null && active.solveMs == null;
+		return !app.studyView && !!active && !active.solving && resultPendingOrFailed(active);
 	});
 	const resultContext = $derived(
 		operatingContext(formulation, solution, !!ctrl.activeSolvable?.solving, solveFailed)
@@ -1027,7 +1028,7 @@
 			sx >= 0 && sx <= width && sy >= 0 && sy <= height;
 		const name = (i: number) =>
 			internalStarRows.has(i)
-				? `Analysis star ${network.buses[i].id}`
+				? `Star bus ${network.buses[i].id}`
 				: (network.buses[i].name ?? `Bus ${network.buses[i].id}`);
 		const candidates: (LabelCandidate & { position: [number, number] })[] = [];
 		const at = (i: number): [number, number] => [
@@ -1561,7 +1562,7 @@
 						true
 					);
 			}
-			app.settleFrame();
+			app.settleFrame(seq);
 		});
 	});
 
@@ -1779,8 +1780,10 @@
 				href={docsLink(uiConfig.docsHref, 'voltage')}
 				target="_blank"
 				rel="noreferrer"
-				aria-label="Voltage docs">Docs</a
+				aria-label="Voltage docs"
 			>
+				Docs
+			</a>
 		</div>
 		{#if graph.grouped && !brief}
 			<StatBoxes
@@ -1807,8 +1810,8 @@
 						onblur={() => (hoveredEntry = -1)}
 						onclick={() => (pinnedEntry = pinnedEntry === j ? -1 : j)}
 					>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path
+						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path
 								style:stroke={rgb(casingColour(entryColour(l)))}
 								style:stroke-width={entryWidth(l) + 1.4}
 								d="M-2 0H26"
@@ -1817,8 +1820,8 @@
 								style:stroke={rgb(entryColour(l))}
 								style:stroke-width={entryWidth(l)}
 								d="M-2 0H26"
-							/></svg
-						>{l.label}
+							/>
+						</svg>{l.label}
 					</button>
 				</li>
 			{/each}
@@ -1827,44 +1830,44 @@
 			<ul class="symbols" aria-label="Equipment">
 				{#if transformerEdges.length}
 					<li>
-						<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path d={glyphPath(landmarkGlyph('transformer'), 7)} /></svg
-						>Transformer
+						<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path d={glyphPath(landmarkGlyph('transformer'), 7)} />
+						</svg>Transformer
 					</li>
 				{/if}
 				{#if outOfService}
 					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path d="M-2 0H26" stroke-dasharray="4 3" /></svg
-						>Out of service
+						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path d="M-2 0H26" stroke-dasharray="4 3" />
+						</svg>Out of service
 					</li>
 				{/if}
 				<li>
-					<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-						><path d={glyphPath(attachmentGlyph('load'), 10)} class="load-key" /></svg
-					>Load
+					<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+						<path d={glyphPath(attachmentGlyph('load'), 10)} class="load-key" />
+					</svg>Load
 				</li>
 				<li>
-					<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true"
-						><path d={glyphPath(attachmentGlyph('generator'), 9)} /></svg
-					>Generator
+					<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+						<path d={glyphPath(attachmentGlyph('generator'), 9)} />
+					</svg>Generator
 				</li>
 				{#if landmarkPool.length}
 					<li>
-						<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true"
-							><path d={glyphPath(landmarkGlyph('generator'), 7)} /></svg
-						>Power plant
+						<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true">
+							<path d={glyphPath(landmarkGlyph('generator'), 7)} />
+						</svg>Power plant
 					</li>
 				{/if}
 			</ul>
 			{#if landmarkPool.length}
-				<label class="setting-toggle"
-					>Show power plants<input
+				<label class="setting-toggle">
+					Show power plants<input
 						type="checkbox"
 						checked={landmarksPref.value}
 						onchange={(e) => landmarksPref.set(e.currentTarget.checked)}
-					/></label
-				>
+					/>
+				</label>
 			{/if}
 		{/if}
 	</section>
@@ -1924,8 +1927,10 @@
 						role="radio"
 						aria-checked={colour === v.value}
 						tabindex={colour === v.value ? 0 : -1}
-						onclick={() => (colour = v.value)}>{v.label}</button
+						onclick={() => (colour = v.value)}
 					>
+						{v.label}
+					</button>
 				{/each}
 			</div>
 		{/if}
@@ -1943,18 +1948,25 @@
 				<button
 					aria-expanded={displayOptions}
 					aria-controls="tx-display-options"
-					onclick={() => (displayOptions = !displayOptions)}>Display</button
+					onclick={() => (displayOptions = !displayOptions)}
 				>
+					Display
+				</button>
 				{#if onclose}<button onclick={onclose}>Show map</button>{/if}
 			</div>
 		{/if}
 		{#if !panels.compact || displayOptions}
 			<div class="controls" id={panels.compact ? 'tx-display-options' : undefined}>
-				<button onclick={() => (editingDrawing = true)}
-					>{network.equipment?.node_breaker?.nodes.length
-						? 'Substation detail and drawing'
-						: 'Edit engineering drawing'}</button
+				<button
+					onclick={(event) => {
+						event.currentTarget.focus({ preventScroll: true });
+						editingDrawing = true;
+					}}
 				>
+					{network.equipment?.node_breaker?.nodes.length
+						? 'Substation detail and drawing'
+						: 'Edit engineering drawing'}
+				</button>
 				{#if panels.compact}
 					<select
 						aria-label="Diagram layout"
@@ -1966,41 +1978,45 @@
 					</select>
 				{:else}
 					<div class="segmented" role="group" aria-label="Layout">
-						<button aria-pressed={layout === 'source'} onclick={() => show('source')}
-							>{geographic ? 'Geographic' : 'Drawing'}</button
-						>
-						<button aria-pressed={layout === 'schematic'} onclick={() => show('schematic')}
-							>Schematic</button
-						>
+						<button aria-pressed={layout === 'source'} onclick={() => show('source')}>
+							{geographic ? 'Geographic' : 'Drawing'}
+						</button>
+						<button aria-pressed={layout === 'schematic'} onclick={() => show('schematic')}>
+							Schematic
+						</button>
 					</div>
 					<button
 						aria-expanded={equipmentOpen}
 						aria-controls="tx-equipment-panel"
-						onclick={() => (equipmentOpen = !equipmentOpen)}>Equipment</button
+						onclick={() => (equipmentOpen = !equipmentOpen)}
 					>
+						Equipment
+					</button>
 				{/if}
-				<button onclick={() => setCamera(fitAll())} title="Fit the drawing (F)">Fit</button>
-				<button onclick={() => zoomBy(-0.5)} aria-label="Zoom out" title="Zoom out">−</button>
-				<button onclick={() => zoomBy(0.5)} aria-label="Zoom in" title="Zoom in">+</button>
+				<div class="navigation" role="group" aria-label="Diagram navigation">
+					<button onclick={() => setCamera(fitAll())} title="Fit the drawing (F)">Fit</button>
+					<button onclick={() => zoomBy(-0.5)} aria-label="Zoom out" title="Zoom out">−</button>
+					<button onclick={() => zoomBy(0.5)} aria-label="Zoom in" title="Zoom in">+</button>
+				</div>
 				<div class="display-options" id={panels.compact ? undefined : 'tx-display-options'}>
 					{#if geographic && app.mapPrivacy.allowed}
-						<label class="check"
-							><input
+						<label class="check">
+							<input
 								type="checkbox"
 								checked={basemapPref.value}
 								onchange={(e) => basemapPref.set(e.currentTarget.checked)}
-							/> Basemap</label
-						>
+							/> Basemap
+						</label>
 					{/if}
 					<!-- Only the views with a shaded field (Voltage, Prices) offer it. -->
 					{#if fieldKind}
-						<label class="check"
-							><input
+						<label class="check">
+							<input
 								type="checkbox"
 								checked={fieldPref.value}
 								onchange={(e) => fieldPref.set(e.currentTarget.checked)}
-							/> Shading</label
-						>
+							/> Shading
+						</label>
 					{/if}
 					<button onclick={exportPng}>Save image</button>
 				</div>
@@ -2051,15 +2067,16 @@
 				aria-label={brief ? 'Show details' : 'Hide details'}
 				title={brief ? 'Show details' : 'Hide details'}
 				onclick={() => (brief = !brief)}
-				><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
-					><path
+			>
+				<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+					<path
 						d={brief ? 'm3 4.5 3 3 3-3' : 'm3 7.5 3-3 3 3'}
 						fill="none"
 						stroke="currentColor"
 						stroke-width="1.5"
-					/></svg
-				></button
-			>
+					/>
+				</svg>
+			</button>
 			{#if colour === 'level'}
 				{@render voltageKey()}
 			{:else}
@@ -2113,8 +2130,10 @@
 							href={docsLink(uiConfig.docsHref, 'operating')}
 							target="_blank"
 							rel="noreferrer"
-							aria-label="Bus values docs">Docs</a
+							aria-label="Bus values docs"
 						>
+							Docs
+						</a>
 					</div>
 					{#if solution && valueStats.length}
 						<div class="values-stats"><StatBoxes stats={valueStats} label="Bus values" /></div>
@@ -2128,18 +2147,18 @@
 					{:else if display && domain}
 						<!-- As the Prices view's scale: an end that cuts values off is marked ≤ or ≥. -->
 						{display.label}
-						<span
-							>{valueExtent && valueExtent.min < domain.lo ? '≤' : ''}{displayFmt(
+						<span>
+							{valueExtent && valueExtent.min < domain.lo ? '≤' : ''}{displayFmt(
 								display.mode,
 								domain.lo
-							)}</span
-						><i style:background={display.gradient}></i><span
-							>{valueExtent && valueExtent.max > domain.hi ? '≥' : ''}{displayFmt(
+							)}
+						</span><i style:background={display.gradient}></i><span>
+							{valueExtent && valueExtent.max > domain.hi ? '≥' : ''}{displayFmt(
 								display.mode,
 								domain.hi
 							)}
-							{display.unit}</span
-						>
+							{display.unit}
+						</span>
 					{/if}
 				{/if}
 				{#if panelView}
@@ -2164,7 +2183,6 @@
 						loading={!transferOn || transferSolution ? loadingStates[selectedEdge] : undefined}
 						stale={resultContext.stale}
 						showExceptions={operatingOn || transferOn}
-						limitName={limitWords(formulation).lines}
 						oninspect={inspectResult}
 						onpreview={setPreview}
 						{brief}
@@ -2248,7 +2266,8 @@
 		{distributionGraph}
 		network={networkWithDrawingGeometry(network, geometry)}
 		mercatorOrigin={layout === 'source' && geographic && !network.synthetic_coords
-			? geometry.mercatorOrigin : undefined}
+			? geometry.mercatorOrigin
+			: undefined}
 		{solution}
 		{label}
 		{onselectbus}
@@ -2411,6 +2430,10 @@
 		flex-wrap: wrap;
 		align-items: center;
 		padding: 5px;
+	}
+	.navigation {
+		display: inline-flex;
+		gap: 4px;
 	}
 	.controls {
 		display: flex;

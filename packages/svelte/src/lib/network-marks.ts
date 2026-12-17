@@ -10,6 +10,7 @@ import type {
 import { unwrapLongitudePath } from './antimeridian.js';
 import { FILL_MIN, channelWidth } from './channels.js';
 import type { RGBA } from './colors.js';
+import { assessLoading, isRated, LOADING_TOLERANCE } from './diagram/transmission-results.js';
 
 /**
  * Change ink: what an analysis says would differ from the solved state, drawn
@@ -32,6 +33,18 @@ export interface NetworkMarks {
 	branches: Map<number, BranchMark>;
 	/** Change in power injected at a bus, in `unit`: positive supplies more. */
 	buses: Map<number, number>;
+	/** The name of the operating point the marks belong to when that is not the
+	 * live solution, such as "Contingency 3". Its flows come from a study of
+	 * its own, so the map, the hover and the selection then show each branch's
+	 * `reading` and nothing of the live solution, and a branch without a
+	 * reading shows no flow at all. */
+	point?: string;
+	/** Rating set used for post-contingency loading. */
+	ratingSet?: string;
+	/** Base-case rating set, when the study distinguishes it. */
+	baseRatingSet?: string;
+	/** Post-contingency bus readings, when the study solves for them. */
+	voltages?: ReadonlyMap<number, { vm: number; va_deg: number }>;
 }
 
 export interface BranchMark {
@@ -39,6 +52,22 @@ export interface BranchMark {
 	change: number;
 	/** `over` its rating after the change, or `out` of service in it. */
 	state?: 'over' | 'out';
+	/** The branch at the marks' own operating point (see `NetworkMarks.point`). */
+	reading?: BranchReading;
+}
+
+/** A branch at an operating point other than the live solution. */
+export interface BranchReading {
+	/** Its flow there, in the solution's conventions: `mw` and `pt` positive
+	 * from each bus into the branch, `loading` a fraction of
+	 * `loading_info.rating`. */
+	flow: SolutionFlow;
+	/** Its base-case loading on the base rating, which can differ from the
+	 * post-contingency rating. Null when the study reports none. */
+	before: number | null;
+	/** Its size before the change, in the marks' unit: the larger apparent
+	 * power of its two ends, or its active power. Null when unknown. */
+	beforeSize: number | null;
 }
 
 /** Purple loads a branch further and green relieves it, as the price-change
@@ -91,17 +120,57 @@ const OUT_EDGE = 1.75;
 export const tintAlpha = (share: number) =>
 	Math.round(70 + 150 * Math.sqrt(Math.min(1, Math.abs(share))));
 
-/** The mark `marks` draws on a branch, or undefined when it draws none there. */
+/** True when a mark's change is large enough, for the change that draws at
+ * full width, to show in change ink. A branch over its rating always is. */
+export const inked = (mark: BranchMark, scale: number) =>
+	mark.state === 'over' || Math.abs(mark.change) / Math.max(scale, 1e-9) >= FAINT;
+
+/** The mark `marks` draws on a branch, or undefined when it draws none there.
+ * A branch with a reading of its own always draws from it, however small its
+ * change. */
 export function drawnMark(marks: NetworkMarks, branch: number): BranchMark | undefined {
 	const mark = marks.branches.get(branch);
-	const scale = Math.max(marks.scale, 1e-9);
-	return mark && (mark.state || Math.abs(mark.change) / scale >= FAINT) ? mark : undefined;
+	return mark && (mark.state || mark.reading || inked(mark, marks.scale)) ? mark : undefined;
 }
 
-/** The loading a mark leaves a rated line at: its solved loading plus the
- * mark's change as a share of the rating. */
-export function loadingAfter(mark: BranchMark, loading: number, rating: number): number {
-	return rating > 0 ? Math.max(0, loading + mark.change / rating) : loading;
+/** A marked line's loading before and after the mark's change, and the rating
+ * both are fractions of. An estimate moves the live `loading` by its change
+ * as a share of the live `rating`. A reading states all three itself, and
+ * nothing of the live solution enters. */
+export function markedLoading(
+	mark: BranchMark,
+	loading: number,
+	rating: number
+): { before: number; after: number; rating: number } {
+	const reading = mark.reading;
+	if (reading) {
+		const rated = isRated(assessLoading(reading.flow, true));
+		const after = rated ? reading.flow.loading : 0;
+		const limit = rated ? reading.flow.loading_info!.rating! : 0;
+		return {
+			// Draw the change in physical power on one scale, even when
+			// the base and emergency ratings differ.
+			before: limit && reading.beforeSize != null ? reading.beforeSize / limit : after,
+			after,
+			rating: limit
+		};
+	}
+	return {
+		before: loading,
+		after: rating > 0 ? Math.max(0, loading + mark.change / rating) : loading,
+		rating
+	};
+}
+
+/** The operating point `marks` draws in place of the live solution, as a flow
+ * for each branch it has a reading for. Null when the marks are a change to
+ * the live solution. */
+export function pointFlows(marks: NetworkMarks | null): Map<number, SolutionFlow> | null {
+	if (!marks?.point) return null;
+	const flows = new Map<number, SolutionFlow>();
+	for (const [branch, mark] of marks.branches)
+		if (mark.reading && mark.state !== 'out') flows.set(branch, mark.reading.flow);
+	return flows;
 }
 
 type Ctors = {
@@ -114,7 +183,8 @@ type Ctors = {
  * buses beneath keep their own hover and click.
  *
  * `under` holds each branch out of service as an empty channel and belongs
- * under the network's layers. `over` holds a ring around each bus whose
+ * under the network's layers; it stays empty when selected, and its outline
+ * takes the selection colour. `over` holds a ring around each bus whose
  * injection changes. `rating` gives a branch's rating in force (the stated
  * rating unless the case edits it) and `scale` the channel scale the map is
  * drawing at (see channels.ts). */
@@ -125,10 +195,15 @@ export function markLayers(
 	theme: 'light' | 'dark',
 	{
 		rating = (b) => b.rate_mw,
-		scale: widthScale = 1
+		scale: widthScale = 1,
+		selected = null,
+		selectedColor
 	}: {
 		rating?: (branch: NetworkBranch) => number;
 		scale?: number;
+		/** The selected branch: its empty channel is outlined in `selectedColor`. */
+		selected?: number | null;
+		selectedColor?: RGBA;
 	} = {}
 ): { under: Layer[]; over: Layer[] } {
 	const ink = INK[theme];
@@ -158,9 +233,12 @@ export function markLayers(
 			...shared,
 			id: `marks-out-${marks.caseId}`,
 			data: out,
-			getColor: ink.out,
+			getColor: (b) => (b.id === selected && selectedColor ? selectedColor : ink.out),
 			getWidth: (b) => outWidth(b) + (2 * OUT_EDGE) / widthScale,
-			updateTriggers: { getColor: [theme], getWidth: [rating, widthScale] }
+			updateTriggers: {
+				getColor: [theme, selected],
+				getWidth: [rating, widthScale]
+			}
 		}),
 		new PathLayer<NetworkBranch>({
 			...shared,
@@ -206,127 +284,246 @@ export function statedRating(flow: Pick<SolutionFlow, 'loading_info'>): number |
 		: null;
 }
 
-/** Solved output and response per MW of the generators at each bus. */
-function generationByBus(
-	response: DemandResponse,
-	solution: Pick<Solution, 'dispatch'>
-): Map<number, { mw: number; slope: number }> {
-	const byBus = new Map<number, { mw: number; slope: number }>();
-	const busOf = new Map<number, number>();
-	for (const g of solution.dispatch) {
-		if (g.bus === undefined) continue;
-		busOf.set(g.gen, g.bus);
-		const at = byBus.get(g.bus) ?? { mw: 0, slope: 0 };
-		at.mw += g.mw;
-		byBus.set(g.bus, at);
-	}
+/** Fraction of the distance to the next constraint in the requested
+ * direction. No certified interval means there is no usable estimate. */
+export function demandStepFraction(response: DemandResponse, step: number): number {
+	const { minimumStepMw: low, maximumStepMw: high } = response;
+	if (
+		!response.dispatch.length ||
+		low == null ||
+		high == null ||
+		!Number.isFinite(low) ||
+		!Number.isFinite(high) ||
+		low >= 0 ||
+		high <= 0 ||
+		!Number.isFinite(step)
+	)
+		return Infinity;
+	return step / (step < 0 ? low : high);
+}
+
+/** Co-located units share one bus marker. Keep every contribution when
+ * ranking even if individual movements would round to zero on screen. */
+function suppliers(response: DemandResponse, solution: Pick<Solution, 'dispatch'>) {
+	const busOf = new Map(solution.dispatch.map((g) => [g.gen, g.bus]));
+	const byBus = new Map<number, number>();
 	for (const { gen, value } of response.dispatch) {
 		const bus = busOf.get(gen);
-		if (bus !== undefined) byBus.get(bus)!.slope += value;
+		if (bus === undefined || !Number.isFinite(bus) || !Number.isFinite(value)) return null;
+		byBus.set(bus, (byBus.get(bus) ?? 0) + value);
 	}
-	return byBus;
+	return [...byBus]
+		.filter(([, slope]) => Math.abs(slope) > 1e-9)
+		.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0] - b[0]);
 }
 
 export interface ResponseReading {
 	bus: number;
-	/** The demand step every change is stated for, in MW: the live drag, or 1
-	 * MW while nothing is being dragged. */
+	/** The demand step in MW, or one for the derivative. */
 	step: number;
-	/** True when `step` is the unit step, so changes read per MW. */
 	perMw: boolean;
-	/** Buses whose generators supply the step, largest first. */
+	/** Buses whose generators respond to the step, largest magnitude first. */
 	supply: { bus: number; change: number }[];
+	/** Contributions beyond the visible rows, including reductions. */
+	remaining: number;
+	remainingChange: number;
 }
 
-/** The size of a flow after a step, less its size before. */
-const sizeChange = (mw: number, slope: number, step: number) =>
-	Math.abs(mw + slope * step) - Math.abs(mw);
+function readSupply(
+	bus: number,
+	ranked: [number, number][],
+	step: number,
+	top: number
+): ResponseReading {
+	const perMw = step === 0;
+	const x = perMw ? 1 : step;
+	const supply = ranked.slice(0, top).map(([bus, slope]) => ({ bus, change: slope * x }));
+	let rest = 0;
+	for (let i = supply.length; i < ranked.length; i++) rest += ranked[i][1];
+	return {
+		bus,
+		step: x,
+		perMw,
+		supply,
+		remaining: ranked.length - supply.length,
+		remainingChange: rest * x
+	};
+}
 
-/** Read a demand response against the solution it was taken at: the `top`
- * buses whose generation supplies the step. A `step` of zero reads the
- * response per MW. */
+/** Read the largest generation changes in MW, or per MW at zero. Pass
+ * the solution for the same committed point. The caller checks the bus's
+ * resulting demand. An unavailable or out-of-range estimate returns null. */
 export function readResponse(
 	response: DemandResponse,
 	solution: Pick<Solution, 'dispatch'>,
 	step = 0,
 	top = 4
-): ResponseReading {
-	const perMw = Math.abs(step) < 1e-9;
-	const x = perMw ? 1 : step;
-	const floor = 0.01 * Math.abs(x);
-	const supply = [...generationByBus(response, solution)]
-		.map(([bus, { slope }]) => ({ bus, change: slope * x }))
-		.filter((s) => Math.abs(s.change) >= floor)
-		.sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
-	return { bus: response.bus, step: x, perMw, supply: supply.slice(0, top) };
+): ResponseReading | null {
+	if (demandStepFraction(response, step) >= 1 || !Number.isInteger(top) || top < 0) return null;
+	const ranked = suppliers(response, solution);
+	return ranked ? readSupply(response.bus, ranked, step, top) : null;
 }
 
-/** The marks for a demand response: every line's change in flow, the buses
- * that supply it, and the lines the step would take past a rating. With no
- * step the marks are for one megawatt, and their unit says so. */
+/** Join the response to its solved operating point once per selection, outside
+ * the slider's input loop. The step scales a fixed column. */
+export function prepareResponse(
+	response: DemandResponse,
+	solution: Pick<Solution, 'flows' | 'dispatch'>
+) {
+	const ranked = suppliers(response, solution);
+	if (!ranked) return null;
+	const solved = new Map(solution.flows.map((f) => [f.branch, f]));
+	const lines: { branch: number; slope: number; mw: number; rating: number | null }[] = [];
+	for (const { branch, value } of response.flows) {
+		const flow = solved.get(branch);
+		if (!flow || !Number.isFinite(value) || !Number.isFinite(flow.mw)) return null;
+		lines.push({ branch, slope: value, mw: flow.mw, rating: statedRating(flow) });
+	}
+	const remaining = ranked.slice(4).reduce((sum, [, slope]) => sum + slope, 0);
+	const four = ranked.slice(0, 4);
+	return {
+		reading(step: number) {
+			const reading = readSupply(response.bus, four, step, 4);
+			reading.remaining = ranked.length - four.length;
+			reading.remainingChange = remaining * reading.step;
+			return reading;
+		},
+		marks(caseId: string, step: number): NetworkMarks {
+			const perMw = step === 0;
+			const x = perMw ? 1 : step;
+			const branches = new Map<number, BranchMark>();
+			const buses = new Map<number, number>();
+			let scale = Math.abs(x);
+			for (const { branch, slope, mw, rating } of lines) {
+				const after = Math.abs(mw + slope * x);
+				// At rest show the local rate of change of |P|. Applying a
+				// whole MW could cross zero or a nearby constraint.
+				const change = perMw
+					? mw === 0
+						? Math.abs(slope)
+						: Math.sign(mw) * slope
+					: after - Math.abs(mw);
+				branches.set(branch, {
+					change,
+					state: !perMw && rating && after > rating * (1 + LOADING_TOLERANCE) ? 'over' : undefined
+				});
+				scale = Math.max(scale, Math.abs(change));
+			}
+			for (const [bus, slope] of ranked) {
+				const change = slope * x;
+				buses.set(bus, change);
+				scale = Math.max(scale, Math.abs(change));
+			}
+			return {
+				caseId,
+				basis: 'estimate',
+				scale,
+				unit: perMw ? 'MW per MW' : 'MW',
+				branches,
+				buses
+			};
+		}
+	};
+}
+
+/** Draw one step at the same committed point as the response. As for
+ * readResponse, check the resulting demand before calling. Unsupported
+ * steps return null. The controller reuses the join across a drag. */
 export function responseMarks(
 	caseId: string,
 	response: DemandResponse,
 	solution: Pick<Solution, 'flows' | 'dispatch'>,
 	step = 0
-): NetworkMarks {
-	const x = Math.abs(step) < 1e-9 ? 1 : step;
-	const solved = new Map(solution.flows.map((f) => [f.branch, f]));
-	const branches = new Map<number, BranchMark>();
-	for (const { branch, value } of response.flows) {
-		const flow = solved.get(branch);
-		if (!flow) continue;
-		const rating = statedRating(flow);
-		branches.set(branch, {
-			change: sizeChange(flow.mw, value, x),
-			state: rating && Math.abs(flow.mw + value * x) > rating * (1 + 1e-6) ? 'over' : undefined
-		});
-	}
-	const buses = new Map<number, number>();
-	for (const [bus, { slope }] of generationByBus(response, solution)) buses.set(bus, slope * x);
-	// A step into congestion can move flows by many times its own size. Scale
-	// to the largest change then, so widths still rank the lines.
-	let scale = Math.abs(x);
-	for (const mark of branches.values()) scale = Math.max(scale, Math.abs(mark.change));
-	for (const change of buses.values()) scale = Math.max(scale, Math.abs(change));
-	const unit = x === step ? 'MW' : 'MW per MW';
-	return { caseId, basis: 'estimate', scale, unit, branches, buses };
+): NetworkMarks | null {
+	if (demandStepFraction(response, step) >= 1) return null;
+	return prepareResponse(response, solution)?.marks(caseId, step) ?? null;
 }
 
-/** The marks for an outage event from a re-solve: the branches taken out,
- * the change in the size of every other flow, and the branches the event
- * leaves over a rating. The largest change draws at full width. */
-export function outageMarks(
+/** Apparent power at the monitored end (only the physical terminal for
+ * a three-winding leg), or the larger end if both count. DC uses |P|. */
+export function flowSize(
+	flow: Pick<SolutionFlow, 'mw' | 'qf' | 'pt' | 'qt' | 'loading_info'>
+): number {
+	const from = Math.hypot(flow.mw, flow.qf ?? 0);
+	const to = flow.pt === undefined ? from : Math.hypot(flow.pt, flow.qt ?? 0);
+	if (!Number.isFinite(from) || !Number.isFinite(to)) return NaN;
+	const end = flow.loading_info?.limiting_end;
+	return end === 'from' ? from : end === 'to' ? to : Math.max(from, to);
+}
+
+/** True when a flow is over the rating it is measured against. A stated
+ * rating of zero is a limit any flow exceeds. */
+export function overRating(flow: SolutionFlow): boolean {
+	const info = flow.loading_info;
+	return (
+		assessLoading(flow, true) === 'violation' ||
+		(info?.rating === 0 && info.rating_source === 'stated' && flowSize(flow) > 1e-6)
+	);
+}
+
+/** One branch of a contingency: its post-contingency flow, with the study's
+ * own `loading` and `loading_info.rating` (the rating set it screened
+ * against), and its loading and size in the study's base case. */
+export interface ContingencyReading extends BranchReading {
+	branch: number;
+}
+
+/** The marks for one contingency of a study: the branches it takes out and,
+ * for every branch the study reads, the post-contingency flow, its change
+ * from the base case and whether it is over the rating screened against. The
+ * study solves its own base case, so the marks are an operating point of
+ * their own (`point`). The largest change draws at full width.
+ *
+ * A branch is `over` when its loading exceeds its rating. A study's reporting
+ * threshold decides which rows its report lists, never this. */
+export function contingencyMarks(
 	caseId: string,
-	event: {
+	contingency: {
+		/** What to call the operating point: "Contingency 3". */
+		label: string;
+		ratingSet?: string;
+		baseRatingSet?: string;
+		voltages?: NetworkMarks['voltages'];
 		out: Iterable<number>;
-		over?: Iterable<number>;
-		flows: Iterable<{ branch: number; before: number; after: number }>;
+		readings: Iterable<ContingencyReading>;
 		unit?: string;
 	}
 ): NetworkMarks {
-	const out = new Set(event.out);
-	const over = new Set(event.over);
+	const out = new Set(contingency.out);
 	const branches = new Map<number, BranchMark>();
 	let scale = 0;
-	for (const { branch, before, after } of event.flows) {
-		if (out.has(branch) || !Number.isFinite(before) || !Number.isFinite(after)) continue;
-		const change = Math.abs(after) - Math.abs(before);
+	for (const { branch, flow, before, beforeSize } of contingency.readings) {
+		if (
+			out.has(branch) ||
+			flow.branch !== branch ||
+			!Number.isFinite(flow.mw) ||
+			!Number.isFinite(flowSize(flow)) ||
+			!Number.isFinite(flow.loading) ||
+			flow.loading < 0 ||
+			(beforeSize !== null && (!Number.isFinite(beforeSize) || beforeSize < 0)) ||
+			(before !== null && (!Number.isFinite(before) || before < 0))
+		)
+			continue;
+		const change = beforeSize === null ? 0 : flowSize(flow) - beforeSize;
+		if (!Number.isFinite(change)) continue;
 		scale = Math.max(scale, Math.abs(change));
 		branches.set(branch, {
 			change,
-			state: over.has(branch) ? 'over' : undefined
+			state: overRating(flow) ? 'over' : undefined,
+			reading: { flow, before, beforeSize }
 		});
 	}
-	for (const branch of over)
-		if (!branches.has(branch)) branches.set(branch, { change: 0, state: 'over' });
 	for (const branch of out) branches.set(branch, { change: 0, state: 'out' });
 	return {
 		caseId,
 		basis: 'solved',
 		scale,
-		unit: event.unit ?? 'MW',
+		unit: contingency.unit ?? 'MW',
 		branches,
-		buses: new Map()
+		buses: new Map(),
+		point: contingency.label,
+		ratingSet: contingency.ratingSet,
+		baseRatingSet: contingency.baseRatingSet,
+		voltages: contingency.voltages
 	};
 }

@@ -239,6 +239,19 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	await expect(activity.getByText('Operational cost ($/h)', { exact: true })).toBeVisible();
 	await expect(activity.getByText('Lines at limit', { exact: true })).toBeVisible();
 
+	// Solving revokes the previous case grant.
+	await grantCaseAccess(page);
+	const refocused = await callTool(page, 'focus_network', {
+		case_id: caseId,
+		target: { kind: 'bus', element_id: busId }
+	});
+	expect(refocused).toMatchObject({
+		ok: true,
+		data: { sensitivity_loaded: true, revision: updated.data.revision }
+	});
+	await expect(page.getByTestId('response-trace')).toBeVisible();
+	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
+
 	// Tool deltas are exact values, not slider gestures. A valid update below
 	// the UI slider's deadband must survive the transactional solve.
 	await grantCaseAccess(page, 'Modify');

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { on } from 'svelte/events';
 	import { CASE_EXPORT_FORMATS } from '../export-formats.js';
 	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
 	import type { LocalCase } from '../state.svelte.js';
@@ -72,17 +73,34 @@
 			busy = false;
 		}
 	}
+	// Consume Escape before the shell's window shortcut clears the
+	// selection. The same key backs out of the format list first.
+	$effect(() => {
+		if (!fileOpen) return;
+		return on(
+			window,
+			'keydown',
+			(event) => {
+				if (event.key !== 'Escape') return;
+				event.preventDefault();
+				if (exportOpen) {
+					exportOpen = false;
+					fileAnchor
+						?.querySelector<HTMLButtonElement>('[aria-controls="case-export-formats"]')
+						?.focus();
+				} else {
+					fileOpen = false;
+					fileAnchor?.querySelector('button')?.focus();
+				}
+			},
+			{ capture: true }
+		);
+	});
 </script>
 
 <svelte:window
 	onpointerdown={(event) => {
 		if (fileOpen && !fileAnchor?.contains(event.target as Node)) fileOpen = false;
-	}}
-	onkeydown={(event) => {
-		if (fileOpen && event.key === 'Escape') {
-			event.preventDefault();
-			fileOpen = false;
-		}
 	}}
 />
 
@@ -123,7 +141,10 @@
 					Save case
 				</button>
 				{#if lc.formulation === 'dcopf' && lc.solution}
-					<button disabled={busy} onclick={() => pick(() => saveSolution(lc))}>
+					<button
+						disabled={busy || !ctrl.canSaveSolution(lc)}
+						onclick={() => pick(() => saveSolution(lc))}
+					>
 						Save solution
 					</button>
 				{/if}

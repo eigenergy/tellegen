@@ -2,4 +2,4 @@
 '@tellegen/svelte': patch
 ---
 
-Move the network's File menu, calculation, diagram switch and bus lookup into the header on a wide window, and draw the map's key over the map with `MapKey`, so the Network panel holds the result and the selection. A narrower window and a phone keep them in the panel. `CaseFileMenu` is the File menu on its own.
+The header holds the File menu, calculation selector, diagram switch and bus lookup on wide screens. `MapKey` places bus and branch scales between the docks. The Network panel takes over when space is tight. Hosts can mount `CaseFileMenu` separately.

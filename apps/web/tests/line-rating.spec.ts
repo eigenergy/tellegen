@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+import { triangleDc, TRIANGLE_COORDS } from './fixtures/triangle-case.js';
 import { expect, test } from './fixtures/page-errors.js';
 
 // End-to-end branch rating flow on a congested local case: select the binding
@@ -71,6 +73,13 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 		steps: 8
 	});
 	await page.mouse.up();
+	// WebKit under automation ends the map's drag on the next pointer move, not
+	// on the release. Without this move the click below would be that move, and
+	// the drag's glide would start after the click's camera move and replace it.
+	await page.mouse.move(mapBox.x + mapBox.width * 0.25 + 1, mapBox.y + mapBox.height * 0.5);
+	await page.evaluate(
+		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+	);
 
 	await bindingLine.click();
 	// The selected line stays in the list, marked; the inspector names it.
@@ -131,4 +140,64 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 	await expect(panel).toContainText(/Predicted −[\d.,]+ \$\/h\s*Solved −[\d.,]+ \$\/h/, {
 		timeout: 30_000
 	});
+});
+
+async function selectShortCaseLine(page: Page, coords: string) {
+	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	await page.locator('header input[type=file]').setInputFiles([
+		{ name: 'triangle.csv', mimeType: 'text/csv', buffer: Buffer.from(coords) },
+		{ name: 'triangle.m', mimeType: 'text/plain', buffer: Buffer.from(triangleDc(52)) }
+	]);
+	const selected = page.locator('.binding-lines li button').filter({ hasText: 'Line 2 (1–3)' });
+	await expect(selected).toBeVisible({ timeout: 60_000 });
+	await selected.click();
+}
+
+test('a line shorter than its selection halo retains its label and reading', async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.addInitScript(() => localStorage.setItem('tellegen.externalMaps.disabled', '1'));
+	await selectShortCaseLine(page, TRIANGLE_COORDS.replace('-80.9', '-81.1000001'));
+	const label = page.locator('.selected-branch-cue .short-line');
+	await expect(label).toHaveText('Line 2');
+	await expect(label.locator('text')).toBeInViewport();
+	const pin = (await label.locator('circle').boundingBox())!;
+	await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+	await expect(page.locator('.deck-tooltip')).toContainText('Line 2');
+	await expect(page.locator('.deck-tooltip')).toContainText('52 MW');
+	await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
+	await expect(label).toHaveText('Line 2');
+	await expect(page.getByTestId('sensitivity-title')).toContainText('Line 2');
+	await page.keyboard.press('Escape');
+	await expect(label).toHaveCount(0);
+});
+
+test('a rating below transfer capability can be reset after an infeasible solve', async ({
+	page
+}) => {
+	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
+	await selectShortCaseLine(page, TRIANGLE_COORDS);
+	const selected = page.locator('.binding-lines li button').filter({ hasText: 'Line 2 (1–3)' });
+	// Both lines into bus 3 have a 52 MW rating. Lowering one to 42 MW
+	// leaves only 94 MW in total for the 100 MW load.
+	const slider = page.getByLabel('Rating delta at selected line');
+	await slider.evaluate((input: HTMLInputElement) => {
+		input.value = '-10';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		input.dispatchEvent(new Event('change', { bubbles: true }));
+	});
+	const status = page.getByRole('region', { name: 'Solver' });
+	await expect(status).toContainText('DC OPF failed');
+	await expect(status).toContainText('DC OPF has no solution with this rating');
+	await expect(page.locator('#control-panel-body')).not.toContainText('Operational cost');
+	await expect(page.getByTestId('sensitivity-readout')).toContainText('Adjust or reset the rating');
+	await expect(slider).toHaveValue('-10');
+	await page.getByRole('button', { name: 'Reset rating', exact: true }).click();
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+	await expect(selected).toBeVisible();
+	await expect(slider).toHaveValue('0');
+	await expect(page.getByTestId('sensitivity-readout')).toContainText('$/MWh per MW');
+	await expect(page.getByRole('button', { name: 'Reset rating', exact: true })).toHaveCount(0);
 });

@@ -80,6 +80,31 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(study.commit).toHaveBeenLastCalledWith(local.id, { 2: 5 }, {}, null);
 	});
 
+	it('shares the initial read and its iterations with a solve waiting for the supplied study', async () => {
+		const ctrl = controller();
+		const point = {
+			solution: { objective: 10, prices: [], va: [], w: [], flows: [], dispatch: [] },
+			iterations: [{ iter: 0, objective: 10, inf_pr: 0, inf_du: 0 }],
+			sensitivity: null
+		};
+		const study = { ...fakeStudy(), commit: vi.fn(async () => point) };
+		let finish!: (study: BrowserStudy) => void;
+		const local = await ctrl.openBalancedModule({
+			name: 'generated',
+			payload,
+			activate: false,
+			study: new Promise((resolve) => (finish = resolve))
+		});
+		ctrl.runSolve(local, null);
+		finish(study);
+		await vi.waitFor(() => expect(local.solving).toBe(false));
+		expect(study.currentSolution).not.toHaveBeenCalled();
+		expect(study.commit).toHaveBeenCalledExactlyOnceWith(local.id, {}, {}, null);
+		expect(local.solution).toEqual(point.solution);
+		expect(local.iterations).toEqual(point.iterations);
+		expect(engine.createStudy).not.toHaveBeenCalled();
+	});
+
 	it('uses the given Study for the case instead of building one', async () => {
 		const ctrl = controller();
 		const study = fakeStudy();

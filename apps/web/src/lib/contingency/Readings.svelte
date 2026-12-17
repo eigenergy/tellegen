@@ -5,9 +5,18 @@
 		ContingencyResult,
 		ContingencyOperatingPoint
 	} from '@tellegen/engine';
-	import { LineSample, MarksKey, outageMarks } from '@tellegen/svelte';
+	import {
+		LineSample,
+		LOADING_TOLERANCE,
+		MarksKey,
+		contingencyMarks,
+		flowSize,
+		getPanelLayout,
+		overRating
+	} from '@tellegen/svelte';
+	import { DisplayControls, SensitivityReadout } from '@tellegen/svelte/components';
 	import type { OutageStudy } from './session.svelte.js';
-	import { label, num, percent, type EventRow } from './study.js';
+	import { label, num, percent, readings as read, type EventRow } from './study.js';
 
 	let {
 		session,
@@ -25,24 +34,32 @@
 		base: ContingencyOperatingPoint;
 	} = $props();
 	const equipment = $derived(new Map(info.equipment.map((e) => [e.branch, e])));
-	const readings = $derived(detail.flows);
+
 	const intact = $derived(
 		base.mode === 'ac' ? new Map(base.branches.map((b) => [b.branch, b])) : undefined
 	);
 	const voltages = $derived(
 		base.mode === 'ac' ? new Map(base.buses.map((b) => [b.bus, b.vm])) : undefined
 	);
-	/** Each branch's rating in a DC screen, in MW. */
-	const ratings = $derived(
-		base.mode === 'dc' ? new Map(base.branches.map((b) => [b.branch, b.rate_mw ?? 0])) : undefined
-	);
+	/** Each branch as the study solved it under this contingency: the one
+	 * source of the table's loadings and of what the map draws. */
+	const solved = $derived(new Map(read(detail, base, report, equipment).map((r) => [r.branch, r])));
+	const readings = $derived(detail.flows.filter((f) => solved.has(f.branch)));
 	const comparison = $derived(session.verification);
 	let term = $state('');
 	let page = $state(0);
 	const flagged = $derived(
 		report.violations.filter((v) => ('case' in v ? v.case : v.outage) === row.id)
 	);
-	const over = $derived(new Set(flagged.map((v) => v.line)));
+	/** Branches over the rating the study measured them against. The report's
+	 * own list follows its threshold, which need not be 100%. */
+	const over = $derived(
+		new Set([...solved.values()].filter((r) => overRating(r.flow)).map((r) => r.branch))
+	);
+	const reported = $derived(new Set(flagged.map((v) => v.line)));
+	const unreported = $derived([...over].filter((k) => !reported.has(k)).length);
+	/** What a branch's size is measured in: an AC study reads apparent power. */
+	const unit = $derived(detail.mode === 'ac' ? 'MVA' : 'MW');
 	const interfaces = $derived(
 		report.interface_violations?.filter((v) => ('case' in v ? v.case : v.outage) === row.id) ?? []
 	);
@@ -60,11 +77,11 @@
 				String(f.branch).includes(sought) ||
 				label(equipment.get(f.branch)).toLowerCase().includes(sought)
 		);
-		// The branches the event moves most come first, after the worst loaded.
+		// The branches the contingency affects most come first, after the worst loaded.
 		const moved = (f: (typeof matches)[number]) => {
 			if ('pre_mw' in f) return Math.abs(f.post_mw - f.pre_mw);
-			const before = intact?.get(f.branch);
-			return before ? Math.abs(f.p_from_mw - before.p_from_mw) : 0;
+			const r = solved.get(f.branch);
+			return r && r.beforeSize != null ? Math.abs(flowSize(r.flow) - r.beforeSize) : 0;
 		};
 		const size = new Map(matches.map((f) => [f, moved(f)]));
 		matches.sort((a, b) => size.get(b)! - size.get(a)!);
@@ -76,38 +93,45 @@
 	const status = $derived(detail.status ?? 'unresolved');
 	const outages = $derived(row.branch === undefined ? (row.affected ?? []) : [row.branch]);
 
-	// The event on the map, in the same ink every analysis uses: the outage
-	// as empty channels, the flows it shifts, and the branches it leaves over a rating.
+	// The contingency on the map: the branches it takes out as empty channels
+	// and every branch the study reads at its post-contingency flow, loading
+	// and rating. The map then draws this operating point in place of the live
+	// solution.
 	const marks = $derived.by(() => {
 		const id = (k: number) => session.branch(equipment.get(k));
-		const ids = (rows: number[]) => rows.map(id).filter((k) => k != null);
-		const flows = detail.flows.flatMap((f) => {
-			const branch = id(f.branch);
-			if (branch == null) return [];
-			if ('pre_mw' in f) return [{ branch, before: f.pre_mw, after: f.post_mw }];
-			const before = intact?.get(f.branch);
-			if (!before) return [];
-			return [
-				{
-					branch,
-					before: Math.hypot(before.p_from_mw, before.q_from_mvar),
-					after: Math.hypot(f.p_from_mw, f.q_from_mvar)
-				}
-			];
-		});
-		return outageMarks(session.c.id, {
-			out: ids(outages),
-			over: ids(flagged.map((v) => v.line)),
-			flows,
-			unit: detail.mode === 'ac' ? 'MVA' : 'MW'
+		return contingencyMarks(session.c.id, {
+			label: 'Contingency ' + (row.index + 1),
+			ratingSet: report.rating.toUpperCase(),
+			baseRatingSet: report.basis === 'ac' ? report.base_rating.toUpperCase() : undefined,
+			voltages:
+				detail.mode === 'ac' && (status === 'screened' || status === 'island_dropped')
+					? new Map(
+							detail.voltages
+								.filter((b) => Number.isFinite(b.vm) && Number.isFinite(b.va_deg))
+								.map((b) => [b.bus, b])
+						)
+					: undefined,
+			out: outages.map(id).filter((k) => k != null),
+			readings: [...solved.values()].flatMap((r) => {
+				const branch = id(r.branch);
+				return branch == null ? [] : [{ ...r, branch, flow: { ...r.flow, branch } }];
+			}),
+			unit
 		});
 	});
+	// A panel behind another tab of its dock stays mounted. The map shows the
+	// contingency only while this panel is in view, and again when it returns.
+	const layout = getPanelLayout();
 	$effect(() => {
+		if (!layout.visible('contingencies') || session.ctrl.app.zen || session.c.schematic) return;
 		const app = session.ctrl.app;
 		const drawn = marks;
 		app.networkMarks = drawn;
 		return () => {
-			if (app.networkMarks === drawn) app.networkMarks = null;
+			if (app.networkMarks === drawn) {
+				app.networkMarks = null;
+				queueMicrotask(() => session.ctrl.resumeSelection(session.c));
+			}
 		};
 	});
 
@@ -135,15 +159,32 @@
 	{/if}
 {/snippet}
 
+{#snippet sample(k: number)}
+	{@const r = solved.get(k)}
+	{@const rating = r?.flow.loading_info?.rating ?? 0}
+	{#if r && rating > 0}
+		{@const branch = session.branch(equipment.get(k))}
+		<LineSample
+			{rating}
+			loading={r.flow.loading}
+			mark={branch == null ? undefined : marks.branches.get(branch)}
+			markScale={marks.scale}
+		/>
+	{/if}
+{/snippet}
+
 <div class="actions">
-	<strong>Event {row.index + 1}{row.branch === undefined ? ', ' + row.name : ''}</strong>
-	<button
-		disabled={!!session.busy}
-		title="Solve this event again from the case and compare"
-		onclick={() => session.verify()}
-	>
-		Verify event
-	</button>
+	<strong>Contingency {row.index + 1}{row.branch === undefined ? ', ' + row.name : ''}</strong>
+	<span class="actions">
+		<button
+			disabled={!!session.busy}
+			title="Rebuild the case and solve this contingency again"
+			onclick={() => session.verify()}
+		>
+			Verify contingency
+		</button>
+		<button disabled={!!session.busy} onclick={() => session.close()}>Close</button>
+	</span>
 </div>
 {#if status !== 'screened' || row.island}
 	<p class={{ warn: status !== 'screened' }}>
@@ -160,7 +201,21 @@
 	<div class="actions"><span>Out of service</span> {@render branch(k)}</div>
 {/each}
 {#if outages.length > 6}<p>{outages.length - 6} more branches in the report.</p>{/if}
+{#if session.ctrl.inspectedPoint === marks && (session.ctrl.app.selectedBus !== null || session.ctrl.app.selectedBranch !== null)}
+	<SensitivityReadout />
+{/if}
+{#if session.ctrl.inspectedPoint === marks && !layout.keyOnMap && session.ctrl.drawnOnMap}
+	<DisplayControls flowDirections linesOnly />
+{/if}
 {#if marks.branches.size}<MarksKey {marks} />{/if}
+{#if unreported}
+	<p class="warn">
+		{unreported}
+		{unreported === 1 ? 'branch' : 'branches'} over rating, omitted by the {percent(
+			report.threshold
+		)} reporting threshold
+	</p>
+{/if}
 {#if detail.mode === 'ac'}
 	<p>{detail.iterations} updates, {num(detail.max_mismatch_mva, 8)} MVA mismatch</p>
 	{#if detail.unsettled?.length}<p class="warn">
@@ -195,32 +250,60 @@
 {/if}
 {#if row.count}
 	<details open>
-		<summary>{row.count} {row.count === 1 ? 'violation' : 'violations'}</summary>
+		<summary>
+			{#if voltageIssues.length}
+				{row.count} reported limits
+			{:else}
+				{row.count} reported at the {percent(report.threshold)} threshold
+			{/if}
+		</summary>
 		{#if flagged.length || interfaces.length}
-			<div class="read-head" aria-hidden="true">
-				<span>Limit</span><span>Post-event (MW)</span><span>Loading</span>
-			</div>
+			<table aria-label="Reported limits">
+				<thead>
+					<tr>
+						<th scope="col">Limit</th><th scope="col">
+							Post-contingency ({interfaces.length && unit !== 'MW' ? 'MVA or MW' : unit})
+						</th><th scope="col">Loading</th>
+					</tr>
+				</thead><tbody>
+					{#each flagged.slice(0, 6) as v, i (i)}
+						{@const size = 'measured_mva' in v ? v.measured_mva : v.post_mw}
+						<tr class="read">
+							<th scope="row">{@render branch(v.line, true)}</th>
+							<td class="figure" title="{num(size, 6)} {unit}">
+								{num(size, 1)}<span class={{ 'sr-only': !interfaces.length || unit === 'MW' }}>
+									{unit}
+								</span>
+							</td>
+							<td
+								class={[
+									'figure',
+									{ danger: v.post_loading == null || v.post_loading > 1 + LOADING_TOLERANCE }
+								]}
+							>
+								{v.post_loading == null ? 'Zero rating' : percent(v.post_loading)}
+							</td>
+						</tr>
+					{/each}
+					{#each interfaces.slice(0, 6) as v, i (i)}
+						<tr class="read">
+							<th scope="row">Interface {v.interface}</th>
+							<td class="figure" title="{num(v.post_mw, 6)} MW">
+								{num(v.post_mw, 1)}<span class={{ 'sr-only': unit === 'MW' }}> MW</span>
+							</td>
+							<td
+								class={[
+									'figure',
+									{ danger: v.post_loading == null || v.post_loading > 1 + LOADING_TOLERANCE }
+								]}
+							>
+								{percent(v.post_loading)}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
 		{/if}
-		{#each flagged.slice(0, 6) as v, i (i)}
-			<div class="read">
-				{@render branch(v.line, true)}
-				<span class="figure" title="{num(v.post_mw, 6)} MW">
-					{num(v.post_mw, 1)}<span class="sr-only"> MW</span>
-				</span>
-				<span class="figure danger">
-					{v.post_loading == null ? 'no finite multiple' : percent(v.post_loading)}
-				</span>
-			</div>
-		{/each}
-		{#each interfaces.slice(0, 6) as v, i (i)}
-			<div class="read">
-				<span>Interface {v.interface}</span>
-				<span class="figure" title="{num(v.post_mw, 6)} MW">
-					{num(v.post_mw, 1)}<span class="sr-only"> MW</span>
-				</span>
-				<span class="figure danger">{percent(v.post_loading)}</span>
-			</div>
-		{/each}
 		{#each voltageIssues.slice(0, 6) as v, i (i)}
 			<div class="row">
 				<span>Bus {v.bus}, {v.issue}</span>
@@ -228,9 +311,14 @@
 			</div>
 		{/each}
 		{#if [flagged, interfaces, voltageIssues].some((items) => items.length > 6)}<p>
-				Showing six per category. Export for all violations.
+				Showing six per category. Export the full report.
 			</p>{/if}
 	</details>
+{/if}
+{#if readings.length < detail.flows.length}
+	<p class="warn">
+		{detail.flows.length - readings.length} of {detail.flows.length} branch readings unavailable
+	</p>
 {/if}
 {#if detail.flows.length || (detail.mode === 'ac' && detail.voltages.length)}
 	<div class="pair">
@@ -255,59 +343,98 @@
 			/>
 		</label>
 	</div>
-	{#if detail.mode === 'ac' && session.section === 'flows'}
-		<p>Base → post-event, power entering each terminal</p>
-	{:else if rows.length}
-		<div class="read-head" aria-hidden="true">
-			{#if session.section === 'voltages'}
-				<span>Bus</span><span>Base → post-event (pu)</span><span>Angle</span>
-			{:else}
-				<span>Branch</span><span>Base → post-event (MW)</span><span>Loading</span>
-			{/if}
-		</div>
-	{/if}
-	{#each rows.slice(page, page + step) as item, i (i)}
-		{#if 'bus' in item}
-			<div class="read">
-				<button class="link" onclick={() => session.bus(item.bus)}>Bus {item.bus}</button>
-				<span class="figure">
-					{num(voltages?.get(item.bus), 5)} → {num(item.vm, 5)}<span class="sr-only"> pu</span>
-				</span>
-				<span class="figure">{num(item.va_deg)}°</span>
-			</div>
-		{:else if 'pre_mw' in item}
-			{@const rating =
-				ratings?.get(item.branch) ||
-				(item.post_loading ? Math.abs(item.post_mw) / item.post_loading : 0)}
-			<div class="read">
-				{@render branch(item.branch, true)}
-				<span class="figure" title="{num(item.pre_mw, 6)} → {num(item.post_mw, 6)} MW">
-					{num(item.pre_mw, 1)} → {num(item.post_mw, 1)}<span class="sr-only"> MW</span>
-				</span>
-				<span class={['figure', { danger: over.has(item.branch) }]}>
-					<LineSample
-						{rating}
-						loading={rating ? Math.abs(item.pre_mw) / rating : 0}
-						after={item.post_loading}
-					/>
-					{percent(item.post_loading)}
-				</span>
-			</div>
-		{:else}
-			{@const before = intact?.get(item.branch)}
-			<div class="values">
-				{@render branch(item.branch)}
-				<span>From end: {num(before?.p_from_mw)} → {num(item.p_from_mw)} MW</span>
-				<span>{num(before?.q_from_mvar)} → {num(item.q_from_mvar)} MVAr</span>
-				<span>To end: {num(before?.p_to_mw)} → {num(item.p_to_mw)} MW</span>
-				<span>
-					{num(before?.q_to_mvar)} → {num(item.q_to_mvar)} MVAr, {percent(item.loading)}
-				</span>
-			</div>
-		{/if}
+	{#if rows.length}
+		<table
+			class="measurements"
+			aria-label={session.section === 'voltages' ? 'Bus voltages' : 'Branch flows'}
+		>
+			<thead>
+				<tr>
+					{#if session.section === 'voltages'}
+						<th scope="col">Bus</th><th scope="col">Base case → post-contingency (pu)</th><th
+							scope="col"
+						>
+							Angle
+						</th>
+					{:else}
+						<th scope="col">Branch</th><th scope="col">Base case → post-contingency ({unit})</th><th
+							scope="col"
+						>
+							Loading
+						</th>
+					{/if}
+				</tr>
+			</thead><tbody>
+				{#each rows.slice(page, page + step) as item, i (i)}
+					{#if 'bus' in item}
+						<tr class="read">
+							<th scope="row">
+								<button class="link" onclick={() => session.bus(item.bus)}>Bus {item.bus}</button>
+							</th>
+							<td class="figure">
+								{num(voltages?.get(item.bus), 5)} → {num(item.vm, 5)}<span class="sr-only">
+									pu
+								</span>
+							</td>
+							<td class="figure">{num(item.va_deg)}°</td>
+						</tr>
+					{:else if 'pre_mw' in item}
+						{@const rating = solved.get(item.branch)?.flow.loading_info?.rating}
+						<tr class="read">
+							<th scope="row">{@render branch(item.branch, true)}</th>
+							<td class="figure" title="{num(item.pre_mw, 6)} → {num(item.post_mw, 6)} MW">
+								{num(item.pre_mw, 1)} → {num(item.post_mw, 1)}<span class="sr-only"> MW</span>
+							</td>
+							<td class={['figure', { danger: over.has(item.branch) }]}>
+								{@render sample(item.branch)}
+								{rating === 0
+									? 'Zero rating'
+									: rating == null
+										? 'Unrated'
+										: percent(item.post_loading)}
+							</td>
+						</tr>
+					{:else}
+						{@const r = solved.get(item.branch)}
+						{@const before = intact?.get(item.branch)}
+						{@const e = equipment.get(item.branch)}
+						{@const to = r?.flow.loading_info?.limiting_end === 'to'}
+						{@const size = r ? flowSize(r.flow) : null}
+						<!-- The apparent power at the more loaded terminal, then that terminal's P and Q. -->
+						<tr class="read">
+							<th scope="row">{@render branch(item.branch, true)}</th>
+							<td class="figure" title="{num(r?.beforeSize, 6)} → {num(size, 6)} MVA">
+								{num(r?.beforeSize, 1)} → {num(size, 1)}<span class="sr-only"> MVA</span>
+							</td>
+							<td class={['figure', { danger: over.has(item.branch) }]}>
+								{@render sample(item.branch)}
+								{r?.flow.loading_info?.rating === 0
+									? 'Zero rating'
+									: r?.flow.loading_info?.rating == null
+										? 'Unmonitored'
+										: percent(item.loading)}
+							</td>
+						</tr>
+						<tr class="terminal">
+							<td colspan="3">
+								Bus {to ? e?.to_bus : e?.from_bus},
+								{num(to ? before?.p_to_mw : before?.p_from_mw, 1)} → {num(
+									to ? item.p_to_mw : item.p_from_mw,
+									1
+								)} MW,
+								{num(to ? before?.q_to_mvar : before?.q_from_mvar, 1)} → {num(
+									to ? item.q_to_mvar : item.q_from_mvar,
+									1
+								)} MVAr
+							</td>
+						</tr>
+					{/if}
+				{/each}
+			</tbody>
+		</table>
 	{:else}
 		<p>No matching measurements.</p>
-	{/each}
+	{/if}
 	{#if rows.length > step}
 		<div class="actions">
 			<button disabled={page === 0} onclick={() => (page -= step)}>Previous readings</button>
@@ -318,5 +445,5 @@
 		</div>
 	{/if}
 {:else}
-	<p>No post-event measurements are available.</p>
+	<p>No post-contingency measurements are available.</p>
 {/if}

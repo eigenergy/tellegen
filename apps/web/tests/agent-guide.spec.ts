@@ -30,7 +30,7 @@ test('default docks keep Studies, Agent, solver and map controls separate', asyn
 	await congestCase(page);
 	for (let i = 0; i < 12; i++) await callTool(page, 'inspect_case', {});
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	for (const viewport of [
 		{ width: 1380, height: 1042 },
 		{ width: 390, height: 844 }
@@ -54,13 +54,20 @@ test('default docks keep Studies, Agent, solver and map controls separate', asyn
 		await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap');
 		const tiles = page.getByRole('button', { name: 'Map tiles', exact: true });
 		const zoom = page.getByRole('button', { name: 'Zoom in', exact: true });
+		await expect(tiles).toBeInViewport({ ratio: 1 });
+		await tiles.click({ trial: true });
+		const t = (await tiles.boundingBox())!;
+		for (const panel of panels)
+			expect(
+				t.x >= panel.right ||
+					t.x + t.width <= panel.left ||
+					t.y + t.height <= panel.top ||
+					t.y >= panel.bottom
+			).toBe(true);
 		if (viewport.width < 960) {
 			await expect(zoom).toBeHidden();
-			await expect(tiles).toBeHidden();
 		} else {
 			await expect(zoom).toBeVisible();
-			await expect(tiles).toBeVisible();
-			await tiles.click({ trial: true });
 			const z = (await zoom.boundingBox())!;
 			expect(viewport.height - z.y).toBeLessThan(90);
 			for (const panel of panels)

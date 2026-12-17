@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
 import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
-import { openCaseMenu, showNetwork } from './fixtures/chrome.js';
+import { nextControlKey, openCaseMenu, showNetwork } from './fixtures/chrome.js';
 import { runCalculation } from './fixtures/calculation.js';
 
 async function addCase(page: Page, name: string, data = CASE3_PLANNING) {
@@ -115,13 +115,13 @@ test('an unfinished plan belongs to the exact live case revision', async ({ page
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
 	await expect(panel.getByText(/1 of 1 evaluated/)).toBeVisible();
 	await panel.locator('article').getByRole('checkbox').check();
-	await panel.getByLabel('Analysis name').fill('North options');
+	await panel.getByLabel('Comparison name').fill('North options');
 	await switchTo(1);
 	await expect(panel.getByRole('table')).toHaveCount(0);
-	await expect(panel.getByLabel('Analysis name')).toHaveCount(0);
+	await expect(panel.getByLabel('Comparison name')).toHaveCount(0);
 	await switchTo(0);
 	await expect(panel.getByRole('table')).toBeVisible();
-	await expect(panel.getByLabel('Analysis name')).toHaveValue('North options');
+	await expect(panel.getByLabel('Comparison name')).toHaveValue('North options');
 	await expect(panel.locator('article').getByRole('checkbox')).toBeChecked();
 	await showNetwork(page);
 	await runCalculation(page, 'acpf');
@@ -137,12 +137,13 @@ test('an unfinished plan belongs to the exact live case revision', async ({ page
 });
 
 for (const width of [1024, 390]) {
-	test('keyboard reaches all three rows at ' + width + ' pixels', async ({ page }) => {
+	test('keyboard reaches all three rows at ' + width + ' pixels', async ({ page, browserName }) => {
+		const next = nextControlKey(browserName);
 		await page.setViewportSize({ width, height: width === 390 ? 844 : 700 });
 		const panel = await compare(page);
 		await panel.getByRole('searchbox').focus();
 		for (const id of [1, 2, 3]) {
-			await page.keyboard.press('Tab');
+			await page.keyboard.press(next);
 			const site = panel.getByRole('checkbox', { name: 'Bus ' + id });
 			await expect(site).toBeFocused();
 			await expect(site).toBeInViewport();
@@ -153,9 +154,9 @@ for (const width of [1024, 390]) {
 		const rows = panel.locator('article');
 		await rows.first().getByRole('checkbox').focus();
 		for (let i = 0; i < 2; i++) {
-			await page.keyboard.press('Tab');
-			await page.keyboard.press('Tab');
-			await page.keyboard.press('Tab');
+			await page.keyboard.press(next);
+			await page.keyboard.press(next);
+			await page.keyboard.press(next);
 		}
 		const third = rows.last().getByRole('checkbox');
 		await expect(third).toBeFocused();

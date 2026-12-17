@@ -54,7 +54,7 @@ async function openDemos(page: Page) {
 }
 
 async function storedSummary(page: Page, selectedId?: string, selectedBus?: string) {
-	const menu = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	const menu = page.getByRole('combobox', { name: 'Saved study', exact: true });
 	if (!selectedId) {
 		await expect(menu).toBeEnabled({ timeout: 90_000 });
 		await expect(menu).not.toHaveValue('', { timeout: 90_000 });
@@ -130,9 +130,9 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 	)[0];
 	expect(peak.price).toBeCloseTo(highest.value, 6);
 	const ops = await workerOps(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name', { exact: true }).fill('Texas7k saved result');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name', { exact: true }).fill('Texas7k saved result');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Texas7k saved result', exact: true })
 	).toBeVisible({ timeout: 90_000 });
@@ -152,9 +152,9 @@ test('all demo cases load and Texas7k saves, queries, differentiates and plans i
 		ok: true,
 		data: { state_id: saved.state, elements: [{ price: peak.price }] }
 	});
-	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
-	await page.getByLabel('Analysis name', { exact: true }).fill('Texas7k same view');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'New study', exact: true }).click();
+	await page.getByLabel('Study name', { exact: true }).fill('Texas7k same view');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Texas7k same view', exact: true })).toBeVisible({
 		timeout: 90_000
 	});

@@ -58,13 +58,13 @@
 	);
 
 	/** The largest bus power mismatch an accuracy level accepts, in MW and
-	 * Mvar at `baseMva`: the engine checks it per unit. */
+	 * MVAr at `baseMva`: the engine checks it per unit. */
 	const ACCURACY_PU: Record<string, number> = { standard: 1e-6, tight: 1e-8 };
 	export function accuracyWords(level: string, baseMva = 100): string {
 		const pu = ACCURACY_PU[level];
 		if (pu === undefined) return level;
 		const name = level === 'tight' ? 'Tight' : 'Standard';
-		return `${name}: ${Number((pu * baseMva).toPrecision(2))} MW/Mvar`;
+		return `${name}: ${Number((pu * baseMva).toPrecision(2))} MW or MVAr`;
 	}
 
 	/** A setting's value in words. */
@@ -188,7 +188,11 @@
 	const limitError = $derived(
 		calculation === 'acopf' &&
 			draft.time_limit_s != null &&
-			!(typeof draft.time_limit_s === 'number' && draft.time_limit_s >= 1e-9 && draft.time_limit_s < 2 ** 64)
+			!(
+				typeof draft.time_limit_s === 'number' &&
+				draft.time_limit_s >= 1e-9 &&
+				draft.time_limit_s < 2 ** 64
+			)
 	);
 
 	const penaltyError = $derived(

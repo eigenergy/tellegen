@@ -72,7 +72,7 @@ test('protocol tasks stay within their interaction budgets', async ({ page }) =>
 test('7. switch to the schematic and between layouts, keeping the selection', async ({ page }) => {
 	const overview = await solvedOverview(page);
 	await overview.locator('.issues button').first().click();
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	const schematic = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(schematic).toBeVisible();
 	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
@@ -110,7 +110,7 @@ test('the schematic draws equipment symbols with a legend, and hides them when t
 	page
 }) => {
 	const overview = await solvedOverview(page);
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	const legend = page.getByRole('list', { name: 'Symbols' });
 	await expect(legend).toBeVisible();
 	await expect(legend.getByRole('listitem')).toHaveText([
@@ -145,7 +145,7 @@ test('the schematic draws equipment symbols with a legend, and hides them when t
 
 test('the schematic can be walked bus by bus from the keyboard', async ({ page }) => {
 	const overview = await solvedOverview(page);
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	const schematic = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(page.getByRole('list', { name: 'Symbols' })).toBeVisible();
 	await schematic.focus();
@@ -176,15 +176,22 @@ test('hovering a table row marks it as the linked hover, and leaving clears it',
 	await expect(overview.locator('[role=row].hovered')).toHaveCount(0);
 });
 
-test('8. a link reopens the saved study with its selection and view', async ({ page, context }) => {
+test('8. a link reopens the saved study with its selection and view', async ({
+	page,
+	context,
+	browserName
+}) => {
 	const overview = await solvedOverview(page);
 	await overview.locator('.issues button').first().click();
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	await page.getByRole('button', { name: 'Save result' }).click();
 	await expect(page.getByRole('button', { name: 'Copy view link' })).toBeVisible({
 		timeout: 30_000
 	});
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	// WebKit allows the click to write and exposes only a read permission.
+	await context.grantPermissions(
+		browserName === 'webkit' ? ['clipboard-read'] : ['clipboard-read', 'clipboard-write']
+	);
 	await page.getByRole('button', { name: 'Copy view link' }).click();
 	const link = await page.evaluate(() => navigator.clipboard.readText());
 	expect(link).toMatch(/[?&]study=[^&]+.*sel=bus%3Alb|sel=bus%3Alb.*study=/);
@@ -246,7 +253,7 @@ test('the schematic layout file loads back with the case as its diagram', async 
 	context
 }) => {
 	const overview = await solvedOverview(page);
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
 	await toolbar.getByRole('button', { name: 'Schematic', exact: true }).click();
 	const download = page.waitForEvent('download');
@@ -344,7 +351,7 @@ test('a balanced case without limits does not break the overview', async ({ page
 			overview.getByRole('heading', { name: new RegExp(`^(Phases at|Conductors on) ${id}$`) })
 		).toBeVisible();
 	}
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	await expect(page.getByRole('application', { name: 'Schematic diagram' })).toBeVisible();
 	await expect(page.getByText('Internal Error')).toHaveCount(0);
 });
@@ -378,7 +385,7 @@ test('a center-tap transformer (one id, several graph edges) does not break the 
 	await expect(page.getByRole('option').filter({ hasText: /^transformer/ })).toHaveCount(1);
 	await find.press('Enter');
 	await expect(page.getByText(/^Equipment t1 \(/)).toBeVisible();
-	await overview.getByRole('button', { name: 'Show diagram' }).click();
+	await overview.getByRole('button', { name: 'Show schematic' }).click();
 	await expect(page.getByRole('application', { name: 'Schematic diagram' })).toBeVisible();
 	await expect(page.getByText('Internal Error')).toHaveCount(0);
 });
@@ -393,19 +400,19 @@ test('the diagram opens before a solve, without results', async ({ page }) => {
 		mimeType: 'application/json',
 		buffer: await readFile(fixture)
 	});
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
 	await expect(page.getByRole('application', { name: 'Schematic diagram' })).toBeVisible();
 	await expect(toolbar.getByRole('combobox', { name: 'Color by' })).toBeDisabled();
 	await toolbar.getByRole('button', { name: 'Schematic', exact: true }).click();
 	await expect(page.getByRole('list', { name: 'Symbols' })).toBeVisible();
-	await page.getByRole('button', { name: 'Show map' }).click();
+	await page.getByRole('button', { name: 'Show drawing' }).click();
 	await expect(page.getByRole('application', { name: 'Schematic diagram' })).toHaveCount(0);
 });
 
 test('a second case opens its own diagram while the first one is showing', async ({ page }) => {
 	// Regression: the first diagram's teardown wrote app state, leaving the map's choice of
-	// diagram stale, so the second case's Show diagram did nothing.
+	// diagram stale, so the second case's Show schematic did nothing.
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
@@ -419,12 +426,12 @@ test('a second case opens its own diagram while the first one is showing', async
 				buffer: await readFile(fixture)
 			});
 	await load('first.bmopf.json');
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	const diagram = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(diagram).toBeVisible();
 	await load('second.bmopf.json');
 	await expect(diagram).toHaveCount(0);
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	await expect(diagram).toBeVisible();
 });
 
@@ -455,12 +462,12 @@ test('switching between two open diagrams draws each case with its own layout', 
 	};
 
 	await load('first.bmopf.json', fixture);
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	await expect(diagram).toBeVisible();
 	const first = await schematicLayout();
 
 	await load('centre-tap.bmopf.json', centreTap);
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	await expect(diagram).toBeVisible();
 	await schematicLayout();
 
@@ -484,7 +491,7 @@ test('perfectly grounded terminals show as a solid earth', async ({ page }) => {
 			)
 		)
 	});
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	await page
 		.getByRole('toolbar', { name: 'Schematic' })
 		.getByRole('button', { name: 'Schematic', exact: true })
@@ -511,7 +518,7 @@ test('buses at the same point spread apart for the keyboard cursor', async ({ pa
 		mimeType: 'application/json',
 		buffer: Buffer.from(JSON.stringify(data))
 	});
-	await page.getByRole('button', { name: 'Show diagram' }).click();
+	await page.getByRole('button', { name: 'Show schematic' }).click();
 	const schematic = page.getByRole('application', { name: 'Schematic diagram' });
 	await expect(schematic).toBeVisible();
 	// The drawing can show before its layout is ready for the cursor; a key pressed earlier is

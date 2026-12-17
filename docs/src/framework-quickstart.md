@@ -493,7 +493,7 @@ not write it. `layout.hide(panel)` closes one panel; `layout.close(panel)` on
 the front panel of a dock also closes the panels behind it.
 
 Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
-toolbar. For example, `title="Saved analyses" tabLabel="Saved"` keeps the full
+toolbar. For example, `title="Saved studies" tabLabel="Saved"` keeps the full
 name in the command palette and the accessible label. The strip scrolls
 independently of the panel controls.
 
@@ -693,8 +693,7 @@ exclusion.
 
 #### Map legend
 
-A host that draws its own legend reads the map's colours from the package
-instead of copying them:
+A host can draw its own legend with the same colours and units as the map.
 
 - `lineLoadingKey(formulation)`: the three line colours, each with its label
   and the loading it starts at. `LOADING_ATTENTION` (0.9) starts amber and
@@ -708,6 +707,12 @@ instead of copying them:
   beyond them, and `uniform` when all inputs are finite and agree at display
   precision. The Network panel reports the actual bus price range separately
   from the colour scale, which trims outliers and spans at least one unit.
+- For a selected bus or line, `controller.priceField` describes the price
+  response shown on the map. Use `valueAt(bus)`, `unit` and `scale` together.
+  A null scale means the response is uniform at display precision.
+  `clippedLow` and `clippedHigh` identify saturated ends. During a drag the
+  scale stays fixed and the values show the estimated change in $/MWh.
+  A null field leaves the base display in effect.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
 - Demand is drawn in steps: `demandSteps(values)` gives the edges between
@@ -721,13 +726,15 @@ instead of copying them:
   the track in pixels, `fillWidth(channel, loading)` is the fill inside it,
   and `channelScale(zoom, span)` is the factor the map applies as the view
   closes in. `LineSample` draws the same piece of line beside a number.
-- `MapKey` draws the key over the map's top right corner on a window at least
-  1,360 px wide, and `ControlPanel` then leaves the key out. A shell that
-  does not mount `MapKey` keeps the key in the Network panel.
-- `AppState.networkMarks` takes a `NetworkMarks` value, such as the result of
-  `outageMarks`, and the map draws it on the active network: an outage as an
-  empty channel, an overload as a spill, and a changed flow in the change
-  colours. `MarksKey` is the key to those marks.
+- `MapKey` fits the scales between the open docks along the top edge
+  of the map. `ControlPanel` shows the same scales when space is tight
+  or the shell omits `MapKey`. The arrow gives active power direction
+  in MW. The fill reaches the width of the track at 100% loading.
+- Assign the result of `contingencyMarks` to `AppState.networkMarks` while
+  inspecting a contingency. Supply the study's own base and post-contingency
+  readings, rating sets and out-of-service branches. The map and selection
+  readout use that operating point until you clear the marks. `MarksKey`
+  identifies outages, flow changes and overloads.
 
 `AppHeader` shows the active network's File menu (`CaseFileMenu`),
 calculation, diagram switch and bus lookup on a window at least 1,180 px

@@ -1,4 +1,4 @@
-import { assessLoading, isRated } from './diagram/transmission-results.js';
+import { assessLoading, flowSummary } from './diagram/transmission-results.js';
 import { NOTICES, caseLabel } from './controller/messages.js';
 import { SvelteMap } from 'svelte/reactivity';
 export { NOTICES, caseLabel } from './controller/messages.js';
@@ -40,7 +40,7 @@ import type {
 import { ApiError, createApiClient, RATE_LIMITED, type TellegenApiClient } from './api.js';
 import { CollectionImport } from './collection-import.svelte.js';
 import { previewScaleFor, sensitivityDomain } from './colors.js';
-import { BalancedSolveActions } from './controller/balanced-solve.js';
+import { BalancedSolveActions, type BasePoint } from './controller/balanced-solve.js';
 import { electricalInventory } from './controller/electrical-network.js';
 import {
 	CaseImportActions,
@@ -57,18 +57,21 @@ import {
 import { DistributionResultsActions } from './controller/distribution-results.js';
 import { DistributionSolveActions, releaseMcInput } from './controller/distribution-solve.js';
 import { WaterActions, type WaterExample } from './controller/water-actions.svelte.js';
-import { limitWords } from './diagram/verdict.js';
 import {
+	type DisplayCase,
 	displayMetaFor,
 	displaySeriesFor,
+	priceChangeUnit,
 	dollarUnits,
 	caseDeltas as sharedCaseDeltas,
 	caseRatings as sharedCaseRatings
 } from './display.js';
+import { studyDiagramSolution } from './diagram/study-solution.js';
 import { DynamicsController } from './dynamics/controller.svelte.js';
 import { PIO_MODULE_EXPORT } from './export-formats.js';
-import { atLimit, downloadText, errorText, formulationLabel } from './format.js';
-import { readResponse, responseMarks, type NetworkMarks } from './network-marks.js';
+import { downloadText, errorText, formulationLabel, splitName } from './format.js';
+import { caseRevision, resultPendingOrFailed } from './controller/case-revision.js';
+import { demandStepFraction, prepareResponse, type NetworkMarks } from './network-marks.js';
 import { errorTitle, powerIoEntry, type ErrorContext, type LogEntryInput } from './log.svelte.js';
 import { displayRange } from './map-legend.js';
 import { buildDiagramView, buildGeographicView, placeMultiView } from './multiconductor.js';
@@ -109,13 +112,13 @@ function previewUnits(sensitivityUnits: string): string {
 	return dollarUnits(unwrapped);
 }
 
-/** A lowered analysis row is view-only only when a current producer says so;
- * absence keeps payloads from older compatible engine/server versions editable. */
 /** Numeric inputs accept any finite increase and can remove existing positive demand. */
 export function validDemandDelta(base: number, delta: number): boolean {
 	return Number.isFinite(delta) && Number.isFinite(base + delta) && delta >= -Math.max(0, base);
 }
 
+/** A lowered analysis row is view-only only when a current producer says so;
+ * absence keeps payloads from older compatible engine/server versions editable. */
 export function isDisplayOnlyElement(element: { editable?: boolean } | null | undefined): boolean {
 	return element?.editable === false;
 }
@@ -140,6 +143,14 @@ class CaseFileUnavailable extends Error {
 }
 
 export type { SolvableCase };
+type RatingSlope = {
+	caseId: string;
+	branch: number;
+	slope: number | null;
+	pending?: Promise<void>;
+	commit?: symbol;
+};
+
 type DemandRangeAnchor = {
 	caseId: string;
 	bus: number;
@@ -302,6 +313,9 @@ export class Controller {
 			studyInputJson: string;
 			formulation: Formulation;
 			baseSolution: Solution;
+			/** Revision of the accepted browser solve. A served preset must
+			 * match the study's base result before it can use a derivative. */
+			revision?: string;
 			settings?: ResolvedSettings;
 			/** Built ahead without settings from a module whose saved settings are
 			 * for another calculation: its solutions drop the `settings_ignored`
@@ -332,6 +346,7 @@ export class Controller {
 			formulation: Formulation;
 			token: object;
 			promise: Promise<BrowserStudy | null>;
+			onBase?: (point: BasePoint) => void;
 		}
 	>();
 	// Local case id counter. An instance field (not a module global) so it is scoped
@@ -410,7 +425,7 @@ export class Controller {
 	// +1 MW rating step is taken once, then scaled by the live step. Invalidated on
 	// commit, selection, and formulation change. Not $state; only runRatingPreview
 	// reads it, and previewObjective carries the rendered value.
-	ratingSlope: { caseId: string; branch: number; slope: number | null } | null = null;
+	ratingSlope: RatingSlope | null = null;
 
 	/** Dynamics mode: RMS simulation of a local case with its .dyr data. */
 	readonly dynamics: DynamicsController;
@@ -524,6 +539,7 @@ export class Controller {
 	};
 
 	caseExportUnavailableReason(c: SolvableCase): string | null {
+		if (c.solving) return 'Wait for the solve to finish before exporting.';
 		return !c.studyInputJson && !this.isBackendCase(c)
 			? 'The electrical case input is unavailable.'
 			: null;
@@ -561,6 +577,9 @@ export class Controller {
 		this.app.previewRatingMw = null;
 		this.app.previewActive = false;
 		this.ratingSlope = null;
+		this.response = null;
+		this.previewObjective = null;
+		this.app.previewPrices = null;
 		this.app.sensitivityLoading = true;
 		c.sensitivity = null;
 		return { ac, sensitivitySeq };
@@ -586,6 +605,9 @@ export class Controller {
 		this.app.demandRangeMode = 'local';
 		this.nearbyRangeAnchor = null;
 		this.ratingSlope = null;
+		this.response = null;
+		this.previewObjective = null;
+		this.app.previewPrices = null;
 		this.app.sensitivityLoading = true;
 		c.sensitivity = null;
 		return { ac, sensitivitySeq };
@@ -670,6 +692,8 @@ export class Controller {
 	dispose() {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.ratingSlope = null;
+		this.response = null;
 		this.water.dispose();
 		this.collectionImport.close();
 		this.hostedLoadAbort?.abort();
@@ -694,69 +718,157 @@ export class Controller {
 			c.mcInput = null;
 		}
 	}
-	disposeStudy = this.balancedSolve.disposeStudy;
-
-	acceptSensitivity: BalancedSolveActions['acceptSensitivity'] = (c, col, target, seq) => {
-		this.balancedSolve.acceptSensitivity(c, col, target, seq);
-		void this.loadResponse(c);
+	disposeStudy = (c: SolvableCase) => {
+		this.clearPointSensitivity(c);
+		this.balancedSolve.disposeStudy(c);
 	};
 
-	/** The flow and dispatch response to demand at the selected bus, taken at the
-	 * point its price column was solved at. Keyed by that column, so a new
-	 * selection or a new solve retires it. */
-	private response = $state.raw<{ column: SensitivityColumn; value: DemandResponse } | null>(null);
-	private async loadResponse(c: SolvableCase) {
-		const column = c.sensitivity;
-		if (!column || column.bus === undefined || c.formulation !== 'dcopf') return;
-		if (this.response?.column === column) return;
-		const study = this.caseStudies.get(c)?.study;
-		if (!study) return;
+	acceptSensitivity = async (...args: Parameters<BalancedSolveActions['acceptSensitivity']>) => {
+		const [c, col, , seq] = args;
+		if (
+			this.disposed ||
+			(c.failedCalculation && c.formulation !== 'acopf') ||
+			(seq !== undefined && c.solving)
+		)
+			return;
+		this.balancedSolve.acceptSensitivity(...args);
+		if (col && c.sensitivity === col && (seq === undefined || seq === c.sensitivitySeq)) {
+			await this.loadResponse(c, col);
+		}
+	};
+
+	/** Keep the derivative with the exact study, solution and input revision
+	 * that produced it. A request can finish after a newer solve or selection. */
+	private response = $state.raw<{
+		c: SolvableCase;
+		study: BrowserStudy;
+		column: SensitivityColumn;
+		revision: string;
+		sequence: number;
+		value: DemandResponse;
+	} | null>(null);
+
+	private async loadResponse(c: SolvableCase, column: SensitivityColumn) {
+		const cached = this.caseStudies.get(c);
+		if (
+			!cached ||
+			!c.solution ||
+			c.solving ||
+			column.bus === undefined ||
+			c.formulation !== 'dcopf' ||
+			cached.formulation !== c.formulation ||
+			cached.studyInputJson !== c.studyInputJson ||
+			this.activeSolvable !== c
+		)
+			return;
+		const revision = caseRevision(c);
+		if (
+			!cached.revision &&
+			!this.isPerturbed(c) &&
+			(c.solution === cached.baseSolution || sameSolution(c.solution, cached.baseSolution))
+		) {
+			cached.revision = revision;
+		}
+		if (cached.revision !== revision) return;
+		const study = cached.study;
+		const sequence = c.solveSeq;
+		const request = c.sensitivitySeq;
 		try {
 			const value = await study.demandResponse(this.caseDeltas(c), this.caseRatings(c), column.bus);
-			if (c.sensitivity === column) this.response = { column, value };
+			if (
+				this.disposed ||
+				c.solving ||
+				c.failedCalculation ||
+				this.activeSolvable !== c ||
+				c.sensitivity !== column ||
+				c.sensitivitySeq !== request ||
+				this.app.selectedBus !== column.bus ||
+				this.caseStudies.get(c) !== cached ||
+				c.solveSeq !== sequence ||
+				caseRevision(c) !== revision ||
+				value.bus !== column.bus ||
+				!value.dispatch.length
+			)
+				return;
+			this.response = { c, study, column, revision, sequence, value };
 		} catch {
-			// The price column stands without it.
+			// Exact edits remain available even if the derivative could not be computed.
 		}
 	}
-	/** The response for the live bus selection, or null while it loads, for a
-	 * calculation that has none, and under a saved study view. */
+
+	private currentResponse = $derived.by(() => {
+		const c = this.activeSolvable;
+		const record = this.response;
+		if (
+			!record ||
+			record.c !== c ||
+			c.solving ||
+			c.failedCalculation ||
+			!c.solution ||
+			c.solution.limit_violations ||
+			this.disposed ||
+			this.app.studyView ||
+			this.app.mode === 'dynamics' ||
+			c.sensitivity !== record.column ||
+			c.solveSeq !== record.sequence ||
+			c.formulation !== 'dcopf' ||
+			this.caseStudies.get(c)?.study !== record.study ||
+			record.revision !== caseRevision(c) ||
+			this.app.selectedBus !== record.value.bus
+		)
+			return null;
+		const prepared = prepareResponse(record.value, c.solution);
+		return prepared && { prepared, value: record.value };
+	});
+
+	/** The interval is open. At its endpoints a different set of constraints
+	 * can bind. The derivative at zero is still useful at a zero-load bus. */
 	selectedResponse = $derived.by(() => {
-		const column = this.selectedSensitivity;
-		return column &&
-			this.response?.column === column &&
-			this.app.selectedBus === column.bus &&
-			!this.app.studyView &&
-			!this.activeSolvable?.solution?.limit_violations
-			? this.response.value
+		const value = this.currentResponse?.value;
+		if (!value || !this.selectedBusData) return null;
+		const step = this.responseStep;
+		return demandStepFraction(value, step) < 1 &&
+			validDemandDelta(this.selectedBusData.demand_mw, this.committedDelta + step)
+			? value
 			: null;
 	});
 	/** The demand step the response is read at: the live drag past the
 	 * committed demand, or zero, which reads per MW. */
 	responseStep = $derived.by(() => {
-		const step = this.sliderValue - this.committedDelta;
-		return this.app.previewDeltaMw !== null && Math.abs(step) >= DEAD_ZONE_MW ? step : 0;
+		const value = this.sliderValue;
+		if (this.app.previewDeltaMw === null || Math.abs(value - this.committedDelta) < DEAD_ZONE_MW)
+			return 0;
+		return value - this.committedDelta;
 	});
-	responseReading = $derived.by(() => {
-		const solution = this.activeSolvable?.solution;
-		return this.selectedResponse && solution
-			? readResponse(this.selectedResponse, solution, this.responseStep)
-			: null;
-	});
-	/** The marks for the selection's demand response. */
-	responseMarks = $derived.by((): NetworkMarks | null => {
-		const c = this.activeSolvable;
-		if (!c || c.solving || !this.selectedResponse || !c.solution) return null;
-		return responseMarks(c.id, this.selectedResponse, c.solution, this.responseStep);
-	});
+	responseReading = $derived(
+		this.selectedResponse ? this.currentResponse!.prepared.reading(this.responseStep) : null
+	);
+	responseMarks = $derived(
+		this.selectedResponse
+			? this.currentResponse!.prepared.marks(this.response!.c.id, this.responseStep)
+			: null
+	);
 	/** What the map draws over the active network: a panel's marks, else the
 	 * selection's demand response. */
 	networkMarks = $derived.by((): NetworkMarks | null => {
 		const c = this.activeSolvable;
-		if (!c || c.solving) return null;
+		if (
+			!c ||
+			c.solving ||
+			this.app.studyView ||
+			this.app.activeMulti ||
+			this.app.mode === 'dynamics'
+		)
+			return null;
 		if (this.app.networkMarks)
 			return this.app.networkMarks.caseId === c.id ? this.app.networkMarks : null;
 		return this.responseMarks;
 	});
+	/** The operating point a panel is inspecting in place of the live solution:
+	 * one contingency of a study (see `NetworkMarks.point`). While it is on
+	 * screen the map, the hover and the selection read it, and the selection
+	 * offers no edit to the live case. */
+	inspectedPoint = $derived(this.networkMarks?.point ? this.networkMarks : null);
 
 	/** Cancel a pending column without discarding the accepted point's column. */
 	cancelPointSensitivity(c: SolvableCase) {
@@ -769,7 +881,33 @@ export class Controller {
 
 	clearPointSensitivity(c: SolvableCase) {
 		this.cancelPointSensitivity(c);
+		if (this.response?.c === c) this.response = null;
+		if (this.isActiveSolveCase(c)) {
+			this.app.previewPrices = null;
+			this.previewObjective = null;
+			this.ratingSlope = null;
+		}
 		c.sensitivity = null;
+	}
+
+	/** A selection made during a solve or inspection waits for a live
+	 * point. A later selection, another study or disposal takes precedence. */
+	resumeSelection(c: SolvableCase) {
+		if (
+			this.disposed ||
+			this.activeSolvable !== c ||
+			!c.solution?.prices.length ||
+			c.solving ||
+			c.failedCalculation ||
+			c.sensitivity ||
+			this.app.sensitivityLoading ||
+			this.app.studyView ||
+			this.app.networkMarks ||
+			this.app.mode === 'dynamics' ||
+			!this.selectionTarget
+		)
+			return;
+		this.refreshPointSensitivity(c);
 	}
 
 	/** Refresh the selected sensitivity column after the operating point changes. */
@@ -787,16 +925,25 @@ export class Controller {
 		else void this.selectLocalBranch(c.id, target.branch);
 	}
 
-	finishSolve = this.balancedSolve.finishSolve;
+	finishSolve = (c: SolvableCase, seq: number, target: SensTarget | null) => {
+		if (this.disposed || seq !== c.solveSeq) return;
+		this.balancedSolve.finishSolve(c, seq, target);
+		if (this.score?.caseId === c.id && this.score.seq === seq && !c.failedCalculation)
+			this.score = { ...this.score, revision: caseRevision(c) };
+		const cached = this.caseStudies.get(c);
+		if (cached && c.solution && !c.failedCalculation && c.solveBackend !== 'rust-server')
+			cached.revision = caseRevision(c);
+		const selected = this.selectionTarget;
+		if (selected && target && !this.sameTarget(selected, target)) this.resumeSelection(c);
+	};
 
 	ensureStudyInputJson = this.balancedSolve.ensureStudyInputJson;
 
-	// Deltas the live preview would commit: the committed deltas with the slider's
-	// value at the selected bus, applying commitDelta's dead zone so a tiny nudge
-	// reads as "no change at this bus".
+	// The dead zone applies to travel from the current value. A small
+	// nonzero destination can be a deliberate return to an exact edit.
 	previewDeltas(c: SolvableCase, bus: number, value: number) {
 		const deltas = { ...this.caseDeltas(c) };
-		if (Math.abs(value) < DEAD_ZONE_MW) delete deltas[bus];
+		if (value === 0) delete deltas[bus];
 		else deltas[bus] = value;
 		return deltas;
 	}
@@ -836,7 +983,10 @@ export class Controller {
 	/** The balanced case that can open as a single-line diagram: none in a saved study or for a
 	 * multiconductor case. */
 	singleLineCase = $derived.by(() =>
-		!this.app.studyView && !this.app.activeMulti && this.activeSolvable?.network
+		!this.app.studyView &&
+		!this.app.activeMulti &&
+		this.activeSolvable?.network &&
+		this.activeSolvable.network.coordinate_space !== 'diagram'
 			? this.activeSolvable
 			: null
 	);
@@ -845,8 +995,8 @@ export class Controller {
 	/** The active balanced case is drawn on the map: not as its single-line diagram, and not
 	 * on the diagram canvas that a case in drawing coordinates opens in. Those two have keys
 	 * of their own. */
-	drawnOnMap = $derived(
-		!this.singleLineShown && this.activeSolvable?.network?.coordinate_space !== 'diagram'
+	drawnOnMap = $derived.by(
+		() => !this.singleLineShown && this.displayCase?.network?.coordinate_space !== 'diagram'
 	);
 
 	networkStats = $derived.by(() => {
@@ -860,59 +1010,56 @@ export class Controller {
 				c.solution?.objective != null && c.baseSolution?.objective != null
 					? c.solution.objective - c.baseSolution.objective
 					: null,
-			binding: c.solution ? (this.bindingRule?.count ?? null) : null
+			binding: this.bindingRule?.reportedCount ?? null
 		};
 	});
 
-	/** Which lines the active result treats as at their limit: the solver's own binding flags
-	 * when it reports them (`flagged`), else lines loaded to 99.9% of rating (legacy and non-DC
-	 * results). */
+	/** Solver binding flags and measured loading from the current calculation. */
 	bindingRule = $derived.by(() => {
-		const solution = this.activeSolvable?.solution;
-		if (!solution) return null;
-		const constraints = solution.branch_constraints;
-		const flagged = constraints
-			? new Set(constraints.filter((row) => row.binding).map((row) => row.branch))
-			: null;
-		const binds = (flow: { branch: number; loading: number }) =>
-			flagged ? flagged.has(flow.branch) : atLimit(flow);
-		return {
-			label: limitWords(this.activeFormulation).lines,
-			flagged: !!constraints,
-			binds,
-			count: constraints
-				? constraints.filter((row) => row.binding).length
-				: solution.flows.filter(binds).length
-		};
-	});
-
-	// The Network panel and an applied comparison inspect the same solved branch.
-	// Compare reported loading only where the solve supplied a stated rating.
-	peakRatedLine = $derived.by(() => {
 		const c = this.activeSolvable;
-		if (
-			!c?.network ||
-			!c.solution ||
-			c.solving ||
-			(c.solution.formulation && c.solution.formulation !== c.formulation) ||
-			c.failedCalculation ||
-			c.acOpfStopped ||
-			(c.solveBackend && c.solveMs == null)
-		)
-			return;
-		let best: (typeof c.solution.flows)[number] | undefined;
-		for (const f of c.solution.flows) {
-			if ((!best || f.loading > best.loading) && isRated(assessLoading(f, true))) best = f;
-		}
-		if (!best) return;
-		const id = best.branch;
-		const branch = c.network.branches.find((b) => b.id === id);
-		if (!branch || branch.status !== 1) return;
-		const state = assessLoading(best, true);
-		return { branch, loading: best.loading, state };
+		if (!c?.network || !c.solution || resultPendingOrFailed(c) || c.acOpfStopped) return null;
+		return flowSummary(c.formulation, c.solution, c.network.branches);
 	});
 
-	displayOptions = $derived(displayMetaFor(this.activeSolvable));
+	// The network panel and an applied comparison inspect the same solved branch.
+	peakRatedLine = $derived.by(() => {
+		const peak = this.bindingRule?.peak;
+		if (!peak) return;
+		const branch = this.activeSolvable?.network?.branches.find((b) => b.id === peak.branch);
+		const rating = peak.loading_info?.rating;
+		if (!branch || !rating) return;
+		return { branch, rating, loading: peak.loading, state: assessLoading(peak, true) };
+	});
+
+	/** The case's display name, as in the header: the hosted or local case it was saved from,
+	 * else the network's own name without a file prefix. */
+	savedNetworkName = $derived.by((): [string, string] => {
+		const saved = this.app.studyView;
+		if (!saved) return ['', ''];
+		const hosted = this.app.cases.find((c) => c.id === saved.caseId);
+		if (hosted) return splitName(hosted.name);
+		const local = this.app.localCases.find((c) => c.id === saved.caseId);
+		if (local) return [local.label, ''];
+		return splitName(saved.network.name.replace(/^case_?/i, ''));
+	});
+
+	// A saved state can be a different case with its own scalar, basis,
+	// dispatch and rating set. Read it once for the map, key and diagram.
+	displayCase = $derived.by((): DisplayCase | null => {
+		const saved = this.app.studyView;
+		return saved
+			? {
+					id: saved.caseId,
+					solving: false,
+					failedCalculation: null,
+					network: saved.network,
+					formulation: saved.formulation,
+					solution: saved.solution ? studyDiagramSolution(saved.solution) : null,
+					deltas: {}
+				}
+			: this.activeSolvable;
+	});
+	displayOptions = $derived(displayMetaFor(this.displayCase));
 	activeDisplay = $derived.by(() => {
 		const activeMeta =
 			this.displayOptions.find((option) => option.mode === this.app.displayMode) ??
@@ -924,7 +1071,7 @@ export class Controller {
 		// formulation (e.g. leaving SOCWR before +page resets it to price).
 		return {
 			...activeMeta,
-			values: displaySeriesFor(this.activeSolvable, activeMeta.mode)
+			values: displaySeriesFor(this.displayCase, activeMeta.mode)
 		};
 	});
 	displayStats = $derived.by(() => {
@@ -935,7 +1082,7 @@ export class Controller {
 			values.map((entry) => entry.value)
 		);
 		// A single observed price need not cover the rest of the network.
-		if (stats && mode === 'price' && values.length !== this.activeSolvable?.network?.buses.length)
+		if (stats && mode === 'price' && values.length !== this.displayCase?.network?.buses.length)
 			return { ...stats, uniform: null };
 		return stats;
 	});
@@ -996,7 +1143,13 @@ export class Controller {
 	});
 	sliderMin = $derived(this.sliderBounds.min);
 	sliderMax = $derived(this.sliderBounds.max);
-	sliderDisabled = $derived(!this.selectedBusData || isDisplayOnlyElement(this.selectedBusData));
+	sliderDisabled = $derived.by(
+		() =>
+			!!this.app.studyView ||
+			!!this.inspectedPoint ||
+			!this.selectedBusData ||
+			isDisplayOnlyElement(this.selectedBusData)
+	);
 
 	committedRating = $derived.by(() =>
 		this.activeSolvable && this.app.selectedBranch !== null
@@ -1004,6 +1157,12 @@ export class Controller {
 			: 0
 	);
 	ratingSliderValue = $derived.by(() => this.app.previewRatingMw ?? this.committedRating);
+	ratingStep = $derived.by(() =>
+		this.app.previewRatingMw === null
+			? 0
+			: (Math.abs(this.ratingSliderValue) < DEAD_ZONE_MW ? 0 : this.ratingSliderValue) -
+				this.committedRating
+	);
 
 	// Rating slider bounds, absolute around zero delta: ±20% of the base rating,
 	// clamped to [5, 50] MW, and never below 1 - rate so the committed limit
@@ -1023,8 +1182,23 @@ export class Controller {
 
 	selectedSensitivity = $derived.by(() => {
 		const c = this.activeSolvable;
-		if (!c?.sensitivity) return null;
+		if (
+			!c?.sensitivity ||
+			this.app.studyView ||
+			resultPendingOrFailed(c) ||
+			c.solution?.limit_violations ||
+			this.inspectedPoint
+		)
+			return null;
 		if (this.app.selectedBus !== null) {
+			// A server price column can describe the current point. A bus
+			// preview also needs the checked interval of the browser solve.
+			if (
+				c.formulation === 'dcopf' &&
+				!this.selectedResponse &&
+				(this.caseStudies.has(c) || this.previewing)
+			)
+				return null;
 			return c.sensitivity.bus === this.app.selectedBus ? c.sensitivity : null;
 		}
 		if (this.app.selectedBranch !== null) {
@@ -1033,6 +1207,12 @@ export class Controller {
 		return null;
 	});
 
+	priceResponseUnit = $derived.by(() =>
+		priceChangeUnit(
+			this.selectedSensitivity?.units,
+			this.app.selectedBranch !== null && this.activeFormulation !== 'dcopf' ? 'MVA' : 'MW'
+		)
+	);
 	sensSummary = $derived.by(() =>
 		this.selectedSensitivity
 			? sensitivityDomain(this.selectedSensitivity.values.map((v) => v.value))
@@ -1058,6 +1238,50 @@ export class Controller {
 	previewScale = $derived.by(() =>
 		this.sensSummary ? previewScaleFor(this.sensSummary, this.previewMaxAbsStep) : null
 	);
+
+	private priceColumn = $derived.by(() => {
+		const column = this.selectedSensitivity;
+		return column ? new Map(column.values.map(({ bus, value }) => [bus, value])) : null;
+	});
+
+	/** The map, key and hover share the same column, units and signed step.
+	 * A drag changes the values but never the committed normalization. */
+	priceResponse = $derived.by(() => {
+		const summary = this.sensSummary;
+		const column = this.priceColumn;
+		if (!summary || !column) return null;
+		const prices = this.app.previewPrices;
+		const preview = this.previewing;
+		const step = this.app.selectedBranch === null ? this.responseStep : this.ratingStep;
+		const delta =
+			prices &&
+			prices.caseId === this.activeSolvable?.id &&
+			('bus' in prices.target
+				? prices.target.bus === this.app.selectedBus
+				: prices.target.branch === this.app.selectedBranch)
+				? prices.delta
+				: null;
+		if (preview && !step && !delta) return null;
+		const factor = preview ? step : 1;
+		const scale = summary.flat ? null : preview ? this.previewScale : summary.scale;
+		return {
+			preview,
+			mean: summary.mean * factor,
+			min: Math.min(summary.min * factor, summary.max * factor),
+			max: Math.max(summary.min * factor, summary.max * factor),
+			scale,
+			clippedLow: scale != null && Math.min(summary.min * factor, summary.max * factor) < -scale,
+			clippedHigh: scale != null && Math.max(summary.min * factor, summary.max * factor) > scale,
+			unit: preview ? dollarUnits(delta ? prices!.units : '$/MWh') : this.priceResponseUnit,
+			valueAt: (bus: number) => {
+				if (preview && delta) return delta.get(bus);
+				const sensitivity = column.get(bus);
+				return preview && sensitivity !== undefined ? sensitivity * step : sensitivity;
+			}
+		};
+	});
+
+	priceField = $derived(this.activeDisplay?.mode === 'price' ? this.priceResponse : null);
 
 	selectedLmp = $derived.by(() => {
 		const c = this.activeSolvable;
@@ -1087,7 +1311,12 @@ export class Controller {
 			c?.solution?.limit_violations ||
 			c?.solution?.objective == null ||
 			c.baseSolution?.objective == null ||
-			target === null
+			target === null ||
+			c.failedCalculation ||
+			c.solving ||
+			this.app.studyView ||
+			this.inspectedPoint ||
+			('bus' in target && c.formulation === 'dcopf' && !this.selectedResponse)
 		)
 			return null;
 		const committedPart = c.solution.objective - c.baseSolution.objective;
@@ -1099,10 +1328,19 @@ export class Controller {
 			return committedPart + this.previewObjective.objectiveDelta;
 		}
 		if ('branch' in target || this.selectedLmp === null) return null;
-		const step = this.sliderValue - this.committedDelta;
+		const step = this.responseStep;
 		return committedPart + this.selectedLmp * step + 0.5 * this.selfSens * step * step;
 	});
 
+	// The last scored drag belongs to one edit and its accepted solution.
+	// Re-selecting a different supplier or switching from a bus to a line
+	// must not move that comparison to the other equipment.
+	private score = $state.raw<{
+		caseId: string;
+		target: SensTarget;
+		seq: number;
+		revision: string | null;
+	} | null>(null);
 	gradientScore = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (
@@ -1110,6 +1348,15 @@ export class Controller {
 			c?.solution?.objective == null ||
 			c.baseSolution?.objective == null ||
 			c.predictedObjective == null ||
+			!this.score ||
+			this.score.caseId !== c.id ||
+			this.score.seq !== c.solveSeq ||
+			!this.selectionTarget ||
+			!this.sameTarget(this.selectionTarget, this.score.target) ||
+			this.score.revision !== caseRevision(c) ||
+			c.failedCalculation ||
+			this.app.studyView ||
+			this.inspectedPoint ||
 			c.solving
 		)
 			return null;
@@ -1738,7 +1985,11 @@ export class Controller {
 			return;
 		}
 		const selectedId = source.id;
-		const revision = source.revisionGeneration;
+		const revision = caseRevision(source);
+		const originalInput = source.studyInputJson;
+		const changed = () =>
+			caseRevision(source) !== revision ||
+			(source instanceof LocalCase && source.studyInputJson !== originalInput);
 		let target: LocalCase | null = null;
 		try {
 			target =
@@ -1753,7 +2004,7 @@ export class Controller {
 			if (
 				(this.app.activeLocal ?? this.app.active)?.id !== selectedId ||
 				this.app.studyView ||
-				source.revisionGeneration !== revision
+				changed()
 			)
 				throw new Error(NOTICES.caseChanged);
 			const saved = this.detachedCaseCaptures.get(target);
@@ -1761,24 +2012,28 @@ export class Controller {
 			if (
 				(this.app.activeLocal ?? this.app.active)?.id !== selectedId ||
 				this.app.studyView ||
-				source.revisionGeneration !== revision ||
+				changed() ||
 				source.solving
 			)
 				throw new Error(NOTICES.caseChanged);
 			if (source instanceof LocalCase) {
 				const cached = this.caseStudies.get(source);
+				if (cached && cached.studyInputJson !== originalInput) throw new Error(NOTICES.caseChanged);
 				if (cached && target.studyInputJson && target.view) {
 					const layer = await extractGeo(target.studyInputJson);
+					if (this.caseStudies.get(source) !== cached || changed() || source.solving)
+						throw new Error(NOTICES.caseChanged);
 					try {
 						await cached.study.applyGeoLayer(layer);
 					} catch (error) {
-						this.disposeStudy(source);
+						if (this.caseStudies.get(source) === cached) this.disposeStudy(source);
 						throw error;
 					}
+					if (this.caseStudies.get(source) !== cached) throw new Error(NOTICES.caseChanged);
 					if (
 						(this.app.activeLocal ?? this.app.active)?.id !== selectedId ||
 						this.app.studyView ||
-						source.revisionGeneration !== revision ||
+						changed() ||
 						source.solving
 					) {
 						this.disposeStudy(source);
@@ -1809,6 +2064,15 @@ export class Controller {
 			this.app.placingLocalId = null;
 			target.network = this.localNetwork(target);
 			this.bumpRevision(target);
+			// Coordinates advance the display revision without changing the
+			// electrical point. Only carry a previously verified study forward.
+			const updated = this.caseStudies.get(target);
+			if (
+				target === source &&
+				updated?.revision === revision &&
+				updated.studyInputJson === target.studyInputJson
+			)
+				updated.revision = caseRevision(target);
 			this.app.requestFrame(target.id);
 			this.maybeStartLocalSolve(target.id);
 			this.app.error = placement.error;
@@ -1861,7 +2125,14 @@ export class Controller {
 				await this.awaitFocus(caseId, target.branch, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
+			if (
+				c.solving ||
+				(c.failedCalculation && c.formulation !== 'acopf') ||
+				this.inspectedPoint ||
+				c.formulation === 'acpf' ||
+				c.solution?.limit_violations
+			)
+				return;
 			try {
 				// The column from the browser Study (under the case's formulation). DC OPF
 				// may reconcile a null column via the server; AC OPF / SOCWR are browser
@@ -1871,7 +2142,7 @@ export class Controller {
 				if (studyInputJson) {
 					const sensitivity = await this.browserSensitivity(c, studyInputJson, target, ac.signal);
 					if (!ac.signal.aborted && sensitivity) {
-						this.acceptSensitivity(c, sensitivity, target, sensitivitySeq);
+						await this.acceptSensitivity(c, sensitivity, target, sensitivitySeq);
 						handled = true;
 					} else if (!ac.signal.aborted && c.formulation !== 'dcopf') {
 						this.failColumnUnavailable(c, target, retry);
@@ -2051,8 +2322,20 @@ export class Controller {
 		this.app.placingLocalId = null;
 		const { ac, sensitivitySeq } = this.beginBusSelection(c, busId);
 		try {
+			if (c.failedCalculation && !c.solution && !this.inspectedPoint) {
+				this.app.error =
+					this.caseName(c) + ': sensitivity unavailable in the browser until the case solves';
+				return;
+			}
 			// Dynamics mode selects a bus to pick events, not to price it.
-			if (c.formulation === 'acpf' || c.solution?.limit_violations || this.app.mode === 'dynamics')
+			if (
+				c.solving ||
+				(c.failedCalculation && c.formulation !== 'acopf') ||
+				this.inspectedPoint ||
+				c.formulation === 'acpf' ||
+				c.solution?.limit_violations ||
+				this.app.mode === 'dynamics'
+			)
 				return;
 			const sensitivity = await this.browserSensitivity(
 				c,
@@ -2063,7 +2346,7 @@ export class Controller {
 				ac.signal
 			);
 			if (!ac.signal.aborted)
-				this.acceptSensitivity(c, sensitivity, { bus: busId }, sensitivitySeq);
+				await this.acceptSensitivity(c, sensitivity, { bus: busId }, sensitivitySeq);
 			if (!ac.signal.aborted && !sensitivity) {
 				// A null column means the solve ran but produced no price/demand column for this bus (or the
 				// Study could not be built); local cases have no server fallback, so say so
@@ -2133,7 +2416,14 @@ export class Controller {
 				await this.awaitFocus(localId, branchId, ac);
 				if (ac.signal.aborted) return;
 			}
-			if (c.formulation === 'acpf' || c.solution?.limit_violations) return;
+			if (
+				c.solving ||
+				(c.failedCalculation && c.formulation !== 'acopf') ||
+				this.inspectedPoint ||
+				c.formulation === 'acpf' ||
+				c.solution?.limit_violations
+			)
+				return;
 			const sensitivity = await this.browserSensitivity(
 				c,
 				c.studyInputJson,
@@ -2144,7 +2434,7 @@ export class Controller {
 			);
 			if (ac.signal.aborted) return;
 			if (sensitivity) {
-				this.acceptSensitivity(c, sensitivity, { branch: branchId }, sensitivitySeq);
+				await this.acceptSensitivity(c, sensitivity, { branch: branchId }, sensitivitySeq);
 			} else if (sensitivitySeq === (c.sensitivitySeq ?? 0)) {
 				this.failColumnUnavailable(c, { branch: branchId }, retry);
 			}
@@ -2162,6 +2452,7 @@ export class Controller {
 
 	clearSelection = () => {
 		this.abort?.abort();
+		this.response = null;
 		const c = this.app.active;
 		if (c) {
 			c.sensitivitySeq++;
@@ -2207,6 +2498,10 @@ export class Controller {
 		c.ratings = edit.ratings;
 		this.bumpRevision(c);
 		this.runSolve(c, target);
+		this.score =
+			c.predictedObjective != null && target
+				? { caseId: c.id, target, seq: c.solveSeq, revision: null }
+				: null;
 	}
 
 	commitDelta = (value: number) => {
@@ -2215,10 +2510,10 @@ export class Controller {
 		if (!c || bus === null || this.sliderDisabled) return;
 		// Refresh the engine preview at the commit value (a typed value may not have
 		// driven a drag), then score the commit with the engine's predicted Δobjective.
-		this.runPreview(c, bus, value);
-		c.predictedObjective = this.predictedDeltaObj;
 		this.app.previewDeltaMw = value;
 		this.app.previewActive = true;
+		this.runPreview(c, bus, value);
+		c.predictedObjective = this.predictedDeltaObj;
 		this.solveEdit(c, { bus }, { deltas: this.previewDeltas(c, bus, value), ratings: c.ratings });
 	};
 
@@ -2230,10 +2525,8 @@ export class Controller {
 			this.fail(`Enter a finite demand change of at least ${-Math.max(0, bus.demand_mw)} MW.`);
 			return;
 		}
-		if ((c.deltas[bus.id] ?? 0) === value) return;
-		const deltas = { ...c.deltas };
-		if (value === 0) delete deltas[bus.id];
-		else deltas[bus.id] = value;
+		if ((c.deltas[bus.id] ?? 0) === value && !c.failedCalculation) return;
+		const deltas = this.previewDeltas(c, bus.id, value);
 		c.predictedObjective = null;
 		this.solveEdit(c, { bus: bus.id }, { deltas, ratings: c.ratings });
 	};
@@ -2244,6 +2537,8 @@ export class Controller {
 			if (!this.activeSolvable?.solving) {
 				this.app.previewActive = false;
 				this.app.previewDeltaMw = null;
+				this.app.previewPrices = null;
+				this.previewObjective = null;
 			}
 			return;
 		}
@@ -2269,7 +2564,7 @@ export class Controller {
 		const bus = this.app.selectedBus;
 		if (bus === null) return;
 		if (this.onlyEdit(c, 'deltas', bus)) this.resetCase(c);
-		else this.commitDelta(0);
+		else this.commitExactDemand(0);
 	};
 
 	/** Undo the selected line's rating change, as `resetDemand` does for a bus. */
@@ -2354,7 +2649,8 @@ export class Controller {
 			return;
 		}
 		if (!this.formulationAvailable(c, next)) {
-			if (next === 'acopf' && this.calculationOffered(c, next)) void this.chooseCalculation(c, next);
+			if (next === 'acopf' && this.calculationOffered(c, next))
+				void this.chooseCalculation(c, next);
 			return;
 		}
 		c.formulation = next;
@@ -2884,17 +3180,36 @@ export class Controller {
 		return [await extractGeo(c.studyInputJson)];
 	}
 
+	private detachedCapture(c: SolvableCase) {
+		const saved = c instanceof LocalCase ? this.detachedCaseCaptures.get(c) : undefined;
+		return saved &&
+			saved.baseInput === c.studyInputJson &&
+			saved.edits === this.caseEditKey(c) &&
+			saved.solution === c.solution
+			? saved.captured
+			: null;
+	}
+
+	private matchesStudyRevision(c: SolvableCase, revision: string) {
+		const accepted = this.caseStudies.get(c)?.revision;
+		return accepted ? accepted === revision : !this.isPerturbed(c);
+	}
+
 	/** Capture the displayed result. A precomputed local example first needs its matching Study. */
 	async captureSavedCase(c: SolvableCase): Promise<SavedCaseCapture> {
+		if (c.solving) throw new Error('Wait for the solve');
+		const revision = caseRevision(c);
 		const base = await this.ensureStudyInputJson(c);
 		if (!base) throw new Error('The case input is unavailable.');
-		const detached = c instanceof LocalCase ? this.detachedCaseCaptures.get(c) : undefined;
-		if (
-			detached?.baseInput === base &&
-			detached.edits === this.caseEditKey(c) &&
-			detached.solution === c.solution
-		)
-			return detached.captured;
+		if (this.disposed || c.solving || caseRevision(c) !== revision)
+			throw new Error('Case changed, retry');
+		if (resultPendingOrFailed(c)) {
+			if (c.solution || c.perturbed)
+				throw new Error('No current solution. Reset the edits or solve again before saving.');
+			return { input: base };
+		}
+		const detached = this.detachedCapture(c);
+		if (detached) return detached;
 		const preset =
 			c instanceof LocalCase &&
 			c.formulation === 'dcopf' &&
@@ -2905,18 +3220,32 @@ export class Controller {
 				: null;
 		if (preset && !this.caseStudies.has(c)) {
 			await this.getStudy(c, base);
-			if (c.solution !== preset || c.solving || c.perturbed)
-				throw new Error('Case changed, retry');
+			if (c.solution !== preset || c.solving || c.perturbed) throw new Error('Case changed, retry');
 		}
 		const cached = this.caseStudies.get(c);
 		if (c.solution && cached?.studyInputJson === base && cached.formulation === c.formulation) {
+			const check = () => {
+				if (
+					this.disposed ||
+					resultPendingOrFailed(c) ||
+					this.caseStudies.get(c) !== cached ||
+					c.studyInputJson !== base ||
+					caseRevision(c) !== revision ||
+					!this.matchesStudyRevision(c, revision)
+				)
+					throw new Error('Case changed. Solve again before saving.');
+			};
+			check();
 			const current = await cached.study.currentSolution();
+			check();
 			if (sameSolution(current, c.solution)) {
-				return {
-					input: await cached.study.saveInstanceModule(),
-					solution: await cached.study.saveSolutionModule(),
-					view: await cached.study.currentView()
-				};
+				const input = await cached.study.saveInstanceModule();
+				check();
+				const solution = await cached.study.saveSolutionModule();
+				check();
+				const view = await cached.study.currentView();
+				check();
+				return { input, solution, view };
 			}
 		}
 		if (preset) throw new Error('Solve the case again before saving this result.');
@@ -2936,6 +3265,9 @@ export class Controller {
 		) {
 			const snapshot = await api.getSavedCase(c.id, base);
 			if (
+				this.disposed ||
+				resultPendingOrFailed(c) ||
+				caseRevision(c) !== revision ||
 				c.studyInputJson !== base ||
 				snapshot.base_input !== base ||
 				!sameSolution(snapshot.display_solution, c.solution)
@@ -3133,7 +3465,13 @@ export class Controller {
 				study = await pending;
 				if (study.formulation !== formulation)
 					throw new Error(`Study built for ${study.formulation}, not ${formulation}`);
-				const built = await study.currentSolution();
+				const build = this.studyBuilds.get(c);
+				if (build?.token !== token) {
+					study.free();
+					return null;
+				}
+				const point = build.onBase && (await study.commit(c.id, {}, {}, null));
+				const built = point?.solution ?? (await study.currentSolution());
 				// Built without settings from a module that records them for another
 				// calculation, the Study runs on engine defaults, as one built with
 				// explicit default settings would, but every solve repeats that it
@@ -3155,6 +3493,7 @@ export class Controller {
 					settings: defaultCalculationSettings(formulation),
 					ignoresRecordedSettings
 				});
+				if (point) build.onBase?.(point);
 				this.studyBuilds.delete(c);
 				return study;
 			} catch {
@@ -3204,6 +3543,11 @@ export class Controller {
 		return next;
 	};
 
+	private checkExport(c: SolvableCase, revision: string) {
+		if (c.solving || this.disposed || caseRevision(c) !== revision)
+			throw new CaseFileUnavailable('Case changed during export. Export the selected point again.');
+	}
+
 	/** Build (or reuse) the case's Study and commit it at the current edit state, so a
 	 * save or export captures exactly what is on screen. Null (with an error set) when no
 	 * PowerIO module or Study is available. */
@@ -3213,7 +3557,9 @@ export class Controller {
 			this.app.error = `${this.caseName(c)}: ${unavailable}`;
 			return null;
 		}
+		const revision = caseRevision(c);
 		const studyInputJson = await this.ensureStudyInputJson(c);
+		this.checkExport(c, revision);
 		if (!studyInputJson) {
 			this.app.error = `${this.caseName(c)}: re-add the case`;
 			return null;
@@ -3223,7 +3569,13 @@ export class Controller {
 			this.app.error = `${this.caseName(c)}: solve again before saving`;
 			return null;
 		}
-		await study.commit(c.id, this.caseDeltas(c), this.caseRatings(c), null);
+		// A commit here would cancel a newer solve on the same worker.
+		this.checkExport(c, revision);
+		if (this.caseStudies.get(c)?.revision !== revision)
+			await study.commit(c.id, this.caseDeltas(c), this.caseRatings(c), null);
+		this.checkExport(c, revision);
+		if (this.caseStudies.get(c)?.study !== study)
+			throw new CaseFileUnavailable('Case changed during export. Export the selected point again.');
 		return study;
 	};
 
@@ -3238,20 +3590,28 @@ export class Controller {
 		}
 	};
 
-	/** Save the exact DC OPF result with the materialized problem instance it solved. */
+	canSaveSolution(c: SolvableCase): boolean {
+		return (
+			!this.disposed &&
+			this.activeSolvable === c &&
+			!this.app.studyView &&
+			!this.inspectedPoint &&
+			c.formulation === 'dcopf' &&
+			!!c.solution &&
+			!resultPendingOrFailed(c) &&
+			(this.matchesStudyRevision(c, caseRevision(c)) || !!this.detachedCapture(c)?.solution)
+		);
+	}
+
+	/** Save only the matching accepted solution. Saving must not re-solve. */
 	saveSolutionModule = async (c: SolvableCase): Promise<void> => {
-		if (c.formulation !== 'dcopf') {
-			this.app.error = `${this.caseName(c)}: needs a DC OPF result`;
-			return;
-		}
-		const study = await this.syncedStudy(c);
-		if (!study) return;
 		try {
-			downloadText(
-				await study.saveSolutionModule(),
-				`${this.caseFileStem(c)}.solution.pio.json`,
-				'application/json'
-			);
+			if (!this.canSaveSolution(c)) throw new Error('Solve the current DC OPF case before saving.');
+			const revision = caseRevision(c);
+			const { solution } = await this.captureSavedCase(c);
+			if (!solution || !this.canSaveSolution(c) || caseRevision(c) !== revision)
+				throw new Error('The current result changed. Solve again before saving.');
+			downloadText(solution, `${this.caseFileStem(c)}.solution.pio.json`, 'application/json');
 			this.app.error = null;
 		} catch (e) {
 			this.failed('Could not save the solution', 'Export', e, {
@@ -3273,6 +3633,9 @@ export class Controller {
 		bytes: number;
 		diagnostics: PowerIoDiagnostic[];
 	}> => {
+		const unavailable = this.caseExportUnavailableReason(c);
+		if (unavailable) throw new CaseFileUnavailable(unavailable);
+		const revision = caseRevision(c);
 		const stem = this.caseFileStem(c);
 		let file: {
 			text: string;
@@ -3280,18 +3643,15 @@ export class Controller {
 			diagnostics?: PowerIoDiagnostic[];
 		};
 		if (c.formulation === 'acopf') {
-			const revision = c.revisionGeneration;
 			const input = await this.ensureStudyInputJson(c);
+			this.checkExport(c, revision);
 			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');
 			const accepted = c.settings.accepted;
 			const edits = { deltas: this.caseDeltas(c), rates: this.caseRatings(c) };
-			file = format === PIO_MODULE_EXPORT.token && accepted?.calculation === 'acopf'
-				? await exportNetworkCase(input, edits, format, accepted)
-				: await exportNetworkCase(input, edits, format);
-			if (revision !== c.revisionGeneration)
-				throw new CaseFileUnavailable(
-					'Case changed during export. Export the selected point again.'
-				);
+			file =
+				format === PIO_MODULE_EXPORT.token && accepted?.calculation === 'acopf'
+					? await exportNetworkCase(input, edits, format, accepted)
+					: await exportNetworkCase(input, edits, format);
 		} else {
 			const study = await this.syncedStudy(c);
 			if (!study)
@@ -3303,6 +3663,7 @@ export class Controller {
 					? { text: await study.saveModule(), extension: 'pio.json' }
 					: await study.export(format);
 		}
+		this.checkExport(c, revision);
 		beforeDownload?.();
 		const { text, extension, diagnostics = [] } = file;
 		const fileName = `${stem}.${extension}`;
@@ -3357,104 +3718,40 @@ export class Controller {
 			mode === 'local' ? this.sliderValue : this.nearbyRangeCenter
 		);
 		if (this.app.previewDeltaMw === null) return;
-		this.app.previewDeltaMw = Math.min(bounds.max, Math.max(bounds.min, this.app.previewDeltaMw));
+		this.setSliderPreview(Math.min(bounds.max, Math.max(bounds.min, this.app.previewDeltaMw)));
 	};
 
-	// First-order engine preview for the live drag. Uses the case's already-built
-	// Study (no re-parse, no re-solve) to paint predicted per-bus
-	// nodal value changes and the predicted objective change. A no-op when the Study isn't built yet or
-	// can't preview (browser fallback path, server-only cases): the map then
-	// falls back to the JS sensitivity-times-step preview.
+	// Scale the validated column at the committed point. Never request
+	// another factorization from the slider or extrapolate past its bounds.
 	runPreview = (c: SolvableCase, bus: number, value: number) => {
-		if (c.formulation === 'acpf' || c.formulation === 'acopf') return;
-		// Fast path: the committed price/demand column (already solved at the committed point),
-		// scaled by the demand step, is the same first-order linearization the engine preview
-		// returns — without rebuilding the differentiable KKT every drag frame. That engine
-		// preview is ~80 ms/frame on the largest case (CATS, ~8870 buses), which blocked the
-		// main thread and made dragging choppy; reusing the column is O(buses).
-		const col = c.sensitivity;
-		if (col && col.bus === bus) {
-			const committedAtBus = this.caseDeltas(c)[bus] ?? 0;
-			const step = (Math.abs(value) < DEAD_ZONE_MW ? 0 : value) - committedAtBus;
-			const delta = new Map<number, number>();
-			for (const v of col.values) delta.set(v.bus, v.value * step);
-			this.app.previewPrices = {
+		this.previewObjective = null;
+		this.app.previewPrices = null;
+		if (c !== this.activeSolvable || c.formulation === 'acpf' || c.formulation === 'acopf') return;
+		const col = this.selectedSensitivity;
+		const step = value - this.committedDelta;
+		if (
+			!col ||
+			col.bus !== bus ||
+			!Number.isFinite(step) ||
+			(c.formulation === 'dcopf' && (!this.selectedResponse || step !== this.responseStep))
+		)
+			return;
+		const delta = new Map<number, number>();
+		for (const v of col.values) delta.set(v.bus, v.value * step);
+		this.app.previewPrices = {
+			caseId: c.id,
+			target: { bus },
+			delta,
+			units: previewUnits(col.units)
+		};
+		if (this.selectedLmp != null) {
+			this.previewObjective = {
 				caseId: c.id,
 				target: { bus },
-				delta,
-				units: previewUnits(col.units)
+				objectiveDelta: this.selectedLmp * step + 0.5 * this.selfSens * step * step
 			};
-			const priceAtBus = c.solution?.prices.find((price) => price.bus === bus)?.value ?? null;
-			this.previewObjective =
-				priceAtBus === null
-					? null
-					: {
-							caseId: c.id,
-							target: { bus },
-							objectiveDelta: priceAtBus * step
-						};
-			return;
 		}
-		// Fallback (no committed column yet): the engine's first-order preview, which
-		// rebuilds the differentiable system. DC OPF only: the conic rebuild takes
-		// seconds on the large cases. The preview is async (the engine runs in a
-		// worker), so drag events queue at most one point: the newest requested
-		// point runs next, intermediate points are dropped. Best effort; on any
-		// failure the map keeps its own path.
-		if (c.formulation !== 'dcopf' || !this.caseStudies.get(c)) return;
-		this.enginePreviewNext = { c, bus, value };
-		void this.pumpEnginePreview();
 	};
-
-	// The newest demand drag point waiting on an engine preview, and whether a
-	// preview call is in flight. Written by runPreview per input event; drained
-	// one call at a time so previews never stack up behind a slow solve.
-	private enginePreviewNext: {
-		c: SolvableCase;
-		bus: number;
-		value: number;
-	} | null = null;
-	private enginePreviewBusy = false;
-
-	private async pumpEnginePreview() {
-		if (this.enginePreviewBusy) return;
-		this.enginePreviewBusy = true;
-		try {
-			while (this.enginePreviewNext) {
-				const { c, bus, value } = this.enginePreviewNext;
-				this.enginePreviewNext = null;
-				const study = this.caseStudies.get(c)?.study;
-				if (!study) continue;
-				try {
-					const { prices, objectiveDelta, units } = await study.preview(
-						this.previewDeltas(c, bus, value),
-						this.caseRatings(c)
-					);
-					// Apply only while this point is still the live drag target: a
-					// preview that resolves after a re-selection or a commit is stale.
-					if (!this.app.previewActive || this.activeSolvable !== c || this.app.selectedBus !== bus)
-						continue;
-					const delta = new Map<number, number>();
-					for (const e of prices) delta.set(e.bus, e.value);
-					this.app.previewPrices = {
-						caseId: c.id,
-						target: { bus },
-						delta,
-						units: dollarUnits(units ?? '$/MWh')
-					};
-					this.previewObjective =
-						objectiveDelta === null ? null : { caseId: c.id, target: { bus }, objectiveDelta };
-				} catch {
-					if (this.activeSolvable === c && this.app.selectedBus === bus) {
-						this.app.previewPrices = null;
-						this.previewObjective = null;
-					}
-				}
-			}
-		} finally {
-			this.enginePreviewBusy = false;
-		}
-	}
 
 	setSliderPreview = (value: number | undefined) => {
 		if (value === undefined || this.sliderDisabled) return;
@@ -3481,10 +3778,20 @@ export class Controller {
 	// point (preview is replacement-absolute, so the absolute ratings map is built),
 	// then scaled by the live step; null when no Study slope is available.
 	runRatingPreview = (c: SolvableCase, branch: number, value: number) => {
-		if (c.formulation === 'acpf' || c.formulation === 'acopf') return;
+		if (
+			c !== this.activeSolvable ||
+			c.formulation === 'acpf' ||
+			c.formulation === 'acopf' ||
+			c.solving ||
+			c.failedCalculation ||
+			this.app.studyView ||
+			this.inspectedPoint ||
+			this.app.selectedBranch !== branch
+		)
+			return;
 		const committedAtBranch = this.caseRatings(c)[branch] ?? 0;
 		const step = (Math.abs(value) < DEAD_ZONE_MW ? 0 : value) - committedAtBranch;
-		const col = c.sensitivity;
+		const col = this.selectedSensitivity;
 		if (col && col.branch === branch) {
 			const delta = new Map<number, number>();
 			for (const v of col.values) delta.set(v.bus, v.value * step);
@@ -3512,14 +3819,24 @@ export class Controller {
 				// Cache the entry before the async preview resolves so per-event calls
 				// don't stack engine calls; the slope fills in when it lands and the
 				// readout refreshes at the current drag position.
-				const entry = { caseId: c.id, branch, slope: null as number | null };
+				const entry: RatingSlope = { caseId: c.id, branch, slope: null };
 				cached = entry;
 				this.ratingSlope = entry;
-				const pending = study
-					.preview(this.caseDeltas(c), this.previewRatings(c, branch, committedAtBranch + 1))
+				const revision = caseRevision(c);
+				// A derivative uses exactly one MW, even if the absolute edit
+				// happens to land inside the slider's snap-to-zero interval.
+				entry.pending = study
+					.preview(this.caseDeltas(c), { ...this.caseRatings(c), [branch]: committedAtBranch + 1 })
 					.then(({ objectiveDelta }) => {
-						if (this.ratingSlope !== entry || objectiveDelta === null) return;
-						this.ratingSlope = { caseId: c.id, branch, slope: objectiveDelta };
+						if (
+							this.ratingSlope !== entry ||
+							objectiveDelta === null ||
+							!Number.isFinite(objectiveDelta) ||
+							this.caseStudies.get(c)?.study !== study ||
+							revision !== caseRevision(c)
+						)
+							return;
+						entry.slope = objectiveDelta;
 						const live = this.app.previewRatingMw;
 						if (live !== null && this.activeSolvable === c && this.app.selectedBranch === branch) {
 							this.runRatingPreview(c, branch, live);
@@ -3529,9 +3846,8 @@ export class Controller {
 						// Best effort; the readout just shows no prediction.
 					})
 					.finally(() => {
-						if (this.ratingSlopePending === pending) this.ratingSlopePending = null;
+						delete entry.pending;
 					});
-				this.ratingSlopePending = pending;
 			} else {
 				cached = null;
 			}
@@ -3547,7 +3863,8 @@ export class Controller {
 	};
 
 	setRatingPreview = (value: number | undefined) => {
-		if (value === undefined) return;
+		if (value === undefined || this.disposed || this.app.studyView || this.inspectedPoint) return;
+		if (this.ratingSlope) delete this.ratingSlope.commit;
 		this.app.previewActive = true;
 		this.app.previewRatingMw = value;
 		const c = this.activeSolvable;
@@ -3556,21 +3873,40 @@ export class Controller {
 		}
 	};
 
-	// The in-flight slope preview for the rating drag, so a commit that arrives
-	// before it resolves (typed value: input and change in the same tick) can
-	// wait for the slope instead of scoring without a prediction.
-	private ratingSlopePending: Promise<void> | null = null;
-
 	commitRating = async (value: number) => {
 		const c = this.activeSolvable;
 		const branch = this.app.selectedBranch;
-		if (!c || branch === null || isDisplayOnlyElement(this.selectedBranchData)) return;
+		if (
+			!c ||
+			this.disposed ||
+			branch === null ||
+			isDisplayOnlyElement(this.selectedBranchData) ||
+			this.app.studyView ||
+			this.inspectedPoint
+		)
+			return;
+		const revision = caseRevision(c);
 		// Refresh the engine preview at the commit value (a typed value may not have
 		// driven a drag), then score the commit with the engine's predicted Δobjective.
 		this.runRatingPreview(c, branch, value);
-		if (this.ratingSlopePending) {
-			await this.ratingSlopePending;
-			if (this.activeSolvable !== c || this.app.selectedBranch !== branch) return;
+		const slope = this.ratingSlope;
+		if (slope?.pending) {
+			// A typed value can be committed in the same tick as its preview.
+			// Only the latest release of this selection may use that reply.
+			const commit = Symbol();
+			slope.commit = commit;
+			await slope.pending;
+			if (
+				this.disposed ||
+				this.ratingSlope !== slope ||
+				slope.commit !== commit ||
+				this.activeSolvable !== c ||
+				this.app.selectedBranch !== branch ||
+				this.app.studyView ||
+				this.inspectedPoint ||
+				revision !== caseRevision(c)
+			)
+				return;
 			this.runRatingPreview(c, branch, value);
 		}
 		c.predictedObjective = this.predictedDeltaObj;
@@ -3585,12 +3921,15 @@ export class Controller {
 	finishRatingInput = (value: number) => {
 		if (Math.abs(value - this.committedRating) < DEAD_ZONE_MW) {
 			if (!this.activeSolvable?.solving) {
+				if (this.ratingSlope) delete this.ratingSlope.commit;
 				this.app.previewActive = false;
 				this.app.previewRatingMw = null;
+				this.app.previewPrices = null;
+				this.previewObjective = null;
 			}
 			return;
 		}
-		this.commitRating(value);
+		void this.commitRating(value);
 	};
 
 	restoreDefaultCases = () => {

@@ -7,7 +7,7 @@ const data = vi.hoisted(() => ({ prices: [] as number[] }));
 vi.mock('../src/lib/context.svelte.js', () => ({
 	getUiConfig: () => ({ theme: 'light' }),
 	getController: () => ({
-		activeSolvable: { network: { buses: [{}, {}, {}] } },
+		displayCase: { network: { buses: [{}, {}, {}] } },
 		activeDisplay: {
 			mode: 'price',
 			label: 'Price',

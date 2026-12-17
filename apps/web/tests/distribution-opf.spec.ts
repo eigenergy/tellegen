@@ -158,7 +158,7 @@ test('a tight voltage bound exposes a violation hidden by the linear dispatch', 
 	await detail.getByText(/Terminal voltages \(2\)/).click();
 	await expect(detail.getByText(/no angle/).first()).toBeVisible();
 	const overview = page.getByRole('region', { name: 'Operating point overview' });
-	const show = overview.getByRole('button', { name: 'Show diagram' });
+	const show = overview.getByRole('button', { name: 'Show schematic' });
 	if (await show.isVisible()) await show.click();
 	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
 	const color = toolbar.getByRole('combobox', { name: 'Color by' });

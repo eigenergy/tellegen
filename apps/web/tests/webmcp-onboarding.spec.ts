@@ -44,8 +44,16 @@ test('Firefox hears it is not available, with a link to the docs', async ({ page
 	await expect(page.locator('html')).not.toHaveAttribute('data-webmcp', /.*/);
 });
 
-test('recent Chrome without WebMCP gets the flag to copy', async ({ page, context }) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+// WebKit allows the user action to write and exposes only a read permission.
+const clipboardPermissions = (browserName: string) =>
+	browserName === 'webkit' ? ['clipboard-read'] : ['clipboard-read', 'clipboard-write'];
+
+test('recent Chrome without WebMCP gets the flag to copy', async ({
+	page,
+	context,
+	browserName
+}) => {
+	await context.grantPermissions(clipboardPermissions(browserName));
 	const status = await asBrowser(page, MAC_CHROME(157));
 	await expect(status).toContainText('WebMCP unavailable here');
 	// The flag sits in the status card, to copy.
@@ -150,9 +158,10 @@ test('blocked page tools leave the normal workspace usable', async ({ page }) =>
 
 test('the guide copies only the example task and lists the tools actually registered', async ({
 	page,
-	context
+	context,
+	browserName
 }) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await context.grantPermissions(clipboardPermissions(browserName));
 	await installWebMcpHarness(page);
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.goto('/');

@@ -60,10 +60,6 @@ export function splitName(name: string): [string, string] {
 
 export const INFEASIBLE_DISPATCH = 'Infeasible';
 
-/** A line counts as at its limit from 99.9% of its rating, wherever the solver
- * does not flag binding lines itself. */
-export const atLimit = (flow: { loading: number }) => flow.loading >= 0.999;
-
 /** A number to six significant figures, without trailing zeros. */
 export const sixFigures = (n: number) => Number(n.toPrecision(6)).toString();
 
@@ -141,6 +137,12 @@ export const small = (v: number) => plain(Math.abs(v) < SMALL_FLOOR ? 0 : v, two
 /** Below this a rate is solver noise, and reads 0: a price change of a hundredth of a cent
  * per MWh for each MW. */
 export const SMALL_FLOOR = 1e-4;
+
+/** A small committed edit must remain visible in the total beside it. */
+export function demandText(base: number, delta: number) {
+	const reading = readable(base + delta, 'MW');
+	return delta ? reading.exact : reading.text;
+}
 export const signedExp = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toExponential(2)}`;
 const twoDecimals = new Intl.NumberFormat('en-US', {
 	minimumFractionDigits: 2,

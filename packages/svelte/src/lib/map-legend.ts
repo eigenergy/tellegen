@@ -2,6 +2,8 @@
  * `TellegenMap`: the line loading steps and the active bus colour scale. */
 
 import {
+	demandSteps,
+	demandStepColor,
 	LOADING_AMBER,
 	LOADING_AT_LIMIT,
 	LOADING_ATTENTION,
@@ -28,9 +30,7 @@ export interface LineLoadingStep {
 	from: number;
 }
 
-/** The map's three line colours by loading, as `branchColor` draws them. The
- * last label says "At limit" for an optimal power flow and "Over limit" for a
- * power flow, whose lines are not held to their ratings. */
+/** Both at-rating lines and overloads use the same red stroke in every calculation. */
 export function lineLoadingKey(formulation?: string | null): LineLoadingStep[] {
 	return [
 		{
@@ -85,12 +85,25 @@ export function displayRange(
 	};
 }
 
+/** The nonpositive swatch followed by positive demand in MW. Each edge is
+ * the lower bound of the next swatch, so a boundary takes the darker step
+ * in the light theme. */
+export function demandKey(values: readonly number[], theme: RampTheme) {
+	const edges = demandSteps(values);
+	const colors = [0, edges.length ? edges[0] / 2 : 1, ...edges].map((v) =>
+		demandStepColor(v, edges, theme)
+	);
+	return { edges, colors };
+}
+
 /** The bus colour scale the map draws for one display variable. */
 export interface BusColorScale extends NonNullable<ReturnType<typeof displayRange>> {
 	mode: DisplayMode;
 	label: string;
 	unit: string;
-	/** Ramp stops along the bar, low end first. Demand's sit on its square-root scale. */
+	/** Demand uses swatches. Its edges are exact breakpoints in MW. */
+	demand?: ReturnType<typeof demandKey>;
+	/** Stops along the bar, low end first. A shared offset marks a hard edge. */
 	stops: ColorStop[];
 	/** The same ramp as a CSS `linear-gradient`. */
 	gradient: string;
@@ -110,12 +123,36 @@ export function busColorScale(
 		display.values.map((entry) => entry.value)
 	);
 	if (!range) return null;
+	const demand =
+		display.mode === 'demand'
+			? demandKey(
+					display.values.map((v) => v.value),
+					theme
+				)
+			: undefined;
+	const stops = demand
+		? demand.colors.flatMap((color, i, all) => [
+				{ offset: i / all.length, color },
+				{ offset: (i + 1) / all.length, color }
+			])
+		: scalarStops(display.mode, theme);
+	const gradient = demand
+		? 'linear-gradient(90deg, ' +
+			stops
+				.map(
+					({ offset, color: [r, g, b] }) =>
+						'rgb(' + r + ' ' + g + ' ' + b + ') ' + offset * 100 + '%'
+				)
+				.join(', ') +
+			')'
+		: scalarGradient(display.mode, theme);
 	return {
 		...range,
 		mode: display.mode,
 		label: display.label,
 		unit: display.unit,
-		stops: scalarStops(display.mode, theme),
-		gradient: scalarGradient(display.mode, theme)
+		...(demand ? { demand } : {}),
+		stops,
+		gradient
 	};
 }

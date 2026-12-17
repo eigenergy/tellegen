@@ -13,8 +13,8 @@ clears results from the previous revision.
    `.exc` files together and choose each included file by name. The panel
    can also use a monitor file with automatic branch outages. Use UTF-8
    text and leave room for the encoded settings within the 16 MiB limit.
-2. Choose **DC** or **AC**, the post-event rating and a loading threshold
-   in percent. DC defaults to rating A. AC defaults to B after an event
+2. Choose **DC** or **AC**, the post-contingency rating and a loading threshold
+   in percent. DC defaults to rating A. AC defaults to B after a contingency
    and checks the base at A. An optional DC prefilter can skip AC solves.
    For an input with a solved operating point, try **Stored solution** under
    **Initial voltages** if the AC base fails to converge. This starts from
@@ -24,34 +24,34 @@ clears results from the previous revision.
 3. Expand **Outages, monitors and range**. Outage filters choose which
    branches to open in an automatic sweep. Monitor filters choose which
    branches to check. Detail and verification use the same selection.
-   For an attached list select an event by its position, including when
-   the event opens a single branch. The first event is numbered 1 in this panel.
+   For an attached list select a contingency by its position, including when
+   the contingency opens a single branch. The first contingency is numbered 1 in this panel.
 4. Choose **Run DC screen** or **Run AC screen**. **Stop** cancels the
    active operation. **Retry** opens the worker again if needed. Export
    the current range before moving to another one.
 
-Read **Coverage and limits** alongside the violations. A solved event
+Read **Coverage and limits** alongside the violations. A solved contingency
 can still have dropped islands or unsettled controls. The incomplete count
-includes each event outside the range and each event without a settled,
+includes each contingency outside the range and each contingency without a settled,
 whole-network result once. Excluded equipment, missing monitors and an
 unsettled base can also prevent full coverage. Zero violations under
 incomplete coverage leave some operating conditions unchecked.
 
-Rank by violation count, peak loading or event order. Peak loading omits
-events without a defined loading multiple. Choose an event to inspect
+Rank by violation count, peak loading or contingency order. Peak loading omits
+contingencies without a defined loading multiple. Choose a contingency to inspect
 its branch flows or AC bus voltages. Equipment links select the matching
-element on the map or single-line diagram. **Verify event** rebuilds the
+element on the map or single-line diagram. **Verify contingency** rebuilds the
 network and compares the two calculations where their measurements and
 statuses agree.
 
-**Export JSON** saves the range, settings and any inspected event locally.
+**Export JSON** saves the range, settings and any inspected contingency locally.
 Treat that report as case data. **Save tool calls** records the choices and
 revision tokens for the [browser tools](webmcp.md#screen-a-balanced-network).
 Run the calls in the same tab on the same revision. Each call ranks up to
-512 events. Calls for a selected event retain the current flow or voltage
+512 contingencies. Calls for a selected contingency retain the current flow or voltage
 view. Local text search affects only the panel. Changing attached files
 ends the current agent grant and clears previous results. Changing a named
-list also resets outage filters and event positions. Other settings stay
+list also resets outage filters and contingency positions. Other settings stay
 with the current case revision. Granting a new read can expose study
 results to the agent provider.
 

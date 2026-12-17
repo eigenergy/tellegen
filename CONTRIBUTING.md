@@ -90,7 +90,9 @@ A maintainer can lift a rule with a label.
   label in `--text-warning` or `--text-danger`.
 - Align numbers with tabular figures. State units and the reference for each
   change. Label missing values and keep precise values available. Use the
-  same quantity and scale for the map, its key and the inspector.
+  same quantity and scale for the map, its key and the inspector. Label
+  clipped ends and use the observed range when percentiles hide a sparse
+  signal. During a drag, keep the reference and colour scale fixed.
 - Draw a rated line as a channel and its fill, with
   `packages/svelte/src/lib/channels.ts`. The pale track is as wide as the
   rating allows and the fill inside it is the loading, so the gap between
@@ -107,7 +109,10 @@ A maintainer can lift a rule with a label.
   `solved` for a re-solve, and assign it to `AppState.networkMarks` while
   the result is on screen. Show `MarksKey`, or rows with `LineSample`,
   beside the reading. Add a tone or shape there before drawing a one-off
-  layer.
+  layer. For a contingency, pass the study’s base and post-contingency
+  readings to `contingencyMarks`. Keep the dispatch, terminal, rating set
+  and monitoring limits together. Clear the marks when inspection ends.
+  A reporting threshold does not change the equipment rating.
 - Mark a selected or current row with `--accent-soft` behind it, and set a
   note apart with space or a rule above it. A coloured bar down one edge is
   not used.
@@ -118,6 +123,21 @@ A maintainer can lift a rule with a label.
 - Check a narrow screen, both themes and reduced motion. Follow a selection
   with the keyboard. When a control disappears, move focus to the result or
   back to the control that opened it. Keep actions usable without hover.
+
+### Simulations and equipment models
+
+- Keep the network visible. Put playback or live controls, simulated time
+  and plots in one bottom dock. Distinguish pace from integration step.
+  Show where a disturbance occurred and when it was applied and cleared.
+- Link plot windows and cursors across quantities. Use one unit per plot
+  and the same trace colour for a given machine throughout the view.
+  Extend `TraceChart` for shared interactions. For a frequency response,
+  align magnitude (dB) and phase (degrees) on a logarithmic axis in Hz.
+- Select the same unit in the network, parameter editor and block diagram.
+  Keep symbols, values, units and per-unit bases together. Preserve the
+  opened values for undo, check the model revision before applying edits
+  and mark results that predate the change. Make port connections possible
+  with a keyboard or taps. Scope editing shortcuts to the focused view.
 
 ## Changesets
 

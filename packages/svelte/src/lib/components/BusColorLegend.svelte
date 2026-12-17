@@ -1,21 +1,36 @@
 <script lang="ts">
 	import { getController, getUiConfig } from '../context.svelte.js';
-	import { DEMAND_NONE, demandStepColor, demandSteps } from '../colors.js';
-	import { displayFmt, priceText } from '../format.js';
+	import { MAP_PALETTE, scalarColor, sensFlatColor, type RGBA } from '../colors.js';
+	import { demandKey } from '../map-legend.js';
+	import { displayFmt, priceText, signedSmall } from '../format.js';
+	import PriceChangeScale from './PriceChangeScale.svelte';
 
-	/** The key to the active bus colours: a title, then the ramp and its two ends, or
-	 * for demand its steps with the round numbers between them. `compact` is the
-	 * smaller key that sits on the map rather than in a panel. */
-	let { compact = false }: { compact?: boolean } = $props();
-
+	/** Bus colours at the current operating point. Only a map that draws the
+	 * selection's price response should opt in to its scale. */
+	let { compact = false, showResponse = false }: { compact?: boolean; showResponse?: boolean } =
+		$props();
 	const ctrl = getController();
 	const config = getUiConfig();
 	const display = $derived(ctrl.activeDisplay);
 	const stats = $derived(ctrl.displayStats);
-	const unit = $derived(display?.unit ? ` (${display.unit})` : '');
-	const title = $derived(display ? `${compact ? display.label : display.copy}${unit}` : '');
-	// Report the measured extremes separately from the colour bar's
-	// percentile limits and minimum span.
+	const theme = $derived(config.theme === 'dark' ? 'dark' : 'light');
+	const total = $derived(ctrl.displayCase?.network?.buses.length ?? 0);
+	const colors = $derived(
+		display?.mode === 'demand'
+			? demandKey(
+					display.values.map((v) => v.value),
+					theme
+				)
+			: null
+	);
+	const css = ([r, g, b, a]: RGBA) => 'rgb(' + r + ' ' + g + ' ' + b + ' / ' + a / 255 + ')';
+	const round = new Intl.NumberFormat('en-US', {
+		maximumSignificantDigits: 2,
+		notation: 'compact'
+	});
+
+	// Preserve the observed price range separately from the trimmed and padded
+	// colour scale, including when only part of the network has prices.
 	const prices = $derived.by(() => {
 		if (display?.mode !== 'price') return;
 		let lo = Infinity,
@@ -27,138 +42,138 @@
 			lo = Math.min(lo, value);
 			hi = Math.max(hi, value);
 		}
-		const total = ctrl.activeSolvable?.network?.buses.length ?? 0;
 		if (!count) return;
 		const low = priceText(lo),
 			high = priceText(hi);
-		return { count, total, range: low === high ? low : low + ' – ' + high };
+		return { count, range: low === high ? low : low + ' – ' + high };
 	});
-	const theme = $derived(config.theme === 'dark' ? 'dark' : 'light');
-	/** Demand steps: each edge and the colour of the step that starts there. */
-	const steps = $derived.by(() => {
-		if (display?.mode !== 'demand') return null;
-		const edges = demandSteps(display.values.map((v) => v.value));
-		const below = edges.length ? edges[0] / 2 : 1;
-		return {
-			edges,
-			colors: [below, ...edges].map((v) => demandStepColor(v, edges, theme))
-		};
+
+	const change = $derived(showResponse ? ctrl.priceField : null);
+	const uniform = $derived.by(() => {
+		if (!display || stats?.uniform == null || display.values.length !== total) return null;
+		if (colors) return colors.colors.length === 2 ? colors.colors[stats.uniform > 0 ? 1 : 0] : null;
+		if (prices) return MAP_PALETTE[theme].uniform ?? MAP_PALETTE[theme].grey;
+		return scalarColor(
+			display.mode,
+			(stats.uniform - stats.lo.value) / (stats.hi.value - stats.lo.value),
+			theme
+		);
 	});
-	const css = (c: readonly number[]) => `rgb(${c[0]} ${c[1]} ${c[2]})`;
-	const round = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 </script>
 
-{#if display && stats}
+{#if display && stats && !ctrl.inspectedPoint}
 	<div class={['bus-color-legend', { compact }]}>
-		<p class="legend-title">
-			{title}{#if prices && (stats.uniform === null || prices.count !== prices.total)}
-				<strong class="observed">{prices.range}</strong>{/if}
-		</p>
-		{#if prices && prices.count !== prices.total}
-			<p class="coverage">
-				{prices.count}{prices.total ? ' of ' + prices.total : ''} buses with prices
-			</p>
-		{/if}
-		{#if steps && stats.uniform === null}
-			<div class="steps" style:--count={steps.colors.length}>
-				<span class="step none" style:background={css(DEMAND_NONE[theme])}></span>
-				{#each steps.colors as color, i (i)}
-					<span class="step" style:background={css(color)}></span>
-				{/each}
-				<span class="label none">0</span>
-				{#each steps.edges as edge, i (edge)}
-					<span class={['label', { alternate: i % 2 === 0 }]} style:grid-column={i + 3}>
-						{round.format(edge)}
-					</span>
-				{/each}
-			</div>
-		{:else if prices && stats.uniform !== null && prices.count === prices.total}
-			<div class="legend-labels"><span>{prices.range} at every bus</span></div>
+		{#if change}
+			<div class="title">Price change ({change.unit})</div>
+			{#if change.scale != null}
+				<PriceChangeScale {change} {compact} />
+			{:else}
+				<div class="single">
+					<i style:background={css(sensFlatColor(change))}></i>
+					{signedSmall(change.mean)}
+				</div>
+			{/if}
+		{:else if showResponse && display.mode === 'price' && ctrl.app.sensitivityLoading}
+			<div class="title" aria-busy="true">Price change…</div>
 		{:else}
-			<div class="legend" style:background={display.gradient}></div>
-			<div class="legend-labels">
-				{#if stats.uniform !== null && !prices}
-					<span>{displayFmt(display.mode, stats.uniform)}{unit} at every bus</span>
-				{:else}
-					<span>{stats.lo.clamped ? '≤' : ''}{displayFmt(display.mode, stats.lo.value)}</span>
-					{#if prices}<span>Color scale</span>{/if}
-					<span>{stats.hi.clamped ? '≥' : ''}{displayFmt(display.mode, stats.hi.value)}</span>
-				{/if}
+			<div class="title">
+				<span>{display.copy}{display.unit ? ' (' + display.unit + ')' : ''}</span>
+				{#if prices && !uniform}<span class="observed">{prices.range}</span>{/if}
 			</div>
+			{#if prices && prices.count !== total}
+				<div class="coverage">{prices.count}{total ? ' of ' + total : ''} buses with prices</div>
+			{/if}
+			{#if uniform && stats.uniform !== null}
+				<div class="single">
+					<i style:background={css(uniform)}></i>
+					{displayFmt(display.mode, stats.uniform)} at every bus
+				</div>
+			{:else if colors}
+				<div class="steps" style:--count={colors.colors.length}>
+					{#each colors.colors as color, i (i)}
+						<span class="step" style:background={css(color)}></span>
+					{/each}
+					<span class="label">≤0</span>
+					<span class="label">&gt;0</span>
+					{#each colors.edges as edge (edge)}
+						<span class="label" title={'≥' + edge + ' MW'}>≥{round.format(edge)}</span>
+					{/each}
+				</div>
+			{:else}
+				<div class="legend" style:background={display.gradient}></div>
+				<div class="legend-labels">
+					<span>{stats.lo.clamped ? '≤' : ''}{displayFmt(display.mode, stats.lo.value)}</span>
+					{#if prices}<span class="scale-name">Color scale</span>{/if}
+					<span>{stats.hi.clamped ? '≥' : ''}{displayFmt(display.mode, stats.hi.value)}</span>
+				</div>
+			{/if}
 		{/if}
 	</div>
 {/if}
 
 <style>
-	.observed {
-		font-size: var(--fs-label);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-	}
-	.coverage {
-		margin: 0;
+	.bus-color-legend {
+		container: bus / inline-size;
 		color: var(--text-secondary);
 		font-size: var(--fs-label);
+		font-variant-numeric: tabular-nums;
+		line-height: 1.25;
 	}
-	.legend-title {
+	.title {
+		margin-top: 10px;
 		display: flex;
-		align-items: baseline;
 		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: var(--space-xs);
-		margin: 10px 0 0;
-		font-size: 12px;
-		font-weight: 600;
+		column-gap: 6px;
 		color: var(--ink);
+		font-weight: 600;
 	}
-	.compact .legend-title {
-		margin: 0;
+	.observed {
+		font-weight: 400;
 	}
-	.compact .legend {
+	.compact .title {
+		margin-top: 0;
+	}
+	.compact .legend,
+	.steps {
 		margin-top: 4px;
 	}
 	.compact .legend-labels {
-		margin-top: 2px;
-		font-variant-numeric: tabular-nums;
-	}
-	/* The no-demand swatch, then one per step; each number sits under the edge
-	   where its step begins. */
-	.steps {
-		display: grid;
-		grid-template-columns: 0.7fr repeat(var(--count), 1fr);
-		column-gap: 2px;
-		row-gap: 2px;
-		margin-top: 6px;
-		font-size: var(--fs-label);
-		font-variant-numeric: tabular-nums;
-		color: var(--text-secondary);
-	}
-	.compact .steps {
 		margin-top: 4px;
 	}
+	.single {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-top: 5px;
+	}
+	.single i {
+		flex: none;
+		width: 12px;
+		height: 12px;
+		border-radius: 50%;
+	}
+	.steps {
+		display: grid;
+		grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+		gap: 4px 1px;
+	}
 	.step {
-		grid-row: 1;
-		height: 10px;
-		border-radius: 2px;
+		height: 8px;
 	}
 	.label {
-		grid-row: 2;
-		justify-self: start;
-		transform: translateX(-50%);
+		text-align: center;
 		white-space: nowrap;
 	}
-	/* A narrow key keeps every other number, so none run together. */
-	.bus-color-legend {
-		container-type: inline-size;
-	}
-	@container (max-width: 150px) {
-		.label.alternate {
-			visibility: hidden;
+	@container bus (max-width: 195px) {
+		.scale-name {
+			display: none;
 		}
-	}
-	.label.none {
-		grid-column: 1;
-		justify-self: center;
-		transform: none;
+		.steps {
+			row-gap: 0;
+		}
+		.label:nth-child(even) {
+			margin-top: 12px;
+		}
 	}
 </style>

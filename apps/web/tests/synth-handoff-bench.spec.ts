@@ -67,7 +67,7 @@ type Stages = Record<string, number>;
 declare global {
 	interface Window {
 		engineCalls: EngineCall[];
-		longTaskMs(since: number): number;
+		longTaskMs(since: number, until: number): number;
 	}
 }
 
@@ -225,7 +225,7 @@ test.describe('generated-grid hand-off browser benchmark', () => {
 				(t) => window.engineCalls.filter((c) => c.sent >= t),
 				timing.ready
 			);
-			const busy = await page.evaluate((t) => window.longTaskMs(t), timing.ready);
+			const busy = await page.evaluate((t) => window.longTaskMs(t.ready, t.card), timing);
 			return { grid, timing, calls, stages: viewerStages(timing, calls, busy) };
 		};
 		const first = await open();
@@ -318,7 +318,7 @@ function viewerStages(timing: HandoffTiming, calls: EngineCall[], busy: number):
 		),
 		'page main thread in long tasks (overlaps the rows above)': busy,
 		'hand-off: grid ready to DC OPF result in state': timing.solved - timing.ready,
-		'hand-off: grid ready to solve card painted': timing.card - timing.ready
+		'hand-off: grid ready to first result frame': timing.card - timing.ready
 	};
 }
 
@@ -334,8 +334,12 @@ function recordEngineCalls() {
 		for (const entry of list.getEntries())
 			longTasks.push({ start: performance.timeOrigin + entry.startTime, ms: entry.duration });
 	}).observe({ type: 'longtask', buffered: true });
-	window.longTaskMs = (since) =>
-		longTasks.filter((t) => t.start + t.ms > since).reduce((sum, t) => sum + t.ms, 0);
+	// Count only the portion of each long task inside the measured interval.
+	window.longTaskMs = (since, until) =>
+		longTasks.reduce(
+			(sum, t) => sum + Math.max(0, Math.min(t.start + t.ms, until) - Math.max(t.start, since)),
+			0
+		);
 	// Request ids are per worker host.
 	const pending = new WeakMap<Worker, Map<number, EngineCall>>();
 	const NativeWorker = window.Worker;

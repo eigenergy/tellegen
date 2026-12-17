@@ -1,22 +1,22 @@
-# Saved analyses
+# Saved studies
 
-Use **Compare scenarios** on the live case to test independent changes. **Save analysis**
+Use **Compare scenarios** on the live case to test independent changes. **Save comparison**
 keeps the baseline input, settings, comparison request, trial counts, and the
-results, edits and diagnoses for the selected sites. The analysis record keeps
+results, edits and diagnoses for the selected sites. The comparison record keeps
 the run history, including Apply and Undo with their electrical revisions.
-Select sites on as many result pages as needed. Reopen the analysis from
-**Saved analyses** to review the ranking and history or export a
+Select sites on as many result pages as needed. Reopen the comparison from
+**Saved studies** to review the ranking and history or export a
 selected network. **Export network** creates a case file
 for the chosen operating point.
 
 A **Study** saves electrical states, results, branches, observations, and
-planning history. Save the current case in **Saved analyses** to start one.
+planning history. Save the current case in **Saved studies** to start one.
 A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
 You can also save the inputs before running a calculation.
 
 The first save of a hosted example retrieves its complete source network.
 Later saves of the same revision can reuse the verified local copy. The
-exported analysis includes its data so it can reopen offline.
+exported study includes its data so it can reopen offline.
 
 ## Compare scenarios
 
@@ -106,7 +106,7 @@ or starting state invalidates its approval.
 The browser saves each revision in one IndexedDB transaction. Small headers
 index the list by name and revision. Case inputs, geography, and results are
 separate content-addressed blobs. An edit writes the new blobs and header
-together. Deleting an analysis frees data once its last reference is removed.
+together. Deleting a study frees data once its last reference is removed.
 A pre-existing Study keeps its original contents and moves to this format on
 its next write.
 
@@ -121,9 +121,9 @@ or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
 Opening or solving an example does not save it. **Save result** and **Import**
-in **Saved analyses** store a distribution result in this browser. The offline
+in **Saved studies** store a distribution result in this browser. The offline
 cache is separate. Use **Delete** on Home to remove a saved item without opening it,
-or **Rename** or **Delete** in **Saved analyses**.
+or **Rename** or **Delete** in **Saved studies**.
 
 Transmission and distribution saves share one browser database. Earlier distribution
 saves are copied once. The old database stays intact and deleting a migrated result

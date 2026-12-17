@@ -137,6 +137,7 @@
 	--ease-standard: ease;
 
 	/* z-index layers, bottom to top. Everything that stacks takes one of these. */
+	--z-map-mark: 1; /* above the drawing and below Deck's tooltips */
 	--z-chrome: 10; /* footer and buttons on the map */
 	--z-cue: 14; /* placement instructions */
 	--z-map-action: 15; /* a button above a cue */
@@ -725,7 +726,10 @@
 	:where(.tellegen) *::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
+		/* A positive duration creates a frame of lag even on controls
+		   that never asked for a transition (the initial property is all). */
+		transition-duration: 0s !important;
+		transition-delay: 0s !important;
 		scroll-behavior: auto !important;
 	}
 }

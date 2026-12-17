@@ -2,7 +2,7 @@
 
 Tellegen solves prescribed-load AC power flow on PowerIO's `MulticonductorNetwork`. Frederik Geth contributed the fixed-point solver, winding models, and independent comparison fixtures in [PR 109](https://github.com/eigenergy/tellegen/pull/109).
 
-Import a BMOPF JSON case or choose **Example: four-wire feeder** in **Saved analyses**. Run AC power flow, then inspect terminal voltages, conductor currents, and source powers. Results use volts, degrees, amperes, watts, and var. A declared neutral also allows phase-to-neutral voltage comparisons. This calculation does not optimize generation or calculate LMPs.
+Import a BMOPF JSON case or choose **Example: four-wire feeder** in **Saved studies**. Run AC power flow, then inspect terminal voltages, conductor currents, and source powers. Results use volts, degrees, amperes, watts, and var. A declared neutral also allows phase-to-neutral voltage comparisons. This calculation does not optimize generation or calculate LMPs.
 
 Geographic GeoJSON can accompany the case or be attached to the selected case later. Bus points use equipment identities; line routes can use `bus_from` and `bus_to`. Geographic positions appear on the map. Drawing positions appear on a plain canvas. Attaching geometry retains the electrical input and any current result.
 
@@ -51,15 +51,15 @@ Finite source impedance, active device controls, generator/IBR injections, unsup
 
 A current result belongs to the input that produced it. Cancelling or failing a new calculation retains the preceding result. Numeric columns exported to PowerIO are ordered by bus/terminal and source/terminal identities, with missing or duplicate identities rejected.
 
-After running power flow, select a bus to edit active or reactive power on any attached load branch. The browser groups rapid edits and reruns power flow from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Saved analyses panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
+After running power flow, select a bus to edit active or reactive power on any attached load branch. The browser groups rapid edits and reruns power flow from the last converged voltages. It retains the same sparse factorization because load power changes alter the nonlinear current injection, not the passive network operator. The physical impedance and low- and high-voltage fallback terms still follow the edited power; only the fixed-point compensation reference is frozen. Resetting a row removes its override, and saved results contain the edited input and its qualified result. An edit changes only the solver's load laws: the network is not copied, and each edit returns a small summary in one round trip. The Saved studies panel then fetches only the selected bus and one page of equipment results. The portable input, optional canonical solution, and complete result are built only for save, export, geography attachment, or an explicit full rebuild. [Multiconductor PF performance](benchmark-results.md#mc-pf-performance) states the latency target and payload budgets with measurements.
 
 ## Solver settings and OpenDSS comparison
 
-Open **Power flow settings** from **Network** or **Saved analyses**. Changing a
+Open **Power flow settings** from **Network** or **Saved studies**. Changing a
 valid setting reruns power flow for the case. When islands lack a source, the
 calculation uses the energized portion. Both panels list the exclusions and
 offer **Solve energized network**. See [Settings](settings.md).
-After power flow converges, **Saved analyses** scrolls to the overview of violations,
+After power flow converges, **Saved studies** scrolls to the overview of violations,
 losses, and voltage ranges. Failed runs retain the preceding result
 and its recorded settings. Reopening a saved study restores the settings that
 produced that result.
@@ -137,7 +137,7 @@ load as modified.
 
 ## Energized-network scope and saved results
 
-Loading a case detects bus islands without a voltage source. **Network** and **Saved analyses**
+Loading a case detects bus islands without a voltage source. **Network** and **Saved studies**
 show **Run power flow** when all islands have source coverage, or **Solve energized
 network** with counts and an expandable exclusion list before the first run.
 With no source-covered island, solving is disabled and the full case remains
@@ -163,11 +163,11 @@ running another power flow. Unconverged iterates remain unavailable.
 
 ## Operating-point overview
 
-Above the detailed results, the Saved analyses panel summarises the displayed operating point: limit violations, losses, the voltage range for each declared voltage reference, the most heavily loaded branch, and the largest voltage unbalance. Selecting a tile selects its bus or branch on the map. Issues are ranked with violations first, then by how far they exceed their limit: voltages outside the case's declared phase-to-neutral or phase-to-phase limits, and branches at 90 % of their declared rating or more (a violation above 100 %). A transformer's loading is its apparent power at each bus it connects, against its largest winding rating there, so the two halves of a centre tap are judged together; a transformer with several windings counts once in the losses and the issue list. A case that declares no limits or ratings shows no issues and says so; nothing is ranked against invented bounds.
+Above the detailed results, the Saved studies panel summarises the displayed operating point: limit violations, losses, the voltage range for each declared voltage reference, the most heavily loaded branch, and the largest voltage unbalance. Selecting a tile selects its bus or branch on the map. Issues are ranked with violations first, then by how far they exceed their limit: voltages outside the case's declared phase-to-neutral or phase-to-phase limits, and branches at 90 % of their declared rating or more (a violation above 100 %). A transformer's loading is its apparent power at each bus it connects, against its largest winding rating there, so the two halves of a centre tap are judged together; a transformer with several windings counts once in the losses and the issue list. A case that declares no limits or ratings shows no issues and says so; nothing is ranked against invented bounds.
 
 For a selected bus, bars place each terminal-pair voltage within its declared band. Unbalance is the voltage unbalance factor |V2|/|V1| from terminal phasors, shown beside the phase-to-neutral magnitude spread; when the spread is much larger, the difference is neutral shift, which the unbalance factor excludes. For a selected branch, bars show the current in every conductor at both ends on one scale, with the neutral's share of the largest phase current.
 
-*Show diagram* in the Overview replaces the map with the diagram renderer. The same button in the case's Network panel opens it before running power flow, to see topology and equipment: useful for cases the power flow cannot solve yet, such as those with generators or inverter-based resources. Colouring and values appear once power flow converges. It opens on the case's own positions, *Geographic* over the same basemap, or *Source positions* for a drawing, so the view continues from the map: in *Geographic* it opens at the map's own view when that shows part of the feeder, and closing from *Geographic* returns the map to the diagram's view. *Schematic* then switches to a schematic of the case, laid out by the engine; that layout is computed on opening, so the switch is immediate. Buses are placed by branch steps from the sources, with tree branches drawn as right-angled routes. *Tidy* packs subtrees as closely as their rows allow; *Leaf order* gives every leaf its own row; branches that close a loop and open switches are drawn straight so they cannot be mistaken for the tree. *Geographic* (or *Source positions* for a drawing) shows the case's own positions instead, and switching between the two moves each bus from where it is on screen to its new place, keeping the selection; it switches instantly when the system asks for reduced motion. Colour by voltage within the declared band or by loading as a percentage of the rating; a faint underlay keeps the network visible where results are unremarkable. PNG and SVG exports of the visible view carry a title block with the case, layout, colouring, camera and solve. *Layout* downloads the schematic as a PowerIO diagram layer (`.geo.json`, `powerio_geo.space = "diagram"`, positions marked as computed): one point per bus and one route per line, matched by line id. Load it together with the case to use the schematic as the case's drawing, or pass it to PowerIO tooling. In source positions the schematic follows the routes the case carries.
+*Show schematic* in the Overview opens a schematic of the feeder. Choose *Show map* or *Show drawing* to return to the original view. The same button in the case's Network panel opens it before running power flow, to see topology and equipment: useful for cases the power flow cannot solve yet, such as those with generators or inverter-based resources. Colouring and values appear once power flow converges. It opens on the case's own positions, *Geographic* over the same basemap, or *Source positions* for a drawing, so the view continues from the map: in *Geographic* it opens at the map's own view when that shows part of the feeder, and closing from *Geographic* returns the map to the diagram's view. *Schematic* then switches to a schematic of the case, laid out by the engine; that layout is computed on opening, so the switch is immediate. Buses are placed by branch steps from the sources, with tree branches drawn as right-angled routes. *Tidy* packs subtrees as closely as their rows allow; *Leaf order* gives every leaf its own row; branches that close a loop and open switches are drawn straight so they cannot be mistaken for the tree. *Geographic* (or *Source positions* for a drawing) shows the case's own positions instead, and switching between the two moves each bus from where it is on screen to its new place, keeping the selection; it switches instantly when the system asks for reduced motion. Colour by voltage within the declared band or by loading as a percentage of the rating; a faint underlay keeps the network visible where results are unremarkable. PNG and SVG exports of the visible view carry a title block with the case, layout, colouring, camera and solve. *Layout* downloads the schematic as a PowerIO diagram layer (`.geo.json`, `powerio_geo.space = "diagram"`, positions marked as computed): one point per bus and one route per line, matched by line id. Load it together with the case to use the schematic as the case's drawing, or pass it to PowerIO tooling. In source positions the schematic follows the routes the case carries.
 
 Equipment is drawn with symbols once they are large enough to read. A transformer shows as two overlapping winding circles, drawn once however many windings it has. A three-phase unit carries each winding's connection inside its circle (Δ, Y, or Y with a tail when its neutral is brought out, IEC 60617), a split-phase unit a tap brought out below its secondary, and a single-phase unit plain circles; zoomed out, the fixed-size transformer markers keep these marks. Closest in, a label gives the vector group without its clock number and the rating, such as "Dyn 500 kVA" or "1φ split 25 kVA". A switch is a blade between two contacts, lifted when the switch is open; the branch line breaks where the symbol sits, and a plain line has no symbol. Loads, generators, inverter-based resources, sources and shunts hang below their bus, one symbol per kind and connection with a count when several connect alike: three single-phase loads on different phases are three symbols. Each symbol's drop carries its conductors the way a line does (one slash per phase, a circled slash for the neutral), and closest in a label gives its terminals in the model's own names, led by its connection: "a–n", "Y 123n", "Δ abc". Several symbols of one kind hang side by side from a short rail, so they do not read as in series. A shunt is drawn as a general admittance block because BMOPF shunts can be conductive as well as capacitive. A shunt connected to its bus's neutral and nothing else is a neutral earth, such as an MEN electrode, and is drawn as an impedance box in series with the earth symbol (three shrinking bars, IEC 60617); it is not drawn as a solid earth, since a shunt always has a finite admittance. A bus's perfectly grounded terminals are drawn as a solid earth, the earth symbol alone, in a slot of their own; its tooltip names the terminals. In the schematic each bus has room below it for its symbols, so they never overlap the next row. Hover a symbol for its ids, or click it to select its branch or bus. When colouring by *Equipment and topology*, a legend lists the symbols in the drawing. Zoomed far out, the symbols give way to plain lines in their kind colours.
 
@@ -197,7 +197,7 @@ Once a study is saved, the address bar records it with the selection and view (`
 
 Search finds buses and branches by ID. The bus and branch tables sort, filter to issues, and follow the selection; arrow keys move it. CSV exports keep full precision and begin with the case and solve that produced them. Cases with more than 25,000 buses compute the overview when asked rather than after every load edit, because reading a full result of that size takes a noticeable fraction of a second ([evidence](https://github.com/eigenergy/tellegen/tree/main/validation/evidence/diagram)).
 
-Choose **Save result** in **Saved analyses** to retain the input, solver options, terminal values, and, when the original load model is verified, its canonical PowerIO solution. Import/export moves the saved result between browsers. Reopening checks that its input and results agree without solving again. A geographic attachment updates both saved modules and retains all electrical values. These versioned multiconductor snapshots do not offer the balanced-network planning objectives or sensitivities.
+Choose **Save result** in **Saved studies** to retain the input, solver options, terminal values, and, when the original load model is verified, its canonical PowerIO solution. Import/export moves the saved result between browsers. Reopening checks that its input and results agree without solving again. A geographic attachment updates both saved modules and retains all electrical values. These versioned multiconductor snapshots do not offer the balanced-network planning objectives or sensitivities.
 
 OpenDSS inputs can run power flow when PowerIO retains the source, loads and supported device settings. After import the case shows whether power flow is available. See [OpenDSS snapshot power flow](local-case-files.md#opendss-snapshot-power-flow).
 
@@ -306,7 +306,7 @@ Further tests exercise the real WASM worker, unsupported-data rejection through 
 
 ## Multiconductor fixed-point power flow
 
-In the web app, open **Saved analyses** and choose **Example: four-wire feeder**
+In the web app, open **Saved studies** and choose **Example: four-wire feeder**
 from the saved-analysis list, or import a supported BMOPF JSON distribution case.
 Choose **Run power flow**, then select a bus or branch on the map to inspect its results.
 
@@ -346,7 +346,7 @@ that branch's override. The edited powers and matching result are included in
 subsequent saved snapshots. Large portable input/solution modules are
 materialized only when saving, exporting, attaching geography, or explicitly
 rebuilding the calculation. An ordinary edit sends the edit set to the worker
-and receives a constant-size summary in one round trip; the Saved analyses panel
+and receives a constant-size summary in one round trip; the Saved studies panel
 fetches the selected bus's terminals and one page of equipment results on
 demand.
 
@@ -543,13 +543,13 @@ OpenDSS model-number input or its time-series/load-status semantics.
 The [user guide](multiconductor-pf.md#solver-settings-and-opendss-comparison) lists every exposed default, explains the new tolerance values, and compares their units and acceptance criteria with OpenDSS.
 
 
-**Power flow settings** in **Saved analyses** opens the settings for the load-model fallback and its
+**Power flow settings** in **Saved studies** opens the settings for the load-model fallback and its
 `v_low_pu`, `v_min_pu`, and `v_max_pu` thresholds separately from numerical
 settings (maximum iterations, damping, and advanced voltage/KCL tolerances).
 Changing a valid setting or choosing **Restore defaults** starts a new
 power-flow session with the current load edits. If a value is invalid, the
 panel reports the error and keeps the previous settings. **Network** and
-**Saved analyses** use the same settings when you rerun power flow.
+**Saved studies** use the same settings when you rerun power flow.
 Reopened snapshots restore their recorded settings. Failed runs preserve the
 previous result, whose assessment records the settings actually used for it.
 
@@ -568,7 +568,7 @@ Every new `McPfResult` and `McPfSummary` carries `load_model`:
 The full result also includes `load_model_changes`: load/bus/branch identities,
 branch voltage in pu, actual absorbed power, and original-law power at the same
 voltage (W + j var, or null if undefined). A modified result remains inspectable
-and saveable. Its warning persists in **Saved analyses**, the network inspector, diagram
+and saveable. Its warning persists in **Saved studies**, the network inspector, diagram
 source information and CSV exports. Numerical convergence alone never establishes an
 original-model solution. Legacy results without an assessment are unverified.
 
@@ -597,7 +597,7 @@ Unconverged iterates are still not returned as solutions.
 #### Explicit energized-network selection
 
 Import detects bus islands without a voltage source using lines, closed switches
-and all transformer windings to establish connectivity. **Network** and **Saved analyses**
+and all transformer windings to establish connectivity. **Network** and **Saved studies**
 offer **Run power flow** when every island has source coverage, or **Solve energized network**
 when unpowered islands are present. Counts and an
 expandable list of affected buses and equipment are visible before solving. A

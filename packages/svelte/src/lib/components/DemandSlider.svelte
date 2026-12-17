@@ -6,6 +6,22 @@
 	const app = getAppState();
 	const ctrl = getController();
 	const disabled = $derived(ctrl.sliderDisabled);
+	const editFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 8 });
+
+	// The pointer moves by tenths of a MW. The numeric field accepts
+	// finer edits without rounding the solver input.
+	function demandStep(value: number) {
+		if (Math.abs(value - ctrl.committedDelta) < 1e-9) return ctrl.committedDelta;
+		const min = Math.ceil(ctrl.sliderMin * 10);
+		const max = Math.floor(ctrl.sliderMax * 10);
+		return Math.max(min, Math.min(max, Math.round(value * 10))) / 10;
+	}
+	function preview(value: number | undefined) {
+		if (value !== undefined) ctrl.setSliderPreview(demandStep(value));
+	}
+	function finish(event: Event & { currentTarget: HTMLInputElement }) {
+		ctrl.finishDemandInput(demandStep(event.currentTarget.valueAsNumber));
+	}
 
 	// Fill from the committed demand to the live thumb. The local number line stays
 	// stable after release; only the committed tick moves.
@@ -28,7 +44,7 @@
 	<div class="slider-block">
 		<div class="slider-head">
 			<span>Demand change</span>
-			<span class="val mono">{signed(ctrl.sliderValue)} MW</span>
+			<span class="val mono">{signed(ctrl.sliderValue, editFormat)} MW</span>
 		</div>
 		{#key c.id + ':' + app.selectedBus}
 			<form
@@ -53,7 +69,7 @@
 						step="any"
 						required
 						{disabled}
-						value={ctrl.committedDelta}
+						value={ctrl.sliderValue}
 						oninput={(event) => event.currentTarget.setCustomValidity('')}
 					/>
 				</label>
@@ -98,21 +114,21 @@
 				max={ctrl.sliderMax}
 				step="any"
 				{disabled}
-				bind:value={ctrl.sliderCurrent, ctrl.setSliderPreview}
+				bind:value={ctrl.sliderCurrent, preview}
 				aria-label="Demand delta at selected bus"
 				onpointerdown={() => ctrl.setSliderPreview(ctrl.sliderValue)}
 				onkeydown={(e) => {
 					const next = sliderKeyValue(e.key, ctrl.sliderValue, ctrl.sliderMin, ctrl.sliderMax);
-					if (next === null) {
-						ctrl.setSliderPreview(ctrl.sliderValue);
-						return;
-					}
+					if (next === null) return;
+					// Arrow keys step from the exact entry, off the pointer's tenths grid.
 					e.preventDefault();
 					ctrl.setSliderPreview(next);
 				}}
-				onpointerup={(e) => ctrl.finishDemandInput(Number(e.currentTarget.value))}
-				onkeyup={(e) => ctrl.finishDemandInput(Number(e.currentTarget.value))}
-				onchange={(e) => ctrl.finishDemandInput(Number(e.currentTarget.value))}
+				onpointerup={finish}
+				onkeyup={(event) => {
+					if (event.key.startsWith('Arrow')) ctrl.finishDemandInput(ctrl.sliderValue);
+				}}
+				onchange={finish}
 			/>
 		</div>
 		<div class="demand-feedback">
@@ -120,7 +136,7 @@
 				<p class="pred dim">
 					Predicted <span class="mono">{signed(ctrl.predictedDeltaObj)}</span> $/h
 				</p>
-			{:else if ctrl.gradientScore && ctrl.isPerturbed(c)}
+			{:else if !ctrl.previewing && ctrl.gradientScore && ctrl.isPerturbed(c)}
 				<p class="score">
 					<span>Predicted <span class="mono">{signed(ctrl.gradientScore.pred)}</span> $/h</span>
 					<span>Solved <span class="mono">{signed(ctrl.gradientScore.exact)}</span> $/h</span>

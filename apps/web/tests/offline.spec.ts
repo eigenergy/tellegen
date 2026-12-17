@@ -53,11 +53,11 @@ async function solveFile(page: Page) {
 
 async function solveExample(page: Page) {
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption('example:four-wire');
-	const workspace = page.getByRole('region', { name: 'Saved analysis workspace' });
+	const workspace = page.getByRole('region', { name: 'Saved study workspace' });
 	await workspace.getByRole('button', { name: 'Run power flow' }).click();
 	await expect(workspace.getByText('Converged', { exact: true })).toBeVisible();
 }
@@ -491,13 +491,13 @@ test('an incomplete deployment fails closed, a complete one waits for the open s
 			await caches.open('another-app');
 		});
 		await solveFile(page);
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		await page.getByRole('button', { name: 'Save study', exact: true }).click();
 		const saved = page.getByText('1 saved state', { exact: true });
 		await expect(saved).toBeVisible();
 		const opened = await page.evaluate(() => performance.timeOrigin);
 		const study = await page
-			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.getByRole('combobox', { name: 'Saved study', exact: true })
 			.inputValue();
 		expect(study).toMatch(/^study:/);
 
@@ -541,8 +541,8 @@ test('an incomplete deployment fails closed, a complete one waits for the open s
 		await next.goto(origin);
 		await expect(next.locator('body')).toHaveAttribute('data-next', 'true');
 		await solveFile(next);
-		await next.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		await next.getByRole('combobox', { name: 'Saved analysis', exact: true }).selectOption(study);
+		await next.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		await next.getByRole('combobox', { name: 'Saved study', exact: true }).selectOption(study);
 		await expect(next.getByText('1 saved state', { exact: true })).toBeVisible();
 	} finally {
 		server.closeAllConnections();

@@ -1,3 +1,4 @@
+import { nextControlKey } from './fixtures/chrome.js';
 import { stubCredit } from './fixtures/basemap.js';
 import { callTool, installWebMcpHarness, listTools } from './fixtures/planning-case';
 import { expect, test, type Page } from '@playwright/test';
@@ -205,7 +206,10 @@ test('water tools require a grant and a review for each visible change', async (
 	await expect.poll(() => listTools(page)).not.toContain('inspect_water_network');
 });
 
-test('the water diagram uses the shown run and the geographic basemap', async ({ page }) => {
+test('the water diagram uses the shown run and the geographic basemap', async ({
+	page,
+	browserName
+}) => {
 	await stubCredit(page);
 	const input = await enable(page);
 	await input.setInputFiles(file);
@@ -214,7 +218,7 @@ test('the water diagram uses the shown run and the geographic basemap', async ({
 	const canvas = page.getByRole('application', { name: /Water network diagram/ });
 	await expect(canvas).toBeFocused();
 	await expect(canvas.locator('canvas').last()).toHaveAttribute('tabindex', '-1');
-	await canvas.press('Tab');
+	await canvas.press(nextControlKey(browserName));
 	await expect(page.getByRole('button', { name: 'Drawing', exact: true })).toBeFocused();
 
 	const tool = page.getByRole('toolbar', { name: 'Water diagram' });

@@ -119,12 +119,12 @@ export function equipmentItems(network: Network): EquipmentItem[] {
 				state: s.in_service ? 'In service' : 'Out of service',
 				facts: [
 					`Bus: ${s.bus}`,
-					`B at 1 pu: ${sixFigures(s.b_mvar)} Mvar`,
+					`B at 1 pu: ${sixFigures(s.b_mvar)} MVAr`,
 					`G at 1 pu: ${sixFigures(s.g_mw)} MW`,
 					...(s.section_count === null ? [] : [`Sections on: ${s.section_count}`]),
 					...(s.blocks.length
 						? [
-								`Steps: ${s.blocks.map((b) => `${b.steps} × ${sixFigures(b.b_mvar)} Mvar`).join('; ')}`
+								`Steps: ${s.blocks.map((b) => `${b.steps} × ${sixFigures(b.b_mvar)} MVAr`).join('; ')}`
 							]
 						: []),
 					`Switching: ${s.control_mode ?? '—'}`

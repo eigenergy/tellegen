@@ -1,113 +1,184 @@
 <script lang="ts">
+	import { resultPendingOrFailed } from '../controller/case-revision.js';
 	import { getAppState, getController } from '../context.svelte.js';
-	import { lineLoadingKey } from '../map-legend.js';
 	import BusColorLegend from './BusColorLegend.svelte';
-	import LineSample from './LineSample.svelte';
+	import LoadingScale from './LoadingScale.svelte';
+	import SizeLegend from './SizeLegend.svelte';
 
 	let {
 		flowDirections = false,
 		linesOnly = false
 	}: {
 		flowDirections?: boolean;
-		/** Leave out the bus colour switch and ramp: a selection's readout has
-		 * recoloured the buses and has its own key. */
+		/** For a host that provides its own bus scale. */
 		linesOnly?: boolean;
 	} = $props();
 	const app = getAppState();
 	const ctrl = getController();
-	/** The single-line diagram replaces the map: these colours then apply only to its Map display
-	 * view, and the diagram carries its own key. */
-	const diagramOpen = $derived(!!ctrl.singleLineShown);
-	/** The loading each key sample draws at, on a line of one rating. */
-	const SAMPLE_RATING = 250;
-	const SAMPLE_LOADING = { normal: 0.4, 'near-limit': 0.93, 'at-limit': 1 } as const;
-	/** The map's line colours, in the same three steps as the diagram's Limits key. */
-	const LINE_KEY = $derived(lineLoadingKey(ctrl.activeFormulation));
-	/** The last calculation failed: the status line above already says so. */
-	const failed = $derived.by(() => {
-		const c = ctrl.activeSolvable;
-		return (
-			!!c && !c.solving && (!!c.failedCalculation || (c.solveBackend != null && c.solveMs == null))
-		);
+	const point = $derived(ctrl.inspectedPoint);
+	const c = $derived(app.studyView ? null : ctrl.activeSolvable);
+	const failed = $derived(!!c && !c.solving && resultPendingOrFailed(c));
+	const unit = $derived(point?.unit ?? (ctrl.displayCase?.formulation === 'dcopf' ? 'MW' : 'MVA'));
+	const overloads = $derived.by(() => {
+		if (!point) return 0;
+		let count = 0;
+		for (const mark of point.branches.values()) if (mark.state === 'over') count++;
+		return count;
 	});
 </script>
 
-{#if linesOnly}
-	<!-- The selection's readout keys the bus colours. -->
-{:else if ctrl.displayOptions.length > 0 || app.sensitivityLoading}
-	<div class="mode display-mode">
-		{#if ctrl.displayOptions.length > 0}
-			<div class="segment" aria-label="Bus color variable">
-				{#each ctrl.displayOptions as option (option.mode)}
-					<button
-						type="button"
-						class={{ active: app.displayMode === option.mode }}
-						aria-pressed={app.displayMode === option.mode}
-						onclick={() => (app.displayMode = option.mode)}
-					>
-						{option.label}
-					</button>
-				{/each}
-			</div>
-		{/if}
-		{#if app.sensitivityLoading}
-			<span class="dim blink">Loading&hellip;</span>
-		{/if}
-	</div>
-{/if}
-{#if diagramOpen}
+{#if !ctrl.drawnOnMap}
 	<!-- The diagram carries its own key. -->
-{:else if ctrl.activeDisplay && ctrl.displayStats}
-	{#if !linesOnly}<BusColorLegend />{/if}
-	<p class={['legend-title', { first: linesOnly }]}>
-		Lines{#if flowDirections}<span>Arrows show MW direction</span>{/if}
-	</p>
-	<ul class="line-key" aria-label="Line colors">
-		{#each LINE_KEY as item (item.key)}
-			<li><LineSample rating={SAMPLE_RATING} loading={SAMPLE_LOADING[item.key]} />{item.label}</li>
-		{/each}
-	</ul>
-	<p class="line-note">The track is a line&rsquo;s rating. The fill is its flow.</p>
-{:else if ctrl.activeSolvable?.solving}
-	<p class="dim small blink">Solving&hellip;</p>
+{:else if !point && c?.solving}
+	<p class="dim small">Solving…</p>
+{:else if point || (!failed && ctrl.activeDisplay && ctrl.displayStats)}
+	<div class="scales">
+		<div class={['variables', { inspected: point, linesOnly }]}>
+			{#if point && !linesOnly}
+				<div class="operating">
+					<strong>{point.point}</strong>
+					<span>Rating {point.ratingSet} ({unit})</span>
+				</div>
+				{#if overloads}
+					<strong class="over">
+						{overloads}
+						{overloads === 1 ? 'branch' : 'branches'} over rating
+					</strong>
+				{/if}
+			{:else if !linesOnly}
+				<div class="choice display-mode" role="group" aria-label="Bus color variable">
+					<strong>Bus color</strong>
+					<div class="segment">
+						{#each ctrl.displayOptions as option (option.mode)}
+							<button
+								type="button"
+								class={{ active: ctrl.activeDisplay?.mode === option.mode }}
+								aria-pressed={ctrl.activeDisplay?.mode === option.mode}
+								onclick={() => (app.displayMode = option.mode)}
+							>
+								{option.label}
+							</button>
+						{/each}
+					</div>
+				</div>
+				<label class="narrow panel-select">
+					<strong>Bus color</strong>
+					<select
+						value={ctrl.activeDisplay?.mode}
+						onchange={(e) => (app.displayMode = e.currentTarget.value as typeof app.displayMode)}
+					>
+						{#each ctrl.displayOptions as option (option.mode)}
+							<option value={option.mode}>{option.label}</option>
+						{/each}
+					</select>
+				</label>
+				<div class="color">
+					<BusColorLegend compact showResponse={!app.studyView} />
+				</div>
+				{#if app.busSizing === 'power'}<SizeLegend />{/if}
+			{/if}
+			<div class="line">
+				<LoadingScale
+					flowDirections={flowDirections && (!!app.studyView || !!point || !ctrl.previewing)}
+					{unit}
+				/>
+			</div>
+		</div>
+	</div>
 {:else if !failed}
 	<p class="dim small">No result</p>
 {/if}
 
 <style>
-	.legend-title span {
-		margin-left: var(--space-sm);
+	.scales {
+		container: scales / inline-size;
 		color: var(--text-secondary);
-		font-weight: 400;
+		font-size: var(--fs-label);
 	}
-	.legend-title.first {
-		margin-top: 0;
+	.variables {
+		display: grid;
+		gap: var(--space-sm);
+		align-items: center;
+		font-variant-numeric: tabular-nums;
 	}
-	.legend-title {
-		margin: 10px 0 0;
-		font-size: 12px;
+	strong {
 		font-weight: 600;
 		color: var(--ink);
 	}
-	.line-key {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 14px;
-		margin: 4px 0 0;
-		padding: 0;
-		list-style: none;
-		font-size: 12px;
-		color: var(--text-secondary);
+	.over {
+		color: var(--text-danger);
 	}
-	.line-key li {
+	.choice {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		flex-wrap: wrap;
+		gap: 4px 10px;
 	}
-	.line-note {
-		margin: 2px 0 0;
-		font-size: 12px;
-		line-height: var(--lh-snug);
-		color: var(--text-secondary);
+	.narrow {
+		display: none;
+	}
+	.operating {
+		display: grid;
+		gap: 4px;
+	}
+	.segment {
+		flex-wrap: wrap;
+	}
+	.color,
+	.line {
+		min-width: 0;
+	}
+	@container scales (min-width: 505px) {
+		.variables {
+			display: flex;
+			gap: clamp(14px, 3cqi, 42px);
+			margin-inline: auto;
+			max-width: 1220px;
+			justify-content: space-between;
+		}
+		.choice {
+			flex-direction: column;
+			align-items: start;
+			gap: 5px;
+		}
+		.color {
+			flex: 1 1 200px;
+			max-width: 320px;
+		}
+		.line {
+			flex: 1 1 220px;
+			max-width: 340px;
+		}
+		.linesOnly .line {
+			max-width: none;
+		}
+		.inspected {
+			justify-content: center;
+			column-gap: 5cqi;
+		}
+	}
+	@container scales (min-width: 505px) and (max-width: 836px) {
+		.choice {
+			display: none;
+		}
+		.narrow {
+			display: grid;
+			gap: 3px;
+		}
+		.narrow select {
+			font: inherit;
+			padding: 3px 22px 3px 6px;
+		}
+	}
+	@container scales (min-width: 505px) and (max-width: 619px) {
+		.variables {
+			gap: 12px;
+		}
+		.line {
+			flex: 1 1 192px;
+		}
+		.color {
+			flex: 1 1 175px;
+		}
 	}
 </style>
