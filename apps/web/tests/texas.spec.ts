@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/page-errors.js';
+import { stubCredit } from './fixtures/basemap.js';
 import type { Page } from '@playwright/test';
 
 const TEXAS =
@@ -140,6 +141,7 @@ test.describe('on a phone', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 	test('a tap on the map attribution button in the slides opens it', async ({ page }) => {
+		await stubCredit(page);
 		await page.goto('/water-visible/texas/slides/#2');
 		await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas', {
 			timeout: 30_000
@@ -149,6 +151,11 @@ test.describe('on a phone', () => {
 		const button = page.locator('.maplibregl-ctrl-attrib-button');
 		await expect(button).toBeVisible();
 		const box = (await button.boundingBox())!;
+		const footer = (await page
+			.getByRole('navigation', { name: 'Slides' })
+			.locator('..')
+			.boundingBox())!;
+		expect(footer.y + footer.height).toBeLessThanOrEqual(box.y);
 		await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 		await expect(attribution).toHaveClass(/maplibregl-compact-show/);
 		await expect(page).toHaveURL(/#2$/);

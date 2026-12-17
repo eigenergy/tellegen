@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { trackUsage } from '#lib/analytics/client.js';
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import type { Layer } from '@deck.gl/core';
 	import type { IconLayerProps } from '@deck.gl/layers';
 	import {
@@ -84,6 +84,7 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	const scalesOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
 	const commands = getCommandRegistry();
 
 	// One scenario per region, from the start, so the panel and the slides have one to read.
@@ -127,6 +128,7 @@
 		// The page opens with one data center placed, so the numbers are there at once.
 		if (!story && scenario.centers.length === 0) scenario.reset();
 		loaded = { ...loaded, [r.id]: { local, plants, day } };
+		return buses;
 	}
 
 	/** Show region `id`: its case on the map and its scenario in the panel. */
@@ -152,11 +154,21 @@
 			labelLayer = extra;
 			// The first region first; the others after it, while it is on screen.
 			for (const r of regions) {
-				await open(r);
+				const buses = await open(r);
 				if (r.id === activeId) activate(r.id);
-				// Request the camera on the example that owns it.
-				if (r === regions[0]) app.requestCamera({ ...r.camera, bearing: 0, pitch: 0 });
-				if (r === regions[0] && !story) layout.show('water');
+				if (r !== regions[0]) continue;
+				if (!story) layout.show('water');
+				if (story || !buses.length) {
+					app.requestCamera({ ...r.camera, bearing: 0, pitch: 0 });
+					continue;
+				}
+				// Fit once, after the opening sheet takes its place. The user
+				// can then pan or zoom without the hourly solves moving the map.
+				await tick();
+				if (caseId !== loaded[r.id]?.local.id) continue;
+				const x = buses.map((b) => b.lon);
+				const y = buses.map((b) => b.lat);
+				frame([Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], r.camera.zoom);
 			}
 		} catch (error) {
 			app.reportError(error);
@@ -217,26 +229,29 @@
 		trackUsage('feature.water');
 		if (!caseId) return;
 		if (plant.bus !== null) void ctrl.selectLocalBus(caseId, plant.bus);
-		app.requestCamera({ ...plantCamera(plant), bearing: 0, pitch: 0 });
+		frame([plant.lon, plant.lat, plant.lon, plant.lat], 8.5);
 	}
-	/** The plant centred in the map that the action bar and, on a wide screen, the Water
-	 * panel leave clear, at zoom 8.5. */
-	function plantCamera(plant: SitedPlant) {
-		const zoom = 8.5;
-		const map = document.querySelector('.maplibregl-map')?.getBoundingClientRect();
-		if (!map) return { center: [plant.lon, plant.lat] as [number, number], zoom };
-		const box = { left: map.left, top: map.top, right: map.right, bottom: map.bottom };
+
+	/** Keep the grid or selected plant in the map area above the action bar
+	 * and clear of the open panel. A sheet can still be sliding into place. */
+	function frame(bounds: Bounds, zoom: number) {
+		const map = document.querySelector('.maplibregl-map')?.getBoundingClientRect() ?? {
+			left: 0,
+			top: 0,
+			right: innerWidth,
+			bottom: innerHeight
+		};
 		const bar = document.querySelector('[role="toolbar"][aria-label="Map actions"]');
-		const barBox = bar?.getBoundingClientRect();
-		if (barBox && barBox.height) box.bottom = Math.min(box.bottom, barBox.top);
-		const panel = document
-			.querySelector('[data-tour="results"]')
-			?.closest('[role="complementary"], aside')
-			?.getBoundingClientRect();
-		const wide = map.right - map.left > 700;
-		if (wide && panel && panel.left > (map.left + map.right) / 2) box.right = panel.left;
-		const bounds: Bounds = [plant.lon, plant.lat, plant.lon, plant.lat];
-		return fitCamera(bounds, box, map, zoom);
+		const height = bar?.getBoundingClientRect().height ?? 0;
+		const pad = app.compactLayout ? 16 : 32;
+		const top = Math.max(layout.top, app.headerInset + layout.keyInset) + pad;
+		const box = {
+			left: map.left + (app.compactLayout ? 0 : layout.dockWidth('left')) + pad,
+			right: map.right - (app.compactLayout ? 0 : layout.dockWidth('right')) - pad,
+			top,
+			bottom: Math.max(top + 64, map.bottom - app.sheetInset - height - 2 * pad)
+		};
+		app.requestCamera({ ...fitCamera(bounds, box, map, zoom), bearing: 0, pitch: 0 });
 	}
 
 	// Placing a data center: one click or tap on or near a bus.
@@ -382,20 +397,14 @@
 		const selectedId = scenario.selectedId;
 		// deck.gl makes a texture from a canvas, but types iconAtlas as a URL or a Texture.
 		const atlas = markers.canvas as unknown as IconLayerProps['iconAtlas'];
-		// The selected data center's public water, from each plant in its share.
-		const supplied = plants.filter((p) => p.bus !== null && p.capacity_m3_day);
-		const total = supplied.reduce((sum, p) => sum + (p.capacity_m3_day ?? 0), 0);
-		const shown = placed.filter(
-			({ center }) =>
-				center.cooling === 'evaporative' &&
-				(story || center.id === selectedId) &&
-				// Outside the network the local utility serves it, not these plants.
-				!scenario.supply.siteOf(center.bus)?.local
-		);
-		const supply = shown.flatMap((site) =>
-			supplied.map((plant) => ({ plant, site, share: (plant.capacity_m3_day ?? 0) / total }))
-		);
-		const sites = shown.map(({ center }) => `${center.id}@${center.bus}`).join();
+		// Connect each site to its modeled delivery point. The day allocates
+		// electricity to buses, not cubic meters to individual source plants.
+		const supply = placed.flatMap((site) => {
+			const { center } = site;
+			if (center.cooling !== 'evaporative' || (!story && center.id !== selectedId)) return [];
+			const point = scenario.supply.siteOf(center.bus);
+			return point && !point.local ? [{ point, site }] : [];
+		});
 		const paper: RGB = dark ? [17, 22, 29] : [255, 255, 255];
 		return [
 			// The water network: mains, then pumps, tanks, plants and delivery sites.
@@ -422,19 +431,17 @@
 				getLineWidth: 1.5,
 				updateTriggers: { getFillColor: dark, getLineColor: dark }
 			}),
-			// The public water a data center evaporates comes from these plants.
+			// Schematic connection from the water network to the computing load.
 			new deck.ArcLayer<(typeof supply)[number]>({
 				id: 'water-supply',
 				data: supply,
-				getSourcePosition: ({ plant }) => [plant.lon, plant.lat],
+				getSourcePosition: ({ point }) => [point.lon, point.lat],
 				getTargetPosition: ({ site }) => [site.lon, site.lat],
 				getSourceColor: [...water, 120],
 				getTargetColor: [...water, 120],
-				getWidth: ({ share }) => 1 + 8 * share,
+				getWidth: 2,
 				getHeight: 0.35,
 				updateTriggers: {
-					getTargetPosition: sites,
-					getWidth: sites,
 					getSourceColor: dark,
 					getTargetColor: dark
 				}
@@ -444,11 +451,11 @@
 				data: story
 					? supply.flatMap((s) => [0, 1 / 3, 2 / 3].map((phase) => ({ ...s, phase })))
 					: [],
-				getPosition: ({ plant, site, phase }) => {
+				getPosition: ({ point, site, phase }) => {
 					const along = (clock / 3 + phase) % 1;
 					return [
-						plant.lon + (site.lon - plant.lon) * along,
-						plant.lat + (site.lat - plant.lat) * along
+						point.lon + (site.lon - point.lon) * along,
+						point.lat + (site.lat - point.lat) * along
 					];
 				},
 				getRadius: 5,
@@ -576,10 +583,11 @@
 	<StudyWorkspace />
 	<WaterPanel {plants} {caseId} {scenario} day={dayHours} onselect={select} />
 	<MapActionBar label="Map actions">
-		<div class="bar-key">
+		<div class="bar-key" class:water-only={scalesOnMap}>
 			{#if caseId && app.activeLocal?.id === caseId}
-				<BusColorLegend compact />
-				<!-- The Network panel, which keys the line colours elsewhere, starts closed here. -->
+				{#if !scalesOnMap}
+					<BusColorLegend compact showResponse />
+				{/if}
 				<ul class="key">
 					{#if plants.length}
 						<li>
@@ -591,49 +599,53 @@
 							<i class="line" style:background={css(dark ? WATER.dark : WATER.light)}></i>Water main
 						</li>
 					{/if}
-					{#each LINE_KEY as step (step.key)}
-						<li><i class="line" style:background={css(step.color)}></i>{step.label}</li>
-					{/each}
+					{#if !scalesOnMap}
+						{#each LINE_KEY as step (step.key)}
+							<li><i class="line" style:background={css(step.color)}></i>{step.label}</li>
+						{/each}
+					{/if}
 				</ul>
 			{/if}
 		</div>
-		<MapActionButton
-			data-tour="place-data-center"
-			label="Place data center"
-			pressedLabel="Cancel"
-			shortcut="D"
-			pressedShortcut="Esc"
-			pressed={placing}
-			disabled={!caseId}
-			onclick={togglePlacement}
-		>
-			{#snippet icon()}
-				<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8">
-					{#if placing}
-						<circle cx="9" cy="9" r="5" /><path d="M9 1.5v3.5M9 13v3.5M1.5 9H5M13 9h3.5" />
-					{:else}
-						<path d="M9 3.5v11M3.5 9h11" stroke-linecap="round" />
-					{/if}
-				</svg>
-			{/snippet}
-		</MapActionButton>
-		{#if scenario.selected && !placing}
-			{@const center = scenario.selected}
-			<div class="aside">
-				<MapActionButton
-					tone="plain"
-					label={app.compactLayout ? 'Remove' : `Remove data center ${center.id}`}
-					ariaLabel={`Remove data center ${center.id}`}
-					onclick={() => scenario.remove(center.id)}
-				>
-					{#snippet icon()}
-						<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8">
-							<path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke-linecap="round" />
-						</svg>
-					{/snippet}
-				</MapActionButton>
-			</div>
-		{/if}
+		<div class="actions">
+			<MapActionButton
+				data-tour="place-data-center"
+				label="Place data center"
+				pressedLabel="Cancel"
+				shortcut="D"
+				pressedShortcut="Esc"
+				pressed={placing}
+				disabled={!caseId}
+				onclick={togglePlacement}
+			>
+				{#snippet icon()}
+					<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8">
+						{#if placing}
+							<circle cx="9" cy="9" r="5" /><path d="M9 1.5v3.5M9 13v3.5M1.5 9H5M13 9h3.5" />
+						{:else}
+							<path d="M9 3.5v11M3.5 9h11" stroke-linecap="round" />
+						{/if}
+					</svg>
+				{/snippet}
+			</MapActionButton>
+			{#if scenario.selected && !placing}
+				{@const center = scenario.selected}
+				<div class="aside">
+					<MapActionButton
+						tone="plain"
+						label={app.compactLayout ? 'Remove' : `Remove data center ${center.id}`}
+						ariaLabel={`Remove data center ${center.id}`}
+						onclick={() => scenario.remove(center.id)}
+					>
+						{#snippet icon()}
+							<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8">
+								<path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke-linecap="round" />
+							</svg>
+						{/snippet}
+					</MapActionButton>
+				</div>
+			{/if}
+		</div>
 	</MapActionBar>
 	<Tour id={region.tourId} steps={region.tour} ready={caseId !== null} />
 	{#if region.notes.length}
@@ -664,6 +676,16 @@
 		flex: none;
 		width: 250px;
 		min-height: 70px;
+	}
+	.bar-key.water-only {
+		width: auto;
+		min-height: 0;
+	}
+	.water-only .key {
+		margin-top: 0;
+	}
+	.actions {
+		display: contents;
 	}
 	.key {
 		display: flex;
@@ -708,7 +730,28 @@
 	}
 	@media (max-width: 760px) {
 		.bar-key {
-			width: 158px;
+			flex: 0 1 184px;
+			min-width: 0;
+		}
+		/* Share the legend's height and leave the map's zoom controls clear. */
+		.actions {
+			display: grid;
+			flex: none;
+			width: 76px;
+			gap: var(--space-xs);
+		}
+		.aside {
+			display: contents;
+		}
+		.actions :global(button) {
+			justify-content: center;
+			padding: 2px 4px;
+			white-space: normal;
+			line-height: var(--lh-snug);
+		}
+		.actions :global(.icon),
+		.actions :global(.keys) {
+			display: none;
 		}
 		.key {
 			gap: 2px var(--space-sm);

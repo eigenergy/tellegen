@@ -2,18 +2,18 @@ import type { LearnNoteSource, LearnSection } from '@tellegen/svelte';
 
 // The model as `footprint()` and `centersDeltas()` in ../../../shared/datacenter.ts, `hourModule()`
 // in ../../../shared/hour.ts and `Scenario.compare()` in ../../../shared/scenario.svelte.ts compute it.
-// docs/src/uae-power-water.md states the same.
+// See shared/water.ts for the allocation and scripts/datasets/uae-power-water.md for the model.
 
 const grid: LearnSection[] = [
 	{
-		heading: 'A day of the grid',
+		heading: 'Hourly demand and solar output',
 		text: 'The grid is solved for each hour {t} of a typical day. Every demand follows the day’s shape {sigma}, and solar plants produce at most their capacity {G} times the sun’s share {rho}.',
 		equations: [
 			String.raw`\sym{d}{d_i}(\sym{t}{t}) = \sym{sigma}{\sigma(t)}\,\sym{d}{d_i}, \qquad \sym{gmax}{\bar g_j}(\sym{t}{t}) = \sym{rho}{\rho(t)}\,\sym{G}{G_j}\ \text{ for solar plants}`
 		]
 	},
 	{
-		heading: 'Each hour',
+		heading: 'DC optimal power flow',
 		text: 'Each hour finds the lowest generation cost {Cstar} that meets the demand at every substation. The price {lambda} at a substation is the multiplier on its balance.',
 		equations: [
 			String.raw`\sym{Cstar}{C^\star_t}(\sym{d}{d}) = \min_{\sym{g}{g},\,\sym{theta}{\theta}}\ \sum_j \sym{Cj}{C_j}(\sym{g}{g_j})`,
@@ -25,29 +25,28 @@ const grid: LearnSection[] = [
 const dataCenter: LearnSection[] = [
 	{
 		heading: 'Electricity for computing and cooling',
-		text: 'A data center runs a computing load {P} at substation {s}. Its cooling choice {c} sets the power ratio {r}: electricity drawn per MW of computing.',
+		text: 'At substation {s}, the cooling choice {c} sets the power usage effectiveness {r}. Multiplying by the computing load {P} gives the facility demand.',
 		equations: [String.raw`\sym{Efac}{E_{\mathrm{fac}}} = \sym{r}{r}(\sym{c}{c})\,\sym{P}{P}`]
 	},
 	{
 		heading: 'Cooling water',
-		text: 'Evaporative cooling evaporates {w} for every kWh the site uses, and air cooling uses none. A MW running all day is 24,000 kWh.',
+		text: 'Daily cooling water {W} depends on the facility demand and the water use {w} per kWh. Air cooling uses no water.',
 		equations: [
 			String.raw`\sym{W}{W} = 24\,\sym{w}{w}(\sym{c}{c})\,\sym{Efac}{E_{\mathrm{fac}}}, \qquad \sym{w}{w}(\text{air}) = 0`
 		]
 	},
 	{
-		heading: 'Electricity to make the water',
-		text: 'Making a cubic metre takes {e}, which depends on who makes it and how. Spread over the day, making the water {W} takes',
+		heading: 'Desalination and pumping',
+		text: 'The hydraulic model assigns the energy {e} for each cubic meter of public water to the buses supplying the plants and pumps. The allocation {ei} includes desalination. Without a modeled delivery point the plants share production in proportion to capacity.',
 		equations: [
-			String.raw`\sym{EW}{E_W}(\sym{e}{e}) = \frac{\sym{e}{e}\,\sym{W}{W}}{24\,000} = \frac{\sym{w}{w}\,\sym{e}{e}}{1000}\,\sym{Efac}{E_{\mathrm{fac}}}`
+			String.raw`\sym{e}{e} = \sum_i \sym{ei}{e_{i,s}}, \qquad \sym{EW}{E_W} = \frac{\sym{e}{e}\,\sym{W}{W}}{24\,000}`
 		]
 	},
 	{
-		heading: 'Where the demand lands',
-		text: 'Its own desalination runs at its substation with intensity {eown}. Recycled water takes {erec} to treat and deliver; the treatment plants are not in the grid model, so that electricity is drawn at the data center’s substation too. Public water comes from the plants on the grid, each making its capacity share {phi} at its own intensity {ek}.',
+		heading: 'Additional demand at each bus',
+		text: 'The facility draws power at its own bus. For on-site desalination or recycled water the model also assigns all treatment and delivery energy to that bus. Air cooling uses no water.',
 		equations: [
-			String.raw`\sym{Dd}{\Delta d_s} = \sym{Efac}{E_{\mathrm{fac}}} + \sym{own}{\mathbf{1}_{\mathrm{own}}}\,\sym{EW}{E_W}(\sym{eown}{e_{\mathrm{own}}}) + \sym{rec}{\mathbf{1}_{\mathrm{rec}}}\,\sym{EW}{E_W}(\sym{erec}{e_{\mathrm{rec}}})`,
-			String.raw`\sym{Dd}{\Delta d_k} = \sym{public}{\mathbf{1}_{\mathrm{public}}}\,\sym{EW}{E_W}(\sym{ek}{e_k})\,\sym{phi}{\phi_k}, \qquad \sym{phi}{\phi_k} = \frac{\sym{Q}{Q_k}}{\sum_m \sym{Q}{Q_m}}`
+			String.raw`\sym{Dd}{\Delta d_i} = \sym{site}{\mathbf{1}_{i=s}}\,\sym{Efac}{E_{\mathrm{fac}}} + \frac{\sym{ei}{e_{i,s}}\,\sym{W}{W}}{24\,000}`
 		]
 	},
 	{
@@ -56,9 +55,6 @@ const dataCenter: LearnSection[] = [
 		equations: [String.raw`\sym{Dd}{\Delta d} = \sum_{n} \sym{Dd}{\Delta d^{(n)}}`]
 	}
 ];
-
-// A water network (mass balance at junctions, head loss along pipes, pumps scheduled
-// against hourly prices) would add its sections here, before the results.
 
 const results: LearnSection[] = [
 	{
@@ -77,9 +73,10 @@ const results: LearnSection[] = [
 	},
 	{
 		heading: 'One more MW of computing',
-		text: 'While the same limits bind, each added MW costs the price {lambda} at every substation its demand lands on, in every hour. The water and the local price follow from the same shares. The Water panel shows the first divided by 24, as a cost per MWh, and the second; the change in the local price is not shown yet.',
+		text: 'With the same binding limits, the marginal cost is the sum of each nodal price {lambda} times the added demand there. The Water panel averages the hourly costs over 24 hours to give dollars per MWh of computing.',
 		equations: [
-			String.raw`\begin{aligned} \sym{dCdP}{\frac{\partial \Delta C}{\partial P}} &= \sum_{\sym{t}{t}} \sum_i \sym{lambda}{\lambda_i(t)}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}} \\ &= \sym{r}{r} \sum_{\sym{t}{t}} \Bigl[\sym{lambda}{\lambda_s(t)}\bigl(1 + \tfrac{\sym{w}{w}}{1000}(\sym{own}{\mathbf{1}_{\mathrm{own}}}\sym{eown}{e_{\mathrm{own}}} + \sym{rec}{\mathbf{1}_{\mathrm{rec}}}\sym{erec}{e_{\mathrm{rec}}})\bigr) \\ &\qquad + \sym{public}{\mathbf{1}_{\mathrm{public}}}\tfrac{\sym{w}{w}}{1000} \sum_k \sym{phi}{\phi_k}\,\sym{ek}{e_k}\,\sym{lambda}{\lambda_k(t)}\Bigr] \end{aligned}`,
+			String.raw`\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}} = \sym{r}{r}\left(\sym{site}{\mathbf{1}_{i=s}} + \frac{\sym{w}{w}\,\sym{ei}{e_{i,s}}}{1000}\right)`,
+			String.raw`\sym{dCdP}{\frac{\partial \Delta C}{\partial P}} = \sum_{\sym{t}{t}=0}^{23} \sum_i \sym{lambda}{\lambda_i(t)}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}}`,
 			String.raw`\sym{dWdP}{\frac{\partial W}{\partial P}} = 24\,\sym{w}{w}\,\sym{r}{r}, \qquad \sym{dlambdadP}{\frac{\partial \lambda_s(t)}{\partial P}} = \sum_i \frac{\partial \sym{lambda}{\lambda_s(t)}}{\partial \sym{d}{d_i}}\,\frac{\partial \sym{Dd}{\Delta d_i}}{\partial \sym{P}{P}}`
 		]
 	}
@@ -89,7 +86,7 @@ const note: LearnNoteSource = {
 	id: 'uae-power-water',
 	title: 'Power and water for a data center',
 	summary:
-		'Add data centers to the UAE grid, work out the electricity and water their cooling needs, and solve a day of the grid again to see what it costs.',
+		'Compare cooling systems by adding their demand to the UAE grid and solving for each hour of a typical day.',
 	sections: [...grid, ...dataCenter, ...results],
 	symbols: [
 		{ id: 't', tex: 't', meaning: 'Hour of the day, 0 to 23, Gulf Standard Time' },
@@ -115,7 +112,7 @@ const note: LearnNoteSource = {
 		{
 			id: 'r',
 			tex: 'r(c)',
-			meaning: 'Power ratio: electricity drawn per MW of computing, cooling included',
+			meaning: 'Power usage effectiveness, including cooling',
 			unit: 'MW/MW'
 		},
 		{
@@ -134,54 +131,31 @@ const note: LearnNoteSource = {
 		{
 			id: 'e',
 			tex: 'e',
-			meaning: 'Electricity to make one cubic metre of water',
+			meaning: 'Electricity to produce and deliver one cubic meter of cooling water',
 			unit: 'kWh/m³'
 		},
 		{
-			id: 'eown',
-			tex: String.raw`e_{\mathrm{own}}`,
-			meaning: 'Electricity for the site’s own reverse osmosis unit to make one cubic metre',
+			id: 'ei',
+			tex: 'e_{i,s}',
+			meaning:
+				'Electricity at bus i per cubic meter of cooling water delivered to the data center at bus s',
 			unit: 'kWh/m³'
 		},
 		{
-			id: 'erec',
-			tex: String.raw`e_{\mathrm{rec}}`,
-			meaning: 'Electricity to treat one cubic metre of wastewater for reuse and deliver it',
-			unit: 'kWh/m³'
+			id: 'EW',
+			tex: 'E_W',
+			meaning: 'Electricity to make the cooling water and deliver it, averaged over the day',
+			unit: 'MW'
 		},
 		{
-			id: 'ek',
-			tex: 'e_k',
-			meaning: 'Electricity for water plant k to make one cubic metre, by its technology',
-			unit: 'kWh/m³'
-		},
-		{ id: 'EW', tex: 'E_W(e)', meaning: 'Electricity to make the cooling water', unit: 'MW' },
-		{ id: 'Q', tex: 'Q_k', meaning: 'Capacity of water plant k on the grid', unit: 'm³/day' },
-		{
-			id: 'phi',
-			tex: String.raw`\phi_k`,
-			meaning: 'Share of the public water that plant k makes, by capacity'
-		},
-		{
-			id: 'own',
-			tex: String.raw`\mathbf{1}_{\mathrm{own}}`,
-			meaning: '1 when the data center makes its own water, otherwise 0'
-		},
-		{
-			id: 'rec',
-			tex: String.raw`\mathbf{1}_{\mathrm{rec}}`,
-			meaning: '1 when it cools with recycled water, otherwise 0'
-		},
-		{
-			id: 'public',
-			tex: String.raw`\mathbf{1}_{\mathrm{public}}`,
-			meaning: '1 when it takes public water, otherwise 0'
+			id: 'site',
+			tex: String.raw`\mathbf{1}_{i=s}`,
+			meaning: '1 at the bus that supplies the data center, 0 elsewhere'
 		},
 		{
 			id: 'Dd',
 			tex: String.raw`\Delta d_i`,
-			meaning:
-				'Demand added at substation i: the data center’s own substation s, or the substation of water plant k',
+			meaning: 'Demand added at bus i for computing, cooling, water production and pumping',
 			unit: 'MW'
 		},
 		{

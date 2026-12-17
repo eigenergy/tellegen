@@ -7,7 +7,6 @@
 	import ContingencyPanel from '#lib/contingency/ContingencyPanel.svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
 	import { WORKSPACE_TOUR } from '#lib/tours.js';
-	import WaterExampleLink from '#lib/components/WaterExampleLink.svelte';
 
 	import { StudyWorkspace as Workspace } from '#lib/studies/workspace.svelte.js';
 	import Start from '#lib/components/Start.svelte';
@@ -46,6 +45,8 @@
 			defaultMap = true;
 			if (!ctrl.casesLoaded) void ctrl.load();
 		} else if (id || params.has('examples')) void dialog.examples(id);
+		else if (params.has('example') && !params.has('study') && !params.has('case'))
+			void dialog.waterLink(params.get('example')!);
 	});
 </script>
 
@@ -98,10 +99,11 @@
 />
 {#if grid}
 	<button
-		class="fit"
+		class={['fit', { compact: panels.compact }]}
 		type="button"
-		style:top={panels.top + 'px'}
-		style:right={(panels.compact ? 12 : panels.dockWidth('right') + 16) + 'px'}
+		aria-label="Fit grid"
+		style:top={panels.compact ? panels.top + 'px' : undefined}
+		style:right={panels.compact ? '12px' : undefined}
 		onclick={generated.fit}
 		title="Fit the synthetic grid to the visible map"
 	>
@@ -116,7 +118,7 @@
 		>
 			<path d="M1 5V1h4m4 0h4v4m0 4v4H9m-4 0H1V9" />
 		</svg>
-		Fit grid
+		{#if panels.compact}Fit grid{/if}
 	</button>
 	<p class="sr-only" role="status">
 		Geographic map of the synthetic grid. The single-line diagram also offers a schematic layout.
@@ -136,7 +138,6 @@
 	ready={!!ctrl.activeSolvable?.network}
 />
 <LearnMore />
-<WaterExampleLink />
 
 <style>
 	.example {
@@ -186,6 +187,16 @@
 		font-size: var(--fs-label);
 		font-weight: 500;
 	}
+	.fit:not(.compact) {
+		right: 20px;
+		bottom: calc(max(12px, var(--tellegen-timeline-clear, 0px)) + 37px);
+		width: 31px;
+		height: 31px;
+		justify-content: center;
+		padding: 0;
+		background: var(--panel);
+		border-radius: var(--radius-control);
+	}
 	.fit:hover {
 		color: var(--accent);
 		border-color: var(--accent);
@@ -193,6 +204,11 @@
 	@media (hover: none), (pointer: coarse) {
 		.fit {
 			min-height: 44px;
+		}
+		.fit:not(.compact) {
+			width: 46px;
+			height: 46px;
+			bottom: calc(max(12px, var(--tellegen-timeline-clear, 0px)) + 52px);
 		}
 	}
 </style>

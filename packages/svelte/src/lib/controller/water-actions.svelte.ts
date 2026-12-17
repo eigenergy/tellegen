@@ -297,8 +297,9 @@ export class WaterActions {
 		});
 	}
 
-	openExample = async (example: WaterExample): Promise<boolean> => {
-		if (this.deps.disposed || !this.configured || !this.host.app.waterEnabled) return false;
+	openExample = async (example: WaterExample, cancel?: AbortSignal): Promise<boolean> => {
+		if (cancel?.aborted || this.deps.disposed || !this.configured || !this.host.app.waterEnabled)
+			return false;
 		const open = this.openedExample(example);
 		if (open) {
 			this.activate(open);
@@ -307,7 +308,7 @@ export class WaterActions {
 		if (this.#opening) return false;
 		const source = { ...example };
 		const request = new AbortController();
-		const { signal } = request;
+		const signal = cancel ? AbortSignal.any([cancel, request.signal]) : request.signal;
 		this.#opening = request;
 		this.loadingExample = source.id;
 		try {
