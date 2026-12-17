@@ -32,7 +32,7 @@
 			!app.zen &&
 			!app.studyView &&
 			!!ctrl.networkStats &&
-			!ctrl.singleLineShown &&
+			ctrl.drawnOnMap &&
 			!app.activeMulti &&
 			!app.activeWater
 	);
@@ -66,9 +66,9 @@
 					<DynamicsLegend theme={config.theme} />
 				{:else}
 					<DisplayControls {flowDirections} linesOnly={readout} />
-					{#if app.busSizing === 'power'}
-						<div class="sizes"><SizeLegend /></div>
-					{/if}
+				{/if}
+				{#if app.busSizing === 'power'}
+					<div class="sizes"><SizeLegend /></div>
 				{/if}
 			</div>
 		{/if}

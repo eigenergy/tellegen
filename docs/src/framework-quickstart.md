@@ -734,7 +734,9 @@ calculation, diagram switch and bus lookup on a window at least 1,180 px
 wide, and `ControlPanel` then leaves them out. A shell without `AppHeader`,
 a narrower window and a phone keep them in the Network panel.
 `PanelLayout.toolbar` and `PanelLayout.keyOnMap` report which arrangement is
-in use.
+in use. While the header holds these controls on a window under 1,400 px,
+its **Commands** button shows only the shortcut key and **Docs** is in its
+**Menu**.
 
 ```svelte
 <script lang="ts">

@@ -89,7 +89,7 @@
 		!!ctrl.singleLineShown && !dynamicsSelection && !busReadout && !branchReadout
 	);
 	/** The key is drawn over the map (`MapKey`), so this panel leaves it out. */
-	const keyOnMap = $derived(layout.keyOnMap && !ctrl.singleLineShown);
+	const keyOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
 	const blockEmpty = $derived(mapKeyOnly && ctrl.activeFormulation !== 'acpf');
 
 	/** The case list failed to load: a case file still opens. */

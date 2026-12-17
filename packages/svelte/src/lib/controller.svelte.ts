@@ -842,6 +842,12 @@ export class Controller {
 	);
 	/** That case while its single-line diagram replaces the map. */
 	singleLineShown = $derived(this.singleLineCase?.schematic ? this.singleLineCase : null);
+	/** The active balanced case is drawn on the map: not as its single-line diagram, and not
+	 * on the diagram canvas that a case in drawing coordinates opens in. Those two have keys
+	 * of their own. */
+	drawnOnMap = $derived(
+		!this.singleLineShown && this.activeSolvable?.network?.coordinate_space !== 'diagram'
+	);
 
 	networkStats = $derived.by(() => {
 		const c = this.activeSolvable;

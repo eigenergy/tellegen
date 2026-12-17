@@ -23,6 +23,11 @@
 		return () => (layout.headerTools = false);
 	});
 	const networkTools = $derived(layout.toolbar && !app.studyView && !start);
+	/** With the network's controls in the bar, a window narrower than this has
+	 * no room for the Commands label and Docs beside them: Commands keeps its
+	 * shortcut key and Docs moves into the Menu. */
+	const TOOLS_MIN_WIDTH = 1400;
+	const tight = $derived(networkTools && layout.viewportWidth < TOOLS_MIN_WIDTH);
 	/** Panels with a tab that dock on the right: on a wide screen their toggle is in the top bar. */
 	const sidePanels = $derived(
 		layout.compact ? [] : layout.ordered().filter((p) => p.tab && layout.position(p) === 'right')
@@ -300,7 +305,7 @@
 />
 
 <header
-	class={{ 'over-map': !start }}
+	class={{ 'over-map': !start, tight }}
 	{@attach trackHeaderHeight}
 	style:--header-height="{app.headerInset}px"
 >
@@ -570,9 +575,10 @@
 			aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
 			title="Search commands, cases and panels"
 		>
-			Commands <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+			<span class={{ 'sr-only': tight }}>Commands</span>
+			<kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
 		</button>
-		<a class="tool wide-only" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
+		<a class="tool wide-only roomy" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
 		<div class="app-menu">
 			<button
 				class="tool"
@@ -611,7 +617,7 @@
 				<hr />
 				<a
 					role="menuitem"
-					class="narrow-only"
+					class="narrow-only tight-too"
 					href={config.docsHref}
 					target="_blank"
 					rel="noreferrer"
@@ -951,7 +957,8 @@
 		padding-left: 12px;
 		border-left: 1px solid var(--line);
 	}
-	.workbar:empty {
+	/* Nothing to show for this case: no cell and no rule. */
+	.workbar:not(:has(> *)) {
 		display: none;
 	}
 	.workbar .diagram-toggle {
@@ -1039,6 +1046,14 @@
 
 	.narrow-only {
 		display: none !important;
+	}
+
+	.tight .roomy {
+		display: none;
+	}
+
+	.tight .tight-too {
+		display: block !important;
 	}
 
 	@media (max-width: 760px) {

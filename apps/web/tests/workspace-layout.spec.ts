@@ -83,6 +83,21 @@ test('a mid-width window has the controls in the header and the key in the panel
 	await expect(tools.getByRole('combobox', { name: 'Calculation' })).toBeVisible();
 	await expect(page.getByRole('complementary', { name: 'Map key' })).toHaveCount(0);
 	await expect(panel.getByText('Below 90%')).toBeVisible();
+
+	// Beside the controls the bar has no room for Docs: the Menu has it.
+	const header = page.locator('header');
+	const menu = header.getByRole('button', { name: 'Menu', exact: true });
+	await expect(header.getByRole('button', { name: /^Commands/ })).toBeVisible();
+	await expect(header.getByRole('link', { name: 'Docs', exact: true })).toBeHidden();
+	await menu.click();
+	await expect(page.getByRole('menuitem', { name: 'Docs', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// At the narrowest width that has the controls, the bar ends inside the window.
+	await page.setViewportSize({ width: 1180, height: 800 });
+	await expect(tools.getByRole('combobox', { name: 'Calculation' })).toBeVisible();
+	const box = await menu.boundingBox();
+	expect(box!.x + box!.width).toBeLessThanOrEqual(1180);
 });
 
 test('a narrow window keeps the controls and the key in the Network panel', async ({ page }) => {

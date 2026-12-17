@@ -97,7 +97,17 @@
 		Some events are incomplete.
 	{/if}
 </p>
-<details>
+{#if !scope.base_settled}<p class="warn">Base controls did not settle.</p>{/if}
+{#if !scope.thermal_limits && !scope.rated_interfaces && !scope.voltage_buses}
+	<p class="warn">No applicable limits.</p>
+{/if}
+{#if scope.unmonitored || scope.trimmed_buses || scope.excluded}
+	<p class="warn">
+		{scope.unmonitored} unmonitored, {scope.trimmed_buses} buses outside the study island, {scope.excluded}
+		excluded
+	</p>
+{/if}
+<details open={!scope.complete && !causes.length}>
 	<summary>Coverage and limits</summary>
 	<dl class="counts">
 		{#each counts as item (item[0])}
@@ -115,16 +125,6 @@
 		{scope.thermal_limits} thermal limits, {scope.rated_interfaces} rated interfaces, {scope.voltage_buses}
 		voltage checks
 	</p>
-	{#if !scope.base_settled}<p class="warn">Base controls did not settle.</p>{/if}
-	{#if !scope.thermal_limits && !scope.rated_interfaces && !scope.voltage_buses}<p class="warn">
-			No applicable limits.
-		</p>{/if}
-	{#if scope.unmonitored || scope.trimmed_buses || scope.excluded}
-		<p class="warn">
-			{scope.unmonitored} unmonitored, {scope.trimmed_buses} buses outside the study island, {scope.excluded}
-			excluded
-		</p>
-	{/if}
 	{#if report.basis === 'ac'}
 		<p>
 			Base losses {num(report.base.losses_mw)} MW, {report.base.limited_buses} buses at reactive limits,
@@ -218,7 +218,7 @@
 			disabled={!!session.busy || event.status === 'unresolved'}
 			onclick={() => session.inspect(event)}
 		>
-			<span class="name"><span class="index">{event.index + 1}</span><bdi>{event.name}</bdi></span>
+			<span class="name"><span class="index">{event.index + 1}</span> <bdi>{event.name}</bdi></span>
 			<span class="figure" title="Peak loading">{percent(event.loading)}</span>
 			<span class={['figure', { danger: event.count > 0 }]}>
 				{event.count}<span class="sr-only">

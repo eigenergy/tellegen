@@ -32,6 +32,10 @@
 	const voltages = $derived(
 		base.mode === 'ac' ? new Map(base.buses.map((b) => [b.bus, b.vm])) : undefined
 	);
+	/** Each branch's rating in a DC screen, in MW. */
+	const ratings = $derived(
+		base.mode === 'dc' ? new Map(base.branches.map((b) => [b.branch, b.rate_mw ?? 0])) : undefined
+	);
 	const comparison = $derived(session.verification);
 	let term = $state('');
 	let page = $state(0);
@@ -49,9 +53,12 @@
 		if (session.section === 'voltages' && detail.mode === 'ac') {
 			return detail.voltages.filter((b) => String(b.bus).includes(term));
 		}
+		const sought = term.trim().toLowerCase();
 		const matches = readings.filter(
 			(f) =>
-				!term || String(f.branch).includes(term) || label(equipment.get(f.branch)).includes(term)
+				!sought ||
+				String(f.branch).includes(sought) ||
+				label(equipment.get(f.branch)).toLowerCase().includes(sought)
 		);
 		// The branches the event moves most come first, after the worst loaded.
 		const moved = (f: (typeof matches)[number]) => {
@@ -129,7 +136,7 @@
 {/snippet}
 
 <div class="actions">
-	<strong>Event {row.index + 1}</strong>
+	<strong>Event {row.index + 1}{row.branch === undefined ? ', ' + row.name : ''}</strong>
 	<button
 		disabled={!!session.busy}
 		title="Solve this event again from the case and compare"
@@ -197,7 +204,9 @@
 		{#each flagged.slice(0, 6) as v, i (i)}
 			<div class="read">
 				{@render branch(v.line, true)}
-				<span class="figure">{num(v.post_mw, 1)}</span>
+				<span class="figure" title="{num(v.post_mw, 6)} MW">
+					{num(v.post_mw, 1)}<span class="sr-only"> MW</span>
+				</span>
 				<span class="figure danger">
 					{v.post_loading == null ? 'no finite multiple' : percent(v.post_loading)}
 				</span>
@@ -206,7 +215,9 @@
 		{#each interfaces.slice(0, 6) as v, i (i)}
 			<div class="read">
 				<span>Interface {v.interface}</span>
-				<span class="figure">{num(v.post_mw)}</span>
+				<span class="figure" title="{num(v.post_mw, 6)} MW">
+					{num(v.post_mw, 1)}<span class="sr-only"> MW</span>
+				</span>
 				<span class="figure danger">{percent(v.post_loading)}</span>
 			</div>
 		{/each}
@@ -259,15 +270,19 @@
 		{#if 'bus' in item}
 			<div class="read">
 				<button class="link" onclick={() => session.bus(item.bus)}>Bus {item.bus}</button>
-				<span class="figure">{num(voltages?.get(item.bus), 5)} → {num(item.vm, 5)}</span>
+				<span class="figure">
+					{num(voltages?.get(item.bus), 5)} → {num(item.vm, 5)}<span class="sr-only"> pu</span>
+				</span>
 				<span class="figure">{num(item.va_deg)}°</span>
 			</div>
 		{:else if 'pre_mw' in item}
-			{@const rating = item.post_loading ? Math.abs(item.post_mw) / item.post_loading : 0}
+			{@const rating =
+				ratings?.get(item.branch) ||
+				(item.post_loading ? Math.abs(item.post_mw) / item.post_loading : 0)}
 			<div class="read">
 				{@render branch(item.branch, true)}
 				<span class="figure" title="{num(item.pre_mw, 6)} → {num(item.post_mw, 6)} MW">
-					{num(item.pre_mw, 1)} → {num(item.post_mw, 1)}
+					{num(item.pre_mw, 1)} → {num(item.post_mw, 1)}<span class="sr-only"> MW</span>
 				</span>
 				<span class={['figure', { danger: over.has(item.branch) }]}>
 					<LineSample

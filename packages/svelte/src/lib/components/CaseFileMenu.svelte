@@ -160,9 +160,9 @@
 			<button onclick={() => pick(() => ctrl.removeLocalCase(lc))}>Remove</button>
 		</div>
 	</span>
-	{#if exportDiagnostics.length > 0 && !bar}
-		<button class="link" onclick={() => layout.show('log')}>
-			Export notes in Log ({exportDiagnostics.length})
+	{#if exportDiagnostics.length > 0}
+		<button class={{ link: true, bar }} onclick={() => layout.show('log')}>
+			{bar ? 'Export notes' : 'Export notes in Log'} ({exportDiagnostics.length})
 		</button>
 	{/if}
 {/if}
@@ -259,6 +259,13 @@
 		font: inherit;
 		font-size: var(--fs-label);
 		cursor: pointer;
+	}
+	.link.bar {
+		display: inline;
+		margin: 0 0 0 var(--space-sm);
+	}
+	.link:hover {
+		text-decoration: underline;
 	}
 
 	@media (pointer: coarse) {
