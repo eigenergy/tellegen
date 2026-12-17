@@ -201,65 +201,34 @@ describe('markLayers', () => {
 			{ branch: 4, before: 0, after: 50 }
 		]
 	});
-	const loading = (id: number) => (id === 2 ? 0.3 : 0.1);
 	const layers = (scale = 1, rating?: (b: NetworkBranch) => number) => {
-		const { under, over } = markLayers(ctors, marks, geometry, 'light', { loading, rating, scale });
+		const { under, over } = markLayers(ctors, marks, geometry, 'light', { rating, scale });
 		const all = [...under, ...over] as unknown as Stub[];
 		return Object.fromEntries(all.map((l) => [l.id, l.props]));
 	};
 
-	it('keeps every branch as data and gives an unmarked or outaged line no ink', () => {
-		const { 'marks-case': tint, 'marks-edge-case': edge } = layers();
-		expect(tint.data).toBe(geometry.branches);
-		expect(edge.data).toBe(geometry.branches);
-		for (const b of [geometry.branches[0], geometry.branches[2]]) {
-			expect(tint.getWidth(b)).toBe(0);
-			expect(tint.getColor(b)[3]).toBe(0);
-			expect(edge.getWidth(b)).toBe(0);
-		}
-	});
-
-	it('tints the channel and draws the edge at the greater of the two loadings', () => {
-		const { 'marks-case': tint, 'marks-edge-case': edge } = layers();
-		const line = geometry.branches[1];
-		expect(tint.getWidth(line)).toBeCloseTo(5.5);
-		expect(tint.getColor(line)[3]).toBeGreaterThan(0);
-		// 0.3 before, 0.8 after: the edge is 0.8 of the 5.5 px channel.
-		expect(edge.getWidth(line)).toBeCloseTo(4.4);
-	});
-
-	it('follows an edited rating', () => {
-		const { 'marks-case': tint, 'marks-edge-case': edge } = layers(1, () => 400);
-		const line = geometry.branches[1];
-		expect(tint.getWidth(line)).toBeCloseTo(11);
-		// 50 MW is an eighth of 400: 0.3 → 0.425 of an 11 px channel.
-		expect(edge.getWidth(line)).toBeCloseTo(0.425 * 11);
-	});
-
-	it('keeps an unrated line and an empty channel legible when channels draw small', () => {
-		const small = layers(0.3);
-		const unrated = geometry.branches[3];
-		// Layer widths are multiplied by the scale: these come out the same on screen.
-		expect(small['marks-case'].getWidth(unrated) * 0.3).toBeCloseTo(
-			layers()['marks-case'].getWidth(unrated)
-		);
-		expect(small['marks-edge-case'].getWidth(unrated)).toBe(0);
+	it('draws only the lines out of service and the buses that change', () => {
+		const { under, over } = markLayers(ctors, marks, geometry, 'light');
+		expect(under.map((l) => l.id)).toEqual(['marks-out-case', 'marks-out-core-case']);
+		expect(over.map((l) => l.id)).toEqual(['marks-buses-case']);
 		const out = geometry.branches[0];
-		expect(small['marks-out-core-case'].data).toEqual([out]);
+		expect(layers()['marks-out-case'].data).toEqual([out]);
+		expect(layers()['marks-out-core-case'].data).toEqual([out]);
+	});
+
+	it('keeps an empty channel legible when channels draw small', () => {
+		const small = layers(0.3);
+		const out = geometry.branches[0];
+		// Layer widths are multiplied by the scale.
 		const core = small['marks-out-core-case'].getWidth(out) * 0.3;
 		const rim = small['marks-out-case'].getWidth(out) * 0.3;
 		expect(core).toBeGreaterThanOrEqual(4);
 		expect(rim - core).toBeCloseTo(3.5);
 	});
 
-	it('draws the empty channel under the network and rings above it', () => {
-		const { under, over } = markLayers(ctors, marks, geometry, 'light', { loading });
-		expect(under.map((l) => l.id)).toEqual([
-			'marks-case',
-			'marks-edge-case',
-			'marks-out-case',
-			'marks-out-core-case'
-		]);
-		expect(over.map((l) => l.id)).toEqual(['marks-buses-case']);
+	it('follows an edited rating', () => {
+		const out = geometry.branches[0];
+		expect(layers()['marks-out-core-case'].getWidth(out)).toBeCloseTo(5.5);
+		expect(layers(1, () => 400)['marks-out-core-case'].getWidth(out)).toBeCloseTo(11);
 	});
 });

@@ -84,15 +84,16 @@
 	import { getPanelLayout } from './panels.svelte.js';
 	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
-	import { drawnMark, loadingAfter, markLayers } from './network-marks.js';
+	import { drawnMark, markLayers } from './network-marks.js';
+	import { FILL_MIN, channelScale, fillWidth, medianSpan } from './channels.js';
 	import {
-		CHANNEL_TRACK,
-		FILL_MIN,
-		channelScale,
-		channelWidth,
-		fillWidth,
-		medianSpan
-	} from './channels.js';
+		type LineStroke,
+		SELECTED_MIN,
+		bandProps,
+		createBandsExtension,
+		lineStroke,
+		plainStroke
+	} from './line-stroke.js';
 	import { displayRange } from './map-legend.js';
 	import { studyDiagramSolution } from './diagram/study-solution.js';
 	import SchematicCanvas from './components/SchematicCanvas.svelte';
@@ -372,6 +373,7 @@
 	let layerCtors = $state.raw<LayerCtors | null>(null);
 	// Hides the far side of the globe; built with the deck modules.
 	let globeHorizon: LayerExtension | null = null;
+	let lineBands: LayerExtension | null = null;
 
 	interface CaseDisplay {
 		prices: Map<number, number>;
@@ -1179,6 +1181,7 @@
 			maplibregl: maplibre,
 			MapLibreOverlay: deckMap.MapLibreOverlay,
 			horizon: createGlobeHorizon(deckCore.LayerExtension),
+			bands: createBandsExtension(deckCore.LayerExtension),
 			PathLayer: layers.PathLayer,
 			ScatterplotLayer: layers.ScatterplotLayer,
 			IconLayer: layers.IconLayer
@@ -1265,10 +1268,11 @@
 		let cleanup = () => {};
 		let cancelled = false;
 		void loadMapModules()
-			.then(({ maplibregl, MapLibreOverlay, horizon, PathLayer, ScatterplotLayer, IconLayer }) => {
+			.then(({ maplibregl, MapLibreOverlay, horizon, bands, ...ctors }) => {
 				if (cancelled || session !== owner) return;
-				layerCtors = { PathLayer, ScatterplotLayer, IconLayer };
+				layerCtors = ctors;
 				globeHorizon = horizon;
+				lineBands = bands;
 				const m = new maplibregl.Map({
 					container,
 					style: spec.primary,
@@ -1544,9 +1548,6 @@
 		if (span === undefined) spans.set(branches, (span = medianSpan(branches)));
 		return channelScale(markerZoom, span);
 	}
-	/** A selected line is never thinner than this on screen, so the selection
-	 * blue reads. */
-	const SELECTED_MIN = 3;
 	/** Each case's rating edits, in MW from the stated rating. */
 	const ratingEdits = $derived(
 		new Map([...app.cases, ...app.localCases].map((c) => [c.id, caseRatings(c)]))
@@ -1555,68 +1556,54 @@
 	 * channel follows it, as the solved loading does. */
 	const ratingOf = (caseId: string, b: NetworkBranch) =>
 		b.rate_mw + (ratingEdits.get(caseId)?.[b.id] ?? 0);
-	/** The width a line's fill draws at, before the layer's `widthScale`. A
-	 * line with a channel fills it by `loading`; one without keeps the same
-	 * stroke on screen at every scale. */
-	function plainFill(rating: number, b: NetworkBranch, loading: number, scale: number) {
-		const channel = b.status === 1 ? channelWidth(rating) : 0;
-		return channel ? fillWidth(channel, loading) : fillWidth(0, loading) / scale;
+	/** `stroke`, worked out once for each line: a layer reads a line's stroke
+	 * for its colour, its width and each of its bands. */
+	function once(stroke: (b: NetworkBranch) => LineStroke): (b: NetworkBranch) => LineStroke {
+		const strokes = new WeakMap<NetworkBranch, LineStroke>();
+		return (b) => {
+			let drawn = strokes.get(b);
+			if (!drawn) strokes.set(b, (drawn = stroke(b)));
+			return drawn;
+		};
 	}
-	/** The fill of a line in a case: its solved loading, or the lesser of that
-	 * and the loading a mark gives the line, so the mark's ink shows beside the
-	 * fill as the part that would be added or freed. */
-	function drawnFill(
+	/** The stroke of each line of a solved case (line-stroke.ts): its channel,
+	 * its fill and the mark an analysis draws on it, in one layer. */
+	function solvedStroke(
 		caseId: string,
-		b: NetworkBranch,
-		loading: number,
-		selected: boolean,
-		scale: number
+		loading: (b: NetworkBranch) => number,
+		scale: number,
+		picked: (b: NetworkBranch) => boolean,
+		minPixels: number
 	) {
-		const rating = ratingOf(caseId, b);
-		const mark = marks?.caseId === caseId ? drawnMark(marks, b.id) : undefined;
-		const after = mark ? loadingAfter(mark, loading, rating) : loading;
-		const width = plainFill(rating, b, Math.min(loading, after), scale);
-		return selected ? Math.max(width, SELECTED_MIN / scale) : width;
-	}
-	/** The fill's colour. A line a mark takes out of service draws no fill. */
-	function fillColor(caseId: string, b: NetworkBranch, loading: number): RGBA {
-		const out = marks?.caseId === caseId && marks.branches.get(b.id)?.state === 'out';
-		return out ? [0, 0, 0, 0] : branchColor(loading, b.status === 1);
-	}
-	const channelLayers = $derived.by((): Layer[] => {
-		if (!overlay || !layerCtors) return [];
-		const { PathLayer } = layerCtors;
-		const track = CHANNEL_TRACK[theme];
-		const sets: [string, readonly NetworkBranch[]][] = [];
-		if (app.studyView) sets.push(['study', app.studyView.network.branches]);
-		else {
-			// A case has no channels until its solve returns: nothing fills them
-			// yet. Dynamics draws the active local case's lines neutral.
-			for (const c of app.cases)
-				if (c.network && display.get(c.id)) sets.push([c.id, c.network.branches]);
-			for (const c of app.localCases)
-				if (c.view && display.get(c.id) && !(dynamicsView && c.id === app.activeLocalId))
-					sets.push([c.id, c.view.branches]);
-		}
-		return sets.map(
-			([id, branches]) =>
-				new PathLayer<NetworkBranch>({
-					id: `channels-${id}`,
-					visible: showBranches,
-					data: branches as NetworkBranch[],
-					getPath: (b) => unwrapLongitudePath(b.path),
-					wrapLongitude: true,
-					getColor: (b) => (b.status === 1 ? track : [0, 0, 0, 0]),
-					getWidth: (b) => channelWidth(ratingOf(id, b)),
-					widthUnits: 'pixels',
-					widthScale: channelScaleFor(branches),
-					capRounded: true,
-					jointRounded: true,
-					pickable: false,
-					updateTriggers: { getColor: [theme], getWidth: [ratingEdits.get(id)] }
-				})
+		const marked = marks?.caseId === caseId ? marks : null;
+		return once((b) =>
+			lineStroke(b, {
+				theme,
+				scale,
+				loading: loading(b),
+				rating: ratingOf(caseId, b),
+				mark: marked ? drawnMark(marked, b.id) : undefined,
+				markScale: marked?.scale,
+				selected: picked(b) ? palette.selected : null,
+				minPixels
+			})
 		);
-	});
+	}
+	/** A branch layer's props for `stroke`, and the values they depend on. */
+	function strokeProps(stroke: (b: NetworkBranch) => LineStroke, depends: unknown[]) {
+		return {
+			getColor: (b: NetworkBranch) => stroke(b).color,
+			getWidth: (b: NetworkBranch) => stroke(b).width,
+			...bandProps(lineBands!, stroke),
+			updateTriggers: {
+				getColor: depends,
+				getWidth: depends,
+				getBands: depends,
+				getEdgeColor: depends,
+				getTrackColor: depends
+			}
+		};
+	}
 
 	const baseLayers = $derived.by((): Layer[] => {
 		if (!overlay || !layerCtors) return [];
@@ -1654,8 +1641,18 @@
 					data: study.network.branches,
 					getPath: (b) => unwrapLongitudePath(b.path),
 					wrapLongitude: true,
-					getColor: (b) => branchColor(flows.get(b.id) ?? 0, b.status === 1),
-					getWidth: (b) => plainFill(b.rate_mw, b, flows.get(b.id) ?? 0, studyScale),
+					...strokeProps(
+						once((b) =>
+							lineStroke(b, {
+								theme,
+								scale: studyScale,
+								loading: flows.get(b.id) ?? 0,
+								rating: b.rate_mw,
+								minPixels: FILL_MIN
+							})
+						),
+						[study, studyScale, theme]
+					),
 					widthUnits: 'pixels',
 					widthScale: studyScale,
 					widthMinPixels: FILL_MIN,
@@ -1666,8 +1663,7 @@
 						app.selectedBus = null;
 						app.selectedBranch = branch.id;
 						return true;
-					},
-					updateTriggers: { getColor: [study], getWidth: [study, studyScale] }
+					}
 				}),
 				new ScatterplotLayer<NetworkBus>({
 					id: 'study-buses',
@@ -1720,12 +1716,16 @@
 					wrapLongitude: true,
 					// The selected branch draws in the selection blue of the bus halo cue,
 					// wider, so the price-rating source line reads at a glance.
-					getColor: (b) =>
-						picked(b) ? palette.selected : fillColor(c.id, b, d?.flows.get(b.id)?.loading ?? 0),
-					getWidth: (b) =>
+					...strokeProps(
 						d
-							? drawnFill(c.id, b, d.flows.get(b.id)?.loading ?? 0, picked(b), scale)
-							: Math.max(fillWidth(0, 0), picked(b) ? SELECTED_MIN : 0),
+							? solvedStroke(c.id, (b) => d.flows.get(b.id)?.loading ?? 0, scale, picked, FILL_MIN)
+							: once((b) =>
+									picked(b)
+										? plainStroke(SELECTED_MIN, palette.selected)
+										: plainStroke(fillWidth(0, 0), branchColor(0, b.status === 1))
+								),
+						[display, app.selectedBranch, app.activeCaseId, theme, marks, scale, ratingEdits]
+					),
 					widthUnits: 'pixels',
 					widthScale: scale,
 					widthMinPixels: FILL_MIN,
@@ -1740,10 +1740,6 @@
 						if (!branch || !onbranchclick) return false;
 						onbranchclick(c.id, branch.id);
 						return true;
-					},
-					updateTriggers: {
-						getColor: [display, app.selectedBranch, app.activeCaseId, theme, marks],
-						getWidth: [display, app.selectedBranch, app.activeCaseId, marks, scale, ratingEdits]
 					}
 				}),
 				new ScatterplotLayer<NetworkBus>({
@@ -1794,6 +1790,8 @@
 				// by the steady-state loading.
 				const d = c.id === app.activeLocalId && dynamicsView ? undefined : display.get(c.id);
 				const scale = d ? channelScaleFor(c.view.branches) : 1;
+				const picked = (b: NetworkBranch) =>
+					c.id === app.activeLocalId && b.id === app.selectedBranch;
 				layers.push(
 					new PathLayer<NetworkBranch>({
 						id: `local-branches-${c.id}`,
@@ -1801,24 +1799,25 @@
 						data: c.view.branches,
 						getPath: (b) => unwrapLongitudePath(b.path),
 						wrapLongitude: true,
-						getColor: (b) =>
-							c.id === app.activeLocalId && b.id === app.selectedBranch
-								? palette.selected
-								: d
-									? fillColor(c.id, b, d.flows.get(b.id)?.loading ?? 0)
-									: palette.greyLine,
-						getWidth: (b) =>
+						...strokeProps(
 							d
-								? drawnFill(
-										c.id,
-										b,
-										d.flows.get(b.id)?.loading ?? 0,
-										c.id === app.activeLocalId && b.id === app.selectedBranch,
-										scale
-									)
-								: c.id === app.activeLocalId && b.id === app.selectedBranch
-									? SELECTED_MIN
-									: 1.5,
+								? solvedStroke(c.id, (b) => d.flows.get(b.id)?.loading ?? 0, scale, picked, 1.2)
+								: once((b) =>
+										picked(b)
+											? plainStroke(SELECTED_MIN, palette.selected)
+											: plainStroke(1.5, palette.greyLine)
+									),
+							[
+								display,
+								app.selectedBranch,
+								app.activeLocalId,
+								theme,
+								dynamicsView,
+								marks,
+								scale,
+								ratingEdits
+							]
+						),
 						widthUnits: 'pixels',
 						widthScale: scale,
 						widthMinPixels: 1.2,
@@ -1833,25 +1832,6 @@
 							if (!branch || !onlocalbranchclick) return false;
 							onlocalbranchclick(c.id, branch.id);
 							return true;
-						},
-						updateTriggers: {
-							getColor: [
-								display,
-								app.selectedBranch,
-								app.activeLocalId,
-								theme,
-								dynamicsView,
-								marks
-							],
-							getWidth: [
-								display,
-								app.selectedBranch,
-								app.activeLocalId,
-								dynamicsView,
-								marks,
-								scale,
-								ratingEdits
-							]
 						}
 					}),
 					new ScatterplotLayer<NetworkBus>({
@@ -2105,10 +2085,8 @@
 	const markedLayers = $derived.by(() => {
 		const geometry = marks && displayedGeometry(marks.caseId);
 		if (!marks || !geometry || !layerCtors) return { under: [], over: [] };
-		const flows = display.get(marks.caseId)?.flows;
 		const edits = ratingEdits.get(marks.caseId);
 		return markLayers(layerCtors, marks, geometry, theme, {
-			loading: (branch) => flows?.get(branch)?.loading ?? 0,
 			rating: (b) => b.rate_mw + (edits?.[b.id] ?? 0),
 			scale: channelScaleFor(geometry.branches)
 		});
@@ -2130,7 +2108,6 @@
 		overlay.setProps({
 			layers: withGlobeHorizon(
 				[
-					...channelLayers,
 					...markedLayers.under,
 					...base,
 					...markedLayers.over,

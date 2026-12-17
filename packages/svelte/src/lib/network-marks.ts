@@ -8,7 +8,7 @@ import type {
 	SolutionFlow
 } from '@tellegen/engine';
 import { unwrapLongitudePath } from './antimeridian.js';
-import { FILL_MIN, channelWidth, fillWidth } from './channels.js';
+import { FILL_MIN, channelWidth } from './channels.js';
 import type { RGBA } from './colors.js';
 
 /**
@@ -60,6 +60,9 @@ const INK: Record<'light' | 'dark', { more: RGBA; less: RGBA; over: RGBA; out: R
 /** CSS forms of the same ink, for a key beside a reading. */
 export const markInk = (theme: 'light' | 'dark', tone: 'more' | 'less' | 'over' | 'out') =>
 	`rgb(${INK[theme][tone].slice(0, 3).join(' ')})`;
+/** The ink itself, for the map. */
+export const markColor = (theme: 'light' | 'dark', tone: 'more' | 'less' | 'over' | 'out'): RGBA =>
+	INK[theme][tone];
 
 /** The basemap's own ground, for the core of an empty channel. */
 const GROUND: Record<'light' | 'dark', RGBA> = {
@@ -78,14 +81,15 @@ const MOST_RINGS = 12;
 export const markWidth = (share: number) => 2 + 7 * Math.sqrt(Math.min(1, Math.abs(share)));
 /** The tint is never narrower than this on screen, so it shows either side of
  * the thinnest fill when channels are drawn small. */
-const TINT_MIN = FILL_MIN + 2;
+export const TINT_MIN = FILL_MIN + 2;
 /** An empty channel is never narrower than this on screen, and its outline
  * is this thick. */
 const OUT_MIN = 4;
 const OUT_EDGE = 1.75;
 
 /** Opacity of the tint on a line's channel for its share of the largest change. */
-const tintAlpha = (share: number) => Math.round(70 + 150 * Math.sqrt(Math.min(1, Math.abs(share))));
+export const tintAlpha = (share: number) =>
+	Math.round(70 + 150 * Math.sqrt(Math.min(1, Math.abs(share))));
 
 /** The mark `marks` draws on a branch, or undefined when it draws none there. */
 export function drawnMark(marks: NetworkMarks, branch: number): BranchMark | undefined {
@@ -105,56 +109,39 @@ type Ctors = {
 	ScatterplotLayer: typeof ScatterplotLayer;
 };
 
-/** deck.gl layers for `marks` over one network's geometry. None is pickable:
- * the lines and buses beneath keep their own hover and click.
+/** deck.gl layers for the parts of `marks` that are not drawn along a line's
+ * own stroke (see line-stroke.ts for those). None is pickable: the lines and
+ * buses beneath keep their own hover and click.
  *
- * A marked line's channel is tinted, more strongly the larger its share of
- * the change. Inside the channel the change itself is drawn at the scale of
- * the fill: the part a line would gain or give up shows as an edge of ink
- * beside the fill, and a line pushed past its rating spills over its channel.
- * `loading` gives a branch's solved loading, `rating` its rating in force
- * (the stated rating unless the case edits it) and `scale` the channel scale
- * the map is drawing at (see channels.ts).
- *
- * The line layers keep every branch as data and give an unmarked one no
- * width, so a drag that changes the marks each frame updates widths and
- * colours without rebuilding any path. */
+ * `under` holds each branch out of service as an empty channel and belongs
+ * under the network's layers. `over` holds a ring around each bus whose
+ * injection changes. `rating` gives a branch's rating in force (the stated
+ * rating unless the case edits it) and `scale` the channel scale the map is
+ * drawing at (see channels.ts). */
 export function markLayers(
 	{ PathLayer, ScatterplotLayer }: Ctors,
 	marks: NetworkMarks,
 	geometry: { branches: NetworkBranch[]; buses: NetworkBus[] },
 	theme: 'light' | 'dark',
 	{
-		loading,
 		rating = (b) => b.rate_mw,
 		scale: widthScale = 1
 	}: {
-		loading: (branch: number) => number;
 		rating?: (branch: NetworkBranch) => number;
 		scale?: number;
-	}
+	} = {}
 ): { under: Layer[]; over: Layer[] } {
 	const ink = INK[theme];
 	const scale = Math.max(marks.scale, 1e-9);
 	const out = geometry.branches.filter((b) => marks.branches.get(b.id)?.state === 'out');
-	/** The mark drawn along a line: none for an unmarked line or one out of service. */
-	const moved = (b: NetworkBranch) => {
-		const mark = drawnMark(marks, b.id);
-		return mark && mark.state !== 'out' ? mark : undefined;
-	};
 	const size = (b: NetworkBus) => Math.abs(marks.buses.get(b.id) ?? 0);
 	const sources = geometry.buses
 		.filter((b) => size(b) / scale >= FAINT)
 		.sort((a, b) => size(b) - size(a))
 		.slice(0, MOST_RINGS);
-	const path = (b: NetworkBranch) => unwrapLongitudePath(b.path);
-	const channel = (b: NetworkBranch) => (b.status === 1 ? channelWidth(rating(b)) : 0);
-	const NONE: RGBA = [0, 0, 0, 0];
-	const tone = (mark: BranchMark): RGBA =>
-		mark.state === 'over' ? ink.over : mark.change >= 0 ? ink.more : ink.less;
 	const outWidth = (b: NetworkBranch) => Math.max(channelWidth(rating(b)), OUT_MIN / widthScale);
 	const shared = {
-		getPath: path,
+		getPath: (b: NetworkBranch) => unwrapLongitudePath(b.path),
 		wrapLongitude: true,
 		widthUnits: 'pixels',
 		widthScale,
@@ -162,54 +149,11 @@ export function markLayers(
 		jointRounded: true,
 		pickable: false
 	} as const;
+	// A branch out of service is an empty channel: an outline with the ground
+	// showing through, so it reads as open without relying on a colour. It
+	// sits under the network's own layers, which draw nothing on it, so the
+	// buses at its ends stay on top.
 	const under = [
-		new PathLayer<NetworkBranch>({
-			...shared,
-			id: `marks-${marks.caseId}`,
-			data: geometry.branches,
-			getColor: (b) => {
-				const mark = moved(b);
-				if (!mark) return NONE;
-				const [r, g, bl] = tone(mark);
-				return [r, g, bl, tintAlpha(mark.change / scale)];
-			},
-			// A line without a channel keeps one width on screen at every scale.
-			getWidth: (b) => {
-				const mark = moved(b);
-				return mark ? channel(b) || markWidth(mark.change / scale) / widthScale : 0;
-			},
-			widthMinPixels: TINT_MIN,
-			updateTriggers: { getColor: [marks, theme], getWidth: [marks, rating, widthScale] }
-		}),
-		// The larger of a line's fill before and after the change. The network's
-		// own fill draws the lesser over it, so what shows is the difference.
-		new PathLayer<NetworkBranch>({
-			...shared,
-			id: `marks-edge-${marks.caseId}`,
-			data: geometry.branches,
-			getColor: (b) => {
-				const mark = moved(b);
-				return mark ? tone(mark) : NONE;
-			},
-			getWidth: (b) => {
-				const mark = moved(b);
-				const width = channel(b);
-				if (!mark || !width) return 0;
-				const solved = loading(b.id);
-				const after = loadingAfter(mark, solved, rating(b));
-				// A change too small to show at this scale draws no edge of its own.
-				if (Math.abs(after - solved) * width * widthScale < 0.25) return 0;
-				return fillWidth(width, Math.max(solved, after));
-			},
-			updateTriggers: {
-				getColor: [marks, theme],
-				getWidth: [marks, loading, rating, widthScale]
-			}
-		}),
-		// A branch out of service is an empty channel: an outline with the ground
-		// showing through, so it reads as open without relying on a colour. It
-		// sits under the network's own layers, which draw no fill on it, so the
-		// buses at its ends stay on top.
 		new PathLayer<NetworkBranch>({
 			...shared,
 			id: `marks-out-${marks.caseId}`,
