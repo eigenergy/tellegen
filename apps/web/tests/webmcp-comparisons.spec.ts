@@ -9,6 +9,7 @@ import {
 	installWebMcpHarness,
 	callTool
 } from './fixtures/planning-case.js';
+import { calculationControl } from './fixtures/calculation.js';
 
 /** Authorize one exact edit and reopen the new revision for inspection. */
 async function change(
@@ -335,7 +336,7 @@ test('applied runs on other cases are inaccessible across comparison history', a
 		});
 		await expect(page.locator('.case-chip.local')).toHaveCount(i + 1);
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
-		await expect(page.locator('#formulation-select')).toBeEnabled();
+		await calculationControl(page).idle();
 		await grantCaseAccess(page);
 		const source = await invoke('inspect_case');
 		const context = { case_id: source.case_id, expected_revision: source.revision };

@@ -7,6 +7,7 @@ import {
 	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case';
+import { calculationControl } from './fixtures/calculation.js';
 
 const example = (name: string) =>
 	readFileSync(
@@ -39,7 +40,7 @@ test('an agent attaches .dyr text, runs a trip and reads a compact verdict', asy
 		text: example('case.raw')
 	});
 	expect(opened.ok).toBe(true);
-	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	await calculationControl(page).idle({ timeout: 60_000 });
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,
 		error: { code: 'APPROVAL_REQUIRED' }

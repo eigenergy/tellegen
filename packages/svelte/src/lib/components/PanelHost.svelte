@@ -42,7 +42,7 @@
 	// An open sheet stands on the dynamics playback bar, which then sits flush on the bottom edge.
 	const bottomReserve = $derived(sheetOpen ? app.dockInset : 88);
 	/** The tab strip: the panels that dock on the left by default, plus any that
-	 * ask for a tab (Dynamics). Settings opens from the header menu instead. */
+	 * ask for a tab (Dynamics). Settings opens from the header's Edit menu instead. */
 	const tabs = $derived(layout.ordered().filter((p) => p.tab ?? p.side === 'left'));
 	/** The tabs of the panel under the strip. A panel that docks elsewhere (Dynamics, on the
 	 * right) opens from the top bar on a wide screen, so the strip has one selected tab. */

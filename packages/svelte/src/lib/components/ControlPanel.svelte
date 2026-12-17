@@ -66,17 +66,22 @@
 	const distributionDetails = detailsFor(() => import('./MulticonductorDetails.svelte'));
 	const waterDetails = detailsFor(() => import('./WaterDetails.svelte'));
 
+	/** The selection's readout and sliders are on the map, beside the element
+	 * (`SelectionCard`), so this panel leaves them out and does not open for one. */
+	const onMap = $derived(layout.selectionOnMap);
 	/** A selection whose readout has resolved (or is resolving). */
 	const busReadout = $derived(
-		app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
+		!onMap && app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
-		app.selectedBranch !== null &&
+		!onMap &&
+			app.selectedBranch !== null &&
 			(ctrl.selectedBranchData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
+			!onMap &&
 			(busReadout ||
 				branchReadout ||
 				(ctrl.activeFormulation === 'acpf' &&
@@ -113,22 +118,42 @@
 		scroller.scrollTo({ top: Math.max(0, top - 8) });
 	}
 
+	/** Bring this panel forward for the selection whose readout it holds. */
+	function reveal() {
+		const panel = layout.panels.find((candidate) => candidate.id === 'network');
+		if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
+		open = true;
+		// A selection's readout is in this panel: bring it to the front of its
+		// dock, also when an agent made the selection, so the reader sees what
+		// the agent pointed at. The Agent tab keeps its record of the call.
+		if (panel) layout.activate(panel);
+		if (layout.compact) layout.drawer = 'network';
+		// The readout sits near the top: scroll the panel back so it is in view. The
+		// phone sheet is short, so it scrolls to the readout itself.
+		void tick().then(() => requestAnimationFrame(showSelection));
+	}
+
 	$effect(() => {
 		const selection = app.selectedBus ?? app.selectedBranch;
 		if (selection !== null && followSelection)
 			untrack(() => {
-				const panel = layout.panels.find((candidate) => candidate.id === 'network');
-				if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
-				open = true;
-				// A selection's readout is in this panel: bring it to the front of its
-				// dock, also when an agent made the selection, so the reader sees what
-				// the agent pointed at. The Agent tab keeps its record of the call.
-				if (panel) layout.activate(panel);
-				if (layout.compact) layout.drawer = 'network';
-				// The readout sits near the top: scroll the panel back so it is in view. The
-				// phone sheet is short, so it scrolls to the readout itself.
-				void tick().then(() => requestAnimationFrame(showSelection));
+				// The card on the map shows this selection: the panel stays as it is.
+				if (!layout.selectionOnMap) reveal();
 			});
+	});
+
+	// A selection made while the card showed it moves into this panel when the
+	// view stops using the card: a diagram, a dynamics study or a narrow window.
+	// A saved analysis and a network that is still loading show no readout.
+	let cardHadIt = false;
+	$effect(() => {
+		const onMap = layout.selectionOnMap;
+		const readout = !!ctrl.networkStats && !app.studyView;
+		untrack(() => {
+			const selection = app.selectedBus ?? app.selectedBranch;
+			if (cardHadIt && !onMap && readout && selection !== null && followSelection) reveal();
+			cardHadIt = onMap;
+		});
 	});
 </script>
 
@@ -156,7 +181,7 @@
 			{:else if dynamicsKey}
 				{#if !keyOnMap}<DynamicsLegend theme={config.theme} />{/if}
 			{:else if ctrl.activeFormulation === 'acpf'}
-				<PowerFlowDetails />
+				{#if !onMap}<PowerFlowDetails />{/if}
 				{#if !mapKeyOnly && !keyOnMap}<DisplayControls {flowDirections} />{/if}
 			{:else if busReadout}
 				<SensitivityReadout />
@@ -197,7 +222,7 @@
 			{/snippet}
 
 			{#if app.activeLocal}
-				{#if app.activeLocal.diagram && app.activeLocal.view?.buses.length}
+				{#if app.activeLocal.diagram && app.activeLocal.view?.buses.length && !layout.toolbar}
 					<div class="view-mode" aria-label="Coordinate display">
 						<button
 							aria-pressed={app.activeLocal.displayMode === 'geographic'}

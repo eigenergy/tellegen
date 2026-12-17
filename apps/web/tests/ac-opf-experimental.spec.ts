@@ -1,5 +1,5 @@
-import { runCalculation } from './fixtures/calculation.js';
-import { openCaseMenu, openSettings } from './fixtures/chrome.js';
+import { calculationControl, runCalculation } from './fixtures/calculation.js';
+import { openCaseMenu, openMenu, openSettings } from './fixtures/chrome.js';
 import { expect, test } from './fixtures/page-errors.js';
 import type { Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -34,20 +34,20 @@ for (const status of [404, 200]) {
 			);
 		await mockDataRoutes(page);
 		await page.goto('/?case=case1');
-		const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
+		const calculation = calculationControl(page);
 		const stats = page
 			.getByRole('complementary', { name: 'Network', exact: true })
 			.locator('dl.stats');
 		await expect(stats).toContainText('$1,235/h');
-		await expect(calculation).toHaveValue('dcopf');
+		await calculation.is('dcopf');
 		await expect(page.locator('.error')).toHaveCount(0);
 		expect(probes).toBe(0);
 		await runCalculation(page, 'acopf');
 		await expect.poll(() => probeClosed).toBe(true);
 		expect(probes).toBe(1);
-		await expect(calculation).toHaveValue('dcopf');
-		await expect(calculation).toBeEnabled();
-		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', true);
+		await calculation.is('dcopf');
+		await calculation.idle();
+		await calculation.offers('acopf', false);
 		await expect(stats).toContainText('$1,235/h');
 		const card = page.locator('.solvecard');
 		await expect(card.getByRole('status')).toHaveText('AC OPF failed');
@@ -81,16 +81,16 @@ for (const mode of ['preview', 'development']) {
 			{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 			{ name: 'case3opf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
 		]);
-		const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
-		await expect(calculation).toBeEnabled({ timeout: 60_000 });
-		await expect(calculation).toHaveValue('dcopf');
-		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
+		const calculation = calculationControl(page);
+		await calculation.idle({ timeout: 60_000 });
+		await calculation.is('dcopf');
+		await calculation.offers('acopf', true);
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 		expect(workers).toHaveLength(0);
 		await runCalculation(page, 'acopf');
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acopf');
 		await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
-		await expect(calculation).toBeEnabled();
+		await calculation.idle();
 		await expect(page.getByRole('button', { name: 'Voltage', exact: true })).toHaveAttribute(
 			'aria-pressed',
 			'true'
@@ -103,10 +103,12 @@ for (const mode of ['preview', 'development']) {
 		);
 		await expect(page.locator('.error')).toHaveCount(0);
 		// Write the selected electrical input directly through PowerIO.
-		await page.getByRole('button', { name: 'File', exact: true }).click();
-		const save = page.getByRole('button', { name: 'Save case', exact: true });
-		await expect(save).toBeEnabled();
-		await expect(page.getByRole('button', { name: 'Export as', exact: true })).toBeEnabled();
+		const fileMenu = await openMenu(page, 'File');
+		const save = fileMenu.getByRole('menuitem', { name: 'Save case', exact: true });
+		await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+		await expect(
+			fileMenu.getByRole('menuitem', { name: 'Export as', exact: true })
+		).not.toHaveAttribute('aria-disabled', 'true');
 		const downloaded = page.waitForEvent('download');
 		await save.click();
 		const file = await downloaded;
@@ -127,7 +129,7 @@ for (const mode of ['preview', 'development']) {
 			return route.continue();
 		});
 		await runCalculation(page, 'dcopf');
-		await expect(calculation).toBeEnabled();
+		await calculation.idle();
 		await runCalculation(page, 'acopf');
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acopf');
 		await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
@@ -156,11 +158,7 @@ test('an AC OPF time limit keeps the accepted solution until a retry succeeds', 
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) },
 		{ name: 'case3opf.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) }
 	]);
-	await expect(page.locator('#formulation-select option[value="acopf"]')).toHaveJSProperty(
-		'disabled',
-		false,
-		{ timeout: 60_000 }
-	);
+	await calculationControl(page).offers('acopf', true, { timeout: 60_000 });
 	await runCalculation(page, 'acopf');
 	const card = page.locator('.solvecard');
 	await expect(card).toContainText('NLP iterations', { timeout: 60_000 });
@@ -227,9 +225,9 @@ test('a backend transmission case switches from cached DC OPF to browser AC OPF'
 		return route.abort();
 	});
 	await page.goto('/?case=transmission');
-	const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
-	await expect(calculation).toHaveValue('dcopf');
-	await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
+	const calculation = calculationControl(page);
+	await calculation.is('dcopf');
+	await calculation.offers('acopf', true);
 	await expect(page.locator('html')).toHaveAttribute('data-webmcp', 'ready');
 	const sensitivity = (kind: 'bus' | 'branch') =>
 		callTool(page, 'analyze_sensitivity', {
@@ -251,8 +249,8 @@ test('a backend transmission case switches from cached DC OPF to browser AC OPF'
 	});
 	await runCalculation(page, 'acopf');
 	await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
-	await expect(calculation).toBeEnabled();
-	await expect(calculation).toHaveValue('acopf');
+	await calculation.idle();
+	await calculation.is('acopf');
 	await grantCaseAccess(page);
 	expect(await sensitivity('branch')).toMatchObject({
 		ok: true,
@@ -287,10 +285,10 @@ test('imports and solves a retained canonical AC OPF instance', async ({ page })
 		{ name: 'canonical.pio.json', mimeType: 'application/json', buffer: Buffer.from(moduleJson) },
 		{ name: 'case3-coords.csv', mimeType: 'text/csv', buffer: Buffer.from(CASE3_COORDS) }
 	]);
-	const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
-	await expect(calculation).toHaveValue('acopf');
+	const calculation = calculationControl(page);
+	await calculation.is('acopf');
 	await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
-	await expect(calculation.locator('option[value="dcopf"]')).toHaveJSProperty('disabled', true);
+	await calculation.offers('dcopf', false);
 	await expect(page.locator('.error')).toHaveCount(0);
 });
 

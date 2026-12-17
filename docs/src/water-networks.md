@@ -1,6 +1,6 @@
 # Water networks (experimental)
 
-In **Menu → Settings**, turn on **Experimental features**. Open an EPANET
+In **Edit → Settings** (**Menu → Settings** on a phone), turn on **Experimental features**. Open an EPANET
 `.inp` file or choose **Townsville** in the case menu. The browser downloads
 [the Townsville example](https://tellegen.dev/?example=townsville) on demand.
 Its 24,255 nodes form an approximate network traced from public GIS data.

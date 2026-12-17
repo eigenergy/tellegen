@@ -191,7 +191,7 @@ from a host application's server.
 - `orgHref`
 - `orgLabel`
 - `showFooter`, default `false`
-- `menuLinks`, optional `{ label, href }` entries for the header menu
+- `menuLinks`, optional `{ label, href }` entries for the header's Help menu
 - `distributionResultsPanel`, optional host panel ID; otherwise results open in Network
 - `dynamicsExample`, default `false`; enables the bundled example command
 - `theme`, `light` or `dark` (otherwise follows the host or operating system)
@@ -255,10 +255,11 @@ stays open if the new example fails to load.
 Pass a snippet as `networkPanel.caseNote` to add a host action below a local
 case’s statistics. The snippet receives that `LocalCase`.
 
-The Network panel opens with the shell and comes forward whenever a bus or
-branch is selected. A page that leads with its own panel can start it closed
-and keep it closed on selection; the panel still updates, and opens from its
-tab:
+The Network panel opens with the shell. On a phone, on a single-line diagram
+and in a shell without `SelectionCard`, it also comes forward whenever a bus or
+branch is selected, because the selection's readout is in it. A page that
+leads with its own panel can start it closed and keep it closed on selection;
+the panel still updates, and opens from its tab:
 
 ```svelte
 <TellegenShell networkPanel={{ open: false, followSelection: false }} />
@@ -325,8 +326,9 @@ onDestroy(
 Both return an unregister function. Registering the same `id` again replaces
 the earlier command, and `title` and `hint` may be functions when the label
 depends on state.
-A command with `menu: true` is also listed in the header's **Menu**, below
-**Reset layout**.
+A command with `menu: 'file'` is also listed in the header's **File** menu,
+and one with `menu: 'help'` or `menu: true` in its **Help** menu. A phone's
+single **Menu** lists both.
 
 <a id="frontend-package-first-visit-tour"></a>
 
@@ -337,7 +339,7 @@ sentence, and dims the rest of the page lightly. It starts by itself on a
 visitor's first visit, once `ready` is true and one of its controls is on
 screen, and never again in that browser after they finish or skip it. **Skip**,
 Escape or **Done** end it; the arrow keys move between steps. A **Show tour**
-command in the palette and in the header's Menu replays it.
+command in the palette and in the header's **Help** menu replays it.
 
 ```svelte
 <script lang="ts">
@@ -724,19 +726,33 @@ instead of copying them:
 - `MapKey` draws the key over the map's top right corner on a window at least
   1,360 px wide, and `ControlPanel` then leaves the key out. A shell that
   does not mount `MapKey` keeps the key in the Network panel.
+- `SelectionCard` shows the selected bus or line's values and its demand or
+  rating slider in a card on the map, beside the element, and follows it as
+  the map moves. `ControlPanel` then leaves the selection out and does not
+  open for one (`PanelLayout.selectionOnMap`). A phone, a single-line
+  diagram, a dynamics study and a shell that does not mount `SelectionCard`
+  keep the selection in the Network panel. The map publishes where the
+  selection is on the page as `AppState.selectionAnchor`.
 - `AppState.networkMarks` takes a `NetworkMarks` value, such as the result of
   `outageMarks`, and the map draws it on the active network: an outage as an
   empty channel, an overload as a spill, and a changed flow in the change
   colours. `MarksKey` is the key to those marks.
 
-`AppHeader` shows the active network's File menu (`CaseFileMenu`),
-calculation, diagram switch and bus lookup on a window at least 1,180 px
-wide, and `ControlPanel` then leaves them out. A shell without `AppHeader`,
-a narrower window and a phone keep them in the Network panel.
-`PanelLayout.toolbar` and `PanelLayout.keyOnMap` report which arrangement is
-in use. While the header holds these controls on a window under 1,400 px,
-its **Commands** button shows only the shortcut key and **Docs** is in its
-**Menu**.
+`AppHeader` has one menu bar on every layout that is not a phone's:
+**File** (open, save, export, layout and remove), **Edit** (clear the
+selection, reset edits, Settings), **View** (map or single-line diagram, the
+panels, the theme), **Calculation** (the calculations the case offers, with
+the one on screen checked) and **Help** (the docs, `menuLinks` and the tour).
+The open case is the bar's title and opens the case list, the calculation on
+screen is named beside it, and the diagram switch, the bus lookup and
+**Commands** stay at the right. `ControlPanel` then leaves the network's
+controls out. A shell without `AppHeader` and a phone keep them in the
+Network panel, where `CaseFileMenu` is the File list, and a phone's header
+has a single **Menu**. `PanelLayout.toolbar` and `PanelLayout.keyOnMap`
+report which arrangement is in use. Under 1,200 px the **Commands** button
+shows only its shortcut key and the calculation's name is left to the
+Network panel. `MenuBar` is the bar on its own: it takes a list of menus,
+each a list of rows, and follows the menu bar keyboard pattern.
 
 ```svelte
 <script lang="ts">

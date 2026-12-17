@@ -15,8 +15,9 @@ export interface Command {
 	 * `D`, shown beside it in the palette. Ignored while a text field has focus,
 	 * a modifier is held, or the palette is open. */
 	shortcut?: string;
-	/** Also list the command in the header's app menu, under Settings. */
-	menu?: boolean;
+	/** Also list the command in the header's menus: `'file'` in the File menu,
+	 * `'help'` or `true` in the Help menu. A phone's single Menu lists them all. */
+	menu?: boolean | 'file' | 'help';
 	run: () => void;
 }
 

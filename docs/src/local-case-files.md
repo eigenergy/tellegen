@@ -9,7 +9,7 @@ the upper of two parallel lines. It changes only the illustration.
 
 After opening a case, press **/** to find a bus by name or number. When
 no lines bind, **Peak loading** opens the most heavily loaded line with
-a stated rating. Choose **Menu → Show tour** for a guide to the controls.
+a stated rating. Choose **Help → Show tour** for a guide to the controls.
 
 **Generate** previews a fictional 60-bus grid in southern Michigan on the
 same map as other public examples. **Open grid** shows the DC OPF result.

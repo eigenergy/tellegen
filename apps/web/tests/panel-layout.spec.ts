@@ -2,6 +2,7 @@ import { mockDataRoutes } from './fixtures/backend-case.js';
 import { stubCredit } from './fixtures/basemap.js';
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 async function box(locator: Locator) {
 	const value = await locator.boundingBox();
@@ -48,9 +49,8 @@ test('panels float, resize, persist, redock and reset without leaving the viewpo
 	await page.getByRole('button', { name: 'Agent panel options' }).click();
 	await page.getByRole('button', { name: 'Dock right', exact: true }).click();
 	await expect(page.locator('[data-panel-dock="right"] [data-panel="agent"]')).toBeVisible();
-	// Reset layout lives in the header menu.
-	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Reset layout', exact: true }).click();
+	// Reset panel layout is in the View menu.
+	await chooseMenu(page, 'View', 'Reset panel layout');
 	// Back in the left dock, behind the Network tab until its own tab is chosen.
 	await expect(page.locator('[data-panel-dock="left"] [data-panel="agent"]')).toBeAttached();
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();

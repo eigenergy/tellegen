@@ -1,6 +1,6 @@
 import { DEFAULT_OUTPUT_BUDGET } from '@tellegen/webmcp';
 import { expect, test } from './fixtures/page-errors.js';
-import { runCalculation } from './fixtures/calculation.js';
+import { calculationControl, runCalculation } from './fixtures/calculation.js';
 import {
 	CASE3_COORDS,
 	CASE3_PLANNING,
@@ -142,7 +142,7 @@ test('the balanced workflow ranks overloaded branches and retrieves one by stabl
 	});
 	await runCalculation(page, 'acpf');
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acpf');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	await grantCaseAccess(page, 'Modify');
 	const settings = await callTool(page, 'inspect_settings', {});
 	if (!settings.ok) throw new Error(settings.error.message);

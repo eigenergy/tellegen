@@ -38,8 +38,6 @@ const KEY = Symbol('tellegen.panel-layout');
 const STORAGE_KEY = 'tellegen.panel-layout.v1';
 export const PANEL_BREAKPOINT = 960;
 export const PANEL_MIN_DOCK_HEIGHT = 500;
-/** The header has room for the network's own controls from this width. */
-export const TOOLBAR_MIN_WIDTH = 1180;
 /** The map has room for its key beside the network from this width. */
 export const MAP_KEY_MIN_WIDTH = 1360;
 export const PANEL_COMPACT_QUERY = `(max-width: ${PANEL_BREAKPOINT}px), (max-height: ${PANEL_MIN_DOCK_HEIGHT - 1}px)`;
@@ -77,17 +75,22 @@ export class PanelLayout {
 	panels = $state.raw<PanelRegistration[]>([]);
 	placements = $state<Record<string, SavedPanel>>({});
 	compact = $state(false);
-	/** A header that shows the network's File menu, calculation, diagram switch
-	 * and bus lookup is mounted. A host without one keeps them in the panel. */
+	/** A header with the menu bar, the diagram switch and the bus lookup is
+	 * mounted. A host without one keeps the network's controls in the panel. */
 	headerTools = $state(false);
 	/** The map's key is drawn over the map by a mounted `MapKey`. */
 	mapKey = $state(false);
 	/** Width in px the open key covers at the map's right edge, for the camera. */
 	keyInset = $state(0);
-	/** The network's controls are in the header, so the Network panel leaves
-	 * them out. False on a narrow or compact layout, where the panel has them. */
+	/** A mounted `SelectionCard` shows the selection's readout and sliders on
+	 * the map, beside the selected element, so the Network panel leaves them out. */
+	selectionOnMap = $state(false);
+	/** That card is on screen now, so the map leaves out the selected element's tooltip. */
+	selectionCardShown = $state(false);
+	/** The header shows its menu bar, so the Network panel leaves the network's
+	 * controls out. False on a compact layout, where the panel has them. */
 	get toolbar(): boolean {
-		return this.headerTools && !this.compact && this.viewportWidth >= TOOLBAR_MIN_WIDTH;
+		return this.headerTools && !this.compact;
 	}
 	/** The key to the map's colours is on the map, so panels leave it out. */
 	get keyOnMap(): boolean {

@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { onDestroy, tick, type Snippet } from 'svelte';
-	import { getAppState, getController, getUiConfig } from '../context.svelte.js';
-	import { splitName } from '../format.js';
-	import { FORMULATIONS } from '@tellegen/engine';
+	import { getActionHandler, getAppState, getController, getUiConfig } from '../context.svelte.js';
+	import { formulationLabel, splitName } from '../format.js';
+	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
+	import { CaseFileActions } from '../case-file.svelte.js';
 	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
+	import { getLearnMore } from '../learn/state.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
+	import type { SolvableCase } from '../state.svelte.js';
 	import BusPicker from './BusPicker.svelte';
-	import CaseFileMenu from './CaseFileMenu.svelte';
-	import FormulationSelector from './FormulationSelector.svelte';
-	import LearnMoreButton from './learn/LearnMoreButton.svelte';
+	import MenuBar, { type MenuEntry, type MenuSpec } from './MenuBar.svelte';
 
 	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
 		$props();
@@ -16,18 +17,23 @@
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
-	// The network's own controls are in this bar when it has room for them; the
-	// Network panel shows them otherwise (see `PanelLayout.toolbar`).
+	const learn = getLearnMore();
+	const onAction = getActionHandler();
+	const file = new CaseFileActions(ctrl, onAction);
+	// While this header is mounted the Network panel leaves the network's
+	// controls to it, on every layout that is not compact (`PanelLayout.toolbar`).
 	$effect(() => {
 		layout.headerTools = true;
 		return () => (layout.headerTools = false);
 	});
-	const networkTools = $derived(layout.toolbar && !app.studyView && !start);
-	/** With the network's controls in the bar, a window narrower than this has
-	 * no room for the Commands label and Docs beside them: Commands keeps its
-	 * shortcut key and Docs moves into the Menu. */
-	const TOOLS_MIN_WIDTH = 1400;
-	const tight = $derived(networkTools && layout.viewportWidth < TOOLS_MIN_WIDTH);
+	/** The menu bar is shown: File, Edit, View, Calculation and Help replace the
+	 * single Menu, which a phone keeps. */
+	const bar = $derived(!layout.compact);
+	const networkTools = $derived(bar && !app.studyView && !start);
+	/** Below this width the Commands button keeps only its shortcut key and the
+	 * calculation's name is left to the Network panel. */
+	const ROOMY_MIN_WIDTH = 1200;
+	const tight = $derived(bar && layout.viewportWidth < ROOMY_MIN_WIDTH);
 	/** Panels with a tab that dock on the right: on a wide screen their toggle is in the top bar. */
 	const sidePanels = $derived(
 		layout.compact ? [] : layout.ordered().filter((p) => p.tab && layout.position(p) === 'right')
@@ -218,8 +224,275 @@
 		config.loadDefaultCases && ctrl.casesLoaded && ctrl.hiddenDefaults.size > 0
 	);
 
-	// Two menus share one pattern: a button that opens a list below it; Escape or
-	// a click outside closes it and focus returns to the button.
+	/** What the last export of the case on screen could not carry over. */
+	const exportNotes = $derived(networkTools ? file.diagnostics(app.activeLocal) : []);
+	/** The case a calculation runs on, once its network is on screen. */
+	const solvable = $derived(networkTools && ctrl.networkStats ? ctrl.activeSolvable : null);
+	/** While a calculation runs, the one that is running; otherwise the one on screen. */
+	const chosen = $derived(
+		!solvable
+			? null
+			: solvable.solving
+				? (solvable.settings.explicitRun?.calculation ?? solvable.formulation)
+				: (solvable.settings.request?.calculation ?? solvable.formulation)
+	);
+	const calculationName = (c: SolvableCase, id: Formulation) =>
+		formulationLabel(id, id === c.formulation ? c.solution?.objective_kind : undefined);
+	function chooseCalculation(target: SolvableCase, value: Formulation) {
+		onAction?.('analysis');
+		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
+			return;
+		if (!ctrl.calculationOffered(target, value)) return;
+		void ctrl.chooseCalculation(target, value);
+	}
+	function stopCalculation(target: SolvableCase) {
+		onAction?.('stop');
+		ctrl.cancelSettings(target);
+	}
+
+	// The menu bar. Each menu is a list of sections; an empty section leaves no rule.
+	type Row = MenuEntry | false | null | undefined | '';
+	const sections = (...groups: Row[][]): MenuEntry[] =>
+		groups
+			.map((group) => group.filter((row): row is MenuEntry => !!row))
+			.filter((group) => group.length > 0)
+			.flatMap((group, i) => (i ? [{ separator: true } as const, ...group] : group));
+	const commandRow = (command: Command): MenuEntry => ({
+		label: commandTitle(command),
+		run: () => command.run()
+	});
+	/** Commands a component asked to list in a menu (`Command.menu`). */
+	const placed = (menu: 'file' | 'help') =>
+		commands.commands
+			.filter((c) => (menu === 'help' ? c.menu === true || c.menu === 'help' : c.menu === menu))
+			.map(commandRow);
+
+	function fileMenu(): MenuEntry[] {
+		// A saved analysis covers the case it came from: the rows act on what is on screen.
+		const lc = app.studyView ? null : app.activeLocal;
+		const wait = file.busy;
+		const unavailable = lc
+			? file.unavailable(lc)
+			: app.studyView
+				? 'A saved analysis is open'
+				: 'Open a case file to save or export it';
+		const layoutLabel = lc && file.canSave(lc) && file.layoutLabel(lc);
+		const placeLabel = lc && file.placeLabel(lc);
+		return sections(
+			[
+				{ label: 'Open case file…', run: () => fileInput?.click() },
+				ctrl.collectionsAvailable && { label: 'Open folder…', run: openFolder },
+				...placed('file'),
+				restorable && { label: 'Restore default cases', run: ctrl.restoreDefaultCases }
+			],
+			[
+				{
+					label: 'Save case',
+					disabled: unavailable ?? wait,
+					run: () => lc && void file.saveCase(lc)
+				},
+				lc &&
+					file.hasSolution(lc) && {
+						label: 'Save solution',
+						disabled: wait,
+						run: () => void file.saveSolution(lc)
+					},
+				{
+					label: 'Export as',
+					disabled: unavailable ?? wait,
+					items: file.formats.map((format) => ({
+						label: format.label,
+						run: () => lc && void file.exportCase(lc, format.token)
+					}))
+				},
+				lc &&
+					layoutLabel && {
+						label: layoutLabel,
+						disabled: wait,
+						run: () => void file.downloadLayout(lc)
+					}
+			],
+			lc
+				? [
+						placeLabel && { label: placeLabel, run: () => ctrl.moveLocalCase(lc) },
+						{ label: 'Remove case', run: () => void ctrl.removeLocalCase(lc) }
+					]
+				: []
+		);
+	}
+
+	function editMenu(): MenuEntry[] {
+		const c = app.studyView ? null : ctrl.activeSolvable;
+		const mc = app.activeMulti;
+		const wc = app.activeWater;
+		const selected =
+			app.selectedBus !== null ||
+			app.selectedBranch !== null ||
+			(mc && (mc.selectedBusId !== null || mc.selectedEdgeId !== null)) ||
+			(wc && (wc.selectedNodeId !== null || wc.selectedLinkId !== null));
+		return sections(
+			[
+				{
+					label: 'Clear selection',
+					keys: 'Esc',
+					ariaKeys: 'Escape',
+					disabled: !selected,
+					run: ctrl.clearSelection
+				},
+				{
+					label: 'Reset all edits',
+					disabled: !c?.perturbed || c.solving,
+					run: () => c && ctrl.resetCase(c)
+				}
+			],
+			[{ label: 'Settings', run: openSettings }]
+		);
+	}
+
+	function viewMenu(): MenuEntry[] {
+		const c =
+			networkTools && !app.activeMulti && ctrl.activeSolvable?.network ? ctrl.activeSolvable : null;
+		const lc = networkTools ? app.activeLocal : null;
+		const positions = lc?.diagram && lc.view?.buses.length ? lc : null;
+		const fit = commands.commands.find((command) => command.id === 'fit-view');
+		return sections(
+			c
+				? [
+						{
+							label: 'Map',
+							kind: 'radio',
+							checked: !c.schematic,
+							run: () => (c.schematic = false)
+						},
+						{
+							label: 'Single-line diagram',
+							kind: 'radio',
+							checked: c.schematic,
+							run: () => (c.schematic = true)
+						}
+					]
+				: [],
+			// A case with both a drawing and coordinates is laid out by either.
+			positions
+				? [
+						{
+							label: 'Geographic positions',
+							kind: 'radio',
+							checked: positions.displayMode === 'geographic',
+							run: () => void ctrl.setCaseDisplayMode(positions, 'geographic')
+						},
+						{
+							label: 'Drawing positions',
+							kind: 'radio',
+							checked: positions.displayMode === 'diagram',
+							run: () => void ctrl.setCaseDisplayMode(positions, 'diagram')
+						}
+					]
+				: [],
+			// Every panel but Settings, which Edit opens.
+			layout
+				.ordered()
+				.filter((panel) => panel.id !== 'settings')
+				.map((panel) => ({
+					label: panel.title,
+					kind: 'checkbox',
+					checked: !app.zen && layout.shown(panel),
+					run: () => {
+						if (app.zen) {
+							app.zen = false;
+							layout.show(panel.id);
+						} else layout.toggle(panel);
+					}
+				})),
+			[
+				{ label: app.zen ? 'Show panels' : 'Hide panels', run: () => (app.zen = !app.zen) },
+				{ label: 'Reset panel layout', run: () => layout.reset() }
+			],
+			[
+				fit && commandRow(fit),
+				{
+					label: 'Dark theme',
+					kind: 'checkbox',
+					checked: config.theme === 'dark',
+					run: () => app.preferences.update({ theme: config.theme === 'dark' ? 'light' : 'dark' })
+				},
+				{
+					label: 'Commands',
+					keys: isMac ? '⌘K' : 'Ctrl K',
+					ariaKeys: isMac ? 'Meta+K' : 'Control+K',
+					run: () => commands.show()
+				}
+			]
+		);
+	}
+
+	function calculationMenu(): MenuEntry[] {
+		const c = solvable;
+		const note = learn.noteFor(ctrl.activeSolvable?.formulation);
+		const learnPanel = note ? layout.panels.find((panel) => panel.id === 'learn-more') : undefined;
+		const about = learnPanel && {
+			label: 'Learn more',
+			kind: 'checkbox' as const,
+			checked: !app.zen && layout.shown(learnPanel),
+			run: () => {
+				if (!app.zen && layout.shown(learnPanel)) layout.close(learnPanel);
+				else {
+					if (app.zen) app.zen = false;
+					layout.show(learnPanel.id);
+				}
+			}
+		};
+		if (!c) {
+			// A distribution case has one calculation, its power flow.
+			const run = commands.all().find((command) => command.id === 'run-calculation');
+			return sections(
+				[run ? commandRow(run) : { label: 'No calculation for this view', disabled: true }],
+				[about]
+			);
+		}
+		return sections(
+			FORMULATIONS.map((f) => ({
+				id: f.id,
+				label: calculationName(c, f.id),
+				hint: f.hint,
+				kind: 'radio',
+				checked: f.id === chosen,
+				disabled: !ctrl.calculationOffered(c, f.id) || c.solving,
+				run: () => chooseCalculation(c, f.id)
+			})),
+			[
+				c.solving &&
+					ctrl.canCancelSettings(c) && {
+						label: chosen === 'acopf' ? 'Stop' : 'Cancel',
+						run: () => stopCalculation(c)
+					}
+			],
+			[about]
+		);
+	}
+
+	function helpMenu(): MenuEntry[] {
+		return sections(
+			[{ label: 'Docs', href: config.docsHref, newTab: true }, ...placed('help')],
+			[
+				...(config.menuLinks ?? []).map((link) => ({ label: link.label, href: link.href })),
+				// The Credits page names the lab; a host without it lists the lab here.
+				config.orgLabel &&
+					!config.showFooter && { label: config.orgLabel, href: config.orgHref, newTab: true }
+			]
+		);
+	}
+
+	const menus = $derived<MenuSpec[]>([
+		{ id: 'file', label: 'File', items: fileMenu() },
+		{ id: 'edit', label: 'Edit', items: editMenu() },
+		{ id: 'view', label: 'View', items: viewMenu() },
+		{ id: 'calculation', label: 'Calculation', items: calculationMenu(), tour: 'calculation' },
+		{ id: 'help', label: 'Help', items: helpMenu() }
+	]);
+
+	// The case list and the phone's Menu share one pattern: a button that opens a
+	// list below it; Escape or a click outside closes it and focus returns to the button.
 	let caseMenuOpen = $state(false);
 	let appMenuOpen = $state(false);
 	let caseButton = $state.raw<HTMLButtonElement | undefined>(undefined);
@@ -254,7 +527,7 @@
 		appMenuOpen = false;
 		if (returnFocus) button?.focus();
 	}
-	/** Arrow keys move through the app menu's items, as in any menu. */
+	/** Arrow keys move through the items of a phone's Menu, as in any menu. */
 	function menuKeys(event: KeyboardEvent) {
 		const items = [...(appList?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].filter(
 			(item) => item.offsetParent !== null
@@ -305,7 +578,7 @@
 />
 
 <header
-	class={{ 'over-map': !start, tight }}
+	class={{ 'over-map': !start, tight, bar }}
 	{@attach trackHeaderHeight}
 	style:--header-height="{app.headerInset}px"
 >
@@ -343,6 +616,21 @@
 			<span class="brand">{@render brand()}</span>
 		{/if}
 	</h1>
+
+	{#if bar}
+		<div class="menus">
+			<MenuBar
+				{menus}
+				label="Tellegen"
+				onopen={(id) => {
+					closeMenus();
+					// Only the File menu needs to discover the folder action. A case with
+					// precomputed results can open without starting a solver worker.
+					if (id === 'file') void ctrl.probeCollections();
+				}}
+			/>
+		</div>
+	{/if}
 
 	<div class="case-menu">
 		<button
@@ -528,27 +816,50 @@
 		</div>
 	</div>
 
-	{#if networkTools}
-		<div class="workbar" role="group" aria-label="Network">
-			{#if app.activeLocal}<CaseFileMenu bar />{/if}
-			{#if ctrl.networkStats && ctrl.activeSolvable}
-				<div class="calculation" data-tour="calculation"><FormulationSelector bar /></div>
-				<LearnMoreButton compact />
-				{#if ctrl.activeSolvable.network && !app.activeMulti}
-					{@const c = ctrl.activeSolvable}
-					<button
-						class="tool diagram-toggle"
-						aria-pressed={c.schematic}
-						onclick={() => (c.schematic = !c.schematic)}
-					>
-						{c.schematic ? 'Show map' : 'Show diagram'}
+	{#if solvable && chosen}
+		{@const c = solvable}
+		<!-- The calculation on screen, or the one that is running. Once an AC OPF
+		     reports its progress, the solve card shows it with its Stop. -->
+		<div
+			class="calculation-state"
+			id="calculation-state"
+			data-calculation={chosen}
+			aria-busy={c.solving}
+		>
+			{#if c.solving && !(c.acOpfProgress && c.acOpfProgress.elapsed >= 1)}
+				<span class="solving" role="status">{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
+				{#if ctrl.canCancelSettings(c)}
+					<button class="tool cancel" onclick={() => stopCalculation(c)}>
+						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
+				{/if}
+			{:else}
+				{@const running = FORMULATIONS.find((f) => f.id === chosen)}
+				{#if running}
+					<span class="calculation-name" title="Calculation">
+						{calculationName(c, running.id)}
+					</span>
 				{/if}
 			{/if}
 		</div>
 	{/if}
 
 	<div class="tools">
+		{#if exportNotes.length > 0}
+			<button class="tool" onclick={() => layout.show('log')}>
+				Export notes in Log ({exportNotes.length})
+			</button>
+		{/if}
+		{#if solvable?.network && !app.activeMulti}
+			{@const c = solvable}
+			<button
+				class="tool diagram-toggle"
+				aria-pressed={c.schematic}
+				onclick={() => (c.schematic = !c.schematic)}
+			>
+				{c.schematic ? 'Show map' : 'Show diagram'}
+			</button>
+		{/if}
 		{#if networkTools && ctrl.networkStats}<BusPicker bar />{/if}
 		{#if app.zen}
 			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
@@ -578,70 +889,72 @@
 			<span class={{ 'sr-only': tight }}>Commands</span>
 			<kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
 		</button>
-		<a class="tool wide-only roomy" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
-		<div class="app-menu">
-			<button
-				class="tool"
-				bind:this={appButton}
-				disabled={!appButton}
-				data-tour="app-menu"
-				aria-expanded={appMenuOpen}
-				aria-haspopup="menu"
-				aria-controls="tellegen-app-menu"
-				onclick={toggleAppMenu}
-			>
-				Menu<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-					<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
-				</svg>
-			</button>
-			<div
-				class="popover app-list"
-				id="tellegen-app-menu"
-				role="menu"
-				aria-label="Menu"
-				tabindex="-1"
-				bind:this={appList}
-				hidden={!appMenuOpen}
-				onkeydown={menuKeys}
-			>
-				<button role="menuitem" class="narrow-only" onclick={() => pick(() => commands.show())}>
-					Commands
-				</button>
-				<button role="menuitem" onclick={openSettings}>Settings</button>
-				<button role="menuitem" onclick={() => pick(() => layout.reset())}>Reset layout</button>
-				{#each commands.commands.filter((c) => c.menu) as command (command.id)}
-					<button role="menuitem" onclick={() => pick(() => command.run())}>
-						{commandTitle(command)}
-					</button>
-				{/each}
-				<hr />
-				<a
-					role="menuitem"
-					class="narrow-only tight-too"
-					href={config.docsHref}
-					target="_blank"
-					rel="noreferrer"
-					onclick={() => closeMenus()}
+		{#if !bar}
+			<a class="tool wide-only" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
+			<div class="app-menu">
+				<button
+					class="tool"
+					bind:this={appButton}
+					disabled={!appButton}
+					data-tour="app-menu"
+					aria-expanded={appMenuOpen}
+					aria-haspopup="menu"
+					aria-controls="tellegen-app-menu"
+					onclick={toggleAppMenu}
 				>
-					Docs
-				</a>
-				{#each config.menuLinks ?? [] as link (link.href)}
-					<a role="menuitem" href={link.href} onclick={() => closeMenus()}>{link.label}</a>
-				{/each}
-				<!-- The Credits page names the lab; a host without it lists the lab here. -->
-				{#if config.orgLabel && !config.showFooter}
+					Menu<svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+						<path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" />
+					</svg>
+				</button>
+				<div
+					class="popover app-list"
+					id="tellegen-app-menu"
+					role="menu"
+					aria-label="Menu"
+					tabindex="-1"
+					bind:this={appList}
+					hidden={!appMenuOpen}
+					onkeydown={menuKeys}
+				>
+					<button role="menuitem" class="narrow-only" onclick={() => pick(() => commands.show())}>
+						Commands
+					</button>
+					<button role="menuitem" onclick={openSettings}>Settings</button>
+					<button role="menuitem" onclick={() => pick(() => layout.reset())}>Reset layout</button>
+					{#each commands.commands.filter((c) => c.menu) as command (command.id)}
+						<button role="menuitem" onclick={() => pick(() => command.run())}>
+							{commandTitle(command)}
+						</button>
+					{/each}
+					<hr />
 					<a
 						role="menuitem"
-						href={config.orgHref}
+						class="narrow-only"
+						href={config.docsHref}
 						target="_blank"
 						rel="noreferrer"
 						onclick={() => closeMenus()}
 					>
-						{config.orgLabel}
+						Docs
 					</a>
-				{/if}
+					{#each config.menuLinks ?? [] as link (link.href)}
+						<a role="menuitem" href={link.href} onclick={() => closeMenus()}>{link.label}</a>
+					{/each}
+					<!-- The Credits page names the lab; a host without it lists the lab here. -->
+					{#if config.orgLabel && !config.showFooter}
+						<a
+							role="menuitem"
+							href={config.orgHref}
+							target="_blank"
+							rel="noreferrer"
+							onclick={() => closeMenus()}
+						>
+							{config.orgLabel}
+						</a>
+					{/if}
+				</div>
 			</div>
-		</div>
+		{/if}
 	</div>
 	<input
 		type="file"
@@ -737,6 +1050,53 @@
 	.case-menu {
 		flex: 0 1 auto;
 		margin-left: 8px;
+	}
+
+	/* With the menu bar, the open case is the window's title: centred in the
+	   room between the menus and the tools, and plain until it is pointed at. */
+	.menus {
+		flex: none;
+		margin-left: 4px;
+	}
+	/* A phone has the single Menu instead. This rule matches the compact layout
+	   (`PANEL_COMPACT_QUERY`), so the bar is gone before the page hydrates. */
+	@media (max-width: 960px), (max-height: 499px) {
+		.menus {
+			display: none;
+		}
+	}
+	.bar .case-menu {
+		margin-left: auto;
+	}
+	.bar .case-button {
+		border-color: transparent;
+		background: none;
+	}
+	.bar .case-button:hover {
+		background: var(--surface-hover);
+		box-shadow: none;
+	}
+	/* The calculation beside the title: its name, or its progress and Cancel. */
+	.calculation-state {
+		flex: 0 1 auto;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--text-secondary);
+		font-size: var(--fs-body);
+		white-space: nowrap;
+	}
+	.calculation-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.tight .calculation-name {
+		display: none;
+	}
+	.cancel {
+		height: 26px;
+		border-color: var(--line);
 	}
 
 	.case-button {
@@ -947,25 +1307,6 @@
 		vertical-align: 0.08em;
 	}
 
-	/* The active network's controls: File, calculation and the diagram switch. */
-	.workbar {
-		flex: none;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		white-space: nowrap;
-		padding-left: 12px;
-		border-left: 1px solid var(--line);
-	}
-	/* Nothing to show for this case: no cell and no rule. */
-	.workbar:not(:has(> *)) {
-		display: none;
-	}
-	.workbar .diagram-toggle {
-		border-color: var(--line);
-		background: var(--raised);
-	}
-
 	.tools {
 		flex: none;
 		display: flex;
@@ -1046,14 +1387,6 @@
 
 	.narrow-only {
 		display: none !important;
-	}
-
-	.tight .roomy {
-		display: none;
-	}
-
-	.tight .tight-too {
-		display: block !important;
 	}
 
 	@media (max-width: 760px) {

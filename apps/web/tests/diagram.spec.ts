@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
 import { congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 const busPoints = [
 	[1200, 2500],
@@ -51,8 +52,8 @@ test('drawing coordinates remain separate from geography and support navigation'
 		mimeType: 'application/geo+json',
 		buffer: Buffer.from(JSON.stringify(drawing))
 	});
-	await expect(page.getByRole('button', { name: 'Diagram', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	// A case with a drawing and coordinates is laid out by either, from the View menu.
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	const canvas = page.getByRole('application', { name: 'Single-line diagram' });
 	await expect(canvas).toBeVisible();
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
@@ -81,15 +82,14 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(drawingGroup).toHaveAttribute('data-diagram-camera', initial!);
 	await page.screenshot({ path: testInfo.outputPath('diagram-desktop.png') });
 	const downloadPending = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: 'Save drawing', exact: true }).click();
+	await chooseMenu(page, 'File', 'Save drawing');
 	const downloaded = JSON.parse(await readFile((await (await downloadPending).path())!, 'utf8'));
 	expect(downloaded.powerio_geo.space).toBe('diagram');
 	expect(downloaded.features[0].geometry.coordinates).toEqual([1200, 2500]);
-	await page.getByRole('button', { name: 'Map', exact: true }).click();
+	await chooseMenu(page, 'View', 'Geographic positions', 'menuitemradio');
 	await expect(page.locator('.maplibregl-canvas')).toBeVisible();
 	await expect(canvas).toHaveCount(0);
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
 	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
 	await page.getByLabel('Analysis name').waitFor();

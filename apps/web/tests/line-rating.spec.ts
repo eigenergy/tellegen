@@ -71,6 +71,13 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 		steps: 8
 	});
 	await page.mouse.up();
+	// WebKit under automation ends the map's drag on the next pointer move, not
+	// on the release. Without this move the click below would be that move, and
+	// the drag's glide would start after the click's camera move and replace it.
+	await page.mouse.move(mapBox.x + mapBox.width * 0.25 + 1, mapBox.y + mapBox.height * 0.5);
+	await page.evaluate(
+		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+	);
 
 	await bindingLine.click();
 	// The selected line stays in the list, marked; the inspector names it.
@@ -126,9 +133,10 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 	// Relaxing a binding limit lowers the objective: the committed slider shows
 	// the +8 MW rating with a negative gradient/exact score pair, and the exact
 	// value comes from the re-solve (a local case has no server fallback).
-	const panel = page.getByRole('complementary', { name: 'Network', exact: true });
-	await expect(panel).toContainText('+8 MW', { timeout: 30_000 });
-	await expect(panel).toContainText(/Predicted −[\d.,]+ \$\/h\s*Solved −[\d.,]+ \$\/h/, {
+	// The slider and its scores are in the card beside the line.
+	const card = page.getByRole('complementary', { name: 'Selection', exact: true });
+	await expect(card).toContainText('+8 MW', { timeout: 30_000 });
+	await expect(card).toContainText(/Predicted −[\d.,]+ \$\/h\s*Solved −[\d.,]+ \$\/h/, {
 		timeout: 30_000
 	});
 });

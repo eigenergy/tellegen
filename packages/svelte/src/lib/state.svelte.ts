@@ -814,6 +814,10 @@ export class AppState {
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */
 	dockInset = $state(0);
+	/** Where the selected bus, or the visible middle of the selected line, is
+	 * on the page, in px; null with no selection or while the map does not draw
+	 * it. The map writes it as the camera moves; `SelectionCard` sits beside it. */
+	selectionAnchor = $state.raw<{ x: number; y: number } | null>(null);
 	/** `window.innerHeight`, tracked by the shell. The sheet's snaps and the map's
 	 * chrome lift are both fractions of it; the fallback is a desktop window. */
 	viewportHeight = $state(800);

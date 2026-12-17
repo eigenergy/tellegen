@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures/page-errors.js';
 import { CASE14 } from '../../../examples/browser-minimal/src/case14';
 import { CASE14_COORDS } from './fixtures/local-case';
+import { chooseMenu } from './fixtures/chrome.js';
 
 // PowerIO 0.12 writes the release whose schema an IR document follows.
 const expectedIrVersion = process.env.TELLEGEN_POWERIO_IR_VERSION ?? '0.12.7';
@@ -24,8 +25,7 @@ test('a materialized PowerIO module downloads and loads as a fresh case', async 
 
 	const downloadPromise = page.waitForEvent('download');
 	// Save and export sit in the case's File menu.
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: 'Save case', exact: true }).click();
+	await chooseMenu(page, 'File', 'Save case');
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toMatch(/\.pio\.json$/);
 	const text = readFileSync(await download.path(), 'utf8');
@@ -36,8 +36,7 @@ test('a materialized PowerIO module downloads and loads as a fresh case', async 
 	expect(text).not.toContain('tellegen.study');
 
 	const solutionDownloadPromise = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: 'Save solution', exact: true }).click();
+	await chooseMenu(page, 'File', 'Save solution');
 	const solutionDownload = await solutionDownloadPromise;
 	expect(solutionDownload.suggestedFilename()).toMatch(/\.solution\.pio\.json$/);
 	const solutionText = readFileSync(await solutionDownload.path(), 'utf8');

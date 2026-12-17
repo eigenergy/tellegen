@@ -39,7 +39,7 @@
 			run: () => examples()
 		}
 	])
-		onDestroy(commands.register({ ...command, menu: true, group: 'Cases' }));
+		onDestroy(commands.register({ ...command, menu: 'file', group: 'Cases' }));
 	onDestroy(() => request?.abort());
 
 	function finish(controller: AbortController) {

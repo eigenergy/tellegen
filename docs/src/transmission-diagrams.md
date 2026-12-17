@@ -2,7 +2,7 @@
 
 Balanced (transmission) cases open as a single-line diagram. **Single-line diagram** beside the
 map's zoom buttons (**Diagram** on a phone), or beside **Fit diagram** for a case drawn in diagram
-coordinates, or **Show diagram** in the header (in the Network panel on a narrow window), replaces the map with a canvas; **Show map**
+coordinates, or **Show diagram** in the header, or **View → Single-line diagram** (**Show diagram** in the Network panel on a phone), replaces the map with a canvas; **Show map**
 or **Close** returns to the map at the view the diagram showed. The diagram opens at the map's view
 when that shows the case at a useful size, and otherwise fits the case into the space the panels
 leave free. While the diagram is open, the network panel's LMP, angle and demand buttons say they

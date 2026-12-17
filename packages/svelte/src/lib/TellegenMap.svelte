@@ -79,6 +79,7 @@
 	import { foldMapBounds } from './map-bounds.js';
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
+	import { visibleMiddle } from './selection-anchor.js';
 	import { getAppState, getController } from './context.svelte.js';
 	import { displayFmt, priceText, quantity, readable, rgbaCss } from './format.js';
 	import { getPanelLayout } from './panels.svelte.js';
@@ -828,6 +829,34 @@
 		selectedBranchLinePath.setAttribute('d', d);
 	}
 
+	/** Publish where the selection is on the page (`AppState.selectionAnchor`). */
+	function syncSelectionAnchor() {
+		let next: { x: number; y: number } | null = null;
+		if (map && (selectedBusCue || selectedBranchCue)) {
+			const activeMap = map;
+			const container = activeMap.getContainer();
+			const { clientWidth, clientHeight } = container;
+			let point: { x: number; y: number } | null = null;
+			if (selectedBusCue) {
+				point = projectNear(activeMap, [selectedBusCue.lon, selectedBusCue.lat]);
+			} else if (selectedBranchCue) {
+				const [lon0] = selectedBranchCue.path[0];
+				const shift = nearestLongitude(lon0, activeMap.getCenter().lng) - lon0;
+				point = visibleMiddle(
+					selectedBranchCue.path.map(([lon, lat]) => activeMap.project([lon + shift, lat])),
+					clientWidth,
+					clientHeight
+				);
+			}
+			if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+				const rect = container.getBoundingClientRect();
+				next = { x: Math.round(rect.left + point.x), y: Math.round(rect.top + point.y) };
+			}
+		}
+		const last = app.selectionAnchor;
+		if (next?.x !== last?.x || next?.y !== last?.y) app.selectionAnchor = next;
+	}
+
 	const col = (c: RGBA) => rgbaCss(c);
 
 	/** A small ground symbol centered at (x, y): a short stem into three
@@ -927,6 +956,7 @@
 			cueSyncScheduled = false;
 			syncSelectedCue();
 			syncSelectedBranchCue();
+			syncSelectionAnchor();
 			syncTransfers();
 			syncMultiDetail();
 		});
@@ -1102,6 +1132,11 @@
 			};
 		}
 		const c = caseOf(info);
+		// The card beside the selected element already gives its values.
+		if (panels.selectionCardShown && c && c.id === (app.active ?? app.activeLocal)?.id) {
+			const id = (object as { id?: unknown }).id;
+			if ('path' in object ? id === app.selectedBranch : id === app.selectedBus) return null;
+		}
 		const d = c ? display.get(c.id) : undefined;
 		if ('path' in object) {
 			const b = object as NetworkBranch;

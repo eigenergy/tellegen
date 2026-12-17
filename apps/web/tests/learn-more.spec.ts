@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/page-errors.js';
 import { mockDataRoutes } from './fixtures/backend-case.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 test('Learn more explains the UAE model and links each symbol to its meaning', async ({ page }) => {
 	await page.goto('/water-visible/uae/');
@@ -51,9 +52,8 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 test('the Learn more control follows the calculation on the main page', async ({ page }) => {
 	await mockDataRoutes(page);
 	await page.goto('/?case=case1');
-	const control = page.locator('[data-tour="learn-more"]');
-	await expect(control).toBeVisible();
-	await control.click();
+	// The Calculation menu opens the note for the calculation on screen.
+	await chooseMenu(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	const learn = page.getByRole('complementary', { name: 'Learn more', exact: true });
 	await expect(
 		learn.getByRole('heading', { name: 'DC optimal power flow and prices' })

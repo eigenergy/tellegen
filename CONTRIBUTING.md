@@ -76,12 +76,15 @@ A maintainer can lift a rule with a label.
 - Use `PanelFrame` for a workspace tool. Keep `title` descriptive and
   `tabLabel` short. Request `activeWidth` when alternatives need to sit
   side by side. Leave space to select equipment on the map or diagram.
-- Keep a panel for results and the current selection. A control that acts on
-  the whole network belongs in the header toolbar: the File menu
-  (`CaseFileMenu`), the calculation, the diagram switch and bus lookup are
-  there on a window wide enough for them, and in the Network panel on a
-  narrower one (`PanelLayout.toolbar`). The key to the map's colours is
-  `MapKey`, drawn over the map on a wide window (`PanelLayout.keyOnMap`).
+- Keep a panel for results. A command that acts on the whole network belongs
+  in the header's menu bar (File, Edit, View, Calculation, Help): add a row
+  to the menu it fits rather than a new button or drop-down, and keep the bar
+  the only place with menus. A phone has the same commands in its single
+  Menu and the Network panel (`PanelLayout.toolbar`). A control that acts on
+  one bus or line belongs beside that element: `SelectionCard` shows the
+  selection's values and sliders on the map and follows the element
+  (`PanelLayout.selectionOnMap`). The key to the map's colours is `MapKey`,
+  drawn over the map on a wide window (`PanelLayout.keyOnMap`).
   State a result as figures with `StatBoxes` and a plain sentence; do not
   wrap it in a tinted or outlined box.
 - Use the type, spacing and surface tokens in

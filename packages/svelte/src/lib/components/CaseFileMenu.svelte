@@ -1,76 +1,25 @@
 <script lang="ts">
-	import { CASE_EXPORT_FORMATS } from '../export-formats.js';
+	import { CaseFileActions } from '../case-file.svelte.js';
 	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
-	import type { LocalCase } from '../state.svelte.js';
-	import type { PowerIoDiagnostic } from '@tellegen/engine';
 	import { getPanelLayout } from '../panels.svelte.js';
 
-	/** The File menu for the active local case: save, export and layout actions
-	 * in one place. `bar` is the header's form, where the list drops below the
-	 * button; in a panel the list opens in the panel's flow. */
-	let { bar = false }: { bar?: boolean } = $props();
-
-	const onAction = getActionHandler();
+	/** The File list for the active local case in the Network panel, where a
+	 * phone or a host without the header's menu bar reaches the case's save,
+	 * export and layout actions. The list opens in the panel's flow. */
 	const app = getAppState();
 	const ctrl = getController();
 	const layout = getPanelLayout();
+	const file = new CaseFileActions(ctrl, getActionHandler());
 
-	const EXPORT_FORMATS = CASE_EXPORT_FORMATS;
-
-	let busy = $state(false);
 	let fileOpen = $state(false);
 	let fileAnchor = $state<HTMLElement | undefined>();
 	let exportOpen = $state(false);
-	let exportDiagnostics = $state<PowerIoDiagnostic[]>([]);
 
-	async function saveCase(lc: LocalCase) {
-		onAction?.('export');
-		busy = true;
-		exportDiagnostics = [];
-		try {
-			await ctrl.saveCaseModule(lc);
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function saveSolution(lc: LocalCase) {
-		onAction?.('export');
-		busy = true;
-		exportDiagnostics = [];
-		try {
-			await ctrl.saveSolutionModule(lc);
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function exportCase(lc: LocalCase, token: string) {
-		onAction?.('export');
-		busy = true;
-		try {
-			exportDiagnostics = await ctrl.exportCaseAs(lc, token);
-			exportOpen = false;
-		} finally {
-			busy = false;
-		}
-	}
-
-	/** Run a File menu action and close the menu. */
+	/** Run a File action and close the list. */
 	function pick(action: () => unknown) {
 		fileOpen = false;
 		exportOpen = false;
 		void action();
-	}
-
-	async function downloadLayout(lc: LocalCase) {
-		onAction?.('export');
-		busy = true;
-		try {
-			await ctrl.downloadGeoLayer(lc);
-		} finally {
-			busy = false;
-		}
 	}
 </script>
 
@@ -88,18 +37,10 @@
 
 {#if app.activeLocal}
 	{@const lc = app.activeLocal}
-	{@const exportUnavailable =
-		lc.summary && lc.studyInputJson ? ctrl.caseExportUnavailableReason(lc) : 'Not available'}
-	{@const canSave = !!(lc.summary && lc.studyInputJson)}
-	{@const placeLabel =
-		lc.displayMode !== 'diagram' && lc.topology && lc.coordsKind !== 'file'
-			? lc.coordsKind === 'synthetic_pending'
-				? 'Place on map'
-				: lc.coordsKind === 'geofile'
-					? 'Place manually'
-					: 'Move layout'
-			: null}
-	<span class={['file-menu', { bar }]} bind:this={fileAnchor}>
+	{@const unavailable = file.unavailable(lc)}
+	{@const layoutLabel = file.layoutLabel(lc)}
+	{@const placeLabel = file.placeLabel(lc)}
+	<span class="file-menu" bind:this={fileAnchor}>
 		<button
 			class="reset"
 			aria-expanded={fileOpen}
@@ -114,42 +55,45 @@
 			</svg>
 		</button>
 		<div class="file-list" id="case-file-menu" role="group" aria-label="File" hidden={!fileOpen}>
-			{#if canSave}
+			{#if file.canSave(lc)}
 				<button
-					disabled={busy || !!exportUnavailable}
-					title={exportUnavailable ?? undefined}
-					onclick={() => pick(() => saveCase(lc))}
+					disabled={file.busy || !!unavailable}
+					title={unavailable ?? undefined}
+					onclick={() => pick(() => file.saveCase(lc))}
 				>
 					Save case
 				</button>
-				{#if lc.formulation === 'dcopf' && lc.solution}
-					<button disabled={busy} onclick={() => pick(() => saveSolution(lc))}>
+				{#if file.hasSolution(lc)}
+					<button disabled={file.busy} onclick={() => pick(() => file.saveSolution(lc))}>
 						Save solution
 					</button>
 				{/if}
 				<button
-					disabled={busy || !!exportUnavailable}
-					title={exportUnavailable ?? undefined}
+					disabled={file.busy || !!unavailable}
+					title={unavailable ?? undefined}
 					aria-expanded={exportOpen}
 					aria-controls="case-export-formats"
 					onclick={() => (exportOpen = !exportOpen)}
 				>
 					Export as
 				</button>
-				{#if exportOpen && !exportUnavailable}
+				{#if exportOpen && !unavailable}
 					<ul id="case-export-formats" aria-label="Export formats">
-						{#each EXPORT_FORMATS as f (f.token)}
+						{#each file.formats as f (f.token)}
 							<li>
-								<button disabled={busy} onclick={() => pick(() => exportCase(lc, f.token))}>
+								<button
+									disabled={file.busy}
+									onclick={() => pick(() => file.exportCase(lc, f.token))}
+								>
 									{f.label}
 								</button>
 							</li>
 						{/each}
 					</ul>
 				{/if}
-				{#if lc.view || lc.diagram}
-					<button disabled={busy} onclick={() => pick(() => downloadLayout(lc))}>
-						{lc.displayMode === 'diagram' ? 'Save drawing' : 'Save geography'}
+				{#if layoutLabel}
+					<button disabled={file.busy} onclick={() => pick(() => file.downloadLayout(lc))}>
+						{layoutLabel}
 					</button>
 				{/if}
 				<span class="sep" aria-hidden="true"></span>
@@ -160,9 +104,10 @@
 			<button onclick={() => pick(() => ctrl.removeLocalCase(lc))}>Remove</button>
 		</div>
 	</span>
-	{#if exportDiagnostics.length > 0}
-		<button class={{ link: true, bar }} onclick={() => layout.show('log')}>
-			{bar ? 'Export notes' : 'Export notes in Log'} ({exportDiagnostics.length})
+	{@const notes = file.diagnostics(lc)}
+	{#if notes.length > 0}
+		<button class="link" onclick={() => layout.show('log')}>
+			Export notes in Log ({notes.length})
 		</button>
 	{/if}
 {/if}
@@ -182,27 +127,6 @@
 
 	.file-list[hidden] {
 		display: none;
-	}
-
-	/* In the header the list drops below its button. */
-	.file-menu.bar {
-		display: inline-block;
-		position: relative;
-	}
-	.bar > .reset {
-		margin: 0;
-	}
-	.bar .file-list {
-		position: absolute;
-		top: calc(100% + 6px);
-		left: 0;
-		z-index: var(--z-menu);
-		width: max-content;
-		min-width: 200px;
-		margin: 0;
-		background: var(--panel);
-		border-radius: var(--radius-panel);
-		box-shadow: var(--elev-menu);
 	}
 
 	.file-list {
@@ -259,10 +183,6 @@
 		font: inherit;
 		font-size: var(--fs-label);
 		cursor: pointer;
-	}
-	.link.bar {
-		display: inline;
-		margin: 0 0 0 var(--space-sm);
 	}
 	.link:hover {
 		text-decoration: underline;

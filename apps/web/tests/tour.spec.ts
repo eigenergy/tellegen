@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/page-errors.js';
 import { mockDataRoutes } from './fixtures/backend-case.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 // The config turns tours off for every other spec; these start from empty storage.
 const firstVisit = { storageState: { cookies: [], origins: [] } };
@@ -43,8 +44,7 @@ test.describe('first visit', () => {
 		await page.keyboard.press('Escape');
 		await expect(first).toHaveCount(0);
 
-		await page.getByRole('button', { name: 'Menu' }).click();
-		await page.getByRole('menuitem', { name: 'Show tour' }).click();
+		await chooseMenu(page, 'Help', 'Show tour');
 		await expect(first).toBeVisible();
 		await first.getByRole('button', { name: 'Next' }).click();
 		await expect(map).toBeVisible();

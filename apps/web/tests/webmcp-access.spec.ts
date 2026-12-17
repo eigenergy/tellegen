@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
 import { openCaseMenu, showNetwork } from './fixtures/chrome.js';
-import { runCalculation } from './fixtures/calculation.js';
+import { calculationControl, runCalculation } from './fixtures/calculation.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { toolExposure } from '../src/lib/webmcp/exposure.js';
 import {
@@ -140,7 +140,7 @@ test('manual comparisons add private data to a public example', async ({ page })
 		route.fulfill({ contentType: 'application/json', body: moduleJson })
 	);
 	await page.goto('/?case=default');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	const baseline = await callTool(page, 'inspect_case', {});
 	if (!baseline.ok) throw new Error(baseline.error.message);
 	const started = await callTool(page, 'compare_scenarios', {
@@ -556,10 +556,7 @@ test('a trusted example stays available while a local file with its name stays p
 
 async function failManualEdit(page: Page, context: Awaited<ReturnType<typeof allow>>) {
 	await grantCaseAccess(page, 'Modify');
-	await expect(page.locator('#formulation-select option[value="acopf"]')).toHaveJSProperty(
-		'disabled',
-		false
-	);
+	await calculationControl(page).offers('acopf', true);
 	const applied = await confirmTool(page, 'update_case', {
 		...context,
 		formulation: 'acopf',

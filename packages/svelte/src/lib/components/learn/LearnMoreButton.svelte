@@ -5,14 +5,7 @@
 
 	/** Opens the Learn more panel. Shows nothing when there is no note for what is on
 	 * screen, or when the page has no `LearnMore` panel. */
-	let {
-		label = 'Learn more',
-		compact = false
-	}: {
-		label?: string;
-		/** Show the mark alone, for a toolbar; the label stays as the button's name. */
-		compact?: boolean;
-	} = $props();
+	let { label = 'Learn more' }: { label?: string } = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
@@ -27,8 +20,7 @@
 {#if id && panel}
 	<button
 		type="button"
-		class={['learn-more', { compact }]}
-		title={compact ? label : undefined}
+		class="learn-more"
 		data-tour="learn-more"
 		aria-expanded={shown}
 		onclick={() => {
@@ -49,17 +41,11 @@
 				stroke-linejoin="round"
 			/>
 		</svg>
-		<span class={{ 'sr-only': compact }}>{label}</span>
+		{label}
 	</button>
 {/if}
 
 <style>
-	.learn-more.compact {
-		width: 32px;
-		height: 32px;
-		padding: 0;
-		justify-content: center;
-	}
 	.learn-more {
 		display: inline-flex;
 		align-items: center;
