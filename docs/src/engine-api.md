@@ -233,6 +233,10 @@ benchmark assumptions and persistence semantics.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`
   - `preview(deltas, rates?)`
+  - `demandResponse(deltas, rates, bus)`: the change in every branch flow and
+    generator dispatch per MW of demand at `bus`, from the same linearization
+    as `preview`, for DC OPF. The response is exact until a line or generator
+    limit starts or stops binding; other calculations return empty lists
   - `commit(caseId, deltas, rates, target)`
   - `sensitivity(caseId, deltas, rates, target)`
   - `saveModule()`

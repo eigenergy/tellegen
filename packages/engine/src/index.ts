@@ -2366,6 +2366,20 @@ export const DEFAULT_FORMULATION: Formulation = "dcopf";
 /** The `Operand[]` JSON `Study.preview` watches (the active nodal value column). */
 const PREVIEW_OPERANDS_JSON = JSON.stringify([STUDY_CAPABILITY.operand]);
 
+/** The operands `BrowserStudy.demandResponse` watches: active flow at each
+ * branch's from end, then active dispatch of each generator. */
+const RESPONSE_OPERANDS_JSON = JSON.stringify([
+  { Flow: { power: "Active", end: "From" } },
+  { Dispatch: "Active" },
+]);
+
+/** The first-order response to 1 MW more demand at `bus`, in MW per MW. */
+export interface DemandResponse {
+  bus: number;
+  flows: { branch: number; value: number }[];
+  dispatch: { gen: number; value: number }[];
+}
+
 /** The `SensRequest[]` JSON for `Study.commit`: the nodal-value/demand column at a dense bus
  * index, or the nodal-value/rating column at a dense branch index, or `[]` when there is no
  * target. NOTE: `SensRequest.indices` are **dense positional** indices into the target's
@@ -2410,7 +2424,11 @@ interface StudySolveResponse {
 interface StudyPreview {
   operands: {
     operand: unknown;
-    values: { element: { Bus?: number }; index: number; value: number }[];
+    values: {
+      element: { Bus?: number; Branch?: number; Generator?: number };
+      index: number;
+      value: number;
+    }[];
     units: string;
   }[];
   objective_delta: number | null;
@@ -2779,6 +2797,45 @@ export class BrowserStudy {
       prices,
       objectiveDelta: out.objective_delta,
       units: out.operands[0]?.units ?? null,
+    };
+  }
+
+  /** How branch flows and generator dispatch respond to demand at `bus`, per
+   * MW, at the point committed with `deltas` and `rates`. This is the same
+   * linearization as `preview`, with no re-solve. A DC OPF solution is
+   * piecewise linear in demand, so the response is exact until a line or
+   * generator limit starts or stops binding. `flows` are signed like the
+   * solution's `mw`, positive from the branch's from bus. */
+  async demandResponse(
+    deltas: DemandDeltas,
+    rates: BranchRatingDeltas,
+    bus: number,
+  ): Promise<DemandResponse> {
+    if (this.#formulation !== "dcopf") return { bus, flows: [], dispatch: [] };
+    const out: StudyPreview = await parseApiResult(
+      "preview",
+      expectText(
+        await this.#host.call({
+          op: "study_preview",
+          study: this.#handle,
+          edits: JSON.stringify(
+            toEdits({ ...deltas, [bus]: (deltas[bus] ?? 0) + 1 }, rates),
+          ),
+          operands: RESPONSE_OPERANDS_JSON,
+        }),
+      ),
+    );
+    const column = <K extends "Branch" | "Generator">(index: number, key: K) =>
+      (out.operands[index]?.values ?? []).flatMap((v) => {
+        const id = v.element[key];
+        return id === undefined || !Number.isFinite(v.value)
+          ? []
+          : [{ id, value: v.value }];
+      });
+    return {
+      bus,
+      flows: column(0, "Branch").map(({ id, value }) => ({ branch: id, value })),
+      dispatch: column(1, "Generator").map(({ id, value }) => ({ gen: id, value })),
     };
   }
 
