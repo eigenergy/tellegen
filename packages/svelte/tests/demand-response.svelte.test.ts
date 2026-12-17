@@ -220,6 +220,9 @@ it('previews and commits a fine demand edit when stepping back towards zero', as
 	await vi.waitFor(() => expect(c.solving).toBe(false));
 	expect(study.commit).toHaveBeenCalledWith(c.id, { 2: 0.04 }, {}, { bus: 2 });
 	expect(ctrl.committedDelta).toBe(0.04);
+	ctrl.setSliderPreview(0);
+	expect(ctrl.sliderValue).toBe(0.04);
+	expect(ctrl.responseStep).toBe(0);
 	expect(ctrl.previewDeltas(c, 2, 0)).toEqual({});
 	ctrl.dispose();
 });

@@ -177,7 +177,8 @@ export class BalancedSolveActions {
 		// Identity for this build attempt: the post-await guards compare against it
 		// (rather than the promise) so a superseding build or a disposal wins the cache.
 		const token = {};
-		const build = (async (): Promise<BrowserStudy | null> => {
+		const promise = (async (): Promise<BrowserStudy | null> => {
+			let study: BrowserStudy | undefined;
 			try {
 				let accepted =
 					c.settings.accepted?.calculation === formulation ? c.settings.accepted : null;
@@ -190,17 +191,14 @@ export class BalancedSolveActions {
 				}
 				// Settings are always explicit, so the engine never reads a module's
 				// record made for another calculation and warns on every solve.
-				const study = await createStudy(studyInputJson, formulation, {
+				study = await createStudy(studyInputJson, formulation, {
 					settings: {
 						calculation: formulation,
 						overrides: accepted?.effective ?? {}
 					}
 				});
 				const build = this.host.studyBuilds.get(c);
-				if (build?.token !== token) {
-					study.free();
-					return null;
-				}
+				if (build?.token !== token) return null;
 				// An empty commit reads the point solved at construction, including
 				// the iteration history, without solving again.
 				const point = build.onBase && (await study.commit(c.id, {}, {}, null));
@@ -208,10 +206,8 @@ export class BalancedSolveActions {
 				// The case may have switched formulation or been disposed (removed, or its
 				// list reloaded) while building; don't cache a now-unwanted Study, and free
 				// the orphan so its wasm memory is released.
-				if (c.formulation !== formulation || this.host.studyBuilds.get(c)?.token !== token) {
-					study.free();
+				if (c.formulation !== formulation || this.host.studyBuilds.get(c)?.token !== token)
 					return null;
-				}
 				this.host.caseStudies.set(c, {
 					study,
 					studyInputJson,
@@ -222,6 +218,8 @@ export class BalancedSolveActions {
 				if (point) build.onBase?.(point);
 				return study;
 			} catch (e) {
+				if (c.formulation !== formulation || this.host.studyBuilds.get(c)?.token !== token)
+					return null;
 				const message = errorText(e);
 				// Only a genuine browser-capability failure is permanent; latch it so the
 				// case stays on the fallback path. Transient errors stay retryable.
@@ -231,6 +229,8 @@ export class BalancedSolveActions {
 				c.solveFallbackReason ??= `browser study unavailable: ${message}`;
 				return null;
 			} finally {
+				// The cache takes ownership only after a successful first read.
+				if (study && this.host.caseStudies.get(c)?.study !== study) study.free();
 				if (this.host.studyBuilds.get(c)?.token === token) this.host.studyBuilds.delete(c);
 			}
 		})();
@@ -238,10 +238,10 @@ export class BalancedSolveActions {
 			studyInputJson,
 			formulation,
 			token,
-			promise: build,
+			promise,
 			onBase
 		});
-		return build;
+		return promise;
 	};
 	browserSensitivity = async (
 		c: SolvableCase,

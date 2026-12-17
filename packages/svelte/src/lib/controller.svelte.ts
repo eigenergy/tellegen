@@ -304,9 +304,9 @@ export class Controller {
 
 	// Build-once browser Study per case: the retained PowerIO module is parsed and the model built
 	// when the Study is created, so a drag re-solves (commit) and previews without
-	// re-parsing. Kept in a WeakMap off the reactive/raw case payloads — the wasm
-	// handle is neither serialized nor part of any $state.
-	caseStudies = new WeakMap<
+	// re-parsing. Both handle maps are iterable for disposal, including cases
+	// prepared without activation. Keep handles out of the serialized case.
+	caseStudies = new Map<
 		SolvableCase,
 		{
 			study: BrowserStudy;
@@ -339,7 +339,7 @@ export class Controller {
 	// In-flight Study builds, keyed per case, so two overlapping getStudy calls for
 	// the same case share one createStudy instead of each building (and leaking) a
 	// wasm Study. Cleared once the build settles or the case is disposed.
-	studyBuilds = new WeakMap<
+	studyBuilds = new Map<
 		SolvableCase,
 		{
 			studyInputJson: string;
@@ -704,7 +704,13 @@ export class Controller {
 		this.lifetime.abort();
 		for (const cancellation of this.calculationAbortControllers.values()) cancellation.abort();
 		this.calculationAbortControllers.clear();
-		for (const c of [...this.app.cases, ...this.app.localCases]) {
+		const cases = new Set([
+			...this.app.cases,
+			...this.app.localCases,
+			...this.studyBuilds.keys(),
+			...this.caseStudies.keys()
+		]);
+		for (const c of cases) {
 			c.solveSeq = (c.solveSeq ?? 0) + 1;
 			this.disposeStudy(c);
 		}
@@ -1461,8 +1467,7 @@ export class Controller {
 				const hidden = this.readHiddenDefaultCases();
 				this.hiddenDefaults = new Set(hidden);
 				// Tear down the cases being replaced so their wasm Studies are freed and any
-				// live server stream is closed; the bulk reload otherwise orphans them (the
-				// Study WeakMaps key off the old objects, so their free() never runs).
+				// live server stream is closed before their case objects are replaced.
 				for (const old of this.app.cases) {
 					old.closeStream?.();
 					old.closeStream = null;
@@ -3404,6 +3409,9 @@ export class Controller {
 	openBalancedModule = async (input: OpenBalancedModuleInput): Promise<LocalCase> => {
 		this.app.parsingFile = true;
 		let study = input.study;
+		// The worker can fail while module or geography ingestion is still
+		// pending. Observe the rejection now, keeping the original for fallback.
+		void study?.catch(() => {});
 		try {
 			const payload =
 				input.payload ?? (await this.ingestBalancedModule(input.name, input.moduleJson));
@@ -3424,14 +3432,16 @@ export class Controller {
 			this.placeTopologyAsDiagram(local);
 			if (input.publicExample === true && !input.geoLayer && !study)
 				this.app.mapPrivacy.markExampleGeometry(local);
-			if (study) {
+			// A newly attached layer changes the retained module. Never save
+			// or solve through a handle that predates its geometry.
+			if (study && local.studyInputJson === payload.module_json) {
 				this.adoptStudy(local, study);
 				study = undefined;
 			}
 			if (input.activate !== false) this.addAndActivateLocal(local, { frame: input.frame });
 			return local;
 		} finally {
-			// The open failed before the case took the Study.
+			// The open failed or changed the module before adopting the Study.
 			if (study) releaseWhenBuilt(study);
 			this.app.parsingFile = false;
 		}
@@ -3756,9 +3766,10 @@ export class Controller {
 	setSliderPreview = (value: number | undefined) => {
 		if (value === undefined || this.sliderDisabled) return;
 		this.app.previewActive = true;
-		this.app.previewDeltaMw = value;
+		const next = Math.abs(value - this.committedDelta) < DEAD_ZONE_MW ? this.committedDelta : value;
+		this.app.previewDeltaMw = next;
 		const c = this.activeSolvable;
-		if (c && this.app.selectedBus !== null) this.runPreview(c, this.app.selectedBus, value);
+		if (c && this.app.selectedBus !== null) this.runPreview(c, this.app.selectedBus, next);
 	};
 
 	// Ratings the live preview would commit: the committed rating deltas with the

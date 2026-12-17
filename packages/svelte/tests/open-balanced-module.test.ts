@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppliedGeoCase, IngestedCase } from '@tellegen/engine';
+import type { AppliedGeoCase, BrowserStudy, IngestedCase } from '@tellegen/engine';
 
 const engine = vi.hoisted(() => ({
 	ingestJsonDrop: vi.fn(),
@@ -185,6 +185,27 @@ describe('openBalancedModule', () => {
 		expect(local.geoSource).toBe('placed.geo.json');
 		expect(local.diagram).toBeNull();
 		expect(solve).toHaveBeenCalledWith(local, null);
+	});
+
+	it('releases a supplied study when an attached layer changes the module', async () => {
+		const { ctrl } = host();
+		engine.applyGeo.mockResolvedValue({
+			...payload({ has_coords: true, coords_kind: 'file', module_json: 'with-geo', view: geoView }),
+			report: { matched_buses: 3, matched_branches: 2, unmatched_features: 0, notes: [] }
+		});
+		const undecorated = { formulation: 'dcopf', currentSolution: vi.fn(), free: vi.fn() };
+		const local = await ctrl.openBalancedModule({
+			name: 'placed',
+			payload: payload(),
+			activate: false,
+			geoLayer: JSON.stringify({ type: 'FeatureCollection', features: [] }),
+			study: Promise.resolve(undecorated as unknown as BrowserStudy)
+		});
+		expect(local.studyInputJson).toBe('with-geo');
+		expect(ctrl.studyBuilds.has(local)).toBe(false);
+		expect(ctrl.caseStudies.has(local)).toBe(false);
+		expect(undecorated.currentSolution).not.toHaveBeenCalled();
+		expect(undecorated.free).toHaveBeenCalledOnce();
 	});
 
 	it('returns a prepared case without adding it when activate is false', async () => {

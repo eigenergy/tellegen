@@ -500,7 +500,13 @@ Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
 case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
-without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
+without adding it) and `frame` (default `true`). The controller owns a supplied
+Study. If a geographic layer changes the module, the controller releases
+the old Study and builds from the updated input. Call
+`ctrl.disposeStudy(local)` when discarding a prepared case. Disposing the
+controller also releases studies for cases that were never activated.
+
+`replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
 fetches nothing on `load()`; with `apiBase={null}` it has no API client at all
