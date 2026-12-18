@@ -1039,7 +1039,9 @@ export class Controller {
 	bindingRule = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (!c?.network || !c.solution || resultPendingOrFailed(c) || c.acOpfStopped) return null;
-		return flowSummary(c.formulation, c.solution, c.network.branches);
+		// A partial map omits equipment that still belongs to the calculation.
+		const topology = c instanceof LocalCase ? c.topology : undefined;
+		return flowSummary(c.formulation, c.solution, topology?.branches ?? c.network.branches);
 	});
 
 	// The network panel and an applied comparison inspect the same solved branch.

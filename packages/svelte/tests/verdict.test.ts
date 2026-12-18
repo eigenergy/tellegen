@@ -217,6 +217,40 @@ describe('flowSummary', () => {
 		}
 	);
 
+	it.each(['acpf', 'dcopf'] as const)(
+		'does not require a separate flow for a branch folded into a shunt in %s',
+		(formulation) => {
+			const branches = [
+				{ id: 1, status: 1, from: 2, to: 2 },
+				{ id: 2, status: 1, from: 1, to: 2 },
+				{ id: 3, status: 1, from: 1, to: 3 }
+			];
+			const flows: SolutionFlow[] =
+				formulation === 'acpf'
+					? [{ ...rated(2, 1.08), mw: 108, pt: -107 }, zeroFlow(3)]
+					: [2, 3].map((branch) => ({
+							branch,
+							mw: branch === 2 ? 108 : 0,
+							loading: branch === 2 ? 1.08 : 0,
+							loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+						}));
+			const result = flowSummary(formulation, { flows }, branches);
+			expect(result.peak?.branch).toBe(2);
+			expect(result.stats.maxLoading).toBe(1.08);
+			expect(result.stats.overloads).toBe(1);
+			if (formulation === 'acpf') {
+				expect(result.stats.losses).toBe(1);
+				expect(result.reportedCount).toBe(1);
+			}
+			// Missing voltage and a non-editable input cannot prove isolation.
+			const unmeasured = { ...branches[0], to: 4, editable: false };
+			const partial = flowSummary(formulation, { flows }, [unmeasured, ...branches.slice(1)]);
+			expect(partial.peak).toBeNull();
+			expect(partial.stats.losses).toBeNull();
+			expect(partial.overloaded(flows[0])).toBe(true);
+		}
+	);
+
 	it.each([Number.NaN, -1])(
 		'withholds a peak when a rated line has invalid loading %s',
 		(value) => {
@@ -382,6 +416,18 @@ it('reads the edited rating from the live solve and the independent saved rating
 	app.localCases = [c];
 	app.activeLocalId = c.id;
 	try {
+		expect(ctrl.peakRatedLine).toMatchObject({ rating: 80, loading: 0.5 });
+		// The map omits a branch without coordinates, but the solve must still cover it.
+		c.topology = {
+			buses: [1, 2, 3].map((id) => ({ id, uid: null, demand_mw: 0, gen_mw: 0 })),
+			branches: [
+				{ ...network.branches[0], uid: null },
+				{ id: 2, uid: null, from: 1, to: 3, status: 1, rate_mw: 100 }
+			]
+		};
+		expect(ctrl.bindingRule?.stats.maxLoading).toBeNull();
+		expect(ctrl.peakRatedLine).toBeUndefined();
+		c.topology = undefined;
 		expect(ctrl.peakRatedLine).toMatchObject({ rating: 80, loading: 0.5 });
 		c.solving = true;
 		expect(ctrl.bindingRule).toBeNull();

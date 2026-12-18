@@ -102,7 +102,7 @@ const RATED_STATES: ReadonlySet<LoadingState> = new Set([
 export const isRated = (state: LoadingState | undefined) => !!state && RATED_STATES.has(state);
 
 /** Read the committed flow metadata once for the network totals, line list and
- * peak. The topology supplies status only. Its editable rating may have changed. */
+ * peak. Use the topology for coverage and status. Its editable ratings may have changed. */
 export function flowSummary(
 	formulation: string,
 	solution: Pick<Solution, 'vm' | 'flows'> & {
@@ -122,7 +122,8 @@ export function flowSummary(
 	const missing = new Set<number>();
 	for (const b of branches) {
 		if (b.status !== 1 || deenergized.has(b.from) || deenergized.has(b.to)) inactive.add(b.id);
-		else missing.add(b.id);
+		// PowerIO folds a self-loop into a bus shunt, with no separate flow row.
+		else if (b.from !== b.to || !Number.isFinite(b.from)) missing.add(b.id);
 	}
 	const at = flagged ?? new Set<number>();
 	const over = new Set<number>();

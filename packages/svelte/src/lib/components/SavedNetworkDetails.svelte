@@ -49,7 +49,7 @@
 				branch_constraints: solution.branch_constraints,
 				diagnostics: solution.diagnostics
 			},
-			saved.network.branches
+			saved.network.topology?.branches ?? saved.network.branches
 		);
 		return resultStats({
 			formulation: saved.formulation,

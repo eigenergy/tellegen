@@ -1,5 +1,5 @@
 import { calculationControl, runCalculation } from './fixtures/calculation.js';
-import { showNetwork } from './fixtures/chrome.js';
+import { expectMenuRow, openMenu, showNetwork } from './fixtures/chrome.js';
 import { readFile } from 'node:fs/promises';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
@@ -115,7 +115,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(page.locator('.error')).toHaveCount(0);
 	// Reopen the AC state over DC OPF. The saved view must not offer the live
 	// calculation's mathematical note or commands that would solve the live case.
-	await expect(page.locator('[data-tour="learn-more"]')).toBeVisible();
+	await expectMenuRow(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
 	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
@@ -124,6 +124,11 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 		'AC power flow'
 	);
 	await expect(page.locator('[data-tour="learn-more"]')).toHaveCount(0);
+	const menu = await openMenu(page, 'Calculation');
+	await expect(menu.getByRole('menuitemcheckbox', { name: 'Learn more' })).toHaveCount(0);
+	await expect(menu.getByRole('menuitemradio')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
 	await page.keyboard.press('ControlOrMeta+k');
 	const palette = page.getByRole('dialog', { name: 'Command palette' });
 	await palette.getByRole('combobox').fill('math');
@@ -132,7 +137,7 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(palette.getByRole('option', { name: /Run DC/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Return to live case', exact: true }).click();
-	await expect(page.locator('[data-tour="learn-more"]')).toBeVisible();
+	await expectMenuRow(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
