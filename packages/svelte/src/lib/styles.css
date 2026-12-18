@@ -146,7 +146,7 @@
 	--z-panel: 25; /* docked panels and the phone sheet */
 	--z-dock: 26; /* the sheet's grab bar and the playback dock */
 	--z-note: 30; /* a host's own note on the map */
-	--z-floating: 40; /* floating panels, a host's status ribbon */
+	--z-floating: 40; /* floating panels */
 	--z-notice: 42; /* a layout message above the panels */
 	--z-header: 45;
 	--z-menu: 50; /* header menus */

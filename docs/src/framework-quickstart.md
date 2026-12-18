@@ -262,6 +262,11 @@ Network panel offer associated distribution cases. Pass an `AbortSignal` as
 the third argument to cancel the selection while it loads. The previous case
 stays open if the new example fails to load.
 
+Use the optional `headerStatus` snippet for short, changing information about
+a host operation. The snippet shares the header with the case and tools.
+Let its contents shrink on narrow screens and keep full details available
+through an accessible control.
+
 Pass a snippet as `networkPanel.caseNote` to add a host action below a local
 case’s statistics. The snippet receives that `LocalCase`.
 

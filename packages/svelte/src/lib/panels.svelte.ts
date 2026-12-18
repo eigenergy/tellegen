@@ -84,6 +84,8 @@ export class PanelLayout {
 	mapKey = $state(false);
 	/** Height of the scales below the header, in pixels. */
 	keyInset = $state(0);
+	/** Height of the action bar immediately above a drawer or playback dock. */
+	mapActionHeight = $state(0);
 	/** The network's controls are in the header, so the Network panel leaves
 	 * them out. False on a narrow or compact layout, where the panel has them. */
 	get toolbar(): boolean {

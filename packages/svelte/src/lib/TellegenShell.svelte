@@ -27,6 +27,7 @@
 
 	let {
 		start,
+		headerStatus,
 		onhome,
 		extraLayers = [],
 		flowDirections = false,
@@ -38,6 +39,9 @@
 		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
 		/** Make the header mark a Home button. The host handles navigation. */
 		onhome?: () => void;
+		/** Optional host status between the case controls and tools. Keep it
+		 * compact and allow it to shrink as the viewport narrows. */
+		headerStatus?: Snippet;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** Mark solved MW directions on long line segments in the map. */
@@ -246,7 +250,7 @@
 		/>
 	{/if}
 
-	<AppHeader {onhome} start={starting ? start : undefined} />
+	<AppHeader {onhome} {headerStatus} start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	{#if !app.studyView && app.activeWater}

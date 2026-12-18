@@ -24,6 +24,18 @@ export function resultStatus(
 		: solution?.status;
 }
 
+/**
+ * Name a result consistently in the network and in saved studies. A power
+ * flow converges, while an optimiser reports feasibility or optimality.
+ */
+export function solutionLabel(
+	solution: Parameters<typeof resultStatus>[0],
+	calculation: Formulation | null
+): string {
+	const status = resultStatus(solution);
+	return calculation === 'acpf' && cleanStatus(status) ? 'Converged' : statusWords(status);
+}
+
 /** Raw solver status strings mapped to plain words. Unknown strings fall back to their own
  * words, spaced and sentence-cased, so a new solver status still reads. */
 const STATUS_WORDS: Record<string, string> = {

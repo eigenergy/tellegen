@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import type { TellegenToolActivityEvent } from '@tellegen/webmcp';
+	import AgentStatus from '#lib/webmcp/AgentStatus.svelte';
+	import TellegenWebMcp from '#lib/webmcp/TellegenWebMcp.svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { LearnMore, TellegenShell, Tour, getController, getPanelLayout } from '@tellegen/svelte';
@@ -18,6 +21,7 @@
 	const generated = generatedGrid();
 	const grid = $derived(generated.visible());
 	const workspace = new Workspace(ctrl);
+	let activities = $state.raw<TellegenToolActivityEvent[]>([]);
 	let studies = $state<StudyWorkspace>();
 	const suggestion = $derived(generated.suggestion());
 	let dialog: CaseDialog;
@@ -91,7 +95,9 @@
 		{/if}
 	{/if}
 {/snippet}
+{#snippet headerStatus()}<AgentStatus {activities} />{/snippet}
 <TellegenShell
+	{headerStatus}
 	networkPanel={{ caseNote }}
 	flowDirections
 	onhome={home}
@@ -124,6 +130,7 @@
 		Geographic map of the synthetic grid. The single-line diagram also offers a schematic layout.
 	</p>
 {/if}
+<TellegenWebMcp {workspace} bind:activities />
 <StudyWorkspace {workspace} bind:this={studies} />
 <CaseDialog bind:this={dialog} openGenerated={generated.open} />
 {#if ctrl.activeSolvable?.network && !ctrl.app.studyView && !ctrl.app.activeMulti}

@@ -85,18 +85,34 @@ test('the two generation changes match a fresh solve and a preview leaves the ex
 	expect(after[1] - dispatch(before)[1]).toBeCloseTo(1 / 3, 4);
 });
 
+// The angle bound and unequal reactances make generator 1 supply
+// 1.8 − 0.04 ΔD MW. At +44 MW it still has 0.04 MW to dispatch.
+const steep = smooth
+	.replace('1 2 0 0.1', '1 2 0 0.02')
+	.replace(
+		'1 3 0 0.1 0 200 200 200 0 0 1 -360 360',
+		'1 3 0 0.06 0 200 200 200 0 0 1 -360 0.049353790273645136'
+	)
+	.replace('2 3 0 0.1', '2 3 0 0.0008')
+	.replace('0.02 10', '5 10')
+	.replace('0.04 12', '10 10');
+
+test('a saved study keeps its accuracy warning even beside a live case', async ({ page }) => {
+	await open(page, steep);
+	await change(page, 44);
+	const reduced = (await solution(page)).includes('PARTNER.TELLEGEN.REDUCED_ACCURACY');
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	await button('Saved studies').click();
+	await button('Save study').click();
+	const facts = page.locator('.case-state');
+	await expect(facts).toContainText(reduced ? 'Reduced accuracy' : 'Optimal');
+	await button('Live case').click();
+	await expect(facts).toContainText(reduced ? 'Reduced accuracy' : 'Optimal');
+	await button('Show on map').click();
+	await expect(facts).toContainText(reduced ? 'Reduced accuracy' : 'Optimal');
+});
+
 test('a solve at reduced accuracy warns on screen and in the saved solution', async ({ page }) => {
-	// The angle bound and unequal reactances make generator 1 supply
-	// 1.8 − 0.04 ΔD MW. At +44 MW it still has 0.04 MW to dispatch.
-	const steep = smooth
-		.replace('1 2 0 0.1', '1 2 0 0.02')
-		.replace(
-			'1 3 0 0.1 0 200 200 200 0 0 1 -360 360',
-			'1 3 0 0.06 0 200 200 200 0 0 1 -360 0.049353790273645136'
-		)
-		.replace('2 3 0 0.1', '2 3 0 0.0008')
-		.replace('0.02 10', '5 10')
-		.replace('0.04 12', '10 10');
 	await open(page, steep);
 	const verdict = page.locator('.solvecard .verdict');
 	const trace = page.getByTestId('response-trace');

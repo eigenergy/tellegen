@@ -82,7 +82,7 @@
 		background: var(--accent-fill);
 		color: var(--on-accent);
 	}
-	.accent:hover:not(:disabled) {
+	.accent:hover:not(:disabled, [aria-pressed='true']) {
 		background: color-mix(in srgb, var(--accent-fill) 86%, var(--ink));
 	}
 	.accent[aria-pressed='true'] {
@@ -109,6 +109,7 @@
 	/* Both labels share one grid cell, so the button is as wide as the longer. */
 	.stack {
 		display: inline-grid;
+		align-items: center;
 	}
 	.stack > * {
 		grid-area: 1 / 1;

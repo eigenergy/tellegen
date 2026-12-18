@@ -10,7 +10,7 @@
 		iterationCount,
 		savedVerdict,
 		solveVerdict,
-		statusWords
+		solutionLabel
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
 	import IterationChart from './IterationChart.svelte';
@@ -40,7 +40,8 @@
 	const failed = $derived(
 		!saved && !!active && !active.solving && !active.acOpfStopped && resultPendingOrFailed(active)
 	);
-	const status = $derived(resultStatus(saved ? saved.solution : active?.solution));
+	const solution = $derived(saved ? saved.solution : active?.solution);
+	const status = $derived(resultStatus(solution));
 	const verdict = $derived(
 		saved
 			? savedVerdict({ status })
@@ -67,10 +68,7 @@
 	);
 	/** The calculation behind the result on screen. */
 	const calculation = $derived(saved ? saved.formulation : (active?.formulation ?? null));
-	/** A power flow that solves is "Converged"; "Feasible" is an optimiser's word. */
-	const statusText = $derived(
-		calculation === 'acpf' && cleanStatus(status) ? 'Converged' : statusWords(status)
-	);
+	const statusText = $derived(solutionLabel(solution, calculation));
 	const ms = $derived(saved || attempted ? null : (active?.solveMs ?? null));
 	/** The served base result of a hosted case: solved ahead of time, so it has no
 	 * iterations or time of its own. */

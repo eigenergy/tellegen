@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { trackUsage } from '#lib/analytics/client.js';
 	import { WATER_CHECK } from './water.js';
+	import type { Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { LearnMoreButton, PanelFrame, getAppState } from '@tellegen/svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
@@ -26,7 +27,8 @@
 		caseId,
 		scenario,
 		day,
-		onselect
+		onselect,
+		mapActions
 	}: {
 		plants: readonly SitedPlant[];
 		/** The local case the plants sit on. */
@@ -35,6 +37,7 @@
 		/** Demand and solar through the day, before any data center. */
 		day: readonly HourTotals[];
 		onselect: (plant: SitedPlant) => void;
+		mapActions?: Snippet;
 	} = $props();
 
 	const app = getAppState();
@@ -167,6 +170,7 @@
 	bind:open
 >
 	<div class="water" oninput={() => trackUsage('feature.water')}>
+		{@render mapActions?.()}
 		{#if !caseId}
 			<p class="empty" role="status">Loading the {region.gridName}</p>
 		{:else if center}

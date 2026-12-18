@@ -78,7 +78,9 @@
 		{:else}
 			<div class="title">
 				<span>{display.copy}{display.unit ? ' (' + display.unit + ')' : ''}</span>
-				{#if prices && !uniform}<span class="observed">{prices.range}</span>{/if}
+				{#if prices && !uniform}<span class="observed" title="Observed prices">
+						<span class="range-label">Range</span>{prices.range}
+					</span>{/if}
 			</div>
 			{#if prices && prices.count !== total}
 				<div class="coverage">{prices.count}{total ? ' of ' + total : ''} buses with prices</div>
@@ -101,10 +103,15 @@
 				</div>
 			{:else}
 				<div class="legend" style:background={display.gradient}></div>
-				<div class="legend-labels">
-					<span>{stats.lo.clamped ? '≤' : ''}{displayFmt(display.mode, stats.lo.value)}</span>
-					{#if prices}<span class="scale-name">Color scale</span>{/if}
-					<span>{stats.hi.clamped ? '≥' : ''}{displayFmt(display.mode, stats.hi.value)}</span>
+				{@const low = displayFmt(display.mode, stats.lo.value)}
+				{@const high = displayFmt(display.mode, stats.hi.value)}
+				{@const middle = displayFmt(display.mode, (stats.lo.value + stats.hi.value) / 2)}
+				<div class="legend-labels" role="group" aria-label="Color scale">
+					<span>{stats.lo.clamped ? '≤' : ''}{low}</span>
+					{#if middle !== low && middle !== high && Math.max(low.length, high.length, middle.length) <= 8}
+						<span class="midpoint">{middle}</span>
+					{/if}
+					<span>{stats.hi.clamped ? '≥' : ''}{high}</span>
 				</div>
 			{/if}
 		{/if}
@@ -129,7 +136,12 @@
 		font-weight: 600;
 	}
 	.observed {
+		display: inline-flex;
+		gap: 0.4em;
 		font-weight: 400;
+	}
+	.range-label {
+		color: var(--text-secondary);
 	}
 	.compact .title {
 		margin-top: 0;
@@ -165,8 +177,21 @@
 		text-align: center;
 		white-space: nowrap;
 	}
+	.legend-labels {
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+	}
+	.legend-labels span:last-child {
+		grid-column: 3;
+		text-align: right;
+	}
+	@container bus (max-width: 225px) {
+		.range-label {
+			display: none;
+		}
+	}
 	@container bus (max-width: 195px) {
-		.scale-name {
+		.midpoint {
 			display: none;
 		}
 		.steps {

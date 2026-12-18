@@ -14,13 +14,17 @@
 		getController,
 		getPanelLayout,
 		getUiConfig,
-		lineLoadingKey,
 		plainBasemap,
 		Tour,
 		type MapTheme
 	} from '@tellegen/svelte';
+	import { DisplayControls } from '@tellegen/svelte/components';
 	import type { LocalCase } from '@tellegen/svelte';
 	import StudyWorkspace from '#lib/studies/StudyWorkspace.svelte';
+	import { StudyWorkspace as Workspace } from '#lib/studies/workspace.svelte.js';
+	import type { TellegenToolActivityEvent } from '@tellegen/webmcp';
+	import AgentStatus from '#lib/webmcp/AgentStatus.svelte';
+	import TellegenWebMcp from '#lib/webmcp/TellegenWebMcp.svelte';
 	import Story from './Story.svelte';
 	import WaterPanel from './WaterPanel.svelte';
 	import { dayTotals, type HourTotals } from './hour.js';
@@ -51,8 +55,6 @@
 		plants: SitedPlant[];
 		day: HourTotals[];
 	}
-	/** The map's colours for lines near and at their limit. */
-	const LINE_KEY = lineLoadingKey('dcopf').filter((step) => step.key !== 'normal');
 	// Water marks: a cyan the demand ramp, the selection cobalt and the line-limit colors do not use.
 	const WATER = { light: [0, 122, 153], dark: [94, 214, 240] } as const;
 	type RGB = [number, number, number];
@@ -82,9 +84,22 @@
 
 	const app = getAppState();
 	const ctrl = getController();
+	const workspace = new Workspace(ctrl);
+	let activities = $state.raw<TellegenToolActivityEvent[]>([]);
 	const config = getUiConfig();
 	const layout = getPanelLayout();
-	const scalesOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
+	const scalesOnMap = $derived(layout.keyOnMap && !app.zen && ctrl.drawnOnMap);
+	// Below the minimum room for a scale, a placement row and a useful map,
+	// keep the controls in the Water panel. Closing it gives the map the space.
+	const inPanel = $derived(
+		!app.zen &&
+			(layout.compact
+				? !!layout.drawer &&
+					(layout.viewportWidth < 370 ||
+						layout.viewportHeight - app.headerInset - app.sheetInset < 320)
+				: layout.visible('water') &&
+					layout.viewportWidth - layout.dockWidth('left') - layout.dockWidth('right') < 530)
+	);
 	const commands = getCommandRegistry();
 
 	// One scenario per region, from the start, so the panel and the slides have one to read.
@@ -162,13 +177,10 @@
 					app.requestCamera({ ...r.camera, bearing: 0, pitch: 0 });
 					continue;
 				}
-				// Fit once, after the opening sheet takes its place. The user
-				// can then pan or zoom without the hourly solves moving the map.
+				// Follow the usable viewport on rotation and drawer changes until
+				// the user pans, zooms or focuses a plant. Hourly solves do not move it.
 				await tick();
-				if (caseId !== loaded[r.id]?.local.id) continue;
-				const x = buses.map((b) => b.lon);
-				const y = buses.map((b) => b.lat);
-				frame([Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], r.camera.zoom);
+				if (caseId && caseId === loaded[r.id]?.local.id) void app.requestFrame(caseId);
 			}
 		} catch (error) {
 			app.reportError(error);
@@ -232,7 +244,7 @@
 		frame([plant.lon, plant.lat, plant.lon, plant.lat], 8.5);
 	}
 
-	/** Keep the grid or selected plant in the map area above the action bar
+	/** Keep the selected plant in the map area above the action bar
 	 * and clear of the open panel. A sheet can still be sliding into place. */
 	function frame(bounds: Bounds, zoom: number) {
 		const map = document.querySelector('.maplibregl-map')?.getBoundingClientRect() ?? {
@@ -241,8 +253,7 @@
 			right: innerWidth,
 			bottom: innerHeight
 		};
-		const bar = document.querySelector('[role="toolbar"][aria-label="Map actions"]');
-		const height = bar?.getBoundingClientRect().height ?? 0;
+		const height = layout.mapActionHeight;
 		const pad = app.compactLayout ? 16 : 32;
 		const top = Math.max(layout.top, app.headerInset + layout.keyInset) + pad;
 		const box = {
@@ -256,6 +267,18 @@
 
 	// Placing a data center: one click or tap on or near a bus.
 	const placing = $derived(app.busPlacement !== null);
+	// Expose the map while choosing a bus. A different tab opened in the
+	// meantime takes precedence over restoring the earlier sheet.
+	$effect(() => {
+		if (story || !placing || !layout.compact) return;
+		const drawer = untrack(() => layout.drawer);
+		if (!drawer) return;
+		layout.drawer = null;
+		return () => {
+			if (layout.compact && !layout.drawer && !app.zen && app.activeLocal?.id === caseId)
+				layout.drawer = drawer;
+		};
+	});
 	function togglePlacement() {
 		trackUsage('feature.water');
 		if (app.busPlacement) {
@@ -527,9 +550,13 @@
 			// Labels never overlap; data center labels win over plant labels.
 			new labelLayer.UnclutteredTextLayer({
 				id: 'water-labels',
-				covered: app.compactLayout
-					? { left: 0, right: 0, top: 0, bottom: app.sheetInset }
-					: { left: layout.dockWidth('left'), right: layout.dockWidth('right'), top: 0, bottom: 0 },
+				covered: {
+					left: compact || app.zen ? 0 : layout.dockWidth('left') + 16,
+					right: compact || app.zen ? 0 : layout.dockWidth('right') + 16,
+					top: app.headerInset + layout.keyInset + 4,
+					bottom:
+						Math.max(app.sheetInset, app.dockInset) + layout.mapActionHeight + (placing ? 56 : 8)
+				},
 				data: [
 					...siteLabels.map((label) => ({ ...label, color: water })),
 					...placed.map(({ center, lon, lat }) => ({
@@ -561,7 +588,9 @@
 	});
 </script>
 
+{#snippet headerStatus()}<AgentStatus {activities} />{/snippet}
 <TellegenShell
+	headerStatus={story ? undefined : headerStatus}
 	extraLayers={layers}
 	{offlineBasemap}
 	networkPanel={story ? {} : { open: false, followSelection: false }}
@@ -580,34 +609,33 @@
 		{event}
 	/>
 {:else}
-	<StudyWorkspace />
-	<WaterPanel {plants} {caseId} {scenario} day={dayHours} onselect={select} />
-	<MapActionBar label="Map actions">
-		<div class="bar-key" class:water-only={scalesOnMap}>
-			{#if caseId && app.activeLocal?.id === caseId}
-				{#if !scalesOnMap}
-					<BusColorLegend compact showResponse />
-				{/if}
-				<ul class="key">
-					{#if plants.length}
-						<li>
-							<i style:background={css(dark ? WATER.dark : WATER.light)}></i>{region.words.plant}
-						</li>
-					{/if}
-					{#if network.pipes.length}
-						<li>
-							<i class="line" style:background={css(dark ? WATER.dark : WATER.light)}></i>Water main
-						</li>
-					{/if}
+	<TellegenWebMcp {workspace} bind:activities />
+	<StudyWorkspace {workspace} />
+	{#snippet mapActions()}
+		{#if !layout.compact || inPanel || (!placing && layout.viewportWidth >= 370)}
+			<div class="bar-key" class:water-only={scalesOnMap}>
+				{#if caseId && app.activeLocal?.id === caseId}
 					{#if !scalesOnMap}
-						{#each LINE_KEY as step (step.key)}
-							<li><i class="line" style:background={css(step.color)}></i>{step.label}</li>
-						{/each}
+						<BusColorLegend compact showResponse />
+						<DisplayControls linesOnly />
 					{/if}
-				</ul>
-			{/if}
-		</div>
-		<div class="actions">
+					<ul class="key">
+						{#if plants.length}
+							<li>
+								<i style:background={css(dark ? WATER.dark : WATER.light)}></i>{region.words.plant}
+							</li>
+						{/if}
+						{#if network.pipes.length}
+							<li>
+								<i class="line" style:background={css(dark ? WATER.dark : WATER.light)}></i>Water
+								main
+							</li>
+						{/if}
+					</ul>
+				{/if}
+			</div>
+		{/if}
+		<div class="actions" class:compact={inPanel || layout.compact}>
 			<MapActionButton
 				data-tour="place-data-center"
 				label="Place data center"
@@ -633,7 +661,7 @@
 				<div class="aside">
 					<MapActionButton
 						tone="plain"
-						label={app.compactLayout ? 'Remove' : `Remove data center ${center.id}`}
+						label={inPanel || layout.compact ? 'Remove' : `Remove data center ${center.id}`}
 						ariaLabel={`Remove data center ${center.id}`}
 						onclick={() => scenario.remove(center.id)}
 					>
@@ -646,7 +674,23 @@
 				</div>
 			{/if}
 		</div>
-	</MapActionBar>
+	{/snippet}
+	{#snippet panelActions()}
+		<div class="panel-actions" role="toolbar" aria-label="Map actions">
+			{@render mapActions()}
+		</div>
+	{/snippet}
+	<WaterPanel
+		{plants}
+		{caseId}
+		{scenario}
+		day={dayHours}
+		onselect={select}
+		mapActions={inPanel ? panelActions : undefined}
+	/>
+	{#if !inPanel}
+		<MapActionBar label="Map actions">{@render mapActions()}</MapActionBar>
+	{/if}
 	<Tour id={region.tourId} steps={region.tour} ready={caseId !== null} />
 	{#if region.notes.length}
 		<LearnMore notes={region.notes} note={region.notes[0].id} />
@@ -672,7 +716,18 @@
 	}
 	/* The key keeps its size while the case loads, so the bar does not shift. Not `.legend`:
 	   the package styles that class as an 8 px ramp. */
+	.panel-actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding-bottom: var(--space-sm);
+		border-bottom: 1px solid var(--line);
+	}
 	.bar-key {
+		display: grid;
+		align-items: center;
+		gap: 5px;
 		flex: none;
 		width: 250px;
 		min-height: 70px;
@@ -728,30 +783,43 @@
 			opacity: 0;
 		}
 	}
+	.panel-actions .bar-key {
+		flex: 1 1 auto;
+		min-width: 0;
+		width: auto;
+	}
+	.actions.compact {
+		display: grid;
+		flex: none;
+		width: 76px;
+		gap: var(--space-xs);
+	}
+	.actions.compact .aside {
+		display: contents;
+	}
+	.actions.compact :global(button) {
+		justify-content: center;
+		padding: 2px 4px;
+		white-space: normal;
+		line-height: var(--lh-snug);
+	}
+	.actions.compact :global(.icon),
+	.actions.compact :global(.keys) {
+		display: none;
+	}
+	@media (min-width: 520px) and (max-width: 760px) {
+		.panel-actions .bar-key {
+			grid-template-columns: 1fr 1fr;
+			gap: 4px 18px;
+		}
+		.panel-actions .key {
+			grid-column: 1 / -1;
+		}
+	}
 	@media (max-width: 760px) {
 		.bar-key {
 			flex: 0 1 184px;
 			min-width: 0;
-		}
-		/* Share the legend's height and leave the map's zoom controls clear. */
-		.actions {
-			display: grid;
-			flex: none;
-			width: 76px;
-			gap: var(--space-xs);
-		}
-		.aside {
-			display: contents;
-		}
-		.actions :global(button) {
-			justify-content: center;
-			padding: 2px 4px;
-			white-space: normal;
-			line-height: var(--lh-snug);
-		}
-		.actions :global(.icon),
-		.actions :global(.keys) {
-			display: none;
 		}
 		.key {
 			gap: 2px var(--space-sm);

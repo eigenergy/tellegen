@@ -132,6 +132,9 @@ test('the page opens with a data center placed and its cooling choices compared'
 test('data centers are placed from the action bar, several at once, and removed', async ({
 	page
 }) => {
+	// This workflow runs the coupled demo at startup, after placement, after
+	// each removal and on reset. Keep the individual action deadlines.
+	test.setTimeout(120_000);
 	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const bar = page.getByRole('toolbar', { name: 'Map actions' });
@@ -221,6 +224,76 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 			})
 		)
 		.toBe(true);
+});
+
+test.describe('compact map placement', () => {
+	test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+	test('the placement instruction and Cancel stay above the sheet and below the header', async ({
+		page
+	}) => {
+		await page.goto('/water-visible/uae/');
+		const bar = page.getByRole('toolbar', { name: 'Map actions' });
+		const water = page.getByRole('complementary', { name: 'Water', exact: true });
+		const place = bar.getByRole('button', { name: 'Place data center', exact: true });
+		const cancel = bar.getByRole('button', { name: 'Cancel', exact: true });
+		const cue = page.getByRole('status').filter({ hasText: 'a substation to place a data center' });
+		const handle = page.locator('.sheet-handle');
+		await expect(bar).toContainText('Demand');
+		for (const [width, height] of [
+			[640, 360],
+			[320, 568],
+			[390, 844]
+		]) {
+			await page.setViewportSize({ width, height });
+			await expect(place).toBeEnabled();
+			await place.tap();
+			await expect(cue).toBeVisible();
+			await expect(cancel).toBeVisible();
+			await expect
+				.poll(async () => {
+					const action = (await cancel.boundingBox())!;
+					const message = (await cue.boundingBox())!;
+					const grip = (await handle.boundingBox())!;
+					const header = (await page.locator('header.over-map').boundingBox())!;
+					return (
+						message.y >= header.y + header.height &&
+						message.y + message.height <= action.y &&
+						action.y + action.height <= grip.y &&
+						action.x >= 0 &&
+						action.x + action.width <= width
+					);
+				})
+				.toBe(true);
+			// A touch browser can leave hover active until the next tap.
+			await cancel.hover();
+			await expect
+				.poll(() =>
+					cancel.evaluate((button) => {
+						const pixel = new OffscreenCanvas(1, 1).getContext('2d')!;
+						const paint = (color: string) => {
+							pixel.fillStyle = color;
+							pixel.fillRect(0, 0, 1, 1);
+							const [r, g, b] = Array.from(pixel.getImageData(0, 0, 1, 1).data, (channel) => {
+								const v = channel / 255;
+								return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+							});
+							return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+						};
+						// Include the toolbar under the translucent pressed fill.
+						paint(getComputedStyle(button.closest('[role=toolbar]')!).backgroundColor);
+						const style = getComputedStyle(button);
+						const background = paint(style.backgroundColor);
+						const text = paint(style.color);
+						return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+					})
+				)
+				.toBeGreaterThanOrEqual(4.5);
+			await cancel.tap();
+			await expect(cue).toHaveCount(0);
+			await expect(water).toBeVisible();
+		}
+	});
 });
 
 test('the slides drive the live grid', async ({ page }) => {

@@ -457,9 +457,9 @@ control through `WebMcpPlanningHost.isApproved`.
 
 ## Persistence
 
-While an agent works, a ribbon below the header names the running tool and its
-elapsed time, then shows a one-line result or the failure for a few seconds.
-It stays visible with the panels hidden. Select it to open the Agent panel. `focus_network`,
+Select **Agent** in the header to open the activity record, even when the
+panels are hidden. Where space permits, the header shows the running tool
+and elapsed time, then the result or failure for a few seconds. `focus_network`,
 `preview_case_update`, `update_case` and `analyze_sensitivity` also fly the map
 to the bus or branch they work on. Only `focus_network` changes the selection;
 the others move the camera, so the revision an agent holds stays valid.

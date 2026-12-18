@@ -922,11 +922,16 @@
 	/** Camera framing reserves the dock columns and the active compact drawer. */
 	function framePadding(width: number, height: number, kind: 'case' | 'branch') {
 		const clearance = kind === 'branch' ? 16 : 28;
+		// The bar sits above the sheet and playback controls. A placement
+		// instruction takes one additional line directly above it.
+		const actions = panels.mapActionHeight
+			? panels.mapActionHeight + (app.busPlacement || app.placingId ? 64 : 24)
+			: 0;
 		if (panels.compact) {
 			const top = panels.top + 8;
 			// Keep the 46 px tile switch and its 4 px sheet gap clear of
 			// fitted buses. A tap at a bus must never change tile permission.
-			const bottom = Math.max(app.sheetInset, app.dockInset) + CUE_MARGIN_PX;
+			const bottom = Math.max(app.sheetInset, app.dockInset) + Math.max(CUE_MARGIN_PX, actions);
 			// A raised sheet in landscape can leave less than one row
 			// above the controls. Fit between them instead, keeping the
 			// network centred and clear of the collapsed attribution too.
@@ -944,7 +949,10 @@
 			left: left * scale,
 			right: right * scale,
 			// The dynamics dock covers the bottom of the map during playback.
-			bottom: Math.min(Math.max(80, app.dockInset + clearance), Math.round(height * 0.6))
+			bottom: Math.min(
+				Math.max(80, app.dockInset + Math.max(clearance, actions)),
+				Math.round(height * 0.6)
+			)
 		};
 	}
 
@@ -1026,6 +1034,7 @@
 	// room for its contents, taking the visible docks and drawer into account.
 	// CSS translate works alongside Deck's transform without measuring the tip.
 	function tooltip(info: PickingInfo) {
+		if (app.busPlacement || app.placingId) return null;
 		const content = tooltipContent(info);
 		if (!content || !map) return content;
 		const { clientWidth, clientHeight } = map.getContainer();
@@ -1063,6 +1072,9 @@
 		source: 'study' | 'local' | 'hosted',
 		kind: 'bus' | 'branch'
 	): boolean {
+		// On touch the pick radius often covers both a bus and its line.
+		// A placement consumes the entire click, whatever Deck picked.
+		if (app.busPlacement || app.placingId) return true;
 		const object = info.object as NetworkBus | NetworkBranch | undefined;
 		if (!object) return false;
 		if (pinnedBranch(info, caseId)) return true;
@@ -1070,8 +1082,7 @@
 			app.selectedBus = kind === 'bus' ? object.id : null;
 			app.selectedBranch = kind === 'branch' ? object.id : null;
 		} else if (kind === 'bus') {
-			// The map's placement handler owns bus clicks during placement.
-			if (!app.busPlacement) (source === 'local' ? onlocalbusclick : onbusclick)(caseId, object.id);
+			(source === 'local' ? onlocalbusclick : onbusclick)(caseId, object.id);
 		} else {
 			const select = source === 'local' ? onlocalbranchclick : onbranchclick;
 			if (!select) return false;
@@ -1913,6 +1924,7 @@
 					autoHighlight: true,
 					highlightColor: palette.highlight,
 					onClick: (info: PickingInfo) => {
+						if (app.busPlacement || app.placingId) return true;
 						const e = info.object as PlacedMultiEdge | undefined;
 						if (!e || !onmultiedgeclick) return false;
 						onmultiedgeclick(c.id, e.id);
@@ -1970,6 +1982,7 @@
 					autoHighlight: true,
 					highlightColor: palette.highlightSoft,
 					onClick: (info: PickingInfo) => {
+						if (app.busPlacement || app.placingId) return true;
 						const bus = info.object as PlacedMultiBus | undefined;
 						if (!bus) return false;
 						onmultibusclick(c.id, bus.id);
@@ -2018,6 +2031,7 @@
 					autoHighlight: true,
 					highlightColor: palette.highlight,
 					onClick: (info: PickingInfo) => {
+						if (app.busPlacement || app.placingId) return true;
 						const l = info.object as PlacedWaterLink | undefined;
 						if (!l) return false;
 						ctrl.water.selectLink(c.id, l.id);
@@ -2050,6 +2064,7 @@
 					autoHighlight: true,
 					highlightColor: palette.highlightSoft,
 					onClick: (info: PickingInfo) => {
+						if (app.busPlacement || app.placingId) return true;
 						const n = info.object as PlacedWaterNode | undefined;
 						if (!n) return false;
 						ctrl.water.selectNode(c.id, n.id);
@@ -2321,6 +2336,7 @@
 		const target = app.frameTarget;
 		const settle = () => app.settleFrame(seq);
 		if (typeof target === 'object') {
+			lastCaseFit = null;
 			const geometry = displayedGeometry(target.caseId);
 			const bus =
 				'busId' in target ? geometry?.buses.find((b) => b.id === target.busId) : undefined;
@@ -2356,12 +2372,17 @@
 						? 400
 						: 1400
 		});
-		lastCaseFit = { target, padding };
+		lastCaseFit = { target, padding, width: w, height: h };
 	});
 
 	// Keep the automatically fitted case clear of a new dock or phone
 	// sheet. A manual pan, a saved view or a selection owns its own camera.
-	let lastCaseFit: { target: string; padding: ReturnType<typeof framePadding> } | null = null;
+	let lastCaseFit: {
+		target: string;
+		padding: ReturnType<typeof framePadding>;
+		width: number;
+		height: number;
+	} | null = null;
 	let layoutFrame = 0;
 	$effect(() => {
 		const m = map;
@@ -2376,8 +2397,9 @@
 	});
 	$effect(() => {
 		const m = map;
-		if (!m || app.studyView || selectedBusCue || selectedRoute) return;
-		const padding = framePadding(panels.viewportWidth, panels.viewportHeight, 'case');
+		if (!m || selectedBusCue || selectedRoute) return;
+		const { viewportWidth: width, viewportHeight: height } = panels;
+		const padding = framePadding(width, height, 'case');
 		// Wait for resizing to finish, then route the fit through the same
 		// request as Fit case so an immediate save waits for its final camera.
 		const timer = setTimeout(
@@ -2385,10 +2407,15 @@
 				untrack(() => {
 					const fit = lastCaseFit;
 					if (!fit || m !== map || app.frameSeq !== handledFrameSeq) return;
+					// A small upward drag can move the map control over a bus.
+					// Compare the complete fitted viewport after the drag settles.
 					if (
-						Math.abs(padding.left - fit.padding.left) < 40 &&
-						Math.abs(padding.right - fit.padding.right) < 40 &&
-						Math.abs(padding.bottom - fit.padding.bottom) < 40
+						fit.width === width &&
+						fit.height === height &&
+						fit.padding.left === padding.left &&
+						fit.padding.right === padding.right &&
+						fit.padding.top === padding.top &&
+						fit.padding.bottom === padding.bottom
 					)
 						return;
 					void app.requestFrame(fit.target);

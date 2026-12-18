@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	costPerHour,
 	resultStatus,
+	solutionLabel,
 	duration,
 	iterationCount,
 	percent,
@@ -28,6 +29,11 @@ describe('statusWords', () => {
 
 	it('shows reduced accuracy on live and saved results', () => {
 		const status = resultStatus({ status: 'optimal', diagnostics: [{ code: 'reduced_accuracy' }] });
+		expect(
+			solutionLabel({ status: 'optimal', diagnostics: [{ code: 'reduced_accuracy' }] }, 'dcopf')
+		).toBe('Reduced accuracy');
+		expect(solutionLabel({ status: 'feasible' }, 'acpf')).toBe('Converged');
+		expect(solutionLabel({ status: 'feasible' }, 'socwr')).toBe('Feasible');
 		const warning = { text: 'Reduced accuracy', tone: 'warning' };
 		expect(solveVerdict({ status, formulation: 'dcopf', solving: false, failed: false })).toEqual(
 			warning

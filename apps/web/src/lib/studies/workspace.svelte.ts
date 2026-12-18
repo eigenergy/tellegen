@@ -17,7 +17,7 @@ import {
 	sameCapacityDefinition,
 	type CapacityStudyBinding
 } from './capacity-compat.js';
-import { downloadText, errorEntry, errorText, errorTitle } from '@tellegen/svelte';
+import { downloadText, errorEntry, errorText, errorTitle, solutionLabel } from '@tellegen/svelte';
 import type { CapacityPlanSpecJson, Controller } from '@tellegen/svelte';
 import { caseRevision } from '../webmcp/tellegen-adapter.js';
 import type { GoalNetwork } from './goal-form.js';
@@ -127,7 +127,17 @@ export class StudyWorkspace {
 	get document() {
 		return this.bundle?.document ?? null;
 	}
+	// Keep only the label from the inspected view. Switching to the live
+	// case must not replace a saved result's warning with the live verdict.
+	#result = $state.raw<{ view: string; label: string } | null>(null);
+	get inspectedResult() {
+		const d = this.document;
+		const state = d?.inspected_state ? d.states[d.inspected_state] : null;
+		if (!state?.solution) return 'Not solved';
+		return this.#result && this.#result.view === state.view ? this.#result.label : 'Result saved';
+	}
 	#clearNetworks() {
+		this.#result = null;
 		this.network = null;
 		this.#baseBuses = [];
 	}
@@ -797,6 +807,10 @@ export class StudyWorkspace {
 		);
 		const solution = state.view ? (JSON.parse(b.artifacts[state.view].text) as StudyView) : null;
 		if (this.#disposed || this.bundle !== b) return;
+		this.#result =
+			state.view && solution
+				? { view: state.view, label: solutionLabel(solution, state.formulation) }
+				: null;
 		this.#baseBuses = (baseNetwork.topology ?? baseNetwork).buses;
 		const { buses, branches } = network.topology ?? network;
 		this.network = {

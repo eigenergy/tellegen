@@ -43,6 +43,7 @@ export type {
 	NetworkMarks,
 	ResponseReading
 } from './network-marks.js';
+export { solutionLabel } from './diagram/verdict.js';
 export { LOADING_TOLERANCE } from './diagram/transmission-results.js';
 export { channelScale, channelWidth, fillWidth } from './channels.js';
 export { default as MapActionBar } from './components/MapActionBar.svelte';

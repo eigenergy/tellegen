@@ -185,7 +185,15 @@
 
 	let width = $state(0);
 	let height = $state(0);
+	let measuredToolbar = $state(0);
 	let toolbarHeight = $state(0);
+	// The summary below the toolbar also reports its height. Constrain it
+	// on the next frame so its resize can be delivered in its own turn.
+	$effect(() => {
+		const next = measuredToolbar;
+		const frame = requestAnimationFrame(() => (toolbarHeight = next));
+		return () => cancelAnimationFrame(frame);
+	});
 	let legendHeight = $state(0);
 	let canvas = $state<HTMLCanvasElement>();
 	let mapBox = $state<HTMLDivElement>();
@@ -201,7 +209,22 @@
 	/** The results panel collapsed to its summary: by default on a phone, where it would cover
 	 * much of the diagram. A new selection opens it, since the details are what was asked for. */
 	let brief = $state(getPanelLayout().compact);
-	let displayOptions = $state(false);
+	// The sheet inset includes its tabs and drag handle. Keep an 8px gap
+	// at either end, even after a drag or a change of orientation.
+	const toolbarRoom = $derived(height - panels.top - app.sheetInset - 16);
+	// A narrow Display can wrap to four rows of 44px controls plus padding.
+	const crowded = $derived(panels.compact && !!panels.drawer && toolbarRoom < 220);
+	type Tool = 'display' | 'equipment';
+	let openTool = $state<Tool | null>(null);
+	const displayOptions = $derived(!crowded && openTool === 'display');
+	const equipmentOpen = $derived(!crowded && openTool === 'equipment');
+	function toggleTool(tool: Tool) {
+		// Give an explicit request priority over a competing sheet. Selecting
+		// another panel or dragging it up again never clears the selection.
+		const opening = crowded || openTool !== tool;
+		if (crowded) panels.drawer = null;
+		openTool = opening ? tool : null;
+	}
 	let resultInspector = $state<ReturnType<typeof TxResultInspection>>();
 	const warningPref = new StoredNumber(
 		'tellegen.transmission.loading-warning',
@@ -740,7 +763,6 @@
 		return points.length ? { points, unit } : null;
 	});
 
-	let equipmentOpen = $state(false);
 	let selectedEquipment = $state('');
 	const equipmentInventory = $derived(equipmentItems(network));
 	const auxiliaryEquipment = $derived(
@@ -760,7 +782,7 @@
 	);
 	async function selectEquipment(key: string) {
 		selectedEquipment = key;
-		equipmentOpen = true;
+		openTool = 'equipment';
 		const item = equipmentInventory.find((i) => i.key === key);
 		if (item?.branch !== undefined) await inspectResult('branch', item.branch);
 		else if (item?.bus !== undefined) await inspectResult('bus', item.bus);
@@ -844,10 +866,18 @@
 
 	/** Width of the summary docked at the right edge on a wide screen, beside the drawing. */
 	const SUMMARY_WIDTH = 340;
+	// Leave room for both a heading with one reading and the drawing. On
+	// very short screens, lowering the sheet and closing Display restores
+	// the summary even if the drawing has less than one row to spare.
+	const summaryRoom = $derived(toolbarRoom - toolbarHeight - 16);
+	const MIN_SUMMARY = 72;
+	const summaryFits = $derived(
+		!panels.compact || summaryRoom >= MIN_SUMMARY * (panels.drawer || displayOptions ? 2 : 1)
+	);
 	const summaryShown = $derived(
 		point
 			? panels.diagramInspector && (selectedEdge >= 0 || selectedBus >= 0)
-			: !feeder && (colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen
+			: summaryFits && !feeder && (colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen
 	);
 	/** The toolbar's width on one wide screen: two rows of views and drawing controls. */
 	const TOOLBAR_WIDTH = 600;
@@ -871,7 +901,8 @@
 			top:
 				panels.top +
 				Math.max(0, toolbarHeight - 48) +
-				((panels.compact && (resultsOn || economicsOn || transferOn)) || summaryBelow
+				((panels.compact && summaryShown && (resultsOn || economicsOn || transferOn)) ||
+				summaryBelow
 					? legendHeight + 8
 					: 0),
 			dockWidth: (side) =>
@@ -885,14 +916,25 @@
 	const maxZoom = $derived(maxZoomFor(geometry.bounds));
 	const fitAll = () => {
 		const area = freeArea();
+		let fitZoom = maxZoom;
 		if (!geographic) {
 			// Keep end symbols and labels clear of the diagram controls.
 			area.left += 26;
 			area.right += 26;
-			area.top += 24;
-			area.bottom += 24;
+			const spanY = geometry.bounds[3] - geometry.bounds[1];
+			const room = height - area.top - area.bottom;
+			// A short landscape view can leave less than fitBounds' 80px minimum.
+			// The sheet inset already clears the grip. Reserve the label above the bus.
+			const label = 16;
+			if (panels.compact && summaryShown && spanY > 0 && room - label < 80) {
+				area.top += label;
+				fitZoom = Math.min(maxZoom, Math.log2(Math.max(32, room - label) / spanY));
+			} else {
+				area.top += 24;
+				area.bottom += 24;
+			}
 		}
-		return fitBounds(geometry.bounds, { width, height }, area, maxZoom);
+		return fitBounds(geometry.bounds, { width, height }, area, fitZoom);
 	};
 
 	const initialDrawingCamera = untrack(() =>
@@ -1571,6 +1613,7 @@
 			voltageMarkers,
 			selectedEdge,
 			hoveredEdge,
+			summaryShown,
 			legendHeight,
 			toolbarHeight,
 			panels.compact,
@@ -1590,6 +1633,7 @@
 		void [
 			summaryDocked,
 			summaryBelow,
+			summaryShown,
 			legendHeight,
 			toolbarHeight,
 			width,
@@ -2024,6 +2068,7 @@
 		role="application"
 		aria-label="Single-line diagram"
 		data-diagram-camera={JSON.stringify(camera)}
+		data-diagram-selection={JSON.stringify(selectionPoint())}
 		data-renderer-ready={!!deck}
 		aria-describedby="tx-keys"
 		tabindex="0"
@@ -2040,7 +2085,9 @@
 	<div
 		class="toolbar"
 		class:compact={panels.compact}
-		bind:clientHeight={toolbarHeight}
+		bind:clientHeight={measuredToolbar}
+		hidden={panels.compact && toolbarRoom < 56}
+		style:max-height={panels.compact ? `${toolbarRoom}px` : undefined}
 		style:max-width="calc(100% - {toolLeft} - {panels.compact
 			? 12
 			: panels.dockWidth('right') + 24 + (summaryDocked ? SUMMARY_WIDTH + 16 : 0)}px)"
@@ -2084,7 +2131,7 @@
 			{#if !point}<button
 					aria-expanded={equipmentOpen}
 					aria-controls="tx-equipment-panel"
-					onclick={() => (equipmentOpen = !equipmentOpen)}
+					onclick={() => toggleTool('equipment')}
 				>
 					Equipment
 				</button>{/if}
@@ -2093,7 +2140,7 @@
 				<button
 					aria-expanded={displayOptions}
 					aria-controls="tx-display-options"
-					onclick={() => (displayOptions = !displayOptions)}
+					onclick={() => toggleTool('display')}
 				>
 					Display
 				</button>
@@ -2135,7 +2182,7 @@
 					{#if !point}<button
 							aria-expanded={equipmentOpen}
 							aria-controls="tx-equipment-panel"
-							onclick={() => (equipmentOpen = !equipmentOpen)}
+							onclick={() => toggleTool('equipment')}
 						>
 							Equipment
 						</button>{/if}
@@ -2188,7 +2235,7 @@
 				{network}
 				selected={selectedEquipment}
 				onselect={selectEquipment}
-				onclose={() => (equipmentOpen = false)}
+				onclose={() => (openTool = null)}
 			/>
 		</div>
 	{/if}
@@ -2206,7 +2253,7 @@
 			style:width={panels.compact ? undefined : `${Math.min(SUMMARY_WIDTH, freeWidth)}px`}
 			style:max-height={summaryDocked
 				? `calc(100% - ${panels.top + 8 + panels.bottom}px)`
-				: `min(38vh, calc(100% - ${panels.top + toolbarHeight + 32 + app.sheetInset}px))`}
+				: `min(38vh, ${panels.compact ? Math.max(MIN_SUMMARY, summaryRoom - MIN_SUMMARY) : summaryRoom}px)`}
 		>
 			{#if point}
 				<section class="inspected-equipment" aria-label="Selected equipment">
@@ -2508,6 +2555,9 @@
 		padding: 0 8px;
 		white-space: nowrap;
 	}
+	.toolbar.compact .navigation button {
+		min-width: 44px;
+	}
 	.toolbar.compact button[aria-expanded='true'] {
 		color: var(--text-accent);
 		background: var(--accent-soft);
@@ -2577,7 +2627,12 @@
 		border-radius: var(--radius-panel);
 		box-shadow: var(--elev-1);
 	}
+	.toolbar[hidden] {
+		display: none;
+	}
 	.toolbar.compact {
+		overflow: auto;
+		overscroll-behavior: contain;
 		flex-direction: row;
 		flex-wrap: wrap;
 		align-items: center;

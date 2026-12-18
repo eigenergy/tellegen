@@ -10,7 +10,11 @@
 	import FormulationSelector from './FormulationSelector.svelte';
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 
-	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
+	let {
+		start,
+		onhome,
+		headerStatus
+	}: { start?: Snippet<[() => void, () => void]>; onhome?: () => void; headerStatus?: Snippet } =
 		$props();
 	const app = getAppState();
 	const ctrl = getController();
@@ -325,7 +329,7 @@
 				<circle cx="20" cy="19" r="3" />
 			</g>
 		</svg>
-		tellegen
+		<span class="wordmark">tellegen</span>
 	{/snippet}
 	<h1>
 		{#if onhome}
@@ -554,11 +558,17 @@
 		</div>
 	{/if}
 
+	{@render headerStatus?.()}
 	<div class="tools">
 		{#if networkTools && ctrl.networkStats}<BusPicker bar />{/if}
 		{#if app.zen}
-			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
-				Show panels
+			<button
+				class="tool"
+				aria-label="Show panels"
+				title="Show panels (Esc)"
+				onclick={() => (app.zen = false)}
+			>
+				<span class="panels-label">Show panels</span><span class="panels-short">Panels</span>
 			</button>
 		{/if}
 		<!-- A panel that docks on the right (Dynamics) opens here, apart from the left tabs. -->
@@ -1062,6 +1072,10 @@
 		display: block !important;
 	}
 
+	.panels-short {
+		display: none;
+	}
+
 	@media (max-width: 760px) {
 		header {
 			gap: 8px;
@@ -1094,6 +1108,37 @@
 
 		.narrow-only {
 			display: block !important;
+		}
+	}
+
+	@media (max-width: 480px) {
+		header {
+			gap: 4px;
+			padding: 0 4px;
+		}
+		.brand {
+			width: 40px;
+			justify-content: center;
+		}
+		.wordmark {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		.case-button,
+		.tool {
+			gap: 4px;
+			padding-inline: 6px;
+		}
+		.case-button .edited::before,
+		.panels-label,
+		.app-menu .tool .chevron {
+			display: none;
+		}
+		.panels-short {
+			display: inline;
 		}
 	}
 
