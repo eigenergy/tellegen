@@ -26,6 +26,7 @@
 		onselectedge={(id) => ctrl.selectMultiEdge(caseState.id, id)}
 		label={caseState.label}
 		schematic={caseState.schematic}
+		sourceView={caseState.coordsKind === 'geographic' ? 'map' : 'drawing'}
 		onschematic={(show) => (caseState.schematic = show)}
 		hovered={caseState.hovered}
 		onhover={(h) => (caseState.hovered = h)}

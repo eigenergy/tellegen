@@ -12,10 +12,11 @@
 		type TellegenUiOptions
 	} from './context.svelte.js';
 	import { createController } from './controller.svelte.js';
-	import { createAppState } from './state.svelte.js';
+	import { powerFlowCase } from './calculation-actions.js';
+	import { createAppState, type MulticonductorCase } from './state.svelte.js';
 	import { PanelLayout, setPanelLayout } from './panels.svelte.js';
 	import { LearnMoreState, setLearnMore } from './learn/state.svelte.js';
-	import { CommandRegistry, setCommandRegistry } from './commands.svelte.js';
+	import { CommandRegistry, fitTarget, setCommandRegistry } from './commands.svelte.js';
 	import { hostRootTheme } from './root-theme.svelte.js';
 
 	interface Props extends TellegenUiOptions {
@@ -40,6 +41,7 @@
 		theme,
 		cartoApiKey,
 		externalMaps = true,
+		caseFiles = true,
 		children
 	}: Props = $props();
 
@@ -91,6 +93,9 @@
 		get cartoApiKey() {
 			return resolveCartoApiKey(cartoApiKey);
 		},
+		get caseFiles() {
+			return caseFiles;
+		},
 		get externalMaps() {
 			return externalMaps;
 		}
@@ -131,31 +136,61 @@
 	setLearnMore(new LearnMoreState());
 	// A transmission case gets one command per calculation (AppHeader); a distribution
 	// case has one calculation, its power flow.
+	let starting = $state.raw<MulticonductorCase | null>(null);
 	commands.registerSource(() => {
-		const c = app.activeMulti;
-		if (ctrl.activeSolvable || !c) return [];
+		const c = powerFlowCase(app);
+		if (!c) return [];
+		if (c.solving) {
+			const abort = c.solveAbort;
+			if (!abort) return [];
+			return [
+				{
+					id: 'run-calculation',
+					title: 'Cancel power flow',
+					keywords: ['stop', 'solve'],
+					run: () => {
+						if (powerFlowCase(app) !== c || c.solveAbort !== abort || abort.signal.aborted) return;
+						config.onAction?.('stop');
+						ctrl.cancelSettings(c);
+					}
+				}
+			];
+		}
+		if (starting === c || c.settings.request) return [];
 		return [
 			{
 				id: 'run-calculation',
-				title: 'Run power flow',
+				title: c.mcSolveLabel,
 				keywords: ['solve', 'power flow', 'calculation', 'compute'],
-				run: () => {
-					config.onAction?.('analysis');
-					void ctrl
-						.runSettings(c)
-						.catch((error: unknown) =>
-							app.reportError(error, { title: 'Power flow failed', stage: 'Solve' })
-						);
+				run: async () => {
+					if (powerFlowCase(app) !== c || c.solving || starting === c || c.settings.request) return;
+					starting = c;
+					try {
+						config.onAction?.('analysis');
+						await ctrl.runSettings(c);
+					} catch (error) {
+						if (!(error instanceof DOMException && error.name === 'AbortError'))
+							app.reportError(error, { title: 'Power flow failed', stage: 'Solve' });
+					} finally {
+						if (starting === c) starting = null;
+					}
 				}
 			}
 		];
 	});
-	commands.register({
-		id: 'fit-view',
-		title: 'Fit network to view',
-		keywords: ['zoom', 'frame', 'center'],
-		run: () =>
-			void app.requestFrame(app.activeCaseId ?? app.activeLocalId ?? app.activeMultiId ?? 'all')
+	commands.registerSource(() => {
+		const target = fitTarget(app);
+		if (!target) return [];
+		return [
+			{
+				id: 'fit-view',
+				title: 'Fit network to view',
+				keywords: ['zoom', 'frame', 'center'],
+				run: () => {
+					if (fitTarget(app) === target) void app.requestFrame(target);
+				}
+			}
+		];
 	});
 	commands.register({
 		id: 'theme',

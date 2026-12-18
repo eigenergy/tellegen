@@ -17,7 +17,7 @@ import {
 	sameCapacityDefinition,
 	type CapacityStudyBinding
 } from './capacity-compat.js';
-import { downloadText, errorEntry, errorText, errorTitle } from '@tellegen/svelte';
+import { downloadText, errorEntry, errorText, errorTitle, solutionLabel } from '@tellegen/svelte';
 import type { CapacityPlanSpecJson, Controller } from '@tellegen/svelte';
 import { caseRevision } from '../webmcp/tellegen-adapter.js';
 import type { GoalNetwork } from './goal-form.js';
@@ -71,7 +71,7 @@ export class StudyWorkspace {
 		this.#controller?.close();
 		if (this.#disposed && next) {
 			next.close();
-			throw new DOMException('Analysis workspace closed', 'AbortError');
+			throw new DOMException('Study workspace closed', 'AbortError');
 		}
 		this.#controller = next;
 		if (next) this.openComparison = null;
@@ -127,7 +127,17 @@ export class StudyWorkspace {
 	get document() {
 		return this.bundle?.document ?? null;
 	}
+	// Keep only the label from the inspected view. Switching to the live
+	// case must not replace a saved result's warning with the live verdict.
+	#result = $state.raw<{ view: string; label: string } | null>(null);
+	get inspectedResult() {
+		const d = this.document;
+		const state = d?.inspected_state ? d.states[d.inspected_state] : null;
+		if (!state?.solution) return 'Not solved';
+		return this.#result && this.#result.view === state.view ? this.#result.label : 'Result saved';
+	}
 	#clearNetworks() {
+		this.#result = null;
 		this.network = null;
 		this.#baseBuses = [];
 	}
@@ -332,10 +342,10 @@ export class StudyWorkspace {
 				const fallback =
 					(
 						{
-							'study.save': 'Could not save the analysis',
-							'study.open': 'Could not open the analysis',
-							'study.import': 'Could not import the analysis',
-							'study.operation': 'Could not update the analysis'
+							'study.save': 'Could not save the study',
+							'study.open': 'Could not open the study',
+							'study.import': 'Could not import the study',
+							'study.operation': 'Could not update the study'
 						} as Record<string, string>
 					)[operation] ?? `Could not complete ${operation.replaceAll('_', ' ')}`;
 				const stage =
@@ -389,7 +399,10 @@ export class StudyWorkspace {
 				const display = geometry
 					? {
 							case_id: c.id,
-							camera: geometry.coordinate_space === 'diagram' ? null : this.grid.app.camera,
+							camera:
+								geometry.coordinate_space === 'diagram'
+									? null
+									: await this.grid.app.captureCamera(abort),
 							diagram_camera:
 								geometry.coordinate_space === 'diagram' &&
 								this.grid.app.diagramCamera?.caseId === c.id
@@ -632,7 +645,7 @@ export class StudyWorkspace {
 	) {
 		const context = this.captureCaseEvidence();
 		if (!context || context.caseId !== caseId || context.caseRevision !== revision)
-			throw new Error('The saved analysis is no longer bound to this case revision');
+			throw new Error('The saved study is no longer bound to this case revision');
 		const { request, interpretation, objective, decisions } = capacityGoal(spec, elements);
 		const existing = this.document?.goals[context.goal ?? ''];
 		if (
@@ -661,7 +674,7 @@ export class StudyWorkspace {
 		}
 		const d = this.document!;
 		if (d.id !== context.studyId || this.captureCaseEvidence()?.caseRevision !== revision)
-			throw new Error('The saved analysis changed during planning');
+			throw new Error('The saved study changed during planning');
 		const result = await this.execute(
 			d.id,
 			d.revision,
@@ -794,6 +807,10 @@ export class StudyWorkspace {
 		);
 		const solution = state.view ? (JSON.parse(b.artifacts[state.view].text) as StudyView) : null;
 		if (this.#disposed || this.bundle !== b) return;
+		this.#result =
+			state.view && solution
+				? { view: state.view, label: solutionLabel(solution, state.formulation) }
+				: null;
 		this.#baseBuses = (baseNetwork.topology ?? baseNetwork).buses;
 		const { buses, branches } = network.topology ?? network;
 		this.network = {

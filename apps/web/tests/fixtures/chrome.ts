@@ -63,3 +63,8 @@ export async function showNetwork(page: Page) {
 	if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
 	await expect(tab).toHaveAttribute('aria-pressed', 'true');
 }
+
+// On macOS, WebKit uses Option-Tab to include buttons and checkboxes.
+export function nextControlKey(browserName: string) {
+	return browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+}

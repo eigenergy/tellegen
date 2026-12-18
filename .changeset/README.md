@@ -18,8 +18,9 @@ Run `npm run changeset` and commit the file it writes.
 ## Which bump
 
 Use `patch` for fixes and additions that keep existing code working. Discuss
-breaking changes with a maintainer first. The `release:minor` label lifts the
-pull request check. The automated version workflow accepts only patch bumps.
+breaking changes with a maintainer first. For an approved change to a stable
+`0.x` package, declare `minor` for that package, describe the migration and
+use the `release:minor` pull request label.
 
 ## Running the version step by hand
 

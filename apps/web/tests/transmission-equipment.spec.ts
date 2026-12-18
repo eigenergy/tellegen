@@ -1,6 +1,20 @@
 import { expect, test } from './fixtures/page-errors.js';
+import type { Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 const fixture = fileURLToPath(new URL('./fixtures/transmission-equipment.json', import.meta.url));
+
+// These three cases have no geographic coordinates. They should open directly
+// on the diagram, without a switch for a geographic view that cannot exist.
+async function openEquipment(page: Page) {
+	const canvas = page.getByRole('application', { name: 'Single-line diagram', exact: true });
+	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
+	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Show (diagram|map)$/ })).toHaveCount(0);
+	const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram', exact: true });
+	await toolbar.getByRole('button', { name: 'Equipment', exact: true }).click();
+	return toolbar;
+}
+
 for (const width of [1280, 390, 320]) {
 	test.describe(`equipment at ${width}px`, () => {
 		test.use({ viewport: { width, height: 844 }, hasTouch: width < 600 });
@@ -13,13 +27,7 @@ for (const width of [1280, 390, 320]) {
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 			await page.locator('input[type="file"]').setInputFiles([fixture]);
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
-			if (width < 600) {
-				const networkTab = page.getByRole('button', { name: 'Network', exact: true });
-				if ((await networkTab.getAttribute('aria-pressed')) !== 'true') await networkTab.click();
-			}
-			await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
-			const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram' });
-			await toolbar.getByRole('button', { name: 'Equipment', exact: true }).click();
+			const toolbar = await openEquipment(page);
 			const panel = page.getByRole('region', { name: 'Equipment models' });
 			await expect(panel).toBeVisible();
 			await panel.getByRole('button', { name: /PST on branch 1/ }).click();
@@ -81,15 +89,7 @@ for (const width of [1280, 390, 320]) {
 					)
 				]);
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
-			if (width < 600) {
-				const tab = page.getByRole('button', { name: 'Network', exact: true });
-				if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
-			}
-			await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
-			await page
-				.getByRole('toolbar', { name: 'Single-line diagram' })
-				.getByRole('button', { name: 'Equipment', exact: true })
-				.click();
+			await openEquipment(page);
 			const panel = page.getByRole('region', { name: 'Equipment models' });
 			await panel.getByText('DC network (4 nodes)', { exact: true }).click();
 			await expect(
@@ -156,15 +156,7 @@ for (const width of [1280, 390, 320]) {
 					fileURLToPath(new URL('./fixtures/transmission-acdc-controls.json', import.meta.url))
 				);
 			await expect(page.getByRole('button', { name: 'Choose files' })).toBeHidden();
-			if (width < 600) {
-				const tab = page.getByRole('button', { name: 'Network', exact: true });
-				if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
-			}
-			await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
-			await page
-				.getByRole('toolbar', { name: 'Single-line diagram' })
-				.getByRole('button', { name: 'Equipment', exact: true })
-				.click();
+			await openEquipment(page);
 			const panel = page.getByRole('region', { name: 'Equipment models' });
 			await panel.getByText('DC network (4 nodes)', { exact: true }).click();
 			await panel.getByRole('button', { name: 'AC power flow', exact: true }).click();

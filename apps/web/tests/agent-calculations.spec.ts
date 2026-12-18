@@ -30,13 +30,13 @@ test('the four-wire guide leads to a reviewed solve and a bounded terminal query
 	// even if the user was reading the end of the registered tool list.
 	await page.getByText(/tools in this tab/).click();
 	await page.getByRole('list', { name: 'Registered tools' }).scrollIntoViewIfNeeded();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption('example:four-wire');
 	await expect(
 		page
-			.getByRole('region', { name: 'Saved analysis workspace' })
+			.getByRole('region', { name: 'Saved study workspace' })
 			.getByRole('button', { name: 'Run power flow' })
 	).toBeEnabled({ timeout: 60_000 });
 	await agent.click();

@@ -863,7 +863,8 @@ pub fn validate_canonical_identity(net: &BalancedNetwork) -> Result<(), String> 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SolveStatus {
-    /// An OPF reached optimality.
+    /// An OPF reached optimality within the solver's tolerances. Check the
+    /// `reduced_accuracy` diagnostic for convergence at relaxed tolerances.
     Optimal,
     /// A power flow or local AC OPF solve reached a validated feasible point.
     Feasible,
@@ -1266,6 +1267,7 @@ pub struct SolveDiagnostic {
     /// `TRANSFORM.INSTANCE.ASSUMPTION`: a bus coded PV has no in service
     /// generator to hold its voltage, so the AC power flow solves for that
     /// voltage; `buses` is the bus.
+    /// `reduced_accuracy`: the conic solver met only its reduced tolerances.
     /// `settings_ignored`: a reopened Study could not apply some or all of the
     /// calculation settings its saved module recorded, such as an option this
     /// engine does not know; engine defaults stand in for what was dropped.
@@ -2810,7 +2812,14 @@ fn dispatch_dc(
             sol.limit_rounds = Some(vec![round]);
             sol
         }
-        Some(lazy) => solve_with_lazy_limits(&mut dc, &enforceable, lazy, cancel)?,
+        Some(lazy) => {
+            let sol = solve_with_lazy_limits(&mut dc, &enforceable, lazy, cancel)?;
+            #[cfg(feature = "sensitivity")]
+            {
+                dc.lazy_thermal_limits = Some(enforceable);
+            }
+            sol
+        }
     };
     Ok((dc, sol))
 }
@@ -2974,6 +2983,21 @@ fn solve_with_lazy_limits(
     }
 }
 
+pub(crate) const REDUCED_ACCURACY: &str = "reduced_accuracy";
+
+fn conic_diagnostics(network: &[SolveDiagnostic], optimal: bool) -> Vec<SolveDiagnostic> {
+    let mut diagnostics = network.to_vec();
+    if !optimal {
+        diagnostics.push(SolveDiagnostic {
+            code: REDUCED_ACCURACY.to_owned(),
+            message: "The solver met only its reduced tolerances. Check power balance and prices before using this result.".to_owned(),
+            buses: Vec::new(),
+            unserved_mw: None,
+        });
+    }
+    diagnostics
+}
+
 /// Assemble the DC OPF [`SolveResponse`] (and any requested sensitivity cells) from a
 /// solved model. Shared by the one-shot path and the cached [`Study`] path.
 #[cfg_attr(not(feature = "sensitivity"), allow(unused_variables))]
@@ -3036,7 +3060,7 @@ pub(crate) fn dc_opf_assemble(
         constraints: (!dc.linear_rows.is_empty())
             .then(|| linear_constraint_results(dc, sol, lmp_is_economic)),
         branch_constraints: Some(branch_constraint_results(dc, sol, lmp_is_economic)),
-        diagnostics: dc.diagnostics.clone(),
+        diagnostics: conic_diagnostics(&dc.diagnostics, sol.optimal),
         limit_rounds: sol.limit_rounds.clone(),
         #[cfg(feature = "sensitivity")]
         sensitivities,
@@ -3351,7 +3375,7 @@ pub(crate) fn socwr_assemble(
         dispatch: Some(zip_gen_pq(acnet, &sol.pg, &sol.qg, base)),
         constraints: None,
         branch_constraints: None,
-        diagnostics: acnet.diagnostics.clone(),
+        diagnostics: conic_diagnostics(&acnet.diagnostics, sol.optimal),
         limit_rounds: None,
         sensitivities,
     })

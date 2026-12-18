@@ -137,6 +137,7 @@
 	--ease-standard: ease;
 
 	/* z-index layers, bottom to top. Everything that stacks takes one of these. */
+	--z-map-mark: 1; /* above the drawing and below Deck's tooltips */
 	--z-chrome: 10; /* footer and buttons on the map */
 	--z-cue: 14; /* placement instructions */
 	--z-map-action: 15; /* a button above a cue */
@@ -145,7 +146,7 @@
 	--z-panel: 25; /* docked panels and the phone sheet */
 	--z-dock: 26; /* the sheet's grab bar and the playback dock */
 	--z-note: 30; /* a host's own note on the map */
-	--z-floating: 40; /* floating panels, a host's status ribbon */
+	--z-floating: 40; /* floating panels */
 	--z-notice: 42; /* a layout message above the panels */
 	--z-header: 45;
 	--z-menu: 50; /* header menus */
@@ -725,7 +726,10 @@
 	:where(.tellegen) *::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
+		/* A positive duration creates a frame of lag even on controls
+		   that never asked for a transition (the initial property is all). */
+		transition-duration: 0s !important;
+		transition-delay: 0s !important;
 		scroll-behavior: auto !important;
 	}
 }
@@ -755,4 +759,20 @@
 	font-size: var(--fs-label);
 	font-weight: 500;
 	vertical-align: middle;
+}
+
+/* The map and diagrams use the same Deck hover surface. */
+:where(.tellegen) .deck-tooltip {
+	box-sizing: border-box;
+	overflow-wrap: anywhere;
+	background: var(--panel) !important;
+	border: 1px solid var(--line);
+	color: var(--ink) !important;
+	font-family: var(--font-display);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.5;
+	padding: 8px 10px !important;
+	border-radius: var(--radius-control);
+	box-shadow: var(--elev-tooltip);
 }

@@ -108,15 +108,20 @@ export function declutterBuses<T extends DeclutterBus>(buses: T[], options: Decl
 	return shown.length === buses.length ? buses : shown;
 }
 
-/** `shown` with bus `id` from `all` added at the end when it is missing, so a
- * selected bus that the map thinned out, or a line tap it never draws, still
- * gets its marker. `shown` itself when there is nothing to add. */
+/** Draw the selected bus last so its marker wins picking at overlapping
+ * sites. Restore a thinned marker or a line tap from the full network. */
 export function withBus<T extends { id: number }>(
 	shown: T[],
 	all: readonly T[],
 	id: number | null | undefined
 ): T[] {
-	if (id === null || id === undefined || shown.some((bus) => bus.id === id)) return shown;
+	if (id == null || shown.at(-1)?.id === id) return shown;
+	const index = shown.findIndex((bus) => bus.id === id);
+	if (index >= 0) {
+		const ordered = shown.slice();
+		ordered.push(...ordered.splice(index, 1));
+		return ordered;
+	}
 	const bus = all.find((b) => b.id === id);
 	return bus ? [...shown, bus] : shown;
 }

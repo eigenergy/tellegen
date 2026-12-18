@@ -3,7 +3,7 @@
 	import { getAppState, getUiConfig } from '../context.svelte.js';
 	import { getPanelLayout, sheetInset } from '../panels.svelte.js';
 	import PanelCard from './PanelCard.svelte';
-	import { getCommandRegistry } from '../commands.svelte.js';
+	import { getCommandRegistry, togglePanel } from '../commands.svelte.js';
 
 	// The dock insets come from `--tellegen-dock-left/right/bottom` on an
 	// ancestor (defaults 16px, 16px and 100px; 12px at the sides on a phone),
@@ -22,16 +22,13 @@
 			layout.panels.map((panel) => {
 				// A panel open behind another one is not on screen, so the
 				// command offers to show it rather than to close it.
-				const open = layout.shown(panel);
+				const open = !app.zen && layout.shown(panel);
 				return {
 					id: `panel:${panel.id}`,
 					title: `${open ? 'Close' : 'Open'} ${panel.title} panel`,
 					keywords: ['panel', 'show', 'hide'],
 					group: 'Panels',
-					run: () => {
-						if (app.zen) app.zen = false;
-						layout.toggle(panel);
-					}
+					run: () => togglePanel(app, layout, panel)
 				};
 			})
 		)
@@ -82,7 +79,11 @@
 	/** The tabs' natural width; the left dock grows to fit them and the controls. */
 	let tabsWidth = $state(0);
 	$effect(() => {
-		layout.stripMin = stripShown && !layout.compact ? tabsWidth + STRIP_CONTROLS + 10 : 0;
+		const width = stripShown && !layout.compact ? tabsWidth + STRIP_CONTROLS + 10 : 0;
+		// The measured tabs sit inside the strip we resize. Let ResizeObserver
+		// finish delivering this frame before changing their parent's width.
+		const frame = requestAnimationFrame(() => (layout.stripMin = width));
+		return () => cancelAnimationFrame(frame);
 	});
 	/** The shortest the phone sheet is while open. */
 	const SHEET_MIN = 140;
@@ -137,7 +138,12 @@
 					parseFloat(style.paddingBottom)
 			);
 		};
-		const sizes = new ResizeObserver(measure);
+		// A new sheet height also resizes the panel containing these children.
+		let frame = 0;
+		const sizes = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(measure);
+		});
 		const watch = () => {
 			sizes.disconnect();
 			for (const kid of content.children) sizes.observe(kid);
@@ -149,6 +155,7 @@
 		return () => {
 			sizes.disconnect();
 			children.disconnect();
+			cancelAnimationFrame(frame);
 		};
 	});
 	// The sheet's handle: drag to resize, drag down to close, or tap to switch
@@ -301,10 +308,7 @@
 							aria-label={panel.badge ? `${panel.title}, ${panel.badge} new` : panel.title}
 							title={panel.tabLabel ? panel.title : undefined}
 							aria-pressed={layout.shown(panel)}
-							onclick={() => {
-								if (app.zen) app.zen = false;
-								layout.toggle(panel);
-							}}
+							onclick={() => togglePanel(app, layout, panel)}
 						>
 							{panel.tabLabel ?? panel.title}{#if panel.badge}<span class="badge">
 									({panel.badge})

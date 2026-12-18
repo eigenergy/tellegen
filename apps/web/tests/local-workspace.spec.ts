@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures/page-errors.js';
-import { openCaseMenu } from './fixtures/chrome.js';
+import { nextControlKey, openCaseMenu } from './fixtures/chrome.js';
 import { CASE3_COORDS, CASE3_PLANNING } from './fixtures/planning-case.js';
 import { CASE_SUMMARY, NETWORK, SOLUTION } from './fixtures/backend-case.js';
 
@@ -122,7 +122,10 @@ test.describe('first visit', () => {
 
 	test.describe('touch', () => {
 		test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-		test('the file picker and secondary actions fit a phone', async ({ page }, info) => {
+		test('the file picker and secondary actions fit a phone', async ({
+			page,
+			browserName
+		}, info) => {
 			await page.goto('/');
 			await expect(picker(page)).toBeEnabled();
 			for (const name of ['Choose files', 'Choose folder', 'Generate', 'Examples']) {
@@ -134,7 +137,7 @@ test.describe('first visit', () => {
 			await page.setViewportSize({ width: 568, height: 320 });
 			await unobscured(picker(page));
 			await picker(page).focus();
-			await page.keyboard.press('Tab');
+			await page.keyboard.press(nextControlKey(browserName));
 			const folder = page.getByRole('button', { name: 'Choose folder' });
 			await expect(folder).toBeFocused();
 			await unobscured(folder);
@@ -258,8 +261,8 @@ test('Home can remove a migrated result without opening it or copying it back on
 	await expect(remove).toHaveCount(0);
 	await page.reload();
 	await expect(picker(page)).toBeEnabled();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await expect(page.getByRole('combobox', { name: 'Saved study', exact: true })).toBeVisible();
 	await expect(page.getByText('Stored feeder', { exact: true })).toHaveCount(0);
 	const stores = await page.evaluate(async () => {
 		const keys = (name: string, store: string) =>
@@ -301,14 +304,12 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await expect(page.getByText('Drop files', { exact: true })).toBeVisible();
 	await picker(page).dispatchEvent('drop', { dataTransfer: transfer });
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('West line');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('West line');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	const title = page.getByRole('heading', { name: 'West line', exact: true });
 	await expect(title).toBeVisible();
-	const value = await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
-		.inputValue();
+	const value = await page.getByRole('combobox', { name: 'Saved study', exact: true }).inputValue();
 	expect(value).toMatch(/^study:/);
 	await page.reload();
 	const saved = page.getByRole('button', { name: /West line.*Transmission/ });
@@ -319,12 +320,12 @@ test('a saved network reopens from the list or a study link', async ({ page }, i
 	await saved.click();
 	await expect(title).toBeVisible();
 	const header = page.locator('header .case-button');
-	await expect(header).toContainText('Saved analysis');
+	await expect(header).toContainText('Saved study');
 	await page.setViewportSize({ width: 320, height: 568 });
 	await page.goto('/?case=default&study=' + encodeURIComponent(value.slice(6)));
 	await expect(title).toBeVisible();
-	await expect(header).toContainText('Saved analysis');
-	await unobscured(page.getByRole('combobox', { name: 'Saved analysis', exact: true }));
+	await expect(header).toContainText('Saved study');
+	await unobscured(page.getByRole('combobox', { name: 'Saved study', exact: true }));
 	await page.screenshot({ path: info.outputPath('workspace-saved-phone.png') });
 	await page.getByRole('button', { name: 'Tellegen home' }).press('Enter');
 	await expect(picker(page)).toBeEnabled();

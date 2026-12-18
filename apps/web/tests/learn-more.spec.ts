@@ -16,6 +16,8 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 		learn.getByRole('heading', { name: 'Power and water for a data center' })
 	).toBeVisible();
 	await expect(learn.getByRole('heading', { name: 'Cooling water' })).toBeVisible();
+	await expect(learn.getByRole('heading', { name: 'Desalination and pumping' })).toBeVisible();
+	await expect(learn.locator('.equation [data-sym="ei"]')).toHaveCount(3);
 
 	// Pointing at a symbol in an equation marks it everywhere and says what it is.
 	const equations = learn.locator('.equation');
@@ -23,6 +25,16 @@ test('Learn more explains the UAE model and links each symbol to its meaning', a
 	const tooltip = learn.getByRole('tooltip');
 	await expect(tooltip).toContainText('Computing load of the data center');
 	await expect(tooltip).toContainText('MW');
+	// A symbol near the right edge used to make the tooltip grow each frame.
+	await expect
+		.poll(() =>
+			tooltip.evaluate((element) => {
+				const note = element.closest('article')!.getBoundingClientRect();
+				const tip = element.getBoundingClientRect();
+				return Math.min(tip.left - note.left, note.right - tip.right);
+			})
+		)
+		.toBeGreaterThanOrEqual(11);
 	expect(await learn.locator('[data-sym="P"][data-active]').count()).toBeGreaterThan(3);
 
 	// A tap holds it; Escape lets it go.

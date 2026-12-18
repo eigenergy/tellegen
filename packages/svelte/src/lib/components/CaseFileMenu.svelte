@@ -1,15 +1,14 @@
 <script lang="ts">
-	import { CaseFileActions } from '../case-file.svelte.js';
-	import { getActionHandler, getAppState, getController } from '../context.svelte.js';
+	import { on } from 'svelte/events';
+	import { getCaseFileActions } from '../context.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 
 	/** The File list for the active local case in the Network panel, where a
 	 * phone or a host without the header's menu bar reaches the case's save,
 	 * export and layout actions. The list opens in the panel's flow. */
-	const app = getAppState();
-	const ctrl = getController();
+	let { bar = false }: { bar?: boolean } = $props();
 	const layout = getPanelLayout();
-	const file = new CaseFileActions(ctrl, getActionHandler());
+	const file = getCaseFileActions();
 
 	let fileOpen = $state(false);
 	let fileAnchor = $state<HTMLElement | undefined>();
@@ -21,26 +20,43 @@
 		exportOpen = false;
 		void action();
 	}
+	// Consume Escape before the shell's window shortcut clears the
+	// selection. The same key backs out of the format list first.
+	$effect(() => {
+		if (!fileOpen || !file.active || !file.enabled) return;
+		return on(
+			window,
+			'keydown',
+			(event) => {
+				if (event.key !== 'Escape') return;
+				event.preventDefault();
+				if (exportOpen) {
+					exportOpen = false;
+					fileAnchor
+						?.querySelector<HTMLButtonElement>('[aria-controls="case-export-formats"]')
+						?.focus();
+				} else {
+					fileOpen = false;
+					fileAnchor?.querySelector('button')?.focus();
+				}
+			},
+			{ capture: true }
+		);
+	});
 </script>
 
 <svelte:window
 	onpointerdown={(event) => {
 		if (fileOpen && !fileAnchor?.contains(event.target as Node)) fileOpen = false;
 	}}
-	onkeydown={(event) => {
-		if (fileOpen && event.key === 'Escape') {
-			event.preventDefault();
-			fileOpen = false;
-		}
-	}}
 />
 
-{#if app.activeLocal}
-	{@const lc = app.activeLocal}
+{#if file.enabled && file.active}
+	{@const lc = file.active}
 	{@const unavailable = file.unavailable(lc)}
 	{@const layoutLabel = file.layoutLabel(lc)}
 	{@const placeLabel = file.placeLabel(lc)}
-	<span class="file-menu" bind:this={fileAnchor}>
+	<span class={['file-menu', { bar }]} bind:this={fileAnchor}>
 		<button
 			class="reset"
 			aria-expanded={fileOpen}
@@ -57,19 +73,24 @@
 		<div class="file-list" id="case-file-menu" role="group" aria-label="File" hidden={!fileOpen}>
 			{#if file.canSave(lc)}
 				<button
-					disabled={file.busy || !!unavailable}
+					disabled={!!unavailable}
 					title={unavailable ?? undefined}
 					onclick={() => pick(() => file.saveCase(lc))}
 				>
 					Save case
 				</button>
-				{#if file.hasSolution(lc)}
-					<button disabled={file.busy} onclick={() => pick(() => file.saveSolution(lc))}>
+				{#if file.offersSolution(lc)}
+					{@const solutionUnavailable = file.solutionUnavailable(lc)}
+					<button
+						disabled={!!solutionUnavailable}
+						title={solutionUnavailable ?? undefined}
+						onclick={() => pick(() => file.saveSolution(lc))}
+					>
 						Save solution
 					</button>
 				{/if}
 				<button
-					disabled={file.busy || !!unavailable}
+					disabled={!!unavailable}
 					title={unavailable ?? undefined}
 					aria-expanded={exportOpen}
 					aria-controls="case-export-formats"
@@ -99,15 +120,15 @@
 				<span class="sep" aria-hidden="true"></span>
 			{/if}
 			{#if placeLabel}
-				<button onclick={() => pick(() => ctrl.moveLocalCase(lc))}>{placeLabel}</button>
+				<button disabled={file.busy} onclick={() => pick(() => file.move(lc))}>{placeLabel}</button>
 			{/if}
-			<button onclick={() => pick(() => ctrl.removeLocalCase(lc))}>Remove</button>
+			<button disabled={file.busy} onclick={() => pick(() => file.remove(lc))}>Remove</button>
 		</div>
 	</span>
 	{@const notes = file.diagnostics(lc)}
 	{#if notes.length > 0}
-		<button class="link" onclick={() => layout.show('log')}>
-			Export notes in Log ({notes.length})
+		<button class={{ link: true, bar }} onclick={() => layout.show('log')}>
+			{bar ? 'Export notes' : 'Export notes in Log'} ({notes.length})
 		</button>
 	{/if}
 {/if}
@@ -127,6 +148,27 @@
 
 	.file-list[hidden] {
 		display: none;
+	}
+
+	/* In the header the list drops below its button. */
+	.file-menu.bar {
+		display: inline-block;
+		position: relative;
+	}
+	.bar > .reset {
+		margin: 0;
+	}
+	.bar .file-list {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		z-index: var(--z-menu);
+		width: max-content;
+		min-width: 200px;
+		margin: 0;
+		background: var(--panel);
+		border-radius: var(--radius-panel);
+		box-shadow: var(--elev-menu);
 	}
 
 	.file-list {
@@ -183,6 +225,10 @@
 		font: inherit;
 		font-size: var(--fs-label);
 		cursor: pointer;
+	}
+	.link.bar {
+		display: inline;
+		margin: 0 0 0 var(--space-sm);
 	}
 	.link:hover {
 		text-decoration: underline;

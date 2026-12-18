@@ -1,18 +1,22 @@
 # Transmission diagrams
 
-Balanced (transmission) cases open as a single-line diagram. **Single-line diagram** beside the
-map's zoom buttons (**Diagram** on a phone), or beside **Fit diagram** for a case drawn in diagram
-coordinates, or **Show diagram** in the header, or **View → Single-line diagram** (**Show diagram** in the Network panel on a phone), replaces the map with a canvas; **Show map**
-or **Close** returns to the map at the view the diagram showed. The diagram opens at the map's view
-when that shows the case at a useful size, and otherwise fits the case into the space the panels
-leave free. While the diagram is open, the network panel's LMP, angle and demand buttons say they
-apply to the map and to the diagram's **Map display** view; the diagram's own key explains the
-other views.
+For a balanced network on the map, choose **Show diagram** in the header
+or the **Network** panel. **Show map** returns to the same part of the network.
+The single-line diagram keeps the current view if it shows the case at a
+useful scale. Otherwise, it fits the network between the panels.
+
+A case with drawing coordinates opens directly on the diagram. Tellegen can
+also generate a drawing for a case without geographic positions. The diagram
+has its own controls and scales for voltage, loading, prices and power flows.
 
 ## Geographic
 
 Geographic diagrams use the main map’s background. Turning off **Map tiles**
 beside the map’s zoom controls also disables tiles in the diagram.
+
+At overview scale, the diagram may simplify bends smaller than a fifth of a
+pixel. Branch endpoints, circuit identities, engineering calculations and
+exported network coordinates retain their original values.
 
 The diagram first draws the case on its own positions: geographic coordinates over the map's
 basemap, or drawing coordinates as given. Zoomed out, the largest generators and the transformers
@@ -225,10 +229,10 @@ point into its substation. Lines run through the gaps between substations, space
 around any substation in their way. Each substation is named once, at the corner of its box; closer in, its
 busbars carry their voltage.
 
-A case without coordinates is placed on the map by a synthetic layout that says nothing about the
-grid. Its schematic lays the substations out by their connections instead: sparse stress
-(Ortmann, Klimenta and Brandes 2017) on the graph of substations, so substations a few lines
-apart are drawn near each other, fitted into the same frame as the synthetic positions. ACTIVSg2000
+For a case without coordinates, the schematic uses the connections
+between substations. Sparse stress layout (Ortmann, Klimenta and Brandes
+2017) places substations a few lines apart near each other within the
+frame of the generated drawing. ACTIVSg2000
 from its MATPOWER file lays out in about 30 ms, ACTIVSg70k in a little over a second.
 
 The method follows Birchfield and Overbye (2018): independent substation interiors, greedy

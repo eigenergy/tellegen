@@ -49,7 +49,7 @@ export function resultStatus(row: ComparisonRow) {
 		case 'missing_bus_prices':
 			return 'Prices missing';
 		case 'price_dispersion_limit':
-			return 'Price limit exceeded';
+			return 'LMP dispersion limit exceeded';
 		default:
 			return 'Outside limits';
 	}

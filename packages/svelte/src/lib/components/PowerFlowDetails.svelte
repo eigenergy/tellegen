@@ -4,6 +4,7 @@
 	import { caseDeltas } from '../display.js';
 	import { fmt, quantity } from '../format.js';
 
+	let { onframe }: { onframe?: () => void } = $props();
 	const ctrl = getController();
 	const active = $derived(ctrl.activeSolvable);
 	const bus = $derived(ctrl.selectedBusData);
@@ -26,6 +27,7 @@
 			{:else if branch}<h3 tabindex="-1" data-selection-title>
 					Line {branch.id}<span>Bus {branch.from} to bus {branch.to}</span>
 				</h3>{/if}
+			{#if onframe}<button onclick={onframe}>Frame</button>{/if}
 			<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
 		</div>
 		{#if bus}
@@ -57,7 +59,7 @@
 	.header h3 {
 		overflow-wrap: anywhere;
 	}
-	.equipment {
+	.equipment:not(:first-child) {
 		border-top: 1px solid var(--line);
 		margin-top: var(--space-xl);
 		padding-top: var(--space-xl);

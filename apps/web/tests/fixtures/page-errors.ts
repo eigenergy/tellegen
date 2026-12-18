@@ -45,7 +45,7 @@ export const test = base.extend<{ failOnPageError: void }>({
 				for (const error of errors) {
 					const seen = byMessage.get(error.message);
 					if (seen) seen.count += 1;
-					else byMessage.set(error.message, { count: 1, stack: error.stack ?? error.message });
+					else byMessage.set(error.message, { count: 1, stack: error.stack || error.message });
 				}
 				const detail = [...byMessage.values()]
 					.map(({ count, stack }) => `  (x${count}) ${stack}`)

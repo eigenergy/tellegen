@@ -1,4 +1,4 @@
-import { extent } from './format.js';
+import { extent, SMALL_FLOOR } from './format.js';
 import type { BusSizing, DisplayMode } from './state.svelte.js';
 
 export type RGBA = [number, number, number, number];
@@ -284,7 +284,7 @@ export interface MapPalette {
 	grey: RGBA;
 	/** Every bus when the price is the same everywhere: one calm slate, so no
 	 * ramp colour stands in for a value that does not vary. */
-	uniform: RGBA;
+	uniform?: RGBA;
 	greyLine: RGBA;
 	substation: RGBA;
 	substationLine: RGBA;
@@ -325,7 +325,7 @@ const FLAT_SENSITIVITY_TINT = 0.55;
 
 export function sensFlatColor(domain: Pick<SensitivityDomain, 'mean'>): RGBA {
 	// Noise around zero is no change: the neutral colour, as the readout's 0 says.
-	if (Math.abs(domain.mean) < 1e-4) return sensNeutral;
+	if (Math.abs(domain.mean) < SMALL_FLOOR) return sensNeutral;
 	return sensColor(domain.mean > 0 ? FLAT_SENSITIVITY_TINT : -FLAT_SENSITIVITY_TINT);
 }
 
@@ -340,7 +340,7 @@ export function previewScaleFor(
 	maxAbsStep: number
 ): number | null {
 	if (domain.flat) return null;
-	return domain.scale * Math.max(maxAbsStep, 1e-9);
+	return Math.max(SMALL_FLOOR, domain.scale * maxAbsStep);
 }
 
 /** Zero anchored sensitivity domain with a flat column guard. */
@@ -359,13 +359,16 @@ export function sensitivityDomain(values: number[]): SensitivityDomain {
 	const absMax = Math.max(Math.abs(min), Math.abs(max));
 	const robust = Math.max(Math.abs(q(0.01)), Math.abs(q(0.99)));
 	// Below a hundredth of a cent per MWh the spread is solver noise, not a pattern to colour.
-	const flat = max - min <= Math.max(1e-4, 0.01 * absMax);
+	const flat = absMax < SMALL_FLOOR || max - min <= Math.max(SMALL_FLOOR, 0.01 * absMax);
+	// A response can be confined to less than 1% of buses. In that case
+	// both quantiles can be numerical residue and would saturate the map.
+	const scale = robust < SMALL_FLOOR ? Math.max(absMax, SMALL_FLOOR) : robust;
 	return {
 		min,
 		max,
 		mean,
 		absMax,
-		scale: Math.max(robust, 1e-12),
+		scale,
 		flat
 	};
 }

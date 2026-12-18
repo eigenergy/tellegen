@@ -112,7 +112,7 @@ export const comparisons = {
   save_analysis: {
     title: "Save selected comparison results",
     description:
-      "Save selected trials, baseline, edits and results in this browser. Returns the ID of the saved analysis.",
+      "Save selected trials, baseline, edits and results in this browser. Returns the ID of the saved comparison.",
     schema: object({ job_id: id, scenario_ids: strings, title: id }, [
       "job_id",
       "scenario_ids",

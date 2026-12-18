@@ -1182,6 +1182,12 @@ impl Study {
         serde_json::to_string(&metrics).map_err(jserr)
     }
 
+    /// Price sensitivity and an optional local DC OPF response at the committed point.
+    pub fn demand_sensitivity(&self, bus: usize) -> Result<String, JsValue> {
+        let response = self.0.demand_sensitivity(bus).map_err(jserr)?;
+        serde_json::to_string(&response).map_err(jserr)
+    }
+
     /// First-order preview of `edits_json` (a `NetworkEdit[]`) for the `watched_json`
     /// operands (an `Operand[]`), at the committed point, without re-solving. Returns the
     /// `Preview` JSON.

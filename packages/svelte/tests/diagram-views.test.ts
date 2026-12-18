@@ -207,6 +207,21 @@ describe('value labels', () => {
 		expect(placeLabels([c('edge', 790, 300)], { width: 800, height: 600 })).toEqual([]);
 	});
 
+	it('keeps a generation label clear of the Flows summary and reserves its full leftward span', () => {
+		const labels = placeLabels(
+			[
+				c('Bus 1  Generation 50.2 MW', 1016, 205, 'normal', 1),
+				c('Bus 2  Load 90.0 MW', 493, 205),
+				c('under the reading', 830, 205)
+			],
+			{ width: 1440, height: 840, fitText: true, margin: [0, 364, 0, 434] }
+		);
+		expect(labels).toHaveLength(2);
+		expect(labels[0]).toMatchObject({ text: 'Bus 1  Generation 50.2 MW', leftward: true });
+		expect(labels[1].text).toBe('Bus 2  Load 90.0 MW');
+		expect(labels[1]).not.toHaveProperty('leftward', true);
+	});
+
 	it('labels the pair nearest a limit and the branch value for the view family', () => {
 		expect(busLabel(snapshot, 1)).toMatchObject({ text: '195.0 V', state: 'violation' });
 		expect(busLabel(snapshot, 2)).toBeNull();

@@ -28,7 +28,7 @@
 		<section aria-label="Case permissions">
 			<div class="heading">
 				<strong>
-					{offer.study ? 'Saved analysis' : offer.example ? 'Public example' : 'Private case'}
+					{offer.study ? 'Saved study' : offer.example ? 'Public example' : 'Private case'}
 				</strong>
 				<span role="status">{access.allowed ? 'Read access on' : 'Access off'}</span>
 			</div>

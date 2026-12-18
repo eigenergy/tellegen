@@ -6,7 +6,7 @@
 	import AppHeader from './components/AppHeader.svelte';
 	import ControlPanel from './components/ControlPanel.svelte';
 	import MapKey from './components/MapKey.svelte';
-	import SelectionCard from './components/SelectionCard.svelte';
+	import SelectionInspector from './components/SelectionInspector.svelte';
 	import DropZone from './components/DropZone.svelte';
 	import CollectionChooser from './components/CollectionChooser.svelte';
 	import PlacementCue from './components/PlacementCue.svelte';
@@ -28,6 +28,7 @@
 
 	let {
 		start,
+		headerStatus,
 		onhome,
 		extraLayers = [],
 		flowDirections = false,
@@ -39,6 +40,9 @@
 		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
 		/** Make the header mark a Home button. The host handles navigation. */
 		onhome?: () => void;
+		/** Optional host status between the case controls and tools. Keep it
+		 * compact and allow it to shrink as the viewport narrows. */
+		headerStatus?: Snippet;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** Mark solved MW directions on long line segments in the map. */
@@ -47,8 +51,8 @@
 		 * when the basemap cannot be loaded or is slow to arrive. */
 		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
 		/** How the Network panel behaves: `open` (default true) when the shell mounts,
-		 * and `followSelection` (default true) to open it and bring it forward when a
-		 * bus or branch is selected. */
+		 * and `followSelection` (default true) for an inspector beside selected
+		 * map equipment. On compact screens and diagrams the panel shows it instead. */
 		networkPanel?: {
 			open?: boolean;
 			followSelection?: boolean;
@@ -130,7 +134,10 @@
 	// ShellEnvironment drops the affordance when no fine pointer is attached;
 	// forget any drag that was in flight so the next one counts from zero.
 	$effect(() => {
-		if (!ctrl.showFileDropUi) dragDepth = 0;
+		if (config.caseFiles === false || !ctrl.showFileDropUi) {
+			dragDepth = 0;
+			app.dragOver = false;
+		}
 	});
 
 	$effect(() => {
@@ -168,6 +175,7 @@
 
 	function dragHasFiles(e: DragEvent): boolean {
 		return (
+			config.caseFiles !== false &&
 			ctrl.showFileDropUi &&
 			(e.dataTransfer?.types.includes('Files') ?? false) &&
 			ownsFileDrop(e, config.element)
@@ -247,7 +255,7 @@
 		/>
 	{/if}
 
-	<AppHeader {onhome} start={starting ? start : undefined} />
+	<AppHeader {onhome} {headerStatus} start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	{#if !app.studyView && app.activeWater}
@@ -258,7 +266,7 @@
 	<CommandPalette />
 	{#if !starting}
 		<MapKey {flowDirections} />
-		<SelectionCard />
+		{#if networkPanel.followSelection !== false}<SelectionInspector />{/if}
 		<ControlPanel
 			{flowDirections}
 			caseNote={networkPanel.caseNote}
@@ -275,7 +283,7 @@
 	<LogPanel />
 	<SettingsPanel />
 	{#if !app.studyView}
-		<DropZone />
+		{#if config.caseFiles !== false}<DropZone />{/if}
 		<PlacementCue />
 	{/if}
 </main>

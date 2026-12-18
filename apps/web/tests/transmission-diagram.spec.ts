@@ -172,7 +172,9 @@ for (const touch of [false, true]) {
 			await expect(gauge).toHaveAttribute('aria-pressed', 'true');
 			const diagram = page.locator('.tx-stage');
 			const inspector = diagram.getByRole('region', { name: 'Selected equipment' });
-			await expect(inspector).toContainText('+80 MW');
+			await expect(inspector.getByRole('row', { name: /From bus 1/ })).toContainText('+80 MW');
+			await expect(inspector.getByRole('row', { name: /To bus 2/ })).toContainText('-80 MW');
+			await expect(inspector.getByRole('columnheader', { name: 'Reactive' })).toHaveCount(0);
 			await expect(inspector).toContainText('100%');
 			await expect(inspector).toContainText('0 MW');
 			await inspector.getByRole('button', { name: 'Clear selection' }).click();

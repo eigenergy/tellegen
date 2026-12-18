@@ -73,6 +73,15 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 		.toBe(caseId);
 	const inspected = await callTool(page, 'inspect_case', {});
 	if (!inspected.ok) throw new Error(inspected.error.message);
+	// The coordinate-free import already has a usable diagram.
+	expect(await callTool(page, 'list_cases', {})).toMatchObject({
+		ok: true,
+		data: {
+			cases: expect.arrayContaining([
+				expect.objectContaining({ case_id: caseId, availability: 'ready' })
+			])
+		}
+	});
 	const revision = inspected.data.revision as string;
 
 	expect(

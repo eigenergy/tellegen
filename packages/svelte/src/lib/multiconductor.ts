@@ -521,7 +521,13 @@ export function attachmentColor(kind: DistAttachmentKind): RGBA {
 	return ATTACHMENT_COLOR[kind];
 }
 
-/** A short glyph for an attachment kind, for the panel legend and badges. */
+/** The schematic can replace either a map or the feeder's original drawing. */
+export function schematicAction(schematic: boolean, source: 'map' | 'drawing') {
+	if (!schematic) return 'Show schematic';
+	return source === 'drawing' ? 'Show drawing' : 'Show map';
+}
+
+/** Short label for an attachment kind. */
 export function attachmentGlyph(kind: DistAttachmentKind): string {
 	switch (kind) {
 		case 'source':

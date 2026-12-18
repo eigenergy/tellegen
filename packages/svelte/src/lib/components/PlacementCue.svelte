@@ -21,7 +21,7 @@
 	   them through --tellegen-cue-bottom. */
 	.placement-cue {
 		position: absolute;
-		left: 50%;
+		left: var(--tellegen-cue-center, 50%);
 		bottom: var(--tellegen-cue-bottom, 52px);
 		z-index: var(--z-cue);
 		transform: translateX(-50%);

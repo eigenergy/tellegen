@@ -36,9 +36,9 @@ test('switching cases requires the user and a fresh grant while keeping saved wo
 	test.setTimeout(180_000);
 	await installWebMcpHarness(page);
 	const first = await congestCase(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('Saved operating point');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('Saved operating point');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Saved operating point' })).toBeVisible();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
 
@@ -181,10 +181,10 @@ test('switching cases requires the user and a fresh grant while keeping saved wo
 		ok: true,
 		data: { case_id: first.caseId }
 	});
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(
 		page
-			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.getByRole('combobox', { name: 'Saved study', exact: true })
 			.locator('option', { hasText: 'Saved operating point' })
 	).toHaveCount(1);
 });

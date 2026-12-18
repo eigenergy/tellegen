@@ -14,10 +14,10 @@
 		download as downloadBlob,
 		downloadText
 	} from '@tellegen/svelte';
-	import type { StudyOperation } from '@tellegen/engine';
-	import TellegenWebMcp from '../webmcp/TellegenWebMcp.svelte';
+	import { DisplayControls } from '@tellegen/svelte/components';
+	import { FORMULATIONS, type StudyOperation } from '@tellegen/engine';
 	import { caseRevision } from '../webmcp/tellegen-adapter.js';
-	import { StudyWorkspace } from './workspace.svelte.js';
+	import type { StudyWorkspace } from './workspace.svelte.js';
 	import GoalDetails from './GoalDetails.svelte';
 	import ScenarioComparison from './ScenarioComparison.svelte';
 	import SavedComparison from './SavedComparison.svelte';
@@ -35,7 +35,7 @@
 	} from './goal-form.js';
 
 	const ctrl = getController();
-	let { workspace = new StudyWorkspace(ctrl) }: { workspace?: StudyWorkspace } = $props();
+	let { workspace }: { workspace: StudyWorkspace } = $props();
 	let comparison = $state<ScenarioComparison>();
 	export function siteSuggestion(names: string[], delta: number) {
 		return comparison?.siteSuggestion(names, delta);
@@ -44,7 +44,7 @@
 	let tab = $state<'case' | 'history' | 'plan'>('case');
 	let creating = $state(false);
 	let editingGoal = $state(false);
-	let title = $state('Grid analysis');
+	let title = $state('Grid study');
 	let form = $state(defaultGoalForm('dcopf'));
 	let formError = $state<string | null>(null);
 	let busSearch = $state('');
@@ -190,7 +190,7 @@
 	// A saved distribution study is addressable: `?study=<id>&sel=bus:<id>|branch:<id>&view=schematic`
 	// reopens it in any browser that holds the study (saved here, or imported from an export).
 	const panels = getPanelLayout();
-	/** The landing page, the Saved analyses list and study links share one opener. */
+	/** The landing page, the Saved studies list and study links share one opener. */
 	export async function openSaved(id?: string) {
 		ctrl.app.zen = false;
 		panels.show('studies');
@@ -216,7 +216,7 @@
 		if (!workspace.mcSaved.some((s) => s.id === id)) {
 			ctrl.app.error =
 				workspace.storageError ??
-				'Study not found in this browser. Import its export in Saved analyses.';
+				'Study not found in this browser. Import its export in Saved studies.';
 			return;
 		}
 		await openSaved('mc:' + id);
@@ -323,7 +323,7 @@
 		creating = true;
 		tab = 'case';
 		goalForComparison = '';
-		title = network ? `${network.name} analysis` : 'Grid analysis';
+		title = network ? `${network.name} study` : 'Grid study';
 		formError = null;
 		void resetScroll();
 	}
@@ -455,13 +455,12 @@
 		`${(value * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`;
 </script>
 
-<TellegenWebMcp {workspace} studyExpanded={expanded} closeStudy={() => (expanded = false)} />
 {#if ctrl.app.active || ctrl.app.activeLocal || ctrl.app.activeMulti || ctrl.app.studyView}
 	<ScenarioComparison {workspace} bind:this={comparison} />
 {/if}
 <PanelFrame
 	id="studies"
-	title="Saved analyses"
+	title="Saved studies"
 	tabLabel="Saved"
 	side="left"
 	order={20}
@@ -472,7 +471,8 @@
 		{#if workspace.storageError}<p role="status">{workspace.storageError}</p>{/if}
 		<div class="storage">
 			<label>
-				<span class="sr-only">Saved analysis</span><select
+				<span class="sr-only">Saved study</span><select
+					title={selectedSaved?.title}
 					value={comparisonRecord
 						? `cmp:${comparisonRecord.id}`
 						: multi
@@ -494,7 +494,7 @@
 						} else if (id) void openSaved(id);
 					}}
 				>
-					<option value="">Open a saved analysis</option>
+					<option value="">Open a saved study</option>
 					{#each workspace.savedComparisons as record (record.id)}
 						<option value={`cmp:${record.id}`}>{record.title}, comparison</option>
 					{/each}
@@ -513,7 +513,7 @@
 					onclick={() => {
 						const saved = selectedSaved;
 						if (!saved) return;
-						const name = window.prompt('Analysis name', saved.title);
+						const name = window.prompt('Study name', saved.title);
 						if (name !== null)
 							void attempt(() =>
 								comparisonRecord
@@ -528,7 +528,7 @@
 					disabled={workspace.busy}
 					onclick={() => {
 						const saved = selectedSaved;
-						if (saved && window.confirm(`Delete saved analysis “${saved.title}”?`))
+						if (saved && window.confirm(`Delete saved study “${saved.title}”?`))
 							void attempt(() =>
 								comparisonRecord
 									? workspace.manageComparison(saved.id)
@@ -540,65 +540,90 @@
 				</button>
 			{/if}
 
-			{#if comparisonRecord || (doc && !creating && !multi)}<button
-					disabled={workspace.busy}
-					onclick={newStudy}
-				>
-					New analysis
-				</button>{/if}
-			<label class="file-button">
-				Import<input
-					type="file"
-					accept=".json,application/json"
-					disabled={workspace.busy}
-					onchange={(event) => {
-						const file = event.currentTarget.files?.[0];
-						if (file)
-							void attempt(async () => {
-								if (file.size > 512 * 1024 * 1024) throw new Error('File over 512 MiB');
-								const text = await file.text();
-								if (JSON.parse(text)?.schema === 'tellegen-mc-pf-study')
-									await workspace.importMulti(text);
-								else await workspace.import(text);
-								creating = false;
-								editingGoal = false;
-								goalForComparison = '';
-								tab = 'case';
-								await resetScroll();
-							});
-						event.currentTarget.value = '';
-					}}
-				/>
-			</label>
-			{#if !comparisonRecord && (multi ? !multi.dispatch.active && multi.result : doc)}<button
-					disabled={workspace.busy || !!multi?.solving}
-					onclick={() => {
-						trackUsage('feature.export');
-						if (multi) {
-							void attempt(async () =>
-								download(await workspace.exportMulti(), 'tellegen-study.json')
-							);
-						} else {
-							void attempt(async () => downloadBlob(workspace.exportBlob(), 'tellegen-study.json'));
-						}
-					}}
-				>
-					Export
-				</button>{/if}
-		</div>
-		{#if !comparisonRecord && doc && !creating && !multi}<nav aria-label="Study sections">
-				{#each ['case', 'history', 'plan'] as section (section)}<button
-						class:active={tab === section}
-						aria-pressed={tab === section}
+			<div class="transfer">
+				{#if comparisonRecord || (doc && !creating && !multi)}<button
+						disabled={workspace.busy}
+						onclick={newStudy}
+					>
+						New study
+					</button>{/if}
+				<label class="file-button">
+					Import<input
+						type="file"
+						accept=".json,application/json"
+						disabled={workspace.busy}
+						onchange={(event) => {
+							const file = event.currentTarget.files?.[0];
+							if (file)
+								void attempt(async () => {
+									if (file.size > 512 * 1024 * 1024) throw new Error('File over 512 MiB');
+									const text = await file.text();
+									if (JSON.parse(text)?.schema === 'tellegen-mc-pf-study')
+										await workspace.importMulti(text);
+									else await workspace.import(text);
+									creating = false;
+									editingGoal = false;
+									goalForComparison = '';
+									tab = 'case';
+									await resetScroll();
+								});
+							event.currentTarget.value = '';
+						}}
+					/>
+				</label>
+				{#if !comparisonRecord && (multi ? !multi.dispatch.active && multi.result : doc)}<button
+						disabled={workspace.busy || !!multi?.solving}
 						onclick={() => {
-							tab = section as typeof tab;
-							void resetScroll();
+							trackUsage('feature.export');
+							if (multi) {
+								void attempt(async () =>
+									download(await workspace.exportMulti(), 'tellegen-study.json')
+								);
+							} else {
+								void attempt(async () =>
+									downloadBlob(workspace.exportBlob(), 'tellegen-study.json')
+								);
+							}
 						}}
 					>
-						{{ case: 'Case', history: 'History', plan: 'Plan' }[section]}
-					</button>{/each}
-			</nav>{/if}
-		<section class="workspace-content" aria-label="Saved analysis workspace" bind:this={content}>
+						Export
+					</button>{/if}
+			</div>
+		</div>
+		{#if !comparisonRecord && doc && !multi && (!creating || workspace.busy)}
+			<div class="study-sections">
+				{#if !creating}
+					<nav aria-label="Study sections">
+						{#each ['case', 'history', 'plan'] as section (section)}
+							<button
+								class={{ active: tab === section }}
+								aria-pressed={tab === section}
+								onclick={() => {
+									tab = section as typeof tab;
+									void resetScroll();
+								}}
+							>
+								{{ case: 'Case', history: 'History', plan: 'Plan' }[section]}
+							</button>
+						{/each}
+					</nav>
+				{/if}
+				{#if workspace.busy}
+					<button
+						onclick={() => {
+							trackUsage('feature.stop');
+							workspace.cancel();
+						}}
+					>
+						Cancel
+					</button>
+				{:else}
+					{@const count = Object.keys(doc.states).length}
+					<span>{count.toLocaleString()} saved {count === 1 ? 'state' : 'states'}</span>
+				{/if}
+			</div>
+		{/if}
+		<section class="workspace-content" aria-label="Saved study workspace" bind:this={content}>
 			{#if formError || workspace.error}<p class="error" role="alert">
 					{formError ?? workspace.error}
 				</p>
@@ -651,7 +676,7 @@
 					></div>{/if}
 				<DistributionResults caseState={multi} />
 			{:else if !doc || creating}
-				<label>Analysis name<input bind:value={title} maxlength="200" /></label>
+				<label>Study name<input bind:value={title} maxlength="200" /></label>
 				{#if network}<p class="case-name">
 						{network.name}<span>{network.buses.length.toLocaleString()} buses</span>
 					</p>{/if}
@@ -661,7 +686,7 @@
 					title={ctrl.activeSolvable?.formulation === 'acopf' ? 'Not for AC OPF' : undefined}
 					onclick={() => void attempt(create)}
 				>
-					Save analysis
+					Save study
 				</button>
 				<button
 					disabled={workspace.busy || !ctrl.activeSolvable || ctrl.activeSolvable.solving}
@@ -676,25 +701,30 @@
 					Save keeps the case, results, and history in this browser. Export downloads the current
 					electrical case.
 				</p>
-				{#if doc && creating}<button onclick={() => (creating = false)}>Cancel</button>{/if}
+				{#if doc && creating && !workspace.busy}<button onclick={() => (creating = false)}>
+						Cancel
+					</button>{/if}
 			{:else if tab === 'case'}
-				<h3>{doc.title}</h3>
-				<dl class="facts">
+				{@const viewingApplied = doc.inspected_state && doc.inspected_state === doc.applied_state}
+				{@const calculation = FORMULATIONS.find((f) => f.id === inspectedState?.formulation)}
+				<h3 class="sr-only">{doc.title}</h3>
+				<dl class="facts case-state">
 					<div>
-						<dt>Viewing</dt>
+						<dt>{viewingApplied ? 'Viewing applied state' : 'Viewing'}</dt>
 						<dd>{stateLabel(doc.inspected_state)}</dd>
 					</div>
+					{#if !viewingApplied && (doc.applied_state || doc.inspected_state)}
+						<div>
+							<dt>Applied</dt>
+							<dd>{stateLabel(doc.applied_state)}</dd>
+						</div>
+					{/if}
 					<div>
-						<dt>Applied</dt>
-						<dd>{stateLabel(doc.applied_state)}</dd>
-					</div>
-					<div>
-						<dt>Result</dt>
-						<dd>{inspectedState?.solution ? 'Solved' : 'Not solved'}</dd>
+						<dt>{calculation?.label ?? 'Result'}</dt>
+						<dd>{workspace.inspectedResult}</dd>
 					</div>
 				</dl>
-				<ModelDetails details={modelDetails} />
-				<div class="toolbar">
+				<div class="toolbar case-actions">
 					<button
 						disabled={workspace.busy}
 						onclick={() => void attempt(() => workspace.showView())}
@@ -716,28 +746,8 @@
 						</button>
 					{/if}
 				</div>
-				{#if ctrl.app.studyView}
-					{@const solved = ctrl.app.studyView.solution}
-					<!-- The same switch as the Network panel's map colours. -->
-					<div class="values-row">
-						<span id="study-map-values">
-							{network?.coordinate_space === 'diagram' ? 'Diagram values' : 'Map values'}
-						</span>
-						<div class="segment" role="group" aria-labelledby="study-map-values">
-							{#each [{ mode: 'price', label: 'Price', on: !!solved?.lmp?.length }, { mode: 'voltage', label: 'Voltage', on: !!solved?.vm?.length }, { mode: 'angle', label: 'Angle', on: !!solved?.va?.length }] as option (option.mode)}
-								<button
-									type="button"
-									class={{ active: ctrl.app.displayMode === option.mode }}
-									aria-pressed={ctrl.app.displayMode === option.mode}
-									disabled={!option.on}
-									onclick={() =>
-										(ctrl.app.displayMode = option.mode as typeof ctrl.app.displayMode)}
-								>
-									{option.label}
-								</button>
-							{/each}
-						</div>
-					</div>
+				{#if ctrl.app.studyView?.solution && ctrl.drawnOnMap && !panels.keyOnMap && !panels.visible('network')}
+					<div class="values-row"><DisplayControls flowDirections /></div>
 				{/if}
 				{#if latestProposal && doc.recommended_state !== doc.applied_state}<div
 						class="recommendation"
@@ -751,9 +761,13 @@
 							Apply recommendation
 						</button>
 					</div>{/if}
+				<ModelDetails details={modelDetails} />
 				<details class="demand-editor">
 					<summary>
-						Bus demand {#if changedDemand.length}<span>{changedDemand.length} changed</span>{/if}
+						<span class="demand-label">Bus demand</span> (MW)
+						{#if changedDemand.length}<span>
+								{changedDemand.length.toLocaleString()} changed
+							</span>{/if}
 					</summary>
 					<div class="toolbar">
 						<label>
@@ -814,16 +828,18 @@
 							</button>
 						</div>{/if}
 				</details>
-				<div class="toolbar">
+				<div class="toolbar case-actions">
 					<button
 						disabled={workspace.busy || !doc.base_input || !doc.inspected_state}
 						onclick={() => void attempt(() => workspace.resetFromUser())}
 					>
 						Reset to base case
 					</button>
+					{#if !goal}<button class="text-button" onclick={startGoal}>
+							Add a planning goal
+						</button>{/if}
 				</div>
 				{#if !doc.base_input}<p class="hint">No base data</p>{/if}
-				{#if !goal}<button class="text-button" onclick={startGoal}>Add a planning goal</button>{/if}
 			{:else if tab === 'plan'}
 				{#if editingGoal || !goal}
 					{#if !editingGoal}<h3>Explore a change</h3>
@@ -1253,20 +1269,6 @@
 					</details>{/each}
 			{/if}
 		</section>
-		{#if !comparisonRecord && doc && !multi}<footer class="workspace-status">
-				<span>
-					{Object.keys(doc.states).length} saved {Object.keys(doc.states).length === 1
-						? 'state'
-						: 'states'}
-				</span>{#if workspace.busy}<button
-						onclick={() => {
-							trackUsage('feature.stop');
-							workspace.cancel();
-						}}
-					>
-						Cancel
-					</button>{:else}<span>Saved</span>{/if}
-			</footer>{/if}
 	</div>
 </PanelFrame>
 
@@ -1277,19 +1279,31 @@
 		min-height: 0;
 		height: 100%;
 		color: var(--ink);
-		font: 13px/1.45 var(--font-display);
+		font: var(--fs-body) / 1.45 var(--font-display);
+		font-variant-numeric: tabular-nums;
+		--inset: var(--space-xl);
 	}
-	.storage {
+	.storage,
+	.transfer {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 8px;
-		padding: 10px 18px;
+		align-items: center;
+		gap: var(--space-xs);
+	}
+	.storage {
+		padding: var(--space-md) var(--inset) var(--space-2xs);
 		flex: none;
 	}
-	.storage label:first-child {
-		flex: 1 0 150px;
+	.storage > label {
+		flex: 1;
 		min-width: 0;
+	}
+	.storage select {
+		font-size: var(--fs-body);
+		font-weight: 500;
+	}
+	.storage > button + .transfer {
+		flex-basis: 100%;
 	}
 	.storage label {
 		margin: 0;
@@ -1306,7 +1320,14 @@
 		border: 0;
 	}
 	.storage > button {
-		flex: none;
+		padding-inline: var(--space-2xs);
+		border: 0;
+		background: none;
+		color: var(--text-secondary);
+	}
+	.storage > button:hover:enabled {
+		color: var(--text-accent);
+		text-decoration: underline;
 	}
 	.file-button {
 		position: relative;
@@ -1328,12 +1349,24 @@
 		opacity: 0;
 		cursor: pointer;
 	}
-	nav {
+	.study-sections {
 		display: flex;
-		gap: 24px;
-		padding: 0 18px;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		padding-inline: var(--inset);
 		border-bottom: 1px solid var(--line);
 		flex: none;
+	}
+	.study-sections > span {
+		color: var(--text-secondary);
+		font-size: var(--fs-label);
+		font-variant-numeric: tabular-nums;
+	}
+	nav {
+		display: flex;
+		gap: var(--space-2xl);
 	}
 	nav button {
 		font-size: inherit;
@@ -1341,7 +1374,7 @@
 		border: 0;
 		border-bottom: 2px solid transparent;
 		border-radius: 0;
-		padding: 8px 0 10px;
+		padding: var(--space-xs) 0;
 		color: var(--text-secondary);
 	}
 	nav button.active {
@@ -1349,7 +1382,7 @@
 		color: var(--ink);
 	}
 	.workspace-content {
-		padding: 16px 18px;
+		padding: var(--space-lg) var(--inset);
 		overflow: auto;
 		min-height: 0;
 		overscroll-behavior: contain;
@@ -1437,6 +1470,14 @@
 		align-items: flex-end;
 		margin: 16px 0;
 	}
+	.toolbar.case-actions {
+		align-items: center;
+		margin: var(--space-md) 0;
+		gap: var(--space-xs);
+	}
+	.case-actions:last-child {
+		margin-bottom: 0;
+	}
 	.toolbar label {
 		flex: 1;
 		margin: 0;
@@ -1475,6 +1516,13 @@
 		gap: 8px;
 		margin: 0 0 18px;
 	}
+	.case-state {
+		gap: var(--space-2xs);
+		margin: 0;
+	}
+	.case-state dt {
+		flex: none;
+	}
 	/* Label left, value right, as in the Network panel. */
 	.facts > div {
 		display: flex;
@@ -1495,40 +1543,29 @@
 		}
 	}
 	/* A finger's worth of height on a phone, as the Network panel's buttons have. */
-	@media (max-width: 760px) {
-		.storage > button,
+	@media (max-width: 760px), (pointer: coarse) {
+		.study-workspace {
+			--inset: var(--space-lg);
+		}
+		.storage select,
+		.storage button,
 		.file-button,
-		.toolbar button {
+		.study-sections button,
+		.toolbar button,
+		.demand-editor button,
+		.demand-editor input,
+		.demand-editor > summary {
 			min-height: 44px;
+		}
+		nav button {
+			min-width: 44px;
+		}
+		.case-actions button {
+			padding-inline: var(--space-xs);
 		}
 	}
 	.values-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
 		margin: 0 0 16px;
-		font-size: 12px;
-	}
-	/* The shared segmented control; the panel's own button rule would box each segment. */
-	.segment button {
-		padding: 3px 10px;
-		border: 0;
-		border-radius: 0;
-		background: transparent;
-		font-size: var(--fs-body);
-		color: var(--text-secondary);
-	}
-	.segment button + button {
-		border-left: 1px solid var(--line);
-	}
-	.segment button.active {
-		background: var(--accent-fill);
-		color: var(--on-accent);
-	}
-	.segment button:hover:enabled:not(.active) {
-		color: var(--ink);
-		background: var(--surface-hover);
 	}
 	.recommendation {
 		display: grid;
@@ -1539,6 +1576,17 @@
 		border-top: 1px solid var(--line);
 		padding: 12px 0;
 	}
+	.demand-editor {
+		padding: 0;
+		border: none;
+	}
+	.demand-editor > summary {
+		box-sizing: border-box;
+		padding: var(--space-xs) 0;
+	}
+	.demand-editor .toolbar {
+		margin: var(--space-sm) 0;
+	}
 	details > p {
 		overflow-wrap: anywhere;
 	}
@@ -1547,7 +1595,7 @@
 		font-size: 12px;
 		font-weight: 500;
 	}
-	summary span {
+	summary span:not(.demand-label) {
 		float: right;
 		max-width: 50%;
 		text-align: right;
@@ -1675,19 +1723,5 @@
 		border: 1px solid currentColor;
 		border-radius: var(--radius-control);
 		padding: 8px 12px;
-	}
-	.workspace-status {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 10px 18px;
-		border-top: 1px solid var(--line);
-		flex: none;
-		font-size: 12px;
-		color: var(--text-secondary);
-	}
-	.workspace-status button {
-		padding: 3px 6px;
 	}
 </style>

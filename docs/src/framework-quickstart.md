@@ -32,14 +32,24 @@ Svelte package and for custom engine consumers.
 
 ### Updating an existing host
 
-Keep the optional `@tellegen/webmcp` peer in sync with the viewer when using
-the adapter. Use Svelte 5's `mount` to render components such as `PlacementCue`.
+Before upgrading, [export any Studies](studies.md#save-reopen-and-continue)
+you may need after a rollback. `IndexedDbStudyStore` upgrades the browser
+database on first open. It reads existing Studies and converts each on its
+next save. The previous engine cannot open the upgraded database. To roll
+back, import the earlier exports into a fresh browser profile.
 
-If your app uses exhaustive TypeScript switches or label tables, update them
-for the new values. `ObjectiveKind` includes `losses` and `QuantityUnit` adds
-`m`, `mm`, `m²` and `L/s`. Check `ResultName` for the new dispatch, solver and
-progress records and `TellegenErrorCode` for storage, study and water errors.
-Keep unknown results separate from successful solves.
+Match `@tellegen/engine` and the optional `@tellegen/webmcp` peer to the
+dependency ranges in `@tellegen/svelte`. Deploy the engine JavaScript,
+workers, WebAssembly and places table from the same build. Use Svelte’s
+`mount` to render components such as `PlacementCue`.
+
+Update exhaustive TypeScript switches and label tables. `ObjectiveKind` now
+includes `losses` for AC OPF. Display losses in MW and omit prices.
+`QuantityUnit` adds `m`, `mm`, `m²` and `L/s`. Check `ResultName` for new
+dispatch, distribution, load service, reactive limit, scenario, solve and
+streaming records. A progress or stopped message does not mean the solve
+succeeded. For `TellegenErrorCode`, handle `WATER_OFF` and the new
+[storage and Study errors](webmcp.md#errors).
 
 ## Svelte Viewer
 
@@ -252,11 +262,16 @@ Network panel offer associated distribution cases. Pass an `AbortSignal` as
 the third argument to cancel the selection while it loads. The previous case
 stays open if the new example fails to load.
 
+Use the optional `headerStatus` snippet for short, changing information about
+a host operation. The snippet shares the header with the case and tools.
+Let its contents shrink on narrow screens and keep full details available
+through an accessible control.
+
 Pass a snippet as `networkPanel.caseNote` to add a host action below a local
 case’s statistics. The snippet receives that `LocalCase`.
 
 The Network panel opens with the shell. On a phone, on a single-line diagram
-and in a shell without `SelectionCard`, it also comes forward whenever a bus or
+and in a shell without `SelectionInspector`, it also comes forward whenever a bus or
 branch is selected, because the selection's readout is in it. A page that
 leads with its own panel can start it closed and keep it closed on selection;
 the panel still updates, and opens from its tab:
@@ -495,7 +510,7 @@ not write it. `layout.hide(panel)` closes one panel; `layout.close(panel)` on
 the front panel of a dock also closes the panels behind it.
 
 Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
-toolbar. For example, `title="Saved analyses" tabLabel="Saved"` keeps the full
+toolbar. For example, `title="Saved studies" tabLabel="Saved"` keeps the full
 name in the command palette and the accessible label. The strip scrolls
 independently of the panel controls.
 
@@ -695,8 +710,7 @@ exclusion.
 
 #### Map legend
 
-A host that draws its own legend reads the map's colours from the package
-instead of copying them:
+A host can draw its own legend with the same colours and units as the map.
 
 - `lineLoadingKey(formulation)`: the three line colours, each with its label
   and the loading it starts at. `LOADING_ATTENTION` (0.9) starts amber and
@@ -710,6 +724,12 @@ instead of copying them:
   beyond them, and `uniform` when all inputs are finite and agree at display
   precision. The Network panel reports the actual bus price range separately
   from the colour scale, which trims outliers and spans at least one unit.
+- For a selected bus or line, `controller.priceField` describes the price
+  response shown on the map. Use `valueAt(bus)`, `unit` and `scale` together.
+  A null scale means the response is uniform at display precision.
+  `clippedLow` and `clippedHigh` identify saturated ends. During a drag the
+  scale stays fixed and the values show the estimated change in $/MWh.
+  A null field leaves the base display in effect.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
 - Demand is drawn in steps: `demandSteps(values)` gives the edges between
@@ -723,36 +743,40 @@ instead of copying them:
   the track in pixels, `fillWidth(channel, loading)` is the fill inside it,
   and `channelScale(zoom, span)` is the factor the map applies as the view
   closes in. `LineSample` draws the same piece of line beside a number.
-- `MapKey` draws the key over the map's top right corner on a window at least
-  1,360 px wide, and `ControlPanel` then leaves the key out. A shell that
-  does not mount `MapKey` keeps the key in the Network panel.
-- `SelectionCard` shows the selected bus or line's values and its demand or
-  rating slider in a card on the map, beside the element, and follows it as
-  the map moves. `ControlPanel` then leaves the selection out and does not
-  open for one (`PanelLayout.selectionOnMap`). A phone, a single-line
-  diagram, a dynamics study and a shell that does not mount `SelectionCard`
-  keep the selection in the Network panel. The map publishes where the
-  selection is on the page as `AppState.selectionAnchor`.
-- `AppState.networkMarks` takes a `NetworkMarks` value, such as the result of
-  `outageMarks`, and the map draws it on the active network: an outage as an
-  empty channel, an overload as a spill, and a changed flow in the change
-  colours. `MarksKey` is the key to those marks.
+- `MapKey` fits the scales between the open docks along the top edge
+  of the map. `ControlPanel` shows the same scales when space is tight
+  or the shell omits `MapKey`. The arrow gives active power direction
+  in MW. The fill reaches the width of the track at 100% loading.
+- `SelectionInspector` follows the selected bus or the visible part of a
+  branch on the map. It shows readings and, when the case supports edits,
+  a demand or rating control. The Network panel provides these controls on
+  phones and diagrams and in shells without the inspector.
+  `PanelLayout.selectionOnMap` tells a host where the readout belongs.
+  `AppState.selectionAnchor` gives its position in page pixels.
+- Assign the result of `contingencyMarks` to `AppState.networkMarks` while
+  inspecting a contingency. Supply the study's own base and post-contingency
+  readings, rating sets and out-of-service branches. The map and selection
+  readout use that operating point until you clear the marks. `MarksKey`
+  identifies outages, flow changes and overloads.
 
-`AppHeader` has one menu bar on every layout that is not a phone's:
-**File** (open, save, export, layout and remove), **Edit** (clear the
-selection, reset edits, Settings), **View** (map or single-line diagram, the
-panels, the theme), **Calculation** (the calculations the case offers, with
-the one on screen checked) and **Help** (the docs, `menuLinks` and the tour).
-The open case is the bar's title and opens the case list, the calculation on
-screen is named beside it, and the diagram switch, the bus lookup and
-**Commands** stay at the right. `ControlPanel` then leaves the network's
-controls out. A shell without `AppHeader` and a phone keep them in the
-Network panel, where `CaseFileMenu` is the File list, and a phone's header
-has a single **Menu**. `PanelLayout.toolbar` and `PanelLayout.keyOnMap`
-report which arrangement is in use. Under 1,200 px the **Commands** button
-shows only its shortcut key and the calculation's name is left to the
-Network panel. `MenuBar` is the bar on its own: it takes a list of menus,
-each a list of rows, and follows the menu bar keyboard pattern.
+`AppHeader` groups desktop commands in **File**, **Edit**, **View**,
+**Calculation** and **Help**. Select the case name to change networks.
+**View** fits the active map or diagram. The calculation menu marks the
+current calculation. On a compact screen, open **Menu** or use the
+controls in **Network**. In a shell without a header, `ControlPanel`
+provides those controls, including `CaseFileMenu`. Use
+`PanelLayout.toolbar` and `PanelLayout.keyOnMap` to locate the controls
+and scales.
+
+Pass `caseFiles={false}` to `TellegenProvider` or `TellegenViewer` to
+remove the built-in file actions and file drop. Your own file handling
+and programmatic ingestion remain available. Configure access to
+[agent tools](webmcp.md) separately.
+
+For custom headers, import `MenuBar`, `MenuSpec` and `MenuEntry` from
+`@tellegen/svelte` or `@tellegen/svelte/components`. Each `MenuSpec`
+has an id, a label and an array of `MenuEntry` items. Use the arrow keys
+to move among menus and items, Enter to choose and Escape to dismiss.
 
 ```svelte
 <script lang="ts">
@@ -816,7 +840,13 @@ Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
 case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
-without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
+without adding it) and `frame` (default `true`). The controller owns a supplied
+Study. If a geographic layer changes the module, the controller releases
+the old Study and builds from the updated input. Call
+`ctrl.disposeStudy(local)` when discarding a prepared case. Disposing the
+controller also releases studies for cases that were never activated.
+
+`replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
 fetches nothing on `load()`; with `apiBase={null}` it has no API client at all

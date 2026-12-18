@@ -37,7 +37,7 @@
 		learn.open = false;
 	});
 
-	const id = $derived(learn.noteFor(ctrl.activeSolvable?.formulation));
+	const id = $derived(learn.noteFor(ctrl.displayCase?.formulation));
 
 	onDestroy(
 		commands.registerSource(() =>

@@ -14,7 +14,13 @@
 </script>
 
 <script lang="ts">
-	import { formulationLabel } from '../format.js';
+	import { calculationChoice } from '../display.js';
+	import {
+		calculationActions,
+		calculationCase,
+		calculationName,
+		calculationStatus
+	} from '../calculation-actions.js';
 	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { SolvableCase } from '../state.svelte.js';
 	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
@@ -24,7 +30,8 @@
 	let {
 		currentCase,
 		id = 'formulation-select',
-		variant = 'select'
+		variant = 'select',
+		bar = false
 	}: {
 		/** The case the calculation is for. Defaults to the active case. */
 		currentCase?: SolvableCase | null;
@@ -32,20 +39,16 @@
 		id?: string;
 		/** `select` is a labelled menu; `segmented` is a compact row of buttons. */
 		variant?: 'select' | 'segmented';
+		/** Lay the menu and its solving status on one line, for a toolbar. */
+		bar?: boolean;
 	} = $props();
 
 	const ctrl = getController();
-	const c = $derived(currentCase === undefined ? ctrl.activeSolvable : currentCase);
+	const c = $derived(currentCase === undefined ? calculationCase(ctrl) : currentCase);
 	/** The segmented button that holds the tab stop after an arrow key moved it. */
 	let focused = $state<Formulation | null>(null);
 
-	function choose(target: SolvableCase, value: Formulation) {
-		onAction?.('analysis');
-		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
-			return;
-		if (!ctrl.calculationOffered(target, value)) return;
-		void ctrl.chooseCalculation(target, value);
-	}
+	const actions = calculationActions(ctrl, () => c, onAction);
 
 	/** A toolbar with a roving tab stop: arrow keys, Home and End move focus
 	 * between the offered calculations; Space, Enter or a click runs one, so
@@ -72,19 +75,18 @@
 
 {#if c}
 	{@const target = c}
-	{@const chosen = target.solving
-		? (target.settings.explicitRun?.calculation ?? target.formulation)
-		: (target.settings.request?.calculation ?? target.formulation)}
+	{@const choice = calculationChoice(target)}
+	{@const chosen = choice.id}
 	{@const stop = focused ?? chosen}
 	<!-- While a calculation runs, the control names it; otherwise the one on screen. -->
-	<div class="formulation">
+	<div class={['formulation', { bar, 'panel-select': bar }]}>
 		{#if variant === 'segmented'}
 			<div
 				{id}
 				class="segmented"
 				role="toolbar"
 				aria-label="Calculation"
-				aria-busy={target.solving}
+				aria-busy={choice.busy}
 				tabindex="-1"
 				onfocusout={leave}
 			>
@@ -97,44 +99,39 @@
 						aria-disabled={!offered || target.solving}
 						title={f.hint}
 						tabindex={f.id === stop ? 0 : -1}
-						onclick={() => choose(target, f.id)}
+						onclick={() => actions.choose(target, f.id)}
 						onkeydown={(event) => move(event, target, f.id)}
 					>
-						{formulationLabel(
-							f.id,
-							f.id === target.formulation ? target.solution?.objective_kind : undefined
-						)}
+						{calculationName(target, f.id)}
 					</button>
 				{/each}
 			</div>
 		{:else}
 			<label class="formulation-row" for={id}>
-				<span>Calculation</span>
+				<span class={{ 'sr-only': bar }}>Calculation</span>
 				<select
 					{id}
 					disabled={target.solving}
+					aria-busy={choice.busy}
 					value={chosen}
-					onchange={(e) => choose(target, e.currentTarget.value as Formulation)}
+					onchange={(e) => actions.choose(target, e.currentTarget.value as Formulation)}
 				>
 					{#each FORMULATIONS as f (f.id)}
 						<option value={f.id} disabled={!ctrl.calculationOffered(target, f.id)}>
-							{formulationLabel(
-								f.id,
-								f.id === target.formulation ? target.solution?.objective_kind : undefined
-							)}
+							{calculationName(target, f.id)}
 						</option>
 					{/each}
 				</select>
 			</label>
 		{/if}
 		<!-- Once an AC OPF reports its progress, the solve card shows it with its Stop. -->
-		{#if target.solving && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
+		{#if choice.busy && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
 			<p class="solving" role="status">
 				<span>
-					{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}
+					{calculationStatus(target, ctrl)}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button class="cancel" onclick={() => { onAction?.('stop'); ctrl.cancelSettings(target); }}>
+					<button class="cancel" onclick={() => actions.stop(target)}>
 						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}
@@ -147,6 +144,18 @@
 	.formulation {
 		display: grid;
 		gap: 6px;
+	}
+
+	.formulation.bar {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.bar .formulation-row {
+		gap: 0;
+	}
+	.bar .solving {
+		white-space: nowrap;
 	}
 
 	.formulation-row {

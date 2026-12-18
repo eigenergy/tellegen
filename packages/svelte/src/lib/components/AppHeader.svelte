@@ -1,25 +1,46 @@
 <script lang="ts">
+	import { calculationChoice } from '../display.js';
 	import { onDestroy, tick, type Snippet } from 'svelte';
-	import { getActionHandler, getAppState, getController, getUiConfig } from '../context.svelte.js';
-	import { formulationLabel, splitName } from '../format.js';
-	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
-	import { CaseFileActions } from '../case-file.svelte.js';
-	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
+	import {
+		getAppState,
+		getCaseFileActions,
+		getController,
+		getUiConfig
+	} from '../context.svelte.js';
+	import { splitName } from '../format.js';
+	import { FORMULATIONS } from '@tellegen/engine';
+	import {
+		calculationActions,
+		calculationCase,
+		calculationName,
+		calculationStatus
+	} from '../calculation-actions.js';
+	import {
+		commandHint,
+		commandTitle,
+		getCommandRegistry,
+		togglePanel,
+		type Command
+	} from '../commands.svelte.js';
 	import { getLearnMore } from '../learn/state.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
-	import type { SolvableCase } from '../state.svelte.js';
 	import BusPicker from './BusPicker.svelte';
 	import MenuBar, { type MenuEntry, type MenuSpec } from './MenuBar.svelte';
 
-	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
+	let {
+		start,
+		onhome,
+		headerStatus
+	}: { start?: Snippet<[() => void, () => void]>; onhome?: () => void; headerStatus?: Snippet } =
 		$props();
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
 	const learn = getLearnMore();
-	const onAction = getActionHandler();
-	const file = new CaseFileActions(ctrl, onAction);
+	const file = getCaseFileActions();
+	const active = $derived(calculationCase(ctrl));
+	const calculations = calculationActions(ctrl, () => active, config.onAction);
 	// While this header is mounted the Network panel leaves the network's
 	// controls to it, on every layout that is not compact (`PanelLayout.toolbar`).
 	$effect(() => {
@@ -40,13 +61,21 @@
 	);
 
 	let fileInput = $state.raw<HTMLInputElement | undefined>(undefined);
+	// Keep the picker on the user's click. Import checks the engine's
+	// collection capability before reading the selected files.
+	const folders = $derived(file.enabled && !!fileInput && 'webkitdirectory' in fileInput);
+	function openFiles() {
+		if (file.enabled) fileInput?.click();
+	}
 	function openFolder() {
+		if (!folders) return;
 		const input = document.createElement('input');
 		input.type = 'file';
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFolder(input.files, config.onFileImport);
+			if (file.enabled && input.files?.length)
+				void ctrl.ingestFolder(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -64,6 +93,18 @@
 		const region = distributionRegion(c.id, name);
 		return region ? `${name} (${region})` : name;
 	}
+	/** The palette's explicit Run commands may repeat a finished calculation. */
+	function calculationCommands(): Command[] {
+		const c = active;
+		if (!c) return [];
+		return FORMULATIONS.filter((f) => calculations.canRun(c, f.id, true)).map((f) => ({
+			id: 'calculation:' + f.id,
+			title: 'Run ' + calculationName(c, f.id),
+			keywords: ['calculation', 'solve', 'run', f.id, f.label],
+			run: () => calculations.choose(c, f.id, true)
+		}));
+	}
+
 	// Every case is also a palette command, so a case can be opened by name.
 	const commands = getCommandRegistry();
 	const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -94,7 +135,7 @@
 							: [])
 					] satisfies Command[])
 				: []),
-			...(app.dynamicsEnabled && ctrl.dynamics.active?.status === 'ready'
+			...(app.dynamicsEnabled && !app.studyView && ctrl.dynamics.active?.status === 'ready'
 				? [
 						{
 							id: 'dynamics:run',
@@ -113,30 +154,21 @@
 						}
 					]
 				: []),
-			// One command per calculation the open case can run, so typing "dc" or "ac" finds it.
-			...(() => {
-				const c = ctrl.activeSolvable;
-				if (!c || c.solving) return [];
-				return FORMULATIONS.filter((f) => ctrl.calculationOffered(c, f.id)).map((f): Command => ({
-					id: `calculation:${f.id}`,
-					title: `Run ${f.label}`,
-					keywords: ['calculation', 'solve', 'run', f.id],
-					run: () => {
-						config.onAction?.('analysis');
-						void ctrl.chooseCalculation(c, f.id);
-					}
-				}));
-			})(),
-			{
-				id: 'open-file',
-				title: 'Open case file…',
-				keywords: ['import', 'upload', 'load'],
-				group: 'Cases',
-				run: () => fileInput?.click()
-			},
+			...calculationCommands(),
+			...(file.enabled
+				? [
+						{
+							id: 'open-file',
+							title: 'Open case file…',
+							keywords: ['import', 'upload', 'load'],
+							group: 'Cases' as const,
+							run: openFiles
+						}
+					]
+				: []),
 			// The open case is not offered: switching to it would do nothing.
 			...app.cases
-				.filter((c) => !c.unavailableReason && c.id !== app.activeCaseId)
+				.filter((c) => !c.unavailableReason && (app.studyView || c.id !== app.activeCaseId))
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.name}`,
@@ -155,7 +187,7 @@
 					run: () => void ctrl.activateHostedDistribution(c.id)
 				})),
 			...app.localCases
-				.filter((c) => c !== app.activeLocal)
+				.filter((c) => app.studyView || c !== app.activeLocal)
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.label}`,
@@ -164,7 +196,7 @@
 					run: () => void ctrl.activateLocal(c)
 				})),
 			...app.multiCases
-				.filter((c) => c !== app.activeMulti)
+				.filter((c) => app.studyView || c !== app.activeMulti)
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${splitName(c.label)[0]}${(() => {
@@ -191,6 +223,8 @@
 	const distributionDetail = (name: string) => (/distribution/i.test(name) ? '' : 'Distribution');
 	/** The open case, named as the case list names it. */
 	const current = $derived.by((): { name: string; detail: string; perturbed: boolean } | null => {
+		if (app.studyView)
+			return { name: ctrl.savedNetworkName[0], detail: 'Saved study', perturbed: false };
 		const water = app.activeWater;
 		if (water) return { name: water.label, detail: 'Water', perturbed: false };
 		const multi = app.activeMulti;
@@ -205,8 +239,6 @@
 		}
 		const local = app.activeLocal;
 		if (local) return { name: local.label, detail: 'Local', perturbed: local.perturbed };
-		if (app.studyView)
-			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
 	// Bundled water networks not open yet; an open one is its case's chip.
@@ -225,30 +257,13 @@
 	);
 
 	/** What the last export of the case on screen could not carry over. */
-	const exportNotes = $derived(networkTools ? file.diagnostics(app.activeLocal) : []);
+	const exportNotes = $derived(networkTools && file.enabled ? file.diagnostics(file.active) : []);
 	/** The case a calculation runs on, once its network is on screen. */
-	const solvable = $derived(networkTools && ctrl.networkStats ? ctrl.activeSolvable : null);
+	const solvable = $derived(networkTools ? active : null);
 	/** While a calculation runs, the one that is running; otherwise the one on screen. */
-	const chosen = $derived(
-		!solvable
-			? null
-			: solvable.solving
-				? (solvable.settings.explicitRun?.calculation ?? solvable.formulation)
-				: (solvable.settings.request?.calculation ?? solvable.formulation)
-	);
-	const calculationName = (c: SolvableCase, id: Formulation) =>
-		formulationLabel(id, id === c.formulation ? c.solution?.objective_kind : undefined);
-	function chooseCalculation(target: SolvableCase, value: Formulation) {
-		onAction?.('analysis');
-		if (target.solving || value === (target.settings.request?.calculation ?? target.formulation))
-			return;
-		if (!ctrl.calculationOffered(target, value)) return;
-		void ctrl.chooseCalculation(target, value);
-	}
-	function stopCalculation(target: SolvableCase) {
-		onAction?.('stop');
-		ctrl.cancelSettings(target);
-	}
+	const choice = $derived(solvable ? calculationChoice(solvable) : null);
+	const chosen = $derived(choice?.id);
+	const listed = $derived(commands.all());
 
 	// The menu bar. Each menu is a list of sections; an empty section leaves no rule.
 	type Row = MenuEntry | false | null | undefined | '';
@@ -258,73 +273,74 @@
 			.filter((group) => group.length > 0)
 			.flatMap((group, i) => (i ? [{ separator: true } as const, ...group] : group));
 	const commandRow = (command: Command): MenuEntry => ({
+		id: command.id,
+		hint: commandHint(command),
+		keys: command.shortcut,
+		ariaKeys: command.shortcut,
 		label: commandTitle(command),
 		run: () => command.run()
 	});
 	/** Commands a component asked to list in a menu (`Command.menu`). */
 	const placed = (menu: 'file' | 'help') =>
-		commands.commands
+		listed
 			.filter((c) => (menu === 'help' ? c.menu === true || c.menu === 'help' : c.menu === menu))
 			.map(commandRow);
 
 	function fileMenu(): MenuEntry[] {
-		// A saved analysis covers the case it came from: the rows act on what is on screen.
-		const lc = app.studyView ? null : app.activeLocal;
-		const wait = file.busy;
-		const unavailable = lc
-			? file.unavailable(lc)
-			: app.studyView
-				? 'A saved analysis is open'
-				: 'Open a case file to save or export it';
-		const layoutLabel = lc && file.canSave(lc) && file.layoutLabel(lc);
+		const lc = file.active;
+		const unavailable = file.unavailable(lc);
+		const layoutLabel = lc && file.layoutLabel(lc);
 		const placeLabel = lc && file.placeLabel(lc);
 		return sections(
 			[
-				{ label: 'Open case file…', run: () => fileInput?.click() },
-				ctrl.collectionsAvailable && { label: 'Open folder…', run: openFolder },
+				file.enabled && { label: 'Open case file…', run: openFiles },
+				folders && { label: 'Open folder…', run: openFolder },
 				...placed('file'),
 				restorable && { label: 'Restore default cases', run: ctrl.restoreDefaultCases }
 			],
-			[
-				{
-					label: 'Save case',
-					disabled: unavailable ?? wait,
-					run: () => lc && void file.saveCase(lc)
-				},
-				lc &&
-					file.hasSolution(lc) && {
-						label: 'Save solution',
-						disabled: wait,
-						run: () => void file.saveSolution(lc)
-					},
-				{
-					label: 'Export as',
-					disabled: unavailable ?? wait,
-					items: file.formats.map((format) => ({
-						label: format.label,
-						run: () => lc && void file.exportCase(lc, format.token)
-					}))
-				},
-				lc &&
-					layoutLabel && {
-						label: layoutLabel,
-						disabled: wait,
-						run: () => void file.downloadLayout(lc)
-					}
-			],
-			lc
+			file.enabled
 				? [
-						placeLabel && { label: placeLabel, run: () => ctrl.moveLocalCase(lc) },
-						{ label: 'Remove case', run: () => void ctrl.removeLocalCase(lc) }
+						{
+							label: 'Save case',
+							disabled: unavailable ?? false,
+							run: () => lc && void file.saveCase(lc)
+						},
+						lc &&
+							file.offersSolution(lc) && {
+								label: 'Save solution',
+								disabled: file.solutionUnavailable(lc) ?? false,
+								run: () => void file.saveSolution(lc)
+							},
+						{
+							label: 'Export as',
+							disabled: unavailable ?? false,
+							items: file.formats.map((format) => ({
+								label: format.label,
+								disabled: unavailable ?? false,
+								run: () => lc && void file.exportCase(lc, format.token)
+							}))
+						},
+						lc &&
+							layoutLabel && {
+								label: layoutLabel,
+								disabled: file.busy,
+								run: () => void file.downloadLayout(lc)
+							}
+					]
+				: [],
+			lc && file.enabled
+				? [
+						placeLabel && { label: placeLabel, disabled: file.busy, run: () => file.move(lc) },
+						{ label: 'Remove case', disabled: file.busy, run: () => file.remove(lc) }
 					]
 				: []
 		);
 	}
 
 	function editMenu(): MenuEntry[] {
-		const c = app.studyView ? null : ctrl.activeSolvable;
-		const mc = app.activeMulti;
-		const wc = app.activeWater;
+		const c = active;
+		const mc = app.studyView ? null : app.activeMulti;
+		const wc = app.studyView ? null : app.activeWater;
 		const selected =
 			app.selectedBus !== null ||
 			app.selectedBranch !== null ||
@@ -342,7 +358,9 @@
 				{
 					label: 'Reset all edits',
 					disabled: !c?.perturbed || c.solving,
-					run: () => c && ctrl.resetCase(c)
+					run: () => {
+						if (c && c === active && c.perturbed && !c.solving) ctrl.resetCase(c);
+					}
 				}
 			],
 			[{ label: 'Settings', run: openSettings }]
@@ -350,11 +368,10 @@
 	}
 
 	function viewMenu(): MenuEntry[] {
-		const c =
-			networkTools && !app.activeMulti && ctrl.activeSolvable?.network ? ctrl.activeSolvable : null;
-		const lc = networkTools ? app.activeLocal : null;
+		const c = networkTools ? ctrl.singleLineCase : null;
+		const lc = networkTools ? file.active : null;
 		const positions = lc?.diagram && lc.view?.buses.length ? lc : null;
-		const fit = commands.commands.find((command) => command.id === 'fit-view');
+		const fit = listed.find((command) => command.id === 'fit-view');
 		return sections(
 			c
 				? [
@@ -397,12 +414,7 @@
 					label: panel.title,
 					kind: 'checkbox',
 					checked: !app.zen && layout.shown(panel),
-					run: () => {
-						if (app.zen) {
-							app.zen = false;
-							layout.show(panel.id);
-						} else layout.toggle(panel);
-					}
+					run: () => togglePanel(app, layout, panel)
 				})),
 			[
 				{ label: app.zen ? 'Show panels' : 'Hide panels', run: () => (app.zen = !app.zen) },
@@ -428,7 +440,7 @@
 
 	function calculationMenu(): MenuEntry[] {
 		const c = solvable;
-		const note = learn.noteFor(ctrl.activeSolvable?.formulation);
+		const note = learn.noteFor(ctrl.displayCase?.formulation);
 		const learnPanel = note ? layout.panels.find((panel) => panel.id === 'learn-more') : undefined;
 		const about = learnPanel && {
 			label: 'Learn more',
@@ -444,7 +456,7 @@
 		};
 		if (!c) {
 			// A distribution case has one calculation, its power flow.
-			const run = commands.all().find((command) => command.id === 'run-calculation');
+			const run = listed.find((command) => command.id === 'run-calculation');
 			return sections(
 				[run ? commandRow(run) : { label: 'No calculation for this view', disabled: true }],
 				[about]
@@ -458,13 +470,13 @@
 				kind: 'radio',
 				checked: f.id === chosen,
 				disabled: !ctrl.calculationOffered(c, f.id) || c.solving,
-				run: () => chooseCalculation(c, f.id)
+				run: () => calculations.choose(c, f.id)
 			})),
 			[
-				c.solving &&
+				choice?.busy &&
 					ctrl.canCancelSettings(c) && {
 						label: chosen === 'acopf' ? 'Stop' : 'Cancel',
-						run: () => stopCalculation(c)
+						run: () => calculations.stop(c)
 					}
 			],
 			[about]
@@ -483,13 +495,15 @@
 		);
 	}
 
-	const menus = $derived<MenuSpec[]>([
-		{ id: 'file', label: 'File', items: fileMenu() },
-		{ id: 'edit', label: 'Edit', items: editMenu() },
-		{ id: 'view', label: 'View', items: viewMenu() },
-		{ id: 'calculation', label: 'Calculation', items: calculationMenu(), tour: 'calculation' },
-		{ id: 'help', label: 'Help', items: helpMenu() }
-	]);
+	const menus = $derived<MenuSpec[]>(
+		[
+			{ id: 'file', label: 'File', items: fileMenu() },
+			{ id: 'edit', label: 'Edit', items: editMenu() },
+			{ id: 'view', label: 'View', items: viewMenu() },
+			{ id: 'calculation', label: 'Calculation', items: calculationMenu(), tour: 'calculation' },
+			{ id: 'help', label: 'Help', items: helpMenu() }
+		].filter((menu) => menu.items.length > 0)
+	);
 
 	// The case list and the phone's Menu share one pattern: a button that opens a
 	// list below it; Escape or a click outside closes it and focus returns to the button.
@@ -504,9 +518,6 @@
 		caseMenuOpen = !caseMenuOpen;
 		appMenuOpen = false;
 		if (caseMenuOpen) {
-			// Only the menu needs to discover the folder action. A case with
-			// precomputed results can open without starting a solver worker.
-			void ctrl.probeCollections();
 			await tick();
 			caseList
 				?.querySelector<HTMLElement>('.case-chip.active .case-activate, .case-activate')
@@ -598,7 +609,7 @@
 				<circle cx="20" cy="19" r="3" />
 			</g>
 		</svg>
-		tellegen
+		<span class="wordmark">tellegen</span>
 	{/snippet}
 	<h1>
 		{#if onhome}
@@ -619,16 +630,7 @@
 
 	{#if bar}
 		<div class="menus">
-			<MenuBar
-				{menus}
-				label="Tellegen"
-				onopen={(id) => {
-					closeMenus();
-					// Only the File menu needs to discover the folder action. A case with
-					// precomputed results can open without starting a solver worker.
-					if (id === 'file') void ctrl.probeCollections();
-				}}
-			/>
+			<MenuBar {menus} label="Tellegen" onopen={() => closeMenus()} />
 		</div>
 	{/if}
 
@@ -673,12 +675,12 @@
 				<ul>
 					{#each app.cases as c (c.id)}
 						{@const [cname, cregion] = splitName(c.name)}
-						<li class="case-chip" class:active={app.activeCaseId === c.id}>
+						<li class={['case-chip', { active: !app.studyView && app.activeCaseId === c.id }]}>
 							<button
 								class="case-activate"
 								disabled={!!c.unavailableReason}
 								title={c.unavailableReason ?? undefined}
-								aria-current={app.activeCaseId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeCaseId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateCase(c.id))}
 							>
 								<span class="cname">{cname}</span>
@@ -707,11 +709,17 @@
 						</li>
 					{/each}
 					{#each app.localCases as c (c.id)}
-						<li class="case-chip local" class:active={app.activeLocalId === c.id}>
+						<li
+							class={[
+								'case-chip',
+								'local',
+								{ active: !app.studyView && app.activeLocalId === c.id }
+							]}
+						>
 							<button
 								class="case-activate"
 								title={c.label}
-								aria-current={app.activeLocalId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeLocalId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateLocal(c))}
 							>
 								<span class="cname">{c.label}</span>
@@ -732,12 +740,15 @@
 					{/each}
 					{#each app.multiCases as c (c.id)}
 						<li
-							class={['case-chip', { local: !c.hosted, active: app.activeMultiId === c.id }]}
+							class={[
+								'case-chip',
+								{ local: !c.hosted, active: !app.studyView && app.activeMultiId === c.id }
+							]}
 							data-testid="distribution-case-chip"
 						>
 							<button
 								class="case-activate"
-								aria-current={app.activeMultiId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeMultiId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateMulti(c))}
 							>
 								<span class="cname">{splitName(c.label)[0]}</span>
@@ -773,12 +784,16 @@
 					{/each}
 					{#each app.waterEnabled ? app.waterCases : [] as c (c.id)}
 						<li
-							class={['case-chip', 'local', { active: app.activeWaterId === c.id }]}
+							class={[
+								'case-chip',
+								'local',
+								{ active: !app.studyView && app.activeWaterId === c.id }
+							]}
 							data-testid="water-case-chip"
 						>
 							<button
 								class="case-activate"
-								aria-current={app.activeWaterId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeWaterId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.water.activate(c))}
 							>
 								<span class="cname">{splitName(c.label)[0]}</span>
@@ -798,21 +813,25 @@
 					{/each}
 				</ul>
 			</nav>
-			<div class="case-actions">
-				<button class="action" onclick={() => pick(() => fileInput?.click())}>
-					<span>Open case file…</span>
-				</button>
-				{#if ctrl.collectionsAvailable}
-					<button class="action" onclick={() => pick(openFolder)}>
-						<span>Open folder…</span>
-					</button>
-				{/if}
-				{#if restorable}
-					<button class="action" onclick={() => pick(ctrl.restoreDefaultCases)}>
-						<span>Restore default cases</span>
-					</button>
-				{/if}
-			</div>
+			{#if file.enabled || restorable}
+				<div class="case-actions">
+					{#if file.enabled}
+						<button class="action" onclick={() => pick(openFiles)}>
+							<span>Open case file…</span>
+						</button>
+					{/if}
+					{#if folders}
+						<button class="action" onclick={() => pick(openFolder)}>
+							<span>Open folder…</span>
+						</button>
+					{/if}
+					{#if restorable}
+						<button class="action" onclick={() => pick(ctrl.restoreDefaultCases)}>
+							<span>Restore default cases</span>
+						</button>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</div>
 
@@ -824,12 +843,12 @@
 			class="calculation-state"
 			id="calculation-state"
 			data-calculation={chosen}
-			aria-busy={c.solving}
+			aria-busy={choice?.busy}
 		>
-			{#if c.solving && !(c.acOpfProgress && c.acOpfProgress.elapsed >= 1)}
-				<span class="solving" role="status">{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
+			{#if choice?.busy && !(c.acOpfProgress && c.acOpfProgress.elapsed >= 1)}
+				<span class="solving" role="status">{calculationStatus(c, ctrl)}</span>
 				{#if ctrl.canCancelSettings(c)}
-					<button class="tool cancel" onclick={() => stopCalculation(c)}>
+					<button class="tool cancel" onclick={() => calculations.stop(c)}>
 						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}
@@ -844,14 +863,15 @@
 		</div>
 	{/if}
 
+	{@render headerStatus?.()}
 	<div class="tools">
 		{#if exportNotes.length > 0}
 			<button class="tool" onclick={() => layout.show('log')}>
 				Export notes in Log ({exportNotes.length})
 			</button>
 		{/if}
-		{#if solvable?.network && !app.activeMulti}
-			{@const c = solvable}
+		{#if solvable && ctrl.singleLineCase}
+			{@const c = ctrl.singleLineCase}
 			<button
 				class="tool diagram-toggle"
 				aria-pressed={c.schematic}
@@ -862,19 +882,21 @@
 		{/if}
 		{#if networkTools && ctrl.networkStats}<BusPicker bar />{/if}
 		{#if app.zen}
-			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
-				Show panels
+			<button
+				class="tool"
+				aria-label="Show panels"
+				title="Show panels (Esc)"
+				onclick={() => (app.zen = false)}
+			>
+				<span class="panels-label">Show panels</span><span class="panels-short">Panels</span>
 			</button>
 		{/if}
 		<!-- A panel that docks on the right (Dynamics) opens here, apart from the left tabs. -->
 		{#each sidePanels as panel (panel.id)}
 			<button
 				class="tool wide-only"
-				aria-pressed={layout.shown(panel)}
-				onclick={() => {
-					if (app.zen) app.zen = false;
-					layout.toggle(panel);
-				}}
+				aria-pressed={!app.zen && layout.shown(panel)}
+				onclick={() => togglePanel(app, layout, panel)}
 			>
 				{panel.title}
 			</button>
@@ -921,8 +943,13 @@
 					</button>
 					<button role="menuitem" onclick={openSettings}>Settings</button>
 					<button role="menuitem" onclick={() => pick(() => layout.reset())}>Reset layout</button>
-					{#each commands.commands.filter((c) => c.menu) as command (command.id)}
-						<button role="menuitem" onclick={() => pick(() => command.run())}>
+					{#each listed.filter((c) => c.menu) as command (command.id)}
+						<button
+							role="menuitem"
+							title={commandHint(command)}
+							aria-keyshortcuts={command.shortcut}
+							onclick={() => pick(() => command.run())}
+						>
 							{commandTitle(command)}
 						</button>
 					{/each}
@@ -956,23 +983,25 @@
 			</div>
 		{/if}
 	</div>
-	<input
-		type="file"
-		accept={`.zip,${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
-		multiple
-		hidden
-		bind:this={fileInput}
-		onchange={(e) => {
-			const input = e.currentTarget;
-			// Pass the FileList through unchanged: the controller checks its declared
-			// count before materializing any entries.
-			if (input.files) ctrl.ingestFiles(input.files, config.onFileImport);
-			input.value = '';
-		}}
-	/>
+	{#if file.enabled}
+		<input
+			type="file"
+			accept={`.zip,${app.waterEnabled ? '.inp,' : ''}.m,.raw,.rawx,.aux,.epc,.pwb,.dss,.pwd,.csv,.json,.geojson,.xml,.xiidm,.uct,.ucte,.cdf,.glm,.sinx,.dyr`}
+			multiple
+			hidden
+			bind:this={fileInput}
+			onchange={(e) => {
+				const input = e.currentTarget;
+				// Pass the FileList through unchanged: the controller checks its declared
+				// count before materializing any entries.
+				if (file.enabled && input.files) ctrl.ingestFiles(input.files, config.onFileImport);
+				input.value = '';
+			}}
+		/>
+	{/if}
 </header>
 
-{@render start?.(() => fileInput?.click(), openFolder)}
+{@render start?.(openFiles, openFolder)}
 
 <style>
 	/* One quiet bar: the wordmark, the case menu, and the tools. It is opaque,
@@ -1284,8 +1313,6 @@
 		background: var(--surface-hover);
 	}
 
-	/* An edited case: a small accent dot and the word. It is plain inline text, so it
-	   lines up with the names beside it however the row aligns them. */
 	.edited {
 		flex: none;
 		color: var(--text-accent);
@@ -1295,16 +1322,6 @@
 	}
 	.case-button .edited {
 		align-self: center;
-	}
-	.edited::before {
-		content: '';
-		display: inline-block;
-		width: 6px;
-		height: 6px;
-		margin-right: 4px;
-		border-radius: 50%;
-		background: currentColor;
-		vertical-align: 0.08em;
 	}
 
 	.tools {
@@ -1352,8 +1369,12 @@
 	.app-list {
 		right: 0;
 		min-width: 200px;
+		max-height: calc(100dvh - var(--header-height) - 12px);
+		overflow: auto;
+		overscroll-behavior: contain;
 		padding: 4px;
 		display: grid;
+		grid-auto-rows: max-content;
 	}
 
 	.app-list [role='menuitem'] {
@@ -1389,6 +1410,10 @@
 		display: none !important;
 	}
 
+	.panels-short {
+		display: none;
+	}
+
 	@media (max-width: 760px) {
 		header {
 			gap: 8px;
@@ -1421,6 +1446,36 @@
 
 		.narrow-only {
 			display: block !important;
+		}
+	}
+
+	@media (max-width: 480px) {
+		header {
+			gap: 4px;
+			padding: 0 4px;
+		}
+		.brand {
+			width: 40px;
+			justify-content: center;
+		}
+		.wordmark {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		.case-button,
+		.tool {
+			gap: 4px;
+			padding-inline: 6px;
+		}
+		.panels-label,
+		.app-menu .tool .chevron {
+			display: none;
+		}
+		.panels-short {
+			display: inline;
 		}
 	}
 

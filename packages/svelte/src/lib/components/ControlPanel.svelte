@@ -7,21 +7,15 @@
 	import ModelDetails from './ModelDetails.svelte';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import BusPicker from './BusPicker.svelte';
-	import DemandSlider from './DemandSlider.svelte';
 	import DisplayControls from './DisplayControls.svelte';
 	import FormulationSelector from './FormulationSelector.svelte';
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import LocalCaseDetails from './LocalCaseDetails.svelte';
+	import SelectionDetails from './SelectionDetails.svelte';
 	import NetworkStats from './NetworkStats.svelte';
-	import PowerFlowDetails from './PowerFlowDetails.svelte';
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
 	import DynamicsLegend from './dynamics/DynamicsLegend.svelte';
-	import RatingSlider from './RatingSlider.svelte';
-	import ResponseTrace from './ResponseTrace.svelte';
-	import SensitivityReadout from './SensitivityReadout.svelte';
-	import SizeLegend from './SizeLegend.svelte';
 	import SolveCard from './SolveCard.svelte';
-	import TopMovers from './TopMovers.svelte';
 
 	let {
 		caseNote,
@@ -45,7 +39,7 @@
 
 	/** Dynamics colours the map (at rest or playing back): its key replaces the steady-state one.
 	 * The single-line diagram draws no dynamics layers. */
-	const dynamicsKey = $derived(ctrl.dynamics.mapLayers.length > 0 && !ctrl.singleLineShown);
+	const dynamicsKey = $derived(ctrl.dynamics.mapLayers.length > 0 && ctrl.drawnOnMap);
 	const dynamicsSelection = $derived(
 		app.mode === 'dynamics' &&
 			!!app.activeLocal &&
@@ -66,12 +60,13 @@
 	const distributionDetails = detailsFor(() => import('./MulticonductorDetails.svelte'));
 	const waterDetails = detailsFor(() => import('./WaterDetails.svelte'));
 
-	/** The selection's readout and sliders are on the map, beside the element
-	 * (`SelectionCard`), so this panel leaves them out and does not open for one. */
+	// Only one surface owns the readout and editor. A compact layout or
+	// diagram hands them back to the Network panel.
 	const onMap = $derived(layout.selectionOnMap);
-	/** A selection whose readout has resolved (or is resolving). */
 	const busReadout = $derived(
-		!onMap && app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
+		!onMap &&
+			app.selectedBus !== null &&
+			(ctrl.selectedBusData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
 		!onMap &&
@@ -82,6 +77,7 @@
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
 			!onMap &&
+			!ctrl.inspectedPoint &&
 			(busReadout ||
 				branchReadout ||
 				(ctrl.activeFormulation === 'acpf' &&
@@ -91,11 +87,15 @@
 	/** The diagram has its own colour tabs and key: the map's colour switch would only
 	 * repeat them, so it steps aside while the diagram is shown. */
 	const mapKeyOnly = $derived(
-		!!ctrl.singleLineShown && !dynamicsSelection && !busReadout && !branchReadout
+		!ctrl.drawnOnMap && !dynamicsSelection && !busReadout && !branchReadout
 	);
 	/** The key is drawn over the map (`MapKey`), so this panel leaves it out. */
 	const keyOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
-	const blockEmpty = $derived(mapKeyOnly && ctrl.activeFormulation !== 'acpf');
+	const blockEmpty = $derived(
+		!!ctrl.inspectedPoint ||
+			((mapKeyOnly || (keyOnMap && !dynamicsSelection && !busReadout && !branchReadout)) &&
+				(onMap || ctrl.activeFormulation !== 'acpf'))
+	);
 
 	/** The case list failed to load: a case file still opens. */
 	function openFile() {
@@ -111,49 +111,43 @@
 	function showSelection() {
 		const scroller = bodyEl?.closest('.panel-content');
 		if (!scroller) return;
-		const lead = layout.compact ? bodyEl?.querySelector<HTMLElement>('.selection-lead') : null;
+		const lead =
+			layout.compact || scroller.clientHeight < 440
+				? bodyEl?.querySelector<HTMLElement>('.selection-lead')
+				: null;
 		const top = lead
 			? lead.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
 			: 0;
 		scroller.scrollTo({ top: Math.max(0, top - 8) });
 	}
 
-	/** Bring this panel forward for the selection whose readout it holds. */
-	function reveal() {
-		const panel = layout.panels.find((candidate) => candidate.id === 'network');
-		if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
-		open = true;
-		// A selection's readout is in this panel: bring it to the front of its
-		// dock, also when an agent made the selection, so the reader sees what
-		// the agent pointed at. The Agent tab keeps its record of the call.
-		if (panel) layout.activate(panel);
-		if (layout.compact) layout.drawer = 'network';
-		// The readout sits near the top: scroll the panel back so it is in view. The
-		// phone sheet is short, so it scrolls to the readout itself.
-		void tick().then(() => requestAnimationFrame(showSelection));
-	}
-
 	$effect(() => {
-		const selection = app.selectedBus ?? app.selectedBranch;
-		if (selection !== null && followSelection)
+		// Repeating a focus command should also reveal a hidden readout.
+		void app.selectionFocus;
+		const selection = ctrl.selectionTarget;
+		if (selection && followSelection && !onMap && !app.studyView)
 			untrack(() => {
-				// The card on the map shows this selection: the panel stays as it is.
-				if (!layout.selectionOnMap) reveal();
+				const panel = layout.panels.find((candidate) => candidate.id === 'network');
+				if (ctrl.inspectedPoint) return;
+				if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
+				open = true;
+				// A selection's readout is in this panel: bring it to the front of its
+				// dock, also when an agent made the selection, so the reader sees what
+				// the agent pointed at. The Agent tab keeps its record of the call.
+				if (panel) layout.activate(panel);
+				if (layout.compact) layout.drawer = 'network';
+				// The readout sits near the top: scroll the panel back so it is in view. The
+				// phone sheet is short, so it scrolls to the readout itself.
+				void tick().then(() => requestAnimationFrame(showSelection));
 			});
 	});
 
-	// A selection made while the card showed it moves into this panel when the
-	// view stops using the card: a diagram, a dynamics study or a narrow window.
-	// A saved analysis and a network that is still loading show no readout.
-	let cardHadIt = false;
+	// Resizing can shorten the sheet or panel without changing the selection.
 	$effect(() => {
-		const onMap = layout.selectionOnMap;
-		const readout = !!ctrl.networkStats && !app.studyView;
-		untrack(() => {
-			const selection = app.selectedBus ?? app.selectedBranch;
-			if (cardHadIt && !onMap && readout && selection !== null && followSelection) reveal();
-			cardHadIt = onMap;
-		});
+		if (!selectionLeads || !followSelection || !open) return;
+		if (!layout.compact && layout.viewportHeight >= 620) return;
+		const frame = requestAnimationFrame(showSelection);
+		return () => cancelAnimationFrame(frame);
 	});
 </script>
 
@@ -173,41 +167,27 @@
 <PanelFrame id="network" title="Network" side="left" order={10} width={320} bind:open>
 	<div class="panel-body" id="control-panel-body" bind:this={bodyEl}>
 		{#snippet selectionBlock()}
-			{#if dynamicsSelection}
+			{#if ctrl.inspectedPoint}
+				<!-- The panel inspecting this operating point owns its readout. -->
+			{:else if dynamicsSelection}
 				<DynamicsElementActions />
 				{#if dynamicsKey && !keyOnMap}
 					<div class="dyn-key"><DynamicsLegend theme={config.theme} /></div>
 				{/if}
 			{:else if dynamicsKey}
 				{#if !keyOnMap}<DynamicsLegend theme={config.theme} />{/if}
-			{:else if ctrl.activeFormulation === 'acpf'}
-				{#if !onMap}<PowerFlowDetails />{/if}
-				{#if !mapKeyOnly && !keyOnMap}<DisplayControls {flowDirections} />{/if}
-			{:else if busReadout}
-				<SensitivityReadout />
-
-				<DemandSlider />
-
-				<ResponseTrace />
-
-				{#if ctrl.showMoverSlot}
-					<TopMovers />
-				{/if}
-			{:else if branchReadout}
-				<SensitivityReadout />
-
-				{#if ctrl.selectedSensitivity || app.sensitivityLoading}<RatingSlider />{/if}
-
-				{#if ctrl.showMoverSlot}
-					<TopMovers />
-				{/if}
-			{:else if !mapKeyOnly && !keyOnMap}
-				<DisplayControls {flowDirections} />
+			{:else if !onMap && (busReadout || branchReadout || ctrl.activeFormulation === 'acpf')}
+				<SelectionDetails />
+			{/if}
+			{#if !mapKeyOnly && !keyOnMap && !dynamicsKey && !dynamicsSelection && !ctrl.inspectedPoint}
+				<div class:section={busReadout || branchReadout}>
+					<DisplayControls {flowDirections} />
+				</div>
 			{/if}
 		{/snippet}
 
 		{#if app.studyView}
-			<SavedNetworkDetails />
+			<SavedNetworkDetails {flowDirections} />
 		{:else}
 			{#if app.parsingFile}
 				<p class="dim blink">Parsing&hellip;</p>
@@ -215,7 +195,14 @@
 
 			{#snippet lead()}
 				<!-- Keep the calculation behind the numbers and any previous-result warning together. -->
-				<SolveCard embedded />
+				{#if ctrl.inspectedPoint}
+					<p class="operating-point">
+						<strong>{ctrl.inspectedPoint.point}</strong>
+						Rating {ctrl.inspectedPoint.ratingSet} ({ctrl.inspectedPoint.unit})
+					</p>
+				{:else}
+					<SolveCard embedded />
+				{/if}
 				{#if selectionLeads}
 					<div class="selection-lead">{@render selectionBlock()}</div>
 				{/if}
@@ -266,7 +253,9 @@
 								? 'No case'
 								: config.loadDefaultCases
 									? 'No cases'
-									: 'Drop a case file'}
+									: config.caseFiles === false
+										? 'No case'
+										: 'Drop a case file'}
 						</p>
 						{#if config.loadDefaultCases}
 							<button class="reset" onclick={ctrl.restoreDefaultCases}>
@@ -291,7 +280,9 @@
 							>
 								Retry
 							</button>
-							<button class="reset" onclick={openFile}>Open case file</button>
+							{#if config.caseFiles !== false}<button class="reset" onclick={openFile}>
+									Open case file
+								</button>{/if}
 						</div>
 					{:else}
 						<p class="dim blink">Loading&hellip;</p>
@@ -302,8 +293,8 @@
 					<NetworkStats {lead} />
 				{/if}
 
-				{#if ctrl.activeSolvable?.network && !app.activeMulti && !layout.toolbar}
-					{@const c = ctrl.activeSolvable}
+				{#if ctrl.singleLineCase && !layout.toolbar}
+					{@const c = ctrl.singleLineCase}
 					<button
 						class="reset diagram-toggle"
 						aria-pressed={c.schematic}
@@ -337,17 +328,20 @@
 				{#if !selectionLeads && !app.compactLayout && !blockEmpty}
 					<div class="section">{@render selectionBlock()}</div>
 				{/if}
-
-				<!-- The diagram does not size buses by power, so the map's size key would mislead. -->
-				{#if app.busSizing === 'power' && !ctrl.singleLineShown && !keyOnMap}
-					<div class="section"><SizeLegend /></div>
-				{/if}
 			{/if}
 		{/if}
 	</div>
 </PanelFrame>
 
 <style>
+	.operating-point {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		margin: var(--space-lg) 0;
+		overflow-wrap: anywhere;
+	}
 	/* The key under a selection's dynamics actions, set off by the panel's own rule. */
 	.dyn-key {
 		margin-top: var(--space-lg);

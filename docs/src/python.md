@@ -176,7 +176,7 @@ pu. Set `q_switching="one_at_a_time"` to switch one generator bus per round.
 or `continuous`. The step rules are `halving` and `optimal_multiplier`.
 `slack` selects `single` or `distributed`.
 
-AC screens check normal rating A and post-event rating B by default.
+AC screens check normal rating A and post-contingency rating B by default.
 `base_rating` and `rating` override them. Choose `power` or `current` for
 `line_loading` and `transformer_loading`. `min_flow_change` takes an MVA floor
 and a fraction of rating. Set `voltage` to `emergency`, `normal`, `off` or a
@@ -213,7 +213,7 @@ Install `tellegen[frames]` to use `to_dataframe(table)`. A screen defaults to
 `interface_violations` and `notes`. AC screens also include
 `voltage_violations` and `base_voltage_violations`. The DC `flow_table` frame
 shares the numeric buffer. Each line's `pre_loading` in that table uses
-rating A. The line summary and post-event loadings use the selected rating.
+rating A. The line summary and post-contingency loadings use the selected rating.
 A power-flow result defaults to `buses` and also offers `generators`,
 `branches` and `switched_shunts`.
 

@@ -7,7 +7,7 @@ export function minSpanFor(unit: string): number {
 	if (/Hz/.test(unit)) return 0.02;
 	if (/pu/.test(unit)) return 0.02;
 	if (/°/.test(unit)) return 2;
-	if (/MW|Mvar/.test(unit)) return 2;
+	if (/MW|MVAr/i.test(unit)) return 2;
 	return 0;
 }
 

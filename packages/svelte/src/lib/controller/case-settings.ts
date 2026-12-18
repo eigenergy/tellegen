@@ -10,6 +10,7 @@ import {
 	type ResolvedSettings,
 	type SolveResponse
 } from '@tellegen/engine';
+import { caseRevision } from './case-revision.js';
 import { solveAcCasePoint } from './acopf-progress.js';
 import { solveBackendLabel } from '../format.js';
 import type { SensitivityColumn, Solution } from '../api.js';
@@ -334,6 +335,7 @@ export class CaseSettingsActions {
 		if (c.solving) throw new Error('Already running');
 		const snapshot = this.inspectSettings(c);
 		const initialRevision = c.revisionGeneration;
+		const revision = c instanceof MulticonductorCase ? null : caseRevision(c);
 		const check = this.settingsGuard(c);
 		const calculation = (retry?.calculation ?? snapshot.calculation) as Calculation;
 		let resolved: ResolvedSettings;
@@ -354,7 +356,8 @@ export class CaseSettingsActions {
 		if (c.solving) throw new Error('Already running');
 		if (
 			c.revisionGeneration !== initialRevision ||
-			c.settings.revision !== snapshot.settings_revision
+			c.settings.revision !== snapshot.settings_revision ||
+			(!(c instanceof MulticonductorCase) && caseRevision(c) !== revision)
 		)
 			throw new Error('Settings changed; run again');
 		if (c instanceof MulticonductorCase) {
@@ -369,8 +372,6 @@ export class CaseSettingsActions {
 		}
 		const formulation = calculation as Formulation;
 		const sequence = ++c.solveSeq;
-		const revision = c.revisionGeneration;
-		const settingsRevision = c.settings.revision;
 		const started = performance.now();
 		const cancellation = new AbortController();
 		const cancel = () => cancellation.abort();
@@ -445,8 +446,8 @@ export class CaseSettingsActions {
 			cancellation.signal.throwIfAborted();
 			if (
 				sequence !== c.solveSeq ||
-				revision !== c.revisionGeneration ||
-				settingsRevision !== c.settings.revision
+				c.studyInputJson !== input ||
+				caseRevision(c) !== revision
 			)
 				throw new Error('Case changed during the calculation');
 			this.host.disposeStudy(c);

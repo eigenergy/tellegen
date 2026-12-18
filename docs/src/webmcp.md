@@ -192,8 +192,8 @@ Call `inspect_case` on the live case. Pass its `case_id` and `revision`
 as `case_id` and `expected_revision` to `screen_contingencies`. Choose
 `mode` as `dc` or `ac`. The calculation uses the case dispatch and
 committed demand and rating edits. Keep the same choices when paging or
-checking a single event. DC uses rating A by default. AC uses A for the
-base and B after the event.
+checking one contingency. DC uses rating A by default. AC uses A for the
+base case and B after the contingency.
 
 Attaching local study files makes even an example private. Each file
 replacement requires another read grant. Only after approval can
@@ -204,7 +204,7 @@ visible to the agent provider.
 
 `outage_kv` and `outage_areas` restrict automatic outages. Choose
 `monitor_kv` and `monitor_areas` separately. Read `coverage` and the
-violation counts together. Skipped AC checks, unresolved events, islands
+violation counts together. Skipped AC checks, unresolved contingencies, islands
 and partial ranges can all leave work incomplete. A zero limit can
 produce a violation without a loading multiple.
 
@@ -234,7 +234,7 @@ terminals by number. Choose `section` as `voltages` for AC bus results.
 | `inspect_case`                | Read the displayed case or saved state, formulation, result summary, IDs, units, and revision.                                       |
 | `query_network`               | Return a bounded set of buses or branches by stable identity or solved metric.                                                       |
 | `screen_contingencies`        | Rank one range of automatic outages or attached cases and report which checks ran.                                                   |
-| `inspect_contingency`         | Read one event and optionally compare its results against a rebuild.                                                                  |
+| `inspect_contingency`         | Inspect one contingency and compare it with a fresh solution.                                                                        |
 | `analyze_sensitivity`         | Compute an LMP sensitivity column for the displayed state under its formulation (not AC power flow).                                 |
 | `focus_network`               | Select a bus or branch in the visible interface.                                                                                     |
 | `preview_case_update`         | Estimate the effects of edits for DC OPF or SOCWR. For AC OPF, use `analyze_sensitivity` or `compare_scenarios`.                     |
@@ -378,13 +378,13 @@ The message says what to do for that call; the code is stable.
 | `IMPORT_FAILED` | The file could not be read as a case. | Check the file name's extension and the text; the message says what failed. |
 | `EXPORT_UNAVAILABLE` | The case cannot be written in the requested format. | Choose a format the `export_case` schema lists for this case. |
 | `STORAGE_QUOTA` | Browser storage has insufficient space for new artifacts. | Free space, then retry the save. The last committed revision is available. |
-| `STORAGE_FAILURE` | IndexedDB could not finish an analysis read or write. | Inspect the reported browser error and retry. A failed transaction rolls back. |
-| `STORAGE_CORRUPT` | A saved analysis references a missing or unreadable artifact. | Import a previously exported copy of the analysis. |
-| `STORAGE_UNAVAILABLE` | Browser-local analysis storage is unavailable. | Open a browser context with IndexedDB enabled. |
-| `STORAGE_BLOCKED` | An older tab is holding the analysis database open during an upgrade. | Close or reload the other tab and retry. |
-| `STUDY_SIZE_LIMIT` | A portable Study exceeds its artifact or import size limit. | Use Save analysis on the selected comparison results or export individual networks. |
-| `STUDY_INVALID_RESPONSE` | An analysis worker response cannot be decoded or validated. | Download diagnostics and retry from the last saved revision. |
-| `STUDY_ENGINE_FAILURE` | A saved analysis operation failed inside the worker without a more specific engine code. | Inspect the operation and worker message in local diagnostics. |
+| `STORAGE_FAILURE` | IndexedDB could not finish a study read or write. | Inspect the reported browser error and retry. A failed transaction rolls back. |
+| `STORAGE_CORRUPT` | A saved study references a missing or unreadable artifact. | Import a previously exported copy of the study. |
+| `STORAGE_UNAVAILABLE` | Browser-local study storage is unavailable. | Open a browser context with IndexedDB enabled. |
+| `STORAGE_BLOCKED` | An older tab is holding the study database open during an upgrade. | Close or reload the other tab and retry. |
+| `STUDY_SIZE_LIMIT` | A portable Study exceeds its artifact or import size limit. | Use Save comparison on the selected comparison results or export individual networks. |
+| `STUDY_INVALID_RESPONSE` | A study worker response cannot be decoded or validated. | Download diagnostics and retry from the last saved revision. |
+| `STUDY_ENGINE_FAILURE` | A saved study operation failed inside the worker without a more specific engine code. | Inspect the operation and worker message in local diagnostics. |
 | `PLANNING_UNAVAILABLE` | Capacity planning cannot run on this case or this branch. | Solve the case as DC OPF, and choose branches `query_network` returns. |
 | `UNKNOWN_PROPOSAL` | No proposal with that ID is waiting. | Call `propose_capacity_plan` first. |
 | `STALE_PROPOSAL` | The case changed after the proposal was computed. | Call `propose_capacity_plan` again. |
@@ -457,9 +457,9 @@ control through `WebMcpPlanningHost.isApproved`.
 
 ## Persistence
 
-While an agent works, a ribbon below the header names the running tool and its
-elapsed time, then shows a one-line result or the failure for a few seconds.
-It stays visible with the panels hidden. Select it to open the Agent panel. `focus_network`,
+Select **Agent** in the header to open the activity record, even when the
+panels are hidden. Where space permits, the header shows the running tool
+and elapsed time, then the result or failure for a few seconds. `focus_network`,
 `preview_case_update`, `update_case` and `analyze_sensitivity` also fly the map
 to the bus or branch they work on. Only `focus_network` changes the selection;
 the others move the camera, so the revision an agent holds stays valid.

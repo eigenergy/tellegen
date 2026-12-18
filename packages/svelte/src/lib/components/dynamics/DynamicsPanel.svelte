@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { rmsDynamize } from '@tellegen/engine';
 	import { untrack } from 'svelte';
-	import { getActionHandler, getAppState, getController } from '../../context.svelte.js';
+	import {
+		getActionHandler,
+		getAppState,
+		getController,
+		getUiConfig
+	} from '../../context.svelte.js';
 	import { getPanelLayout } from '../../panels.svelte.js';
 	import PanelFrame from '../PanelFrame.svelte';
 	import DynamicsEventList from './DynamicsEventList.svelte';
@@ -23,7 +28,7 @@
 
 	let open = $state(false);
 	let tab = $state<'run' | 'modes'>('run');
-	let demoBusy = $state(false);
+	const config = getUiConfig();
 	let demoError = $state<string | null>(null);
 	const att = $derived(dyn.active);
 	const ins = $derived(att?.inspection ?? null);
@@ -51,7 +56,7 @@
 			});
 	});
 	$effect(() => {
-		void dyn.probe();
+		if (open) void dyn.probe();
 	});
 
 	// The engine's notes go to the Log, where they can be read in full; the panel counts them.
@@ -91,14 +96,11 @@
 	});
 
 	async function demo() {
-		demoBusy = true;
 		demoError = null;
 		try {
 			await dyn.openDemo();
 		} catch (e) {
 			demoError = (e as Error).message;
-		} finally {
-			demoBusy = false;
 		}
 	}
 
@@ -186,11 +188,20 @@
 					{#if experimental && local?.studyInputJson}<button
 							class="secondary"
 							disabled={dynamizeBusy}
-							onclick={dynamize}>{dynamizeBusy ? 'Adding…' : 'Add dynamic data'}</button
-						>{/if}
-					<button class="secondary" disabled={demoBusy} onclick={demo} data-testid="dyn-open-demo"
-						>{demoBusy ? 'Opening…' : 'Open WECC 240 demo'}</button
-					>
+							onclick={dynamize}
+						>
+							{dynamizeBusy ? 'Adding…' : 'Add dynamic data'}
+						</button>{/if}
+					{#if config.dynamicsExample}
+						<button
+							class="secondary"
+							disabled={dyn.openingDemo}
+							onclick={demo}
+							data-testid="dyn-open-demo"
+						>
+							{dyn.openingDemo ? 'Opening…' : 'Open WECC 240 demo'}
+						</button>
+					{/if}
 				</div>
 				{#if demoError}<p class="err" role="alert" title={demoError}>Demo failed to open</p>{/if}
 				{#if dynamizeError}<p class="err" title={dynamizeError}>
@@ -205,9 +216,9 @@
 				</div>
 				<div class="setting">
 					<span>Dynamic data</span>
-					<span class="value"
-						>{att.fileName}{#if att.synthetic}<span class="tag">Synthetic</span>{/if}</span
-					>
+					<span class="value">
+						{att.fileName}{#if att.synthetic}<span class="tag">Synthetic</span>{/if}
+					</span>
 				</div>
 				{#if att.status === 'opening'}
 					<p class="dim" role="status">Opening…</p>
@@ -232,19 +243,17 @@
 					{/if}
 					<div class="setting" aria-busy={att.preparing}>
 						<span>Starts settled</span>
-						<span class="value" data-testid="dyn-flat"
-							>{#if att.flat}{flatOk
-									? 'Yes'
-									: 'No'}{:else if att.flatError}—{:else}Checking…{/if}</span
-						>
+						<span class="value" data-testid="dyn-flat">
+							{#if att.flat}{flatOk ? 'Yes' : 'No'}{:else if att.flatError}—{:else}Checking…{/if}
+						</span>
 					</div>
 					{#if noteCount}
 						<div class="setting">
 							<span>Notes</span>
-							<span class="value"
-								>{noteCount.toLocaleString('en-US')}
-								<button class="link" onclick={() => layout.show('log')}>Show in Log</button></span
-							>
+							<span class="value">
+								{noteCount.toLocaleString('en-US')}
+								<button class="link" onclick={() => layout.show('log')}>Show in Log</button>
+							</span>
 						</div>
 					{/if}
 				{/if}
@@ -264,16 +273,20 @@
 						aria-selected={tab === 'run'}
 						aria-controls="dyn-tabpanel"
 						tabindex={tab === 'run' ? 0 : -1}
-						onclick={() => (tab = 'run')}>Simulation</button
+						onclick={() => (tab = 'run')}
 					>
+						Simulation
+					</button>
 					<button
 						role="tab"
 						id="dyn-tab-modes"
 						aria-selected={tab === 'modes'}
 						aria-controls="dyn-tabpanel"
 						tabindex={tab === 'modes' ? 0 : -1}
-						onclick={() => (tab = 'modes')}>Modes</button
+						onclick={() => (tab = 'modes')}
 					>
+						Modes
+					</button>
 				</div>
 			{/if}
 
@@ -297,17 +310,25 @@
 							{/if}
 							{#if dyn.modesBusy}
 								<p class="status-row" role="status">
-									Computing modes… <button class="secondary" onclick={() => { onAction?.('stop'); dyn.stopModes(); }}
-										>Stop</button
+									Computing modes… <button
+										class="secondary"
+										onclick={() => {
+											onAction?.('stop');
+											dyn.stopModes();
+										}}
 									>
+										Stop
+									</button>
 								</p>
 							{:else}
 								<button
 									class="secondary"
 									disabled={att.status !== 'ready' || dyn.running}
 									title={dyn.running ? 'Run in progress' : undefined}
-									onclick={() => dyn.computeModes()}>Compute modes</button
+									onclick={() => dyn.computeModes()}
 								>
+									Compute modes
+								</button>
 							{/if}
 						{/if}
 						{#if dyn.modesError}<p class="err" title={dyn.modesError}>

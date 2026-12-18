@@ -1,8 +1,9 @@
+import { runCalculation } from './fixtures/calculation.js';
 import { noticeDetails } from './fixtures/notices.js';
 import { readFile } from 'node:fs/promises';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
-import { congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
+import { CASE3_PLANNING, congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
 import { chooseMenu } from './fixtures/chrome.js';
 
 const busPoints = [
@@ -59,6 +60,9 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
+	await expect(page.getByRole('button', { name: 'Show diagram', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('group', { name: 'Bus color variable' })).toHaveCount(0);
+	await expect(page.locator('.map-key')).toHaveCount(0);
 	const drawingGroup = canvas;
 	const readCamera = async (diagram = canvas) =>
 		JSON.parse((await diagram.getAttribute('data-diagram-camera'))!) as {
@@ -91,8 +95,8 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(canvas).toHaveCount(0);
 	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').waitFor();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').waitFor();
 	// Fit after the panel opens. Zooming out keeps buses visible after the pan.
 	await canvas.press('f');
 	const fitted = await viewNumbers();
@@ -101,8 +105,8 @@ test('drawing coordinates remain separate from geography and support navigation'
 	const beforeSave = await viewNumbers();
 	expect(beforeSave.zoom).toBeCloseTo(fitted.zoom - 0.5, 8);
 	expect(beforeSave.target[0]).toBeLessThan(fitted.target[0]);
-	await page.getByLabel('Analysis name').fill('Drawing comparison');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByLabel('Study name').fill('Drawing comparison');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Drawing comparison', exact: true })
 	).toBeVisible();
@@ -122,7 +126,7 @@ test('drawing coordinates remain separate from geography and support navigation'
 	);
 	expect(saved.scale).toBeCloseTo(2 ** current.zoom, 8);
 
-	// Opening an analysis can fit the drawing. Show diagram explicitly recalls the saved view.
+	// Opening a study can fit the drawing. Show diagram explicitly recalls the saved view.
 	const moveView = async (diagram = canvas) => {
 		await expect(diagram).toHaveAttribute('data-renderer-ready', 'true');
 		const opened = await viewNumbers(diagram);
@@ -138,9 +142,9 @@ test('drawing coordinates remain separate from geography and support navigation'
 		await expect.poll(() => viewNumbers(diagram)).toEqual(beforeSave);
 	};
 	await page.reload();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`study:${bundle.document.id}`);
 	await expect(canvas).toBeVisible();
 	const changedView = await moveView();
@@ -152,9 +156,9 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(await noticeDetails(page)).toContainText('Already saved');
 	await expect.poll(viewNumbers).toEqual(changedView);
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`study:${bundle.document.id}`);
-	await expect(page.getByRole('combobox', { name: 'Saved analysis', exact: true })).toHaveValue(
+	await expect(page.getByRole('combobox', { name: 'Saved study', exact: true })).toHaveValue(
 		`study:${bundle.document.id}`
 	);
 	await recallView();
@@ -168,7 +172,7 @@ test('drawing coordinates remain separate from geography and support navigation'
 		imported.on('pageerror', (error) => errors.push(error.message));
 		await imported.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 		await imported.goto(page.url());
-		await imported.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+		await imported.getByRole('button', { name: 'Saved studies', exact: true }).click();
 		await imported.locator('.file-button input[type="file"]').setInputFiles({
 			name: 'drawing-study.json',
 			mimeType: 'application/json',
@@ -196,4 +200,56 @@ test('drawing coordinates remain separate from geography and support navigation'
 	const panel = await page.locator('[data-panel]:visible').boundingBox();
 	// On a phone the controls sit on the drawing above the open sheet.
 	expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(panel!.y);
+});
+
+test('a saved AC drawing retains its voltages over a live DC solve and on reload', async ({
+	page
+}) => {
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	await page.route('**/api/compute', (r) => r.fulfill({ json: { enabled: false } }));
+	await page.route('**/api/cases', (r) => r.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(button('Choose files')).toBeEnabled();
+	await page.locator('header input[type=file]').setInputFiles({
+		name: 'case.m',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(CASE3_PLANNING)
+	});
+	const result = page.locator('.solvecard');
+	await expect(result).toHaveAttribute('data-calculation', 'dcopf');
+	await runCalculation(page, 'acpf');
+	await expect(result).toHaveAttribute('data-calculation', 'acpf');
+	const limits = page.getByRole('region', { name: 'Limits', exact: true });
+	async function voltages() {
+		await expect(limits).toBeVisible();
+		const key = limits.locator('details.settings');
+		if (!(await key.evaluate((el) => el.hasAttribute('open'))))
+			await key.locator('summary').click();
+		await expect(limits).toContainText('1.10 pu');
+		await expect(limits).toContainText('Low voltage');
+		await expect(limits).not.toContainText('Out of date');
+	}
+	await voltages();
+	await button('Saved studies').click();
+	await page.getByLabel('Study name', { exact: true }).fill('AC limits');
+	await button('Save study').click();
+	await expect(page.getByRole('heading', { name: 'AC limits', exact: true })).toBeVisible();
+	await button('Show diagram').click();
+	await voltages();
+	await button('Live case').click();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	await runCalculation(page, 'dcopf');
+	await expect(result).toHaveAttribute('data-calculation', 'dcopf');
+	await expect(limits).not.toContainText('Low voltage');
+	await button('Saved studies').click();
+	await button('Show diagram').click();
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await voltages();
+	await page.reload();
+	await button('Saved studies').click();
+	await page
+		.getByRole('combobox', { name: 'Saved study', exact: true })
+		.selectOption({ label: 'AC limits' });
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await voltages();
 });

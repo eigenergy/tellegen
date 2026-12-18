@@ -49,8 +49,8 @@
 		</p>
 		<p>
 			For offline use, this browser can cache the public app, local solver and bundled examples you
-			open. That cache excludes your files, saved analyses, calculation results, agent messages, map
-			tiles and usage counts. Clearing site data also removes saved analyses, so export any you want
+			open. That cache excludes your files, saved studies, calculation results, agent messages, map
+			tiles and usage counts. Clearing site data also removes saved studies, so export any you want
 			to keep first.
 		</p>
 	</section>

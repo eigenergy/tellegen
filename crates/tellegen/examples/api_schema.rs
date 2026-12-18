@@ -15,6 +15,7 @@ struct ApiSchema {
     plan_spec: tellegen::CapacityPlanSpec,
     plan: tellegen::CapacityPlanOutcome,
     preview: tellegen::study::Preview,
+    demand_sensitivity: Option<tellegen::study::DemandSensitivity>,
     mc_metadata: tellegen::mc_pf::McPfResultMetadata<'static>,
     mc_strings: Vec<String>,
     mc_terminal_ids: Vec<(String, String)>,

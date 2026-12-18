@@ -7,7 +7,7 @@
 	import { quantity, rgbaCss } from '../format.js';
 	import {
 		attachmentColor,
-		attachmentGlyph,
+		schematicAction,
 		edgeColor,
 		EXCLUDED_ISLAND_BUS,
 		neutralTerminal,
@@ -17,6 +17,7 @@
 	} from '../multiconductor.js';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import { uiTheme } from './ui-theme.js';
+	import { ATTACHMENT_NAMES } from '../diagram/schematic-equipment.js';
 	import type { DistAttachmentKind } from '@tellegen/engine';
 
 	const app = getAppState();
@@ -45,7 +46,17 @@
 		const value = Number(raw);
 		return Number.isFinite(value) ? value : null;
 	}
-	const ATTACHMENT_LEGEND: DistAttachmentKind[] = ['source', 'generator', 'ibr', 'load', 'shunt'];
+	// The map fills a bus from its first attachment. The schematic
+	// and drawing use their own equipment symbols and keys.
+	const busColors = $derived.by(() => {
+		const mc = app.activeMulti;
+		if (!mc?.view || mc.coordsKind !== 'geographic' || mc.schematic) return [];
+		const shown = new Set<DistAttachmentKind>();
+		for (const b of mc.view.buses) {
+			if (b.attachmentKinds[0]) shown.add(b.attachmentKinds[0]);
+		}
+		return [...shown].sort();
+	});
 
 	const theme = uiTheme();
 	const terminalColor = (t: string) => phaseCss(t, theme.current);
@@ -197,13 +208,9 @@
 			{/each}
 		</div>
 		{#if b.attachmentKinds.length > 0}
-			<div class="badges">
-				{#each b.attachmentKinds as kind (kind)}
-					<span class="badge" style={`--bc:${rgbaCss([...attachmentColor(kind)])}`}>
-						{attachmentGlyph(kind)}
-					</span>
-				{/each}
-			</div>
+			<p class="attachments">
+				{b.attachmentKinds.map((kind) => ATTACHMENT_NAMES[kind]).join(', ')}
+			</p>
 		{:else}
 			<p class="footnote">No attachments</p>
 		{/if}
@@ -295,28 +302,24 @@
 		</div>
 	{/if}
 
-	<div class="mc-legend mono">
-		<span class="legend-row">
-			{#each ['A', 'B', 'C', 'N'] as phase (phase)}<i
-					class="swatch"
-					style={`--sc:${terminalColor(phase.toLowerCase())}`}
-				></i>{phase}
+	{#if busColors.length}
+		<div class="mc-legend" role="group" aria-label="Bus color">
+			<strong>Bus color</strong>
+			{#each busColors as kind (kind)}
+				<span>
+					<i class="swatch" style={`--sc:${rgbaCss([...attachmentColor(kind)])}`}></i>
+					{ATTACHMENT_NAMES[kind]}
+				</span>
 			{/each}
-		</span>
-		<span class="legend-row">
-			{#each ATTACHMENT_LEGEND as kind (kind)}
-				<i class="swatch" style={`--sc:${rgbaCss([...attachmentColor(kind)])}`}
-				></i>{attachmentGlyph(kind)}
-			{/each}
-		</span>
-	</div>
+		</div>
+	{/if}
 
 	{#if mc.graph}<button
 			class="reset"
 			aria-pressed={mc.schematic}
 			onclick={() => (mc.schematic = !mc.schematic)}
 		>
-			{mc.schematic ? 'Show map' : 'Show diagram'}
+			{schematicAction(mc.schematic, mc.coordsKind === 'geographic' ? 'map' : 'drawing')}
 		</button>{/if}
 	<button class="reset" onclick={() => app.requestFrame(mc.id)}>Fit case</button>
 	<button class="reset" onclick={() => ctrl.removeMultiCase(mc)}>Remove</button>
@@ -399,20 +402,12 @@
 		color: var(--text-secondary);
 	}
 
-	.badges {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 5px;
-		margin-top: 8px;
+	.attachments {
+		font-size: var(--fs-body);
+		margin: var(--space-sm) 0;
 	}
-
-	.badge {
-		padding: 1px 6px;
-		border-radius: var(--radius-control);
-		background: var(--bc);
-		color: #fff;
-		font-size: 12px;
-		letter-spacing: 0;
+	.attachments::first-letter {
+		text-transform: uppercase;
 	}
 
 	.load-editor {
@@ -453,15 +448,24 @@
 		font-size: 12px;
 	}
 
-	/* The global stylesheet's .legend is the 6px color-ramp strip; its height
-	 * leaks into a scoped .legend, so this container carries its own name. */
 	.mc-legend {
 		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		margin-top: 12px;
-		font-size: 12px;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-sm) var(--space-lg);
+		margin-top: var(--space-lg);
+		font-size: var(--fs-body);
 		color: var(--text-secondary);
+	}
+
+	.mc-legend span {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.mc-legend .swatch {
+		border-radius: 50%;
 	}
 
 	.pairs {
@@ -484,13 +488,6 @@
 	h3 .swatch {
 		margin-right: 4px;
 		vertical-align: -1px;
-	}
-
-	.legend-row {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		flex-wrap: wrap;
 	}
 
 	.swatch {

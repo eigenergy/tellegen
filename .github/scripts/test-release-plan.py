@@ -36,10 +36,10 @@ def remote_heads(base="base", head="head"):
     return f"{base}\trefs/heads/main\n{head}\trefs/heads/{planner.BRANCH}\n".encode()
 
 
-def commit(tree, *parents):
+def commit(tree, *parents, message="fixture"):
     arguments = [arg for parent in parents for arg in ("-p", parent)]
     return planner.git("-c", "user.name=fixture", "-c", "user.email=test@example.invalid",
-                       "commit-tree", tree, *arguments, "-m", "fixture").decode().strip()
+                       "commit-tree", tree, *arguments, "-m", message).decode().strip()
 
 
 def crate(version, history=""):
@@ -67,16 +67,17 @@ class Planner(unittest.TestCase):
     def outputs(self):
         return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
 
-    def repository(self):
+    def repository(self, version="1.2.3"):
         planner.git("init", "-q", "--initial-branch=main")
         write(".github/README.md", "Local fixture.\n")
         write("crates/tellegen-water-wasi/Cargo.toml", "[package]\n")
-        crate("1.2.3")
+        crate(version)
         for name in planner.PACKAGES:
             write(f"packages/{name}/package.json", {"name": f"@tellegen/{name}", "version": "1.0.0"})
         planner.git("add", "--all")
         base = commit(planner.git("write-tree").decode().strip())
         planner.git("checkout", "-q", "--detach", base)
+        planner.git("tag", f"v{version}", base)
         return base
 
     def test_verified_merge_and_no_op(self):
@@ -115,6 +116,23 @@ class Planner(unittest.TestCase):
             for changed in (commit(original, base, head), commit(tree, commit(original, base), head)):
                 with self.assertRaisesRegex(SystemExit, "different merge tree|stale release base"):
                     planner.parent_pair(changed)
+
+    def test_minor_release_replays_from_the_tagged_base(self):
+        previous = self.repository("0.3.1")
+        write("crates/tellegen/src/lib.rs", "pub struct Updated;\n")
+        planner.git("add", "--all")
+        tree = planner.git("write-tree").decode().strip()
+        base = commit(tree, previous, message="feat: revise API\n\nBREAKING CHANGE: renamed type")
+        planner.git("checkout", "-q", "--detach", base)
+        crate("0.4.0", "\n## [0.3.1]\n\n- Notes.\n")
+        planner.generate()
+        out = self.outputs()
+        plan = planner.manifest(base, out["tree"])
+        self.assertEqual(plan["versions"], {"tellegen": {"from": "0.3.1", "to": "0.4.0"}})
+        write(planner.MANIFEST, plan)
+        planner.git("add", planner.MANIFEST)
+        head = commit(planner.git("write-tree").decode().strip(), base)
+        self.assertEqual(planner.replay(base, head), plan)
 
     def test_reject_unrelated_package_before_materialization(self):
         base = self.repository()

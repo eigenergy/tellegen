@@ -93,7 +93,7 @@ export class SavedStudyBackend implements StudyBackend {
         throw new StudyFailure(
           "STUDY_INVALID_RESPONSE",
           "worker",
-          "Saved analysis worker returned no result.",
+          "Saved study worker returned no result.",
         );
       recordStudyTiming({
         operation: request.op,
@@ -136,7 +136,7 @@ export class SavedStudyBackend implements StudyBackend {
       throw new StudyFailure(
         "BUSY",
         "worker",
-        "A saved analysis operation is in progress.",
+        "A saved study operation is in progress.",
       );
     this.#busy = true;
     try {
@@ -228,7 +228,7 @@ export class SavedStudyBackend implements StudyBackend {
     const host = this.#host;
     this.#host = null;
     this.#current = null;
-    if (host && !host.cancel?.(new Error("Saved analysis session closed"))) {
+    if (host && !host.cancel?.(new Error("Saved study session closed"))) {
       void host.call({ op: "saved_document_close" }).catch(() => {});
     }
   }

@@ -107,7 +107,7 @@ test('manual comparisons end the grant for an imported file', async ({ page }) =
 	expect(await allow(page)).toEqual(before);
 });
 
-test('manual comparisons add private data to a public example', async ({ page }) => {
+async function preparePublicTransmission(page: Page) {
 	const port = Number(
 		process.env.TELLEGEN_MC_PREVIEW_PORT ?? Number(process.env.TELLEGEN_PREVIEW_PORT ?? 4173) + 1
 	);
@@ -139,10 +139,67 @@ test('manual comparisons add private data to a public example', async ({ page })
 	await page.route('**/api/cases/transmission/case', (route) =>
 		route.fulfill({ contentType: 'application/json', body: moduleJson })
 	);
+	return network;
+}
+
+async function openPublicTransmission(page: Page) {
+	const network = await preparePublicTransmission(page);
 	await page.goto('/?case=default');
 	await calculationControl(page).idle();
+	return network;
+}
+
+test('receiving the first solution respects a revoked example grant', async ({ page }) => {
+	await preparePublicTransmission(page);
+	let release!: (route: Route) => void;
+	const delayed = new Promise<Route>((resolve) => (release = resolve));
+	await page.route('**/api/cases/transmission/solution', release, { times: 1 });
+	await page.goto('/?case=default', { waitUntil: 'domcontentloaded' });
+	const download = await delayed;
+	const panel = await openAgent(page);
+	try {
+		await panel.getByRole('button', { name: 'Revoke access' }).click();
+	} finally {
+		await download.fallback();
+	}
+	await calculationControl(page).idle();
+	await expect(panel.getByRole('button', { name: 'Allow read access' })).toBeVisible();
+	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);
+	await allow(page);
+});
+
+test('a delayed example download cannot restore revoked access', async ({ page }) => {
+	await openPublicTransmission(page);
+	const panel = await openAgent(page);
+	let release!: (route: Route) => void;
+	const delayed = new Promise<Route>((resolve) => (release = resolve));
+	await page.route('**/api/cases/transmission/case', release, { times: 1 });
+	const pending = callTool(page, 'inspect_case', {});
+	const download = await delayed;
+	try {
+		await panel.getByRole('button', { name: 'Revoke access' }).click();
+	} finally {
+		await download.fallback();
+	}
+	expect(await pending).toEqual(denied);
+	// Check again after the bytes have arrived, even if revocation already
+	// cancelled the pending tool response.
+	const response = await download.request().response();
+	expect(response?.ok()).toBe(true);
+	await response?.finished();
+	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);
+	await allow(page);
+});
+
+test('manual comparisons add private data to a public example', async ({ page }) => {
+	const network = await openPublicTransmission(page);
 	const baseline = await callTool(page, 'inspect_case', {});
 	if (!baseline.ok) throw new Error(baseline.error.message);
+	expect(baseline.data.source_digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
+		ok: true,
+		data: { revision: baseline.data.revision, source_digest: baseline.data.source_digest }
+	});
 	const started = await callTool(page, 'compare_scenarios', {
 		case_id: network.id,
 		expected_revision: baseline.data.revision,
@@ -443,9 +500,9 @@ test('a new calculation or saved snapshot requires a fresh grant', async ({ page
 	const next = await allow(page);
 	expect(next.case_id).toBe(first.case_id);
 	expect(next.expected_revision).not.toBe(first.expected_revision);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('Private draft');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('Private draft');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Private draft' })).toBeVisible();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
 	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);

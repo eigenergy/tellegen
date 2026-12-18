@@ -11,7 +11,8 @@ function reportedMW(value: number | null | undefined): number | undefined {
 export function transferReading(flow: SolutionFlow | undefined, dc: boolean) {
 	const from = reportedMW(flow?.mw);
 	// DC branch flows are lossless. Legacy and current compact DC results can omit the to end.
-	const to = reportedMW(flow?.pt) ?? (dc && from !== undefined ? -from || 0 : undefined);
+	const to =
+		reportedMW(flow?.pt) ?? (dc && flow?.pt == null && from !== undefined ? -from || 0 : undefined);
 	const magnitude =
 		from === undefined && to === undefined
 			? undefined

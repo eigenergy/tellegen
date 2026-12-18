@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { diagnoseLiveCase } from '../controller/diagnose.js';
-	import { caseRevision } from '../controller/case-revision.js';
+	import { caseRevision, resultPendingOrFailed } from '../controller/case-revision.js';
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
+		resultStatus,
 		costPerHour,
 		duration,
 		iterationCount,
 		savedVerdict,
 		solveVerdict,
-		statusWords
+		solutionLabel
 	} from '../diagram/verdict.js';
 	import { formulationLabel, objectiveKind, solveBackendLabel } from '../format.js';
 	import IterationChart from './IterationChart.svelte';
@@ -36,24 +37,20 @@
 	);
 	const trace = $derived(Array.isArray(record) ? record : []);
 	const count = $derived(iterationCount(record));
-	/** A solve started (it picked a backend) but ended without a time: it failed. */
 	const failed = $derived(
-		!!attempted ||
-			(!!active &&
-				!active.solving &&
-				!active.acOpfStopped &&
-				active.solveBackend !== null &&
-				active.solveMs == null)
+		!saved && !!active && !active.solving && !active.acOpfStopped && resultPendingOrFailed(active)
 	);
+	const solution = $derived(saved ? saved.solution : active?.solution);
+	const status = $derived(resultStatus(solution));
 	const verdict = $derived(
 		saved
-			? savedVerdict({ status: saved.solution?.status })
+			? savedVerdict({ status })
 			: active
 				? solveVerdict({
 						formulation: attempted ?? active.formulation,
 						solving: active.solving,
 						failed,
-						status: attempted ? null : active.solution?.status,
+						status: attempted ? null : status,
 						failure: failed ? app.error : null
 					})
 				: null
@@ -69,13 +66,9 @@
 	const fallback = $derived(
 		!attempted && active?.solveBackend === 'rust-server' ? active.solveFallbackReason : null
 	);
-	const status = $derived(saved ? saved.solution?.status : active?.solution?.status);
 	/** The calculation behind the result on screen. */
 	const calculation = $derived(saved ? saved.formulation : (active?.formulation ?? null));
-	/** A power flow that solves is "Converged"; "Feasible" is an optimiser's word. */
-	const statusText = $derived(
-		calculation === 'acpf' && cleanStatus(status) ? 'Converged' : statusWords(status)
-	);
+	const statusText = $derived(solutionLabel(solution, calculation));
 	const ms = $derived(saved || attempted ? null : (active?.solveMs ?? null));
 	/** The served base result of a hosted case: solved ahead of time, so it has no
 	 * iterations or time of its own. */
@@ -85,7 +78,8 @@
 			!!active?.solution &&
 			!active.solving &&
 			active.solution === active.baseSolution &&
-			!active.solveBackend &&
+			(!active.solveBackend ||
+				(active.solveSeq === 0 && active.solveBackend === 'clarabel-wasm-server-sensitivity')) &&
 			count === null &&
 			active.solveMs == null
 	);
@@ -142,7 +136,8 @@
 			: null
 	);
 	const hasDetails = $derived(
-		!!failure ||
+		precomputed ||
+			!!failure ||
 			!!solverLog ||
 			trace.length > 1 ||
 			!!status ||

@@ -33,12 +33,12 @@ See [agent permissions](webmcp.md#manage-access).
 
 The service worker stores the public workspace and local solver for this
 deployment. It caches bundled example files as you use them. It leaves API
-requests, query strings, dropped files, saved analyses, calculation results,
+requests, query strings, dropped files, saved studies, calculation results,
 agent messages, external maps and analytics out of that cache. It never
 queues usage counts. [Working offline](local-case-files.md#working-offline)
 explains how to prepare for a trip.
 
-Export saved analyses before clearing site data. Your browser can erase
+Export saved studies before clearing site data. Your browser can erase
 them along with the offline cache.
 
 ## Optional usage counts

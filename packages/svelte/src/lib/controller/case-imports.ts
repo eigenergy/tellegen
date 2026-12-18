@@ -147,7 +147,11 @@ export class CaseImportActions {
 
 	/** Open files locally in order. PowerIO reads the case bytes. The host
 	 * pairs coordinates, diagrams and dynamic data with the chosen network. */
-	ingestFiles = async (files: FileList | File[], report?: OnFileImport, guard?: CaseImportGuard) => {
+	ingestFiles = async (
+		files: FileList | File[],
+		report?: OnFileImport,
+		guard?: CaseImportGuard
+	) => {
 		if (guard && (files.length !== 1 || guard.signal.aborted)) return;
 		if (this.host.collectionImport.open) {
 			this.host.app.error = NOTICES.collectionOpen;
@@ -603,6 +607,7 @@ export class CaseImportActions {
 
 	setCaseDisplayMode = (c: LocalCase, mode: 'geographic' | 'diagram') => {
 		if (mode === 'diagram' ? !c.diagram : !c.view) return;
+		c.schematic = false;
 		c.displayMode = mode;
 		c.network = this.host.localNetwork(c);
 		this.host.app.requestFrame(c.id);
@@ -666,7 +671,11 @@ export class CaseImportActions {
 
 	/** Parse a dropped OpenDSS `.dss` file into a multiconductor viewing case.
 	 * Returns true when a case landed; a parse failure sets the panel error. */
-	ingestDistFile = async (file: File, format: string, guard?: CaseImportGuard): Promise<boolean> => {
+	ingestDistFile = async (
+		file: File,
+		format: string,
+		guard?: CaseImportGuard
+	): Promise<boolean> => {
 		this.host.app.parsingFile = true;
 		try {
 			const bytes = new Uint8Array(await file.arrayBuffer());

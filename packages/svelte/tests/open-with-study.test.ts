@@ -80,6 +80,31 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(study.commit).toHaveBeenLastCalledWith(local.id, { 2: 5 }, {}, null);
 	});
 
+	it('shares the initial read and its iterations with a solve waiting for the supplied study', async () => {
+		const ctrl = controller();
+		const point = {
+			solution: { objective: 10, prices: [], va: [], w: [], flows: [], dispatch: [] },
+			iterations: [{ iter: 0, objective: 10, inf_pr: 0, inf_du: 0 }],
+			sensitivity: null
+		};
+		const study = { ...fakeStudy(), commit: vi.fn(async () => point) };
+		let finish!: (study: BrowserStudy) => void;
+		const local = await ctrl.openBalancedModule({
+			name: 'generated',
+			payload,
+			activate: false,
+			study: new Promise((resolve) => (finish = resolve))
+		});
+		ctrl.runSolve(local, null);
+		finish(study);
+		await vi.waitFor(() => expect(local.solving).toBe(false));
+		expect(study.currentSolution).not.toHaveBeenCalled();
+		expect(study.commit).toHaveBeenCalledExactlyOnceWith(local.id, {}, {}, null);
+		expect(local.solution).toEqual(point.solution);
+		expect(local.iterations).toEqual(point.iterations);
+		expect(engine.createStudy).not.toHaveBeenCalled();
+	});
+
 	it('uses the given Study for the case instead of building one', async () => {
 		const ctrl = controller();
 		const study = fakeStudy();
@@ -119,6 +144,28 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(engine.createStudy).toHaveBeenCalledTimes(1);
 	});
 
+	it.each(['module', 'baseline'])(
+		'does not retry a rejected supplied study after the %s changes',
+		async (change) => {
+			const ctrl = controller();
+			let reject!: (error: Error) => void;
+			const local = await ctrl.openBalancedModule({
+				name: 'prepared',
+				payload,
+				activate: false,
+				study: new Promise((_, fail) => (reject = fail))
+			});
+			const building = ctrl.getStudy(local, payload.module_json);
+			if (change === 'module') local.studyInputJson = 'replacement';
+			else local.settings.baselines = { dcopf: { angle_difference: false } };
+			reject(new Error('worker lost'));
+			expect(await building).toBeNull();
+			expect(engine.createStudy).not.toHaveBeenCalled();
+			expect(ctrl.studyBuilds.has(local)).toBe(false);
+			ctrl.dispose();
+		}
+	);
+
 	it('frees a Study built for another formulation and builds its own', async () => {
 		const ctrl = controller();
 		const other = fakeStudy('acpf');
@@ -143,6 +190,11 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 			commit: ReturnType<typeof vi.fn>;
 		};
 		study.currentSolution.mockResolvedValue({ diagnostics: [notice, island] });
+		Object.assign(study, {
+			saveInstanceModule: vi.fn(async () => 'instance'),
+			saveSolutionModule: vi.fn(async () => 'solution'),
+			currentView: vi.fn(async () => ({ diagnostics: [notice, island] }))
+		});
 		study.commit = vi.fn(async () => ({
 			solution: { diagnostics: [notice, island] },
 			iterations: [],
@@ -166,6 +218,13 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(local.solution?.diagnostics).toEqual([island]);
 		const logged = record.mock.calls.flatMap(([entries]) => entries);
 		expect(logged.some((e) => e.code === 'settings_ignored')).toBe(false);
+		await expect(ctrl.captureSavedCase(local)).resolves.toMatchObject({
+			input: 'instance',
+			solution: 'solution'
+		});
+		study.currentSolution.mockResolvedValueOnce({ diagnostics: [notice] });
+		expect((await ctrl.captureSavedCase(local)).solution).toBeUndefined();
+		expect(study.saveSolutionModule).toHaveBeenCalledOnce();
 	});
 
 	it('frees the given Study when the case is removed before it is built', async () => {
@@ -186,6 +245,87 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(study.free).toHaveBeenCalledTimes(1);
 		expect(ctrl.caseStudies.get(local)).toBeUndefined();
 	});
+
+	for (const when of ['pending', 'reading', 'ready']) {
+		it('disposes an unactivated supplied study when ' + when, async () => {
+			const ctrl = controller();
+			const study = fakeStudy();
+			let supply!: (study: BrowserStudy) => void;
+			let resolveRead!: (value: object) => void;
+			const reading = new Promise((resolve) => (resolveRead = resolve));
+			study.currentSolution.mockReturnValue(reading);
+			const local = await ctrl.openBalancedModule({
+				name: 'prepared',
+				payload,
+				activate: false,
+				study: new Promise((resolve) => (supply = resolve))
+			});
+			const building = ctrl.getStudy(local, payload.module_json);
+			if (when !== 'pending') {
+				supply(study);
+				await vi.waitFor(() => expect(study.currentSolution).toHaveBeenCalledOnce());
+			}
+			if (when === 'ready') {
+				resolveRead({});
+				expect(await building).toBe(study);
+			}
+			ctrl.dispose();
+			if (when === 'pending') supply(study);
+			if (when !== 'ready') {
+				resolveRead({});
+				expect(await building).toBeNull();
+			}
+			if (when === 'pending') expect(study.currentSolution).not.toHaveBeenCalled();
+			expect(ctrl.caseStudies.has(local)).toBe(false);
+			expect(ctrl.studyBuilds.has(local)).toBe(false);
+			ctrl.dispose();
+			expect(study.free).toHaveBeenCalledTimes(1);
+			expect(engine.createStudy).not.toHaveBeenCalled();
+		});
+	}
+
+	it('a failed first read cannot set a fallback reason on its replacement', async () => {
+		const ctrl = controller();
+		const local = await ctrl.openBalancedModule({ name: 'new', payload, activate: false });
+		const previous = fakeStudy();
+		const next = fakeStudy();
+		let reject!: (error: Error) => void;
+		previous.currentSolution.mockReturnValue(new Promise((_, fail) => (reject = fail)));
+		engine.createStudy.mockResolvedValueOnce(previous).mockResolvedValueOnce(next);
+		const stale = ctrl.getStudy(local, payload.module_json);
+		await vi.waitFor(() => expect(previous.currentSolution).toHaveBeenCalledOnce());
+		ctrl.disposeStudy(local);
+		expect(await ctrl.getStudy(local, payload.module_json)).toBe(next);
+		reject(new Error('Superseded'));
+		expect(await stale).toBeNull();
+		expect(local.solveFallbackReason).toBeFalsy();
+		expect(ctrl.caseStudies.get(local)?.study).toBe(next);
+		expect(previous.free).toHaveBeenCalledOnce();
+		ctrl.dispose();
+		expect(next.free).toHaveBeenCalledOnce();
+	});
+
+	for (const initial of [false, true]) {
+		it(
+			'releases a newly created study on a rejected ' + (initial ? 'commit' : 'read'),
+			async () => {
+				const ctrl = controller();
+				const study = { ...fakeStudy(), commit: vi.fn() };
+				const fail = new Error('Initial solution unavailable');
+				study.currentSolution.mockRejectedValue(fail);
+				study.commit.mockRejectedValue(fail);
+				engine.createStudy.mockResolvedValueOnce(study);
+				const local = await ctrl.openBalancedModule({ name: 'new', payload, activate: false });
+				expect(
+					await ctrl.getStudy(local, payload.module_json, initial ? vi.fn() : undefined)
+				).toBeNull();
+				expect(ctrl.caseStudies.has(local)).toBe(false);
+				expect(ctrl.studyBuilds.has(local)).toBe(false);
+				ctrl.dispose();
+				expect(study.free).toHaveBeenCalledTimes(1);
+			}
+		);
+	}
 
 	it('frees the given Study when the module cannot be opened', async () => {
 		const ctrl = controller();

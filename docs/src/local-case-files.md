@@ -34,15 +34,15 @@ for [the guided demos](https://tellegen.dev/water-visible/). They open in
 a new tab if you already have a case open.
 
 A link with `?study=<id>` takes priority over a case link
-and opens a saved analysis in a browser that has it. To share it across
-browsers, export the analysis and import it in **Saved analyses** first.
+and opens a saved study in a browser that has it. To share it across
+browsers, export the study and import it in **Saved studies** first.
 
 ## Working offline
 
 Open [tellegen.dev](https://tellegen.dev/) while connected and wait for
 **Local solver ready offline**. You can then reload the workspace, open a
 file and run the local solver without a connection. To try a bundled case,
-open **Saved analyses** and choose **Example: four-wire feeder** while
+open **Saved studies** and choose **Example: four-wire feeder** while
 online. You can reopen it and run power flow offline. On the drawing,
 choose **Phase diagram** to follow the conductors or **Phase results**
 after a solve to inspect the operating point. Power and water examples
@@ -111,12 +111,13 @@ case files or geographic files.
 Parsing is powerio's `GeoLayer` tolerant reader, running in WebAssembly: it
 accepts headerless OpenDSS buscoords CSV, CSV and JSON records with the aliased
 field names below, and GeoJSON `Point`/`LineString` features, and it rejects
-input carrying no usable coordinates. Applied coordinates land on the network
-itself (`Bus.location`, `Branch.route`), so a saved PowerIO case module or an
-exported case carries the placement on screen. Loading that module starts a
-fresh runtime `Study` at the saved point. Its history records transformations
-applied to the stored value. The case panel can also download the current
-layout as a `.geo.json` layer that PowerIO and Tellegen read back.
+input carrying no usable coordinates. A PowerIO case module saves the coordinates and routes
+on the network (`Bus.location`, `Branch.route`). Opening the module starts a
+new `Study` at that point. Its history records transformations applied to the
+stored value.
+
+For a MATPOWER export, save the layout separately as a `.geo.json` file.
+Open it together with the `.m` file to restore positions and routes.
 
 ## Bus Coordinates
 
@@ -194,7 +195,9 @@ sidecar to show them on the map.
 
 The browser package on npm supports ZIP and folder imports. Custom builds can
 omit the `powerio-collections` feature. Hosts can check `collectionSupported()`
-before offering these controls.
+before offering these controls. The shell opens the native folder picker
+where the browser supports it. It checks the engine when you select files.
+Opening the menu or cancelling the picker leaves the solver idle.
 
 Drop a ZIP onto Tellegen or use **Choose files** or **Choose folder** on
 the home screen. With a case open, use **Open case file** or **Open folder**
@@ -259,7 +262,7 @@ and restoring a module does not restore an original-ZIP download.
 
 ### OpenDSS snapshot power flow
 
-For a supported OpenDSS import, choose **Run power flow** in **Saved analyses**. If the case has unsupplied islands, review the exclusions and choose **Solve energized network**.
+For a supported OpenDSS import, choose **Run power flow** in **Saved studies**. If the case has unsupplied islands, review the exclusions and choose **Solve energized network**.
 Existing typed module and BMOPF solving remain available under the same
 validation rules.
 The initial profile covers normalized ideal sources with grounded references,

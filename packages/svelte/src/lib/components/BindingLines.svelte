@@ -2,30 +2,30 @@
 	import LineSample from './LineSample.svelte';
 	import { getAppState, getController } from '../context.svelte.js';
 	import { lineName } from '../format.js';
-	import { gaugeText } from '../diagram/transmission-results.js';
+	import { assessLoading, gaugeText, isRated } from '../diagram/transmission-results.js';
 
 	const app = getAppState();
 	const ctrl = getController();
 
-	// The active result's binding lines (see `ctrl.bindingRule`), joined to the network for
-	// identity, heaviest first. Each row is a button: the keyboard path for branch selection.
+	// Include unenforced overloads alongside the solver's active limits.
 	const bindingLines = $derived.by(() => {
 		const c = ctrl.activeSolvable;
 		const rule = ctrl.bindingRule;
-		if (!c?.network || !c.solution || !rule) return [];
-		if (!rule.count) return [];
+		if (!c?.network || !c.solution || !rule || (!rule.count && !rule.stats.overloads)) return [];
 		const byId = new Map(c.network.branches.map((b) => [b.id, b]));
 		return c.solution.flows
-			.filter(rule.binds)
-			.flatMap((f) => {
-				const branch = byId.get(f.branch);
-				return branch ? [{ branch, loading: f.loading }] : [];
+			.filter((flow) => rule.binds(flow) || rule.overloaded(flow))
+			.flatMap((flow) => {
+				const branch = byId.get(flow.branch);
+				if (!branch || branch.status !== 1) return [];
+				const loading = isRated(assessLoading(flow, true)) ? flow.loading : null;
+				return [{ branch, loading }];
 			})
-			.sort((a, b) => b.loading - a.loading);
+			.sort((a, b) => (b.loading ?? -1) - (a.loading ?? -1));
 	});
 
 	const peak = $derived(
-		ctrl.bindingRule?.count || ctrl.activeSolvable?.solution?.limit_violations
+		bindingLines.length || ctrl.activeSolvable?.solution?.limit_violations
 			? undefined
 			: ctrl.peakRatedLine
 	);
@@ -63,7 +63,7 @@
 						onclick={() => select(branch.id)}
 					>
 						<span>{lineName(branch)}</span>
-						<span class="load">{gaugeText(loading)}</span>
+						<span class="load">{loading == null ? '—' : gaugeText(loading)}</span>
 					</button>
 				</li>
 			{/each}
@@ -89,7 +89,7 @@
 		<span>Peak loading</span>
 		<strong>{lineName(row.branch)}</strong>
 		<span class="value">
-			<LineSample rating={row.branch.rate_mw} loading={row.loading} />
+			<LineSample rating={row.rating} loading={row.loading} />
 			{gaugeText(row.loading)}{#if row.state === 'warning'}, near limit{:else if row.state === 'at-limit'},
 				at rating{:else if row.state === 'violation'}, over rating{/if}
 		</span>

@@ -96,7 +96,7 @@ async function pickBus(scope: Locator, id: string) {
 
 function savedDistributionOptions(scope: Locator | Page) {
 	return scope
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.locator('option')
 		.filter({ hasText: 'distribution' });
 }
@@ -175,8 +175,8 @@ test('typed distribution case runs inside Studies and survives saved reopen', as
 	await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached({
 		timeout: 60_000
 	});
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const study = page.getByRole('region', { name: 'Saved study workspace' });
 	await expect(study.getByRole('button', { name: 'Run power flow' })).toBeEnabled({
 		timeout: 60_000
 	});
@@ -255,8 +255,8 @@ test('typed distribution case runs inside Studies and survives saved reopen', as
 	await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached({
 		timeout: 60_000
 	});
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const secondStudy = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const secondStudy = page.getByRole('region', { name: 'Saved study workspace' });
 	await expect(secondStudy.getByRole('button', { name: 'Run power flow' })).toBeEnabled({
 		timeout: 60_000
 	});
@@ -274,9 +274,9 @@ test('typed distribution case runs inside Studies and survives saved reopen', as
 
 	// Load the app afresh without the saved study's link, which would reopen it by itself.
 	await openApp(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const reopened = page.getByRole('region', { name: 'Saved analysis workspace' });
-	const reopenedSaved = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const reopened = page.getByRole('region', { name: 'Saved study workspace' });
+	const reopenedSaved = page.getByRole('combobox', { name: 'Saved study', exact: true });
 	await expect(savedDistributionOptions(page)).toHaveCount(2);
 	await reopenedSaved.selectOption(firstSavedValue);
 	await expect(reopened.getByText('Converged', { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -294,7 +294,7 @@ test('typed distribution case runs inside Studies and survives saved reopen', as
 	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(savedDistributionOptions(page)).toHaveCount(1);
 	await openApp(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(savedDistributionOptions(page)).toHaveCount(1);
 
 	// Import the deleted snapshot. The write completes even if listing feeders subsequently fails.
@@ -338,10 +338,10 @@ test('built-in four-wire demo solves and a three-wire case omits neutral-relativ
 }) => {
 	test.setTimeout(120_000);
 	await openApp(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const demoStudy = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const demoStudy = page.getByRole('region', { name: 'Saved study workspace' });
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption('example:four-wire');
 	await expect(demoStudy.getByRole('button', { name: 'Run power flow' })).toBeEnabled({
 		timeout: 60_000
@@ -360,8 +360,8 @@ test('built-in four-wire demo solves and a three-wire case omits neutral-relativ
 	await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached({
 		timeout: 60_000
 	});
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const threeWireStudy = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const threeWireStudy = page.getByRole('region', { name: 'Saved study workspace' });
 	await expect(threeWireStudy.getByRole('button', { name: 'Run power flow' })).toBeEnabled({
 		timeout: 60_000
 	});
@@ -413,8 +413,8 @@ for (const nominalVoltage of [200, 240]) {
 		await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached({
 			timeout: 60_000
 		});
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		const study = page.getByRole('region', { name: 'Saved study workspace' });
 		await expect(study.getByRole('button', { name: 'Run power flow' })).toBeEnabled({
 			timeout: 60_000
 		});
@@ -520,10 +520,10 @@ for (const nominalVoltage of [200, 240]) {
 
 		// Load the app afresh without the saved study's link, which would reopen it by itself.
 		await openApp(page);
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		const reopened = page.getByRole('region', { name: 'Saved analysis workspace' });
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		const reopened = page.getByRole('region', { name: 'Saved study workspace' });
 		await page
-			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.getByRole('combobox', { name: 'Saved study', exact: true })
 			.selectOption({ index: 1 });
 		await expect(reopened.getByText('Converged', { exact: true })).toBeVisible({ timeout: 60_000 });
 		await expect(
@@ -543,8 +543,8 @@ for (const nominalVoltage of [200, 240]) {
 		await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached({
 			timeout: 60_000
 		});
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		const baseline = page.getByRole('region', { name: 'Saved analysis workspace' });
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		const baseline = page.getByRole('region', { name: 'Saved study workspace' });
 		await baseline.getByRole('button', { name: 'Run power flow' }).click();
 		await expect(baseline.getByText('Converged', { exact: true })).toBeVisible({ timeout: 60_000 });
 		const baselineSource = (
@@ -570,8 +570,8 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await openApp(page);
 	await page.locator('header input[type="file"][accept*=".dss"]').setInputFiles(typedCase);
 	await expect(page.getByTestId('distribution-case-chip').first()).toBeAttached();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const study = page.getByRole('region', { name: 'Saved study workspace' });
 	const settings = page.getByRole('region', { name: 'Common settings' });
 	await study.getByText('Power flow settings', { exact: true }).click();
 	await expect(settings.getByLabel('Min voltage (pu)', { exact: true })).toHaveValue('0.85');
@@ -653,9 +653,9 @@ test('settings reruns qualify modified results and preserve provenance through e
 	await expect(results.getByText(/^Load envelope used \(\d+\)$/)).toBeVisible();
 
 	await openApp(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`mc:${saved.id}`);
 	await expect(results.getByText(/^Load envelope used \(\d+\)$/)).toBeVisible();
 	await study.getByText('Power flow settings', { exact: true }).click();
@@ -694,7 +694,7 @@ test('settings reruns qualify modified results and preserve provenance through e
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(page.locator('.panel-toolbar.compact')).toBeVisible();
-	// The last active desktop tab after granting access is Saved analyses.
+	// The last active desktop tab after granting access is Saved studies.
 	// Compact mode keeps only one panel open.
 	if (!(await settings.isVisible())) await openSettings(page);
 	const restore = settings.getByRole('button', { name: 'Restore defaults', exact: true });
@@ -732,8 +732,8 @@ test('energized-network selection retains excluded islands through solve, CSV an
 	await expect(page.getByText('Unpowered islands', { exact: true })).toBeVisible();
 	await page.getByText('Excluded islands', { exact: true }).click();
 	await expect(page.getByText('load: unsupplied', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const study = page.getByRole('region', { name: 'Saved study workspace' });
 	await expect(study.getByRole('button', { name: 'Run power flow', exact: true })).toHaveCount(0);
 	await expect(
 		study.getByRole('button', { name: 'Solve energized network', exact: true })
@@ -832,8 +832,8 @@ test('energized-network selection retains excluded islands through solve, CSV an
 	expect(csv).toContain('unsupplied');
 	const savedId = await savedDistributionOptions(page).first().getAttribute('value');
 	await openApp(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByRole('combobox', { name: 'Saved analysis', exact: true }).selectOption(savedId!);
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Saved study', exact: true }).selectOption(savedId!);
 	await expect(study.getByText('Converged', { exact: true })).toBeVisible();
 	await pickBus(results, 'unpowered');
 	await study.getByRole('button', { name: 'Solve energized network', exact: true }).click();
@@ -864,8 +864,8 @@ test('a case without voltage sources remains inspectable with solving disabled',
 	await expect(page.getByText(/No energized network: no bus island/)).toBeVisible();
 	await page.getByText('Excluded islands', { exact: true }).click();
 	await expect(page.getByText('load: ld1', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	const study = page.getByRole('region', { name: 'Saved study workspace' });
 	await expect(
 		study.getByRole('button', { name: 'Solve energized network', exact: true })
 	).toBeDisabled();

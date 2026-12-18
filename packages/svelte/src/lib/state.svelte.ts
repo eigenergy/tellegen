@@ -178,6 +178,12 @@ export class LocalCase {
 		warnings: string[];
 	} | null = $state.raw(null);
 	displayMode: 'geographic' | 'diagram' = $state('geographic');
+
+	/** A drawing is usable even when no geographic positions were supplied. */
+	get requiresPlacement(): boolean {
+		return this.coordsKind === 'synthetic_pending' && !this.diagram;
+	}
+
 	geoSource: string | undefined = $state.raw<string | undefined>(undefined);
 	geoWarnings: string[] | undefined = $state.raw<string[] | undefined>(undefined);
 	network: Network | null = $state.raw<Network | null>(null);
@@ -634,6 +640,8 @@ export class AppState {
 	cases: CaseState[] = $state.raw<CaseState[]>([]);
 	hostedDistributionCases: CaseSummary[] = $state.raw<CaseSummary[]>([]);
 	activeCaseId = $state<string | null>(null);
+	/** Explicit requests to reveal a selection, even when its ID is unchanged. */
+	selectionFocus = $state(0);
 	/** Selected bus in the active case. */
 	selectedBus = $state<number | null>(null);
 	/** Selected branch in the active case; mutually exclusive with selectedBus. */
@@ -814,9 +822,7 @@ export class AppState {
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */
 	dockInset = $state(0);
-	/** Where the selected bus, or the visible middle of the selected line, is
-	 * on the page, in px; null with no selection or while the map does not draw
-	 * it. The map writes it as the camera moves; `SelectionCard` sits beside it. */
+	/** Projected bus or visible route midpoint in viewport pixels. */
 	selectionAnchor = $state.raw<{ x: number; y: number } | null>(null);
 	/** `window.innerHeight`, tracked by the shell. The sheet's snaps and the map's
 	 * chrome lift are both fractions of it; the fallback is a desktop window. */
@@ -829,6 +835,7 @@ export class AppState {
 	frameTarget: FrameTarget = $state.raw<FrameTarget>('all');
 	frameSeq = $state(0);
 	#frameSettled: (() => void) | null = null;
+	#framing: Promise<void> | null = null;
 
 	get active(): CaseState | null {
 		return this.cases.find((c) => c.id === this.activeCaseId) ?? null;
@@ -873,7 +880,7 @@ export class AppState {
 	addLocal(c: LocalCase) {
 		this.localCases = [...this.localCases, c];
 		this.activeLocalId = c.id;
-		this.placingLocalId = c.coordsKind === 'synthetic_pending' ? c.id : null;
+		this.placingLocalId = c.requiresPlacement ? c.id : null;
 	}
 
 	/** Add a multiconductor case and make it active. A case that still needs a
@@ -964,15 +971,14 @@ export class AppState {
 			return { kind: 'backend', id: this.activeCaseId };
 		}
 		const nextLocal =
-			this.localCases.find(
-				(c) => c.view || c.substations || c.coordsKind === 'synthetic_pending'
-			) ??
+			this.localCases.find((c) => c.view || c.diagram || c.substations || c.requiresPlacement) ??
 			this.localCases[0] ??
 			null;
 		if (nextLocal) {
 			this.activeLocalId = nextLocal.id;
-			this.placingLocalId = nextLocal.coordsKind === 'synthetic_pending' ? nextLocal.id : null;
-			if (nextLocal.view || nextLocal.substations) this.requestFrame(nextLocal.id);
+			this.placingLocalId = nextLocal.requiresPlacement ? nextLocal.id : null;
+			if (nextLocal.view || nextLocal.diagram || nextLocal.substations)
+				this.requestFrame(nextLocal.id);
 			else this.requestFrame('all');
 			return { kind: 'local', id: nextLocal.id };
 		}
@@ -1000,20 +1006,53 @@ export class AppState {
 		return { kind: 'none' };
 	}
 
+	/** A canvas takes a fit only while the request is outstanding. */
+	get framePending(): boolean {
+		return this.#framing !== null;
+	}
+
 	requestFrame(target: FrameTarget): Promise<void> {
 		// A superseded request settles immediately; the new request owns the camera.
 		this.settleFrame();
 		this.frameTarget = target;
 		this.frameSeq++;
-		return new Promise((resolve) => {
+		this.#framing = new Promise<void>((resolve) => {
 			this.#frameSettled = resolve;
 		});
+		return this.#framing;
 	}
 
 	/** The map calls this when the requested camera move has landed. */
-	settleFrame() {
+	settleFrame(seq = this.frameSeq) {
+		if (seq !== this.frameSeq) return;
 		this.#frameSettled?.();
 		this.#frameSettled = null;
+		this.#framing = null;
+	}
+
+	/** A new case can solve before its automatic fit lands. Capture the
+	 * final view, following any replacement fit. In a host with no map,
+	 * omit the camera instead of storing the previous case's position. */
+	async captureCamera(signal: AbortSignal): Promise<CameraSnapshot | null> {
+		signal.throwIfAborted();
+		if (!this.#framing) return this.camera;
+		let timer: ReturnType<typeof setTimeout>;
+		let stop: () => void;
+		const timeout = new Promise<false>((resolve, reject) => {
+			stop = () => reject(signal.reason);
+			signal.addEventListener('abort', stop, { once: true });
+			timer = setTimeout(() => resolve(false), 4000);
+		});
+		try {
+			while (this.#framing) {
+				if ((await Promise.race([this.#framing, timeout])) === false) return null;
+				signal.throwIfAborted();
+			}
+			return this.camera;
+		} finally {
+			clearTimeout(timer!);
+			signal.removeEventListener('abort', stop!);
+		}
 	}
 }
 

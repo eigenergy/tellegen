@@ -474,7 +474,7 @@ test('a revised goal expires a capacity proposal explicitly bound to a saved Stu
 		if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
 	};
 	const liveCase = async () => {
-		await open('Saved analyses');
+		await open('Saved studies');
 		await page
 			.locator('[data-panel=studies]')
 			.getByRole('button', { name: 'Case', exact: true })
@@ -519,7 +519,7 @@ test('a revised goal expires a capacity proposal explicitly bound to a saved Stu
 	if (!plan.ok) throw new Error(plan.error.message);
 	expect(await callTool(page, 'inspect_study', {})).toMatchObject(denied);
 	await expect(page.getByRole('button', { name: 'Linked planning requests off' })).toBeVisible();
-	await open('Saved analyses');
+	await open('Saved studies');
 	await page.getByRole('button', { name: 'Plan', exact: true }).click();
 	await page.getByRole('button', { name: 'Change goal', exact: true }).click();
 	await page.getByRole('button', { name: 'Save goal revision', exact: true }).click();
@@ -566,7 +566,7 @@ test('a revised goal expires a capacity proposal explicitly bound to a saved Stu
 	expect(await callTool(page, 'inspect_study', {})).toMatchObject(denied);
 	await card.getByRole('button', { name: 'Undo', exact: true }).click();
 	await expect(card.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
-	await open('Saved analyses');
+	await open('Saved studies');
 	await page
 		.locator('[data-panel=studies]')
 		.getByRole('button', { name: 'Case', exact: true })
@@ -579,9 +579,9 @@ test('a revised goal expires a capacity proposal explicitly bound to a saved Stu
 	await page.reload();
 	await expect.poll(() => listTools(page)).toContain('inspect_study');
 	expect(await callTool(page, 'inspect_study', { study_id: saved.data.id })).toMatchObject(denied);
-	await open('Saved analyses');
+	await open('Saved studies');
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption('study:' + saved.data.id);
 	await expect(page.getByRole('heading', { name: 'Capacity history' })).toBeVisible();
 	await grantCaseAccess(page);

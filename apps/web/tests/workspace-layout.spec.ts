@@ -24,7 +24,8 @@ async function open(page: Page, width: number, height = 800) {
 }
 
 const network = (page: Page) => page.getByRole('complementary', { name: 'Network', exact: true });
-const card = (page: Page) => page.getByRole('complementary', { name: 'Selection', exact: true });
+const inspector = (page: Page) =>
+	page.getByRole('complementary', { name: 'Selection', exact: true });
 
 async function selectBus(page: Page, id: string) {
 	const lookup = page.getByRole('combobox', { name: 'Bus lookup', exact: true });
@@ -32,11 +33,11 @@ async function selectBus(page: Page, id: string) {
 	await lookup.press('Enter');
 }
 
-test('a wide window has one menu bar in the header and the key on the map', async ({ page }) => {
+test('the desktop menu bar leaves the scales and their controls on the map', async ({ page }) => {
 	await open(page, 1440);
 	const header = page.locator('header');
 	const bar = header.getByRole('menubar');
-	const key = page.getByRole('complementary', { name: 'Map key' });
+	const key = page.getByRole('complementary', { name: 'Map scales' });
 	await expect(bar.getByRole('menuitem')).toHaveText([
 		'File',
 		'Edit',
@@ -58,17 +59,38 @@ test('a wide window has one menu bar in the header and the key on the map', asyn
 	await calculationControl(page).named('DC OPF');
 	// The Network panel has the result, not the controls.
 	await expect(network(page).getByRole('button', { name: 'Show diagram' })).toHaveCount(0);
-	await expect(network(page).getByRole('combobox')).toHaveCount(0);
-	await expect(key.getByText('Below 90%')).toBeVisible();
-	await expect(network(page).getByText('Below 90%')).toHaveCount(0);
+	await expect(network(page).getByRole('combobox', { name: 'Bus lookup' })).toHaveCount(0);
+	await expect(key.getByRole('group', { name: 'Branch loading' })).toBeVisible();
+	await expect(network(page).getByRole('group', { name: 'Branch loading' })).toHaveCount(0);
 
-	// The key folds away and comes back.
-	const fold = key.getByRole('button', { name: 'Key', exact: true });
-	await fold.click();
-	await expect(fold).toHaveAttribute('aria-expanded', 'false');
-	await expect(key.getByText('Below 90%')).toHaveCount(0);
-	await fold.click();
-	await expect(key.getByText('Below 90%')).toBeVisible();
+	// The registered positions on the channel stay at the colour boundaries.
+	const channel = key.getByRole('group', { name: 'Branch loading' });
+	await expect(channel).toContainText('90%');
+	await expect(channel).toContainText('100%');
+	await expect(channel.getByRole('img', { name: 'Active power direction' })).toBeVisible();
+	await expect(key).toContainText('max(demand, generation)');
+	const bounds = await channel.locator('.channel').boundingBox();
+	const amber = await channel.getByText('90%', { exact: true }).boundingBox();
+	const red = await channel.getByText('100%', { exact: true }).boundingBox();
+	expect((amber!.x + amber!.width - bounds!.x) / bounds!.width).toBeCloseTo(0.72, 2);
+	expect((red!.x - bounds!.x) / bounds!.width).toBeCloseTo(0.8, 2);
+	const price = key.getByRole('button', { name: 'Price', exact: true });
+	await expect(price).toHaveAttribute('aria-pressed', 'true');
+	await key.getByRole('button', { name: 'Demand', exact: true }).click();
+	await expect(key).toContainText('Demand (MW)');
+	await expect(key.locator('.steps')).toContainText('≤0');
+	await key.getByRole('button', { name: 'Angle', exact: true }).click();
+	await expect(key).toContainText('Voltage angle (rad)');
+	const lookup = page.getByRole('combobox', { name: 'Bus lookup' });
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	await expect(page.getByTestId('response-trace')).toBeVisible();
+	await expect(key).toContainText('Voltage angle (rad)');
+	await expect(key).not.toContainText('Price change');
+	await price.click();
+	await expect(key).toContainText('Price change ($/MWh per MW)');
+	await page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await expect(key).toContainText('at every bus');
 });
 
 test('the menu bar works from the keyboard', async ({ page }) => {
@@ -138,6 +160,22 @@ test('the menu bar works from the keyboard', async ({ page }) => {
 test.describe('on a touch screen', () => {
 	test.use({ hasTouch: true });
 
+	test('a short viewport can reach the last command in Menu', async ({ page }) => {
+		await open(page, 512, 260);
+		const trigger = page.locator('header').getByRole('button', { name: 'Menu', exact: true });
+		await trigger.tap();
+		const menu = page.getByRole('menu', { name: 'Menu', exact: true });
+		await expect(menu).toBeVisible();
+		await page.keyboard.press('End');
+		const last = menu.getByRole('menuitem').last();
+		await expect(last).toBeFocused();
+		await expect(last).toBeInViewport({ ratio: 1 });
+		const box = (await menu.boundingBox())!;
+		expect(box.y + box.height).toBeLessThanOrEqual(260);
+		await page.keyboard.press('Escape');
+		await expect(trigger).toBeFocused();
+	});
+
 	test('a tap on another title switches menus', async ({ page }) => {
 		await open(page, 1180, 820);
 		const bar = page.locator('header').getByRole('menubar');
@@ -157,7 +195,7 @@ test.describe('on a touch screen', () => {
 test('the menus run the calculation, switch the canvas and list every panel', async ({ page }) => {
 	await open(page, 1440);
 	const header = page.locator('header');
-	const key = page.getByRole('complementary', { name: 'Map key' });
+	const key = page.getByRole('complementary', { name: 'Map scales' });
 
 	// Calculation marks the one on screen and runs another.
 	const calculations = await openMenu(page, 'Calculation');
@@ -202,26 +240,26 @@ test('the menus run the calculation, switch the canvas and list every panel', as
 	);
 });
 
-test('a selection opens a card beside the element and leaves the Network panel alone', async ({
+test('a selection opens an inspector beside the element and leaves the Network panel alone', async ({
 	page
 }) => {
 	await open(page, 1440);
 	const panel = network(page);
-	await expect(card(page)).toHaveCount(0);
+	await expect(inspector(page)).toHaveCount(0);
 	const before = await panel.boundingBox();
 
 	await selectBus(page, '2');
-	await expect(card(page).getByTestId('sensitivity-title')).toHaveText('Bus 2');
-	await expect(card(page).getByLabel('Demand delta at selected bus')).toBeVisible();
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText('Bus 2');
+	await expect(inspector(page).getByLabel('Demand delta at selected bus')).toBeVisible();
 	// The panel keeps the result and its size: the selection is not in it.
 	await expect(panel.getByTestId('sensitivity-title')).toHaveCount(0);
 	await expect(panel.getByLabel('Demand delta at selected bus')).toHaveCount(0);
 	expect(await panel.boundingBox()).toEqual(before);
 
-	// The card is beside the bus the map marks, clear of the panel and inside the window.
+	// The inspector is beside the bus the map marks, clear of the panel and inside the window.
 	const beside = async () => {
 		const cue = (await page.locator('.selected-bus-cue').boundingBox())!;
-		const box = (await card(page).boundingBox())!;
+		const box = (await inspector(page).boundingBox())!;
 		const bus = { x: cue.x + cue.width / 2, y: cue.y + cue.height / 2 };
 		return {
 			box,
@@ -229,7 +267,7 @@ test('a selection opens a card beside the element and leaves the Network panel a
 			level: bus.y >= box.y - 1 && bus.y <= box.y + box.height + 1
 		};
 	};
-	// The map may still be easing to the bus, so wait for the card to settle.
+	// The map may still be easing to the bus, so wait for the inspector to settle.
 	await expect.poll(async () => (await beside()).gap).toBe(24);
 	const first = await beside();
 	expect(first.level).toBe(true);
@@ -237,7 +275,7 @@ test('a selection opens a card beside the element and leaves the Network panel a
 	expect(first.box.x + first.box.width).toBeLessThanOrEqual(1440);
 	expect(first.box.y + first.box.height).toBeLessThanOrEqual(800);
 
-	// The card follows its bus when the map moves.
+	// The inspector follows its bus when the map moves.
 	await page.mouse.move(900, 700);
 	await page.mouse.down();
 	await page.mouse.move(860, 670, { steps: 6 });
@@ -248,46 +286,52 @@ test('a selection opens a card beside the element and leaves the Network panel a
 
 	// Edit > Clear selection closes it, as Escape does.
 	await chooseMenu(page, 'Edit', 'Clear selection');
-	await expect(card(page)).toHaveCount(0);
+	await expect(inspector(page)).toHaveCount(0);
 
 	// With the Network panel closed, a selection does not open it.
 	await chooseMenu(page, 'View', 'Network', 'menuitemcheckbox');
 	await expect(panel).toBeHidden();
 	await selectBus(page, '3');
-	await expect(card(page).getByTestId('sensitivity-title')).toHaveText('Bus 3');
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText('Bus 3');
 	await expect(panel).toBeHidden();
 
-	// A diagram has no card: the selection moves into the Network panel, which opens for it.
+	// A diagram has no inspector: the selection moves into the Network panel, which opens for it.
 	await chooseMenu(page, 'View', 'Single-line diagram', 'menuitemradio');
-	await expect(card(page)).toHaveCount(0);
+	await expect(inspector(page)).toHaveCount(0);
 	await expect(panel.getByTestId('sensitivity-title')).toHaveText('Bus 3');
-	// Back on the map the card has it again.
+	// Back on the map the inspector has it again.
 	await chooseMenu(page, 'View', 'Map', 'menuitemradio');
-	await expect(card(page).getByTestId('sensitivity-title')).toHaveText('Bus 3');
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText('Bus 3');
 	await expect(panel.getByTestId('sensitivity-title')).toHaveCount(0);
 
 	await page.keyboard.press('Escape');
-	await expect(card(page)).toHaveCount(0);
+	await expect(inspector(page)).toHaveCount(0);
 });
 
-test('a selected line has its rating slider in the card', async ({ page }) => {
+test('a selected line has its rating slider in the inspector', async ({ page }) => {
 	await open(page, 1440);
 	// The result's peak loading names a line; choosing it selects the line.
 	await network(page)
 		.getByRole('button', { name: /^Peak loading/ })
 		.click();
-	await expect(card(page).getByTestId('sensitivity-title')).toHaveText(/^Line /);
-	await expect(card(page).getByLabel('Rating delta at selected line')).toBeVisible();
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText(/^Line /);
+	await expect(inspector(page).getByLabel('Rating delta at selected line')).toBeVisible();
 	await expect(network(page).getByLabel('Rating delta at selected line')).toHaveCount(0);
 });
 
-test('a mid-width window keeps the menu bar and has the key in the panel', async ({ page }) => {
+test('the scales fit between the desktop docks and follow the selected variable', async ({
+	page
+}) => {
 	await open(page, 1280);
+	const panel = page.getByRole('complementary', { name: 'Network', exact: true });
 	const header = page.locator('header');
 	await expect(header.getByRole('menubar')).toBeVisible();
-	await expect(page.getByRole('complementary', { name: 'Map key' })).toHaveCount(0);
-	await expect(network(page).getByText('Below 90%')).toBeVisible();
-
+	const scales = page.getByRole('complementary', { name: 'Map scales' });
+	await expect(scales).toBeVisible();
+	await expect(panel.getByRole('group', { name: 'Branch loading' })).toHaveCount(0);
+	const variable = scales.getByRole('combobox', { name: 'Bus color' });
+	await variable.selectOption('angle');
+	await expect(scales).toContainText('Voltage angle (rad)');
 	// At the narrowest width with docked panels, the bar ends inside the window.
 	await page.setViewportSize({ width: 961, height: 800 });
 	await expect(header.getByRole('menubar')).toBeVisible();
@@ -298,6 +342,17 @@ test('a mid-width window keeps the menu bar and has the key in the panel', async
 	expect(await header.first().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	// The title gives way before the controls do.
 	await expect(header.locator('.case-button')).toBeVisible();
+	await page.setViewportSize({ width: 961, height: 510 });
+	await expect(scales).toHaveCount(0);
+	await expect(panel.getByRole('group', { name: 'Branch loading' })).toBeVisible();
+	await expect(panel).toContainText('Voltage angle (rad)');
+	await page.setViewportSize({ width: 390, height: 811 });
+	await expect(panel.getByRole('button', { name: 'Angle', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+	await expect(page.getByRole('button', { name: 'Map tiles' })).toBeInViewport();
 });
 
 test('a phone keeps the single Menu and the controls in the Network panel', async ({ page }) => {
@@ -306,16 +361,130 @@ test('a phone keeps the single Menu and the controls in the Network panel', asyn
 	const panel = network(page);
 	await expect(header.getByRole('menubar')).toHaveCount(0);
 	await expect(header.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
-	await expect(page.getByRole('complementary', { name: 'Map key' })).toHaveCount(0);
+	await expect(page.getByRole('complementary', { name: 'Map scales' })).toHaveCount(0);
 	await expect(panel.getByRole('button', { name: 'File', exact: true })).toBeVisible();
 	await expect(panel.getByRole('combobox', { name: 'Calculation' })).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'Show diagram', exact: true })).toBeVisible();
 	await expect(panel.getByRole('combobox', { name: 'Bus lookup' })).toBeVisible();
-	await expect(panel.getByText('Below 90%')).toBeVisible();
+	await expect(panel.getByRole('group', { name: 'Branch loading' })).toBeVisible();
 
-	// The sheet shows a selection; there is no card over the short map.
+	// The sheet shows a selection; there is no inspector over the short map.
 	await selectBus(page, '2');
 	await expect(panel.getByTestId('sensitivity-title')).toHaveText('Bus 2');
 	await expect(panel.getByLabel('Demand delta at selected bus')).toBeVisible();
-	await expect(card(page)).toHaveCount(0);
+	await expect(inspector(page)).toHaveCount(0);
+});
+
+/** Read a few pixels at the center of the cue before moving the mouse.
+ * Pointer movement can redraw a stale canvas and mask a projection error.
+ * Michigan has a positive, uniform price response here, so the marker
+ * at the center of the blue outline must be purple. */
+async function windsorPainted(page: Page) {
+	const cue = await page.locator('.selected-bus-cue').boundingBox();
+	if (!cue) return false;
+	const x = Math.round(cue.x + cue.width / 2);
+	const y = Math.round(cue.y + cue.height / 2);
+	const { width, height } = page.viewportSize()!;
+	if (x < 20 || y < 65 || x > width - 20 || y > height - 20) return false;
+	const free = await page.evaluate(
+		({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.maplibregl-canvas')),
+		{ x, y }
+	);
+	if (!free) return false;
+	const png = await page.screenshot({ clip: { x: x - 2, y: y - 2, width: 4, height: 4 } });
+	return page.evaluate(async (base64) => {
+		const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+		const img = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+		const canvas = new OffscreenCanvas(img.width, img.height);
+		const context = canvas.getContext('2d')!;
+		context.drawImage(img, 0, 0);
+		const { data } = context.getImageData(0, 0, img.width, img.height);
+		img.close();
+		let count = 0;
+		for (let i = 0; i < data.length; i += 4) {
+			if (data[i] > data[i + 1] + 3 && data[i + 2] > data[i + 1] + 12 && data[i + 1] < 190) count++;
+		}
+		return count > data.length / 8;
+	}, png.toString('base64'));
+}
+
+test('the selected bus stays on its marker through desktop and phone resizes with the basemap offline', async ({
+	page
+}) => {
+	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (r) => r.abort());
+	await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+	await page.setViewportSize({ width: 1280, height: 752 });
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+	await page.getByRole('button', { name: 'Generate', exact: true }).click();
+	await page.getByRole('button', { name: 'Open grid', exact: true }).click();
+	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
+		timeout: 60000
+	});
+	const lookup = page.locator('#bus-lookup-input');
+	await lookup.fill('2');
+	await lookup.press('Enter');
+	await expect(page.getByTestId('response-trace')).toBeVisible();
+	await expect(page.getByText('Windsor', { exact: true }).first()).toBeVisible();
+	for (const [width, height] of [
+		[961, 510],
+		[390, 811],
+		[1440, 840]
+	]) {
+		await page.setViewportSize({ width, height });
+		await expect
+			.poll(() => windsorPainted(page), { message: 'Windsor at ' + width + ' px' })
+			.toBe(true);
+		const cue = (await page.locator('.selected-bus-cue').boundingBox())!;
+		await page.mouse.move(cue.x + cue.width / 2, cue.y + cue.height / 2);
+		if (width === 390) {
+			await expect(page.locator('.deck-tooltip')).toContainText(/Bus 2.*Windsor/);
+		} else {
+			// The pinned readout owns this marker while the inspector is open.
+			await expect(inspector(page)).toContainText(/Bus 2/);
+			await expect(page.locator('.deck-tooltip:visible')).toHaveCount(0);
+		}
+		await page.mouse.move(4, 4);
+	}
+});
+
+test('saved and live results share one price, angle and demand scale', async ({ page }) => {
+	await open(page, 1440);
+	const caseName = await page.locator('header .case-name').innerText();
+	expect(caseName).toBe('case3test');
+	const key = page.getByRole('complementary', { name: 'Map scales' });
+	await key.getByRole('button', { name: 'Demand', exact: true }).click();
+	const demand = await key.locator('.steps').innerText();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
+	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible();
+	const show = page.getByRole('button', { name: 'Show on map', exact: true });
+	if (await show.isVisible()) await show.click();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	const details = page.getByRole('region', { name: 'Saved network details' });
+	await expect(details).toBeVisible();
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await expect(page.locator('header .case-name')).toHaveText(caseName);
+	await expect(details.locator('[data-tour="learn-more"]')).toBeVisible();
+	await expect(key.getByRole('button', { name: 'Demand', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(key.locator('.steps')).toHaveText(demand);
+	await key.getByRole('button', { name: 'Price', exact: true }).click();
+	await expect(key).toContainText('at every bus');
+	await key.getByRole('button', { name: 'Angle', exact: true }).click();
+	await expect(key).toContainText('Voltage angle (rad)');
+	const pick = details.getByRole('combobox', { name: 'Bus lookup' });
+	await pick.fill('2');
+	await pick.press('Enter');
+	await expect(details).toContainText(/Voltage angle.*rad/);
+	await expect(details).toContainText(/\d+\.\d\d \$\/MWh/);
+	await expect(page.getByLabel('Demand delta at selected bus')).toHaveCount(0);
+	await expect(page.getByTestId('response-trace')).toHaveCount(0);
+	await page.setViewportSize({ width: 961, height: 510 });
+	await expect(key).toHaveCount(0);
+	await expect(details).toContainText('Voltage angle (rad)');
+	await details.getByRole('button', { name: 'Return to live case' }).click();
+	await expect(details).toHaveCount(0);
 });

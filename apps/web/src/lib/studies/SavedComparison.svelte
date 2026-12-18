@@ -80,9 +80,9 @@
 	</article>
 {/each}
 <details>
-	<summary>Analysis record</summary>
+	<summary>Comparison record</summary>
 	{#if archive.analysis.history?.length}
-		<ol aria-label="Analysis history">
+		<ol aria-label="Comparison history">
 			{#each archive.analysis.history as event, index (index)}
 				<li>
 					<time datetime={event.at}>{new Date(event.at).toLocaleString()}</time>

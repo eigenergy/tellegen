@@ -126,8 +126,8 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 		expected_revision: inspected.data.revision
 	});
 	expect(webmcp).toMatchObject({ ok: true, data: { converged: true, terminal_count: 55972 } });
-	if (!(await page.getByRole('region', { name: 'Saved analysis workspace' }).isVisible()))
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	if (!(await page.getByRole('region', { name: 'Saved study workspace' }).isVisible()))
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const downloadWait = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();
 	const download = await downloadWait;
@@ -195,24 +195,24 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 	});
 	await expect(
 		page
-			.getByRole('region', { name: 'Saved analysis workspace' })
+			.getByRole('region', { name: 'Saved study workspace' })
 			.getByText('Converged', { exact: true })
 	).toBeVisible();
 	console.info('Texas7k: imported');
 	// A fresh run after import must preserve the hosted options.
 	await page
-		.getByRole('region', { name: 'Saved analysis workspace' })
+		.getByRole('region', { name: 'Saved study workspace' })
 		.getByRole('button', { name: 'Run power flow' })
 		.click();
 	await expect(
 		page
-			.getByRole('region', { name: 'Saved analysis workspace' })
+			.getByRole('region', { name: 'Saved study workspace' })
 			.getByText('Converged', { exact: true })
 	).toBeVisible({ timeout: 90_000 });
 	console.info('Texas7k: resolved');
 	await expect(
 		page
-			.getByRole('region', { name: 'Saved analysis workspace' })
+			.getByRole('region', { name: 'Saved study workspace' })
 			.getByRole('button', { name: 'Run power flow' })
 	).toBeEnabled({ timeout: 90_000 });
 	const secondDownload = page.waitForEvent('download');
@@ -249,7 +249,7 @@ test('Texas7k hosted pilot solves, edits and reopens with its recorded options',
 		ok: false,
 		error: { code: 'APPROVAL_REQUIRED' }
 	});
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Run power flow', exact: true })).toBeEnabled({
 		timeout: 90_000
 	});

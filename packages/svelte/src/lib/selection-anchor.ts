@@ -1,21 +1,35 @@
+import type { PanelLayout } from './panels.svelte.js';
+import type { AppState } from './state.svelte.js';
+
+/** The same rectangle clips the projected route and bounds the inspector. */
+export function inspectorBounds(layout: PanelLayout, app: AppState): FreeArea {
+	return {
+		// Below the scale, a collapsed dock leaves the full column free.
+		left: layout.keyInset && !layout.dockWidth('left') ? 16 : layout.keyLeft,
+		top: Math.max(layout.top, app.headerInset + layout.keyInset) + 10,
+		right: layout.viewportWidth - layout.keyRight,
+		bottom: layout.viewportHeight - Math.max(88, app.dockInset + 16)
+	};
+}
+
 /** A point on the page or in the map's view, in px. */
 export interface Point {
 	x: number;
 	y: number;
 }
 
-/** The part of segment `a`–`b` inside a `width` × `height` view, or null when
+/** The part of segment `a`–`b` inside the usable map, or null when
  * none of it is (Liang–Barsky clipping). */
-function clip(a: Point, b: Point, width: number, height: number): [Point, Point] | null {
+function clip(a: Point, b: Point, area: FreeArea): [Point, Point] | null {
 	const dx = b.x - a.x;
 	const dy = b.y - a.y;
 	let t0 = 0;
 	let t1 = 1;
 	for (const [p, q] of [
-		[-dx, a.x],
-		[dx, width - a.x],
-		[-dy, a.y],
-		[dy, height - a.y]
+		[-dx, a.x - area.left],
+		[dx, area.right - a.x],
+		[-dy, a.y - area.top],
+		[dy, area.bottom - a.y]
 	]) {
 		if (p === 0) {
 			if (q < 0) return null;
@@ -50,21 +64,20 @@ function middle(pieces: [Point, Point][]): Point {
 	return pieces[pieces.length - 1][1];
 }
 
-/** The middle, by length, of the part of a screen path that is inside a
- * `width` × `height` view: where a card about the path can sit beside it. The
+/** The middle, by length, of the part of a screen path that is inside the usable map. The
  * path's own middle when none of it is in view, and null for a path without
  * two finite points. */
-export function visibleMiddle(points: Point[], width: number, height: number): Point | null {
+export function visibleMiddle(points: Point[], area: FreeArea): Point | null {
 	const path = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
 	if (path.length < 2) return null;
 	const segments = path.slice(1).map((b, i): [Point, Point] => [path[i], b]);
 	const visible = segments
-		.map(([a, b]) => clip(a, b, width, height))
+		.map(([a, b]) => clip(a, b, area))
 		.filter((piece): piece is [Point, Point] => piece !== null);
 	return middle(visible.length > 0 ? visible : segments);
 }
 
-/** The page area a card may cover, in px from the page's top left corner. */
+/** The page area the inspector may cover, in px from the page's top left corner. */
 export interface FreeArea {
 	left: number;
 	top: number;
@@ -75,31 +88,44 @@ export interface FreeArea {
 const clamp = (value: number, low: number, high: number) =>
 	Math.min(Math.max(value, low), Math.max(low, high));
 
-/** The top left corner of a `width` × `height` card about the element at
- * `anchor`. The card goes beside the element, right first, then left; when
- * neither side has room it goes below, then above; and when nothing fits it is
- * kept inside `free` as near the element as it can be. With no anchor the
- * card takes the top left corner of `free`. */
-export function placeCard(
+/** Keep the selected mark in view. Prefer a full-height column beside it.
+ * In a narrow column use the larger space above or below, with a stable
+ * height limit independent of the contents (which can grow after a solve). */
+export function placeInspector(
 	anchor: Point | null,
 	width: number,
 	height: number,
 	free: FreeArea,
 	gap = 24
-): Point {
-	if (!anchor) return { x: free.left, y: free.top };
-	const maxX = free.right - width;
-	const maxY = free.bottom - height;
-	/** The card's top sits a little above the element, so its title is level with it. */
-	const beside = clamp(anchor.y - 40, free.top, maxY);
-	const right = anchor.x + gap;
-	if (right >= free.left && right <= maxX) return { x: right, y: beside };
-	const left = anchor.x - gap - width;
-	if (left >= free.left && left <= maxX) return { x: left, y: beside };
-	const centred = clamp(anchor.x - width / 2, free.left, maxX);
-	const below = anchor.y + gap;
-	if (below >= free.top && below <= maxY) return { x: centred, y: below };
-	const above = anchor.y - gap - height;
-	if (above >= free.top && above <= maxY) return { x: centred, y: above };
-	return { x: clamp(right, free.left, maxX), y: beside };
+) {
+	const { left, top, right, bottom } = free;
+	const full = Math.max(0, bottom - top);
+	const maxX = right - width;
+	const x = anchor?.x ?? left;
+	const y = anchor?.y ?? top;
+	const beside = clamp(y - 40, top, bottom - height);
+	if (!anchor || x < left || x > right || y < top || y > bottom) {
+		return {
+			x: clamp(x - width / 2, left, maxX),
+			y: beside,
+			side: '',
+			tip: 0,
+			limit: full
+		};
+	}
+	const tip = clamp(y - beside, 14, height - 14);
+	if (x + gap <= maxX) return { x: x + gap, y: beside, side: 'right', tip, limit: full };
+	if (x - gap - width >= left)
+		return { x: x - gap - width, y: beside, side: 'left', tip, limit: full };
+
+	const centred = clamp(x - width / 2, left, maxX);
+	const above = y - top > bottom - y;
+	const limit = Math.max(0, (above ? y - top : bottom - y) - gap);
+	return {
+		x: centred,
+		y: above ? y - gap - Math.min(height, limit) : y + gap,
+		side: above ? 'above' : 'below',
+		tip: clamp(x - centred, 14, width - 14),
+		limit
+	};
 }

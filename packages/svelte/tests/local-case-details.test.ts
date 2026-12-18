@@ -2,6 +2,8 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LocalCaseDetails from '../src/lib/components/LocalCaseDetails.svelte';
+import { CaseFileActions } from '../src/lib/case-file.svelte.js';
+import type { Controller } from '../src/lib/controller.svelte.js';
 import type { LocalCase } from '../src/lib/state.svelte.js';
 
 const state = vi.hoisted(() => ({
@@ -14,10 +16,16 @@ vi.mock('../src/lib/panels.svelte.js', () => ({
 }));
 
 const action = vi.fn();
+const controller = {
+	app: state.app,
+	caseExportUnavailableReason: () => state.exportUnavailable,
+	canSaveSolution: () => !state.exportUnavailable
+} as unknown as Controller;
 vi.mock('../src/lib/context.svelte.js', () => ({
 	getActionHandler: () => action,
 	getAppState: () => state.app,
-	getController: () => ({ caseExportUnavailableReason: () => state.exportUnavailable })
+	getController: () => controller,
+	getCaseFileActions: () => new CaseFileActions(controller, { onAction: action })
 }));
 
 function localCase(overrides: Record<string, unknown> = {}) {

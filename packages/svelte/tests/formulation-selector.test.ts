@@ -35,6 +35,8 @@ describe('FormulationSelector segmented variant', () => {
 			settings: { request: { calculation: 'acopf' } }
 		} as unknown as SolvableCase;
 		const { body } = render(FormulationSelector, { props: { currentCase, variant: 'segmented' } });
+		expect(body).toContain('aria-busy="true"');
+		expect(body).toContain('Starting…');
 		expect(body).toMatch(/data-formulation="acopf"[^>]*aria-pressed="true"/);
 		expect(body).toMatch(/data-formulation="dcopf"[^>]*aria-disabled="false"/);
 	});
@@ -44,6 +46,7 @@ describe('FormulationSelector segmented variant', () => {
 			props: { currentCase: fakeCase, variant: 'segmented', id: 'calc' }
 		});
 		expect(body).toContain('role="toolbar"');
+		expect(body).toContain('aria-busy="false"');
 		expect(action).not.toHaveBeenCalled();
 		expect(body).not.toContain('role="radio');
 		expect(body).not.toContain('aria-checked');
@@ -90,9 +93,9 @@ describe('transmissionSelectable', () => {
 
 describe('accuracyWords', () => {
 	it('shows each level as the bus power mismatch it accepts at the case base', () => {
-		expect(accuracyWords('standard')).toBe('Standard: 0.0001 MW/Mvar');
-		expect(accuracyWords('tight')).toBe('Tight: 0.000001 MW/Mvar');
-		expect(accuracyWords('standard', 1000)).toBe('Standard: 0.001 MW/Mvar');
+		expect(accuracyWords('standard')).toBe('Standard: 0.0001 MW or MVAr');
+		expect(accuracyWords('tight')).toBe('Tight: 0.000001 MW or MVAr');
+		expect(accuracyWords('standard', 1000)).toBe('Standard: 0.001 MW or MVAr');
 		expect(accuracyWords('other')).toBe('other');
 	});
 });

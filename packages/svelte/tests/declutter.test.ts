@@ -220,8 +220,16 @@ describe('withBus', () => {
 		expect(ids(withBus(shown, all, 2))).toEqual([1, 3, 2]);
 	});
 
-	it('returns the same array when the bus is drawn, unknown or none is given', () => {
-		expect(withBus(shown, all, 1)).toBe(shown);
+	it('picks the selected bus over a coincident bus without duplicating either', () => {
+		const pair = [bus(471, 5, 6), bus(2314, 5, 6)];
+		const selected = withBus(pair, pair, 471);
+		expect(ids(selected)).toEqual([2314, 471]);
+		expect(ids(pair)).toEqual([471, 2314]);
+		expect(withBus(selected, pair, 471)).toBe(selected);
+	});
+
+	it('keeps the array when the bus is last, unknown or none is given', () => {
+		expect(withBus(shown, all, 3)).toBe(shown);
 		expect(withBus(shown, all, 9)).toBe(shown);
 		expect(withBus(shown, all, null)).toBe(shown);
 	});

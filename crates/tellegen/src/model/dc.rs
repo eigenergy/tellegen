@@ -129,6 +129,10 @@ pub(crate) struct DcNetwork {
     /// Active constraint masks, aligned with the generator and branch columns.
     pub(crate) generator_capability_active: Vec<bool>,
     pub(crate) thermal_limit_active: Vec<bool>,
+    /// For a lazy solve, the selected limits before removing slack rows.
+    /// The KKT system uses the last round, but an edit can reach any of these.
+    #[cfg(feature = "sensitivity")]
+    pub(crate) lazy_thermal_limits: Option<Vec<bool>>,
     pub(crate) angle_bound_active: Vec<bool>,
     /// Whether each branch's thermal limit comes from a stated rating rather
     /// than one synthesized for an unrated branch.
@@ -452,6 +456,8 @@ impl DcNetwork {
             objective: prep.objective,
             generator_capability_active: prep.generators.capability_active.clone(),
             thermal_limit_active: prep.branches.thermal_limit_active.clone(),
+            #[cfg(feature = "sensitivity")]
+            lazy_thermal_limits: None,
             thermal_rated,
             angle_bound_active: prep.branches.angle_bound_active.clone(),
             bus_ids,

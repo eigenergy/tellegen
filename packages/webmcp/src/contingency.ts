@@ -67,7 +67,8 @@ const common = {
   mode: { enum: ["dc", "ac"] },
   rating: {
     ...rating,
-    description: "Post-event rating set. Defaults to A for DC and B for AC.",
+    description:
+      "Post-contingency rating set. Defaults to A for DC and B for AC.",
   },
   base_rating: { ...rating, description: "AC base rating set. Defaults to A." },
   threshold: {
@@ -84,7 +85,7 @@ const common = {
   prefilter: {
     ...nonnegative,
     description:
-      "Optional DC loading estimate below which AC events may be skipped.",
+      "Optional DC loading estimate below which AC contingencies may be skipped.",
   },
   outage_kv: {
     ...band,
@@ -151,7 +152,7 @@ export const contingencyTools = [
     name: "inspect_contingency",
     title: "Inspect one contingency",
     description:
-      "Check one event using the same case, revision and study choices. Use the one-based study branch from a sweep or the absolute zero-based case position of an attached list. Set verify for an independent rebuild. Results include base and post-event measurements when available.",
+      "Check one contingency using the same case, revision and study choices. Use the one-based study branch from a sweep or the absolute zero-based case position of an attached list. Set verify for an independent rebuild. Results include base and post-contingency measurements when available.",
     inputSchema: {
       type: "object",
       properties: {
@@ -167,7 +168,8 @@ export const contingencyTools = [
         },
         verify: {
           type: "boolean",
-          description: "Rebuild and compare with the normal event solve.",
+          description:
+            "Rebuild and compare with the original contingency solution.",
         },
         section: {
           enum: ["flows", "voltages"],

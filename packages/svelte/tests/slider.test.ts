@@ -35,6 +35,10 @@ describe('slider arrow keys', () => {
 
 	it('move up for right and up, down for left and down, within the bounds', () => {
 		expect(sliderKeyValue('ArrowRight', 0, -10, 10)).toBe(0.5);
+		expect(sliderKeyValue('ArrowRight', 0.04, -10, 10)).toBe(0.54);
+		expect(sliderKeyValue('ArrowLeft', 0.54, -10, 10)).toBe(0.04);
+		expect(sliderKeyValue('ArrowLeft', 0.5004, -10, 10)).toBe(0.0004);
+		expect(sliderKeyValue('ArrowRight', -0.499999, -10, 10)).toBe(0.000001);
 		expect(sliderKeyValue('ArrowUp', 0, -10, 10)).toBe(0.5);
 		expect(sliderKeyValue('ArrowLeft', 0, -10, 10)).toBe(-0.5);
 		expect(sliderKeyValue('ArrowDown', 0, -10, 10)).toBe(-0.5);

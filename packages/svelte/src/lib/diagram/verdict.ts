@@ -2,13 +2,38 @@
  * without a renderer. */
 
 import { formulationLabel } from '../format.js';
-import type { Formulation, ObjectiveKind } from '@tellegen/engine';
+import type { BranchConstraintResult, Formulation, ObjectiveKind } from '@tellegen/engine';
 
 export type VerdictTone = 'ok' | 'warning' | 'failure' | 'pending';
 
 export interface Verdict {
 	text: string;
 	tone: VerdictTone;
+}
+
+/** Both saved views and live solutions carry the solver's diagnostics.
+ * The wire status alone does not distinguish reduced tolerances. */
+export function resultStatus(
+	solution?: {
+		status?: string | null;
+		diagnostics?: readonly { code: string }[] | null;
+	} | null
+) {
+	return solution?.diagnostics?.some((d) => d.code === 'reduced_accuracy')
+		? 'reduced_accuracy'
+		: solution?.status;
+}
+
+/**
+ * Name a result consistently in the network and in saved studies. A power
+ * flow converges, while an optimiser reports feasibility or optimality.
+ */
+export function solutionLabel(
+	solution: Parameters<typeof resultStatus>[0],
+	calculation: Formulation | null
+): string {
+	const status = resultStatus(solution);
+	return calculation === 'acpf' && cleanStatus(status) ? 'Converged' : statusWords(status);
 }
 
 /** Raw solver status strings mapped to plain words. Unknown strings fall back to their own
@@ -65,15 +90,29 @@ export function duration(ms: number): string {
 
 const OPF = new Set<string>(['dcopf', 'socwr', 'acopf']);
 
-/** The names for lines at or over their rating: an OPF holds a line at its limit, while a
- * power flow can load one past it. */
+/** Fractional display tolerance for loading comparisons and percentage labels. */
+export const LOADING_TOLERANCE = 1e-5;
+
+/** Only an enforced solver constraint can establish binding. A missing set of
+ * flags carries different information from a solve reporting no binding lines. */
+export function bindingBranches(
+	formulation: string,
+	constraints?: readonly Pick<BranchConstraintResult, 'branch' | 'enforced' | 'binding'>[] | null
+): Set<number> | null {
+	if (!OPF.has(formulation) || !constraints) return null;
+	return new Set(constraints.filter((row) => row.enforced && row.binding).map((row) => row.branch));
+}
+
+/** The panel counts a power flow's overloads or an OPF's active limits.
+ * The red line colour always includes both states. */
 export function limitWords(formulation?: string | null): {
 	lines: string;
 	key: string;
 } {
-	return formulation === 'acpf' || formulation === 'dcpf'
-		? { lines: 'Lines over limit', key: 'Over limit' }
-		: { lines: 'Lines at limit', key: 'At limit' };
+	return {
+		lines: formulation === 'acpf' || formulation === 'dcpf' ? 'Lines over limit' : 'Lines at limit',
+		key: 'At or over limit'
+	};
 }
 
 export interface SolveVerdictInput {
@@ -115,34 +154,6 @@ export function savedVerdict(input: { status?: string | null }): Verdict | null 
 	return cleanStatus(input.status) ? null : { text: statusWords(input.status), tone: 'warning' };
 }
 
-/** The voltage range, heaviest line and branch losses of a result, for {@link resultStats}.
- * A flow's `from` and `to` are the active power entering at each end (MW); `to` is absent in
- * results without it, which leave losses unknown. */
-export function flowSummary(
-	vm: readonly { value: number }[] | null | undefined,
-	flows: readonly { loading: number; from: number; to?: number | null }[] | null | undefined
-): Pick<ResultStatsInput, 'voltage' | 'maxLoading' | 'losses'> {
-	let voltage: { min: number; max: number } | null = null;
-	if (vm?.length) {
-		let min = Infinity;
-		let max = -Infinity;
-		for (const { value } of vm) {
-			min = Math.min(min, value);
-			max = Math.max(max, value);
-		}
-		voltage = { min, max };
-	}
-	let maxLoading: number | null = null;
-	// Each branch loses what enters at one end and does not leave at the other.
-	let losses: number | null = null;
-	for (const flow of flows ?? []) {
-		if (Number.isFinite(flow.loading)) maxLoading = Math.max(maxLoading ?? 0, flow.loading);
-		if (flow.to != null && Number.isFinite(flow.from + flow.to))
-			losses = (losses ?? 0) + flow.from + flow.to;
-	}
-	return { voltage, maxLoading, losses };
-}
-
 /** Dollars per hour, the unit of MATPOWER generator costs: whole dollars from $100 up. */
 export function costPerHour(value: number): string {
 	const digits = Math.abs(value) >= 100 ? 0 : 2;
@@ -172,6 +183,8 @@ export interface ResultStatsInput {
 	objectiveKind?: ObjectiveKind | null;
 	/** Lines at their limit; null when the result does not say. */
 	binding: number | null;
+	/** Measured overloads can also occur in an OPF with unenforced or soft limits. */
+	overloads?: number;
 	/** Lowest and highest bus voltage (pu), for an AC power flow. */
 	voltage?: { min: number; max: number } | null;
 	/** Highest line loading as a fraction of rating, when known. */
@@ -180,16 +193,18 @@ export interface ResultStatsInput {
 	losses?: number | null;
 }
 
-/** A line's loading as a percentage of its rating, to one decimal, as on the diagram's gauges
- * and every list of lines. A loading over its rating that would round to 100.0% shows two
- * decimals, so an overload never reads as exactly at the limit. */
+/** Keep enough decimals near the rating to distinguish a warning or overload
+ * from operation at the limit. */
 export function percent(fraction: number): string {
 	const value = fraction * 100;
 	const text = value.toFixed(1);
-	return `${value - 100 > 1e-6 && text === '100.0' ? value.toFixed(2) : text}%`;
+	if (text !== '100.0' || (fraction >= 1 - LOADING_TOLERANCE && fraction <= 1 + LOADING_TOLERANCE))
+		return `${text}%`;
+	const precise = value.toFixed(2);
+	return `${precise === '100.00' ? value.toFixed(3) : precise}%`;
 }
 
-/** The key numbers of a result, chosen per calculation, always in pairs: an OPF reports its
+/** The key numbers of a result depend on the calculation. An OPF reports its
  * operational cost and the lines at their limit; AC power flow its losses, heaviest line, and
  * lowest and highest voltage (the list under the boxes counts and names lines over their limit);
  * DC power flow its heaviest line and the lines over their limit. A feasibility solve
@@ -203,7 +218,7 @@ export function resultStats(input: ResultStatsInput): Stat[] {
 		stats.push({
 			label: 'Max loading',
 			value: m == null ? missing : percent(m),
-			tone: m != null && m >= 1 ? 'failure' : 'ok'
+			tone: m != null && m >= 1 - LOADING_TOLERANCE ? 'failure' : 'ok'
 		});
 	};
 	const megawatts = (mw: number | null | undefined) =>
@@ -253,5 +268,11 @@ export function resultStats(input: ResultStatsInput): Stat[] {
 		maxLoading();
 	}
 	linesAtLimit();
+	if (OPF.has(input.formulation) && input.overloads)
+		stats.push({
+			label: 'Lines over limit',
+			value: input.overloads.toLocaleString('en-US'),
+			tone: 'failure'
+		});
 	return stats;
 }

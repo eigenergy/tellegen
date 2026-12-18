@@ -140,6 +140,7 @@ export type EngineRequest =
       sensitivities: string;
     }
   | { op: "study_preview"; study: number; edits: string; operands: string }
+  | { op: "study_demand_sensitivity"; study: number; bus: number }
   | { op: "study_solution"; study: number }
   | { op: "study_ac_pf_q_limits"; study: number }
   | { op: "study_plan"; study: number; spec: string }
@@ -402,12 +403,12 @@ export function runRequest(
       handles.savedLoader = new mod.SavedStudyLoader(req.document);
       return "";
     case "saved_document_put":
-      if (!handles.savedLoader) throw new Error("Saved analysis loader is unavailable");
+      if (!handles.savedLoader) throw new Error("Saved study loader is unavailable");
       handles.savedLoader.add(req.id_key, req.kind, req.text);
       return "";
     case "saved_document_finish": {
       const loader = handles.savedLoader;
-      if (!loader) throw new Error("Saved analysis loader is unavailable");
+      if (!loader) throw new Error("Saved study loader is unavailable");
       delete handles.savedLoader;
       const opened = loader.finish();
       handles.savedDocument?.free();
@@ -430,7 +431,7 @@ export function runRequest(
     case "saved_document_artifact":
     case "saved_document_run": {
       const session = handles.savedDocument;
-      if (!session) throw new Error("Saved analysis worker session is unavailable");
+      if (!session) throw new Error("Saved study worker session is unavailable");
       if (req.op === "saved_document_manifest") return session.manifest();
       if (req.op === "saved_document_artifact") return session.artifact_text(req.key);
       return session.run(req.request, cancelled);
@@ -618,6 +619,8 @@ export function runRequest(
       return null;
     case "study_replace_edits":
       return study(req.study).replace_edits(req.edits, req.sensitivities);
+    case "study_demand_sensitivity":
+      return study(req.study).demand_sensitivity(req.bus);
     case "study_preview":
       return study(req.study).preview_replacement(req.edits, req.operands);
     case "export_network_case":

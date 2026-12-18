@@ -16,12 +16,15 @@
 	const R = 12;
 	const T = 22;
 	const B = 40;
-	/** Oscillatory modes, one of each conjugate pair. Real modes have no frequency to plot. */
-	const modes = $derived(
-		result.modes
-			.map((m, i) => ({ ...m, i }))
-			.filter((m) => m.im >= 0 && m.freq_hz > 0.05 && Number.isFinite(m.damping))
+	/** Count real modes and one of each conjugate pair before limiting the plot.
+	 * Keep the original index for selection on the network. */
+	const allModes = $derived(
+		result.modes.map((m, i) => ({ ...m, i, unstable: m.re > 1e-6 })).filter((m) => m.im >= 0)
 	);
+	const unstable = $derived(allModes.filter((m) => m.unstable).length);
+	const MIN_HZ = 0.05;
+	const modes = $derived(allModes.filter((m) => m.freq_hz > MIN_HZ && Number.isFinite(m.damping)));
+	const plottedUnstable = $derived(modes.filter((m) => m.unstable).length);
 	/** Damping in percent along x, up to 30%: better damped modes sit on the right edge. */
 	const CAP = 30;
 	const dMin = $derived(Math.min(0, ...modes.map((m) => Math.floor(m.damping * 100))));
@@ -33,25 +36,31 @@
 		dMin < 0 && dMin > -4 ? [dMin, 5, 10, CAP] : [...new Set([dMin, 0, 5, 10, CAP])]
 	);
 	const table = $derived([...modes].sort((a, b) => a.damping - b.damping).slice(0, 12));
-	const unstable = $derived(modes.filter((m) => m.re > 1e-6).length);
 	const pct = (z: number) => `${(z * 100).toFixed(1)}%`;
 	const stats = $derived([
 		{
 			label: 'Unstable modes',
 			value: unstable.toLocaleString(),
+			title: 'Includes real modes. Each conjugate pair counts once.',
+			sub: modes.length && plottedUnstable < unstable ? `${plottedUnstable} plotted` : undefined,
 			tone: unstable ? ('failure' as const) : undefined
 		},
-		{ label: 'Lowest damping', value: table.length ? pct(table[0].damping) : '—' }
+		{
+			label: 'Lowest damping',
+			value: table.length ? pct(table[0].damping) : '—',
+			sub: table.length ? 'plotted modes' : undefined
+		}
 	]);
 </script>
 
 <StatBoxes {stats} label="Modes" />
 {#if modes.length}
 	<figure>
+		<figcaption>Oscillatory modes above {MIN_HZ} Hz</figcaption>
 		<svg
 			viewBox="0 0 {W} {H}"
 			role="img"
-			aria-label="Modes by damping and frequency: {modes.length} modes, {unstable} unstable"
+			aria-label="Oscillatory modes above {MIN_HZ} Hz ({modes.length} plotted, {plottedUnstable} unstable)"
 		>
 			<text class="title" x={L} y="12">Frequency (Hz)</text>
 			{#each [5, 10] as d (d)}
@@ -61,7 +70,7 @@
 			<line class="axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
 			{#each modes as m (m.i)}
 				<circle
-					class={['pt', { sel: selected === m.i, bad: m.re > 1e-6 }]}
+					class={['pt', { sel: selected === m.i, bad: m.unstable }]}
 					cx={x(m.damping * 100)}
 					cy={y(m.freq_hz)}
 					r={selected === m.i ? 4.5 : 3}
@@ -80,8 +89,9 @@
 					x={x(d)}
 					y={H - B + 15}
 					text-anchor={d === CAP ? 'end' : d === dMin && d < 0 ? 'start' : 'middle'}
-					>{d}%{d === CAP ? '+' : ''}</text
 				>
+					{d}%{d === CAP ? '+' : ''}
+				</text>
 			{/each}
 			<text class="title" x={(L + W - R) / 2} y={H - 6} text-anchor="middle">Damping</text>
 		</svg>
@@ -92,17 +102,25 @@
 			{#each table as m (m.i)}
 				<tr class={{ sel: selected === m.i }} onclick={() => (selected = m.i)}>
 					<td class="num">{m.freq_hz.toFixed(2)} Hz</td>
-					<td class={['num', { bad: m.re > 1e-6 }]}>{pct(m.damping)}</td>
+					<td class={['num', { bad: m.unstable }]}>{pct(m.damping)}</td>
 					<td>{modeGenerators(m.participation)}</td>
 				</tr>
 			{/each}
 		</tbody>
 	</table>
+{:else}
+	<p>No oscillatory modes above {MIN_HZ} Hz.</p>
 {/if}
 
 <style>
 	figure {
 		margin: 0;
+	}
+	figcaption,
+	p {
+		margin: 0;
+		font-size: var(--fs-label);
+		color: var(--text-secondary);
 	}
 	svg {
 		display: block;

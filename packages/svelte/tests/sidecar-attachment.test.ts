@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState, CaseState, LocalCase } from '../src/lib/state.svelte.js';
+import { downloadText } from '../src/lib/format.js';
 import { Controller, NOTICES } from '../src/lib/controller.svelte.js';
 import { showImportResult } from '../src/lib/controller/case-imports.js';
 import { resolveTellegenUiConfig } from '../src/lib/context.svelte.js';
@@ -9,11 +10,17 @@ import {
 	applyDisplayGeo,
 	applyGeo,
 	createStudy,
+	exportNetworkCase,
+	extractGeo,
 	ingestCase,
 	ingestJsonDrop,
 	parseGeo
 } from '@tellegen/engine';
 
+vi.mock('../src/lib/format.js', async (original) => ({
+	...(await original<typeof import('../src/lib/format.js')>()),
+	downloadText: vi.fn()
+}));
 vi.mock('@tellegen/engine', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tellegen/engine')>()),
 	ingestCase: vi.fn(async () => payload('base')),
@@ -31,6 +38,11 @@ vi.mock('@tellegen/engine', async (importOriginal) => ({
 		report: { matched_buses: 2, matched_branches: 1, unmatched_features: 0, notes: [] }
 	})),
 	extractGeo: vi.fn(async () => 'final-geography'),
+	exportNetworkCase: vi.fn(async () => ({
+		text: 'current-network',
+		extension: 'pio.json',
+		diagnostics: []
+	})),
 	createStudy: vi.fn(() => {
 		throw new Error('Unexpected solve');
 	})
@@ -243,6 +255,15 @@ describe('coordinate attachments', () => {
 		expect(app.placingLocalId).toBeNull();
 		expect(c.network?.coordinate_space).toBe('diagram');
 		expect(run).toHaveBeenCalledWith(c, null);
+
+		// Add a genuinely unplaced case, then fall back to the existing drawing.
+		const other = new LocalCase({ id: 'unplaced', label: 'Unplaced', fileName: 'pending.m' });
+		other.coordsKind = 'synthetic_pending';
+		app.addLocal(other);
+		expect(app.placingLocalId).toBe(other.id);
+		expect(app.removeLocal(other.id)).toEqual({ kind: 'local', id: c.id });
+		expect(app.placingLocalId).toBeNull();
+		expect(app.activeLocal?.diagram).toBe(c.diagram);
 	});
 
 	it('retains a matching drawing when the accompanying geographic file does not match', async () => {
@@ -284,6 +305,8 @@ describe('coordinate attachments', () => {
 		app.activeCaseId = source.id;
 		const save = vi.spyOn(ctrl, 'captureSavedCase');
 		save.mockResolvedValueOnce({ input: 'current-instance', solution: 'current-result' });
+		const layer = JSON.stringify({ buses: geographic.buses, routes: geographic.branches[0].path });
+		vi.mocked(extractGeo).mockResolvedValueOnce(layer);
 		await ctrl.ingestFiles(files().slice(1));
 		expect(app.error).toBeNull();
 		const copy = app.activeLocal!;
@@ -297,10 +320,27 @@ describe('coordinate attachments', () => {
 		expect(source.studyInputJson).toBe('base');
 		expect(source.network.buses).toEqual(geographic.buses);
 		expect(app.cases[0]).toBe(source);
-		expect(await ctrl.captureSavedCase(copy)).toEqual({
-			input: 'current-instance',
-			solution: 'current-result'
-		});
+		expect(extractGeo).toHaveBeenCalledWith(copy.studyInputJson);
+		const saved = await ctrl.captureSavedCase(copy);
+		expect(saved.input).toBe('current-instance:' + layer);
+		expect(saved.solution).toBe('current-result:' + layer);
+		await ctrl.saveSolutionModule(copy);
+		expect(downloadText).toHaveBeenCalledWith(
+			saved.solution,
+			expect.any(String),
+			'application/json'
+		);
+		await ctrl.writeCaseFile(copy, 'pio-module');
+		expect(exportNetworkCase).toHaveBeenCalledExactlyOnceWith(
+			saved.solution,
+			{ deltas: {}, rates: {} },
+			'pio-module'
+		);
+		expect(downloadText).toHaveBeenLastCalledWith(
+			'current-network',
+			expect.any(String),
+			'application/json'
+		);
 		expect(createStudy).not.toHaveBeenCalled();
 	});
 

@@ -59,6 +59,13 @@
 		}
 	}
 
+	// Safari leaves a clicked button unfocused. Give the native dialog the
+	// right place to return focus on Escape, even after a pointer click.
+	function openDialog(button: HTMLButtonElement, open: () => void) {
+		button.focus({ preventScroll: true });
+		open();
+	}
+
 	let ready = $state(false);
 	let folders = $state(false);
 	let offline = $state(false);
@@ -133,7 +140,7 @@
 
 		<div class="alternatives">
 			<button
-				onclick={generate}
+				onclick={(event) => openDialog(event.currentTarget, generate)}
 				disabled={!ready}
 				aria-describedby="gen-hint"
 				aria-label="Generate"
@@ -150,7 +157,7 @@
 				</svg>
 			</button>
 			<button
-				onclick={examples}
+				onclick={(event) => openDialog(event.currentTarget, examples)}
 				disabled={!ready}
 				aria-describedby="examples-hint"
 				aria-label="Examples"
@@ -187,7 +194,7 @@
 				{/each}
 				{#if saved.length > 3}
 					<button aria-expanded={showAll} onclick={() => (showAll = !showAll)}>
-						{showAll ? 'Show fewer' : 'View all ' + saved.length + ' saved analyses'}
+						{showAll ? 'Show fewer' : 'View all ' + saved.length + ' saved studies'}
 					</button>
 				{/if}
 				{#if deleteError}<p role="alert">{deleteError}</p>{/if}

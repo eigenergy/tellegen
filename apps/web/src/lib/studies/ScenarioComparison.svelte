@@ -464,7 +464,7 @@
 						</div>
 					{/if}
 					<label>
-						Analysis name<input required bind:value={selection.title} maxlength="200" />
+						Comparison name<input required bind:value={selection.title} maxlength="200" />
 					</label>
 					<div class="actions">
 						<button
@@ -473,10 +473,10 @@
 								void act(
 									() =>
 										workspace.saveComparison(selection.title.trim(), page.id, selection.selected),
-									{ text: 'Saved in Saved analyses.' }
+									{ text: 'Comparison saved.' }
 								)}
 						>
-							Save analysis
+							Save comparison
 						</button>
 						<button
 							disabled={working || active?.id !== page.case_id || active.solving}

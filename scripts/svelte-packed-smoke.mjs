@@ -233,7 +233,12 @@ export default defineConfig({
   await writeFile(
     join(consumerDir, "src/App.svelte"),
     `<script lang="ts">
+  import type { ComponentProps } from "svelte";
   import {
+    CaseFileMenu,
+    MenuBar,
+    type MenuEntry,
+    type MenuSpec,
     TellegenViewer,
     classifyJson,
     formatOf,
@@ -246,6 +251,21 @@ export default defineConfig({
     JsonDropClassification
   } from "@tellegen/svelte";
   import type { TellegenMapProps } from "@tellegen/svelte/map";
+  import {
+    FormulationSelector,
+    MenuBar as ComponentMenuBar,
+    type MenuEntry as ComponentEntry,
+    type MenuSpec as ComponentMenu
+  } from "@tellegen/svelte/components";
+
+  const row: MenuEntry = { label: "Open", run: () => {} };
+  const entries: ComponentEntry[] = [row];
+  const menu: MenuSpec = { id: "file", label: "File", items: entries };
+  const menus: ComponentMenu[] = [menu];
+  const toolbar: ComponentProps<typeof CaseFileMenu> & ComponentProps<typeof FormulationSelector> =
+    { bar: true };
+  void toolbar;
+
 
   const mapProps: Partial<TellegenMapProps> = {};
   const matpowerFormat = formatOf("case14.m");
@@ -258,8 +278,11 @@ export default defineConfig({
   void route;
 </script>
 
+<MenuBar {menus} />
+<ComponentMenuBar {menus} />
 <TellegenViewer
   {...mapProps}
+  caseFiles={false}
   loadDefaultCases={false}
   showFooter={false}
   docsHref="https://eigenergy.github.io/tellegen/"
@@ -272,7 +295,14 @@ export default defineConfig({
     join(consumerDir, "src/main.ts"),
     `import { mount } from "svelte";
 import { AppFooter } from "@tellegen/svelte/components";
-import type { TellegenUiConfig } from "@tellegen/svelte";
+import { MAP_PALETTE, type MapPalette, type TellegenUiConfig } from "@tellegen/svelte";
+// A palette defined before uniform-price colouring still type-checks.
+const { outline, outlineStrong, highlight, highlightSoft, selected, grey,
+  greyLine, substation, substationLine, neutral } = MAP_PALETTE.light;
+const palette: MapPalette = { outline, outlineStrong, highlight, highlightSoft, selected,
+  grey, greyLine, substation, substationLine, neutral };
+const legacy: typeof MAP_PALETTE.light = palette;
+void legacy;
 import engineWasmUrl from "@tellegen/engine/wasm?url";
 import placesUrl from "@tellegen/engine/places?url";
 import App from "./App.svelte";

@@ -30,9 +30,9 @@ async function exported(page: Page): Promise<StudyBundle> {
 async function saveCase(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByLabel('Analysis name').fill('Demand comparison');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByLabel('Study name').fill('Demand comparison');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Demand comparison' })).toBeVisible();
 	return exported(page);
 }
@@ -124,9 +124,9 @@ test('saving preserves geographic coordinates and leaves the camera unchanged', 
 });
 
 async function saveAgain(page: Page) {
-	await page.getByRole('button', { name: 'New analysis', exact: true }).click();
-	await page.getByLabel('Analysis name', { exact: true }).fill('Same case, same view');
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'New study', exact: true }).click();
+	await page.getByLabel('Study name', { exact: true }).fill('Same case, same view');
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Same case, same view', exact: true })
 	).toBeVisible();
@@ -178,7 +178,7 @@ test('demand edits and reset retain saved history and the current map view', asy
 	}
 	expect(reset.document.applied_state).toBe(reset.document.inspected_state);
 	expect(reset.document.display).toEqual(original.document.display);
-	// Saving a new analysis captures the current camera, unlike exporting the original.
+	// Saving a new study captures the current camera, unlike exporting the original.
 	const next = await saveAgain(page);
 	const initial = original.document.display!.camera!;
 	expect(next.document.display!.camera).toEqual({

@@ -68,7 +68,16 @@ export const ASSUMPTIONS: readonly AssumptionRow[] = [
 		source: WNA
 	},
 	{ label: 'Public plant electricity, MED', value: '1.5 kWh/m³', source: WNA },
-	{ label: 'Public water shared among plants', value: 'By capacity', source: null },
+	{
+		label: 'Public water electricity',
+		value: 'Desalination and pumping by delivery point',
+		source: null
+	},
+	{
+		label: 'Outside the modeled water network',
+		value: 'Production by plant capacity',
+		source: null
+	},
 	{ label: 'Gas plant heat rates', value: '7,535 to 10,975 Btu/kWh', source: EIA },
 	{ label: 'Gas price', value: '$5 per MMBtu', source: null },
 	{ label: 'Jebel Ali and Al Aweer heat rate', value: 'Midpoint, 8,914 Btu/kWh', source: null },

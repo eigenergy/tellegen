@@ -497,14 +497,15 @@ export function sceneLayers(kit: DeckKit, s: SchematicScene): Layer[] {
 			data: s.labels,
 			getPosition: (l: { position: [number, number] }) => [...l.position, 0],
 			getText: (l: LabelCandidate) => l.text,
-			getColor: (l: LabelCandidate) => stateInk(l.state),
+			getColor: (l: LabelCandidate) => stateInk(l.state, s.palette),
+			updateTriggers: { getColor: [s.palette] },
 			getSize: 11,
 			getTextAnchor: 'start',
 			// Above-right of the point: attachment symbols hang below buses.
 			getAlignmentBaseline: 'bottom',
 			getPixelOffset: [6, -5],
 			background: true,
-			getBackgroundColor: paperText(230),
+			getBackgroundColor: alpha(s.palette.paper, 230),
 			backgroundPadding: [3, 1],
 			fontFamily: LABEL_FONT,
 			characterSet: 'auto'

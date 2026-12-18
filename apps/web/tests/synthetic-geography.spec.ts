@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures/page-errors.js';
+import { nextControlKey } from './fixtures/chrome.js';
 import { stubStyle } from './fixtures/basemap.js';
 import { paintedFraction } from './fixtures/painted-fraction.js';
 
@@ -135,7 +136,8 @@ for (const compact of [false, true]) {
 
 test('a two-site trial connects the comparison to a live line and a reversible edit', async ({
 	page,
-	context
+	context,
+	browserName
 }) => {
 	test.setTimeout(120000);
 	const remote: string[] = [];
@@ -178,18 +180,18 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	// Leave the comparison only once the solver has accepted the applied trial.
 	await expect(button('Undo applied scenario')).toBeEnabled();
 	await button('Network').click();
-	const legend = page.locator('[data-panel=network] .bus-color-legend');
+	const legend = page.locator('.bus-color-legend:visible');
 	await expect(legend).toContainText('at every bus');
 	await button('Compare scenarios').click();
 	await button('Inspect peak line').press('Enter');
 	await expect(page.getByTestId('sensitivity-title')).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(nextControlKey(browserName));
 	await expect(button('Clear')).toBeFocused();
 	const reading = page.locator('dl[aria-label="Selection values"]');
 	await expect(reading).toContainText(peak.toFixed(1) + '%');
 	await expect(reading).toContainText(/Base .*%.*pp/);
 	await button('Clear').click();
-	// The line's reading was in the card on the map: the comparison stayed in front.
+	// The comparison remained visible while the inspector followed the line.
 	await expect(button('Compare scenarios')).toHaveAttribute('aria-pressed', 'true');
 	await button('Undo applied scenario').click();
 	await expect(panel.getByText('Restored the previous live case.')).toBeVisible();

@@ -76,24 +76,24 @@ A maintainer can lift a rule with a label.
 - Use `PanelFrame` for a workspace tool. Keep `title` descriptive and
   `tabLabel` short. Request `activeWidth` when alternatives need to sit
   side by side. Leave space to select equipment on the map or diagram.
-- Keep a panel for results. A command that acts on the whole network belongs
-  in the header's menu bar (File, Edit, View, Calculation, Help): add a row
-  to the menu it fits rather than a new button or drop-down, and keep the bar
-  the only place with menus. A phone has the same commands in its single
-  Menu and the Network panel (`PanelLayout.toolbar`). A control that acts on
-  one bus or line belongs beside that element: `SelectionCard` shows the
-  selection's values and sliders on the map and follows the element
-  (`PanelLayout.selectionOnMap`). The key to the map's colours is `MapKey`,
-  drawn over the map on a wide window (`PanelLayout.keyOnMap`).
-  State a result as figures with `StatBoxes` and a plain sentence; do not
-  wrap it in a tinted or outlined box.
+- Put network commands in the existing File, Edit, View, Calculation and
+  Help menus. Compact layouts put them in Menu and Network. Share the
+  command and its availability across menus, shortcuts and the palette.
+  Only the displayed canvas handles Fit. A saved study owns its readings.
+- Keep results in the panel. Use `SelectionInspector` to follow a bus or
+  circuit on the map. Show the same readings and edits in the panel on a
+  phone or diagram. Give the selection a single owner, clear of the scales
+  and tools. Keep transient hover and the effect of an edit distinct.
+  Group related results with `StatBoxes` and a plain sentence.
 - Use the type, spacing and surface tokens in
   `packages/svelte/src/lib/styles.css`. Use `--accent` for selection and
   focus. Reserve amber and red marks for limits and warnings, with a text
   label in `--text-warning` or `--text-danger`.
 - Align numbers with tabular figures. State units and the reference for each
   change. Label missing values and keep precise values available. Use the
-  same quantity and scale for the map, its key and the inspector.
+  same quantity and scale for the map, its key and the inspector. Label
+  clipped ends and use the observed range when percentiles hide a sparse
+  signal. During a drag, keep the reference and colour scale fixed.
 - Draw a rated line as a channel and its fill, with
   `packages/svelte/src/lib/channels.ts`. The pale track is as wide as the
   rating allows and the fill inside it is the loading, so the gap between
@@ -110,7 +110,10 @@ A maintainer can lift a rule with a label.
   `solved` for a re-solve, and assign it to `AppState.networkMarks` while
   the result is on screen. Show `MarksKey`, or rows with `LineSample`,
   beside the reading. Add a tone or shape there before drawing a one-off
-  layer.
+  layer. For a contingency, pass the study’s base and post-contingency
+  readings to `contingencyMarks`. Keep the dispatch, terminal, rating set
+  and monitoring limits together. Clear the marks when inspection ends.
+  A reporting threshold does not change the equipment rating.
 - Mark a selected or current row with `--accent-soft` behind it, and set a
   note apart with space or a rule above it. A coloured bar down one edge is
   not used.
@@ -122,12 +125,32 @@ A maintainer can lift a rule with a label.
   with the keyboard. When a control disappears, move focus to the result or
   back to the control that opened it. Keep actions usable without hover.
 
+### Simulations and equipment models
+
+- Keep the network visible. Put playback or live controls, simulated time
+  and plots in one bottom dock. Distinguish pace from integration step.
+  Show where a disturbance occurred and when it was applied and cleared.
+- Link plot windows and cursors across quantities. Use one unit per plot
+  and the same trace colour for a given machine throughout the view.
+  Extend `TraceChart` for shared interactions. For a frequency response,
+  align magnitude (dB) and phase (degrees) on a logarithmic axis in Hz.
+- Select the same unit in the network, parameter editor and block diagram.
+  Keep symbols, values, units and per-unit bases together. Preserve the
+  opened values for undo, check the model revision before applying edits
+  and mark results that predate the change. Make port connections possible
+  with a keyboard or taps. Scope editing shortcuts to the focused view.
+
 ## Changesets
 
 For changes to `packages/engine`, `packages/svelte`, `packages/webmcp` or
 `packages/analytics`, run `npm run changeset` and commit the generated file
-with a `patch` bump. Changes confined to `apps/web`, `examples/` or the Rust
-crates need no changeset.
+with a `patch` bump by default. Changes confined to `apps/web`, `examples/` or
+the Rust crates need no changeset.
+
+For a maintainer-approved breaking change in a stable `0.x` release, use the
+`release:minor` label. Mark the commit changing the Rust crate with `!` before
+the colon, as in `feat!:`. For npm, declare `minor` in the changeset for each
+affected package. Describe how existing callers should migrate.
 
 Write the pull request title for readers of the crate changelog. Use `feat:`
 for an addition and `fix:` for a fix.

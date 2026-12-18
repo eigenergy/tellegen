@@ -39,6 +39,19 @@ fn failure(module: &str, request: &str) -> EngineError {
 }
 
 #[test]
+fn older_diagnostics_distinguish_unknown_from_zero_unserved_load() {
+    let old = serde_json::json!({
+        "code": "island_deenergized", "message": "Unserved island", "buses": [2]
+    });
+    let diagnostic: SolveDiagnostic = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(diagnostic.unserved_mw, None);
+    assert_eq!(serde_json::to_value(&diagnostic).unwrap(), old);
+    let mut measured = diagnostic.clone();
+    measured.unserved_mw = Some(0.0);
+    assert_ne!(diagnostic, measured);
+}
+
+#[test]
 fn dc_opf_reports_cost_for_a_case_with_generator_costs() {
     let response = solved(&case3_module(), "");
     assert_eq!(response["formulation"], "dcopf");
