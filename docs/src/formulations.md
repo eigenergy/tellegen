@@ -1,11 +1,20 @@
 # Formulations
 
-Tellegen solves DC power flow, DC OPF, AC power flow, and the Jabr SOCWR
-relaxation through the PowerIO module boundary. The shared response has
-optional fields for the quantities each formulation produces. Economic fields
-are present only when the declared objective gives them that interpretation.
-Supported implicit derivatives use the interface described in
-[the sensitivity interface](sensitivity-interface.md).
+Use the same network, operating point and conventions when comparing
+two calculations. A PowerIO problem instance can specify its objective
+and constraints. Read economic quantities only when that objective gives
+them an economic meaning.
+
+| Calculation | Model and assumptions |
+| --- | --- |
+| Balanced DC | [Power flow and OPF](#dc-power-flow-and-dc-opf-bθ), [islands](#islands) and [branch conventions](#dc-compatibility) |
+| Balanced AC | [Polar power flow](#ac-power-flow-polar), [AC OPF](#ac-optimal-power-flow) and [SOCWR relaxation](#conic-socwr-jabr) |
+| Unbalanced AC | [IVR OPF](#experimental-native-multiconductor-ivr-opf) and [result conventions](#multiconductor-opf-result-conventions) |
+| Operating decisions | [Load service](#diagnose-unserved-load) and [transmission switching](#optimal-transmission-switching) |
+
+See [sensitivity analysis](sensitivity-interface.md) for local responses
+and [validation](validation.md) for comparison against reference solutions.
+For a first calculation in the app, see [choose a calculation](calculations.md).
 
 ## Branch flow results
 
@@ -22,9 +31,11 @@ DC results carry only `pf`. Use `loading_info` to check the rating separately.
 
 An energized line can carry zero power. An absent row gives no measurement.
 Check equipment status and island diagnostics before interpreting a gap.
-Open lines, de-energized islands and self-loops folded into bus shunts have
-no separate AC power flow row. If a branch expected in the solved model
-has no result, report it as unavailable. Do not fill it with zero.
+Open lines, branches on de-energized islands, branches connected to a
+bus declared isolated and self-loops folded into bus shunts have no
+separate AC power flow row. If the topology and diagnostics cannot
+explain a missing row, leave that reading and any affected totals
+unavailable. Do not fill the gap with zero.
 
 Each in-service three-winding transformer adds three rows after the source
 branches, in winding order. An open winding keeps its position. Removing
@@ -39,7 +50,7 @@ typed solution. DC exports give the lossless opposite-end power as `−pf`.
 ## DC power flow and DC OPF (B–θ)
 
 Select an explicit branch convention to match
-PowerModels DCP/PGLib DC or MATPOWER/PowerModels DCMP; see the
+PowerModels DCP/PGLib DC or MATPOWER/PowerModels DCMP. See the
 [optimality compatibility matrix](formulations.md#dc-compatibility).
 Phase-shifting variants include an affine branch flow and nodal injection term
 in addition to the angle-dependent matrix below.
@@ -49,10 +60,14 @@ susceptance-weighted graph Laplacian
 
 $$ B = A^\top\operatorname{diag}(b)A, \qquad B\theta = p, $$
 
-where $A$ is the branch by bus incidence and $b$ contains positive solver
-weights derived from the public branch susceptances. The OPF
-minimizes generation cost subject to the network balance and the thermal and
-generation limits; it is a convex quadratic program solved with Clarabel.
+where $A$ is the branch-by-bus incidence matrix. The weights in $b$ are
+the negatives of the public branch susceptances. They are positive for
+inductive lines. Here $p$ is the vector of
+net active injections in the model’s units and $\theta$ contains bus angles
+in radians. Set a reference angle in each island. The default DC OPF
+minimizes generation cost subject to power balance and the chosen
+network and generator limits. Clarabel solves the resulting convex
+quadratic program.
 `solve_module_json` is the portable entry. Rust callers that already own a
 `DcOpfInstance` can use `solve_instance`.
 
@@ -88,9 +103,9 @@ network.
 }
 ```
 
-Each constraint states $l \le \sum_t c_t\,q_t \le u$ in MW. Either limit may be
-omitted, but not both; equal limits state an equality. A term's `kind` selects
-its quantity $q_t$:
+Each constraint states $l \le \sum_t c_t q_t \le u$ in MW. Either limit may be
+omitted, but at least one is required. Equal limits state an equality.
+Each term’s `kind` selects its quantity $q_t$.
 
 | `kind`          | quantity                                              | `element`                       |
 | --------------- | ----------------------------------------------------- | ------------------------------- |
@@ -105,14 +120,18 @@ branches, which equals the net injection by power balance. The constraint rows
 therefore never depend on demand, and the reported LMP stays the marginal cost
 of demand at each bus.
 
-The response adds a `constraints` block in request order with each row's
-`value`, `lower`, `upper`, `binding`, and `shadow_price`. The shadow price is
-$\mu = -\partial(\text{objective})/\partial(\text{limit})$ in the LMP's units:
-positive when the upper limit binds, negative when the lower limit binds, and
-zero when neither does. Prices then decompose against any reference bus $r$
-in the bus's island:
+The `constraints` block reports `value`, `lower`, `upper`, `binding`
+and `shadow_price` in request order. An inequality binds when its value
+reaches a limit within tolerance. A binding limit can have zero shadow
+price. The signed price
+$\mu = -\partial(\text{objective})/\partial(\text{limit})$
+has the LMP's units. It is nonnegative at an upper bound, nonpositive
+at a lower bound and zero in the interior. An equality always binds
+and its multiplier can have either sign.
 
-$$ \lambda_i = \lambda_r - \sum_\ell \mu_\ell \, s_{\ell i}, $$
+For a reference bus $r$ in the same island, the price at bus $i$ is
+
+$$ \lambda_i = \lambda_r - \sum_\ell \mu_\ell s_{\ell i}, $$
 
 where $s_{\ell i}$ is the change in constraint $\ell$'s value per MW injected at
 bus $i$ and withdrawn at $r$, and the sum also runs over binding line limits.
@@ -359,27 +378,38 @@ the committed solution.
 
 ### Voltage-dependent loads
 
-A load may state a ZIP or exponential voltage model (PowerIO's
-`LoadVoltageModel`). At each Newton iteration, AC power flow evaluates the load at the current
-bus voltage and includes its voltage derivative in the Jacobian. With $x = V_m / V_n$, the bus voltage magnitude
-against the load's nominal voltage,
+A ZIP or exponential load (`LoadVoltageModel` in PowerIO) changes with
+the voltage at its bus. At each Newton iteration, AC power flow evaluates
+the load and its voltage derivative. For bus voltage magnitude $V_m$
+and load nominal voltage $V_n$, let $x = V_m/V_n$. Active demand is
 
-$$ P_L(V_m) = P_0 + P_1 x + P_2 x^2 + \sum_k P_k x^{\gamma_k}, $$
+$$ P_L(V_m) = P_0 + P_1 x + P_2 x^2 + \sum_k a_k x^{\gamma_k}. $$
 
-and $Q_L$ likewise. $P_0$, $P_1$, $P_2$ are the ZIP constant-power,
-constant-current and constant-impedance parts, each stated as the part's power
-at the nominal voltage (MW, in the load's own unit; the parts sum to the load's
-stated `p`). The stated `p` and `q` stay authoritative: whatever they hold
-beyond the current, impedance and exponential parts is constant power, so a
-`p` edited without its parts keeps the edit. An exponential load contributes $p\,x^{\gamma}$; $\gamma = 0$, 1
-and 2 are constant power, current and impedance. The Newton Jacobian is
-$\partial(P_{calc} + P_L)/\partial(\theta, V_m)$, so each load adds
-$\mathrm{d}P_L/\mathrm{d}V_m = P_1 / V_n + 2 P_2 x / V_n + \sum_k \gamma_k P_k x^{\gamma_k - 1} / V_n$
-to its bus's active row and magnitude column (and the same for $Q$). A load at
-a PV or slack bus is evaluated at the held voltage; a PV bus that reaches a
-reactive limit becomes PQ, and its load's derivative then enters the system.
-The slack's injection balances the losses and every load at the solved
-voltage.
+The same form applies to $Q_L$. The ZIP coefficients $P_0$, $P_1$ and
+$P_2$ give the constant-power, constant-current and constant-impedance
+contributions at nominal voltage. In a physical network, active power
+coefficients use MW and reactive power coefficients use MVAr. Dividing
+by the system MVA base gives the per-unit values used in the Newton
+iteration. A normalized network supplies these values directly.
+Each exponential term adds
+$a_k x^{\gamma_k}$. Exponents of 0, 1 and 2 recover the three ZIP
+behaviors. The totals `p` and `q` in the file take precedence. Any
+remainder after the current, impedance and exponential terms becomes
+constant power, including edits to the total alone.
+
+In the Newton Jacobian $\partial(P_{\mathrm{calc}}+P_L)/\partial(\theta,V_m)$,
+the load adds the following derivative to the active power row and
+voltage magnitude column of its bus.
+
+$$
+\frac{\mathrm{d}P_L}{\mathrm{d}V_m}
+= \frac{P_1 + 2 P_2 x + \sum_k \gamma_k a_k x^{\gamma_k-1}}{V_n}.
+$$
+
+The reactive power row uses the same derivative with $Q$. A PV or
+slack bus holds a specified voltage. If a PV bus reaches a reactive
+limit and becomes PQ, its load derivative enters the reduced system.
+The slack injection balances the losses and loads at the solved voltages.
 
 The nominal voltage $V_n$ is optional, and every PowerIO reader leaves it out:
 the load is then stated at the bus base voltage ($V_n = 1$ pu). A stated
@@ -1376,7 +1406,7 @@ terminal of a closed branch, Tellegen uses the flat-point complex power and
 the polar derivatives from PowerIO's pi model,
 
 $$
-S^{\mathrm{lac}}_{ij}=S_{ij}(\mathbf 1,\mathbf 0)
+S_{ij}^{\mathrm{lac}}=S_{ij}(\mathbf 1,\mathbf 0)
 +J_{ij}(\mathbf 1,\mathbf 0)
 [\theta_i,u_i,\theta_j,u_j]^\top.
 $$

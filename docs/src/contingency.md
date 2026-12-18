@@ -1,9 +1,99 @@
-# Prepare contingency cases
+# Contingency analysis
+
+<a id="prepare-contingency-cases"></a>
+
+An N−1 screen tests individual outages from one operating point. It can
+find an overload even when every line in the base case is within its
+rating. Use the [browser](#screen-outages-in-the-browser),
+[CLI](contingency-cli.md) or [Python](python.md#contingency-studies).
+For a custom application, see the
+[engine API](engine-api.md#contingency-studies) and
+[Rust preparation steps](#build-an-equipment-index-in-rust).
+
+## Trace a flow reversal
+
+Download [case3.m](https://github.com/eigenergy/tellegen/blob/main/python/tellegen/mcp/examples/case3.m)
+and open it in [Tellegen](https://tellegen.dev/). Choose **N−1**, keep
+**DC** and rating **A**, then select **Run DC screen**. Open contingency
+1, which takes branch 1 between buses 1 and 2 out of service.
+
+<div class="flow-comparison">
+<figure>
+<figcaption>Base case</figcaption>
+<svg viewBox="0 0 350 202" role="img" aria-label="Bus 1 supplies 40 MW to bus 2, and bus 3 supplies 50 MW to bus 2 and 10 MW to bus 1.">
+<g fill="none" stroke="currentColor" stroke-width="2.5">
+<path d="M66 48 175 166" />
+<path d="M66 48 H284" />
+<path d="M284 48 175 166" class="in-service" />
+</g>
+<g fill="currentColor">
+<path d="M-8 -6 7 0 -8 6Z" transform="translate(175 48) rotate(180)" />
+<path d="M-8 -6 7 0 -8 6Z" transform="translate(120 107) rotate(47)" />
+<path d="M-8 -6 7 0 -8 6Z" transform="translate(230 107) rotate(133)" class="in-service" />
+<path d="M62 33h8v30h-8z M280 33h8v30h-8z M159 162h32v8h-32z" />
+<g text-anchor="middle">
+<text x="34" y="53">Bus 1</text>
+<text x="316" y="53">Bus 3</text>
+<text x="175" y="190">Bus 2</text>
+<text x="175" y="31">10 MW</text>
+<text x="74" y="122">40 MW</text>
+<g class="in-service">
+<text x="276" y="122">50 MW</text>
+</g>
+</g>
+</g>
+</svg>
+</figure>
+<figure>
+<figcaption>Branch 1 open</figcaption>
+<svg viewBox="0 0 350 202" role="img" aria-label="After the outage, 30 MW from bus 1 flows through bus 3. The 90 MW flowing from 3 to 2 exceeds the rating.">
+<g fill="none" stroke="currentColor" stroke-width="2.5">
+<path d="M66 48 175 166" stroke-dasharray="6 5" opacity=".5" />
+<path d="M66 48 H284" />
+<path d="M284 48 175 166" class="over-rating" />
+</g>
+<g fill="currentColor">
+<path d="M-8 -6 7 0 -8 6Z" transform="translate(175 48) rotate(0)" />
+<path d="M-8 -6 7 0 -8 6Z" transform="translate(230 107) rotate(133)" class="over-rating" />
+<path d="M62 33h8v30h-8z M280 33h8v30h-8z M159 162h32v8h-32z" />
+<g text-anchor="middle">
+<text x="34" y="53">Bus 1</text>
+<text x="316" y="53">Bus 3</text>
+<text x="175" y="190">Bus 2</text>
+<text x="175" y="31">30 MW</text>
+<text x="74" y="122">Open</text>
+<g class="over-rating">
+<text x="276" y="122">90 MW</text>
+<text x="276" y="143">150%</text>
+</g>
+</g>
+</g>
+</svg>
+</figure>
+</div>
+
+Branch 2 reverses. It now carries **30 MW from 1 to 3**. With branch 1
+open, all 90 MW at bus 2 must arrive on branch 3. That exceeds the
+60 MW rating by 30 MW.
+
+In **Readings**, a negative sign means flow against the terminal order
+in the file. The table below follows that order. Branch 3 runs from bus
+2 to bus 3 in the file and carries power from 3 to 2 in both states.
+
+| Branch | Base (MW) | After (MW) | Rating (MW) | Loading |
+| --- | ---: | ---: | ---: | ---: |
+| 2 (1 to 3) | −10 | 30 | 250 | 12% |
+| 3 (2 to 3) | −50 | −90 | 60 | 150% |
+
+Use the **study's base flow** for this comparison. The DC screen starts
+from the case's generator schedule, with balancing at the reference bus.
+A live DC OPF can choose a different dispatch. Adding a contingency
+change to that dispatch would give the wrong flow.
 
 ## Screen outages in the browser
 
-Open a live balanced case and choose **N−1** in the panel strip. The screen starts from
-the case dispatch with committed demand and rating edits. A worker runs
+On a balanced case, choose **N−1** in the panel strip. The screen includes
+committed demand and rating edits. A worker runs
 the study in this tab. Changing the case or accepting a new solution
 clears results from the previous revision.
 
@@ -13,9 +103,10 @@ clears results from the previous revision.
    `.exc` files together and choose each included file by name. The panel
    can also use a monitor file with automatic branch outages. Use UTF-8
    text and leave room for the encoded settings within the 16 MiB limit.
-2. Choose **DC** or **AC**, the post-contingency rating and a loading threshold
-   in percent. DC defaults to rating A. AC defaults to B after a contingency
-   and checks the base at A. An optional DC prefilter can skip AC solves.
+2. Choose **DC** or **AC** and the post-contingency rating. Set
+   **Reporting threshold (%)**. DC defaults to rating A. AC defaults to B
+   after a contingency and checks the base at A. An optional DC prefilter
+   can skip AC solves.
    For an input with a solved operating point, try **Stored solution** under
    **Initial voltages** if the AC base fails to converge. This starts from
    stored voltages and checks which machines are already at reactive limits.
@@ -30,7 +121,24 @@ clears results from the previous revision.
    active operation. **Retry** opens the worker again if needed. Export
    the current range before moving to another one.
 
-Read **Coverage and limits** alongside the violations. A solved contingency
+## Interpret the report
+
+**Reporting threshold (%)** filters the list of reported thermal limits.
+Peak loading, all available readings and AC voltage violations still appear.
+A branch at 90% can appear at a 50% threshold and still have margin.
+A branch at 110% exceeds its rating even if a 150% threshold leaves it
+out. Check the monitor selection and rating set before interpreting a
+missing row. An open branch and an unmonitored branch have different
+meanings. A missing rating prevents a loading percentage.
+
+In a DC study, compare the magnitude of active power in MW. In an AC
+study with MVA limits, compare apparent power at the more heavily loaded
+terminal. The two ends can differ because of losses and reactive power.
+The direction of active power still refers to MW. Check the units of
+the selected monitor and compare each operating point against its own
+rating set. See [AC contingency models](contingency-ac.md).
+
+Read **Coverage and limits** alongside the reported violations. A solved contingency
 can still have dropped islands or unsettled controls. The incomplete count
 includes each contingency outside the range and each contingency without a settled,
 whole-network result once. Excluded equipment, missing monitors and an

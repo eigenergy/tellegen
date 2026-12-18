@@ -133,7 +133,7 @@ mw = part.flow_values
 
 On the three-bus case, branch 3 has `worst_loading` of approximately
 **1.5** after outage 1. The ratio corresponds to **150%** in the
-[browser walkthrough](contingency.md#screen-outages-in-the-browser).
+[browser walkthrough](contingency.md#trace-a-flow-reversal).
 
 `start` is a zero-based offset. `count` clips to the available entries.
 `report.total` counts the full study. Use `screen_list(deck)` for named

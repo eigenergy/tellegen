@@ -1,41 +1,40 @@
-# Local Case Files
+# Open a network
 
-The public app opens an empty workspace. Drop a case or use **Choose files**.
-Tellegen reads the files and runs the calculation in your browser. Select a
-network and its companion files together, such as `case14.m` and a CSV of bus
-coordinates. For relative paths, use **Choose folder** where supported or open
-a ZIP. The switch in the home screen drawing connects or disconnects
-the upper of two parallel lines. It changes only the illustration.
+<a id="local-case-files"></a>
 
-After opening a case, press **/** to find a bus by name or number. When
-no lines bind, **Peak loading** opens the most heavily loaded line with
-a stated rating. Choose **Help → Show tour** for a guide to the controls.
+Drop a case on [Tellegen](https://tellegen.dev/) or select **Choose
+files**. Select the network and its companion files together, such as
+`case14.m` and a CSV of [bus coordinates](#bus-coordinates). For files
+that refer to one another by path, choose a
+[folder or ZIP](#collection-import). The local solver reads case files
+in your browser. See [privacy and storage](privacy.md) for map requests
+and agent access.
 
-**Generate** previews a fictional 60-bus grid in southern Michigan on the
-same map as other public examples. **Open grid** shows the DC OPF result.
-The default preview includes the grid and its precomputed solution so you
-can explore them while the engine loads. Edits run in your browser.
-Enter a seed and press **Regenerate** to rebuild the grid locally. Leave
-the seed unchanged to advance to the next one.
-**Export .pio.json** saves a PowerIO module. Reopening the exported network
-with **Choose files** runs the default AC power flow.
+Check the [calculation](calculations.md) and status in **Network**.
+Press **/** to find a bus by name or number. Select a line to
+[inspect its flow and rating](read-network.md). For a guide to the controls,
+choose **Show tour** in **Help** or in **Menu** on a phone.
 
-On the default seed (42), choose **Compare two sites**. Review 140 MW of
-additional demand in Grand Rapids or Kalamazoo, then **Run comparison**.
-Check how close the DC generation costs are and compare peak line loading.
-Apply one trial to inspect the live flows. **Fit grid** brings the region
-back into view. Return to **Compare** to **Undo applied scenario**.
+## Try an example
 
-**Examples** lists hosted cases, including synthetic ACTIVSg and CATS grids.
-Only selecting a case opens its network. Use `/?examples` to open the list,
-`/?case=<id>` to open a specific example or `/?case=default` to open the
-server's default workspace. Choose **Examples → Power and water examples**
-for [the guided demos](https://tellegen.dev/water-visible/). They open in
-a new tab if you already have a case open.
+- **Generate** opens a synthetic network with a choice of seed. Start
+  with the [Michigan comparison](first-study.md), or
+  [generate another grid](synthetic-generation.md).
+- [Examples](https://tellegen.dev/?examples) lists hosted networks,
+  including synthetic ACTIVSg and CATS grids. Select a case to load its
+  network. For a smaller [distribution network](multiconductor-pf.md),
+  choose **Example: four-wire feeder** in **Saved studies**.
+- Use a case with machine models to try [dynamics](dynamics.md).
+  For an EPANET example, see [water networks](water-networks.md). Open
+  [power and water examples](https://tellegen.dev/water-visible/) to
+  compare demand across the two networks. These examples open in a new
+  tab when a case is already open.
 
-A link with `?study=<id>` takes priority over a case link
-and opens a saved study in a browser that has it. To share it across
-browsers, export the study and import it in **Saved studies** first.
+Use `/?examples` for the list, `/?case=<id>` for a specific case or
+`/?case=default` for the server's default workspace. A link with
+`?study=<id>` takes precedence and opens a [saved study](studies.md)
+in a browser that already has it. To share it with another browser,
+export and import the study first.
 
 ## Working offline
 
@@ -62,7 +61,7 @@ Open bundled examples online again after an update.
 ## Supported files
 
 MATPOWER `.m`, PSS/E `.raw`, PowerWorld `.aux`/`.pwb`, and PSLF `.epc` files
-describe balanced network topology; OpenDSS `.dss` opens the multiconductor
+describe balanced network topology. OpenDSS `.dss` opens the multiconductor
 viewer. Tellegen uses the case's geographic coordinates or an accompanying
 drawing when available. A balanced case with topology but no positions opens
 as a network diagram. PowerIO classifies dropped JSON by content. A stored
@@ -75,7 +74,7 @@ available in the ordinary browser build. Running AC OPF requires the
 Without that worker, AC OPF instances open for inspection only.
 Transmission exchange JSON opens as a balanced case, and BMOPF or
 PowerModelsDistribution documents open the multiconductor viewer. The retired
-bare model-JSON shape is unrecognized; regenerate it from source data as
+bare model-JSON shape is unrecognized. Regenerate it from source data as
 `pio-ir`. Tellegen does not define a separate saved case format. Other
 unrecognized JSON falls through to the geographic reader.
 
@@ -197,9 +196,10 @@ where the browser supports it. It checks the engine when you select files.
 Opening the menu or cancelling the picker leaves the solver idle.
 
 Drop a ZIP onto Tellegen or use **Choose files** or **Choose folder** on
-the home screen. With a case open, use **Open case file** or **Open folder**
-in the case menu. Folder drops preserve relative paths. Each ZIP has its own
-namespace. Keep the OpenDSS master and its includes in the same ZIP.
+the home screen. With a case open, choose **Open case file** or **Open
+folder** in **File**. On a phone, tap the case name for these actions.
+Folder drops preserve relative paths. Each ZIP has its own namespace.
+Keep the OpenDSS master and its includes in the same ZIP.
 
 The chooser lists candidate paths and formats before parsing. Select the cases
 you want and choose **Import selected cases**. Several masters may share the
@@ -347,7 +347,7 @@ cover — bare `Latitude`/`Longitude` bus columns and the `Substation` table joi
 
 <a id="data-sources-buses-sharing-coordinates"></a>
 
-### Buses Sharing Coordinates
+### Buses sharing coordinates
 
 Multiple buses can share one substation coordinate. tellegen spreads each group
 on a deterministic ring of about 400 m around the substation point, ordered by
@@ -356,7 +356,7 @@ zoom, and individual buses remain hoverable at street zoom.
 
 <a id="data-sources-explicit-fallback"></a>
 
-### Explicit Fallback
+### Explicit fallback
 
 The embedded fallback ([deployment](deployment.md)) serves two PGLib cases
 whose coordinates are synthetic and labeled as synthetic.

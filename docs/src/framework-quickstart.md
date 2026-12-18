@@ -1,40 +1,102 @@
-# Framework Quickstart
+# Embed the Svelte viewer
 
-There are two integration references:
+<a id="framework-quickstart"></a>
+<a id="frontend-package"></a>
+<a id="frontend-package-framework-packages"></a>
+<a id="framework-packages"></a>
+<a id="frontend-package-svelte-ui-package"></a>
+<a id="svelte-ui-package"></a>
 
-- [`examples/svelte-minimal`](https://github.com/eigenergy/tellegen/tree/main/examples/svelte-minimal) imports `@tellegen/svelte` and renders the full viewer for local files only.
-- [`examples/browser-minimal`](https://github.com/eigenergy/tellegen/tree/main/examples/browser-minimal) imports `@tellegen/engine` directly and builds its own simple UI.
+Use `TellegenViewer` to give a Svelte application a network view, file
+picker, inspector and calculation controls. It opens local files without
+a backend. For an application with its own controls or another UI
+framework, [start with the engine](browser-example.md).
 
 ## Install
 
-For a Svelte app, with the map libraries it takes as peer dependencies:
+In a Svelte 5 application, install the viewer and its map dependencies.
+Check [updating an existing host](#updating-an-existing-host) first if
+the browser already holds saved studies.
 
 ```sh
 npm install @tellegen/svelte maplibre-gl @deck.gl/core @deck.gl/layers @deck.gl/maplibre
 ```
 
-For a custom UI:
+## Svelte viewer
 
-```sh
-npm install @tellegen/engine
+Render the viewer in a page or the root component of the application.
+Import the package stylesheet once.
+
+```svelte
+<script lang="ts">
+  import { TellegenViewer } from "@tellegen/svelte";
+  import "@tellegen/svelte/styles.css";
+</script>
+
+<TellegenViewer />
 ```
 
-For local development in this repository:
+Start your app and open
+[case3.m](https://github.com/eigenergy/tellegen/blob/main/python/tellegen/mcp/examples/case3.m).
+Look for three buses and three lines. With DC OPF selected, the
+generation cost rounds to **627 per hour** and line 3 has the highest
+loading at **83.6%**. Compare [the same calculation without a viewer](browser-example.md#check-the-result).
+The [minimal Svelte app](https://github.com/eigenergy/tellegen/tree/main/examples/svelte-minimal)
+shows the complete entry point, host stylesheet and Vite setup.
 
-```sh
-just dev-setup
-npm --workspace @tellegen/example-svelte-minimal run dev
+The viewer accepts up to 32 files per batch, with a 128 MiB limit on
+both the total and each file. The engine resolves its workers and
+WebAssembly files relative to the installed modules. Vite and SvelteKit
+handle this during a build. Serve the [complete output](deployment.md).
+
+<a id="privacy-boundary"></a>
+
+Dropped files stay in the browser for local calculations. Geographic
+views request [map tiles](#frontend-package-basemap) by default. A host
+can disable external maps with `externalMaps={false}`. Sending files to
+an HTTP API or sharing case data with an agent needs a separate decision
+by the host and user.
+
+## Customize the viewer
+
+| Task | Start with |
+| --- | --- |
+| Keep state across routes | [Provider and shell](#provider-and-shell) |
+| Supply a network from memory | [Open a module](#opening-a-module-from-memory) |
+| Arrange panels and commands | [Custom shells](#custom-shells) and [command registry](#command-palette-and-zen-mode) |
+| Customize the map | [Basemap and layers](#basemap), [legend](#map-legend) and [theme](#dark-theme) |
+| Explain a model | [Interactive equations](learn-more.md) |
+| Expose tools to a browser agent | [WebMCP adapter](#optional-webmcp-adapter) |
+
+The viewer accepts these options.
+
+| Property | Purpose |
+| --- | --- |
+| `apiBase`, `loadDefaultCases` | Server base URL and catalogue access. Defaults are `null` and `false` |
+| `acOpfWasmUrl`, `waterWasmUrl` | [Optional solver assets](deployment.md#separate-ac-opf-and-water-downloads) |
+| `waterExamples` | Host-supplied [water networks](water-networks.md#host-a-water-example) |
+| `dynamicsExample` | Enables the host’s dynamics example command. Defaults to `false` |
+| `docsHref`, `orgHref`, `orgLabel`, `showFooter` | Documentation and organization links. The footer starts hidden |
+| `caseFiles` | Built-in file commands and file drop. Defaults to `true` |
+| `menuLinks` | Extra `{ label, href }` entries in Help |
+| `distributionResultsPanel` | Panel ID for distribution results. Defaults to Network |
+| `theme` | `light` or `dark`, otherwise follow the host or operating system |
+| `cartoApiKey`, `externalMaps` | Style key and permission to use [external maps](#basemap) |
+| `onAction`, `onFileImport` | Optional [usage callbacks](#analytics-package) |
+
+`theme`, `cartoApiKey`, `externalMaps` and `caseFiles` follow their props.
+Remount the viewer to change the other options. To add a server
+catalogue, replace the viewer element in the example with
+
+```svelte
+<TellegenViewer apiBase="/tellegen/api" loadDefaultCases={true} />
 ```
-
-The engine package resolves wasm assets relative to its packaged modules with
-`new URL(..., import.meta.url)`. Vite and SvelteKit handle that path for the
-Svelte package and for custom engine consumers.
 
 ### Updating an existing host
 
-Before upgrading, [export any Studies](studies.md#save-reopen-and-continue)
+Before upgrading, [export any studies](studies.md#save-reopen-and-continue)
 you may need after a rollback. `IndexedDbStudyStore` upgrades the browser
-database on first open. It reads existing Studies and converts each on its
+database on first open. It reads existing studies and converts each on its
 next save. The previous engine cannot open the upgraded database. To roll
 back, import the earlier exports into a fresh browser profile.
 
@@ -51,185 +113,11 @@ streaming records. A progress or stopped message does not mean the solve
 succeeded. For `TellegenErrorCode`, handle `WATER_OFF` and the new
 [storage and Study errors](webmcp.md#errors).
 
-## Svelte Viewer
+## Provider and shell
 
-```svelte
-<script lang="ts">
-  import { TellegenViewer } from "@tellegen/svelte";
-  import "@tellegen/svelte/styles.css";
-</script>
-
-<TellegenViewer />
-```
-
-Local file handling is the default. To state that configuration explicitly:
-
-```svelte
-<script lang="ts">
-  import { TellegenViewer } from "@tellegen/svelte";
-  import "@tellegen/svelte/styles.css";
-</script>
-
-<TellegenViewer loadDefaultCases={false} showFooter={false} />
-```
-
-The default viewer opens local case files and runs supported calculations in
-browser WebAssembly. A host can configure a backend with `apiBase` and opt into
-bundled cases with `loadDefaultCases={true}`.
-
-The viewer accepts at most 32 files in one ingestion batch. No individual file
-and no batch total may exceed 128 MiB.
-
-Run the local example:
-
-```sh
-npm --workspace @tellegen/example-svelte-minimal run dev
-```
-
-## Engine Flow
-
-Run the engine example:
-
-```sh
-npm --workspace @tellegen/example-browser-minimal run dev
-```
-
-```ts
-import { createStudy, formatOf, ingestCase } from "@tellegen/engine";
-
-const format = formatOf("case14.m");
-if (!format) throw new Error("unsupported case format");
-
-const bytes = new TextEncoder().encode(caseText);
-const parsed = await ingestCase(bytes, format);
-const study = await createStudy(parsed.module_json, "dcopf");
-
-try {
-  const preview = await study.preview({ 3: 25 });
-  const committed = await study.commit(parsed.name, { 3: 25 }, {}, { bus: 3 });
-  console.log(preview.objectiveDelta, committed.sensitivity);
-} finally {
-  study.free();
-}
-```
-
-The call sequence is:
-
-1. detect the case format;
-2. parse the case in browser WebAssembly;
-3. create a `Study`;
-4. estimate how adding 25 MW at bus 3 affects the objective;
-5. rerun DC OPF with that demand and request the price sensitivity at bus 3; and
-6. free the `Study`.
-
-## JSON Drops
-
-Use `ingestJsonDrop` when a `.json` file may be a PowerIO module, model JSON, or a
-transmission or distribution document:
-
-```ts
-import { ingestJsonDrop } from "@tellegen/engine";
-
-const bytes = new Uint8Array(await file.arrayBuffer());
-const result = await ingestJsonDrop(bytes);
-
-if (result.kind === "unknown" || result.kind === "ambiguous") {
-  console.log("JSON was not ingested", result.kind);
-} else {
-  console.log(result.kind, result.format, result.payload);
-}
-```
-
-The result is discriminated by `kind`; `payload` is `null` only for `unknown`
-and `ambiguous` input.
-
-## Privacy Boundary
-
-Dropped files stay in the browser when the app uses the browser wasm path. Case parsing, power flow, OPF, edit previews, and sensitivity calculations
-all run in WebAssembly on the page. A host app only sends data to a server if it chooses an HTTP path or
-writes its own upload path.
-
-
-<a id="frontend-package"></a>
-
-<a id="frontend-package-framework-packages"></a>
-
-## Framework Packages
-
-Use `@tellegen/svelte` when a Svelte app wants the map, panels, local file flow,
-and calculation controls as components. Use `@tellegen/engine` for case
-parsing, power flow and OPF in WebAssembly, studies, previews, and sensitivities
-without the tellegen UI.
-
-`apps/web` is the hosted demo. It consumes `@tellegen/svelte` and keeps only
-route level concerns such as SEO pages, `/credits`, and `/privacy`.
-
-<a id="frontend-package-svelte-ui-package"></a>
-
-### Svelte UI Package
-
-Install:
-
-```sh
-npm install @tellegen/svelte maplibre-gl @deck.gl/core @deck.gl/layers @deck.gl/maplibre
-```
-
-`maplibre-gl` and the three `@deck.gl` packages are peer dependencies: the map
-shares their instances with the host through `extraLayers` and `onMapReady`, so
-the app installs them and resolves one copy of each.
-
-Render the full viewer:
-
-```svelte
-<script lang="ts">
-	import { TellegenViewer } from '@tellegen/svelte';
-	import '@tellegen/svelte/styles.css';
-</script>
-
-<TellegenViewer />
-```
-
-The default viewer opens local case files and runs supported calculations in
-browser WebAssembly. Set `apiBase` and `loadDefaultCases={true}` to load cases
-from a host application's server.
-
-`TellegenViewer` accepts:
-
-- `apiBase`, default `null`
-- `loadDefaultCases`, default `false`
-- `docsHref`
-- `orgHref`
-- `orgLabel`
-- `showFooter`, default `false`
-- `menuLinks`, optional `{ label, href }` entries for the header's Help menu
-- `distributionResultsPanel`, optional host panel ID; otherwise results open in Network
-- `dynamicsExample`, default `false`; enables the bundled example command
-- `theme`, `light` or `dark` (otherwise follows the host or operating system)
-- `cartoApiKey`, the basemap key (see [Basemap](#frontend-package-basemap))
-- `externalMaps={false}` disables remote maps, including public examples
-
-`theme`, `cartoApiKey` and `externalMaps` follow their props. The viewer reads
-the other props once when it mounts. Remount it to change them.
-
-Use a different backend base path like this:
-
-```svelte
-<TellegenViewer apiBase="/tellegen/api" loadDefaultCases={true} />
-```
-
-Local file handling is the default. The equivalent explicit configuration is:
-
-```svelte
-<script lang="ts">
-	import { TellegenViewer } from '@tellegen/svelte';
-	import '@tellegen/svelte/styles.css';
-</script>
-
-<TellegenViewer loadDefaultCases={false} showFooter={false} />
-```
-
-For apps where state should survive route changes, mount the provider in a
-persistent layout and render the shell on the page:
+To keep cases across route changes, mount `TellegenProvider` in a
+persistent layout. Render `TellegenShell` in the page. These two
+components share the controller through Svelte context.
 
 ```svelte
 <script lang="ts">
@@ -270,11 +158,11 @@ through an accessible control.
 Pass a snippet as `networkPanel.caseNote` to add a host action below a local
 case’s statistics. The snippet receives that `LocalCase`.
 
-The Network panel opens with the shell. On a phone, on a single-line diagram
-and in a shell without `SelectionInspector`, it also comes forward whenever a bus or
-branch is selected, because the selection's readout is in it. A page that
-leads with its own panel can start it closed and keep it closed on selection;
-the panel still updates, and opens from its tab:
+The Network panel opens with the shell. On a phone or a single-line
+diagram, selecting a bus or branch brings the panel forward. On the map,
+`SelectionInspector` normally follows the selection. To present your own
+inspector instead, turn off `followSelection`. The Network tab stays
+available and its values still update.
 
 ```svelte
 <TellegenShell networkPanel={{ open: false, followSelection: false }} />
@@ -290,10 +178,10 @@ belongs in a layout that stays mounted.
 
 <a id="frontend-package-command-palette-and-zen-mode"></a>
 
-#### Command palette and zen mode
+### Command palette and zen mode
 
 Press **Cmd+K** (Ctrl+K on Windows and Linux), or the **Commands** button in
-the header, to open the command palette. Type to filter; each word you type
+the header, to open the command palette. Type to filter. Each word you type
 must start a word of the command or its keywords. Use the arrow keys to move
 and Enter to run. The shell lists its commands in three groups:
 
@@ -309,8 +197,9 @@ buttons. Press Escape or choose **Show panels** in the header to restore
 the previous view. The browser remembers this preference across reloads.
 
 Components under `TellegenProvider` can add commands. `register` adds one
-command; `registerSource` adds a function the palette calls each time it
-filters, for lists that follow live state:
+command. `registerSource` adds a function the palette calls each time it
+filters. In this example the host supplies `exportReport`, `scenarios`
+and `load`.
 
 ```ts
 import { onDestroy } from 'svelte';
@@ -347,7 +236,7 @@ single **Menu** lists both.
 
 <a id="frontend-package-first-visit-tour"></a>
 
-#### First-visit tour
+### First-visit tour
 
 `Tour` points at a few controls in turn, each with a short title and one
 sentence, and dims the rest of the page lightly. It starts by itself on a
@@ -404,7 +293,7 @@ command.
 
 <a id="frontend-package-bus-placement"></a>
 
-#### Placing at a bus
+### Placing at a bus
 
 A host that lets the viewer put something at a bus, such as a new load, sets
 `app.busPlacement` to `{ caseId, cue, place }`. The map then shows `cue` above
@@ -419,9 +308,8 @@ phone sheet and the playback dock, and lifts the placement cue above itself.
 `MapActionButton` is one action in it, with an icon snippet, a label and the
 key that runs it; `pressed`, `pressedLabel` and `pressedShortcut` make it a
 toggle that keeps its width, and `data-*` attributes pass through to the
-button. `BusColorLegend` is the key to the bus colours the Network panel shows,
-with demand as its steps and their round numbers; `compact` is the smaller key
-for the map.
+button. `BusColorLegend` uses the active display. Set `compact` when
+space beside the map is tight.
 
 ```svelte
 <MapActionBar label="Map actions">
@@ -453,7 +341,7 @@ for example `POUNCE (WebAssembly)`.
 
 <a id="frontend-package-custom-shells"></a>
 
-#### Custom shells
+### Custom shells
 
 `TellegenShell` is one arrangement of exported parts. A host can mount its own
 inside `TellegenProvider`:
@@ -526,7 +414,7 @@ collapsed disclosure.
 
 <a id="frontend-package-optional-webmcp-adapter"></a>
 
-#### Optional WebMCP adapter
+### Optional WebMCP adapter
 
 Hosts that expose browser tools can install the optional `@tellegen/webmcp`
 peer and import the shared controller adapter from its own entry point:
@@ -536,9 +424,10 @@ npm install @tellegen/webmcp
 ```
 
 ```ts
+import { getController } from '@tellegen/svelte';
 import { createTellegenWebMcpAdapter } from '@tellegen/svelte/webmcp';
 
-const adapter = createTellegenWebMcpAdapter(controller);
+const adapter = createTellegenWebMcpAdapter(getController());
 ```
 
 Pass this adapter to `registerTellegenWebMcp` from `@tellegen/webmcp`, with the
@@ -546,18 +435,22 @@ host's model context and lifecycle signal. Registration remains the host's
 responsibility. Choose the adapter methods to expose, such as inspection,
 queries, sensitivity, focus, preview, updates and reset. The shared adapter handles
 revision guards, serialized mutations, validation bounds, and output budgets.
-Agent calculations retain the displayed result's accepted settings.
+Agent calculations retain the displayed result’s accepted settings.
+The `caseFiles` setting does not grant or revoke agent access.
+Omit `files` from the registered adapter to exclude `import_case`
+and `export_case`. The former opens text the agent supplies. The latter
+exports the displayed live case with its committed edits.
 
 The entry point also exports `caseRevision` and structural host interfaces
 for planning activities and saved-study evidence. Optional host arguments
 connect these features to the host's own persistence and approval workflow.
 Importing the ordinary viewer entry point does not load this adapter or
-require the optional WebMCP peer. See the package README for the full host
-integration contract.
+require the optional WebMCP peer. See the [package guide](https://github.com/eigenergy/tellegen/tree/main/packages/svelte)
+for the host contract.
 
 <a id="frontend-package-basemap"></a>
 
-#### Basemap
+## Basemap
 
 Geographic views, including files and saved studies, use CARTO Positron in
 the light theme and Dark Matter in the dark theme. The browser sends CARTO
@@ -615,19 +508,12 @@ besides its click callbacks:
   still draw. `reason.from` names the provider that failed last, and
   `reason.to` is `null`.
 
-A basemap that needs no other host can stand in when the configured styles fail, or
-when none has arrived after `basemapTimeoutMs` (default 8000) on a slow
-network. `plainBasemap(theme, land)` draws sea and, from a GeoJSON file the
-host serves, land:
-
-```svelte
-<TellegenMap
-	offlineBasemap={plainBasemap(theme, new URL('/land.geojson', location.href).href)}
-	...
-/>
-```
-
-`TellegenShell` takes `offlineBasemap` as a function of the theme.
+Serve a local land layer for use when configured styles fail or a
+response exceeds `basemapTimeoutMs` (8,000 ms by default). After the
+browser mounts, pass
+`plainBasemap(theme, new URL('/land.geojson', location.href).href)` as
+`offlineBasemap` to `TellegenMap`. For `TellegenShell`, pass a function
+that takes the theme and returns the same specification.
 
 The switch to the fallback replaces the whole MapLibre style, so sources and
 layers the host added to the map are gone after it. The network,
@@ -708,56 +594,56 @@ exclusion.
 
 <a id="frontend-package-map-legend"></a>
 
-#### Map legend
+### Map legend
 
-A host can draw its own legend with the same colours and units as the map.
+`MapKey` places the scales between the open panels above the map.
+`ControlPanel` shows the scales when the window is too narrow or the
+shell omits `MapKey`. For [engineering interpretation](read-network.md),
+check the units and operating point before comparing two marks.
 
-- `lineLoadingKey(formulation)`: the three line colours, each with its label
-  and the loading it starts at. `LOADING_ATTENTION` (0.9) starts amber and
-  `LOADING_AT_LIMIT` starts red; the colours are `LOADING_BASE`,
-  `LOADING_AMBER` and `LOADING_RED` (RGBA), and `branchLoadingGradient` is
-  the same key as a CSS gradient.
-- `busColorScale(display, theme)`: the bus colour scale for a display
-  variable and its values, such as the controller's `activeDisplay`. It gives
-  `stops` (offset and RGBA, demand on its square-root scale), `gradient`,
-  `label`, `unit`, the `lo` and `hi` ends with `clamped` set when buses lie
-  beyond them, and `uniform` when all inputs are finite and agree at display
-  precision. The Network panel reports the actual bus price range separately
-  from the colour scale, which trims outliers and spans at least one unit.
-- For a selected bus or line, `controller.priceField` describes the price
-  response shown on the map. Use `valueAt(bus)`, `unit` and `scale` together.
-  A null scale means the response is uniform at display precision.
-  `clippedLow` and `clippedHigh` identify saturated ends. During a drag the
-  scale stays fixed and the values show the estimated change in $/MWh.
-  A null field leaves the base display in effect.
-- `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
-  `displayRange(mode, values)` are the parts it is built from.
-- Demand is drawn in steps: `demandSteps(values)` gives the edges between
-  about five steps, the quintiles of the buses that have demand rounded to
-  round numbers, and `demandStepColor(value, edges, theme)` colours a bus grey
-  for no demand and one green per step, darker with more demand on a light
-  map and brighter on a dark one. The greens stay apart from the price ramp,
-  the selection blue, the line colours, and the blues and yellows a host may
-  use for its own marks.
-- A rated line is drawn as a channel and its fill. `channelWidth(rating)` is
-  the track in pixels, `fillWidth(channel, loading)` is the fill inside it,
-  and `channelScale(zoom, span)` is the factor the map applies as the view
-  closes in. `LineSample` draws the same piece of line beside a number.
-- `MapKey` fits the scales between the open docks along the top edge
-  of the map. `ControlPanel` shows the same scales when space is tight
-  or the shell omits `MapKey`. The arrow gives active power direction
-  in MW. The fill reaches the width of the track at 100% loading.
-- `SelectionInspector` follows the selected bus or the visible part of a
-  branch on the map. It shows readings and, when the case supports edits,
-  a demand or rating control. The Network panel provides these controls on
-  phones and diagrams and in shells without the inspector.
-  `PanelLayout.selectionOnMap` tells a host where the readout belongs.
-  `AppState.selectionAnchor` gives its position in page pixels.
-- Assign the result of `contingencyMarks` to `AppState.networkMarks` while
-  inspecting a contingency. Supply the study's own base and post-contingency
-  readings, rating sets and out-of-service branches. The map and selection
-  readout use that operating point until you clear the marks. `MarksKey`
-  identifies outages, flow changes and overloads.
+For a custom legend, call `getController()` during component initialization
+under `TellegenProvider`. Read the following values reactively, in order.
+
+1. **Contingency.** While `ctrl.inspectedPoint` is present, hide the
+   live bus scale and response. Use the inspected point's rating set,
+   monitoring basis and units. To start inspection, assign the result
+   of `contingencyMarks` to `AppState.networkMarks`. Supply the study's
+   own base and post-contingency readings and out-of-service branches.
+   `MarksKey` identifies outages, flow changes and overloads. Clear
+   the marks when inspection ends.
+2. **Price change.** If `ctrl.priceField` is present, use its
+   `valueAt(bus)`, `unit` and `scale` together. A null scale means the
+   response is uniform at display precision. Label saturated ends with
+   `clippedLow` and `clippedHigh`. The scale stays fixed during a drag,
+   while the values show the estimated change in dollars per MWh.
+3. **Base display.** When `ctrl.activeDisplay` is available, pass it and
+   the theme to `busColorScale(display, theme)`. The result contains
+   stops, gradient, label, unit and endpoints. It is `null` without a
+   finite value. `uniform` holds a number or `null`. Zero is a valid
+   uniform value. Verify price coverage before labeling a price as
+   uniform across the network. `ctrl.displayStats` performs this check.
+
+Use `scalarStops`, `scalarGradient` and `displayRange` for individual
+parts of a scale. Report observed minima and maxima separately from
+clipped endpoints. For demand, read the exact MW breakpoints in
+`scale.demand.edges` when available.
+
+`lineLoadingKey(formulation)` exposes loading colors and starting
+fractions. `branchLoadingGradient` supplies a CSS gradient. The package
+exports `LOADING_ATTENTION`, `LOADING_AT_LIMIT`, `LOADING_BASE`,
+`LOADING_AMBER` and `LOADING_RED`. `channelWidth(rating)` gives the track
+width, `fillWidth(channel, loading)` the fill and `channelScale(zoom, span)`
+the map’s zoom factor. Use `LineSample` beside a reading to match the map.
+A reporting threshold in a contingency study does not change a rating.
+
+`SelectionInspector` follows the selected bus or the visible part of a
+branch on the map. It shows readings and, when the case supports edits,
+a demand or rating control. The Network panel provides these controls on
+phones and diagrams and in shells without the inspector.
+`PanelLayout.selectionOnMap` tells a host where the readout belongs.
+`AppState.selectionAnchor` gives its position in page pixels.
+
+### Menus and shortcuts
 
 `AppHeader` groups desktop commands in **File**, **Edit**, **View**,
 **Calculation** and **Help**. Select the case name to change networks.
@@ -778,18 +664,9 @@ For custom headers, import `MenuBar`, `MenuSpec` and `MenuEntry` from
 has an id, a label and an array of `MenuEntry` items. Use the arrow keys
 to move among menus and items, Enter to choose and Escape to dismiss.
 
-```svelte
-<script lang="ts">
-	import { busColorScale, getController } from '@tellegen/svelte';
-	let { theme }: { theme: 'light' | 'dark' } = $props();
-	const ctrl = getController();
-	const scale = $derived(ctrl.activeDisplay ? busColorScale(ctrl.activeDisplay, theme) : null);
-</script>
-```
-
 <a id="frontend-package-dark-theme"></a>
 
-#### Dark theme
+### Dark theme
 
 `<TellegenProvider theme="dark">` (or `<TellegenViewer theme="dark">`) sets
 `data-theme="dark"` on the provider's `.tellegen` element, which switches every
@@ -804,12 +681,13 @@ no root attribute and no saved viewer choice, it follows the operating
 system's `prefers-color-scheme`. The provider leaves `data-theme` off its
 element until it mounts, so on a server-rendered page `styles.css` paints the
 dark tokens from the first frame when the template's root has
-`data-theme="dark"`, or has no `data-theme` and the system prefers dark. Text
-tokens keep at least 7:1 against the panel on either ground.
+`data-theme="dark"`, or has no `data-theme` and the system prefers dark.
+Check text, focus indicators and control outlines on both backgrounds
+after overriding the theme.
 
 <a id="frontend-package-restyling"></a>
 
-#### Restyling the tokens
+### Restyling the tokens
 
 The tokens are declared on `.tellegen`, not `:root`. A host that
 restyles them overrides them on `.tellegen` or an element inside it; a value
@@ -818,69 +696,86 @@ set on `:root` loses to the kit's own. Dark values go under
 
 <a id="frontend-package-opening-a-module-from-memory"></a>
 
-#### Opening a module from memory
+## Opening a module from memory
 
-A host that produces a balanced powerio module itself opens it without a file:
+Use `openBalancedModule` to open a PowerIO module directly. Capture the
+controller when the child component initializes. Call the returned
+function when the user chooses a network.
 
 ```ts
 import { getController } from '@tellegen/svelte';
 
-const ctrl = getController();
-const local = await ctrl.openBalancedModule({ name: 'synthetic grid', moduleJson });
-// or, with the payload the engine's ingestCase already returned for it:
-await ctrl.openBalancedModule({ name, payload, frame: false });
-// or a generated grid, with its Study already building on the study worker:
-const handoff = await session.ingestWithStudy('dcopf');
-await ctrl.openBalancedModule({ name, ...handoff, formulation: 'dcopf' });
-// swap it for a new result in place
-await ctrl.replaceLocalCase(local, { name, payload });
+export function makeNetworkOpener() {
+  const controller = getController();
+  return (name: string, moduleJson: string) =>
+    controller.openBalancedModule({ name, moduleJson });
+}
 ```
 
-Options: `geoLayer` (a `.geo.json` document, for a module without
-coordinates; a module that carries `Bus.location` needs none),
-`formulation`, `study` (a Study already building from this module for the
-case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
-without adding it) and `frame` (default `true`). The controller owns a supplied
-Study. If a geographic layer changes the module, the controller releases
-the old Study and builds from the updated input. Call
-`ctrl.disposeStudy(local)` when discarding a prepared case. Disposing the
-controller also releases studies for cases that were never activated.
+To reuse an `ingestCase` result, pass `{ name, payload }`. A synthetic
+grid session can call `session.ingestWithStudy('dcopf')` and spread the
+result into `openBalancedModule` with `name` and `formulation: 'dcopf'`.
+The controller takes ownership of the supplied study. If a geographic
+layer changes the module, the controller releases that study and builds
+a replacement from the updated input.
 
-`replaceLocalCase` keeps the
-case's slot in the header, its formulation and display mode, and the selected
-bus when the new case has it. With `loadDefaultCases={false}` the controller
-fetches nothing on `load()`; with `apiBase={null}` it has no API client at all
-and every server path reports compute off.
+| Option | Effect |
+| --- | --- |
+| `geoLayer` | Attach a `.geo.json` document when the network lacks coordinates |
+| `formulation` | Select the calculation for this module |
+| `study` | Reuse a matching study already starting on a worker |
+| `activate` | Defaults to `true`. Use `false` to prepare the case without adding it |
+| `frame` | Defaults to `true`. Use `false` to retain the camera |
+
+With `activate: false`, keep the returned local case. Call
+`ctrl.disposeStudy(local)` if you discard it without activating it.
+Disposing the controller also releases studies that never became active.
+
+`replaceLocalCase(previous, { name, payload })` preserves the case's
+slot and calculation, plus the display mode and selected bus when
+supported. It releases the previous study. With `loadDefaultCases={false}`
+the controller fetches no cases on `load()`. With `apiBase={null}` it has
+no server client.
 
 <a id="frontend-package-engine-package"></a>
 
-### Engine Package
+<a id="engine-flow"></a>
 
-Install:
+## Engine package
 
-```sh
-npm install @tellegen/engine
-```
+Use [the browser example](browser-example.md) to run a calculation
+without a viewer. Install `@tellegen/engine` directly when importing
+its functions. `ingestCase` returns a PowerIO `module_json` for
+`createStudy` and `solveModule`.
 
-Use the engine package when you want to build your own UI:
+### JSON drops
+
+For a file that can contain several types of JSON, classify and parse it
+in one engine request. A PowerIO module can contain a balanced network
+or a distribution feeder.
 
 ```ts
-import { createStudy, formatOf, ingestCase, solveModule } from '@tellegen/engine';
+import { ingestJsonDrop } from '@tellegen/engine';
+
+export async function openJson(file: File) {
+  const input = new Uint8Array(await file.arrayBuffer());
+  const result = await ingestJsonDrop(input);
+  if (result.kind === 'unknown' || result.kind === 'ambiguous') {
+    throw new Error('Cannot identify this JSON network.');
+  }
+  return result.payload;
+}
 ```
 
-`ingestCase` and solvable JSON ingestion return the case as a PowerIO module in
-`module_json`. Both `createStudy` and `solveModule` accept that
-PowerIO IR module. Geographic transforms update and return the same module.
-
-The engine package resolves its wasm files relative to the package module. Apps
-must serve package asset files from `node_modules`; Vite and SvelteKit handle
-that path.
+Use `kind` for the document family and `format` for the interchange
+format. For a PowerIO module, `kind` is `module` and `format` is `null`.
+See [case and display helpers](engine-api.md#case-and-display-helpers).
 
 <a id="frontend-package-analytics-package"></a>
 
-### Analytics Package
+## Analytics package
 
-Install:
+To collect optional usage counts, install the independent package.
 
 ```sh
 npm install @tellegen/analytics
@@ -912,12 +807,18 @@ own vocabulary and consent flow.
 
 <a id="frontend-package-examples"></a>
 
-### Examples
+## Examples
 
-- `examples/svelte-minimal` imports `@tellegen/svelte` and runs with
-  `loadDefaultCases={false}` for local files only.
-- `examples/browser-minimal` imports `@tellegen/engine` directly and has no map
-  stack.
+From a [local development setup](https://github.com/eigenergy/tellegen/blob/main/docs/README.md#run-the-application-locally),
+run either example at the repository root.
+
+```sh
+npm --workspace @tellegen/example-svelte-minimal run dev
+npm --workspace @tellegen/example-browser-minimal run dev
+```
+
+The [browser example](https://github.com/eigenergy/tellegen/tree/main/examples/browser-minimal)
+uses the engine directly and has no map dependency.
 
 The [custom Svelte example](https://github.com/eigenergy/tellegen/tree/main/examples/svelte-minimal)
 uses the provider, controller, and results component without the demo shell.
@@ -930,5 +831,5 @@ The stylesheet applies inside the provider's `.tellegen` element. It does not
 reset the host page's links, inputs, body, or theme. Multiple providers can use
 different themes.
 
-Downstream apps should not import from `apps/web/src/lib` or from generated wasm
-folders.
+Import the public packages. Application internals and generated
+WebAssembly directories are outside the supported interface.
