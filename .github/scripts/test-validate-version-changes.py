@@ -436,7 +436,10 @@ with tempfile.TemporaryDirectory() as directory:
     minor_js = npm("0.4.0", notes("0.3.0"))
     another = ".changeset/another.md"
     both = CHANGESET.replace("\n---\n\n", "\n'@tellegen/svelte': minor\n---\n\n")
-    for first, second in [(both, patch), (patch, both)]:
+    sha = "abc123de" * 5
+    credit = f"_:\n  pr: 123\n  commit: {sha}"
+    credited = both.replace("\n---\n\n", f"\n{credit}\n---\n\n")
+    for first, second in [(both, patch), (patch, both), (credited, patch), (patch, credited)]:
         commit(base | {pending: first, another: second})
         os.remove(pending)
         os.remove(another)
@@ -455,6 +458,28 @@ with tempfile.TemporaryDirectory() as directory:
     os.remove(pending)
     generate(minor_js)
     rejects(combined)
+
+    target = '"@tellegen/engine": patch'
+    for header in (f"{target}\n{credit}", '  "@tellegen/engine"\t:\tpatch\t'):
+        commit({pending: f"---\n{header}\n---\n\nA fix.\n"})
+        assert validator.changeset_targets([(" D", pending)], None) == {"@tellegen/engine": "patch"}
+    for header in (
+        credit,
+        f"  {target}\n{credit}",
+        f"{target}\n{target}\n{credit}",
+        f"{target.replace('patch', 'major')}\n{credit}",
+        f"{target}\n{credit}\n{credit}",
+        f"{target}\n{credit}\n  '@tellegen/svelte': minor",
+        f"{target}\n{credit}\nextra: true",
+        f"{target}\n_:\n  pr: 123",
+        f"{target}\n{credit.replace('123', '0', 1)}",
+        f"{target}\n{credit.replace('123', '2147483648', 1)}",
+        f"{target}\n{credit[:-1]}",
+        f"{target}\n{credit.replace(sha, '1' * 40)}",
+        f"{target}\n{credit.replace(sha, '2e' + '1' * 38)}",
+    ):
+        commit({pending: f"---\n{header}\n---\n\nA fix.\n"})
+        rejects(lambda: validator.changeset_targets([(" D", pending)], None))
 
 # The PR label gate and the version job must read the same intent.
 with tempfile.TemporaryDirectory() as directory:

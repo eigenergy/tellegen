@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from typing import NoReturn
 
@@ -317,11 +318,26 @@ def changeset_targets(entries: list[tuple[str, str]], mode: str | None) -> dict[
         front = re.match(r"---\n(.+?)\n---\n", original(path), re.S)
         if not front:
             fail(f"missing changeset front matter in {path}")
-        for line in front[1].splitlines():
-            match = re.fullmatch(r"""(["']?)(@tellegen/[a-z]+)\1\s*:\s*(patch|minor)""", line.strip())
-            if not match:
-                fail(f"expected a patch or minor changeset in {path}")
+        # A note introduced by a merge can lack a discoverable creation
+        # commit. Changesets accepts explicit attribution under the "_" key.
+        releases, marker, attribution = front[1].partition("\n_:\n")
+        if marker:
+            credit = re.fullmatch(r"  pr: ([1-9][0-9]{0,9})\n  commit: ([0-9a-f]{40})", attribution)
+            # GitHub takes an Int. YAML must read the commit as a string.
+            if (
+                not credit or int(credit[1]) > 2**31 - 1
+                or re.fullmatch(r"[0-9]+(?:e[0-9]+)?", credit[2])
+            ):
+                fail(f"invalid changeset attribution in {path}")
+        else:
+            releases = textwrap.dedent(releases)
+        seen = set()
+        for line in releases.split("\n"):
+            match = re.fullmatch(r"""(["'])(@tellegen/[a-z]+)\1[ \t]*:[ \t]+(patch|minor)[ \t]*""", line)
+            if not match or match[2] in seen:
+                fail(f"expected a unique patch or minor changeset target in {path}")
             name, bump = match[2], match[3]
+            seen.add(name)
             if name not in targets or bump == "minor":
                 targets[name] = bump
     return targets
