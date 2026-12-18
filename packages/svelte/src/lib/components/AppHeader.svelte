@@ -529,7 +529,7 @@
 		caseMenuOpen = false;
 		if (appMenuOpen) {
 			await tick();
-			appList?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+			visibleMenuItems()[0]?.focus();
 		}
 	}
 	function closeMenus(returnFocus = false) {
@@ -538,11 +538,13 @@
 		appMenuOpen = false;
 		if (returnFocus) button?.focus();
 	}
-	/** Arrow keys move through the items of a phone's Menu, as in any menu. */
-	function menuKeys(event: KeyboardEvent) {
-		const items = [...(appList?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].filter(
+	function visibleMenuItems() {
+		return [...(appList?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].filter(
 			(item) => item.offsetParent !== null
 		);
+	}
+	function menuKeys(event: KeyboardEvent) {
+		const items = visibleMenuItems();
 		const index = items.indexOf(document.activeElement as HTMLElement);
 		const next =
 			event.key === 'ArrowDown'

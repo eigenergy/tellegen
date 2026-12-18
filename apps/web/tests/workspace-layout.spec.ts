@@ -163,17 +163,26 @@ test.describe('on a touch screen', () => {
 	test('a short viewport can reach the last command in Menu', async ({ page }) => {
 		await open(page, 512, 260);
 		const trigger = page.locator('header').getByRole('button', { name: 'Menu', exact: true });
-		await trigger.tap();
-		const menu = page.getByRole('menu', { name: 'Menu', exact: true });
-		await expect(menu).toBeVisible();
-		await page.keyboard.press('End');
-		const last = menu.getByRole('menuitem').last();
-		await expect(last).toBeFocused();
-		await expect(last).toBeInViewport({ ratio: 1 });
-		const box = (await menu.boundingBox())!;
-		expect(box.y + box.height).toBeLessThanOrEqual(260);
-		await page.keyboard.press('Escape');
-		await expect(trigger).toBeFocused();
+		// Commands moves out of Menu on wider screens. Focus the first visible item.
+		for (const [width, height] of [
+			[512, 260],
+			[1024, 382]
+		]) {
+			await page.setViewportSize({ width, height });
+			await trigger.tap();
+			const menu = page.getByRole('menu', { name: 'Menu', exact: true });
+			await expect(menu).toBeVisible();
+			const items = menu.getByRole('menuitem');
+			await expect(items.first()).toBeFocused();
+			await page.keyboard.press('End');
+			const last = items.last();
+			await expect(last).toBeFocused();
+			await expect(last).toBeInViewport({ ratio: 1 });
+			const box = (await menu.boundingBox())!;
+			expect(box.y + box.height).toBeLessThanOrEqual(height);
+			await page.keyboard.press('Escape');
+			await expect(trigger).toBeFocused();
+		}
 	});
 
 	test('a tap on another title switches menus', async ({ page }) => {
