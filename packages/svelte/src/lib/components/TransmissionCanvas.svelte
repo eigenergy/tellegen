@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { coarsePointer, tooltipStyle } from '../tooltip.js';
+	import { SCHEMATIC_PALETTES } from './schematic/palette.js';
 	import { resultPendingOrFailed } from '../controller/case-revision.js';
 	import type { DistGraph } from '@tellegen/engine';
 	import EngineeringDrawing from './EngineeringDrawing.svelte';
@@ -814,7 +816,7 @@
 				? transferReadings[k].direction
 				: transferReading(branchFlow(network.branches[k], false), resultContext.dcBasis).direction
 		);
-		return edges.length ? { edges, dir, unit: 5 / 2 ** stepZoom } : null;
+		return edges.length ? { edges, dir, unit: 6 / 2 ** stepZoom } : null;
 	});
 	/** A line's label state: at its limit is red, as the line is drawn. */
 	const branchState = (k: number): 'normal' | 'warning' | 'violation' | null => {
@@ -998,6 +1000,7 @@
 		const physicalBusColours = internalStarRows.size ? busColours.slice() : busColours;
 		for (const row of internalStarRows) physicalBusColours[row * 4 + 3] = 0;
 		return {
+			palette: SCHEMATIC_PALETTES[theme],
 			internalStarRows,
 			equipment: auxiliaryEquipment,
 			phaseShifters,
@@ -1211,7 +1214,13 @@
 				});
 			}
 		}
-		labels = placeLabels(candidates, { width, height, budget: 60 });
+		// A phone has no dock or corner controls beside the drawing.
+		// Make its rightmost bus names as legible as the leftmost ones.
+		labels = placeLabels(candidates, {
+			width,
+			height,
+			margin: panels.compact ? [0, 12, 0, 12] : undefined
+		});
 		const inset = freeArea();
 		const gaugeCandidates: GaugeCandidate[] = [];
 		const addGauge = (edge: number, selected: boolean) => {
@@ -1243,13 +1252,13 @@
 			marks = { placed, strokes: landmarkStrokes(placed, 8 / scale) };
 		} else marks = null;
 		// Gauges stay clear of the generator and transformer symbols, and of the value labels,
-		// where they can. A label is a row of points along its text (11px type, offset 6, -5).
+		// where they can. A label is a row of points along its text (12px type, offset 6, -5).
 		const obstacles: (readonly [number, number])[] = (marks?.placed ?? []).map((m) =>
 			screen(m.x, m.y)
 		);
 		for (const label of labels) {
 			const [lx, ly] = label.screen;
-			const end = lx + 6 + label.text.length * 6;
+			const end = lx + 6 + label.text.length * 6.5;
 			for (let x = lx + 6; x <= end; x += 16) obstacles.push([x, ly - 11]);
 			obstacles.push([end, ly - 11]);
 		}
@@ -1356,6 +1365,7 @@
 					openingCamera(fromMap, fitAll(), (c) =>
 						showsAnyPosition(geometry.positions, c, { width, height }, freeArea())
 					);
+				const touch = coarsePointer();
 				deck = new core.Deck({
 					canvas: element,
 					width: '100%',
@@ -1363,7 +1373,7 @@
 					views: new core.OrthographicView({ id: 'transmission', flipY: true }),
 					initialViewState: { ...camera, minZoom: MIN_ZOOM, maxZoom },
 					controller: { doubleClickZoom: true },
-					pickingRadius: matchMedia('(pointer: coarse)').matches ? 12 : 6,
+					pickingRadius: touch ? 12 : 6,
 					getCursor: ({ isHovering, isDragging }) =>
 						isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
 					onViewStateChange: ({ viewState }) => {
@@ -1402,13 +1412,20 @@
 							bringIntoView([t.landmark.x, t.landmark.y], true);
 						}
 					},
-					getTooltip: (info: PickingInfo) => {
-						const t = picked(info);
-						pointed = t ? { x: info.x, y: info.y, item: t, view: camera, drawing: geometry } : null;
-						if (t && t.edge >= 0) return { text: branchTooltip(t.edge) };
-						if (t && t.bus >= 0) return { text: busTooltip(t.bus) };
-						return null;
-					}
+					getTooltip: touch
+						? undefined
+						: (info: PickingInfo) => {
+								const t = picked(info);
+								pointed = t
+									? { x: info.x, y: info.y, item: t, view: camera, drawing: geometry }
+									: null;
+								if (!t) return null;
+								const text =
+									t.edge >= 0 ? branchTooltip(t.edge) : t.bus >= 0 ? busTooltip(t.bus) : null;
+								return text
+									? { text, style: tooltipStyle(info, { width, height }, freeArea()) }
+									: null;
+							}
 				});
 				status = null;
 			})
@@ -1496,6 +1513,7 @@
 	// Redraw when data, colours or selection change.
 	$effect(() => {
 		void [
+			theme,
 			geometry,
 			parts,
 			edgePaint,
@@ -1766,7 +1784,8 @@
 			deck,
 			canvas,
 			title,
-			operatingOn || transferOn ? paintResultExport : undefined
+			operatingOn || transferOn ? paintResultExport : undefined,
+			SCHEMATIC_PALETTES[theme]
 		);
 		if (blob) download(blob, `${fileStem(label)}.png`);
 	}

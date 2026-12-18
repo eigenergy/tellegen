@@ -364,6 +364,31 @@ test('a native drawing uses the inspected direction and returns to the prior vie
 	await expect(selected).not.toContainText('Contingency');
 });
 
+test.describe('touch inspection in drawing coordinates', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test('a tap selects the line in the sheet without pinning a hover over the drawing', async ({
+		page
+	}) => {
+		await open(page, CASE3_PLANNING, null);
+		const ui = await inspectBranchOne(page);
+		await ui
+			.locator('.measurements')
+			.getByRole('button', { name: /^Branch 2/ })
+			.tap();
+		const reading = ui.locator('.line-reading');
+		await expect(reading).toContainText('12.0%');
+		// Branch 3 crosses the center of the unobstructed triangle. Tap
+		// the line itself, then the vertical branch beside the right edge.
+		await page.touchscreen.tap(195, 265);
+		await expect(reading).toContainText('150.0%');
+		await expect(page.locator('.deck-tooltip')).toBeHidden();
+		await page.touchscreen.tap(309, 227);
+		await expect(reading).toContainText('Flow, 1 to 3');
+		await expect(page.locator('.deck-tooltip')).toBeHidden();
+	});
+});
+
 test('a separate AC solve explains a skipped contingency without changing coverage', async ({
 	page
 }) => {

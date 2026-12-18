@@ -22,8 +22,8 @@ export const LABEL_FONT = 'IBM Plex Sans, system-ui, sans-serif';
 export const alpha = (c: RGBA, a: number): RGBA => [c[0], c[1], c[2], a];
 
 /** Ink for a label or mark by severity. */
-export const stateInk = (state: string | undefined): RGBA =>
-	state === 'violation' ? DANGER : state === 'warning' ? WARNING : INK;
+export const stateInk = (state: string | undefined, palette = SCHEMATIC_PALETTES.light): RGBA =>
+	state === 'violation' ? palette.danger : state === 'warning' ? palette.warning : palette.ink;
 
 /** Screen width of a zone's corridor on geographic positions. */
 export const CORRIDOR_PX = 9;
@@ -44,6 +44,9 @@ export interface SchematicPalette {
 	symbol: RGBA;
 	paper: RGBA;
 	muted: RGBA;
+	load: RGBA;
+	danger: RGBA;
+	warning: RGBA;
 }
 
 export const SCHEMATIC_PALETTES: Record<BasemapTheme, SchematicPalette> = {
@@ -52,7 +55,10 @@ export const SCHEMATIC_PALETTES: Record<BasemapTheme, SchematicPalette> = {
 		ink: INK,
 		symbol: SYMBOL_INK,
 		paper: PAPER,
-		muted: [77, 81, 86, 255]
+		muted: [77, 81, 86, 255],
+		load: [134, 128, 118, 255],
+		danger: DANGER,
+		warning: WARNING
 	},
 	dark: {
 		// LV lines fade at overview zoom. Keep enough opacity for thin laterals against dark land.
@@ -65,7 +71,10 @@ export const SCHEMATIC_PALETTES: Record<BasemapTheme, SchematicPalette> = {
 		ink: [230, 234, 240, 255],
 		symbol: [203, 212, 223, 255],
 		paper: [17, 22, 29, 255],
-		muted: [178, 188, 200, 255]
+		muted: [178, 188, 200, 255],
+		load: [182, 175, 162, 255],
+		danger: [255, 107, 94, 255],
+		warning: [242, 181, 58, 255]
 	}
 };
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coarsePointer, tooltipStyle } from './tooltip.js';
 	import { resultPendingOrFailed } from './controller/case-revision.js';
 	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
@@ -956,10 +957,6 @@
 		);
 	}
 
-	function coarsePointer(): boolean {
-		return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-	}
-
 	function focusGeometry(points: [number, number][], settle: () => void): boolean {
 		if (!map) return false;
 		const bounds = branchBounds(points);
@@ -1031,15 +1028,18 @@
 		const content = tooltipContent(info);
 		if (!content || !map) return content;
 		const { clientWidth, clientHeight } = map.getContainer();
-		const left = info.x - (panels.compact ? 0 : panels.dockWidth('left'));
-		const right = clientWidth - info.x - (panels.compact ? 0 : panels.dockWidth('right'));
-		const below = clientHeight - info.y - Math.max(app.sheetInset, app.dockInset);
-		const horizontal = left > right && right < 280 ? 'calc(-100% - 10px)' : '10px';
-		const vertical = info.y - panels.top > below && below < 160 ? 'calc(-100% - 10px)' : '10px';
-		const width = Math.max(80, Math.min(260, Math.max(left, right) - 20));
 		return {
 			...content,
-			style: { translate: horizontal + ' ' + vertical, maxWidth: width + 'px' }
+			style: tooltipStyle(
+				info,
+				{ width: clientWidth, height: clientHeight },
+				{
+					left: panels.compact ? 0 : panels.dockWidth('left'),
+					right: panels.compact ? 0 : panels.dockWidth('right'),
+					top: panels.top,
+					bottom: Math.max(app.sheetInset, app.dockInset)
+				}
+			)
 		};
 	}
 
@@ -2912,21 +2912,6 @@
 		.map :global(.maplibregl-ctrl-group button .maplibregl-ctrl-icon) {
 			background-size: 22px 22px;
 		}
-	}
-
-	.map :global(.deck-tooltip) {
-		box-sizing: border-box;
-		overflow-wrap: anywhere;
-		background: var(--panel) !important;
-		border: 1px solid var(--line);
-		color: var(--ink) !important;
-		font-family: var(--font-display);
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
-		line-height: 1.5;
-		padding: 8px 10px !important;
-		border-radius: var(--radius-control);
-		box-shadow: var(--elev-tooltip);
 	}
 
 	@media (max-width: 760px) {

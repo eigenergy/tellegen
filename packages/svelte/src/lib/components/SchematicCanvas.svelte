@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coarsePointer, tooltipStyle } from '../tooltip.js';
 	import EngineeringDrawing from './EngineeringDrawing.svelte';
 	import { networkWithDrawingGeometry } from '../diagram/drawing.js';
 	import { multiDiagramNetwork } from '../multiconductor.js';
@@ -1009,12 +1010,18 @@
 							else onselectbus(graph.buses[item.bus].id);
 						}
 					},
-					getTooltip: (info: PickingInfo) =>
-						tooltip(info, text, {
-							inOpenStack: (pick) => activeStack !== null && pickedStack(pick) === activeStack,
-							segmentEdge: (index) => drawn.segmentEdge[index],
-							symbolsOn
-						})
+					getTooltip: coarsePointer()
+						? undefined
+						: (info: PickingInfo) => {
+								const label = tooltip(info, text, {
+									inOpenStack: (pick) => activeStack !== null && pickedStack(pick) === activeStack,
+									segmentEdge: (index) => drawn.segmentEdge[index],
+									symbolsOn
+								});
+								return label
+									? { text: label, style: tooltipStyle(info, { width, height }, freeArea()) }
+									: null;
+							}
 				});
 				// Open where the user just was: the case's own positions (the map they were looking at),
 				// when it has them. The schematic is laid out meanwhile, so switching to it is quick.

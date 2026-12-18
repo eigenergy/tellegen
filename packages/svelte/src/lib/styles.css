@@ -760,3 +760,19 @@
 	font-weight: 500;
 	vertical-align: middle;
 }
+
+/* The map and diagrams use the same Deck hover surface. */
+:where(.tellegen) .deck-tooltip {
+	box-sizing: border-box;
+	overflow-wrap: anywhere;
+	background: var(--panel) !important;
+	border: 1px solid var(--line);
+	color: var(--ink) !important;
+	font-family: var(--font-display);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.5;
+	padding: 8px 10px !important;
+	border-radius: var(--radius-control);
+	box-shadow: var(--elev-tooltip);
+}

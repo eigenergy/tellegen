@@ -14,17 +14,7 @@ import {
 	type VoltageLegend
 } from '../../diagram/index.js';
 import { morphLayers, type DeckKit } from './layers.js';
-import {
-	ACCENT,
-	DANGER,
-	INK,
-	LABEL_FONT,
-	PAPER,
-	SYMBOL_INK,
-	WARNING,
-	alpha,
-	stateInk
-} from './palette.js';
+import { ACCENT, LABEL_FONT, type SchematicPalette, alpha, stateInk } from './palette.js';
 
 /** Voltage tier colours as light-to-dark ramps (dark, mid, light). The three hues pass the
  * all-pairs colour-vision check against each other and against the warning, violation and
@@ -72,6 +62,7 @@ export function entryWidth(e: VoltageEntry): number {
 }
 
 export interface TxScene {
+	palette: SchematicPalette;
 	internalStarRows?: Set<number>;
 	equipment?: EquipmentDrawing;
 	phaseShifters?: Set<number>;
@@ -291,15 +282,13 @@ function arrowStrokes(scene: TxScene) {
 	return { sources: Float32Array.from(src), targets: Float32Array.from(dst) };
 }
 
-/** Load symbols are drawn in a quiet grey: present on nearly every bus, they are context. */
-export const LOAD_INK: RGBA = [134, 128, 118, 255];
 /** Load glyphs relative to the generator glyph. */
 const LOAD_SCALE = 1.05;
 
 /** The ink of an attachment symbol: generators in symbol ink, loads in grey; faded when outside
  * a highlighted voltage level. */
-export function attachmentInk(kind: 'generator' | 'load', dim = false): RGBA {
-	const ink = kind === 'load' ? LOAD_INK : SYMBOL_INK;
+function attachmentInk(palette: SchematicPalette, kind: 'generator' | 'load', dim = false): RGBA {
+	const ink = kind === 'load' ? palette.load : palette.symbol;
 	return dim ? alpha(ink, 50) : ink;
 }
 
@@ -311,7 +300,7 @@ function attachmentStrokes(scene: TxScene) {
 	const dst: number[] = [];
 	const colours: number[] = [];
 	for (const p of at.points) {
-		const ink = attachmentInk(p.kind, p.dim);
+		const ink = attachmentInk(scene.palette, p.kind, p.dim);
 		if (p.x !== p.rootX) {
 			src.push(p.rootX, p.y, 0);
 			dst.push(p.x, p.y, 0);
@@ -373,11 +362,14 @@ function dashStrokes(scene: TxScene) {
 }
 
 /** Landmark stroke colours by state: ink, or the warning and violation colours. */
-function markColours(marks: NonNullable<TxScene['marks']>): Uint8Array {
+function markColours(palette: SchematicPalette, marks: NonNullable<TxScene['marks']>): Uint8Array {
 	const out = new Uint8Array(marks.strokes.owner.length * 4);
 	marks.strokes.owner.forEach((j, i) => {
 		const state = marks.placed[j].state;
-		out.set(state === 'violation' ? DANGER : state === 'warning' ? WARNING : SYMBOL_INK, i * 4);
+		out.set(
+			state === 'violation' || state === 'warning' ? stateInk(state, palette) : palette.symbol,
+			i * 4
+		);
 	});
 	return out;
 }
@@ -486,6 +478,7 @@ const pick4 = (a: Uint8Array, rows: Int32Array) => {
 
 /** The layers of one frame, bottom to top. */
 export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): Layer[] {
+	const { palette } = scene;
 	if (scene.morph) return morphLayers(kit, scene.morph, scene.graph.busId.length);
 	const { BitmapLayer, LineLayer, PolygonLayer, ScatterplotLayer, TextLayer } = kit.layers;
 	const common = flatSceneProps(kit);
@@ -557,11 +550,11 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 						id: 'substations',
 						data: boxes,
 						getPolygon: (b: { polygon: [number, number][] }) => b.polygon,
-						getFillColor: alpha(PAPER, 200),
+						getFillColor: alpha(palette.paper, 200),
 						getLineColor: (b: { s: number }) =>
 							scene.stationColours
 								? (Array.from(scene.stationColours.subarray(b.s * 4, b.s * 4 + 4)) as RGBA)
-								: alpha(INK, 90),
+								: alpha(palette.ink, 90),
 						getLineWidth: (b: { s: number }) =>
 							scene.stationColours && scene.stationColours[b.s * 4 + 3] > 200 ? 2.5 : 1,
 						lineWidthUnits: 'pixels',
@@ -570,8 +563,8 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 					})
 				]
 			: []),
-		...highlight(scene.previewEdge, 'preview-branch', alpha(INK, 150), 10),
-		...highlight(scene.hoveredEdge, 'hover-branch', alpha(INK, 70), 6),
+		...highlight(scene.previewEdge, 'preview-branch', alpha(palette.ink, 150), 10),
+		...highlight(scene.hoveredEdge, 'hover-branch', alpha(palette.ink, 70), 6),
 		...highlight(scene.selectedEdge, 'selected-branch', alpha(ACCENT, 200), 6),
 		...branchLayers,
 		...(tx
@@ -583,7 +576,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 							length: tx.edges.length,
 							attributes: { getPosition: { value: tx.centres, size: 3 } }
 						},
-						getFillColor: alpha(PAPER, 255),
+						getFillColor: alpha(palette.paper, 255),
 						getRadius: 1.2 * scene.transformers!.unit,
 						radiusUnits: 'common',
 						pickable: true
@@ -636,7 +629,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 							p.y + 1.2 * scene.attachments!.unit,
 							0
 						],
-						getFillColor: alpha(PAPER, 245),
+						getFillColor: alpha(palette.paper, 245),
 						getRadius: 12,
 						radiusUnits: 'pixels',
 						pickable: true
@@ -651,7 +644,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 								p.y + LOAD_SCALE * scene.attachments!.unit * x
 							]),
 						getFillColor: (p: NonNullable<TxScene['attachments']>['points'][number]) =>
-							attachmentInk('load', p.dim),
+							attachmentInk(palette, 'load', p.dim),
 						filled: true,
 						stroked: false
 					}),
@@ -687,7 +680,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 								getTargetPosition: { value: arrows.targets, size: 3 }
 							}
 						},
-						getColor: INK,
+						getColor: palette.ink,
 						getWidth: 1.6,
 						widthUnits: 'pixels'
 					})
@@ -715,7 +708,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 				}
 			},
 			stroked: true,
-			getLineColor: alpha(INK, 200),
+			getLineColor: alpha(palette.ink, 200),
 			getLineWidth: 0.6,
 			lineWidthUnits: 'pixels',
 			getRadius: scene.busRadius,
@@ -728,25 +721,21 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 			...common,
 			id: 'voltage-limit-markers',
 			data: scene.voltageMarkers,
-			updateTriggers: { getPosition: [g.positions] },
+			updateTriggers: { getPosition: [g.positions], getColor: [palette] },
 			getPosition: (m: { bus: number }) => [g.positions[m.bus * 3], g.positions[m.bus * 3 + 1], 0],
 			getText: (m: { kind: string }) => (m.kind === 'low' ? '↓' : m.kind === 'high' ? '↑' : '×'),
 			getColor: (m: { kind: string }) =>
-				m.kind === 'low'
-					? [33, 102, 172, 255]
-					: m.kind === 'high'
-						? [190, 32, 36, 255]
-						: [120, 116, 108, 255],
+				m.kind === 'low' ? palette.levels.mv : m.kind === 'high' ? palette.danger : palette.muted,
 			getSize: 18,
 			getPixelOffset: [-8, -10],
 			fontFamily: LABEL_FONT,
 			background: true,
-			getBackgroundColor: alpha(PAPER, 230),
+			getBackgroundColor: alpha(palette.paper, 230),
 			backgroundPadding: [2, 0],
 			characterSet: 'auto'
 		}),
-		...ring(scene.previewBus, 'preview-bus', alpha(INK, 200), scene.busRadius + 9),
-		...ring(scene.hoveredBus, 'hover-bus', alpha(INK, 140), scene.busRadius + 4),
+		...ring(scene.previewBus, 'preview-bus', alpha(palette.ink, 200), scene.busRadius + 9),
+		...ring(scene.hoveredBus, 'hover-bus', alpha(palette.ink, 140), scene.busRadius + 4),
 		...ring(scene.selectedBus, 'selected-bus', ACCENT, scene.busRadius + 5),
 		...(scene.marks
 			? [
@@ -755,7 +744,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 						id: 'landmark-halos',
 						data: scene.marks.placed,
 						getPosition: (l: Landmark) => [l.x, l.y, 0],
-						getFillColor: alpha(PAPER, 170),
+						getFillColor: alpha(palette.paper, 170),
 						getRadius: 11,
 						radiusUnits: 'pixels',
 						pickable: true
@@ -775,7 +764,7 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 									size: 3
 								},
 								getColor: {
-									value: markColours(scene.marks),
+									value: markColours(palette, scene.marks),
 									size: 4,
 									normalized: true
 								}
@@ -795,17 +784,18 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 						getPosition: (d: EquipmentDrawing['masks'][number]) => [...d.position, 0],
 						getRadius: (d: EquipmentDrawing['masks'][number]) => d.radius,
 						radiusUnits: 'meters',
-						getFillColor: PAPER,
+						getFillColor: palette.paper,
 						pickable: false
 					}),
 					new LineLayer({
 						...common,
 						id: 'equipment-strokes',
 						data: scene.equipment.strokes,
+						updateTriggers: { getColor: [palette] },
 						getSourcePosition: (d: EquipmentDrawing['strokes'][number]) => [...d.from, 0],
 						getTargetPosition: (d: EquipmentDrawing['strokes'][number]) => [...d.to, 0],
 						getColor: (d: EquipmentDrawing['strokes'][number]) =>
-							d.inactive ? [135, 132, 125, 200] : SYMBOL_INK,
+							d.inactive ? [135, 132, 125, 200] : palette.symbol,
 						getWidth: 1.6,
 						widthUnits: 'pixels',
 						pickable: true
@@ -816,10 +806,10 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 						data: scene.equipment.labels,
 						getPosition: (d: EquipmentDrawing['labels'][number]) => [...d.position, 0],
 						getText: (d: EquipmentDrawing['labels'][number]) => d.text,
-						getColor: SYMBOL_INK,
+						getColor: palette.symbol,
 						getSize: 11,
 						background: true,
-						getBackgroundColor: PAPER,
+						getBackgroundColor: palette.paper,
 						backgroundPadding: [3, 2],
 						fontFamily: LABEL_FONT,
 						characterSet: 'auto',
@@ -833,14 +823,15 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 			data: scene.labels,
 			getPosition: (l: { position: [number, number] }) => [...l.position, 0],
 			getText: (l: LabelCandidate) => l.text,
-			getColor: (l: LabelCandidate) => stateInk(l.state),
-			getSize: 11,
+			getColor: (l: LabelCandidate) => stateInk(l.state, palette),
+			updateTriggers: { getColor: [palette] },
+			getSize: 12,
 			getTextAnchor: 'start',
 			getAlignmentBaseline: 'bottom',
 			getPixelOffset: [6, -5],
 			// Opaque, so a value stays readable over the voltage shading.
 			background: true,
-			getBackgroundColor: PAPER,
+			getBackgroundColor: palette.paper,
 			backgroundPadding: [4, 2],
 			fontFamily: LABEL_FONT,
 			characterSet: 'auto'
