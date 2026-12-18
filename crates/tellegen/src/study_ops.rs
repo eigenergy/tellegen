@@ -1733,6 +1733,43 @@ mod tests {
     }
 
     #[test]
+    fn old_goal_edits_can_retain_only_the_anchors_original_flow_fields() {
+        let anchor = serde_json::json!({"value":{"data":{"branches":[
+            {"rate_a":80,"solution":{"pf":3.,"pt":-3.},"extras":{"circuit":"A"}},
+            {"rate_a":65,"solution":null,"extras":{"qf":1.}}
+        ]}}});
+        let mut old = anchor.clone();
+        old["value"]["data"]["branches"][0]["rate_a"] = 90.into();
+        let mut current = old.clone();
+        current["value"]["data"]["branches"][0]["solution"] = serde_json::Value::Null;
+        current["value"]["data"]["branches"][1]["extras"] = serde_json::json!({});
+        let matches = |saved: &serde_json::Value| {
+            matches_goal_edits(
+                &anchor.to_string(),
+                &current.to_string(),
+                &saved.to_string(),
+            )
+            .unwrap()
+        };
+        assert!(matches(&current));
+        assert!(matches(&old));
+        for path in [
+            "/0/solution/pf",
+            "/1/extras/qf",
+            "/0/extras/circuit",
+            "/0/rate_a",
+        ] {
+            let mut changed = old.clone();
+            *changed["value"]["data"]["branches"]
+                .pointer_mut(path)
+                .unwrap() = 5.into();
+            assert!(!matches(&changed));
+        }
+        old["value"]["data"]["branches"][1]["extras"] = serde_json::json!({});
+        assert!(!matches(&old));
+    }
+
+    #[test]
     fn goal_edits_require_exact_unedited_equipment_and_controls() {
         let anchor = serde_json::json!({"value":{"data":{
             "network":{"loads":[{"bus":1,"p":0.2,"q":0.1},{"bus":1,"p":-0.1,"q":0.0}],"branches":[{"rate_a":2.5,"x":0.1}]},

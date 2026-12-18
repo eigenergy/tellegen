@@ -153,8 +153,12 @@ fn apply_deltas(net: &mut BalancedNetwork, edits: &Edits) -> Result<(), String> 
             ));
         }
     }
+    let mut changed = false;
     for (id, mw) in demand {
         let mut delta = mw * scale;
+        if delta == 0.0 {
+            continue;
+        }
         // Leave fixed injections and voltage-dependent load laws intact.
         // Consume positive constant-power withdrawals before adding a new row.
         for load in net.loads_mut().iter_mut().filter(|load| {
@@ -167,21 +171,50 @@ fn apply_deltas(net: &mut BalancedNetwork, edits: &Edits) -> Result<(), String> 
                 )
         }) {
             let change = delta.max(-load.p);
+            let previous = load.p;
             load.p += change;
+            changed |= load.p != previous;
             delta -= change;
             if delta == 0.0 {
                 break;
             }
         }
         if delta != 0.0 {
+            changed = true;
             net.loads_mut()
                 .push(powerio::Load::new(powerio::BusId(id), delta, 0.0));
         }
     }
     for (row, mw) in ratings {
-        net.branches_mut()[row].rate_a += mw * scale;
+        let previous = net.branches()[row].rate_a;
+        let updated = previous + mw * scale;
+        if updated != previous {
+            net.branches_mut()[row].rate_a = updated;
+            changed = true;
+        }
+    }
+    if changed {
+        clear_source_flows(net);
     }
     Ok(())
+}
+
+const FLOW_KEYS: [&str; 4] = ["pf", "qf", "pt", "qt"];
+
+// Terminal flows imported with a solved network describe the old dispatch.
+// Keep starting voltages, setpoints, controls and unrelated source fields.
+// On networks without saved flows, avoid copying the shared branch table.
+fn clear_source_flows(net: &mut BalancedNetwork) {
+    if net.branches().iter().any(|branch| {
+        branch.solution.is_some() || FLOW_KEYS.iter().any(|key| branch.extras.contains_key(*key))
+    }) {
+        for branch in net.branches_mut() {
+            branch.solution = None;
+            for key in FLOW_KEYS {
+                branch.extras.remove(key);
+            }
+        }
+    }
 }
 
 /// Apply a solver request to a fresh copy of its canonical network.
@@ -245,11 +278,94 @@ pub(crate) fn align_edited_network(
 ) {
     align_edited_column(anchor, expected, selected, "loads", "p");
     align_edited_column(anchor, expected, selected, "branches", "rate_a");
+
+    // Earlier edits carried the anchor's imported flows through unchanged.
+    // Reconcile only that complete set of annotations with its omission.
+    // The caller still compares every other field, including the controls.
+    let (Some(source), Some(rows), Some(saved)) = (
+        anchor["branches"].as_array(),
+        expected.get_mut("branches").and_then(|v| v.as_array_mut()),
+        selected["branches"].as_array(),
+    ) else {
+        return;
+    };
+    if source.len() != rows.len()
+        || source.len() != saved.len()
+        || !source
+            .iter()
+            .zip(rows.iter().zip(saved))
+            .all(|(old, (new, actual))| {
+                new["solution"].is_null()
+                    && actual.get("solution") == old.get("solution")
+                    && FLOW_KEYS.iter().all(|key| {
+                        new["extras"].get(*key).is_none()
+                            && actual["extras"].get(*key) == old["extras"].get(*key)
+                    })
+            })
+    {
+        return;
+    }
+    for (row, old) in rows.iter_mut().zip(source) {
+        if !old["solution"].is_null() {
+            row["solution"] = old["solution"].clone();
+        }
+        for key in FLOW_KEYS {
+            if let Some(value) = old["extras"].get(key) {
+                row["extras"][key] = value.clone();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_effective_changes_invalidate_imported_branch_flows() {
+        let mut source = crate::model::parse_matpower(crate::model::CASE3).unwrap();
+        for br in source.branches_mut() {
+            br.solution = Some(powerio::BranchSolution::new(7., 2., -7., -2.));
+            for key in FLOW_KEYS {
+                br.extras.insert(key.into(), serde_json::json!(7.0));
+            }
+            br.extras.insert("circuit".into(), serde_json::json!("A"));
+        }
+        source.branches_mut()[0].uid = Some("line".into());
+        let rating = |branch, delta_mw| NetworkEdit::AdjustBranchRating { branch, delta_mw };
+        let load = |p_mw| NetworkEdit::AddLoad {
+            bus: 2.into(),
+            p_mw,
+        };
+        let original = serde_json::to_value(&source).unwrap();
+        let mut same = source.clone();
+        apply_network_edits(
+            &mut same,
+            &[
+                load(0.),
+                rating(1.into(), 1.),
+                rating(ElementKey::Uid("line".into()), -1.),
+            ],
+        )
+        .unwrap();
+        assert_eq!(original, serde_json::to_value(&same).unwrap());
+        assert!(apply_network_edits(&mut same, &[load(2.), rating(1.into(), -1e9)]).is_err());
+        assert_eq!(original, serde_json::to_value(&same).unwrap());
+        for operation in [load(1.), rating(1.into(), 2.)] {
+            let mut edited = source.clone();
+            apply_network_edits(&mut edited, &[operation]).unwrap();
+            for br in edited.branches() {
+                assert!(br.solution.is_none());
+                assert!(FLOW_KEYS.iter().all(|k| !br.extras.contains_key(*k)));
+                assert_eq!(br.extras["circuit"], "A");
+            }
+            let network = serde_json::to_value(&edited).unwrap();
+            for key in ["buses", "generators"] {
+                assert_eq!(network[key], original[key]);
+            }
+        }
+        assert_eq!(serde_json::to_value(source).unwrap(), original);
+    }
 
     #[test]
     fn rating_aliases_share_one_limit_and_invalid_edits_leave_the_network_unchanged() {
