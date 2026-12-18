@@ -1635,11 +1635,7 @@ impl Study {
                     .iter()
                     .enumerate()
                     .filter(|(_, active)| **active)
-                    .map(|(i, _)| {
-                        model.branch_uids[i]
-                            .clone()
-                            .unwrap_or_else(|| format!("branches:{}", model.branch_ids[i] - 1))
-                    })
+                    .map(|(i, _)| model.branch_identities[i].clone())
                     .collect(),
             );
         }

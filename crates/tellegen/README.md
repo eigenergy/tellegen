@@ -55,6 +55,11 @@ Entries in `SolveResponse.diagnostics` report known unserved load in MW. Use
 `Option<f64>`. Older JSON without that field deserializes to `None`. Keep this
 distinct from a measured zero.
 
+Join `SolveResponse.flows` by the one-based `branch` number in the expanded
+network. A missing row carries no measurement. Open windings and unsupplied
+islands can leave gaps in the numbering. Before reusing an older numeric
+selector, check the [transformer and winding](../../docs/src/formulations.md#branch-flow-results).
+
 `Study` keeps one module for repeated preview and commit calls. Each commit
 recalculates the operating point from the original module and all current edits.
 

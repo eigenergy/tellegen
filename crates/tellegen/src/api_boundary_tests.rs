@@ -51,6 +51,161 @@ fn older_diagnostics_distinguish_unknown_from_zero_unserved_load() {
     assert_ne!(diagnostic, measured);
 }
 
+fn case3_with_open_winding() -> String {
+    let mut net = case3();
+    net.branches_mut()[1].in_service = false;
+    let mut idle = net.generators()[0].clone();
+    idle.in_service = false;
+    idle.uid = Some("idle-generator".into());
+    net.generators_mut().insert(1, idle);
+    let mut windings = [1, 2, 3].map(|id| powerio::Winding::new(powerio::BusId(id)));
+    for winding in &mut windings {
+        winding.rate_a = net.base_mva();
+    }
+    let z = powerio::Impedance::new(0.02, 0.2, net.base_mva());
+    let mut transformer = powerio::Transformer3W::new(windings, [z; 3]);
+    transformer.set_winding_in_service([true, false, true]);
+    net.transformers_3w_mut().push(transformer);
+    module_json(PioValue::BalancedNetwork(net))
+}
+
+#[test]
+fn branch_ids_keep_the_positions_of_open_lines_and_windings() {
+    let module = case3_with_open_winding();
+
+    // Lines occupy rows 1–3 and the transformer adds rows 4–6.
+    for request in [
+        r#"{"formulation":"dcopf"}"#,
+        #[cfg(feature = "sensitivity")]
+        r#"{"formulation":"dcpf"}"#,
+        #[cfg(feature = "sensitivity")]
+        r#"{"formulation":"acpf"}"#,
+        #[cfg(feature = "conic")]
+        r#"{"formulation":"socwr"}"#,
+        #[cfg(feature = "acopf")]
+        r#"{"formulation":"acopf","limits":{"thermal":{"branches":[6]}}}"#,
+    ] {
+        let response = solved(&module, request);
+        let flows = response["flows"].as_array().unwrap();
+        let ids: Vec<_> = flows
+            .iter()
+            .map(|f| f["branch"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ids, [1, 3, 4, 6], "{request}");
+        if let Some(dispatch) = response["dispatch"].as_array() {
+            let gens: Vec<_> = dispatch
+                .iter()
+                .map(|g| g["gen"].as_u64().unwrap())
+                .collect();
+            assert_eq!(gens, [1, 3], "{request}");
+        }
+    }
+    #[cfg(feature = "acopf")]
+    {
+        let request = r#"{"formulation":"acopf","limits":{"thermal":{"branches":[5]}}}"#;
+        let error = failure(&module, request);
+        assert!(
+            error.message.contains("unknown thermal limit branch 5"),
+            "{error}"
+        );
+    }
+}
+
+#[cfg(feature = "sensitivity")]
+#[test]
+fn saved_studies_keep_winding_limits_and_distinguish_open_terminals_from_zero_flow() {
+    let module = case3_with_open_winding();
+    let settings = serde_json::from_value(serde_json::json!({
+        "calculation": "dcopf",
+        "overrides": { "thermal": { "branches": [6] } }
+    }))
+    .unwrap();
+    let dc = crate::Study::new_with_settings(&module, &settings).unwrap();
+    let saved = dc.save_instance_module().unwrap();
+    crate::Study::new(&saved, Problem::DcOpf).expect("replay selected winding limit");
+
+    let exact = crate::ir::deserialize_module(&dc.save_exact_module().unwrap()).unwrap();
+    let PioValue::DcOpfSolution(solution) = exact.value() else {
+        panic!("expected DC OPF solution")
+    };
+    let p = solution.three_winding_transformer_terminal_active_powers()[0].p_mw;
+    assert!(p[1].is_nan());
+    let flows = dc.solution().flows.as_ref().unwrap();
+    for (winding, id) in [(0, 4), (2, 6)] {
+        let flow = flows.iter().find(|f| f.branch == id).unwrap();
+        assert!((p[winding] - flow.pf).abs() < 1e-9);
+    }
+
+    #[cfg(feature = "conic")]
+    {
+        let soc = crate::Study::new(&module, Problem::Socwr).unwrap();
+        let exact = crate::ir::deserialize_module(&soc.save_exact_module().unwrap()).unwrap();
+        let PioValue::SocwrOpfSolution(solution) = exact.value() else {
+            panic!("expected SOCWR solution")
+        };
+        let terminal = &solution.values().three_winding_transformer_terminal_powers[0];
+        assert!(terminal.p_mw[1].is_nan() && terminal.q_mvar[1].is_nan());
+        let flows = soc.solution().flows.as_ref().unwrap();
+        for (winding, id) in [(0, 4), (2, 6)] {
+            let flow = flows.iter().find(|f| f.branch == id).unwrap();
+            assert!((terminal.p_mw[winding] - flow.pf).abs() < 1e-9);
+            assert!((terminal.q_mvar[winding] - flow.qf.unwrap()).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn deenergizing_an_island_preserves_the_other_transformers_star_and_windings() {
+    let mut net = crate::model::parse_matpower(crate::model::CASE3_TWIN).unwrap();
+    for generator in &mut net.generators_mut()[2..] {
+        generator.in_service = false;
+    }
+    let base = net.base_mva();
+    let transformer = |ids: [usize; 3]| {
+        let windings = ids.map(|id| {
+            let mut w = powerio::Winding::new(powerio::BusId(id));
+            w.rate_a = base;
+            w
+        });
+        let z = powerio::Impedance::new(0.02, 0.2, base);
+        powerio::Transformer3W::new(windings, [z; 3])
+    };
+    let mut idle = transformer([1, 2, 3]);
+    idle.in_service = false;
+    net.transformers_3w_mut()
+        .extend([idle, transformer([4, 5, 6]), transformer([1, 2, 3])]);
+    let module = module_json(PioValue::BalancedNetwork(net));
+
+    // The idle unit has no rows. The unsupplied island owns star 7 and
+    // windings 7–9 in the input topology, even after the solve drops it.
+    for formulation in [
+        "dcopf",
+        #[cfg(feature = "sensitivity")]
+        "dcpf",
+        #[cfg(feature = "sensitivity")]
+        "acpf",
+        #[cfg(feature = "conic")]
+        "socwr",
+    ] {
+        let response = solved(&module, &format!(r#"{{"formulation":"{formulation}"}}"#));
+        let ids = |table: &str, key: &str| {
+            response[table]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row[key].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        let voltage = if formulation == "socwr" { "w" } else { "va" };
+        assert_eq!(ids(voltage, "bus"), [1, 2, 3, 8], "{formulation}");
+        assert_eq!(
+            ids("flows", "branch"),
+            [1, 2, 3, 10, 11, 12],
+            "{formulation}"
+        );
+    }
+}
+
 #[test]
 fn dc_opf_reports_cost_for_a_case_with_generator_costs() {
     let response = solved(&case3_module(), "");

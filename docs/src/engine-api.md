@@ -459,6 +459,13 @@ Public types include:
 
 The generated file is committed at `packages/engine/src/generated/api-types.ts` and checked in CI.
 
+Join `flows` to `NetworkBranch.id` by `branch`. A branch with `status: 0` is
+out of service. A branch with `status: 1` can still be on an unsupplied
+island. Use the topology for coverage checks as the map can omit branches
+without coordinates. The browser `Solution` calls the from-end active power
+`mw` where `SolveResponse` uses `pf`. Both use the same
+[branch numbers and terminal signs](formulations.md#branch-flow-results).
+
 
 <a id="transports"></a>
 

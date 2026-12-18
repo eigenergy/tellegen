@@ -301,6 +301,11 @@ solution = case.solve(start="case", ac_options=options, tolerance=1e-10)
 print(solution["initialization"], solution["iterations"])
 ```
 
+Use `{row["branch"]: row for row in solution["flows"]}` to look up a
+circuit by its one-based branch number. Opening a line leaves a gap.
+See [branch flow results](formulations.md#branch-flow-results) for terminal
+signs, winding numbers and missing readings.
+
 By default the solver starts flat and enforces reactive limits. Set
 `q_limit_tolerance` in per unit or `max_q_rounds` to cap the rounds per
 start. The iteration limit applies to each round. The reported count

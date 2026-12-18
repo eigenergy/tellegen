@@ -418,16 +418,13 @@ pub fn project_with_analysis(
             to_converter: h.converter2.as_ref().map(|c| c.kind),
         })
         .collect();
-    let mut expanded = 0;
     let three_winding = net
         .transformers_3w()
         .iter()
         .enumerate()
-        .map(|(row, t)| {
-            let (star_bus, branches) = if t.in_service {
-                let bus = analysis.buses()[net.buses().len() + expanded].id.0;
-                let first = net.branches().len() + expanded * 3 + 1;
-                expanded += 1;
+        .zip(crate::model::transformer_positions(net, analysis))
+        .map(|((row, t), position)| {
+            let (star_bus, branches) = if let Some((bus, first)) = position {
                 (Some(bus), (first..first + 3).collect())
             } else {
                 (None, Vec::new())

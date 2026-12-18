@@ -22,7 +22,7 @@ use powerio_tx::{calc_dense_island_labels, HvdcTreatment};
 use super::islands::{energize, ReferencePolicy};
 use super::load_voltage::LoadTerm;
 use super::{
-    hvdc_diagnostics, network_branch_ids, source_position_ids, uids_for_source_rows,
+    hvdc_diagnostics, network_ids, source_position_ids, uids_for_source_rows,
     validate_energized_network, HvdcLines,
 };
 #[cfg(feature = "conic")]
@@ -414,7 +414,8 @@ impl AcNetwork {
     #[cfg(feature = "conic")]
     pub fn from_instance(instance: &AcOpfInstance) -> Result<AcNetwork, String> {
         validate_canonical_identity(instance.network())?;
-        let energized = energize(instance.network(), ReferencePolicy::Stated);
+        let source = instance.network();
+        let energized = energize(source, ReferencePolicy::Stated);
         let diagnostics = energized.diagnostics.clone();
         let adjusted = energized
             .into_network()
@@ -457,7 +458,14 @@ impl AcNetwork {
             }
         }
 
-        let bus_ids: Vec<usize> = prep.bus_ids.iter().map(|id| id.0).collect();
+        let (bus_ids, branch_ids) = network_ids(
+            source,
+            raw,
+            &prep.bus_ids,
+            &prep.branches.analysis_rows,
+            &prep.branches.analysis_sources,
+            &prep.branches.to_bus,
+        )?;
         let bus_uids =
             uids_for_source_rows(&prep.bus_source_rows, raw.buses(), |bus| &bus.uid, "bus")?;
         let branch_source_rows = super::branch_source_rows(&prep.branches.analysis_sources);
@@ -467,7 +475,6 @@ impl AcNetwork {
             |branch| &branch.uid,
             "branch",
         )?;
-        let branch_ids = source_position_ids(&branch_source_rows, raw.branches().len(), "branch")?;
         let gen_ids = source_position_ids(
             &prep.generators.source_rows,
             raw.generators().len(),
@@ -730,10 +737,16 @@ impl AcNetwork {
         if k == 0 {
             return Err("network has no in-service generators".into());
         }
-        let bus_ids: Vec<usize> = prep.bus_ids.iter().map(|id| id.0).collect();
+        let (bus_ids, branch_ids) = network_ids(
+            source,
+            raw,
+            &prep.bus_ids,
+            &prep.branches.analysis_rows,
+            &prep.branches.analysis_sources,
+            &prep.branches.to_bus,
+        )?;
         let bus_uids =
             uids_for_source_rows(&prep.bus_source_rows, raw.buses(), |bus| &bus.uid, "bus")?;
-        let branch_ids = network_branch_ids(&prep.branches.analysis_rows)?;
         let branch_uids = uids_for_source_rows(
             &super::branch_source_rows(&prep.branches.analysis_sources),
             raw.branches(),

@@ -1040,6 +1040,34 @@ def test_direct_rows_keep_unicode_and_omit_missing_ratings(case, formulation):
     assert "rating" not in flow["loading_info"]
 
 
+@pytest.mark.parametrize("formulation", ["acpf", "dcpf"])
+def test_branch_flows_distinguish_an_open_circuit_from_zero_power(case, formulation):
+    module = json.loads(case.module_json)
+    data = module["value"]["data"]
+    data["buses"].append(dict(data["buses"][1], id=4, uid="leaf"))
+    lines = data["branches"]
+    lines[1]["in_service"] = False
+    lines.append(dict(lines[0], uid="parallel"))
+    lines.append(dict(lines[0], to=4, uid="unloaded"))
+    text = json.dumps(module)
+
+    rows = tellegen.Case(text, formulation).solve()["flows"]
+    assert rows == tellegen.solve(text, json.dumps({"formulation": formulation}))["flows"]
+    assert [(row["branch"], row["uid"]) for row in rows] == [
+        (i, line["uid"]) for i, line in enumerate(lines, 1) if line["in_service"]
+    ]
+    first, reverse, parallel, unloaded = rows
+    assert first["pf"] == pytest.approx(parallel["pf"])
+    assert first["pf"] > 0 > reverse["pf"]
+    assert unloaded["pf"] == 0
+    if formulation == "acpf":
+        assert first["pt"] < 0 < reverse["pt"]
+        assert first["pf"] + first["pt"] > 0
+        assert unloaded["qf"] == unloaded["pt"] == unloaded["qt"] == 0
+    else:
+        assert all(row.keys().isdisjoint({"qf", "pt", "qt"}) for row in rows)
+
+
 def test_case_skips_json_round_trips_for_large_tables(case, monkeypatch):
     decode = json.loads
 
