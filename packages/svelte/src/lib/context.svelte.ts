@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte';
+import { getContext, onMount, setContext, untrack } from 'svelte';
 import { CaseFileActions } from './case-file.svelte.js';
 import { normalizeCartoApiKey } from './basemap.js';
 import type { AppState } from './state.svelte.js';
@@ -115,11 +115,36 @@ export const resolveCartoApiKey = (key: TellegenUiOptions['cartoApiKey']): strin
 export const setAppState = (a: AppState): AppState => setContext(APP, a);
 interface ControllerContext {
 	controller: Controller;
+	views: { maps: number; results: number };
 	files?: CaseFileActions;
 }
 
-export const setController = (controller: Controller): Controller =>
-	setContext<ControllerContext>(CTRL, { controller }).controller;
+export const setController = (controller: Controller): Controller => {
+	const views = $state({ maps: 0, results: 0 });
+	setContext<ControllerContext>(CTRL, { controller, views });
+
+	// The map and results can mount independently. Read once per solve, even when both are open.
+	const visible = $derived(views.maps > 0 || views.results > 0);
+	$effect(() => {
+		const c = visible ? controller.app.activeMulti : null;
+		void c?.result?.solve_count;
+		void c?.mcFullResult;
+		return untrack(() => controller.followOverview(c));
+	});
+	return controller;
+};
+
+export function useDistributionView(kind: 'maps' | 'results') {
+	const { views } = controllerContext();
+	onMount(() => {
+		views[kind]++;
+		return () => {
+			views[kind]--;
+		};
+	});
+	return views;
+}
+
 export const setUiConfig = (config: TellegenUiConfig): TellegenUiConfig =>
 	setContext(CONFIG, config);
 

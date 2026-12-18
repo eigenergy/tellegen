@@ -38,5 +38,9 @@ test('a custom app loads and solves distribution cases without the demo shell', 
 	await expect(page.getByRole('button', { name: 'Run power flow' })).toBeVisible();
 	await page.getByRole('button', { name: 'Run power flow' }).click();
 	await expect(page.getByText('Converged', { exact: true })).toBeVisible();
+	const overview = page.getByRole('region', { name: 'Operating point overview' });
+	await expect(overview.getByText('Branch losses', { exact: true })).toBeVisible();
+	await expect(overview.getByRole('button', { name: 'Bus CSV' })).toBeVisible();
+	await expect(overview.getByRole('button', { name: 'Show schematic' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Saved studies', exact: true })).toHaveCount(0);
 });

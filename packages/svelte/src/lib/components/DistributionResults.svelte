@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getController } from '../context.svelte.js';
+	import { getController, useDistributionView } from '../context.svelte.js';
 	import type { MulticonductorCase } from '../state.svelte.js';
 	import McWorkbench from './McWorkbench.svelte';
 	import McResults from './McResults.svelte';
@@ -7,6 +7,7 @@
 	import McDispatchResult from './McDispatchResult.svelte';
 	let { caseState }: { caseState: MulticonductorCase } = $props();
 	const ctrl = getController();
+	const views = useDistributionView('results');
 	const opf = $derived(caseState.dispatch.active);
 </script>
 
@@ -27,7 +28,7 @@
 		label={caseState.label}
 		schematic={caseState.schematic}
 		sourceView={caseState.coordsKind === 'geographic' ? 'map' : 'drawing'}
-		onschematic={(show) => (caseState.schematic = show)}
+		onschematic={views.maps ? (show) => (caseState.schematic = show) : undefined}
 		hovered={caseState.hovered}
 		onhover={(h) => (caseState.hovered = h)}
 		onreveal={() => caseState.revealSeq++}

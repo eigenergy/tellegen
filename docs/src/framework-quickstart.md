@@ -823,9 +823,10 @@ uses the engine directly and has no map dependency.
 The [custom Svelte example](https://github.com/eigenergy/tellegen/tree/main/examples/svelte-minimal)
 uses the provider, controller, and results component without the demo shell.
 Build the example and open `custom.html` to load a distribution case, run power
-flow, and inspect its results. `DistributionResults` takes a
+flow, and inspect its results. `DistributionResults` takes the active
 `MulticonductorCase` as `caseState` and reads the controller from its enclosing
-provider.
+provider. The overview shows branch losses and exports bus or branch results
+as CSV. The schematic control appears when the host mounts `TellegenMap`.
 
 The stylesheet applies inside the provider's `.tellegen` element. It does not
 reset the host page's links, inputs, body, or theme. Multiple providers can use
