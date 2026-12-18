@@ -253,6 +253,13 @@ describe('demand response lifetime', () => {
 		await vi.waitFor(() => expect(c.solving).toBe(false));
 		await select();
 		expect(ctrl.selectedResponse).toBe(response);
+		const initial = caseRevision(c);
+		c.settings.revision++;
+		expect(caseRevision(c)).not.toBe(initial);
+		expect(ctrl.selectedResponse).toBe(response);
+		expect(ctrl.selectedSensitivity).toBe(column);
+		expect(ctrl.networkMarks).not.toBeNull();
+		expect(study.demandResponse).toHaveBeenCalledOnce();
 		ctrl.clearSelection();
 		c.settings.revision++;
 		await select();
@@ -272,6 +279,8 @@ describe('demand response lifetime', () => {
 		});
 		ctrl.commitDelta(1);
 		await vi.waitFor(() => expect(ctrl.gradientScore?.exact).toBe(5));
+		c.settings.revision++;
+		expect(ctrl.gradientScore?.exact).toBe(5);
 		app.selectedBus = 1;
 		expect(ctrl.gradientScore).toBeNull();
 		app.selectedBus = null;

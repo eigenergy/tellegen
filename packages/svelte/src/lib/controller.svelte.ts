@@ -784,7 +784,8 @@ export class Controller {
 		) {
 			cached.revision = studyRevision(c);
 		}
-		if (cached.revision !== studyRevision(c)) return;
+		const point = studyRevision(c);
+		if (cached.revision !== point) return;
 		const study = cached.study;
 		const sequence = c.solveSeq;
 		const request = c.sensitivitySeq;
@@ -805,7 +806,9 @@ export class Controller {
 				!value.dispatch.length
 			)
 				return;
-			this.response = { c, study, column, revision, sequence, value };
+			// An in-flight request must match all settings above. Once accepted,
+			// its derivative belongs to the solved point through next-run edits.
+			this.response = { c, study, column, revision: point, sequence, value };
 		} catch {
 			// Exact edits remain available even if the derivative could not be computed.
 		}
@@ -829,7 +832,7 @@ export class Controller {
 			c.solveSeq !== record.sequence ||
 			c.formulation !== 'dcopf' ||
 			this.caseStudies.get(c)?.study !== record.study ||
-			record.revision !== caseRevision(c) ||
+			record.revision !== studyRevision(c) ||
 			this.app.selectedBus !== record.value.bus
 		)
 			return null;
@@ -945,7 +948,7 @@ export class Controller {
 		if (this.disposed || seq !== c.solveSeq) return;
 		this.balancedSolve.finishSolve(c, seq, target);
 		if (this.score?.caseId === c.id && this.score.seq === seq && !c.failedCalculation)
-			this.score = { ...this.score, revision: caseRevision(c) };
+			this.score = { ...this.score, revision: studyRevision(c) };
 		const cached = this.caseStudies.get(c);
 		if (cached && c.solution && !c.failedCalculation && c.solveBackend !== 'rust-server') {
 			cached.settingsKey = studySettingsKey(c);
@@ -1372,7 +1375,7 @@ export class Controller {
 			this.score.seq !== c.solveSeq ||
 			!this.selectionTarget ||
 			!this.sameTarget(this.selectionTarget, this.score.target) ||
-			this.score.revision !== caseRevision(c) ||
+			this.score.revision !== studyRevision(c) ||
 			c.failedCalculation ||
 			this.app.studyView ||
 			this.inspectedPoint ||

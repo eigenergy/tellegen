@@ -86,6 +86,22 @@ export class CaseAccess {
 		return !manual && !c.revisionGeneration && !c.settings.revision && !c.perturbed;
 	}
 
+	// Changing a different entry in the case list does not change the subject.
+	#live = $derived.by(() => {
+		const { app } = this.ctrl;
+		return app.activeMulti ?? app.activeLocal ?? app.active;
+	});
+
+	// Reading a hosted example fetches its input on demand. Filling that cache
+	// must neither revoke an in-flight read nor forget a user's explicit denial.
+	// Only a change in the resulting revision invalidates the offer here.
+	#liveRevision = $derived.by(() => {
+		const live = this.#live;
+		return live instanceof MulticonductorCase
+			? 'mc:' + live.id + ':' + live.revisionGeneration
+			: live && caseRevision(live);
+	});
+
 	// Object identity distinguishes reopenings, including a saved view that
 	// has the same ID as a public example. A switch back gets a new token.
 	readonly offer = $derived.by(() => {
@@ -104,7 +120,7 @@ export class CaseAccess {
 				current: current?.id === study.studyId && current.revision === study.revision
 			};
 		}
-		const live = app.activeMulti ?? app.activeLocal ?? app.active;
+		const live = this.#live;
 		if (live && !(live instanceof MulticonductorCase)) {
 			// Replacing files always ends the old grant, even for an already private case.
 			void contingencyAttachment(live);
@@ -129,22 +145,27 @@ export class CaseAccess {
 			live,
 			study: null,
 			id: live?.id,
-			revision:
-				live instanceof MulticonductorCase
-					? `mc:${live.id}:${live.revisionGeneration}`
-					: live && caseRevision(live),
+			revision: this.#liveRevision,
 			example: !!live && this.#example(live),
 			current: true
 		};
 	});
 
-	#decision = $state.raw<{ token: symbol; read: boolean } | null>(null);
-	readonly allowed = $derived(
-		this.offer.current &&
-			(this.#decision?.token === this.offer.token
-				? this.#decision.read
-				: this.offer.example || (!this.offer.live && !this.offer.study))
-	);
+	// A grant expires on any revision. A denial lasts through the current
+	// opening, including a first solution that arrives after revocation.
+	#opening = $derived.by(() => {
+		void (this.ctrl.app.studyView ?? this.#live);
+		return Symbol();
+	});
+	#decision = $state.raw<{ grant: symbol } | { denial: symbol } | null>(null);
+	readonly allowed = $derived.by(() => {
+		const offer = this.offer;
+		if (!offer.current) return false;
+		const decision = this.#decision;
+		if (decision && 'denial' in decision && decision.denial === this.#opening) return false;
+		if (decision && 'grant' in decision && decision.grant === offer.token) return true;
+		return offer.example || (!offer.live && !offer.study);
+	});
 	readonly authority = $derived.by(() => {
 		void this.offer;
 		void this.#decision;
@@ -165,7 +186,7 @@ export class CaseAccess {
 		this.#stopSelection();
 		this.review.revoke();
 		this.authority.abort();
-		this.#decision = { token, read };
+		this.#decision = read ? { grant: token } : { denial: this.#opening };
 	}
 
 	revoke = () => this.setRead(this.offer.token, false);
