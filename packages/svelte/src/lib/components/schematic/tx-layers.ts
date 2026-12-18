@@ -826,9 +826,9 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 			getColor: (l: LabelCandidate) => stateInk(l.state, palette),
 			updateTriggers: { getColor: [palette] },
 			getSize: 12,
-			getTextAnchor: 'start',
+			getTextAnchor: (l: LabelCandidate) => (l.leftward ? 'end' : 'start'),
 			getAlignmentBaseline: 'bottom',
-			getPixelOffset: [6, -5],
+			getPixelOffset: (l: LabelCandidate) => [l.leftward ? -6 : 6, -5],
 			// Opaque, so a value stays readable over the voltage shading.
 			background: true,
 			getBackgroundColor: palette.paper,

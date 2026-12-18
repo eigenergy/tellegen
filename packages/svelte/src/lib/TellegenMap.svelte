@@ -923,15 +923,16 @@
 	function framePadding(width: number, height: number, kind: 'case' | 'branch') {
 		const clearance = kind === 'branch' ? 16 : 28;
 		if (panels.compact) {
-			return {
-				top: panels.top + 8,
-				left: 24,
-				right: 24,
-				bottom: Math.min(
-					Math.max(app.sheetInset, app.dockInset) + clearance,
-					Math.round(height * 0.6)
-				)
-			};
+			const top = panels.top + 8;
+			// Keep the 46 px tile switch and its 4 px sheet gap clear of
+			// fitted buses. A tap at a bus must never change tile permission.
+			const bottom = Math.max(app.sheetInset, app.dockInset) + CUE_MARGIN_PX;
+			// A raised sheet in landscape can leave less than one row
+			// above the controls. Fit between them instead, keeping the
+			// network centred and clear of the collapsed attribution too.
+			const limit = Math.max(0, height - top - 64);
+			const side = bottom > limit ? Math.min(112, Math.floor(width / 3)) : 24;
+			return { top, left: side, right: side, bottom: Math.min(bottom, limit) };
 		}
 		const left = panels.dockWidth('left') + 44;
 		const right = panels.dockWidth('right') + 44;

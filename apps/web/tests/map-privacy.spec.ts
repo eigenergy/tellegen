@@ -4,6 +4,7 @@ import { mockDataRoutes } from './fixtures/backend-case.js';
 import { openCaseMenu, openSettings } from './fixtures/chrome.js';
 import {
 	callTool,
+	CASE3_COORDS,
 	CASE3_PLANNING,
 	installWebMcpHarness,
 	grantCaseAccess,
@@ -293,4 +294,85 @@ UNITS DEGREES
 	await mapPainted(page);
 	expect(remote.some(easternTile)).toBe(false);
 	await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
+});
+
+test.describe('touch selection with the saved study open', () => {
+	test.use({ hasTouch: true });
+
+	for (const [width, height, coordinates] of [
+		[320, 568, CASE3_COORDS],
+		[720, 375, CASE3_COORDS.replace('34.1,', '34.015,')]
+	] as const) {
+		test('a tap on the fitted bus at ' + width + ' px keeps tiles disabled', async ({ page }) => {
+			const remote = await recordRequests(page);
+			await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+			await page.addInitScript(optOut);
+			await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
+			await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
+			await page.goto('/');
+			const button = (name: string) => page.getByRole('button', { name, exact: true });
+			await expect(button('Choose files')).toBeEnabled();
+			await page.locator('header input[type=file]').setInputFiles([
+				{ name: 'study.m', mimeType: 'text/plain', buffer: Buffer.from(CASE3_PLANNING) },
+				{ name: 'study.csv', mimeType: 'text/csv', buffer: Buffer.from(coordinates) }
+			]);
+			await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+			await button('Saved studies').click();
+			await page.getByLabel('Study name').fill('West line');
+			await button('Save study').click();
+			const title = page.getByRole('heading', { name: 'West line', exact: true });
+			await expect(title).toBeVisible();
+			const saved = await page
+				.getByRole('combobox', { name: 'Saved study', exact: true })
+				.inputValue();
+			expect(saved).toMatch(/^study:/);
+
+			await page.setViewportSize({ width, height });
+			await page.goto('/?case=default&study=' + encodeURIComponent(saved.slice(6)));
+			await expect(title).toBeVisible();
+			await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
+
+			// The two lower buses lie on the same parallel, equally far from
+			// the centre. Mirror the unobscured bus even if a button hides its twin.
+			const locateBus = async () => {
+				const png = await page.screenshot({ scale: 'css', animations: 'disabled' });
+				return page.evaluate(async (encoded) => {
+					const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+					const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+					const area = new OffscreenCanvas(
+						Math.floor(image.width / 3),
+						Math.floor(image.height * 0.46)
+					);
+					const ctx = area.getContext('2d')!;
+					ctx.drawImage(image, 0, 0);
+					image.close();
+					const { data, width, height } = ctx.getImageData(0, 0, area.width, area.height);
+					const xs: number[] = [],
+						ys: number[] = [];
+					for (let y = 58; y < height; y++)
+						for (let x = 1; x < width; x++) {
+							const i = (y * width + x) * 4;
+							if (data[i] > 130 && data[i + 2] >= data[i] + 15) {
+								xs.push(x);
+								ys.push(y);
+							}
+						}
+					if (xs.length < 30 || Math.max(...xs) - Math.min(...xs) > 20) return null;
+					const center = (a: number[]) => Math.round((Math.min(...a) + Math.max(...a) + 1) / 2);
+					return { x: center(xs), y: center(ys) };
+				}, png.toString('base64'));
+			};
+			await expect.poll(locateBus).toBeTruthy();
+			await mapPainted(page);
+			const left = (await locateBus())!;
+			await page.touchscreen.tap(width - left.x, left.y);
+			await mapPainted(page);
+			await expect(tiles(page)).toHaveAttribute('aria-pressed', 'false');
+			expect(
+				await page.evaluate(() => localStorage.getItem('tellegen.externalMaps.disabled'))
+			).toBe('1');
+			expect(remote).toEqual([]);
+			await expect(page.locator('.selected-bus-cue')).toBeVisible();
+		});
+	}
 });

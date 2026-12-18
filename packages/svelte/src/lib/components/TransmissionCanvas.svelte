@@ -64,6 +64,7 @@
 		levelLabel,
 		MIN_ZOOM,
 		maxZoomFor,
+		labelReach,
 		placeLabels,
 		placeLandmarks,
 		revealPoint,
@@ -1214,14 +1215,15 @@
 				});
 			}
 		}
-		// A phone has no dock or corner controls beside the drawing.
-		// Make its rightmost bus names as legible as the leftmost ones.
+		// Reserve the side docks and result summary. The camera allows
+		// 44 px beside each dock, of which labels can use the inner 20 px.
+		const inset = freeArea();
 		labels = placeLabels(candidates, {
 			width,
 			height,
-			margin: panels.compact ? [0, 12, 0, 12] : undefined
+			fitText: true,
+			margin: panels.compact ? [0, 12, 0, 12] : [0, inset.right - 20, 0, inset.left - 20]
 		});
-		const inset = freeArea();
 		const gaugeCandidates: GaugeCandidate[] = [];
 		const addGauge = (edge: number, selected: boolean) => {
 			const [x, y] = screen(anchors[edge * 4], anchors[edge * 4 + 1]);
@@ -1258,8 +1260,11 @@
 		);
 		for (const label of labels) {
 			const [lx, ly] = label.screen;
-			const end = lx + 6 + label.text.length * 6.5;
-			for (let x = lx + 6; x <= end; x += 16) obstacles.push([x, ly - 11]);
+			const direction = label.leftward ? -1 : 1;
+			const reach = Math.min(width, labelReach(label.text));
+			const end = lx + direction * reach;
+			for (let distance = 6; distance < reach; distance += 16)
+				obstacles.push([lx + direction * distance, ly - 11]);
 			obstacles.push([end, ly - 11]);
 		}
 		gauges = placeOperatingGauges(
