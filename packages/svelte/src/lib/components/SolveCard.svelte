@@ -4,6 +4,7 @@
 	import { getAppState, getController } from '../context.svelte.js';
 	import {
 		cleanStatus,
+		resultStatus,
 		costPerHour,
 		duration,
 		iterationCount,
@@ -39,15 +40,16 @@
 	const failed = $derived(
 		!saved && !!active && !active.solving && !active.acOpfStopped && resultPendingOrFailed(active)
 	);
+	const status = $derived(resultStatus(saved ? saved.solution : active?.solution));
 	const verdict = $derived(
 		saved
-			? savedVerdict({ status: saved.solution?.status })
+			? savedVerdict({ status })
 			: active
 				? solveVerdict({
 						formulation: attempted ?? active.formulation,
 						solving: active.solving,
 						failed,
-						status: attempted ? null : active.solution?.status,
+						status: attempted ? null : status,
 						failure: failed ? app.error : null
 					})
 				: null
@@ -63,7 +65,6 @@
 	const fallback = $derived(
 		!attempted && active?.solveBackend === 'rust-server' ? active.solveFallbackReason : null
 	);
-	const status = $derived(saved ? saved.solution?.status : active?.solution?.status);
 	/** The calculation behind the result on screen. */
 	const calculation = $derived(saved ? saved.formulation : (active?.formulation ?? null));
 	/** A power flow that solves is "Converged"; "Feasible" is an optimiser's word. */

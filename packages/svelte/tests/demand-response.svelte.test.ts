@@ -228,6 +228,24 @@ it('previews and commits a fine demand edit when stepping back towards zero', as
 });
 
 describe('demand response lifetime', () => {
+	it('withholds response and price changes when only reduced tolerances were met', async () => {
+		const { ctrl, c, app, select, study } = host();
+		c.solution = {
+			...c.solution!,
+			diagnostics: [{ code: 'reduced_accuracy', buses: [], message: 'Reduced accuracy' }]
+		};
+		await select();
+		expect(ctrl.selectedResponse).toBeNull();
+		expect(ctrl.selectedSensitivity).toBeNull();
+		expect(study.demandResponse).not.toHaveBeenCalled();
+		expect(ctrl.sliderDisabled).toBe(false);
+		app.selectedBus = null;
+		app.selectedBranch = 1;
+		c.sensitivity = ratingColumn;
+		expect(ctrl.selectedSensitivity).toBeNull();
+		ctrl.dispose();
+	});
+
 	it('can request a fresh derivative of the accepted point after staging settings', async () => {
 		const { ctrl, c, study, select } = host();
 		study.commit.mockResolvedValue({ solution: c.solution, iterations: [], sensitivity: null });

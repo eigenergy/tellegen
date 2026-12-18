@@ -82,7 +82,7 @@ import {
 import { capacityPlanFirstOrderError, capacityPlanPredictedPhiDelta } from './webmcp-metrics.js';
 import { CASE_EXPORT_FORMATS, PIO_MODULE_EXPORT } from './export-formats.js';
 import { lineName } from './format.js';
-import { bindingBranches } from './diagram/verdict.js';
+import { bindingBranches, resultStatus } from './diagram/verdict.js';
 import { assessLoading } from './diagram/transmission-results.js';
 import { createWaterWebMcpAdapter } from './webmcp-water.js';
 export type {
@@ -612,6 +612,7 @@ function requireActiveRevision(ctrl: Controller, c: SolvableCase, expected: stri
 function resultSummary(c: SolvableCase) {
 	const solution = resultPendingOrFailed(c) ? null : c.solution;
 	return {
+		...(resultStatus(solution) === 'reduced_accuracy' ? { status: 'reduced_accuracy' } : {}),
 		objective: finite(solution?.objective),
 		objective_delta: finite(
 			solution?.objective != null && c.baseSolution?.objective != null
@@ -668,7 +669,7 @@ async function inspect(
 			solution: c.solution
 				? {
 						objective: finite(c.solution.objective),
-						status: ctrl.app.studyView.solution?.status ?? null
+						status: resultStatus(ctrl.app.studyView.solution) ?? null
 					}
 				: null
 		};
@@ -1171,6 +1172,7 @@ async function checkedDemandPrices(
 ): Promise<SensitivityColumn | null> {
 	const { solution } = await study.commit(c.id, c.deltas, c.ratings, null, signal);
 	check();
+	if (resultStatus(solution) === 'reduced_accuracy') return null;
 	const base = new Map(solution.prices.map((p) => [p.bus, p.value]));
 	if (!base.size || base.size !== solution.prices.length) return null;
 	const agrees = (prices: Solution['prices'], slopes?: Map<number, number>, step = 0) => {
@@ -1220,7 +1222,11 @@ async function checkedDemandPrices(
 				signal
 			);
 			check();
-			if (!agrees(next.solution.prices, slopes, step)) return null;
+			if (
+				resultStatus(next.solution) === 'reduced_accuracy' ||
+				!agrees(next.solution.prices, slopes, step)
+			)
+				return null;
 		} catch {
 			check();
 			return null;
@@ -1243,6 +1249,11 @@ async function sensitivity(
 			: view
 				? recordedCalculationSettings(view.inputJson)?.effective
 				: acPointSettings(c as SolvableCase);
+	if (resultStatus(c.solution) === 'reduced_accuracy')
+		throw new TellegenToolError(
+			'SENSITIVITY_UNAVAILABLE',
+			'The solver met only its reduced tolerances.'
+		);
 	if (c.solution?.limit_violations || acSettings?.soft_limits === true)
 		throw new TellegenToolError(
 			'SENSITIVITY_UNAVAILABLE',
@@ -1577,7 +1588,13 @@ async function preview(
 			'PREVIEW_UNAVAILABLE',
 			'No reliable estimate for this change. Use compare_scenarios for an exact comparison or update_case to solve it.'
 		);
-	if (!c.solution || resultPendingOrFailed(c) || c.solution.limit_violations) throw unavailable();
+	if (
+		!c.solution ||
+		resultPendingOrFailed(c) ||
+		c.solution.limit_violations ||
+		resultStatus(c.solution) === 'reduced_accuracy'
+	)
+		throw unavailable();
 	frameEdits(ctrl, c, input);
 	const studyInputJson = await ctrl.ensureStudyInputJson(c);
 	if (!studyInputJson)

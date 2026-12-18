@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	costPerHour,
+	resultStatus,
 	duration,
 	iterationCount,
 	percent,
@@ -23,6 +24,18 @@ describe('statusWords', () => {
 		expect(statusWords('Solved_To_Acceptable_Level')).toBe('Acceptable');
 		expect(statusWords('Maximum_Iterations_Exceeded')).toBe('Iteration limit');
 		expect(statusWords(null)).toBe('Not solved');
+	});
+
+	it('shows reduced accuracy on live and saved results', () => {
+		const status = resultStatus({ status: 'optimal', diagnostics: [{ code: 'reduced_accuracy' }] });
+		const warning = { text: 'Reduced accuracy', tone: 'warning' };
+		expect(solveVerdict({ status, formulation: 'dcopf', solving: false, failed: false })).toEqual(
+			warning
+		);
+		expect(savedVerdict({ status })).toEqual(warning);
+		expect(resultStatus({ status: 'optimal', diagnostics: [{ code: 'settings_ignored' }] })).toBe(
+			'optimal'
+		);
 	});
 
 	it('spaces and sentence-cases an unknown status', () => {

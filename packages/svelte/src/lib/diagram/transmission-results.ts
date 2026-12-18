@@ -9,6 +9,7 @@ import type {
 import type { RGBA } from '../colors.js';
 import {
 	bindingBranches,
+	resultStatus,
 	cleanStatus,
 	limitWords,
 	LOADING_TOLERANCE,
@@ -274,7 +275,7 @@ export function operatingContext(
 	const dcBasis = isDc(solution?.formulation ?? formulation);
 	const mismatch = !!solution?.formulation && solution.formulation !== formulation;
 	return {
-		status: solution?.status ?? '',
+		status: resultStatus(solution) ?? '',
 		voltage: !dc,
 		dcBasis,
 		relaxed: formulation === 'socwr',

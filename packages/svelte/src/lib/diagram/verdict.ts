@@ -11,6 +11,19 @@ export interface Verdict {
 	tone: VerdictTone;
 }
 
+/** Both saved views and live solutions carry the solver's diagnostics.
+ * The wire status alone does not distinguish reduced tolerances. */
+export function resultStatus(
+	solution?: {
+		status?: string | null;
+		diagnostics?: readonly { code: string }[] | null;
+	} | null
+) {
+	return solution?.diagnostics?.some((d) => d.code === 'reduced_accuracy')
+		? 'reduced_accuracy'
+		: solution?.status;
+}
+
 /** Raw solver status strings mapped to plain words. Unknown strings fall back to their own
  * words, spaced and sentence-cased, so a new solver status still reads. */
 const STATUS_WORDS: Record<string, string> = {

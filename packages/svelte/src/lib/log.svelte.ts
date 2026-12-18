@@ -285,7 +285,8 @@ export function powerIoEntry(d: PowerIoDiagnostic, context: EntryContext): LogEn
 const SOLVE_WARNINGS = new Set([
 	'island_deenergized',
 	'BUILD.HVDC.TERMINAL_INACTIVE',
-	'settings_ignored'
+	'settings_ignored',
+	'reduced_accuracy'
 ]);
 
 /** A solver finding (islands, HVDC transfers) as a log entry. */

@@ -1683,7 +1683,30 @@ impl Study {
             }
             _ => return Err("unsupported exact Study solution".into()),
         };
-        crate::ir::serialize_module(&self.electrical_module(value)?)
+        self.serialize_solution(self.electrical_module(value)?)
+    }
+
+    // PowerIO reports convergence, but has no separate termination variant
+    // for a solver's reduced tolerances. Carry that distinction as a warning
+    // on the result. The network and problem instance are unaffected.
+    fn serialize_solution(&self, mut module: PioModule<PioValue>) -> Result<String, String> {
+        if let Some(note) = self
+            .solution()
+            .diagnostics
+            .iter()
+            .find(|d| d.code == crate::api::REDUCED_ACCURACY)
+        {
+            let code = powerio::DiagnosticCode::new("PARTNER.TELLEGEN.REDUCED_ACCURACY")
+                .map_err(|e| e.to_string())?;
+            module
+                .add_diagnostic(powerio::Diagnostic::new(
+                    code,
+                    powerio::DiagnosticSeverity::Warning,
+                    note.message.clone(),
+                ))
+                .map_err(|e| e.to_string())?;
+        }
+        crate::ir::serialize_module(&module)
     }
 
     /// Record the settings this Study was given, as the overrides of its
@@ -1740,7 +1763,7 @@ impl Study {
             format!("tellegen {}", env!("CARGO_PKG_VERSION")),
         )?;
         let module = self.retained_module(PioValue::DcOpfSolution(exact))?;
-        crate::ir::serialize_module(&module).map_err(|e| e.to_string())
+        self.serialize_solution(module)
     }
 
     fn retained_module(&self, value: PioValue) -> Result<PioModule<PioValue>, String> {
@@ -3208,6 +3231,35 @@ mod tests {
         assert_eq!(history[0]["parameters"]["p_mw"], 20.0);
         assert_eq!(history[1]["name"], "tellegen.adjust_branch_rating");
         assert_eq!(history[1]["parameters"]["delta_mw"], -210.0);
+    }
+
+    #[test]
+    fn reduced_accuracy_follows_the_result_but_not_the_inputs() {
+        // Control the termination flag directly, independent of roundoff
+        // in any particular solver build.
+        let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+        let (dc, sol) = study.solved.dc_exact().unwrap();
+        let mut reduced = sol.clone();
+        reduced.optimal = false;
+        let response = crate::api::dc_opf_assemble(dc, &reduced, &SolveRequest::default()).unwrap();
+        assert!(response
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "reduced_accuracy"));
+        study.last = response;
+
+        const CODE: &str = "PARTNER.TELLEGEN.REDUCED_ACCURACY";
+        assert!(study.save_solution_module().unwrap().contains(CODE));
+        assert!(study.save_exact_module().unwrap().contains(CODE));
+        assert!(!study.save_instance_module().unwrap().contains(CODE));
+        assert!(!study.save_module().unwrap().contains(CODE));
+        study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 1.,
+            }])
+            .unwrap();
+        assert!(!study.save_solution_module().unwrap().contains(CODE));
     }
 
     #[test]

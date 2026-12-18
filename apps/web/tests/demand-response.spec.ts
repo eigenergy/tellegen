@@ -85,6 +85,40 @@ test('the two generation changes match a fresh solve and a preview leaves the ex
 	expect(after[1] - dispatch(before)[1]).toBeCloseTo(1 / 3, 4);
 });
 
+test('a solve at reduced accuracy warns on screen and in the saved solution', async ({ page }) => {
+	// The angle bound and unequal reactances make generator 1 supply
+	// 1.8 − 0.04 ΔD MW. At +44 MW it still has 0.04 MW to dispatch.
+	const steep = smooth
+		.replace('1 2 0 0.1', '1 2 0 0.02')
+		.replace(
+			'1 3 0 0.1 0 200 200 200 0 0 1 -360 360',
+			'1 3 0 0.06 0 200 200 200 0 0 1 -360 0.049353790273645136'
+		)
+		.replace('2 3 0 0.1', '2 3 0 0.0008')
+		.replace('0.02 10', '5 10')
+		.replace('0.04 12', '10 10');
+	await open(page, steep);
+	const verdict = page.locator('.solvecard .verdict');
+	const trace = page.getByTestId('response-trace');
+	await expect(trace).toBeVisible();
+	await change(page, 44);
+	const saved = await solution(page);
+	// The solver may reach full precision in another build. A result
+	// outside tolerance must never pass as an unqualified optimum.
+	if (saved.includes('PARTNER.TELLEGEN.REDUCED_ACCURACY')) {
+		await expect(verdict).toHaveText('Reduced accuracy');
+		await expect(trace).toHaveCount(0);
+		await expect(page.getByText('No linear estimate. Set demand to solve.')).toBeVisible();
+	} else {
+		expect(dispatch(saved)[0]).toBeCloseTo(0.04, 3);
+		expect(dispatch(saved)[1]).toBeCloseTo(143.96, 3);
+	}
+	await page.getByRole('button', { name: 'Reset demand', exact: true }).click();
+	await expect(trace).toBeVisible();
+	await expect(verdict).toHaveCount(0);
+	expect(await solution(page)).not.toContain('REDUCED_ACCURACY');
+});
+
 for (const [name, source] of [
 	['generator limit', linear],
 	['piecewise cost', piecewise],

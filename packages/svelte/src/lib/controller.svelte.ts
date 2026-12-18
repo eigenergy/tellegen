@@ -67,6 +67,7 @@ import {
 	caseRatings as sharedCaseRatings
 } from './display.js';
 import { studyDiagramSolution } from './diagram/study-solution.js';
+import { resultStatus } from './diagram/verdict.js';
 import { DynamicsController } from './dynamics/controller.svelte.js';
 import { PIO_MODULE_EXPORT } from './export-formats.js';
 import { downloadText, errorText, formulationLabel, splitName } from './format.js';
@@ -766,6 +767,7 @@ export class Controller {
 		if (
 			!cached ||
 			!c.solution ||
+			resultStatus(c.solution) === 'reduced_accuracy' ||
 			c.solving ||
 			column.bus === undefined ||
 			c.formulation !== 'dcopf' ||
@@ -819,6 +821,7 @@ export class Controller {
 			c.failedCalculation ||
 			!c.solution ||
 			c.solution.limit_violations ||
+			resultStatus(c.solution) === 'reduced_accuracy' ||
 			this.disposed ||
 			this.app.studyView ||
 			this.app.mode === 'dynamics' ||
@@ -1202,6 +1205,7 @@ export class Controller {
 			this.app.studyView ||
 			resultPendingOrFailed(c) ||
 			c.solution?.limit_violations ||
+			resultStatus(c.solution) === 'reduced_accuracy' ||
 			this.inspectedPoint
 		)
 			return null;
