@@ -16,12 +16,12 @@
 	);
 	const active = $derived(
 		!layout.compact &&
-			!app.studyView &&
-			!app.activeMulti &&
-			!app.activeWater &&
 			ctrl.drawnOnMap &&
-			!!ctrl.networkStats &&
-			!(app.mode === 'dynamics' && !!app.activeLocal) &&
+			(!!app.studyView ||
+				(!app.activeMulti &&
+					!app.activeWater &&
+					!!ctrl.networkStats &&
+					!(app.mode === 'dynamics' && !!app.activeLocal))) &&
 			span >= 248 &&
 			free.bottom - free.top >= 180 &&
 			(!ctrl.inspectedPoint || span >= 568)

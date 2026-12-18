@@ -1151,7 +1151,9 @@
 		const c = saved ? ctrl.displayCase : caseOf(info);
 		const state = saved ? '<br>Saved state ' + esc(saved.label) : '';
 		const inInspector =
-			panels.selectionInspectorShown && !saved && c && c.id === (app.active ?? app.activeLocal)?.id;
+			panels.selectionInspectorShown &&
+			c &&
+			(!!saved || c.id === (app.active ?? app.activeLocal)?.id);
 		const d = c ? display.get(c.id) : undefined;
 		const pinned = pinnedBranch(info, c?.id);
 		if (pinned || 'path' in object) {

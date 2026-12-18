@@ -125,7 +125,7 @@
 		// Repeating a focus command should also reveal a hidden readout.
 		void app.selectionFocus;
 		const selection = ctrl.selectionTarget;
-		if (selection && followSelection && !onMap && !app.studyView)
+		if (selection && followSelection && !onMap)
 			untrack(() => {
 				const panel = layout.panels.find((candidate) => candidate.id === 'network');
 				if (ctrl.inspectedPoint) return;

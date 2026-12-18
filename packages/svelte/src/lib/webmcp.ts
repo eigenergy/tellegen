@@ -1414,6 +1414,7 @@ async function focus(
 			input.target.kind === 'bus'
 				? resolveBus(c, input.target.elementId)
 				: resolveBranch(c, input.target.elementId);
+		ctrl.app.selectionFocus++;
 		ctrl.app.selectedBus = null;
 		ctrl.app.selectedBranch = null;
 		if (input.target.kind === 'bus') {

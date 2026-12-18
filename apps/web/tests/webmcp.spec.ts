@@ -126,7 +126,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	if (!focused.ok) return;
 	const focusedRevision = String(focused.data.revision);
 	expect(focusedRevision).toBe(revision);
-	// An agent's focus opens the card beside the bus, which holds the readout.
+	// The inspector shows the bus the agent focused on the map.
 	const selection = page.getByRole('complementary', { name: 'Selection', exact: true });
 	await expect(selection.getByTestId('sensitivity-title')).toHaveText(
 		`Bus ${busId.replace(/^bus:/, '')}`
@@ -256,8 +256,8 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		ok: true,
 		data: { sensitivity_loaded: true, revision: updated.data.revision }
 	});
-	await expect(page.getByTestId('response-trace')).toBeVisible();
-	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
+	await expect(selection.getByTestId('response-trace')).toBeVisible();
+	await expect(activity).toBeVisible();
 
 	// Tool deltas are exact values, not slider gestures. A valid update below
 	// the UI slider's deadband must survive the transactional solve.

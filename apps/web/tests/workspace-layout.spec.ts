@@ -478,8 +478,10 @@ test('saved and live results share one price, angle and demand scale', async ({ 
 	const pick = details.getByRole('combobox', { name: 'Bus lookup' });
 	await pick.fill('2');
 	await pick.press('Enter');
-	await expect(details).toContainText(/Voltage angle.*rad/);
-	await expect(details).toContainText(/\d+\.\d\d \$\/MWh/);
+	const reading = inspector(page).getByRole('region', { name: 'Saved equipment results' });
+	await expect(reading).toContainText(/Voltage angle.*rad/);
+	await expect(reading).toContainText(/\d+\.\d\d \$\/MWh/);
+	await expect(details.getByText('Current demand')).toHaveCount(0);
 	await expect(page.getByLabel('Demand delta at selected bus')).toHaveCount(0);
 	await expect(page.getByTestId('response-trace')).toHaveCount(0);
 	await page.setViewportSize({ width: 961, height: 510 });

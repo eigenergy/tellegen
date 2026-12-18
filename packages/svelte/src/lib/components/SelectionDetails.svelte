@@ -14,7 +14,7 @@
 
 {#if ctrl.inspectedPoint}
 	<SensitivityReadout {onframe} />
-{:else if ctrl.activeFormulation === 'acpf'}
+{:else if app.studyView || ctrl.activeFormulation === 'acpf'}
 	<PowerFlowDetails {onframe} />
 {:else}
 	<SensitivityReadout {onframe} />
