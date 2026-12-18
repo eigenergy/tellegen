@@ -1,27 +1,30 @@
 # Architecture
 
-tellegen is a differentiable power flow and optimal power flow engine written
-in Rust for native targets and WebAssembly. The public browser packages are
-`@tellegen/engine`, `@tellegen/svelte`, and `@tellegen/webmcp`; the SvelteKit
-hosted demo is one private consumer.
+PowerIO reads files and represents the network, problem and results.
+Tellegen solves the electrical model in Rust. Browser applications run
+the engine as WebAssembly. Python and the CLI use the native engine.
+Choose the boundary that lets your application own its interface,
+storage and permissions.
+
+| Build | Start with |
+| --- | --- |
+| An interactive network viewer | [Svelte components](framework-quickstart.md) |
+| An independent browser application | [JavaScript example](browser-example.md) and [engine API](engine-api.md) |
+| A batch calculation or notebook | [Python](python.md) or [Rust and CLI](native.md) |
+| A shared case catalogue | [Hosting](deployment.md) and [HTTP API](engine-api.md#http-api) |
 
 ## Repository layout
 
-A Cargo workspace and a web app, side by side.
+The [Rust crates](https://github.com/eigenergy/tellegen/tree/main/crates)
+include the numerical engine (`tellegen`), the `wasm-bindgen` adapter
+(`tellegen-wasm`), the native HTTP server (`tellegen-server`), the CLI
+(`tellegen-cli`) and the Python bindings (`tellegen-py`). The
+`benchmarks` harness runs the PGLib-OPF corpus. Keep file interchange
+and display formats in PowerIO.
 
-- `crates/tellegen`: the engine. It reads a case with PowerIO and runs the selected power flow or OPF. The result carries the fields and sensitivities that formulation defines.
-- `crates/tellegen-wasm`: the `wasm-bindgen` adapter that exposes the engine to the browser, built with `wasm-pack`.
-- `crates/tellegen-server`: a native HTTP server that serves the bundled cases and the static app.
-- `crates/tellegen-cli`: a command line front end over the engine's JSON API.
-- `crates/benchmarks`: a private harness that runs the PGLib-OPF corpus for validation and timing.
-- `packages/engine`: the public browser engine package, TypeScript types generated from Rust, and browser wasm transport.
-- `packages/svelte`: the public Svelte component package for maps, panels, local case files, and calculation controls.
-- `packages/webmcp`: WebMCP tool definitions, validation, and registration lifecycle.
-- `apps/web`: the private SvelteKit hosted demo that consumes `@tellegen/svelte`.
-- `examples/browser-minimal`: a minimal downstream app that imports `@tellegen/engine` directly.
-- `examples/svelte-minimal`: a minimal downstream app that imports `@tellegen/svelte`.
-
-powerio owns parsing and the network and display formats; the engine and the app depend on it.
+The [browser packages](#browser-packages) are independent of
+`apps/web`. The [example applications](framework-quickstart.md#examples)
+use the same public imports available to other hosts.
 
 The electrical and water solvers share the stop flag, deadline and observer
 definitions in `crates/tellegen/src/control/runtime.rs`. Each engine compiles
@@ -93,9 +96,12 @@ file import controls, calculation controls, state provider, and full viewer as S
 `packages/webmcp` exports tool definitions, runtime validation, and registration
 through an adapter that does not depend on Svelte or the engine package.
 
-`apps/web` consumes the Svelte package and keeps demo concerns: routes, SEO,
-credits, privacy, deployment, and bundled case pages. Embedded viewers have
-neutral defaults: local files, no backend, no bundled cases, and no footer.
+`packages/analytics` offers optional [usage counts](privacy.md#optional-usage-counts)
+with an explicit host consent flow.
+
+`apps/web` owns its routes, search metadata, credits, privacy notices,
+deployment and example catalogue. The embedded viewer opens local files
+by default. The host can supply a backend, bundled cases and a footer.
 
 The public `Controller` class delegates case imports, balanced calculations,
 distribution calculations and results, and calculation settings to separate

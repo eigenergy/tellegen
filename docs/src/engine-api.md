@@ -1,6 +1,18 @@
 # Engine API Reference
 
-`@tellegen/engine` is the public browser engine package. It is independent of SvelteKit and the hosted demo.
+Start with [a three-bus calculation](browser-example.md) for a complete
+application. The `@tellegen/engine` package runs independently of Svelte.
+Use the public exports in the package root.
+
+| Task | Interface |
+| --- | --- |
+| Read network and geographic data | [Case and display helpers](#case-and-display-helpers) |
+| Solve once or edit a study | [Module solves and studies](#solves-and-studies) |
+| Check outages or time response | [Contingencies](#contingency-studies) and [RMS](#rms-dynamic-simulation) |
+| Run a hydraulic simulation | [Water networks](#water-networks-experimental) |
+| Build a synthetic network | [Transmission](#synthetic-grid-generation) and [distribution](#generate-distribution-feeders) |
+| Connect to a server | [Transports](#transports) and [HTTP API](#http-api) |
+| Validate an output | [Result validation](#result-validation) |
 
 ## Constants
 
@@ -9,7 +21,7 @@
 - `FORMULATION_IDS` and `SOLVE_STATUSES`: generated enum tags from the Rust API layer.
 - `FORMULATIONS` and `DEFAULT_FORMULATION`: browser UI formulation list and default formulation.
 
-## Browser Wasm Transport
+## Browser Wasm transport
 
 - `browserWasmTransport`: object facade for the browser wasm transport.
 - `createBrowserWasmTransport()`: returns the browser wasm transport facade.
@@ -169,7 +181,7 @@ Call one method at a time. Pass `signal` to cancel a request and
 the worker. A subsequent call rebuilds the study from its input snapshot.
 Call `dispose()` to release the snapshot and worker permanently.
 
-## Case And Display Helpers
+## Case and display helpers
 
 - `formatOf(name)`: returns the powerio format token for a supported case name.
 - `isDisplayFile(name)`: returns true for PowerWorld `.pwd` display files.
@@ -235,14 +247,23 @@ benchmark assumptions and persistence semantics.
   - `preview(deltas, rates?)`
   - `demandResponse(deltas, rates, bus)` returns the signed change in
     from-terminal MW and generator output per MW of added demand at `bus`.
-    Pass the absolute edits of the committed DC OPF point. For a demand step
-    `s` from that point, scale the coefficients by `s` only when
-    `minimumStepMw < s && s < maximumStepMw`. Stale edits, nonunique
-    dispatch, unresolved changes of binding constraints and unsupported
-    formulations return empty lists without bounds. Use `commit` for the
-    exact solution, including at either endpoint.
+    Pass the complete edits at the committed DC OPF solution. A step `s`
+    in MW starts from the **committed demand**. Multiply the coefficients
+    by `s` only if `minimumStepMw < s && s < maximumStepMw` and the
+    resulting demand is nonnegative. Stale edits, nonunique dispatch,
+    unresolved changes in binding constraints and unsupported formulations
+    return empty lists without bounds. For an exact solve, including
+    either endpoint, call `commit` with the **total edits from the
+    original case**. For example, if you already added 2 MW and want
+    another 1 MW, use `s = 1` to estimate and a 3 MW edit to commit.
   - `commit(caseId, deltas, rates, target)`
-  - `sensitivity(caseId, deltas, rates, target)`
+  - `sensitivity(caseId, deltas, rates, target)` can return a price
+    derivative even when the next edit cannot be predicted reliably.
+    For a DC estimate, pass the same complete committed `deltas` and
+    `rates` to both `sensitivity` and `demandResponse` for the same bus.
+    Calling `sensitivity` with different edits invalidates the interval and
+    commits a new DC OPF operating point if the solve succeeds. Request
+    the interval again at that point.
   - `saveModule()`
   - `saveSolutionModule()` for an exact DC OPF result
   - `plan(spec, signal?)` for a read only, bounded capacity planning run on a
@@ -250,7 +271,7 @@ benchmark assumptions and persistence semantics.
   - `export(format)`
   - `free()`
 
-`deltas` are demand deltas in MW keyed by bus; `rates` are thermal rating
+`deltas` are demand changes in MW keyed by bus. `rates` are thermal rating
 changes keyed by branch (MW for DC OPF and MVA for SOCWR). A key is the original numeric id (bus id, 1-based
 branch position) or a PowerIO row uid string when the source carries one.
 `ingestCase` returns `null` for topology and view UIDs when the source has none;
@@ -277,7 +298,7 @@ ratings on a copy of the committed PowerIO module. The returned
 `CapacityPlanOutcomeJson` describes the proposal. Cancelling planning leaves
 the interactive Study ready for further edits.
 
-## RMS Dynamic Simulation
+## RMS dynamic simulation
 
 Runs execute in a dedicated worker (`rms-worker.js`) with its own wasm
 instance, so a run never blocks the page or the static-study worker.
@@ -308,7 +329,7 @@ instance, so a run never blocks the page or the static-study worker.
 The request, inspection, options and screening types are generated from the
 Rust schema (`src/generated/rms-types.ts`, checked by `npm run types:check`).
 
-## Water Networks (experimental)
+## Water networks (experimental)
 
 The water engine is a separate WASI asset, configured by URL like the AC OPF
 worker and never bundled (see [Water networks](water-networks.md)). Every call
@@ -381,7 +402,7 @@ The water records are generated from the Rust types
 follow serde's deserialize contract, so defaulted fields are optional, and
 outputs its serialize contract, so every field is present).
 
-## Synthetic Grid Generation
+## Synthetic grid generation
 
 - `createSynthSession(request, { osm?, places?, signal? })`: opens a staged
   generation on a dedicated synthetic worker and
@@ -429,20 +450,22 @@ design checks. `feeder(index, demand?)` returns a retained `BrowserMcInput`
 for a passing design. Call `free()` or abort the signal to release the
 session. Already returned inputs remain available.
 
-## Migrating To 0.2
+<a id="migrating-to-02"></a>
 
-- `ingestCase` now takes `Uint8Array`, not a string. Encode an in-memory string
-  with `new TextEncoder().encode(text)`; use `new Uint8Array(await
-file.arrayBuffer())` for a browser `File`.
-- `classifyJson` now takes bytes, is asynchronous, and returns
+## Compatibility with earlier import code
+
+- `ingestCase` accepts a `Uint8Array`. Encode an in-memory string with
+  `new TextEncoder().encode(text)`. Use `new Uint8Array(await file.arrayBuffer())`
+  for a browser `File`.
+- `classifyJson` takes bytes, is asynchronous, and returns
   `{ kind, format }`: `const { kind, format } = await classifyJson(bytes)`.
 - `@tellegen/svelte` no longer exports `isStudyPackageText`. For classification
   only, check
   `(await classifyJson(bytes)).kind === "module"`. To identify the module value
   family and parse the drop, use `await ingestJsonDrop(bytes)`.
-- `JsonDropKind` now uses `transmission` and `distribution` with a separate
+- `JsonDropKind` uses `transmission` and `distribution` with a separate
   `format`, plus `ambiguous` and `unknown`. The former `bmopf` and `pmd` kinds
-  are distribution formats; `not-json` is now `unknown`.
+  are distribution formats. The former `not-json` is now `unknown`.
 
 ## Types
 
@@ -466,8 +489,6 @@ without coordinates. The browser `Solution` calls the from-end active power
 `mw` where `SolveResponse` uses `pf`. Both use the same
 [branch numbers and terminal signs](formulations.md#branch-flow-results).
 
-
-<a id="transports"></a>
 
 <a id="transports-transports"></a>
 
@@ -515,8 +536,6 @@ That transport is optional for apps that need server sized cases, audit logs, or
 The desktop and mobile path can use the same transport contract with a Tauri command layer. The UI keeps the `Study` workflow; only the call boundary changes from browser wasm to native commands.
 
 The Rust types stay the source of truth. New transports should return the generated `SolveResponse`, `ProblemCaps`, and sensitivity matrix shapes instead of defining parallel types.
-
-<a id="http-api"></a>
 
 <a id="http-api-http-api"></a>
 
@@ -642,7 +661,7 @@ ahead of their first use. The `@tellegen/engine/validators` entry imports every
 family when it loads and exports `parseApiResultSync` and
 `validateApiResultSync` for a host that cannot await validation.
 
-```ts
+```text
 parseApiResult<T>(name: ResultName, text: unknown): Promise<T>;
 validateApiResult<T>(name: ResultName, value: unknown): Promise<T>;
 preloadValidators(names: readonly ResultName[]): Promise<void>;

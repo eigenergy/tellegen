@@ -20,6 +20,11 @@ preferred-dark-theme = "navy"
 site-url = "/tellegen/"
 
 [output.html.redirect]
+"/texas-water-network.html" = "https://github.com/eigenergy/tellegen/blob/main/scripts/datasets/texas-water-network.md"
+"/uae-water-network.html" = "https://github.com/eigenergy/tellegen/blob/main/scripts/datasets/uae-water-network.md"
+"/uae-power-water.html" = "https://github.com/eigenergy/tellegen/blob/main/scripts/datasets/uae-power-water.md"
+"/release-receipts.html" = "https://github.com/eigenergy/tellegen/blob/main/docs/maintainers/release-receipts.md"
+
 "/sensitivity-contract.html" = "sensitivity-interface.html"
 
 "/direction.html" = "architecture.html"
@@ -45,12 +50,16 @@ site-url = "/tellegen/"
 "/references.html" = "validation.html#references"
 "/mc-pf-performance.html" = "benchmark-results.html#mc-pf-performance"
 "/rms-validation.html" = "benchmark-results.html#rms-validation"
-"/release-architecture.html" = "deployment.html#release-architecture"
+"/release-architecture.html" = "https://github.com/eigenergy/tellegen/blob/main/docs/maintainers/releases.md"
 
 "/dc-compatibility.html" = "formulations.html#dc-compatibility"
 "/multiconductor-reference.html" = "multiconductor-pf.html#multiconductor-reference"
 
 "/getting-started.html" = "introduction.html#getting-started"
+
+# The Rust snippets depend on Tellegen and PowerIO. Check them with mdbook test.
+[output.html.playground]
+runnable = false
 
 [output.html.search]
 enable = true

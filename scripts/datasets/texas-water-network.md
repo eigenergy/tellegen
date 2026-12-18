@@ -3,37 +3,40 @@
 **Synthetic trunk network, not Austin Water's model.** Use that label
 wherever the network is shown.
 
-`apps/web/static/examples/texas/water/` holds an EPANET network of the main
-water transmission of Austin, Texas, built from published documents so that
-a water solver can run beside the Texas7k grid case.
-It is a synthetic trunk network built from public data, not Austin Water's
-model: nothing in it comes from Austin Water beyond what the city has
-published. Austin Water's operational map server was not used.
+The [files for Austin, Texas](../../apps/web/static/examples/texas/water/) pair a synthetic EPANET
+network with the Texas7k grid. Austin Water’s operational map server was
+not used.
 
 | File | Content |
 |---|---|
 | `texas-water.inp` | EPANET 2.2, SI (L/s, m, mm), Hazen-Williams, longitude and latitude in `[COORDINATES]` (`;EPSG:4326`) |
 | `texas-water.geo.json` | Plants, tanks, pumps, delivery points and mains for the map, as a PowerIO geographic layer |
 | `texas-water-power.json` | The Texas7k bus that supplies each pump and plant, the pumps' design electricity, the delivery points where a data center can draw water, and the nearest delivery point to every bus within 25 km |
-| `provenance.json` | Every source with its quote, every assumption, the dated figures, and the hashes of the inputs, script and outputs |
-| `check.md` | The check report: totals against published figures, the 24 hour simulation, pump electricity against the Texas7k case, pump schedules, and the comparison with EPANET 2.2 and WaterModels.jl |
-| `day.json` | A precomputed 24 hour EPANET 2.2 run for the demo: electricity by pump, plant and grid bus each hour, demand, pressures, tank levels, and the energy per m3 of added demand at each delivery point (see below) |
+| [`provenance.json`](../../apps/web/static/examples/texas/water/provenance.json) | Every source with its quote, every assumption, the dated figures, and the hashes of the inputs, script and outputs |
+| [`check.md`](../../apps/web/static/examples/texas/water/check.md) | Totals against published figures, the 24-hour simulation, pump electricity against the Texas7k case, pump schedules, and the comparison with EPANET 2.2 and WaterModels.jl |
+| `day.json` | Hourly EPANET 2.2 results over 24 hours, including electricity by pump, plant and grid bus each hour, demand, pressures, tank levels, and the energy per m³ of added demand at each delivery point (see below) |
 
-## Building it
+## Rebuild the network
+
+Stage the two Texas7k files listed below before rebuilding.
+The generator verifies the input hashes. Run these steps from the
+repository root. They overwrite the example files. Use `--fetch` only
+to query elevations for new points. Existing points use the local cache.
+[Set up Python 3.14 and WNTR 1.5.0](water-day.py#L6-L8) before computing the day.
 
 ```sh
-node scripts/datasets/texas-water.mjs            # rebuild from the recorded inputs (offline)
-node scripts/datasets/texas-water.mjs --check    # and solve it, writing check.md (needs cargo)
-node scripts/datasets/texas-water.mjs --fetch    # sample elevations for new points first
-node scripts/datasets/texas-water.mjs --check --result out.json  # report from saved solver output
-python3 scripts/datasets/water-day.py texas      # day.json (needs wntr)
-python3 scripts/datasets/water-check-validation.py texas  # the comparison section of check.md
+node scripts/datasets/texas-water.mjs
+python3 scripts/datasets/water-day.py texas              # requires WNTR
+python3 scripts/datasets/water-check-validation.py texas # uses recorded results
 ```
 
-`--check` runs tellegen-water's `texas_water_check` example, which lives on
-the `texas-water-net/1-network` branch with the water solver until that
-solver is merged; `--result` builds the report from that example's saved
-output instead.
+The [comparison](../../apps/web/static/examples/texas/water/check.md) records a particular run.
+The last command updates the three-solver comparison from the archived
+validation data without running a solver. Rebuilding the entire report
+requires the original solver output. If you have that JSON, pass
+`--check --result archived-output.json` to `texas-water.mjs` before running the
+validation script. This repository does not include the original
+`texas_water_check` executable or its raw output.
 
 The build reads the Texas7k case (`data/ACTIVSg7000/Texas7k_20210804.m` and
 `Texas7k_lat_long.csv`, from [Texas A&M](https://electricgrids.engr.tamu.edu/texas7k/),
@@ -81,7 +84,9 @@ and depths, and the firm capacities of the plants' own pumps, are from the
 same plan. Southwest C did not exist in 1994; its grade line (1,240 ft) is
 an assumption, 100 ft above Southwest B.
 
-## What it holds
+<a id="what-it-holds"></a>
+
+## Network components
 
 - **Sources**: Davis, Ullrich and Handcox, each a fixed head at the ground
   of its site. Each plant runs at the same share of its rated capacity
@@ -126,15 +131,13 @@ an assumption, 100 ft above Southwest B.
 
 ## Results
 
-`check.md` has the full report. In short: the demand matches the published
-maximum day, the 24 hour simulation balances every hour with GGA alone in
+In the [recorded run](../../apps/web/static/examples/texas/water/check.md), demand matches the published
+maximum day, the 24-hour simulation balances every hour with GGA alone in
 about 2 ms, no tank reaches a limit, pressures and velocities stay in their
 stated ranges, no plant exceeds its rated capacity, and no station exceeds
 its 2026 firm capacity. Ullrich's medium service pumps carry more than
 their 1994 firm capacity, a figure that predates the plant's 2006
-expansion. The pumps draw about 11 MW, 0.015 % of the Texas7k case's load. A test
-that holds the simulation to that (`crates/tellegen-water/tests/texas_network.rs`)
-waits on the `texas-water-net/1-network` branch for the water solver.
+expansion. The pumps draw about 11 MW, 0.015 % of the Texas7k case's load.
 
 ## Precomputed day for the demo
 
@@ -162,7 +165,7 @@ Its format is documented at the top of the script. It holds:
 The candidate delivery points were chosen to span the network, not from any
 data center plan.
 
-### Solver note: pump schedules at the default tolerance
+### Pump schedules at the default tolerance
 
 With the default options (tolerance 1e-10), `optimize_pump_schedule` takes
 about 8 minutes under the flat tariff and gave no answer within 60 minutes
@@ -171,16 +174,7 @@ under the two-level tariff. With the tolerance at 1e-8, both solve in under
 same energy as the default run. The phase log in `check.md` shows the
 pattern seen on the UAE network: the Scholtes continuation reaches a
 violation of 1e-8 but is not accepted at 1e-10, the l1 penalty stage fails
-in restoration, and only then does the exact product solve it. Run each
-schedule on its own with
-
-```sh
-cargo run --release -p tellegen-water --features pounce --example texas_water_check -- \
-  apps/web/static/examples/texas/water/texas-water.inp "two-level, tolerance 1e-8"
-```
-
-and merge the outputs into one file for `--check --result <file>`, which
-reads the solver's output from that file instead of running it.
+in restoration, and only then does the exact product solve it.
 
 ## Checked against EPANET 2.2 and WaterModels.jl
 
@@ -196,8 +190,8 @@ head difference of 0.05 m and a largest flow difference of 0.1 % of the
 largest flow in the network, for every pair; all three pairs are well
 inside it (heads within 1 cm, flows within 1.3 L/s of 4,230 L/s).
 
-To repeat it, set up a Python 3.14 environment with `wntr` (re-sign its
-EPANET library with `codesign` on Apple Silicon) and a Julia project with
+To repeat it, set up a Python 3.14 environment with `wntr` and a
+Julia project with
 `WaterModels`, `Ipopt` and `JSON`. Then run EPANET on the `.inp`, run
 WaterModels.jl on EPANET's rewrite of it (WaterModels needs every option,
 such as `Viscosity`, stated), and compare hourly heads and flows. Known

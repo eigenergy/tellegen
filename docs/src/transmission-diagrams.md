@@ -514,8 +514,6 @@ without accepting physically meaningful excesses. Numerical convergence remains
 separate from operating-limit diagnostics.
 
 
-<a id="synthetic-layout"></a>
-
 <a id="synthetic-layout-synthetic-layout"></a>
 
 ## Synthetic Layout

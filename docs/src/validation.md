@@ -285,8 +285,6 @@ problem. The [external study protocol](validation.md#methodology-external-multic
 adds larger-feeder comparisons without vendoring the dataset.
 
 
-<a id="methodology"></a>
-
 <a id="methodology-methodology"></a>
 
 ## Methodology
@@ -441,8 +439,6 @@ performance target. Timer scopes overlap: POUNCE's
 numeric-factorization counter measures factorization alone. Do not sum nested
 timers or compare differently scoped native and Ipopt counters as backend speed
 ratios. Current performance claims require a fresh run on the stated revisions.
-
-<a id="references"></a>
 
 <a id="references-references"></a>
 

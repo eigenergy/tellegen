@@ -1,5 +1,10 @@
 # Contributing
 
+Use the [local setup guide](docs/README.md#run-the-application-locally)
+to build the application and [check the book](docs/README.md#check-the-book)
+after editing documentation. For the hosted site, see
+[deployment and staging](docs/maintainers/deployment.md).
+
 ## Before opening a pull request
 
 Run the Rust and JavaScript checks locally.
@@ -29,7 +34,7 @@ challenge media run static JavaScript checks. Python test and lint changes
 run the installed-wheel tests on both Python versions. Package changes,
 including the root README, also build every platform wheel and the source
 distribution. Forks and uncertain comparisons run all CI checks.
-See the [CI selection rules](docs/src/deployment.md#ci-gates).
+See the [CI selection rules](docs/maintainers/releases.md#continuous-integration-checks).
 
 Run `python3 .github/scripts/test-ci-scope.py` after changing any workflow
 or the inputs it reads. To preview the checks for committed changes, run
@@ -168,8 +173,8 @@ If the base changes, wait for the bot to refresh the proposal and review it
 again. Merging starts publication for the listed targets. The workflows create
 the tags.
 
-See [release setup and publication](docs/src/deployment.md#releasing) and
-[recovery after an interrupted release](docs/src/release-receipts.md#recover-an-interrupted-release).
+See [release setup and publication](docs/maintainers/releases.md#releasing) and
+[recovery after an interrupted release](docs/maintainers/release-receipts.md#recover-an-interrupted-release).
 
 ## Reporting problems
 

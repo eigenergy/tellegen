@@ -3,36 +3,43 @@
 **Synthetic trunk network, not the operators' model.** Use that label
 wherever the network is shown.
 
-`apps/web/static/examples/uae/water/` holds an EPANET network of the United
-Arab Emirates' main water transmission, built from public descriptions so
-that a water solver can run beside the UAE grid case.
-It is a synthetic trunk network built from public data, not the operators'
-model: no utility publishes its network, and nothing here comes from
-TRANSCO, DEWA, SEWA or Etihad Water and Electricity beyond what they have
-said in public.
+The [files for the United Arab Emirates](../../apps/web/static/examples/uae/water/) pair a synthetic EPANET
+network with the UAE grid. Public sources include TRANSCO, EWEC, DEWA,
+SEWA and Etihad Water and Electricity.
+See [cooling and water demand](uae-power-water.md) for the link between
+water use and dispatch.
 
 | File | Content |
 |---|---|
 | `uae-water.inp` | EPANET 2.2, SI (ML/d, m, mm), Hazen-Williams, longitude and latitude in `[COORDINATES]` and `[VERTICES]` |
 | `uae-water.geo.json` | Sources, tanks, pumps, delivery points and mains for the map, as a PowerIO geographic layer |
-| `uae-water-power.json` | The bus that supplies each pump and plant, each plant's electricity per m3, the delivery points where a data center can draw water, and the nearest delivery point to every bus |
-| `provenance.json` | Every source with its quote, every assumption, and the hashes of the inputs, script and outputs |
-| `check.md` | The check report: totals against published figures, the 24 hour simulation, pump electricity, pump schedules, and the comparison with EPANET 2.2 and WaterModels.jl |
-| `day.json` | A precomputed 24 hour EPANET 2.2 run for the demo: electricity by pump, desalination plant and grid bus each hour, demand, pressures, tank levels, and the energy per m3 of added demand at each delivery point |
+| `uae-water-power.json` | The bus that supplies each pump and plant, each plant's electricity per m³, the delivery points where a data center can draw water, and the nearest delivery point to every bus |
+| [`provenance.json`](../../apps/web/static/examples/uae/water/provenance.json) | Every source with its quote, every assumption, and the hashes of the inputs, script and outputs |
+| [`check.md`](../../apps/web/static/examples/uae/water/check.md) | Totals against published figures, the 24-hour simulation, pump electricity, pump schedules, and the comparison with EPANET 2.2 and WaterModels.jl |
+| `day.json` | Hourly EPANET 2.2 results over 24 hours, including electricity by pump, desalination plant and grid bus each hour, demand, pressures, tank levels, and the energy per m³ of added demand at each delivery point |
 
-## Building it
+## Rebuild the network
+
+Use a checkout containing the recorded grid commit `143ec22`. A shallow
+clone may lack the source blobs.
+The generator verifies the input hashes. Run these steps from the
+repository root. They overwrite the example files. Use `--fetch` only
+to query elevations for new points. Existing points use the local cache.
+[Set up Python 3.14 and WNTR 1.5.0](water-day.py#L6-L8) before computing the day.
 
 ```sh
-node scripts/datasets/uae-water.mjs            # rebuild from the recorded inputs (offline)
-node scripts/datasets/uae-water.mjs --check    # and solve it, writing check.md (needs cargo)
-node scripts/datasets/uae-water.mjs --fetch    # sample elevations for new points first
-python3 scripts/datasets/water-day.py uae      # day.json (needs wntr)
-python3 scripts/datasets/water-check-validation.py uae  # the comparison section of check.md
+node scripts/datasets/uae-water.mjs
+python3 scripts/datasets/water-day.py uae              # requires WNTR
+python3 scripts/datasets/water-check-validation.py uae # uses recorded results
 ```
 
-`--check` runs tellegen-water's `uae_water_check` example, which waits with
-the water solver on the `uae-water-net/1-network` branch (commit
-`6c950c09`) until that solver is merged.
+The [comparison](../../apps/web/static/examples/uae/water/check.md) records a particular run.
+The last command updates the three-solver comparison from the archived
+validation data without running a solver. Rebuilding the entire report
+requires the original solver output. If you have that JSON, pass
+`--check --result archived-output.json` to `uae-water.mjs` before running the
+validation script. This repository does not include the original
+`uae_water_check` executable or its raw output.
 
 `scripts/datasets/uae-water-source.json` holds every place, main, tank,
 delivery point and assumption, each with its source and quote or marked as
@@ -47,7 +54,9 @@ calibrated to published totals, and a sanity report. That project traces
 distribution networks from utility GIS layers; none are public for the UAE,
 so this network is built at trunk level from published descriptions instead.
 
-## What it holds
+<a id="what-it-holds"></a>
+
+## Network components
 
 - **Sources**: the ten desalination plants of the grid case's `plants.json`
   at their positions, each a fixed head at its product water level. The
@@ -74,9 +83,10 @@ so this network is built at trunk level from published descriptions instead.
 - **Pumps** have single-point curves at their main's design flow and the
   head that carries it to the next station; rises over 150 m are split
   between booster stations.
-- **Tanks** at stations and delivery points, 6 m deep. Um Ghafa and Al Ain
-  South West have assumed volumes (see above); the others hold 0.811 days of
-  throughput, TRANSCO's published ratio of storage to peak supply.
+- **Tanks** at stations and delivery points are 6 m deep. Um Ghafa and Al Ain
+  South West have assumed volumes. The break tank at Masafi holds 0.1 day
+  of inflow. The remaining tanks hold 0.811 days of inflow, based on
+  TRANSCO’s published ratio of storage to peak supply.
 - **Demand** at 16 delivery points, calibrated to EWEC's 2026 peak forecast
   by region (Abu Dhabi, Al Ain, Al Dhafra, and its supply to Etihad WE and
   SEWA) and DEWA's 2025 peak of 487 million imperial gallons. How a region
@@ -97,12 +107,11 @@ so this network is built at trunk level from published descriptions instead.
 
 ## Results
 
-`check.md` has the full report. In short: regional demand matches the
-published figures to within 0.5 %, the 24 hour simulation balances every
+In the [recorded run](../../apps/web/static/examples/uae/water/check.md), regional demand matches the
+published figures to within 0.5 %, the 24-hour simulation balances every
 hour with GGA alone in a few milliseconds, pressures and velocities stay in
 their stated ranges, no plant exceeds its capacity, and the pump schedules
-solve. A test that holds the simulation to that
-(`crates/tellegen-water/tests/uae_network.rs`) waits with the water solver.
+solve.
 
 ## Precomputed day for the demo
 
@@ -131,7 +140,7 @@ the largest flow), the solve times and the flags, read from
 differences between the codes are described on the
 [Texas page](texas-water-network.md#checked-against-epanet-22-and-watermodelsjl).
 
-### Solver note: the flat-tariff schedule
+### Flat-tariff schedule
 
 Under a flat tariff with the default options (tolerance 1e-10),
 `optimize_pump_schedule` on this network takes about ten minutes, against
@@ -142,13 +151,7 @@ just above the tolerance), and the ℓ1 penalty stage then spends about nine
 minutes before failing in restoration; the exact product finally solves it.
 With the tolerance at 1e-8 the continuation's answer is accepted in about
 9 seconds, and the exact product alone solves in about 17 seconds, both to
-the same energy. The network's size is not the cause, so it was not
-simplified. To reproduce:
-
-```sh
-cargo run --release -p tellegen-water --features pounce --example uae_water_check -- \
-  apps/web/static/examples/uae/water/uae-water.inp flat
-```
+the same energy.
 
 Cut into its Fujairah or Dubai parts the network schedules in about a
 second under the same flat tariff, so the case needs the coupled network.
