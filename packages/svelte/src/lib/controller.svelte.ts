@@ -70,7 +70,12 @@ import { studyDiagramSolution } from './diagram/study-solution.js';
 import { DynamicsController } from './dynamics/controller.svelte.js';
 import { PIO_MODULE_EXPORT } from './export-formats.js';
 import { downloadText, errorText, formulationLabel, splitName } from './format.js';
-import { caseRevision, resultPendingOrFailed } from './controller/case-revision.js';
+import {
+	caseRevision,
+	resultPendingOrFailed,
+	studyRevision,
+	studySettingsKey
+} from './controller/case-revision.js';
 import { demandStepFraction, prepareResponse, type NetworkMarks } from './network-marks.js';
 import { errorTitle, powerIoEntry, type ErrorContext, type LogEntryInput } from './log.svelte.js';
 import { displayRange } from './map-legend.js';
@@ -313,10 +318,11 @@ export class Controller {
 			studyInputJson: string;
 			formulation: Formulation;
 			baseSolution: Solution;
-			/** Revision of the accepted browser solve. A served preset must
-			 * match the study's base result before it can use a derivative. */
-			revision?: string;
+			/** Revision of the accepted browser solve. Undefined until verified
+			 * against a preset or solved. Null when export moved the worker. */
+			revision?: string | null;
 			settings?: ResolvedSettings;
+			settingsKey?: string;
 			/** Built ahead without settings from a module whose saved settings are
 			 * for another calculation: its solutions drop the `settings_ignored`
 			 * notices that build adds. */
@@ -344,6 +350,7 @@ export class Controller {
 		{
 			studyInputJson: string;
 			formulation: Formulation;
+			settingsKey: string;
 			token: object;
 			promise: Promise<BrowserStudy | null>;
 			onBase?: (point: BasePoint) => void;
@@ -769,13 +776,13 @@ export class Controller {
 			return;
 		const revision = caseRevision(c);
 		if (
-			!cached.revision &&
+			cached.revision === undefined &&
 			!this.isPerturbed(c) &&
 			(c.solution === cached.baseSolution || sameSolution(c.solution, cached.baseSolution))
 		) {
-			cached.revision = revision;
+			cached.revision = studyRevision(c);
 		}
-		if (cached.revision !== revision) return;
+		if (cached.revision !== studyRevision(c)) return;
 		const study = cached.study;
 		const sequence = c.solveSeq;
 		const request = c.sensitivitySeq;
@@ -937,8 +944,10 @@ export class Controller {
 		if (this.score?.caseId === c.id && this.score.seq === seq && !c.failedCalculation)
 			this.score = { ...this.score, revision: caseRevision(c) };
 		const cached = this.caseStudies.get(c);
-		if (cached && c.solution && !c.failedCalculation && c.solveBackend !== 'rust-server')
-			cached.revision = caseRevision(c);
+		if (cached && c.solution && !c.failedCalculation && c.solveBackend !== 'rust-server') {
+			cached.settingsKey = studySettingsKey(c);
+			cached.revision = studyRevision(c);
+		}
 		const selected = this.selectionTarget;
 		if (selected && target && !this.sameTarget(selected, target)) this.resumeSelection(c);
 	};
@@ -1871,6 +1880,7 @@ export class Controller {
 		return JSON.stringify([
 			c.formulation,
 			c.resultDcFormula,
+			studySettingsKey(c),
 			this.caseDeltas(c),
 			this.caseRatings(c)
 		]);
@@ -1889,6 +1899,7 @@ export class Controller {
 			...parsed.payload,
 			name: `${source.name} (local copy)`
 		});
+		const baseInput = copy.studyInputJson!;
 		copy.formulation = source.formulation;
 		copy.settings.calculation = source.settings.calculation;
 		copy.settings.accepted = source.settings.accepted;
@@ -1920,7 +1931,7 @@ export class Controller {
 		if (source.revisionGeneration !== revision || source.solving)
 			throw new Error(NOTICES.caseChangedWhileLoading);
 		this.detachedCaseCaptures.set(copy, {
-			baseInput: copy.studyInputJson!,
+			baseInput,
 			edits: this.caseEditKey(copy),
 			solution: copy.solution,
 			captured
@@ -1958,7 +1969,8 @@ export class Controller {
 		] as const)
 			Object.assign(copy, { [key]: source[key] });
 		const captured = this.detachedCaseCaptures.get(source);
-		if (captured) this.detachedCaseCaptures.set(copy, { ...captured });
+		if (captured && this.detachedCapture(source))
+			this.detachedCaseCaptures.set(copy, { ...captured });
 		return copy;
 	}
 
@@ -1991,6 +2003,7 @@ export class Controller {
 		}
 		const selectedId = source.id;
 		const revision = caseRevision(source);
+		const point = studyRevision(source);
 		const originalInput = source.studyInputJson;
 		const changed = () =>
 			caseRevision(source) !== revision ||
@@ -2013,7 +2026,18 @@ export class Controller {
 			)
 				throw new Error(NOTICES.caseChanged);
 			const saved = this.detachedCaseCaptures.get(target);
-			if (saved) saved.baseInput = target.studyInputJson!;
+			// A detached copy has no live Study. Update both materialized modules,
+			// including the solution's embedded instance, before publishing the copy.
+			if (saved && target.studyInputJson && saved.baseInput !== target.studyInputJson) {
+				const layer = await extractGeo(target.studyInputJson);
+				const { input, solution, view } = saved.captured;
+				saved.captured = {
+					input: (await applyGeo(input, layer)).module_json,
+					solution: solution ? (await applyGeo(solution, layer)).module_json : undefined,
+					view
+				};
+				saved.baseInput = target.studyInputJson;
+			}
 			if (
 				(this.app.activeLocal ?? this.app.active)?.id !== selectedId ||
 				this.app.studyView ||
@@ -2074,10 +2098,10 @@ export class Controller {
 			const updated = this.caseStudies.get(target);
 			if (
 				target === source &&
-				updated?.revision === revision &&
+				updated?.revision === point &&
 				updated.studyInputJson === target.studyInputJson
 			)
-				updated.revision = caseRevision(target);
+				updated.revision = studyRevision(target);
 			this.app.requestFrame(target.id);
 			this.maybeStartLocalSolve(target.id);
 			this.app.error = placement.error;
@@ -3195,9 +3219,16 @@ export class Controller {
 			: null;
 	}
 
-	private matchesStudyRevision(c: SolvableCase, revision: string) {
-		const accepted = this.caseStudies.get(c)?.revision;
-		return accepted ? accepted === revision : !this.isPerturbed(c);
+	private matchesStudyRevision(c: SolvableCase) {
+		const cached = this.caseStudies.get(c);
+		if (
+			cached &&
+			(cached.studyInputJson !== c.studyInputJson || cached.formulation !== c.formulation)
+		)
+			return false;
+		return cached?.revision === undefined
+			? !this.isPerturbed(c)
+			: cached.revision === studyRevision(c);
 	}
 
 	/** Capture the displayed result. A precomputed local example first needs its matching Study. */
@@ -3236,14 +3267,15 @@ export class Controller {
 					this.caseStudies.get(c) !== cached ||
 					c.studyInputJson !== base ||
 					caseRevision(c) !== revision ||
-					!this.matchesStudyRevision(c, revision)
+					!this.matchesStudyRevision(c)
 				)
 					throw new Error('Case changed. Solve again before saving.');
 			};
 			check();
 			const current = await cached.study.currentSolution();
 			check();
-			if (sameSolution(current, c.solution)) {
+			const displayed = cached.ignoresRecordedSettings ? withoutIgnoredSettings(current) : current;
+			if (sameSolution(displayed, c.solution)) {
 				const input = await cached.study.saveInstanceModule();
 				check();
 				const solution = await cached.study.saveSolutionModule();
@@ -3468,7 +3500,12 @@ export class Controller {
 			return;
 		}
 		const token = {};
-		const current = () => this.studyBuilds.get(c)?.token === token;
+		const settingsKey = studySettingsKey(c);
+		const current = () =>
+			this.studyBuilds.get(c)?.token === token &&
+			c.formulation === formulation &&
+			c.studyInputJson === studyInputJson &&
+			studySettingsKey(c) === settingsKey;
 		const promise = (async (): Promise<BrowserStudy | null> => {
 			let study: BrowserStudy | null = null;
 			try {
@@ -3476,7 +3513,7 @@ export class Controller {
 				if (study.formulation !== formulation)
 					throw new Error(`Study built for ${study.formulation}, not ${formulation}`);
 				const build = this.studyBuilds.get(c);
-				if (build?.token !== token) {
+				if (!build || !current()) {
 					study.free();
 					return null;
 				}
@@ -3491,7 +3528,7 @@ export class Controller {
 				);
 				const baseSolution = withoutIgnoredSettings(built);
 				// As in `getStudy`: the case may have changed or gone while this built.
-				if (c.formulation !== formulation || !current()) {
+				if (!current()) {
 					study.free();
 					return null;
 				}
@@ -3501,19 +3538,21 @@ export class Controller {
 					formulation,
 					baseSolution,
 					settings: defaultCalculationSettings(formulation),
+					settingsKey,
 					ignoresRecordedSettings
 				});
 				if (point) build.onBase?.(point);
-				this.studyBuilds.delete(c);
 				return study;
 			} catch {
 				study?.free();
 				if (!current()) return null;
 				this.studyBuilds.delete(c);
 				return this.getStudy(c, studyInputJson);
+			} finally {
+				if (this.studyBuilds.get(c)?.token === token) this.studyBuilds.delete(c);
 			}
 		})();
-		this.studyBuilds.set(c, { studyInputJson, formulation, token, promise });
+		this.studyBuilds.set(c, { studyInputJson, formulation, settingsKey, token, promise });
 	}
 
 	/** Swap a local case for a new module in place: same slot in the case list,
@@ -3581,8 +3620,15 @@ export class Controller {
 		}
 		// A commit here would cancel a newer solve on the same worker.
 		this.checkExport(c, revision);
-		if (this.caseStudies.get(c)?.revision !== revision)
+		const cached = this.caseStudies.get(c);
+		if (cached?.study !== study)
+			throw new CaseFileUnavailable('Case changed during export. Export the selected point again.');
+		if (cached.revision !== studyRevision(c)) {
+			// Export can move the worker without accepting a new solution in
+			// the UI. Undoing the edit must not validate those intermediate bytes.
+			if (cached.revision !== undefined || this.isPerturbed(c)) cached.revision = null;
 			await study.commit(c.id, this.caseDeltas(c), this.caseRatings(c), null);
+		}
 		this.checkExport(c, revision);
 		if (this.caseStudies.get(c)?.study !== study)
 			throw new CaseFileUnavailable('Case changed during export. Export the selected point again.');
@@ -3609,7 +3655,7 @@ export class Controller {
 			c.formulation === 'dcopf' &&
 			!!c.solution &&
 			!resultPendingOrFailed(c) &&
-			(this.matchesStudyRevision(c, caseRevision(c)) || !!this.detachedCapture(c)?.solution)
+			(this.matchesStudyRevision(c) || !!this.detachedCapture(c)?.solution)
 		);
 	}
 
@@ -3652,7 +3698,12 @@ export class Controller {
 			extension: string;
 			diagnostics?: PowerIoDiagnostic[];
 		};
-		if (c.formulation === 'acopf') {
+		// The retained DC result includes the materialized network, settings
+		// and edit history. Attaching geography leaves no worker Study to reuse.
+		const retained = c.formulation === 'dcopf' ? this.detachedCapture(c)?.solution : null;
+		if (retained) {
+			file = await exportNetworkCase(retained, { deltas: {}, rates: {} }, format);
+		} else if (c.formulation === 'acopf') {
 			const input = await this.ensureStudyInputJson(c);
 			this.checkExport(c, revision);
 			if (!input) throw new CaseFileUnavailable('The electrical case input is unavailable.');

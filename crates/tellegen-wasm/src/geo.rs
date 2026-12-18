@@ -20,6 +20,8 @@ use tellegen::geo::{stamp_layout, Coords};
 
 use crate::{ingest_value, with_module_json};
 
+mod solution;
+
 /// Parse a geographic sidecar (buscoords CSV, aliased CSV/JSON records,
 /// GeoJSON) from raw bytes. `hint` is the dropped file's name (picks CSV
 /// against JSON; pass "" to sniff). Returns `{ layer, diagnostics, n_points,
@@ -214,6 +216,9 @@ fn balanced_network(value: &PioValue) -> Option<&BalancedNetwork> {
         PioValue::DcOpfInstance(instance) => Some(instance.network()),
         PioValue::AcPfInstance(instance) => Some(instance.network()),
         PioValue::AcOpfInstance(instance) => Some(instance.network()),
+        PioValue::DcOpfSolution(s) => Some(s.network()),
+        PioValue::AcPfSolution(s) => Some(s.network()),
+        PioValue::SocwrOpfSolution(s) => Some(s.network()),
         _ => None,
     }
 }
@@ -253,23 +258,11 @@ fn edit_network<R>(
                 .map_err(|e| e.to_string())?,
         ),
         PioValue::AcPfInstance(instance) => {
-            // Display edits preserve the declared injections and voltage setpoints.
-            let mut updated =
-                powerio::AcPfInstance::new(network.clone(), instance.specifications().to_vec())
-                    .map_err(|e| e.to_string())?;
-            if instance.initial_point().is_some() {
-                updated = updated.with_initial_point(
-                    instance
-                        .clone()
-                        .with_network(network)
-                        .map_err(|e| e.to_string())?
-                        .initial_point()
-                        .ok_or("AC initial point is unavailable")?
-                        .clone(),
-                );
-            }
-            PioValue::AcPfInstance(updated)
+            PioValue::AcPfInstance(solution::ac_instance(instance, network)?)
         }
+        PioValue::DcOpfSolution(s) => PioValue::DcOpfSolution(solution::dc_opf(s, network)?),
+        PioValue::AcPfSolution(s) => PioValue::AcPfSolution(solution::ac_pf(s, network)?),
+        PioValue::SocwrOpfSolution(s) => PioValue::SocwrOpfSolution(solution::socwr(s, network)?),
         _ => unreachable!("supported network kind checked"),
     };
     *module.value_mut() = value;
@@ -475,10 +468,7 @@ mpc.gencost = [
             .any(|w| w.as_str().unwrap().contains("lacked coordinates")));
     }
 
-    #[test]
-    fn linestring_route_lands_in_branch_route_and_view_path() {
-        let module_json = case3_module_json();
-        let geojson = r#"{
+    const ROUTES: &str = r#"{
           "type": "FeatureCollection",
           "features": [
             {"type":"Feature","properties":{"bus_i":1},"geometry":{"type":"Point","coordinates":[-84.0,33.0]}},
@@ -487,6 +477,63 @@ mpc.gencost = [
             {"type":"Feature","properties":{"f_bus":1,"t_bus":2},"geometry":{"type":"LineString","coordinates":[[-84.0,33.0],[-84.05,33.08],[-84.1,33.1]]}}
           ]
         }"#;
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn saved_solution_with_sidecar_matches_the_live_study_after_the_same_edit() {
+        use tellegen::{NetworkEdit, Problem, Study};
+        let source = case3_module_json();
+        let parsed: Value =
+            serde_json::from_str(&parse_geo_impl(ROUTES.as_bytes(), "routes.geojson").unwrap())
+                .unwrap();
+        let layer = parsed["layer"].as_str().unwrap();
+        for problem in [
+            Problem::DcOpf,
+            Problem::AcPf,
+            #[cfg(feature = "conic")]
+            Problem::Socwr,
+        ] {
+            let mut study = Study::new(&source, problem).unwrap();
+            study
+                .commit(&[NetworkEdit::AddLoad {
+                    bus: 2.into(),
+                    p_mw: 5.,
+                }])
+                .unwrap();
+            let saved = study.save_solution_module().unwrap();
+            let applied: Value =
+                serde_json::from_str(&apply_geo_impl(&saved, layer).unwrap()).unwrap();
+            assert_eq!(applied["report"]["matched_branches"], 1);
+            assert_eq!(applied["report"]["matched_buses"], 3);
+            let updated = applied["module_json"].as_str().unwrap();
+            let restored = tellegen::ir::deserialize_module(updated).unwrap();
+            assert_eq!(
+                applied["view"]["branches"][0]["path"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                3
+            );
+            // Compare every column, the embedded network, and retained metadata.
+            study.apply_geo_layer(&parse_layer(layer).unwrap());
+            let expected = study.save_solution_module().unwrap();
+            assert_eq!(
+                extract_geo_impl(updated).unwrap(),
+                extract_geo_impl(&expected).unwrap()
+            );
+            assert_eq!(
+                serde_json::from_str::<Value>(&tellegen::ir::serialize_module(&restored).unwrap())
+                    .unwrap(),
+                serde_json::from_str::<Value>(&expected).unwrap(),
+                "{problem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn linestring_route_lands_in_branch_route_and_view_path() {
+        let module_json = case3_module_json();
+        let geojson = ROUTES;
         let parsed: Value =
             serde_json::from_str(&parse_geo_impl(geojson.as_bytes(), "routes.geojson").unwrap())
                 .unwrap();

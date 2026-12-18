@@ -228,6 +228,22 @@ it('previews and commits a fine demand edit when stepping back towards zero', as
 });
 
 describe('demand response lifetime', () => {
+	it('can request a fresh derivative of the accepted point after staging settings', async () => {
+		const { ctrl, c, study, select } = host();
+		study.commit.mockResolvedValue({ solution: c.solution, iterations: [], sensitivity: null });
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		await select();
+		expect(ctrl.selectedResponse).toBe(response);
+		ctrl.clearSelection();
+		c.settings.revision++;
+		await select();
+		expect(study.demandResponse).toHaveBeenCalledTimes(2);
+		expect(ctrl.selectedResponse).toBe(response);
+		expect(study.commit).toHaveBeenCalledOnce();
+		ctrl.dispose();
+	});
+
 	it('keeps a cost comparison on the edited bus and accepted revision', async () => {
 		const { app, c, ctrl, select, study } = host();
 		await select();

@@ -144,6 +144,28 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(engine.createStudy).toHaveBeenCalledTimes(1);
 	});
 
+	it.each(['module', 'baseline'])(
+		'does not retry a rejected supplied study after the %s changes',
+		async (change) => {
+			const ctrl = controller();
+			let reject!: (error: Error) => void;
+			const local = await ctrl.openBalancedModule({
+				name: 'prepared',
+				payload,
+				activate: false,
+				study: new Promise((_, fail) => (reject = fail))
+			});
+			const building = ctrl.getStudy(local, payload.module_json);
+			if (change === 'module') local.studyInputJson = 'replacement';
+			else local.settings.baselines = { dcopf: { angle_difference: false } };
+			reject(new Error('worker lost'));
+			expect(await building).toBeNull();
+			expect(engine.createStudy).not.toHaveBeenCalled();
+			expect(ctrl.studyBuilds.has(local)).toBe(false);
+			ctrl.dispose();
+		}
+	);
+
 	it('frees a Study built for another formulation and builds its own', async () => {
 		const ctrl = controller();
 		const other = fakeStudy('acpf');
@@ -168,6 +190,11 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 			commit: ReturnType<typeof vi.fn>;
 		};
 		study.currentSolution.mockResolvedValue({ diagnostics: [notice, island] });
+		Object.assign(study, {
+			saveInstanceModule: vi.fn(async () => 'instance'),
+			saveSolutionModule: vi.fn(async () => 'solution'),
+			currentView: vi.fn(async () => ({ diagnostics: [notice, island] }))
+		});
 		study.commit = vi.fn(async () => ({
 			solution: { diagnostics: [notice, island] },
 			iterations: [],
@@ -191,6 +218,13 @@ describe('Controller.openBalancedModule with a Study built ahead', () => {
 		expect(local.solution?.diagnostics).toEqual([island]);
 		const logged = record.mock.calls.flatMap(([entries]) => entries);
 		expect(logged.some((e) => e.code === 'settings_ignored')).toBe(false);
+		await expect(ctrl.captureSavedCase(local)).resolves.toMatchObject({
+			input: 'instance',
+			solution: 'solution'
+		});
+		study.currentSolution.mockResolvedValueOnce({ diagnostics: [notice] });
+		expect((await ctrl.captureSavedCase(local)).solution).toBeUndefined();
+		expect(study.saveSolutionModule).toHaveBeenCalledOnce();
 	});
 
 	it('frees the given Study when the case is removed before it is built', async () => {

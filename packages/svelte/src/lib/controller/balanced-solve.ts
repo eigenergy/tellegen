@@ -11,6 +11,7 @@ import {
 	type ResolvedSettings,
 	type SensTarget
 } from '@tellegen/engine';
+import { caseRevision, studySettingsKey } from './case-revision.js';
 import { solveAcCasePoint } from './acopf-progress.js';
 import type { CaseEdits } from '../settings.svelte.js';
 import type { SensitivityColumn } from '../api.js';
@@ -149,10 +150,16 @@ export class BalancedSolveActions {
 			c.solveFallbackReason ??= latched;
 			return null;
 		}
+		const settingsKey = studySettingsKey(c);
 		const cached = this.host.caseStudies.get(c);
-		if (cached && cached.studyInputJson === studyInputJson && cached.formulation === c.formulation)
+		if (
+			cached &&
+			cached.studyInputJson === studyInputJson &&
+			cached.formulation === c.formulation &&
+			(cached.settingsKey ?? JSON.stringify(cached.settings?.effective ?? {})) === settingsKey
+		)
 			return cached.study;
-		// Coalesce concurrent builds for the same (case, module, formulation): a
+		// Coalesce builds for the same case, module, formulation and settings. A
 		// bus-select sensitivity fetch and a solve can both reach here before either
 		// createStudy resolves. Without this each builds its own wasm Study and the
 		// later set() orphans the earlier one (a leaked handle), and the cache can end
@@ -161,7 +168,8 @@ export class BalancedSolveActions {
 		if (
 			inflight &&
 			inflight.studyInputJson === studyInputJson &&
-			inflight.formulation === c.formulation
+			inflight.formulation === c.formulation &&
+			inflight.settingsKey === settingsKey
 		) {
 			// An initial solve can arrive while an ahead-of-time build is
 			// still in flight. Give its caller the first read, including iterations.
@@ -177,6 +185,12 @@ export class BalancedSolveActions {
 		// Identity for this build attempt: the post-await guards compare against it
 		// (rather than the promise) so a superseding build or a disposal wins the cache.
 		const token = {};
+		const originalInput = c.studyInputJson;
+		const current = () =>
+			this.host.studyBuilds.get(c)?.token === token &&
+			c.formulation === formulation &&
+			c.studyInputJson === originalInput &&
+			studySettingsKey(c) === settingsKey;
 		const promise = (async (): Promise<BrowserStudy | null> => {
 			let study: BrowserStudy | undefined;
 			try {
@@ -187,7 +201,7 @@ export class BalancedSolveActions {
 						calculation: formulation,
 						baseline: c.settings.baselines[formulation]
 					});
-					if (this.host.studyBuilds.get(c)?.token !== token) return null;
+					if (!current()) return null;
 				}
 				// Settings are always explicit, so the engine never reads a module's
 				// record made for another calculation and warns on every solve.
@@ -206,20 +220,19 @@ export class BalancedSolveActions {
 				// The case may have switched formulation or been disposed (removed, or its
 				// list reloaded) while building; don't cache a now-unwanted Study, and free
 				// the orphan so its wasm memory is released.
-				if (c.formulation !== formulation || this.host.studyBuilds.get(c)?.token !== token)
-					return null;
+				if (!current()) return null;
 				this.host.caseStudies.set(c, {
 					study,
 					studyInputJson,
 					formulation,
 					baseSolution,
-					settings: accepted ?? defaultCalculationSettings(formulation)
+					settings: accepted ?? defaultCalculationSettings(formulation),
+					settingsKey
 				});
 				if (point) build.onBase?.(point);
 				return study;
 			} catch (e) {
-				if (c.formulation !== formulation || this.host.studyBuilds.get(c)?.token !== token)
-					return null;
+				if (!current()) return null;
 				const message = errorText(e);
 				// Only a genuine browser-capability failure is permanent; latch it so the
 				// case stays on the fallback path. Transient errors stay retryable.
@@ -237,6 +250,7 @@ export class BalancedSolveActions {
 		this.host.studyBuilds.set(c, {
 			studyInputJson,
 			formulation,
+			settingsKey,
 			token,
 			promise,
 			onBase
@@ -365,6 +379,21 @@ export class BalancedSolveActions {
 		}
 		c.solveSeq = (c.solveSeq ?? 0) + 1;
 		const seq = c.solveSeq;
+		const revision = caseRevision(c);
+		// Public hosts can edit a case directly without starting a second solve.
+		// A sequence number alone cannot validate that the returned inputs match.
+		const current = (study?: BrowserStudy) => {
+			if (this.deps.disposed || seq !== c.solveSeq) return false;
+			if (
+				caseRevision(c) === revision &&
+				(!study || this.host.caseStudies.get(c)?.study === study)
+			)
+				return true;
+			this.rejectSolve(c, target);
+			if (this.host.isActiveSolveCase(c))
+				this.host.app.error = 'Case changed during the calculation. Solve again.';
+			return false;
+		};
 		const restorePoint = () => {
 			if (this.deps.disposed || c.formulation !== 'acopf' || seq !== c.solveSeq) return;
 			c.predictedObjective = null;
@@ -395,7 +424,7 @@ export class BalancedSolveActions {
 			c.solveMs = null;
 		}
 		this.host.ensureStudyInputJson(c).then(async (studyInputJson) => {
-			if (this.deps.disposed || seq !== (c.solveSeq ?? 0)) return;
+			if (!current()) return;
 			if (!studyInputJson) {
 				c.solveFallbackReason ??= 'PowerIO module unavailable';
 				// The server fallback only implements DC OPF. Preserve the requested
@@ -421,7 +450,7 @@ export class BalancedSolveActions {
 			if (c.formulation === 'acopf') {
 				// A case can declare AC OPF before any calculation has been chosen.
 				const available = this.host.acOpfAvailable || (await this.host.loadAcOpf());
-				if (this.deps.disposed || seq !== c.solveSeq) return;
+				if (!current()) return;
 				if (!available || !this.deps.acOpfWasmUrl) {
 					c.solving = false;
 					this.clearSolvePreview(c, target);
@@ -458,7 +487,7 @@ export class BalancedSolveActions {
 									cancellation.signal
 								)
 							: solution);
-					if (seq !== (c.solveSeq ?? 0) || cancellation.signal.aborted) return;
+					if (cancellation.signal.aborted || !current()) return;
 					if (edit) {
 						c.deltas = edit.deltas;
 						c.ratings = edit.ratings;
@@ -509,11 +538,10 @@ export class BalancedSolveActions {
 					? (point) => (initial = point)
 					: undefined
 			);
-			if (seq !== (c.solveSeq ?? 0)) return;
+			if (!current()) return;
 			if (study) {
+				const cached = this.host.caseStudies.get(c);
 				try {
-					const cached = this.host.caseStudies.get(c);
-					if (!c.baseSolution && cached?.study === study) c.baseSolution = cached.baseSolution;
 					const committed =
 						initial && !c.perturbed
 							? initial
@@ -523,7 +551,8 @@ export class BalancedSolveActions {
 						cached?.study === study && cached.ignoresRecordedSettings
 							? withoutIgnoredSettings(committed.solution)
 							: committed.solution;
-					if (seq !== (c.solveSeq ?? 0)) return;
+					if (!current(study)) return;
+					if (!c.baseSolution && cached?.study === study) c.baseSolution = cached.baseSolution;
 					c.solution = solution;
 					c.iterations = iterations;
 					if (!c.baseSolution && Object.keys(this.host.caseDeltas(c)).length === 0)
@@ -537,7 +566,7 @@ export class BalancedSolveActions {
 					else if (sensitivity) this.host.acceptSensitivity(c, sensitivity, target);
 					return;
 				} catch (e) {
-					if (seq !== (c.solveSeq ?? 0)) return;
+					if (!current(cached && study)) return;
 					const msg = errorText(e);
 					// An infeasible edit leaves the study usable for a retry.
 					if (isInfeasible(e)) {

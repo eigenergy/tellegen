@@ -1779,6 +1779,8 @@ impl Study {
 
 /// Write a balanced operating point independently of the solver that produced
 /// it. Preserve module history and remove source targets invalidated by edits.
+/// A DC OPF solution already contains the committed network and its history.
+/// Pass empty edits to export that network without another solve.
 pub fn export_network_case(
     module_json: &str,
     edits: &Edits,
@@ -1818,10 +1820,19 @@ fn export_network(
             let net = match value {
                 PioValue::BalancedNetwork(net) => net,
                 PioValue::AcOpfInstance(instance) => instance.network().clone(),
+                PioValue::DcOpfSolution(solution) => {
+                    if !edits.deltas.is_empty() || !edits.rates.is_empty() || settings.is_some() {
+                        return Err(crate::EngineError::new(
+                            crate::ErrorCode::InvalidRequest,
+                            "A DC OPF solution already includes its edits and settings",
+                        ));
+                    }
+                    solution.network().clone()
+                }
                 _ => {
                     return Err(crate::EngineError::new(
                         crate::ErrorCode::Unsupported,
-                        "Export requires a balanced network or AC OPF instance",
+                        "Export requires a balanced network, AC OPF instance or DC OPF solution",
                     ))
                 }
             };
@@ -3170,6 +3181,20 @@ mod tests {
         .unwrap();
 
         let text = s.save_module().unwrap();
+        // A detached copy can export the same network, including both edits,
+        // directly from the saved result. Never apply those changes twice.
+        let result = s.save_solution_module().unwrap();
+        for format in ["pio-module", "matpower"] {
+            let saved = export_network_case(&result, &Edits::default(), format).unwrap();
+            if format == "pio-module" {
+                assert_eq!(saved.text, text);
+            } else {
+                assert_eq!(saved.text, s.export(format).unwrap().text);
+            }
+        }
+        let mut extra = Edits::default();
+        extra.deltas.insert(ElementKey::Uid("buses:1".into()), 20.);
+        assert!(export_network_case(&result, &extra, "pio-module").is_err());
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["schema"], "pio-ir");
         assert_eq!(value["version"], serde_json::json!(powerio::IR_VERSION));

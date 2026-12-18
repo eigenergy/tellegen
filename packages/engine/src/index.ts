@@ -2621,7 +2621,9 @@ export function solveResponseToSolution(
 
 /** Write the exact active and rating edits through the same PowerIO formatter as
  * a retained Study. For pio-module, pass accepted settings to replace the
- * module's calculation record. Omitting them preserves the original record. */
+ * module's calculation record. Omitting them preserves the original record.
+ * To write the committed network of a DC OPF solution, pass empty edits and
+ * omit settings. Both are already present in the solution module. */
 export async function exportNetworkCase(
   moduleJson: string,
   edits: import("./generated/api-types.js").Edits,
