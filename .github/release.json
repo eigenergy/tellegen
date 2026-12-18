@@ -1,0 +1,61 @@
+{
+  "artifacts": {
+    "crates.io": [
+      "tellegen-0.9.0.crate"
+    ],
+    "github": [
+      "v0.9.0",
+      "tellegen_acopf_wasi.wasm",
+      "ACOPF-SHA256SUMS.txt",
+      "POUNCE-SOURCE.json",
+      "POUNCE-NOTICE.txt",
+      "POUNCE-EPL-2.0.txt",
+      "tellegen_water_wasi.wasm",
+      "POUNCE-WATER-EPL-2.0.txt",
+      "POUNCE-WATER-NOTICE.txt",
+      "POUNCE-WATER-SOURCE.json",
+      "WATER-SHA256SUMS.txt"
+    ],
+    "npm": [
+      "@tellegen/analytics@0.1.1",
+      "@tellegen/webmcp@0.5.0",
+      "@tellegen/engine@0.12.0",
+      "@tellegen/svelte@0.12.0"
+    ],
+    "pypi": [
+      "tellegen-0.9.0.tar.gz",
+      "tellegen-0.9.0-cp311-abi3-*linux*x86_64.whl",
+      "tellegen-0.9.0-cp311-abi3-*linux*aarch64.whl",
+      "tellegen-0.9.0-cp311-abi3-macosx_*_x86_64.whl",
+      "tellegen-0.9.0-cp311-abi3-macosx_*_arm64.whl",
+      "tellegen-0.9.0-cp311-abi3-win_amd64.whl"
+    ]
+  },
+  "base": "19cba5316c91f2c4b96f260b8e0badd72bbc73c7",
+  "baseTree": "5288ff17faaaaa386826eec03bd126e861ecdf54",
+  "compatibility": "Review each affected changelog and the Rust API comparison before merging.",
+  "recovery": "Verify source and archive digests first. Retry missing outputs only. Stop on conflicting bytes. See docs/src/release-receipts.md.",
+  "versionTreeBeforeManifest": "05f4fd95ed33a6eefc6736c3eefeb5ec2faa9f21",
+  "versions": {
+    "@tellegen/analytics": {
+      "from": "0.1.0",
+      "to": "0.1.1"
+    },
+    "@tellegen/engine": {
+      "from": "0.11.0",
+      "to": "0.12.0"
+    },
+    "@tellegen/svelte": {
+      "from": "0.11.0",
+      "to": "0.12.0"
+    },
+    "@tellegen/webmcp": {
+      "from": "0.4.2",
+      "to": "0.5.0"
+    },
+    "tellegen": {
+      "from": "0.8.4",
+      "to": "0.9.0"
+    }
+  }
+}
