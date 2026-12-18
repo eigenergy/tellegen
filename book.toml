@@ -1,15 +1,16 @@
 [book]
 authors = ["eigenergy"]
-description = "Reactive visualization for power flow cases"
+description = "Power systems studies, applications and numerical methods"
 language = "en"
 src = "docs/src"
-title = "tellegen"
+title = "Tellegen"
 
 [build]
 build-dir = "docs/book"
 create-missing = false
 
 [output.html]
+no-section-label = true
 mathjax-support = true
 theme = "docs/theme"
 additional-css = ["docs/theme/tellegen.css"]
@@ -55,7 +56,7 @@ site-url = "/tellegen/"
 "/dc-compatibility.html" = "formulations.html#dc-compatibility"
 "/multiconductor-reference.html" = "multiconductor-pf.html#multiconductor-reference"
 
-"/getting-started.html" = "introduction.html#getting-started"
+"/getting-started.html" = "first-study.html"
 
 # The Rust snippets depend on Tellegen and PowerIO. Check them with mdbook test.
 [output.html.playground]

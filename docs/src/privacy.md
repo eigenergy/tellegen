@@ -1,14 +1,14 @@
 # Privacy
 
-tellegen parses dropped case files in your browser. The current public demo
-does not upload those files to the tellegen backend.
+Tellegen parses dropped case files in your browser. The current public demo
+does not upload those files to the Tellegen backend.
 
-## Current Demo
+## Current demo
 
 - Dropped `.m`, `.raw`, `.aux`, `.epc`, `.pwb`, `.dss`, `.pwd`, `.csv`,
   `.json`, and `.geojson` files stay on your device.
 - The browser uses local file contents to draw the map and calculate power flow or optimal power flow.
-- The tellegen backend receives ordinary page and API requests for the bundled
+- The Tellegen backend receives ordinary page and API requests for the bundled
   demo cases.
 - Geographic views, including local files and saved studies, use
   [CARTO](https://carto.com/privacy) by default. Requests for styles, tiles,
@@ -74,9 +74,9 @@ Turning counts off stops new requests and clears local analytics flags when
 storage works. If the site cannot save your choice, retry on the Privacy page.
 A previous opt-in may still apply in other tabs or on your next visit.
 
-## Future Opt In Sharing
+## Future opt-in sharing
 
-If tellegen adds a sharing feature, it will be explicit. The action will say
+If Tellegen adds a sharing feature, it will be explicit. The action will say
 what will be sent and will require a separate confirmation before upload.
 
 Planned defaults for shared files:
@@ -86,7 +86,7 @@ Planned defaults for shared files:
 - Each upload will return a share id that can be used to request deletion.
 - Shared files will not be sold or used for third party advertising.
 
-## Hosting And Legal Notes
+## Hosting and legal notes
 
 The public demo is intended to run on Hetzner infrastructure. Before accepting
 uploaded user files, the operator will conclude Hetzner's Data Processing

@@ -1,22 +1,29 @@
-# Transmission diagrams
+# Single-line diagrams
 
-For a balanced network on the map, choose **Show diagram** in the header
-or the **Network** panel. **Show map** returns to the same part of the network.
-The single-line diagram keeps the current view if it shows the case at a
-useful scale. Otherwise, it fits the network between the panels.
+<a id="transmission-diagrams"></a>
 
-A case with drawing coordinates opens directly on the diagram. Tellegen can
-also generate a drawing for a case without geographic positions. The diagram
-has its own controls and scales for voltage, loading, prices and power flows.
+For a balanced network with geographic positions, choose **Show diagram**
+in the header or **Network**. Choose **Show map** to return to the same
+part of the network. The diagram keeps the current view if the network
+is visible at a useful scale. Otherwise, it fits the network between
+the panels.
+
+A case with only drawing coordinates opens directly on the diagram.
+If a case has both, [choose which positions to use](local-case-files.md#display-files).
+Without positions, Tellegen opens a
+[generated drawing](#synthetic-layout). Use **Operating limits** to
+check branch loading and AC voltages. **Map display** uses the same
+variable as the network map.
 
 ## Geographic
 
 Geographic diagrams use the main map’s background. Turning off **Map tiles**
 beside the map’s zoom controls also disables tiles in the diagram.
 
-At overview scale, the diagram may simplify bends smaller than a fifth of a
-pixel. Branch endpoints, circuit identities, engineering calculations and
-exported network coordinates retain their original values.
+At overview scale, a geographic diagram can simplify route bends smaller
+than a fifth of a pixel. This leaves branch endpoints and circuit IDs
+unchanged. Data exports and engineering calculations retain the original
+network geometry.
 
 The diagram first draws the case on its own positions: geographic coordinates over the map's
 basemap, or drawing coordinates as given. Zoomed out, the largest generators and the transformers
@@ -86,9 +93,9 @@ it again. **Key and settings**, **Loading, binding and marginal relief explained
 MVAr and MVA explained** can be opened by touch or keyboard. Hover definitions remain available
 as shortcuts. A documentation link accompanies the expanded explanation.
 
-Prices are in objective units per MW: the units of the case's generator costs per hour. MATPOWER
-files give costs in $/h, so for them this is $/MWh; payloads do not carry a currency, so the
-diagram does not claim one. The diagram opens on **Operating limits**. AC power flow and AC OPF show
+Prices measure the objective change per MW of demand. If generation costs
+are in dollars per hour, prices are in dollars per MWh. The diagram omits
+the currency when the case does not supply it. The diagram opens on **Operating limits**. AC power flow and AC OPF show
 solved voltage magnitudes and branch utilization together, independent of the map's LMP or
 demand setting. DC shows utilization and explicitly states that voltage magnitudes are not
 solved. SOCWR is labelled as a relaxation.
@@ -290,7 +297,7 @@ apply to drawing edits. Add text, frames or a local
 PNG, JPEG or WebP image as annotations. Layers control which content is visible.
 Open **Labels, colours and filters** to choose the bus and connection defaults
 for a balanced case. Label a bus with any combination of voltage (pu or kV),
-angle (rad or °) and price ($/MWh or ¢/kWh). Each bus can override these fields
+angle (rad or °) and price (dollars per MWh or cents per kWh). Each bus can override these fields
 and its own decimal places. Values in kV require a positive nominal bus voltage.
 The drawing derives relaxed voltage from the solver’s squared magnitude.
 
@@ -451,8 +458,7 @@ An LCC with fixed power factor absorbs `Q = |Pac| tan(acos(pf))` at both ends.
 The rectifier/inverter mode constrains its active-power direction. Losses are
 still explicit in the DC balance. This is a steady-state load-flow approximation,
 not a valve/commutation model: firing/extinction-angle targets are rejected.
-See the [PowSyBl load-flow model](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/stable/loadflow/loadflow.html)
-for the same distinction between converter controls and outer regulation loops.
+See [PowSyBl’s load flow equations and outer regulation loops](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/stable/loadflow/loadflow.html).
 
 **Dispatch AC generation** runs AC-network DC OPF with fixed converter injections;
 it does not calculate AC voltage magnitudes or Q. **Optimize joint AC/DC dispatch**
@@ -518,11 +524,11 @@ separate from operating-limit diagnostics.
 
 ## Synthetic Layout
 
-Most public OPF test cases do not include geographic coordinates. tellegen uses
-synthetic topology layouts in two places: the explicit pglib dev fallback, and
-local files parsed in the browser that the user places on the map. The tellegen
-backend API marks fallback coordinates with `synthetic_coords: true`; local
-files are labeled in the panel as synthetic layouts.
+Many OPF test cases omit geographic coordinates. Tellegen can draw
+a local file from its topology. The drawing shows connectivity and
+cannot establish distances or routes on the ground. The development
+server can also generate positions for PGLib cases. Its API marks
+these coordinates with `synthetic_coords: true`.
 
 <a id="synthetic-layout-tree-short-circuit-for-radial-networks"></a>
 

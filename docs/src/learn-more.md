@@ -1,12 +1,11 @@
-# Learn more notes
+# Interactive equations
 
-The **Learn more** panel shows the mathematics behind the calculation on
-screen: the problem in equations, what each symbol means, and what each
-sensitivity the app shows is. Pointing at a symbol, focusing it or tapping it
-marks every place it appears and shows its meaning and unit.
+<a id="learn-more-notes"></a>
 
-`@tellegen/svelte` ships a note for DC OPF. A calculation with no note shows no
-Learn more control.
+Open **Learn more** beside a DC OPF calculation. Focus, tap or point
+at a symbol to see its meaning and unit and highlight each occurrence.
+The [Svelte package](framework-quickstart.md) supplies the DC OPF note.
+A calculation without a note has no **Learn more** control.
 
 ## Use it in an app
 
@@ -15,34 +14,24 @@ wide screen and opens as a sheet on a phone. The Network panel then shows a
 **Learn more** button beside the calculation, and the command palette offers
 **Learn more: the mathematics**.
 
-```svelte
-<script lang="ts">
-	import { LearnMore, LearnMoreButton, TellegenShell } from '@tellegen/svelte';
-</script>
-
-<TellegenShell />
-<LearnMore />
-```
-
-`LearnMoreButton` places the same control anywhere else; it carries
-`data-tour="learn-more"` for a tour step. `LearnMore` takes a page's own notes
-and can name the one to show whatever the calculation:
-
-```svelte
-<LearnMore notes={[UAE_NOTE]} note="uae-power-water" />
-```
+Use `LearnMoreButton` in another control group. It carries
+`data-tour="learn-more"` for a tour step. To supply a note for a custom
+calculation, pass the host's entries as `notes` to `LearnMore` and use
+`note` to select a particular ID. See the
+[DC OPF source](https://github.com/eigenergy/tellegen/blob/main/packages/svelte/src/lib/learn/sources/dcopf.ts)
+for an example with equations and units.
 
 ## Write a note
 
-A note is data, `LearnNoteSource`, in a file `<dir>/sources/<id>.ts` whose
-default export is the note:
+Use `LearnNoteSource` as the default export of `<dir>/sources/<id>.ts`.
 
-- `id`: the formulation id (`dcopf`) or a model id a page names.
-- `title`, and `summary`: one sentence saying what is solved.
-- `sections`: each a short `heading`, `text` of at most two sentences, and one
-  or more display `equations` in TeX.
-- `symbols`: `id`, `tex`, a plain `meaning`, and a `unit` unless it has none.
-- `sensitivities`: `id`, the derivative as `tex`, `meaning` and `unit`.
+| Field | Content |
+| --- | --- |
+| `id` | Formulation such as `dcopf` or a host-defined model ID |
+| `title`, `summary` | A name and one sentence describing the calculation |
+| `sections` | A short `heading`, `text` of at most two sentences and one or more display `equations` in TeX |
+| `symbols` | `id`, `tex`, a plain `meaning` and a `unit` for each quantity with units |
+| `sensitivities` | `id`, the derivative as `tex`, its `meaning` and `unit` |
 
 In an equation, `\sym{id}{tex}` marks a symbol, so `\sym{lambda}{\lambda_i}`
 shows $\lambda_i$ and links it to the symbol `lambda`. In a section's text,
@@ -53,6 +42,8 @@ and name the code it follows in a comment at the top of the file.
 
 ## Typeset it
 
+The following steps apply to notes in the Tellegen repository.
+
 Add the file to `NOTES` in `scripts/learn-math.mjs`, then run
 
 ```sh
@@ -62,14 +53,13 @@ npm run learn:math
 The script checks that every `\sym` and `{id}` names a defined symbol, then
 typesets each equation and symbol with KaTeX into
 `<dir>/generated/<id>.ts`. Commit that file. No math script ships to the
-browser: the panel shows this HTML, and the bundler serves KaTeX's stylesheet
+browser. The panel shows this HTML, and the bundler serves KaTeX's stylesheet
 and fonts from the site itself. `npm run check:web` fails when a generated
 file is out of date.
 
 Finally give the panel a way to load the note. A note the package ships goes
-in `LEARN_NOTES` (`packages/svelte/src/lib/learn/notes.ts`); an app passes its
-own to `LearnMore`, as the UAE demo does in
-`apps/web/src/lib/demos/uae/learn/index.ts`. Each entry's `load` returns
+in `LEARN_NOTES` (`packages/svelte/src/lib/learn/notes.ts`). An app passes
+its own entries to `LearnMore`. Each entry's `load` returns
 `withMath(source, math)`, the note joined with its generated math.
 
 The note and its typeset math load the first time the panel opens.

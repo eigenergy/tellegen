@@ -1,10 +1,22 @@
 # Settings
 
-Open **Edit → Settings** in the header (**Menu → Settings** on a phone), or **Settings** in the panel toolbar. For a distribution case, **Power flow settings** in **Network** or **Saved studies** opens the same panel.
+Open **Edit → Settings** on a desktop or **Menu → Settings** on a
+phone. You can also open **Settings** from the panel toolbar. For a
+distribution case, choose **Power flow settings** in **Network** or
+**Saved studies** to open the same panel.
 
-Calculation settings belong to the selected case. Changing a valid setting in the panel starts the calculation. For a numeric field, enter the value and leave the field to apply it. If the calculation fails or you cancel, the previous result and the settings that produced it stay on screen. Load edits and sensitivities use those settings until a new run succeeds.
+Calculation settings belong to the selected case. To apply a numeric
+value, enter it and leave the field. Clear the field to restore the case
+default. A valid change starts the calculation. If you cancel or the
+calculation fails, the previous result keeps the settings that produced
+it. Load edits and sensitivities use those settings until a run succeeds.
 
-The panel groups load-model and constraint behavior separately from numerical controls. Advanced multiconductor tolerances are collapsed. The load envelope changes equations, and angle/thermal selections change the DC OPF optimization model. For distribution cases with unsupplied islands, **Network** and **Saved studies** list the exclusions and offer **Solve energized network**. Changing a power-flow setting also runs on the energized islands. After a successful run the case keeps that selection, including when reopened. Clearing a numeric field restores its case default.
+Check model choices before changing numerical tolerances. A load envelope
+changes the equations. Angle and thermal limits change the feasible
+dispatches in DC OPF. For a distribution case with unsupplied islands,
+review the exclusions and choose **Solve energized network**. Changing a
+setting also runs on the energized islands. A successful run retains
+that selection when you save and reopen the case.
 
 ## Scope and defaults
 
@@ -14,7 +26,10 @@ The panel groups load-model and constraint behavior separately from numerical co
 | Display preferences | This browser | Theme, bus sizing, preferred coloring |
 | View state | Existing view controls | Camera, selection, map/diagram mode and panel positions |
 
-Hosted-case manifests (`pf_options` in `distribution-cases.json`, see [Deployment](deployment.md)) accept any of the ten multiconductor options and validate them through the common Rust resolver; an unknown or invalid option makes that case unavailable.
+A [hosted case](deployment.md#hosted-distribution-cases) can supply
+`pf_options` in `distribution-cases.json`. The shared resolver validates
+the ten multiconductor options. An unknown or invalid option makes that
+case unavailable.
 
 Calculation settings start with engine defaults. A hosted case or reopened study can supply its own baseline, and explicit overrides take precedence. **Restore defaults** clears the overrides for the selected calculation on this case, reruns it with the case baseline, and resets this browser’s display preferences. If browser preference storage is unavailable, changes remain usable for the current visit and a message identifies the persistence failure.
 
@@ -33,7 +48,11 @@ All ten multiconductor PF options are described in the [power-flow guide](multic
 
 The iteration count includes all Newton steps across starts and rounds. Turning reactive limits off can leave generators outside their capability. Review those limits before using the result.
 
-DC OPF supports `angle_difference`, `thermal` (`"all"`, `"rated"`, or `{ "branches": [ELEMENT_KEYS] }`) and optional `lazy` (`null` or `{ "max_rounds": 20, "near_binding": 0.98 }`). Other calculations describe their availability and any public options; this interface adds no numerical parameters to those solvers. The isolated browser AC OPF backend remains separately available according to the host configuration.
+For DC OPF, `angle_difference` selects the branch angle limits. Set
+`thermal` to `"all"`, `"rated"` or an explicit selection such as
+`{ "branches": [ELEMENT_KEYS] }`. For optional lazy enforcement, use
+`null` or a configuration such as
+`{ "max_rounds": 20, "near_binding": 0.98 }`.
 
 For AC OPF, enter **Time limit (s)** in Settings to bound one solve,
 including its starting point and recovery attempts. Fractional seconds are
@@ -46,32 +65,39 @@ default. Load-service diagnosis requires the default solver controls.
 
 The Rust resolver owns calculation defaults and validation. Generated TypeScript descriptors expose labels, units, types, defaults and constraints. The running engine's catalog reports its build capabilities. Unknown or unsupported settings and invalid combinations are rejected before selected state changes. A partial nested option object is replaced as a unit and its omitted fields receive that option's typed defaults.
 
-Display preferences also hold `experimental` (default off): it shows the
-experimental dynamics tools of [Dynamics mode](dynamics.md), small-signal modes
-and default dynamics, whose results carry an Experimental label, and, where the
-host supplies the water engine, [water networks](water-networks.md). Turning it
-off hides open water cases. It is validated and saved with the other
-preferences in this browser.
+Enable **Experimental features** to use [dynamic simulation](dynamics.md)
+and, when the host supplies a solver, [water networks](water-networks.md).
+This preference starts off. Turning it off hides open water cases.
 
 ## TypeScript
+
+For a PowerIO multiconductor module in `module_json`, set the damping
+factor and run the calculation locally. Pass an `AbortSignal` to allow
+the caller to cancel the run.
 
 ```ts
 import {
   describeSettings,
   resolveSettings,
-  calculateWithSettings,
-  createSettingsHttpClient
+  calculateWithSettings
 } from '@tellegen/engine';
 
-const catalog = await describeSettings();
-const settings = { calculation: 'mc_ac_pf', overrides: { damping: 0.8 } };
-const resolved = await resolveSettings(settings);
-const result = await calculateWithSettings({ module_json, settings }, signal);
-
-// Same request and result contracts, through a server with compute enabled.
-const http = createSettingsHttpClient('/api');
-const remoteResult = await http.calculate({ module_json, settings }, signal);
+export async function solveFeeder(module_json: string, signal?: AbortSignal) {
+  const catalog = await describeSettings();
+  const settings = {
+    calculation: 'mc_ac_pf' as const,
+    overrides: { damping: 0.8 }
+  };
+  const resolved = await resolveSettings(settings);
+  const result = await calculateWithSettings({ module_json, settings }, signal);
+  return { catalog, resolved, result };
+}
 ```
+
+For a host that explicitly sends the module to a server with
+[compute enabled](deployment.md#server-compute), import
+`createSettingsHttpClient` from the engine and use
+`createSettingsHttpClient('/api').calculate({ module_json, settings }, signal)`.
 
 A resolved response carries `version`, `calculation`, `engine_defaults`, the full `baseline`, the supplied `overrides`, and full `effective` settings. The calculation response pairs these settings with its existing solver result. Multiconductor results retain load-model qualification and excluded-island source information.
 

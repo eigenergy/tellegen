@@ -1,22 +1,30 @@
 # Validation
 
-The benchmark compares Tellegen’s DC OPF costs and SOCWR relaxation bounds
-with PGLib’s published results from PowerModels.jl and IPOPT. For each case
-and variant, `$PGLIB_OPF_PATH/BASELINE.md` lists `DC ($/h)`, `AC ($/h)`,
-`QC Gap (%)`, and `SOC Gap (%)`. See the [benchmark results](benchmark-results.md)
-for measured values and the [methodology](validation.md#methodology) for the comparison procedure.
+Compare like quantities first. DC OPF returns a dispatch cost. A convex
+relaxation of AC OPF gives a lower bound under matching assumptions.
+A feasible nonlinear AC solution supplies a candidate cost and can be
+locally optimal. A small gap alone does not establish that a relaxed
+voltage solution satisfies the original AC equations.
+
+For each PGLib case and variant, `$PGLIB_OPF_PATH/BASELINE.md` lists
+`DC ($/h)`, `AC ($/h)`, `QC Gap (%)` and `SOC Gap (%)`. The published
+PowerModels.jl and Ipopt results are the reference points. Read the
+[benchmark tables](benchmark-results.md) alongside the
+[methodology](#methodology). For a feeder see
+[multiconductor IVR OPF](#multiconductor-ivr-opf). For citations and
+data sources see [references](#references).
 
 ## DC objective
 
-tellegen's declared DC objective, including its constant cost term, is compared
+Tellegen's declared DC objective, including its constant cost term, is compared
 against the published DC baseline. Both values come from the same PGLib cost
-data. Per-unit power scaling cancels; tellegen does not assign a currency to
+data. Per-unit power scaling cancels. Tellegen does not assign a currency to
 objectives from other sources.
 
 ## Relaxation lower bound
 
-The SOCWR objective (`socwr_opf` objective) must be a lower bound on the published
-AC optimum (`AC ($/h)`):
+A valid SOCWR lower bound cannot exceed the published feasible AC
+objective beyond the comparison tolerance.
 
 $$ \text{socwr} \le \text{AC} + \text{tol}. $$
 
@@ -303,7 +311,9 @@ baseMVA 100. PGLib data is CC BY 4.0 (see [References](validation.md#references)
 
 <a id="methodology-what-is-driven"></a>
 
-### What is driven
+<a id="what-is-driven"></a>
+
+### Calculation interfaces
 
 Per `(case, variant)`, the harness parses a PowerIO module and declares the
 calculation as `DcOpfInstance`, `AcOpfInstance`, or `AcPfInstance`. It then
@@ -354,14 +364,19 @@ Correctness is checked against two independent baselines:
 ### Reproducibility
 
 The harness records the source revision, toolchain, dependency versions, host,
-and invocation used for each run. It writes `results.json` (one record per
-`(case, variant)`) and `results.csv`. With its book flag it also writes the
-markdown snapshot to `docs/src/benchmark-results.md`. The repository keeps that
-generated snapshot, and a rerun can be compared with its recorded source information:
+and invocation for each run. Set `PGLIB_OPF_PATH` to a local copy of
+the corpus. Start with one small case.
 
 ```sh
-cargo run -p benchmarks --release -- [flags]
+cargo run --locked -p benchmarks --release --bin pglib-bench -- --limit 1
 ```
+
+Omit `--limit 1` to cover the corpus. Inspect `results.json` (one record
+per case and variant), `results.csv` and `results.md` in `target/pglib-bench/`.
+Use `--out` to choose a separate directory for each run. The optional
+`--book` flag replaces the entire benchmark chapter, including unrelated
+feeder and dynamics measurements. Update the PGLib tables separately
+to preserve those sections.
 
 <a id="methodology-external-multiconductor-ivr-studies"></a>
 

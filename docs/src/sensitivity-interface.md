@@ -1,9 +1,38 @@
-# The sensitivity interface
+# Sensitivity analysis
 
-Every sensitivity comes from a converged solution by the implicit function theorem
-on a residual $K(z, p) = 0$:
+<a id="the-sensitivity-interface"></a>
 
-$$ \frac{dz}{dp} = -\left(\frac{\partial K}{\partial z}\right)^{-1} \frac{\partial K}{\partial p}. $$
+A sensitivity is the **local change in one quantity per unit change in
+another** at a solved operating point. A branch response of −0.30 MW/MW
+means that adding 1 MW at the specified bus would reduce the branch’s
+signed flow by about 0.30 MW under the local model. If flow already goes
+against the branch's reference direction, the magnitude can increase.
+
+| Response to active demand | Units | Interpretation |
+| --- | --- | --- |
+| Generator dispatch | MW/MW | Additional active output at one generator |
+| Branch flow | MW/MW | Signed change at a specified terminal |
+| Nodal price | Cost units per MWh per MW | Change in the price at one bus as demand changes at another or the same bus |
+
+Check that the initial result, demand edits, equipment ratings and
+settings match. A binding limit can change, a cost curve can have a
+corner and tied bids can admit several dispatches. A balanced set of
+response coefficients alone cannot establish a unique response.
+[Recalculate](browser-example.md#check-the-result) after committing an
+edit. The [engine API](engine-api.md#solves-and-studies) specifies when
+the DC demand response is available and how to check its step bounds.
+
+## Implicit differentiation
+
+Write the system of power-flow or optimality equations as $F(z,p)=0$.
+Let $z$ collect the unknowns and $p$ the parameters. At a differentiable
+solution with nonsingular Jacobian $K=F_z$, the implicit function theorem
+gives
+
+$$ K \frac{\partial z}{\partial p} = -F_p. $$
+
+A solver can apply the inverse through a linear solve. There is no need
+to form a dense inverse to compute a particular response.
 
 ## Operand / Parameter vocabulary
 
@@ -11,14 +40,14 @@ This vocabulary and the shared driver below serve the balanced DC/AC/conic
 formulations. The experimental native MC OPF API is described
 [separately below](#native-multiconductor-opf).
 
-A sensitivity is named for the physical quantities it relates, not a formulation's
-internal variables. The **operand** (what the derivative is *of*) and **parameter**
-(what it is taken *with respect to*) are the orthogonal sub-axes (active/reactive,
-from/to, voltage representation):
+An **operand** is the output being measured. A **parameter** is the
+input being varied. Specify active or reactive power, the branch
+terminal or the voltage representation when relevant.
 
-- `Operand`: `Price`, `Dispatch`, `Flow { power, end }`, `Voltage(kind)`.
-- `Parameter`: `Demand`, `Cost`, `LineLimit`, `SeriesAdmittance`, `ShuntAdmittance`,
-  `VoltageBound`, `GenBound`, `Transformer`, `Switching`, `ConstraintLimit`.
+- `Operand` includes `Price`, `Dispatch`, `Flow { power, end }` and `Voltage(kind)`.
+- `Parameter` includes `Demand`, `Cost`, `LineLimit`, `SeriesAdmittance`,
+  `ShuntAdmittance`, `VoltageBound`, `GenBound`, `Transformer`, `Switching`
+  and `ConstraintLimit`.
 
 `ConstraintLimit` (DC OPF) shifts both limits of a request's linear constraint
 by the same amount, or the fixed value of an equality, in MW. Its columns are
@@ -31,32 +60,37 @@ unsupported.
 
 ## The object-safe `Differentiable` trait
 
-One trait exposes the pieces the shared driver needs: the system Jacobian $K$, the
-parameter column $\partial K/\partial p$, the operand selector $S$, and the
-per-formulation regularization. It is object safe by construction
-(`&dyn Differentiable`), so the DC KKT, the AC Newton system (`AcNewton`), and the
-conic KKT (`ConicKkt`) all plug into one driver.
+The trait supplies $K$, the parameter columns $F_p$, an operand
+selector and formulation-specific regularization. It is object safe
+(`&dyn Differentiable`), so a single driver can work with the DC
+Karush–Kuhn–Tucker (KKT) system, the AC Newton system (`AcNewton`)
+and the conic KKT system (`ConicKkt`).
 
 ## Forward and adjoint
 
-The single driver runs whichever direction is cheaper:
+Let $S$ map changes in $z$ to the reported operand, including its sign.
+For the implicit contribution to the derivative, either calculation
+gives $-S K^{-1}F_p$.
 
-- **forward** solves $K X = \partial K/\partial p$ once per parameter, reads the
-  operand rows;
-- **adjoint** solves $K^\top Y = S^\top$ once per operand, contracts with
-  $\partial K/\partial p$.
+| Mode | Linear solve | Reported contribution |
+| --- | --- | --- |
+| Forward | $K X = F_p$ | $-S X$ |
+| Adjoint | $K^\top Y = S^\top$ | $-Y^\top F_p$ |
 
-The two are algebraically identical; `Mode::Auto` picks the smaller dimension.
+The driver incorporates the leading minus sign when reporting the
+result. Forward mode needs one right-hand side per parameter. Adjoint
+mode needs one per operand. `Mode::Auto` chooses the smaller count and
+uses forward mode for a tie.
 
 ## Per-cell parity classes
 
-Finite differences validate the analytic columns per cell:
+Finite differences check the analytic columns for each combination of operand and parameter.
 
-- **clean**: cells routed through active power, relative error $< 10^{-3}$.
-- **Jabr-coupled / soft**: squared-voltage or reactive cells, looser (the cone's
-  degenerate directions).
-- **norm-floor skip**: columns below the regularization floor carry no resolvable
-  derivative and are not compared.
+- **Clean** cells use active power and have relative error $< 10^{-3}$.
+- **Jabr-coupled (soft)** cells use squared voltage or reactive power.
+  Degenerate cone directions require a looser tolerance.
+- The **norm floor** excludes columns whose derivatives lie below the
+  regularization floor.
 
 See [Validation](validation.md) for how these classes are checked, and
 [Methodology](validation.md#methodology) for how the figures are produced.
@@ -209,20 +243,41 @@ Unknown components, terminals, coils or port names are rejected.
 Raw multiplier outputs, network-admittance parameters, fixed/discrete tap
 setpoints and control-mode switching are not part of this interface.
 
-For active constraints `c(x,theta)=0`, the stationary system is
+For active constraints $c(x,\theta)=0$, let $L=f+\lambda^\top c$
+and let $J_c$ be the constraint Jacobian with respect to $x$. The first
+row below expresses stationarity. The second enforces the active
+constraints.
 
-$$F(x,\lambda,\theta)=
-\begin{bmatrix}\nabla_x f + J_c^T\lambda\\c\end{bmatrix}=0,
-\qquad
-K=\begin{bmatrix}\nabla_{xx}^2 L & J_c^T\\J_c&0\end{bmatrix}.$$
+$$
+F(x,\lambda,\theta)=
+\begin{bmatrix}
+\nabla_x f + J_c^\top\lambda \cr
+c
+\end{bmatrix}
+=0.
+$$
 
-Forward differentiation solves `K z' = -F_theta theta'`. Adjoint differentiation
-solves `K^T a = h_z` and contracts `-a^T F_theta`. POUNCE supplies exact sparse
-Jacobians and the Lagrangian Hessian, using only active-row multipliers and the
-original objective scale. A normalized rating row `g=G(x)/theta^2` contributes
-both `-2g/theta` in the constraint derivative and
-`-2 lambda grad(g)/theta` in the stationarity derivative. Both branch ends are
-included. No supported output has an additional explicit parameter term.
+Differentiating in $z=(x,\lambda)$ gives the KKT matrix
+
+$$
+K=
+\begin{bmatrix}
+\nabla_{xx}^2 L & J_c^\top \cr
+J_c & 0
+\end{bmatrix}.
+$$
+
+For a parameter direction $\theta^{\prime}$, solve
+$K z^{\prime}=-F_\theta \theta^{\prime}$.
+For a scalar output $h$, solve $K^\top a=\nabla_z h$ and contract
+$-a^\top F_\theta$.
+
+POUNCE supplies exact sparse Jacobians and the Lagrangian Hessian, using
+only active-row multipliers and the original objective scale. A normalized
+rating row $g=G(x)/\theta^2$ contributes $-2g/\theta$ in the constraint
+derivative and $-2\lambda \nabla g/\theta$ in the stationarity derivative.
+Both branch ends are included. No supported output has an additional
+explicit parameter term.
 
 The symmetric KKT matrix is equilibrated and factored with sparse LU, without
 diagonal regularization or a pseudoinverse. Before exposing a view, construction

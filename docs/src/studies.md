@@ -2,23 +2,28 @@
 
 <a id="saved-analyses"></a>
 
-Use **Compare scenarios** on the live case to test independent changes. **Save comparison**
-keeps the baseline input, settings, comparison request, trial counts, and the
-results, edits and diagnoses for the selected sites. The comparison record keeps
-the run history, including Apply and Undo with their electrical revisions.
-Select sites on as many result pages as needed. Reopen the comparison from
-**Saved studies** to review the ranking and history or export a
-selected network. **Export network** creates a case file
-for the chosen operating point.
+Use **Compare** to try alternatives on a live case. Use **Saved studies**
+to keep a comparison, return to an earlier state or continue editing in
+a later session. Opening an example or running a calculation alone does
+not save a study.
 
-A **Study** saves electrical states, results, branches, observations, and
-planning history. Save the current case in **Saved studies** to start one.
-A planning goal is optional. If the displayed result matches the current inputs, the Study includes it.
-You can also save the inputs before running a calculation.
+| Keep | Action | Available later |
+| --- | --- | --- |
+| Selected trials | **Compare → Save comparison** | Ranking, edits, results and diagnoses |
+| Editable case | **Saved studies → Save study** (except AC OPF) | States, observations, branches and plans |
+| Feeder result | **Save result** after [power flow](multiconductor-pf.md) | Network, settings and result |
+| One trial | **Export network** on a saved result | A case file for that trial |
 
-The first save of a hosted example retrieves its complete source network.
-Later saves of the same revision can reuse the verified local copy. The
-exported study includes its data so it can reopen offline.
+If a saved item is already open, choose **New study** to start from
+the live case. Enter a **Study name** and choose **Save study**.
+An editable study includes the current result when the inputs match.
+You can also save the inputs before calculating. The first save of a
+hosted example retrieves its complete source network. Later saves of
+that revision can reuse the verified local copy.
+
+To repeat a complete workflow, [compare two sites on the Michigan
+grid](first-study.md). For another browser, see
+[export and import](#save-reopen-and-continue).
 
 ## Compare scenarios
 
@@ -29,8 +34,10 @@ the network and use **Add selected**, or search by name or ID. Each
 site gets a separate trial from the live baseline, including its existing
 edits. **Build scenarios** groups multiple changes into one alternative.
 
-Under **Ranking and settings**, choose the metric and any price limit,
-then **Run comparison**. The table puts the baseline beside two alternatives.
+Under **Ranking and settings**, choose a metric. If the calculation
+returns locational marginal prices (LMPs), you can set an **LMP dispersion
+limit** on the percentage increase in their standard deviation across
+buses. Choose **Run comparison**. The table shows the baseline and two trials.
 Use the column menus to swap them. Signed changes appear under each value.
 A line going from 80% to 85% loading changes by +5 percentage points.
 Each loading bar ends at the line rating. The number gives the full
@@ -38,7 +45,7 @@ percentage even when the line exceeds its rating. The peak can move to
 a different line in each trial.
 
 Qualifying trials come first. They serve demand, have the ranking metric
-and meet the optional price-dispersion limit. Check peak loading, solver
+and meet the optional LMP dispersion limit. Check peak loading, solver
 warnings and **Details** before applying a result. **Apply** changes the
 live case. **Inspect peak line** opens the most heavily loaded rated line
 when one is available. Return to **Compare** and choose **Undo applied
@@ -46,8 +53,12 @@ scenario** to restore the prior inputs. Use **Edit comparison** to try a
 different change at the same sites. If you edit the live case separately,
 run a new comparison before applying another result.
 
-A draft stays in this tab for the same live case revision. Save selected
-results to review them in a later session.
+The draft stays in this tab while the live case revision is unchanged.
+Check results across as many pages as needed. Enter a **Comparison
+name** and choose **Save comparison**. It saves the baseline, settings,
+request and trial counts, along with Apply and Undo
+and the network revision for each. Reopen it in **Saved studies** to
+review the ranking and history.
 
 ## Case, History, and Plan
 
@@ -60,7 +71,7 @@ results to review them in a later session.
 - **Plan** is optional. Choose a goal, then explicitly choose the whole network,
   an area, or selected equipment. Searchable tables show bus names and IDs,
   line endpoints, weights, limits, and units. The displayed counts include
-  every selected element; there are no hidden bus or line limits.
+  every selected element without hidden bus or line limits.
 
 A demand edit keeps the selected state’s power flow settings, explicit bus
 specifications and initial voltages. You can edit a failed state to restore
@@ -70,7 +81,7 @@ settings as its input. Older records use engine defaults for omitted fields.
 **Reset to base case** restores the original electrical inputs and retains
 previous states and activity. The base is the network data supplied to the
 Study, which can differ from its starting state when demand was already edited.
-Older imported Studies without a base input report that reset is unavailable.
+Reset is unavailable for older imports without a base input.
 
 The saved state currently being inspected, the recommended candidate, and the
 applied state remain distinct. Selecting a candidate changes the displayed
@@ -87,7 +98,7 @@ deviations, and direct intervention penalties.
 
 Line capacity uses MW for DC OPF and MVA for SOCWR. Demand uses MW. Limits and
 increments apply to the cumulative changes from the goal's starting state.
-Demand placement allocates a stated additional total; redistribution preserves
+Demand placement allocates a stated additional total. Redistribution preserves
 the total through paired transfers.
 
 **Find a proposal** uses the goal’s gradient to choose candidate edits. For
@@ -105,15 +116,18 @@ or starting state invalidates its approval.
 
 ## Save, reopen, and continue
 
-The browser saves each revision in one IndexedDB transaction. Small headers
-index the list by name and revision. Case inputs, geography, and results are
-separate content-addressed blobs. An edit writes the new blobs and header
-together. Deleting a study frees data once its last reference is removed.
-A pre-existing Study keeps its original contents and moves to this format on
-its next write.
+Open **Saved studies** in the same browser and choose a name from the
+list. To work from a previous point in an editable study, select its
+state under **History**. Choose **Live case** to leave the saved view.
 
-**Export**
-creates a portable bundle containing PowerIO IR inputs and solutions,
+Export an editable study before clearing browser storage or moving to another
+device. An exported study carries its data so it can reopen offline.
+A link to a saved study identifies an item in your browser. Sharing a
+link alone does not transfer the network.
+
+### Portable files
+
+**Export** creates a portable bundle containing PowerIO IR inputs and solutions,
 deduplicated SHA-256 artifacts, goals, states, and activity. Geographic layers,
 line paths, drawings, and the selected view travel with it. **Import** checks
 versions, hashes, identities, and references. Portable Study JSON has a 512 MiB
@@ -122,10 +136,24 @@ before download. It never restores approval tokens
 or executes imported text. Older journals remain historical evidence when their
 electrical states are unavailable.
 
-Opening or solving an example does not save it. **Save result** and **Import**
+For a saved comparison, **Comparison record → Download comparison
+results** saves the results and history as JSON. To open one successful
+trial as a new case, use its **Export network** button and
+[open the resulting file](local-case-files.md).
+
+### Browser storage
+
+**Save result** and **Import**
 in **Saved studies** store a distribution result in this browser. The offline
 cache is separate. Use **Delete** on Home to remove a saved item without opening it,
-or **Rename** or **Delete** in **Saved studies**.
+or choose **Rename** or **Delete** in **Saved studies**.
+
+The browser saves each revision in one IndexedDB transaction. Small headers
+index the list by name and revision. Case inputs, geography, and results are
+separate content-addressed blobs. An edit writes the new blobs and header
+together. Deleting a study frees data once its last reference is removed.
+A pre-existing study keeps its original contents and moves to this format on
+its next write.
 
 Transmission and distribution saves share one browser database. Earlier distribution
 saves are copied once. The old database stays intact and deleting a migrated result
@@ -134,8 +162,8 @@ study preserves the camera, display mode, and page address. Reopening distributi
 results again reuses the same case. **Copy view link** creates a link without changing
 the current page address.
 
-If a comparison save is cancelled before the browser commits it, the transaction
-rolls back. Once the save commits, WebMCP returns its analysis ID even if
+If you cancel before a comparison save commits, the browser rolls back
+the transaction. After a commit, WebMCP’s `save_analysis` returns the ID even if
 cancellation arrives while the library list is refreshing. If browser
 storage is full, the error includes the new artifact bytes and the browser quota when
 available. Free space or export a saved Study before retrying.
@@ -145,7 +173,8 @@ completed trials and best candidate.
 ## Native and agent access
 
 ```sh
-cargo build -p tellegen-cli --features conic
+cargo build --locked -p tellegen-cli --features conic
+export PATH="$PWD/target/debug:$PATH"
 tellegen describe
 tellegen study create study.json < create-request.json
 tellegen study inspect study.json
@@ -179,7 +208,7 @@ before planning.
 Texas7k uses an explicitly configured convex quadratic or linear fit to its
 piecewise generator costs. **Model details** records the method, original and
 prepared costs, affected generators, units, and measured breakpoint errors.
-Those errors describe an approximation; they are not a relaxation bound.
+The breakpoint errors measure approximation error and give no relaxation bound.
 The prepared costs persist through saved cases, exports, and reset.
 
 The same preparation is available for any balanced case through

@@ -1,4 +1,25 @@
-# Synthetic Grid Generation
+# Synthetic grids
+
+<a id="synthetic-grid-generation"></a>
+
+Choose **Generate** in [Tellegen](https://tellegen.dev/) to preview a
+60-bus grid in southern Michigan. The default seed **42** includes a
+precomputed DC OPF result. **Open grid** shows the network and lets you
+[compare two demand sites](first-study.md) while the browser prepares
+the engine for edits.
+
+Record the seed and region to repeat a comparison. To generate another
+network locally, enter a seed and press **Regenerate**. Keeping the
+current seed in that field advances to the next one. **Fit grid**
+returns to the region. **Export .pio.json** writes a PowerIO network
+module. When you reopen that file the default is AC power flow.
+Choose DC OPF for a comparison with the original dispatch.
+
+For a radial distribution network, use the [feeder generator](distribution-generation.md).
+To generate a transmission network in your application, see the
+[engine API](engine-api.md#synthetic-grid-generation).
+
+## Generation model
 
 `tellegen-synth` generates a geo-referenced transmission grid for a region
 drawn on a map, validates it with the engine's DC optimal power flow and AC
@@ -6,13 +27,13 @@ power flow, and reports every verdict as the engine returned it. The result
 is a PowerIO `BalancedNetwork` module whose buses carry locations and whose
 branches carry routes, plus a `GenerationReport`. The crate is part of the
 one wasm module (feature `synth`), so the whole pipeline runs in the
-browser; the CLI runs the same code natively.
+browser. The CLI runs the same code natively.
 
 The grids are synthetic. Topology, impedances, ratings, loads and generation
 are modelled from the region's geography and population with the cited
 tables below, so a generated grid resembles a transmission system without
-describing any real one. OpenStreetMap mode maps real substations, lines and
-plants, but its electrical parameters and loads stay modelled.
+describing any real one. OpenStreetMap mode uses geographic features for substations, lines
+and plants. Electrical parameters and loads remain synthetic.
 
 A region is GeoJSON `Polygon` or `MultiPolygon` geometry in longitude and
 latitude, or a bounding box. A region that crosses ±180 must arrive split at
@@ -254,7 +275,7 @@ repaired after a solver refuses it. The report records the results returned by t
   the angles at the planning dispatch (fast decoupled P–θ, Stott and Alsaç
   1974), then installs a capacitor bank or a shunt reactor wherever a bus
   needs more reactive power than half its machines' capability provides.
-  Reactive power does not travel far (Kundur §11.2), so it is supplied where
+  Reactive power does not travel far (Kundur `11.2), so it is supplied where
   it is used. This plan covers line charging, series absorption and the
   share resistance moves to the receiving end.
 - **Voltage support.** A loaded bus farther than 100 km of corridor from
@@ -262,7 +283,7 @@ repaired after a solver refuses it. The report records the results returned by t
   power, and a reactive range of 0.5 MVAr per MW of the load nearest it.
   Reactive power is supplied close to where it is used, because carrying it
   over long lines costs voltage and losses that grow with the distance
-  (Kundur §11.2), and voltage control areas span tens to a little over a
+  (Kundur `11.2), and voltage control areas span tens to a little over a
   hundred kilometres. The 480 km of the St. Clair curve's 1.0 SIL point is a
   stability limit for transfer paths, not a voltage control distance: at
   100 km the country sweep's AC power flow converges inside the band in 53

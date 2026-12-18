@@ -65,7 +65,7 @@ To use Brave or another Chromium browser instead of Chrome, add
 
 ### 3. Solve the public four-wire feeder
 
-1. In **Saved analyses**, choose the four-wire example from the list.
+1. In **Saved studies**, choose the four-wire example from the list.
    Tellegen opens a local copy named `pf_3ph_line` with access off.
 2. In **Agent**, verify the case and choose **Allow read access**. Turn on
    **Modify requests** so the agent can request a solve.

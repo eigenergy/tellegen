@@ -1,34 +1,267 @@
 :root {
-	--content-max-width: 880px;
-	--menu-bar-height: 54px;
-	--tellegen-accent: #c47a33;
+	--content-max-width: 76rem;
+	--menu-bar-height: 5.2rem;
+}
+
+/* Match the viewer's text and interaction colors. Keep mdBook's alternate themes. */
+.light {
+	--fg: #18202b;
+	--sidebar-bg: #f7f8fa;
+	--sidebar-fg: #4a5563;
+	--links: #2747b8;
+	--sidebar-active: var(--links);
+	--icons: #5b6573;
+	--inline-code-color: #263b51;
+	--table-border-color: #d9dfe6;
+	--table-header-bg: #f0f3f7;
+	--table-alternate-bg: #f8f9fb;
+}
+
+.navy {
+	--bg: #11161d;
+	--fg: #e6eaf0;
+	--sidebar-bg: #1b222c;
+	--sidebar-fg: #b3bdca;
+	--links: #9db1ff;
+	--sidebar-active: var(--links);
+	--icons: #b3bdca;
+	--inline-code-color: #dce6f7;
+	--table-border-color: #35404d;
+	--table-header-bg: #222d3b;
+	--table-alternate-bg: #181f29;
+}
+
+.menu-title {
+	font-size: 1.6rem;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	color: var(--fg);
+}
+
+.sidebar .sidebar-scrollbox {
+	padding: 1.5rem 1.6rem 4rem;
+}
+
+.chapter {
+	margin: 0;
+}
+
+.chapter li.part-title,
+.chapter > li:first-child > .chapter-link-wrapper a {
+	font-weight: 700;
+	color: var(--fg);
+	line-height: 1.45;
+}
+
+.chapter li.part-title {
+	margin: 1.8rem 0 0.4rem;
+}
+
+.chapter li.chapter-item {
+	margin: 0;
+	line-height: 1.45;
+}
+
+.chapter-link-wrapper a {
+	display: block;
+	flex: 1;
+	padding: 0.35rem 0;
+}
+
+.chapter li a.active {
+	font-weight: 700;
+}
+
+.chapter .on-this-page {
+	margin: 0.1rem 0 0.6rem;
+	padding: 0;
+	border-inline-start: 0;
+	font-size: 1.35rem;
+}
+
+.chapter li.header-item {
+	margin: 0;
+}
+
+.chapter .section {
+	padding-inline-start: 1.5rem;
+}
+
+.content main,
+.content p,
+.content ol,
+.content ul {
+	line-height: 1.62;
 }
 
 .content main {
-	line-height: 1.65;
+	padding-inline: clamp(0.4rem, 2vw, 2rem);
+}
+
+.content main :is(h1, h2, h3, h4) {
+	text-wrap: balance;
+	line-height: 1.23;
+	margin-block: 1.4em 0.55em;
+}
+
+.content main h1 {
+	margin-block-start: 0.8em;
+	font-size: clamp(2.8rem, 4vw, 3.6rem);
+	letter-spacing: -0.035em;
+}
+
+.content main h2 {
+	font-size: clamp(2.1rem, 3vw, 2.5rem);
+	letter-spacing: -0.025em;
+}
+
+.content main h3 {
+	font-size: 1.95rem;
+	letter-spacing: -0.015em;
+}
+
+.content p {
+	margin-block: 0.85em;
+}
+
+.content main :is(ol, ul) {
+	padding-inline-start: 1.6em;
+}
+
+.content main li + li {
+	margin-block-start: 0.35em;
+}
+
+.content main :is(strong, b) {
+	font-weight: 600;
+}
+
+.content main a:not(.header):any-link {
+	text-decoration: underline;
+	text-decoration-thickness: 0.065em;
+	text-underline-offset: 0.15em;
+}
+
+.content main a:not(.header):hover {
+	text-decoration-thickness: 0.13em;
+}
+
+a:focus-visible,
+button:focus-visible {
+	outline: 2px solid var(--links);
+	outline-offset: 2px;
+}
+
+.content :is(code, pre) {
+	font-variant-numeric: tabular-nums;
+}
+
+.content pre {
+	line-height: 1.48;
+}
+
+.content :is(pre, .table-wrapper) {
+	margin-block: 1.25em;
 }
 
 .content table {
-	font-size: 0.95em;
-}
-
-.hero-image {
-	margin: 0 0 1.75rem;
-}
-
-.hero-image img {
-	display: block;
+	margin: 0;
 	width: 100%;
-	max-height: none;
-	object-fit: contain;
-	border-radius: 6px;
+	font-size: 0.925em;
+	line-height: 1.48;
+	font-variant-numeric: tabular-nums lining-nums;
 }
 
-a {
-	text-decoration-thickness: 0.08em;
-	text-underline-offset: 0.18em;
+.content table :is(th, td) {
+	text-align: start;
+	vertical-align: baseline;
+	border: 0;
+	border-block-end: 1px solid var(--table-border-color);
+	padding: 0.55em 0.75em;
 }
 
-.nav-chapters {
-	min-width: 90px;
+.content thead th {
+	font-weight: 600;
+	text-wrap: balance;
+}
+
+.content table td[style*='right'] {
+	white-space: nowrap;
+}
+
+.flow-comparison {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+	gap: 1.2rem;
+	margin-block: 2rem;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.flow-comparison figure {
+	margin: 0;
+}
+
+.flow-comparison figcaption {
+	font-weight: 600;
+}
+
+.flow-comparison svg {
+	display: block;
+	width: min(100%, 36rem);
+	margin-inline: auto;
+}
+
+.flow-comparison .over-rating {
+	color: #ad2823;
+	fill: currentColor;
+}
+
+:is(.navy, .coal, .ayu) .flow-comparison .over-rating {
+	color: #ff9189;
+}
+
+/* Long equations scroll locally, just like wide tables and code listings. */
+.content .MathJax_Display,
+.content .MJXc-display,
+.content mjx-container[display='true'] {
+	max-width: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-block: 0.4em;
+}
+
+@media (pointer: coarse) {
+	.chapter-link-wrapper a {
+		padding-block: 0.8rem;
+	}
+}
+
+@media (max-width: 600px) {
+	.content table {
+		font-size: 0.875em;
+	}
+
+	.content table :is(th, td) {
+		padding: 0.55em 0.45em;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html .sidebar,
+	html .page-wrapper,
+	html .menu-bar {
+		transition: none !important;
+	}
+}
+
+@media print {
+	.content main {
+		padding: 0;
+		max-width: none;
+	}
+
+	.content table td[style*='right'] {
+		white-space: normal;
+	}
 }

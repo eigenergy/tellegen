@@ -1,123 +1,119 @@
-# Dynamics in the app
+# Dynamic simulation
 
-The app's **Dynamics** mode runs the RMS (electromechanical) engine of
-[RMS dynamic simulation](dynamics.md#rms) in the browser: what the machines, exciters,
-governors and renewable plants of a case do in the seconds after a fault, a
-trip or a load step. Switch to it with **Steady state | Dynamics** in the
-header, the **Dynamics** panel button, or the command palette ("Open
-Dynamics").
+<a id="dynamics-in-the-app"></a>
+
+Enable **Experimental features** in [Settings](settings.md). Open
+**Dynamics** to examine voltages, rotor angles and frequency after
+a fault, trip or load step. A [root mean square (RMS) simulation](#rms)
+starts from an AC power flow. It uses the original case, without
+steady-state demand or rating edits. Check **Edits ignored** if you
+have been changing the case.
+
+## Trip a generator in WECC 240
+
+1. In [Examples](https://tellegen.dev/?examples), select **WECC 240**.
+   You can also choose **Open WECC 240 demo** in **Dynamics**. The
+   browser loads the network, dynamic models and bus coordinates.
+   [Credits](https://tellegen.dev/credits/) lists the sources and licenses.
+2. Wait for **Starts settled** to read **Yes**. In **Event**, choose
+   **Trip Palo Verde unit**. The simulation disconnects generator N at
+   bus 1431 at 1.0 s. Keep the 20 s duration and 5 ms integration step.
+3. Choose **Run simulation**. In **Frequency**, follow the center of
+   inertia through the trip. Find its minimum, then compare the final
+   value with 60 Hz. The example should read **Stable**.
+4. Check **Matches reference**. **Yes** means the network, events,
+   step, duration and model options match the published configuration.
+   For numerical differences from PowerSimulationsDynamics.jl 0.16.2,
+   see the [reference comparisons](benchmark-results.md#rms-validation).
+
+The four WECC events use the validation study’s load values, constant
+impedance loads, the exact low-voltage load law and its choices for
+renewable low-voltage gain, saturation and converter ramp. They disable
+reactive limits at initialization. Changing the setup can change the
+response. Removing all events restores the preceding simulation options.
 
 ## Opening a dynamic case
 
-Dynamics needs PSS/E dynamic data (`.dyr`) for a balanced case opened from a
-file:
+Drop a balanced case and its PSS/E `.dyr` file together. Add coordinates
+to place it geographically. With a case open, choose **Open .dyr file**
+or drop a `.dyr` to attach or replace its models. A `.txt` file containing
+DYR records also works.
 
-- **WECC 240 demo.** The Dynamics panel's first button (or the palette
-  command "Open WECC 240 dynamics demo") opens the reduced 240-bus WECC system
-  with its dynamic data and bus coordinates. Sources and licences are on the
-  Credits page.
-- **Your own case.** Drop a `.raw` with its `.dyr` (and a geographic file if
-  the case has no coordinates). A `.dyr` dropped alone attaches to the active
-  case; a second one replaces the first after a confirm. A `.txt` that reads
-  as DYR is taken as one.
-
-Attaching initializes the simulation from the AC power flow, once. The panel
-then reports what was linked (machines, renewable plants, units held at their
-power-flow output, voltage sources, DYR records), the initial residual
-`‖f(x₀)‖∞`, which unit's speed turns the angle reference frame, and a
-**flat-start check**: a 2 s run with no events. A case at rest drifts by less
-than 1e-6 pu in speed; more is shown as "the case is not at rest; results
-include that drift". The engine's notes are listed verbatim, grouped.
-
-Dynamics uses the case **as loaded**: steady-state demand and rating edits are
-not included, and the panel says how many there are.
+Check the machine and renewable plant counts. **Starts settled** checks
+a 2 s simulation with no events. A maximum speed drift above 10⁻⁶ pu
+can affect the response to the first event. Use **Show in Log** to
+review the input and model notes before interpreting a run.
 
 ## Events
 
-Select a bus or branch on the map, or type a bus number in the Network
-panel's bus lookup, and pick an action in the Network panel:
+Select a bus or branch. Choose an action for the equipment in **Network**.
 
-| Selection | Action | What runs |
-|---|---|---|
-| Bus | Apply a fault here | a bolted three-phase fault (j1e-4 pu) at 1.0 s, cleared after 6 cycles of the base frequency |
-| Bus with load | Step load ±% | the bus's load scaled at 1.0 s |
-| Bus with units | Trip (per unit) | the unit disconnected at 1.0 s |
-| Branch | Trip circuit | the circuit opened at 1.0 s (parallel circuits are listed) |
-| Branch | Fault on this line | a fault 1 % from the chosen end, cleared by opening both ends of the line |
+| Selection | Action | Event |
+| --- | --- | --- |
+| Bus | **Apply a fault here** | Three-phase fault with a default reactance of 0.0001 pu |
+| Bus with load | **Change load** | Change the load by the entered percentage |
+| Bus with units | **Trip** | Disconnect the chosen generator |
+| Branch | **Trip circuit** | Open the selected circuit |
+| Branch | **Fault on this line** | Apply a fault 1% from the chosen end and clear it by opening both ends |
 
-Each event is a sentence in the panel with its time and clearing time
-(cycles or milliseconds) editable in place. Up to 16 events; each is checked
-as the engine checks it before a run, and an engine refusal is shown
-verbatim.
-
-**Validated scenarios** (WECC 240 only) are the four runs of
-[RMS validation](benchmark-results.md#rms-validation). Choosing one also sets that study's
-options: constant-impedance loads, PowerSimulationsDynamics.jl's renewable
-low-voltage gain, saturation and converter ramp, exact load law, no reactive
-limits at initialization, a 5 ms step and 20 s, on the network with the
-study's load values. The run then carries the badge "Validated scenario:
-matches PowerSimulationsDynamics.jl 0.16.2 within 3.2e-6 pu speed, 1.2e-5 pu
-|V|". Change any of that and the badge says which settings differ instead.
+Add up to 16 events. Each starts at 1 s by default. Edit **Start** in
+seconds and **Clear after** in cycles. Six cycles last 100 ms at 60 Hz
+and 120 ms at 50 Hz. For parallel lines, check the circuit ID.
 
 ## Running
 
-Duration (5–120 s), step (2.5 ms standard, 5 ms fast, 1 ms fine) and the
-load model are in the Run section; **Advanced** holds the low-voltage load
-law, reactive limits at initialization, held renewable plants and the
-PowerSimulationsDynamics.jl comparison switches. **Run** (Ctrl/Cmd+Enter)
-starts the run in its own worker with a progress bar; **Stop** ends it at
-once without touching steady-state results. The last three runs stay as
-chips.
+Set **Duration**, **Step** and **Loads** in **Options**. Simulations
+can last up to 120 s. Choose a step of 1, 2.5 or 5 ms. **Advanced**
+sets low-voltage load behavior, reactive limits at initialization,
+renewable plant treatment and the reference model options.
+**Run simulation** (Ctrl/Cmd+Enter) starts a worker. **Stop** ends
+the run and leaves the steady-state result intact.
 
 ## Reading the result
 
-- **The map** plays the run back: bus voltage magnitude on a fixed scale
-  (neutral 0.97–1.03 pu, amber to maroon as voltage sags, lavender to purple
-  above 1.05 pu), rings at generating buses whose size grows with the
-  machine's speed deviation (teal below nominal, magenta above, grey for held
-  units), the faulted bus while the fault is on and opened branches. The
-  legend's "What am I looking at?" explains it for a first visit.
-- **The timeline** plays, pauses (Space), steps (←/→, Shift for 100 ms),
-  jumps between events (`[`/`]`) and slows to 0.25× around each event. After
-  a run it plays from half a second before the first event; with reduced
-  motion it waits one cycle after it. Its accessible value reads the time,
-  the time since the last event in cycles, the system frequency and the
-  lowest voltage.
-- **Traces**: Frequency (centre of inertia in bold, the five buses with the
-  lowest frequency, the range of all bus frequencies), Rotor angles relative
-  to the centre of inertia (the three largest swings highlighted), Voltages
-  (range of all buses, faulted buses, 0.8 and 0.9 pu lines) and Loads.
-  Hovering a trace highlights its bus on the map; clicking pins it and
-  selects the bus. Drag to zoom. "Show as table" lists the shown traces every
-  0.5 s.
-- **The verdict** leads with an icon and a word: Stable, Unstable: loss of
-  synchronism, Unstable: island frequency runs away, Inconclusive: not
-  settled, or Run failed at t (with the engine's message). The rows below
-  state each figure with its criterion; see [Screening](dynamics.md#rms-screening).
+- **Map** colors show voltage magnitude. Rings at generators show speed
+  relative to nominal. Use the geographic map for simulation overlays.
+- **Playback** speed changes how quickly you see the samples. The
+  integration step stays fixed. Focus the timeline and use Space to
+  play or pause. Step with the arrow keys or hold Shift to step 100 ms.
+  Jump between events with `[` and `]`. **Slow at events** plays the
+  interval around each event at a quarter of normal speed.
+- **Traces** show frequency, rotor angles relative to the center of
+  inertia, bus voltages and loads. Select a trace to pin it and locate
+  the bus. Drag to zoom. **Show as table** samples up to six traces
+  every 0.5 s. A short fault can fall between table rows.
+- **Stable** can still carry a voltage concern. **Unstable** identifies
+  loss of synchronism or island runaway. **Not settled** means the
+  response has yet to settle by the end of the run. For **Failed**,
+  inspect **Details** for the solver message.
 
-Screening criteria are tellegen's own, versioned (`tellegen-rms-screening-1`)
-and stated in the card: they are not a TPL-001 or WECC planning assessment,
-and no protection, under-frequency load shedding or motor loads are modelled.
+Tellegen’s [screening criteria](#rms-screening) use
+`tellegen-rms-screening-1`. A planning assessment against TPL-001 or
+WECC criteria requires separate checks. The model omits protection,
+underfrequency load shedding and motor loads.
 
 ## Experimental tools
 
-**Settings → Experimental → Show experimental dynamics tools** adds, with an
-Experimental label on everything they affect:
+The same **Experimental features** preference enables two additional
+tools when the engine supports them.
 
-- **Modes**: eigenvalues of the system linearized at the operating point,
-  plotted against frequency with 5 % and 10 % damping rays, and the states
-  that take part most in each mode. The analysis is dense: WECC 240 (1,658
-  states) takes about 8 s natively and many minutes in the browser; Stop
-  ends it.
-- **Add default dynamics** for a case without `.dyr` data: typical models
-  from published unit data, stamped "Synthetic dynamic data: typical
-  parameters, not the owner's".
+- With a prepared case, open **Modes → Compute modes** for
+  [small-signal analysis](#rms-linear-analysis). The plot shows
+  frequency in Hz against damping ratio, with vertical guides at 5%
+  and 10%. Oscillatory modes above 0.05 Hz with finite damping appear
+  on the plot. Damping at or above 30% appears at the right edge.
+  **Unstable modes** also counts real and slower modes and counts each
+  conjugate pair once. **Lowest damping** covers only plotted modes.
+  The table lists up to 12 in order of increasing damping. The dense
+  calculation can take several minutes in a browser. Use **Stop** to end it.
+- For a local case without dynamic data, choose **Generator type** and
+  **Add dynamic data**. The generated parameters describe typical
+  equipment. Use measured or verified machine data for a specific plant.
 
 ## Agents
 
-The `simulate_dynamics` WebMCP tool runs the same simulation for an agent and
-answers with the verdict and its figures; see [WebMCP](webmcp.md).
-
+The WebMCP tool `simulate_dynamics` runs a simulation and returns the
+screening result and measurements. See [WebMCP](webmcp.md).
 
 <a id="rms"></a>
 
