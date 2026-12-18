@@ -46,6 +46,8 @@ use crate::sens::ConicKkt;
 use crate::network_edit::fold;
 pub use crate::network_edit::{apply_network_edits, NetworkEdit};
 
+const RESULT_ACCURACY: &str = "PARTNER.TELLEGEN.REDUCED_ACCURACY";
+
 impl NetworkEdit {
     /// The edited element's key, on the axis [`parameter`](Self::parameter) names.
     /// The id and uid forms of the same element are distinct keys in a fold; they
@@ -1696,8 +1698,7 @@ impl Study {
             .iter()
             .find(|d| d.code == crate::api::REDUCED_ACCURACY)
         {
-            let code = powerio::DiagnosticCode::new("PARTNER.TELLEGEN.REDUCED_ACCURACY")
-                .map_err(|e| e.to_string())?;
+            let code = powerio::DiagnosticCode::new(RESULT_ACCURACY).map_err(|e| e.to_string())?;
             module
                 .add_diagnostic(powerio::Diagnostic::new(
                     code,
@@ -1830,6 +1831,36 @@ pub fn export_network_case_with_settings(
     export_network(module_json, edits, format, Some(settings))
 }
 
+/// A detached solution retains the input records, plus a warning when the
+/// solver used reduced tolerances. That warning applies only to the result.
+/// PowerIO keeps diagnostics across value changes, so copy the input records
+/// explicitly in this case. Targets and source bytes have already been severed.
+fn input_records(module: PioModule<PioValue>) -> Result<PioModule<PioValue>, powerio::Error> {
+    if !module
+        .diagnostics()
+        .iter()
+        .any(|d| d.code() == RESULT_ACCURACY)
+    {
+        return Ok(module);
+    }
+    let mut input = PioModule::new(()).with_producer(module.producer().clone());
+    for source in module.sources() {
+        input.add_source_descriptor(source.clone())?;
+    }
+    for diagnostic in module.diagnostics() {
+        if diagnostic.code() != RESULT_ACCURACY {
+            input.add_diagnostic(diagnostic.clone())?;
+        }
+    }
+    for entry in module.history() {
+        input.add_history_entry(entry.clone())?;
+    }
+    for (name, value) in module.extensions() {
+        input.insert_extension(name, value.clone())?;
+    }
+    Ok(input.map_value(|_| module.into_value()))
+}
+
 fn export_network(
     module_json: &str,
     edits: &Edits,
@@ -1838,6 +1869,7 @@ fn export_network(
 ) -> Result<ExportedCase, crate::EngineError> {
     use crate::error::WithCode;
     let source = crate::ir::deserialize_module(module_json).code(crate::ErrorCode::InvalidInput)?;
+    let from_solution = matches!(source.value(), PioValue::DcOpfSolution(_));
     let mut module = source
         .try_map_value(|value| {
             let net = match value {
@@ -1868,6 +1900,9 @@ fn export_network(
         })?
         .sever_source();
     module.sever_value_targets();
+    if from_solution {
+        module = input_records(module).code(crate::ErrorCode::InvalidInput)?;
+    }
     if let Some(settings) = settings {
         let resolved = crate::settings::resolve(settings).code(crate::ErrorCode::InvalidRequest)?;
         let record = crate::settings::record::write(resolved.calculation, &resolved.effective)
@@ -3249,7 +3284,12 @@ mod tests {
         study.last = response;
 
         const CODE: &str = "PARTNER.TELLEGEN.REDUCED_ACCURACY";
-        assert!(study.save_solution_module().unwrap().contains(CODE));
+        let solution = study.save_solution_module().unwrap();
+        assert!(solution.contains(CODE));
+        let detached = export_network_case(&solution, &Edits::default(), "pio-module").unwrap();
+        assert_eq!(detached.text, study.save_module().unwrap());
+        let reopened = Study::new(&detached.text, Problem::DcOpf).unwrap();
+        assert!(!reopened.save_solution_module().unwrap().contains(CODE));
         assert!(study.save_exact_module().unwrap().contains(CODE));
         assert!(!study.save_instance_module().unwrap().contains(CODE));
         assert!(!study.save_module().unwrap().contains(CODE));
@@ -3373,6 +3413,20 @@ mod tests {
         assert_eq!(saved.diagnostics().len(), 1);
         assert_eq!(saved.diagnostics()[0].message(), "retained finding");
         assert!(saved.diagnostics()[0].target().is_none());
+
+        // Projecting a detached result must preserve all of the same input records.
+        let mut result =
+            crate::ir::deserialize_module(&study.save_solution_module().unwrap()).unwrap();
+        result
+            .add_diagnostic(Diagnostic::new(
+                DiagnosticCode::new("PARTNER.TELLEGEN.REDUCED_ACCURACY").unwrap(),
+                DiagnosticSeverity::Warning,
+                "reduced tolerance",
+            ))
+            .unwrap();
+        let result = crate::ir::serialize_module(&result).unwrap();
+        let exported = export_network_case(&result, &Edits::default(), "pio-module").unwrap();
+        assert_eq!(exported.text, study.save_module().unwrap());
     }
 
     #[test]

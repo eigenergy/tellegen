@@ -2438,11 +2438,8 @@ function priceValues(column: PreviewColumn) {
     .map((v) => ({ bus: v.element.Bus!, value: v.value }));
 }
 
-/** The `SensRequest[]` JSON for `Study.commit`: the nodal-value/demand column at a dense bus
- * index, or the nodal-value/rating column at a dense branch index, or `[]` when there is no
- * target. NOTE: `SensRequest.indices` are **dense positional** indices into the target's
- * axis (0-based), *not* external ids — `BrowserStudy` translates the selected external id
- * to its dense index before calling this. */
+/** A commit takes at most one price column. Its index is the zero-based
+ * position of the bus or branch in the solver, not the equipment ID. */
 function sensitivitiesJson(
   target: { kind: "bus" | "branch"; index: number } | null,
 ): string {
@@ -2507,13 +2504,8 @@ interface StudyCommitOutput {
   sensitivities: SensitivityMatrixJson[];
 }
 
-/** Extract the nodal-value/parameter column from the first requested `SensitivityMatrix` into
- * the `SensitivityColumn` the map and legend consume, the same shape the server serves.
- * Rows are Price operands per bus; the single column is the selected parameter, so the
- * column is `values[r][0]` keyed by each row's source bus id, and the source element is
- * `cols[0].element`: a bus for the demand parameter (`parameter: "d"`) or a branch for
- * the rating parameter (`parameter: "fmax"`). Returns null when no matrix was requested
- * or its column has no recognized source element. */
+/** Read the first price column by bus ID. Its source is a bus demand (d)
+ * or a branch rating (fmax). Return null for an absent or incomplete column. */
 export function sensitivityColumn(
   caseId: string,
   matrices: SensitivityMatrixJson[],
@@ -2619,11 +2611,9 @@ export function solveResponseToSolution(
   };
 }
 
-/** Write the exact active and rating edits through the same PowerIO formatter as
- * a retained Study. For pio-module, pass accepted settings to replace the
- * module's calculation record. Omitting them preserves the original record.
- * To write the committed network of a DC OPF solution, pass empty edits and
- * omit settings. Both are already present in the solution module. */
+/** Export demand and rating edits. Accepted settings replace the calculation
+ * record in a PowerIO module. For a DC OPF solution, pass empty edits and omit
+ * settings to export its embedded network unchanged. */
 export async function exportNetworkCase(
   moduleJson: string,
   edits: import("./generated/api-types.js").Edits,
@@ -2653,12 +2643,9 @@ export interface ScenarioMetrics {
   min_voltage: number | null;
 }
 
-/** Browser transport for the reactive demand drag. The retained PowerIO module
- * is parsed and the model built when the Study is created; `commit` solves exactly
- * at the UI's absolute demand delta state and `preview` returns a first-order
- * linearization toward an absolute demand delta state, neither re-parsing the
- * network. The wasm Study lives behind the engine host (a dedicated worker
- * when the browser allows one), so every method is async. */
+/** A retained network and its current operating point. Edits are absolute
+ * changes from the original network. A commit solves at those inputs, while
+ * a preview estimates changes from the last committed solution. */
 export class BrowserStudy {
   #host: EngineHost;
   /** The caller-allocated handle naming the wasm Study on the host. */
@@ -2690,13 +2677,23 @@ export class BrowserStudy {
     return this.#formulation;
   }
 
+  async #readText(op:
+    | "study_solution"
+    | "study_ac_pf_q_limits"
+    | "study_save_module"
+    | "study_save_instance_module"
+    | "study_save_solution_module"
+  ) {
+    return expectText(await this.#host.call({ op, study: this.#handle }));
+  }
+
   async #solution(): Promise<StudySolveResponse> {
-    return parseApiResult(
-      "solve",
-      expectText(
-        await this.#host.call({ op: "study_solution", study: this.#handle }),
-      ),
-    );
+    return parseApiResult("solve", await this.#readText("study_solution"));
+  }
+
+  // Index the displayed result once so selection needs no second transfer.
+  #indexSolution(solution: StudySolveResponse) {
+    if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(solution);
   }
 
   #cancelOwnedHost(reason: Error) {
@@ -2730,7 +2727,7 @@ export class BrowserStudy {
       const solution = await this.#solution();
       checkCurrent();
       this.#point = { edits: "" };
-      if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(solution);
+      this.#indexSolution(solution);
       return {
         solution,
         iterations: solution.iterations ?? [],
@@ -2754,7 +2751,7 @@ export class BrowserStudy {
       const out = await parseApiResult<StudyCommitOutput>("commit", expectText(result));
       checkCurrent();
       this.#point = { edits: editKey(edits) };
-      if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(out.solution);
+      this.#indexSolution(out.solution);
       return out;
     } catch (error) {
       signal?.throwIfAborted();
@@ -2778,11 +2775,8 @@ export class BrowserStudy {
     return index === undefined ? null : { kind: "branch", index };
   }
 
-  /** Exact solve at demand = base + `deltas` and ratings = base + `rates`, replacing
-   * the committed point. When `target` names a bus or branch, its nodal-value/parameter
-   * column is computed in the *same* solve and returned (no second round-trip);
-   * otherwise `sensitivity` is null. `caseId` labels the returned column. Returns the
-   * UI Solution, the solver iterates, and the column. */
+  /** Replace demand and rating edits and solve. A bus or branch target
+   * requests its price sensitivity in the same solve. */
   async commit(
     caseId: string,
     deltas: DemandDeltas,
@@ -2952,9 +2946,7 @@ export class BrowserStudy {
     return sensitivityColumn(caseId, out.sensitivities);
   }
 
-  /** First order nodal value preview for replacing the committed point with
-   * demand = base + `deltas` and ratings = base + `rates`, with no re-solve:
-   * predicted per-bus nodal value changes and the predicted objective change. */
+  /** Estimate nodal price and objective changes without committing the edits. */
   async preview(
     deltas: DemandDeltas,
     rates: BranchRatingDeltas = {},
@@ -2999,71 +2991,40 @@ export class BrowserStudy {
     };
   }
 
-  /** The Study's current exact solution. Called immediately after Study creation
-   * to cache the base point for formulation comparisons. */
-  async currentView(): Promise<
-    import("./generated/study-types.js").SolveResponse
-  > {
-    return parseApiResult(
-      "solve",
-      expectText(
-        await this.#host.call({ op: "study_solution", study: this.#handle }),
-      ),
-    );
+  /** Read the full solution, including formulation-specific quantities. */
+  async currentView(): Promise<import("./generated/study-types.js").SolveResponse> {
+    return parseApiResult("solve", await this.#readText("study_solution"));
   }
 
   async currentSolution(): Promise<Solution> {
     const solution = await this.#solution();
-    // Index the response already fetched for display. A first selection
-    // should not serialize and transfer the whole solution a second time.
-    if (this.#formulation === "dcopf") this.#priceAxes ??= solutionAxes(solution);
+    this.#indexSolution(solution);
     return solveResponseToSolution(solution);
   }
 
-  /** Read the PV buses held at reactive limits in the last committed AC
-   * power flow. Returns an empty array when no PV bus remains limited. */
+  /** PV buses at reactive limits in the last AC power flow. */
   async acPfQLimits(): Promise<import("./generated/api-types.js").AcPfQLimit[]> {
-    return parseApiResult(
-      "ac_pf_q_limits",
-      expectText(
-        await this.#host.call({
-          op: "study_ac_pf_q_limits",
-          study: this.#handle,
-        }),
-      ),
-    );
+    return parseApiResult("ac_pf_q_limits", await this.#readText("study_ac_pf_q_limits"));
   }
 
-  /** Materialize the current case as PowerIO IR. */
-  async saveModule(): Promise<string> {
-    return expectText(
-      await this.#host.call({ op: "study_save_module", study: this.#handle }),
-    );
+  /** Save the committed network in PowerIO IR. */
+  saveModule(): Promise<string> {
+    return this.#readText("study_save_module");
   }
 
-  /** Preserve the materialized instance's inner objective and constraints in PowerIO IR. */
-  async saveInstanceModule(): Promise<string> {
-    return expectText(
-      await this.#host.call({
-        op: "study_save_instance_module",
-        study: this.#handle,
-      }),
-    );
+  /** Include the objective and constraints in a PowerIO problem instance. */
+  saveInstanceModule(): Promise<string> {
+    return this.#readText("study_save_instance_module");
   }
 
-  /** Serialize the current exact DC OPF result as a PowerIO solution module.
-   * Its embedded problem instance contains the materialized case that was
-   * solved. */
+  /** Save the committed DC OPF solution and the instance that produced it. */
   async saveSolutionModule(): Promise<string> {
     const point = this.#point;
     if (!point) throw new Error("Solve the case before saving a solution");
-    const result = await this.#host.call({
-      op: "study_save_solution_module",
-      study: this.#handle,
-    });
+    const result = await this.#readText("study_save_solution_module");
     if (point !== this.#point)
       throw new Error("The operating point changed while saving the solution");
-    return expectText(result);
+    return result;
   }
 
   /** Write the current materialized case to one PowerIO target format. */
