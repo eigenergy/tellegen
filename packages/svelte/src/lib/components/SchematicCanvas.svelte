@@ -46,6 +46,7 @@
 		basemapCamera,
 		cameraFromMap,
 		fitBounds,
+		zoomAtCenter,
 		freeInsets,
 		openingCamera,
 		revealPoint,
@@ -665,11 +666,15 @@
 			sheetInset: app.sheetInset
 		});
 
-	function fitCamera(g: SchematicGeometry) {
+	function fitInsets() {
 		const free = freeArea();
 		// The toolbar wraps, and a scale sits below it when colouring by a result.
 		free.top = Math.max(free.top, panels.top + toolbarHeight + (colour === 'none' ? 32 : 64));
-		return fitSchematic(g, equipment, { width, height }, free, (item) =>
+		return free;
+	}
+
+	function fitCamera(g: SchematicGeometry) {
+		return fitSchematic(g, equipment, { width, height }, fitInsets(), (item) =>
 			text.itemValue(item, true)
 		);
 	}
@@ -1228,10 +1233,7 @@
 	}
 
 	function zoomBy(delta: number) {
-		setCamera({
-			target: camera.target,
-			zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom + delta))
-		});
+		setCamera(zoomAtCenter(camera, delta, fitInsets(), MAX_ZOOM));
 	}
 	const WALK: Record<string, WalkKey> = {
 		ArrowLeft: 'parent',

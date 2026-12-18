@@ -52,6 +52,7 @@
 		busBounds,
 		cameraFromMap,
 		fitBounds,
+		zoomAtCenter,
 		openingCamera,
 		freeInsets,
 		glyphPath,
@@ -99,6 +100,9 @@
 	import { StoredFlag, StoredNumber } from './schematic/view-prefs.svelte.js';
 	import TxOperatingPanel from './schematic/TxOperatingPanel.svelte';
 	import StatBoxes from './StatBoxes.svelte';
+	import SensitivityReadout from './SensitivityReadout.svelte';
+	import { diagramStroke, pointFlows } from '../network-marks.js';
+	import { inspectedBusText, inspectedLineText } from '../diagram/line-reading.js';
 	import TxResultInspection from './schematic/TxResultInspection.svelte';
 	import TxEquipmentPanel from './schematic/TxEquipmentPanel.svelte';
 	import { equipmentDrawing, equipmentItems } from '../diagram/transmission-equipment.js';
@@ -142,7 +146,7 @@
 	let {
 		network,
 		distributionGraph,
-		solution = null,
+		solution: liveSolution = null,
 		caseId,
 		label,
 		onselectbus,
@@ -185,7 +189,12 @@
 	let deck = $state.raw<Deck<OrthographicView> | null>(null);
 	let kit: DeckKit | null = null;
 	let camera = $state.raw<DiagramCamera>({ target: [0, 0, 0], zoom: 0 });
-	let colour = $state<Colour>('operating');
+	// While inspecting another operating point, keep the chosen live view
+	// for the return. Missing readings never fall back to that solution.
+	const point = $derived(ctrl.inspectedPoint?.caseId === caseId ? ctrl.inspectedPoint : null);
+	const solution = $derived(point ? null : liveSolution);
+	let liveView = $state<Colour>('operating');
+	const colour = $derived(point ? 'inspection' : liveView);
 	/** The results panel collapsed to its summary: by default on a phone, where it would cover
 	 * much of the diagram. A new selection opens it, since the details are what was asked for. */
 	let brief = $state(getPanelLayout().compact);
@@ -236,7 +245,7 @@
 	/** The calculation's name as the export title block reads it. */
 	const calculationName = $derived(formulationLabel(formulation));
 	let transferScale = $state(500);
-	const dcTransfer = $derived(!resultContext.voltage);
+	const dcTransfer = $derived(point ? point.unit === 'MW' : !resultContext.voltage);
 	const transferSolution = $derived(resultContext.current);
 	const solvedVoltages = $derived(operatingVoltages(solution, formulation));
 	const deenergized = $derived(
@@ -270,12 +279,14 @@
 		);
 		return colours;
 	});
-	const flows = $derived(new Map((solution?.flows ?? []).map((f) => [f.branch, f])));
+	const flows = $derived(
+		pointFlows(point) ?? new Map((solution?.flows ?? []).map((f) => [f.branch, f]))
+	);
 	const loadingStates = $derived(
-		network.branches.map((br) =>
+		network.branches.map((br, k) =>
 			assessLoading(
 				flows.get(br.id),
-				!!br.status,
+				!!shownGraph.inService[k],
 				warningPref.value / 100,
 				deenergized.has(br.from) || deenergized.has(br.to)
 			)
@@ -299,9 +310,9 @@
 		const bus = network.buses[selectedBus];
 		return bus ? modelDemand(bus, caseDemandDeltas) : undefined;
 	});
-	function transferFlow(branch: Network['branches'][number] | undefined) {
+	function branchFlow(branch: Network['branches'][number] | undefined, requireCurrent: boolean) {
 		if (
-			!transferSolution ||
+			(requireCurrent && !point && !transferSolution) ||
 			!branch?.status ||
 			deenergized.has(branch.from) ||
 			deenergized.has(branch.to)
@@ -310,7 +321,7 @@
 		return flows.get(branch.id);
 	}
 	const transferReadings = $derived(
-		network.branches.map((branch) => transferReading(transferFlow(branch), dcTransfer))
+		network.branches.map((branch) => transferReading(branchFlow(branch, true), dcTransfer))
 	);
 	const transferSummary = $derived.by(() => {
 		let zero = 0;
@@ -414,6 +425,16 @@
 
 	type Layout = 'source' | 'schematic';
 	const graph = $derived(txGraph(network));
+	// Outages change service and paint, never route geometry or element ids.
+	const shownGraph = $derived.by(() => {
+		if (!point) return graph;
+		const inService = graph.inService.slice();
+		for (const [id, mark] of point.branches) {
+			const k = graph.branchIndex.get(id);
+			if (k !== undefined && mark.state === 'out') inService[k] = 0;
+		}
+		return { ...graph, inService };
+	});
 	const previewBus = $derived(preview?.kind === 'bus' ? (graph.index.get(preview.id) ?? -1) : -1);
 	const previewEdge = $derived(
 		preview?.kind === 'branch' ? (graph.branchIndex.get(preview.id) ?? -1) : -1
@@ -484,7 +505,9 @@
 					}
 				: transferOn
 					? null
-					: ctrl.activeDisplay
+					: point
+						? null
+						: ctrl.activeDisplay
 	);
 	const resultsOn = $derived(colour !== 'level' && !!solution);
 	const busValues = $derived(new Map((display?.values ?? []).map((v) => [v.bus, v.value])));
@@ -522,7 +545,7 @@
 	/** A legend entry hovered or pinned in the key: that level stays, the others fade. */
 	let hoveredEntry = $state(-1);
 	let pinnedEntry = $state(-1);
-	const focusEntry = $derived(hoveredEntry >= 0 ? hoveredEntry : pinnedEntry);
+	const focusEntry = $derived(point ? -1 : hoveredEntry >= 0 ? hoveredEntry : pinnedEntry);
 	const busLevels = $derived(busLevelColours(graph, legend));
 	// Zoomed out, levels below the top three fade so the backbone reads first.
 	const level = $derived(
@@ -543,6 +566,14 @@
 		const quiet = (k: number) => Math.max(1, 0.55 * level.widths[k]);
 		network.branches.forEach((br, k) => {
 			const f = flows.get(br.id);
+			if (point) {
+				const mark = point.branches.get(br.id);
+				const stroke = diagramStroke(theme, mark, point.scale);
+				colours.set(stroke.color, k * 4);
+				widths[k] = stroke.width;
+				if (mark?.state === 'over') raised[k] = 1;
+				return;
+			}
 			const marginal = economicsOn && pricedBranch(economics.branches.get(br.id));
 			if (transferOn && graph.inService[k]) {
 				const reading = transferReadings[k];
@@ -608,8 +639,9 @@
 										(v - domain.lo) / Math.max(domain.hi - domain.lo, 1e-12)
 									);
 			}
-			if (transferOn || (operatingOn && !resultContext.voltage)) c = [150, 145, 135, 200];
-			if (colour !== 'level' && resultContext.stale) c = [c[0], c[1], c[2], Math.round(c[3] * 0.4)];
+			if (point || transferOn || (operatingOn && !resultContext.voltage)) c = [150, 145, 135, 200];
+			if (!point && colour !== 'level' && resultContext.stale)
+				c = [c[0], c[1], c[2], Math.round(c[3] * 0.4)];
 			out.set(c, i * 4);
 		}
 		return out;
@@ -686,7 +718,7 @@
 	 * wait for the full equipment detail and stay quieter than generators: they are context, not
 	 * the result. Both fade with buses outside a highlighted voltage level. */
 	const attachments = $derived.by(() => {
-		if (span < 35 || (parts && parts.unit * 2 ** camera.zoom < 3)) return null;
+		if (point || span < 35 || (parts && parts.unit * 2 ** camera.zoom < 3)) return null;
 		const unit = 7 / 2 ** stepZoom;
 		const points: NonNullable<TxScene['attachments']>['points'] = [];
 		for (let i = 0; i < graph.busId.length; i++) {
@@ -709,7 +741,9 @@
 	let selectedEquipment = $state('');
 	const equipmentInventory = $derived(equipmentItems(network));
 	const auxiliaryEquipment = $derived(
-		equipmentDrawing(network, graph, geometry, parts, anchors, 7 / 2 ** stepZoom, symbolsOn)
+		point
+			? { strokes: [], labels: [], masks: [] }
+			: equipmentDrawing(network, graph, geometry, parts, anchors, 7 / 2 ** stepZoom, symbolsOn)
 	);
 	const phaseShifters = $derived(
 		new Set(
@@ -774,9 +808,11 @@
 	});
 	/** Flow arrows on legible branches once solved, pointing the way active power flows. */
 	const arrows = $derived.by(() => {
-		if (!resultsOn || !symbolsOn || economicsOn) return null;
-		const { edges, dir } = flowDirections(graph, geometry, anchors, (k) =>
-			transferOn ? transferReadings[k].direction : (flows.get(network.branches[k].id)?.mw ?? null)
+		if ((!resultsOn && !point) || !symbolsOn || economicsOn) return null;
+		const { edges, dir } = flowDirections(shownGraph, geometry, anchors, (k) =>
+			transferOn || point
+				? transferReadings[k].direction
+				: transferReading(branchFlow(network.branches[k], false), resultContext.dcBasis).direction
 		);
 		return edges.length ? { edges, dir, unit: 5 / 2 ** stepZoom } : null;
 	});
@@ -790,12 +826,14 @@
 				: null;
 	};
 	const landmarkPool = $derived(
-		txLandmarks(
-			graph,
-			geometry,
-			solution && !economicsOn && !transferOn ? branchState : null,
-			anchors
-		)
+		point
+			? []
+			: txLandmarks(
+					graph,
+					geometry,
+					solution && !economicsOn && !transferOn ? branchState : null,
+					anchors
+				)
 	);
 	const levelsPresent = $derived(legend.entries);
 	const outOfService = $derived(graph.inService.some((on) => !on));
@@ -804,7 +842,9 @@
 	/** Width of the summary docked at the right edge on a wide screen, beside the drawing. */
 	const SUMMARY_WIDTH = 340;
 	const summaryShown = $derived(
-		!feeder && (colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen
+		point
+			? panels.diagramInspector && (selectedEdge >= 0 || selectedBus >= 0)
+			: !feeder && (colour !== 'level' || levelsPresent.length > 0) && !equipmentOpen
 	);
 	/** The toolbar's width on one wide screen: two rows of views and drawing controls. */
 	const TOOLBAR_WIDTH = 600;
@@ -817,7 +857,7 @@
 	/** The summary docks at the right edge when the toolbar still fits beside it; between two
 	 * open panels it sits under the toolbar instead. */
 	const summaryDocked = $derived(
-		!panels.compact && summaryShown && freeWidth >= TOOLBAR_WIDTH + SUMMARY_WIDTH + 16
+		!panels.compact && summaryShown && (!!point || freeWidth >= TOOLBAR_WIDTH + SUMMARY_WIDTH + 16)
 	);
 	/** On a wide screen, an undocked summary sits under the toolbar at the left. */
 	const summaryBelow = $derived(!panels.compact && summaryShown && !summaryDocked);
@@ -840,7 +880,17 @@
 		});
 	/** The deepest zoom for this drawing, whatever its units (see `maxZoomFor`). */
 	const maxZoom = $derived(maxZoomFor(geometry.bounds));
-	const fitAll = () => fitBounds(geometry.bounds, { width, height }, freeArea(), maxZoom);
+	const fitAll = () => {
+		const area = freeArea();
+		if (!geographic) {
+			// Keep end symbols and labels clear of the diagram controls.
+			area.left += 26;
+			area.right += 26;
+			area.top += 24;
+			area.bottom += 24;
+		}
+		return fitBounds(geometry.bounds, { width, height }, area, maxZoom);
+	};
 
 	const initialDrawingCamera = untrack(() =>
 		app.diagramCamera?.caseId === caseId ? app.diagramCamera : null
@@ -951,7 +1001,7 @@
 			internalStarRows,
 			equipment: auxiliaryEquipment,
 			phaseShifters,
-			graph,
+			graph: shownGraph,
 			geometry,
 			edgeColours: edgePaint.colours,
 			edgeWidths: edgePaint.widths,
@@ -988,7 +1038,7 @@
 			? txBranchLayers(
 					kit,
 					{
-						graph,
+						graph: shownGraph,
 						geometry: strokes,
 						edgeColours: edgePaint.colours,
 						edgeWidths: edgePaint.widths
@@ -1144,14 +1194,15 @@
 					position: p
 				});
 			}
-		if (transferOn && (selectedEdge >= 0 || hoveredEdge >= 0)) {
+		if ((transferOn || point) && (selectedEdge >= 0 || hoveredEdge >= 0)) {
 			const edge = selectedEdge >= 0 ? selectedEdge : hoveredEdge;
 			const p: [number, number] = [anchors[edge * 4], anchors[edge * 4 + 1]];
 			const sp = screen(...p);
 			if (inView(sp)) {
 				const magnitude = transferReadings[edge].magnitude;
+				const status = !shownGraph.inService[edge] ? 'Out of service' : 'No result';
 				candidates.push({
-					text: magnitude === undefined ? '—' : `${magnitude.toFixed(1)} MW`,
+					text: magnitude === undefined ? status : `${magnitude.toFixed(1)} MW`,
 					state: 'normal',
 					priority: 1e9,
 					screen: sp,
@@ -1429,7 +1480,7 @@
 				);
 		setCamera(to);
 		const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-		if (!deck || reduced || graph.busId.length > MORPH_MAX_BUSES) return;
+		if (!deck || point || reduced || graph.busId.length > MORPH_MAX_BUSES) return;
 		if (morph) cancelAnimationFrame(morph.raf);
 		const endpoints = Int32Array.from(
 			network.branches.flatMap((_, k) =>
@@ -1485,7 +1536,11 @@
 			selectedBus,
 			busValues,
 			transferOn,
-			transferOn ? [transferReadings, dispatch, caseDemandDeltas] : null,
+			point
+				? [point, transferReadings]
+				: transferOn
+					? [transferReadings, dispatch, caseDemandDeltas]
+					: null,
 			geometry,
 			parts,
 			loadingStates,
@@ -1505,9 +1560,13 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
-	// Preserve the camera unless a resized key or panel covers every bus.
+	// Keep a fitted drawing fitted through window, panel and sheet resizes.
+	// Leave a manual view alone unless every bus is covered.
+	let previousFit: DiagramCamera | undefined;
 	$effect(() => {
 		void [
+			summaryDocked,
+			summaryBelow,
 			legendHeight,
 			toolbarHeight,
 			width,
@@ -1518,8 +1577,13 @@
 		];
 		if (!deck || width <= 0 || height <= 0 || !graph.busId.length) return;
 		untrack(() => {
-			if (!showsAnyPosition(geometry.positions, camera, { width, height }, freeArea()))
-				setCamera(fitAll());
+			const wasFitted =
+				camera.zoom === previousFit?.zoom &&
+				camera.target[0] === previousFit.target[0] &&
+				camera.target[1] === previousFit.target[1];
+			previousFit = fitAll();
+			if (wasFitted || !showsAnyPosition(geometry.positions, camera, { width, height }, freeArea()))
+				setCamera(previousFit);
 		});
 	});
 
@@ -1594,21 +1658,25 @@
 					rows.filter((r) => r >= 0),
 					typical
 				);
-				if (b)
-					setCamera(
-						fitBounds(b, { width, height }, freeArea(), Math.min(maxZoom, camera.zoom + 2)),
-						true
+				if (b) {
+					// On a small network a branch length of padding can make
+					// the requested detail smaller than the entire drawing.
+					const detail = fitBounds(
+						b,
+						{ width, height },
+						freeArea(),
+						Math.min(maxZoom, camera.zoom + 2)
 					);
+					const full = fitAll();
+					setCamera(detail.zoom > full.zoom ? detail : full, true);
+				}
 			}
 			app.settleFrame(seq);
 		});
 	});
 
 	function zoomBy(delta: number) {
-		setCamera({
-			target: camera.target,
-			zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, camera.zoom + delta))
-		});
+		setCamera(zoomAtCenter(camera, delta, freeArea(), maxZoom));
 	}
 	function onkeydown(e: KeyboardEvent) {
 		const step = 80 / 2 ** camera.zoom;
@@ -1649,7 +1717,7 @@
 		if (!step) return;
 		e.preventDefault();
 		const i = VIEWS.findIndex((v) => v.value === colour);
-		colour = VIEWS[(i + step + VIEWS.length) % VIEWS.length].value;
+		liveView = VIEWS[(i + step + VIEWS.length) % VIEWS.length].value;
 		tick().then(() =>
 			(e.currentTarget as HTMLElement | null)
 				?.querySelector<HTMLElement>('[aria-checked="true"]')
@@ -1769,6 +1837,10 @@
 			.join('\n');
 	}
 	function busTooltip(i: number): string {
+		if (point) {
+			const { id, name } = network.buses[i];
+			return ['Bus ' + id + (name ? ' ' + name : ''), ...inspectedBusText(id, point)].join('\n');
+		}
 		return [
 			txBusText(graph, network, i, valueText(i)),
 			voltageView && network.buses[i].vmin_pu != null && network.buses[i].vmax_pu != null
@@ -1781,7 +1853,14 @@
 	}
 	function branchTooltip(k: number): string {
 		const branch = network.branches[k];
-		const f = transferOn ? transferFlow(branch) : flows.get(branch.id);
+		if (point) {
+			const kind = graph.transformer[k] ? 'Transformer' : 'Line';
+			return [
+				kind + ' ' + branch.id + ': ' + branch.from + '–' + branch.to,
+				...inspectedLineText(branch, point)
+			].join('\n');
+		}
+		const f = branchFlow(branch, transferOn);
 		const info = f?.loading_info;
 		const kv = (bus: number) => (bus >= 0 ? graph.kv[bus] : '—');
 		return [
@@ -1946,10 +2025,14 @@
 		role="toolbar"
 		aria-label="Single-line diagram"
 	>
-		{#if feeder}
+		{#if point}
+			<strong class="point-name">
+				{point.point}{#if point.ratingSet}, rating {point.ratingSet}{/if} ({point.unit})
+			</strong>
+		{:else if feeder}
 			<button onclick={showPhases}>{feeder.result ? 'Phase results' : 'Phase diagram'}</button>
 		{:else if panels.compact}
-			<select class="view-select" aria-label="Diagram view" bind:value={colour}>
+			<select class="view-select" aria-label="Diagram view" bind:value={liveView}>
 				{#each VIEWS as v (v.value)}<option value={v.value}>{v.label}</option>{/each}
 			</select>
 		{:else}
@@ -1965,7 +2048,7 @@
 						role="radio"
 						aria-checked={colour === v.value}
 						tabindex={colour === v.value ? 0 : -1}
-						onclick={() => (colour = v.value)}
+						onclick={() => (liveView = v.value)}
 					>
 						{v.label}
 					</button>
@@ -1974,13 +2057,13 @@
 		{/if}
 
 		{#if panels.compact}
-			<button
-				aria-expanded={equipmentOpen}
-				aria-controls="tx-equipment-panel"
-				onclick={() => (equipmentOpen = !equipmentOpen)}
-			>
-				Equipment
-			</button>
+			{#if !point}<button
+					aria-expanded={equipmentOpen}
+					aria-controls="tx-equipment-panel"
+					onclick={() => (equipmentOpen = !equipmentOpen)}
+				>
+					Equipment
+				</button>{/if}
 			<!-- On a phone the drawing controls wait behind Display, so the toolbar is one row. -->
 			<div class="mobile-view">
 				<button
@@ -1995,16 +2078,18 @@
 		{/if}
 		{#if !panels.compact || displayOptions}
 			<div class="controls" id={panels.compact ? 'tx-display-options' : undefined}>
-				<button
-					onclick={(event) => {
-						event.currentTarget.focus({ preventScroll: true });
-						editingDrawing = true;
-					}}
-				>
-					{network.equipment?.node_breaker?.nodes.length
-						? 'Substation detail and drawing'
-						: 'Edit engineering drawing'}
-				</button>
+				{#if !point}
+					<button
+						onclick={(event) => {
+							event.currentTarget.focus({ preventScroll: true });
+							editingDrawing = true;
+						}}
+					>
+						{network.equipment?.node_breaker?.nodes.length
+							? 'Substation detail and drawing'
+							: 'Edit engineering drawing'}
+					</button>
+				{/if}
 				{#if panels.compact}
 					<select
 						aria-label="Diagram layout"
@@ -2023,13 +2108,13 @@
 							Schematic
 						</button>
 					</div>
-					<button
-						aria-expanded={equipmentOpen}
-						aria-controls="tx-equipment-panel"
-						onclick={() => (equipmentOpen = !equipmentOpen)}
-					>
-						Equipment
-					</button>
+					{#if !point}<button
+							aria-expanded={equipmentOpen}
+							aria-controls="tx-equipment-panel"
+							onclick={() => (equipmentOpen = !equipmentOpen)}
+						>
+							Equipment
+						</button>{/if}
 				{/if}
 				<div class="navigation" role="group" aria-label="Diagram navigation">
 					<button onclick={() => setCamera(fitAll())} title="Fit the drawing (F)">Fit</button>
@@ -2056,12 +2141,12 @@
 							/> Shading
 						</label>
 					{/if}
-					<button onclick={exportPng}>Save image</button>
+					{#if !point}<button onclick={exportPng}>Save image</button>{/if}
 				</div>
 			</div>
 		{/if}
 	</div>
-	{#if equipmentOpen}
+	{#if !point && equipmentOpen}
 		<div
 			id="tx-equipment-panel"
 			class="equipment-overlay"
@@ -2086,7 +2171,7 @@
 	{#if summaryShown}
 		<div
 			class="legend panel-select"
-			class:operating={panelView}
+			class:operating={panelView || !!point}
 			bind:clientHeight={legendHeight}
 			class:docked={summaryDocked}
 			style:top="{summaryDocked ? panels.top + 8 : panels.top + toolbarHeight + 16}px"
@@ -2099,141 +2184,146 @@
 				? `calc(100% - ${panels.top + 8 + panels.bottom}px)`
 				: `min(38vh, calc(100% - ${panels.top + toolbarHeight + 32 + app.sheetInset}px))`}
 		>
-			<button
-				class="collapse"
-				aria-expanded={!brief}
-				aria-label={brief ? 'Show details' : 'Hide details'}
-				title={brief ? 'Show details' : 'Hide details'}
-				onclick={() => (brief = !brief)}
-			>
-				<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-					<path
-						d={brief ? 'm3 4.5 3 3 3-3' : 'm3 7.5 3-3 3 3'}
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.5"
-					/>
-				</svg>
-			</button>
-			{#if colour === 'level'}
-				{@render voltageKey()}
+			{#if point}
+				<section class="inspected-equipment" aria-label="Selected equipment">
+					<SensitivityReadout onframe={frameSelection} />
+				</section>
 			{:else}
-				{#if operatingOn}
-					<TxOperatingPanel
-						{formulation}
-						context={resultContext}
-						voltageAvailable={solvedVoltages.size > 0}
-						counts={exceptions.counts}
-						warning={warningPref.value}
-						onwarning={(value) => warningPref.set(value)}
-						station={activeStation}
-						shading={!!field}
-						{brief}
-						{onselectbus}
-					/>
-				{:else if economicsOn}
-					<TxEconomicsPanel
-						{formulation}
-						context={resultContext}
-						{economics}
-						scale={priceScale}
-						onscale={(scale) => (priceScale = scale)}
-						domain={domain ?? PRICE_SCALES[0]}
-						bus={network.buses[selectedBus]}
-						branch={network.branches[selectedEdge]}
-						busPrice={busValues.get(graph.busId[selectedBus])}
-						flow={flows.get(network.branches[selectedEdge]?.id)}
-						onbranch={inspectListedBranch}
-						onpreview={setPreview}
-						{brief}
-					/>
-				{:else if transferOn}
-					<TxTransferPanel
-						{formulation}
-						context={resultContext}
-						dc={dcTransfer}
-						scale={transferScale}
-						onscale={(scale) => (transferScale = scale)}
-						{...transferSummary}
-						hasDispatch={!!transferSolution && dispatch.size > 0}
-						onbranch={inspectListedBranch}
-						onpreview={setPreview}
-						{brief}
-					/>
+				<button
+					class="collapse"
+					aria-expanded={!brief}
+					aria-label={brief ? 'Show details' : 'Hide details'}
+					title={brief ? 'Show details' : 'Hide details'}
+					onclick={() => (brief = !brief)}
+				>
+					<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+						<path
+							d={brief ? 'm3 4.5 3 3 3-3' : 'm3 7.5 3-3 3 3'}
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+						/>
+					</svg>
+				</button>
+				{#if colour === 'level'}
+					{@render voltageKey()}
 				{:else}
-					<div class="key-heading values-heading">
-						<strong>Bus values</strong>
-						<a
-							class="docs"
-							href={docsLink(uiConfig.docsHref, 'operating')}
-							target="_blank"
-							rel="noreferrer"
-							aria-label="Bus values docs"
-						>
-							Docs
-						</a>
-					</div>
-					{#if solution && valueStats.length}
-						<div class="values-stats"><StatBoxes stats={valueStats} label="Bus values" /></div>
+					{#if operatingOn}
+						<TxOperatingPanel
+							{formulation}
+							context={resultContext}
+							voltageAvailable={solvedVoltages.size > 0}
+							counts={exceptions.counts}
+							warning={warningPref.value}
+							onwarning={(value) => warningPref.set(value)}
+							station={activeStation}
+							shading={!!field}
+							{brief}
+							{onselectbus}
+						/>
+					{:else if economicsOn}
+						<TxEconomicsPanel
+							{formulation}
+							context={resultContext}
+							{economics}
+							scale={priceScale}
+							onscale={(scale) => (priceScale = scale)}
+							domain={domain ?? PRICE_SCALES[0]}
+							bus={network.buses[selectedBus]}
+							branch={network.branches[selectedEdge]}
+							busPrice={busValues.get(graph.busId[selectedBus])}
+							flow={flows.get(network.branches[selectedEdge]?.id)}
+							onbranch={inspectListedBranch}
+							onpreview={setPreview}
+							{brief}
+						/>
+					{:else if transferOn}
+						<TxTransferPanel
+							{formulation}
+							context={resultContext}
+							dc={dcTransfer}
+							scale={transferScale}
+							onscale={(scale) => (transferScale = scale)}
+							{...transferSummary}
+							hasDispatch={!!transferSolution && dispatch.size > 0}
+							onbranch={inspectListedBranch}
+							onpreview={setPreview}
+							{brief}
+						/>
+					{:else}
+						<div class="key-heading values-heading">
+							<strong>Bus values</strong>
+							<a
+								class="docs"
+								href={docsLink(uiConfig.docsHref, 'operating')}
+								target="_blank"
+								rel="noreferrer"
+								aria-label="Bus values docs"
+							>
+								Docs
+							</a>
+						</div>
+						{#if solution && valueStats.length}
+							<div class="values-stats"><StatBoxes stats={valueStats} label="Bus values" /></div>
+						{/if}
+						{#if !solution}
+							No result
+						{:else if display?.mode === 'voltage'}
+							Voltage <span>0.90</span><i style:background={voltageGradient}></i><span>
+								1.10 pu
+							</span>
+						{:else if display && uniform !== null}
+							<!-- One value at every bus: the box above says it. -->
+						{:else if display && domain}
+							<!-- As the Prices view's scale: an end that cuts values off is marked ≤ or ≥. -->
+							{display.label}
+							<span>
+								{valueExtent && valueExtent.min < domain.lo ? '≤' : ''}{displayFmt(
+									display.mode,
+									domain.lo
+								)}
+							</span><i style:background={display.gradient}></i><span>
+								{valueExtent && valueExtent.max > domain.hi ? '≥' : ''}{displayFmt(
+									display.mode,
+									domain.hi
+								)}
+								{display.unit}
+							</span>
+						{/if}
 					{/if}
-					{#if !solution}
-						No result
-					{:else if display?.mode === 'voltage'}
-						Voltage <span>0.90</span><i style:background={voltageGradient}></i><span>1.10 pu</span>
-					{:else if display && uniform !== null}
-						<!-- One value at every bus: the box above says it. -->
-					{:else if display && domain}
-						<!-- As the Prices view's scale: an end that cuts values off is marked ≤ or ≥. -->
-						{display.label}
-						<span>
-							{valueExtent && valueExtent.min < domain.lo ? '≤' : ''}{displayFmt(
-								display.mode,
-								domain.lo
-							)}
-						</span><i style:background={display.gradient}></i><span>
-							{valueExtent && valueExtent.max > domain.hi ? '≥' : ''}{displayFmt(
-								display.mode,
-								domain.hi
-							)}
-							{display.unit}
-						</span>
+					{#if panelView}
+						<TxResultInspection
+							bind:this={resultInspector}
+							exceptions={transferOn ? overloadExceptions : exceptions}
+							transfer={transferOn}
+							dc={transferOn ? dcTransfer : resultContext.dcBasis}
+							bus={network.buses[selectedBus]}
+							branch={network.branches[selectedEdge]}
+							voltage={solvedVoltages.get(graph.busId[selectedBus])}
+							voltageSolved={resultContext.voltage}
+							deenergized={deenergized.has(graph.busId[selectedBus])}
+							generation={!transferOn || transferSolution
+								? dispatch.get(graph.busId[selectedBus])
+								: undefined}
+							demand={selectedDemand}
+							flow={branchFlow(network.branches[selectedEdge], transferOn)}
+							loading={!transferOn || transferSolution ? loadingStates[selectedEdge] : undefined}
+							stale={resultContext.stale}
+							showExceptions={operatingOn || transferOn}
+							oninspect={inspectResult}
+							onpreview={setPreview}
+							{brief}
+							{onclear}
+							onframe={frameSelection}
+						/>
+					{:else if solution && !brief}
+						<ul class="loading-key" aria-label="Line loading">
+							<li><i class="swatch normal"></i>Below {warningPref.value}%</li>
+							<li><i class="swatch near"></i>Near limit</li>
+							<li><i class="swatch over"></i>{limitWords(formulation).key}</li>
+							<li><i class="swatch unrated"></i>Unrated</li>
+						</ul>
 					{/if}
-				{/if}
-				{#if panelView}
-					<TxResultInspection
-						bind:this={resultInspector}
-						exceptions={transferOn ? overloadExceptions : exceptions}
-						transfer={transferOn
-							? { dc: dcTransfer, reading: transferReadings[selectedEdge] }
-							: undefined}
-						bus={network.buses[selectedBus]}
-						branch={network.branches[selectedEdge]}
-						voltage={solvedVoltages.get(graph.busId[selectedBus])}
-						voltageSolved={resultContext.voltage}
-						deenergized={deenergized.has(graph.busId[selectedBus])}
-						generation={!transferOn || transferSolution
-							? dispatch.get(graph.busId[selectedBus])
-							: undefined}
-						demand={selectedDemand}
-						flow={transferOn
-							? transferFlow(network.branches[selectedEdge])
-							: flows.get(network.branches[selectedEdge]?.id)}
-						loading={!transferOn || transferSolution ? loadingStates[selectedEdge] : undefined}
-						stale={resultContext.stale}
-						showExceptions={operatingOn || transferOn}
-						oninspect={inspectResult}
-						onpreview={setPreview}
-						{brief}
-						{onclear}
-						onframe={frameSelection}
-					/>
-				{:else if solution && !brief}
-					<ul class="loading-key" aria-label="Line loading">
-						<li><i class="swatch normal"></i>Below {warningPref.value}%</li>
-						<li><i class="swatch near"></i>Near limit</li>
-						<li><i class="swatch over"></i>{limitWords(formulation).key}</li>
-						<li><i class="swatch unrated"></i>Unrated</li>
-					</ul>
 				{/if}
 			{/if}
 		</div>
@@ -2300,7 +2390,7 @@
 	</p>
 </div>
 
-{#if editingDrawing}<EngineeringDrawing
+{#if !point && editingDrawing}<EngineeringDrawing
 		{distributionGraph}
 		network={networkWithDrawingGeometry(network, geometry)}
 		mercatorOrigin={layout === 'source' && geographic && !network.synthetic_coords
@@ -2678,6 +2768,16 @@
 	.legend.docked {
 		align-content: flex-start;
 		box-shadow: var(--elev-1);
+	}
+	.point-name {
+		font-size: var(--fs-body);
+		padding: 4px 6px;
+		font-weight: 600;
+	}
+	.inspected-equipment {
+		display: grid;
+		gap: 6px;
+		min-width: 0;
 	}
 	.legend.operating {
 		display: flow-root;

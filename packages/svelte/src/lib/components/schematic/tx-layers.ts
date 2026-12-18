@@ -357,8 +357,11 @@ function dashStrokes(scene: TxScene) {
 			const t1 = Math.min(1, (i * period + on) / len);
 			src.push(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0, 0);
 			dst.push(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1, 0);
-			colour.push(...scene.edgeColours.subarray(k * 4, k * 4 + 4));
-			width.push(Math.max(1.4, scene.edgeWidths[k] * 0.85));
+			const selected = k === scene.selectedEdge || k === scene.previewEdge;
+			colour.push(...(selected ? ACCENT : scene.edgeColours.subarray(k * 4, k * 4 + 4)));
+			width.push(
+				Math.max(1.4, scene.edgeWidths[k] * 0.85) + (selected ? 2 : k === scene.hoveredEdge ? 1 : 0)
+			);
 		}
 	}
 	return {
@@ -488,6 +491,8 @@ export function txLayers(kit: DeckKit, scene: TxScene, branchLayers: Layer[]): L
 	const common = flatSceneProps(kit);
 	const g = scene.geometry;
 	const highlight = (k: number, id: string, colour: RGBA, extra: number): Layer[] => {
+		// Highlight an open circuit with heavier dashes, never a solid line.
+		if (!scene.graph.inService[k]) return [];
 		const ids = segmentsOf(g, k);
 		if (!ids.length) return [];
 		return [

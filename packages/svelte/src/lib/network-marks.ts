@@ -125,6 +125,25 @@ export const tintAlpha = (share: number) =>
 export const inked = (mark: BranchMark, scale: number) =>
 	mark.state === 'over' || Math.abs(mark.change) / Math.max(scale, 1e-9) >= FAINT;
 
+/** Diagrams use a single pen per circuit and dashes for open circuits.
+ * The legend, the results table and the drawing use this same pen. */
+export function diagramStroke(
+	theme: 'light' | 'dark',
+	mark: BranchMark | undefined,
+	scale: number
+): { color: RGBA; width: number; out: boolean } {
+	if (mark?.state === 'out') return { color: markColor(theme, 'out'), width: 2.5, out: true };
+	if (mark && inked(mark, scale)) {
+		const over = mark.state === 'over';
+		return {
+			color: markColor(theme, over ? 'over' : mark.change > 0 ? 'more' : 'less'),
+			width: over ? 4 : 3,
+			out: false
+		};
+	}
+	return { color: [138, 137, 131, mark?.reading ? 210 : 125], width: 1.6, out: false };
+}
+
 /** The mark `marks` draws on a branch, or undefined when it draws none there.
  * A branch with a reading of its own always draws from it, however small its
  * change. */

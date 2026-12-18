@@ -1,10 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import {
-		transferDirectionText,
-		transferReading,
-		type TransferReading
-	} from '../../diagram/transmission-transfer.js';
+	import { transferDirectionText, transferReading } from '../../diagram/transmission-transfer.js';
 	import { lineName, readable } from '../../format.js';
 	import { previewHandlers, type PreviewItem } from './preview.js';
 	import type { NetworkBranch, NetworkBus, SolutionFlow } from '@tellegen/engine';
@@ -22,6 +18,7 @@
 		exceptions,
 		showExceptions = true,
 		transfer,
+		dc,
 		bus,
 		branch,
 		voltage,
@@ -41,7 +38,8 @@
 	}: {
 		exceptions: ReturnType<typeof operatingExceptions>;
 		showExceptions?: boolean;
-		transfer?: { dc: boolean; reading: TransferReading | undefined };
+		transfer: boolean;
+		dc: boolean;
 		bus: NetworkBus | undefined;
 		branch: NetworkBranch | undefined;
 		voltage: number | undefined;
@@ -105,11 +103,11 @@
 		low: 'Low',
 		high: 'High'
 	};
+	const reading = $derived(transferReading(flow, dc));
 	/** The flow along the branch in words, when one end supplies the other. */
 	const flowSentence = $derived.by(() => {
 		if (!branch) return null;
-		const reading = transfer ? transfer.reading : transferReading(flow, !voltageSolved);
-		if (!reading?.magnitude || !reading.direction) return null;
+		if (!reading.magnitude || !reading.direction) return null;
 		const [a, b] = reading.direction > 0 ? [branch.from, branch.to] : [branch.to, branch.from];
 		return { mw: readable(reading.magnitude, 'MW').text, from: a, to: b };
 	});
@@ -195,19 +193,19 @@
 				<thead>
 					<tr>
 						<th scope="col">End</th><th scope="col">Active</th>
-						{#if !transfer?.dc}<th scope="col">Reactive</th>{/if}
+						{#if !dc}<th scope="col">Reactive</th>{/if}
 					</tr>
 				</thead>
 				<tbody>
 					<tr>
 						<th scope="row">From bus {branch.from}</th>
-						<td>{@render q(transfer ? transfer.reading?.from : flow?.mw, 'MW', true)}</td>
-						{#if !transfer?.dc}<td>{@render q(flow?.qf, 'MVAr', true)}</td>{/if}
+						<td>{@render q(reading.from, 'MW', true)}</td>
+						{#if !dc}<td>{@render q(flow?.qf, 'MVAr', true)}</td>{/if}
 					</tr>
 					<tr>
 						<th scope="row">To bus {branch.to}</th>
-						<td>{@render q(transfer ? transfer.reading?.to : flow?.pt, 'MW', true)}</td>
-						{#if !transfer?.dc}<td>{@render q(flow?.qt, 'MVAr', true)}</td>{/if}
+						<td>{@render q(reading.to, 'MW', true)}</td>
+						{#if !dc}<td>{@render q(flow?.qt, 'MVAr', true)}</td>{/if}
 					</tr>
 				</tbody>
 			</table>
@@ -215,12 +213,12 @@
 				{#if transfer}
 					<div>
 						<dt>Flow</dt>
-						<dd>{@render q(transfer.reading?.magnitude, 'MW')}</dd>
+						<dd>{@render q(reading.magnitude, 'MW')}</dd>
 					</div>
 					<div>
 						<dt>Direction</dt>
 						<dd>
-							{transfer.reading ? transferDirectionText(transfer.reading, branch) : '—'}
+							{transferDirectionText(reading, branch)}
 						</dd>
 					</div>
 				{/if}

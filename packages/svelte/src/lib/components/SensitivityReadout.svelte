@@ -7,6 +7,8 @@
 	import { dispatchByBus } from '../diagram/transmission-inspection.js';
 	import LineReading from './LineReading.svelte';
 
+	let { onframe }: { onframe?: () => void } = $props();
+
 	const app = getAppState();
 	const ctrl = getController();
 
@@ -72,6 +74,7 @@
 	{#if !point && ctrl.previewing && (ctrl.activeSolvable?.solving || ctrl.selectedSensitivity)}
 		<span class="dim small source">{ctrl.activeSolvable?.solving ? 'Solving…' : 'Estimate'}</span>
 	{/if}
+	{#if onframe}<button onclick={onframe}>Frame</button>{/if}
 	<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
 </div>
 
@@ -159,6 +162,9 @@
 	}
 
 	.readout-title {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		margin: 0;
 		font-size: var(--fs-body);
 		font-weight: 600;

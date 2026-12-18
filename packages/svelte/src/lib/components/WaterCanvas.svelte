@@ -28,6 +28,7 @@
 	import { placeLabels, type LabelState } from '../diagram/value-labels.js';
 	import {
 		fitBounds,
+		zoomAtCenter,
 		freeInsets,
 		maxZoomFor,
 		MIN_ZOOM,
@@ -245,10 +246,10 @@
 		});
 	/** Fit the drawing in the free area, below the toolbar and the legend,
 	 * with room for the symbols and labels at the edges. */
-	const fit = () => {
+	const fitInsets = () => {
 		const free = freeArea();
 		const beside = panels.compact && legendOpen && height < 480 && width > 580;
-		const pad = {
+		return {
 			top: panels.top + 8 + toolbarHeight + 6 + (beside ? 0 : legendHeight) + 34,
 			right: free.right + (panels.compact ? 48 : 40),
 			// On a phone the sheet inset already includes the dock below it.
@@ -257,8 +258,10 @@
 				: free.bottom + app.dockInset + 24,
 			left: free.left + 32 + (beside ? legendWidth : 0)
 		};
+	};
+	const fit = () => {
 		const bounds = geometry?.bounds ?? [0, 0, 1, 1];
-		return fitBounds(bounds, { width, height }, pad, maxZoomFor(bounds));
+		return fitBounds(bounds, { width, height }, fitInsets(), maxZoomFor(bounds));
 	};
 
 	/** deck.gl ignores an initial view identical to the previous request,
@@ -1347,13 +1350,9 @@
 		const pan = (dx: number, dy: number) =>
 			setCamera({ ...camera, target: [x + dx / scale, y + dy / scale, 0] });
 		const zoom = (dz: number) =>
-			setCamera({
-				...camera,
-				zoom: Math.min(
-					maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1]),
-					Math.max(MIN_ZOOM, camera.zoom + dz)
-				)
-			});
+			setCamera(
+				zoomAtCenter(camera, dz, fitInsets(), maxZoomFor(geometry?.bounds ?? [0, 0, 1, 1]))
+			);
 		switch (e.key) {
 			case 'f':
 			case 'F':

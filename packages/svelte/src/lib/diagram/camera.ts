@@ -62,10 +62,11 @@ export function fitBounds(
 	const [x0, y0, x1, y1] = bounds;
 	const w = Math.max(80, view.width - free.left - free.right);
 	const h = Math.max(80, view.height - free.top - free.bottom);
-	const zoom = Math.min(
-		maxZoom,
-		Math.log2(Math.min(w / Math.max(1, x1 - x0), h / Math.max(1, y1 - y0)))
-	);
+	// Source coordinates can occupy a fraction of a unit. A flat axis
+	// imposes no limit, and a single point keeps the caller's zoom cap.
+	const scaleX = x1 > x0 ? w / (x1 - x0) : Infinity;
+	const scaleY = y1 > y0 ? h / (y1 - y0) : Infinity;
+	const zoom = Math.min(maxZoom, Math.log2(Math.min(scaleX, scaleY)));
 	const scale = 2 ** zoom;
 	return {
 		target: [
@@ -73,6 +74,23 @@ export function fitBounds(
 			(y0 + y1) / 2 - (free.top - free.bottom) / 2 / scale,
 			0
 		],
+		zoom
+	};
+}
+
+/** Keyboard and toolbar zoom keep the drawing point halfway between the
+ * visible panels in place. Pointer gestures use the pointer as their pivot. */
+export function zoomAtCenter(
+	camera: DiagramCamera,
+	delta: number,
+	free: Insets,
+	maxZoom = MAX_ZOOM
+): DiagramCamera {
+	const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, camera.zoom + delta));
+	const shift = (2 ** -camera.zoom - 2 ** -zoom) / 2;
+	const [x, y, z] = camera.target;
+	return {
+		target: [x + (free.left - free.right) * shift, y + (free.top - free.bottom) * shift, z],
 		zoom
 	};
 }

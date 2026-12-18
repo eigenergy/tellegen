@@ -16,7 +16,7 @@ function source(name: string, text: string) {
 	return { name, mimeType: 'text/plain', buffer: Buffer.from(text) };
 }
 
-async function open(page: Page, text: string, coords = TRIANGLE_COORDS) {
+async function open(page: Page, text: string, coords: string | null = TRIANGLE_COORDS) {
 	await page.context().route(/^https?:\/\/(?!127\.0\.0\.1:)/, (r) => r.abort());
 	await page.route('**/api/compute', (r) => r.fulfill({ json: { enabled: false } }));
 	await page.route('**/api/cases', (r) => r.fulfill({ json: [] }));
@@ -24,7 +24,10 @@ async function open(page: Page, text: string, coords = TRIANGLE_COORDS) {
 	await expect(page.getByRole('button', { name: 'Choose files' })).toBeEnabled();
 	await page
 		.locator('header input[type=file]')
-		.setInputFiles([source('triangle.csv', coords), source('triangle.m', text)]);
+		.setInputFiles([
+			...(coords ? [source('triangle.csv', coords)] : []),
+			source('triangle.m', text)
+		]);
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
 		timeout: 60_000
 	});
@@ -315,6 +318,89 @@ test('a reply that arrives after its panel is hidden draws nothing', async ({ pa
 	await expect(ui).toBeHidden();
 	await expect.poll(async () => (await arrows(page)).length).toBe(3);
 	expect(base(await arrows(page)).dx).toBeLessThan(0);
+});
+
+test('a native drawing uses the inspected direction and returns to the prior view', async ({
+	page
+}) => {
+	await open(page, CASE3_PLANNING, null);
+	const drawing = page.locator('.tx-stage');
+	const tools = drawing.getByRole('toolbar', { name: 'Single-line diagram' });
+	const flows = tools.getByRole('radio', { name: 'Flows', exact: true });
+	await flows.click();
+	const ui = await inspectBranchOne(page);
+	await expect(tools).toContainText('Contingency 1, rating A (MW)');
+	await expect(tools.getByRole('radiogroup', { name: 'Diagram view' })).toHaveCount(0);
+	await expect(tools.getByRole('button', { name: 'Save image' })).toHaveCount(0);
+	await expect(ui.getByRole('list', { name: 'Diagram key' })).toContainText('Out of service');
+	const line = ui.locator('.measurements .read', { hasText: /^\s*Branch 2\b/ });
+	await expect(line).toContainText(/-10\s*→\s*30\s*MW/);
+	await line.getByRole('button', { name: /^Branch 2/ }).click();
+	const selected = drawing.getByRole('region', { name: 'Selected equipment' });
+	await expect(selected).toContainText('Flow, 1 to 3');
+	await expect(selected).toContainText('30 MW');
+	await expect(selected).toContainText('12.0%');
+	await expect(selected).not.toContainText(/10\.3 MW|4\.1%|Price/);
+	await expect(selected.getByRole('button', { name: 'Frame' })).toBeInViewport({ ratio: 1 });
+	for (const size of [
+		{ width: 1024, height: 570 },
+		{ width: 390, height: 844 }
+	]) {
+		await page.setViewportSize(size);
+		const reading = ui.locator('.line-reading');
+		await expect(reading).toContainText('Flow, 1 to 3');
+		await expect(reading).toBeInViewport({ ratio: 0.99 });
+		await expect(selected).toHaveCount(0);
+	}
+	await page.setViewportSize({ width: 1360, height: 840 });
+	await expect(selected).toContainText('30 MW');
+	await ui.getByRole('button', { name: /^Branch 1,/ }).click();
+	await expect(selected).toContainText('Out of service');
+	await expect(selected).not.toContainText('Flow,');
+	await line.getByRole('button', { name: /^Branch 2/ }).click();
+	await ui.getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(flows).toHaveAttribute('aria-checked', 'true');
+	await expect(selected).toContainText('from bus 3 to bus 1');
+	await expect(selected).not.toContainText('Contingency');
+});
+
+test('a separate AC solve explains a skipped contingency without changing coverage', async ({
+	page
+}) => {
+	await open(page, CASE3_PLANNING, CASE3_COORDS);
+	await page.getByRole('button', { name: 'N−1 analysis', exact: true }).click();
+	const ui = page.getByRole('region', { name: 'Contingency analysis' });
+	await ui.getByLabel('Method').selectOption('ac');
+	await ui.getByLabel('Initial voltages').selectOption('solved');
+	await ui.getByLabel('Reporting threshold (%)').fill('100');
+	await ui.getByLabel('DC prefilter').fill('2000');
+	await ui.getByRole('button', { name: 'Run AC screen' }).click();
+	const outage = ui.getByRole('button', { name: /^1 1 → 2,/ });
+	await expect(outage).toBeVisible();
+	const counts = ui.locator('dl.counts');
+	const coverage = async () => {
+		for (const [label, n] of [
+			['Attempted', 0],
+			['Solved', 0],
+			['Skipped', 3]
+		] as const) {
+			await expect(
+				counts
+					.locator('div')
+					.filter({ has: page.getByText(label, { exact: true }) })
+					.locator('dd')
+			).toHaveText(String(n));
+		}
+	};
+	await coverage();
+	await outage.click();
+	await expect(ui.locator('.measurements .read', { hasText: /^\s*Branch 3\b/ })).toContainText(
+		'165.56%'
+	);
+	await expect(ui).toContainText('The DC prefilter skipped this contingency.');
+	await expect(ui).toContainText('The separate AC solve found 1 branch over rating.');
+	await expect(ui).not.toContainText('omitted by the 100% reporting threshold');
+	await coverage();
 });
 
 test('a branch listed by a low threshold is not drawn as over its rating', async ({ page }) => {

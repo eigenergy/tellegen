@@ -276,6 +276,7 @@ export function operatingContext(
 	return {
 		status: solution?.status ?? '',
 		voltage: !dc,
+		dcBasis,
 		relaxed: formulation === 'socwr',
 		/** The result's state in a word or two; empty when it is current. */
 		freshness: mismatch

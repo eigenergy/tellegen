@@ -349,12 +349,15 @@ test('CATS links the routed transfer and binding limit lists to the equipment in
 			.locator('[data-exact]');
 		return Number((await value.getAttribute('data-exact'))!.replace(' MW', ''));
 	};
-	expect(await readEndpoint('From')).toBeCloseTo(routed.mw, 5);
-	expect(await readEndpoint('To')).toBeCloseTo(routed.pt ?? -routed.mw, 5);
-	await expect(inspector.getByRole('columnheader', { name: 'Reactive', exact: true })).toHaveCount(
-		0
-	);
-	await view('Prices').press('Enter');
+	// Changing the display must leave both terminals of the same selected line intact.
+	for (const display of ['Flows', 'Limits', 'Prices']) {
+		if (display !== 'Flows') await view(display).press('Enter');
+		await expect(
+			inspector.getByRole('columnheader', { name: 'Reactive', exact: true })
+		).toHaveCount(0);
+		expect(await readEndpoint('From')).toBeCloseTo(routed.mw, 5);
+		expect(await readEndpoint('To')).toBeCloseTo(routed.pt ?? -routed.mw, 5);
+	}
 	const economics = page.getByRole('region', { name: 'Prices', exact: true });
 	const binding = solution.branch_constraints
 		?.filter((entry) => entry.enforced && entry.binding)

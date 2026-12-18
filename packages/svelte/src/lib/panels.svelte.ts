@@ -98,6 +98,11 @@ export class PanelLayout {
 		const right = this.dockWidth('right');
 		return right ? right + 28 : 16;
 	}
+	/** Leave room for the drawing between the inspector and the study.
+	 * Where the two cannot sit side by side the study shows the readings. */
+	get diagramInspector(): boolean {
+		return !this.compact && this.viewportWidth - this.keyLeft - this.keyRight >= 700;
+	}
 	get keyOnMap(): boolean {
 		return (
 			this.mapKey &&

@@ -57,7 +57,15 @@
 		new Set([...solved.values()].filter((r) => overRating(r.flow)).map((r) => r.branch))
 	);
 	const reported = $derived(new Set(flagged.map((v) => v.line)));
-	const unreported = $derived([...over].filter((k) => !reported.has(k)).length);
+	const unreported = $derived([...over].filter((k) => !reported.has(k)));
+	const belowThreshold = $derived(
+		row.status === 'screened' &&
+			unreported.every((k) => {
+				const flow = solved.get(k)!.flow;
+				const rating = flow.loading_info?.rating;
+				return rating != null && rating > 0 && flow.loading < report.threshold;
+			})
+	);
 	/** What a branch's size is measured in: an AC study reads apparent power. */
 	const unit = $derived(detail.mode === 'ac' ? 'MVA' : 'MW');
 	const interfaces = $derived(
@@ -122,8 +130,20 @@
 	// A panel behind another tab of its dock stays mounted. The map shows the
 	// contingency only while this panel is in view, and again when it returns.
 	const layout = getPanelLayout();
+	const diagram = $derived(!session.ctrl.drawnOnMap);
+
+	// A pick in the table or drawing can leave the reading above the
+	// visible part of a short sheet. Reveal just that selection.
+	function revealReading(node: HTMLElement) {
+		$effect(() => {
+			if (!diagram && !layout.compact) return;
+			void [session.ctrl.app.selectedBus, session.ctrl.app.selectedBranch];
+			const frame = requestAnimationFrame(() => node.scrollIntoView({ block: 'nearest' }));
+			return () => cancelAnimationFrame(frame);
+		});
+	}
 	$effect(() => {
-		if (!layout.visible('contingencies') || session.ctrl.app.zen || session.c.schematic) return;
+		if (!layout.visible('contingencies') || session.ctrl.app.zen) return;
 		const app = session.ctrl.app;
 		const drawn = marks;
 		app.networkMarks = drawn;
@@ -165,6 +185,7 @@
 	{#if r && rating > 0}
 		{@const branch = session.branch(equipment.get(k))}
 		<LineSample
+			{diagram}
 			{rating}
 			loading={r.flow.loading}
 			mark={branch == null ? undefined : marks.branches.get(branch)}
@@ -201,19 +222,31 @@
 	<div class="actions"><span>Out of service</span> {@render branch(k)}</div>
 {/each}
 {#if outages.length > 6}<p>{outages.length - 6} more branches in the report.</p>{/if}
-{#if session.ctrl.inspectedPoint === marks && (session.ctrl.app.selectedBus !== null || session.ctrl.app.selectedBranch !== null)}
-	<SensitivityReadout />
+{#if session.ctrl.inspectedPoint === marks && (!diagram || !layout.diagramInspector) && (session.ctrl.app.selectedBus !== null || session.ctrl.app.selectedBranch !== null)}
+	<section aria-label="Selected equipment" style:scroll-margin-block="18px" use:revealReading>
+		<SensitivityReadout />
+	</section>
 {/if}
 {#if session.ctrl.inspectedPoint === marks && !layout.keyOnMap && session.ctrl.drawnOnMap}
 	<DisplayControls flowDirections linesOnly />
 {/if}
-{#if marks.branches.size}<MarksKey {marks} />{/if}
-{#if unreported}
+{#if marks.branches.size}<MarksKey {marks} {diagram} />{/if}
+{#if row.status === 'prefiltered'}
 	<p class="warn">
-		{unreported}
-		{unreported === 1 ? 'branch' : 'branches'} over rating, omitted by the {percent(
-			report.threshold
-		)} reporting threshold
+		The DC prefilter skipped this contingency.
+		{#if status === 'screened' || status === 'island_dropped'}
+			The separate AC solve found {over.size} {over.size === 1 ? 'branch' : 'branches'} over rating.
+		{/if}
+	</p>
+{:else if unreported.length}
+	<p class="warn">
+		{unreported.length}
+		{unreported.length === 1 ? 'branch' : 'branches'} over rating,
+		{#if belowThreshold}
+			omitted by the {percent(report.threshold)} reporting threshold
+		{:else}
+			absent from the screening report
+		{/if}
 	</p>
 {/if}
 {#if detail.mode === 'ac'}

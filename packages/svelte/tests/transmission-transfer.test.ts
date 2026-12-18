@@ -18,6 +18,8 @@ describe('transmission transfers', () => {
 		expect(transferReading(flow(0), true)).toEqual({ from: 0, to: 0, magnitude: 0, direction: 0 });
 		expect(transferReading(undefined, true).magnitude).toBeUndefined();
 		expect(transferReading(flow(NaN), true).magnitude).toBeUndefined();
+		expect(transferReading(flow(12, NaN), true).to).toBeUndefined();
+		expect(transferReading(flow(12, -11), true).to).toBe(-11);
 	});
 
 	it('keeps AC signs and represents simultaneous infeed without a through arrow', () => {

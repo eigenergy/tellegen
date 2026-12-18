@@ -64,8 +64,8 @@
 		waterNodeTip,
 		waterShown
 	} from './water-style.js';
-	import { lineReading } from './diagram/line-reading.js';
-	import { assessLoading, gaugeText, isDc, isRated } from './diagram/transmission-results.js';
+	import { inspectedBusText, inspectedLineText, lineReading } from './diagram/line-reading.js';
+	import { assessLoading, isDc, isRated } from './diagram/transmission-results.js';
 	import { projectTransfers, transferSegments } from './flow-directions.js';
 	import type { SolutionFlow, WaterLink, WaterNode } from '@tellegen/engine';
 	import {
@@ -91,7 +91,7 @@
 	import { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
 	import type { RGBA } from './colors.js';
 	import { dispatchByBus } from './diagram/transmission-inspection.js';
-	import { drawnMark, flowSize, markLayers, pointFlows } from './network-marks.js';
+	import { drawnMark, markLayers, pointFlows } from './network-marks.js';
 	import { FILL_MIN, channelScale, fillWidth, medianSpan } from './channels.js';
 	import {
 		type LineStroke,
@@ -1119,47 +1119,20 @@
 			const title = `<b>Line ${b.id} (${b.from}&#8201;&ndash;&#8201;${b.to})</b>` + state;
 			const mark = c && marks?.caseId === c.id ? drawnMark(marks, b.id) : undefined;
 			const inspected = c && point?.caseId === c.id ? marks! : null;
-			if (inspected && (mark?.state === 'out' || !mark?.reading)) {
-				// The inspected point has nothing of the live solution to show here.
-				return {
-					html: `<div class="tt">${title}<br>${esc(inspected.point!)}<br>${mark?.state === 'out' ? 'Out of service' : 'No result'}</div>`
-				};
+			if (inspected) {
+				const lines = inspectedLineText(b, inspected).map(esc).join('<br>');
+				return { html: `<div class="tt">${title}<br>${lines}</div>` };
 			}
 			const r = lineReading(
 				b,
 				d?.flows.get(b.id),
-				inspected ? inspected.unit === 'MW' : isDc(c?.solution?.formulation ?? c?.formulation ?? '')
+				isDc(c?.solution?.formulation ?? c?.formulation ?? '')
 			);
 			const power =
 				r.transfer.magnitude === undefined
 					? ''
 					: '<br>' + esc(r.power.text) + ', ' + esc(r.direction);
-			const load =
-				r.load === undefined
-					? inspected && mark?.reading?.flow.loading_info?.rating == null
-						? inspected.unit === 'MW'
-							? 'Unrated'
-							: 'Unmonitored'
-						: inspected && mark?.reading?.flow.loading_info?.rating === 0
-							? 'Zero rating'
-							: r.loading
-					: r.loading + ' of ' + r.rating.text;
-			if (inspected) {
-				const before = mark!.reading!.before;
-				const basis =
-					inspected.baseRatingSet && inspected.baseRatingSet !== inspected.ratingSet
-						? ' on rating ' + esc(inspected.baseRatingSet)
-						: '';
-				const measured =
-					inspected.unit === 'MVA'
-						? '<br>' +
-							esc(readable(flowSize(mark!.reading!.flow), 'MVA').text) +
-							(r.limitingBus != null ? ' at bus ' + r.limitingBus : '')
-						: '';
-				return {
-					html: `<div class="tt">${title}<br>${esc(inspected.point!)}${inspected.ratingSet ? ', rating ' + esc(inspected.ratingSet) : ''}${power}${measured}<br>${esc(load)}${before === null ? '' : '<br>Base case ' + esc(gaugeText(before)) + basis}</div>`
-				};
-			}
+			const load = r.load === undefined ? r.loading : r.loading + ' of ' + r.rating.text;
 			const change = !mark
 				? ''
 				: mark.state === 'out'
@@ -1179,11 +1152,8 @@
 			};
 		}
 		if (point?.caseId === c.id) {
-			// Prices and voltages belong to the live solution, not to this point.
-			const voltage = marks?.voltages?.get(bus.id);
-			return {
-				html: `<div class="tt"><b>Bus ${bus.id}</b>${named}<br>${esc(marks!.point!)}${voltage ? '<br>' + esc(readable(voltage.vm, 'pu').text) + ', ' + esc(readable(voltage.va_deg, '°').text) : ''}</div>`
-			};
+			const lines = inspectedBusText(bus.id, marks!).map(esc).join('<br>');
+			return { html: `<div class="tt"><b>Bus ${bus.id}</b>${named}<br>${lines}</div>` };
 		}
 		const price = d?.prices.get(bus.id);
 		const scalar = d?.scalar.get(bus.id);

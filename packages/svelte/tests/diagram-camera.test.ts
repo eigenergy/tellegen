@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	busBounds,
 	fitBounds,
+	zoomAtCenter,
 	freeInsets,
 	openingCamera,
 	maxZoomFor,
@@ -25,6 +26,35 @@ describe('diagram camera', () => {
 		expect(docked.target[0]).toBeLessThan(50);
 		const [sx] = toScreen([50, 25], docked, view);
 		expect(sx).toBeCloseTo(200 + (1000 - 200) / 2, 6);
+	});
+
+	it('keeps the unobscured center fixed through repeated zooms, including a clamped step', () => {
+		for (const free of [
+			{ ...none, right: 312, top: 48 },
+			{ ...none, left: 256, bottom: 112 },
+			{ ...none, top: 120, bottom: 260 }
+		]) {
+			const fit = fitBounds([0, 0, 100, 50], view, free);
+			const point: [number, number] = [50, 25];
+			const [x, y] = toScreen(point, fit, view);
+			let camera = fit;
+			for (const step of [0.5, 1, 2, 12, -2, -1, -0.5]) {
+				camera = zoomAtCenter(camera, step, free);
+				const [sx, sy] = toScreen(point, camera, view);
+				expect(sx).toBeCloseTo(x, 7);
+				expect(sy).toBeCloseTo(y, 7);
+			}
+		}
+	});
+
+	it('fits fractional drawing coordinates, even along a single axis', () => {
+		for (const span of [0.25, 1, 40]) {
+			const camera = fitBounds([0, 0, span, span], view, none, 16);
+			expect(toScreen([span, span], camera, view)[1]).toBeCloseTo(view.height, 6);
+		}
+		const flat = fitBounds([0, 0, 0.25, 0], view, none, 16);
+		expect(toScreen([0.25, 0], flat, view)[0]).toBeCloseTo(view.width, 6);
+		expect(fitBounds([0, 0, 0, 0], view, none, 11).zoom).toBe(11);
 	});
 
 	it('caps the zoom', () => {

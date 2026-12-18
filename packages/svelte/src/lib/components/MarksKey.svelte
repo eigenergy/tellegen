@@ -6,7 +6,11 @@
 	/** The key to a set of marks on the map: only the marks it actually draws,
 	 * each as a sample of the line the map draws for it. `rings` is off where
 	 * the rows beside the key already show the ring. */
-	let { marks, rings = true }: { marks: NetworkMarks; rings?: boolean } = $props();
+	let {
+		marks,
+		rings = true,
+		diagram = false
+	}: { marks: NetworkMarks; rings?: boolean; diagram?: boolean } = $props();
 	const config = getUiConfig();
 	const theme = $derived(config.theme === 'dark' ? 'dark' : 'light');
 	const drawn = $derived.by(() => {
@@ -32,18 +36,18 @@
 </script>
 
 {#if Object.values(drawn).some(Boolean)}
-	<ul class="marks-key" aria-label="Map key">
+	<ul class="marks-key" aria-label={diagram ? 'Diagram key' : 'Map key'}>
 		{#if drawn.out}
-			<li><LineSample rating={RATING} out />Out of service</li>
+			<li><LineSample {diagram} rating={RATING} out />Out of service</li>
 		{/if}
 		{#if drawn.over}
-			<li><LineSample rating={RATING} loading={0.8} after={1.3} />Over its rating</li>
+			<li><LineSample {diagram} rating={RATING} loading={0.8} after={1.3} />Over its rating</li>
 		{/if}
 		{#if drawn.more}
-			<li><LineSample rating={RATING} loading={0.3} after={0.75} />More flow</li>
+			<li><LineSample {diagram} rating={RATING} loading={0.3} after={0.75} />More flow</li>
 		{/if}
 		{#if drawn.less}
-			<li><LineSample rating={RATING} loading={0.75} after={0.3} />Less flow</li>
+			<li><LineSample {diagram} rating={RATING} loading={0.75} after={0.3} />Less flow</li>
 		{/if}
 		{#if drawn.ring}
 			<li><i class="ring" style:border-color={markInk(theme, 'more')}></i>Generation responds</li>
