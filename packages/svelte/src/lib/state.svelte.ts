@@ -178,6 +178,12 @@ export class LocalCase {
 		warnings: string[];
 	} | null = $state.raw(null);
 	displayMode: 'geographic' | 'diagram' = $state('geographic');
+
+	/** A drawing is usable even when no geographic positions were supplied. */
+	get requiresPlacement(): boolean {
+		return this.coordsKind === 'synthetic_pending' && !this.diagram;
+	}
+
 	geoSource: string | undefined = $state.raw<string | undefined>(undefined);
 	geoWarnings: string[] | undefined = $state.raw<string[] | undefined>(undefined);
 	network: Network | null = $state.raw<Network | null>(null);
@@ -816,6 +822,8 @@ export class AppState {
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */
 	dockInset = $state(0);
+	/** Projected bus or visible route midpoint in viewport pixels. */
+	selectionAnchor = $state.raw<{ x: number; y: number } | null>(null);
 	/** `window.innerHeight`, tracked by the shell. The sheet's snaps and the map's
 	 * chrome lift are both fractions of it; the fallback is a desktop window. */
 	viewportHeight = $state(800);
@@ -872,7 +880,7 @@ export class AppState {
 	addLocal(c: LocalCase) {
 		this.localCases = [...this.localCases, c];
 		this.activeLocalId = c.id;
-		this.placingLocalId = c.coordsKind === 'synthetic_pending' ? c.id : null;
+		this.placingLocalId = c.requiresPlacement ? c.id : null;
 	}
 
 	/** Add a multiconductor case and make it active. A case that still needs a
@@ -963,15 +971,14 @@ export class AppState {
 			return { kind: 'backend', id: this.activeCaseId };
 		}
 		const nextLocal =
-			this.localCases.find(
-				(c) => c.view || c.substations || c.coordsKind === 'synthetic_pending'
-			) ??
+			this.localCases.find((c) => c.view || c.diagram || c.substations || c.requiresPlacement) ??
 			this.localCases[0] ??
 			null;
 		if (nextLocal) {
 			this.activeLocalId = nextLocal.id;
-			this.placingLocalId = nextLocal.coordsKind === 'synthetic_pending' ? nextLocal.id : null;
-			if (nextLocal.view || nextLocal.substations) this.requestFrame(nextLocal.id);
+			this.placingLocalId = nextLocal.requiresPlacement ? nextLocal.id : null;
+			if (nextLocal.view || nextLocal.diagram || nextLocal.substations)
+				this.requestFrame(nextLocal.id);
 			else this.requestFrame('all');
 			return { kind: 'local', id: nextLocal.id };
 		}
@@ -997,6 +1004,11 @@ export class AppState {
 		if (nextWater?.placed) this.requestFrame(nextWater.id);
 		else this.requestFrame('all');
 		return { kind: 'none' };
+	}
+
+	/** A canvas takes a fit only while the request is outstanding. */
+	get framePending(): boolean {
+		return this.#framing !== null;
 	}
 
 	requestFrame(target: FrameTarget): Promise<void> {

@@ -483,7 +483,7 @@ function listCases(
 			case_id: c.id,
 			name: clip(c.label, 64),
 			kind: 'local',
-			availability: c.coordsKind === 'synthetic_pending' ? 'placement_required' : 'ready',
+			availability: c.requiresPlacement ? 'placement_required' : 'ready',
 			calculation: c.studyInputJson && c.summary ? 'balanced' : 'display_only',
 			selected: !ctrl.app.studyView && ctrl.app.activeLocalId === c.id
 		})),
@@ -1414,6 +1414,7 @@ async function focus(
 			input.target.kind === 'bus'
 				? resolveBus(c, input.target.elementId)
 				: resolveBranch(c, input.target.elementId);
+		ctrl.app.selectionFocus++;
 		ctrl.app.selectedBus = null;
 		ctrl.app.selectedBranch = null;
 		if (input.target.kind === 'bus') {
@@ -2468,7 +2469,7 @@ async function importCaseText(
 				name: clip(c.label, 64),
 				kind: 'local',
 				calculation: c.studyInputJson && c.summary ? 'balanced' : 'display_only',
-				availability: c.coordsKind === 'synthetic_pending' ? 'placement_required' : 'ready'
+				availability: c.requiresPlacement ? 'placement_required' : 'ready'
 			})),
 		...ctrl.app.multiCases
 			.filter((c) => !before.has(c.id))

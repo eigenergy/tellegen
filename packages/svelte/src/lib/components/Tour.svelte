@@ -30,7 +30,7 @@
 		ready?: boolean;
 		/** Start on a visitor's first visit. "Show tour" works either way. */
 		autoStart?: boolean;
-		/** Title of the command palette and app menu entry that replays the tour; null for none. */
+		/** Title of the command palette and Help menu entry that replays the tour; null for none. */
 		command?: string | null;
 		/** Milliseconds to wait after the controls appear, so the page settles first. */
 		delay?: number;
@@ -50,7 +50,7 @@
 			return null;
 		}
 	};
-	// Replay from the command palette and the app menu, where a provider is present.
+	// Replay from the command palette and the Help menu, where a provider is present.
 	const registry = optional(getCommandRegistry);
 	// It also says what the header and a phone's bottom sheet cover.
 	const app = optional(getAppState);

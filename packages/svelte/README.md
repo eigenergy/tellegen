@@ -63,7 +63,7 @@ operating gauges and result context.
 - `orgHref`
 - `orgLabel`
 - `showFooter`, default `false`
-- `menuLinks`, optional `{ label, href }` entries for the header menu
+- `menuLinks`, optional `{ label, href }` entries for the header's Help menu
 - `distributionResultsPanel`, optional host panel ID; otherwise results open in Network
 - `dynamicsExample`, default `false`; enables the bundled example command
 - `theme`, `light` or `dark` (otherwise follows the host or operating system)
@@ -128,6 +128,17 @@ Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` an
 
 ## Panel layout
 
+`TellegenShell` shows network commands in the menu bar and places the
+selection inspector beside the bus or circuit on the map. A phone uses
+Menu and the Network sheet. Set `networkPanel.followSelection` to
+`false` to leave selection presentation to the host. Pass
+`caseFiles={false}` to `TellegenViewer` or `TellegenProvider` to omit
+the built-in file controls and file drop. This leaves the controller API
+available to your application.
+
+Both `@tellegen/svelte` and `@tellegen/svelte/components` export
+`MenuBar`, its `MenuSpec` and `MenuEntry` types, and `SelectionInspector`.
+
 The map shows active power direction in MW. Fill width measures loading
 against the rating at the monitored terminal. The map scales sit between the
 docks or in Network when space is tight. In a custom shell, `MapKey` shows
@@ -139,7 +150,7 @@ The shell docks Network on the left and Solver on the right. The hosted app
 adds Compare scenarios, Saved studies and Agent to the left dock.
 The most recently opened panel gets more room in its dock; click another
 heading to expand it. Drag a panel heading to detach it; use the corner handle to resize it.
-Panel options dock it on either side, and **Reset layout** restores the default
+Panel options dock it on either side, and **View → Reset panel layout** restores the default
 positions. Focus a heading or resize handle and use arrow keys for keyboard
 control; hold Shift for larger steps. Narrow windows show one active drawer.
 Panel positions are stored in the browser, independently of case and Study data.

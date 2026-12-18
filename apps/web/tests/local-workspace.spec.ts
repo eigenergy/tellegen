@@ -47,7 +47,9 @@ test.describe('before hydration', () => {
 		await page.goto('/');
 		await expect(picker(page)).toBeDisabled();
 		await expect(page.locator('header .case-button')).toBeDisabled();
-		await expect(page.locator('header button[aria-controls="tellegen-app-menu"]')).toBeDisabled();
+		for (const title of await page.getByRole('menubar').getByRole('menuitem').all())
+			await expect(title).toBeDisabled();
+		await expect(page.getByRole('menubar').getByRole('menuitem')).toHaveCount(5);
 	});
 });
 
@@ -107,12 +109,15 @@ test.describe('first visit', () => {
 		await expect(page.getByRole('dialog')).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('button', { name: 'Generate' })).toBeFocused();
-		const menu = page.getByRole('button', { name: 'Menu', exact: true });
-		await menu.click();
-		await page.getByRole('menuitem', { name: /Generate/ }).click();
+		const file = page.getByRole('menubar').getByRole('menuitem', { name: 'File', exact: true });
+		await file.click();
+		await page
+			.getByRole('menu', { name: 'File', exact: true })
+			.getByRole('menuitem', { name: /Generate/ })
+			.click();
 		await expect(page.getByRole('dialog')).toBeVisible();
 		await page.keyboard.press('Escape');
-		await expect(menu).toBeFocused();
+		await expect(file).toBeFocused();
 	});
 
 	test.describe('touch', () => {

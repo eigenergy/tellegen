@@ -76,14 +76,15 @@ A maintainer can lift a rule with a label.
 - Use `PanelFrame` for a workspace tool. Keep `title` descriptive and
   `tabLabel` short. Request `activeWidth` when alternatives need to sit
   side by side. Leave space to select equipment on the map or diagram.
-- Keep a panel for results and the current selection. A control that acts on
-  the whole network belongs in the header toolbar: the File menu
-  (`CaseFileMenu`), the calculation, the diagram switch and bus lookup are
-  there on a window wide enough for them, and in the Network panel on a
-  narrower one (`PanelLayout.toolbar`). The key to the map's colours is
-  `MapKey`, drawn over the map on a wide window (`PanelLayout.keyOnMap`).
-  State a result as figures with `StatBoxes` and a plain sentence; do not
-  wrap it in a tinted or outlined box.
+- Put network commands in the existing File, Edit, View, Calculation and
+  Help menus. Compact layouts put them in Menu and Network. Share the
+  command and its availability across menus, shortcuts and the palette.
+  Only the displayed canvas handles Fit. A saved study owns its readings.
+- Keep results in the panel. Use `SelectionInspector` to follow a bus or
+  circuit on the map. Show the same readings and edits in the panel on a
+  phone or diagram. Give the selection a single owner, clear of the scales
+  and tools. Keep transient hover and the effect of an edit distinct.
+  Group related results with `StatBoxes` and a plain sentence.
 - Use the type, spacing and surface tokens in
   `packages/svelte/src/lib/styles.css`. Use `--accent` for selection and
   focus. Reserve amber and red marks for limits and warnings, with a text

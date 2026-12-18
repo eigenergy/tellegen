@@ -9,7 +9,7 @@ the upper of two parallel lines. It changes only the illustration.
 
 After opening a case, press **/** to find a bus by name or number. When
 no lines bind, **Peak loading** opens the most heavily loaded line with
-a stated rating. Choose **Menu → Show tour** for a guide to the controls.
+a stated rating. Choose **Help → Show tour** for a guide to the controls.
 
 **Generate** previews a fictional 60-bus grid in southern Michigan on the
 same map as other public examples. **Open grid** shows the DC OPF result.
@@ -111,12 +111,13 @@ case files or geographic files.
 Parsing is powerio's `GeoLayer` tolerant reader, running in WebAssembly: it
 accepts headerless OpenDSS buscoords CSV, CSV and JSON records with the aliased
 field names below, and GeoJSON `Point`/`LineString` features, and it rejects
-input carrying no usable coordinates. Applied coordinates land on the network
-itself (`Bus.location`, `Branch.route`), so a saved PowerIO case module or an
-exported case carries the placement on screen. Loading that module starts a
-fresh runtime `Study` at the saved point. Its history records transformations
-applied to the stored value. The case panel can also download the current
-layout as a `.geo.json` layer that PowerIO and Tellegen read back.
+input carrying no usable coordinates. A PowerIO case module saves the coordinates and routes
+on the network (`Bus.location`, `Branch.route`). Opening the module starts a
+new `Study` at that point. Its history records transformations applied to the
+stored value.
+
+For a MATPOWER export, save the layout separately as a `.geo.json` file.
+Open it together with the `.m` file to restore positions and routes.
 
 ## Bus Coordinates
 

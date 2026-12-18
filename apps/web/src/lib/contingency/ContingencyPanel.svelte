@@ -33,6 +33,7 @@
 	side="left"
 	width={400}
 	order={15}
+	picking={session?.detail && session.base ? 'both' : undefined}
 	bind:open
 	onopen={() => (used = true)}
 >

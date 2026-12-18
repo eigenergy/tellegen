@@ -1039,7 +1039,9 @@ export class Controller {
 	bindingRule = $derived.by(() => {
 		const c = this.activeSolvable;
 		if (!c?.network || !c.solution || resultPendingOrFailed(c) || c.acOpfStopped) return null;
-		return flowSummary(c.formulation, c.solution, c.network.branches);
+		// A partial map omits equipment that still belongs to the calculation.
+		const topology = c instanceof LocalCase ? c.topology : undefined;
+		return flowSummary(c.formulation, c.solution, topology?.branches ?? c.network.branches);
 	});
 
 	// The network panel and an applied comparison inspect the same solved branch.
@@ -1675,7 +1677,7 @@ export class Controller {
 			this.app.displayMode === 'price'
 		)
 			this.app.displayMode = 'voltage';
-		this.app.placingLocalId = c.coordsKind === 'synthetic_pending' && !c.diagram ? c.id : null;
+		this.app.placingLocalId = c.requiresPlacement ? c.id : null;
 		if (c.view || c.diagram || c.substations) this.app.requestFrame(c.id);
 		this.maybeStartLocalSolve(c.id);
 	};
@@ -1705,7 +1707,6 @@ export class Controller {
 			this.app.displayMode === 'price'
 		)
 			this.app.displayMode = 'voltage';
-		if (c.diagram) this.app.placingLocalId = null;
 		if ((options.frame ?? true) && (c.view || c.diagram || c.substations))
 			this.app.requestFrame(c.id);
 		// Prepare the visible network even for import-only cases so settings and

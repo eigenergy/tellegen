@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures/page-errors.js';
 import { showNetwork } from './fixtures/chrome.js';
-import { runCalculation } from './fixtures/calculation.js';
+import { calculationControl, runCalculation } from './fixtures/calculation.js';
 import { readFile } from 'node:fs/promises';
 
 // Two voltage levels: buses 1 (345 kV) and 2 (138 kV) share a substation and a transformer;
@@ -322,10 +322,10 @@ for (const touch of [false, true]) {
 						timeout: 60_000
 					});
 					if (touch) await showNetwork(page);
-					const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
-					await expect(calculation).toBeEnabled({ timeout: 60000 });
+					const calculation = calculationControl(page);
+					await calculation.idle({ timeout: 60000 });
 					await runCalculation(page, 'acpf');
-					await expect(calculation).toBeEnabled();
+					await calculation.idle();
 					await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 					const toolbar = page.getByRole('toolbar', { name: 'Single-line diagram' });
 					await expectView(toolbar, 'Limits');
@@ -391,7 +391,7 @@ for (const touch of [false, true]) {
 						await (await pending).saveAs(testInfo.outputPath('station-limits-export.png'));
 						await page.getByRole('button', { name: 'Show map', exact: true }).click();
 						await runCalculation(page, 'socwr');
-						await expect(calculation).toBeEnabled();
+						await calculation.idle();
 						await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 						await expect(page.getByRole('region', { name: 'Limits', exact: true })).toBeVisible();
 						await selectView(toolbar, 'Prices');
@@ -591,9 +591,9 @@ for (const touch of [false, true]) {
 			await expect(page.getByRole('button', { name: 'Show diagram', exact: true })).toBeVisible();
 
 			// AC results retain a fixed per-unit key rather than an autoscaled or uniform-grey key.
-			const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
+			const calculation = calculationControl(page);
 			await runCalculation(page, 'acpf');
-			await expect(calculation).toBeEnabled();
+			await calculation.idle();
 			await page.getByRole('button', { name: 'Show diagram', exact: true }).click();
 			await expectView(toolbar, 'Limits');
 			await expandResults(page);

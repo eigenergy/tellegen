@@ -11,6 +11,8 @@ import {
 	type ToolResponse,
 	congestCase
 } from './fixtures/planning-case';
+import { calculationControl } from './fixtures/calculation.js';
+import { openMenu } from './fixtures/chrome.js';
 
 test('headless tools inspect, query, focus, preview, mutate, and reject a stale replay', async ({
 	page
@@ -84,7 +86,7 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		timeout: 60_000
 	});
 
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	await grantCaseAccess(page, 'Modify');
 	const inspected = await callTool(page, 'inspect_case', {});
 	expect(inspected.ok).toBe(true);
@@ -124,9 +126,12 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	if (!focused.ok) return;
 	const focusedRevision = String(focused.data.revision);
 	expect(focusedRevision).toBe(revision);
-	// An agent's focus brings the Network panel, which holds the readout, to the front.
-	await expect(page.locator('[data-panel="network"]')).toBeVisible();
-	await expect(page.getByTestId('sensitivity-readout')).toBeVisible();
+	// The inspector shows the bus the agent focused on the map.
+	const selection = page.getByRole('complementary', { name: 'Selection', exact: true });
+	await expect(selection.getByTestId('sensitivity-title')).toHaveText(
+		`Bus ${busId.replace(/^bus:/, '')}`
+	);
+	await expect(selection.getByTestId('sensitivity-readout')).toBeVisible();
 
 	const previewed = await callTool(page, 'preview_case_update', {
 		case_id: caseId,
@@ -140,8 +145,10 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 	});
 	if (!previewed.ok) return;
 	expect(JSON.stringify(previewed).length).toBeLessThanOrEqual(1_450);
-	// The Agent tab keeps the record of each call, a click away from the readout.
-	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
+	// The Agent tab stays in front with the record of each call, beside the readout on the map.
+	await expect(
+		page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true })
+	).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-webmcp-activity="open"]')).toBeVisible();
 	await expect(
 		page.locator('[data-webmcp-activity="open"]').getByText('Predicted', { exact: true }).first()
@@ -249,8 +256,8 @@ test('headless tools inspect, query, focus, preview, mutate, and reject a stale 
 		ok: true,
 		data: { sensitivity_loaded: true, revision: updated.data.revision }
 	});
-	await expect(page.getByTestId('response-trace')).toBeVisible();
-	await page.locator('.panel-toolbar').getByRole('button', { name: 'Agent', exact: true }).click();
+	await expect(selection.getByTestId('response-trace')).toBeVisible();
+	await expect(activity).toBeVisible();
 
 	// Tool deltas are exact values, not slider gestures. A valid update below
 	// the UI slider's deadband must survive the transactional solve.
@@ -348,9 +355,11 @@ test('a formulation change revokes the prior grant before an explicit run', asyn
 	});
 	// The card names the calculation while its import solve is still running.
 	// Race a permitted settings change with inspection, not a synthetic event on a disabled control.
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 
 	await grantCaseAccess(page);
+	// With the Calculation menu open, choosing a calculation is one synchronous click.
+	await openMenu(page, 'Calculation');
 	const raced = await page.evaluate(async () => {
 		const harness = (
 			window as unknown as {
@@ -360,21 +369,20 @@ test('a formulation change revokes the prior grant before an explicit run', asyn
 			}
 		).__tellegenWebMcpTest;
 		const pending = harness.execute('inspect_case', {});
-		const formulation = document.querySelector<HTMLSelectElement>('#formulation-select');
-		if (!formulation) throw new Error('formulation control is unavailable');
-		formulation.value = 'socwr';
-		formulation.dispatchEvent(new Event('change', { bubbles: true }));
+		const row = document.querySelector<HTMLElement>('[role="menuitemradio"][data-id="socwr"]');
+		if (!row) throw new Error('calculation menu is unavailable');
+		row.click();
 		return pending;
 	});
 	// The settings draft is resolved asynchronously. Inspection can only
 	// finish with the previous result or the generic revocation error.
 	if (raced.ok) expect(raced.data.formulation).toBe('dcopf');
 	else expect(raced.error.code).toBe('APPROVAL_REQUIRED');
-	// Choosing a calculation in the panel runs it.
+	// Choosing a calculation in the menu runs it.
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'socwr', {
 		timeout: 60_000
 	});
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,
 		error: { code: 'APPROVAL_REQUIRED' }
@@ -389,8 +397,8 @@ test('a formulation change revokes the prior grant before an explicit run', asyn
 			{ timeout: 60_000 }
 		)
 		.toBe('socwr');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
-	await expect(page.locator('#formulation-select')).toHaveValue('socwr');
+	await calculationControl(page).idle();
+	await calculationControl(page).is('socwr');
 	// An agent's explicit run of the same calculation still works.
 	const selected = await callTool(page, 'inspect_settings', {});
 	if (!selected.ok) throw new Error(selected.error.message);

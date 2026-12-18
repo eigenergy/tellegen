@@ -7,6 +7,7 @@ import {
 	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case';
+import { calculationControl } from './fixtures/calculation.js';
 
 test('agents open case text, export it through PowerIO, and inspect the registration', async ({
 	page
@@ -57,7 +58,7 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 	if (!opened.ok) throw new Error('unreachable');
 	const caseId = (opened.data.opened as { case_id: string }[])[0].case_id;
 	expect(opened.data.case_id).toBe(caseId);
-	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	await calculationControl(page).idle({ timeout: 60_000 });
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,
 		error: { code: 'APPROVAL_REQUIRED' }
@@ -72,6 +73,15 @@ test('agents open case text, export it through PowerIO, and inspect the registra
 		.toBe(caseId);
 	const inspected = await callTool(page, 'inspect_case', {});
 	if (!inspected.ok) throw new Error(inspected.error.message);
+	// The coordinate-free import already has a usable diagram.
+	expect(await callTool(page, 'list_cases', {})).toMatchObject({
+		ok: true,
+		data: {
+			cases: expect.arrayContaining([
+				expect.objectContaining({ case_id: caseId, availability: 'ready' })
+			])
+		}
+	});
 	const revision = inspected.data.revision as string;
 
 	expect(

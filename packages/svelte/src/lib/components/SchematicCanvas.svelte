@@ -1157,23 +1157,36 @@
 		if (next) setCamera(next, true);
 	}
 
+	// deck.gl compares a request with the previous initial view, even after
+	// a manual pan. Give identical Fit requests distinct view states.
+	let cameraSeq = 0;
 	function setCamera(next: { target: [number, number, number]; zoom: number }, fly = false) {
 		camera = next;
 		const animate = fly && modules && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-		deck?.setProps({
-			initialViewState: {
-				...next,
-				minZoom: MIN_ZOOM,
-				maxZoom: MAX_ZOOM,
-				...(animate
-					? {
-							transitionDuration: 450,
-							transitionInterpolator: new modules!.core.LinearInterpolator(['target', 'zoom'])
-						}
-					: {})
-			}
-		});
+		const view: OrthographicViewState & { seq: number } = {
+			...next,
+			seq: ++cameraSeq,
+			minZoom: MIN_ZOOM,
+			maxZoom: MAX_ZOOM,
+			...(animate
+				? {
+						transitionDuration: 450,
+						transitionInterpolator: new modules!.core.LinearInterpolator(['target', 'zoom'])
+					}
+				: {})
+		};
+		deck?.setProps({ initialViewState: view });
 	}
+
+	$effect(() => {
+		const seq = app.frameSeq;
+		if (!ready || !width || !height || !app.framePending || app.studyView ||
+			app.activeMulti !== mc || !mc.schematic) return;
+		untrack(() => {
+			if (app.frameTarget === 'all' || app.frameTarget === mc.id) setCamera(fitCamera(geometry));
+			app.settleFrame(seq);
+		});
+	});
 
 	// The schematic is laid out in the engine (Rust); each strategy is computed once per graph.
 	const engineLayouts = new Map<SchematicStrategy, Promise<SchematicGeometry>>();

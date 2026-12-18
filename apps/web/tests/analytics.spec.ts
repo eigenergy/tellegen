@@ -9,6 +9,8 @@ import {
 	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
+import { calculationControl } from './fixtures/calculation.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 test.use({ serviceWorkers: 'block' });
 const host = 'https://tellegen.dev';
@@ -76,7 +78,7 @@ test('opening a grid and using a tool without consent produces no requests or fl
 		buffer: Buffer.from(CASE3_PLANNING)
 	});
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,
@@ -132,8 +134,7 @@ test('distinct synthetic grids produce identical import steps and feature counts
 	}
 	for (const label of ['Save case', 'Save solution']) {
 		const download = page.waitForEvent('download');
-		await page.getByRole('button', { name: 'File', exact: true }).click();
-		await page.getByRole('button', { name: label, exact: true }).click();
+		await chooseMenu(page, 'File', label);
 		await download;
 	}
 	await page.getByRole('button', { name: 'Agent', exact: true }).click();

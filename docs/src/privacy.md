@@ -44,7 +44,7 @@ them along with the offline cache.
 ## Optional usage counts
 
 The standalone demo sends no usage counts until you check **Share optional
-usage counts in this browser** in **Menu → Privacy**. You can turn counts off
+usage counts in this browser** in **Help → Privacy** (**Menu → Privacy** on a phone). You can turn counts off
 in the same place. This choice leaves map requests and agent access unchanged.
 An embedded demo, local or preview build, unlisted origin, browser
 privacy signal (Do Not Track or Global Privacy Control), or unavailable

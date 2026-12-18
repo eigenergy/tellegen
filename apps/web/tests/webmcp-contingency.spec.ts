@@ -9,6 +9,7 @@ import {
 	installWebMcpHarness,
 	describeTool
 } from './fixtures/planning-case.js';
+import { calculationControl } from './fixtures/calculation.js';
 
 const denied = {
 	ok: false,
@@ -26,7 +27,7 @@ async function open(page: Page, name: string, count: number, text = CASE3_PLANNI
 	]);
 	await expect(page.locator('.case-chip.local')).toHaveCount(count);
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 }
 
 async function read(page: Page) {

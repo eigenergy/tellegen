@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { schemaErrors } from '@tellegen/webmcp';
+import { calculationControl } from './calculation.js';
 export type ToolResponse =
 	| { ok: true; data: Record<string, unknown> }
 	| { ok: false; error: { code: string; message: string } };
@@ -320,7 +321,7 @@ export async function congestCase(page: Page): Promise<{
 	});
 
 	// Propose follows the case; apply needs a staged proposal.
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	await grantCaseAccess(page, 'Modify');
 	await expect.poll(() => listTools(page)).toEqual(PLANNING_TOOLS);
 

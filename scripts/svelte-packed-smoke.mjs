@@ -233,7 +233,12 @@ export default defineConfig({
   await writeFile(
     join(consumerDir, "src/App.svelte"),
     `<script lang="ts">
+  import type { ComponentProps } from "svelte";
   import {
+    CaseFileMenu,
+    MenuBar,
+    type MenuEntry,
+    type MenuSpec,
     TellegenViewer,
     classifyJson,
     formatOf,
@@ -246,6 +251,21 @@ export default defineConfig({
     JsonDropClassification
   } from "@tellegen/svelte";
   import type { TellegenMapProps } from "@tellegen/svelte/map";
+  import {
+    FormulationSelector,
+    MenuBar as ComponentMenuBar,
+    type MenuEntry as ComponentEntry,
+    type MenuSpec as ComponentMenu
+  } from "@tellegen/svelte/components";
+
+  const row: MenuEntry = { label: "Open", run: () => {} };
+  const entries: ComponentEntry[] = [row];
+  const menu: MenuSpec = { id: "file", label: "File", items: entries };
+  const menus: ComponentMenu[] = [menu];
+  const toolbar: ComponentProps<typeof CaseFileMenu> & ComponentProps<typeof FormulationSelector> =
+    { bar: true };
+  void toolbar;
+
 
   const mapProps: Partial<TellegenMapProps> = {};
   const matpowerFormat = formatOf("case14.m");
@@ -258,8 +278,11 @@ export default defineConfig({
   void route;
 </script>
 
+<MenuBar {menus} />
+<ComponentMenuBar {menus} />
 <TellegenViewer
   {...mapProps}
+  caseFiles={false}
   loadDefaultCases={false}
   showFooter={false}
   docsHref="https://eigenergy.github.io/tellegen/"

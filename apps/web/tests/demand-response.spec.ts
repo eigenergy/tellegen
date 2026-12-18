@@ -1,3 +1,4 @@
+import { openMenu } from './fixtures/chrome.js';
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { callTool, grantCaseAccess, installWebMcpHarness } from './fixtures/planning-case.js';
@@ -42,10 +43,9 @@ async function open(page: Page, text: string) {
 	await expect(page.getByTestId('sensitivity-title')).toHaveText('Bus 3');
 }
 
-const file = (page: Page) => page.getByRole('button', { name: 'File', exact: true });
-const save = (page: Page) => page.getByRole('button', { name: 'Save solution', exact: true });
+const save = (page: Page) => page.getByRole('menuitem', { name: 'Save solution', exact: true });
 async function solution(page: Page) {
-	await file(page).click();
+	await openMenu(page, 'File');
 	await expect(save(page)).toBeEnabled();
 	const download = page.waitForEvent('download');
 	await save(page).click();
@@ -167,7 +167,7 @@ test('an infeasible increase retires the old estimate and solution until the cas
 	).toBeVisible();
 	await expect(trace).toHaveCount(0);
 	await expect(page.getByTestId('uniform-shift')).toHaveCount(0);
-	await file(page).click();
+	await openMenu(page, 'File');
 	await expect(save(page)).toBeDisabled();
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Reset demand', exact: true }).click();

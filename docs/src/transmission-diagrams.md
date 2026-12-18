@@ -229,10 +229,10 @@ point into its substation. Lines run through the gaps between substations, space
 around any substation in their way. Each substation is named once, at the corner of its box; closer in, its
 busbars carry their voltage.
 
-A case without coordinates is placed on the map by a synthetic layout that says nothing about the
-grid. Its schematic lays the substations out by their connections instead: sparse stress
-(Ortmann, Klimenta and Brandes 2017) on the graph of substations, so substations a few lines
-apart are drawn near each other, fitted into the same frame as the synthetic positions. ACTIVSg2000
+For a case without coordinates, the schematic uses the connections
+between substations. Sparse stress layout (Ortmann, Klimenta and Brandes
+2017) places substations a few lines apart near each other within the
+frame of the generated drawing. ACTIVSg2000
 from its MATPOWER file lays out in about 30 ms, ACTIVSg70k in a little over a second.
 
 The method follows Birchfield and Overbye (2018): independent substation interiors, greedy

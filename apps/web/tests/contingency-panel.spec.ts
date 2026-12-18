@@ -9,6 +9,7 @@ import {
 	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case.js';
+import { calculationControl } from './fixtures/calculation.js';
 
 function source(name: string, text: string) {
 	return { name, mimeType: 'text/plain', buffer: Buffer.from(text) };
@@ -48,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf', {
 		timeout: 60000
 	});
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 });
 
 test('ranked DC contingencies, branch readings and a fresh solve agree with granted tools', async ({

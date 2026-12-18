@@ -3,7 +3,7 @@
 	import { getAppState, getUiConfig } from '../context.svelte.js';
 	import { getPanelLayout, sheetInset } from '../panels.svelte.js';
 	import PanelCard from './PanelCard.svelte';
-	import { getCommandRegistry } from '../commands.svelte.js';
+	import { getCommandRegistry, togglePanel } from '../commands.svelte.js';
 
 	// The dock insets come from `--tellegen-dock-left/right/bottom` on an
 	// ancestor (defaults 16px, 16px and 100px; 12px at the sides on a phone),
@@ -22,16 +22,13 @@
 			layout.panels.map((panel) => {
 				// A panel open behind another one is not on screen, so the
 				// command offers to show it rather than to close it.
-				const open = layout.shown(panel);
+				const open = !app.zen && layout.shown(panel);
 				return {
 					id: `panel:${panel.id}`,
 					title: `${open ? 'Close' : 'Open'} ${panel.title} panel`,
 					keywords: ['panel', 'show', 'hide'],
 					group: 'Panels',
-					run: () => {
-						if (app.zen) app.zen = false;
-						layout.toggle(panel);
-					}
+					run: () => togglePanel(app, layout, panel)
 				};
 			})
 		)
@@ -42,7 +39,7 @@
 	// An open sheet stands on the dynamics playback bar, which then sits flush on the bottom edge.
 	const bottomReserve = $derived(sheetOpen ? app.dockInset : 88);
 	/** The tab strip: the panels that dock on the left by default, plus any that
-	 * ask for a tab (Dynamics). Settings opens from the header menu instead. */
+	 * ask for a tab (Dynamics). Settings opens from the header's Edit menu instead. */
 	const tabs = $derived(layout.ordered().filter((p) => p.tab ?? p.side === 'left'));
 	/** The tabs of the panel under the strip. A panel that docks elsewhere (Dynamics, on the
 	 * right) opens from the top bar on a wide screen, so the strip has one selected tab. */
@@ -311,10 +308,7 @@
 							aria-label={panel.badge ? `${panel.title}, ${panel.badge} new` : panel.title}
 							title={panel.tabLabel ? panel.title : undefined}
 							aria-pressed={layout.shown(panel)}
-							onclick={() => {
-								if (app.zen) app.zen = false;
-								layout.toggle(panel);
-							}}
+							onclick={() => togglePanel(app, layout, panel)}
 						>
 							{panel.tabLabel ?? panel.title}{#if panel.badge}<span class="badge">
 									({panel.badge})

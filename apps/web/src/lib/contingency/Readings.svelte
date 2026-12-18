@@ -222,7 +222,7 @@
 	<div class="actions"><span>Out of service</span> {@render branch(k)}</div>
 {/each}
 {#if outages.length > 6}<p>{outages.length - 6} more branches in the report.</p>{/if}
-{#if session.ctrl.inspectedPoint === marks && (!diagram || !layout.diagramInspector) && (session.ctrl.app.selectedBus !== null || session.ctrl.app.selectedBranch !== null)}
+{#if session.ctrl.inspectedPoint === marks && !layout.selectionInspectorShown && (!diagram || !layout.diagramInspector) && (session.ctrl.app.selectedBus !== null || session.ctrl.app.selectedBranch !== null)}
 	<section aria-label="Selected equipment" style:scroll-margin-block="18px" use:revealReading>
 		<SensitivityReadout />
 	</section>

@@ -7,20 +7,15 @@
 	import ModelDetails from './ModelDetails.svelte';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import BusPicker from './BusPicker.svelte';
-	import DemandSlider from './DemandSlider.svelte';
 	import DisplayControls from './DisplayControls.svelte';
 	import FormulationSelector from './FormulationSelector.svelte';
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import LocalCaseDetails from './LocalCaseDetails.svelte';
+	import SelectionDetails from './SelectionDetails.svelte';
 	import NetworkStats from './NetworkStats.svelte';
-	import PowerFlowDetails from './PowerFlowDetails.svelte';
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
 	import DynamicsLegend from './dynamics/DynamicsLegend.svelte';
-	import RatingSlider from './RatingSlider.svelte';
-	import ResponseTrace from './ResponseTrace.svelte';
-	import SensitivityReadout from './SensitivityReadout.svelte';
 	import SolveCard from './SolveCard.svelte';
-	import TopMovers from './TopMovers.svelte';
 
 	let {
 		caseNote,
@@ -65,18 +60,23 @@
 	const distributionDetails = detailsFor(() => import('./MulticonductorDetails.svelte'));
 	const waterDetails = detailsFor(() => import('./WaterDetails.svelte'));
 
-	/** A selection whose readout has resolved (or is resolving). */
+	// Only one surface owns the readout and editor. A compact layout or
+	// diagram hands them back to the Network panel.
+	const onMap = $derived(layout.selectionOnMap);
 	const busReadout = $derived(
-		app.selectedBus !== null &&
+		!onMap &&
+			app.selectedBus !== null &&
 			(ctrl.selectedBusData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
-		app.selectedBranch !== null &&
+		!onMap &&
+			app.selectedBranch !== null &&
 			(ctrl.selectedBranchData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
+			!onMap &&
 			!ctrl.inspectedPoint &&
 			(busReadout ||
 				branchReadout ||
@@ -94,7 +94,7 @@
 	const blockEmpty = $derived(
 		!!ctrl.inspectedPoint ||
 			((mapKeyOnly || (keyOnMap && !dynamicsSelection && !busReadout && !branchReadout)) &&
-				ctrl.activeFormulation !== 'acpf')
+				(onMap || ctrl.activeFormulation !== 'acpf'))
 	);
 
 	/** The case list failed to load: a case file still opens. */
@@ -124,8 +124,8 @@
 	$effect(() => {
 		// Repeating a focus command should also reveal a hidden readout.
 		void app.selectionFocus;
-		const selection = app.selectedBus ?? app.selectedBranch;
-		if (selection !== null && followSelection)
+		const selection = ctrl.selectionTarget;
+		if (selection && followSelection && !onMap)
 			untrack(() => {
 				const panel = layout.panels.find((candidate) => candidate.id === 'network');
 				if (ctrl.inspectedPoint) return;
@@ -176,27 +176,8 @@
 				{/if}
 			{:else if dynamicsKey}
 				{#if !keyOnMap}<DynamicsLegend theme={config.theme} />{/if}
-			{:else if ctrl.activeFormulation === 'acpf'}
-				<PowerFlowDetails />
-			{:else if busReadout}
-				<SensitivityReadout />
-
-				<DemandSlider />
-
-				<ResponseTrace />
-
-				{#if ctrl.showMoverSlot}
-					<TopMovers />
-				{/if}
-			{:else if branchReadout}
-				<SensitivityReadout />
-
-				{#if ctrl.selectedSensitivity || app.sensitivityLoading || ctrl.committedRating !== 0}<RatingSlider
-					/>{/if}
-
-				{#if ctrl.showMoverSlot}
-					<TopMovers />
-				{/if}
+			{:else if !onMap && (busReadout || branchReadout || ctrl.activeFormulation === 'acpf')}
+				<SelectionDetails />
 			{/if}
 			{#if !mapKeyOnly && !keyOnMap && !dynamicsKey && !dynamicsSelection && !ctrl.inspectedPoint}
 				<div class:section={busReadout || branchReadout}>
@@ -228,7 +209,7 @@
 			{/snippet}
 
 			{#if app.activeLocal}
-				{#if app.activeLocal.diagram && app.activeLocal.view?.buses.length}
+				{#if app.activeLocal.diagram && app.activeLocal.view?.buses.length && !layout.toolbar}
 					<div class="view-mode" aria-label="Coordinate display">
 						<button
 							aria-pressed={app.activeLocal.displayMode === 'geographic'}
@@ -272,7 +253,9 @@
 								? 'No case'
 								: config.loadDefaultCases
 									? 'No cases'
-									: 'Drop a case file'}
+									: config.caseFiles === false
+										? 'No case'
+										: 'Drop a case file'}
 						</p>
 						{#if config.loadDefaultCases}
 							<button class="reset" onclick={ctrl.restoreDefaultCases}>
@@ -297,7 +280,9 @@
 							>
 								Retry
 							</button>
-							<button class="reset" onclick={openFile}>Open case file</button>
+							{#if config.caseFiles !== false}<button class="reset" onclick={openFile}>
+									Open case file
+								</button>{/if}
 						</div>
 					{:else}
 						<p class="dim blink">Loading&hellip;</p>

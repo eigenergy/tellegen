@@ -2,19 +2,12 @@
 	import { getAppState, getController } from '../context.svelte.js';
 	import { resultStats } from '../diagram/verdict.js';
 	import { flowSummary } from '../diagram/transmission-results.js';
-	import {
-		displayFmt,
-		priceText,
-		fmt,
-		formulationLabel,
-		objectiveKind,
-		signed
-	} from '../format.js';
+	import { formulationLabel, objectiveKind } from '../format.js';
 	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 	import BusPicker from './BusPicker.svelte';
 	import { getPanelLayout } from '../panels.svelte.js';
 	import DisplayControls from './DisplayControls.svelte';
-	import LineReading from './LineReading.svelte';
+	import PowerFlowDetails from './PowerFlowDetails.svelte';
 	import ModelDetails from './ModelDetails.svelte';
 	import SolveCard from './SolveCard.svelte';
 	import StatBoxes from './StatBoxes.svelte';
@@ -24,16 +17,6 @@
 	const ctrl = getController();
 	const layout = getPanelLayout();
 	const saved = $derived(app.studyView);
-	const bus = $derived(saved?.network.buses.find((value) => value.id === app.selectedBus));
-	const branch = $derived(saved?.network.branches.find((value) => value.id === app.selectedBranch));
-	const lmp = $derived(saved?.solution?.lmp?.find((value) => value.bus === bus?.id)?.value);
-	const voltage = $derived(saved?.solution?.vm?.find((value) => value.bus === bus?.id)?.value);
-	const squaredVoltage = $derived(
-		saved?.solution?.w?.find((value) => value.bus === bus?.id)?.value
-	);
-	const angle = $derived(saved?.solution?.va?.find((value) => value.bus === bus?.id)?.value);
-	const baseDemand = $derived(bus ? saved?.baseDemandMw?.[String(bus.id)] : undefined);
-
 	const name = $derived(ctrl.savedNetworkName);
 
 	/** The same boxes as the live result: an OPF's operational cost and lines at limit, a power
@@ -49,7 +32,7 @@
 				branch_constraints: solution.branch_constraints,
 				diagnostics: solution.diagnostics
 			},
-			saved.network.branches
+			saved.network.topology?.branches ?? saved.network.branches
 		);
 		return resultStats({
 			formulation: saved.formulation,
@@ -73,6 +56,9 @@
 			{name[0]}{#if name[1]}<span class="region">{name[1]}</span>{/if}
 		</h2>
 		<StatBoxes {stats} />
+		{#if !layout.selectionOnMap && ctrl.selectionTarget}
+			<div class="selection-lead"><PowerFlowDetails /></div>
+		{/if}
 		<dl>
 			<div>
 				<dt>Saved state</dt>
@@ -100,46 +86,6 @@
 		<BusPicker inline />
 		{#if saved.solution && ctrl.drawnOnMap && !layout.keyOnMap}
 			<div class="values"><DisplayControls {flowDirections} /></div>
-		{/if}
-		{#if bus}
-			<div class="equipment">
-				<h3>
-					Bus {bus.id}{#if bus.name}<span>{bus.name}</span>{/if}
-				</h3>
-				<dl>
-					{#if baseDemand != null}<div>
-							<dt>Base demand</dt>
-							<dd>{fmt.format(baseDemand)} MW</dd>
-						</div>{/if}
-					<div>
-						<dt>Current demand</dt>
-						<dd>{fmt.format(bus.demand_mw)} MW</dd>
-					</div>
-					{#if baseDemand != null}<div>
-							<dt>Change</dt>
-							<dd>{signed(bus.demand_mw - baseDemand)} MW</dd>
-						</div>{/if}
-					{#if lmp != null}<div>
-							<dt>Price</dt>
-							<dd>{priceText(lmp)} $/MWh</dd>
-						</div>{/if}
-					{#if voltage != null || squaredVoltage != null}<div>
-							<dt>Voltage</dt>
-							<dd>
-								{displayFmt('voltage', voltage ?? Math.sqrt(Math.max(0, squaredVoltage!)))} pu
-							</dd>
-						</div>{/if}
-					{#if angle != null}<div>
-							<dt>Voltage angle</dt>
-							<dd>{displayFmt('angle', angle)} rad</dd>
-						</div>{/if}
-				</dl>
-			</div>
-		{:else if branch}
-			<div class="equipment">
-				<h3>Line {branch.id}<span>Bus {branch.from} to bus {branch.to}</span></h3>
-				<LineReading />
-			</div>
 		{/if}
 	</section>
 {/if}
@@ -175,21 +121,7 @@
 	.values {
 		margin: 16px 0;
 	}
-	.equipment {
-		border-top: 1px solid var(--line);
-		margin-top: 16px;
-		padding-top: 16px;
-	}
-	h3 {
-		margin: 0 0 12px;
-		font-size: 13px;
-		font-weight: 600;
-	}
-	h3 span {
-		display: block;
-		margin-top: 3px;
-		color: var(--text-secondary);
-		font-size: 13px;
-		font-weight: 400;
+	.selection-lead {
+		margin: var(--space-lg) 0;
 	}
 </style>

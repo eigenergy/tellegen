@@ -78,6 +78,7 @@
 	import { foldMapBounds } from './map-bounds.js';
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
+	import { inspectorBounds, visibleMiddle, type Point } from './selection-anchor.js';
 	import { getAppState, getController } from './context.svelte.js';
 	import {
 		demandText,
@@ -742,7 +743,7 @@
 		return m.project([nearestLongitude(lon, m.getCenter().lng), lat]);
 	}
 
-	function syncSelectedCue() {
+	function syncSelectedCue(): Point | undefined {
 		if (!map || !selectedCueEl || !selectedBusCue) return;
 		const point = projectNear(map, [selectedBusCue.lon, selectedBusCue.lat]);
 		const { clientWidth, clientHeight } = map.getContainer();
@@ -754,33 +755,42 @@
 		selectedCueEl.style.left = `${point.x}px`;
 		selectedCueEl.style.top = `${point.y}px`;
 		selectedCueEl.style.display = inRange ? 'block' : 'none';
+		return point;
 	}
 
-	function syncSelectedBranchCue() {
+	function syncSelectedBranchCue(rect: DOMRect): Point | null {
+		if (!map || !selectedRoute) return null;
+		const activeMap = map;
+		const { clientWidth, clientHeight } = activeMap.getContainer();
+		// The path is unwrapped, so one shift by whole turns moves all of it to
+		// the world copy nearest the camera without breaking it at the seam.
+		const [lon0] = selectedRoute.path[0];
+		const shift = nearestLongitude(lon0, activeMap.getCenter().lng) - lon0;
+		const points = selectedRoute.path
+			.map(([lon, lat]) => activeMap.project([lon + shift, lat]))
+			.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+		if (clientWidth === 0 || clientHeight === 0 || points.length < 2) {
+			shortLine = null;
+			if (selectedBranchCueEl) selectedBranchCueEl.style.display = 'none';
+			return null;
+		}
+
+		const anchor = visibleMiddle(points, {
+			left: usable.left - rect.left,
+			right: usable.right - rect.left,
+			top: usable.top - rect.top,
+			bottom: usable.bottom - rect.top
+		});
+		// An open branch keeps its hollow stroke during inspection.
 		if (
-			!map ||
 			!selectedBranchCueEl ||
 			!selectedBranchHaloPath ||
 			!selectedBranchLinePath ||
 			!selectedBranchCue
 		) {
-			return;
-		}
-		const activeMap = map;
-		const { clientWidth, clientHeight } = activeMap.getContainer();
-		// The path is unwrapped, so one shift by whole turns moves all of it to
-		// the world copy nearest the camera without breaking it at the seam.
-		const [lon0] = selectedBranchCue.path[0];
-		const shift = nearestLongitude(lon0, activeMap.getCenter().lng) - lon0;
-		const points = selectedBranchCue.path
-			.map(([lon, lat]) => activeMap.project([lon + shift, lat]))
-			.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-		if (clientWidth === 0 || clientHeight === 0 || points.length < 2) {
 			shortLine = null;
-			selectedBranchCueEl.style.display = 'none';
-			return;
+			return anchor;
 		}
-
 		let minX = Infinity;
 		let minY = Infinity;
 		let maxX = -Infinity;
@@ -813,6 +823,23 @@
 			const dy = y - panels.top - panels.keyInset > 76 ? -56 : 56;
 			shortLine = { key: selectedBranchCue.key, x, y, dx, dy };
 		} else shortLine = null;
+		return anchor;
+	}
+
+	const usable = $derived(inspectorBounds(panels, app));
+
+	/** Reuse the screen coordinates of the cue, including at the antimeridian. */
+	function syncSelection() {
+		let next: Point | null = null;
+		if (map && (selectedBusCue || selectedRoute)) {
+			const rect = map.getContainer().getBoundingClientRect();
+			const point = selectedBusCue ? syncSelectedCue() : syncSelectedBranchCue(rect);
+			if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+				next = { x: Math.round(rect.left + point.x), y: Math.round(rect.top + point.y) };
+			}
+		}
+		const last = app.selectionAnchor;
+		if (next?.x !== last?.x || next?.y !== last?.y) app.selectionAnchor = next;
 	}
 
 	const col = (c: RGBA) => rgbaCss(c);
@@ -912,8 +939,7 @@
 		cueSyncScheduled = true;
 		requestAnimationFrame(() => {
 			cueSyncScheduled = false;
-			syncSelectedCue();
-			syncSelectedBranchCue();
+			syncSelection();
 			syncTransfers();
 			syncMultiDetail();
 		});
@@ -1124,10 +1150,15 @@
 		const saved = info.layer?.id.startsWith('study-') ? app.studyView : null;
 		const c = saved ? ctrl.displayCase : caseOf(info);
 		const state = saved ? '<br>Saved state ' + esc(saved.label) : '';
+		const inInspector =
+			panels.selectionInspectorShown &&
+			c &&
+			(!!saved || c.id === (app.active ?? app.activeLocal)?.id);
 		const d = c ? display.get(c.id) : undefined;
 		const pinned = pinnedBranch(info, c?.id);
 		if (pinned || 'path' in object) {
 			const b = pinned ?? (object as NetworkBranch);
+			if (inInspector && b.id === app.selectedBranch) return null;
 			const title = `<b>Line ${b.id} (${b.from}&#8201;&ndash;&#8201;${b.to})</b>` + state;
 			const mark = c && marks?.caseId === c.id ? drawnMark(marks, b.id) : undefined;
 			const inspected = c && point?.caseId === c.id ? marks! : null;
@@ -1157,6 +1188,7 @@
 		// A host's own layer (`extraLayers`) gets no bus tooltip.
 		if (typeof (object as Partial<NetworkBus>).demand_mw !== 'number') return null;
 		const bus = object as NetworkBus;
+		if (inInspector && bus.id === app.selectedBus) return null;
 		const named = (bus.name ? ' ' + esc(bus.name) : '') + state;
 		if (!c) {
 			return {
@@ -2190,6 +2222,8 @@
 		void mapGen;
 		void selectedBusCue?.key;
 		void selectedBranchCue?.key;
+		void selectedRoute?.key;
+		if (selectedRoute) void usable;
 		void transfers;
 		void selectedMultiDetail?.key;
 		void tick().then(scheduleCueSync);
@@ -2201,16 +2235,22 @@
 		const cue = selectedBusCue;
 		const route = selectedRoute;
 		const m = map;
+		void app.selectionFocus;
 		if (!m || (!cue && !route) || app.zen) return;
 		const width = panels.viewportWidth;
 		const height = panels.viewportHeight;
 		const frame = framePadding(width, height, 'branch');
 		const compact = panels.compact;
 		const bottom = compact ? Math.max(app.sheetInset, app.dockInset) + CUE_MARGIN_PX : frame.bottom;
-		const left = frame.left;
-		const right = width - Math.max(frame.right, compact ? 46 : 106);
+		// Frame uses the same visible rectangle as the selection pointer.
+		const bounds = panels.selectionOnMap ? usable : null;
+		const left = Math.max(frame.left, bounds?.left ?? 0);
+		const right = Math.min(
+			width - Math.max(frame.right, compact ? 46 : 106),
+			bounds?.right ?? width
+		);
 		const top = frame.top + (compact ? 52 : 20);
-		const floor = height - bottom;
+		const floor = Math.min(height - bottom, bounds?.bottom ?? height);
 		if (right <= left || floor <= top) return;
 		const reveal = () => {
 			if (m !== map) return;
@@ -2332,6 +2372,11 @@
 			seq === handledFrameSeq
 		)
 			return;
+		// A diagram may already have handled this request before returning to the map.
+		if (!app.framePending) {
+			handledFrameSeq = seq;
+			return;
+		}
 		const m = map;
 		const target = app.frameTarget;
 		const settle = () => app.settleFrame(seq);

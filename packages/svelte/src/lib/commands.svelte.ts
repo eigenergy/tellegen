@@ -1,4 +1,6 @@
 import { getContext, setContext } from 'svelte';
+import type { PanelLayout, PanelRegistration } from './panels.svelte.js';
+import type { AppState } from './state.svelte.js';
 
 /** One entry in the command palette. `title` may be a function so a command
  * can describe its next effect ("Hide panels" / "Show panels"). */
@@ -15,8 +17,9 @@ export interface Command {
 	 * `D`, shown beside it in the palette. Ignored while a text field has focus,
 	 * a modifier is held, or the palette is open. */
 	shortcut?: string;
-	/** Also list the command in the header's app menu, under Settings. */
-	menu?: boolean;
+	/** Also list the command in the header's menus: `'file'` in the File menu,
+	 * `'help'` or `true` in the Help menu. A phone's single Menu lists them all. */
+	menu?: boolean | 'file' | 'help';
 	run: () => void;
 }
 
@@ -42,6 +45,31 @@ export const commandTitle = (command: Command): string =>
 	typeof command.title === 'function' ? command.title() : command.title;
 export const commandHint = (command: Command): string | undefined =>
 	typeof command.hint === 'function' ? command.hint() : command.hint;
+
+/** Fit the foreground drawing or map. A saved study can cover a different live case. */
+export function fitTarget(app: AppState): string | null {
+	const saved = app.studyView;
+	if (saved) return saved.network.buses.length ? saved.caseId : null;
+	const water = app.activeWater;
+	if (water) return water.diagram || water.placed ? water.id : null;
+	const multi = app.activeMulti;
+	if (multi) return (multi.schematic && multi.graph) || multi.placed ? multi.id : null;
+	const hosted = app.active;
+	if (hosted) return hosted.network?.buses.length ? hosted.id : null;
+	const local = app.activeLocal;
+	if (!local) return null;
+	if (local.schematic || local.network?.coordinate_space === 'diagram')
+		return local.network?.buses.length ? local.id : null;
+	return local.view?.buses.length || local.substations?.points.length ? local.id : null;
+}
+
+/** A panel hidden by presentation mode should come to the front on Open. */
+export function togglePanel(app: AppState, layout: PanelLayout, panel: PanelRegistration) {
+	if (app.zen) {
+		app.zen = false;
+		layout.show(panel.id);
+	} else layout.toggle(panel);
+}
 
 /** Commands register from any component under the provider; the palette
  * lists whatever is registered when it opens. */

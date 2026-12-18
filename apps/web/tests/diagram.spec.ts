@@ -1,8 +1,10 @@
+import { runCalculation } from './fixtures/calculation.js';
 import { noticeDetails } from './fixtures/notices.js';
 import { readFile } from 'node:fs/promises';
 import type { StudyBundle } from '@tellegen/engine';
 import { expect, test } from './fixtures/page-errors.js';
-import { congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
+import { CASE3_PLANNING, congestCase, installWebMcpHarness } from './fixtures/planning-case.js';
+import { chooseMenu } from './fixtures/chrome.js';
 
 const busPoints = [
 	[1200, 2500],
@@ -51,8 +53,8 @@ test('drawing coordinates remain separate from geography and support navigation'
 		mimeType: 'application/geo+json',
 		buffer: Buffer.from(JSON.stringify(drawing))
 	});
-	await expect(page.getByRole('button', { name: 'Diagram', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	// A case with a drawing and coordinates is laid out by either, from the View menu.
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	const canvas = page.getByRole('application', { name: 'Single-line diagram' });
 	await expect(canvas).toBeVisible();
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
@@ -84,15 +86,14 @@ test('drawing coordinates remain separate from geography and support navigation'
 	await expect(drawingGroup).toHaveAttribute('data-diagram-camera', initial!);
 	await page.screenshot({ path: testInfo.outputPath('diagram-desktop.png') });
 	const downloadPending = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: 'Save drawing', exact: true }).click();
+	await chooseMenu(page, 'File', 'Save drawing');
 	const downloaded = JSON.parse(await readFile((await (await downloadPending).path())!, 'utf8'));
 	expect(downloaded.powerio_geo.space).toBe('diagram');
 	expect(downloaded.features[0].geometry.coordinates).toEqual([1200, 2500]);
-	await page.getByRole('button', { name: 'Map', exact: true }).click();
+	await chooseMenu(page, 'View', 'Geographic positions', 'menuitemradio');
 	await expect(page.locator('.maplibregl-canvas')).toBeVisible();
 	await expect(canvas).toHaveCount(0);
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(canvas).toHaveAttribute('data-renderer-ready', 'true');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page.getByLabel('Study name').waitFor();
@@ -199,4 +200,56 @@ test('drawing coordinates remain separate from geography and support navigation'
 	const panel = await page.locator('[data-panel]:visible').boundingBox();
 	// On a phone the controls sit on the drawing above the open sheet.
 	expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(panel!.y);
+});
+
+test('a saved AC drawing retains its voltages over a live DC solve and on reload', async ({
+	page
+}) => {
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	await page.route('**/api/compute', (r) => r.fulfill({ json: { enabled: false } }));
+	await page.route('**/api/cases', (r) => r.fulfill({ json: [] }));
+	await page.goto('/');
+	await expect(button('Choose files')).toBeEnabled();
+	await page.locator('header input[type=file]').setInputFiles({
+		name: 'case.m',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(CASE3_PLANNING)
+	});
+	const result = page.locator('.solvecard');
+	await expect(result).toHaveAttribute('data-calculation', 'dcopf');
+	await runCalculation(page, 'acpf');
+	await expect(result).toHaveAttribute('data-calculation', 'acpf');
+	const limits = page.getByRole('region', { name: 'Limits', exact: true });
+	async function voltages() {
+		await expect(limits).toBeVisible();
+		const key = limits.locator('details.settings');
+		if (!(await key.evaluate((el) => el.hasAttribute('open'))))
+			await key.locator('summary').click();
+		await expect(limits).toContainText('1.10 pu');
+		await expect(limits).toContainText('Low voltage');
+		await expect(limits).not.toContainText('Out of date');
+	}
+	await voltages();
+	await button('Saved studies').click();
+	await page.getByLabel('Study name', { exact: true }).fill('AC limits');
+	await button('Save study').click();
+	await expect(page.getByRole('heading', { name: 'AC limits', exact: true })).toBeVisible();
+	await button('Show diagram').click();
+	await voltages();
+	await button('Live case').click();
+	await page.getByRole('button', { name: 'Network', exact: true }).click();
+	await runCalculation(page, 'dcopf');
+	await expect(result).toHaveAttribute('data-calculation', 'dcopf');
+	await expect(limits).not.toContainText('Low voltage');
+	await button('Saved studies').click();
+	await button('Show diagram').click();
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await voltages();
+	await page.reload();
+	await button('Saved studies').click();
+	await page
+		.getByRole('combobox', { name: 'Saved study', exact: true })
+		.selectOption({ label: 'AC limits' });
+	await expect(page.locator('header .case-detail')).toHaveText('Saved study');
+	await voltages();
 });

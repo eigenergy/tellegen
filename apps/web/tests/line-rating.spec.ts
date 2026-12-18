@@ -135,9 +135,10 @@ test('binding line: select from the list, non-flat column, rating commit lowers 
 	// Relaxing a binding limit lowers the objective: the committed slider shows
 	// the +8 MW rating with a negative gradient/exact score pair, and the exact
 	// value comes from the re-solve (a local case has no server fallback).
-	const panel = page.getByRole('complementary', { name: 'Network', exact: true });
-	await expect(panel).toContainText('+8 MW', { timeout: 30_000 });
-	await expect(panel).toContainText(/Predicted −[\d.,]+ \$\/h\s*Solved −[\d.,]+ \$\/h/, {
+	// The slider and its scores are in the inspector beside the line.
+	const card = page.getByRole('complementary', { name: 'Selection', exact: true });
+	await expect(card).toContainText('+8 MW', { timeout: 30_000 });
+	await expect(card).toContainText(/Predicted −[\d.,]+ \$\/h\s*Solved −[\d.,]+ \$\/h/, {
 		timeout: 30_000
 	});
 });
@@ -165,8 +166,14 @@ test('a line shorter than its selection halo retains its label and reading', asy
 	await expect(label.locator('text')).toBeInViewport();
 	const pin = (await label.locator('circle').boundingBox())!;
 	await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
-	await expect(page.locator('.deck-tooltip')).toContainText('Line 2');
-	await expect(page.locator('.deck-tooltip')).toContainText('52 MW');
+	// The pinned inspector owns the reading. The coincident buses must not
+	// replace it or show a second reading when the pointer reaches the pin.
+	const inspector = page.getByRole('complementary', { name: 'Selection', exact: true });
+	await expect(inspector.getByTestId('sensitivity-title')).toHaveText('Line 2 (1–3)');
+	const flow = inspector.getByText('Flow, 1 to 3', { exact: true }).locator('+ dd');
+	await expect(flow).toBeVisible();
+	await expect(flow).toHaveText('52 MW');
+	await expect(page.locator('.deck-tooltip')).toBeHidden();
 	await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
 	await expect(label).toHaveText('Line 2');
 	await expect(page.getByTestId('sensitivity-title')).toContainText('Line 2');

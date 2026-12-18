@@ -6,6 +6,8 @@ export { default as LogEntryView } from './components/LogEntryView.svelte';
 export { default as LogPanel } from './components/LogPanel.svelte';
 export { default as PanelHost } from './components/PanelHost.svelte';
 export { default as ShellEnvironment } from './components/ShellEnvironment.svelte';
+export { default as MenuBar, type MenuEntry, type MenuSpec } from './components/MenuBar.svelte';
+export { default as SelectionInspector } from './components/SelectionInspector.svelte';
 export { default as AppHeader } from './components/AppHeader.svelte';
 export { default as BusColorLegend } from './components/BusColorLegend.svelte';
 export { default as BusPicker } from './components/BusPicker.svelte';

@@ -15,7 +15,12 @@
 
 <script lang="ts">
 	import { calculationChoice } from '../display.js';
-	import { formulationLabel } from '../format.js';
+	import {
+		calculationActions,
+		calculationCase,
+		calculationName,
+		calculationStatus
+	} from '../calculation-actions.js';
 	import { getActionHandler, getController } from '../context.svelte.js';
 	import type { SolvableCase } from '../state.svelte.js';
 	import { FORMULATIONS, type Formulation } from '@tellegen/engine';
@@ -39,16 +44,11 @@
 	} = $props();
 
 	const ctrl = getController();
-	const c = $derived(currentCase === undefined ? ctrl.activeSolvable : currentCase);
+	const c = $derived(currentCase === undefined ? calculationCase(ctrl) : currentCase);
 	/** The segmented button that holds the tab stop after an arrow key moved it. */
 	let focused = $state<Formulation | null>(null);
 
-	function choose(target: SolvableCase, value: Formulation) {
-		onAction?.('analysis');
-		if (target.solving || value === calculationChoice(target).id) return;
-		if (!ctrl.calculationOffered(target, value)) return;
-		void ctrl.chooseCalculation(target, value);
-	}
+	const actions = calculationActions(ctrl, () => c, onAction);
 
 	/** A toolbar with a roving tab stop: arrow keys, Home and End move focus
 	 * between the offered calculations; Space, Enter or a click runs one, so
@@ -99,13 +99,10 @@
 						aria-disabled={!offered || target.solving}
 						title={f.hint}
 						tabindex={f.id === stop ? 0 : -1}
-						onclick={() => choose(target, f.id)}
+						onclick={() => actions.choose(target, f.id)}
 						onkeydown={(event) => move(event, target, f.id)}
 					>
-						{formulationLabel(
-							f.id,
-							f.id === target.formulation ? target.solution?.objective_kind : undefined
-						)}
+						{calculationName(target, f.id)}
 					</button>
 				{/each}
 			</div>
@@ -117,14 +114,11 @@
 					disabled={target.solving}
 					aria-busy={choice.busy}
 					value={chosen}
-					onchange={(e) => choose(target, e.currentTarget.value as Formulation)}
+					onchange={(e) => actions.choose(target, e.currentTarget.value as Formulation)}
 				>
 					{#each FORMULATIONS as f (f.id)}
 						<option value={f.id} disabled={!ctrl.calculationOffered(target, f.id)}>
-							{formulationLabel(
-								f.id,
-								f.id === target.formulation ? target.solution?.objective_kind : undefined
-							)}
+							{calculationName(target, f.id)}
 						</option>
 					{/each}
 				</select>
@@ -134,20 +128,10 @@
 		{#if choice.busy && !(target.acOpfProgress && target.acOpfProgress.elapsed >= 1)}
 			<p class="solving" role="status">
 				<span>
-					{chosen === 'acopf' && ctrl.acOpfLoading
-						? 'Loading…'
-						: choice.starting
-							? 'Starting…'
-							: 'Solving…'}
+					{calculationStatus(target, ctrl)}
 				</span>
 				{#if ctrl.canCancelSettings(target)}
-					<button
-						class="cancel"
-						onclick={() => {
-							onAction?.('stop');
-							ctrl.cancelSettings(target);
-						}}
-					>
+					<button class="cancel" onclick={() => actions.stop(target)}>
 						{chosen === 'acopf' ? 'Stop' : 'Cancel'}
 					</button>
 				{/if}

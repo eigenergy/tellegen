@@ -1314,6 +1314,7 @@
 	let fittedFor: WaterDiagram | null = null;
 	$effect(() => {
 		const g = geometry;
+		const seq = app.frameSeq;
 		if (!deck || !width || !height || !g) return;
 		if (fittedFor !== g) {
 			fittedFor = g;
@@ -1322,7 +1323,10 @@
 		// Adapt the initial fit as the toolbar, timeline and sheet change.
 		// A pan or zoom puts the camera under manual control until Fit.
 		const next = fit();
-		if (!moved) setCamera(next, true);
+		const requested = app.framePending && !app.studyView && app.activeWater === c && c.diagram;
+		if (!moved || (requested && (app.frameTarget === 'all' || app.frameTarget === c.id)))
+			setCamera(next, true);
+		if (requested) app.settleFrame(seq);
 	});
 
 	/** Arrow keys move between views, as in any radio group. */

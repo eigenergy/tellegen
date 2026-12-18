@@ -190,6 +190,112 @@ describe('flowSummary', () => {
 		);
 	});
 
+	const energized = [
+		{ id: 1, status: 1, from: 1, to: 2 },
+		{ id: 2, status: 1, from: 1, to: 3 }
+	];
+	const zeroFlow = (branch: number) => ({ ...rated(branch, 0), mw: 0, pt: 0 });
+
+	it.each(['acpf', 'dcpf'] as const)(
+		'distinguishes a missing branch from measured zeroes in %s',
+		(formulation) => {
+			const totals = (flows: SolutionFlow[]) => {
+				const result = flowSummary(formulation, { flows }, energized);
+				return resultStats({
+					formulation,
+					objective: null,
+					binding: result.reportedCount,
+					...result.stats
+				})
+					.slice(0, 2)
+					.map((stat) => stat.value);
+			};
+			expect(totals([zeroFlow(1)])).toEqual(['—', '—']);
+			expect(totals([zeroFlow(1), zeroFlow(2)])).toEqual(
+				formulation === 'acpf' ? ['0.0 MW', '0.0%'] : ['0.0%', '0']
+			);
+		}
+	);
+
+	it.each(['acpf', 'dcopf'] as const)(
+		'does not require a separate flow for a branch folded into a shunt in %s',
+		(formulation) => {
+			const branches = [
+				{ id: 1, status: 1, from: 2, to: 2 },
+				{ id: 2, status: 1, from: 1, to: 2 },
+				{ id: 3, status: 1, from: 1, to: 3 }
+			];
+			const flows: SolutionFlow[] =
+				formulation === 'acpf'
+					? [{ ...rated(2, 1.08), mw: 108, pt: -107 }, zeroFlow(3)]
+					: [2, 3].map((branch) => ({
+							branch,
+							mw: branch === 2 ? 108 : 0,
+							loading: branch === 2 ? 1.08 : 0,
+							loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+						}));
+			const result = flowSummary(formulation, { flows }, branches);
+			expect(result.peak?.branch).toBe(2);
+			expect(result.stats.maxLoading).toBe(1.08);
+			expect(result.stats.overloads).toBe(1);
+			if (formulation === 'acpf') {
+				expect(result.stats.losses).toBe(1);
+				expect(result.reportedCount).toBe(1);
+			}
+			// Missing voltage and a non-editable input cannot prove isolation.
+			const unmeasured = { ...branches[0], to: 4, editable: false };
+			const partial = flowSummary(formulation, { flows }, [unmeasured, ...branches.slice(1)]);
+			expect(partial.peak).toBeNull();
+			expect(partial.stats.losses).toBeNull();
+			expect(partial.overloaded(flows[0])).toBe(true);
+		}
+	);
+
+	it.each([Number.NaN, -1])(
+		'withholds a peak when a rated line has invalid loading %s',
+		(value) => {
+			const flows = [zeroFlow(1), { ...zeroFlow(2), loading: value }];
+			const result = flowSummary('acpf', { flows }, energized);
+			expect(result.stats.losses).toBe(0);
+			expect(result.stats.maxLoading).toBeNull();
+			expect(result.reportedCount).toBeNull();
+		}
+	);
+
+	it('requires both active power terminals for all energized AC lines', () => {
+		const flows = [{ ...rated(1, 0.2), pt: -9 }, rated(2, 0.5)];
+		const { stats } = flowSummary('acpf', { flows }, energized);
+		expect(stats.losses).toBeNull();
+		expect(stats.maxLoading).toBe(0.5);
+		expect(
+			flowSummary(
+				'acpf',
+				{ flows: [flows[0]], diagnostics: [{ code: 'island_deenergized', buses: [3] }] },
+				energized
+			).stats.losses
+		).toBe(1);
+		expect(
+			flowSummary('acpf', { flows: [flows[0]] }, [energized[0], { ...energized[1], status: 0 }])
+				.stats.losses
+		).toBe(1);
+	});
+
+	it('retains individual violations and solver flags with incomplete flow rows', () => {
+		const flow = rated(1, 1.2);
+		const partial = flowSummary('dcpf', { flows: [flow] }, energized);
+		expect(partial.peak).toBeNull();
+		expect(partial.overloaded(flow)).toBe(true);
+		expect(partial.binds(flow)).toBe(true);
+		expect(partial.reportedCount).toBeNull();
+		const opf = flowSummary(
+			'dcopf',
+			{ flows: [flow], branch_constraints: [{ branch: 2, binding: true, enforced: true }] },
+			energized
+		);
+		expect(opf.reportedCount).toBe(1);
+		expect(opf.overloaded(flow)).toBe(true);
+	});
+
 	it('keeps a missing rating distinct from a solver reporting no active limit', () => {
 		const flows = [{ branch: 1, loading: 1.2, mw: 3 }];
 		expect(flowSummary('dcopf', { flows }, []).reportedCount).toBeNull();
@@ -246,10 +352,10 @@ describe('flowSummary', () => {
 				loading_info: { basis: 'mw', rating: 3, rating_source: 'synthesized' },
 				pt: -8
 			},
-			{ ...rated(3, 1.4), loading_info: { basis: 'mva' } },
+			{ ...rated(3, 1.4), loading_info: { basis: 'mva' }, pt: -10 },
 			rated(4, 1.5),
 			rated(5, 1.6),
-			rated(6, 0.8)
+			{ ...rated(6, 0.8), pt: -10 }
 		] satisfies SolutionFlow[];
 		const rule = flowSummary(
 			'acpf',
@@ -310,6 +416,18 @@ it('reads the edited rating from the live solve and the independent saved rating
 	app.localCases = [c];
 	app.activeLocalId = c.id;
 	try {
+		expect(ctrl.peakRatedLine).toMatchObject({ rating: 80, loading: 0.5 });
+		// The map omits a branch without coordinates, but the solve must still cover it.
+		c.topology = {
+			buses: [1, 2, 3].map((id) => ({ id, uid: null, demand_mw: 0, gen_mw: 0 })),
+			branches: [
+				{ ...network.branches[0], uid: null },
+				{ id: 2, uid: null, from: 1, to: 3, status: 1, rate_mw: 100 }
+			]
+		};
+		expect(ctrl.bindingRule?.stats.maxLoading).toBeNull();
+		expect(ctrl.peakRatedLine).toBeUndefined();
+		c.topology = undefined;
 		expect(ctrl.peakRatedLine).toMatchObject({ rating: 80, loading: 0.5 });
 		c.solving = true;
 		expect(ctrl.bindingRule).toBeNull();

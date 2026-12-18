@@ -20,7 +20,8 @@
 		dynamicsExample,
 		theme,
 		cartoApiKey,
-		externalMaps
+		externalMaps,
+		caseFiles
 	}: TellegenUiOptions = $props();
 </script>
 
@@ -42,6 +43,7 @@
 	{theme}
 	{cartoApiKey}
 	{externalMaps}
+	{caseFiles}
 >
 	<TellegenShell />
 </TellegenProvider>

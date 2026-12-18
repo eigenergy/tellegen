@@ -8,6 +8,7 @@ import {
 	grantCaseAccess,
 	installWebMcpHarness
 } from './fixtures/planning-case';
+import { calculationControl } from './fixtures/calculation.js';
 
 // Dynamics (RMS) simulation is experimental. With Settings → Experimental
 // features off (the default) the page shows none of it and the agent tool is
@@ -57,7 +58,7 @@ test('dynamics is hidden by default and its agent tool is not registered', async
 		text: example('case.raw')
 	});
 	expect(opened.ok).toBe(true);
-	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 60_000 });
+	await calculationControl(page).idle({ timeout: 60_000 });
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({
 		ok: false,
 		error: { code: 'APPROVAL_REQUIRED' }

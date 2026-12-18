@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import { CaseFileActions } from './case-file.svelte.js';
 import { normalizeCartoApiKey } from './basemap.js';
 import type { AppState } from './state.svelte.js';
 import type { Controller } from './controller.svelte.js';
@@ -42,6 +43,9 @@ export interface TellegenUiConfig {
 	cartoApiKey: string;
 	/** Set false to disable all external maps, including public examples. */
 	externalMaps?: boolean;
+	/** Show the built-in case file pickers, file actions and drop targets.
+	 * Controller methods and agent permissions are independent. Defaults to true. */
+	caseFiles?: boolean;
 }
 
 export type TellegenUiOptions = Partial<TellegenUiConfig>;
@@ -61,7 +65,8 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	dynamicsExample: false,
 	theme: 'light',
 	cartoApiKey: '',
-	externalMaps: true
+	externalMaps: true,
+	caseFiles: true
 };
 
 /** Optional host observers must never interrupt an action or an import. */
@@ -96,7 +101,8 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		dynamicsExample: options.dynamicsExample ?? false,
 		theme: resolveTheme(options.theme),
 		cartoApiKey: resolveCartoApiKey(options.cartoApiKey),
-		externalMaps: options.externalMaps ?? true
+		externalMaps: options.externalMaps ?? true,
+		caseFiles: options.caseFiles ?? true
 	};
 }
 
@@ -107,7 +113,13 @@ export const resolveCartoApiKey = (key: TellegenUiOptions['cartoApiKey']): strin
 	normalizeCartoApiKey(key) ?? DEFAULT_TELLEGEN_UI_CONFIG.cartoApiKey;
 
 export const setAppState = (a: AppState): AppState => setContext(APP, a);
-export const setController = (c: Controller): Controller => setContext(CTRL, c);
+interface ControllerContext {
+	controller: Controller;
+	files?: CaseFileActions;
+}
+
+export const setController = (controller: Controller): Controller =>
+	setContext<ControllerContext>(CTRL, { controller }).controller;
 export const setUiConfig = (config: TellegenUiConfig): TellegenUiConfig =>
 	setContext(CONFIG, config);
 
@@ -118,10 +130,21 @@ export const getAppState = (): AppState => {
 };
 export const getMapPrivacy = () => getAppState().mapPrivacy;
 
-export const getController = (): Controller => {
-	const ctrl = getContext<Controller | undefined>(CTRL);
-	if (!ctrl) throw new Error('getController() called outside a tellegen provider');
-	return ctrl;
+const controllerContext = (): ControllerContext => {
+	const context = getContext<ControllerContext | undefined>(CTRL);
+	if (!context) throw new Error('getController() called outside a tellegen provider');
+	return context;
+};
+
+export const getController = (): Controller => controllerContext().controller;
+
+/** The same case actions serve both layouts, including in a custom shell. */
+export const getCaseFileActions = (): CaseFileActions => {
+	const context = controllerContext();
+	return (context.files ??= new CaseFileActions(
+		context.controller,
+		getContext<TellegenUiConfig | undefined>(CONFIG) ?? DEFAULT_TELLEGEN_UI_CONFIG
+	));
 };
 
 /** Reusable controls may also be rendered outside a provider. */

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
 import { openCaseMenu, showNetwork } from './fixtures/chrome.js';
-import { runCalculation } from './fixtures/calculation.js';
+import { calculationControl, runCalculation } from './fixtures/calculation.js';
 import { expect, test } from './fixtures/page-errors.js';
 import { toolExposure } from '../src/lib/webmcp/exposure.js';
 import {
@@ -145,7 +145,7 @@ async function preparePublicTransmission(page: Page) {
 async function openPublicTransmission(page: Page) {
 	const network = await preparePublicTransmission(page);
 	await page.goto('/?case=default');
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	return network;
 }
 
@@ -162,7 +162,7 @@ test('receiving the first solution respects a revoked example grant', async ({ p
 	} finally {
 		await download.fallback();
 	}
-	await expect(page.locator('#formulation-select')).toBeEnabled();
+	await calculationControl(page).idle();
 	await expect(panel.getByRole('button', { name: 'Allow read access' })).toBeVisible();
 	expect(await callTool(page, 'inspect_case', {})).toEqual(denied);
 	await allow(page);
@@ -613,10 +613,7 @@ test('a trusted example stays available while a local file with its name stays p
 
 async function failManualEdit(page: Page, context: Awaited<ReturnType<typeof allow>>) {
 	await grantCaseAccess(page, 'Modify');
-	await expect(page.locator('#formulation-select option[value="acopf"]')).toHaveJSProperty(
-		'disabled',
-		false
-	);
+	await calculationControl(page).offers('acopf', true);
 	const applied = await confirmTool(page, 'update_case', {
 		...context,
 		formulation: 'acopf',

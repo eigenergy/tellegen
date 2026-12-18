@@ -191,7 +191,8 @@ test('a two-site trial connects the comparison to a live line and a reversible e
 	await expect(reading).toContainText(peak.toFixed(1) + '%');
 	await expect(reading).toContainText(/Base .*%.*pp/);
 	await button('Clear').click();
-	await button('Compare scenarios').click();
+	// The comparison remained visible while the inspector followed the line.
+	await expect(button('Compare scenarios')).toHaveAttribute('aria-pressed', 'true');
 	await button('Undo applied scenario').click();
 	await expect(panel.getByText('Restored the previous live case.')).toBeVisible();
 	await button('Edit comparison').click();

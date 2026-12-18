@@ -2,6 +2,7 @@ import { nextControlKey } from './fixtures/chrome.js';
 import { stubCredit } from './fixtures/basemap.js';
 import { callTool, installWebMcpHarness, listTools } from './fixtures/planning-case';
 import { expect, test, type Page } from '@playwright/test';
+import { openSettings } from './fixtures/chrome.js';
 
 const pump = `[TITLE]
 Hill supply
@@ -34,8 +35,7 @@ async function enable(page: Page) {
 	await page.goto('/');
 	const input = page.locator('input[type=file][multiple]');
 	await expect(input).not.toHaveAttribute('accept', /\.inp/);
-	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Settings' }).click();
+	await openSettings(page);
 	const toggle = page.getByLabel('Experimental features');
 	await toggle.check();
 	await toggle.press('Escape');
@@ -200,8 +200,7 @@ test('water tools require a grant and a review for each visible change', async (
 	await allow.click();
 	await page.getByRole('button', { name: 'Revoke water access' }).click();
 	await expect(query()).resolves.toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
-	await page.locator('header').getByRole('button', { name: 'Menu', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Settings' }).click();
+	await openSettings(page);
 	await page.getByLabel('Experimental features').uncheck();
 	await expect.poll(() => listTools(page)).not.toContain('inspect_water_network');
 });

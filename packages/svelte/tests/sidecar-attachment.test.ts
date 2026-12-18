@@ -255,6 +255,15 @@ describe('coordinate attachments', () => {
 		expect(app.placingLocalId).toBeNull();
 		expect(c.network?.coordinate_space).toBe('diagram');
 		expect(run).toHaveBeenCalledWith(c, null);
+
+		// Add a genuinely unplaced case, then fall back to the existing drawing.
+		const other = new LocalCase({ id: 'unplaced', label: 'Unplaced', fileName: 'pending.m' });
+		other.coordsKind = 'synthetic_pending';
+		app.addLocal(other);
+		expect(app.placingLocalId).toBe(other.id);
+		expect(app.removeLocal(other.id)).toEqual({ kind: 'local', id: c.id });
+		expect(app.placingLocalId).toBeNull();
+		expect(app.activeLocal?.diagram).toBe(c.diagram);
 	});
 
 	it('retains a matching drawing when the accompanying geographic file does not match', async () => {

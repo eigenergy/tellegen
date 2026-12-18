@@ -6,6 +6,7 @@
 	import AppHeader from './components/AppHeader.svelte';
 	import ControlPanel from './components/ControlPanel.svelte';
 	import MapKey from './components/MapKey.svelte';
+	import SelectionInspector from './components/SelectionInspector.svelte';
 	import DropZone from './components/DropZone.svelte';
 	import CollectionChooser from './components/CollectionChooser.svelte';
 	import PlacementCue from './components/PlacementCue.svelte';
@@ -50,8 +51,8 @@
 		 * when the basemap cannot be loaded or is slow to arrive. */
 		offlineBasemap?: (theme: MapTheme) => BasemapStyle;
 		/** How the Network panel behaves: `open` (default true) when the shell mounts,
-		 * and `followSelection` (default true) to open it and bring it forward when a
-		 * bus or branch is selected. */
+		 * and `followSelection` (default true) for an inspector beside selected
+		 * map equipment. On compact screens and diagrams the panel shows it instead. */
 		networkPanel?: {
 			open?: boolean;
 			followSelection?: boolean;
@@ -133,7 +134,10 @@
 	// ShellEnvironment drops the affordance when no fine pointer is attached;
 	// forget any drag that was in flight so the next one counts from zero.
 	$effect(() => {
-		if (!ctrl.showFileDropUi) dragDepth = 0;
+		if (config.caseFiles === false || !ctrl.showFileDropUi) {
+			dragDepth = 0;
+			app.dragOver = false;
+		}
 	});
 
 	$effect(() => {
@@ -171,6 +175,7 @@
 
 	function dragHasFiles(e: DragEvent): boolean {
 		return (
+			config.caseFiles !== false &&
 			ctrl.showFileDropUi &&
 			(e.dataTransfer?.types.includes('Files') ?? false) &&
 			ownsFileDrop(e, config.element)
@@ -261,6 +266,7 @@
 	<CommandPalette />
 	{#if !starting}
 		<MapKey {flowDirections} />
+		{#if networkPanel.followSelection !== false}<SelectionInspector />{/if}
 		<ControlPanel
 			{flowDirections}
 			caseNote={networkPanel.caseNote}
@@ -277,7 +283,7 @@
 	<LogPanel />
 	<SettingsPanel />
 	{#if !app.studyView}
-		<DropZone />
+		{#if config.caseFiles !== false}<DropZone />{/if}
 		<PlacementCue />
 	{/if}
 </main>

@@ -109,7 +109,13 @@ test('switching cases requires the user and a fresh grant while keeping saved wo
 			sensitivity_loaded: false
 		}
 	});
-	const details = page.locator('section[aria-label="Saved network details"]');
+	// A saved selection has its own readings without exposing live controls
+	// or displacing the study that the user is reviewing.
+	const details = page.getByRole('complementary', { name: 'Selection', exact: true });
+	await expect(page.getByRole('button', { name: 'Saved studies', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(
 		details.getByRole('heading', { name: new RegExp(`^Bus ${bus.legacy_id}`) })
 	).toBeVisible();
@@ -129,7 +135,21 @@ test('switching cases requires the user and a fresh grant while keeping saved wo
 	expect(listed).toMatchObject({ ok: true, data: { cases: [] } });
 	const selected = await callTool(page, 'select_case', { case_id: first.caseId });
 	expect(selected).toMatchObject({ ok: false, error: { code: 'APPROVAL_REQUIRED' } });
-	await details.getByRole('button', { name: 'Return to live case' }).click();
+	const desktop = page.viewportSize()!;
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(details).toHaveCount(0);
+	const network = page.getByRole('region', { name: 'Saved network details' });
+	await expect(
+		network.getByRole('heading', { name: new RegExp('^Bus ' + bus.legacy_id) })
+	).toBeVisible();
+	await expect(network.getByText('Current demand', { exact: true }).locator('+ dd')).toHaveText(
+		String(bus.demand_mw) + ' MW'
+	);
+	await expect(page.locator('input[type="range"]')).toHaveCount(0);
+	await page.setViewportSize(desktop);
+	await expect(details).toBeVisible();
+	await expect(network.getByText('Current demand')).toHaveCount(0);
+	await network.getByRole('button', { name: 'Return to live case' }).click();
 	await grantCaseAccess(page);
 
 	expect(

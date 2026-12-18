@@ -102,7 +102,7 @@ const RATED_STATES: ReadonlySet<LoadingState> = new Set([
 export const isRated = (state: LoadingState | undefined) => !!state && RATED_STATES.has(state);
 
 /** Read the committed flow metadata once for the network totals, line list and
- * peak. The topology supplies status only. Its editable rating may have changed. */
+ * peak. Use the topology for coverage and status. Its editable ratings may have changed. */
 export function flowSummary(
 	formulation: string,
 	solution: Pick<Solution, 'vm' | 'flows'> & {
@@ -119,20 +119,29 @@ export function flowSummary(
 			.flatMap((d) => d.buses)
 	);
 	const inactive = new Set<number>();
+	const missing = new Set<number>();
 	for (const b of branches) {
 		if (b.status !== 1 || deenergized.has(b.from) || deenergized.has(b.to)) inactive.add(b.id);
+		// PowerIO folds a self-loop into a bus shunt, with no separate flow row.
+		else if (b.from !== b.to || !Number.isFinite(b.from)) missing.add(b.id);
 	}
 	const at = flagged ?? new Set<number>();
 	const over = new Set<number>();
 	let peak: SolutionFlow | null = null;
 	let losses: number | null = null;
+	let completeLosses = true;
+	let completeLoading = true;
 	for (const flow of solution.flows) {
 		if (inactive.has(flow.branch)) continue;
+		missing.delete(flow.branch);
 		// Active power enters the branch at both terminals. Losses do not
 		// depend on the availability of a thermal rating.
-		if (flow.pt != null && Number.isFinite(flow.mw + flow.pt))
-			losses = (losses ?? 0) + flow.mw + flow.pt;
+		if (flow.pt != null && Number.isFinite(flow.mw) && Number.isFinite(flow.pt))
+			losses = (losses ?? 0) + (flow.mw + flow.pt);
+		else completeLosses = false;
 		const state = assessLoading(flow, true);
+		if (state === 'missing' && flow.loading_info?.rating_source === 'stated')
+			completeLoading = false;
 		if (!isRated(state)) continue;
 		if (!peak || flow.loading > peak.loading) peak = flow;
 		if (state === 'violation') over.add(flow.branch);
@@ -148,6 +157,10 @@ export function flowSummary(
 			voltage.max = Math.max(voltage.max, value);
 		}
 	}
+	// Keep individual violations and explicit solver flags even if a partial
+	// result cannot establish a network maximum, loss or measured count.
+	if (missing.size || !completeLoading) peak = null;
+	if (missing.size || !completeLosses || !Number.isFinite(losses)) losses = null;
 	const limits = powerFlow ? over : at;
 	return {
 		label:

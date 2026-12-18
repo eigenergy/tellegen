@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { openCaseMenu } from './fixtures/chrome.js';
+import { openCaseMenu, openMenu } from './fixtures/chrome.js';
 import { expect, test } from './fixtures/page-errors.js';
 
 const preset = /\/_app\/immutable\/assets\/michigan-default\.[\w-]+\.json$/;
@@ -96,7 +96,7 @@ test('browsing file actions and opening the folder picker leave the engine idle'
 	await page.getByRole('button', { name: 'Generate', exact: true }).click();
 	await page.getByRole('button', { name: 'Open grid' }).click();
 	await expect(page.locator('.solvecard')).toContainText('Precomputed');
-	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await openMenu(page, 'File');
 	await page.keyboard.press('Escape');
 	await openCaseMenu(page);
 	const chooser = page.waitForEvent('filechooser');
@@ -105,7 +105,7 @@ test('browsing file actions and opening the folder picker leave the engine idle'
 	expect(await folder.element().getAttribute('webkitdirectory')).not.toBeNull();
 	expect(await folder.element().evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
 	await folder.element().dispatchEvent('cancel');
-	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await openMenu(page, 'File');
 	await page.keyboard.press('Escape');
 	await expect(page.locator('.solvecard')).toContainText('Precomputed');
 	expect(loads).toEqual([]);

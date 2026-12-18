@@ -26,6 +26,8 @@ export { default as BusColorLegend } from './components/BusColorLegend.svelte';
 export { default as MarksKey } from './components/MarksKey.svelte';
 export { default as ResponseTrace } from './components/ResponseTrace.svelte';
 export { default as LineSample } from './components/LineSample.svelte';
+export { default as MenuBar, type MenuEntry, type MenuSpec } from './components/MenuBar.svelte';
+export { default as SelectionInspector } from './components/SelectionInspector.svelte';
 export { default as MapKey } from './components/MapKey.svelte';
 export { default as CaseFileMenu } from './components/CaseFileMenu.svelte';
 export {

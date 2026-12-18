@@ -9,7 +9,8 @@ import {
 	grantCaseAccess,
 	confirmTool
 } from './fixtures/planning-case.js';
-import { showNetwork } from './fixtures/chrome.js';
+import { chooseMenu, expectMenuRow, showNetwork } from './fixtures/chrome.js';
+import { calculationControl } from './fixtures/calculation.js';
 
 const dataset = process.env.TELLEGEN_NEW_ENGLAND_DIR;
 test.skip(!dataset, 'Requires the local New England dataset directory');
@@ -18,14 +19,13 @@ test.use({ trace: 'off' });
 async function downloadLayer(page: Page, label: string) {
 	const pending = page.waitForEvent('download');
 	// Layout downloads sit in the case's File menu.
-	await page.getByRole('button', { name: 'File', exact: true }).click();
-	await page.getByRole('button', { name: label, exact: true }).click();
+	await chooseMenu(page, 'File', label);
 	return readFile((await (await pending).path())!, 'utf8');
 }
 
 async function settledCase(page: Page) {
 	await showNetwork(page);
-	await expect(page.locator('#formulation-select')).toBeEnabled({ timeout: 90_000 });
+	await calculationControl(page).idle({ timeout: 90_000 });
 	await grantCaseAccess(page);
 	await expect
 		.poll(
@@ -56,7 +56,7 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 	const input = page.locator('input[type="file"][accept*=".m,"]');
 	const pwd = join(dataset!, 'PowerWorld Cases', 'New England One-Line.pwd');
 	await input.setInputFiles([join(dataset!, 'PowerWorld Cases', 'New England Base Case.PWB'), pwd]);
-	await expect(page.getByRole('button', { name: 'Diagram', exact: true })).toBeVisible();
+	await expectMenuRow(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(page.locator('.maplibregl-canvas')).toBeVisible();
 	const pwb = await settledCase(page);
 	const geographyText = await downloadLayer(page, 'Save geography');
@@ -76,7 +76,7 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 			return lon >= -80 && lon <= -60 && lat >= 35 && lat <= 50;
 		})
 	).toBe(true);
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	const canvas = page.getByRole('application', { name: 'Single-line diagram', exact: true });
 	await expect(canvas).toBeVisible();
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
@@ -136,7 +136,7 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 			buffer: await readFile(pwd)
 		}
 	]);
-	await expect(page.getByRole('button', { name: 'Diagram', exact: true })).toBeVisible();
+	await expectMenuRow(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(page.locator('.maplibregl-canvas')).toBeVisible();
 	const raw = await settledCase(page);
 	expect(raw.case_id).not.toBe(selected.case_id);
@@ -147,7 +147,7 @@ test('New England PWB geography and PWD drawing remain distinct through saving a
 	expect(rawPoints.map((feature: { geometry: unknown }) => feature.geometry)).toEqual(
 		points.map((feature: { geometry: unknown }) => feature.geometry)
 	);
-	await page.getByRole('button', { name: 'Diagram', exact: true }).click();
+	await chooseMenu(page, 'View', 'Drawing positions', 'menuitemradio');
 	await expect(canvas).toBeVisible();
 	expect(JSON.parse(await downloadLayer(page, 'Save drawing'))).toEqual(drawing);
 	const evidence = JSON.stringify(

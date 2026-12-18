@@ -202,7 +202,9 @@
 	let camera = $state.raw<DiagramCamera>({ target: [0, 0, 0], zoom: 0 });
 	// While inspecting another operating point, keep the chosen live view
 	// for the return. Missing readings never fall back to that solution.
-	const point = $derived(ctrl.inspectedPoint?.caseId === caseId ? ctrl.inspectedPoint : null);
+	const point = $derived(
+		!app.studyView && ctrl.inspectedPoint?.caseId === caseId ? ctrl.inspectedPoint : null
+	);
 	const solution = $derived(point ? null : liveSolution);
 	let liveView = $state<Colour>('operating');
 	const colour = $derived(point ? 'inspection' : liveView);
@@ -233,15 +235,20 @@
 		DEFAULT_LOADING_WARNING * 100
 	);
 	let gauges = $state.raw<OperatingGauge[]>([]);
-	const formulation = $derived(ctrl.activeFormulation);
+	// A saved drawing carries its own calculation and already includes its edits.
+	// The live case can be a different revision with the same case id.
+	const displayed = $derived(ctrl.displayCase?.id === caseId ? ctrl.displayCase : null);
+	const formulation = $derived(displayed?.formulation ?? 'dcopf');
 	/** The active case's last solve ended without a result. An unrelated error elsewhere in
 	 * the app does not make this result out of date. */
 	const solveFailed = $derived.by(() => {
 		const active = ctrl.activeSolvable;
-		return !app.studyView && !!active && !active.solving && resultPendingOrFailed(active);
+		return (
+			!app.studyView && active?.id === caseId && !active.solving && resultPendingOrFailed(active)
+		);
 	});
 	const resultContext = $derived(
-		operatingContext(formulation, solution, !!ctrl.activeSolvable?.solving, solveFailed)
+		operatingContext(formulation, solution, !!displayed?.solving, solveFailed)
 	);
 	// A feeder with drawing coordinates uses this canvas for its geometry.
 	// Its per-conductor solution belongs to the phase diagram, so the
@@ -328,10 +335,7 @@
 		)
 	);
 	const dispatch = $derived(dispatchByBus(solution?.dispatch ?? []));
-	const caseDemandDeltas = $derived.by(() => {
-		const active = ctrl.activeSolvable;
-		return active?.id === caseId ? ctrl.caseDeltas(active) : {};
-	});
+	const caseDemandDeltas = $derived(displayed?.deltas ?? {});
 	const selectedDemand = $derived.by(() => {
 		const bus = network.buses[selectedBus];
 		return bus ? modelDemand(bus, caseDemandDeltas) : undefined;
@@ -1703,10 +1707,10 @@
 	});
 
 	// Frame requests (Fit case, search results) aimed at this case.
-	let handledFrame = untrack(() => (initialDrawingCamera ? app.frameSeq : -1));
+	let handledFrame = -1;
 	$effect(() => {
 		const seq = app.frameSeq;
-		if (!deck || seq === handledFrame) return;
+		if (!deck || seq === handledFrame || !app.framePending) return;
 		handledFrame = seq;
 		untrack(() => {
 			const target = app.frameTarget;
@@ -2230,7 +2234,9 @@
 				Math.max(app.sheetInset, panels.bottom)}px)"
 		>
 			<TxEquipmentPanel
-				moduleJson={app.activeLocal?.studyInputJson ?? undefined}
+				moduleJson={!app.studyView && app.activeLocal?.id === caseId
+					? (app.activeLocal.studyInputJson ?? undefined)
+					: undefined}
 				{formulation}
 				{network}
 				selected={selectedEquipment}

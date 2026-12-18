@@ -203,14 +203,16 @@
 	async function inspectPeak() {
 		const peak = ctrl.peakRatedLine;
 		if (!active || !peak || !page?.can_undo) return;
-		panels.show('network');
+		// The line's reading is in the card beside it on the map, or in the
+		// Network panel where the layout has no card.
+		if (!panels.selectionOnMap) panels.show('network');
 		if (ctrl.isBackendCase(active)) ctrl.selectBranch(active.id, peak.branch.id, { focus: true });
 		else ctrl.selectLocalBranch(active.id, peak.branch.id, { focus: true });
-		// The originating button leaves the panel. Continue keyboard navigation
-		// at the line reading without moving the drawer away from the selection.
+		// Continue keyboard navigation at the line reading without moving the
+		// drawer away from the selection.
 		await tick();
 		ui.element
-			?.querySelector<HTMLElement>('[data-panel="network"] [data-selection-title]')
+			?.querySelector<HTMLElement>('[data-selection-title]')
 			?.focus({ preventScroll: true });
 	}
 	function paginate(offset: number) {

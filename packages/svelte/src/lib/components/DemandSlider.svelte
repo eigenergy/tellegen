@@ -359,6 +359,13 @@
 		color: var(--ink);
 	}
 
+	/* A forecast enters under the thumb. Keep its line in the measured
+       inspector height so a bottom-aligned editor stays under the pointer. */
+	:global(.selection-inspector) .demand-feedback {
+		font-size: 13px;
+		min-height: calc(1lh + 2px);
+	}
+
 	.demand-feedback {
 		display: grid;
 		justify-items: start;

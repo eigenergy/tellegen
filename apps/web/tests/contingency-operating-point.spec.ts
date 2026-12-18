@@ -181,13 +181,16 @@ test('the inspector and scales follow the study through selection and back to th
 		.locator('.measurements')
 		.getByRole('button', { name: /^Branch 2/ })
 		.click();
-	const selected = ui.locator('.line-reading');
+	const inspector = page.getByRole('complementary', { name: 'Selection', exact: true });
+	const selected = inspector.locator('.line-reading');
 	await expect(selected).toContainText('12.0%');
 	await expect(selected).toContainText('Flow, 1 to 3');
 	await expect(selected).toContainText('30 MW');
 	await expect(selected).not.toContainText('10.3 MW');
 	await expect(page.locator('.transfer-cues.selected text')).toHaveText('30 MW');
 	await page.setViewportSize({ width: 390, height: 811 });
+	await expect(inspector).toHaveCount(0);
+	await expect(ui.locator('.line-reading')).toContainText('30 MW');
 	await expect(ui.getByRole('group', { name: 'Branch loading' })).toBeVisible();
 	await expect(ui.getByRole('img', { name: 'Active power direction' })).toBeVisible();
 	await expect
@@ -214,7 +217,7 @@ test('the inspector and scales follow the study through selection and back to th
 	const lookup = page.locator('#bus-lookup-input');
 	await lookup.fill('2');
 	await lookup.press('Enter');
-	const bus = ui.locator('[aria-label="Selection values"]');
+	const bus = inspector.locator('[aria-label="Selection values"]');
 	await expect(bus).toContainText('Contingency 1');
 	await expect(bus).not.toContainText(/Demand|Price|Generation/);
 	await expect(page.getByTestId('response-trace')).toHaveCount(0);
@@ -482,7 +485,9 @@ for (const reversed of [false, true]) {
 			const row = ui.locator('.measurements .read', { hasText: /^\s*Branch 3\b/ });
 			await expect(row).toContainText('51.39%');
 			await row.getByRole('button').click();
-			const values = ui.locator('.line-reading');
+			const values = page
+				.getByRole('region', { name: 'Selected equipment' })
+				.locator('.line-reading');
 			await expect(values).toContainText('51.4%');
 			await expect(values).toContainText('Base case, rating A 54.9%');
 			await expect(values).toContainText('+6.05 MVA');
@@ -492,6 +497,14 @@ for (const reversed of [false, true]) {
 			const line = page.locator('.selected-branch-line');
 			await expect(line).toBeVisible();
 			const rect = (await line.boundingBox())!;
+			// The pinned readout yields to the hover reading after clearing the selection.
+			await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+			await expect(page.locator('.deck-tooltip:visible')).toHaveCount(0);
+			await page
+				.getByRole('region', { name: 'Selected equipment' })
+				.getByRole('button', { name: 'Clear', exact: true })
+				.click();
+			await expect(line).toHaveCount(0);
 			const tip = await hover(page, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
 			await expect(tip).toContainText('71.9 MVA at bus 3');
 			await expect(tip).toContainText('51.4% of 140 MVA');
@@ -508,13 +521,21 @@ test('an AC branch outside the monitored voltage range has no implied loading', 
 	const row = ui.locator('.measurements .read', { hasText: /^\s*Branch 3\b/ });
 	await expect(row).toContainText('Unmonitored');
 	await row.getByRole('button').click();
-	const values = ui.locator('.line-reading');
+	const values = page.getByRole('region', { name: 'Selected equipment' }).locator('.line-reading');
 	await expect(values).toContainText('Unmonitored');
 	await expect(values).toContainText('71.9 MVA');
 	await expect(values).not.toContainText('%');
 	const line = page.locator('.selected-branch-line');
 	await expect(line).toBeVisible();
 	const rect = (await line.boundingBox())!;
+	// The pinned readout yields to the hover reading after clearing the selection.
+	await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+	await expect(page.locator('.deck-tooltip:visible')).toHaveCount(0);
+	await page
+		.getByRole('region', { name: 'Selected equipment' })
+		.getByRole('button', { name: 'Clear', exact: true })
+		.click();
+	await expect(line).toHaveCount(0);
 	const tip = await hover(page, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
 	await expect(tip).toContainText('Unmonitored');
 	await expect(tip).not.toContainText('%');
