@@ -163,10 +163,13 @@ impl<'a> DcKkt<'a> {
         for (&b, &mw) in dc.gen_bus.iter().zip(pg) {
             net[b] += mw;
         }
+        let mut strongest = vec![0.0_f64; dc.n];
         for (b, injection) in net.iter().enumerate() {
-            let out: f64 = csr_row(&dc.incidence, b)
-                .map(|(e, sign)| sign * flow[e])
-                .sum();
+            let mut out = 0.;
+            for (e, sign) in csr_row(&dc.incidence, b) {
+                out += sign * flow[e];
+                strongest[b] = strongest[b].max(dc.b[e].abs());
+            }
             if (injection - out).abs() > BALANCE_TOL {
                 return None;
             }
@@ -187,6 +190,8 @@ impl<'a> DcKkt<'a> {
                 .unwrap_or(SNAP_TOL)
         };
         let mut linear_prices = Vec::new();
+        let mut marginal_cost = 0.;
+        let mut curvature = 0.;
         for (g, &slope) in pg.iter().enumerate() {
             let mut pinned = false;
             if dc.generator_capability_active[g] {
@@ -242,6 +247,9 @@ impl<'a> DcKkt<'a> {
                 dc.cl[g] + 2. * dc.cq[g] * sol.pg[g]
             };
 
+            marginal_cost += marginal * slope;
+            curvature += 2. * dc.cq[g] * slope * slope;
+
             // Strict convexity fixes the other free outputs. For two
             // linear units, balance and equal total cost fix both outputs
             // only if their marginal costs differ. This allows congestion
@@ -261,23 +269,63 @@ impl<'a> DcKkt<'a> {
                 return None;
             }
         }
+        // At a fixed active set the optimum cost along this edit is quadratic.
+        // Its slope is the bus price, its curvature the price derivative. A
+        // nearly dependent constraint can preserve balance while moving MW
+        // to the wrong generators. Check both identities in served units.
+        let agrees = |a: f64, b: f64, tol: f64| {
+            a.is_finite() && b.is_finite() && (a - b).abs() <= tol * a.abs().max(b.abs()).max(0.01)
+        };
+        let base = dc.base_mva;
+        if !agrees(marginal_cost / base, sol.nu_bal[bus] / base, BALANCE_TOL)
+            // Curvature squares the dispatch derivatives. Allow first-order
+            // rounding in both factors and in the independent price slope.
+            || !agrees(curvature / base.powi(2), dz[i.nu_bal + bus] / base.powi(2), 3. * BALANCE_TOL)
+        {
+            return None;
+        }
         if let [a, b] = linear_prices.as_slice() {
             if (a - b).abs() <= SNAP_TOL * a.abs().max(b.abs()).max(1.) {
                 return None;
             }
         }
+        // A binding flow or angle must hold both fixed. Bound the effect
+        // of the angle residual on the most sensitive adjacent line. A weak
+        // line in parallel with a strong path can otherwise pass the flow
+        // test while misallocating most of the dispatch.
+        let fixed_flow = |e: usize| {
+            // The implied flow can contain both the residual of the
+            // fixed flow and that of the branch flow equation. Each is
+            // checked separately against BALANCE_TOL.
+            let da = dc.angle_difference(va, e).abs();
+            flow[e].abs() <= BALANCE_TOL
+                && csr_row(&dc.branch_incidence, e)
+                    .all(|(b, _)| da * strongest[b] <= 2. * BALANCE_TOL)
+        };
         let mut constrained = false;
+        let thermal = dc
+            .lazy_thermal_limits
+            .as_deref()
+            .unwrap_or(&dc.thermal_limit_active);
         for (e, &slope) in flow.iter().enumerate() {
+            // Phase shift and susceptance are fixed for a demand edit.
+            let from_angles: f64 = csr_row(&dc.branch_flow_matrix, e)
+                .map(|(b, weight)| weight * va[b])
+                .sum();
+            if (from_angles - slope).abs() > BALANCE_TOL {
+                return None;
+            }
             let tol = branch_tol(e);
-            if dc.thermal_limit_active[e] {
-                constrained |= range.bound(
+            let mut binding = false;
+            if thermal[e] {
+                binding |= range.bound(
                     dc.fmax[e] + sol.f[e],
                     slope,
                     sol.lam_lb[e],
                     dz[i.lam_lb + e],
                     tol,
                 )?;
-                constrained |= range.bound(
+                binding |= range.bound(
                     dc.fmax[e] - sol.f[e],
                     -slope,
                     sol.lam_ub[e],
@@ -288,32 +336,44 @@ impl<'a> DcKkt<'a> {
             if dc.angle_bound_active[e] {
                 let angle = dc.angle_difference(&sol.va, e);
                 let da = dc.angle_difference(va, e);
-                let lower = range.bound(
+                binding |= range.bound(
                     angle - dc.angmin[e],
                     da,
                     sol.gamma_lb[e],
                     dz[i.gamma_lb + e],
                     tol,
                 )?;
-                let upper = range.bound(
+                binding |= range.bound(
                     dc.angmax[e] - angle,
                     -da,
                     sol.gamma_ub[e],
                     dz[i.gamma_ub + e],
                     tol,
                 )?;
-                // At fixed susceptance and phase shift a binding angle also
-                // fixes the flow. A small angle error on a low-reactance
-                // line can imply a large MW error.
-                constrained |= lower || upper;
-                if (lower || upper) && slope.abs() > BALANCE_TOL {
-                    return None;
-                }
             }
+            if binding && !fixed_flow(e) {
+                return None;
+            }
+            constrained |= binding;
         }
         for ((row, idx), &dual) in dc.linear_rows.iter().zip(&i.linear).zip(&sol.linear_duals) {
             let value = row.evaluate(&sol.f, &sol.pg);
-            let slope = row.evaluate(flow, pg);
+            // The same constraint may be written in MW, GW or with arbitrary
+            // weights. Test slack and tangency per unit of the largest weight.
+            // The multiplier of the normalized row scales the other way.
+            let scale = row
+                .flow
+                .iter()
+                .chain(&row.generation)
+                .map(|(_, weight)| weight.abs())
+                .reduce(f64::max)?;
+            if !scale.is_finite() || scale == 0. {
+                return None;
+            }
+            let slope = row.evaluate(flow, pg) / scale;
+            if !slope.is_finite() {
+                return None;
+            }
             let tol = row
                 .flow
                 .iter()
@@ -321,27 +381,40 @@ impl<'a> DcKkt<'a> {
                 .chain(row.generation.iter().map(|&(g, _)| bus_tol(dc.gen_bus[g])))
                 .reduce(f64::min)
                 .unwrap_or(SNAP_TOL);
-            constrained |= idx.equality.is_some();
-            if idx.equality.is_some() && slope.abs() > BALANCE_TOL {
-                return None;
+            let mut binding = idx.equality.is_some();
+            if binding {
+                let residual = (value - row.lower_mw? / dc.base_mva) / scale;
+                if !residual.is_finite() || residual.abs() > SNAP_TOL || slope.abs() > BALANCE_TOL {
+                    return None;
+                }
             }
             if let (Some(bound), Some(r)) = (row.lower_mw, idx.lower) {
-                constrained |= range.bound(
-                    value - bound / dc.base_mva,
+                binding |= range.bound(
+                    (value - bound / dc.base_mva) / scale,
                     slope,
-                    (-dual).max(0.),
-                    dz[r],
+                    (-dual).max(0.) * scale,
+                    dz[r] * scale,
                     tol,
                 )?;
             }
             if let (Some(bound), Some(r)) = (row.upper_mw, idx.upper) {
-                constrained |= range.bound(
-                    bound / dc.base_mva - value,
+                binding |= range.bound(
+                    (bound / dc.base_mva - value) / scale,
                     -slope,
-                    dual.max(0.),
-                    dz[r],
+                    dual.max(0.) * scale,
+                    dz[r] * scale,
                     tol,
                 )?;
+            }
+            if binding {
+                // Several weights can cancel against network balance. A
+                // small row residual then gives no bound on individual MW.
+                match (row.flow.as_slice(), row.generation.as_slice()) {
+                    ([(e, _)], []) if fixed_flow(*e) => {}
+                    ([], [(_g, _)]) => {}
+                    _ => return None,
+                }
+                constrained = true;
             }
         }
         // Neither endpoint is an operating point for the preview.

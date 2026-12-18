@@ -3772,6 +3772,151 @@ mod tests {
     }
 
     #[test]
+    fn demand_response_stops_at_a_slack_lazy_limit_but_not_an_excluded_one() {
+        use serde_json::json;
+        let case = crate::model::CASE3.replacen("250 250 250", "40 40 40", 1);
+        let source = module_json(crate::model::parse_matpower(&case).unwrap());
+        for (thermal, enforce) in [(json!("all"), true), (json!({"branches":[2,3]}), false)] {
+            let settings = serde_json::from_value(json!({
+                "calculation": "dcopf",
+                "overrides": {"thermal": thermal, "lazy": {"near_binding": 0.98}}
+            }))
+            .unwrap();
+            let mut study = Study::new_with_settings(&source, &settings).unwrap();
+            let base = study.solution();
+            assert_eq!(base.limit_rounds.as_ref().unwrap()[0].enforced, 0);
+            let start = base.flows.as_ref().unwrap()[0].pf;
+            assert!((start - 39.82906).abs() < 1e-4);
+            let response = study
+                .demand_sensitivity(2)
+                .unwrap()
+                .unwrap()
+                .response
+                .unwrap();
+            let slope = response.flows.values[0].value;
+            // For these three identical branches f12 = (demand + pg1) / 3.
+            // Equal marginal costs put f12 at 40 MW after just 5/14 MW.
+            let end = response.maximum_step_mw;
+            if enforce {
+                assert!(end > 0.35 && end <= 5. / 14., "step {end}");
+            } else {
+                assert!(end > 5.);
+            }
+            for (step, total) in [(0.25, 0.25), (4.75, 5.)] {
+                let point = study
+                    .commit(&[NetworkEdit::AddLoad {
+                        bus: 2.into(),
+                        p_mw: step,
+                    }])
+                    .unwrap();
+                let flow = point.flows.as_ref().unwrap()[0].pf;
+                if enforce && total > end {
+                    assert!((flow - 40.).abs() < 1e-4);
+                    assert!(point.branch_constraints.as_ref().unwrap()[0].binding);
+                } else {
+                    assert!((flow - start - total * slope).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn demand_response_respects_a_rescaled_generator_equality() {
+        for scale in [1., 0.0001] {
+            let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+            let constraints = serde_json::from_value(serde_json::json!([{
+                "id": "fixed output",
+                "lower": 35. * scale, "upper": 35. * scale,
+                "terms": [{"kind": "generator", "element": 1, "coefficient": scale}]
+            }]))
+            .unwrap();
+            let before = study.set_constraints(constraints).unwrap();
+            let pg = before.dispatch.as_ref().unwrap()[0].pg;
+            let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+            let after = study
+                .commit(&[NetworkEdit::AddLoad {
+                    bus: 2.into(),
+                    p_mw: 10.,
+                }])
+                .unwrap();
+            let actual = after.dispatch.as_ref().unwrap()[0].pg;
+            assert!((pg - 35.).abs() < 1e-3 && (actual - 35.).abs() < 1e-3);
+            if let Some(r) = response {
+                let predicted = pg + 10. * r.dispatch.values[0].value;
+                assert!(
+                    (predicted - actual).abs() < 1e-3,
+                    "row scale {scale} gives {predicted} MW instead of {actual} MW"
+                );
+                assert!((r.dispatch.values[1].value - 1.).abs() < 1e-4);
+            } else {
+                assert!(scale < 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn demand_response_rejects_a_balanced_column_that_misses_a_binding_line() {
+        let mut network = case3_network();
+        for (branch, x) in network
+            .branches_mut()
+            .iter_mut()
+            .zip([0.1, 0.000005, 0.000005])
+        {
+            branch.r = 0.;
+            branch.x = x;
+        }
+        // The bypass carries almost all the power. F12 = (demand + pg1) / 20002,
+        // so even a tiny slope error at the binding line can move pg1 by a MW.
+        let mut study = Study::from_network(&network, Problem::DcOpf).unwrap();
+        let base = study
+            .commit(&[NetworkEdit::AdjustBranchRating {
+                branch: 1.into(),
+                delta_mw: 115. / 20002. - 250.,
+            }])
+            .unwrap();
+        assert!((base.dispatch.as_ref().unwrap()[0].pg - 25.).abs() < 1e-3);
+        let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+        let after = study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 1.,
+            }])
+            .unwrap();
+        assert!((after.dispatch.as_ref().unwrap()[0].pg - 24.).abs() < 1e-3);
+        if let Some(r) = response {
+            assert!((r.dispatch.values[0].value + 1.).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn demand_response_checks_constraints_nearly_dependent_on_balance() {
+        let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+        // Bus 1 balance gives f12 + f13 = pg1. This row fixes pg1 at 35 MW.
+        let constraints = serde_json::from_value(serde_json::json!([{
+            "id": "net generation", "lower": 0.0035, "upper": 0.0035,
+            "terms": [
+                {"kind": "branch_flow", "element": 1, "coefficient": 1.},
+                {"kind": "branch_flow", "element": 2, "coefficient": 1.},
+                {"kind": "generator", "element": 1, "coefficient": -0.9999}
+            ]
+        }]))
+        .unwrap();
+        let before = study.set_constraints(constraints).unwrap();
+        assert!((before.dispatch.as_ref().unwrap()[0].pg - 35.).abs() < 1e-3);
+        let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+        let after = study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 10.,
+            }])
+            .unwrap();
+        assert!((after.dispatch.as_ref().unwrap()[0].pg - 35.).abs() < 1e-3);
+        if let Some(r) = response {
+            assert!(r.dispatch.values[0].value.abs() < 1e-4);
+        }
+    }
+
+    #[test]
     fn a_study_carries_its_linear_constraints_through_every_commit() {
         let net = case3_json();
         let mut study = Study::new(&net, Problem::DcOpf).expect("study");

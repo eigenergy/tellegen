@@ -2810,7 +2810,14 @@ fn dispatch_dc(
             sol.limit_rounds = Some(vec![round]);
             sol
         }
-        Some(lazy) => solve_with_lazy_limits(&mut dc, &enforceable, lazy, cancel)?,
+        Some(lazy) => {
+            let sol = solve_with_lazy_limits(&mut dc, &enforceable, lazy, cancel)?;
+            #[cfg(feature = "sensitivity")]
+            {
+                dc.lazy_thermal_limits = Some(enforceable);
+            }
+            sol
+        }
     };
     Ok((dc, sol))
 }
