@@ -186,18 +186,22 @@ export function busLevelColours(graph: TxGraph, legend: VoltageLegend): Uint8Arr
 	return out;
 }
 
-/** Per-segment copies of per-branch colours and widths. */
+/** Deck resolves a pick to the matching data array entry on pointer down.
+ * Store the branch index there. Zoom can replace the segment buffer before
+ * the click arrives, so looking up its segment index on click is unsafe. */
 function perSegment(scene: Pick<TxScene, 'geometry' | 'edgeColours' | 'edgeWidths'>) {
 	const { segmentEdge } = scene.geometry;
 	const s = segmentEdge.length;
 	const colours = new Uint8Array(s * 4);
 	const widths = new Float32Array(s);
+	const owners = new Array<number>(s);
 	for (let i = 0; i < s; i++) {
 		const k = segmentEdge[i];
-		colours.set(scene.edgeColours.subarray(k * 4, k * 4 + 4), i * 4);
+		for (let c = 0; c < 4; c++) colours[4 * i + c] = scene.edgeColours[4 * k + c];
 		widths[i] = scene.edgeWidths[k];
+		owners[i] = k;
 	}
-	return { colours, widths };
+	return { colours, widths, owners };
 }
 
 /** Segment indices of one branch. */
@@ -394,19 +398,24 @@ function casedLines(
 	targets: Float32Array,
 	colours: Uint8Array,
 	widths: Float32Array,
-	pickable = false
+	pickable = false,
+	owners?: number[]
 ): Layer[] {
 	const { LineLayer } = kit.layers;
 	const common = flatSceneProps(kit);
 	const casing = colours.slice();
 	const glow = colours.slice();
+	const glowWidths = new Float32Array(widths.length);
+	const casingWidths = new Float32Array(widths.length);
 	for (let j = 0; j < widths.length; j++) {
+		glowWidths[j] = widths[j] + 3;
+		casingWidths[j] = widths[j] + 1.4;
 		for (let c = 0; c < 3; c++) casing[j * 4 + c] = Math.round(colours[j * 4 + c] * CASING_SHADE);
 		glow[j * 4 + 3] = Math.round(colours[j * 4 + 3] * 0.18);
 	}
 	const strokes: [string, Uint8Array, Float32Array, boolean][] = [
-		[`${id}-glow`, glow, Float32Array.from(widths, (w) => w + 3), false],
-		[`${id}-casing`, casing, Float32Array.from(widths, (w) => w + 1.4), false],
+		[`${id}-glow`, glow, glowWidths, false],
+		[`${id}-casing`, casing, casingWidths, false],
 		[id, colours, widths, pickable]
 	];
 	return strokes.map(
@@ -414,32 +423,31 @@ function casedLines(
 			new LineLayer({
 				...common,
 				id: layerId,
-				data: {
-					length: widths.length,
+				data: Object.assign(pick && owners ? owners : { length: widths.length }, {
 					attributes: {
 						getSourcePosition: { value: sources, size: 3 },
 						getTargetPosition: { value: targets, size: 3 },
 						getColor: { value: paint, size: 4, normalized: true },
 						getWidth: { value: weight, size: 1 }
 					}
-				},
+				}),
 				widthUnits: 'pixels',
 				pickable: pick
 			})
 	);
 }
 
-/** Route data stays on the GPU while pan, zoom and selection move the overlays. */
+/** Keep routes on the GPU between changes of scale, geometry or paint. */
 export function txBranchLayers(
 	kit: DeckKit,
 	scene: Pick<TxScene, 'graph' | 'geometry' | 'edgeColours' | 'edgeWidths'>,
 	raised: Uint8Array | null = null
 ): Layer[] {
 	const { geometry: g } = scene;
-	const { colours, widths } = perSegment(scene);
+	const { colours, widths, owners } = perSegment(scene);
 	for (let j = 0; j < g.segmentEdge.length; j++)
 		if (!scene.graph.inService[g.segmentEdge[j]]) colours[j * 4 + 3] = 0;
-	const layers = casedLines(kit, 'branches', g.sources, g.targets, colours, widths, true);
+	const layers = casedLines(kit, 'branches', g.sources, g.targets, colours, widths, true, owners);
 	const top = raised ? raisedSegments(g, raised) : null;
 	return top
 		? [

@@ -9,3 +9,5 @@ Selecting a bus in a DC OPF study shows the changes in generator output and bran
 Use `contingencyMarks` with `AppState.networkMarks` and `MarksKey` to show a contingency's branch flows and ratings on the map. The arrows, hover text and selected equipment all use the inspected operating point. Buses at a uniform price use a neutral color.
 
 Saved studies keep the inspected network and calculation in the header, scales and equipment details. Loading summaries distinguish measured overloads from constraints the solver reports as binding. In Dynamics, the unstable mode count includes nonoscillatory modes and oscillations below the plot’s frequency range.
+
+Geographic single-line diagrams draw fewer subpixel segments on long routes. Hover and click keep the same circuit selected even when adjacent lines share a pixel.

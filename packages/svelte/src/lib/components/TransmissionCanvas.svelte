@@ -2,6 +2,7 @@
 	import { resultPendingOrFailed } from '../controller/case-revision.js';
 	import type { DistGraph } from '@tellegen/engine';
 	import EngineeringDrawing from './EngineeringDrawing.svelte';
+	import { displayRoutes } from '../diagram/display-routes.js';
 	import { networkWithDrawingGeometry } from '../diagram/drawing.js';
 	let editingDrawing = $state(false);
 	import type { Deck, OrthographicView, OrthographicViewState, PickingInfo } from '@deck.gl/core';
@@ -978,13 +979,17 @@
 		};
 	}
 	// The deck state becomes available after the dynamically imported layer kit.
+	// Bound the screen error at the closest view in each two-zoom interval.
+	// Pans and smaller zoom changes reuse the same buffers.
+	const routeZoom = $derived(2 * Math.ceil(camera.zoom / 2));
+	const strokes = $derived(layout === 'source' ? displayRoutes(geometry, routeZoom) : geometry);
 	const branchLayers = $derived(
 		deck && kit
 			? txBranchLayers(
 					kit,
 					{
 						graph,
-						geometry,
+						geometry: strokes,
 						edgeColours: edgePaint.colours,
 						edgeWidths: edgePaint.widths
 					},
@@ -1228,7 +1233,7 @@
 			case 'attachments-pick':
 				return at(info.object.bus, -1);
 			case 'branches':
-				return at(-1, geometry.segmentEdge[info.index]);
+				return typeof info.object === 'number' ? at(-1, info.object) : null;
 			case 'transformers':
 				return at(-1, transformers?.edges[info.index] ?? -1);
 			case 'landmark-halos': {
@@ -1238,6 +1243,35 @@
 			default:
 				return null;
 		}
+	}
+
+	// Mouse hover and gesture events can round the same fractional pixel
+	// differently. On a crowded route that can identify a different circuit.
+	// Keep the item the pointer is inspecting, only on the same view and pixel.
+	type Readout = {
+		x: number;
+		y: number;
+		item: NonNullable<ReturnType<typeof picked>>;
+		view: DiagramCamera;
+		drawing: SchematicGeometry;
+	};
+	let pointed: Readout | null = null;
+	let pressed: Readout | null = null;
+	function rememberPoint(event: PointerEvent) {
+		pressed = null;
+		if (
+			!canvas ||
+			event.pointerType !== 'mouse' ||
+			pointed?.view !== camera ||
+			pointed.drawing !== geometry
+		)
+			return;
+		const rect = canvas.getBoundingClientRect();
+		if (
+			Math.abs(event.clientX - rect.left - pointed.x) < 1 &&
+			Math.abs(event.clientY - rect.top - pointed.y) < 1
+		)
+			pressed = pointed;
 	}
 
 	// Build the renderer once the canvas exists.
@@ -1295,17 +1329,20 @@
 						hoveredEdge = t?.edge ?? -1;
 					},
 					onClick: (info: PickingInfo) => {
-						if (info.layer?.id.startsWith('equipment-') && info.object?.key) {
+						const held = pressed;
+						pressed = null;
+						if (held && held.drawing !== geometry) return;
+						if (!held && info.layer?.id.startsWith('equipment-') && info.object?.key) {
 							selectEquipment(info.object.key);
 							return;
 						}
-						if (info.index < 0 || !info.layer?.id) {
+						if (!held && (info.index < 0 || !info.layer?.id)) {
 							onclear();
 							return;
 						}
 						pickedHere = true;
 						setTimeout(() => (pickedHere = false));
-						const t = picked(info);
+						const t = held?.item ?? picked(info);
 						if (!t) return;
 						if (t.edge >= 0) onselectbranch(network.branches[t.edge].id);
 						else if (t.bus >= 0) onselectbus(graph.busId[t.bus]);
@@ -1316,6 +1353,7 @@
 					},
 					getTooltip: (info: PickingInfo) => {
 						const t = picked(info);
+						pointed = t ? { x: info.x, y: info.y, item: t, view: camera, drawing: geometry } : null;
 						if (t && t.edge >= 0) return { text: branchTooltip(t.edge) };
 						if (t && t.bus >= 0) return { text: busTooltip(t.bus) };
 						return null;
@@ -1894,7 +1932,7 @@
 			style:opacity={underlay.opacity}
 			aria-hidden="true"
 		></div>
-		<canvas bind:this={canvas}></canvas>
+		<canvas bind:this={canvas} onpointerdowncapture={rememberPoint}></canvas>
 	</div>
 	<div
 		class="toolbar"
