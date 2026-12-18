@@ -123,14 +123,6 @@
 		dockFramed = open;
 	});
 
-	// The overview and the diagram read the active case's whole operating point once per solve.
-	$effect(() => {
-		const c = app.activeMulti;
-		void c?.result?.solve_count;
-		void c?.mcFullResult;
-		return untrack(() => ctrl.followOverview(c));
-	});
-
 	// ShellEnvironment drops the affordance when no fine pointer is attached;
 	// forget any drag that was in flight so the next one counts from zero.
 	$effect(() => {

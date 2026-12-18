@@ -79,7 +79,7 @@
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
 	import { inspectorBounds, visibleMiddle, type Point } from './selection-anchor.js';
-	import { getAppState, getController } from './context.svelte.js';
+	import { getAppState, getController, useDistributionView } from './context.svelte.js';
 	import {
 		demandText,
 		displayFmt,
@@ -221,6 +221,7 @@
 
 	const app = getAppState();
 	const ctrl = getController();
+	useDistributionView('maps');
 	const panels = getPanelLayout();
 	/** Dynamics mode on a case with dynamic data attached. */
 	const dynamicsView = $derived(app.mode === 'dynamics' && !!ctrl.dynamics.active);
