@@ -1135,10 +1135,11 @@ pub struct BranchLoading {
     pub limiting_end: Option<LoadingEnd>,
 }
 
-/// Branch flows, keyed by original branch id (plus the row uid when carried, as in
-/// [`BusScalar`]). `pf` (from-end active, MW) and `loading` (|S|/limit,
-/// dimensionless) are present on every formulation that has flows; the reactive
-/// and to-end legs are `None` on the DC paths.
+/// Power entering a modeled branch at each terminal (MW and MVAr). DC reports
+/// only `pf`. Use `loading_info` to check the rating behind the loading ratio.
+/// `branch` is the one-based row in the expanded network, including open rows
+/// in the count. A source `uid` is optional. Join by identity, since an open
+/// branch has no flow row and a reported zero is a valid measurement.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BranchFlow {
@@ -2285,9 +2286,9 @@ fn ac_opf_program(
             let keys = keys.clone();
             let network = network.clone();
             Some(Box::new(move |prep: &powerio_matrix::AcOpfPreparation| {
-                use super::model::{branch_source_rows, source_position_ids, uids_for_source_rows};
+                use super::model::{branch_source_rows, network_branch_ids, uids_for_source_rows};
                 let rows = branch_source_rows(&prep.branches.analysis_sources);
-                let ids = source_position_ids(&rows, network.branches().len(), "branch")?;
+                let ids = network_branch_ids(&prep.branches.analysis_rows)?;
                 let uids = uids_for_source_rows(&rows, network.branches(), |b| &b.uid, "branch")?;
                 let needs_uids = keys.iter().any(|key| matches!(key, ElementKey::Uid(_)));
                 let index = KeyIndex::with_uids(&ids, &uids, needs_uids);
@@ -2494,12 +2495,12 @@ fn limit_violations(
     solved: &super::model::AcOpfSolved,
 ) -> Result<Vec<LimitViolation>, String> {
     use super::model::{
-        branch_source_rows, source_position_ids, uids_for_source_rows, ViolationKind,
+        branch_source_rows, network_branch_ids, uids_for_source_rows, ViolationKind,
     };
     let prep = &solved.preparation;
     let base = prep.base_mva;
     let rows = branch_source_rows(&prep.branches.analysis_sources);
-    let branch_ids = source_position_ids(&rows, network.branches().len(), "branch")?;
+    let branch_ids = network_branch_ids(&prep.branches.analysis_rows)?;
     let branch_uids = uids_for_source_rows(&rows, network.branches(), |b| &b.uid, "branch")?;
     let bus_uids = uids_for_source_rows(&prep.bus_source_rows, network.buses(), |b| &b.uid, "bus")?;
     Ok(solved
@@ -2562,7 +2563,7 @@ fn ac_opf_sensitivities(
     solved: &super::model::AcOpfSolved,
     req: &SolveRequest,
 ) -> Result<Vec<SensitivityMatrix>, EngineError> {
-    use super::model::{branch_source_rows, source_position_ids};
+    use super::model::{network_branch_ids, source_position_ids};
     let prep = &solved.preparation;
     if prep.objective != powerio_matrix::PreparedObjective::NetworkGeneratorCost
         && req
@@ -2577,12 +2578,7 @@ fn ac_opf_sensitivities(
     }
     let ids = super::sens::AcOpfElementIds {
         bus: prep.bus_ids.iter().map(|bus| bus.0).collect(),
-        branch: source_position_ids(
-            &branch_source_rows(&prep.branches.analysis_sources),
-            network.branches().len(),
-            "branch",
-        )
-        .code(ErrorCode::Internal)?,
+        branch: network_branch_ids(&prep.branches.analysis_rows).code(ErrorCode::Internal)?,
         generator: source_position_ids(
             &prep.generators.source_rows,
             network.generators().len(),
@@ -2611,7 +2607,7 @@ pub(crate) fn ac_opf_assemble(
     network: &BalancedNetwork,
     solved: &super::model::AcOpfSolved,
 ) -> Result<SolveResponse, String> {
-    use super::model::{branch_source_rows, source_position_ids, uids_for_source_rows};
+    use super::model::{branch_source_rows, network_branch_ids, uids_for_source_rows};
     let prep = &solved.preparation;
     let base = prep.base_mva;
     let bus_ids = prep.bus_ids.iter().map(|bus| bus.0).collect::<Vec<_>>();
@@ -2642,7 +2638,7 @@ pub(crate) fn ac_opf_assemble(
         None => (None, None),
     };
     let branch_source_rows = branch_source_rows(&prep.branches.analysis_sources);
-    let branch_ids = source_position_ids(&branch_source_rows, network.branches().len(), "branch")?;
+    let branch_ids = network_branch_ids(&prep.branches.analysis_rows)?;
     let branch_uids = uids_for_source_rows(
         &branch_source_rows,
         network.branches(),

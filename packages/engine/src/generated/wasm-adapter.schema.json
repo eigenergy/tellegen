@@ -595,7 +595,7 @@
       "type": "object"
     },
     "BranchFlow": {
-      "description": "Branch flows, keyed by original branch id (plus the row uid when carried, as in\n[`BusScalar`]). `pf` (from-end active, MW) and `loading` (|S|/limit,\ndimensionless) are present on every formulation that has flows; the reactive\nand to-end legs are `None` on the DC paths.",
+      "description": "Power entering a modeled branch at each terminal (MW and MVAr). DC reports\nonly `pf`. Use `loading_info` to check the rating behind the loading ratio.\n`branch` is the one-based row in the expanded network, including open rows\nin the count. A source `uid` is optional. Join by identity, since an open\nbranch has no flow row and a reported zero is a valid measurement.",
       "properties": {
         "branch": {
           "format": "uint",

@@ -3,7 +3,7 @@
 //! that passes a raw [`BalancedNetwork`] has it prepared as given, so the
 //! preparation's bus ids and source rows index the caller's own tables; only
 //! the one based branch numbering of Tellegen's older numeric solve response is
-//! derived here, from the preparation's branch sources.
+//! derived here, from the preparation's branch rows.
 //!
 //! PowerIO compiles the declared generator cost into quadratic columns or exact
 //! convex piecewise linear breakpoints. Tellegen keeps that distinction in its
@@ -453,9 +453,8 @@ pub(super) fn reject_unsupported_active_elements(
     }
 }
 
-/// One based ids for Tellegen's numeric solve response: a column with a
-/// source row keeps that row's position, and a column with none (a lowered
-/// three winding transformer winding) takes the next id after the source table.
+/// One-based source positions. A column with no source row takes the next
+/// id after the source table. Winding ids follow the analysis rows instead.
 pub(super) fn source_position_ids(
     source_rows: &[Option<usize>],
     source_len: usize,
@@ -487,10 +486,9 @@ pub(super) fn source_position_ids(
         .collect()
 }
 
-/// One based branch ids for a model prepared from a caller's raw network:
-/// PowerIO's row in its star-lowered analysis network, plus one. A source
-/// branch keeps its row position and a lowered winding keeps the row PowerIO's
-/// lowering gave it.
+/// One-based rows of PowerIO's expanded branch table. Each in-service
+/// three-winding transformer appends three rows in terminal order, even
+/// when one winding is open and has no flow column.
 pub(super) fn network_branch_ids(analysis_rows: &[usize]) -> Result<Vec<usize>, String> {
     analysis_rows
         .iter()
@@ -499,6 +497,60 @@ pub(super) fn network_branch_ids(analysis_rows: &[usize]) -> Result<Vec<usize>, 
                 .ok_or_else(|| "branch id space exhausted".to_owned())
         })
         .collect()
+}
+
+/// The star bus and first one-based branch id per source transformer.
+/// An out-of-service unit contributes no rows to PowerIO's expansion.
+pub(crate) fn transformer_positions<'a>(
+    source: &'a BalancedNetwork,
+    expanded: &'a BalancedNetwork,
+) -> impl Iterator<Item = Option<(usize, usize)>> + 'a {
+    let mut next = 0;
+    source.transformers_3w().iter().map(move |t| {
+        t.in_service.then(|| {
+            let bus = expanded.buses()[source.buses().len() + next].id.0;
+            let first = source.branches().len() + next * 3 + 1;
+            next += 1;
+            (bus, first)
+        })
+    })
+}
+
+/// Dropping an unsupplied island can remove a whole transformer before
+/// PowerIO expands it. Keep the original topology's ids for surviving
+/// windings and their star buses. The numerical columns stay unchanged.
+pub(super) fn network_ids(
+    source: &BalancedNetwork,
+    prepared: &BalancedNetwork,
+    buses: &[powerio::BusId],
+    rows: &[usize],
+    origins: &[AnalysisBranchSource],
+    to_bus: &[usize],
+) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let mut bus_ids: Vec<_> = buses.iter().map(|id| id.0).collect();
+    let mut branch_ids = network_branch_ids(rows)?;
+    if source
+        .transformers_3w()
+        .iter()
+        .zip(prepared.transformers_3w())
+        .any(|(before, after)| before.in_service && !after.in_service)
+    {
+        let view = powerio_tx::IndexedNetwork::new(source);
+        let positions: Vec<_> = transformer_positions(source, view.network()).collect();
+        for (e, &origin) in origins.iter().enumerate() {
+            if let AnalysisBranchSource::ThreeWindingTransformerWinding {
+                transformer_row,
+                winding,
+            } = origin
+            {
+                let (star, first) =
+                    positions[transformer_row].ok_or("live winding has no source transformer")?;
+                bus_ids[to_bus[e]] = star;
+                branch_ids[e] = first + winding;
+            }
+        }
+    }
+    Ok((bus_ids, branch_ids))
 }
 
 pub(super) fn uids_for_source_rows<T>(

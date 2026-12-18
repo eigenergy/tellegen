@@ -91,9 +91,7 @@ pub fn emit_dc_opf_solution(
     let mut branch_from_limit_multiplier = vec![0.0; n_source_branches];
     let mut branch_to_limit_multiplier = vec![0.0; n_source_branches];
     for dense in 0..dc.m {
-        // A synthetic row (three winding lowering) has no source branch; its
-        // flow belongs to the transformer record, which the balanced
-        // solution does not state.
+        // Winding flows go on the transformer record below.
         let Some(row) = dc.branch_source_rows[dense] else {
             continue;
         };
@@ -114,10 +112,11 @@ pub fn emit_dc_opf_solution(
 
     // A lowered winding row runs from its terminal bus to the star bus, so
     // its from-side flow is the active power entering the transformer there.
-    let mut transformer_terminal_active_power = vec![
-        ThreeWindingTransformerTerminalActivePower::default();
-        network.transformers_3w().len()
-    ];
+    let mut transformer_terminal_active_power =
+        vec![
+            ThreeWindingTransformerTerminalActivePower::new([f64::NAN; 3]);
+            network.transformers_3w().len()
+        ];
     for dense in 0..dc.m {
         if let AnalysisBranchSource::ThreeWindingTransformerWinding {
             transformer_row,
@@ -407,7 +406,7 @@ pub(crate) fn emit_socwr_solution(
     values.branch_to_active_flow = scatter(&sol.pt, &model.branch_ids, m, base)?;
     values.branch_to_reactive_flow = scatter(&sol.qt, &model.branch_ids, m, base)?;
     values.three_winding_transformer_terminal_powers = vec![
-            powerio::ThreeWindingTransformerTerminalPower::default();
+            powerio::ThreeWindingTransformerTerminalPower::new([f64::NAN; 3], [f64::NAN; 3]);
             instance.network().transformers_3w().len()
         ];
     if let Some(sources) = &model.branch_sources {

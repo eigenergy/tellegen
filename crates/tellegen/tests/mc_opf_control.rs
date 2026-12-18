@@ -53,7 +53,9 @@ fn all_attempts_share_one_iteration_count_and_budget() {
         Some(1),
         Some(2),
         Some(14),
+        Some(reference.iterations as u32 - 1),
         Some(reference.iterations as u32),
+        Some(reference.iterations as u32 + 1),
     ] {
         let settings = SolverSettings {
             max_iterations: limit,
@@ -81,7 +83,18 @@ fn all_attempts_share_one_iteration_count_and_budget() {
                     stop.result.solution.termination(),
                     &Termination::IterationLimit
                 );
-                assert!(stop.result.iterations < reference.iterations);
+                // At the cap POUNCE can stop before re-anchoring its inequality
+                // slacks. The last primal point must still match the reference.
+                assert!(stop.result.iterations <= reference.iterations);
+                if stop.result.iterations == reference.iterations {
+                    assert_eq!(stop.result.terminals, reference.terminals);
+                    assert_eq!(
+                        stop.result.solution.objective(),
+                        reference.solution.objective()
+                    );
+                    assert_eq!(stop.max_violation, reference.residuals.maximum());
+                    assert!(stop.result.duals.is_none());
+                }
                 stop.result
             }
             _ => unreachable!(),
@@ -97,6 +110,27 @@ fn all_attempts_share_one_iteration_count_and_budget() {
         });
         assert!(iterations.eq(1..=result.iterations as usize), "{events:?}");
     }
+}
+
+#[test]
+fn convergence_on_the_last_permitted_step_is_a_solved_outcome() {
+    let case = fixture(include_str!("data/mc_opf/components.json"), "load_zip");
+    let options = McOpfOptions::default();
+    let reference = solve_mc_ac_opf_instance(Arc::clone(&case), &options).unwrap();
+    let settings = SolverSettings {
+        max_iterations: Some(reference.iterations as u32),
+        ..Default::default()
+    };
+    let McOpfOutcome::Solved(result) =
+        solve_mc_ac_opf_instance_controlled(case, &options, SolveControl::new(), &settings)
+            .unwrap()
+    else {
+        panic!("expected convergence at the iteration limit")
+    };
+    assert_eq!(result.iterations, reference.iterations);
+    assert_eq!(result.solution.termination(), &Termination::Converged);
+    assert_eq!(result.solution.objective(), reference.solution.objective());
+    assert_eq!(result.terminals, reference.terminals);
 }
 
 #[test]

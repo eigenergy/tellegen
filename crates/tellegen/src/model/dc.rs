@@ -17,7 +17,7 @@ use crate::api::SolveDiagnostic;
 
 use super::islands::{energize, ReferencePolicy};
 use super::{
-    dc_diagnostics, network_branch_ids, reject_unsupported_active_elements, source_position_ids,
+    dc_diagnostics, network_ids, reject_unsupported_active_elements, source_position_ids,
     uids_for_source_rows, validate_canonical_identity, validate_model_network, HvdcLines,
     PiecewiseCost,
 };
@@ -143,8 +143,7 @@ pub(crate) struct DcNetwork {
     /// Synthetic star buses have no source row.
     pub(crate) bus_analysis_rows: Vec<usize>,
     pub(crate) bus_source_rows: Vec<Option<usize>>,
-    /// Dense branch index -> one based source branch position for Tellegen's
-    /// legacy generic solve response.
+    /// Dense branch index -> one-based row in the expanded branch table.
     pub branch_ids: Vec<usize>,
     /// Dense branch index -> PowerIO's canonical branch identity (`uid` when
     /// present, otherwise `branches:{source_row}`). Synthetic lowering rows
@@ -236,7 +235,7 @@ impl DcNetwork {
         // A network's references count only where they host an in-service
         // generator, the rule PowerIO normalization applies.
         let energized = energize(raw, ReferencePolicy::GeneratorHosted);
-        let mut model = Self::build(energized.network(raw), formula)?;
+        let mut model = Self::build(raw, energized.network(raw), formula)?;
         let mut diagnostics = energized.diagnostics;
         diagnostics.append(&mut model.diagnostics);
         model.diagnostics = diagnostics;
@@ -249,7 +248,8 @@ impl DcNetwork {
     /// return its typed preparation error instead of becoming a default problem.
     pub fn from_instance(instance: &DcOpfInstance) -> Result<DcNetwork, String> {
         validate_canonical_identity(instance.network())?;
-        let energized = energize(instance.network(), ReferencePolicy::Stated);
+        let source = instance.network();
+        let energized = energize(source, ReferencePolicy::Stated);
         let diagnostics = energized.diagnostics.clone();
         let adjusted = energized
             .into_network()
@@ -258,7 +258,7 @@ impl DcNetwork {
             .map_err(|e| e.to_string())?;
         let instance = adjusted.as_ref().unwrap_or(instance);
         reject_unsupported_active_elements(instance.network(), HvdcLines::FixedInjection)?;
-        let mut model = Self::build_prepared(instance, instance.network(), false)?;
+        let mut model = Self::build_prepared(instance, source, false)?;
         let mut diagnostics = diagnostics;
         diagnostics.append(&mut model.diagnostics);
         model.diagnostics = diagnostics;
@@ -266,6 +266,7 @@ impl DcNetwork {
     }
 
     fn build(
+        source: &BalancedNetwork,
         raw: &BalancedNetwork,
         formula: BranchSusceptanceFormula,
     ) -> Result<DcNetwork, String> {
@@ -277,16 +278,15 @@ impl DcNetwork {
         let instance = DcOpfInstance::from_network(raw.clone())
             .map_err(|e| e.to_string())?
             .with_branch_susceptance_formula(formula);
-        Self::build_prepared(&instance, raw, true)
+        Self::build_prepared(&instance, source, true)
     }
 
     /// `from_network` is set when the model comes from a caller's network
     /// rather than a typed instance: the angle difference bounds are then
-    /// PowerIO's PowerModels pad, unrated limits span the padded window, and
-    /// lowered windings keep Tellegen's legacy branch numbering.
+    /// PowerIO's PowerModels pad and unrated limits span the padded window.
     fn build_prepared(
         instance: &DcOpfInstance,
-        raw: &BalancedNetwork,
+        source: &BalancedNetwork,
         from_network: bool,
     ) -> Result<DcNetwork, String> {
         let mut assembly = DcOpfAssemblyOptions::default()
@@ -307,9 +307,8 @@ impl DcNetwork {
             prep.p_hvdc = vec![0.0; prep.n_buses];
         }
         // The analysis sources index the network the preparation read.
-        let prepared = instance.network();
-        let thermal_rated =
-            super::stated_thermal_ratings(prepared, &prep.branches.analysis_sources);
+        let raw = instance.network();
+        let thermal_rated = super::stated_thermal_ratings(raw, &prep.branches.analysis_sources);
 
         let n = prep.n_buses;
         let m = prep.n_branches();
@@ -318,17 +317,19 @@ impl DcNetwork {
         // PowerIO aligned every source row with the dense preparation, over
         // the network it read: follow that map instead of rebuilding a bus
         // index or scanning raw IDs to interpret the prepared columns.
-        let bus_ids: Vec<usize> = prep.bus_ids.iter().map(|id| id.0).collect();
+        let (bus_ids, branch_ids) = network_ids(
+            source,
+            raw,
+            &prep.bus_ids,
+            &prep.branches.analysis_rows,
+            &prep.branches.analysis_sources,
+            &prep.branches.to_bus,
+        )?;
         let bus_uids =
             uids_for_source_rows(&prep.bus_source_rows, raw.buses(), |bus| &bus.uid, "bus")?;
         let bus_source_rows = prep.bus_source_rows.clone();
         let branch_source_rows = super::branch_source_rows(&prep.branches.analysis_sources);
         let gen_source_rows = prep.generators.source_rows.clone();
-        let branch_ids = if from_network {
-            network_branch_ids(&prep.branches.analysis_rows)?
-        } else {
-            source_position_ids(&branch_source_rows, prep.n_source_branches, "branch")?
-        };
         let gen_ids = source_position_ids(&gen_source_rows, prep.n_source_generators, "generator")?;
         let branch_uids = uids_for_source_rows(
             &branch_source_rows,

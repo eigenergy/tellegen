@@ -7,6 +7,35 @@ are present only when the declared objective gives them that interpretation.
 Supported implicit derivatives use the interface described in
 [the sensitivity interface](sensitivity-interface.md).
 
+## Branch flow results
+
+Join `flows` to the network used for the solve by `branch`. It is a one-based
+row number in that network. Count out-of-service rows. If line 2 of three
+parallel lines is open, look for branches 1 and 3 in the result. A source
+`uid`, when present, distinguishes circuits with the same endpoints. Row
+numbers can change when you reorder equipment or change the network.
+
+A result row reports the power entering a modeled branch at each terminal.
+`pf` and `pt` are active power in MW. `qf` and `qt` are reactive power in MVAr.
+For example, 50 MW at the from end and −49 MW at the to end give 1 MW of loss.
+DC results carry only `pf`. Use `loading_info` to check the rating separately.
+
+An energized line can carry zero power. An absent row gives no measurement.
+Check equipment status and island diagnostics before interpreting a gap.
+Open lines, de-energized islands and self-loops folded into bus shunts have
+no separate AC power flow row. If a branch expected in the solved model
+has no result, report it as unavailable. Do not fill it with zero.
+
+Each in-service three-winding transformer adds three rows after the source
+branches, in winding order. An open winding keeps its position. Removing
+an unsupplied island during a solve also leaves the surviving branch and
+star bus numbers intact. Older results could renumber windings after either
+operation. Check the transformer and winding before reusing a saved selector.
+
+Portable PowerIO solutions store branch powers in source table order and
+winding powers on the transformer. A missing power reads as `NaN` in the
+typed solution. DC exports give the lossless opposite-end power as `−pf`.
+
 ## DC power flow and DC OPF (B–θ)
 
 Select an explicit branch convention to match
