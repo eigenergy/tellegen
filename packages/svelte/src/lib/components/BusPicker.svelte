@@ -6,7 +6,9 @@
 	const ctrl = getController();
 
 	/** Render in the parent's flow instead of as a card floating over the map. */
-	let { inline = false }: { inline?: boolean } = $props();
+	/** `inline` sits in a panel's flow. `bar` is the toolbar form: a search box
+	 * with its label read to assistive technology only. */
+	let { inline = false, bar = false }: { inline?: boolean; bar?: boolean } = $props();
 
 	// A case drawn without coordinates has no map buses: its network still names every bus.
 	const buses = $derived(
@@ -111,14 +113,14 @@
 <svelte:window onkeydown={onWindowKeydown} />
 {#if buses.length > 0}
 	<div
-		class={['bus-lookup', { inline }]}
+		class={['bus-lookup', { inline: inline || bar, bar }]}
 		data-tour="bus-lookup"
 		title="Press / to focus bus lookup"
 		onfocusout={(e) => {
 			if (!e.currentTarget.contains(e.relatedTarget as Node | null)) open = false;
 		}}
 	>
-		<label class="dim" for="bus-lookup-input">Bus lookup</label>
+		<label class={['dim', { 'sr-only': bar }]} for="bus-lookup-input">Bus lookup</label>
 		<input
 			id="bus-lookup-input"
 			class="mono"
@@ -234,6 +236,21 @@
 		backdrop-filter: none;
 		box-shadow: none;
 		animation: none;
+	}
+
+	.bus-lookup.bar {
+		width: 170px;
+		margin: 0;
+	}
+	.bar input {
+		height: 32px;
+		padding: 0 10px;
+		border-radius: var(--radius-control);
+	}
+	.bar ul,
+	.bar .empty {
+		min-width: 240px;
+		z-index: var(--z-menu);
 	}
 
 	ul {

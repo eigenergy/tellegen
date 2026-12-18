@@ -7,6 +7,7 @@
 
 	let { c }: { c: SolvableCase } = $props();
 	const ctrl = getController();
+	const named = $derived(!!contingencyAttachment(c)?.deck.con);
 	let open = $state(false);
 	let used = $state(false);
 	// Keep the form for this case revision. Changing files retires the
@@ -27,8 +28,8 @@
 
 <PanelFrame
 	id="contingencies"
-	title="N−1 analysis"
-	tabLabel="N−1"
+	title={named ? 'Contingency analysis' : 'N−1 analysis'}
+	tabLabel={named ? 'Contingency' : 'N−1'}
 	side="left"
 	width={400}
 	order={15}

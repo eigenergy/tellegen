@@ -272,7 +272,14 @@ export default defineConfig({
     join(consumerDir, "src/main.ts"),
     `import { mount } from "svelte";
 import { AppFooter } from "@tellegen/svelte/components";
-import type { TellegenUiConfig } from "@tellegen/svelte";
+import { MAP_PALETTE, type MapPalette, type TellegenUiConfig } from "@tellegen/svelte";
+// A palette defined before uniform-price colouring still type-checks.
+const { outline, outlineStrong, highlight, highlightSoft, selected, grey,
+  greyLine, substation, substationLine, neutral } = MAP_PALETTE.light;
+const palette: MapPalette = { outline, outlineStrong, highlight, highlightSoft, selected,
+  grey, greyLine, substation, substationLine, neutral };
+const legacy: typeof MAP_PALETTE.light = palette;
+void legacy;
 import engineWasmUrl from "@tellegen/engine/wasm?url";
 import placesUrl from "@tellegen/engine/places?url";
 import App from "./App.svelte";

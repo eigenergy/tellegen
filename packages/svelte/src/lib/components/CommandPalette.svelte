@@ -201,7 +201,6 @@
 		width: 100%;
 		padding: 8px 10px;
 		border: 0;
-		border-left: 2px solid transparent;
 		border-radius: var(--radius-control);
 		background: transparent;
 		color: inherit;
@@ -211,7 +210,6 @@
 	}
 	.option.highlighted {
 		background: var(--accent-soft);
-		border-left-color: var(--accent);
 	}
 	.empty {
 		margin: 0;

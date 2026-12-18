@@ -289,7 +289,7 @@ export interface EquipmentItem {
 	connection?: DistConnection;
 	/** Adjacent attachments on the last rail have space for readings below the symbols. */
 	below?: boolean;
-	/** A transformer's vector group and rating, such as "Dyn · 500 kVA". */
+	/** A transformer's vector group and rating, such as "Dyn 500 kVA". */
 	label?: string;
 }
 

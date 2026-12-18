@@ -16,6 +16,8 @@
 //! complementarity snapping that puts the solution at strict complementarity before the
 //! derivative is taken; the other parameter columns extend the same hand derivation.
 
+mod response;
+
 use faer::Mat;
 
 use crate::model::{csr_row, DcNetwork};
@@ -1155,6 +1157,72 @@ mod tests {
         let mut dc = parse_case3();
         dc.linear_rows = vec![linear_row(vec![], vec![(0, 1.0)], Some(35.0), Some(35.0))];
         dc
+    }
+
+    #[test]
+    fn demand_response_respects_angle_and_interface_limits() {
+        // An upper bound on theta1 - theta2 limits the same flow as the
+        // interface in constrained_case3: f12 = 38 MW. Either version
+        // releases at 86.18 MW of demand. At 104 MW g1 reaches its minimum.
+        let mut angle = parse_case3();
+        angle.angle_bound_active[0] = true;
+        angle.angmax[0] = 0.38 / -angle.b[0];
+        for dc in [angle, constrained_case3()] {
+            let sol = dc_opf(&dc).unwrap();
+            let col = DcKkt::demand_sensitivity(&dc, &sol, 2).unwrap().unwrap();
+            let r = col.response.unwrap();
+            // A binding network constraint reserves 0.1% on both sides.
+            // The admissible interval stops short of each actual transition.
+            assert!((r.maximum_step_mw - 14. * 0.999).abs() < 0.001, "{r:?}");
+            // With g1 = 114 - D and g3 = 2D - 114 the marginal costs
+            // coincide at 0.56 D = 48.26, releasing the network constraint.
+            let release = 48.26 / 0.56 - 90.;
+            assert!((r.minimum_step_mw - release * 0.999).abs() < 0.002, "{r:?}");
+            for step in [-3.8, -1., 1., 13.9] {
+                let mut other = dc.clone();
+                other.prep.p_d[1] += step / dc.base_mva;
+                let exact = dc_opf(&other).unwrap();
+                for g in &r.dispatch.values {
+                    let change = (exact.pg[g.index] - sol.pg[g.index]) * dc.base_mva;
+                    assert!((change / step - g.value).abs() < 1e-4);
+                }
+                for f in &r.flows.values {
+                    let change = (exact.f[f.index] - sol.f[f.index]) * dc.base_mva;
+                    assert!((change / step - f.value).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn demand_response_uses_only_active_limits_and_requires_optimality() {
+        let mut dc = equality_constrained_case3();
+        // The equality fixes g1. A rating on branch 1 that was excluded
+        // from the optimization cannot also limit the preview.
+        dc.fmax[0] = 0.1;
+        dc.thermal_limit_active[0] = false;
+        let mut sol = dc_opf(&dc).unwrap();
+        assert!(DcKkt::demand_sensitivity(&dc, &sol, 999).unwrap().is_none());
+        let r = DcKkt::demand_sensitivity(&dc, &sol, 2)
+            .unwrap()
+            .unwrap()
+            .response
+            .unwrap();
+        assert!(r.dispatch.values[0].value.abs() < 1e-5);
+        assert!((r.dispatch.values[1].value - 1.).abs() < 1e-5);
+        sol.optimal = false;
+        assert!(DcKkt::demand_sensitivity(&dc, &sol, 2)
+            .unwrap()
+            .unwrap()
+            .response
+            .is_none());
+
+        let dc = shedding_case3();
+        assert!(DcKkt::demand_sensitivity(&dc, &dc_opf(&dc).unwrap(), 2)
+            .unwrap()
+            .unwrap()
+            .response
+            .is_none());
     }
 
     #[test]

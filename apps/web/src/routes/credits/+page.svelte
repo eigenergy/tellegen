@@ -271,7 +271,6 @@
 	.citation {
 		margin: 8px 0 12px;
 		padding-left: 14px;
-		border-left: 2px solid var(--line);
 		color: var(--ink-dim);
 	}
 

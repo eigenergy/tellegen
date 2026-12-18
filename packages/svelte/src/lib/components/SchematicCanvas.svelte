@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coarsePointer, tooltipStyle } from '../tooltip.js';
 	import EngineeringDrawing from './EngineeringDrawing.svelte';
 	import { networkWithDrawingGeometry } from '../diagram/drawing.js';
 	import { multiDiagramNetwork } from '../multiconductor.js';
@@ -46,6 +47,7 @@
 		basemapCamera,
 		cameraFromMap,
 		fitBounds,
+		zoomAtCenter,
 		freeInsets,
 		openingCamera,
 		revealPoint,
@@ -665,11 +667,15 @@
 			sheetInset: app.sheetInset
 		});
 
-	function fitCamera(g: SchematicGeometry) {
+	function fitInsets() {
 		const free = freeArea();
 		// The toolbar wraps, and a scale sits below it when colouring by a result.
 		free.top = Math.max(free.top, panels.top + toolbarHeight + (colour === 'none' ? 32 : 64));
-		return fitSchematic(g, equipment, { width, height }, free, (item) =>
+		return free;
+	}
+
+	function fitCamera(g: SchematicGeometry) {
+		return fitSchematic(g, equipment, { width, height }, fitInsets(), (item) =>
 			text.itemValue(item, true)
 		);
 	}
@@ -814,7 +820,7 @@
 		if (selectedBus >= 0) {
 			const [x, y] = [g.positions[selectedBus * 3], g.positions[selectedBus * 3 + 1]];
 			candidates.push({
-				text: [names[selectedBus], overlay?.buses[selectedBus]?.text].filter(Boolean).join(' · '),
+				text: [names[selectedBus], overlay?.buses[selectedBus]?.text].filter(Boolean).join(': '),
 				state: overlay?.buses[selectedBus]?.state ?? 'normal',
 				priority: Infinity,
 				selected: true,
@@ -1004,12 +1010,18 @@
 							else onselectbus(graph.buses[item.bus].id);
 						}
 					},
-					getTooltip: (info: PickingInfo) =>
-						tooltip(info, text, {
-							inOpenStack: (pick) => activeStack !== null && pickedStack(pick) === activeStack,
-							segmentEdge: (index) => drawn.segmentEdge[index],
-							symbolsOn
-						})
+					getTooltip: coarsePointer()
+						? undefined
+						: (info: PickingInfo) => {
+								const label = tooltip(info, text, {
+									inOpenStack: (pick) => activeStack !== null && pickedStack(pick) === activeStack,
+									segmentEdge: (index) => drawn.segmentEdge[index],
+									symbolsOn
+								});
+								return label
+									? { text: label, style: tooltipStyle(info, { width, height }, freeArea()) }
+									: null;
+							}
 				});
 				// Open where the user just was: the case's own positions (the map they were looking at),
 				// when it has them. The schematic is laid out meanwhile, so switching to it is quick.
@@ -1228,10 +1240,7 @@
 	}
 
 	function zoomBy(delta: number) {
-		setCamera({
-			target: camera.target,
-			zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom + delta))
-		});
+		setCamera(zoomAtCenter(camera, delta, fitInsets(), MAX_ZOOM));
 	}
 	const WALK: Record<string, WalkKey> = {
 		ArrowLeft: 'parent',
@@ -1388,7 +1397,13 @@
 		role="toolbar"
 		aria-label="Schematic"
 	>
-		<button disabled={!mc.view} onclick={() => (editingDrawing = true)}>
+		<button
+			disabled={!mc.view}
+			onclick={(event) => {
+				event.currentTarget.focus({ preventScroll: true });
+				editingDrawing = true;
+			}}
+		>
 			Edit engineering drawing
 		</button>
 		<div class="segmented" role="group" aria-label="Layout">
@@ -1492,7 +1507,7 @@
 				Voltage <span>min</span><i style:background={sensGradient}></i><span>max</span>
 			{/if}
 			<span class="grey">
-				{overlay ? 'Grey · no mark' : 'Grey: no limit'}
+				{overlay ? 'Grey: no mark' : 'Grey: no limit'}
 			</span>{#if live.deadBuses}<span class="grey">Faint: not energized</span>{/if}
 		</div>
 	{/if}
@@ -1685,7 +1700,8 @@
 {#if editingDrawing && mc.view}<EngineeringDrawing
 		network={networkWithDrawingGeometry(multiDiagramNetwork(mc.id, mc.label, mc.view), geometry)}
 		mercatorOrigin={layout === 'source' && mc.coordsKind === 'geographic'
-			? source?.mercatorOrigin : undefined}
+			? source?.mercatorOrigin
+			: undefined}
 		distributionGraph={mc.graph ?? undefined}
 		label={mc.label}
 		onselectbus={(id) => {

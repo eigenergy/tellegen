@@ -46,6 +46,8 @@ use crate::sens::ConicKkt;
 use crate::network_edit::fold;
 pub use crate::network_edit::{apply_network_edits, NetworkEdit};
 
+const RESULT_ACCURACY: &str = "PARTNER.TELLEGEN.REDUCED_ACCURACY";
+
 impl NetworkEdit {
     /// The edited element's key, on the axis [`parameter`](Self::parameter) names.
     /// The id and uid forms of the same element are distinct keys in a fold; they
@@ -110,6 +112,35 @@ pub struct PreviewValue {
     pub element: ElementId,
     pub index: usize,
     pub value: f64,
+}
+
+/// The price sensitivity requested for a bus, plus the corresponding
+/// dispatch and flow response when suitable for an interactive estimate.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct DemandSensitivity {
+    pub bus: usize,
+    /// The same derivative as a price/demand sensitivity request, including
+    /// at points where the regularized derivative cannot predict an edit.
+    pub prices: PreviewColumn,
+    pub response: Option<DemandResponse>,
+}
+
+/// Local DC OPF derivatives with respect to active demand at one bus.
+/// The open interval bounds the change in MW from this operating point.
+/// A step outside the interval needs an exact solve. Input restrictions,
+/// including nonnegative demand, still apply within it.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct DemandResponse {
+    pub minimum_step_mw: f64,
+    pub maximum_step_mw: f64,
+    /// Signed active flow at the from terminal, in MW per MW.
+    pub flows: PreviewColumn,
+    /// Generator output change in MW per MW.
+    pub dispatch: PreviewColumn,
 }
 
 /// A committed solve together with its convergence record and sensitivities.
@@ -1355,6 +1386,19 @@ impl Study {
         ))
     }
 
+    /// Read one price, flow and dispatch column at the committed DC OPF
+    /// point. Returns `None` for an unknown bus or an unsupported formulation.
+    /// Use the column for estimates only when `response` is present.
+    pub fn demand_sensitivity(&self, bus: usize) -> Result<Option<DemandSensitivity>, String> {
+        let Some((model, sol)) = self.solved.dc_exact() else {
+            return Ok(None);
+        };
+        if !self.solved.has_economic_objective() {
+            return Ok(None);
+        }
+        DcKkt::demand_sensitivity(model, sol, bus).map_err(|err| err.to_string())
+    }
+
     /// First-order prediction of applying `edits` at the committed point, for each
     /// `watched` operand, without re-solving. Builds the committed state's differentiable
     /// system **fresh** (never a cached factorization) and dots its `dz/dp` column with
@@ -1641,7 +1685,29 @@ impl Study {
             }
             _ => return Err("unsupported exact Study solution".into()),
         };
-        crate::ir::serialize_module(&self.electrical_module(value)?)
+        self.serialize_solution(self.electrical_module(value)?)
+    }
+
+    // PowerIO reports convergence, but has no separate termination variant
+    // for a solver's reduced tolerances. Carry that distinction as a warning
+    // on the result. The network and problem instance are unaffected.
+    fn serialize_solution(&self, mut module: PioModule<PioValue>) -> Result<String, String> {
+        if let Some(note) = self
+            .solution()
+            .diagnostics
+            .iter()
+            .find(|d| d.code == crate::api::REDUCED_ACCURACY)
+        {
+            let code = powerio::DiagnosticCode::new(RESULT_ACCURACY).map_err(|e| e.to_string())?;
+            module
+                .add_diagnostic(powerio::Diagnostic::new(
+                    code,
+                    powerio::DiagnosticSeverity::Warning,
+                    note.message.clone(),
+                ))
+                .map_err(|e| e.to_string())?;
+        }
+        crate::ir::serialize_module(&module)
     }
 
     /// Record the settings this Study was given, as the overrides of its
@@ -1698,7 +1764,7 @@ impl Study {
             format!("tellegen {}", env!("CARGO_PKG_VERSION")),
         )?;
         let module = self.retained_module(PioValue::DcOpfSolution(exact))?;
-        crate::ir::serialize_module(&module).map_err(|e| e.to_string())
+        self.serialize_solution(module)
     }
 
     fn retained_module(&self, value: PioValue) -> Result<PioModule<PioValue>, String> {
@@ -1737,6 +1803,8 @@ impl Study {
 
 /// Write a balanced operating point independently of the solver that produced
 /// it. Preserve module history and remove source targets invalidated by edits.
+/// A DC OPF solution already contains the committed network and its history.
+/// Pass empty edits to export that network without another solve.
 pub fn export_network_case(
     module_json: &str,
     edits: &Edits,
@@ -1763,6 +1831,36 @@ pub fn export_network_case_with_settings(
     export_network(module_json, edits, format, Some(settings))
 }
 
+/// A detached solution retains the input records, plus a warning when the
+/// solver used reduced tolerances. That warning applies only to the result.
+/// PowerIO keeps diagnostics across value changes, so copy the input records
+/// explicitly in this case. Targets and source bytes have already been severed.
+fn input_records(module: PioModule<PioValue>) -> Result<PioModule<PioValue>, powerio::Error> {
+    if !module
+        .diagnostics()
+        .iter()
+        .any(|d| d.code() == RESULT_ACCURACY)
+    {
+        return Ok(module);
+    }
+    let mut input = PioModule::new(()).with_producer(module.producer().clone());
+    for source in module.sources() {
+        input.add_source_descriptor(source.clone())?;
+    }
+    for diagnostic in module.diagnostics() {
+        if diagnostic.code() != RESULT_ACCURACY {
+            input.add_diagnostic(diagnostic.clone())?;
+        }
+    }
+    for entry in module.history() {
+        input.add_history_entry(entry.clone())?;
+    }
+    for (name, value) in module.extensions() {
+        input.insert_extension(name, value.clone())?;
+    }
+    Ok(input.map_value(|_| module.into_value()))
+}
+
 fn export_network(
     module_json: &str,
     edits: &Edits,
@@ -1771,15 +1869,25 @@ fn export_network(
 ) -> Result<ExportedCase, crate::EngineError> {
     use crate::error::WithCode;
     let source = crate::ir::deserialize_module(module_json).code(crate::ErrorCode::InvalidInput)?;
+    let from_solution = matches!(source.value(), PioValue::DcOpfSolution(_));
     let mut module = source
         .try_map_value(|value| {
             let net = match value {
                 PioValue::BalancedNetwork(net) => net,
                 PioValue::AcOpfInstance(instance) => instance.network().clone(),
+                PioValue::DcOpfSolution(solution) => {
+                    if !edits.deltas.is_empty() || !edits.rates.is_empty() || settings.is_some() {
+                        return Err(crate::EngineError::new(
+                            crate::ErrorCode::InvalidRequest,
+                            "A DC OPF solution already includes its edits and settings",
+                        ));
+                    }
+                    solution.network().clone()
+                }
                 _ => {
                     return Err(crate::EngineError::new(
                         crate::ErrorCode::Unsupported,
-                        "Export requires a balanced network or AC OPF instance",
+                        "Export requires a balanced network, AC OPF instance or DC OPF solution",
                     ))
                 }
             };
@@ -1792,6 +1900,9 @@ fn export_network(
         })?
         .sever_source();
     module.sever_value_targets();
+    if from_solution {
+        module = input_records(module).code(crate::ErrorCode::InvalidInput)?;
+    }
     if let Some(settings) = settings {
         let resolved = crate::settings::resolve(settings).code(crate::ErrorCode::InvalidRequest)?;
         let record = crate::settings::record::write(resolved.calculation, &resolved.effective)
@@ -3128,6 +3239,20 @@ mod tests {
         .unwrap();
 
         let text = s.save_module().unwrap();
+        // A detached copy can export the same network, including both edits,
+        // directly from the saved result. Never apply those changes twice.
+        let result = s.save_solution_module().unwrap();
+        for format in ["pio-module", "matpower"] {
+            let saved = export_network_case(&result, &Edits::default(), format).unwrap();
+            if format == "pio-module" {
+                assert_eq!(saved.text, text);
+            } else {
+                assert_eq!(saved.text, s.export(format).unwrap().text);
+            }
+        }
+        let mut extra = Edits::default();
+        extra.deltas.insert(ElementKey::Uid("buses:1".into()), 20.);
+        assert!(export_network_case(&result, &extra, "pio-module").is_err());
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["schema"], "pio-ir");
         assert_eq!(value["version"], serde_json::json!(powerio::IR_VERSION));
@@ -3141,6 +3266,40 @@ mod tests {
         assert_eq!(history[0]["parameters"]["p_mw"], 20.0);
         assert_eq!(history[1]["name"], "tellegen.adjust_branch_rating");
         assert_eq!(history[1]["parameters"]["delta_mw"], -210.0);
+    }
+
+    #[test]
+    fn reduced_accuracy_follows_the_result_but_not_the_inputs() {
+        // Control the termination flag directly, independent of roundoff
+        // in any particular solver build.
+        let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+        let (dc, sol) = study.solved.dc_exact().unwrap();
+        let mut reduced = sol.clone();
+        reduced.optimal = false;
+        let response = crate::api::dc_opf_assemble(dc, &reduced, &SolveRequest::default()).unwrap();
+        assert!(response
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "reduced_accuracy"));
+        study.last = response;
+
+        const CODE: &str = "PARTNER.TELLEGEN.REDUCED_ACCURACY";
+        let solution = study.save_solution_module().unwrap();
+        assert!(solution.contains(CODE));
+        let detached = export_network_case(&solution, &Edits::default(), "pio-module").unwrap();
+        assert_eq!(detached.text, study.save_module().unwrap());
+        let reopened = Study::new(&detached.text, Problem::DcOpf).unwrap();
+        assert!(!reopened.save_solution_module().unwrap().contains(CODE));
+        assert!(study.save_exact_module().unwrap().contains(CODE));
+        assert!(!study.save_instance_module().unwrap().contains(CODE));
+        assert!(!study.save_module().unwrap().contains(CODE));
+        study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 1.,
+            }])
+            .unwrap();
+        assert!(!study.save_solution_module().unwrap().contains(CODE));
     }
 
     #[test]
@@ -3254,6 +3413,20 @@ mod tests {
         assert_eq!(saved.diagnostics().len(), 1);
         assert_eq!(saved.diagnostics()[0].message(), "retained finding");
         assert!(saved.diagnostics()[0].target().is_none());
+
+        // Projecting a detached result must preserve all of the same input records.
+        let mut result =
+            crate::ir::deserialize_module(&study.save_solution_module().unwrap()).unwrap();
+        result
+            .add_diagnostic(Diagnostic::new(
+                DiagnosticCode::new("PARTNER.TELLEGEN.REDUCED_ACCURACY").unwrap(),
+                DiagnosticSeverity::Warning,
+                "reduced tolerance",
+            ))
+            .unwrap();
+        let result = crate::ir::serialize_module(&result).unwrap();
+        let exported = export_network_case(&result, &Edits::default(), "pio-module").unwrap();
+        assert_eq!(exported.text, study.save_module().unwrap());
     }
 
     #[test]
@@ -3727,6 +3900,151 @@ mod tests {
             "upper": upper
         }]))
         .expect("constraint")
+    }
+
+    #[test]
+    fn demand_response_stops_at_a_slack_lazy_limit_but_not_an_excluded_one() {
+        use serde_json::json;
+        let case = crate::model::CASE3.replacen("250 250 250", "40 40 40", 1);
+        let source = module_json(crate::model::parse_matpower(&case).unwrap());
+        for (thermal, enforce) in [(json!("all"), true), (json!({"branches":[2,3]}), false)] {
+            let settings = serde_json::from_value(json!({
+                "calculation": "dcopf",
+                "overrides": {"thermal": thermal, "lazy": {"near_binding": 0.98}}
+            }))
+            .unwrap();
+            let mut study = Study::new_with_settings(&source, &settings).unwrap();
+            let base = study.solution();
+            assert_eq!(base.limit_rounds.as_ref().unwrap()[0].enforced, 0);
+            let start = base.flows.as_ref().unwrap()[0].pf;
+            assert!((start - 39.82906).abs() < 1e-4);
+            let response = study
+                .demand_sensitivity(2)
+                .unwrap()
+                .unwrap()
+                .response
+                .unwrap();
+            let slope = response.flows.values[0].value;
+            // For these three identical branches f12 = (demand + pg1) / 3.
+            // Equal marginal costs put f12 at 40 MW after just 5/14 MW.
+            let end = response.maximum_step_mw;
+            if enforce {
+                assert!(end > 0.35 && end <= 5. / 14., "step {end}");
+            } else {
+                assert!(end > 5.);
+            }
+            for (step, total) in [(0.25, 0.25), (4.75, 5.)] {
+                let point = study
+                    .commit(&[NetworkEdit::AddLoad {
+                        bus: 2.into(),
+                        p_mw: step,
+                    }])
+                    .unwrap();
+                let flow = point.flows.as_ref().unwrap()[0].pf;
+                if enforce && total > end {
+                    assert!((flow - 40.).abs() < 1e-4);
+                    assert!(point.branch_constraints.as_ref().unwrap()[0].binding);
+                } else {
+                    assert!((flow - start - total * slope).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn demand_response_respects_a_rescaled_generator_equality() {
+        for scale in [1., 0.0001] {
+            let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+            let constraints = serde_json::from_value(serde_json::json!([{
+                "id": "fixed output",
+                "lower": 35. * scale, "upper": 35. * scale,
+                "terms": [{"kind": "generator", "element": 1, "coefficient": scale}]
+            }]))
+            .unwrap();
+            let before = study.set_constraints(constraints).unwrap();
+            let pg = before.dispatch.as_ref().unwrap()[0].pg;
+            let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+            let after = study
+                .commit(&[NetworkEdit::AddLoad {
+                    bus: 2.into(),
+                    p_mw: 10.,
+                }])
+                .unwrap();
+            let actual = after.dispatch.as_ref().unwrap()[0].pg;
+            assert!((pg - 35.).abs() < 1e-3 && (actual - 35.).abs() < 1e-3);
+            if let Some(r) = response {
+                let predicted = pg + 10. * r.dispatch.values[0].value;
+                assert!(
+                    (predicted - actual).abs() < 1e-3,
+                    "row scale {scale} gives {predicted} MW instead of {actual} MW"
+                );
+                assert!((r.dispatch.values[1].value - 1.).abs() < 1e-4);
+            } else {
+                assert!(scale < 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn demand_response_rejects_a_balanced_column_that_misses_a_binding_line() {
+        let mut network = case3_network();
+        for (branch, x) in network
+            .branches_mut()
+            .iter_mut()
+            .zip([0.1, 0.000005, 0.000005])
+        {
+            branch.r = 0.;
+            branch.x = x;
+        }
+        // The bypass carries almost all the power. F12 = (demand + pg1) / 20002,
+        // so even a tiny slope error at the binding line can move pg1 by a MW.
+        let mut study = Study::from_network(&network, Problem::DcOpf).unwrap();
+        let base = study
+            .commit(&[NetworkEdit::AdjustBranchRating {
+                branch: 1.into(),
+                delta_mw: 115. / 20002. - 250.,
+            }])
+            .unwrap();
+        assert!((base.dispatch.as_ref().unwrap()[0].pg - 25.).abs() < 1e-3);
+        let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+        let after = study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 1.,
+            }])
+            .unwrap();
+        assert!((after.dispatch.as_ref().unwrap()[0].pg - 24.).abs() < 1e-3);
+        if let Some(r) = response {
+            assert!((r.dispatch.values[0].value + 1.).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn demand_response_checks_constraints_nearly_dependent_on_balance() {
+        let mut study = Study::new(&case3_json(), Problem::DcOpf).unwrap();
+        // Bus 1 balance gives f12 + f13 = pg1. This row fixes pg1 at 35 MW.
+        let constraints = serde_json::from_value(serde_json::json!([{
+            "id": "net generation", "lower": 0.0035, "upper": 0.0035,
+            "terms": [
+                {"kind": "branch_flow", "element": 1, "coefficient": 1.},
+                {"kind": "branch_flow", "element": 2, "coefficient": 1.},
+                {"kind": "generator", "element": 1, "coefficient": -0.9999}
+            ]
+        }]))
+        .unwrap();
+        let before = study.set_constraints(constraints).unwrap();
+        assert!((before.dispatch.as_ref().unwrap()[0].pg - 35.).abs() < 1e-3);
+        let response = study.demand_sensitivity(2).unwrap().unwrap().response;
+        let after = study
+            .commit(&[NetworkEdit::AddLoad {
+                bus: 2.into(),
+                p_mw: 10.,
+            }])
+            .unwrap();
+        assert!((after.dispatch.as_ref().unwrap()[0].pg - 35.).abs() < 1e-3);
+        if let Some(r) = response {
+            assert!(r.dispatch.values[0].value.abs() < 1e-4);
+        }
     }
 
     #[test]

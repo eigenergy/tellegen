@@ -17,7 +17,10 @@ const action = vi.fn();
 vi.mock('../src/lib/context.svelte.js', () => ({
 	getActionHandler: () => action,
 	getAppState: () => state.app,
-	getController: () => ({ caseExportUnavailableReason: () => state.exportUnavailable })
+	getController: () => ({
+		caseExportUnavailableReason: () => state.exportUnavailable,
+		canSaveSolution: () => !state.exportUnavailable
+	})
 }));
 
 function localCase(overrides: Record<string, unknown> = {}) {

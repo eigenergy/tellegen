@@ -589,8 +589,8 @@
 					<h2>Its water is treated and pumped with electricity across the city</h2>
 					<p>City water draws power at the treatment plants and the pumps on its way.</p>
 				{:else}
-					<h2>Its water is made with electricity far away</h2>
-					<p>Cooling with public water draws power at every plant on the blue lines.</p>
+					<h2>Desalination and pumping add demand across the grid</h2>
+					<p>The blue link connects the data center to its water delivery point.</p>
 				{/if}
 				<dl class="figures small">
 					<div>
@@ -598,7 +598,11 @@
 						<dd class="power">{mw(f?.facilityMw)}</dd>
 					</div>
 					<div>
-						<dt>{region.id === 'texas' ? 'MW to treat and pump it' : 'MW at the water plants'}</dt>
+						<dt>
+							{region.id === 'texas'
+								? 'MW to treat and pump it'
+								: 'MW for desalination and pumping'}
+						</dt>
 						<dd class="power">{mw(f?.plantMw)}</dd>
 					</div>
 					<div>
@@ -1244,6 +1248,8 @@
 	/* A phone: one column, the code above the address, the controls on their own row. */
 	@media (max-width: 700px) {
 		.story {
+			/* Leave a full row for attribution, including its expanded links. */
+			--footer-bottom: max(60px, calc(env(safe-area-inset-bottom, 0px) + 48px));
 			--s-title: clamp(24px, 7.4vw, 40px);
 			--s-hero: clamp(30px, 9vw, 48px);
 			--s-figure: clamp(26px, 8vw, 40px);
@@ -1296,13 +1302,9 @@
 			align-items: stretch;
 			gap: 8px;
 		}
-		/* Clear of the map's attribution button in the corner. */
 		footer::before {
 			left: -12px;
-			right: 28px;
-		}
-		.credits {
-			margin-right: 28px;
+			right: -12px;
 		}
 		nav {
 			justify-content: flex-end;

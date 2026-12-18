@@ -262,6 +262,11 @@ Network panel offer associated distribution cases. Pass an `AbortSignal` as
 the third argument to cancel the selection while it loads. The previous case
 stays open if the new example fails to load.
 
+Use the optional `headerStatus` snippet for short, changing information about
+a host operation. The snippet shares the header with the case and tools.
+Let its contents shrink on narrow screens and keep full details available
+through an accessible control.
+
 Pass a snippet as `networkPanel.caseNote` to add a host action below a local
 case’s statistics. The snippet receives that `LocalCase`.
 
@@ -503,7 +508,7 @@ not write it. `layout.hide(panel)` closes one panel; `layout.close(panel)` on
 the front panel of a dock also closes the panels behind it.
 
 Use the optional `tabLabel` on `PanelFrame` to shorten long titles in the
-toolbar. For example, `title="Saved analyses" tabLabel="Saved"` keeps the full
+toolbar. For example, `title="Saved studies" tabLabel="Saved"` keeps the full
 name in the command palette and the accessible label. The strip scrolls
 independently of the panel controls.
 
@@ -703,8 +708,7 @@ exclusion.
 
 #### Map legend
 
-A host that draws its own legend reads the map's colours from the package
-instead of copying them:
+A host can draw its own legend with the same colours and units as the map.
 
 - `lineLoadingKey(formulation)`: the three line colours, each with its label
   and the loading it starts at. `LOADING_ATTENTION` (0.9) starts amber and
@@ -718,6 +722,12 @@ instead of copying them:
   beyond them, and `uniform` when all inputs are finite and agree at display
   precision. The Network panel reports the actual bus price range separately
   from the colour scale, which trims outliers and spans at least one unit.
+- For a selected bus or line, `controller.priceField` describes the price
+  response shown on the map. Use `valueAt(bus)`, `unit` and `scale` together.
+  A null scale means the response is uniform at display precision.
+  `clippedLow` and `clippedHigh` identify saturated ends. During a drag the
+  scale stays fixed and the values show the estimated change in $/MWh.
+  A null field leaves the base display in effect.
 - `scalarStops(mode, theme)`, `scalarGradient(mode, theme)` and
   `displayRange(mode, values)` are the parts it is built from.
 - Demand is drawn in steps: `demandSteps(values)` gives the edges between
@@ -727,6 +737,28 @@ instead of copying them:
   map and brighter on a dark one. The greens stay apart from the price ramp,
   the selection blue, the line colours, and the blues and yellows a host may
   use for its own marks.
+- A rated line is drawn as a channel and its fill. `channelWidth(rating)` is
+  the track in pixels, `fillWidth(channel, loading)` is the fill inside it,
+  and `channelScale(zoom, span)` is the factor the map applies as the view
+  closes in. `LineSample` draws the same piece of line beside a number.
+- `MapKey` fits the scales between the open docks along the top edge
+  of the map. `ControlPanel` shows the same scales when space is tight
+  or the shell omits `MapKey`. The arrow gives active power direction
+  in MW. The fill reaches the width of the track at 100% loading.
+- Assign the result of `contingencyMarks` to `AppState.networkMarks` while
+  inspecting a contingency. Supply the study's own base and post-contingency
+  readings, rating sets and out-of-service branches. The map and selection
+  readout use that operating point until you clear the marks. `MarksKey`
+  identifies outages, flow changes and overloads.
+
+`AppHeader` shows the active network's File menu (`CaseFileMenu`),
+calculation, diagram switch and bus lookup on a window at least 1,180 px
+wide, and `ControlPanel` then leaves them out. A shell without `AppHeader`,
+a narrower window and a phone keep them in the Network panel.
+`PanelLayout.toolbar` and `PanelLayout.keyOnMap` report which arrangement is
+in use. While the header holds these controls on a window under 1,400 px,
+its **Commands** button shows only the shortcut key and **Docs** is in its
+**Menu**.
 
 ```svelte
 <script lang="ts">
@@ -790,7 +822,13 @@ Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
 case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
-without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
+without adding it) and `frame` (default `true`). The controller owns a supplied
+Study. If a geographic layer changes the module, the controller releases
+the old Study and builds from the updated input. Call
+`ctrl.disposeStudy(local)` when discarding a prepared case. Disposing the
+controller also releases studies for cases that were never activated.
+
+`replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
 fetches nothing on `load()`; with `apiBase={null}` it has no API client at all

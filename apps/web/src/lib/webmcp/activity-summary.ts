@@ -114,10 +114,10 @@ export function activitySummary(event: Finished): string {
 			const solved = number(coverage?.solved);
 			const total = number(coverage?.total);
 			if (total === null || solved === null) return 'Contingency screen';
-			return `${format(solved, 0)} of ${format(total, 0)} solved${coverage?.complete ? '' : ' · incomplete'}`;
+			return `${format(solved, 0)} of ${format(total, 0)} solved${coverage?.complete ? '' : ', incomplete'}`;
 		}
 		case 'inspect_contingency':
-			return data.method === 'rebuild' ? 'Rebuilt one event' : 'Inspected one event';
+			return data.method === 'rebuild' ? 'Rebuilt one contingency' : 'Inspected one contingency';
 		case 'analyze_sensitivity': {
 			const target = record(data.target);
 			const name = element(target?.kind, target?.element_id);

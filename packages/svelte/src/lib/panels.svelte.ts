@@ -38,6 +38,10 @@ const KEY = Symbol('tellegen.panel-layout');
 const STORAGE_KEY = 'tellegen.panel-layout.v1';
 export const PANEL_BREAKPOINT = 960;
 export const PANEL_MIN_DOCK_HEIGHT = 500;
+/** The header has room for the network's own controls from this width. */
+export const TOOLBAR_MIN_WIDTH = 1180;
+/** Minimum space for the scales between the two docks, including padding. */
+export const MAP_KEY_MIN_WIDTH = 636;
 export const PANEL_COMPACT_QUERY = `(max-width: ${PANEL_BREAKPOINT}px), (max-height: ${PANEL_MIN_DOCK_HEIGHT - 1}px)`;
 
 export interface SheetInsetInput {
@@ -73,6 +77,41 @@ export class PanelLayout {
 	panels = $state.raw<PanelRegistration[]>([]);
 	placements = $state<Record<string, SavedPanel>>({});
 	compact = $state(false);
+	/** A header that shows the network's File menu, calculation, diagram switch
+	 * and bus lookup is mounted. A host without one keeps them in the panel. */
+	headerTools = $state(false);
+	/** The map's key is drawn over the map by a mounted `MapKey`. */
+	mapKey = $state(false);
+	/** Height of the scales below the header, in pixels. */
+	keyInset = $state(0);
+	/** Height of the action bar immediately above a drawer or playback dock. */
+	mapActionHeight = $state(0);
+	/** The network's controls are in the header, so the Network panel leaves
+	 * them out. False on a narrow or compact layout, where the panel has them. */
+	get toolbar(): boolean {
+		return this.headerTools && !this.compact && this.viewportWidth >= TOOLBAR_MIN_WIDTH;
+	}
+	/** Even a closed left dock can have a row of tabs. */
+	get keyLeft(): number {
+		const left = this.dockWidth('left') || this.stripMin;
+		return left ? left + 28 : 16;
+	}
+	get keyRight(): number {
+		const right = this.dockWidth('right');
+		return right ? right + 28 : 16;
+	}
+	/** Leave room for the drawing between the inspector and the study.
+	 * Where the two cannot sit side by side the study shows the readings. */
+	get diagramInspector(): boolean {
+		return !this.compact && this.viewportWidth - this.keyLeft - this.keyRight >= 700;
+	}
+	get keyOnMap(): boolean {
+		return (
+			this.mapKey &&
+			!this.compact &&
+			this.viewportWidth - this.keyLeft - this.keyRight >= MAP_KEY_MIN_WIDTH
+		);
+	}
 	drawer = $state<string | null>('network');
 	lastActive = $state('network');
 	dockActive = $state<Record<PanelSide, string>>({
@@ -233,6 +272,13 @@ export class PanelLayout {
 	shown(panel: PanelRegistration): boolean {
 		if (this.compact) return this.drawer === panel.id;
 		return panel.open && (this.position(panel) === 'floating' || this.preferred(panel));
+	}
+	/** Whether the panel registered as `id` is on screen. A panel behind another
+	 * tab of its dock stays mounted, so a result it draws on the map checks this
+	 * and draws only while its panel is in view. */
+	visible(id: string): boolean {
+		const panel = this.panels.find((candidate) => candidate.id === id);
+		return !!panel && this.shown(panel);
 	}
 	/** A selection should not replace an active equipment picker in its own dock. */
 	picking(kind: 'bus' | 'branch', target: PanelRegistration) {

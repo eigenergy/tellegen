@@ -5,26 +5,49 @@
 	import { FORMULATIONS } from '@tellegen/engine';
 	import { commandTitle, getCommandRegistry, type Command } from '../commands.svelte.js';
 	import { getPanelLayout } from '../panels.svelte.js';
+	import BusPicker from './BusPicker.svelte';
+	import CaseFileMenu from './CaseFileMenu.svelte';
+	import FormulationSelector from './FormulationSelector.svelte';
+	import LearnMoreButton from './learn/LearnMoreButton.svelte';
 
-	let { start, onhome }: { start?: Snippet<[() => void, () => void]>; onhome?: () => void } =
+	let {
+		start,
+		onhome,
+		headerStatus
+	}: { start?: Snippet<[() => void, () => void]>; onhome?: () => void; headerStatus?: Snippet } =
 		$props();
 	const app = getAppState();
 	const ctrl = getController();
 	const config = getUiConfig();
 	const layout = getPanelLayout();
+	// The network's own controls are in this bar when it has room for them; the
+	// Network panel shows them otherwise (see `PanelLayout.toolbar`).
+	$effect(() => {
+		layout.headerTools = true;
+		return () => (layout.headerTools = false);
+	});
+	const networkTools = $derived(layout.toolbar && !app.studyView && !start);
+	/** With the network's controls in the bar, a window narrower than this has
+	 * no room for the Commands label and Docs beside them: Commands keeps its
+	 * shortcut key and Docs moves into the Menu. */
+	const TOOLS_MIN_WIDTH = 1400;
+	const tight = $derived(networkTools && layout.viewportWidth < TOOLS_MIN_WIDTH);
 	/** Panels with a tab that dock on the right: on a wide screen their toggle is in the top bar. */
 	const sidePanels = $derived(
 		layout.compact ? [] : layout.ordered().filter((p) => p.tab && layout.position(p) === 'right')
 	);
 
 	let fileInput = $state.raw<HTMLInputElement | undefined>(undefined);
+	// Keep the picker on the user's click. Import checks the engine's
+	// collection capability before reading the selected files.
+	const folders = $derived(!!fileInput && 'webkitdirectory' in fileInput);
 	function openFolder() {
 		const input = document.createElement('input');
 		input.type = 'file';
 		input.webkitdirectory = true;
 		input.multiple = true;
 		input.onchange = () => {
-			if (input.files) void ctrl.ingestFolder(input.files, config.onFileImport);
+			if (input.files?.length) void ctrl.ingestFolder(input.files, config.onFileImport);
 		};
 		input.click();
 	}
@@ -94,7 +117,7 @@
 			// One command per calculation the open case can run, so typing "dc" or "ac" finds it.
 			...(() => {
 				const c = ctrl.activeSolvable;
-				if (!c || c.solving) return [];
+				if (!c || c.solving || app.studyView) return [];
 				return FORMULATIONS.filter((f) => ctrl.calculationOffered(c, f.id)).map((f): Command => ({
 					id: `calculation:${f.id}`,
 					title: `Run ${f.label}`,
@@ -114,7 +137,7 @@
 			},
 			// The open case is not offered: switching to it would do nothing.
 			...app.cases
-				.filter((c) => !c.unavailableReason && c.id !== app.activeCaseId)
+				.filter((c) => !c.unavailableReason && (app.studyView || c.id !== app.activeCaseId))
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.name}`,
@@ -133,7 +156,7 @@
 					run: () => void ctrl.activateHostedDistribution(c.id)
 				})),
 			...app.localCases
-				.filter((c) => c !== app.activeLocal)
+				.filter((c) => app.studyView || c !== app.activeLocal)
 				.map((c): Command => ({
 					id: `case:${c.id}`,
 					title: `Switch to ${c.label}`,
@@ -169,6 +192,8 @@
 	const distributionDetail = (name: string) => (/distribution/i.test(name) ? '' : 'Distribution');
 	/** The open case, named as the case list names it. */
 	const current = $derived.by((): { name: string; detail: string; perturbed: boolean } | null => {
+		if (app.studyView)
+			return { name: ctrl.savedNetworkName[0], detail: 'Saved study', perturbed: false };
 		const water = app.activeWater;
 		if (water) return { name: water.label, detail: 'Water', perturbed: false };
 		const multi = app.activeMulti;
@@ -183,8 +208,6 @@
 		}
 		const local = app.activeLocal;
 		if (local) return { name: local.label, detail: 'Local', perturbed: local.perturbed };
-		if (app.studyView)
-			return { name: app.studyView.network.name, detail: 'Saved analysis', perturbed: false };
 		return null;
 	});
 	// Bundled water networks not open yet; an open one is its case's chip.
@@ -215,9 +238,6 @@
 		caseMenuOpen = !caseMenuOpen;
 		appMenuOpen = false;
 		if (caseMenuOpen) {
-			// Only the menu needs to discover the folder action. A case with
-			// precomputed results can open without starting a solver worker.
-			void ctrl.probeCollections();
 			await tick();
 			caseList
 				?.querySelector<HTMLElement>('.case-chip.active .case-activate, .case-activate')
@@ -289,7 +309,7 @@
 />
 
 <header
-	class={{ 'over-map': !start }}
+	class={{ 'over-map': !start, tight }}
 	{@attach trackHeaderHeight}
 	style:--header-height="{app.headerInset}px"
 >
@@ -309,7 +329,7 @@
 				<circle cx="20" cy="19" r="3" />
 			</g>
 		</svg>
-		tellegen
+		<span class="wordmark">tellegen</span>
 	{/snippet}
 	<h1>
 		{#if onhome}
@@ -369,12 +389,12 @@
 				<ul>
 					{#each app.cases as c (c.id)}
 						{@const [cname, cregion] = splitName(c.name)}
-						<li class="case-chip" class:active={app.activeCaseId === c.id}>
+						<li class={['case-chip', { active: !app.studyView && app.activeCaseId === c.id }]}>
 							<button
 								class="case-activate"
 								disabled={!!c.unavailableReason}
 								title={c.unavailableReason ?? undefined}
-								aria-current={app.activeCaseId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeCaseId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateCase(c.id))}
 							>
 								<span class="cname">{cname}</span>
@@ -403,11 +423,17 @@
 						</li>
 					{/each}
 					{#each app.localCases as c (c.id)}
-						<li class="case-chip local" class:active={app.activeLocalId === c.id}>
+						<li
+							class={[
+								'case-chip',
+								'local',
+								{ active: !app.studyView && app.activeLocalId === c.id }
+							]}
+						>
 							<button
 								class="case-activate"
 								title={c.label}
-								aria-current={app.activeLocalId === c.id ? 'true' : undefined}
+								aria-current={!app.studyView && app.activeLocalId === c.id ? 'true' : undefined}
 								onclick={() => pick(() => ctrl.activateLocal(c))}
 							>
 								<span class="cname">{c.label}</span>
@@ -498,7 +524,7 @@
 				<button class="action" onclick={() => pick(() => fileInput?.click())}>
 					<span>Open case file…</span>
 				</button>
-				{#if ctrl.collectionsAvailable}
+				{#if folders}
 					<button class="action" onclick={() => pick(openFolder)}>
 						<span>Open folder…</span>
 					</button>
@@ -512,10 +538,37 @@
 		</div>
 	</div>
 
+	{#if networkTools}
+		<div class="workbar" role="group" aria-label="Network">
+			{#if app.activeLocal}<CaseFileMenu bar />{/if}
+			{#if ctrl.networkStats && ctrl.activeSolvable}
+				<div class="calculation" data-tour="calculation"><FormulationSelector bar /></div>
+				<LearnMoreButton compact />
+				{#if ctrl.singleLineCase}
+					{@const c = ctrl.singleLineCase}
+					<button
+						class="tool diagram-toggle"
+						aria-pressed={c.schematic}
+						onclick={() => (c.schematic = !c.schematic)}
+					>
+						{c.schematic ? 'Show map' : 'Show diagram'}
+					</button>
+				{/if}
+			{/if}
+		</div>
+	{/if}
+
+	{@render headerStatus?.()}
 	<div class="tools">
+		{#if networkTools && ctrl.networkStats}<BusPicker bar />{/if}
 		{#if app.zen}
-			<button class="tool" title="Show panels (Esc)" onclick={() => (app.zen = false)}>
-				Show panels
+			<button
+				class="tool"
+				aria-label="Show panels"
+				title="Show panels (Esc)"
+				onclick={() => (app.zen = false)}
+			>
+				<span class="panels-label">Show panels</span><span class="panels-short">Panels</span>
 			</button>
 		{/if}
 		<!-- A panel that docks on the right (Dynamics) opens here, apart from the left tabs. -->
@@ -538,9 +591,10 @@
 			aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
 			title="Search commands, cases and panels"
 		>
-			Commands <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+			<span class={{ 'sr-only': tight }}>Commands</span>
+			<kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
 		</button>
-		<a class="tool wide-only" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
+		<a class="tool wide-only roomy" href={config.docsHref} target="_blank" rel="noreferrer">Docs</a>
 		<div class="app-menu">
 			<button
 				class="tool"
@@ -579,7 +633,7 @@
 				<hr />
 				<a
 					role="menuitem"
-					class="narrow-only"
+					class="narrow-only tight-too"
 					href={config.docsHref}
 					target="_blank"
 					rel="noreferrer"
@@ -798,7 +852,6 @@
 
 	.case-chip.active {
 		background: var(--accent-soft);
-		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	.case-activate {
@@ -910,6 +963,25 @@
 		vertical-align: 0.08em;
 	}
 
+	/* The active network's controls: File, calculation and the diagram switch. */
+	.workbar {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		white-space: nowrap;
+		padding-left: 12px;
+		border-left: 1px solid var(--line);
+	}
+	/* Nothing to show for this case: no cell and no rule. */
+	.workbar:not(:has(> *)) {
+		display: none;
+	}
+	.workbar .diagram-toggle {
+		border-color: var(--line);
+		background: var(--raised);
+	}
+
 	.tools {
 		flex: none;
 		display: flex;
@@ -992,6 +1064,18 @@
 		display: none !important;
 	}
 
+	.tight .roomy {
+		display: none;
+	}
+
+	.tight .tight-too {
+		display: block !important;
+	}
+
+	.panels-short {
+		display: none;
+	}
+
 	@media (max-width: 760px) {
 		header {
 			gap: 8px;
@@ -1024,6 +1108,37 @@
 
 		.narrow-only {
 			display: block !important;
+		}
+	}
+
+	@media (max-width: 480px) {
+		header {
+			gap: 4px;
+			padding: 0 4px;
+		}
+		.brand {
+			width: 40px;
+			justify-content: center;
+		}
+		.wordmark {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		.case-button,
+		.tool {
+			gap: 4px;
+			padding-inline: 6px;
+		}
+		.case-button .edited::before,
+		.panels-label,
+		.app-menu .tool .chevron {
+			display: none;
+		}
+		.panels-short {
+			display: inline;
 		}
 	}
 

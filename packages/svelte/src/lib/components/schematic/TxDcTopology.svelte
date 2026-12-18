@@ -79,10 +79,10 @@
 
 {#if topology && topology.nodes.length}
 	<details class="dc-topology">
-		<summary
-			>DC network ({topology.nodes.length}
-			{topology.nodes.length === 1 ? 'node' : 'nodes'})</summary
-		>
+		<summary>
+			DC network ({topology.nodes.length}
+			{topology.nodes.length === 1 ? 'node' : 'nodes'})
+		</summary>
 		{#if topology.nodes.length <= 48}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the topology horizontally.) -->
 			<div class="drawing" tabindex="0" role="region" aria-label="Scrollable DC topology">
@@ -101,18 +101,19 @@
 								x2={b.x}
 								y2={b.y}
 								stroke-dasharray={link.connected !== true ? '5 4' : undefined}
-								><title
-									>{link.id}, {link.kind}, {link.connected === null
+							>
+								<title>
+									{link.id}, {link.kind}, {link.connected === null
 										? 'state unknown'
 										: link.connected
 											? 'connected'
-											: 'disconnected'}</title
-								></line
-							>
+											: 'disconnected'}
+								</title>
+							</line>
 						{:else if a && link.kind === 'ground'}
-							<path d={`M${a.x} ${a.y}v20m-8 0h16m-13 4h10m-7 4h4`}
-								><title>{link.id}: explicit ground</title></path
-							>
+							<path d={`M${a.x} ${a.y}v20m-8 0h16m-13 4h10m-7 4h4`}>
+								<title>{link.id}: explicit ground</title>
+							</path>
 						{/if}
 					{/each}
 					{#each topology.converters as c, i (c.id)}
@@ -127,14 +128,15 @@
 									y1="290"
 									x2={p.x}
 									y2={p.y}
-									><title
-										>{(end ? c.connected2 : c.connected1) === null
+								>
+									<title>
+										{(end ? c.connected2 : c.connected1) === null
 											? 'Terminal state unknown'
 											: (end ? c.connected2 : c.connected1)
 												? 'Connected terminal'
-												: 'Disconnected terminal'}</title
-									></line
-								>{/if}
+												: 'Disconnected terminal'}
+									</title>
+								</line>{/if}
 						{/each}
 						<rect x={x - 18} y="290" width="36" height="30" />
 						<path d={`M${x - 18} 320l36 -30`} />
@@ -168,31 +170,31 @@
 			{/each}
 		</ul>
 		{#if equipment.dc_model}
-			<button onclick={() => solve()} disabled={busy}
-				>{busy ? 'Solving…' : 'Solve DC network'}</button
-			>
+			<button onclick={() => solve()} disabled={busy}>
+				{busy ? 'Solving…' : 'Solve DC network'}
+			</button>
 			{#if moduleJson}
-				<label class="control-option"
-					><input
-						type="checkbox"
-						bind:checked={automaticRegulators}
-						disabled={busy}
-					/>Regulators</label
-				>
+				<label class="control-option">
+					<input type="checkbox" bind:checked={automaticRegulators} disabled={busy} />Regulators
+				</label>
 				<button onclick={() => solve('acpf')} disabled={busy}>AC power flow</button>
 				<button onclick={() => solve('dcopf')} disabled={busy}>DC OPF</button>
 				<button
 					onclick={() => solve('acopf')}
 					disabled={busy || !jointAvailable}
-					title={jointAvailable ? undefined : 'Not in this build'}>Joint AC/DC OPF</button
+					title={jointAvailable ? undefined : 'Not in this build'}
 				>
+					Joint AC/DC OPF
+				</button>
 				{#if busy && jointAvailable}<button
 						onclick={() => {
 							generation++;
 							abort?.abort();
 							busy = false;
-						}}>Cancel</button
-					>{/if}
+						}}
+					>
+						Cancel
+					</button>{/if}
 			{/if}
 		{:else}
 			<p class="notice" title={equipment.dc_model_unavailable ?? undefined}>Unavailable</p>
@@ -214,10 +216,10 @@
 					]}
 				/>
 				<TxControlResults controls={coupled.controls} />
-				<h4>Converter Mvar (absorbed)</h4>
+				<h4>Converter MVAr (absorbed)</h4>
 				<ul>
 					{#each coupled.converter_reactive as [id, q] (id)}<li>
-							{short(id)}: {num(q)} Mvar
+							{short(id)}: {num(q)} MVAr
 						</li>{/each}
 				</ul>
 				<ul>

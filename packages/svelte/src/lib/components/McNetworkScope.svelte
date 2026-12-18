@@ -53,8 +53,7 @@
 	aside {
 		margin: 0.75rem 0;
 		padding: 0.65rem;
-		border: 1px solid var(--line);
-		border-left: 4px solid var(--warn);
+		border: 1px solid var(--warn);
 		border-radius: var(--radius-control);
 		font-size: 12px;
 		overflow-wrap: anywhere;

@@ -8,8 +8,8 @@ import type { ResultSnapshot } from './snapshot.js';
 import type { LabelState } from './value-labels.js';
 
 export const dispatchModes = {
-	change: 'Change · voltage and loading',
-	'change-q': 'Change · reactive generation',
+	change: 'Change in voltage and loading',
+	'change-q': 'Change in reactive generation',
 	binding: 'Binding limits',
 	'ac-error': 'AC error'
 } as const;

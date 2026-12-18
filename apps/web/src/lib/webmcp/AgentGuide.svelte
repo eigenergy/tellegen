@@ -80,7 +80,7 @@
 	{#if ready}
 		<h3>Try the four-wire feeder</h3>
 		<ol>
-			<li>In <strong>Saved analyses</strong>, choose the four-wire example.</li>
+			<li>In <strong>Saved studies</strong>, choose the four-wire example.</li>
 			<li>
 				In <strong>Agent</strong>, allow read access for the local copy <code>pf_3ph_line</code> and
 				turn on <strong>Modify requests</strong>.
@@ -150,8 +150,9 @@
 	}
 	blockquote {
 		margin: 10px 0 8px;
-		border-left: 2px solid var(--accent);
-		padding-left: 10px;
+		border-radius: var(--radius-control);
+		padding: 8px 10px;
+		background: var(--surface-hover);
 		user-select: text;
 	}
 	.follow {

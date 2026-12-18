@@ -27,11 +27,12 @@ for (const status of [404, 200]) {
 				probeClosed = true;
 			});
 		});
-		await page
-			.context()
-			.route('**/experimental-acopf/tellegen_acopf_wasi.wasm', (route) =>
-				route.fulfill({ status, contentType: 'application/wasm', body: 'invalid WASM' })
-			);
+		let release!: () => void;
+		const pending = new Promise<void>((resolve) => (release = resolve));
+		await page.context().route('**/experimental-acopf/tellegen_acopf_wasi.wasm', async (route) => {
+			await pending;
+			await route.fulfill({ status, contentType: 'application/wasm', body: 'invalid WASM' });
+		});
 		await mockDataRoutes(page);
 		await page.goto('/?case=case1');
 		const calculation = page.getByRole('combobox', { name: 'Calculation', exact: true });
@@ -43,12 +44,22 @@ for (const status of [404, 200]) {
 		await expect(page.locator('.error')).toHaveCount(0);
 		expect(probes).toBe(0);
 		await runCalculation(page, 'acopf');
+		try {
+			await expect(calculation).toHaveAttribute('aria-busy', 'true');
+			await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible();
+			await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+			await expect(stats).toContainText('$1,235/h');
+		} finally {
+			release();
+		}
 		await expect.poll(() => probeClosed).toBe(true);
 		expect(probes).toBe(1);
 		await expect(calculation).toHaveValue('dcopf');
 		await expect(calculation).toBeEnabled();
 		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', true);
+		await expect(stats).toContainText('Previous DC OPF');
 		await expect(stats).toContainText('$1,235/h');
+		await expect(calculation).toHaveAttribute('aria-busy', 'false');
 		const card = page.locator('.solvecard');
 		await expect(card.getByRole('status')).toHaveText('AC OPF failed');
 		await card.locator('summary').filter({ hasText: 'Details' }).click();
@@ -87,20 +98,33 @@ for (const mode of ['preview', 'development']) {
 		await expect(calculation.locator('option[value="acopf"]')).toHaveJSProperty('disabled', false);
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 		expect(workers).toHaveLength(0);
+		let release!: () => void;
+		const pending = new Promise<void>((resolve) => (release = resolve));
+		await page.context().route(
+			'**/experimental-acopf/tellegen_acopf_wasi.wasm',
+			async (route) => {
+				await pending;
+				await route.continue();
+			},
+			{ times: 1 }
+		);
 		await runCalculation(page, 'acopf');
+		try {
+			await expect(calculation).toHaveAttribute('aria-busy', 'true');
+			await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
+		} finally {
+			release();
+		}
 		await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'acopf');
+		await expect(calculation).toHaveAttribute('aria-busy', 'false');
 		await expect(page.locator('.solvecard')).toContainText('NLP iterations', { timeout: 120_000 });
 		await expect(calculation).toBeEnabled();
-		await expect(page.getByRole('button', { name: 'Voltage', exact: true })).toHaveAttribute(
-			'aria-pressed',
-			'true'
-		);
-		// The result carries nodal prices, so the Price view is offered beside
-		// the default Voltage view.
-		await expect(page.getByRole('button', { name: 'Price', exact: true })).toHaveAttribute(
-			'aria-pressed',
-			'false'
-		);
+		const variable = page.getByRole('combobox', { name: 'Bus color' });
+		await expect(variable).toHaveValue('voltage');
+		// The result carries nodal prices alongside the default voltage view.
+		await expect(variable.locator('option[value="price"]')).toHaveText('Price');
+		await variable.selectOption('price');
+		await expect(variable).toHaveValue('price');
 		await expect(page.locator('.error')).toHaveCount(0);
 		// Write the selected electrical input directly through PowerIO.
 		await page.getByRole('button', { name: 'File', exact: true }).click();

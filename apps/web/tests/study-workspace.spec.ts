@@ -32,10 +32,10 @@ test('saving stops if the original hosted input could not load', async ({ page }
 	});
 	await page.goto('/?case=case1');
 	await expect(page.getByRole('heading', { name: /Case One/i })).toBeVisible();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(
-		page.getByRole('region', { name: 'Saved analysis workspace' }).getByRole('alert')
+		page.getByRole('region', { name: 'Saved study workspace' }).getByRole('alert')
 	).toContainText('case input is unavailable');
 	expect(requests).toBe(1);
 });
@@ -43,8 +43,8 @@ test('saving stops if the original hosted input could not load', async ({ page }
 async function create(page: Page) {
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible({ timeout: 60_000 });
 	const saved = await bundle(page);
 	expect(saved.document.revision).toBe(0);
@@ -115,9 +115,9 @@ test('Study proposal, branching, durable reload and explicit application', async
 	expect(viewed.document.inspected_state).toBe(proposed.document.recommended_state);
 	expect(viewed.document.applied_state).toBe(d.applied_state);
 	await page.reload();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`study:${d.id}`);
 	await expect(page.getByRole('button', { name: 'Show on map' })).toBeVisible();
 	const restored = await bundle(page);
@@ -225,9 +225,9 @@ test('cancelled Study proposal saves its completed planning record', async ({ pa
 	expect(record.kind).toBe('planning');
 	expect(record.termination).toBe('cancelled');
 	await page.reload();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`study:${saved.document.id}`);
 	expect(await bundle(page)).toEqual(saved);
 });
@@ -274,9 +274,9 @@ test('a saved comparison keeps its ranking and an imported Study can use its pre
 	});
 	if (!committed.ok) throw new Error(committed.error.message);
 	const comparisonId = `cmp:${committed.data.analysis_id}`;
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const panel = page.locator('[data-panel=studies]');
-	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	const picker = panel.getByRole('combobox', { name: 'Saved study', exact: true });
 	await picker.selectOption(comparisonId);
 	await expect(panel.locator('article h4')).toHaveText(['qualified', 'missing']);
 
@@ -344,7 +344,7 @@ test('a saved transmission study yields to feeder navigation and preserves the f
 }) => {
 	const saved = await create(page);
 	const panel = page.locator('[data-panel=studies]');
-	const picker = panel.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	const picker = panel.getByRole('combobox', { name: 'Saved study', exact: true });
 	await picker.selectOption('example:four-wire');
 	const runFeeder = panel.getByRole('button', { name: 'Run power flow', exact: true });
 	await expect(runFeeder).toBeEnabled();
@@ -446,7 +446,7 @@ test('a failed Study projection clears the previous document’s bus demands', a
 	await expect(panel.locator('#study-bus-ids option')).toHaveCount(0);
 
 	await panel
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption(`study:${saved.document.id}`);
 	await expect(rows).toHaveCount(3);
 });
@@ -579,18 +579,18 @@ test('a saved transmission view and its management controls survive a library re
 	test.setTimeout(120_000);
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page.evaluate(() => {
 		const open = IDBIndex.prototype.openKeyCursor;
 		IDBIndex.prototype.openKeyCursor = function (...args) {
 			if (this.objectStore.name === 'headers' && this.name === 'summary')
-				throw new DOMException('Saved analysis list unavailable', 'UnknownError');
+				throw new DOMException('Saved study list unavailable', 'UnknownError');
 			return open.apply(this, args);
 		};
 	});
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	const panel = page.locator('[data-panel=studies]');
-	await expect(panel.getByRole('status')).toContainText('Saved analysis list unavailable');
+	await expect(panel.getByRole('status')).toContainText('Saved study list unavailable');
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 	const initial = await bundle(page);
 	await grantCaseAccess(page);
@@ -602,7 +602,7 @@ test('a saved transmission view and its management controls survive a library re
 	page.once('dialog', (dialog) => dialog.accept('Renamed transmission'));
 	await page.getByRole('button', { name: 'Rename', exact: true }).click();
 	await expect(
-		page.getByRole('combobox', { name: 'Saved analysis', exact: true }).locator('option:checked')
+		page.getByRole('combobox', { name: 'Saved study', exact: true }).locator('option:checked')
 	).toHaveText('Renamed transmission');
 	const renamed = await bundle(page);
 	expect(renamed.document.title).toBe('Renamed transmission');
@@ -613,27 +613,27 @@ test('a saved transmission view and its management controls survive a library re
 	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(
 		page
-			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.getByRole('combobox', { name: 'Saved study', exact: true })
 			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 	await page.reload();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(
 		page
-			.getByRole('combobox', { name: 'Saved analysis', exact: true })
+			.getByRole('combobox', { name: 'Saved study', exact: true })
 			.locator(`option[value="study:${initial.document.id}"]`)
 	).toHaveCount(0);
 });
 
 test('unavailable storage is quiet at startup and reports the actual problem', async ({ page }) => {
 	await page.addInitScript(() => {
-		indexedDB.open = () => {
+		IDBFactory.prototype.open = () => {
 			throw new DOMException('Storage blocked by browser settings', 'SecurityError');
 		};
 	});
 	await installWebMcpHarness(page);
 	await congestCase(page);
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await expect(
 		page.getByText('Storage blocked by browser settings', { exact: false })
 	).toBeVisible();

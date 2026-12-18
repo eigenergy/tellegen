@@ -273,19 +273,19 @@ pub fn render_markdown(prov: &Provenance, records: &[Record]) -> String {
         "Tellegen's objective against the published value, per formulation: the DC OPF \
          (constant cost included) vs the published DC, and the SOCWR relaxation (a lower bound on \
          AC) vs the published AC. `Δgap` is Tellegen's SOC gap minus the published SOC gap. \
-         The **reproduces** column is `DC·SOC`: ✓ \
+         The two **reproduces** columns are DC then SOC: ✓ \
          matches the published objective (DC within 1%), `inf✓` infeasible consistent with the \
          published `inf.`, ✓lb a valid lower bound whose gap matches the published SOC, lb a \
          valid bound with a looser gap, ✗ a mismatch (a converged but differing objective), — no \
          baseline.\n\n",
     );
     s.push_str(
-        "| case | var | buses | DC objective | PGLib DC | SOCWR objective | PGLib AC | Δgap | reproduces |\n\
-         | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |\n",
+        "| case | var | buses | DC objective | PGLib DC | SOCWR objective | PGLib AC | Δgap | reproduces DC | reproduces SOC |\n\
+         | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |\n",
     );
     for r in records.iter().filter(|r| r.status != Status::Skipped) {
         s.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {}·{} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             r.case.replace("pglib_opf_", ""),
             r.variant.tag(),
             r.buses,

@@ -333,8 +333,8 @@ test.describe('PowerIO collection build', () => {
 		await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 		await openCaseMenu(page);
 		await page.getByRole('button', { name: /snapshots.zip \/ four-wire.dss Distribution/ }).click();
-		await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-		const study = page.getByRole('region', { name: 'Saved analysis workspace' });
+		await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+		const study = page.getByRole('region', { name: 'Saved study workspace' });
 		await expect(study.getByRole('button', { name: 'Run power flow' })).toBeEnabled();
 		await study.getByRole('button', { name: 'Run power flow' }).click();
 		await expect(study.getByText('Converged', { exact: true })).toBeVisible();

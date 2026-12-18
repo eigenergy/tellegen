@@ -1,17 +1,55 @@
 <script lang="ts">
 	import { getController } from '../context.svelte.js';
+	import { flowSize } from '../network-marks.js';
 	import { readable } from '../format.js';
 	import { lineReading } from '../diagram/line-reading.js';
 	import { assessLoading, isDc, isRated, gaugeText } from '../diagram/transmission-results.js';
 
 	const ctrl = getController();
-	const active = $derived(ctrl.activeSolvable);
-	const branch = $derived(ctrl.selectedBranchData);
-	const solution = $derived(active?.solution);
-	const flow = $derived(solution?.flows.find((f) => f.branch === branch?.id));
-	const dc = $derived(isDc(solution?.formulation ?? ctrl.activeFormulation));
+	const saved = $derived(ctrl.app.studyView);
+	const active = $derived(saved ? null : ctrl.activeSolvable);
+	const branch = $derived(
+		saved
+			? saved.network.branches.find((b) => b.id === ctrl.app.selectedBranch)
+			: ctrl.selectedBranchData
+	);
+	const solution = $derived(
+		active?.failedCalculation || active?.solving ? null : ctrl.displayCase?.solution
+	);
+	// An operating point a panel inspects in place of the live solution (one
+	// contingency of a study): the line reads from it alone, as the map does.
+	const point = $derived(ctrl.inspectedPoint);
+	const mark = $derived(point && branch ? point.branches.get(branch.id) : undefined);
+	const out = $derived(mark?.state === 'out');
+	const flow = $derived(
+		point
+			? out
+				? undefined
+				: mark?.reading?.flow
+			: solution?.flows.find((f) => f.branch === branch?.id)
+	);
+	// A point's flows state both ends, so none is inferred as a DC result's is.
+	const dc = $derived(
+		point
+			? point.unit === 'MW'
+			: isDc(solution?.formulation ?? ctrl.displayCase?.formulation ?? ctrl.activeFormulation)
+	);
 	const reading = $derived(branch && lineReading(branch, flow, dc));
+	const differentRatings = $derived(
+		point?.baseRatingSet && point.baseRatingSet !== point.ratingSet
+	);
 	const base = $derived.by(() => {
+		if (point) {
+			const before = mark?.reading?.before;
+			return before == null || reading?.load === undefined
+				? undefined
+				: {
+						load: before,
+						change: differentRatings
+							? readable(mark?.change, point.unit, true)
+							: readable((reading.load - before) * 100, 'pp', true)
+					};
+		}
 		const prior = active?.baseSolution;
 		if (
 			!branch ||
@@ -38,20 +76,42 @@
 	});
 </script>
 
-{#if reading && branch}
+{#if point && branch && (out || !flow)}
+	<dl class="line-reading" aria-label="Selection values">
+		<div>
+			<dt>{point.point}</dt>
+			<dd>{out ? 'Out of service' : 'No result'}</dd>
+		</div>
+	</dl>
+{:else if reading && branch}
 	{@const r = reading}
 	<dl class={['line-reading', r.state]} aria-label="Selection values">
+		{#if point}
+			<div>
+				<dt>Operating point</dt>
+				<dd>{point.point}</dd>
+			</div>
+		{/if}
 		<div class={['loading', { metered: r.load !== undefined }]}>
 			<dt>Loading</dt>
 			<dd title={r.load === undefined ? undefined : readable(r.load * 100, '%').exact}>
-				{#if r.state === 'warning'}Near rating ·
-				{:else if r.state === 'at-limit'}At rating ·
-				{:else if r.state === 'violation'}Over rating ·
-				{/if}<strong>{r.loading}</strong>
+				{#if r.state === 'warning'}{'Near rating, '}
+				{:else if r.state === 'at-limit'}{'At rating, '}
+				{:else if r.state === 'violation'}{'Over rating, '}
+				{/if}<strong>
+					{point && flow?.loading_info?.rating == null
+						? dc
+							? 'Unrated'
+							: 'Unmonitored'
+						: point && flow?.loading_info?.rating === 0
+							? 'Zero rating'
+							: r.loading}
+				</strong>
 				{#if r.load !== undefined}
 					<span class="scale" aria-hidden="true">
 						<i style:width={Math.min(r.load * 100, 100) + '%'}></i>
-						{#if base && base.load <= 1}<b style:left={base.load * 100 + '%'}></b>{/if}
+						{#if base && !differentRatings && base.load <= 1}<b style:left={base.load * 100 + '%'}
+							></b>{/if}
 					</span>
 				{/if}
 			</dd>
@@ -59,19 +119,31 @@
 		{#if r.load !== undefined}
 			{#if base}
 				<div>
-					<dt>Base {gaugeText(base.load)}</dt>
-					<dd title={base.change.exact + ' (percentage points)'}>{base.change.text}</dd>
+					<dt>
+						{(point ? 'Base case' : 'Base') +
+							(differentRatings ? ', rating ' + point?.baseRatingSet : '') +
+							' ' +
+							gaugeText(base.load)}
+					</dt>
+					<dd title={base.change.exact + (differentRatings ? '' : ' (percentage points)')}>
+						{base.change.text}
+					</dd>
 				</div>
 			{/if}
 		{/if}
 		{#if branch.status === 1}
 			<div>
 				<dt>
-					Flow{#if r.direction !== '—'}
-						&nbsp;· {r.direction}{/if}
+					Flow{#if r.direction !== '—'}, {r.direction}{/if}
 				</dt>
 				<dd title={r.power.exact}>{r.power.text}</dd>
 			</div>
+			{#if point && flow && !dc}
+				<div>
+					<dt>Apparent power</dt>
+					<dd>{readable(flowSize(flow), 'MVA').text}</dd>
+				</div>
+			{/if}
 			{#if !dc && flow}
 				<div class="ends">
 					<dt title="Positive into the line">Into line at {branch.from} / {branch.to}</dt>
@@ -83,8 +155,8 @@
 			{#if r.load !== undefined}
 				<div>
 					<dt>
-						Rating{#if r.limitingBus != null}
-							&nbsp;· limiting end {r.limitingBus}{/if}
+						Rating{point?.ratingSet ? ' ' + point.ratingSet : ''}{#if r.limitingBus != null},
+							limiting end {r.limitingBus}{/if}
 					</dt>
 					<dd title={r.rating.exact}>{r.rating.text}</dd>
 				</div>

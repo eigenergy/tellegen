@@ -1,19 +1,38 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { getUiConfig } from '../context.svelte.js';
+	import { getPanelLayout } from '../panels.svelte.js';
+	import { getAppState, getUiConfig } from '../context.svelte.js';
 
 	/** A bar of the host's own controls at the foot of the map, above the phone
 	 * sheet and the playback dock. It lifts the placement cue above itself. */
 	let { label, children }: { label: string; children: Snippet } = $props();
 
 	const config = getUiConfig();
+	const app = getAppState();
+	const panels = getPanelLayout();
+	// Center the tools and the instruction together over the usable map.
+	const center = $derived(
+		panels.compact || app.zen
+			? '50%'
+			: 'calc(50% + ' + (panels.dockWidth('left') - panels.dockWidth('right')) / 2 + 'px)'
+	);
 	let height = $state(0);
 
+	$effect(() => {
+		panels.mapActionHeight = height;
+		return () => {
+			panels.mapActionHeight = 0;
+		};
+	});
 	$effect(() => {
 		const root = config.element?.style;
 		if (!root || height === 0) return;
 		root.setProperty('--tellegen-cue-bottom', `calc(var(--map-action-bottom) + ${height + 8}px)`);
-		return () => root.removeProperty('--tellegen-cue-bottom');
+		root.setProperty('--tellegen-cue-center', center);
+		return () => {
+			root.removeProperty('--tellegen-cue-bottom');
+			root.removeProperty('--tellegen-cue-center');
+		};
 	});
 </script>
 
@@ -31,7 +50,7 @@
 	}
 	.map-action-bar {
 		position: fixed;
-		left: 50%;
+		left: var(--tellegen-cue-center, 50%);
 		bottom: var(--map-action-bottom);
 		z-index: var(--z-map-action);
 		display: flex;

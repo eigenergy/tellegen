@@ -131,13 +131,30 @@ try {
   writeFileSync(
     join(project, "consumer.ts"),
     `
-    import { capabilities, ENGINE_VERSION, parseApiResult, releaseWaterWorker } from "@tellegen/engine";
+    import { capabilities, createStudy, ENGINE_VERSION, parseApiResult, releaseWaterWorker } from "@tellegen/engine";
     import { ENGINE_VERSION as version, type FormulationId } from "@tellegen/engine/types";
     import "@tellegen/engine/synth";
     import type { BBox } from "@tellegen/engine/synth";
     import { parseApiResultSync } from "@tellegen/engine/validators";
 
     export type Area = { mode: FormulationId; bounds: BBox };
+    export async function checkDemand(moduleJson: string) {
+      const study = await createStudy(moduleJson, "dcopf");
+      try {
+        await study.commit("case3", {}, {}, null);
+        const response = await study.demandResponse({}, {}, 2);
+        const total = response.dispatch.reduce((sum, row) => sum + row.value, 0);
+        if (!(Math.abs(total - 1) < 1e-5 && response.flows.length === 3 &&
+              (response.minimumStepMw ?? 0) < 0 && (response.maximumStepMw ?? 0) > 0))
+          throw Error("Missing demand response at the committed point");
+        const stale = await study.demandResponse({ 2: 1 }, {}, 2);
+        if (stale.dispatch.length || stale.flows.length ||
+            stale.maximumStepMw != null || stale.minimumStepMw != null)
+          throw Error("Demand response for uncommitted edits");
+      } finally {
+        study.free();
+      }
+    }
     if (ENGINE_VERSION !== ${JSON.stringify(pack.version)} || ENGINE_VERSION !== version) throw Error("Version mismatch");
     if (releaseWaterWorker()) throw Error("Unexpected water worker");
     if (!(await capabilities()).length) throw Error("No engine capabilities");
@@ -154,7 +171,9 @@ try {
       headers: { "Content-Type": "application/wasm" },
     });
   };
-  await import(pathToFileURL(join(project, "consumer.js")).href);
+  const { checkDemand } = await import(
+    pathToFileURL(join(project, "consumer.js")).href
+  );
   // ENGINE_VERSION tracks npm. The embedded solver reports the separate
   // Rust crate version when it inspects a contingency study.
   const root = resolve(engine, "../..");
@@ -169,6 +188,7 @@ try {
   core.initSync({ module: readFileSync(wasm) });
   const input = readFileSync(join(root, "validation/evidence/studies/case3.m"));
   const payload = JSON.parse(core.ingest_case(input, "matpower"));
+  await checkDemand(payload.module_json);
   const study = new core.ContingencyStudy(payload.module_json, '{"mode":"dc"}');
   try {
     const info = JSON.parse(new TextDecoder().decode(study.inspect()));

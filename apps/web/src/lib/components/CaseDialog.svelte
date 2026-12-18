@@ -1,11 +1,18 @@
 <script lang="ts">
+	import { localSolverReady } from '../offline.js';
 	import { prioritizeCase } from '../public-cache.js';
 	import GridPreview from './GridPreview.svelte';
 	import { gridPreset } from '../demos/grid.js';
 	import { onDestroy, tick } from 'svelte';
 	import type { CaseSummary } from '@tellegen/engine';
 	import { generateGrid, type Generated } from '../generated-grid.js';
-	import { downloadText, errorText, getCommandRegistry, getController } from '@tellegen/svelte';
+	import {
+		downloadText,
+		errorText,
+		getCommandRegistry,
+		getController,
+		type WaterExample
+	} from '@tellegen/svelte';
 
 	let {
 		openGenerated
@@ -28,6 +35,16 @@
 	const generatedSeed = $derived(grid?.report.provenance.seed);
 	const current = $derived(!busy && grid && generatedSeed === seed ? grid : null);
 	let choices = $state.raw<CaseSummary[]>();
+	const groups = $derived([
+		{ title: 'Transmission', cases: choices?.filter((c) => c.model !== 'multiconductor') },
+		{ title: 'Distribution', cases: choices?.filter((c) => c.model === 'multiconductor') }
+	]);
+	const water = $derived(ctrl.app.waterEnabled ? ctrl.waterExamples : []);
+	const dynamics = $derived(
+		visible && mode === 'examples' && ctrl.app.dynamicsEnabled
+			? commands.all().find((c) => c.id === 'dynamics:demo')
+			: undefined
+	);
 
 	// Each menu entry is also a command, available after leaving the start screen.
 	for (const command of [
@@ -57,7 +74,67 @@
 		visible = true;
 	}
 
+	// A direct link can arrive before the provider restores Experimental
+	// features. Never load another case behind a local import or saved study.
+	export async function waterLink(id: string) {
+		const example = ctrl.waterExamples.find((c) => c.id === id);
+		if (!example) return;
+		await tick();
+		const app = ctrl.app;
+		if (!app.waterEnabled) {
+			app.log.notify({
+				stage: 'Open',
+				severity: 'note',
+				message: app.waterConfigured
+					? 'To open ' +
+						example.label +
+						', enable Experimental features in Settings and choose Examples.'
+					: 'This build needs the water engine to open ' + example.label + '.'
+			});
+			return;
+		}
+		await openWater(example, true);
+	}
+
+	async function openWater(example: WaterExample, linked = false) {
+		const controller = new AbortController();
+		request = controller;
+		const app = ctrl.app;
+		if (!linked) {
+			close.focus();
+			busy = true;
+			requested = example.id;
+			error = '';
+			retry = false;
+		}
+		try {
+			// Give the service worker the first request for the network and
+			// its solver, so both are available when this link reopens offline.
+			await localSolverReady();
+			if (
+				controller.signal.aborted ||
+				!app.waterEnabled ||
+				(linked &&
+					(dialog.open ||
+						app.parsingFile ||
+						app.activeCaseId ||
+						app.activeLocalId ||
+						app.activeMultiId ||
+						app.activeWaterId ||
+						app.studyView))
+			)
+				return;
+			const loaded = await ctrl.water.openExample(example, controller.signal);
+			if (linked || controller.signal.aborted) return;
+			if (loaded) dialog.close();
+			else error = 'Could not open ' + example.label + '. Try again or choose another network.';
+		} finally {
+			finish(controller);
+		}
+	}
+
 	export async function examples(id?: string | null) {
+		request?.abort();
 		const controller = new AbortController();
 		request = controller;
 		requested = id;
@@ -95,6 +172,7 @@
 	}
 
 	export async function generate() {
+		request?.abort();
 		busy = false;
 		seed = generatedSeed ?? gridPreset.request.seed;
 		await show('generate');
@@ -154,33 +232,64 @@
 		<button bind:this={close} onclick={() => dialog.close()}>Close</button>
 	</div>
 	{#if mode === 'examples'}
-		{#if choices?.length}<p>
-				ACTIVSg and CATS are synthetic test grids. Select an example to load it.
-			</p>{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if retry}<button onclick={() => examples(requested)}>Retry</button>{/if}
 		{#if busy}
 			<p role="status">{requested ? 'Opening example…' : 'Loading examples…'}</p>
-		{:else if choices}
-			{#each choices as choice (choice.id)}
-				<button
-					class="choice"
-					disabled={!!choice.unavailable_reason}
-					onclick={() => examples(choice.id)}
-				>
-					<span>{choice.name}</span>
-					<small>
-						{choice.unavailable_reason ??
-							(choice.model === 'multiconductor' ? 'Distribution' : 'Transmission')}
-					</small>
-				</button>
+		{:else}
+			{#if choices?.length}
+				<p>ACTIVSg, Texas7k and CATS are synthetic test grids.</p>
+				{#each groups as group (group.title)}
+					{#if group.cases?.length}
+						<h3>{group.title}</h3>
+						{#each group.cases as choice (choice.id)}
+							<button
+								class="choice"
+								disabled={!!choice.unavailable_reason}
+								onclick={() => examples(choice.id)}
+							>
+								<span>{choice.name}</span>
+								<small>
+									{choice.unavailable_reason ?? choice.n_bus.toLocaleString() + ' buses'}
+								</small>
+							</button>
+						{/each}
+					{/if}
+				{/each}
 			{:else}
-				<p role="status">No hosted examples are available.</p>
+				{#if !error}<p role="status">No hosted examples are available.</p>{/if}
 				<button class="choice" onclick={generate}>
 					<span>Generate a synthetic grid</span>
 					<small>{gridPreset.request.region.label}</small>
 				</button>
-			{/each}
+			{/if}
+			{#if water.length || dynamics}
+				<h3>Experimental</h3>
+				{#each water as network (network.id)}
+					<button
+						class="choice"
+						disabled={!!ctrl.water.loadingExample}
+						onclick={() => openWater(network)}
+					>
+						<span>{network.label}</span>
+						<small>{network.region}</small>
+					</button>
+				{/each}
+				{#if dynamics}
+					{@const command = dynamics}
+					<button
+						class="choice"
+						disabled={ctrl.dynamics.openingDemo}
+						onclick={() => {
+							dialog.close();
+							commands.run(command);
+						}}
+					>
+						<span>WECC 240</span>
+						<small>RMS dynamics</small>
+					</button>
+				{/if}
+			{/if}
 		{/if}
 		<a
 			href="/water-visible/"
@@ -219,7 +328,15 @@
 					readonly={busy || opening}
 				/>
 			</label>
-			<button aria-disabled={busy || opening}>Regenerate</button>
+			<button
+				aria-disabled={busy || opening}
+				onclick={(event) => {
+					// Keep focus in the seed field on an implicit submit with Enter.
+					if (event.detail) event.currentTarget.focus({ preventScroll: true });
+				}}
+			>
+				Regenerate
+			</button>
 		</form>
 		<div role="status">
 			{#if busy}
@@ -227,7 +344,7 @@
 			{:else if opening}
 				Opening the grid…
 			{:else if current}
-				Seed {generatedSeed} · {current.ingest.n_bus} buses · {current.ingest.n_branch} lines · {Math.round(
+				Seed {generatedSeed}, {current.ingest.n_bus} buses, {current.ingest.n_branch} lines, {Math.round(
 					current.ingest.load_mw
 				)} MW
 			{:else if !error}
@@ -346,11 +463,29 @@
 		background: var(--accent-fill);
 		color: var(--on-accent);
 	}
+	h3 {
+		font-size: var(--fs-label);
+		margin: 16px 0 4px;
+		color: var(--text-secondary);
+	}
 	.choice {
 		width: 100%;
-		margin-top: 6px;
 		text-align: left;
 		overflow-wrap: anywhere;
+		padding: 7px 8px;
+		background: none;
+		border: 0;
+		border-radius: 0;
+		border-top: 1px solid var(--line);
+	}
+	.choice small {
+		font-size: var(--fs-label);
+		font-variant-numeric: tabular-nums;
+	}
+	.choice:enabled:hover,
+	.choice:focus-visible {
+		background: var(--accent-soft);
+		color: var(--text-accent);
 	}
 	a {
 		color: var(--text-accent);

@@ -227,10 +227,10 @@ try {
 	});
 	assert.ok(saved.analysis_id);
 	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const library = page.locator('[data-panel=studies]');
 	await library
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption({ label: 'Bay Area 100 MW candidates, comparison' });
 	await library.locator('article h4').first().waitFor();
 	assert.deepEqual(

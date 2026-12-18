@@ -139,15 +139,15 @@ export const TELLEGEN_ERROR_CODES = {
     next: "Choose a format the `export_case` schema lists for this case.",
   },
 
-  // Saved analyses and the browser-local archive.
+  // Saved studies and the browser-local archive.
   STORAGE_QUOTA: { when: "Browser storage has insufficient space for new artifacts.", next: "Free space, then retry the save. The last committed revision is available." },
-  STORAGE_FAILURE: { when: "IndexedDB could not finish an analysis read or write.", next: "Inspect the reported browser error and retry. A failed transaction rolls back." },
-  STORAGE_CORRUPT: { when: "A saved analysis references a missing or unreadable artifact.", next: "Import a previously exported copy of the analysis." },
-  STORAGE_UNAVAILABLE: { when: "Browser-local analysis storage is unavailable.", next: "Open a browser context with IndexedDB enabled." },
-  STORAGE_BLOCKED: { when: "An older tab is holding the analysis database open during an upgrade.", next: "Close or reload the other tab and retry." },
-  STUDY_SIZE_LIMIT: { when: "A portable Study exceeds its artifact or import size limit.", next: "Use Save analysis on the selected comparison results or export individual networks." },
-  STUDY_INVALID_RESPONSE: { when: "An analysis worker response cannot be decoded or validated.", next: "Download diagnostics and retry from the last saved revision." },
-  STUDY_ENGINE_FAILURE: { when: "A saved analysis operation failed inside the worker without a more specific engine code.", next: "Inspect the operation and worker message in local diagnostics." },
+  STORAGE_FAILURE: { when: "IndexedDB could not finish a study read or write.", next: "Inspect the reported browser error and retry. A failed transaction rolls back." },
+  STORAGE_CORRUPT: { when: "A saved study references a missing or unreadable artifact.", next: "Import a previously exported copy of the study." },
+  STORAGE_UNAVAILABLE: { when: "Browser-local study storage is unavailable.", next: "Open a browser context with IndexedDB enabled." },
+  STORAGE_BLOCKED: { when: "An older tab is holding the study database open during an upgrade.", next: "Close or reload the other tab and retry." },
+  STUDY_SIZE_LIMIT: { when: "A portable Study exceeds its artifact or import size limit.", next: "Use Save comparison on the selected comparison results or export individual networks." },
+  STUDY_INVALID_RESPONSE: { when: "A study worker response cannot be decoded or validated.", next: "Download diagnostics and retry from the last saved revision." },
+  STUDY_ENGINE_FAILURE: { when: "A saved study operation failed inside the worker without a more specific engine code.", next: "Inspect the operation and worker message in local diagnostics." },
 
   // Capacity planning
   PLANNING_UNAVAILABLE: {

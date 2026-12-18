@@ -82,7 +82,11 @@
 	/** The tabs' natural width; the left dock grows to fit them and the controls. */
 	let tabsWidth = $state(0);
 	$effect(() => {
-		layout.stripMin = stripShown && !layout.compact ? tabsWidth + STRIP_CONTROLS + 10 : 0;
+		const width = stripShown && !layout.compact ? tabsWidth + STRIP_CONTROLS + 10 : 0;
+		// The measured tabs sit inside the strip we resize. Let ResizeObserver
+		// finish delivering this frame before changing their parent's width.
+		const frame = requestAnimationFrame(() => (layout.stripMin = width));
+		return () => cancelAnimationFrame(frame);
 	});
 	/** The shortest the phone sheet is while open. */
 	const SHEET_MIN = 140;
@@ -137,7 +141,12 @@
 					parseFloat(style.paddingBottom)
 			);
 		};
-		const sizes = new ResizeObserver(measure);
+		// A new sheet height also resizes the panel containing these children.
+		let frame = 0;
+		const sizes = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(measure);
+		});
 		const watch = () => {
 			sizes.disconnect();
 			for (const kid of content.children) sizes.observe(kid);
@@ -149,6 +158,7 @@
 		return () => {
 			sizes.disconnect();
 			children.disconnect();
+			cancelAnimationFrame(frame);
 		};
 	});
 	// The sheet's handle: drag to resize, drag down to close, or tap to switch

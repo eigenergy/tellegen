@@ -253,7 +253,7 @@ export async function grantCaseAccess(page: Page, capability?: 'Modify' | 'Expor
 	await expect(panel).toBeVisible();
 	if (capability !== 'Import') {
 		const allow = panel.getByRole('button', { name: 'Allow read access' });
-		// A saved analysis may still be projecting its network when the
+		// A saved study may still be projecting its network when the
 		// permissions panel opens. Wait for the case-specific controls.
 		await expect(allow.or(panel.getByText('Read access on'))).toBeVisible();
 		if (await allow.isVisible()) await allow.click();
@@ -284,7 +284,7 @@ export async function confirmTool(page: Page, name: string, input: Record<string
 
 /** Wait for this saved snapshot. The old result can still say Converged while replay runs. */
 export async function expectPrivateReplay(page: Page, id: string) {
-	const picker = page.getByRole('combobox', { name: 'Saved analysis', exact: true });
+	const picker = page.getByRole('combobox', { name: 'Saved study', exact: true });
 	await expect(picker.locator(`option[value="mc:${id}"]`)).toHaveCount(1, { timeout: 90_000 });
 	await expect(picker).toBeEnabled({ timeout: 90_000 });
 	expect(await callTool(page, 'inspect_case', {})).toMatchObject({

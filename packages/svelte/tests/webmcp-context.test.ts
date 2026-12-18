@@ -274,7 +274,12 @@ describe('WebMCP displayed-state context', () => {
 		const b = [-122.1, 38];
 		const lower = [a, b, [-122.1, 37.9]];
 		const upper = [a, b, [-122.2, 38]];
-		const outer = [[-123, 37], [-121, 37], [-121, 39], [-123, 39]];
+		const outer = [
+			[-123, 37],
+			[-121, 37],
+			[-121, 39],
+			[-123, 39]
+		];
 		const x = -122.15;
 		expect(inPolygon(x, 37.95, [lower])).toBe(true);
 		expect(inPolygon(x, 37.95, [upper])).toBe(true);
@@ -462,6 +467,44 @@ describe('WebMCP displayed-state context', () => {
 		});
 	});
 
+	it('reports solver binding flags independently from measured loading', async () => {
+		const { ctrl, app, live } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		const check = async (count: number | null) => {
+			expect(await adapter.inspectCase(signal())).toMatchObject({
+				solution: { binding_branches: count }
+			});
+		};
+		live.solution = {
+			...live.solution!,
+			flows: [
+				{
+					branch: 1,
+					loading: 1.1,
+					mw: 110,
+					loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+				}
+			]
+		};
+		await check(null);
+		live.solution = {
+			...live.solution,
+			branch_constraints: [{ branch: 1, enforced: false, binding: false }]
+		};
+		await check(0);
+		live.solution = {
+			...live.solution,
+			branch_constraints: [{ branch: 1, enforced: true, binding: true }]
+		};
+		await check(1);
+		live.solving = true;
+		await check(null);
+		live.solving = false;
+		live.formulation = 'acpf';
+		await check(null);
+	});
+
 	it('qualifies stated branch limits and preserves unavailable rating information', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
@@ -562,6 +605,48 @@ describe('WebMCP displayed-state context', () => {
 		});
 	});
 
+	it('keeps failed input edits readable without reporting the previous solution', async () => {
+		const { ctrl, app, live, saved } = host();
+		app.studyView = null;
+		const adapter = createTellegenWebMcpAdapter(ctrl);
+		live.ratings = { 1: -10 };
+		live.failedCalculation = 'dcopf';
+		live.solveSeq = 2;
+		live.solveMs = null;
+		live.solveBackend = 'clarabel-wasm';
+		const branch = {
+			caseId: live.id,
+			elementKind: 'branch' as const,
+			sortBy: 'id' as const,
+			direction: 'asc' as const,
+			limit: 1
+		};
+		expect(await adapter.inspectCase(signal())).toMatchObject({
+			failed_calculation: 'dcopf',
+			edits: { rating_count: 1 },
+			solution: { objective: null, objective_delta: null, binding_branches: null }
+		});
+		expect(
+			await adapter.queryNetwork({ ...branch, fields: ['rating_mw'] }, signal())
+		).toMatchObject({ elements: [{ rating_mw: 90 }] });
+		for (const fields of [['loading'], ['flow_mw'], ['loading_state']]) {
+			await expect(adapter.queryNetwork({ ...branch, fields }, signal())).rejects.toMatchObject({
+				code: 'METRIC_UNAVAILABLE'
+			});
+		}
+		await expect(
+			adapter.queryNetwork(
+				{ ...branch, elementKind: 'bus', fields: ['price', 'generation_mw'] },
+				signal()
+			)
+		).rejects.toMatchObject({ code: 'METRIC_UNAVAILABLE' });
+		app.studyView = saved;
+		expect(await adapter.inspectCase(signal())).toMatchObject({
+			state_id: saved.id,
+			solution: { objective: 250 }
+		});
+	});
+
 	it('prevents price pages from mixing solutions, including during and after a failed live solve', async () => {
 		const { ctrl, app, live } = host();
 		app.studyView = null;
@@ -577,6 +662,10 @@ describe('WebMCP displayed-state context', () => {
 		live.solving = true;
 		live.solveSeq = 2;
 		const during = caseRevision(live);
+		expect(await adapter.inspectCase(signal())).toMatchObject({
+			solving: true,
+			solution: { objective: null, objective_delta: null, binding_branches: null }
+		});
 		await expect(async () => adapter.queryNetwork(prices, signal())).rejects.toMatchObject({
 			code: 'CASE_SOLVING'
 		});

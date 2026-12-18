@@ -142,7 +142,7 @@ export class OutageStudy {
 
 	#replaceDeck(deck: ContingencyDeck | null) {
 		if (this.attachment?.deck.con || deck?.con) {
-			// A named list replaces the automatic sweep and its event numbering.
+			// A named list replaces the automatic sweep and its contingency numbering.
 			this.choices.outages = initialChoices().outages;
 			this.choices.start = 1;
 			this.choices.length = undefined;
@@ -175,9 +175,13 @@ export class OutageStudy {
 				this.#check(signal);
 				const info = study.inspect();
 				if (info.total === 0)
-					throw new Error('No events match this selection. Check your outage filters and files.');
+					throw new Error(
+						'No contingencies match this selection. Check your outage filters and files.'
+					);
 				if (input.start >= info.total)
-					throw new Error('The study has ' + info.total + ' events. Choose an earlier start.');
+					throw new Error(
+						'The study has ' + info.total + ' contingencies. Choose an earlier start.'
+					);
 				const length = Math.min(
 					info.max_length,
 					info.total - input.start,
@@ -203,7 +207,7 @@ export class OutageStudy {
 	}
 
 	inspect(row: EventRow) {
-		return this.#task('Solving selected event', async (signal) => {
+		return this.#task('Solving selected contingency', async (signal) => {
 			const study = this.#study;
 			if (!study) return;
 			this.selected = row;
@@ -217,6 +221,14 @@ export class OutageStudy {
 			this.base = base;
 			this.detail = detail;
 		});
+	}
+
+	/** Stop inspecting a contingency. The screen and its base case stay. */
+	close() {
+		if (this.busy) return;
+		this.selected = undefined;
+		this.detail = undefined;
+		this.rebuilt = undefined;
 	}
 
 	verify() {

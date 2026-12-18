@@ -1,10 +1,10 @@
 # Settings
 
-Open **Settings** in the header or panel toolbar. For a distribution case, **Power flow settings** in **Network** or **Saved analyses** opens the same panel.
+Open **Settings** in the header or panel toolbar. For a distribution case, **Power flow settings** in **Network** or **Saved studies** opens the same panel.
 
 Calculation settings belong to the selected case. Changing a valid setting in the panel starts the calculation. For a numeric field, enter the value and leave the field to apply it. If the calculation fails or you cancel, the previous result and the settings that produced it stay on screen. Load edits and sensitivities use those settings until a new run succeeds.
 
-The panel groups load-model and constraint behavior separately from numerical controls. Advanced multiconductor tolerances are collapsed. The load envelope changes equations, and angle/thermal selections change the DC OPF optimization model. For distribution cases with unsupplied islands, **Network** and **Saved analyses** list the exclusions and offer **Solve energized network**. Changing a power-flow setting also runs on the energized islands. After a successful run the case keeps that selection, including when reopened. Clearing a numeric field restores its case default.
+The panel groups load-model and constraint behavior separately from numerical controls. Advanced multiconductor tolerances are collapsed. The load envelope changes equations, and angle/thermal selections change the DC OPF optimization model. For distribution cases with unsupplied islands, **Network** and **Saved studies** list the exclusions and offer **Solve energized network**. Changing a power-flow setting also runs on the energized islands. After a successful run the case keeps that selection, including when reopened. Clearing a numeric field restores its case default.
 
 ## Scope and defaults
 

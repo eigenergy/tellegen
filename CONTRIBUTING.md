@@ -76,16 +76,68 @@ A maintainer can lift a rule with a label.
 - Use `PanelFrame` for a workspace tool. Keep `title` descriptive and
   `tabLabel` short. Request `activeWidth` when alternatives need to sit
   side by side. Leave space to select equipment on the map or diagram.
+- Keep a panel for results and the current selection. A control that acts on
+  the whole network belongs in the header toolbar: the File menu
+  (`CaseFileMenu`), the calculation, the diagram switch and bus lookup are
+  there on a window wide enough for them, and in the Network panel on a
+  narrower one (`PanelLayout.toolbar`). The key to the map's colours is
+  `MapKey`, drawn over the map on a wide window (`PanelLayout.keyOnMap`).
+  State a result as figures with `StatBoxes` and a plain sentence; do not
+  wrap it in a tinted or outlined box.
 - Use the type, spacing and surface tokens in
   `packages/svelte/src/lib/styles.css`. Use `--accent` for selection and
   focus. Reserve amber and red marks for limits and warnings, with a text
   label in `--text-warning` or `--text-danger`.
 - Align numbers with tabular figures. State units and the reference for each
   change. Label missing values and keep precise values available. Use the
-  same quantity and scale for the map, its key and the inspector.
+  same quantity and scale for the map, its key and the inspector. Label
+  clipped ends and use the observed range when percentiles hide a sparse
+  signal. During a drag, keep the reference and colour scale fixed.
+- Draw a rated line as a channel and its fill, with
+  `packages/svelte/src/lib/channels.ts`. The pale track is as wide as the
+  rating allows and the fill inside it is the loading, so the gap between
+  them is the margin. A line at its rating fills its channel, and a line
+  over it spills past the edge. Put a `LineSample` beside a line's numbers
+  in a panel, so a row shows the line as the map draws it.
+- Draw what an analysis would change on the network itself, with the marks
+  in `packages/svelte/src/lib/network-marks.ts`. Grey, amber and red stay
+  with the solved state. Purple loads a line further and green relieves it,
+  as on the price-change ramp. The ink tints the line's channel and edges
+  its fill by the size of the change. A ring marks a bus whose generation
+  responds, and an empty channel is out of service. Build a `NetworkMarks`
+  from the result, set `basis` to `estimate` for a linearization or
+  `solved` for a re-solve, and assign it to `AppState.networkMarks` while
+  the result is on screen. Show `MarksKey`, or rows with `LineSample`,
+  beside the reading. Add a tone or shape there before drawing a one-off
+  layer. For a contingency, pass the study’s base and post-contingency
+  readings to `contingencyMarks`. Keep the dispatch, terminal, rating set
+  and monitoring limits together. Clear the marks when inspection ends.
+  A reporting threshold does not change the equipment rating.
+- Mark a selected or current row with `--accent-soft` behind it, and set a
+  note apart with space or a rule above it. A coloured bar down one edge is
+  not used.
+- Do not separate facts with a centred dot or any other ornament. Use a
+  comma, a colon or parentheses in a sentence, and separate elements with
+  spacing in a row. Leave out a status word that says nothing: show a state
+  only when it differs from the ordinary one.
 - Check a narrow screen, both themes and reduced motion. Follow a selection
   with the keyboard. When a control disappears, move focus to the result or
   back to the control that opened it. Keep actions usable without hover.
+
+### Simulations and equipment models
+
+- Keep the network visible. Put playback or live controls, simulated time
+  and plots in one bottom dock. Distinguish pace from integration step.
+  Show where a disturbance occurred and when it was applied and cleared.
+- Link plot windows and cursors across quantities. Use one unit per plot
+  and the same trace colour for a given machine throughout the view.
+  Extend `TraceChart` for shared interactions. For a frequency response,
+  align magnitude (dB) and phase (degrees) on a logarithmic axis in Hz.
+- Select the same unit in the network, parameter editor and block diagram.
+  Keep symbols, values, units and per-unit bases together. Preserve the
+  opened values for undo, check the model revision before applying edits
+  and mark results that predate the change. Make port connections possible
+  with a keyboard or taps. Scope editing shortcuts to the focused view.
 
 ## Changesets
 

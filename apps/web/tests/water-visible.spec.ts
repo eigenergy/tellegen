@@ -39,6 +39,8 @@ async function figure(results: Locator, label: string) {
 test('the page opens with a data center placed and its cooling choices compared', async ({
 	page
 }) => {
+	// Each cooling change runs the hourly model again. Keep the assertion deadlines.
+	test.setTimeout(120_000);
 	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	// The Network panel is engineering detail: closed here, and it stays closed below.
@@ -106,6 +108,7 @@ test('the page opens with a data center placed and its cooling choices compared'
 			water.locator('.assumption', { hasText: `Site power per MW of computing, ${ratio}` })
 		).toContainText('Assumption');
 	await expect(water.getByRole('link', { name: '2016 US average (LBNL)' })).toBeVisible();
+	await expect(water.getByText('Desalination and pumping by delivery point')).toBeVisible();
 	await expect(water.getByText(SYNTHETIC)).toHaveCount(1);
 	await expect(water.getByRole('spinbutton', { name: 'Own desalination electricity' })).toHaveValue(
 		'3.5'
@@ -131,6 +134,9 @@ test('the page opens with a data center placed and its cooling choices compared'
 test('data centers are placed from the action bar, several at once, and removed', async ({
 	page
 }) => {
+	// This workflow runs the coupled demo at startup, after placement, after
+	// each removal and on reset. Keep the individual action deadlines.
+	test.setTimeout(120_000);
 	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	const bar = page.getByRole('toolbar', { name: 'Map actions' });
@@ -138,6 +144,13 @@ test('data centers are placed from the action bar, several at once, and removed'
 	await expect(place).toBeEnabled();
 	await expect(bar).toContainText('Demand');
 	await expect(water.getByText('Data center 1')).toBeVisible();
+
+	// A wide map already shows electrical scales. Keep the water symbols beside the action.
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await expect(page.getByRole('complementary', { name: 'Map scales' })).toBeVisible();
+	await expect(bar).toContainText('Water main');
+	await expect(bar).not.toContainText('Demand');
+	await expect(bar).not.toContainText('Near limit');
 
 	// The button and Escape turn placement on and off.
 	await place.click();
@@ -194,6 +207,124 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 	for (const radio of await choices.locator('label').all())
 		expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+	// The solver can fill in the scale after first paint. Even the narrowest
+	// layout must keep both controls inside their toolbar and clear of zoom.
+	await page.setViewportSize({ width: 320, height: 670 });
+	const bar = page.getByRole('toolbar', { name: 'Map actions' });
+	await expect(bar).toContainText('Demand');
+	const remove = bar.getByRole('button', { name: 'Remove data center 1' });
+	await expect(remove).toBeVisible();
+	await expect
+		.poll(() =>
+			bar.evaluate((element) => {
+				const bounds = element.getBoundingClientRect();
+				return [...element.querySelectorAll('button')].every((button) => {
+					const box = button.getBoundingClientRect();
+					return box.height >= 44 && box.left >= bounds.left && box.right <= bounds.right;
+				});
+			})
+		)
+		.toBe(true);
+});
+
+test.describe('compact map placement', () => {
+	// The coupled model and software-rendered map share a runner across
+	// three rotations. Keep the same per-step limits as on desktop.
+	test.describe.configure({ timeout: 120_000 });
+	test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+	test('Network cancels placement when it hides the placement controls', async ({ page }) => {
+		await page.setViewportSize({ width: 320, height: 568 });
+		await page.goto('/water-visible/uae/');
+		const button = (name: string) => page.getByRole('button', { name, exact: true });
+		const water = page.getByRole('complementary', { name: 'Water', exact: true });
+		await water.getByText('Water plants', { exact: true }).tap();
+		await water.getByRole('row', { name: /^Jebel Ali / }).tap();
+		await button('Place data center').tap();
+		const cue = page.getByRole('status').filter({ hasText: 'a substation to place a data center' });
+		await expect(cue).toBeVisible();
+		const network = page.getByRole('complementary', { name: 'Network', exact: true });
+		await button('Network').tap();
+		await expect(network).toBeVisible();
+		await expect(cue).toHaveCount(0);
+		await button('Network').tap();
+		await expect(network).toBeHidden();
+		await expect(button('Place data center')).toHaveAttribute('aria-pressed', 'false');
+		const bus = page.locator('.selected-bus-cue');
+		await expect(bus).toBeInViewport();
+		const point = (await bus.boundingBox())!;
+		await page.touchscreen.tap(point.x + point.width / 2, point.y + point.height / 2);
+		if (!(await water.isVisible())) await button('Water').tap();
+		await expect(water).toBeVisible();
+		await expect(button('Data center 2')).toHaveCount(0);
+	});
+
+	test('the placement instruction and Cancel stay above the sheet and below the header', async ({
+		page
+	}) => {
+		await page.goto('/water-visible/uae/');
+		const bar = page.getByRole('toolbar', { name: 'Map actions' });
+		const water = page.getByRole('complementary', { name: 'Water', exact: true });
+		const place = bar.getByRole('button', { name: 'Place data center', exact: true });
+		const cancel = bar.getByRole('button', { name: 'Cancel', exact: true });
+		const cue = page.getByRole('status').filter({ hasText: 'a substation to place a data center' });
+		const handle = page.locator('.sheet-handle');
+		await expect(bar).toContainText('Demand');
+		for (const [width, height] of [
+			[640, 360],
+			[320, 568],
+			[390, 844]
+		]) {
+			await page.setViewportSize({ width, height });
+			await expect(place).toBeEnabled();
+			await place.tap();
+			await expect(cue).toBeVisible();
+			await expect(cancel).toBeVisible();
+			await expect
+				.poll(async () => {
+					const action = (await cancel.boundingBox())!;
+					const message = (await cue.boundingBox())!;
+					const grip = (await handle.boundingBox())!;
+					const header = (await page.locator('header.over-map').boundingBox())!;
+					return (
+						message.y >= header.y + header.height &&
+						message.y + message.height <= action.y &&
+						action.y + action.height <= grip.y &&
+						action.x >= 0 &&
+						action.x + action.width <= width
+					);
+				})
+				.toBe(true);
+			// A touch browser can leave hover active until the next tap.
+			await cancel.hover();
+			await expect
+				.poll(() =>
+					cancel.evaluate((button) => {
+						const pixel = new OffscreenCanvas(1, 1).getContext('2d')!;
+						const paint = (color: string) => {
+							pixel.fillStyle = color;
+							pixel.fillRect(0, 0, 1, 1);
+							const [r, g, b] = Array.from(pixel.getImageData(0, 0, 1, 1).data, (channel) => {
+								const v = channel / 255;
+								return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+							});
+							return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+						};
+						// Include the toolbar under the translucent pressed fill.
+						paint(getComputedStyle(button.closest('[role=toolbar]')!).backgroundColor);
+						const style = getComputedStyle(button);
+						const background = paint(style.backgroundColor);
+						const text = paint(style.color);
+						return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+					})
+				)
+				.toBeGreaterThanOrEqual(4.5);
+			await cancel.tap();
+			await expect(cue).toHaveCount(0);
+			await expect(water).toBeVisible();
+		}
+	});
 });
 
 test('the slides drive the live grid', async ({ page }) => {
@@ -240,7 +371,7 @@ test('the slides drive the live grid', async ({ page }) => {
 	await page.keyboard.press('ArrowRight');
 	await expect(status).toHaveText('4 / 7');
 	await expect(page.getByRole('button', { name: 'UAE Local Edited' })).toBeVisible();
-	await expect(page.getByText('MW at the water plants')).toBeVisible();
+	await expect(page.getByText('MW for desalination and pumping')).toBeVisible();
 
 	// The costs come from the day's solves.
 	await page.keyboard.press('ArrowRight');

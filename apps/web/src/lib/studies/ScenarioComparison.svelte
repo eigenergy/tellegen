@@ -248,7 +248,7 @@
 			<header>
 				<div>
 					<h3 tabindex="-1" bind:this={heading}>Comparison results</h3>
-					<p class="muted">{description.name} · {calculation(page.formulation)}</p>
+					<p class="muted">{description.name}, {calculation(page.formulation)}</p>
 				</div>
 				{#if running}
 					<button
@@ -267,7 +267,7 @@
 			</header>
 			<div class="summary">
 				<p role="status">
-					{page.completed} of {page.total} evaluated · {page.successful} solved · {page.qualified}
+					{page.completed} of {page.total} evaluated, {page.successful} solved, {page.qualified}
 					{page.qualified === 1 ? 'qualifies' : 'qualify'}
 				</p>
 				{#if page.status === 'cancelled'}<strong>Cancelled</strong>{/if}
@@ -278,7 +278,7 @@
 					></progress>{/if}
 				{#if page.infeasible || page.failed || (page.unfinished && !running)}
 					<p class="warning">
-						{page.infeasible} infeasible · {page.failed} failed · {page.unfinished}
+						{page.infeasible} infeasible, {page.failed} failed, {page.unfinished}
 						unfinished
 					</p>
 				{/if}
@@ -321,9 +321,10 @@
 								: 'Which line rating should change?'}
 					</h3>
 					<p class="muted">
-						Live baseline · {active.network.name} · {calculation(active.formulation)}
-						{#if Object.keys(active.deltas).length || Object.keys(active.ratings).length}
-							· Includes edits{/if}
+						Live baseline: {active.network.name}, {calculation(
+							active.formulation
+						)}{#if Object.keys(active.deltas).length || Object.keys(active.ratings).length},
+							includes edits{/if}
 					</p>
 				</div>
 				{#if page}<button onclick={() => switchView(false)}>Back to results</button>{/if}
@@ -434,7 +435,7 @@
 									<Metrics metrics={row.metrics} units={page.units} {row} />
 								</details>
 							{:else}
-								<p>{row.code ?? row.status}{row.error ? ' · ' + row.error : ''}</p>
+								<p>{row.code ?? row.status}{row.error ? ': ' + row.error : ''}</p>
 								{#if row.failure}<ScenarioFailure failure={row.failure} />{/if}
 							{/if}
 							{#if row.can_diagnose}{#key page.id}
@@ -461,7 +462,7 @@
 						</div>
 					{/if}
 					<label>
-						Analysis name<input required bind:value={selection.title} maxlength="200" />
+						Comparison name<input required bind:value={selection.title} maxlength="200" />
 					</label>
 					<div class="actions">
 						<button
@@ -470,10 +471,10 @@
 								void act(
 									() =>
 										workspace.saveComparison(selection.title.trim(), page.id, selection.selected),
-									{ text: 'Saved in Saved analyses.' }
+									{ text: 'Comparison saved.' }
 								)}
 						>
-							Save analysis
+							Save comparison
 						</button>
 						<button
 							disabled={working || active?.id !== page.case_id || active.solving}

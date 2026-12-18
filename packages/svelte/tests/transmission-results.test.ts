@@ -77,6 +77,7 @@ describe('transmission operating limits', () => {
 		const previous = { ...solution, formulation: 'dcopf', status: 'optimal' };
 		expect(operatingContext('acpf', previous, false, false)).toMatchObject({
 			stale: true,
+			dcBasis: true,
 			status: 'optimal'
 		});
 		expect(operatingContext('acpf', previous, false, false).freshness).toBe('Out of date');

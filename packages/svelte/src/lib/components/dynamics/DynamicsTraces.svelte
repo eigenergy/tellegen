@@ -222,7 +222,7 @@
 				{ key: 'sum:pl', label: 'Total load (MW)', data: pTotal, color: '--series-1', width: 2 },
 				{
 					key: 'sum:ql',
-					label: 'Total reactive load (Mvar)',
+					label: 'Total reactive load (MVAr)',
 					data: qTotal,
 					color: '--series-3',
 					width: 2
@@ -240,7 +240,7 @@
 				series,
 				band: null,
 				refLines: [],
-				unit: 'MW / Mvar',
+				unit: 'MW, MVAr',
 				summary: `Loads, total ${pTotal[pTotal.length - 1].toFixed(0)} MW at the end`
 			};
 		}
@@ -292,17 +292,19 @@
 					aria-selected={tab === id}
 					aria-controls="dyn-trace-panel"
 					tabindex={tab === id ? 0 : -1}
-					onclick={() => (tab = id)}>{name}</button
+					onclick={() => (tab = id)}
 				>
+					{name}
+				</button>
 			{/each}
 		</div>
 		<div class="trace-legend">
 			{#each chart.series.filter((s) => (s.alpha ?? 1) > 0.3).slice(-6) as s (s.key)}
 				<span class="chip"><i style:background="var({s.color})"></i>{s.label}</span>
 			{/each}
-			{#if chart.band}<span class="chip"
-					><i class="band" style:background="var({chart.band.color})"></i>{chart.band.label}</span
-				>{/if}
+			{#if chart.band}<span class="chip">
+					<i class="band" style:background="var({chart.band.color})"></i>{chart.band.label}
+				</span>{/if}
 		</div>
 		<div class="tools">
 			{#if zoom}<button onclick={() => (zoom = null)}>Reset zoom</button>{/if}
@@ -314,18 +316,18 @@
 		{#if asTable}
 			<div class="table" style:max-height="{height}px">
 				<table aria-label={chart.summary}>
-					<thead
-						><tr
-							><th>Time (s)</th>{#each tableSeries as s (s.key)}<th>{s.label}</th>{/each}</tr
-						></thead
-					>
+					<thead>
+						<tr>
+							<th>Time (s)</th>{#each tableSeries as s (s.key)}<th>{s.label}</th>{/each}
+						</tr>
+					</thead>
 					<tbody>
 						{#each tableRows as r (r.t)}
-							<tr
-								><td>{r.t.toFixed(1)}</td>{#each r.values as v, i (i)}<td
-										>{Number.isFinite(v) ? v.toFixed(3) : '–'}</td
-									>{/each}</tr
-							>
+							<tr>
+								<td>{r.t.toFixed(1)}</td>{#each r.values as v, i (i)}<td>
+										{Number.isFinite(v) ? v.toFixed(3) : '–'}
+									</td>{/each}
+							</tr>
 						{/each}
 					</tbody>
 				</table>

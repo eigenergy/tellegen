@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { guardMapRequests } from '../src/lib/map-privacy.svelte.js';
 import { Controller } from '../src/lib/controller.svelte.js';
 import {
@@ -39,6 +39,49 @@ function memory() {
 		removeItem: (key: string) => values.delete(key)
 	} as unknown as Storage;
 }
+
+describe('saving the current camera', () => {
+	it('waits for the latest fit even if the previous move ends late', async () => {
+		const app = new AppState();
+		app.camera = { ...camera, zoom: 7 };
+		const initial = app.requestFrame('first');
+		const first = app.frameSeq;
+		const snapshot = app.captureCamera(new AbortController().signal);
+		const current = app.requestFrame('second');
+		app.settleFrame(first);
+		await initial;
+		await Promise.resolve();
+		app.camera = camera;
+		app.settleFrame(app.frameSeq);
+		await current;
+		expect(await snapshot).toEqual(camera);
+	});
+	it('cancels a save without cancelling the map fit', async () => {
+		const app = new AppState();
+		const abort = new AbortController();
+		const flight = app.requestFrame('case');
+		const snapshot = app.captureCamera(abort.signal);
+		abort.abort();
+		await expect(snapshot).rejects.toMatchObject({ name: 'AbortError' });
+		app.camera = camera;
+		app.settleFrame();
+		await flight;
+		expect(await app.captureCamera(new AbortController().signal)).toEqual(camera);
+	});
+	it('omits a previous camera when no map handles the new request', async () => {
+		vi.useFakeTimers();
+		try {
+			const app = new AppState();
+			app.camera = camera;
+			void app.requestFrame('other');
+			const snapshot = app.captureCamera(new AbortController().signal);
+			await vi.runAllTimersAsync();
+			expect(await snapshot).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
 
 const key = 'tellegen.externalMaps.disabled';
 
@@ -155,9 +198,12 @@ describe('external maps', () => {
 
 	it('keeps an unreadable opt-out safe and the control usable without storage', () => {
 		const storage = memory();
-		storage.getItem = storage.setItem = storage.removeItem = () => {
-			throw new Error('denied');
-		};
+		storage.getItem =
+			storage.setItem =
+			storage.removeItem =
+				() => {
+					throw new Error('denied');
+				};
 		const { app, maps } = start(storage);
 		app.addLocal(file());
 		expect(maps.disabled).toBe(true);

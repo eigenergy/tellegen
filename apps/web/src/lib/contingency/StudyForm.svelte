@@ -12,7 +12,7 @@
 	let primary = $state<FileList>();
 	let extra = $state<FileList>();
 	const pending = $derived(!!primary?.length || (dialect === 'tara' && !!extra?.length));
-	const headline = $derived(files?.con ? 'Named cases' : 'Single branch outages');
+	const headline = $derived(files?.con ? 'Named contingencies' : 'Single branch outages');
 </script>
 
 {#snippet selection(title: string, field: Choices['outages'])}
@@ -33,7 +33,9 @@
 <section class="outage" aria-label="Contingency analysis">
 	<div class="subject">
 		<strong><bdi>{session.c.network?.name || session.c.id}</bdi></strong>
-		<span>{headline}{files ? ' · ' + (files.dialect === 'tara' ? 'TARA' : 'PSS/E') : ''}</span>
+		<span>
+			{headline}{files ? (files.dialect === 'tara' ? ', TARA files' : ', PSS/E files') : ''}
+		</span>
 	</div>
 	{#if !session.batch}
 		<p>Start from the case dispatch and committed load and rating edits. Screens run locally.</p>
@@ -55,7 +57,12 @@
 					</select>
 				</label>
 				<label>
-					Loading limit (%)<input type="number" min="0" step="any" bind:value={form.threshold} />
+					Reporting threshold (%)<input
+						type="number"
+						min="0"
+						step="any"
+						bind:value={form.threshold}
+					/>
 				</label>
 				<label>
 					Island handling
@@ -91,13 +98,13 @@
 				</p>
 			{/if}
 			<details bind:open={openFiles}>
-				<summary>Study files {files ? '· attached' : '· optional'}</summary>
+				<summary>Study files {files ? '(attached)' : '(optional)'}</summary>
 				{#if files}
 					<div class="actions">
 						<strong>
 							{['con', 'sub', 'mon', 'exc']
 								.filter((k) => k in files)
-								.join(' · ')
+								.join(', ')
 								.toUpperCase()}
 						</strong>
 						<button onclick={() => session.clearDeck()}>Remove files</button>
@@ -143,9 +150,11 @@
 				{@render selection('Monitored branches', form.monitors)}
 				<p>Separate area numbers with spaces or commas. Leave blank to include all.</p>
 				<div class="pair">
-					<label>First event<input type="number" min="1" step="1" bind:value={form.start} /></label>
 					<label>
-						Event count<input
+						First contingency<input type="number" min="1" step="1" bind:value={form.start} />
+					</label>
+					<label>
+						Contingency count<input
 							type="number"
 							min="1"
 							step="1"
@@ -173,7 +182,7 @@
 		<div class="actions">
 			<span role="status">
 				{session.busy}{session.progress
-					? ' · ' + session.progress.done + ' / ' + session.progress.total
+					? ' ' + session.progress.done + ' of ' + session.progress.total
 					: '…'}
 			</span>
 			<button onclick={() => session.stop()}>Stop</button>

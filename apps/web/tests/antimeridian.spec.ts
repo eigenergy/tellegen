@@ -70,7 +70,12 @@ const SOLUTION = {
 	prices: [1, 2, 3, 4].map((bus) => ({ bus, value: 20 + bus })),
 	va: [],
 	w: [],
-	flows: [1, 2, 3, 4].map((branch) => ({ branch, mw: 100, loading: 1 })),
+	flows: [1, 2, 3, 4].map((branch) => ({
+		branch,
+		mw: 100,
+		loading: 1,
+		loading_info: { basis: 'mw', rating: 100, rating_source: 'stated' }
+	})),
 	dispatch: [{ gen: 1, mw: 120 }]
 };
 

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { openCaseMenu } from './fixtures/chrome.js';
 import { expect, test } from './fixtures/page-errors.js';
 
 const preset = /\/_app\/immutable\/assets\/michigan-default\.[\w-]+\.json$/;
@@ -22,7 +23,7 @@ test('the first preview downloads only the requested preset and rejects stale by
 	const dialog = page.getByRole('dialog', { name: 'Generate a synthetic grid' });
 	const preview = async () => {
 		await generate.click();
-		await expect(dialog.getByRole('status')).toContainText('Seed 42 · 60 buses');
+		await expect(dialog.getByRole('status')).toContainText('Seed 42, 60 buses');
 		const download = page.waitForEvent('download');
 		await dialog.getByRole('button', { name: 'Export .pio.json' }).click();
 		return readFile(await (await download).path(), 'utf8');
@@ -78,7 +79,35 @@ test('closing a pending preview cancels it without starting the generator', asyn
 		release();
 	}
 	await generate.click();
-	await expect(dialog.getByRole('status')).toContainText('Seed 42 · 60 buses');
+	await expect(dialog.getByRole('status')).toContainText('Seed 42, 60 buses');
+	expect(loads).toEqual([]);
+});
+
+test('browsing file actions and opening the folder picker leave the engine idle', async ({
+	page,
+	context
+}) => {
+	const loads: string[] = [];
+	context.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (engine.test(path)) loads.push(path);
+	});
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Generate', exact: true }).click();
+	await page.getByRole('button', { name: 'Open grid' }).click();
+	await expect(page.locator('.solvecard')).toContainText('Precomputed');
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await openCaseMenu(page);
+	const chooser = page.waitForEvent('filechooser');
+	await page.getByRole('button', { name: /^Open folder/ }).click();
+	const folder = await chooser;
+	expect(await folder.element().getAttribute('webkitdirectory')).not.toBeNull();
+	expect(await folder.element().evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
+	await folder.element().dispatchEvent('cancel');
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.solvecard')).toContainText('Precomputed');
 	expect(loads).toEqual([]);
 });
 
@@ -110,8 +139,8 @@ test('the first Michigan result opens without the solver and saves the matching 
 	} finally {
 		resume();
 	}
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
-	await page.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
+	await page.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(page.getByText('1 saved state', { exact: true })).toBeVisible({ timeout: 60_000 });
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export', exact: true }).click();

@@ -5,6 +5,7 @@
 	import CommandPalette from './components/CommandPalette.svelte';
 	import AppHeader from './components/AppHeader.svelte';
 	import ControlPanel from './components/ControlPanel.svelte';
+	import MapKey from './components/MapKey.svelte';
 	import DropZone from './components/DropZone.svelte';
 	import CollectionChooser from './components/CollectionChooser.svelte';
 	import PlacementCue from './components/PlacementCue.svelte';
@@ -26,6 +27,7 @@
 
 	let {
 		start,
+		headerStatus,
 		onhome,
 		extraLayers = [],
 		flowDirections = false,
@@ -37,6 +39,9 @@
 		start?: Snippet<[chooseFiles: () => void, chooseFolder: () => void]>;
 		/** Make the header mark a Home button. The host handles navigation. */
 		onhome?: () => void;
+		/** Optional host status between the case controls and tools. Keep it
+		 * compact and allow it to shrink as the viewport narrows. */
+		headerStatus?: Snippet;
 		/** Host deck.gl layers drawn above the network, as on `TellegenMap`. */
 		extraLayers?: Layer[];
 		/** Mark solved MW directions on long line segments in the map. */
@@ -245,7 +250,7 @@
 		/>
 	{/if}
 
-	<AppHeader {onhome} start={starting ? start : undefined} />
+	<AppHeader {onhome} {headerStatus} start={starting ? start : undefined} />
 	<PanelHost />
 	<NotificationCenter />
 	{#if !app.studyView && app.activeWater}
@@ -255,6 +260,7 @@
 	{/if}
 	<CommandPalette />
 	{#if !starting}
+		<MapKey {flowDirections} />
 		<ControlPanel
 			{flowDirections}
 			caseNote={networkPanel.caseNote}

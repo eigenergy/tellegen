@@ -10,6 +10,10 @@ const keyedUrl = `http://127.0.0.1:${
 }/?case=default`;
 const CARTO_STYLE = /^https:\/\/basemaps\.cartocdn\.com\/gl\/[^/]+\/style\.json/;
 
+// The loopback preview can use HTTP or HTTPS. Observe every external web request.
+const externalRequest = (url: URL) =>
+	/^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1';
+
 async function stubApi(page: Page) {
 	await mockDataRoutes(page);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -28,7 +32,7 @@ test('the production map worker renders geographic background features', async (
 test('the public map credits CARTO without a key', async ({ page }) => {
 	await stubApi(page);
 	const requested: URL[] = [];
-	await page.context().route(/^https:\/\//, (route) => {
+	await page.context().route(externalRequest, (route) => {
 		const url = new URL(route.request().url());
 		requested.push(url);
 		if (!CARTO_STYLE.test(url.href)) return route.abort();
@@ -97,7 +101,7 @@ for (const keyed of [false, true]) {
 		async ({ page }) => {
 			await stubApi(page);
 			const requested: URL[] = [];
-			await page.context().route(/^https:\/\//, (route) => {
+			await page.context().route(externalRequest, (route) => {
 				requested.push(new URL(route.request().url()));
 				return route.abort('failed');
 			});
@@ -121,7 +125,7 @@ test('with no case loaded, a local background paints to the bottom edge', async 
 	await page.route('**/api/cases', (route) => route.fulfill({ json: [] }));
 	await page.route('**/api/compute', (route) => route.fulfill({ json: { enabled: false } }));
 	const external: string[] = [];
-	await page.route(/^https:\/\//, (route) => {
+	await page.route(externalRequest, (route) => {
 		external.push(route.request().url());
 		return route.abort();
 	});

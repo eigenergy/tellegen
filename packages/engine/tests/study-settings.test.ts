@@ -6,6 +6,7 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock("../src/host.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/host.js")>()),
+  engineHost: () => host,
   isolatedEngineHost: () => host,
 }));
 import { createStudy } from "../src/index.js";
@@ -73,5 +74,18 @@ it("DC convenience options enter the common settings request", async () => {
       branch_susceptance_formula: "reactance_only",
       angle_difference: false,
     },
+  });
+});
+
+it("aborting construction releases only its own handle on a shared worker", async () => {
+  host.call.mockResolvedValue(null);
+  const controller = new AbortController();
+  const request = createStudy("input", "dcopf", { signal: controller.signal });
+  controller.abort();
+  await expect(request).rejects.toMatchObject({ name: "AbortError" });
+  expect(host.cancel).not.toHaveBeenCalled();
+  expect(host.call).toHaveBeenCalledWith({
+    op: "study_free",
+    study: host.call.mock.calls[0][0].study,
   });
 });

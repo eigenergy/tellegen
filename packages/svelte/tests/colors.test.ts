@@ -31,6 +31,14 @@ describe('sensitivityDomain', () => {
 		}
 	});
 
+	it('uses the actual extreme when the affected buses fall outside both percentiles', () => {
+		const sparse = Array.from({ length: 999 }, (_, i) => (i % 2 ? 2e-10 : -8e-12));
+		const column = sensitivityDomain([...sparse, -0.00758]);
+		expect(column).toMatchObject({ flat: false, scale: 0.00758 });
+		expect(previewScaleFor(column, 0.001)).toBe(1e-4);
+		expect(sensitivityDomain([-9e-5, 8e-5]).flat).toBe(true);
+	});
+
 	it('flags constant columns flat and structured columns not', () => {
 		expect(sensitivityDomain([0.5, 0.5, 0.5]).flat).toBe(true);
 		expect(sensitivityDomain(column).flat).toBe(false);

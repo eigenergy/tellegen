@@ -1,4 +1,5 @@
 import type { NetworkBranch, SolutionFlow } from '@tellegen/engine';
+import { flowSize, type NetworkMarks } from '../network-marks.js';
 import { readable } from '../format.js';
 import { assessLoading, gaugeText, isRated, loadingStateText } from './transmission-results.js';
 import { transferDirectionText, transferReading } from './transmission-transfer.js';
@@ -32,4 +33,52 @@ export function lineReading(
 		rating: readable(rating, unit),
 		margin: readable(remaining, unit)
 	};
+}
+
+/** Text shared by the geographic map and the single-line diagram. */
+export function inspectedLineText(
+	branch: Pick<NetworkBranch, 'id' | 'from' | 'to' | 'status'>,
+	point: NetworkMarks
+): string[] {
+	const mark = point.branches.get(branch.id);
+	const name = point.point!;
+	if (mark?.state === 'out' || !branch.status) return [name, 'Out of service'];
+	if (!mark?.reading) return [name, 'No result'];
+	const { flow, before } = mark.reading;
+	const dc = point.unit === 'MW';
+	const r = lineReading(branch, flow, dc);
+	const lines = [name + (point.ratingSet ? ', rating ' + point.ratingSet : '')];
+	if (r.transfer.magnitude !== undefined) lines.push(r.power.text + ', ' + r.direction);
+	if (!dc)
+		lines.push(
+			readable(flowSize(flow), 'MVA').text +
+				(r.limitingBus != null ? ' at bus ' + r.limitingBus : '')
+		);
+	const rating = flow.loading_info?.rating;
+	lines.push(
+		r.load !== undefined
+			? r.loading + ' of ' + r.rating.text
+			: rating == null
+				? dc
+					? 'Unrated'
+					: 'Unmonitored'
+				: rating === 0
+					? 'Zero rating'
+					: r.loading
+	);
+	if (before !== null) {
+		const basis =
+			point.baseRatingSet && point.baseRatingSet !== point.ratingSet
+				? ' on rating ' + point.baseRatingSet
+				: '';
+		lines.push('Base case ' + gaugeText(before) + basis);
+	}
+	return lines;
+}
+
+export function inspectedBusText(bus: number, point: NetworkMarks): string[] {
+	const v = point.voltages?.get(bus);
+	return v
+		? [point.point!, readable(v.vm, 'pu').text + ', ' + readable(v.va_deg, '°').text]
+		: [point.point!];
 }

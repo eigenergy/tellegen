@@ -1,44 +1,59 @@
 <script lang="ts">
-	import { sensFlatColor, sensGradient } from '../colors.js';
+	import { sensFlatColor } from '../colors.js';
 	import { getAppState, getController } from '../context.svelte.js';
-	import { dollarUnits } from '../display.js';
-	import { lineName, priceText, readable, signedSmall, small } from '../format.js';
+	import { resultPendingOrFailed } from '../controller/case-revision.js';
+	import PriceChangeScale from './PriceChangeScale.svelte';
+	import { demandText, displayFmt, lineName, priceText, readable, signedSmall } from '../format.js';
 	import { dispatchByBus } from '../diagram/transmission-inspection.js';
 	import LineReading from './LineReading.svelte';
 
+	let { onframe }: { onframe?: () => void } = $props();
+
 	const app = getAppState();
 	const ctrl = getController();
-	const ratingUnit = $derived(ctrl.activeFormulation === 'dcopf' ? 'MW' : 'MVA');
 
 	// Branch mode: the selection is a line and the column is price/rating; the
 	// legend and preview pipeline are identical (both columns are bus-keyed).
 	const branchMode = $derived(app.selectedBranch !== null);
-	const reportedUnits = $derived(
-		dollarUnits(ctrl.selectedSensitivity?.units ?? '($/MWh)/MW').replace(
-			/\(\$\/MWh\)\/(MW|MVA)\b/,
-			() => `$/MWh per ${branchMode ? ratingUnit : 'MW'}`
-		)
-	);
-	const previewUnits = $derived(dollarUnits(app.previewPrices?.units ?? '$/MWh'));
+	const change = $derived(ctrl.priceResponse);
 
-	const previewStep = $derived(
-		branchMode
-			? ctrl.ratingSliderValue - ctrl.committedRating
-			: ctrl.sliderValue - ctrl.committedDelta
-	);
+	// A contingency a panel is inspecting. Price, generation and sensitivities
+	// belong to the live solution, so none of them is shown beside it.
+	const point = $derived(ctrl.inspectedPoint);
 
 	/** The selection's own numbers from the solved case, as labelled values. */
 	const values = $derived.by(() => {
-		const solution = ctrl.activeSolvable?.solution;
+		const c = ctrl.activeSolvable;
+		const solution = c && !resultPendingOrFailed(c) ? c.solution : null;
 		if (branchMode) return [];
 		const bus = ctrl.selectedBusData;
+		if (point) {
+			const reading = point.voltages?.get(app.selectedBus!);
+			return [
+				['Operating point', point.point!],
+				...(reading
+					? [
+							['Voltage', readable(reading.vm, 'pu').text],
+							['Angle', readable(reading.va_deg, '°').text]
+						]
+					: [])
+			] as const;
+		}
 		const price = solution?.prices.find((p) => p.bus === app.selectedBus)?.value;
 		const generation = solution
 			? dispatchByBus(solution.dispatch).get(app.selectedBus!)
 			: undefined;
+		const display = solution ? ctrl.activeDisplay : null;
+		const extra =
+			display?.mode === 'angle' || display?.mode === 'voltage'
+				? display.values.find((v) => v.bus === app.selectedBus)?.value
+				: undefined;
 		return [
+			...(display && extra != null && Number.isFinite(extra)
+				? [[display.copy, displayFmt(display.mode, extra) + ' ' + display.unit] as const]
+				: []),
 			['Price', price == null || !Number.isFinite(price) ? '—' : `${priceText(price)} $/MWh`],
-			['Demand', readable(bus ? bus.demand_mw + ctrl.committedDelta : null, 'MW').text],
+			['Demand', bus ? demandText(bus.demand_mw, ctrl.committedDelta) : '—'],
 			['Generation', readable(generation ?? (solution && bus ? 0 : null), 'MW').text]
 		] as const;
 	});
@@ -56,6 +71,10 @@
 	<h3 tabindex="-1" data-selection-title class="readout-title" data-testid="sensitivity-title">
 		{title}
 	</h3>
+	{#if !point && ctrl.previewing && (ctrl.activeSolvable?.solving || ctrl.selectedSensitivity)}
+		<span class="dim small source">{ctrl.activeSolvable?.solving ? 'Solving…' : 'Estimate'}</span>
+	{/if}
+	{#if onframe}<button onclick={onframe}>Frame</button>{/if}
 	<button onclick={ctrl.clearSelection} aria-keyshortcuts="Escape" title="Esc">Clear</button>
 </div>
 
@@ -74,56 +93,52 @@
 {/if}
 <!-- The same change at every bus: one labelled value, not a colour bar. Its swatch is the one
      colour every bus on the map takes. -->
-{#snippet uniform(value: string, units: string)}
+{#snippet uniform(value: number, units: string)}
 	<dl class="values uniform" data-testid="uniform-shift">
 		<div>
 			<dt title="The same at every bus">
-				{#if ctrl.sensSummary}<i
+				{#if ctrl.activeDisplay?.mode === 'price'}<i
 						class="swatch"
 						aria-hidden="true"
-						style:background="rgb({sensFlatColor(ctrl.sensSummary).slice(0, 3).join(' ')})"
+						style:background="rgb({sensFlatColor({ mean: value }).slice(0, 3).join(' ')})"
 					></i>{/if}Price change
 			</dt>
-			<dd>{value} {units}</dd>
+			<dd>{signedSmall(value)} {units}</dd>
 		</div>
 	</dl>
 {/snippet}
 <div class="sensitivity-readout" data-testid="sensitivity-readout" aria-live="polite">
-	{#if ctrl.previewing}
-		<p class="dim small">{ctrl.activeSolvable?.solving ? 'Solving…' : 'Estimate'}</p>
-		{#if ctrl.sensSummary?.flat}
-			{@render uniform(signedSmall(ctrl.sensSummary.mean * previewStep), previewUnits)}
-		{:else if ctrl.previewScale}
-			<!-- The bounds are fixed for the whole drag (column scale × full slider
-			     deflection), so the ramp ends label the colors: full green/purple is
-			     the predicted price change at full deflection, and intensity grows with the
-			     step instead of renormalizing every frame. -->
-			<p class="legend-caption">Price change ({previewUnits})</p>
-			<div class="legend" style:background={sensGradient}></div>
-			<div class="legend-labels">
-				<span>&minus;{small(ctrl.previewScale)}</span>
-				<span>+{small(ctrl.previewScale)}</span>
-			</div>
-		{/if}
-	{:else}
-		{#if ctrl.sensSummary?.flat}
-			{@render uniform(signedSmall(ctrl.sensSummary.mean), reportedUnits)}
-		{:else if ctrl.sensSummary}
-			<p class="legend-caption">Price change ({reportedUnits})</p>
-			<div class="legend" style:background={sensGradient}></div>
-			<div class="legend-labels">
-				<span>&minus;{small(ctrl.sensSummary.scale)}</span>
-				<span>+{small(ctrl.sensSummary.scale)}</span>
-			</div>
-		{:else if app.sensitivityLoading}
-			<!-- The row the result fills, with its value still on the way. -->
-			<dl class="values uniform" aria-busy="true">
-				<div>
-					<dt>Price change</dt>
-					<dd class="pending">&hellip;</dd>
+	{#if point}
+		<!-- No price change to show at an inspected point. -->
+	{:else if branchMode && ctrl.committedRating !== 0 && ctrl.activeSolvable?.failedCalculation && !ctrl.activeSolvable.solving}
+		<p class="dim small">No solution for this change. Adjust or reset the rating.</p>
+	{:else if !branchMode && ctrl.activeFormulation === 'dcopf' && !app.sensitivityLoading && !ctrl.activeSolvable?.solving && !ctrl.selectedSensitivity && !ctrl.sliderDisabled}
+		<p class="dim small">
+			{ctrl.activeSolvable?.failedCalculation
+				? 'No solution for this change. Adjust or reset demand.'
+				: 'No linear estimate. Set demand to solve.'}
+		</p>
+	{:else if change}
+		{#if change.scale === null}
+			{@render uniform(change.mean, change.unit)}
+		{:else}
+			<p class="legend-caption">Price change ({change.unit})</p>
+			{#if ctrl.priceField}
+				<PriceChangeScale {change} />
+			{:else}
+				<div class="legend-labels">
+					<span>Min {signedSmall(change.min)}</span>
+					<span>Max {signedSmall(change.max)}</span>
 				</div>
-			</dl>
+			{/if}
 		{/if}
+	{:else if app.sensitivityLoading}
+		<dl class="values uniform" aria-busy="true">
+			<div>
+				<dt>Price change</dt>
+				<dd class="pending">&hellip;</dd>
+			</div>
+		</dl>
 	{/if}
 </div>
 
@@ -133,7 +148,6 @@
 		font-size: var(--fs-label);
 		overflow-wrap: anywhere;
 	}
-	/* The colour bar's name on its own line, so its two ends read as the only values under it. */
 	.legend-caption {
 		margin: var(--space-xs) 0 0;
 		font-size: var(--fs-label);
@@ -148,6 +162,9 @@
 	}
 
 	.readout-title {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		margin: 0;
 		font-size: var(--fs-body);
 		font-weight: 600;
@@ -159,8 +176,15 @@
 	   it would raise its specificity above the global @media (max-width: 760px)
 	   override and break the mobile layout. See the note by .mode in app.css. */
 
+	.source {
+		align-self: center;
+		margin-left: auto;
+	}
 	.sensitivity-readout {
 		margin-bottom: 4px;
+	}
+	.sensitivity-readout .small {
+		margin: 0 0 8px;
 	}
 	.values {
 		display: grid;

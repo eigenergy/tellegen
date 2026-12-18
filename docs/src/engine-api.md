@@ -72,7 +72,7 @@ try {
 
 `outages` selects branches to open in an automatic sweep. `options.monitor`
 independently limits the equipment to check. Both accept a kV band or
-`areas`. AC uses `options.pf` for the base and each event unless `setup.pf`
+`areas`. AC uses `options.pf` for the base and each contingency unless `setup.pf`
 overrides the base solve. `operatingPoint()` returns base branch flows and
 generator outputs.
 
@@ -102,7 +102,7 @@ for (const note of list.notes ?? []) console.warn(note.code, note.message);
 for (const row of list.cases ?? []) console.log(row.name, row.actions ?? []);
 ```
 
-Empty collections are omitted. Named cases and actions stay in file order,
+Empty collections are omitted. Named contingencies and actions stay in file order,
 including duplicate names. Automatic rules remain in `list.automatic`.
 Open a study with the original text to expand those rules and check
 equipment references. A successful read alone cannot establish coverage.
@@ -123,7 +123,7 @@ to `inspect().equipment` for original endpoints, circuit, UID and source
 row. A projected device can lack a source branch row.
 
 Request `detail({ branch: 3 })` or `detail({ case: 0 })` on the study.
-Pass `{ verify: true }` as the second argument to rebuild the event.
+Pass `{ verify: true }` as the second argument to rebuild the contingency.
 For AC continuation, supply the original `.con` text and use single slack.
 The named case must contain only branch openings, open at least one active
 branch and leave the network connected. For a case that also changes a
@@ -160,7 +160,7 @@ In DC, `options.flow_table: true` returns branch-major MW values in
 arrays separately, including entries with a zero rating and a null loading
 ratio. A partial range, excluded outages, trimmed buses, missing monitors,
 unsettled controls and unsolved or dropped cases prevent full coverage.
-A DC prefilter can skip AC events. These increment `coverage.skipped`.
+A DC prefilter can skip AC contingencies. These increment `coverage.skipped`.
 Check the counts of thermal limits, rated interfaces and voltage buses to
 see which constraints applied.
 
@@ -233,6 +233,14 @@ benchmark assumptions and persistence semantics.
 - `Study` / `BrowserStudy`: browser handle with:
   - `currentSolution()`
   - `preview(deltas, rates?)`
+  - `demandResponse(deltas, rates, bus)` returns the signed change in
+    from-terminal MW and generator output per MW of added demand at `bus`.
+    Pass the absolute edits of the committed DC OPF point. For a demand step
+    `s` from that point, scale the coefficients by `s` only when
+    `minimumStepMw < s && s < maximumStepMw`. Stale edits, nonunique
+    dispatch, unresolved changes of binding constraints and unsupported
+    formulations return empty lists without bounds. Use `commit` for the
+    exact solution, including at either endpoint.
   - `commit(caseId, deltas, rates, target)`
   - `sensitivity(caseId, deltas, rates, target)`
   - `saveModule()`

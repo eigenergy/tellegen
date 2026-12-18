@@ -251,7 +251,7 @@
 		<details>
 			<summary>
 				Ranking and settings <span>
-					{priorities[rank]}{prices && plan.useLimit ? ' · Price limit on' : ''}
+					{priorities[rank]}{prices && plan.useLimit ? ', LMP dispersion limit' : ''}
 				</span>
 			</summary>
 			<label>

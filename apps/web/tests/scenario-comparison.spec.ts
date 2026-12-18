@@ -56,15 +56,15 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 	expect(await revision()).not.toBe(initial);
 	await panel.getByRole('button', { name: 'Undo applied scenario' }).click();
 	await expect(panel.getByText('Restored the previous live case.')).toBeVisible();
-	await panel.getByLabel('Analysis name').fill('Two candidate sites');
-	await panel.getByRole('button', { name: 'Save analysis' }).click();
-	await expect(panel.getByText('Saved in Saved analyses.')).toBeVisible();
+	await panel.getByLabel('Comparison name').fill('Two candidate sites');
+	await panel.getByRole('button', { name: 'Save comparison' }).click();
+	await expect(panel.getByText('Comparison saved.')).toBeVisible();
 
 	await page.reload();
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const saved = page.locator('[data-panel=studies]');
 	await saved
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption({ label: 'Two candidate sites, comparison' });
 	await expect(saved.getByRole('heading', { name: 'Two candidate sites' })).toBeVisible();
 	await expect(saved.locator('article')).toHaveCount(1);
@@ -73,9 +73,9 @@ test('compare two sites, apply and undo one, and reopen selected results', async
 	await expect(saved.locator('article')).toContainText(
 		'case cost units/MWh LMP standard deviation'
 	);
-	await saved.getByText('Analysis record', { exact: true }).click();
+	await saved.getByText('Comparison record', { exact: true }).click();
 	await expect(
-		saved.getByRole('list', { name: 'Analysis history' }).getByRole('listitem')
+		saved.getByRole('list', { name: 'Comparison history' }).getByRole('listitem')
 	).toHaveText([
 		/Comparison started/,
 		/Comparison complete/,
@@ -116,12 +116,12 @@ test('saved selections survive paging and reset when WebMCP starts a new compari
 	await panel.getByRole('checkbox', { name: 'Site 01' }).check();
 	await panel.getByRole('button', { name: 'Next results' }).click();
 	await panel.getByRole('checkbox', { name: 'Site 11' }).check();
-	await panel.getByLabel('Analysis name').fill('Sites on two pages');
-	await panel.getByRole('button', { name: 'Save analysis' }).click();
-	await expect(panel.getByText('Saved in Saved analyses.')).toBeVisible();
+	await panel.getByLabel('Comparison name').fill('Sites on two pages');
+	await panel.getByRole('button', { name: 'Save comparison' }).click();
+	await expect(panel.getByText('Comparison saved.')).toBeVisible();
 	await compare(['Only site']);
 	await expect(panel.getByRole('checkbox', { name: 'Only site' })).not.toBeChecked();
-	await expect(panel.getByRole('button', { name: 'Save analysis' })).toBeDisabled();
+	await expect(panel.getByRole('button', { name: 'Save comparison' })).toBeDisabled();
 	await grantCaseAccess(page, 'Modify');
 	const edit = await confirmTool(page, 'update_case', {
 		case_id: caseId,
@@ -132,15 +132,15 @@ test('saved selections survive paging and reset when WebMCP starts a new compari
 	expect(edit.ok).toBe(true);
 	await expect(panel.getByRole('button', { name: 'Apply Only site' })).toBeDisabled();
 	await expect(panel).toContainText('The live case changed after this comparison.');
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const saved = page.locator('[data-panel=studies]');
 	await saved
-		.getByRole('combobox', { name: 'Saved analysis', exact: true })
+		.getByRole('combobox', { name: 'Saved study', exact: true })
 		.selectOption({ label: 'Sites on two pages, comparison' });
 	await expect(saved.locator('article h4')).toHaveText(['Site 01', 'Site 11']);
 });
 
-test('comparison results explain price limits and offer diagnostics for failed trials', async ({
+test('comparison results explain LMP dispersion limits and offer diagnostics for failed trials', async ({
 	page
 }) => {
 	await installWebMcpHarness(page);
@@ -154,7 +154,7 @@ test('comparison results explain price limits and offer diagnostics for failed t
 	await panel.getByLabel('Limit network-wide price dispersion').check();
 	await panel.getByLabel('Maximum increase in LMP standard deviation (%)').fill('-100');
 	await panel.getByRole('button', { name: 'Run comparison' }).click();
-	await expect(panel.getByRole('table').getByText('Price limit exceeded')).toBeVisible();
+	await expect(panel.getByRole('table').getByText('LMP dispersion limit exceeded')).toBeVisible();
 	// The binding line in both solves can be within floating-point noise of its rating.
 	await expect(panel.getByRole('table').getByText('At rating', { exact: true })).toHaveCount(2);
 	await panel.locator('article summary').click();
@@ -312,9 +312,9 @@ test('sweeps and queries use electrical equipment and original geographic coordi
 	expect(await sweep('bus', { polygon })).toMatchObject({ total: 2, missing_coordinates: 1 });
 	expect(await sweep('branch', { polygon })).toMatchObject({ total: 1, missing_coordinates: 2 });
 
-	await page.getByRole('button', { name: 'Saved analyses', exact: true }).click();
+	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	const panel = page.locator('[data-panel=studies]');
-	await panel.getByRole('button', { name: 'Save analysis', exact: true }).click();
+	await panel.getByRole('button', { name: 'Save study', exact: true }).click();
 	await expect(panel.getByText('1 saved state', { exact: true })).toBeVisible();
 	await panel.locator('.demand-editor summary').click();
 	await expect(panel.locator('.demand-editor tbody th')).toHaveText(['1', '2', '3']);

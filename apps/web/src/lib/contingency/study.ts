@@ -1,12 +1,15 @@
 import type {
 	ContingencyDeck,
+	ContingencyDetail,
 	ContingencyInspection,
+	ContingencyOperatingPoint,
 	ContingencyResult,
 	ContingencyTarget,
 	ContingencyRating,
 	ContingencyMode,
 	ContingencyEquipment
 } from '@tellegen/engine';
+import type { ContingencyReading } from '@tellegen/svelte';
 import type { ContingencyInput } from '@tellegen/webmcp';
 
 export type Screen = Extract<ContingencyInput, { action: 'screen' }>;
@@ -161,6 +164,107 @@ export async function readDeck(
 	return deck;
 }
 
+type Terminals = { p_from_mw: number; q_from_mvar: number; p_to_mw: number; q_to_mvar: number };
+// Nonfinite worker results can cross a JSON boundary as null. Math.hypot
+// would otherwise interpret a missing measurement as zero.
+const finiteTerminals = (f: Terminals) =>
+	[f.p_from_mw, f.q_from_mvar, f.p_to_mw, f.q_to_mvar].every(Number.isFinite);
+const fromMva = (f: Terminals) => Math.hypot(f.p_from_mw, f.q_from_mvar);
+const toMva = (f: Terminals) => Math.hypot(f.p_to_mw, f.q_to_mvar);
+
+/**
+ * One contingency as the study solved it. For each branch it reports: the
+ * post-contingency flow, the rating the study measured it against, and its
+ * size and loading against the study's base-case rating.
+ * `branch` is the study's branch row. The table and the map both read this
+ * list, so they show the same operating point.
+ *
+ * A DC flow is in MW against the selected rating set. An AC flow is the
+ * larger apparent power of the two terminals against the post-contingency
+ * rating. A branch the study gives no rating has a flow and no loading.
+ */
+export function readings(
+	detail: ContingencyDetail,
+	base: ContingencyOperatingPoint,
+	report: ContingencyResult['report'],
+	equipment: ReadonlyMap<number, ContingencyEquipment>
+): ContingencyReading[] {
+	if (detail.status !== 'screened' && detail.status !== 'island_dropped') return [];
+	if (detail.mode !== base.mode || (report.basis === 'ac') !== (detail.mode === 'ac')) return [];
+	const valid = (v: number | null | undefined): v is number =>
+		v != null && Number.isFinite(v) && v >= 0;
+	const results: ContingencyReading[] = [];
+	if (detail.mode === 'dc' && base.mode === 'dc') {
+		const rated = new Map(base.branches.map((b) => [b.branch, b.rate_mw]));
+		for (const f of detail.flows) {
+			const rating = rated.get(f.branch);
+			if (!Number.isFinite(f.post_mw) || !Number.isFinite(f.pre_mw)) continue;
+			if (f.post_loading != null && !valid(f.post_loading)) continue;
+			if (rating != null && (!valid(rating) || (rating > 0 && f.post_loading == null))) continue;
+			const measured = valid(rating);
+			results.push({
+				branch: f.branch,
+				flow: {
+					branch: f.branch,
+					mw: f.post_mw,
+					pt: -f.post_mw,
+					loading: measured ? (f.post_loading ?? 0) : 0,
+					...(measured ? { loading_info: { basis: 'mw', rating, rating_source: 'stated' } } : {})
+				},
+				before: measured && rating > 0 ? Math.abs(f.pre_mw) / rating : null,
+				beforeSize: Math.abs(f.pre_mw)
+			});
+		}
+	}
+	if (detail.mode === 'ac' && base.mode === 'ac' && report.basis === 'ac') {
+		const intact = new Map(base.branches.map((b) => [b.branch, b]));
+		const monitored = new Map(report.lines.map((l) => [l.branch, l]));
+		for (const f of detail.flows) {
+			// The app requests apparent power. Only the physical end of a
+			// three-winding transformer leg is rated.
+			const line = monitored.get(f.branch);
+			const winding = equipment.get(f.branch)?.winding != null;
+			if (!finiteTerminals(f)) continue;
+			const from = fromMva(f),
+				to = toMva(f);
+			if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+			const before = intact.get(f.branch);
+			const beforeSize =
+				line?.pre_mva ??
+				(before && finiteTerminals(before)
+					? winding
+						? fromMva(before)
+						: Math.max(fromMva(before), toMva(before))
+					: null);
+			// AC detail includes unmonitored branches. Keep their terminal
+			// values, without inventing a rating from a rounded ratio.
+			const rating = line?.rate_mva;
+			if (f.loading != null && !valid(f.loading)) continue;
+			if (rating != null && (!valid(rating) || (rating > 0 && f.loading == null))) continue;
+			const measured = valid(rating);
+			results.push({
+				branch: f.branch,
+				flow: {
+					branch: f.branch,
+					mw: f.p_from_mw,
+					qf: f.q_from_mvar,
+					pt: f.p_to_mw,
+					qt: f.q_to_mvar,
+					loading: measured ? (f.loading ?? 0) : 0,
+					loading_info: {
+						basis: 'mva',
+						limiting_end: winding || from >= to ? 'from' : 'to',
+						...(measured ? { rating, rating_source: 'stated' as const } : {})
+					}
+				},
+				before: valid(line?.pre_loading) ? line.pre_loading : null,
+				beforeSize: valid(beforeSize) ? beforeSize : null
+			});
+		}
+	}
+	return results;
+}
+
 export function percent(x: number | null | undefined) {
 	if (x == null || !Number.isFinite(x)) return '—';
 	// Let the formatter apply the percent scale before rounding large exponents.
@@ -173,16 +277,22 @@ export function percent(x: number | null | undefined) {
 	return (x * 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + '%';
 }
 export const num = (x: number | null | undefined, digits = 3) =>
-	x == null ? '—' : x.toLocaleString(undefined, { maximumFractionDigits: digits });
+	x == null || !Number.isFinite(x)
+		? '—'
+		: (Math.abs(x) < 0.5 * 10 ** -digits ? 0 : x).toLocaleString(undefined, {
+				maximumFractionDigits: digits
+			});
 export function label(e?: ContingencyEquipment) {
 	if (!e) return 'Unavailable';
 	const kind =
 		e.switch_row != null
-			? 'Switch ' + (e.switch_row + 1)
+			? 'switch ' + (e.switch_row + 1)
 			: e.winding != null
-				? 'Winding ' + e.winding
-				: e.circuit;
-	return e.from_bus + ' → ' + e.to_bus + (kind ? ' · ' + kind : '');
+				? 'winding ' + e.winding
+				: e.circuit
+					? 'circuit ' + e.circuit
+					: '';
+	return e.from_bus + ' → ' + e.to_bus + (kind ? ', ' + kind : '');
 }
 
 export function records(info: ContingencyInspection, result: ContingencyResult) {

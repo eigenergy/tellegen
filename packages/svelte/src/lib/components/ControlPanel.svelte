@@ -17,8 +17,8 @@
 	import DynamicsElementActions from './dynamics/DynamicsElementActions.svelte';
 	import DynamicsLegend from './dynamics/DynamicsLegend.svelte';
 	import RatingSlider from './RatingSlider.svelte';
+	import ResponseTrace from './ResponseTrace.svelte';
 	import SensitivityReadout from './SensitivityReadout.svelte';
-	import SizeLegend from './SizeLegend.svelte';
 	import SolveCard from './SolveCard.svelte';
 	import TopMovers from './TopMovers.svelte';
 
@@ -44,7 +44,7 @@
 
 	/** Dynamics colours the map (at rest or playing back): its key replaces the steady-state one.
 	 * The single-line diagram draws no dynamics layers. */
-	const dynamicsKey = $derived(ctrl.dynamics.mapLayers.length > 0 && !ctrl.singleLineShown);
+	const dynamicsKey = $derived(ctrl.dynamics.mapLayers.length > 0 && ctrl.drawnOnMap);
 	const dynamicsSelection = $derived(
 		app.mode === 'dynamics' &&
 			!!app.activeLocal &&
@@ -67,7 +67,8 @@
 
 	/** A selection whose readout has resolved (or is resolving). */
 	const busReadout = $derived(
-		app.selectedBus !== null && (ctrl.selectedSensitivity || app.sensitivityLoading)
+		app.selectedBus !== null &&
+			(ctrl.selectedBusData || ctrl.selectedSensitivity || app.sensitivityLoading)
 	);
 	const branchReadout = $derived(
 		app.selectedBranch !== null &&
@@ -76,6 +77,7 @@
 	/** Show the selection directly below the result when network statistics are available. */
 	const selectionLeads = $derived(
 		!!ctrl.networkStats &&
+			!ctrl.inspectedPoint &&
 			(busReadout ||
 				branchReadout ||
 				(ctrl.activeFormulation === 'acpf' &&
@@ -85,9 +87,15 @@
 	/** The diagram has its own colour tabs and key: the map's colour switch would only
 	 * repeat them, so it steps aside while the diagram is shown. */
 	const mapKeyOnly = $derived(
-		!!ctrl.singleLineShown && !dynamicsSelection && !busReadout && !branchReadout
+		!ctrl.drawnOnMap && !dynamicsSelection && !busReadout && !branchReadout
 	);
-	const blockEmpty = $derived(mapKeyOnly && ctrl.activeFormulation !== 'acpf');
+	/** The key is drawn over the map (`MapKey`), so this panel leaves it out. */
+	const keyOnMap = $derived(layout.keyOnMap && ctrl.drawnOnMap);
+	const blockEmpty = $derived(
+		!!ctrl.inspectedPoint ||
+			((mapKeyOnly || (keyOnMap && !dynamicsSelection && !busReadout && !branchReadout)) &&
+				ctrl.activeFormulation !== 'acpf')
+	);
 
 	/** The case list failed to load: a case file still opens. */
 	function openFile() {
@@ -103,7 +111,10 @@
 	function showSelection() {
 		const scroller = bodyEl?.closest('.panel-content');
 		if (!scroller) return;
-		const lead = layout.compact ? bodyEl?.querySelector<HTMLElement>('.selection-lead') : null;
+		const lead =
+			layout.compact || scroller.clientHeight < 440
+				? bodyEl?.querySelector<HTMLElement>('.selection-lead')
+				: null;
 		const top = lead
 			? lead.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
 			: 0;
@@ -111,10 +122,13 @@
 	}
 
 	$effect(() => {
+		// Repeating a focus command should also reveal a hidden readout.
+		void app.selectionFocus;
 		const selection = app.selectedBus ?? app.selectedBranch;
 		if (selection !== null && followSelection)
 			untrack(() => {
 				const panel = layout.panels.find((candidate) => candidate.id === 'network');
+				if (ctrl.inspectedPoint) return;
 				if (panel && layout.picking(app.selectedBus !== null ? 'bus' : 'branch', panel)) return;
 				open = true;
 				// A selection's readout is in this panel: bring it to the front of its
@@ -126,6 +140,14 @@
 				// phone sheet is short, so it scrolls to the readout itself.
 				void tick().then(() => requestAnimationFrame(showSelection));
 			});
+	});
+
+	// Resizing can shorten the sheet or panel without changing the selection.
+	$effect(() => {
+		if (!selectionLeads || !followSelection || !open) return;
+		if (!layout.compact && layout.viewportHeight >= 620) return;
+		const frame = requestAnimationFrame(showSelection);
+		return () => cancelAnimationFrame(frame);
 	});
 </script>
 
@@ -145,18 +167,23 @@
 <PanelFrame id="network" title="Network" side="left" order={10} width={320} bind:open>
 	<div class="panel-body" id="control-panel-body" bind:this={bodyEl}>
 		{#snippet selectionBlock()}
-			{#if dynamicsSelection}
+			{#if ctrl.inspectedPoint}
+				<!-- The panel inspecting this operating point owns its readout. -->
+			{:else if dynamicsSelection}
 				<DynamicsElementActions />
-				{#if dynamicsKey}<div class="dyn-key"><DynamicsLegend theme={config.theme} /></div>{/if}
+				{#if dynamicsKey && !keyOnMap}
+					<div class="dyn-key"><DynamicsLegend theme={config.theme} /></div>
+				{/if}
 			{:else if dynamicsKey}
-				<DynamicsLegend theme={config.theme} />
+				{#if !keyOnMap}<DynamicsLegend theme={config.theme} />{/if}
 			{:else if ctrl.activeFormulation === 'acpf'}
 				<PowerFlowDetails />
-				{#if !mapKeyOnly}<DisplayControls {flowDirections} />{/if}
 			{:else if busReadout}
 				<SensitivityReadout />
 
 				<DemandSlider />
+
+				<ResponseTrace />
 
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
@@ -164,18 +191,22 @@
 			{:else if branchReadout}
 				<SensitivityReadout />
 
-				{#if ctrl.selectedSensitivity || app.sensitivityLoading}<RatingSlider />{/if}
+				{#if ctrl.selectedSensitivity || app.sensitivityLoading || ctrl.committedRating !== 0}<RatingSlider
+					/>{/if}
 
 				{#if ctrl.showMoverSlot}
 					<TopMovers />
 				{/if}
-			{:else if !mapKeyOnly}
-				<DisplayControls {flowDirections} />
+			{/if}
+			{#if !mapKeyOnly && !keyOnMap && !dynamicsKey && !dynamicsSelection && !ctrl.inspectedPoint}
+				<div class:section={busReadout || branchReadout}>
+					<DisplayControls {flowDirections} />
+				</div>
 			{/if}
 		{/snippet}
 
 		{#if app.studyView}
-			<SavedNetworkDetails />
+			<SavedNetworkDetails {flowDirections} />
 		{:else}
 			{#if app.parsingFile}
 				<p class="dim blink">Parsing&hellip;</p>
@@ -183,7 +214,14 @@
 
 			{#snippet lead()}
 				<!-- Keep the calculation behind the numbers and any previous-result warning together. -->
-				<SolveCard embedded />
+				{#if ctrl.inspectedPoint}
+					<p class="operating-point">
+						<strong>{ctrl.inspectedPoint.point}</strong>
+						Rating {ctrl.inspectedPoint.ratingSet} ({ctrl.inspectedPoint.unit})
+					</p>
+				{:else}
+					<SolveCard embedded />
+				{/if}
 				{#if selectionLeads}
 					<div class="selection-lead">{@render selectionBlock()}</div>
 				{/if}
@@ -270,8 +308,8 @@
 					<NetworkStats {lead} />
 				{/if}
 
-				{#if ctrl.activeSolvable?.network && !app.activeMulti}
-					{@const c = ctrl.activeSolvable}
+				{#if ctrl.singleLineCase && !layout.toolbar}
+					{@const c = ctrl.singleLineCase}
 					<button
 						class="reset diagram-toggle"
 						aria-pressed={c.schematic}
@@ -291,7 +329,7 @@
 					<div class="compact-key">{@render selectionBlock()}</div>
 				{/if}
 
-				{#if ctrl.activeSolvable}
+				{#if ctrl.activeSolvable && !layout.toolbar}
 					<div class="solve-controls">
 						<div class="calculation" data-tour="calculation"><FormulationSelector /></div>
 						<div class="learn"><LearnMoreButton /></div>
@@ -299,16 +337,11 @@
 				{/if}
 
 				<ModelDetails details={ctrl.activeSolvable?.network?.model_details} />
-				<BusPicker inline />
+				{#if !layout.toolbar}<BusPicker inline />{/if}
 
 				<!-- Each section brings its own rule, and an empty one shows nothing, rule included. -->
 				{#if !selectionLeads && !app.compactLayout && !blockEmpty}
 					<div class="section">{@render selectionBlock()}</div>
-				{/if}
-
-				<!-- The diagram does not size buses by power, so the map's size key would mislead. -->
-				{#if app.busSizing === 'power' && !ctrl.singleLineShown}
-					<div class="section"><SizeLegend /></div>
 				{/if}
 			{/if}
 		{/if}
@@ -316,6 +349,14 @@
 </PanelFrame>
 
 <style>
+	.operating-point {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		margin: var(--space-lg) 0;
+		overflow-wrap: anywhere;
+	}
 	/* The key under a selection's dynamics actions, set off by the panel's own rule. */
 	.dyn-key {
 		margin-top: var(--space-lg);

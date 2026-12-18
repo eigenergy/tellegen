@@ -160,11 +160,11 @@
 			<output class="time" data-testid="water-time">
 				<span>{step ? elapsedLabel(step.time) : '–'}</span><span class="dim">
 					{#if run.status === 'running' && run.kind === 'schedule'}Optimising{run.detail
-							? ` · ${run.detail}`
+							? `: ${run.detail}`
 							: ''}{:else if run.status === 'running'}Simulating {progress > 0 && progress < 1
 							? '<1'
 							: Math.floor(progress)}%{run.detail
-							? ` · ${run.detail}`
+							? `: ${run.detail}`
 							: ''}{:else if run.status === 'stopped'}Stopped{steps.length
 							? ` at ${elapsedLabel(reached)}`
 							: ''}{:else if run.status === 'failed'}Failed{:else}{run.kind === 'schedule'

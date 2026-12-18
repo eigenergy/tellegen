@@ -435,6 +435,27 @@ describe('bundled examples', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('cancels an example when its chooser closes, including a late response', async () => {
+		const cancel = new AbortController();
+		const { water, opened, failed } = withHost();
+		let finish!: (response: Response) => void;
+		const fetch = vi.fn(() => new Promise<Response>((resolve) => (finish = resolve)));
+		vi.stubGlobal('fetch', fetch);
+		try {
+			const opening = water.openExample(example, cancel.signal);
+			cancel.abort();
+			finish(new Response(text));
+			expect(await opening).toBe(false);
+			expect(await water.openExample(example, cancel.signal)).toBe(false);
+			expect(fetch).toHaveBeenCalledOnce();
+			expect(water.loadingExample).toBeNull();
+			expect(opened).toEqual([]);
+			expect(failed).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('rejects a corrupt file or an expansion beyond the catalog limit before parsing', async () => {
 		for (const bytes of [
 			new Uint8Array([0xff]),

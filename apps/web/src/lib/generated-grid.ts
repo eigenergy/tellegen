@@ -42,7 +42,7 @@ export function generatedGrid() {
 		signal.throwIfAborted();
 		const seed = grid.report.provenance.seed;
 		const local = await ctrl.openBalancedModule({
-			name: 'Synthetic grid · seed ' + seed,
+			name: 'Synthetic grid, seed ' + seed,
 			payload: grid.ingest,
 			formulation: 'dcopf',
 			publicExample: true,

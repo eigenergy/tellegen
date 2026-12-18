@@ -385,27 +385,33 @@ export class DynamicsController {
 		return this.#validationModule;
 	}
 
+	openingDemo = $state(false);
+
 	/** Open the bundled WECC 240 demo: its case, dynamic data and coordinates. */
 	async openDemo(): Promise<void> {
 		if (!this.app.dynamicsEnabled) throw new Error(DYNAMICS_OFF);
+		if (this.openingDemo) return;
 		this.app.mode = 'dynamics';
-		const base = `${this.examplesBase}/wecc240`;
-		const names = ['case.raw', 'case.dyr', 'case.geo.csv'];
-		const files = await Promise.all(
-			names.map(async (n) => {
-				const r = await fetch(`${base}/${n}`);
-				if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`);
-				return new File(
-					[await r.blob()],
-					n === 'case.raw' ? 'wecc240.raw' : n === 'case.dyr' ? 'wecc240.dyr' : 'wecc240.geo.csv'
-				);
-			})
-		);
-		this.#demoNext = true;
+		this.openingDemo = true;
 		try {
+			const base = `${this.examplesBase}/wecc240`;
+			const names = ['case.raw', 'case.dyr', 'case.geo.csv'];
+			const files = await Promise.all(
+				names.map(async (n) => {
+					const r = await fetch(`${base}/${n}`);
+					if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`);
+					return new File(
+						[await r.blob()],
+						n === 'case.raw' ? 'wecc240.raw' : n === 'case.dyr' ? 'wecc240.dyr' : 'wecc240.geo.csv'
+					);
+				})
+			);
+			if (!this.app.dynamicsEnabled || this.app.mode !== 'dynamics') return;
+			this.#demoNext = true;
 			await this.ingest(files);
 		} finally {
 			this.#demoNext = false;
+			this.openingDemo = false;
 		}
 	}
 	#demoNext = false;
@@ -680,9 +686,7 @@ export class DynamicsController {
 			const h = f.halos[info.index];
 			const df = f.haloDf[info.index];
 			const units = h.units
-				.map((u) =>
-					u.held ? `${esc(u.key)}: not simulated` : esc(u.key)
-				)
+				.map((u) => (u.held ? `${esc(u.key)}: not simulated` : esc(u.key)))
 				.join('<br>');
 			return {
 				html: `<b>Generators at bus ${h.bus}</b><br>${units}${Number.isFinite(df) ? `<br>Largest speed change ${(df * 1000).toFixed(1)} mHz` : ''}`

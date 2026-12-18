@@ -271,7 +271,11 @@
 		z-index: 1;
 		display: grid;
 		gap: var(--space-3xs);
-		max-width: min(280px, 100%);
+		/* The measured width sets the left inset. Keep it independent of that
+		   inset so a symbol near the right edge cannot trigger a resize loop. */
+		box-sizing: border-box;
+		width: max-content;
+		max-width: min(280px, calc(100% - 24px));
 		padding: var(--space-sm) var(--space-md);
 		border: 1px solid var(--border-default);
 		border-radius: var(--radius-panel);

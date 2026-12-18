@@ -1,5 +1,6 @@
 import type { DcFormula } from '@tellegen/engine';
 import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
+import type { NetworkMarks } from './network-marks.js';
 import type { WaterCase } from './water.svelte.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -633,6 +634,8 @@ export class AppState {
 	cases: CaseState[] = $state.raw<CaseState[]>([]);
 	hostedDistributionCases: CaseSummary[] = $state.raw<CaseSummary[]>([]);
 	activeCaseId = $state<string | null>(null);
+	/** Explicit requests to reveal a selection, even when its ID is unchanged. */
+	selectionFocus = $state(0);
 	/** Selected bus in the active case. */
 	selectedBus = $state<number | null>(null);
 	/** Selected branch in the active case; mutually exclusive with selectedBus. */
@@ -654,6 +657,10 @@ export class AppState {
 		units: string;
 	} | null>(null);
 	demandRangeMode = $state<DemandRangeMode>('local');
+	/** Change ink a panel draws over the active network, such as one outage
+	 * of a screen. It takes the place of the selection's demand response while
+	 * set. Clear it when the result leaves the screen. */
+	networkMarks = $state.raw<NetworkMarks | null>(null);
 	#mode = $state<'steady' | 'dynamics'>('steady');
 	/** Dynamics (RMS simulation) is experimental: it shows only after the
 	 * user turns on Settings → Experimental features. */
@@ -820,6 +827,7 @@ export class AppState {
 	frameTarget: FrameTarget = $state.raw<FrameTarget>('all');
 	frameSeq = $state(0);
 	#frameSettled: (() => void) | null = null;
+	#framing: Promise<void> | null = null;
 
 	get active(): CaseState | null {
 		return this.cases.find((c) => c.id === this.activeCaseId) ?? null;
@@ -996,15 +1004,43 @@ export class AppState {
 		this.settleFrame();
 		this.frameTarget = target;
 		this.frameSeq++;
-		return new Promise((resolve) => {
+		this.#framing = new Promise<void>((resolve) => {
 			this.#frameSettled = resolve;
 		});
+		return this.#framing;
 	}
 
 	/** The map calls this when the requested camera move has landed. */
-	settleFrame() {
+	settleFrame(seq = this.frameSeq) {
+		if (seq !== this.frameSeq) return;
 		this.#frameSettled?.();
 		this.#frameSettled = null;
+		this.#framing = null;
+	}
+
+	/** A new case can solve before its automatic fit lands. Capture the
+	 * final view, following any replacement fit. In a host with no map,
+	 * omit the camera instead of storing the previous case's position. */
+	async captureCamera(signal: AbortSignal): Promise<CameraSnapshot | null> {
+		signal.throwIfAborted();
+		if (!this.#framing) return this.camera;
+		let timer: ReturnType<typeof setTimeout>;
+		let stop: () => void;
+		const timeout = new Promise<false>((resolve, reject) => {
+			stop = () => reject(signal.reason);
+			signal.addEventListener('abort', stop, { once: true });
+			timer = setTimeout(() => resolve(false), 4000);
+		});
+		try {
+			while (this.#framing) {
+				if ((await Promise.race([this.#framing, timeout])) === false) return null;
+				signal.throwIfAborted();
+			}
+			return this.camera;
+		} finally {
+			clearTimeout(timer!);
+			signal.removeEventListener('abort', stop!);
+		}
 	}
 }
 

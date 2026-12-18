@@ -24,7 +24,7 @@
 </script>
 
 <details {open}>
-	<summary>{title} · {rows.length}</summary>
+	<summary>{title} ({rows.length})</summary>
 	{#if rows.length > size}
 		<input
 			type="search"

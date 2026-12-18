@@ -20,7 +20,6 @@
 	} from './tellegen-adapter.js';
 	import { PlanningActivityStore, type CapacityPlanActivity } from './planning-activity.svelte.js';
 	import WebMcpActivity from './WebMcpActivity.svelte';
-	import AgentRibbon from './AgentRibbon.svelte';
 	import {
 		detectWebMcpBrowser,
 		readBrowserSignals,
@@ -31,9 +30,8 @@
 	import type { StudyWorkspace } from '../studies/workspace.svelte.js';
 	let {
 		workspace,
-		studyExpanded,
-		closeStudy
-	}: { workspace: StudyWorkspace; studyExpanded: boolean; closeStudy: () => void } = $props();
+		activities = $bindable()
+	}: { workspace: StudyWorkspace; activities: TellegenToolActivityEvent[] } = $props();
 	const ctrl = getController();
 	const planning = new PlanningActivityStore(() => workspace);
 	const access = new CaseAccess(ctrl, () => workspace, planning);
@@ -80,7 +78,6 @@
 	let registrationError = $state<string | null>(null);
 	let browser = $state.raw<WebMcpBrowserState | null>(null);
 	let toolNames = $state.raw<readonly string[]>([]);
-	let activities = $state<TellegenToolActivityEvent[]>([]);
 
 	function recordActivity(event: TellegenToolActivityEvent) {
 		journal.record(event);
@@ -194,8 +191,6 @@
 
 <WebMcpActivity
 	{access}
-	{studyExpanded}
-	{closeStudy}
 	{supported}
 	{registrationError}
 	{browser}
@@ -208,5 +203,4 @@
 	{experiments}
 	{exportJournal}
 />
-<AgentRibbon {activities} />
 <ReviewDialog {access} />

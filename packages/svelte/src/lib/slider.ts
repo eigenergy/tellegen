@@ -38,5 +38,8 @@ export function sliderKeyValue(
 ): number | null {
 	const direction = KEY_DIRECTIONS[key];
 	if (direction === undefined) return null;
-	return Math.min(max, Math.max(min, value + direction * sliderKeyStep(max - min)));
+	// Avoid exposing binary addition tails in an exact input, e.g.
+	// stepping back from 0.54 MW to 0.040000000000000036 MW.
+	const next = value + direction * sliderKeyStep(max - min);
+	return Math.min(max, Math.max(min, Number(next.toFixed(12))));
 }

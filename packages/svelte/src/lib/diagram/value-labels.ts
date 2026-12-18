@@ -15,7 +15,13 @@ export interface LabelCandidate {
 	/** Screen position in CSS pixels. */
 	screen: [number, number];
 	selected?: boolean;
+	/** Extend left of the anchor on a drawing that supports both alignments. */
+	leftward?: boolean;
 }
+
+/** Estimated reach of a 12 px drawing label from its anchor, including
+ * the 6 px gap and 4 px of background. Used for both text and gauge collisions. */
+export const labelReach = (text: string) => 10 + text.length * 6.5;
 
 const SEVERITY: Record<LabelState, number> = { violation: 2, warning: 1, normal: 0 };
 
@@ -27,12 +33,15 @@ export function placeLabels<T extends LabelCandidate>(
 		width,
 		height,
 		budget = VALUE_LABEL_BUDGET,
+		fitText = false,
 		box = [64, 16] as [number, number],
 		margin = [0, 40, 0, 24] as [number, number, number, number]
 	}: {
 		width: number;
 		height: number;
 		budget?: number;
+		/** Allow variable-length text to fit on either side of the anchor. */
+		fitText?: boolean;
 		box?: [number, number];
 		margin?: [number, number, number, number];
 	}
@@ -49,19 +58,28 @@ export function placeLabels<T extends LabelCandidate>(
 	for (const c of sorted) {
 		if (placed.length >= budget) break;
 		const [sx, sy] = c.screen;
+		const reach = fitText ? labelReach(c.text) : cw;
+		const leftward =
+			fitText && sx + reach > width - margin[1] && sx - margin[3] > width - margin[1] - sx;
+		const left = leftward ? sx - reach : sx;
+		const right = leftward ? sx : sx + reach;
 		const outside =
-			sx < margin[3] ||
-			sx + cw > width - margin[1] ||
+			left < margin[3] ||
+			right > width - margin[1] ||
 			sy - ch < margin[0] ||
 			sy > height - margin[2];
 		if (!c.selected && outside) continue;
 		const keys: string[] = [];
 		for (let gy = Math.floor((sy - ch) / ch); gy <= Math.floor(sy / ch); gy++)
-			for (let gx = Math.floor(sx / cw); gx <= Math.floor((sx + cw) / cw); gx++)
+			for (
+				let gx = Math.floor(Math.max(0, left) / cw);
+				gx <= Math.floor(Math.min(width, right) / cw);
+				gx++
+			)
 				keys.push(`${gx},${gy}`);
 		if (!c.selected && keys.some((k) => occupied.has(k))) continue;
 		for (const k of keys) occupied.add(k);
-		placed.push(c);
+		placed.push(leftward ? { ...c, leftward } : c);
 	}
 	return placed;
 }

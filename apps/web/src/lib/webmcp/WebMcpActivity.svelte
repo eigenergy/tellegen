@@ -4,7 +4,14 @@
 	import AgentGuide from './AgentGuide.svelte';
 	import CasePermissions from './CasePermissions.svelte';
 	import type { CaseAccess } from './case-access.svelte.js';
-	import { MISSING, PanelFrame, getAppState, plain, signed } from '@tellegen/svelte';
+	import {
+		MISSING,
+		PanelFrame,
+		getAppState,
+		getPanelLayout,
+		plain,
+		signed
+	} from '@tellegen/svelte';
 	import type {
 		ExperimentRecord,
 		JsonValue,
@@ -34,8 +41,6 @@
 		exportJournal
 	}: {
 		access: CaseAccess;
-		studyExpanded: boolean;
-		closeStudy: () => void;
 		supported: boolean;
 		registrationError: string | null;
 		browser?: WebMcpBrowserState | null;
@@ -52,6 +57,7 @@
 	let open = $state(false);
 	let tab = $state<'activity' | 'connect'>('connect');
 	const app = getAppState();
+	const layout = getPanelLayout();
 	const showImport = $derived(tab === 'connect' && !access.offer.live && !access.offer.study);
 	let welcome = $state(false);
 	/** The first-visit hint follows the Connect tab's status: tools to connect, a browser setting
@@ -213,6 +219,7 @@
 	<div class="activity-panel" data-webmcp-activity="open" aria-label="WebMCP activity">
 		<nav aria-label="Agent panel">
 			<button
+				id="agent-activity-tab"
 				class={{ active: tab === 'activity' }}
 				aria-pressed={tab === 'activity'}
 				onclick={() => (tab = 'activity')}
@@ -425,8 +432,8 @@
 		</div>
 	</div>
 </PanelFrame>
-<!-- Not while an agent is already calling tools, nor over the dynamics timeline. -->
-{#if welcome && hint && !open && !app.zen && !activities.length && app.mode !== 'dynamics'}<aside
+<!-- Keep the introduction clear of map tools and the playback timeline. -->
+{#if welcome && hint && !open && !app.zen && !activities.length && !layout.mapActionHeight && app.mode !== 'dynamics'}<aside
 		class="welcome"
 		class:compact={app.compactLayout}
 		style:--sheet-clear={app.compactLayout ? `${app.sheetInset + 8}px` : undefined}
@@ -616,7 +623,7 @@
 		margin: 7px 0 0 16px;
 		padding: 6px 9px;
 		list-style: none;
-		border-left: 2px solid var(--accent);
+		border-radius: var(--radius-control);
 		background: rgb(var(--paper-rgb) / 0.55);
 		font-size: 12px;
 	}
@@ -692,7 +699,6 @@
 
 	li.running {
 		background: var(--agent-soft);
-		box-shadow: inset 2px 0 0 var(--agent);
 	}
 
 	.running .status {
@@ -725,7 +731,7 @@
 	.preview-result,
 	.comparison {
 		margin: 9px 0 0 16px;
-		border-left: 2px solid var(--accent);
+		border-radius: var(--radius-control);
 		background: rgb(var(--paper-rgb) / 0.55);
 	}
 

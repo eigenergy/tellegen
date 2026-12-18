@@ -83,17 +83,148 @@ function mockDcStudy() {
 	vi.mocked(resolveSettings).mockResolvedValue(settings);
 	const solution = { objective: 31, prices: [], flows: [] } as unknown as Solution;
 	const commit = vi.fn().mockResolvedValue({ solution, iterations: [], sensitivity: null });
-	vi.mocked(createStudy).mockResolvedValue({
-		currentSolution: async () => solution,
-		commit,
-		free: vi.fn()
-	} as unknown as Awaited<ReturnType<typeof createStudy>>);
-	return { commit, solution };
+	const study = { currentSolution: async () => solution, commit, free: vi.fn() };
+	vi.mocked(createStudy).mockResolvedValue(study as unknown as Awaited<ReturnType<typeof createStudy>>);
+	return { commit, solution, study };
 }
+
+function savedPoint() {
+	const { ctrl, c, study, commit, solution } = toolCase();
+	let instance = '';
+	const setPoint = (_id: string, demand: object, ratings: object) => {
+		instance = JSON.stringify({ demand, ratings });
+		return { solution, iterations: [], sensitivity: null };
+	};
+	commit.mockImplementation(setPoint);
+	Object.assign(study, {
+		saveInstanceModule: async () => instance,
+		saveModule: async () => instance,
+		saveSolutionModule: async () => JSON.stringify({ ...JSON.parse(instance), objective: 31 }),
+		currentView: async () => solution
+	});
+	return { ctrl, c, study, setPoint };
+}
+
+it('saves the accepted study after staging settings or canceling a different calculation', async () => {
+	const { ctrl, c, study } = savedPoint();
+	ctrl.runSolve(c, null);
+	await vi.waitFor(() => expect(c.solving).toBe(false));
+	const saved = await ctrl.captureSavedCase(c);
+	expect(saved.solution).toBeDefined();
+	const accepted = c.settings.accepted;
+	const before = caseRevision(c);
+	vi.mocked(resolveSettings).mockResolvedValueOnce(defaultCalculationSettings('dcopf'));
+	await ctrl.updateSettings(c, 'dcopf', {}, c.settings.revision);
+	expect(caseRevision(c)).not.toBe(before);
+	expect(ctrl.canSaveSolution(c)).toBe(true);
+	expect(await ctrl.captureSavedCase(c)).toEqual(saved);
+	vi.mocked(resolveSettings).mockResolvedValue(resolved);
+	await ctrl.updateSettings(c, 'acpf', { start: 'case' }, c.settings.revision);
+	const abort = new AbortController();
+	vi.mocked(createStudy).mockImplementationOnce(async () => {
+		abort.abort();
+		throw abort.signal.reason;
+	});
+	await expect(ctrl.runSettings(c, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+	expect(c.settings.accepted).toBe(accepted);
+	expect(await ctrl.captureSavedCase(c)).toEqual(saved);
+	await ctrl.saveSolutionModule(c);
+	await ctrl.saveCaseModule(c);
+	expect(vi.mocked(downloadText).mock.calls.map(([text]) => text)).toEqual([
+		saved.solution,
+		saved.input
+	]);
+	expect(study.commit).toHaveBeenCalledOnce();
+	ctrl.dispose();
+});
+
+it.each(['none', 'ratings', 'demand', 'settings', 'module'])(
+	'exports only current inputs after a delayed commit (host change: %s)',
+	async (change) => {
+		const { ctrl, c, study, setPoint } = savedPoint();
+		const gate = pending<void>();
+		study.commit.mockImplementationOnce(async (...args: Parameters<typeof setPoint>) => {
+			const point = setPoint(...args);
+			await gate.promise;
+			return point;
+		});
+		c.ratings = { 1: -1 };
+		ctrl.runSolve(c, null);
+		await vi.waitFor(() => expect(study.commit).toHaveBeenCalledOnce());
+		if (change === 'ratings') c.ratings = { 1: -2 };
+		if (change === 'demand') c.deltas = { 2: 3 };
+		if (change === 'settings') c.settings.revision++;
+		if (change === 'module') c.studyInputJson = 'updated';
+		gate.resolve();
+		await vi.waitFor(() => expect(c.solving).toBe(false));
+		await ctrl.saveSolutionModule(c);
+		await ctrl.saveCaseModule(c);
+		const files = vi.mocked(downloadText).mock.calls.map(([text]) => JSON.parse(text));
+		const current = { demand: c.deltas, ratings: c.ratings };
+		if (change === 'none') {
+			expect(files).toEqual([{ ...current, objective: 31 }, current]);
+		} else {
+			expect(c.solution).toBeNull();
+			expect(ctrl.canSaveSolution(c)).toBe(false);
+			expect(files).toEqual([current]);
+		}
+		ctrl.dispose();
+	}
+);
+
+it('does not export an intermediate edit after the host returns to the solved inputs', async () => {
+	const { ctrl, c } = savedPoint();
+	ctrl.runSolve(c, null);
+	await vi.waitFor(() => expect(c.solving).toBe(false));
+	c.deltas = { 1: 2 };
+	await ctrl.saveCaseModule(c);
+	c.deltas = {};
+	await ctrl.saveCaseModule(c);
+	const files = vi.mocked(downloadText).mock.calls.map(([text]) => JSON.parse(text));
+	expect(files).toEqual([
+		{ demand: { 1: 2 }, ratings: {} },
+		{ demand: {}, ratings: {} }
+	]);
+	ctrl.dispose();
+});
+
+it('does not reuse a pending or completed study built for different accepted settings', async () => {
+	const { ctrl, c, study } = savedPoint();
+	const deferred = pending<Awaited<ReturnType<typeof createStudy>>>();
+	const old = { ...study, free: vi.fn() };
+	vi.mocked(createStudy).mockReturnValueOnce(deferred.promise);
+	const earlier = ctrl.getStudy(c, 'input');
+	const dc = defaultCalculationSettings('dcopf');
+	c.settings.accepted = { ...dc, effective: { ...dc.effective, angle_difference: false } };
+	const later = ctrl.getStudy(c, 'input');
+	deferred.resolve(old as unknown as Awaited<ReturnType<typeof createStudy>>);
+	expect(await earlier).toBeNull();
+	expect(await later).toBe(study);
+	expect(old.free).toHaveBeenCalledOnce();
+	expect(createStudy).toHaveBeenLastCalledWith('input', 'dcopf', {
+		settings: { calculation: 'dcopf', overrides: c.settings.accepted.effective }
+	});
+	c.settings.accepted = dc;
+	await ctrl.getStudy(c, 'input');
+	expect(createStudy).toHaveBeenCalledTimes(3);
+	ctrl.dispose();
+});
+
+it('rejects a settings candidate if a host edit arrives before the result', async () => {
+	const { ctrl, c, study, setPoint } = savedPoint();
+	study.commit.mockImplementationOnce((...args: Parameters<typeof setPoint>) => {
+		c.deltas = { 1: 4 };
+		return setPoint(...args);
+	});
+	await expect(ctrl.runSettings(c)).rejects.toThrow('Case changed');
+	expect(c.solution).toBeNull();
+	expect(study.free).toHaveBeenCalledOnce();
+	ctrl.dispose();
+});
 
 function toolCase() {
 	const { ctrl, c } = setup();
-	const { commit, solution } = mockDcStudy();
+	const { commit, solution, study } = mockDcStudy();
 	c.network = { buses: [], branches: [] } as unknown as NonNullable<typeof c.network>;
 	ctrl.app.addLocal(c);
 	const adapter = createTellegenWebMcpAdapter(ctrl);
@@ -110,7 +241,7 @@ function toolCase() {
 			},
 			signal
 		);
-	return { ctrl, c, commit, solution, adapter, edit, signal };
+	return { ctrl, c, commit, solution, study, adapter, edit, signal };
 }
 
 it.each(['case', 'revision'])(

@@ -289,8 +289,8 @@ and limits. The baseline and AC check retain their own measurements.
 
 | View | Buses | Branches |
 | --- | --- | --- |
-| Change · voltage and loading | Largest absolute terminal voltage change, with sign | Change in peak loading, in percentage points |
-| Change · reactive generation | Sum of changes in generated vars | Equipment colors |
+| Change in voltage and loading | Largest absolute terminal voltage change, with sign | Change in peak loading, in percentage points |
+| Change in reactive generation | Sum of changes in generated vars | Equipment colors |
 | Binding limits | Bus and device limits | Equipment limits |
 | AC error | Largest signed terminal voltage difference in magnitude | Largest signed current difference in magnitude across conductors and ends |
 

@@ -31,14 +31,13 @@
 				{quantity(report.objective_value, report.objective === 'source_import' ? 'kW' : '', {
 					figures: 6
 				})}
-			</strong>
-			· {report.point.iterations} iterations · Maximum residual {report.max_residual.toExponential(
+			</strong>, {report.point.iterations} iterations, maximum residual {report.max_residual.toExponential(
 				2
 			)}
 		</p>
 	{/if}
-	{#if report.reference}<p>Linear reference · {report.reference.replaceAll('_', ' ')}</p>{/if}
-	{#if report.start}<p>Nonlinear start · {report.start.replaceAll('_', ' ')}</p>{/if}
+	{#if report.reference}<p>Linear reference: {report.reference.replaceAll('_', ' ')}</p>{/if}
+	{#if report.start}<p>Nonlinear start: {report.start.replaceAll('_', ' ')}</p>{/if}
 
 	{#if report.baseline_error}
 		<p><strong>Baseline unavailable.</strong> {report.baseline_error.message}</p>
@@ -50,14 +49,14 @@
 	{:else if report.checked}
 		<div class="check">
 			<strong>
-				AC check · {report.checked.method === 'fixed_ivr' ? 'fixed IVR' : 'power flow'}
+				AC check: {report.checked.method === 'fixed_ivr' ? 'fixed IVR' : 'power flow'}
 			</strong>
 			<p>
-				{violations} limit violations · <strong>{analysis.hidden_violations} hidden</strong>
-				· {analysis.unchecked_limits} unchecked limits
+				{violations} limit violations, <strong>{analysis.hidden_violations} hidden</strong>, {analysis.unchecked_limits}
+				unchecked limits
 			</p>
 			<p>
-				Maximum difference · {quantity(analysis.max_voltage_error_v, 'V')} · {quantity(
+				Maximum difference: {quantity(analysis.max_voltage_error_v, 'V')}, {quantity(
 					analysis.max_current_error_a,
 					'A'
 				)}
@@ -101,10 +100,9 @@
 	</div>
 	{#if point}
 		<p aria-live="polite">
-			{dispatchLabel(report, study.view)} · {quantity(point.source_kw, 'kW', { figures: 6 })} source import
-			·
+			{dispatchLabel(report, study.view)}: {quantity(point.source_kw, 'kW', { figures: 6 })} source import,
 			{point.line_losses_w === null
-				? 'Line losses unavailable'
+				? 'line losses unavailable'
 				: `${quantity(point.line_losses_w, '', { figures: 5 })} W line losses`}
 		</p>
 	{/if}
@@ -123,8 +121,8 @@
 		margin: 6px 0;
 	}
 	.check {
-		border-inline-start: 3px solid var(--line);
-		padding-inline-start: 10px;
+		border-block-start: 1px solid var(--line);
+		padding-block-start: 10px;
 		margin-block: 12px;
 	}
 	div[role='group'] {

@@ -128,8 +128,15 @@ Custom controls can await `controller.loadAcOpf()` and inspect `acOpfLoading` an
 
 ## Panel layout
 
+The map shows active power direction in MW. Fill width measures loading
+against the rating at the monitored terminal. The map scales sit between the
+docks or in Network when space is tight. In a custom shell, `MapKey` shows
+the shared scales. Use `BusColorLegend` for just the bus readings. While a
+contingency is selected, pass the study's own readings and rating sets to
+`contingencyMarks`. Clear `app.networkMarks` when inspection ends.
+
 The shell docks Network on the left and Solver on the right. The hosted app
-adds Compare scenarios, Saved analyses and Agent to the left dock.
+adds Compare scenarios, Saved studies and Agent to the left dock.
 The most recently opened panel gets more room in its dock; click another
 heading to expand it. Drag a panel heading to detach it; use the corner handle to resize it.
 Panel options dock it on either side, and **Reset layout** restores the default
@@ -493,7 +500,13 @@ Options: `geoLayer` (a `.geo.json` document, for a module without
 coordinates; a module that carries `Bus.location` needs none),
 `formulation`, `study` (a Study already building from this module for the
 case's formulation, to reuse for the first calculation), `activate` (default `true`; `false` returns the prepared case
-without adding it) and `frame` (default `true`). `replaceLocalCase` keeps the
+without adding it) and `frame` (default `true`). The controller owns a supplied
+Study. If a geographic layer changes the module, the controller releases
+the old Study and builds from the updated input. Call
+`ctrl.disposeStudy(local)` when discarding a prepared case. Disposing the
+controller also releases studies for cases that were never activated.
+
+`replaceLocalCase` keeps the
 case's slot in the header, its formulation and display mode, and the selected
 bus when the new case has it. With `loadDefaultCases={false}` the controller
 fetches nothing on `load()`; with `apiBase={null}` it has no API client at all

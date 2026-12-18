@@ -93,6 +93,35 @@ for (const region of ['texas', 'uae']) {
 	});
 }
 
+test('Abu Dhabi uses the delivered electricity at four buses without counting desalination twice', async () => {
+	const { footprint, DEFAULT_ASSUMPTIONS } = await import('../src/lib/demos/shared/datacenter.ts');
+	const fetch0 = globalThis.fetch;
+	globalThis.fetch = waterFiles('uae');
+	const net = await loadWater('/examples/uae/', 'uae-water').finally(
+		() => (globalThis.fetch = fetch0)
+	);
+	const plants = net.plants.map((p) => ({
+		...p,
+		capacity_m3_day: p.capacityM3Day,
+		kwh_per_m3: 3.5
+	}));
+	assert.ok(plants.length);
+	const supply = { siteOf: (bus) => net.siteByBus.get(bus) };
+	const site = footprint('evaporative', 96, 100, DEFAULT_ASSUMPTIONS, plants, supply);
+	assert.equal(site.waterSite.id, 'D-ABU-DHABI-ISLAND');
+	assert.equal(site.waterSite.includesProduction, true);
+	assert.equal(site.waterM3Day, 5400);
+	assert.equal(site.deltas[96], 125);
+	// Stored kWh per delivered cubic meter, including production.
+	const energy = { 9: 0.0727, 28: 2.04, 29: 1.3, 31: 0.088 };
+	assert.equal(Object.keys(site.deltas).length, 5);
+	for (const [bus, kwh] of Object.entries(energy)) {
+		assert.ok(Math.abs(site.deltas[bus] - (kwh * 5400) / 24000) < 1e-9);
+	}
+	assert.ok(Math.abs(site.plantMw - (3.5007 * 5400) / 24000) < 1e-9);
+	assert.ok(Math.abs(site.pumpMw - (0.233 * 5400) / 24000) < 1e-9);
+});
+
 test('city water at Round Rock is treated at the three plants and pumped from Howard Lane', async () => {
 	const { footprint } = await import('../src/lib/demos/shared/datacenter.ts');
 	const { localSite } = await import('../src/lib/demos/shared/water.ts');

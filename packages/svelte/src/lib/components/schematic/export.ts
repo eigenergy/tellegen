@@ -134,9 +134,7 @@ export function sceneSvg(s: SchematicScene, view: ExportView, title: TitleBlock)
 			text: l.text,
 			dx: 6,
 			dy: -8,
-			color: css(
-				l.state === 'violation' || l.state === 'warning' ? stateInk(l.state) : s.palette.ink
-			)
+			color: css(stateInk(l.state, s.palette))
 		})),
 		title
 	});

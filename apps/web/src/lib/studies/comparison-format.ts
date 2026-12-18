@@ -49,7 +49,7 @@ export function resultStatus(row: ComparisonRow) {
 		case 'missing_bus_prices':
 			return 'Prices missing';
 		case 'price_dispersion_limit':
-			return 'Price limit exceeded';
+			return 'LMP dispersion limit exceeded';
 		default:
 			return 'Outside limits';
 	}
@@ -68,7 +68,7 @@ export function changeText(service: Service, job: string, row: string, formulati
 			const change = trialChange(kind, delta, formulation);
 			return row === id ? change : change + ' at ' + id;
 		})
-		.join(' · ');
+		.join(', ');
 }
 
 export const metricKeys = {

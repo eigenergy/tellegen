@@ -5,7 +5,7 @@
 </script>
 
 <fieldset {disabled}>
-	<legend>{nonlinear ? 'Nonlinear AC OPF' : 'Linear OPF'} · Experimental</legend>
+	<legend>{nonlinear ? 'Nonlinear AC OPF' : 'Linear OPF'} (experimental)</legend>
 	{#if nonlinear}
 		<label>
 			Starting point<select bind:value={study.start}>

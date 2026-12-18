@@ -29,7 +29,7 @@
 	const count = 8;
 	const axes = ['active_w', 'reactive_var'] as const;
 	function name(row: McDispatchChannel) {
-		return `${row.target.kind === 'generator' ? 'Generator' : 'Inverter'} ${row.target.device}, channel ${row.target.channel + 1} · ${row.bus} ${row.terminals.join('–')}`;
+		return `${row.target.kind === 'generator' ? 'Generator' : 'Inverter'} ${row.target.device}, channel ${row.target.channel + 1} at ${row.bus} ${row.terminals.join('–')}`;
 	}
 	const channels = $derived.by(() => {
 		const rows = inventory?.channels ?? [];
@@ -77,7 +77,7 @@
 
 			<details open={inventory.channels.length <= count}>
 				<summary>
-					Device controls · {study.controls.length} of {inventory.channels.length} selected
+					Device controls: {study.controls.length} of {inventory.channels.length} selected
 				</summary>
 				{#if !inventory.channels.length}
 					<p>No generators or inverters are available. A run can check the fixed case.</p>
@@ -111,7 +111,7 @@
 								type="button"
 								onclick={() => ctrl.selectMultiBus(mc.id, row.bus)}
 							>
-								Baseline · {quantity(row.baseline_w / 1000, 'kW')} / {quantity(
+								Baseline: {quantity(row.baseline_w / 1000, 'kW')} / {quantity(
 									row.baseline_var / 1000,
 									'kvar'
 								)}
@@ -187,15 +187,15 @@
 	{#if study.error}<p role="alert">{study.error}</p>{/if}
 	{#if last}
 		<details open={study.loading}>
-			<summary>Solver progress · iteration {last.iteration}</summary>
+			<summary>Solver progress: iteration {last.iteration}</summary>
 			<p>
 				{last.restoration ? 'Recovering feasibility. ' : ''}Objective {quantity(
 					last.objective,
 					'',
 					{ figures: 6 }
-				)} · primal {last.primal_infeasibility.toExponential(2)} · dual {last.dual_infeasibility.toExponential(
+				)}, primal {last.primal_infeasibility.toExponential(2)}, dual {last.dual_infeasibility.toExponential(
 					2
-				)} · μ {last.barrier.toExponential(2)}
+				)}, μ {last.barrier.toExponential(2)}
 			</p>
 			{#if study.samples.length > 1}
 				<TraceChart

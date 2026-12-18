@@ -65,7 +65,7 @@
 </script>
 
 <h3>{title}</h3>
-<p>{archive.analysis.case_id} · {calculation}</p>
+<p>{archive.analysis.case_id}, {calculation}</p>
 {#if sweep}<p><strong>{sweep}</strong> in each trial</p>{/if}
 {#if error}<p role="alert">{error}</p>{/if}
 {#each rows as row (row.id)}
@@ -80,14 +80,15 @@
 	</article>
 {/each}
 <details>
-	<summary>Analysis record</summary>
+	<summary>Comparison record</summary>
 	{#if archive.analysis.history?.length}
-		<ol aria-label="Analysis history">
+		<ol aria-label="Comparison history">
 			{#each archive.analysis.history as event, index (index)}
 				<li>
-					<time datetime={event.at}>{new Date(event.at).toLocaleString()}</time> · {historyLabels[
-						event.action
-					] ?? event.action}{event.scenario_id ? ` · ${event.scenario_id}` : ''}
+					<time datetime={event.at}>{new Date(event.at).toLocaleString()}</time>
+					{historyLabels[event.action] ?? event.action}{event.scenario_id
+						? `, ${event.scenario_id}`
+						: ''}
 				</li>
 			{/each}
 		</ol>
@@ -120,6 +121,9 @@
 	summary,
 	button {
 		cursor: pointer;
+	}
+	time {
+		color: var(--text-secondary);
 	}
 	button {
 		padding: 4px 8px;

@@ -524,7 +524,7 @@ export function drawingPaths(
 	});
 }
 export function drawingLabel(object: DrawingObject, solution?: Solution | null): string {
-	return resultLines(object, {}, drawingResults(solution)).join(' · ');
+	return resultLines(object, {}, drawingResults(solution)).join(', ');
 }
 export function parseDrawing(text: string, network: string): DrawingDocument {
 	const value: unknown = JSON.parse(text);

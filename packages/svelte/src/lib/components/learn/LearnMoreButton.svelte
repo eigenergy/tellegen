@@ -5,14 +5,21 @@
 
 	/** Opens the Learn more panel. Shows nothing when there is no note for what is on
 	 * screen, or when the page has no `LearnMore` panel. */
-	let { label = 'Learn more' }: { label?: string } = $props();
+	let {
+		label = 'Learn more',
+		compact = false
+	}: {
+		label?: string;
+		/** Show the mark alone, for a toolbar; the label stays as the button's name. */
+		compact?: boolean;
+	} = $props();
 
 	const app = getAppState();
 	const ctrl = getController();
 	const layout = getPanelLayout();
 	const learn = getLearnMore();
 
-	const id = $derived(learn.noteFor(ctrl.activeSolvable?.formulation));
+	const id = $derived(learn.noteFor(ctrl.displayCase?.formulation));
 	const panel = $derived(layout.panels.find((candidate) => candidate.id === 'learn-more'));
 	const shown = $derived(!!panel && layout.shown(panel));
 </script>
@@ -20,7 +27,8 @@
 {#if id && panel}
 	<button
 		type="button"
-		class="learn-more"
+		class={['learn-more', { compact }]}
+		title={compact ? label : undefined}
 		data-tour="learn-more"
 		aria-expanded={shown}
 		onclick={() => {
@@ -41,11 +49,17 @@
 				stroke-linejoin="round"
 			/>
 		</svg>
-		{label}
+		<span class={{ 'sr-only': compact }}>{label}</span>
 	</button>
 {/if}
 
 <style>
+	.learn-more.compact {
+		width: 32px;
+		height: 32px;
+		padding: 0;
+		justify-content: center;
+	}
 	.learn-more {
 		display: inline-flex;
 		align-items: center;

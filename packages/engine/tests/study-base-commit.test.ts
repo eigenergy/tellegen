@@ -102,3 +102,51 @@ describe("BrowserStudy commit at the base case", () => {
     expect(ops(call)).toEqual(["study_replace_edits"]);
   });
 });
+
+it.each([false, true])(
+  "a late abort leaves the new solve alone (isolated %s)",
+  async (owned) => {
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => (resume = resolve));
+    const call = vi.fn<EngineHost["call"]>(async () => {
+      await held;
+      return JSON.stringify({
+        solution: edited,
+        iterations: [],
+        sensitivities: [],
+      });
+    });
+    const host: EngineHost = { kind: "worker", call, cancel: vi.fn() };
+    const study = new BrowserStudy(host, 1, "dcopf", undefined, owned);
+    const abort = new AbortController();
+    const first = study.commit("case", { 1: 1 }, {}, null, abort.signal);
+    await Promise.resolve();
+    const next = study.commit("case", { 1: 2 }, {}, null);
+    await Promise.resolve();
+    expect(call).toHaveBeenCalledTimes(2);
+    abort.abort();
+    resume();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(next).resolves.toMatchObject({ solution: { objective: 12 } });
+    expect(host.cancel).not.toHaveBeenCalled();
+  },
+);
+
+it("aborting a shared worker solve does not terminate a different study", async () => {
+  const { call } = fakeHost();
+  const host: EngineHost = { kind: "worker", call, cancel: vi.fn() };
+  const controller = new AbortController();
+  const one = new BrowserStudy(host, 1).commit(
+    "one",
+    { 1: 1 },
+    {},
+    null,
+    controller.signal,
+  );
+  const two = new BrowserStudy(host, 2).commit("two", { 1: 2 }, {}, null);
+  await Promise.resolve();
+  controller.abort();
+  await expect(one).rejects.toMatchObject({ name: "AbortError" });
+  await expect(two).resolves.toMatchObject({ solution: { objective: 12 } });
+  expect(host.cancel).not.toHaveBeenCalled();
+});

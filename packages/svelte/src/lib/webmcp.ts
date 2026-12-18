@@ -11,9 +11,17 @@ export type {
 	LoadServiceReport
 } from './scenario-comparison.js';
 import { type CaseSummary, solveAcScenario, solveResponseToSolution } from '@tellegen/engine';
+import { demandStepFraction } from './network-marks.js';
+import { studyDiagramSolution } from './diagram/study-solution.js';
 import { acPointSensitivity } from './controller/balanced-solve.js';
 import { electricalInventory, legacyCoordinateInput } from './controller/electrical-network.js';
-import { SESSION_ID, caseRevision, randomId, sortedEdits } from './controller/case-revision.js';
+import {
+	SESSION_ID,
+	caseRevision,
+	randomId,
+	resultPendingOrFailed,
+	sortedEdits
+} from './controller/case-revision.js';
 export { caseRevision } from './controller/case-revision.js';
 import {
 	acOpfSolveDetail,
@@ -73,7 +81,8 @@ import {
 } from '@tellegen/webmcp';
 import { capacityPlanFirstOrderError, capacityPlanPredictedPhiDelta } from './webmcp-metrics.js';
 import { CASE_EXPORT_FORMATS, PIO_MODULE_EXPORT } from './export-formats.js';
-import { atLimit, lineName } from './format.js';
+import { lineName } from './format.js';
+import { bindingBranches, resultStatus } from './diagram/verdict.js';
 import { assessLoading } from './diagram/transmission-results.js';
 import { createWaterWebMcpAdapter } from './webmcp-water.js';
 export type {
@@ -427,35 +436,7 @@ function displayedCase(ctrl: Controller, expectedCaseId?: string): ReadCase {
 		formulation: view.formulation,
 		deltas: {},
 		ratings: {},
-		solution: result
-			? {
-					branch_susceptance_formula: result.branch_susceptance_formula ?? undefined,
-					objective: result.objective ?? null,
-					prices: result.lmp ?? [],
-					va: result.va ?? [],
-					vm: result.vm ?? undefined,
-					diagnostics: result.diagnostics,
-					w: result.w ?? [],
-					flows: (result.flows ?? []).map((f) => ({
-						branch: f.branch,
-						mw: f.pf,
-						loading: f.loading,
-						loading_info: f.loading_info
-							? {
-									basis: f.loading_info.basis,
-									rating: f.loading_info.rating ?? undefined,
-									rating_source: f.loading_info.rating_source ?? undefined,
-									limiting_end: f.loading_info.limiting_end ?? undefined
-								}
-							: undefined
-					})),
-					dispatch: (result.dispatch ?? []).map((g) => ({
-						gen: g.gen,
-						...(g.bus === null || g.bus === undefined ? {} : { bus: g.bus }),
-						mw: g.pg
-					}))
-				}
-			: null
+		solution: result ? studyDiagramSolution(result) : null
 	};
 	savedCases.set(view, c);
 	return c;
@@ -628,22 +609,32 @@ function requireActiveRevision(ctrl: Controller, c: SolvableCase, expected: stri
 	requireRevision(c, expected);
 }
 
-function solutionPayload(c: SolvableCase): ToolPayload {
+function resultSummary(c: SolvableCase) {
+	const solution = resultPendingOrFailed(c) ? null : c.solution;
 	return {
-		...(c.solution?.branch_susceptance_formula
-			? { branch_susceptance_formula: c.solution.branch_susceptance_formula }
-			: {}),
-		objective: finite(c.solution?.objective),
-		base_objective: finite(c.baseSolution?.objective),
+		...(resultStatus(solution) === 'reduced_accuracy' ? { status: 'reduced_accuracy' } : {}),
+		objective: finite(solution?.objective),
 		objective_delta: finite(
-			c.solution?.objective != null && c.baseSolution?.objective != null
-				? c.solution.objective - c.baseSolution.objective
+			solution?.objective != null && c.baseSolution?.objective != null
+				? solution.objective - c.baseSolution.objective
 				: null
 		),
-		binding_branches:
-			c.formulation === 'acpf' ? null : (c.solution?.flows.filter(atLimit).length ?? 0),
-		solve_backend: c.solveBackend ?? 'none',
-		solve_ms: finite(c.solveMs)
+		binding_branches: solution
+			? (bindingBranches(c.formulation, solution.branch_constraints)?.size ?? null)
+			: null
+	};
+}
+
+function solutionPayload(c: SolvableCase): ToolPayload {
+	const solution = resultPendingOrFailed(c) ? null : c.solution;
+	return {
+		...resultSummary(c),
+		...(solution?.branch_susceptance_formula
+			? { branch_susceptance_formula: solution.branch_susceptance_formula }
+			: {}),
+		base_objective: finite(c.baseSolution?.objective),
+		solve_backend: solution ? (c.solveBackend ?? 'none') : 'none',
+		solve_ms: solution ? finite(c.solveMs) : null
 	};
 }
 
@@ -653,14 +644,7 @@ function caseSnapshot(c: SolvableCase): ToolPayload {
 		formulation: c.formulation,
 		demand_edit_count: Object.keys(c.deltas).length,
 		rating_edit_count: Object.keys(c.ratings).length,
-		objective: finite(c.solution?.objective),
-		objective_delta: finite(
-			c.solution?.objective != null && c.baseSolution?.objective != null
-				? c.solution.objective - c.baseSolution.objective
-				: null
-		),
-		binding_branches:
-			c.formulation === 'acpf' ? null : (c.solution?.flows.filter(atLimit).length ?? 0)
+		...resultSummary(c)
 	};
 }
 
@@ -685,7 +669,7 @@ async function inspect(
 			solution: c.solution
 				? {
 						objective: finite(c.solution.objective),
-						status: ctrl.app.studyView.solution?.status ?? null
+						status: resultStatus(ctrl.app.studyView.solution) ?? null
 					}
 				: null
 		};
@@ -767,6 +751,7 @@ async function inspect(
 		available_formulations: availableFormulations(ctrl, c),
 		comparison_regions: scenarioComparisons(ctrl).regions(c.id),
 		solving: c.solving,
+		...(c.failedCalculation ? { failed_calculation: c.failedCalculation } : {}),
 		network: {
 			buses: inventory?.buses.length ?? 0,
 			branches: inventory?.branches.length ?? 0,
@@ -1010,6 +995,19 @@ const resultColumns = [
 	'rating_source'
 ];
 
+function requireCurrentResult(c: SolvableCase) {
+	if (c.solving)
+		throw new TellegenToolError(
+			'CASE_SOLVING',
+			'Wait for the active solve before reading electrical results.'
+		);
+	if (resultPendingOrFailed(c))
+		throw new TellegenToolError(
+			'METRIC_UNAVAILABLE',
+			'The current operating point has no solved electrical results.'
+		);
+}
+
 function checkPageRevision(ctrl: Controller, input: QueryNetworkInput) {
 	if (input.expectedRevision && input.expectedRevision !== displayedRevision(ctrl))
 		throw new TellegenToolError(
@@ -1040,23 +1038,7 @@ async function query(
 	const needsResult =
 		resultColumns.includes(sortBy) ||
 		(input.fields ?? available).some((field) => resultColumns.includes(field));
-	if (needsResult && live?.solving)
-		throw new TellegenToolError(
-			'CASE_SOLVING',
-			'Wait for the active solve before reading electrical results.'
-		);
-	if (
-		needsResult &&
-		live &&
-		!live.failedCalculation &&
-		live.solveSeq > 0 &&
-		live.solveMs == null &&
-		(live.solveBackend != null || live.solveFallbackReason)
-	)
-		throw new TellegenToolError(
-			'METRIC_UNAVAILABLE',
-			'The current operating point has no solved electrical results.'
-		);
+	if (needsResult && live) requireCurrentResult(live);
 	const lookup = caseLookup(c);
 	const requested = input.elementIds
 		? new Set(
@@ -1103,11 +1085,7 @@ async function query(
 		await legacyInput;
 		signal.throwIfAborted();
 		requireActiveRevision(ctrl, live, revision);
-		if (needsResult && live.solving)
-			throw new TellegenToolError(
-				'CASE_SOLVING',
-				'Wait for the active solve before reading electrical results.'
-			);
+		if (needsResult) requireCurrentResult(live);
 	}
 	const inventory = electricalInventory(c);
 	// Keep the default page compact. Only classify on request, using the
@@ -1181,6 +1159,82 @@ async function query(
 	return networkPage(ctrl, input, filtered, rows.length);
 }
 
+/** A degenerate dispatch need not imply a non-unique price. When the
+ * active set cannot certify a dispatch response, check the local price
+ * column directly against small exact edits in this tool's isolated study.
+ * These edits neither move the visible case nor establish a dispatch range. */
+async function checkedDemandPrices(
+	study: BrowserStudy,
+	c: ReadCase,
+	bus: number,
+	signal: AbortSignal,
+	check: () => void
+): Promise<SensitivityColumn | null> {
+	const { solution } = await study.commit(c.id, c.deltas, c.ratings, null, signal);
+	check();
+	if (resultStatus(solution) === 'reduced_accuracy') return null;
+	const base = new Map(solution.prices.map((p) => [p.bus, p.value]));
+	if (!base.size || base.size !== solution.prices.length) return null;
+	const agrees = (prices: Solution['prices'], slopes?: Map<number, number>, step = 0) => {
+		if (prices.length !== base.size) return false;
+		const seen = new Set<number>();
+		for (const { bus, value } of prices) {
+			const initial = base.get(bus);
+			if (initial === undefined || seen.has(bus)) return false;
+			seen.add(bus);
+			const actual = value - initial;
+			const change = slopes ? (slopes.get(bus) ?? NaN) * step : 0;
+			// Allow solver noise below 0.01 cent/MWh and up to 0.5%
+			// of a measured movement. Check every bus before ranking.
+			if (
+				!Number.isFinite(actual) ||
+				!Number.isFinite(change) ||
+				Math.abs(actual - change) > Math.max(1e-4, 0.005 * Math.abs(actual))
+			)
+				return false;
+		}
+		return true;
+	};
+	if (!c.solution || !agrees(c.solution.prices)) return null;
+	const column = await study.sensitivity(c.id, c.deltas, c.ratings, { bus });
+	check();
+	if (!column || column.bus !== bus || column.values.length !== base.size) return null;
+	const slopes = new Map(column.values.map((e) => [e.bus, e.value]));
+	if (
+		slopes.size !== base.size ||
+		column.values.some((e) => !base.has(e.bus) || !Number.isFinite(e.value))
+	)
+		return null;
+	const response = await study.demandResponse(c.deltas, c.ratings, bus);
+	check();
+	if (demandStepFraction(response, 0) === 0) return column;
+	const demand = resolveBus(c, bus).demand_mw;
+	const delta = c.deltas[bus] ?? 0;
+	const reduction = Math.min(0.1, Math.max(0, demand) + delta);
+	for (const step of reduction > 0 ? [0.1, -reduction] : [0.1]) {
+		if (!validDemandDelta(demand, delta + step)) return null;
+		try {
+			const next = await study.commit(
+				c.id,
+				{ ...c.deltas, [bus]: delta + step },
+				c.ratings,
+				null,
+				signal
+			);
+			check();
+			if (
+				resultStatus(next.solution) === 'reduced_accuracy' ||
+				!agrees(next.solution.prices, slopes, step)
+			)
+				return null;
+		} catch {
+			check();
+			return null;
+		}
+	}
+	return column;
+}
+
 async function sensitivity(
 	ctrl: Controller,
 	input: AnalyzeSensitivityInput,
@@ -1188,12 +1242,18 @@ async function sensitivity(
 ): Promise<ToolPayload> {
 	const c = displayedCase(ctrl, input.caseId);
 	const view = ctrl.app.studyView;
+	if (!view && ctrl.activeSolvable) requireCurrentResult(ctrl.activeSolvable);
 	const acSettings =
 		c.formulation !== 'acopf'
 			? undefined
 			: view
 				? recordedCalculationSettings(view.inputJson)?.effective
 				: acPointSettings(c as SolvableCase);
+	if (resultStatus(c.solution) === 'reduced_accuracy')
+		throw new TellegenToolError(
+			'SENSITIVITY_UNAVAILABLE',
+			'The solver met only its reduced tolerances.'
+		);
 	if (c.solution?.limit_violations || acSettings?.soft_limits === true)
 		throw new TellegenToolError(
 			'SENSITIVITY_UNAVAILABLE',
@@ -1212,6 +1272,7 @@ async function sensitivity(
 				'STALE_REVISION',
 				'The displayed state changed during sensitivity analysis. Call inspect_case, then retry.'
 			);
+		if (!view && ctrl.activeSolvable) requireCurrentResult(ctrl.activeSolvable);
 	};
 	signal.throwIfAborted();
 	const resolved =
@@ -1265,8 +1326,18 @@ async function sensitivity(
 				: {})
 		});
 		try {
-			const solved = await study.commit(c.id, c.deltas, c.ratings, target, signal);
-			column = solved.sensitivity;
+			check();
+			if (c.formulation === 'dcopf' && input.target.kind === 'bus') {
+				column = await checkedDemandPrices(study, c, resolved.id, signal, check);
+				if (!column)
+					throw new TellegenToolError(
+						'SENSITIVITY_UNAVAILABLE',
+						'No reliable local price response at this operating point. Solve the demand change to compare prices.'
+					);
+			} else {
+				const solved = await study.commit(c.id, c.deltas, c.ratings, target, signal);
+				column = solved.sensitivity;
+			}
 		} finally {
 			study.free();
 		}
@@ -1372,6 +1443,7 @@ async function focus(
 		name: kind === 'bus' ? `Bus ${element.id}` : lineName(element as NetworkBranch)
 	};
 	signal.throwIfAborted();
+	ctrl.app.selectionFocus++;
 	if (kind === 'bus') {
 		// Branch selection frames its target; bus selection does not, so ask.
 		frameElement(ctrl, c.id, { bus: element.id });
@@ -1511,6 +1583,18 @@ async function preview(
 	}
 	signal.throwIfAborted();
 	const { demand, ratings } = proposedEdits(c, input);
+	const unavailable = () =>
+		new TellegenToolError(
+			'PREVIEW_UNAVAILABLE',
+			'No reliable estimate for this change. Use compare_scenarios for an exact comparison or update_case to solve it.'
+		);
+	if (
+		!c.solution ||
+		resultPendingOrFailed(c) ||
+		c.solution.limit_violations ||
+		resultStatus(c.solution) === 'reduced_accuracy'
+	)
+		throw unavailable();
 	frameEdits(ctrl, c, input);
 	const studyInputJson = await ctrl.ensureStudyInputJson(c);
 	if (!studyInputJson)
@@ -1535,6 +1619,23 @@ async function preview(
 			await study.commit(c.id, c.deltas, c.ratings, null, signal);
 		}
 		signal.throwIfAborted();
+		if (c.formulation === 'dcopf' && input.demand.length) {
+			// Within one active set the feasible parameter region is convex.
+			// A combination inside the signed single-bus steps is safe when
+			// their fractions sum to less than one. A simultaneous rating
+			// edit has no such bound from these columns.
+			if (input.ratings.length) throw unavailable();
+			let fraction = 0;
+			for (const bus of new Set(input.demand.map((edit) => resolveBus(c, edit.busId).id))) {
+				const step = (demand[bus] ?? 0) - (c.deltas[bus] ?? 0);
+				if (!step) continue;
+				signal.throwIfAborted();
+				requireActiveRevision(ctrl, c, revision);
+				const response = await study.demandResponse(c.deltas, c.ratings, bus);
+				fraction += demandStepFraction(response, step);
+				if (fraction >= 1) throw unavailable();
+			}
+		}
 		predicted = await study.preview(demand, ratings);
 	} finally {
 		study.free();
@@ -1724,6 +1825,7 @@ function applyCalculatedState(
 	if (prepared.study)
 		ctrl.caseStudies.set(c, {
 			study: prepared.study,
+			revision: caseRevision(c),
 			studyInputJson: prepared.studyInputJson,
 			formulation: prepared.formulation,
 			baseSolution: prepared.baseSolution!,
@@ -1858,10 +1960,10 @@ function canonicalBranchIdentity(
 	return `branches:${row}`;
 }
 
-/** `Phi = Σ w · price` over the objective's buses at the case's current
+/** `Phi = Σ w × price` over the objective's buses at the case's current
  * solution, or null when a bus or its price cannot be resolved. */
 function phiAt(c: SolvableCase, weights: CapacityPlanBusWeightJson[]): number | null {
-	if (!c.solution) return null;
+	if (!c.solution || resultPendingOrFailed(c)) return null;
 	const lookup = caseLookup(c);
 	let phi = 0;
 	for (const term of weights) {
@@ -1900,6 +2002,7 @@ async function proposeCapacityPlan(
 			'The solver is running on this case. Wait for it to finish, then retry.'
 		);
 	}
+	requireCurrentResult(c);
 	signal.throwIfAborted();
 	const resolvedWeightBuses = new Set<number>();
 	const weights = input.objective.weights.map((entry) => {
@@ -2266,6 +2369,8 @@ async function exportCaseFile(
 	} catch (error) {
 		signal.throwIfAborted();
 		if (error instanceof TellegenToolError) throw error;
+		// The controller can stop a stale export before the download callback.
+		requireActiveRevision(ctrl, c, input.expectedRevision);
 		throw new TellegenToolError(
 			'EXPORT_UNAVAILABLE',
 			clip(error instanceof Error ? error.message : String(error), 240)
@@ -2531,7 +2636,7 @@ export function createTellegenWebMcpAdapter(
 			planningAvailable() {
 				if (ctrl.app.studyView) return false;
 				const c = ctrl.activeSolvable;
-				if (!c || !c.network || c.formulation !== 'dcopf' || c.solving) return false;
+				if (!c || !c.network || c.formulation !== 'dcopf' || resultPendingOrFailed(c)) return false;
 				const ready =
 					!!c.solution &&
 					!ctrl.studyUnavailable.has(c) &&
@@ -2691,7 +2796,7 @@ export function createTellegenWebMcpAdapter(
 				if (!a || a.status !== 'ready' || !a.inspection)
 					throw new TellegenToolError(
 						'INVALID_INPUT',
-						'The displayed case has no dynamic data. Import its .dyr with import_case, or open the WECC 240 dynamics demo.'
+						'The displayed case has no dynamic data. Import its .dyr with import_case.'
 					);
 				// One RMS worker: refuse rather than queue behind (or overwrite) the
 				// user's own run or modes.
