@@ -115,7 +115,7 @@
 	const dayHours = $derived(current?.day ?? []);
 	/** The active region's case, once it is open and on the map. */
 	const caseId = $derived(
-		current && app.activeLocal?.id === current.local.id ? current.local.id : null
+		!app.studyView && current && app.activeLocal?.id === current.local.id ? current.local.id : null
 	);
 	let deck = $state.raw<typeof import('@deck.gl/layers') | null>(null);
 	let labelLayer = $state.raw<typeof import('./labels.js') | null>(null);
@@ -279,6 +279,12 @@
 				layout.drawer = drawer;
 		};
 	});
+	// Opening a different sheet can hide the only Cancel control. Leave
+	// that sheet open and let the next tap select equipment normally.
+	$effect(() => {
+		if (!story && placing && (!caseId || (layout.compact && inPanel && layout.drawer !== 'water')))
+			app.busPlacement = null;
+	});
 	function togglePlacement() {
 		trackUsage('feature.water');
 		if (app.busPlacement) {
@@ -295,13 +301,19 @@
 	}
 	onMount(() => {
 		if (story) return;
-		return commands.register({
-			id: 'water-place-data-center',
-			title: () => (app.busPlacement ? 'Stop placing a data center' : 'Place data center'),
-			keywords: ['data', 'center', 'add', 'site'],
-			shortcut: 'D',
-			run: togglePlacement
-		});
+		return commands.registerSource(() =>
+			caseId
+				? [
+						{
+							id: 'water-place-data-center',
+							title: () => (app.busPlacement ? 'Stop placing a data center' : 'Place data center'),
+							keywords: ['data', 'center', 'add', 'site'],
+							shortcut: 'D',
+							run: togglePlacement
+						}
+					]
+				: []
+		);
 	});
 
 	const dark = $derived(config.theme === 'dark');
@@ -680,16 +692,18 @@
 			{@render mapActions()}
 		</div>
 	{/snippet}
-	<WaterPanel
-		{plants}
-		{caseId}
-		{scenario}
-		day={dayHours}
-		onselect={select}
-		mapActions={inPanel ? panelActions : undefined}
-	/>
-	{#if !inPanel}
-		<MapActionBar label="Map actions">{@render mapActions()}</MapActionBar>
+	{#if !app.studyView}
+		<WaterPanel
+			{plants}
+			{caseId}
+			{scenario}
+			day={dayHours}
+			onselect={select}
+			mapActions={inPanel ? panelActions : undefined}
+		/>
+		{#if !inPanel}
+			<MapActionBar label="Map actions">{@render mapActions()}</MapActionBar>
+		{/if}
 	{/if}
 	<Tour id={region.tourId} steps={region.tour} ready={caseId !== null} />
 	{#if region.notes.length}

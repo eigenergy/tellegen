@@ -39,6 +39,8 @@ async function figure(results: Locator, label: string) {
 test('the page opens with a data center placed and its cooling choices compared', async ({
 	page
 }) => {
+	// Each cooling change runs the hourly model again. Keep the assertion deadlines.
+	test.setTimeout(120_000);
 	await page.goto('/water-visible/uae/');
 	const water = page.getByRole('complementary', { name: 'Water', exact: true });
 	// The Network panel is engineering detail: closed here, and it stays closed below.
@@ -227,7 +229,36 @@ test('on a phone the sheet opens on the cooling choices, with the results below 
 });
 
 test.describe('compact map placement', () => {
+	// The coupled model and software-rendered map share a runner across
+	// three rotations. Keep the same per-step limits as on desktop.
+	test.describe.configure({ timeout: 120_000 });
 	test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+	test('Network cancels placement when it hides the placement controls', async ({ page }) => {
+		await page.setViewportSize({ width: 320, height: 568 });
+		await page.goto('/water-visible/uae/');
+		const button = (name: string) => page.getByRole('button', { name, exact: true });
+		const water = page.getByRole('complementary', { name: 'Water', exact: true });
+		await water.getByText('Water plants', { exact: true }).tap();
+		await water.getByRole('row', { name: /^Jebel Ali / }).tap();
+		await button('Place data center').tap();
+		const cue = page.getByRole('status').filter({ hasText: 'a substation to place a data center' });
+		await expect(cue).toBeVisible();
+		const network = page.getByRole('complementary', { name: 'Network', exact: true });
+		await button('Network').tap();
+		await expect(network).toBeVisible();
+		await expect(cue).toHaveCount(0);
+		await button('Network').tap();
+		await expect(network).toBeHidden();
+		await expect(button('Place data center')).toHaveAttribute('aria-pressed', 'false');
+		const bus = page.locator('.selected-bus-cue');
+		await expect(bus).toBeInViewport();
+		const point = (await bus.boundingBox())!;
+		await page.touchscreen.tap(point.x + point.width / 2, point.y + point.height / 2);
+		if (!(await water.isVisible())) await button('Water').tap();
+		await expect(water).toBeVisible();
+		await expect(button('Data center 2')).toHaveCount(0);
+	});
 
 	test('the placement instruction and Cancel stay above the sheet and below the header', async ({
 		page
