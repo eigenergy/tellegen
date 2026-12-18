@@ -1,5 +1,7 @@
 # Saved studies
 
+<a id="saved-analyses"></a>
+
 Use **Compare scenarios** on the live case to test independent changes. **Save comparison**
 keeps the baseline input, settings, comparison request, trial counts, and the
 results, edits and diagnoses for the selected sites. The comparison record keeps

@@ -1,27 +1,34 @@
 # Python
 
-Install Tellegen and PowerIO with Python 3.11 or newer.
+Use Python 3.11 or newer. Install the two packages in a virtual
+environment. PowerIO reads the network. Tellegen runs the calculation.
+For browser agents see [WebMCP](webmcp.md). For an agent working with
+files, see the [MCP server](#mcp).
 
 ```sh
 python -m pip install tellegen powerio
 ```
 
-Read a network with PowerIO. Keep a Tellegen case open to solve it more than once.
+Download [case3.m](https://github.com/eigenergy/tellegen/blob/main/python/tellegen/mcp/examples/case3.m)
+to your working directory. Read the MATPOWER network with PowerIO. Keep
+a Tellegen case open to solve it twice.
 
 ```python
 import powerio
 import tellegen
 
-network = powerio.parse("case30.m")
+network = powerio.parse("case3.m")
 case = tellegen.Case(network)
 base = case.solve()
-changed = case.update(demand={2: 50.0})
-print(base["objective"], changed["objective"])
+changed = case.update(demand={2: 1.0})
+print(round(base["objective"], 2), round(changed["objective"], 2))
 ```
 
-The default calculation is DC optimal power flow. The edit adds 50 MW at
-bus 2 relative to the original network. Repeating the same edit gives the
-same demand. Use `case.reset()` to return to the base case.
+DC optimal power flow (OPF) gives a generation cost of **626.95** per
+hour. Adding 1 MW at bus 2 raises it to **638.48**. Compare these totals
+with the [browser](browser-example.md) or [Rust](native.md) example.
+Demand changes are relative to the original network. Repeating the same
+edit gives the same demand. Use `case.reset()` to return to the base case.
 
 For a single calculation, call `tellegen.solve(network)`.
 
@@ -69,7 +76,7 @@ python scripts/benchmark-python-case.py "$case_path" --formulation acpf --demand
 
 ## Contingency studies
 
-Open a network once. A DC study snapshots its demand and rating edits, prepares
+Use the same `case3.m` as above. A DC study snapshots its demand and rating edits, prepares
 a grid and factors the network. Later case edits leave that study unchanged.
 Generator schedules come from the case setpoints unless you supply a dispatch.
 
@@ -77,7 +84,7 @@ Generator schedules come from the case setpoints unless you supply a dispatch.
 import tellegen
 from tellegen.contingency import Screener
 
-study = Screener(tellegen.load("case30.m"))
+study = Screener(tellegen.load("case3.m"))
 print(study.info["preparation"])
 point = study.operating_point(rating="a")
 branch = point["branches"][0]["branch"]
@@ -124,6 +131,10 @@ rows, columns = part.flow_shape
 mw = part.flow_values
 ```
 
+On the three-bus case, branch 3 has `worst_loading` of approximately
+**1.5** after outage 1. The ratio corresponds to **150%** in the
+[browser walkthrough](contingency.md#screen-outages-in-the-browser).
+
 `start` is a zero-based offset. `count` clips to the available entries.
 `report.total` counts the full study. Use `screen_list(deck)` for named
 outages, including unresolved positions. Reset automatic filters with
@@ -150,7 +161,7 @@ the report. An unavailable flow is NaN there, `None` in `flow_table` and
 ```python
 from tellegen.contingency import AcScreener, ContinuationOptions, PowerFlowOptions, power_flow
 
-case = tellegen.load("case30.m")
+case = tellegen.load("case3.m")
 settings = PowerFlowOptions(tolerance=1e-8, q_limits="immediately")
 point = power_flow(case, pf=settings)
 if point.converged and point.controls_settled:
@@ -224,7 +235,7 @@ import io
 import powerio
 import tellegen
 
-module = powerio.parse("case.m").to_ac_ots_instance()
+module = powerio.parse("case3.m").to_ac_ots_instance()
 report = tellegen.solve_ots(module, model="lacots")
 if report["best"]:
     print(dict(zip(report["branch_ids"], report["best"]["closed"])))

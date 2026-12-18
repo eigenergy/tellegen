@@ -98,28 +98,24 @@ branches from the topology. You can select a bus and change its demand directly
 in the diagram. To show the case on the geographic map, attach a file with bus
 coordinates.
 
-## Geographic Files
+## Geographic files
 
-Some case files contain network topology but keep map coordinates in separate
-GIS files. tellegen accepts those files as local geographic files: drop the case file
-with one or more `.csv`, `.json`, or `.geojson` files, or drop the geographic files
-after selecting a parsed local case.
+Drop one or more `.csv`, `.json` or `.geojson` files with the case, or
+attach them to the selected local case. Your browser reads these files
+locally. PowerIO’s `GeoLayer` reader accepts headerless OpenDSS buscoords
+CSV, CSV or JSON records with the field names below and GeoJSON `Point`
+or `LineString` features. A file needs at least one usable coordinate.
 
-All files stay in the browser. The tellegen backend does not receive dropped
-case files or geographic files.
-
-Parsing is powerio's `GeoLayer` tolerant reader, running in WebAssembly: it
-accepts headerless OpenDSS buscoords CSV, CSV and JSON records with the aliased
-field names below, and GeoJSON `Point`/`LineString` features, and it rejects
-input carrying no usable coordinates. A PowerIO case module saves the coordinates and routes
+A PowerIO case module saves the coordinates and routes
 on the network (`Bus.location`, `Branch.route`). Opening the module starts a
 new `Study` at that point. Its history records transformations applied to the
 stored value.
 
 For a MATPOWER export, save the layout separately as a `.geo.json` file.
-Open it together with the `.m` file to restore positions and routes.
+Choose **Save geography** or **Save drawing** in **File** for the active
+layout. Open it together with the `.m` file to restore positions and routes.
 
-## Bus Coordinates
+## Bus coordinates
 
 The geographic file must identify buses by the same ids used in the case file. CSV and
 JSON records can use these field names:
@@ -144,9 +140,9 @@ coordinates are omitted from the map with a warning; a file that matches
 nothing is rejected and the case stays placeable. Records can also match by
 powerio row uid (`buses:3`) or by case insensitive bus name.
 
-## Branch Paths
+## Branch paths
 
-Branch geometry is optional. Without branch paths, tellegen draws straight
+Branch geometry is optional. Without branch paths, Tellegen draws straight
 segments between placed buses.
 
 CSV and JSON branch records can use:
@@ -164,23 +160,24 @@ uid or branch id when present, then by the unordered from/to bus pair. A
 `t_bus` properties. Applied routes land in `Branch.route` and render as
 polylines instead of straight segments.
 
-## Piecewise Costs
+## Piecewise costs
 
 For MATPOWER model 1 costs, DC OPF and SOCWR use the declared convex
 piecewise linear curve directly. Malformed rows or decreasing segment slopes
 cause an error before optimization. See [formulations](formulations.md).
 
-## Display Files
+## Display files
 
 PowerWorld `.pwd` files supply drawing positions and branch paths. Drop one
 with its case or attach it to the explicitly selected case. Tellegen reports
 matched buses, matched routes, and unmatched objects. A file with no supported
 equipment positions returns an error.
 
-Drawings use a plain canvas with pan, zoom, and fit controls. Geographic files
-use the map. When both are supplied, **Map** and **Diagram** select the view;
-neither replaces the other. A later attachment to a demo case creates a local
-copy and preserves its current edits and result.
+Drawings use a plain canvas with pan, zoom and fit controls. Geographic files
+use the map. When a case has both, choose **Geographic positions** or
+**Drawing positions** in **View**. On a phone, use **Map** or **Diagram**
+in **Network**. Attaching a file to a demo case creates a local copy
+and preserves its current edits and result.
 
 Supported New England PWB files include geographic bus locations. Their RAW
 revision 33 companions can open as diagrams. Attach a matching geographic
@@ -301,8 +298,6 @@ dependencies, floating source references, generator/IBR injections,
 voltage-dependent loads without a nominal voltage, and unqualified transformer
 settings remain view-only with a reason. Convergence and operating voltage-limit compliance are
 reported separately. A runnable model can still fail to converge.
-
-<a id="data-sources"></a>
 
 <a id="data-sources-data-sources"></a>
 

@@ -49,7 +49,7 @@ the whole bundle, including run-specific timing evidence. Network module bytes
 are reproducible with the same source lock, reducer and WASM artifact.
 
 Retain the previous manifest and bundles for rollback. One staging process
-should own a destination directory at a time. See `docs/src/deployment.md` for
+should own a destination directory at a time. See [deployment](../../docs/maintainers/deployment.md) for
 host preparation and the full-pilot browser check.
 
 Test failure handling with `python3 scripts/datasets/test_stage_texas7k.py`.
@@ -141,12 +141,16 @@ PGLearn's demand is whole-system demand, so it is already in it.
 
 ## Synthetic trunk water networks (Texas and UAE)
 
-`texas-water.mjs` and `uae-water.mjs` build the synthetic Austin and UAE water
-networks from `*-water-source.json` and the elevation caches
-`*-water-elevation.json` (Texas also reads the Texas7k case in
-`data/ACTIVSg7000/`). `water-day.py <texas|uae>` writes the precomputed day the
-demo reads (`day.json`, format at the top of the script; needs `wntr`), and
-`water-check-validation.py <texas|uae>` writes the comparison with EPANET 2.2
-and WaterModels.jl into each `check.md`. See
-[docs/src/texas-water-network.md](../../docs/src/texas-water-network.md) and
-[docs/src/uae-water-network.md](../../docs/src/uae-water-network.md).
+Use the dataset guides to inspect the synthetic networks, their source
+documents, assumptions, limits and archived solver checks.
+
+- [Austin, Texas](texas-water-network.md) uses the Texas7k case.
+- [United Arab Emirates](uae-water-network.md) uses the recorded UAE grid revision.
+- [Cooling and water demand](uae-power-water.md) relates computing load,
+  water use, pumping and hourly dispatch in the UAE example.
+
+The guides link to the files served with each example. The application
+reads `day.json` for the precomputed hydraulic day. Run
+`python3 scripts/datasets/water-check-validation.py texas` or replace
+`texas` with `uae` to regenerate the comparison in `check.md` from the
+recorded results. This step does not rerun the three solvers.

@@ -7,7 +7,7 @@ Reads scripts/datasets/<name>-water-validation.json, the record of one 24 hour r
 network in each of tellegen-water (GGA), EPANET 2.2 (through WNTR) and WaterModels.jl (NC on
 Ipopt), and replaces the "## Three solvers" section of apps/web/static/examples/<name>/water/
 check.md (or adds it before "## What is sourced and what is assumed"). The record is made by
-the validation tools described in docs/src/texas-water-network.md; this script only reports it.
+the validation tools described in scripts/datasets/texas-water-network.md. This script only reports it.
 
 Tolerance: the largest head difference at most 0.05 m, and the largest flow difference at most
 0.1 % of the largest flow in the network, for every pair, over every node and link and hour.
@@ -131,7 +131,7 @@ def main():
     start = text.find("## Three solvers")
     if start >= 0:
         end = text.find("\n## ", start + 1)
-        text = text[:start] + new + text[end + 1 :]
+        text = text[:start] + new + (text[end:] if end >= 0 else "")
     else:
         at = text.find("## What is sourced and what is assumed")
         text = text[:at] + new + "\n" + text[at:] if at >= 0 else text.rstrip("\n") + "\n\n" + new

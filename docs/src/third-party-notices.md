@@ -154,8 +154,8 @@ software is MIT licensed.
 
 The RMS dynamic simulation (`crates/tellegen/src/rms`) translates the device
 equations, network formulation and PSS/E parameter mapping of
-[PowerSimulationsDynamics.jl](https://github.com/NREL-Sienna/PowerSimulationsDynamics.jl)
-v0.16.2 and [PowerSystems.jl](https://github.com/NREL-Sienna/PowerSystems.jl)
+[PowerSimulationsDynamics.jl](https://github.com/Sienna-Platform/PowerSimulationsDynamics.jl)
+v0.16.2 and [PowerSystems.jl](https://github.com/Sienna-Platform/PowerSystems.jl)
 v5.12 into Rust, the WECC generic renewable plant (`REGCA1`, `REECB1`,
 `REPCA1`) included. Both are BSD 3-Clause licensed by Alliance for Sustainable
 Energy, LLC and The Regents of the University of California: PowerSimulationsDynamics.jl
