@@ -2,7 +2,7 @@ BMOPFTools fixtures — Frederik Geth
 https://github.com/frederikgeth/BMOPFTools.jl
 
 The bounds.json cases are adapted from test/data/pmd_bounds at commit
-a8b52e069bfd4a7a57434c91bc0470ac03cfdd55 and licensed under CC BY 4.0:
+521b686cbfd25c8b0985e1d920e5fa0be84f4044 and licensed under CC BY 4.0:
 https://creativecommons.org/licenses/by/4.0/ (text in CC-BY-4.0.txt).
 Changes: bundled the 12 cases and added explicit schema/frequency metadata;
 electrical coefficients and objectives are unchanged. bounds-reference.json
@@ -10,6 +10,8 @@ contains derived results from the pinned BMOPFTools IVR engine.
 
 components.json, controls.json, equipment.json and unbalanced.json are independently authored synthetic cases
 under Tellegen's MIT license, with generated references from BMOPFTools.
+refused.json holds independently authored cases, under the same license, that
+the pinned BMOPFTools revision refuses; it has no reference file.
 
 feeder.json is an independently authored four-bus synthetic integration case
 under Tellegen's MIT license, combining the existing ZIP, delta-wye transformer
