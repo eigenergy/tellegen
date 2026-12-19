@@ -862,6 +862,17 @@ iterations elsewhere. `PerUnit` with a 1 MVA base was not faster than `Global`
 on any network tried. Compare objectives as well as iterations: with free taps or
 volt-var control, two modes can stop at different local optima.
 
+#### Solve time on large networks
+
+`McOpfOptions.inner_refinement` (default `true`) lets the linear solver refine
+every back-solve itself. The nonlinear solver refines each step against the
+full system either way, so the inner pass is usually redundant. With it off,
+50 feeder cases of 3,000 to 28,000 buses reached the same objective to twelve
+digits in the same number of iterations, give or take four, in a third less
+solve time. It stays on by default because the solver's own test set has a
+problem that needs half as many iterations again without it. Compare the
+objective and the iteration count once on your own network before relying on it.
+
 ### Results
 
 `McOpfResult` reports SI terminal voltages and physical branch, device and winding

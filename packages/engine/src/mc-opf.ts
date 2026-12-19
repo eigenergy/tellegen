@@ -68,6 +68,9 @@ export interface McNonlinearOpfOptions {
     objective_scale?: number;
     collect_duals?: boolean;
     scaling?: McOpfScaling;
+    /** Linear solver refinement of every back-solve. Off is faster on large
+     * networks; a hard case can then need more iterations. Default true. */
+    inner_refinement?: boolean;
   };
 }
 
