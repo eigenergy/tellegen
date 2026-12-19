@@ -136,6 +136,9 @@ struct Report<'a> {
     start: Option<NonlinearStart>,
     /// The aggregate IVR qualification. Missing when no audit ran.
     marginal_status: Option<McOpfMarginalStatus>,
+    /// The voltage and power base the nonlinear solve's coordinates gave each
+    /// galvanic zone. Empty when the coordinates have no zones.
+    scaling_zones: &'a [crate::McOpfScalingZone],
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<String> {
@@ -181,6 +184,7 @@ impl LinearStudy {
             reference: Some(reference),
             start: None,
             marginal_status: None,
+            scaling_zones: &[],
         })
     }
 }
@@ -212,6 +216,7 @@ impl NonlinearStudy {
             reference: None,
             start: Some(self.start),
             marginal_status: self.result.duals.as_ref().map(|d| d.status),
+            scaling_zones: &self.result.scaling_zones,
         })
     }
 }

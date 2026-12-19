@@ -31,6 +31,24 @@ export interface McLinearOpfOptions {
   max_iterations?: number;
 }
 
+/** The parameters of the zonal ampacity power bases. */
+export interface McOpfAmpacityBases {
+  /** Power base of a zone that keeps a fixed base, VA. */
+  fixed_power_base_va?: number;
+  /** Power base of a zone with no rating to read, VA. */
+  fallback_power_base_va?: number;
+  /** A zone above this line to line voltage keeps the fixed base, V. */
+  low_voltage_threshold_v?: number;
+}
+
+/** The coordinates the nonlinear solver iterates in. The model and its
+ * acceptance check do not depend on them. The iteration count does, and a
+ * problem with several local optima can end in a different one. */
+export type McOpfScaling =
+  | "global"
+  | { per_unit: { power_base_va: number } }
+  | { zonal_ampacity: McOpfAmpacityBases };
+
 export interface McNonlinearOpfOptions {
   start?: NonlinearStart;
   /** Only for refinement. The AC replay of the linear point seeds IVR. */
@@ -49,6 +67,7 @@ export interface McNonlinearOpfOptions {
     acceptance_tolerance?: number;
     objective_scale?: number;
     collect_duals?: boolean;
+    scaling?: McOpfScaling;
   };
 }
 

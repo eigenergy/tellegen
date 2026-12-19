@@ -85,6 +85,69 @@
 		<label class="check">
 			<input type="checkbox" bind:checked={study.duals} />Audit local marginal values
 		</label>
+		<label>
+			Numerical coordinates<select bind:value={study.coordinates}>
+				<option value="global">One base for the network</option>
+				<option value="per_unit">Per unit by voltage zone</option>
+				<option value="zonal_ampacity">Per unit by zone ampacity</option>
+			</select>
+		</label>
+		<p>
+			{#if study.coordinates === 'global'}The solver works in one voltage and power base for the
+				whole network.
+			{:else if study.coordinates === 'per_unit'}Each zone between isolating transformers uses its
+				own voltage base, with one power base.
+			{:else}Each zone uses its own voltage base, and a power base read from its conductor ratings.
+			{/if}
+			The model and its limits are the same in every choice. The number of iterations can differ, and
+			a case with several local optima can end in a different one.
+		</p>
+		{#if study.coordinates === 'per_unit'}
+			<label>
+				Power base (VA)<input
+					type="number"
+					step="any"
+					min="0"
+					required
+					bind:value={study.perUnitPower}
+				/>
+			</label>
+		{:else if study.coordinates === 'zonal_ampacity'}
+			<details>
+				<summary>Zone bases</summary>
+				<label>
+					Fixed power base (VA)<input
+						type="number"
+						step="any"
+						min="0"
+						required
+						bind:value={study.fixedPower}
+					/>
+				</label>
+				<label>
+					Low voltage up to (V)<input
+						type="number"
+						step="any"
+						min="0"
+						required
+						bind:value={study.lowVoltage}
+					/>
+				</label>
+				<label>
+					Base without ratings (VA)<input
+						type="number"
+						step="any"
+						min="0"
+						required
+						bind:value={study.fallbackPower}
+					/>
+				</label>
+				<p>
+					A zone with a source, or above the low voltage limit, keeps the fixed base. A zone without
+					conductor or transformer ratings uses the last one.
+				</p>
+			</details>
+		{/if}
 		<details>
 			<summary>Nonlinear tolerances</summary>
 			<label>

@@ -958,6 +958,30 @@ fn inspection_and_both_dispatch_reports_have_the_same_channel_keys() {
 }
 
 #[test]
+fn the_nonlinear_report_lists_the_zone_bases_of_its_coordinates() {
+    use serde_json::json;
+    let solve = |options: serde_json::Value| {
+        report(
+            json!({"calculation":"mc_ac_opf","dispatch":request(),"options":{"options":options}}),
+        )
+    };
+    let global = solve(json!({}));
+    assert_eq!(global["scaling_zones"], json!([]));
+    let zonal = solve(json!({"scaling":{"zonal_ampacity":{}}}));
+    let zones = zonal["scaling_zones"].as_array().unwrap();
+    assert!(!zones.is_empty());
+    assert!(zones[0]["voltage_base_v"].as_f64().unwrap() > 0.0);
+    assert!(zones[0]["power_rule"].is_string());
+    let (a, b) = (
+        zonal["objective_value"].as_f64().unwrap(),
+        global["objective_value"].as_f64().unwrap(),
+    );
+    assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{a} != {b}");
+    let linear = report(json!({"calculation":"mc_linear_opf","dispatch":request()}));
+    assert_eq!(linear["scaling_zones"], json!([]));
+}
+
+#[test]
 fn report_distinguishes_a_stopped_iterate_and_rejects_unknown_settings() {
     use serde_json::json;
     let result = report(

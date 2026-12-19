@@ -46,6 +46,12 @@ export type McNetworkScope = { "excluded_bus_count": number; "excluded_equipment
 
 export type McOpfMarginalStatus = ("failed_kkt_check" | "zero_limit_reduction" | "rank_deficient" | "rank_not_checked" | "weak_active_set" | "unsupported_parameter" | "coincident_bounds") | ("conditional");
 
+/** How a zone got its ampacity power base. */
+export type McOpfPowerBaseRule = ("source_zone") | ("above_low_voltage") | ("no_isolating_transformer") | ("branch_ampacity") | ("transformer_rating") | ("fallback");
+
+/** The bases a scaling mode gave one galvanic zone. */
+export type McOpfScalingZone = { "buses": Array<string>; "power_base_va": number; "power_rule": (McOpfPowerBaseRule) | (null); "voltage_base_v": number; };
+
 export type Method = "power_flow" | "fixed_ivr" | "lin_dist3_flow" | "ivr";
 
 export type Node = { "angle_rad": number | null; "bus": string; "terminal": string; "voltage_v": number; };
@@ -67,7 +73,7 @@ export type Quantity = "active_w" | "reactive_var" | "apparent_va" | "current_a"
 
 export type Reference = "baseline" | "initial_point" | "source_propagated";
 
-export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "scope": (McNetworkScope) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
+export type Report = { "analysis": Analysis; "baseline": (Point) | (null); "baseline_error": (EngineError) | (null); "calculation": Calculation; "check_error": (EngineError) | (null); "checked": (Point) | (null); "marginal_status": (McOpfMarginalStatus) | (null); "max_residual": number; "objective": Objective; "objective_value": number | null; "point": Point; "reference": (Reference) | (null); "scaling_zones": Array<McOpfScalingZone>; "scope": (McNetworkScope) | (null); "setpoints": Array<Setpoint>; "start": (NonlinearStart) | (null); "status": Status; "stop_reason": (StopReason) | (null); };
 
 export type Setpoint = { "active_w": number; "baseline_var": number; "baseline_w": number; "bounds_var": [number, number]; "bounds_w": [number, number]; "bus": string; "reactive_var": number; "target": ChannelId; "terminals": Array<string>; };
 
