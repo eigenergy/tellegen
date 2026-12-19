@@ -60,6 +60,8 @@ pub use session::{
 };
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unbalance_tests;
 mod validate;
 
 use crate::control::{SolveControl, SolverSettings, StopReason};

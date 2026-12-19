@@ -1329,6 +1329,54 @@ fn compile_inner(
             );
         }
     }
+    for limit in &prep.unbalance_limits {
+        // |V2| <= u |V1| as (V2/u)^2 - V1^2 <= 0, both sequence voltages
+        // lifted as for the sequence limits above. No square root, and the
+        // row is strictly satisfied at a balanced start.
+        let [negative, positive] = [("negative", &limit.negative), ("positive", &limit.positive)]
+            .map(|(name, combination)| {
+                let mut row = powerio_matrix::McOpfComplexRow::default();
+                row.voltage.clone_from(combination);
+                let sequence = descriptor(&row, &voltage, &[]);
+                let lifted = b.pair(
+                    &format!("sequence:{}:{name}", limit.identity),
+                    [sequence[0].value(&b.start), sequence[1].value(&b.start)],
+                    b.unit_of(Quantity::Voltage, &[&sequence]),
+                );
+                b.start_lifts
+                    .push(StartLift::Voltage(lifted.clone(), sequence.clone()));
+                (name, lifted, sequence)
+            });
+        for (name, lifted, sequence) in [&negative, &positive] {
+            for k in 0..2 {
+                b.affine_row(
+                    format!("sequence:{}:{name}:{k}", limit.identity),
+                    &lifted[k].sub(&sequence[k]),
+                )?;
+            }
+        }
+        let (negative, positive) = (negative.1, positive.1);
+        if limit.upper == 0.0 {
+            b.dual_map.zero_limit = true;
+            for (k, a) in negative.iter().enumerate() {
+                b.affine_row(format!("unbalance:{}:{k}:zero", limit.identity), a)?;
+            }
+        } else {
+            let a = negative[0].scale(1.0 / limit.upper);
+            let c = negative[1].scale(1.0 / limit.upper);
+            b.row(
+                format!("unbalance:{}:upper", limit.identity),
+                sum(vec![
+                    product(&a, &a),
+                    product(&c, &c),
+                    scale(-1.0, product(&positive[0], &positive[0])),
+                    scale(-1.0, product(&positive[1], &positive[1])),
+                ]),
+                f64::NEG_INFINITY,
+                0.0,
+            );
+        }
+    }
     for angle in &prep.angle_limits {
         let first = &voltage[angle.first];
         let second = &voltage[angle.second];
