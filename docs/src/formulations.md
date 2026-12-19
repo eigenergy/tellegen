@@ -701,6 +701,20 @@ call. The recorded budget and iteration count cover every attempt, including
 restoration. Solver tolerances adjust POUNCE's stopping criteria. The physical
 check always uses `options.acceptance_tolerance`.
 
+The physical check measures each residual against the network's own scale,
+so its verdict does not depend on `voltage_base_v` or `power_base_va`:
+
+| Residual | Measured against |
+|---|---|
+| Voltage equations (`kvl_pu`) | the largest source voltage, `reference_voltage_v` |
+| Power definitions and prescribed powers (`power_link_pu`, `prescribed_power_pu`) | the apparent power the devices exchange, `reference_power_va`: generation and consumption counted once, at least 1 VA |
+| Current balances (`kcl_pu`) | the reference power over the reference voltage |
+| Limits (`relative_limit_violation`) | the bound itself; a zero bound uses the reference of its unit |
+
+`kcl_a`, `kvl_v` and `power_link_va` report the largest residuals in amperes,
+volts and volt-amperes. A base far from the network's scale can still make the
+solver stop short of the tolerance, and the check then refuses the point.
+
 After a stop, `McOpfOutcome::Stopped` or `McOpfSessionOutcome::Stopped` carries
 the last available voltages, currents, powers and residuals without duals.
 The point has an `MC_OPF.STOPPED` warning and terminates as `IterationLimit`
