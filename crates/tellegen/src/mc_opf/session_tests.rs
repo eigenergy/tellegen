@@ -588,3 +588,27 @@ fn unsupported_initial_fields_are_rejected_before_session_normalization() {
     .unwrap_err();
     assert_eq!(error.kind, McOpfErrorKind::UnsupportedInput);
 }
+
+#[test]
+fn a_scaling_change_keeps_the_compiled_model_and_the_warm_start() {
+    let mut s = session(super::tests::rich_network());
+    let first = s.solve().unwrap().clone();
+    for scaling in [
+        McOpfScaling::PerUnit { power_base_va: 1e6 },
+        McOpfScaling::ZonalAmpacity(McOpfAmpacityBases::default()),
+    ] {
+        s.set_options(McOpfOptions {
+            scaling,
+            ..s.options().clone()
+        })
+        .unwrap();
+        assert!(s.current_result().is_none());
+        let next = s.solve().unwrap();
+        assert_eq!(next.compilation, first.compilation);
+        assert_eq!(next.start, McOpfStartUsed::PreviousPrimal);
+        near(
+            next.result.solution.objective(),
+            first.result.solution.objective(),
+        );
+    }
+}
