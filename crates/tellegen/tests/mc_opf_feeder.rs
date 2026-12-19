@@ -80,7 +80,7 @@ fn reference(r: &McOpfResult) {
     assert_eq!(p["input_sha256"], hash);
     assert_eq!(
         p["bmopftools_commit"],
-        "a8b52e069bfd4a7a57434c91bc0470ac03cfdd55"
+        "521b686cbfd25c8b0985e1d920e5fa0be84f4044"
     );
     assert_eq!(p["units"], "V, A, W, var, currency/hour");
     assert_eq!(expected["feasible"], true);

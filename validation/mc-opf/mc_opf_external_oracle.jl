@@ -6,7 +6,7 @@ root = abspath(ARGS[2])
 mkpath(root)
 repo = dirname(dirname(pathof(BMOPFTools)))
 commit=strip(read(`git -C $repo rev-parse HEAD`,String))
-commit=="a8b52e069bfd4a7a57434c91bc0470ac03cfdd55" || error("unexpected oracle revision")
+commit=="521b686cbfd25c8b0985e1d920e5fa0be84f4044" || error("unexpected oracle revision")
 isempty(strip(read(`git -C $repo status --porcelain`,String))) || error("dirty oracle")
 options=Dict("tol"=>1e-9,"constr_viol_tol"=>1e-9,"bound_relax_factor"=>0.0,"acceptable_iter"=>0,"max_iter"=>500,"print_level"=>0)
 rows=[]
