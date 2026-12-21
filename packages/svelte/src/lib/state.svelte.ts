@@ -686,6 +686,7 @@ export class AppState {
 	 * other view highlights it. */
 	dynamicsHover = $state.raw<{ kind: 'bus' | 'unit'; key: string } | null>(null);
 	displayMode = $state<DisplayMode>('price');
+	flowPaused = $state(false);
 	get busSizing(): BusSizing {
 		return this.preferences.busSizing;
 	}

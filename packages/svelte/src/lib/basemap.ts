@@ -301,6 +301,9 @@ export interface BasemapFallbackHandlers {
 export interface BasemapFallbackOptions {
 	/** Clock for the tile failure window; tests inject one. */
 	now?: () => number;
+	/** Retry the same style once if the first map stalls for this long or
+	 * has a transient network failure. Leave unset for host fallback policies. */
+	retryAfterMs?: number;
 }
 
 /** Tile fetch failures from one source, with no tile of any source arriving,
@@ -328,7 +331,8 @@ function errorStatus(error: unknown): number | undefined {
 }
 
 /** Watch a map's `error` stream and switch to `spec.fallback` when the
- * primary basemap cannot be shown. Rules, in order:
+ * primary basemap cannot be shown. With `retryAfterMs`, a stalled or
+ * transiently failed initial load retries the primary once before these rules.
  *
  * 1. an error with no `sourceId` before the first `style.load` is a style
  *    fetch failure: switch to the fallback once;
@@ -372,14 +376,37 @@ export function attachBasemapFallback(
 	let tileFailures = 0;
 	let tileWindowStart = 0;
 	let tileArrived = false;
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	let retryPending = false;
+	const stopRetry = () => {
+		clearTimeout(retry);
+		retry = undefined;
+	};
+	// MapLibre can emit load when the last outstanding tile failed.
+	const onLoad = () => {
+		if (!retryPending) stopRetry();
+	};
+	const retryStyle = () => {
+		stopRetry();
+		styleLoaded = false;
+		basemapSources = null;
+		tileFailures = 0;
+		tileArrived = false;
+		map.setStyle(spec.primary, { diff: false });
+	};
+	if (options.retryAfterMs && !styleLoaded) {
+		retry = setTimeout(retryStyle, options.retryAfterMs);
+	}
 
 	const fail = (reason: BasemapFailure) => {
+		stopRetry();
 		if (failed) return;
 		failed = true;
 		const from = fellBack && fallbackProvider !== null ? fallbackProvider : primaryProvider;
 		handlers.onFailure?.({ ...reason, from, to: null });
 	};
 	const fallBack = (reason: BasemapFailure) => {
+		stopRetry();
 		if (fellBack || spec.fallback === null) {
 			fail(reason);
 			return;
@@ -401,6 +428,9 @@ export function attachBasemapFallback(
 		basemapSources = styleSources();
 	};
 	const onSourceData = (event: BasemapMapEvent) => {
+		// A parsed style or TileJSON alone can still leave the background empty.
+		if (event?.tile && (!event.sourceId || !basemapSources || basemapSources.has(event.sourceId)))
+			stopRetry();
 		if (event?.tile || event?.isSourceLoaded === true) tileArrived = true;
 	};
 	const onError = (event: BasemapMapEvent) => {
@@ -411,6 +441,23 @@ export function attachBasemapFallback(
 			return;
 		}
 		const sourceId = typeof event?.sourceId === 'string' ? event.sourceId : undefined;
+		const transient =
+			status === undefined || status === 0 ? NETWORK_MESSAGE.test(message) : status >= 500;
+		if (
+			retry !== undefined &&
+			transient &&
+			!FORBIDDEN_MESSAGE.test(message) &&
+			(!styleLoaded || (sourceId && basemapSources?.has(sourceId)))
+		) {
+			// Avoid swapping styles in the middle of a MapLibre event. A tile
+			// arriving in the meantime, or a change of case, cancels the retry.
+			if (!retryPending) {
+				retryPending = true;
+				clearTimeout(retry);
+				retry = setTimeout(retryStyle, 350);
+			}
+			return;
+		}
 		if (sourceId === undefined) {
 			if (!styleLoaded) {
 				fallBack({ kind: 'style-load', message, status });
@@ -431,8 +478,6 @@ export function attachBasemapFallback(
 			fallBack({ kind: 'source-forbidden', message, status: status ?? 0, sourceId });
 			return;
 		}
-		const transient =
-			status === undefined || status === 0 ? NETWORK_MESSAGE.test(message) : status >= 500;
 		if (event.tile && transient) {
 			const t = now();
 			if (tileFailures === 0 || t - tileWindowStart > TILE_FAILURE_WINDOW_MS) {
@@ -450,9 +495,12 @@ export function attachBasemapFallback(
 	};
 
 	map.on('style.load', onStyleLoad);
+	if (options.retryAfterMs) map.on('load', onLoad);
 	map.on('sourcedata', onSourceData);
 	map.on('error', onError);
 	return () => {
+		stopRetry();
+		if (options.retryAfterMs) map.off('load', onLoad);
 		map.off('style.load', onStyleLoad);
 		map.off('sourcedata', onSourceData);
 		map.off('error', onError);

@@ -29,6 +29,80 @@ test('the production map worker renders geographic background features', async (
 	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
 });
 
+test('the first view recovers a transient CARTO failure without a zoom or reload', async ({
+	page
+}) => {
+	await mockDataRoutes(page);
+	const requests: string[] = [];
+	await page.route(CARTO_STYLE, (route) => {
+		requests.push(route.request().url());
+		if (requests.length === 1) return route.fulfill({ status: 503, body: '' });
+		return route.fulfill({ json: stubStyle('#14a0c8', 'CARTO') });
+	});
+	await page.goto('/?case=default');
+	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
+	await expect(page.locator('.transfer-cues path')).toHaveAttribute('d', /^M/);
+	expect(requests).toEqual([requests[0], requests[0]]);
+});
+
+test('the first view keeps the grid visible and retries a stalled geographic source', async ({
+	page
+}) => {
+	await mockDataRoutes(page);
+	const url = 'https://basemaps.cartocdn.com/pending.geojson';
+	let attempts = 0;
+	let pending: Route | undefined;
+	await page.context().route(url, (route) => {
+		pending = route;
+	});
+	await page.route(CARTO_STYLE, (route) => {
+		const style = stubStyle('#14a0c8', 'CARTO');
+		if (++attempts === 1) Object.assign(style.sources.land, { data: url });
+		return route.fulfill({ json: style });
+	});
+	try {
+		await page.goto('/?case=default');
+		await expect.poll(() => !!pending).toBe(true);
+		await expect(page.locator('.transfer-cues path')).toHaveAttribute('d', /^M/);
+		expect(attempts).toBe(1);
+		await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
+		expect(attempts).toBe(2);
+	} finally {
+		await pending?.abort();
+	}
+});
+
+test('flow arrows move with a stationary camera and respect pause and reduced motion', async ({
+	page
+}) => {
+	await mockDataRoutes(page);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.route(CARTO_STYLE, (route) => route.fulfill({ json: stubStyle('#14a0c8') }));
+	await page.goto('/?case=default');
+	const path = page.locator('.transfer-cues path');
+	await expect(path).toHaveAttribute('d', /^M/);
+	const samples = () =>
+		path.evaluate(async (el) => {
+			const frames = new Set<string | null>();
+			for (let i = 0; i < 6; i++) {
+				await new Promise(requestAnimationFrame);
+				frames.add(el.getAttribute('d'));
+			}
+			return frames.size;
+		});
+	await expect.poll(samples).toBeGreaterThan(1);
+	await page.getByRole('button', { name: 'Pause flow arrows' }).click();
+	await expect.poll(samples).toBe(1);
+	const still = await path.getAttribute('d');
+	await page.getByRole('button', { name: 'Animate flow arrows' }).click();
+	await expect.poll(samples).toBeGreaterThan(1);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(path).toHaveAttribute('d', still!);
+	expect(await samples()).toBe(1);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await expect.poll(samples).toBeGreaterThan(1);
+});
+
 test('the public map credits CARTO without a key', async ({ page }) => {
 	await stubApi(page);
 	const requested: URL[] = [];

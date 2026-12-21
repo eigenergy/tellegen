@@ -353,6 +353,13 @@
 		padding: 16px 18px;
 	}
 
+	@media (min-width: 961px) and (min-height: 500px) {
+		.panel-body {
+			padding: 22px 24px;
+			line-height: var(--lh-normal);
+		}
+	}
+
 	/* The selection readout, set off from the result sentence above it. */
 	.selection-lead {
 		margin: 12px 0;

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { NetworkBranch, NetworkBus, SolutionFlow } from '@tellegen/engine';
-import { transferSegments, projectTransfers } from '../src/lib/flow-directions.js';
+import { transferSegments, projectTransfers, transferPath } from '../src/lib/flow-directions.js';
 const bus = (id: number, lon: number): NetworkBus => ({ id, lon, lat: 0, demand_mw: 0, gen_mw: 0 });
 const branch: NetworkBranch = {
 	id: 11,
@@ -21,8 +21,10 @@ const project = ([x]: number[]) => ({ x: x * 40, y: 10 });
 it('uses electrical direction even on a reversed path and places the label on a real segment', () => {
 	const segments = transferSegments(network, [flow], true, 11);
 	expect(segments).toEqual([{ a: [1, 0], b: [5, 0], label: '30 MW' }]);
-	expect(projectTransfers(segments, project, 0, 600, 300).path).toMatch(/^M128 10L/);
-	expect(projectTransfers(segments, ([x]) => ({ x, y: 5 }), 0, 600, 300).path).toBe('');
+	expect(transferPath(projectTransfers(segments, project, 0, 600, 300).arrows)).toMatch(
+		/^M128 10L/
+	);
+	expect(projectTransfers(segments, ([x]) => ({ x, y: 5 }), 0, 600, 300).arrows).toHaveLength(0);
 	expect(transferSegments(network, [{ ...flow, mw: -50 }], true, null)[0].a[0]).toBe(5);
 });
 
@@ -44,4 +46,37 @@ it('keeps only a selected line on large grids', () => {
 	};
 	expect(transferSegments(large, [flow], true, null)).toEqual([]);
 	expect(transferSegments(large, [flow], true, 11)).toHaveLength(1);
+});
+
+it('advances down the projected segment in either direction and keeps the label fixed', () => {
+	for (const direction of [1, -1]) {
+		const segments = transferSegments(network, [{ ...flow, mw: 30 * direction }], true, 11);
+		const { arrows, label } = projectTransfers(segments, project, 0, 600, 300);
+		const tip = (ms: number) => Number(transferPath(arrows, ms).match(/^M([\d.]+) /)![1]);
+		expect(tip(600) - tip(0)).toBeCloseTo(30 * direction);
+		for (const ms of [0, 500, 2000, 2300, 2400]) {
+			expect(tip(ms)).toBeGreaterThan(40);
+			expect(tip(ms)).toBeLessThan(200);
+		}
+		expect(tip(2400)).toBe(tip(0));
+		expect(label).toEqual({ x: 120, y: -5 });
+	}
+});
+
+it('retains legible directions above 160 lines but caps the animated path', () => {
+	const branches = Array.from({ length: 400 }, (_, id) => ({ ...branch, id }));
+	const flows = branches.map(({ id }) => ({ ...flow, branch: id }));
+	const segments = transferSegments({ ...network, branches }, flows, true, null);
+	expect(projectTransfers(segments, project, 0, 600, 300).arrows).toHaveLength(160);
+});
+
+it('keeps an arrow in phase when a neighbouring line leaves the viewport', () => {
+	const segments = [
+		{ a: [6, 0], b: [9, 0] },
+		{ a: [1, 0], b: [4, 0] }
+	] satisfies Parameters<typeof projectTransfers>[0];
+	const wide = projectTransfers(segments, project, 0, 500, 300);
+	const narrow = projectTransfers(segments, project, 0, 200, 300);
+	expect(narrow.arrows).toHaveLength(1);
+	expect(transferPath(narrow.arrows, 800)).toBe(transferPath(wide.arrows.slice(1), 800));
 });
