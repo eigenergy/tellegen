@@ -249,7 +249,15 @@ they accompany changes outside the listed CI scripts and maintainer guides.
 | Python package or root README | Installed-wheel tests, all platform wheels and the source distribution. Shared examples and schemas also exercise their consumers |
 | Deployment scripts, release helpers and CI tests | The image job tests the scripts without building a container |
 | CI selector, alone or with scripts in `TESTED_SCRIPTS` and Markdown under `docs/maintainers/` | The image job runs script tests, including checks against the workflows and Dockerfile |
+| Publishing workflows or release-only checkout wiring in a shared workflow | The image job checks publisher sources, receipts and checkout defaults without rebuilding the application |
 | Cargo dependency or workspace manifest | Full Rust, JavaScript, Python and image checks |
+
+CI omits `source_ref` when it calls a shared workflow. To identify release-only
+checkout changes, the selector compares the two workflow revisions after
+removing the optional empty input and its direct use in `actions/checkout`.
+A change to an action pin, a command, a nonempty default or any other part
+of the workflow still selects the corresponding full checks. Each additional
+file in the same PR contributes its own checks.
 
 An aligned version bump that changes only `tellegen` and `tellegen-py` versions
 in their manifests and `Cargo.lock` runs the Rust checks. The required

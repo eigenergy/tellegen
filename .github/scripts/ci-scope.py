@@ -106,6 +106,11 @@ def run(*globs: str) -> tuple[tuple[str, bool], ...]:
     return tuple((glob, True) for glob in globs)
 
 
+# Publisher workflows consume build outputs. PRs exercise their contracts
+# and release scripts in the image job, without publishing or rebuilding.
+PUBLISHERS = tuple(f".github/workflows/release-{name}.yml" for name in ("crate", "npm", "python", "acopf"))
+GATE_WORKFLOWS = tuple(f".github/workflows/gates-{name}.yml" for name in ("rust", "js", "python"))
+
 # Paths that none of rust, js and image read. Each gate's own rules come
 # first, so a gate that does read one of these says so before this list.
 NOT_BUILT = skip(
@@ -133,8 +138,7 @@ NOT_BUILT = skip(
     ".github/workflows/docs-pages.yml",
     ".github/workflows/package-inspect.yml",
     ".github/workflows/powerio-candidate.yml",
-    ".github/workflows/release-crate.yml",
-    ".github/workflows/release-npm.yml",
+    *PUBLISHERS,
     "release-plz.toml",
     "justfile",
     "CITATION.cff",
@@ -271,9 +275,8 @@ JS_BUILD = Rules(
 # The image job runs test-ci-scope.py, which reads these workflows.
 CHECKED_WORKFLOWS = (
     ".github/workflows/dependency-audit.yml",
-    ".github/workflows/gates-rust.yml",
-    ".github/workflows/gates-js.yml",
-    ".github/workflows/gates-python.yml",
+    *GATE_WORKFLOWS,
+    *PUBLISHERS,
     ".github/workflows/docs-pages.yml",
 )
 
@@ -330,7 +333,6 @@ WHEEL = Rules(
         "rust-toolchain.toml",
         "validation/evidence/studies/case3.m",
         ".github/workflows/gates-python.yml",
-        ".github/workflows/release-python.yml",
         "scripts/check-python-sdist.py",
         "scripts/acopf-release.py",
         "licenses/POUNCE-PYTHON-NOTICE.txt",
@@ -409,6 +411,7 @@ def decide(
     paths: list,
     bumped: frozenset = frozenset(),
     versions_agree: bool = True,
+    release_only: frozenset = frozenset(),
 ) -> tuple[dict, dict]:
     """Each gate's verdict, and the first path that set it (for the log)."""
     if not paths:
@@ -419,7 +422,12 @@ def decide(
     result = {gate: False for gate in GATES}
     reason = {}
     for path in paths:
-        selected = CI_GATES if mixed_selector and path == SELECTOR else affected(path, bumped, versions_agree)
+        if mixed_selector and path == SELECTOR:
+            selected = CI_GATES
+        elif path in release_only:
+            selected = ("image",)
+        else:
+            selected = affected(path, bumped, versions_agree)
         for gate in selected:
             if not result[gate]:
                 result[gate] = True
@@ -461,6 +469,41 @@ def changed_paths(base: str) -> list:
 # A table header, `[name]` or `[[name]]`.
 TABLE = re.compile(r"\s*\[\[?([^\[\]]+)\]\]?\s*(#.*)?$")
 PACKAGE_VERSION = re.compile(r'^(\s*version\s*=\s*)"[^"]*"', re.MULTILINE)
+
+
+def ci_checkout(text: str) -> str:
+    """Compare reusable gates as called by CI, which supplies no release ref.
+
+    Recognize only the optional string input with an empty default and its
+    direct use in checkout. Keep action pins, commands, conditions, other
+    refs and every unrecognized input in the comparison.
+    """
+    declaration = (
+        r'(?m)^      source_ref:\n(?:        description: [^\n]*\n)?'
+        r'        type: string\n        default: ""\n'
+    )
+    inputs, sep, jobs = text.partition("\njobs:\n")
+    inputs, count = re.subn(declaration, "", inputs)
+    if count != 1 or not sep or "source_ref" in inputs:
+        return text
+    jobs = re.sub(
+        r"(?m)^(      - uses: actions/checkout@[^\n]+\n        with:\n)"
+        r"          ref: \$\{\{ inputs\.source_ref \}\}\n",
+        r"\1", jobs,
+    )
+    if "inputs.source_ref" in jobs:
+        return text
+    return inputs + sep + jobs
+
+
+def release_checkout_changes(base: str, paths: list) -> frozenset:
+    isolated = set()
+    for path in GATE_WORKFLOWS:
+        if path in paths:
+            old, new = show(base, path), show("HEAD", path)
+            if old != new and ci_checkout(old) == ci_checkout(new):
+                isolated.add(path)
+    return frozenset(isolated)
 
 
 def mask_manifest(text: str) -> str:
@@ -530,6 +573,7 @@ def scope(base: str | None) -> tuple[dict, dict]:
         return {gate: True for gate in GATES}, {gate: "(no base commit)" for gate in GATES}
     try:
         paths = changed_paths(base)
+        release_only = release_checkout_changes(base, paths)
         bumped = version_bumps(base, paths)
         agree = versions_agree() if bumped else True
     except GitError as error:
@@ -538,7 +582,9 @@ def scope(base: str | None) -> tuple[dict, dict]:
     print(f"{len(paths)} changed path(s) since {base}", file=sys.stderr)
     if bumped:
         print(f"version-only: {', '.join(sorted(bumped))}", file=sys.stderr)
-    return decide(paths, bumped, agree)
+    if release_only:
+        print(f"release checkout only: {', '.join(sorted(release_only))}", file=sys.stderr)
+    return decide(paths, bumped, agree, release_only)
 
 
 def main(argv: list | None = None) -> int:
