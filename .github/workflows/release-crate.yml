@@ -278,6 +278,9 @@ jobs:
           command: release
           version: "0.3.160"
         env:
+          # The verifier treats target/package as the original sealed archive
+          # when present. Cargo's publish scratch files belong to this job only.
+          CARGO_TARGET_DIR: ${{ runner.temp }}/release-plz-target
           GITHUB_TOKEN: ${{ github.token }}
       - name: Verify the published archive, source tag and release
         env:
