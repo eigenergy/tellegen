@@ -2497,28 +2497,23 @@
 		const padding = framePadding(width, height, 'case');
 		// Wait for resizing to finish, then route the fit through the same
 		// request as Fit case so an immediate save waits for its final camera.
-		const timer = setTimeout(
-			() =>
-				untrack(() => {
-					const fit = lastCaseFit;
-					if (!fit || m !== map || app.frameSeq !== handledFrameSeq) return;
-					// A small upward drag can move the map control over a bus.
-					// Compare the complete fitted viewport after the drag settles.
-					if (
-						fit.width === width &&
-						fit.height === height &&
-						fit.padding.left === padding.left &&
-						fit.padding.right === padding.right &&
-						fit.padding.top === padding.top &&
-						fit.padding.bottom === padding.bottom
-					)
-						return;
-					void app.requestFrame(fit.target);
-					layoutFrame = app.frameSeq;
-				}),
-			250
-		);
-		return () => clearTimeout(timer);
+		const fit = lastCaseFit;
+		if (!fit) return;
+		// A small upward drag can move the map control over a bus.
+		if (
+			fit.width === width &&
+			fit.height === height &&
+			fit.padding.left === padding.left &&
+			fit.padding.right === padding.right &&
+			fit.padding.top === padding.top &&
+			fit.padding.bottom === padding.bottom
+		)
+			return;
+		return app.scheduleLayoutFit(() => {
+			if (fit !== lastCaseFit || m !== map || app.frameSeq !== handledFrameSeq) return;
+			void app.requestFrame(fit.target);
+			layoutFrame = app.frameSeq;
+		});
 	});
 </script>
 
