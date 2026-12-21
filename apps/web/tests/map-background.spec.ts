@@ -103,6 +103,26 @@ test('flow arrows move with a stationary camera and respect pause and reduced mo
 	await expect.poll(samples).toBeGreaterThan(1);
 });
 
+test('flow arrows disappear with a lost graphics context and return with the rebuilt map', async ({
+	page
+}) => {
+	await mockDataRoutes(page);
+	await page.route(CARTO_STYLE, (route) => route.fulfill({ json: stubStyle('#14a0c8') }));
+	await page.goto('/?case=default');
+	const path = page.locator('.transfer-cues path');
+	await expect(path).toHaveAttribute('d', /^M/);
+	const canvas = page.locator('.maplibregl-canvas');
+	const available = await canvas.evaluate((el: HTMLCanvasElement) => {
+		const loss = el.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+		loss?.loseContext();
+		return !!loss;
+	});
+	test.skip(!available, 'The browser does not support simulated WebGL context loss.');
+	await expect(path).toHaveCount(0);
+	await expect(path).toHaveAttribute('d', /^M/);
+	await expect.poll(() => paintedFraction(page, [20, 160, 200])).toBeGreaterThan(0.25);
+});
+
 test('the public map credits CARTO without a key', async ({ page }) => {
 	await stubApi(page);
 	const requested: URL[] = [];

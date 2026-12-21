@@ -529,6 +529,10 @@
 	const toolWidth = $derived(
 		`calc(100% - ${toolLeft} - ${panels.compact ? 12 : panels.dockWidth('right') + 24}px)`
 	);
+	const keyBottom = $derived(panels.compact ? app.sheetInset + 12 : 24);
+	// Keep toolbar actions reachable when the sheet and a wrapped toolbar
+	// leave less than one row for the legend. Lowering the sheet reveals it.
+	const keyHeight = $derived(height - keyBottom - panels.top - toolbarHeight - 24);
 	const busIndex = $derived(new Map(graph.buses.map((b, i) => [b.id, i])));
 	const selectedBus = $derived(
 		mc.selectedBusId === null ? -1 : (busIndex.get(mc.selectedBusId) ?? -1)
@@ -1532,16 +1536,13 @@
 			</span>{#if live.deadBuses}<span class="grey">Faint: not energized</span>{/if}
 		</div>
 	{/if}
-	{#if colour === 'none' && ((zoomedOut && landmarkPool.length) || (symbolsOn && legendGlyphs.length))}
+	{#if colour === 'none' && keyHeight >= 46 && ((zoomedOut && landmarkPool.length) || (symbolsOn && legendGlyphs.length))}
 		<details
 			class="key"
-			style:bottom="{panels.compact ? app.sheetInset + 12 : 24}px"
+			style:bottom="{keyBottom}px"
 			style:left={toolLeft}
 			style:max-width={toolWidth}
-			style:max-height="max(46px, calc(100% - {panels.top +
-				toolbarHeight +
-				(panels.compact ? app.sheetInset : 12) +
-				36}px))"
+			style:max-height="{keyHeight}px"
 			open={keyPref.value}
 			ontoggle={(e) => keyPref.set(e.currentTarget.open)}
 		>

@@ -357,6 +357,57 @@ test('a selected line has its rating slider in the inspector', async ({ page }) 
 	await expect(network(page).getByLabel('Rating delta at selected line')).toHaveCount(0);
 });
 
+test('the moving arrow and its MW label stay clear of the line inspector', async ({ page }) => {
+	await open(page, 1440);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await network(page)
+		.getByRole('button', { name: /^Peak loading/ })
+		.click();
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText(/^Line /);
+	const cue = page.locator('.transfer-cues.selected');
+	await expect(cue.locator('text')).toContainText('MW');
+	// Sample a full cycle after the camera and inspector settle.
+	await expect
+		.poll(() =>
+			cue.evaluate(async (svg) => {
+				const overlap = (a: DOMRect, b: DOMRect) =>
+					a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+				const start = performance.now();
+				const positions = new Set<string>();
+				do {
+					await new Promise(requestAnimationFrame);
+					const path = svg.querySelector('path')!;
+					const arrow = path.getBoundingClientRect();
+					const label = svg.querySelector('text')!.getBoundingClientRect();
+					const box = document
+						.querySelector('[data-testid=selection-inspector]')!
+						.getBoundingClientRect();
+					if (overlap(arrow, label) || overlap(box, arrow) || overlap(box, label)) return false;
+					positions.add(path.getAttribute('d')!);
+				} while (performance.now() - start < 2400);
+				return positions.size > 1;
+			})
+		)
+		.toBe(true);
+});
+
+test('a diagram selection stays visible below expanded case and solver details', async ({
+	page
+}) => {
+	await open(page, 1130, 660);
+	await page.getByRole('button', { name: 'Show diagram' }).click();
+	const panel = network(page);
+	await panel.locator('.case-data summary').click();
+	await panel.locator('.internals summary').click();
+	await selectBus(page, '2');
+	const title = panel.getByTestId('sensitivity-title');
+	await expect(title).toHaveText('Bus 2');
+	await expect(title).toBeInViewport();
+	await expect(panel.getByLabel('Demand delta at selected bus')).toBeInViewport();
+	await page.setViewportSize({ width: 1130, height: 590 });
+	await expect(title).toBeInViewport();
+});
+
 test('the scales fit between the desktop docks and follow the selected variable', async ({
 	page
 }) => {

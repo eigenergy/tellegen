@@ -111,14 +111,14 @@
 	function showSelection() {
 		const scroller = bodyEl?.closest('.panel-content');
 		if (!scroller) return;
-		const lead =
-			layout.compact || scroller.clientHeight < 440
-				? bodyEl?.querySelector<HTMLElement>('.selection-lead')
-				: null;
+		const lead = bodyEl?.querySelector<HTMLElement>('.selection-lead');
 		const top = lead
 			? lead.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
 			: 0;
-		scroller.scrollTo({ top: Math.max(0, top - 8) });
+		// Expanded case and solver details can push the selection below even
+		// a tall panel. Keep the summary in view when both fit together.
+		const fits = !layout.compact && lead && top + lead.offsetHeight <= scroller.clientHeight;
+		scroller.scrollTo({ top: fits ? 0 : Math.max(0, top - 8) });
 	}
 
 	$effect(() => {
@@ -136,8 +136,7 @@
 				// the agent pointed at. The Agent tab keeps its record of the call.
 				if (panel) layout.activate(panel);
 				if (layout.compact) layout.drawer = 'network';
-				// The readout sits near the top: scroll the panel back so it is in view. The
-				// phone sheet is short, so it scrolls to the readout itself.
+				// Let the selected panel open before measuring the readout.
 				void tick().then(() => requestAnimationFrame(showSelection));
 			});
 	});
@@ -145,9 +144,11 @@
 	// Resizing can shorten the sheet or panel without changing the selection.
 	$effect(() => {
 		if (!selectionLeads || !followSelection || !open) return;
-		if (!layout.compact && layout.viewportHeight >= 620) return;
-		const frame = requestAnimationFrame(showSelection);
-		return () => cancelAnimationFrame(frame);
+		const scroller = bodyEl?.closest('.panel-content');
+		if (!scroller) return;
+		const resize = new ResizeObserver(showSelection);
+		resize.observe(scroller);
+		return () => resize.disconnect();
 	});
 </script>
 

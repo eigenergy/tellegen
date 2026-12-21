@@ -59,7 +59,52 @@ it('advances down the projected segment in either direction and keeps the label 
 			expect(tip(ms)).toBeLessThan(200);
 		}
 		expect(tip(2400)).toBe(tip(0));
-		expect(label).toEqual({ x: 120, y: -5 });
+		expect(label?.x).toBe(120);
+		expect(Math.abs(label!.y - 10)).toBeGreaterThan(20);
+	}
+});
+
+it('keeps the label and inspector beyond a diagonal arrow throughout its sweep', () => {
+	for (const y of [150, 185, 235, 310]) {
+		const { arrows, label, focus } = projectTransfers(
+			[{ a: [100, 100], b: [220, y], label: '50.2 MW' }],
+			([x, y]) => ({ x, y }),
+			160,
+			400,
+			400
+		);
+		for (let t = 0; t < 2400; t += 30) {
+			const coords = transferPath(arrows, t)
+				.match(/[\d.]+/g)!
+				.map(Number);
+			const xs = [coords[0], coords[2], coords[4]];
+			const ys = [coords[1], coords[3], coords[5]];
+			expect(
+				xs.every((x) => x < label!.x - 28) ||
+					xs.every((x) => x > label!.x + 28) ||
+					ys.every((y) => y < label!.y - 9) ||
+					ys.every((y) => y > label!.y + 9)
+			).toBe(true);
+			expect(Math.max(...xs)).toBeLessThan(focus!.x + focus!.gap - 8);
+		}
+		expect(label!.x + 28).toBeLessThan(focus!.x + focus!.gap - 8);
+	}
+});
+
+it('keeps animated arrowheads out of bus markers and skips segments with no space', () => {
+	for (const selected of [null, 11]) {
+		const segments = transferSegments(network, [flow], true, selected, () => 14);
+		const { arrows } = projectTransfers(segments, project, 0, 600, 300);
+		for (const t of [0, 2399]) {
+			const xs = transferPath(arrows, t)
+				.match(/[\d.]+/g)!
+				.map(Number)
+				.filter((_, i) => i % 2 === 0);
+			expect(Math.min(...xs)).toBeGreaterThan(40 + 14);
+			expect(Math.max(...xs)).toBeLessThan(200 - 14);
+		}
+		const short = projectTransfers(segments, ([x]) => ({ x: x * 10, y: 10 }), 0, 600, 300);
+		expect(short.arrows).toHaveLength(0);
 	}
 });
 

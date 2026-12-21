@@ -79,7 +79,12 @@
 	import { foldMapBounds } from './map-bounds.js';
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
-	import { inspectorBounds, visibleMiddle, type Point } from './selection-anchor.js';
+	import {
+		inspectorBounds,
+		visibleMiddle,
+		type Point,
+		type SelectionAnchor
+	} from './selection-anchor.js';
 	import { getAppState, getController, useDistributionView } from './context.svelte.js';
 	import {
 		demandText,
@@ -652,57 +657,62 @@
 	);
 
 	const transfers = $derived.by(() => {
+		if (!overlay || !flowDirections || projection !== 'mercator' || !showBranches) return [];
+		const radius = (mw: number) => (busesVisible ? busRadiusFor(app.busSizing, mw) : 0);
 		if (app.studyView) {
 			const saved = ctrl.displayCase;
-			return flowDirections && projection === 'mercator' && showBranches && saved?.solution
+			const dispatch = generation.get(app.studyView.caseId);
+			return saved?.solution
 				? transferSegments(
 						app.studyView.network,
 						saved.solution.flows,
 						isDc(app.studyView.formulation),
-						app.selectedBranch
+						app.selectedBranch,
+						(b) => radius(Math.max(b.demand_mw, dispatch ? (dispatch.get(b.id) ?? 0) : b.gen_mw))
 					)
 				: [];
 		}
 		const c = diagramCase;
-		if (
-			c &&
-			point?.caseId === c.id &&
-			showBranches &&
-			flowDirections &&
-			projection === 'mercator' &&
-			!c.schematic
-		) {
+		if (!c || c.schematic) return [];
+		const marker = (bus: NetworkBus) => radius(power(c, bus));
+		if (point?.caseId === c.id) {
 			// The inspected point's own direction and size. Both ends are stated.
 			const geometry = displayedGeometry(c.id);
 			return geometry
-				? transferSegments(geometry, [...point.flows.values()], false, app.selectedBranch)
+				? transferSegments(geometry, [...point.flows.values()], false, app.selectedBranch, marker)
 				: [];
 		}
 		if (
-			!flowDirections ||
-			projection !== 'mercator' ||
-			!showBranches ||
 			ctrl.previewing ||
 			dynamicsView ||
-			c?.schematic ||
-			!c?.solution ||
+			!c.solution ||
 			resultPendingOrFailed(c) ||
 			c.acOpfStopped
 		)
 			return [];
 		const geometry = displayedGeometry(c.id);
 		return geometry
-			? transferSegments(geometry, c.solution.flows, isDc(c.formulation), app.selectedBranch)
+			? transferSegments(
+					geometry,
+					c.solution.flows,
+					isDc(c.formulation),
+					app.selectedBranch,
+					marker
+				)
 			: [];
 	});
-	let projected = $state.raw<ReturnType<typeof projectTransfers>>();
+	let projectionCache = $state.raw<{
+		segments: typeof transfers;
+		screen: ReturnType<typeof projectTransfers>;
+	}>();
+	// Hide old coordinates immediately on a new selection or overlay. The
+	// next cue sync projects the replacement onto its own camera.
+	const projected = $derived(
+		projectionCache?.segments === transfers ? projectionCache.screen : undefined
+	);
 	let flowTime = $state(0);
 	const moving = $derived(
-		!!map &&
-			!!transfers.length &&
-			!!projected?.arrows.length &&
-			!app.flowPaused &&
-			!prefersReducedMotion.current
+		!!projected?.arrows.length && !app.flowPaused && !prefersReducedMotion.current
 	);
 	$effect(() => {
 		if (!moving) return;
@@ -717,17 +727,19 @@
 	function syncTransfers() {
 		const active = map;
 		if (!active || !transfers.length) {
-			projected = undefined;
+			projectionCache = undefined;
 			return;
 		}
 		const { clientWidth, clientHeight } = active.getContainer();
-		projected = projectTransfers(
+		const screen = projectTransfers(
 			transfers,
 			(p) => active.project(p),
 			active.getCenter().lng,
 			clientWidth,
-			clientHeight
+			clientHeight,
+			phoneBusScale
 		);
+		projectionCache = { segments: transfers, screen };
 	}
 	let selectedCueEl = $state.raw<HTMLDivElement | null>(null);
 	let selectedBranchCueEl = $state.raw<SVGSVGElement | null>(null);
@@ -847,16 +859,26 @@
 
 	/** Reuse the screen coordinates of the cue, including at the antimeridian. */
 	function syncSelection() {
-		let next: Point | null = null;
+		let next: SelectionAnchor | null = null;
 		if (map && (selectedBusCue || selectedRoute)) {
 			const rect = map.getContainer().getBoundingClientRect();
 			const point = selectedBusCue ? syncSelectedCue() : syncSelectedBranchCue(rect);
 			if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
 				next = { x: Math.round(rect.left + point.x), y: Math.round(rect.top + point.y) };
 			}
+			// On a bent route the animated segment may be far from the
+			// route midpoint. Follow that segment while it is visible.
+			const focus = projected?.focus;
+			if (!selectedBusCue && focus) {
+				const x = Math.round(rect.left + focus.x);
+				const y = Math.round(rect.top + focus.y);
+				if (x >= usable.left && x <= usable.right && y >= usable.top && y <= usable.bottom)
+					next = { x, y, gap: focus.gap };
+			}
 		}
 		const last = app.selectionAnchor;
-		if (next?.x !== last?.x || next?.y !== last?.y) app.selectionAnchor = next;
+		if (next?.x !== last?.x || next?.y !== last?.y || next?.gap !== last?.gap)
+			app.selectionAnchor = next;
 	}
 
 	const col = (c: RGBA) => rgbaCss(c);
@@ -956,8 +978,8 @@
 		cueSyncScheduled = true;
 		requestAnimationFrame(() => {
 			cueSyncScheduled = false;
-			syncSelection();
 			syncTransfers();
+			syncSelection();
 			syncMultiDetail();
 		});
 	}
@@ -2249,6 +2271,7 @@
 		void selectedRoute?.key;
 		if (selectedRoute) void usable;
 		void transfers;
+		void phoneBusScale;
 		void selectedMultiDetail?.key;
 		void tick().then(scheduleCueSync);
 	});
@@ -2622,7 +2645,12 @@
 				<svg class={['transfer-cues', { selected: !!transfers[0].label }]} aria-hidden="true">
 					<path d={transferPath(projected.arrows, moving ? flowTime : undefined)}></path>
 					{#if transfers[0].label && projected.label}
-						<text x={projected.label.x} y={projected.label.y} text-anchor="middle">
+						<text
+							x={projected.label.x}
+							y={projected.label.y}
+							text-anchor="middle"
+							dominant-baseline="central"
+						>
 							{transfers[0].label}
 						</text>
 					{/if}

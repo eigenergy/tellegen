@@ -1,6 +1,7 @@
 import type { DcFormula } from '@tellegen/engine';
 import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
 import type { NetworkMarks } from './network-marks.js';
+import type { SelectionAnchor } from './selection-anchor.js';
 import type { WaterCase } from './water.svelte.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -823,8 +824,8 @@ export class AppState {
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */
 	dockInset = $state(0);
-	/** Projected bus or visible route midpoint in viewport pixels. */
-	selectionAnchor = $state.raw<{ x: number; y: number } | null>(null);
+	/** Projected bus, selected transfer or visible route midpoint in viewport pixels. */
+	selectionAnchor = $state.raw<SelectionAnchor | null>(null);
 	/** `window.innerHeight`, tracked by the shell. The sheet's snaps and the map's
 	 * chrome lift are both fractions of it; the fallback is a desktop window. */
 	viewportHeight = $state(800);

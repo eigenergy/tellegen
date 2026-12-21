@@ -4,7 +4,7 @@ import { transferReading } from './diagram/transmission-transfer.js';
 import { readable } from './format.js';
 
 type Geometry = { buses: NetworkBus[]; branches: NetworkBranch[] };
-type Segment = { a: [number, number]; b: [number, number]; label?: string };
+type Segment = { a: [number, number]; b: [number, number]; label?: string; radius?: number };
 type XY = { x: number; y: number };
 const MAX_ARROWS = 160;
 const MAX_LINES = 2000;
@@ -49,7 +49,8 @@ export function transferSegments(
 	network: Geometry,
 	flows: SolutionFlow[],
 	dc: boolean,
-	selected: number | null
+	selected: number | null,
+	radius?: (bus: NetworkBus) => number
 ) {
 	const result: Segment[] = [];
 	function add(branch: NetworkBranch, from?: NetworkBus, to?: NetworkBus, flow?: SolutionFlow) {
@@ -60,6 +61,7 @@ export function transferSegments(
 		if (part)
 			result.push({
 				...part,
+				radius: radius && Math.max(radius(from), radius(to)),
 				label: selected === null ? undefined : readable(reading.magnitude, 'MW').text
 			});
 	}
@@ -93,11 +95,13 @@ export function projectTransfers(
 	project: (p: [number, number]) => XY,
 	center: number,
 	width: number,
-	height: number
+	height: number,
+	markerScale = 1
 ) {
 	const arrows: Arrow[] = [];
 	let label: XY | undefined;
-	for (const [i, { a, b, label: text }] of segments.entries()) {
+	let focus: (XY & { gap: number }) | undefined;
+	for (const [i, { a, b, label: text, radius = 0 }] of segments.entries()) {
 		const shift = nearestLongitude(a[0], center) - a[0];
 		const start = project([a[0] + shift, a[1]]);
 		const end = project([b[0] + shift, b[1]]);
@@ -112,20 +116,36 @@ export function projectTransfers(
 		const unit = halfSize / length;
 		// Keep the tip and tail clear of both buses. Limit the travel on
 		// long lines so a selected arrow stays close to its fixed MW label.
-		const travel = Math.min(120, length - (text ? 26 : 30)) / halfSize;
+		const clearance = Math.max(text ? 5 : 10, radius * markerScale + 3);
+		const sweep = Math.min(120, length - 2 * (halfSize + clearance));
+		if (sweep < 0) continue;
+		const travel = sweep / halfSize;
 		// Stagger by route order so panning another arrow off screen, or
 		// sorting by visible length, never changes this arrow's position.
 		const phase = (i * 0.618) % 1;
 		arrows.push({ x, y, u: unit * dx, v: unit * dy, length, travel, phase });
-		if (text && length >= 85) {
-			label = Math.abs(dy) < Math.abs(dx) ? { x, y: y - 15 } : { x: x + 42, y: y + 4 };
+		if (text) {
+			// Keep the inspector beyond the full sweep and its pointer.
+			let extent = sweep / 2 + 12;
+			if (length >= 85) {
+				// Offset along the normal by the projection of the label's
+				// half-width and half-height, plus the arrowhead and halo.
+				const halfWidth = text.length * 4.5;
+				const sign = Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : Math.sign(dy);
+				const nx = (sign * dy) / length,
+					ny = (-sign * dx) / length;
+				const offset = 15 + Math.abs(nx) * halfWidth + Math.abs(ny) * 10;
+				label = { x: x + nx * offset, y: y + ny * offset };
+				extent = Math.max(extent, Math.abs(nx * offset) + halfWidth, Math.abs(ny * offset) + 10);
+			}
+			focus = { x, y, gap: Math.ceil(extent) + 12 };
 		}
 	}
 	if (arrows.length > MAX_ARROWS) {
 		arrows.sort((a, b) => b.length - a.length);
 		arrows.length = MAX_ARROWS;
 	}
-	return { arrows, label };
+	return { arrows, label, focus };
 }
 
 /** One SVG path for the whole map. Stagger the loops and keep their phase
