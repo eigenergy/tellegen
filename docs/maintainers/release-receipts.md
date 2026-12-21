@@ -53,7 +53,10 @@ when present. Add `--check-files` to require that directory.
 
 Verification reads immediately and retries after 2, 5, 10, 20 and 30 seconds for
 missing files, stale tags, rate limits, server errors or connection failures.
-Each request has a 15-second timeout. A conflicting digest fails immediately.
+npm can accept a tarball before it appears in registry reads. For npm, the
+verifier makes up to eight more reads at 30-second intervals and stops when
+the digest and tag agree. Each request has a 15-second timeout. A conflicting
+digest fails immediately.
 
 ## Recover an interrupted release
 
