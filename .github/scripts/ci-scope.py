@@ -23,8 +23,10 @@ The gates:
                    reads this output.
 
 Every gate runs when the base is missing, unrelated or the diff fails or is
-empty. Every gate but docs runs for an unknown path or a change to this file
-or ci.yml. Each path adds work. A narrower path cannot cancel another's tests.
+empty. Every gate but docs runs for an unknown path or a change to ci.yml.
+Edits to this selector also run the full suite unless confined to tested CI
+scripts and their maintainer documentation. Each path adds work. A narrower
+path cannot cancel another's tests.
 
 A release PR that only moves the engine's version needs only the Rust gate,
 which runs cargo-semver-checks and packages the crate. A manifest or lockfile
@@ -50,8 +52,7 @@ import traceback
 CI_GATES = ("rust", "rust_tests", "js", "js_build", "python", "wheels", "image", "docker")
 GATES = (*CI_GATES, "docs")
 
-# Changing how CI picks its gates runs every one of them.
-SCOPING = frozenset({".github/workflows/ci.yml", ".github/scripts/ci-scope.py"})
+SELECTOR = ".github/scripts/ci-scope.py"
 
 ENGINE_MANIFEST = "crates/tellegen/Cargo.toml"
 WHEEL_MANIFEST = "crates/tellegen-py/Cargo.toml"
@@ -141,13 +142,19 @@ NOT_BUILT = skip(
     "**/*.md",
 )
 
-# Release-time and CI-test scripts that none of the three gates run.
-RELEASE_SCRIPTS = skip(
+# The image job tests these scripts before the optional Docker build.
+# Name each helper explicitly so a new build input still gets full coverage.
+TESTED_SCRIPTS = (
+    SELECTOR,
+    ".github/scripts/release_io.py",
+    ".github/scripts/release_plan.py",
+    ".github/scripts/release_receipts.py",
     ".github/scripts/sync_python_version.py",
     ".github/scripts/validate-version-changes.py",
     ".github/scripts/write-crate-changelog.py",
     ".github/scripts/test-*.py",
 )
+TOOLING_ONLY = Rules(False, run(*TESTED_SCRIPTS, "docs/maintainers/**/*.md"))
 
 # gates-rust.yml. cargo package reads each crate's own README and CHANGELOG,
 # so markdown under crates/ counts. It runs scripts/acopf-release.py,
@@ -165,7 +172,7 @@ RUST = Rules(
         "apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.bmopf.json",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "apps/**",
         "packages/**",
@@ -230,7 +237,7 @@ JS = Rules(
         "examples/**",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "deploy/**",
         "Dockerfile",
@@ -330,7 +337,7 @@ WHEEL = Rules(
         "licenses/POUNCE-EPL-2.0.txt",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "crates/benchmarks/**", "crates/tellegen-acopf-wasi/**", "crates/tellegen-cli/**",
         "crates/tellegen-server/**", "crates/tellegen-synth/**", "crates/tellegen-wasm/**",
@@ -373,7 +380,7 @@ DOCS = Rules(False, run(*DOCS_PATHS))
 def affected(path: str, bumped: frozenset = frozenset(), versions_agree: bool = True) -> set:
     """The gates one changed path needs."""
     gates = {"docs"} if DOCS(path) else set()
-    if path in SCOPING:
+    if path == ".github/workflows/ci.yml":
         return gates | set(CI_GATES)
     if path in bumped:
         gates.update(("rust", "rust_tests"))
@@ -406,10 +413,14 @@ def decide(
     """Each gate's verdict, and the first path that set it (for the log)."""
     if not paths:
         return {gate: True for gate in GATES}, {gate: "(no changed paths)" for gate in GATES}
+    # A selector change must not narrow coverage for code or workflows
+    # changed alongside it. Isolated tooling edits run the selector tests.
+    mixed_selector = SELECTOR in paths and not all(TOOLING_ONLY(path) for path in paths)
     result = {gate: False for gate in GATES}
     reason = {}
     for path in paths:
-        for gate in affected(path, bumped, versions_agree):
+        selected = CI_GATES if mixed_selector and path == SELECTOR else affected(path, bumped, versions_agree)
+        for gate in selected:
             if not result[gate]:
                 result[gate] = True
                 reason[gate] = path

@@ -236,8 +236,9 @@ CI combines the checks each changed path needs. On a same-repository pull
 request, `.github/scripts/ci-scope.py` compares the merge commit with its
 first parent. On `main`, it compares with the last commit that passed CI.
 Changes from failed or superseded runs still count. A fork, an unknown path,
-a missing or unrelated base, a failed or empty diff, or a change to the
-selector or `ci.yml` runs all applicable CI checks.
+a missing or unrelated base, a failed or empty diff, or a change to `ci.yml`
+runs all applicable CI checks. Selector edits also run the full suite when
+they accompany changes outside the listed CI scripts and maintainer guides.
 
 | Changes confined to | CI work |
 | --- | --- |
@@ -246,7 +247,8 @@ selector or `ci.yml` runs all applicable CI checks.
 | Web app or npm packages, including workers | Full JavaScript checks and image build. Shared cases and engine JSON schemas also run Rust checks |
 | Python tests or lint settings | Tests against an installed wheel on both Python versions |
 | Python package or root README | Installed-wheel tests, all platform wheels and the source distribution. Shared examples and schemas also exercise their consumers |
-| Deployment and CI test scripts | The image job tests the scripts without building a container |
+| Deployment scripts, release helpers and CI tests | The image job tests the scripts without building a container |
+| CI selector, alone or with scripts in `TESTED_SCRIPTS` and Markdown under `docs/maintainers/` | The image job runs script tests, including checks against the workflows and Dockerfile |
 | Cargo dependency or workspace manifest | Full Rust, JavaScript, Python and image checks |
 
 An aligned version bump that changes only `tellegen` and `tellegen-py` versions
