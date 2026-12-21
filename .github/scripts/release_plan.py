@@ -342,17 +342,23 @@ def update_pr():
     title, body = pr_text(repo, head, plan)
     args = ["-f", "title=" + title, "-f", "body=" + body]
 
-    def expected(pr, tip=head):
-        return (pr["state"] == "open" and pr["user"]["login"] == BOT and pr["head"]["sha"] == tip
+    # The verified old version commit has exactly one parent. GitHub can
+    # still show that base even after the PR head has caught up to the push.
+    previous_base = rev(previous + "^") if previous else None
+
+    def expected(pr, *, allow_lag=False):
+        return (pr["state"] == "open" and pr["user"]["login"] == BOT
                 and pr["head"]["ref"] == BRANCH and pr["base"]["ref"] == "main"
-                and pr["base"]["sha"] == plan["base"]
+                and (pr["head"]["sha"] == head or (allow_lag and previous and pr["head"]["sha"] == previous))
+                and (pr["base"]["sha"] == plan["base"]
+                     or (allow_lag and previous_base and pr["base"]["sha"] == previous_base))
                 and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == repo)
 
     # The ref and PR can lag the push independently. Only the verified lease
     # may still be visible. Never retry the push or the PR mutation.
     for delay in (0, 1, 2, 4, 8):
         if delay:
-            print(f"Waiting {delay}s for the pushed version head to reach the GitHub API", flush=True)
+            print(f"Waiting {delay}s for the version branch and PR to reach the GitHub API", flush=True)
             time.sleep(delay)
         tip = version_tip(repo)
         require(tip and tip in (head, previous), "version branch changed during refresh")
@@ -361,8 +367,7 @@ def update_pr():
         require((str(prs[0]["number"]) if prs else "") == os.environ["EXPECTED_PR"],
                 "version PR changed during refresh")
         if prs:
-            require(expected(prs[0]) or (previous and expected(prs[0], previous)),
-                    "unexpected version PR")
+            require(expected(prs[0], allow_lag=True), "unexpected version PR")
         if tip == head and (not prs or expected(prs[0])):
             break
     else:
