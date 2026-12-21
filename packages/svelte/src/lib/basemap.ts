@@ -363,14 +363,15 @@ export function attachBasemapFallback(
 	const now = options.now ?? (() => Date.now());
 	const primaryProvider = spec.primaryProvider ?? 'custom';
 	const fallbackProvider = spec.fallback === null ? null : (spec.fallbackProvider ?? 'custom');
-	/** The source ids of the style on screen, or `null` while unknown, when
+	/** The sources of the style on screen, or `null` while unknown, when
 	 * every source counts as the basemap's. */
-	const styleSources = (): Set<string> | null => {
+	const styleSources = () => {
 		const style = map.getStyle?.();
-		return style ? new Set(Object.keys(style.sources ?? {})) : null;
+		return style ? new Map(Object.entries(style.sources ?? {})) : null;
 	};
 	let styleLoaded = map.isStyleLoaded() === true;
 	let basemapSources = styleLoaded ? styleSources() : null;
+	const isBasemapSource = (id: string) => basemapSources === null || basemapSources.has(id);
 	let fellBack = false;
 	let failed = false;
 	let tileFailures = 0;
@@ -428,10 +429,22 @@ export function attachBasemapFallback(
 		basemapSources = styleSources();
 	};
 	const onSourceData = (event: BasemapMapEvent) => {
+		// MapLibre reports raster 404s as errored and vector 404s as
+		// loaded without a feature index. Neither proves a tile arrived.
+		const tile = event?.tile;
+		if (tile && typeof tile === 'object' && 'state' in tile) {
+			if (tile.state === 'errored') return;
+			if (
+				tile.state === 'loaded' &&
+				event.sourceId &&
+				basemapSources?.get(event.sourceId)?.type === 'vector' &&
+				!('latestFeatureIndex' in tile && tile.latestFeatureIndex)
+			)
+				return;
+		}
 		// A parsed style or TileJSON alone can still leave the background empty.
-		if (event?.tile && (!event.sourceId || !basemapSources || basemapSources.has(event.sourceId)))
-			stopRetry();
-		if (event?.tile || event?.isSourceLoaded === true) tileArrived = true;
+		if (tile && (!event.sourceId || isBasemapSource(event.sourceId))) stopRetry();
+		if (tile || event?.isSourceLoaded === true) tileArrived = true;
 	};
 	const onError = (event: BasemapMapEvent) => {
 		const message = errorMessage(event?.error);
@@ -447,7 +460,7 @@ export function attachBasemapFallback(
 			retry !== undefined &&
 			transient &&
 			!FORBIDDEN_MESSAGE.test(message) &&
-			(!styleLoaded || (sourceId && basemapSources?.has(sourceId)))
+			(!styleLoaded || (sourceId && isBasemapSource(sourceId)))
 		) {
 			// Avoid swapping styles in the middle of a MapLibre event. A tile
 			// arriving in the meantime, or a change of case, cancels the retry.
@@ -467,7 +480,7 @@ export function attachBasemapFallback(
 			return;
 		}
 		// A host's own source failing says nothing about the basemap.
-		if (basemapSources !== null && !basemapSources.has(sourceId)) {
+		if (!isBasemapSource(sourceId)) {
 			passThrough(event);
 			return;
 		}
