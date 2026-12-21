@@ -36,8 +36,6 @@
 {#if app.activeLocal}
 	{@const lc = app.activeLocal}
 	<h2>{lc.label}</h2>
-	<OutcomeVerdict />
-	{@render lead?.()}
 	{#if lc.substations}
 		<dl>
 			<div>
@@ -108,13 +106,15 @@
 		{/if}
 	{/if}
 
+	<OutcomeVerdict />
+	{@render lead?.()}
 	{@render note?.(lc)}
 	{#if !layout.toolbar}<CaseFileMenu />{/if}
 {/if}
 
 <style>
 	h2 {
-		margin: 0 0 var(--space-lg);
+		margin: 0 0 6px;
 		font-size: var(--fs-heading);
 		font-weight: 600;
 		overflow-wrap: anywhere;
@@ -153,7 +153,7 @@
 	.counts {
 		display: inline-flex;
 		flex-wrap: wrap;
-		gap: 4px 16px;
+		gap: 6px 20px;
 	}
 	.counts div {
 		gap: 5px;
@@ -165,9 +165,10 @@
 	.summary {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 4px 16px;
+		gap: 6px 20px;
 		align-items: baseline;
 		justify-content: space-between;
+		margin-bottom: 16px;
 	}
 	.case-data {
 		margin-top: 0;

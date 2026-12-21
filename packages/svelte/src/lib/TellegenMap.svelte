@@ -4,6 +4,7 @@
 	import WaterTooltip from './components/WaterTooltip.svelte';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { tick, untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import type { Layer, LayerExtension, PickingInfo } from '@deck.gl/core';
 	import type { IconLayer, IconLayerProps, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 	import type { MapLibreOverlay } from '@deck.gl/maplibre';
@@ -67,7 +68,7 @@
 	} from './water-style.js';
 	import { inspectedBusText, inspectedLineText, lineReading } from './diagram/line-reading.js';
 	import { assessLoading, isDc, isRated } from './diagram/transmission-results.js';
-	import { projectTransfers, transferSegments } from './flow-directions.js';
+	import { projectTransfers, transferPath, transferSegments } from './flow-directions.js';
 	import type { SolutionFlow, WaterLink, WaterNode } from '@tellegen/engine';
 	import {
 		TRANSFORMER_ICON,
@@ -78,7 +79,12 @@
 	import { foldMapBounds } from './map-bounds.js';
 	import { denseWater, waterMapDetail } from './water-map.js';
 	import { nearestLongitude, routeBounds, unwrapLongitudePath } from './antimeridian.js';
-	import { inspectorBounds, visibleMiddle, type Point } from './selection-anchor.js';
+	import {
+		inspectorBounds,
+		visibleMiddle,
+		type Point,
+		type SelectionAnchor
+	} from './selection-anchor.js';
 	import { getAppState, getController, useDistributionView } from './context.svelte.js';
 	import {
 		demandText,
@@ -192,8 +198,9 @@
 		 * shows the rest, and a selected bus always draws. `false` draws every
 		 * marker at every zoom. */
 		declutterMarkers?: boolean;
-		/** Show solved active-power directions on long segments, or on the selected
-		 * line alone in large networks. Mercator maps only. Defaults to false. */
+		/** Animate active-power directions on long segments, or on the selected
+		 * line alone in large networks. Reduced motion keeps the arrows still.
+		 * Mercator maps only. Defaults to false. */
 		flowDirections?: boolean;
 		/** Called once the map and overlay exist, with an optional cleanup. It
 		 * fires again after a context-loss or basemap remount, after the previous
@@ -214,8 +221,8 @@
 		 * blocked network). Without it, the network layers draw on a plain
 		 * background. */
 		offlineBasemap?: BasemapStyle;
-		/** How long to wait for a basemap style before `offlineBasemap` takes its
-		 * place, ms. Default 8000. */
+		/** Milliseconds before switching to `offlineBasemap` or retrying a
+		 * stalled default CARTO map once. Default 8000. */
 		basemapTimeoutMs?: number;
 	} = $props();
 
@@ -340,6 +347,9 @@
 	// Set once a map has existed in this component instance: a rebuild (context
 	// loss or basemap change) restores the camera instead of reframing.
 	let hadMap = false;
+	// The first usable frame should contain the network, even if style and
+	// geometry finish loading in a different order.
+	let firstFit = true;
 	const CUE_MARGIN_PX = 64;
 	const BRANCH_FOCUS_MS = 850;
 	const BRANCH_FOCUS_MAX_ZOOM = 9.5;
@@ -647,71 +657,89 @@
 	);
 
 	const transfers = $derived.by(() => {
+		if (!overlay || !flowDirections || projection !== 'mercator' || !showBranches) return [];
+		const radius = (mw: number) => (busesVisible ? busRadiusFor(app.busSizing, mw) : 0);
 		if (app.studyView) {
 			const saved = ctrl.displayCase;
-			return flowDirections && projection === 'mercator' && showBranches && saved?.solution
+			const dispatch = generation.get(app.studyView.caseId);
+			return saved?.solution
 				? transferSegments(
 						app.studyView.network,
 						saved.solution.flows,
 						isDc(app.studyView.formulation),
-						app.selectedBranch
+						app.selectedBranch,
+						(b) => radius(Math.max(b.demand_mw, dispatch ? (dispatch.get(b.id) ?? 0) : b.gen_mw))
 					)
 				: [];
 		}
 		const c = diagramCase;
-		if (
-			c &&
-			point?.caseId === c.id &&
-			showBranches &&
-			flowDirections &&
-			projection === 'mercator' &&
-			!c.schematic
-		) {
+		if (!c || c.schematic) return [];
+		const marker = (bus: NetworkBus) => radius(power(c, bus));
+		if (point?.caseId === c.id) {
 			// The inspected point's own direction and size. Both ends are stated.
 			const geometry = displayedGeometry(c.id);
 			return geometry
-				? transferSegments(geometry, [...point.flows.values()], false, app.selectedBranch)
+				? transferSegments(geometry, [...point.flows.values()], false, app.selectedBranch, marker)
 				: [];
 		}
 		if (
-			!flowDirections ||
-			projection !== 'mercator' ||
-			!showBranches ||
 			ctrl.previewing ||
 			dynamicsView ||
-			c?.schematic ||
-			!c?.solution ||
+			!c.solution ||
 			resultPendingOrFailed(c) ||
 			c.acOpfStopped
 		)
 			return [];
 		const geometry = displayedGeometry(c.id);
 		return geometry
-			? transferSegments(geometry, c.solution.flows, isDc(c.formulation), app.selectedBranch)
+			? transferSegments(
+					geometry,
+					c.solution.flows,
+					isDc(c.formulation),
+					app.selectedBranch,
+					marker
+				)
 			: [];
 	});
-	let transferPath = $state.raw<SVGPathElement>();
-	let transferLabel = $state.raw<SVGTextElement>();
+	let projectionCache = $state.raw<{
+		segments: typeof transfers;
+		screen: ReturnType<typeof projectTransfers>;
+	}>();
+	// Hide old coordinates immediately on a new selection or overlay. The
+	// next cue sync projects the replacement onto its own camera.
+	const projected = $derived(
+		projectionCache?.segments === transfers ? projectionCache.screen : undefined
+	);
+	let flowTime = $state(0);
+	const moving = $derived(
+		!!projected?.arrows.length && !app.flowPaused && !prefersReducedMotion.current
+	);
+	$effect(() => {
+		if (!moving) return;
+		let frame = requestAnimationFrame(advance);
+		function advance(now: number) {
+			flowTime = now;
+			frame = requestAnimationFrame(advance);
+		}
+		return () => cancelAnimationFrame(frame);
+	});
 
 	function syncTransfers() {
 		const active = map;
-		if (!active || !transferPath || !transfers.length) return;
+		if (!active || !transfers.length) {
+			projectionCache = undefined;
+			return;
+		}
 		const { clientWidth, clientHeight } = active.getContainer();
-		const { path, label } = projectTransfers(
+		const screen = projectTransfers(
 			transfers,
 			(p) => active.project(p),
 			active.getCenter().lng,
 			clientWidth,
-			clientHeight
+			clientHeight,
+			phoneBusScale
 		);
-		transferPath.setAttribute('d', path);
-		if (transferLabel) {
-			transferLabel.style.display = label ? 'block' : 'none';
-			if (label) {
-				transferLabel.setAttribute('x', String(label.x));
-				transferLabel.setAttribute('y', String(label.y));
-			}
-		}
+		projectionCache = { segments: transfers, screen };
 	}
 	let selectedCueEl = $state.raw<HTMLDivElement | null>(null);
 	let selectedBranchCueEl = $state.raw<SVGSVGElement | null>(null);
@@ -831,16 +859,26 @@
 
 	/** Reuse the screen coordinates of the cue, including at the antimeridian. */
 	function syncSelection() {
-		let next: Point | null = null;
+		let next: SelectionAnchor | null = null;
 		if (map && (selectedBusCue || selectedRoute)) {
 			const rect = map.getContainer().getBoundingClientRect();
 			const point = selectedBusCue ? syncSelectedCue() : syncSelectedBranchCue(rect);
 			if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
 				next = { x: Math.round(rect.left + point.x), y: Math.round(rect.top + point.y) };
 			}
+			// On a bent route the animated segment may be far from the
+			// route midpoint. Follow that segment while it is visible.
+			const focus = projected?.focus;
+			if (!selectedBusCue && focus) {
+				const x = Math.round(rect.left + focus.x);
+				const y = Math.round(rect.top + focus.y);
+				if (x >= usable.left && x <= usable.right && y >= usable.top && y <= usable.bottom)
+					next = { x, y, gap: focus.gap };
+			}
 		}
 		const last = app.selectionAnchor;
-		if (next?.x !== last?.x || next?.y !== last?.y) app.selectionAnchor = next;
+		if (next?.x !== last?.x || next?.y !== last?.y || next?.gap !== last?.gap)
+			app.selectionAnchor = next;
 	}
 
 	const col = (c: RGBA) => rgbaCss(c);
@@ -940,8 +978,8 @@
 		cueSyncScheduled = true;
 		requestAnimationFrame(() => {
 			cueSyncScheduled = false;
-			syncSelection();
 			syncTransfers();
+			syncSelection();
 			syncMultiDetail();
 		});
 	}
@@ -972,7 +1010,11 @@
 		// remaining map would be narrower than 96 pixels.
 		const scale = Math.max(0, Math.min(1, (width - 96) / (left + right)));
 		return {
-			top: Math.max(panels.top, app.headerInset + panels.keyInset) + 16,
+			// Give the topmost bus the same clearance from the scales as from
+			// the side panels, including its selection ring and pointer.
+			top:
+				Math.max(panels.top, app.headerInset + panels.keyInset) +
+				(kind === 'case' && panels.keyInset ? 44 : 16),
 			left: left * scale,
 			right: right * scale,
 			// The dynamics dock covers the bottom of the map during playback.
@@ -985,12 +1027,6 @@
 
 	function branchBounds(path: [number, number][]): LngLatBoundsLike | null {
 		return routeBounds(path);
-	}
-
-	function prefersReducedMotion(): boolean {
-		return (
-			typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-		);
 	}
 
 	function focusGeometry(points: [number, number][], settle: () => void): boolean {
@@ -1008,7 +1044,7 @@
 		map.easeTo({
 			center: camera.center,
 			zoom: camera.zoom ?? map.getZoom(),
-			duration: prefersReducedMotion() ? 0 : BRANCH_FOCUS_MS,
+			duration: prefersReducedMotion.current ? 0 : BRANCH_FOCUS_MS,
 			easing: (t) => 1 - Math.pow(1 - t, 3)
 		});
 		return true;
@@ -1354,7 +1390,6 @@
 		const compactAttribution = attribution === 'compact';
 		const camera = untrack(() => initialCamera);
 		const restoreCamera = hadMap;
-		hadMap = true;
 		let cleanup = () => {};
 		let cancelled = false;
 		void loadMapModules()
@@ -1402,13 +1437,19 @@
 							untrack(() => basemapTimeoutMs)
 						)
 					: null;
-				const detachFallback = attachBasemapFallback(m, spec, {
-					onFallback: (reason) => onBasemapFallback?.(reason),
-					onFailure: (reason) => {
-						onBasemapError?.(reason);
-						if (reason.kind !== 'webgl') showOffline();
-					}
-				});
+				const retryCarto = spec.primaryProvider === 'carto' && !spec.fallback && !offline;
+				const detachFallback = attachBasemapFallback(
+					m,
+					spec,
+					{
+						onFallback: (reason) => onBasemapFallback?.(reason),
+						onFailure: (reason) => {
+							onBasemapError?.(reason);
+							if (reason.kind !== 'webgl') showOffline();
+						}
+					},
+					retryCarto ? { retryAfterMs: untrack(() => basemapTimeoutMs) } : undefined
+				);
 				const o = buildOverlay(MapLibreOverlay, m);
 				m.addControl(o);
 				m.on('click', (e) => {
@@ -1525,6 +1566,8 @@
 				m.on('zoom', sampleZoom);
 				m.on('zoomend', readZoom);
 
+				hadMap = true;
+				firstFit = true;
 				mountedMap = { owner: session, map: m };
 				mountedOverlay = o;
 				// Assign the teardown before host code runs: if onMapReady throws,
@@ -1565,8 +1608,10 @@
 				// be lost; re-issuing it here ensures the first view is the active case,
 				// not the default world view. A rebuilt map opens at the default view
 				// too, so it restores the camera the last map saved.
-				if ((restoreCamera || handedOff) && app.camera) m.jumpTo(app.camera);
-				else if (!app.cameraRequest || app.cameraSeq === handledCameraSeq)
+				if ((restoreCamera || handedOff) && app.camera) {
+					m.jumpTo(app.camera);
+					firstFit = false;
+				} else if (!app.framePending && (!app.cameraRequest || app.cameraSeq === handledCameraSeq))
 					app.requestFrame(
 						app.activeCaseId ?? app.activeLocalId ?? app.activeMultiId ?? app.activeWaterId ?? 'all'
 					);
@@ -2226,6 +2271,7 @@
 		void selectedRoute?.key;
 		if (selectedRoute) void usable;
 		void transfers;
+		void phoneBusScale;
 		void selectedMultiDetail?.key;
 		void tick().then(scheduleCueSync);
 	});
@@ -2259,7 +2305,7 @@
 				m.once('moveend', reveal);
 				return;
 			}
-			const duration = prefersReducedMotion() ? 0 : 320;
+			const duration = prefersReducedMotion.current ? 0 : 320;
 			if (route) {
 				// A phone sheet can cover even a route whose midpoint is
 				// visible. Keep the whole route, including both ends, clear.
@@ -2353,6 +2399,7 @@
 		)
 			return;
 		handledCameraSeq = seq;
+		firstFit = false;
 		lastCaseFit = null;
 		handledFrameSeq = app.frameSeq;
 		map.jumpTo(snapshot);
@@ -2411,13 +2458,15 @@
 		m.fitBounds(bounds, {
 			padding,
 			duration:
-				prefersReducedMotion() ||
+				firstFit ||
+				prefersReducedMotion.current ||
 				(water && app.waterCases.some((c) => c.view && denseWater(c.view)))
 					? 0
 					: seq === layoutFrame
 						? 400
 						: 1400
 		});
+		firstFit = false;
 		lastCaseFit = { target, padding, width: w, height: h };
 	});
 
@@ -2448,28 +2497,23 @@
 		const padding = framePadding(width, height, 'case');
 		// Wait for resizing to finish, then route the fit through the same
 		// request as Fit case so an immediate save waits for its final camera.
-		const timer = setTimeout(
-			() =>
-				untrack(() => {
-					const fit = lastCaseFit;
-					if (!fit || m !== map || app.frameSeq !== handledFrameSeq) return;
-					// A small upward drag can move the map control over a bus.
-					// Compare the complete fitted viewport after the drag settles.
-					if (
-						fit.width === width &&
-						fit.height === height &&
-						fit.padding.left === padding.left &&
-						fit.padding.right === padding.right &&
-						fit.padding.top === padding.top &&
-						fit.padding.bottom === padding.bottom
-					)
-						return;
-					void app.requestFrame(fit.target);
-					layoutFrame = app.frameSeq;
-				}),
-			250
-		);
-		return () => clearTimeout(timer);
+		const fit = lastCaseFit;
+		if (!fit) return;
+		// A small upward drag can move the map control over a bus.
+		if (
+			fit.width === width &&
+			fit.height === height &&
+			fit.padding.left === padding.left &&
+			fit.padding.right === padding.right &&
+			fit.padding.top === padding.top &&
+			fit.padding.bottom === padding.bottom
+		)
+			return;
+		return app.scheduleLayoutFit(() => {
+			if (fit !== lastCaseFit || m !== map || app.frameSeq !== handledFrameSeq) return;
+			void app.requestFrame(fit.target);
+			layoutFrame = app.frameSeq;
+		});
 	});
 </script>
 
@@ -2592,12 +2636,19 @@
 					</svg>
 				{/key}
 			{/if}
-			{#if transfers.length}
+			{#if transfers.length && projected}
 				<svg class={['transfer-cues', { selected: !!transfers[0].label }]} aria-hidden="true">
-					<path bind:this={transferPath}></path>
-					{#if transfers[0].label}<text bind:this={transferLabel} text-anchor="middle">
+					<path d={transferPath(projected.arrows, moving ? flowTime : undefined)}></path>
+					{#if transfers[0].label && projected.label}
+						<text
+							x={projected.label.x}
+							y={projected.label.y}
+							text-anchor="middle"
+							dominant-baseline="central"
+						>
 							{transfers[0].label}
-						</text>{/if}
+						</text>
+					{/if}
 				</svg>
 			{/if}
 			{#if selectedMultiDetail}
@@ -2668,7 +2719,6 @@
 		stroke-width: 3px;
 	}
 	.transfer-cues text {
-		display: none;
 		font: 600 13px var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		stroke-width: 4px;

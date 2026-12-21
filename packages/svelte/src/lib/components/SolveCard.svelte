@@ -438,6 +438,18 @@
 		color: var(--text-primary);
 		font-weight: 500;
 	}
+	@media (min-width: 961px) and (min-height: 500px) {
+		.embedded .internals summary {
+			padding: 10px 0;
+			font-size: var(--fs-data);
+		}
+		.embedded .result-state {
+			float: right;
+		}
+		.embedded .solvecard {
+			margin: 0;
+		}
+	}
 	.internals[open] summary {
 		margin-bottom: var(--space-xs);
 	}

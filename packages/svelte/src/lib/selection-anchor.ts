@@ -18,6 +18,9 @@ export interface Point {
 	y: number;
 }
 
+/** A selected transfer reserves room for its motion and label. */
+export type SelectionAnchor = Point & { gap?: number };
+
 /** The part of segment `a`–`b` inside the usable map, or null when
  * none of it is (Liang–Barsky clipping). */
 function clip(a: Point, b: Point, area: FreeArea): [Point, Point] | null {
@@ -92,11 +95,11 @@ const clamp = (value: number, low: number, high: number) =>
  * In a narrow column use the larger space above or below, with a stable
  * height limit independent of the contents (which can grow after a solve). */
 export function placeInspector(
-	anchor: Point | null,
+	anchor: SelectionAnchor | null,
 	width: number,
 	height: number,
 	free: FreeArea,
-	gap = 24
+	gap = anchor?.gap ?? 24
 ) {
 	const { left, top, right, bottom } = free;
 	const full = Math.max(0, bottom - top);
@@ -120,7 +123,10 @@ export function placeInspector(
 
 	const centred = clamp(x - width / 2, left, maxX);
 	const above = y - top > bottom - y;
-	const limit = Math.max(0, (above ? y - top : bottom - y) - gap);
+	const available = above ? y - top : bottom - y;
+	// If the viewport is very short, retain a usable scroll area.
+	gap = Math.min(gap, Math.max(24, available - 96));
+	const limit = Math.max(0, available - gap);
 	return {
 		x: centred,
 		y: above ? y - gap - Math.min(height, limit) : y + gap,

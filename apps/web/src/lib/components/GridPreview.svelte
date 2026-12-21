@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		attachBasemapFallback,
 		getMapPrivacy,
 		getUiConfig,
 		MAP_PALETTE,
@@ -15,9 +16,10 @@
 	function preview(container: HTMLDivElement) {
 		const network = view;
 		const { theme, cartoApiKey } = ui;
-		const style = maps.disabled
-			? plainBasemap(theme)
-			: resolveBasemap({ theme, cartoApiKey, hideBasemapLabels: false }).primary;
+		const spec = maps.disabled
+			? null
+			: resolveBasemap({ theme, cartoApiKey, hideBasemapLabels: false });
+		let detachFallback: (() => void) | undefined;
 		const palette = MAP_PALETTE[theme];
 		let closed = false;
 		let map: import('maplibre-gl').Map | undefined;
@@ -35,7 +37,7 @@
 				const fitBoundsOptions = { padding: 20, duration: 0 };
 				const m = (map = new gl.Map({
 					container,
-					style,
+					style: spec?.primary ?? plainBasemap(theme),
 					bounds,
 					fitBoundsOptions,
 					interactive: false,
@@ -45,6 +47,7 @@
 							? { url }
 							: Promise.reject(new DOMException('Map closed', 'AbortError'))
 				}));
+				if (spec) detachFallback = attachBasemapFallback(m, spec, {}, { retryAfterMs: 8000 });
 				m.on('resize', () => m.fitBounds(bounds, fitBoundsOptions));
 				m.addControl(
 					new MapLibreOverlay({
@@ -74,6 +77,7 @@
 			});
 		return () => {
 			closed = true;
+			detachFallback?.();
 			map?.remove();
 		};
 	}
