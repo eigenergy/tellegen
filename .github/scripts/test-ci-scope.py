@@ -152,6 +152,18 @@ CASES = {
     "Python POUNCE notice": (["licenses/POUNCE-PYTHON-NOTICE.txt"], gates(*JS, *PYTHON, *IMAGE)),
     "cargo-deny config": (["deny.toml"], gates("rust")),
     "release script": ([".github/scripts/write-crate-changelog.py"], gates("image")),
+    "release planner and test": (
+        [".github/scripts/release_plan.py", ".github/scripts/test-release-plan.py"], gates("image"),
+    ),
+    "release receipts": ([".github/scripts/release_receipts.py"], gates("image")),
+    "shared release helpers": ([".github/scripts/release_io.py"], gates("image")),
+    "release tooling and web app": (
+        [".github/scripts/release_plan.py", "apps/web/src/routes/+page.svelte"], gates(*JS, *IMAGE),
+    ),
+    "release tooling and wheel": (
+        [".github/scripts/release_io.py", "python/tellegen/__init__.py"], gates("image", *PYTHON),
+    ),
+    "unclassified helper": ([".github/scripts/new-helper.py"], gates(*RUST, *JS, *PYTHON, "image")),
     "PowerIO pin guard": ([".github/scripts/powerio-pin.py"], gates("rust", "image")),
     "npm audit script": ([".github/scripts/npm-audit.sh"], gates("js", "image")),
     "js setup action": ([".github/actions/js-setup/action.yml"], gates(*JS)),
@@ -162,7 +174,18 @@ CASES = {
     "audit workflow": ([".github/workflows/dependency-audit.yml"], gates("image")),
     "release workflow": ([".github/workflows/release-crate.yml"], gates()),
     "ci.yml": ([".github/workflows/ci.yml"], gates(*CI)),
-    "the scope script": ([".github/scripts/ci-scope.py"], gates(*CI)),
+    "the scope script": ([".github/scripts/ci-scope.py"], gates("image")),
+    "selector, release scripts and maintenance guide": (
+        [".github/scripts/ci-scope.py", ".github/scripts/test-ci-scope.py",
+         ".github/scripts/release_plan.py", ".github/scripts/test-release-plan.py",
+         "docs/maintainers/releases.md"], gates("image"),
+    ),
+    "selector and product code": (
+        [".github/scripts/ci-scope.py", "packages/engine/src/worker.ts"], gates(*CI),
+    ),
+    "selector and gate changes": (
+        [".github/scripts/ci-scope.py", ".github/workflows/gates-js.yml"], gates(*CI),
+    ),
     "the scope test": ([".github/scripts/test-ci-scope.py"], gates("image")),
     "unknown path": (["tools/lint.sh"], gates(*CI)),
     "unknown root file": ([".gitattributes"], gates(*CI)),
@@ -338,6 +361,13 @@ class Drift(unittest.TestCase):
 
 
 class Workflows(unittest.TestCase):
+    def test_script_checks_run_without_building_an_image(self) -> None:
+        # These tests must run even when no change needs a Docker build.
+        image = workflow("ci.yml", "image").split("if: env.BUILD_IMAGE", 1)[0]
+        for test in ("release-plan", "release-receipts", "validate-version-changes", "ci-scope"):
+            with self.subTest(test=test):
+                self.assertIn(f"python3 .github/scripts/test-{test}.py", image)
+
     def test_daily_audit_only_checks_dependencies(self) -> None:
         audit = workflow("dependency-audit.yml")
         self.assertRegex(audit, r'(?m)^on:\n  schedule:\n    - cron: "\d+ \d+ \* \* \*"\n\npermissions:')
