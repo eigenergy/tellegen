@@ -165,6 +165,17 @@ def check_crate_source(merge, source):
     require([c["sha"] for c in commits] == [source], "unexpected release commit list")
 
 
+def checkout_crate_source(merge, source):
+    git("merge-base", "--is-ancestor", merge, "HEAD")
+    require(rev(f"HEAD:{MANIFEST}") == rev(f"{merge}:{MANIFEST}"), "release manifest changed")
+    check_crate_source(merge, source)
+    # release-plz resolves @{upstream} before inspecting the release PR.
+    # Keep the local branch on the reviewed commit even if main has advanced.
+    git("switch", "--create", "publish-source", "--no-track", source)
+    git("branch", "--set-upstream-to=origin/main")
+    require(rev("HEAD") == source, "wrong crate checkout")
+
+
 def verify(merge, prs):
     base, head = parent_pair(merge)
     require(len(prs) == 1 and prs[0]["merge_commit_sha"] == merge
@@ -196,18 +207,26 @@ def replay(base, head, *, legacy=False):
 
 def classify():
     merge = rev("HEAD")
-    changed = git("diff", "--name-only", "HEAD^1", "HEAD", "--", MANIFEST)
-    if not changed:
+    resume = os.environ.get("RESUME_MERGE")
+    if resume:
+        require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                and merge == rev("origin/main"), "recovery requires current main")
+        # Take the revision from main's history, never from an arbitrary ref
+        # supplied to a privileged job. Replay and verify the bot PR below.
+        merge = git("log", "-1", "--format=%H", "--first-parent", "HEAD", "--", MANIFEST).decode().strip()
+        require(merge == resume, "expected the latest release manifest merge")
+    elif not git("diff", "--name-only", "HEAD^1", "HEAD", "--", MANIFEST):
         output(publish="false", npm="false", release="false")
         return
     head, plan = verify(merge, associated(merge))
     targets = plan["artifacts"]
     tag = targets.get("github", [""])[0]
+    require(not resume or tag, "the selected release has no crate")
     for candidate in ([tag] if tag else []) + targets.get("npm", []):
         if git("tag", "--list", candidate):
             require(rev(f"refs/tags/{candidate}^{{commit}}") in ({head} if candidate == tag else {head, merge}),
                     f"conflicting tag {candidate}")
-    output(release="true", source=head, tag=tag, publish=str(bool(tag)).lower(),
+    output(release="true", merge=merge, source=head, tag=tag, publish=str(bool(tag)).lower(),
            npm=str("npm" in targets).lower())
 
 
@@ -436,7 +455,7 @@ def main():
                 "version patch checksum mismatch")
         apply_patch(patch, os.environ["EXPECTED_TREE"], os.environ["EXPECTED_MANIFEST"])
     elif command == "crate-source":
-        check_crate_source(rev("HEAD"), os.environ["SOURCE"])
+        checkout_crate_source(os.environ["MERGE"], os.environ["SOURCE"])
     elif command == "verify-tag":
         verify_tag(os.environ["TAG"])
     else:

@@ -206,6 +206,58 @@ class Planner(unittest.TestCase):
         with self.assertRaises(SystemExit):
             planner.check_crate_source(merge, base)
 
+    def test_recovery_replays_only_the_latest_release_on_main(self):
+        base = self.repository()
+        write(planner.MANIFEST, {"versions": {}})
+        planner.git("add", planner.MANIFEST)
+        tree = planner.git("write-tree").decode().strip()
+        head = commit(tree, base)
+        merge = commit(tree, base, head)
+        later = commit(tree, merge)
+        planner.git("checkout", "-q", "--detach", later)
+        planner.git("update-ref", "refs/remotes/origin/main", later)
+        plan = {"artifacts": {"github": ["v1.2.4"]}}
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", RESUME_MERGE=merge), \
+                patch.object(planner, "associated", return_value=["bot"]) as lookup, \
+                patch.object(planner, "verify", return_value=(head, plan)) as verify:
+            planner.classify()
+            lookup.assert_called_once_with(merge)
+            verify.assert_called_once_with(merge, ["bot"])
+            self.assertEqual(self.outputs()["source"], head)
+            self.assertEqual(self.outputs()["merge"], merge)
+            for value in (base, head, later, "HEAD^", "refs/heads/main"):
+                with patch.dict(os.environ, RESUME_MERGE=value), self.assertRaisesRegex(SystemExit, "latest"):
+                    planner.classify()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="push"), self.assertRaisesRegex(SystemExit, "main"):
+                planner.classify()
+            verify.assert_called_once()
+            plan["artifacts"].clear()
+            with self.assertRaisesRegex(SystemExit, "no crate"):
+                planner.classify()
+            planner.git("update-ref", "refs/remotes/origin/main", merge)
+            with self.assertRaisesRegex(SystemExit, "current main"):
+                planner.classify()
+
+    def test_crate_publisher_has_an_upstream_at_the_exact_reviewed_commit(self):
+        base = self.repository()
+        write(planner.MANIFEST, {"versions": {}})
+        planner.git("add", planner.MANIFEST)
+        tree = planner.git("write-tree").decode().strip()
+        head = commit(tree, base)
+        merge = commit(tree, base, head)
+        later = commit(tree, merge)
+        planner.git("remote", "add", "origin", ".")
+        planner.git("update-ref", "refs/remotes/origin/main", later)
+        planner.git("checkout", "-q", "--detach", later)
+        pr = dict(pull(head, "closed"), merged_at="now", merge_commit_sha=merge, number=17)
+        pr["base"]["sha"] = base
+        with patch.object(planner, "read_prs", side_effect=[[pr], [{"sha": head}]]):
+            planner.checkout_crate_source(merge, head)
+        self.assertEqual(planner.rev("HEAD"), head)
+        self.assertEqual(planner.git("rev-parse", "--abbrev-ref", "--symbolic-full-name",
+                                     "@{upstream}").strip(), b"origin/main")
+        self.assertEqual(planner.rev("origin/main"), later)
+
     def test_no_manifest_change_has_no_publish_consequence(self):
         with patch.object(planner, "git", side_effect=[b"merge", b""]), \
                 patch.object(planner, "associated") as associated:
@@ -223,7 +275,7 @@ class Planner(unittest.TestCase):
                         planner.classify()
             with patch.object(planner, "git", side_effect=[b"merge", b"changed", b"", b""]):
                 planner.classify()
-        self.assertEqual(self.outputs(), dict(release="true", source="head", tag="v1.2.4",
+        self.assertEqual(self.outputs(), dict(release="true", merge="merge", source="head", tag="v1.2.4",
                                               publish="true", npm="true"))
 
     def packages(self, version="1.0.1", tag="latest"):

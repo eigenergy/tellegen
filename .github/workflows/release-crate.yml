@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      resume_merge:
+        description: Full merge SHA of the latest reviewed release to resume after a publisher fix
+        required: false
+        type: string
 
 permissions: {}
 
@@ -27,6 +32,7 @@ jobs:
       npm: ${{ steps.plan.outputs.npm }}
       tag: ${{ steps.plan.outputs.tag }}
       source: ${{ steps.plan.outputs.source }}
+      merge: ${{ steps.plan.outputs.merge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +42,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          RESUME_MERGE: ${{ inputs.resume_merge }}
         run: python3 .github/scripts/release_plan.py classify
 
   gates:
@@ -44,6 +51,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/gates-rust.yml
+    with:
+      source_ref: ${{ needs.plan.outputs.source }}
 
   version-patch:
     needs: plan
@@ -247,13 +256,13 @@ jobs:
       - name: Confirm the release source and check for a tag without a crate
         if: needs.crate.outputs.missing == 'true' && steps.preflight.outputs.missing == 'true'
         env:
+          MERGE: ${{ needs.plan.outputs.merge }}
           SOURCE: ${{ needs.plan.outputs.source }}
           TAG: ${{ needs.plan.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 .github/scripts/release_plan.py crate-source
-          git checkout --detach "$SOURCE"
           test "$(git rev-parse --verify HEAD)" = "$SOURCE"
           existing=$(git tag --list "$TAG")
           # A draft can reserve the release name before the tag is created.

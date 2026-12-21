@@ -63,6 +63,19 @@ to become visible. A successful read cannot reserve an upload. If the original
 artifact expired, compare any rebuild against every original digest. Stop on
 different bytes, an unexpected tag, an unverified source or a yanked file.
 
+If a workflow fix has landed on `main`, rerunning the old job still uses
+the old workflow. To resume the latest crate release, dispatch the corrected
+workflow on `main` with the full merge SHA of the reviewed version PR.
+
+```sh
+gh workflow run release-crate.yml --ref main -f resume_merge="$RELEASE_MERGE"
+```
+
+The planner checks that this merge introduced the current manifest, replays
+the bot PR and runs the Rust checks on its original head. Publication checks
+the registry before uploading and verifies the archive, tag and release
+before starting the Python and solver jobs. This command leaves npm alone.
+
 - If crates.io accepted the archive, never republish it to repair GitHub.
   Verify its digest, the reviewed release PR head and the manifest. An
   authorized maintainer can restore a missing tag at that exact head or a
