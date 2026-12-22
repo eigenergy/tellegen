@@ -825,7 +825,7 @@ fn field(calculation: Calculation, key: &str) -> (&str, &str, &str, &str) {
         "enforce_q_limits" => ("Enforce reactive limits", "", "Release PV voltage control when total reactive output reaches a bus limit.", "model"),
         "max_q_rounds" => ("Reactive limit rounds", "", "Maximum rounds per start, including the initial solve.", "numerical"),
         "q_limit_tolerance" => ("Reactive limit tolerance", "pu", "Ignore reactive limit violations up to this amount.", "numerical"),
-        "reference_policy" => ("Reference buses", "", "designate picks a reference where an island needs one and reports it; stated solves only the references the case states and fails unless each energized island states exactly one in service.", "model"),
+        "reference_policy" => ("Reference buses", "", "designate picks a reference where an island needs one and reports it; stated holds every reference the case states at its voltage and angle, and fails when an energized island states none in service or a reference has no in-service generator.", "model"),
         "tolerance" => ("Voltage-change tolerance", "V", "Positive maximum complex-voltage change; KCL must also pass.", "numerical"),
         "max_iterations" => ("Maximum iterations", "", "Positive integer fixed-point iteration limit.", "numerical"),
         "damping" => ("Damping", "", "Voltage-update factor in (0, 1].", "numerical"),

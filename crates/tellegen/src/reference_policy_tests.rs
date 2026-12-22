@@ -120,16 +120,75 @@ fn two_islands() -> BalancedNetwork {
     parse_matpower(&case).unwrap()
 }
 
-/// [`THREE_ISLANDS`] with bus 5 a second reference of bus 6's island, hosting
-/// a generator of its own.
+/// [`THREE_ISLANDS`] with bus 5 a second reference of bus 6's island, at
+/// 1.03 pu and 8 degrees, hosting a generator of its own. Bus 6 states 1.01 pu
+/// and 10 degrees.
 fn second_reference() -> BalancedNetwork {
     let mut network = three_islands();
-    network.buses_mut()[4].kind = BusType::Ref;
+    let bus = &mut network.buses_mut()[4];
+    (bus.kind, bus.vm, bus.va) = (BusType::Ref, 1.03, 8.0);
     let mut generator = network.generators()[1].clone();
-    generator.bus = BusId(5);
-    generator.uid = None;
+    (generator.bus, generator.vg, generator.uid) = (BusId(5), 1.03, None);
     network.generators_mut().push(generator);
     network
+}
+
+/// The branches of [`THREE_ISLANDS`], by id, as (from, to) buses.
+const BRANCHES: [(usize, usize); 7] = [(1, 2), (1, 3), (2, 3), (4, 5), (4, 6), (5, 6), (7, 8)];
+
+/// Check that the solved flows close the power balance at every bus of
+/// [`THREE_ISLANDS`]: what leaves a bus over its branches is its dispatched
+/// generation less its load, in MW and MVAr.
+fn assert_balanced(network: &BalancedNetwork, output: &SolveOutput) {
+    let response = &output.response;
+    let mw = network.base_mva() / network.per_unit_base();
+    for bus in 1..=8 {
+        let (mut p, mut q) = (0.0, 0.0);
+        for flow in response.flows.iter().flatten() {
+            let (from, to) = BRANCHES[flow.branch - 1];
+            if from == bus {
+                p += flow.pf;
+                q += flow.qf.unwrap();
+            } else if to == bus {
+                p += flow.pt.unwrap();
+                q += flow.qt.unwrap();
+            }
+        }
+        let (mut net_p, mut net_q) = (0.0, 0.0);
+        for unit in response.dispatch.iter().flatten() {
+            if unit.bus == Some(bus) {
+                net_p += unit.pg;
+                net_q += unit.qg.unwrap();
+            }
+        }
+        for load in network
+            .loads()
+            .iter()
+            .filter(|l| l.in_service && l.bus.0 == bus)
+        {
+            net_p -= load.p * mw;
+            net_q -= load.q * mw;
+        }
+        assert!(
+            (p - net_p).abs() < 1e-5,
+            "bus {bus}: {p} MW leaves, {net_p} MW net"
+        );
+        assert!(
+            (q - net_q).abs() < 1e-5,
+            "bus {bus}: {q} MVAr leaves, {net_q} MVAr net"
+        );
+    }
+}
+
+fn magnitude(output: &SolveOutput, bus: usize) -> f64 {
+    output
+        .response
+        .vm
+        .iter()
+        .flatten()
+        .find(|v| v.bus == bus)
+        .unwrap()
+        .value
 }
 
 #[test]
@@ -215,22 +274,54 @@ fn an_island_with_no_reference_is_designated_or_refused() {
 }
 
 #[test]
-fn an_island_with_two_references_keeps_one_or_is_refused() {
+fn several_references_in_one_island_each_hold_their_stated_voltage_when_stated() {
     let network = second_reference();
+    // `designate` keeps bus 5 as the island's slack and holds bus 6 as PV.
     let designated = solve(&network, DESIGNATE).unwrap();
     assert_eq!(
         reference_findings(&designated),
         [("island_extra_reference", &[6][..])]
     );
-    let error = solve(&network, STATED).unwrap_err();
-    assert_eq!(
-        refused(&error),
-        [violation(
-            IslandReferenceReason::Several,
-            &[4, 5, 6],
-            &[5, 6]
-        )]
+    assert!((angle_degrees(&designated, 5) - 8.0).abs() < 1e-9);
+    assert!((angle_degrees(&designated, 6) - 10.0).abs() > 1e-3);
+    assert_balanced(&network, &designated);
+
+    // `stated` holds both at their stated magnitude and angle, and each
+    // absorbs the balance at its own bus.
+    let stated = solve(&network, STATED).unwrap();
+    assert_eq!(stated.reference_policy, Some(AcPfReferencePolicy::Stated));
+    assert!(
+        stated.response.diagnostics.is_empty(),
+        "{:?}",
+        stated.response.diagnostics
     );
+    for (bus, degrees, vm) in [
+        (1, 0.0, 1.02),
+        (5, 8.0, 1.03),
+        (6, 10.0, 1.01),
+        (7, -5.0, 1.0),
+    ] {
+        assert!(
+            (angle_degrees(&stated, bus) - degrees).abs() < 1e-9,
+            "bus {bus}"
+        );
+        assert!((magnitude(&stated, bus) - vm).abs() < 1e-9, "bus {bus}");
+    }
+    assert_balanced(&network, &stated);
+    // The island's load of 40 MW, plus losses, is shared by the two references.
+    let output = |gen: usize| {
+        stated
+            .response
+            .dispatch
+            .iter()
+            .flatten()
+            .find(|g| g.gen == gen)
+            .unwrap()
+            .pg
+    };
+    let (at_6, at_5) = (output(2), output(4));
+    assert!(at_5.abs() > 1.0 && at_6.abs() > 1.0, "{at_5} {at_6}");
+    assert!(at_5 + at_6 > 40.0 && at_5 + at_6 < 41.0, "{at_5} {at_6}");
 }
 
 #[test]
@@ -240,11 +331,14 @@ fn every_failing_island_is_named_in_order() {
     let mut network = three_islands();
     network.buses_mut()[2].kind = BusType::Ref;
     network.buses_mut()[6].kind = BusType::Pv;
-    // Today the generator-less reference is set aside without a finding.
+    // `designate` sets the generator-less reference aside, and says so.
     let designated = solve(&network, DESIGNATE).unwrap();
     assert_eq!(
         reference_findings(&designated),
-        [("island_reference_designated", &[7][..])]
+        [
+            ("island_reference_designated", &[7][..]),
+            ("island_reference_demoted", &[3][..]),
+        ]
     );
     let error = solve(&network, STATED).unwrap_err();
     assert_eq!(
@@ -283,12 +377,14 @@ fn a_reference_in_an_unsupplied_island_is_out_of_service() {
 
 #[test]
 fn the_error_and_the_option_have_stable_wire_names() {
-    let error = solve(&second_reference(), STATED).unwrap_err();
+    let mut network = three_islands();
+    network.buses_mut()[6].kind = BusType::Pv;
+    let error = solve(&network, STATED).unwrap_err();
     let value = serde_json::to_value(&error).unwrap();
     assert_eq!(value["code"], "island_reference");
     assert_eq!(
         value["island_references"],
-        json!([{"reason": "several", "island": [4, 5, 6], "buses": [5, 6]}])
+        json!([{"reason": "none", "island": [7, 8], "buses": []}])
     );
     assert_eq!(
         ErrorCode::from_message(&error.message),
@@ -296,7 +392,6 @@ fn the_error_and_the_option_have_stable_wire_names() {
     );
     for (reason, name) in [
         (IslandReferenceReason::Missing, "none"),
-        (IslandReferenceReason::Several, "several"),
         (IslandReferenceReason::OutOfService, "out_of_service"),
     ] {
         assert_eq!(serde_json::to_value(reason).unwrap(), json!(name));
@@ -362,17 +457,18 @@ fn a_typed_instance_states_its_references_in_its_specifications() {
     assert_eq!(output.reference_policy, Some(AcPfReferencePolicy::Stated));
     assert!(output.response.diagnostics.is_empty());
 
-    // A second reference specification in the same island is refused.
-    specifications[2] = AcBusSpecification::Reference { vm: 1.0, va: 0.0 };
+    // A second reference specification in the island holds its own angle.
+    specifications[2] = AcBusSpecification::Reference { vm: 1.0, va: 3.0 };
     let instance = AcPfInstance::new(network, specifications).unwrap();
-    let error = solve_ac_pf_with_settings(&instance, &request).unwrap_err();
+    let output = solve_ac_pf_with_settings(&instance, &request).unwrap();
+    assert!(output.response.diagnostics.is_empty());
+    assert!((angle_degrees(&output, 1) - 0.0).abs() < 1e-9);
+    assert!((angle_degrees(&output, 3) - 3.0).abs() < 1e-9);
+    request.ac_options = None;
+    let designated = solve_ac_pf_with_settings(&instance, &request).unwrap();
     assert_eq!(
-        refused(&error),
-        [violation(
-            IslandReferenceReason::Several,
-            &[1, 2, 3],
-            &[1, 3]
-        )]
+        reference_findings(&designated),
+        [("island_extra_reference", &[3][..])]
     );
 }
 

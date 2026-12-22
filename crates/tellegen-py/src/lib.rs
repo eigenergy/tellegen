@@ -37,10 +37,10 @@ pyo3::create_exception!(
     IslandReferenceError,
     TellegenInputError,
     "The AC power flow's `stated` reference policy refused the case: an \
-     energized island states no reference bus, several, or one that is out of \
-     service. `.island_references` lists each island as a dict with `reason` \
-     (`\"none\"`, `\"several\"` or `\"out_of_service\"`), `island` (its \
-     buses) and `buses` (the references concerned)."
+     energized island states no in-service reference bus, or a reference bus \
+     hosts no in-service generator. `.island_references` lists each island \
+     as a dict with `reason` (`\"none\"` or `\"out_of_service\"`), \
+     `island` (its buses) and `buses` (the out-of-service references)."
 );
 pyo3::create_exception!(
     tellegen,

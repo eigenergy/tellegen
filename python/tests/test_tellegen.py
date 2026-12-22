@@ -440,6 +440,30 @@ def test_acpf_stated_reference_policy_refuses_an_out_of_service_reference(
         case.solve(reference_policy="strict")  # type: ignore[arg-type]
 
 
+def test_acpf_stated_reference_policy_holds_several_references_in_an_island(
+    tmp_path: Path,
+):
+    # Bus 3 becomes a second reference of the first island, stated at 5 degrees.
+    path = tmp_path / "two_references.m"
+    path.write_text(
+        TWO_ISLANDS.replace("GEN1", "1").replace(
+            " 3 2 20 5  0 0 1 1    0  230", " 3 3 20 5  0 0 1 1    5  230"
+        )
+    )
+    case = tellegen.load(path)
+    case.formulation = "acpf"
+    designated = case.solve()
+    assert [(d["code"], d["buses"]) for d in designated["diagnostics"]] == [
+        ("island_extra_reference", [3])
+    ]
+    stated = case.solve(reference_policy="stated")
+    assert "diagnostics" not in stated
+    angles = {row["bus"]: math.degrees(row["value"]) for row in stated["va"]}
+    assert angles[1] == pytest.approx(0.0, abs=1e-9)
+    assert angles[3] == pytest.approx(5.0, abs=1e-9)
+    assert angles[6] == pytest.approx(10.0, abs=1e-9)
+
+
 @pytest.mark.parametrize("options", [
     {"unknown": 1}, {"tolerance": 0.0}, {"q_limit_tolerance": -1e-6},
     {"max_iterations": 0}, {"restarts": -1}, {"max_q_rounds": 0},

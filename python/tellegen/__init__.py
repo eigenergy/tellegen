@@ -595,10 +595,11 @@ class Case:
         * `enforce_q_limits` switches PV buses to PQ beyond
           `q_limit_tolerance` (pu). `max_q_rounds` counts the initial
           solve and each subsequent round per start.
-        * `reference_policy="stated"` solves each island on the one
-          in-service reference bus the case states, and raises
-          `IslandReferenceError` before iterating when an energized island
-          states none, several, or one that is out of service. The default,
+        * `reference_policy="stated"` holds every reference bus the case
+          states at its stated voltage and angle, several per island if the
+          case states them, and raises `IslandReferenceError` before
+          iterating when an energized island states no in-service reference
+          or a reference hosts no in-service generator. The default,
           `"designate"`, picks a reference where needed and reports it in
           `diagnostics`. The result's `reference_policy` records the policy.
 

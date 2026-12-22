@@ -188,8 +188,8 @@ export interface SoftLimits {
 }
 
 /** Where the AC power flow takes each island's reference bus. \`stated\`
- * fails with \`island_reference\` unless every energized island states exactly
- * one in-service reference bus. */
+ * holds every stated reference bus at its voltage and angle, and fails with
+ * \`island_reference\` when an energized island states none in service. */
 export type AcPfReferencePolicy = 'designate' | 'stated';
 
 /** AC power flow only. Both tolerances are in per unit. */

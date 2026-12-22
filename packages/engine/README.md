@@ -262,10 +262,11 @@ keep their null JSON values and display as **Unavailable**.
 
 Use `errorCode(error)` for solver statuses such as `infeasible` and
 `not_converged`. An AC power flow with `ac_options.reference_policy` set to
-`"stated"` fails with `island_reference` when an energized island does not
-state exactly one in-service reference bus; `islandReferences(error)` lists
-each island with its `reason` (`none`, `several` or `out_of_service`), its
-buses and the references concerned. `engineFailureContext(error)` returns the operation, stage
+`"stated"` holds every stated reference bus at its voltage and angle, several
+per island if the case states them, and fails with `island_reference` when an
+energized island states no in-service reference or a reference bus hosts no
+online generator; `islandReferences(error)` lists each island with its
+`reason` (`none` or `out_of_service`), its buses and the references concerned. `engineFailureContext(error)` returns the operation, stage
 and available evidence when a worker or engine operation fails. A worker
 failure carries `kind: "worker"`. Its evidence can include the browser event,
 elapsed milliseconds, request ID, or a WebAssembly trap. An error returned

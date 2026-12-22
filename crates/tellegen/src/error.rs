@@ -37,8 +37,8 @@ pub enum ErrorCode {
     /// The caller cancelled the calculation.
     Cancelled,
     /// The AC power flow's `stated` reference policy refused the case: an
-    /// energized island states no reference bus, several, or one that is out
-    /// of service. [`EngineError::island_references`] lists each island.
+    /// energized island states no reference bus, or a stated reference bus is
+    /// out of service. [`EngineError::island_references`] lists each island.
     IslandReference,
     /// The engine failed in a way the caller could not have caused, including
     /// a panic caught at a boundary.
@@ -132,28 +132,25 @@ impl std::fmt::Display for ErrorCode {
 pub(crate) const STATED_REFERENCE_PHRASE: &str = "the stated reference policy refuses";
 
 /// Why an island fails the AC power flow's `stated` reference policy, as the
-/// JSON tags `"none"`, `"several"` and `"out_of_service"`.
+/// JSON tags `"none"` and `"out_of_service"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum IslandReferenceReason {
-    /// The energized island states no reference bus.
+    /// The energized island states no in-service reference bus.
     #[serde(rename = "none")]
     Missing,
-    /// The energized island states more than one in-service reference bus.
-    Several,
     /// A stated reference bus is out of service: no in-service generator sits
     /// on it, or the solve leaves its bus or island de-energized.
     OutOfService,
 }
 
 impl IslandReferenceReason {
-    /// The wire name: `none`, `several` or `out_of_service`.
+    /// The wire name: `none` or `out_of_service`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Missing => "none",
-            Self::Several => "several",
             Self::OutOfService => "out_of_service",
         }
     }
@@ -168,8 +165,7 @@ pub struct IslandReferenceViolation {
     pub reason: IslandReferenceReason,
     /// The island's buses in ascending order. Its first bus represents it.
     pub island: Vec<usize>,
-    /// The reference buses concerned: the island's several references, or
-    /// the out-of-service ones. Empty for `none`.
+    /// The out-of-service reference buses. Empty for `none`.
     pub buses: Vec<usize>,
 }
 
@@ -203,8 +199,8 @@ impl EngineError {
     #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
     pub(crate) fn stated_references(violations: Vec<IslandReferenceViolation>) -> Self {
         let mut message = format!(
-            "{STATED_REFERENCE_PHRASE} the case: the AC power flow needs exactly one in-service \
-             reference bus in each energized island"
+            "{STATED_REFERENCE_PHRASE} the case: the AC power flow needs every stated reference \
+             bus in service and at least one in each energized island"
         );
         for violation in &violations {
             let island = &violation.island;
@@ -218,11 +214,6 @@ impl EngineError {
             };
             let reason = match violation.reason {
                 IslandReferenceReason::Missing => "states no reference bus".to_owned(),
-                IslandReferenceReason::Several => format!(
-                    "states {} reference buses ({})",
-                    violation.buses.len(),
-                    short_list(&violation.buses)
-                ),
                 IslandReferenceReason::OutOfService => format!(
                     "states reference bus(es) {} that are out of service",
                     short_list(&violation.buses)

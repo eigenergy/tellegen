@@ -247,7 +247,7 @@
               "stated"
             ],
             "default": "designate",
-            "description": "designate picks a reference where an island needs one and reports it; stated solves only the references the case states and fails unless each energized island states exactly one in service.",
+            "description": "designate picks a reference where an island needs one and reports it; stated holds every reference the case states at its voltage and angle, and fails when an energized island states none in service or a reference has no in-service generator.",
             "group": "model",
             "key": "reference_policy",
             "label": "Reference buses",

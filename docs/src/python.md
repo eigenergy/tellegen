@@ -323,8 +323,10 @@ start. The iteration limit applies to each round. The reported count
 includes all rounds and failed starts.
 
 To solve only the reference buses the case states, pass
-`reference_policy="stated"`. A case in which an energized island states no
-reference bus, several, or one that is out of service raises
+`reference_policy="stated"`. Every in-service reference bus then holds its
+stated voltage and angle, several per island if the case states them. A case
+in which an energized island states no in-service reference bus, or a
+reference bus hosts no online generator, raises
 `tellegen.IslandReferenceError`, a `TellegenInputError` with code
 `ISLAND.REFERENCE`, before Newton starts. Its `island_references` lists each
 island the policy refused. The result's `reference_policy` records the

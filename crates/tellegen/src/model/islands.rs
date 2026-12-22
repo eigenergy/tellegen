@@ -14,7 +14,7 @@
 
 use powerio::{AcBusSpecification, BalancedNetwork, BusId, BusType};
 use powerio_tx::diagnostics::codes;
-use powerio_tx::IslandReferencePolicy;
+use powerio_tx::{IslandReferencePolicy, IslandReferenceReport};
 
 use crate::api::{AcPfReferencePolicy, SolveDiagnostic};
 use crate::error::{EngineError, IslandReferenceReason, IslandReferenceViolation};
@@ -104,7 +104,7 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
     // the de-energized finding names the in-service load left unserved and,
     // for an island an HVDC line fed, the lines taken out of service with it
     // and the power they scheduled into it. A reference demoted because it
-    // hosts no in-service generator is not reported, as before.
+    // hosts no in-service generator is reported below.
     // A negative injection at an isolated bus cannot serve its disconnected
     // customers. Measure physical positive demand separately from net load.
     let mut demand_mw = std::collections::HashMap::new();
@@ -120,7 +120,7 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
     }
     let mut de_energized = report.de_energized_islands.iter();
     let mut designated = report.designated.iter();
-    let diagnostics = report
+    let mut diagnostics: Vec<SolveDiagnostic> = report
         .diagnostics
         .iter()
         .filter_map(|finding| {
@@ -160,6 +160,7 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
             }
         })
         .collect();
+    diagnostics.extend(demoted_references(&report));
     // PowerIO's report says whether the assignment changed anything; a
     // network that needed nothing is prepared as given.
     let changed = !report.designated.is_empty()
@@ -187,9 +188,10 @@ pub(crate) enum StatedReferences<'a> {
     Specifications(&'a [AcBusSpecification]),
 }
 
-/// Refuse `network` under the `stated` reference policy unless every
-/// energized island states exactly one in-service reference bus. `designate`
-/// accepts every network here.
+/// Refuse `network` under the `stated` reference policy unless every stated
+/// reference bus is in service and every energized island states at least
+/// one. An island may state several; the AC power flow holds each at its
+/// stated voltage and angle. `designate` accepts every network here.
 #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) fn require_stated_references(
     network: &BalancedNetwork,
@@ -210,8 +212,8 @@ pub(crate) fn require_stated_references(
 /// The islands of `network` that fail the `stated` reference policy, in order
 /// of each island's first bus. An island is energized when an in-service
 /// generator supplies it, as in [`energize`]. Each energized island must state
-/// one reference, none of them out of service. A de-energized island needs
-/// none, but a reference stated there is out of service.
+/// at least one reference, none of them out of service. A de-energized island
+/// needs none, but a reference stated there is out of service.
 #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) fn stated_reference_violations(
     network: &BalancedNetwork,
@@ -270,18 +272,50 @@ pub(crate) fn stated_reference_violations(
         };
         if !out.is_empty() {
             refuse(IslandReferenceReason::OutOfService, &out);
-        }
-        if !island.is_supplied() {
-            continue;
-        }
-        if usable.len() > 1 {
-            refuse(IslandReferenceReason::Several, &usable);
-        } else if usable.is_empty() && out.is_empty() {
+        } else if island.is_supplied() && usable.is_empty() {
             refuse(IslandReferenceReason::Missing, &[]);
         }
     }
     violations.sort_by_key(|violation| violation.island[0]);
     violations
+}
+
+/// One `island_reference_demoted` finding per island that keeps a reference
+/// after PowerIO demoted another to PQ for hosting no in-service generator.
+/// An island left with none is reported by its designation instead.
+fn demoted_references(report: &IslandReferenceReport) -> Vec<SolveDiagnostic> {
+    let partition = &report.partition;
+    let mut by_island = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+    for &bus in &report.demoted {
+        let Some(island) = partition.island_of(bus) else {
+            continue;
+        };
+        let designated = report
+            .designated
+            .iter()
+            .any(|&other| partition.island_of(other) == Some(island));
+        if !designated {
+            by_island.entry(island).or_default().push(bus.0);
+        }
+    }
+    by_island
+        .into_values()
+        .map(|buses| SolveDiagnostic {
+            unserved_mw: None,
+            code: "island_reference_demoted".to_owned(),
+            message: match buses.as_slice() {
+                [bus] => format!(
+                    "reference bus {bus} hosts no in-service generator, so the solve treats \
+                     it as a load (PQ) bus; its island keeps another reference"
+                ),
+                _ => format!(
+                    "reference buses {buses:?} host no in-service generator, so the solve \
+                     treats them as load (PQ) buses; their island keeps another reference"
+                ),
+            },
+            buses,
+        })
+        .collect()
 }
 
 #[cfg(test)]

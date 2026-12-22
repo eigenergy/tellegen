@@ -227,6 +227,8 @@ block reports each one:
 - `island_reference_designated`: a supplied island that states no reference bus
   gets one at the bus of its largest generator by `pmax`, the rule PowerIO
   applies to a network with no reference at all.
+- `island_reference_demoted`: a reference bus hosts no online generator, so the
+  solve treats it as a load (PQ) bus. Its island keeps another reference.
 
 The AC power flow also reports `island_extra_reference` when one island states
 several reference buses. The first one is the slack, and the others hold their
@@ -240,22 +242,23 @@ a generator there, and adds no generator row to `dispatch`.
 
 These repairs are the AC power flow's default `designate` reference policy.
 Set `ac_options.reference_policy` to `stated` to solve the references the case
-states and nothing else. Every energized island must then state exactly one
-in-service reference bus: for a balanced network, a reference bus with an
-online generator; for a typed instance, a reference specification in a
-supplied island. Otherwise the solve fails before it iterates, with error code
-`island_reference`. The error's `island_references` lists each island it
-refused, with its buses and a `reason`:
+states and nothing else. Every in-service reference bus then holds its stated
+voltage magnitude and angle and absorbs its own mismatch, however many an
+island states, as MATPOWER's `newtonpf` does; `island_extra_reference` does not
+apply. The solve fails before it iterates, with error code `island_reference`,
+when the case cannot be solved as stated. The error's `island_references`
+lists each island it refused, with its buses and a `reason`:
 
-- `none`: the energized island states no reference bus.
-- `several`: it states more than one, named in `buses`.
+- `none`: the energized island states no in-service reference bus. For a
+  balanced network that is a reference bus with an online generator; for a
+  typed instance, a reference specification.
 - `out_of_service`: a reference bus it states has no online generator, or its
   island has none and is de-energized. `buses` names those references.
 
-Under both policies each island solves on its own reference, and its angles
-are measured from that reference's stated angle. A case that states one
-in-service reference per island gives the same result under either policy.
-An AC power flow result records the policy in `reference_policy`.
+Under both policies each island solves on its own references, and its angles
+are measured from their stated angles. A case that states one in-service
+reference per island gives the same result under either policy. An AC power
+flow result records the policy in `reference_policy`.
 
 ## AC power flow (polar)
 
@@ -318,7 +321,7 @@ the generator limits.
 | `enforce_q_limits` | `true` | Switch a PV bus to PQ at its aggregate generator reactive limit, releasing its voltage magnitude. The slack keeps regulating. |
 | `q_limit_tolerance` | `1e-6` | Allow violations up to this nonnegative amount in pu before switching a PV bus. |
 | `max_q_rounds` | `12` | Maximum rounds per start, including the initial solve. Must be at least one. A pending switch at the cap fails the start. |
-| `reference_policy` | `"designate"` | `"stated"` refuses a case unless each energized island states exactly one in-service reference bus. See [islands](#islands). |
+| `reference_policy` | `"designate"` | `"stated"` holds every stated reference bus at its voltage and angle, and refuses a case with an energized island that states none in service. See [islands](#islands). |
 
 Tolerances must be finite. Counts are integers. The maximum work budget
 `(restarts + 2) × max_q_rounds × max_iterations` must fit in an unsigned

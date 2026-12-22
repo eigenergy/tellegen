@@ -320,7 +320,7 @@
         },
         {
           "const": "island_reference",
-          "description": "The AC power flow's `stated` reference policy refused the case: an\nenergized island states no reference bus, several, or one that is out\nof service. [`EngineError::island_references`] lists each island.",
+          "description": "The AC power flow's `stated` reference policy refused the case: an\nenergized island states no reference bus, or a stated reference bus is\nout of service. [`EngineError::island_references`] lists each island.",
           "type": "string"
         },
         {
@@ -410,16 +410,11 @@
       "type": "object"
     },
     "IslandReferenceReason": {
-      "description": "Why an island fails the AC power flow's `stated` reference policy, as the\nJSON tags `\"none\"`, `\"several\"` and `\"out_of_service\"`.",
+      "description": "Why an island fails the AC power flow's `stated` reference policy, as the\nJSON tags `\"none\"` and `\"out_of_service\"`.",
       "oneOf": [
         {
           "const": "none",
-          "description": "The energized island states no reference bus.",
-          "type": "string"
-        },
-        {
-          "const": "several",
-          "description": "The energized island states more than one in-service reference bus.",
+          "description": "The energized island states no in-service reference bus.",
           "type": "string"
         },
         {
@@ -433,7 +428,7 @@
       "description": "One island the `stated` reference policy refused. Bus numbers are the\ncase's original ids.",
       "properties": {
         "buses": {
-          "description": "The reference buses concerned: the island's several references, or\nthe out-of-service ones. Empty for `none`.",
+          "description": "The out-of-service reference buses. Empty for `none`.",
           "items": {
             "format": "uint",
             "minimum": 0,

@@ -13,10 +13,10 @@ export function errorText(e: unknown): string {
 }
 
 /** One island the AC power flow's `stated` reference policy refused: why
- * (`none`, `several` or `out_of_service`), its buses in ascending order, and
+ * (`none` or `out_of_service`), its buses in ascending order, and
  * the reference buses concerned (empty for `none`). */
 export interface IslandReferenceViolation {
-  reason: "none" | "several" | "out_of_service";
+  reason: "none" | "out_of_service";
   island: number[];
   buses: number[];
 }

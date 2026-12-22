@@ -35,8 +35,8 @@ export type Inspection = "inspect";
 export type Inventory = { "calculation": Inspection; "channels": Array<Channel>; "default_objective": Objective; "scope": (McNetworkScope) | (null); "selection_required": boolean; };
 
 /** Why an island fails the AC power flow's `stated` reference policy, as the
- * JSON tags `"none"`, `"several"` and `"out_of_service"`. */
-export type IslandReferenceReason = ("none") | ("several") | ("out_of_service");
+ * JSON tags `"none"` and `"out_of_service"`. */
+export type IslandReferenceReason = ("none") | ("out_of_service");
 
 /** One island the `stated` reference policy refused. Bus numbers are the
  * case's original ids. */

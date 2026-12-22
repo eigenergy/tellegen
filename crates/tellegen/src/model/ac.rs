@@ -125,15 +125,21 @@ pub(crate) struct AcNetwork {
     #[cfg(feature = "conic")]
     pub vm_max: Vec<f64>,
     pub vm_set: Vec<f64>,
-    /// Slack buses, dense indices, one per island in order of each island's
-    /// first bus. Each holds its island's angle reference and absorbs its
-    /// island's power balance.
+    /// Slack buses, dense indices: one per island in order of each island's
+    /// first bus, which holds its island's angle reference, then any further
+    /// references [`Self::hold_every_reference`] added. Each absorbs the
+    /// power balance at its bus.
     pub slacks: Vec<usize>,
     /// Reference angle (radians) of each slack, in `slacks` order. The AC power
     /// flow holds each slack at its angle and reports the other angles of its
     /// island against it. Zero unless an AC power flow instance states another
     /// reference angle at that slack.
     pub(crate) va_slacks: Vec<f64>,
+    /// The references beyond the first in their island, dense, with the angle
+    /// each states (radians, on the same footing as `va_slacks`). The
+    /// `designate` policy holds them as PV (or PQ) buses; the `stated` policy
+    /// makes each a slack at its stated voltage and angle.
+    pub(crate) extra_references: Vec<(usize, f64)>,
     /// Stored bus voltage state in dense order, magnitude (per unit) and angle
     /// (radians): the case's bus values, star buses included where the lowering
     /// carries them, overridden by an instance's initial point. The AC power flow
@@ -205,6 +211,32 @@ fn island_slacks(
         }
     }
     (slack_of.into_iter().flatten().collect(), extra)
+}
+
+/// Each of `extra` with its angle in `va` measured from its island's slack.
+fn relative_to_slacks(
+    branches: &AcBranchData,
+    n: usize,
+    slacks: &[usize],
+    extra: &[usize],
+    va: &[f64],
+) -> Vec<(usize, f64)> {
+    if extra.is_empty() {
+        return Vec::new();
+    }
+    let island = calc_dense_island_labels(n, &branches.from_bus, &branches.to_bus);
+    let mut slack_of = vec![None; island.iter().max().map_or(0, |&last| last + 1)];
+    for &slack in slacks {
+        slack_of[island[slack]] = Some(slack);
+    }
+    let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
+    extra
+        .iter()
+        .map(|&bus| {
+            let reference = slack_of[island[bus]].map_or(0.0, |slack| finite(va[slack]));
+            (bus, finite(va[bus]) - reference)
+        })
+        .collect()
 }
 
 /// Report the references beyond the first in their islands.
@@ -389,16 +421,23 @@ impl AcNetwork {
         for &bus in &slacks {
             model.pf_pv[bus] = false;
         }
-        // A designation the instance's own references made moot is not reported.
-        model.diagnostics.retain(|d| {
-            d.code != "island_reference_designated"
-                || d.buses
-                    .iter()
-                    .all(|id| slacks.iter().any(|&bus| model.bus_ids[bus] == *id))
+        // A designation the instance's own references made moot is not reported,
+        // nor a demotion of a reference the instance still states.
+        model.diagnostics.retain(|d| match d.code.as_str() {
+            "island_reference_designated" => d
+                .buses
+                .iter()
+                .all(|id| slacks.iter().any(|&bus| model.bus_ids[bus] == *id)),
+            "island_reference_demoted" => !d
+                .buses
+                .iter()
+                .any(|id| references.iter().any(|&bus| model.bus_ids[bus] == *id)),
+            _ => true,
         });
         model
             .diagnostics
             .extend(extra_reference_diagnostic(&model.bus_ids, &extra));
+        model.extra_references = extra.iter().map(|&bus| (bus, stated_va[bus])).collect();
         // Each slack holds its stated reference angle; a designated one holds zero.
         model.va_slacks = slacks.iter().map(|&bus| stated_va[bus]).collect();
         model.slacks = slacks;
@@ -533,6 +572,7 @@ impl AcNetwork {
             vm_max: prep.buses.vm_max.clone(),
             vm_set,
             va_slacks: vec![0.0; slacks.len()],
+            extra_references: Vec::new(),
             slacks,
             vm_case: prep.buses.initial_vm.clone(),
             va_case: prep.buses.initial_va.clone(),
@@ -607,6 +647,23 @@ impl AcNetwork {
         model.apply_pf_q_limits(raw)?;
         model.attach_voltage_loads(energized.network(raw))?;
         Ok(model)
+    }
+
+    /// Hold every stated reference as a slack at its stated voltage and angle,
+    /// as the `stated` reference policy solves: each further reference in an
+    /// island absorbs the power balance at its own bus instead of holding its
+    /// magnitude as a PV bus.
+    pub(crate) fn hold_every_reference(&mut self) {
+        if self.extra_references.is_empty() {
+            return;
+        }
+        for (bus, va) in std::mem::take(&mut self.extra_references) {
+            self.pf_pv[bus] = false;
+            self.slacks.push(bus);
+            self.va_slacks.push(va);
+        }
+        self.diagnostics
+            .retain(|d| d.code != "island_extra_reference");
     }
 
     /// Only regulating units can supply a PV bus's variable reactive output.
@@ -766,6 +823,10 @@ impl AcNetwork {
         let diagnostics: Vec<SolveDiagnostic> = extra_reference_diagnostic(&bus_ids, &extra)
             .into_iter()
             .collect();
+        // Slacks here hold angle zero, so a further reference states its stored
+        // angle relative to its island's slack.
+        let extra_references =
+            relative_to_slacks(&prep.branches, n, &slacks, &extra, &prep.buses.initial_va);
 
         // Move the complete PowerIO problem columns out of the one-shot
         // preparation. Its bus shunts already include folded self-loop pi
@@ -884,6 +945,7 @@ impl AcNetwork {
             vm_max,
             vm_set,
             va_slacks: vec![0.0; slacks.len()],
+            extra_references,
             slacks,
             vm_case,
             va_case,
