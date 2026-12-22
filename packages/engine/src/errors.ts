@@ -12,10 +12,22 @@ export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** One island the AC power flow's `stated` reference policy refused: why
+ * (`none`, `several` or `out_of_service`), its buses in ascending order, and
+ * the reference buses concerned (empty for `none`). */
+export interface IslandReferenceViolation {
+  reason: "none" | "several" | "out_of_service";
+  island: number[];
+  buses: number[];
+}
+
 /** An error thrown by the engine. `code` names the class of failure when the
- * engine knows it; branch on it instead of matching the message text. */
+ * engine knows it; branch on it instead of matching the message text. An
+ * `island_reference` error lists the islands it refused in
+ * `island_references`. */
 export interface EngineError extends Error {
   code?: EngineErrorCode;
+  island_references?: IslandReferenceViolation[];
   failure?: EngineFailureContext;
 }
 
@@ -55,6 +67,8 @@ export function failureError(
     errorCode(cause) ?? (context.kind === "worker" ? "internal" : undefined),
     { cause },
   );
+  const islands = islandReferences(cause);
+  if (islands !== undefined) error.island_references = islands;
   if (cause instanceof Error) error.name = cause.name;
   error.failure = context;
   return error;
@@ -98,6 +112,16 @@ export function errorCode(e: unknown): EngineErrorCode | undefined {
   return (ENGINE_ERROR_CODES as readonly unknown[]).includes(code)
     ? (code as EngineErrorCode)
     : undefined;
+}
+
+/** The islands an `island_reference` error refused, or undefined when the
+ * thrown value carries none. */
+export function islandReferences(
+  e: unknown,
+): IslandReferenceViolation[] | undefined {
+  if (typeof e !== "object" || e === null) return undefined;
+  const islands = (e as { island_references?: unknown }).island_references;
+  return Array.isArray(islands) ? (islands as IslandReferenceViolation[]) : undefined;
 }
 
 /** An Error with `message` and, when given, the engine's `code`. Used to

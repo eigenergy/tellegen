@@ -10,6 +10,7 @@ __all__ = [
     "ENGINE_VERSION",
     "PANIC_CODE",
     "POWERIO_IR_VERSION",
+    "IslandReferenceError",
     "TellegenError",
     "TellegenInputError",
     "TellegenSolveError",
@@ -63,6 +64,16 @@ class TellegenError(ValueError):
 
 class TellegenInputError(TellegenError):
     """A malformed request, an unknown element, or an out-of-range edit."""
+
+class IslandReferenceError(TellegenInputError):
+    """The AC power flow's `stated` reference policy refused the case.
+
+    `.code` is `ISLAND.REFERENCE`. `.island_references` lists each refused
+    island as `{"reason": ..., "island": [...], "buses": [...]}`, where
+    `reason` is `"none"`, `"several"` or `"out_of_service"`.
+    """
+
+    island_references: List[Dict[str, Any]]
 
 class TellegenSolveError(TellegenError):
     """The solver ran without producing an answer."""

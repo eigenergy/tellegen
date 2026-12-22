@@ -322,6 +322,22 @@ By default the solver starts flat and enforces reactive limits. Set
 start. The iteration limit applies to each round. The reported count
 includes all rounds and failed starts.
 
+To solve only the reference buses the case states, pass
+`reference_policy="stated"`. A case in which an energized island states no
+reference bus, several, or one that is out of service raises
+`tellegen.IslandReferenceError`, a `TellegenInputError` with code
+`ISLAND.REFERENCE`, before Newton starts. Its `island_references` lists each
+island the policy refused. The result's `reference_policy` records the
+policy used. See [islands](formulations.md#islands).
+
+```python
+try:
+    solution = case.solve(reference_policy="stated")
+except tellegen.IslandReferenceError as error:
+    for island in error.island_references:
+        print(island["reason"], island["island"], island["buses"])
+```
+
 `case.sensitivity(...)` reuses the start and AC options that produced
 `case.solution`. A fresh `case.solve()`, `case.update(...)` or `case.reset()`
 uses the defaults again.

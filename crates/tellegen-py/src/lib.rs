@@ -34,11 +34,24 @@ pyo3::create_exception!(
 );
 pyo3::create_exception!(
     tellegen,
+    IslandReferenceError,
+    TellegenInputError,
+    "The AC power flow's `stated` reference policy refused the case: an \
+     energized island states no reference bus, several, or one that is out of \
+     service. `.island_references` lists each island as a dict with `reason` \
+     (`\"none\"`, `\"several\"` or `\"out_of_service\"`), `island` (its \
+     buses) and `buses` (the references concerned)."
+);
+pyo3::create_exception!(
+    tellegen,
     TellegenSolveError,
     TellegenError,
     "The solver ran and did not produce an answer: infeasible, unbounded, \
      non-convergent, or cancelled."
 );
+
+/// The `.code` of an [`IslandReferenceError`].
+const ISLAND_REFERENCE_CODE: &str = "ISLAND.REFERENCE";
 
 /// The code attached to a panic that crossed the boundary. PyO3 raises
 /// `PanicException`, a `BaseException` that escapes `except Exception`, so the
@@ -54,6 +67,8 @@ const STUDY_SUMMARY_LIMIT: usize = 8;
 struct Failure {
     code: &'static str,
     message: String,
+    /// The islands a `stated` reference policy refusal names.
+    island_references: Vec<tellegen::IslandReferenceViolation>,
 }
 
 impl Failure {
@@ -63,6 +78,7 @@ impl Failure {
         Self {
             code,
             message: message.into(),
+            island_references: Vec::new(),
         }
     }
 }
@@ -81,6 +97,10 @@ fn legacy_python_code(message: &str) -> &'static str {
         "SOLVE.NOT_CONVERGED"
     } else if message.contains("cancelled") {
         "SOLVE.CANCELLED"
+    } else if tellegen::ErrorCode::from_message(message)
+        == Some(tellegen::ErrorCode::IslandReference)
+    {
+        ISLAND_REFERENCE_CODE
     } else if message.contains("bad request JSON") || message.contains("unknown field") {
         "REQUEST.MALFORMED"
     } else if message.contains("unknown demand delta bus")
@@ -124,6 +144,7 @@ fn python_code(code: Option<tellegen::ErrorCode>) -> &'static str {
         Some(ErrorCode::Unbounded) => "SOLVE.UNBOUNDED",
         Some(ErrorCode::NotConverged) => "SOLVE.NOT_CONVERGED",
         Some(ErrorCode::Cancelled) => "SOLVE.CANCELLED",
+        Some(ErrorCode::IslandReference) => ISLAND_REFERENCE_CODE,
         Some(ErrorCode::InvalidRequest) => "REQUEST.MALFORMED",
         Some(ErrorCode::UnknownElement) => "EDIT.UNKNOWN_ELEMENT",
         Some(ErrorCode::OutOfRange) => "EDIT.OUT_OF_RANGE",
@@ -142,6 +163,7 @@ impl From<tellegen::EngineError> for Failure {
                 legacy => legacy,
             },
             message: error.message,
+            island_references: error.island_references,
         }
     }
 }
@@ -153,6 +175,7 @@ impl From<String> for Failure {
         Self {
             code: legacy_python_code(&message),
             message,
+            island_references: Vec::new(),
         }
     }
 }
@@ -160,17 +183,37 @@ impl From<String> for Failure {
 /// Turn a failure into the matching Python exception, with `.code` set on the
 /// instance. The exception class follows from the code alone.
 fn engine_error(py: Python<'_>, failure: impl Into<Failure>) -> PyErr {
-    let Failure { code, message } = failure.into();
+    let Failure {
+        code,
+        message,
+        island_references,
+    } = failure.into();
     let err = match code {
         "SOLVE.INFEASIBLE" | "SOLVE.UNBOUNDED" | "SOLVE.NOT_CONVERGED" | "SOLVE.CANCELLED" => {
             TellegenSolveError::new_err(message)
         }
         "ENGINE.FAILED" => TellegenError::new_err(message),
+        ISLAND_REFERENCE_CODE => IslandReferenceError::new_err(message),
         _ => TellegenInputError::new_err(message),
     };
-    // `.code` is an instance attribute, so it is set at raise time. A failure
-    // to set it must not mask the original error.
-    if let Err(problem) = err.value(py).setattr("code", code) {
+    // `.code` and `.island_references` are instance attributes, set at raise
+    // time. A failure to set one must not mask the original error.
+    let value = err.value(py);
+    let mut attributes = value.setattr("code", code);
+    if code == ISLAND_REFERENCE_CODE {
+        attributes = attributes.and_then(|()| {
+            let islands = pyo3::types::PyList::empty(py);
+            for violation in &island_references {
+                let island = PyDict::new(py);
+                island.set_item("reason", violation.reason.as_str())?;
+                island.set_item("island", &violation.island)?;
+                island.set_item("buses", &violation.buses)?;
+                islands.append(island)?;
+            }
+            value.setattr("island_references", islands)
+        });
+    }
+    if let Err(problem) = attributes {
         problem.restore(py);
         PyErr::fetch(py);
     }
@@ -675,6 +718,10 @@ fn _tellegen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("TellegenError", py.get_type::<TellegenError>())?;
     m.add("TellegenInputError", py.get_type::<TellegenInputError>())?;
+    m.add(
+        "IslandReferenceError",
+        py.get_type::<IslandReferenceError>(),
+    )?;
     m.add("TellegenSolveError", py.get_type::<TellegenSolveError>())?;
     #[cfg(feature = "ots")]
     m.add_function(wrap_pyfunction!(switching::solve_ots_module, m)?)?;

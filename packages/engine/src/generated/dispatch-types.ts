@@ -20,11 +20,11 @@ export type Edge = "line" | "switch";
  *
  * `Display` writes the message alone, so converting to a `String` gives the
  * same text the string-returning entry points produce. */
-export type EngineError = { "code": ErrorCode; "message": string; };
+export type EngineError = { "code": ErrorCode; "island_references"?: Array<IslandReferenceViolation>; "message": string; };
 
 /** The class of an engine failure. The wire name of each code is its
  * `snake_case` spelling (see [`ErrorCode::as_str`]). */
-export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("internal");
+export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("island_reference") | ("internal");
 
 export type Finding = { "code": string; "group": FindingGroup; "message": string; "source": string | null; };
 
@@ -33,6 +33,14 @@ export type FindingGroup = "changed" | "omitted" | "representation" | "applicabi
 export type Inspection = "inspect";
 
 export type Inventory = { "calculation": Inspection; "channels": Array<Channel>; "default_objective": Objective; "scope": (McNetworkScope) | (null); "selection_required": boolean; };
+
+/** Why an island fails the AC power flow's `stated` reference policy, as the
+ * JSON tags `"none"`, `"several"` and `"out_of_service"`. */
+export type IslandReferenceReason = ("none") | ("several") | ("out_of_service");
+
+/** One island the `stated` reference policy refused. Bus numbers are the
+ * case's original ids. */
+export type IslandReferenceViolation = { "buses": Array<number>; "island": Array<number>; "reason": IslandReferenceReason; };
 
 export type Limit = { "checked": number | null; "checked_violation": boolean; "hidden_violation": boolean; "limit": number; "marginal": number | null; "quantity": Quantity; "side": Side; "state": LimitState; "target": Target; "value": number; };
 

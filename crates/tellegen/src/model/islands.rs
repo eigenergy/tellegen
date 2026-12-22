@@ -12,11 +12,12 @@
 //! PowerIO's preparation already grounds every reference it is given, so a
 //! network that needs neither decision passes through unchanged.
 
-use powerio::BalancedNetwork;
+use powerio::{AcBusSpecification, BalancedNetwork, BusId, BusType};
 use powerio_tx::diagnostics::codes;
 use powerio_tx::IslandReferencePolicy;
 
-use crate::api::SolveDiagnostic;
+use crate::api::{AcPfReferencePolicy, SolveDiagnostic};
+use crate::error::{EngineError, IslandReferenceReason, IslandReferenceViolation};
 
 /// Which stated references count when deciding whether a supplied island needs
 /// one designated.
@@ -168,6 +169,119 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
         network: changed.then_some(adjusted),
         diagnostics,
     }
+}
+
+/// Where a case states its reference buses, for the AC power flow's `stated`
+/// reference policy.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
+pub(crate) enum StatedReferences<'a> {
+    /// The network's buses typed reference. One is in service only where an
+    /// in-service generator sits on it: the AC power flow sets any other
+    /// aside under the `designate` policy.
+    Network,
+    /// A typed AC power flow instance's reference specifications, one per
+    /// network bus row. The instance's equations hold one at its stated
+    /// voltage with or without a generator, so it is in service wherever
+    /// its island is energized.
+    Specifications(&'a [AcBusSpecification]),
+}
+
+/// Refuse `network` under the `stated` reference policy unless every
+/// energized island states exactly one in-service reference bus. `designate`
+/// accepts every network here.
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
+pub(crate) fn require_stated_references(
+    network: &BalancedNetwork,
+    stated: StatedReferences<'_>,
+    policy: AcPfReferencePolicy,
+) -> Result<(), EngineError> {
+    if policy == AcPfReferencePolicy::Designate {
+        return Ok(());
+    }
+    let violations = stated_reference_violations(network, stated);
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(EngineError::stated_references(violations))
+    }
+}
+
+/// The islands of `network` that fail the `stated` reference policy, in order
+/// of each island's first bus. An island is energized when an in-service
+/// generator supplies it, as in [`energize`]. Each energized island must state
+/// one reference, none of them out of service. A de-energized island needs
+/// none, but a reference stated there is out of service.
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
+pub(crate) fn stated_reference_violations(
+    network: &BalancedNetwork,
+    stated: StatedReferences<'_>,
+) -> Vec<IslandReferenceViolation> {
+    let partition = network.calc_islands();
+    let references: Vec<BusId> = match stated {
+        StatedReferences::Network => network
+            .buses()
+            .iter()
+            .filter(|bus| bus.kind == BusType::Ref)
+            .map(|bus| bus.id)
+            .collect(),
+        StatedReferences::Specifications(specifications) => network
+            .buses()
+            .iter()
+            .zip(specifications)
+            .filter(|(_, spec)| matches!(spec, AcBusSpecification::Reference { .. }))
+            .map(|(bus, _)| bus.id)
+            .collect(),
+    };
+    let ids = |buses: &[BusId]| buses.iter().map(|bus| bus.0).collect::<Vec<_>>();
+    let mut violations = Vec::new();
+    let mut stated_in = vec![Vec::new(); partition.islands.len()];
+    for bus in references {
+        match partition.island_of(bus) {
+            Some(island) => stated_in[island].push(bus),
+            // A specification can name a bus the network types isolated.
+            None => violations.push(IslandReferenceViolation {
+                reason: IslandReferenceReason::OutOfService,
+                island: vec![bus.0],
+                buses: vec![bus.0],
+            }),
+        }
+    }
+    let hosts_generator = |bus: BusId| {
+        network
+            .generators()
+            .iter()
+            .any(|generator| generator.in_service && generator.bus == bus)
+    };
+    for (island, references) in partition.islands.iter().zip(stated_in) {
+        let (usable, out): (Vec<BusId>, Vec<BusId>) = references.into_iter().partition(|&bus| {
+            island.is_supplied()
+                && match stated {
+                    StatedReferences::Network => hosts_generator(bus),
+                    StatedReferences::Specifications(_) => true,
+                }
+        });
+        let mut refuse = |reason, buses: &[BusId]| {
+            violations.push(IslandReferenceViolation {
+                reason,
+                island: ids(&island.buses),
+                buses: ids(buses),
+            });
+        };
+        if !out.is_empty() {
+            refuse(IslandReferenceReason::OutOfService, &out);
+        }
+        if !island.is_supplied() {
+            continue;
+        }
+        if usable.len() > 1 {
+            refuse(IslandReferenceReason::Several, &usable);
+        } else if usable.is_empty() && out.is_empty() {
+            refuse(IslandReferenceReason::Missing, &[]);
+        }
+    }
+    violations.sort_by_key(|violation| violation.island[0]);
+    violations
 }
 
 #[cfg(test)]

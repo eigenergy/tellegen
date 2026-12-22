@@ -187,6 +187,11 @@ export interface SoftLimits {
 \tangle?: boolean;
 }
 
+/** Where the AC power flow takes each island's reference bus. \`stated\`
+ * fails with \`island_reference\` unless every energized island states exactly
+ * one in-service reference bus. */
+export type AcPfReferencePolicy = 'designate' | 'stated';
+
 /** AC power flow only. Both tolerances are in per unit. */
 export interface AcPfOptions {
 \ttolerance?: number;
@@ -196,6 +201,8 @@ export interface AcPfOptions {
 \tenforce_q_limits?: boolean;
 \tq_limit_tolerance?: number;
 \tmax_q_rounds?: number;
+\t/** Defaults to \`'designate'\`. */
+\treference_policy?: AcPfReferencePolicy;
 }
 
 export interface SolveRequest {
@@ -403,6 +410,8 @@ export interface SolveResponse {
 \tdispatch?: GenDispatch[];
 \t/** PV buses still operating as PQ. Omitted unless report_q_limits was requested. */
 \tq_limits?: AcPfQLimit[];
+\t/** The reference policy an AC power flow solved under. */
+\treference_policy?: AcPfReferencePolicy;
 \tconstraints?: ConstraintResult[];
 \tbranch_constraints?: BranchConstraintResult[];
 \tdiagnostics?: SolveDiagnostic[];

@@ -275,7 +275,8 @@ describe('openBalancedModule', () => {
 			tolerance: 1e-8,
 			max_q_rounds: 12,
 			enforce_q_limits: true,
-			q_limit_tolerance: 1e-6
+			q_limit_tolerance: 1e-6,
+			reference_policy: 'designate'
 		});
 		engine.createStudy.mockClear();
 		await ctrl.getStudy(local, module_json);

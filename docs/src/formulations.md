@@ -238,6 +238,25 @@ names the new slack. An explicit reference in a typed AC power flow instance
 can represent an external source. It keeps its voltage and angle even without
 a generator there, and adds no generator row to `dispatch`.
 
+These repairs are the AC power flow's default `designate` reference policy.
+Set `ac_options.reference_policy` to `stated` to solve the references the case
+states and nothing else. Every energized island must then state exactly one
+in-service reference bus: for a balanced network, a reference bus with an
+online generator; for a typed instance, a reference specification in a
+supplied island. Otherwise the solve fails before it iterates, with error code
+`island_reference`. The error's `island_references` lists each island it
+refused, with its buses and a `reason`:
+
+- `none`: the energized island states no reference bus.
+- `several`: it states more than one, named in `buses`.
+- `out_of_service`: a reference bus it states has no online generator, or its
+  island has none and is de-energized. `buses` names those references.
+
+Under both policies each island solves on its own reference, and its angles
+are measured from that reference's stated angle. A case that states one
+in-service reference per island gives the same result under either policy.
+An AC power flow result records the policy in `reference_policy`.
+
 ## AC power flow (polar)
 
 The nodal power balance in polar coordinates,
@@ -299,6 +318,7 @@ the generator limits.
 | `enforce_q_limits` | `true` | Switch a PV bus to PQ at its aggregate generator reactive limit, releasing its voltage magnitude. The slack keeps regulating. |
 | `q_limit_tolerance` | `1e-6` | Allow violations up to this nonnegative amount in pu before switching a PV bus. |
 | `max_q_rounds` | `12` | Maximum rounds per start, including the initial solve. Must be at least one. A pending switch at the cap fails the start. |
+| `reference_policy` | `"designate"` | `"stated"` refuses a case unless each energized island states exactly one in-service reference bus. See [islands](#islands). |
 
 Tolerances must be finite. Counts are integers. The maximum work budget
 `(restarts + 2) × max_q_rounds × max_iterations` must fit in an unsigned

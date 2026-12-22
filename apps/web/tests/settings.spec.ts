@@ -184,7 +184,8 @@ test('an explicit run applies the calculation draft and agent edits retain its o
 		tolerance: 1e-8,
 		max_q_rounds: 12,
 		enforce_q_limits: true,
-		q_limit_tolerance: 1e-6
+		q_limit_tolerance: 1e-6,
+		reference_policy: 'designate'
 	};
 	await expect
 		.poll(async () => (await read(page, 'inspect_settings')).data.accepted)

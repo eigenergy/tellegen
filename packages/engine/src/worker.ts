@@ -10,6 +10,7 @@
 
 import {
   errorCode,
+  islandReferences,
   errorText,
   engineFailureContext,
   workerEvidence,
@@ -129,11 +130,13 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     };
     const code =
       errorCode(e) ?? (failure.kind === "worker" ? "internal" : undefined);
+    const islands = islandReferences(e);
     scope.postMessage({
       id: req.id,
       ok: false,
       error: errorText(e),
       ...(code !== undefined ? { code } : {}),
+      ...(islands !== undefined ? { island_references: islands } : {}),
       failure,
       fatal,
     });

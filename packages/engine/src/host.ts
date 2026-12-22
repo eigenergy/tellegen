@@ -163,6 +163,8 @@ class WorkerHost implements EngineHost {
           });
         else {
           const cause = engineError(ev.data.error, ev.data.code);
+          if (ev.data.island_references !== undefined)
+            cause.island_references = ev.data.island_references;
           const failure: EngineFailureContext = engineFailureContext(
             ev.data,
           ) ?? {

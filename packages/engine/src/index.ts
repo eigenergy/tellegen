@@ -226,6 +226,7 @@ export type {
   AcPfOptions,
   AcPfQLimit,
   AcPfQLimitSide,
+  AcPfReferencePolicy,
   AcPfStartStrategy,
   BranchRatingDeltas,
   BrowserFormulation,
@@ -2241,7 +2242,15 @@ export async function applyMcStudyGeo(
   );
 }
 
-export { errorCode, errorText, engineFailureContext, type EngineError, type EngineFailureContext } from "./errors.js";
+export {
+  errorCode,
+  errorText,
+  engineFailureContext,
+  islandReferences,
+  type EngineError,
+  type EngineFailureContext,
+  type IslandReferenceViolation,
+} from "./errors.js";
 
 /** True when the engine wasm module has failed to load in a way it can never
  * recover from in this browser. Nothing solves client side when this is true;

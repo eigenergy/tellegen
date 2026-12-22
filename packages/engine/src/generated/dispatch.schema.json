@@ -253,6 +253,13 @@
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
+        "island_references": {
+          "description": "Each island an [`ErrorCode::IslandReference`] error refused. Empty,\nand omitted, for every other error.",
+          "items": {
+            "$ref": "#/$defs/IslandReferenceViolation"
+          },
+          "type": "array"
+        },
         "message": {
           "type": "string"
         }
@@ -309,6 +316,11 @@
         {
           "const": "cancelled",
           "description": "The caller cancelled the calculation.",
+          "type": "string"
+        },
+        {
+          "const": "island_reference",
+          "description": "The AC power flow's `stated` reference policy refused the case: an\nenergized island states no reference bus, several, or one that is out\nof service. [`EngineError::island_references`] lists each island.",
           "type": "string"
         },
         {
@@ -394,6 +406,58 @@
         "channels",
         "scope",
         "selection_required"
+      ],
+      "type": "object"
+    },
+    "IslandReferenceReason": {
+      "description": "Why an island fails the AC power flow's `stated` reference policy, as the\nJSON tags `\"none\"`, `\"several\"` and `\"out_of_service\"`.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The energized island states no reference bus.",
+          "type": "string"
+        },
+        {
+          "const": "several",
+          "description": "The energized island states more than one in-service reference bus.",
+          "type": "string"
+        },
+        {
+          "const": "out_of_service",
+          "description": "A stated reference bus is out of service: no in-service generator sits\non it, or the solve leaves its bus or island de-energized.",
+          "type": "string"
+        }
+      ]
+    },
+    "IslandReferenceViolation": {
+      "description": "One island the `stated` reference policy refused. Bus numbers are the\ncase's original ids.",
+      "properties": {
+        "buses": {
+          "description": "The reference buses concerned: the island's several references, or\nthe out-of-service ones. Empty for `none`.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "island": {
+          "description": "The island's buses in ascending order. Its first bus represents it.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "$ref": "#/$defs/IslandReferenceReason"
+        }
+      },
+      "required": [
+        "reason",
+        "island",
+        "buses"
       ],
       "type": "object"
     },

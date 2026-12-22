@@ -185,6 +185,7 @@
           "max_iterations": 50,
           "max_q_rounds": 12,
           "q_limit_tolerance": 1e-6,
+          "reference_policy": "designate",
           "restarts": 4,
           "start": "flat",
           "tolerance": 1e-8
@@ -239,6 +240,19 @@
             "minimum": 0,
             "type": "number",
             "unit": "pu"
+          },
+          {
+            "choices": [
+              "designate",
+              "stated"
+            ],
+            "default": "designate",
+            "description": "designate picks a reference where an island needs one and reports it; stated solves only the references the case states and fails unless each energized island states exactly one in service.",
+            "group": "model",
+            "key": "reference_policy",
+            "label": "Reference buses",
+            "type": "enum",
+            "unit": ""
           },
           {
             "default": 4,

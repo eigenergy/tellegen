@@ -112,9 +112,20 @@ fn jserr_code(code: ErrorCode, e: impl std::fmt::Display) -> JsValue {
     thrown(Some(code), &e.to_string())
 }
 
-/// An engine error that already carries its code.
+/// An engine error that already carries its code. A `stated` reference policy
+/// refusal also carries `island_references`, the islands it names, each as
+/// `{reason, island, buses}`.
 fn engine_err(e: tellegen::EngineError) -> JsValue {
-    thrown(Some(e.code), &e.message)
+    let error = thrown(Some(e.code), &e.message);
+    if !e.island_references.is_empty() {
+        if let Ok(islands) = serde_json::to_string(&e.island_references)
+            .map_err(|_| JsValue::NULL)
+            .and_then(|text| js_sys::JSON::parse(&text))
+        {
+            let _ = js_sys::Reflect::set(&error, &JsValue::from_str("island_references"), &islands);
+        }
+    }
+    error
 }
 
 fn ensure_input_len(byte_len: usize) -> Result<(), &'static str> {

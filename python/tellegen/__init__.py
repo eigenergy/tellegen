@@ -17,6 +17,7 @@ from typing import (
     Callable,
     Dict,
     Iterable,
+    Literal,
     Mapping,
     Optional,
     Sequence,
@@ -32,6 +33,7 @@ from ._switching import solve_lacots_gap
 
 TellegenError = _tellegen.TellegenError
 TellegenInputError = _tellegen.TellegenInputError
+IslandReferenceError = _tellegen.IslandReferenceError
 TellegenSolveError = _tellegen.TellegenSolveError
 PANIC_CODE = _tellegen.PANIC_CODE
 
@@ -71,6 +73,7 @@ __all__ = [
     "PANIC_CODE",
     "AcPfOptions",
     "Case",
+    "IslandReferenceError",
     "SolveInterrupted",
     "SolveStopped",
     "TellegenError",
@@ -193,6 +196,7 @@ class AcPfOptions(TypedDict, total=False):
     enforce_q_limits: bool
     q_limit_tolerance: float
     max_q_rounds: int
+    reference_policy: Literal["designate", "stated"]
 
 
 def _with_controls(
@@ -568,6 +572,7 @@ class Case:
         enforce_q_limits: Optional[bool] = None,
         q_limit_tolerance: Optional[float] = None,
         max_q_rounds: Optional[int] = None,
+        reference_policy: Optional[Literal["designate", "stated"]] = None,
         callback: Optional[ProgressCallback] = None,
         time_limit: Optional[float] = None,
         opf_start: Optional[_OpfStart] = None,
@@ -590,6 +595,12 @@ class Case:
         * `enforce_q_limits` switches PV buses to PQ beyond
           `q_limit_tolerance` (pu). `max_q_rounds` counts the initial
           solve and each subsequent round per start.
+        * `reference_policy="stated"` solves each island on the one
+          in-service reference bus the case states, and raises
+          `IslandReferenceError` before iterating when an energized island
+          states none, several, or one that is out of service. The default,
+          `"designate"`, picks a reference where needed and reports it in
+          `diagnostics`. The result's `reference_policy` records the policy.
 
         The response carries only the blocks the formulation defines, so read
         `capabilities()` rather than assuming `lmp` is present: AC power flow has
@@ -627,6 +638,7 @@ class Case:
                 "enforce_q_limits": enforce_q_limits,
                 "q_limit_tolerance": q_limit_tolerance,
                 "max_q_rounds": max_q_rounds,
+                "reference_policy": reference_policy,
             },
             callback=callback,
             time_limit=time_limit,

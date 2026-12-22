@@ -29,6 +29,7 @@ use crate::api::{
     validate_canonical_edits, Edits, ElementKey, LinearConstraint, PowerFlowStart, Problem,
     SensRequest, SolveDiagnostic, SolveRequest, SolveResponse,
 };
+use crate::model::islands::{require_stated_references, StatedReferences};
 use crate::model::{AcNetwork, DcNetwork};
 use crate::problem::AcPfSolution;
 use crate::problem::DcOpfSolution;
@@ -371,20 +372,28 @@ fn solve_state(
             // ZIP and exponential loads are solved exactly inside the Newton
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
+            let options = crate::settings::ac_options(options)?;
+            require_stated_references(net, StatedReferences::Network, options.reference_policy)?;
             let instance = AcNetwork::infer_pf_instance(net.clone()).map_err(|e| e.to_string())?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(&instance)?,
                 req,
-                crate::settings::ac_options(options)?,
+                options,
                 &crate::SolveControl::new(),
             )?;
             Ok(Box::new(AcPfState { net, sol }))
         }
         (StudyInput::AcPf(instance), Problem::AcPf) => {
+            let options = crate::settings::ac_options(options)?;
+            require_stated_references(
+                instance.network(),
+                StatedReferences::Specifications(instance.specifications()),
+                options.reference_policy,
+            )?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(instance)?,
                 req,
-                crate::settings::ac_options(options)?,
+                options,
                 &crate::SolveControl::new(),
             )?;
             Ok(Box::new(AcPfState { net, sol }))

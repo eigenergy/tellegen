@@ -346,6 +346,27 @@ pub enum PowerFlowStart {
     Case,
 }
 
+/// Where the AC power flow takes each island's reference bus, as the lowercase
+/// JSON tags `"designate"` and `"stated"`. Each island solves on its own
+/// reference under both, with its angles measured from that bus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum AcPfReferencePolicy {
+    /// Repair the case's references and report each change: an energized
+    /// island with no usable reference takes its largest generator's bus
+    /// (`island_reference_designated`), a reference with no in-service
+    /// generator is set aside, and extra references in an island hold their
+    /// voltage magnitude (`island_extra_reference`).
+    #[default]
+    Designate,
+    /// Solve the references the case states, or fail before iterating: every
+    /// energized island must state exactly one in-service reference bus.
+    /// Otherwise the error has code `island_reference` and names each island
+    /// and why it failed (`none`, `several` or `out_of_service`).
+    Stated,
+}
+
 /// Per-solve settings for balanced AC power flow. The initial voltage source
 /// is [`SolveRequest::start`]. Each start begins with the original bus types.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -372,6 +393,9 @@ pub struct AcPfOptions {
     /// Maximum rounds per start, including the initial solve with PV buses.
     #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub max_q_rounds: usize,
+    /// Where each island's reference bus comes from: `designate` (the
+    /// default) or `stated`.
+    pub reference_policy: AcPfReferencePolicy,
 }
 
 impl Default for AcPfOptions {
@@ -384,6 +408,7 @@ impl Default for AcPfOptions {
             enforce_q_limits: true,
             q_limit_tolerance: 1e-6,
             max_q_rounds: 12,
+            reference_policy: AcPfReferencePolicy::Designate,
         }
     }
 }
@@ -969,6 +994,10 @@ pub struct SolveOutput {
     /// with [`ControlledRequest::report_q_limits`], empty if none switched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q_limits: Option<Vec<AcPfQLimit>>,
+    /// The reference policy an AC power flow solved under
+    /// ([`AcPfOptions::reference_policy`]). Absent for other formulations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_policy: Option<AcPfReferencePolicy>,
     /// The limits a soft-limit AC OPF violated (`soft_limits` requests
     /// only; empty when it met them all).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -993,6 +1022,7 @@ impl SolveOutput {
             response,
             objective_kind,
             q_limits: None,
+            reference_policy: None,
             limit_violations: None,
             violation_cost: None,
             solver_log: None,
@@ -1260,7 +1290,9 @@ pub struct SolveDiagnostic {
     /// so the bus of its largest generator became the island's reference.
     /// `island_extra_reference`: the AC power flow found several reference
     /// buses in one island and kept the first as its slack; the others hold
-    /// their voltage magnitude as PV (or PQ) buses.
+    /// their voltage magnitude as PV (or PQ) buses. The AC power flow makes
+    /// both changes only under the `designate` reference policy; `stated`
+    /// refuses such a case instead ([`AcPfReferencePolicy`]).
     /// `BUILD.HVDC.FIXED_INJECTION`: PowerIO's statement of what the in-service
     /// HVDC lines inject as fixed transfers at their terminal buses.
     /// `BUILD.HVDC.TERMINAL_INACTIVE`: an in-service HVDC line has a terminal bus
@@ -1372,6 +1404,11 @@ pub(crate) fn solve_test_network_json(
     request.validate_formulation()?;
     #[cfg(feature = "sensitivity")]
     if request.ac_options.is_some() || request.report_q_limits {
+        crate::model::islands::require_stated_references(
+            &net,
+            crate::model::islands::StatedReferences::Network,
+            request.ac_options.unwrap_or_default().reference_policy,
+        )?;
         let instance =
             super::model::AcNetwork::infer_pf_instance(net).map_err(|e| e.to_string())?;
         let output = solve_ac_pf_with_settings(&instance, &request)?;
@@ -1463,8 +1500,32 @@ fn solve_module_with(
     }
     let module = crate::ir::deserialize_module(module_json).code(ErrorCode::InvalidInput)?;
     let request = read_request(request_json, &control)?;
-    let value = promote(module.into_value(), &request.request)?;
+    let source = module.into_value();
+    require_source_references(&source, &request)?;
+    let value = promote(source, &request.request)?;
     solve_value(&value, &request, control, keep_stopped, None)
+}
+
+/// Check a bare network's own references under the AC power flow's reference
+/// policy before [`promote`] infers an instance from it, since inference
+/// already designates the references `stated` refuses to. A typed instance is
+/// checked where it is solved.
+#[cfg_attr(not(feature = "sensitivity"), allow(unused_variables))]
+fn require_source_references(
+    source: &PioValue,
+    request: &ControlledRequest,
+) -> Result<(), EngineError> {
+    match source {
+        #[cfg(feature = "sensitivity")]
+        PioValue::BalancedNetwork(network) if request.request.formulation == Problem::AcPf => {
+            crate::model::islands::require_stated_references(
+                network,
+                crate::model::islands::StatedReferences::Network,
+                request.ac_options.unwrap_or_default().reference_policy,
+            )
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A parsed PowerIO module for repeated solves. The last formulation and DC
@@ -1501,6 +1562,7 @@ impl PreparedModule {
         control: SolveControl,
     ) -> Result<SolveOutcome, EngineError> {
         let request = read_request(request_json, &control)?;
+        require_source_references(&self.source, &request)?;
         let req = &request.request;
         let problem = {
             let mut current = self.current.lock().unwrap_or_else(|err| err.into_inner());
@@ -1853,6 +1915,11 @@ fn solve_ac_pf_instance_config(
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
     validate_edits(instance.network(), &req.edits, models)?;
+    crate::model::islands::require_stated_references(
+        instance.network(),
+        crate::model::islands::StatedReferences::Specifications(instance.specifications()),
+        options.reference_policy,
+    )?;
     let (model, solution) = ac_pf_solved_with_options(
         lower(models.map(|m| &m.ac), || {
             super::model::AcNetwork::from_pf_instance(instance)
@@ -1863,6 +1930,7 @@ fn solve_ac_pf_instance_config(
     )?;
     let mut output = SolveOutput::new(ac_pf_assemble(&model, &solution, req)?, None);
     output.q_limits = report_q_limits.then(|| solution.q_limits(&model));
+    output.reference_policy = Some(options.reference_policy);
     control.check_cancelled()?;
     Ok(output)
 }
@@ -4447,6 +4515,10 @@ mod boundary_tests;
 #[path = "ac_pf_dispatch_tests.rs"]
 mod ac_pf_dispatch_tests;
 
+#[cfg(all(test, feature = "sensitivity"))]
+#[path = "reference_policy_tests.rs"]
+mod reference_policy_tests;
+
 #[cfg(test)]
 mod tests {
     use super::super::model::CASE3;
@@ -4529,7 +4601,8 @@ mod tests {
             serde_json::to_value(options).unwrap(),
             serde_json::json!({
                 "tolerance": 1e-8, "max_iterations": 50, "restarts": 4, "fallback_to_flat": true,
-                "enforce_q_limits": true, "q_limit_tolerance": 1e-6, "max_q_rounds": 12
+                "enforce_q_limits": true, "q_limit_tolerance": 1e-6, "max_q_rounds": 12,
+                "reference_policy": "designate"
             })
         );
         assert_eq!(serde_json::from_str::<AcPfOptions>("{}").unwrap(), options);

@@ -732,6 +732,10 @@ pub fn describe_catalog() -> SettingsCatalog {
                         if key == "start" {
                             value.choices = Some(vec![Some("flat".into()), Some("case".into())]);
                         }
+                        if key == "reference_policy" {
+                            value.choices =
+                                Some(vec![Some("designate".into()), Some("stated".into())]);
+                        }
                         if key == "opf_start" {
                             value.choices =
                                 Some(OPF_STARTS.iter().map(|s| Some((*s).to_owned())).collect());
@@ -821,6 +825,7 @@ fn field(calculation: Calculation, key: &str) -> (&str, &str, &str, &str) {
         "enforce_q_limits" => ("Enforce reactive limits", "", "Release PV voltage control when total reactive output reaches a bus limit.", "model"),
         "max_q_rounds" => ("Reactive limit rounds", "", "Maximum rounds per start, including the initial solve.", "numerical"),
         "q_limit_tolerance" => ("Reactive limit tolerance", "pu", "Ignore reactive limit violations up to this amount.", "numerical"),
+        "reference_policy" => ("Reference buses", "", "designate picks a reference where an island needs one and reports it; stated solves only the references the case states and fails unless each energized island states exactly one in service.", "model"),
         "tolerance" => ("Voltage-change tolerance", "V", "Positive maximum complex-voltage change; KCL must also pass.", "numerical"),
         "max_iterations" => ("Maximum iterations", "", "Positive integer fixed-point iteration limit.", "numerical"),
         "damping" => ("Damping", "", "Voltage-update factor in (0, 1].", "numerical"),

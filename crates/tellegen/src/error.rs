@@ -36,6 +36,10 @@ pub enum ErrorCode {
     NotConverged,
     /// The caller cancelled the calculation.
     Cancelled,
+    /// The AC power flow's `stated` reference policy refused the case: an
+    /// energized island states no reference bus, several, or one that is out
+    /// of service. [`EngineError::island_references`] lists each island.
+    IslandReference,
     /// The engine failed in a way the caller could not have caused, including
     /// a panic caught at a boundary.
     Internal,
@@ -43,7 +47,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [ErrorCode; 10] = [
+    pub const ALL: [ErrorCode; 11] = [
         Self::InvalidInput,
         Self::InvalidRequest,
         Self::UnknownElement,
@@ -53,6 +57,7 @@ impl ErrorCode {
         Self::Unbounded,
         Self::NotConverged,
         Self::Cancelled,
+        Self::IslandReference,
         Self::Internal,
     ];
 
@@ -68,6 +73,7 @@ impl ErrorCode {
             Self::Unbounded => "unbounded",
             Self::NotConverged => "not_converged",
             Self::Cancelled => "cancelled",
+            Self::IslandReference => "island_reference",
             Self::Internal => "internal",
         }
     }
@@ -85,6 +91,7 @@ impl ErrorCode {
             ("solve unbounded", ErrorCode::Unbounded),
             ("did not converge", ErrorCode::NotConverged),
             ("cancelled", ErrorCode::Cancelled),
+            (STATED_REFERENCE_PHRASE, ErrorCode::IslandReference),
             ("bad request JSON", ErrorCode::InvalidRequest),
             ("unknown field", ErrorCode::InvalidRequest),
             ("unknown demand delta bus", ErrorCode::UnknownElement),
@@ -121,6 +128,51 @@ impl std::fmt::Display for ErrorCode {
     }
 }
 
+/// The phrase every `stated` reference policy refusal starts with.
+pub(crate) const STATED_REFERENCE_PHRASE: &str = "the stated reference policy refuses";
+
+/// Why an island fails the AC power flow's `stated` reference policy, as the
+/// JSON tags `"none"`, `"several"` and `"out_of_service"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum IslandReferenceReason {
+    /// The energized island states no reference bus.
+    #[serde(rename = "none")]
+    Missing,
+    /// The energized island states more than one in-service reference bus.
+    Several,
+    /// A stated reference bus is out of service: no in-service generator sits
+    /// on it, or the solve leaves its bus or island de-energized.
+    OutOfService,
+}
+
+impl IslandReferenceReason {
+    /// The wire name: `none`, `several` or `out_of_service`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Missing => "none",
+            Self::Several => "several",
+            Self::OutOfService => "out_of_service",
+        }
+    }
+}
+
+/// One island the `stated` reference policy refused. Bus numbers are the
+/// case's original ids.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct IslandReferenceViolation {
+    pub reason: IslandReferenceReason,
+    /// The island's buses in ascending order. Its first bus represents it.
+    pub island: Vec<usize>,
+    /// The reference buses concerned: the island's several references, or
+    /// the out-of-service ones. Empty for `none`.
+    pub buses: Vec<usize>,
+}
+
 /// An engine error: a stable [`ErrorCode`] and the message for people.
 ///
 /// `Display` writes the message alone, so converting to a `String` gives the
@@ -131,6 +183,10 @@ impl std::fmt::Display for ErrorCode {
 pub struct EngineError {
     pub code: ErrorCode,
     pub message: String,
+    /// Each island an [`ErrorCode::IslandReference`] error refused. Empty,
+    /// and omitted, for every other error.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub island_references: Vec<IslandReferenceViolation>,
 }
 
 impl EngineError {
@@ -138,6 +194,46 @@ impl EngineError {
         Self {
             code,
             message: message.into(),
+            island_references: Vec::new(),
+        }
+    }
+
+    /// The `stated` reference policy's refusal of `violations`, which must
+    /// not be empty.
+    #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
+    pub(crate) fn stated_references(violations: Vec<IslandReferenceViolation>) -> Self {
+        let mut message = format!(
+            "{STATED_REFERENCE_PHRASE} the case: the AC power flow needs exactly one in-service \
+             reference bus in each energized island"
+        );
+        for violation in &violations {
+            let island = &violation.island;
+            let named = match island.as_slice() {
+                [bus] => format!("the island of bus {bus}"),
+                _ => format!(
+                    "the island of {} buses ({})",
+                    island.len(),
+                    short_list(island)
+                ),
+            };
+            let reason = match violation.reason {
+                IslandReferenceReason::Missing => "states no reference bus".to_owned(),
+                IslandReferenceReason::Several => format!(
+                    "states {} reference buses ({})",
+                    violation.buses.len(),
+                    short_list(&violation.buses)
+                ),
+                IslandReferenceReason::OutOfService => format!(
+                    "states reference bus(es) {} that are out of service",
+                    short_list(&violation.buses)
+                ),
+            };
+            message.push_str(&format!("; {named} {reason}"));
+        }
+        Self {
+            code: ErrorCode::IslandReference,
+            message,
+            island_references: violations,
         }
     }
 
@@ -145,10 +241,26 @@ impl EngineError {
     /// context such as the round a solve failed in.
     pub(crate) fn map_message(self, f: impl FnOnce(&str) -> String) -> Self {
         Self {
-            code: self.code,
             message: f(&self.message),
+            ..self
         }
     }
+}
+
+/// A short list of bus ids for a message: the first few, then a count.
+#[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
+fn short_list(buses: &[usize]) -> String {
+    const SHOWN: usize = 5;
+    let mut text = buses
+        .iter()
+        .take(SHOWN)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if buses.len() > SHOWN {
+        text.push_str(&format!(" and {} more", buses.len() - SHOWN));
+    }
+    text
 }
 
 impl std::fmt::Display for EngineError {

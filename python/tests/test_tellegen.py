@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import pickle
 import signal
@@ -364,6 +365,79 @@ def test_acpf_newton_settings_apply_to_one_solve(case: tellegen.Case):
         case.solve(start="case", max_iterations=1, fallback_to_flat=False, restarts=0)
     assert case.solve(tolerance=1.0, max_iterations=1)["iterations"]["count"] == 0
     assert case.solve()["iterations"]["count"] > 1
+
+
+# Two islands, each stating one reference that hosts a generator: bus 1 at
+# 0 degrees and bus 6 at 10 degrees. Bus 3 holds its voltage with another.
+TWO_ISLANDS = """function mpc = two_islands
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0  0  0 0 1 1.02 0  230 1 1.1 0.9;
+ 2 1 60 10 0 0 1 1    0  230 1 1.1 0.9;
+ 3 2 20 5  0 0 1 1    0  230 1 1.1 0.9;
+ 4 1 0  0  0 0 1 1    0  230 1 1.1 0.9;
+ 5 1 40 10 0 0 1 1    0  230 1 1.1 0.9;
+ 6 3 0  0  0 0 1 1.01 10 230 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0  0 300 -300 1.02 100 GEN1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+ 3 20 0 300 -300 1    100 1    250 0 0 0 0 0 0 0 0 0 0 0 0;
+ 6 0  0 300 -300 1.01 100 1    250 0 0 0 0 0 0 0 0 0 0 0 0;
+];
+mpc.branch = [
+ 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 1 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 4 5 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 4 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 5 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+];
+"""
+
+
+def _islands(tmp_path: Path, bus1_generator_status: int) -> tellegen.Case:
+    path = tmp_path / "two_islands.m"
+    path.write_text(TWO_ISLANDS.replace("GEN1", str(bus1_generator_status)))
+    case = tellegen.load(path)
+    case.formulation = "acpf"
+    return case
+
+
+def test_acpf_stated_reference_policy_solves_each_island_on_its_own(tmp_path: Path):
+    case = _islands(tmp_path, 1)
+    for policy in ("designate", "stated"):
+        solution = case.solve(reference_policy=policy)
+        assert solution["reference_policy"] == policy
+        assert "diagnostics" not in solution
+        angles = {row["bus"]: math.degrees(row["value"]) for row in solution["va"]}
+        assert angles[1] == pytest.approx(0.0, abs=1e-9)
+        assert angles[6] == pytest.approx(10.0, abs=1e-9)
+    assert case.solve()["reference_policy"] == "designate"
+    request = json.dumps(
+        {"formulation": "acpf", "ac_options": {"reference_policy": "stated"}}
+    )
+    assert tellegen.solve(case.module_json, request)["reference_policy"] == "stated"
+
+
+def test_acpf_stated_reference_policy_refuses_an_out_of_service_reference(
+    tmp_path: Path,
+):
+    # Bus 1, the first island's only reference, has its generator out of service.
+    case = _islands(tmp_path, 0)
+    designated = case.solve()
+    assert [(d["code"], d["buses"]) for d in designated["diagnostics"]] == [
+        ("island_reference_designated", [3])
+    ]
+    with pytest.raises(tellegen.IslandReferenceError, match="out of service") as error:
+        case.solve(reference_policy="stated")
+    assert isinstance(error.value, tellegen.TellegenInputError)
+    assert error.value.code == "ISLAND.REFERENCE"
+    assert error.value.island_references == [
+        {"reason": "out_of_service", "island": [1, 2, 3], "buses": [1]}
+    ]
+    with pytest.raises(tellegen.TellegenInputError, match="unknown variant"):
+        case.solve(reference_policy="strict")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("options", [

@@ -287,6 +287,8 @@ export type WorkerResponse =
       failure?: import("./errors.js").EngineFailureContext;
       /** The engine's error code, when the thrown error carried one. */
       code?: EngineErrorCode;
+      /** The islands an `island_reference` error refused. */
+      island_references?: import("./errors.js").IslandReferenceViolation[];
       fatal?: boolean;
     };
 

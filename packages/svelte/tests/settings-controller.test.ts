@@ -688,7 +688,8 @@ it('a saved balanced network restores its recorded calculation as the initial se
 		tolerance: 1e-8,
 		max_q_rounds: 12,
 		enforce_q_limits: true,
-		q_limit_tolerance: 1e-6
+		q_limit_tolerance: 1e-6,
+		reference_policy: 'designate'
 	});
 });
 

@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { engineError, errorCode } from "../src/errors.js";
+import {
+  engineError,
+  errorCode,
+  failureError,
+  islandReferences,
+} from "../src/errors.js";
 import {
   ENGINE_ERROR_CODES,
   OBJECTIVE_KINDS,
@@ -65,6 +70,38 @@ describe("engine errors carry a code", () => {
     expect(errorCode(input)).toBe("invalid_input");
   });
 
+  it("names each island the stated reference policy refuses", () => {
+    // Bus 1, the only reference, has its generator out of service.
+    const outage = new TextEncoder().encode(
+      new TextDecoder()
+        .decode(case3)
+        .replace(" 1 0  0 300 -300 1 100 1 250", " 1 0  0 300 -300 1 100 0 250"),
+    );
+    const json = (
+      JSON.parse(ingest_case(outage, "matpower")) as { module_json: string }
+    ).module_json;
+    const request = (policy: string) =>
+      JSON.stringify({ formulation: "acpf", ac_options: { reference_policy: policy } });
+    const designated = JSON.parse(solve_module(json, request("designate"))) as {
+      reference_policy: string;
+      diagnostics: { code: string; buses: number[] }[];
+    };
+    expect(designated.reference_policy).toBe("designate");
+    expect(designated.diagnostics.map((d) => [d.code, d.buses])).toEqual([
+      ["island_reference_designated", [3]],
+    ]);
+    const error = thrown(() => solve_module(json, request("stated")));
+    expect(errorCode(error)).toBe("island_reference");
+    expect((error as Error).message).toMatch(/^the stated reference policy refuses/);
+    expect(islandReferences(error)).toEqual([
+      { reason: "out_of_service", island: [1, 2, 3], buses: [1] },
+    ]);
+    const solved = JSON.parse(solve_module(moduleJson, request("stated"))) as {
+      reference_policy: string;
+    };
+    expect(solved.reference_policy).toBe("stated");
+  });
+
   it("refuses a sensitivity request on the DC power flow", () => {
     const request = JSON.stringify({
       formulation: "dcpf",
@@ -116,6 +153,18 @@ describe("engine errors carry a code", () => {
     expect(errorCode({ code: "ENOENT" })).toBeUndefined();
     expect(errorCode("text")).toBeUndefined();
     expect(ENGINE_ERROR_CODES).toContain("internal");
+    // A worker failure keeps the islands a reference policy refusal names.
+    const islands = [{ reason: "none" as const, island: [7, 8], buses: [] }];
+    const refusal = engineError("refused", "island_reference");
+    refusal.island_references = islands;
+    const relayed = failureError(refusal, {
+      kind: "engine",
+      operation: "solve_module",
+      stage: "execute",
+    });
+    expect(errorCode(relayed)).toBe("island_reference");
+    expect(islandReferences(relayed)).toEqual(islands);
+    expect(islandReferences(rebuilt)).toBeUndefined();
   });
 });
 
