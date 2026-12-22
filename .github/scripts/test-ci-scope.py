@@ -152,6 +152,18 @@ CASES = {
     "Python POUNCE notice": (["licenses/POUNCE-PYTHON-NOTICE.txt"], gates(*JS, *PYTHON, *IMAGE)),
     "cargo-deny config": (["deny.toml"], gates("rust")),
     "release script": ([".github/scripts/write-crate-changelog.py"], gates("image")),
+    "release planner and test": (
+        [".github/scripts/release_plan.py", ".github/scripts/test-release-plan.py"], gates("image"),
+    ),
+    "release receipts": ([".github/scripts/release_receipts.py"], gates("image")),
+    "shared release helpers": ([".github/scripts/release_io.py"], gates("image")),
+    "release tooling and web app": (
+        [".github/scripts/release_plan.py", "apps/web/src/routes/+page.svelte"], gates(*JS, *IMAGE),
+    ),
+    "release tooling and wheel": (
+        [".github/scripts/release_io.py", "python/tellegen/__init__.py"], gates("image", *PYTHON),
+    ),
+    "unclassified helper": ([".github/scripts/new-helper.py"], gates(*RUST, *JS, *PYTHON, "image")),
     "PowerIO pin guard": ([".github/scripts/powerio-pin.py"], gates("rust", "image")),
     "npm audit script": ([".github/scripts/npm-audit.sh"], gates("js", "image")),
     "js setup action": ([".github/actions/js-setup/action.yml"], gates(*JS)),
@@ -160,9 +172,25 @@ CASES = {
     "python gate workflow": ([".github/workflows/gates-python.yml"], gates(*PYTHON, "image")),
     "docs workflow": ([".github/workflows/docs-pages.yml"], gates("docs", "image")),
     "audit workflow": ([".github/workflows/dependency-audit.yml"], gates("image")),
-    "release workflow": ([".github/workflows/release-crate.yml"], gates()),
+    "release workflow": ([".github/workflows/release-crate.yml"], gates("image")),
+    "Python publisher": ([".github/workflows/release-python.yml"], gates("image")),
+    "solver publisher": ([".github/workflows/release-acopf.yml"], gates("image")),
+    "npm publisher and worker": (
+        [".github/workflows/release-npm.yml", "packages/engine/src/acopf-worker.ts"], gates(*JS, *IMAGE),
+    ),
     "ci.yml": ([".github/workflows/ci.yml"], gates(*CI)),
-    "the scope script": ([".github/scripts/ci-scope.py"], gates(*CI)),
+    "the scope script": ([".github/scripts/ci-scope.py"], gates("image")),
+    "selector, release scripts and maintenance guide": (
+        [".github/scripts/ci-scope.py", ".github/scripts/test-ci-scope.py",
+         ".github/scripts/release_plan.py", ".github/scripts/test-release-plan.py",
+         "docs/maintainers/releases.md"], gates("image"),
+    ),
+    "selector and product code": (
+        [".github/scripts/ci-scope.py", "packages/engine/src/worker.ts"], gates(*CI),
+    ),
+    "selector and gate changes": (
+        [".github/scripts/ci-scope.py", ".github/workflows/gates-js.yml"], gates(*CI),
+    ),
     "the scope test": ([".github/scripts/test-ci-scope.py"], gates("image")),
     "unknown path": (["tools/lint.sh"], gates(*CI)),
     "unknown root file": ([".gitattributes"], gates(*CI)),
@@ -338,6 +366,38 @@ class Drift(unittest.TestCase):
 
 
 class Workflows(unittest.TestCase):
+    def test_publishers_verify_sources_and_receipts(self) -> None:
+        for name, validation in (("crate", "classify"), ("npm", "classify"),
+                                 ("python", "verify-tag"), ("acopf", "verify-tag")):
+            with self.subTest(publisher=name):
+                file = f"release-{name}.yml"
+                self.assertEqual(scope.affected(f".github/workflows/{file}"), {"image"})
+                self.assertIn(f"release_plan.py {validation}", commands(file))
+                if name != "acopf":
+                    target = "pypi" if name == "python" else name
+                    self.assertIn(f"release_receipts.py {target} --verify", commands(file, "publish"))
+        self.assertIn("CARGO_TARGET_DIR: ${{ runner.temp }}/release-plz-target",
+                      workflow("release-crate.yml", "publish"))
+
+    def test_release_checkout_defaults_to_the_ci_revision(self) -> None:
+        self.assertNotIn("source_ref:", workflow("ci.yml"))
+        for gate, publisher, source in (("rust", "crate", "plan.outputs.source"),
+                                        ("python", "python", "source.outputs.revision")):
+            caller = workflow(f"release-{publisher}.yml", "gates")
+            self.assertIn("source_ref: ${{ needs." + source + " }}", caller)
+            text = workflow(f"gates-{gate}.yml")
+            self.assertIn("source_ref:", text)
+            self.assertNotIn("source_ref", scope.ci_checkout(text))
+            self.assertEqual(text.count("uses: actions/checkout@"),
+                             text.count("ref: ${{ inputs.source_ref }}"))
+
+    def test_script_checks_run_without_building_an_image(self) -> None:
+        # These tests must run even when no change needs a Docker build.
+        image = workflow("ci.yml", "image").split("if: env.BUILD_IMAGE", 1)[0]
+        for test in ("release-plan", "release-receipts", "validate-version-changes", "ci-scope"):
+            with self.subTest(test=test):
+                self.assertIn(f"python3 .github/scripts/test-{test}.py", image)
+
     def test_daily_audit_only_checks_dependencies(self) -> None:
         audit = workflow("dependency-audit.yml")
         self.assertRegex(audit, r'(?m)^on:\n  schedule:\n    - cron: "\d+ \d+ \* \* \*"\n\npermissions:')
@@ -549,6 +609,36 @@ class Command(unittest.TestCase):
         self.release("0.6.1", "0.6.1", changelog="\n## 0.6.1\n")
         self.commit("Release tellegen")
         self.assertEqual(self.run_scope("--base", "HEAD^1"), gates(*RUST))
+
+    def test_release_checkout_wiring_does_not_run_the_solver_suite(self) -> None:
+        path = ".github/workflows/gates-rust.yml"
+        # Reproduce the optional checkout change in #719 along with its
+        # release helper. A real change to any Rust job still runs Rust.
+        current = workflow("gates-rust.yml")
+        old = current.replace('      source_ref:\n'
+                              '        description: Immutable source revision selected by a release caller.\n'
+                              '        type: string\n'
+                              '        default: ""\n', '')
+        old = old.replace("          ref: ${{ inputs.source_ref }}\n", "")
+        self.write(path, old)
+        base = self.commit("Original checks")
+        self.write(path, current)
+        self.write(".github/scripts/release_plan.py", "# Release tooling\n")
+        self.write(".github/workflows/release-crate.yml", "name: Release\n")
+        self.commit("Choose the release source")
+        self.assertEqual(self.run_scope("--base", base), gates("image"))
+        self.write("apps/web/src/page.ts", "export {};\n")
+        self.commit("Also edit the app")
+        self.assertEqual(self.run_scope("--base", base), gates(*JS, *IMAGE))
+        for before, after in [('default: ""', "default: main"),
+                              ("ref: ${{ inputs.source_ref }}", "ref: main"),
+                              ("cargo fmt", "cargo check"), ("actions/checkout@", "actions/checkout@1")]:
+            with self.subTest(change=after):
+                changed = current.replace(before, after, 1)
+                self.assertNotEqual(changed, current)
+                self.write(path, changed)
+                self.commit("Change what CI runs")
+                self.assertEqual(self.run_scope("--base", base), gates(*JS, *RUST, *IMAGE))
 
     def test_version_bump_that_leaves_the_wheel_behind(self) -> None:
         self.release("0.6.1", "0.6.0")

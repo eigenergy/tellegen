@@ -13,6 +13,12 @@ the circuit identifier. An arrow gives the **direction of active power**
 in MW. If a short line has no arrow, zoom in or inspect the numerical
 reading. Missing direction alone tells you nothing about the magnitude.
 
+On the map, arrows travel in the direction of flow. Their speed does
+not measure MW. Select a line to read its transfer. Use **Pause flow
+arrows** beside **MW** to hold the arrows still. They also stay still
+when your device requests reduced motion. **Hide map scales** frees up
+map space and keeps the current bus color variable selected.
+
 The pale track widens with the rating. Its fill widens with loading.
 **Amber** starts at 90%. **Red** starts at the rating, within numerical
 tolerance, and continues above it. At 100% the fill spans the track.

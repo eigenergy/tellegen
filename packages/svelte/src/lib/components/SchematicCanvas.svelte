@@ -529,6 +529,10 @@
 	const toolWidth = $derived(
 		`calc(100% - ${toolLeft} - ${panels.compact ? 12 : panels.dockWidth('right') + 24}px)`
 	);
+	const keyBottom = $derived(panels.compact ? app.sheetInset + 12 : 24);
+	// Keep toolbar actions reachable when the sheet and a wrapped toolbar
+	// leave less than one row for the legend. Lowering the sheet reveals it.
+	const keyHeight = $derived(height - keyBottom - panels.top - toolbarHeight - 24);
 	const busIndex = $derived(new Map(graph.buses.map((b, i) => [b.id, i])));
 	const selectedBus = $derived(
 		mc.selectedBusId === null ? -1 : (busIndex.get(mc.selectedBusId) ?? -1)
@@ -1180,8 +1184,16 @@
 
 	$effect(() => {
 		const seq = app.frameSeq;
-		if (!ready || !width || !height || !app.framePending || app.studyView ||
-			app.activeMulti !== mc || !mc.schematic) return;
+		if (
+			!ready ||
+			!width ||
+			!height ||
+			!app.framePending ||
+			app.studyView ||
+			app.activeMulti !== mc ||
+			!mc.schematic
+		)
+			return;
 		untrack(() => {
 			if (app.frameTarget === 'all' || app.frameTarget === mc.id) setCamera(fitCamera(geometry));
 			app.settleFrame(seq);
@@ -1524,15 +1536,17 @@
 			</span>{#if live.deadBuses}<span class="grey">Faint: not energized</span>{/if}
 		</div>
 	{/if}
-	{#if colour === 'none' && zoomedOut && landmarkPool.length}
+	{#if colour === 'none' && keyHeight >= 46 && ((zoomedOut && landmarkPool.length) || (symbolsOn && legendGlyphs.length))}
 		<details
 			class="key"
-			style:bottom="{panels.compact ? app.sheetInset + 12 : 24}px"
+			style:bottom="{keyBottom}px"
 			style:left={toolLeft}
+			style:max-width={toolWidth}
+			style:max-height="{keyHeight}px"
 			open={keyPref.value}
 			ontoggle={(e) => keyPref.set(e.currentTarget.open)}
 		>
-			<summary>Key</summary>
+			<summary>{zoomedOut ? 'Voltage levels and landmarks' : 'Equipment symbols'}</summary>
 			{#if levelKey.length}
 				<ul class="symbols" aria-label="Voltage levels">
 					{#each levelKey as level (level.cls)}
@@ -1548,93 +1562,70 @@
 					{/each}
 				</ul>
 			{/if}
-			<label class="toggle">
-				<input
-					type="checkbox"
-					checked={landmarksPref.value}
-					onchange={(e) => landmarksPref.set(e.currentTarget.checked)}
-				/> Landmarks
-			</label>
-			{#if landmarksPref.value}
-				<ul class="symbols" aria-label="Landmarks">
-					{#each [['source', 'source, always shown'], ['generator', 'generator'], ['ibr', 'large inverter-based resource'], ['transformer', 'transformer']] as [kind, label] (kind)}
-						{#if landmarkPool.some((l) => l.kind === kind)}
-							<li>
-								<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true">
-									<path d={glyphPath(landmarkGlyph(kind as Landmark['kind']), 7)} />
-								</svg>{label}
-							</li>
-						{/if}
-					{/each}
-				</ul>
-			{/if}
-		</details>
-	{/if}
-	{#if colour === 'none' && symbolsOn && legendGlyphs.length}
-		<details
-			class="key"
-			style:bottom="{panels.compact ? app.sheetInset + 12 : 24}px"
-			style:left={toolLeft}
-			open={keyPref.value}
-			ontoggle={(e) => keyPref.set(e.currentTarget.open)}
-		>
-			<summary>Key</summary>
-			{#if levelKey.length}
-				<ul class="symbols" aria-label="Voltage levels">
-					{#each levelKey as level (level.cls)}
+			{#if zoomedOut}
+				<label class="toggle">
+					<input
+						type="checkbox"
+						checked={landmarksPref.value}
+						onchange={(e) => landmarksPref.set(e.currentTarget.checked)}
+					/> Landmarks
+				</label>
+				{#if landmarksPref.value}
+					<ul class="symbols" aria-label="Landmarks">
+						{#each [['source', 'source, always shown'], ['generator', 'generator'], ['ibr', 'large inverter-based resource'], ['transformer', 'transformer']] as [kind, label] (kind)}
+							{#if landmarkPool.some((l) => l.kind === kind)}
+								<li>
+									<svg viewBox="-14 -12 28 24" width="28" height="24" aria-hidden="true">
+										<path d={glyphPath(landmarkGlyph(kind as Landmark['kind']), 7)} />
+									</svg>{label}
+								</li>
+							{/if}
+						{/each}
+					</ul>
+				{/if}
+			{:else}
+				<ul class="symbols" aria-label="Symbols">
+					{#if equipment?.routeGroups.length || stacks?.groups.length}
+						<li>
+							<label class="toggle">
+								<input
+									type="checkbox"
+									checked={separatePref.value}
+									onchange={(e) => separatePref.set(e.currentTarget.checked)}
+								/> Spread overlaps
+							</label>
+						</li>
+					{/if}
+					{#if ticksOn && equipment?.ticks.edge.length}
+						<li>
+							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+								<path class="wire" d="M-2 0H26" /><path
+									d={glyphPath(conductorTicks(3, true), 8, 12, 0)}
+								/>
+							</svg>phases, ○ neutral
+						</li>
+					{/if}
+					{#if valuesOn && arrows?.edge.length}
+						<li>
+							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
+								<path class="wire" d="M-2 0H26" /><path class="flow" d="M9.6 -3.2L14.4 0L9.6 3.2" />
+							</svg>active power flow
+						</li>
+					{/if}
+					{#each legendGlyphs as [kind, glyph, label], i (i)}
 						<li>
 							<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
 								<path
-									class="level"
-									style:stroke="rgb({palette.levels[level.cls].slice(0, 3).join(' ')})"
-									d="M-2 0H26"
-								/>
-							</svg>{level.label}
+									d={glyphPath(glyph!, 8, kind === 'transformer' || kind === 'switch' ? 12 : 2, 0)}
+								/>{#if kind === 'transformer' || kind === 'switch'}<path
+										class="wire"
+										d="M-2 0H0.8M23.2 0H26"
+									/>{:else}<path class="wire" d="M-2 -10V0H2" />{/if}
+							</svg>{label}
 						</li>
 					{/each}
 				</ul>
 			{/if}
-			<ul class="symbols" aria-label="Symbols">
-				{#if equipment?.routeGroups.length || stacks?.groups.length}
-					<li>
-						<label class="toggle">
-							<input
-								type="checkbox"
-								checked={separatePref.value}
-								onchange={(e) => separatePref.set(e.currentTarget.checked)}
-							/> Spread overlaps
-						</label>
-					</li>
-				{/if}
-				{#if ticksOn && equipment?.ticks.edge.length}
-					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
-							<path class="wire" d="M-2 0H26" /><path
-								d={glyphPath(conductorTicks(3, true), 8, 12, 0)}
-							/>
-						</svg>phases, ○ neutral
-					</li>
-				{/if}
-				{#if valuesOn && arrows?.edge.length}
-					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
-							<path class="wire" d="M-2 0H26" /><path class="flow" d="M9.6 -3.2L14.4 0L9.6 3.2" />
-						</svg>active power flow
-					</li>
-				{/if}
-				{#each legendGlyphs as [kind, glyph, label], i (i)}
-					<li>
-						<svg viewBox="-2 -12 28 24" width="28" height="24" aria-hidden="true">
-							<path
-								d={glyphPath(glyph!, 8, kind === 'transformer' || kind === 'switch' ? 12 : 2, 0)}
-							/>{#if kind === 'transformer' || kind === 'switch'}<path
-									class="wire"
-									d="M-2 0H0.8M23.2 0H26"
-								/>{:else}<path class="wire" d="M-2 -10V0H2" />{/if}
-						</svg>{label}
-					</li>
-				{/each}
-			</ul>
 		</details>
 	{/if}
 	{#if activeStack !== null && stacks && shown}
@@ -1807,8 +1798,10 @@
 	}
 	.key {
 		position: absolute;
-		padding: 4px 8px;
-		font: 12px var(--font-sans);
+		box-sizing: border-box;
+		overflow: auto;
+		padding: 0 12px;
+		font: var(--fs-label)/var(--lh-snug) var(--font-sans);
 		font-variant-numeric: tabular-nums;
 		color: var(--text-secondary);
 		background: var(--paper);
@@ -1844,14 +1837,30 @@
 		margin-top: 4px;
 		color: var(--ink);
 	}
+	.key[open] {
+		width: 270px;
+		padding-bottom: 12px;
+	}
 	.key summary {
 		cursor: pointer;
+		padding: 9px 0;
+		font-weight: 600;
 		color: var(--ink);
 	}
 	.symbols {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
+		gap: 6px 12px;
+		border-top: 1px solid var(--line);
 		margin: 4px 0 0;
-		padding: 0;
+		padding: 8px 0 0;
 		list-style: none;
+	}
+	.symbols svg {
+		flex: none;
+	}
+	.symbols li:has(.toggle) {
+		grid-column: 1 / -1;
 	}
 	.symbols li {
 		display: flex;

@@ -44,8 +44,9 @@ The transmission diagram defaults to **Operating limits**: solved per-unit volta
 branch utilization for AC, or loading alone for DC. Voltage uses a fixed 0.90–1.10 pu scale
 with source bounds and separate lower/upper violation markers. Station summaries retain
 extrema and worst-bus identity. Local utilization gauges have a 100% tick and support click,
-tap and keyboard selection. **Key and settings** includes a persistent warning threshold
-(default 90%). Warnings and at-rating operation are amber; overloads are red.
+tap and keyboard selection. **Line ratings** (DC) and **Line and voltage limits** (AC)
+include a persistent warning threshold (default 90%). Warnings and at-rating operation
+are amber. Overloads are red.
 
 Unknown and synthesized ratings are faded. Solver status, freshness, diagnosed de-energized
 buses and the SOCWR relaxation are explicit. Display tolerances (`1e-5` pu voltage and `1e-5`
@@ -139,9 +140,12 @@ available to your application.
 Both `@tellegen/svelte` and `@tellegen/svelte/components` export
 `MenuBar`, its `MenuSpec` and `MenuEntry` types, and `SelectionInspector`.
 
-The map shows active power direction in MW. Fill width measures loading
-against the rating at the monitored terminal. The map scales sit between the
-docks or in Network when space is tight. In a custom shell, `MapKey` shows
+Enable `flowDirections` on `TellegenMap` or `TellegenShell` to animate active
+power arrows on Mercator maps. Pause them beside **MW** in the scales.
+Reduced motion keeps them still. Fill width measures loading against the
+rating at the monitored terminal. The collapsible scales sit at the upper
+right of the available map or in Network when space is tight.
+In a custom shell, `MapKey` shows
 the shared scales. Use `BusColorLegend` for just the bus readings. While a
 contingency is selected, pass the study's own readings and rating sets to
 `contingencyMarks`. Clear `app.networkMarks` when inspection ends.
@@ -348,7 +352,9 @@ identifies a trusted example independently of map visibility.
 [CARTO key](https://carto.com/basemaps/apikey) to the hosts that serve your
 app because it is visible to the browser. If you omit the key, the viewer
 uses the same style without a key parameter. It never switches providers
-unless the host supplies a fallback.
+unless the host supplies a fallback. With the default CARTO style and
+no fallback or offline style, the map retries the same URL once after
+a temporary network failure or a stall lasting `basemapTimeoutMs`.
 
 `TellegenMap` (also exported from `@tellegen/svelte/map`) accepts these props
 besides its click callbacks:
