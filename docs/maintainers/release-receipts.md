@@ -53,7 +53,10 @@ when present. Add `--check-files` to require that directory.
 
 Verification reads immediately and retries after 2, 5, 10, 20 and 30 seconds for
 missing files, stale tags, rate limits, server errors or connection failures.
-Each request has a 15-second timeout. A conflicting digest fails immediately.
+npm can accept a tarball before it appears in registry reads. For npm, the
+verifier makes up to eight more reads at 30-second intervals and stops when
+the digest and tag agree. Each request has a 15-second timeout. A conflicting
+digest fails immediately.
 
 ## Recover an interrupted release
 
@@ -62,6 +65,19 @@ failed job with the same trusted receipts. Allow time for registry updates
 to become visible. A successful read cannot reserve an upload. If the original
 artifact expired, compare any rebuild against every original digest. Stop on
 different bytes, an unexpected tag, an unverified source or a yanked file.
+
+If a workflow fix has landed on `main`, rerunning the old job still uses
+the old workflow. To resume the latest crate release, dispatch the corrected
+workflow on `main` with the full merge SHA of the reviewed version PR.
+
+```sh
+gh workflow run release-crate.yml --ref main -f resume_merge="$RELEASE_MERGE"
+```
+
+The planner checks that this merge introduced the current manifest, replays
+the bot PR and runs the Rust checks on its original head. Publication checks
+the registry before uploading and verifies the archive, tag and release
+before starting the Python and solver jobs. This command leaves npm alone.
 
 - If crates.io accepted the archive, never republish it to repair GitHub.
   Verify its digest, the reviewed release PR head and the manifest. An
