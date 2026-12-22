@@ -29,7 +29,10 @@
 //! Heads are known to about ε |h|; a branch in the linear region near zero
 //! flow has conductance `1/G_MIN`, about 1e6, so mass balance is asked for
 //! no tighter than that rounding allows (about 1e-8 m³/s at heads of tens
-//! of metres), a floor EPANET shares under its looser criterion.
+//! of metres), a floor EPANET shares under its looser criterion. The same
+//! rounding moves the flows a law is judged at, so on a large network the
+//! head residual can stop falling above its tolerance. An iteration that no
+//! longer improves it, below [`HEAD_STALL_LIMIT`], ends at its best state.
 //!
 //! Statuses are checked while EPANET's relative flow change criterion
 //! (`Σ|Δq| / Σ|q|`) is above [`STATUS_ACCURACY`] and once more when it
@@ -77,6 +80,17 @@ const QTOL: f64 = 1e-4 * 0.028_316_846_592;
 pub const STATUS_ACCURACY: f64 = 1e-3;
 /// How often converged statuses may change and reopen the iteration.
 const MAX_REOPEN: usize = 20;
+/// The largest head loss residual, relative to the largest head, at which an
+/// iteration that has stopped improving counts as converged (rounding grows
+/// with the heads), and the range it is held to, m. Rounding leaves up to
+/// about 1e-7 m at heads of a few hundred metres.
+const HEAD_STALL_LIMIT: f64 = 1e-8;
+const HEAD_STALL_RANGE: (f64, f64) = (1e-6, 1e-5);
+/// How many iterations may pass without halving the best head loss residual
+/// before it counts as stalled. Away from rounding, Newton's method leaves
+/// at most 1/e of it on a power law, and half on a blocked constant-power
+/// pump.
+const STALL_ITERATIONS: usize = 5;
 /// The head loss each loss law starts at, m.
 const START_LOSS: f64 = 1.0;
 
@@ -88,7 +102,9 @@ pub struct GgaOptions {
     /// Iterations at most (statuses and Newton together); `0` skips the
     /// algorithm (a simulation then solves with the content model or NC).
     pub max_iterations: usize,
-    /// Head loss residual to reach, m.
+    /// Head loss residual to reach, m. Where rounding stops it above this,
+    /// up to 1e-8 of the largest head (at least 1e-6 m, at most 1e-5 m) is
+    /// accepted.
     pub head_tolerance: f64,
     /// Mass balance residual to reach, relative to the total demand.
     pub balance_tolerance: f64,
@@ -103,7 +119,8 @@ pub struct GgaOptions {
     /// EPANET's `MAXCHECK`.
     pub max_check: usize,
     /// EPANET's `DAMPLIMIT`: once the relative flow change is at or below
-    /// it, each flow update takes 0.6 of its step; `0` never damps.
+    /// it, each flow update takes 0.6 of its step, until the statuses
+    /// settle; `0` never damps.
     pub damp_limit: f64,
 }
 
@@ -1023,6 +1040,7 @@ pub fn solve_gga(
     let mut frozen_until: Option<usize> = None;
     let mut unbalanced = false;
     let mut relax = 1.0;
+    let mut stall = Stall::default();
     loop {
         if options.max_iterations == 0 {
             return Err(WaterFlowError::Solver(
@@ -1063,7 +1081,12 @@ pub fn solve_gga(
                 "the global gradient algorithm diverged at iteration {iterations}"
             )));
         }
-        relax = if options.damp_limit > 0.0 && rel <= options.damp_limit {
+        // Damping keeps statuses from cycling. Once they have settled it
+        // would only hold the residual at 0.4 of each step's rounding, far
+        // above what a full step leaves; frozen statuses may not fit the
+        // flows, so there it stays.
+        let damped = !statuses_settled || frozen_until.is_some();
+        relax = if damped && options.damp_limit > 0.0 && rel <= options.damp_limit {
             0.6
         } else {
             1.0
@@ -1111,9 +1134,9 @@ pub fn solve_gga(
         let max_p = p.iter().fold(0.0f64, |m, v| m.max(*v));
         let max_h = h.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let floor = 64.0 * f64::EPSILON * max_p * max_h;
-        if head_res <= options.head_tolerance
-            && balance_res <= (options.balance_tolerance * net.total_demand.max(1.0)).max(floor)
-        {
+        let balanced =
+            balance_res <= (options.balance_tolerance * net.total_demand.max(1.0)).max(floor);
+        if head_res <= options.head_tolerance && balanced {
             break;
         }
         // A status that no longer holds reopens the checks, a bounded
@@ -1143,6 +1166,17 @@ pub fn solve_gga(
                 )));
             }
             statuses_settled = false;
+            stall = Stall::default();
+            if options.damp_limit > 0.0 && rel <= options.damp_limit {
+                relax = 0.6;
+            }
+        } else if frozen_until.is_none()
+            && balanced
+            && head_res <= (HEAD_STALL_LIMIT * max_h).clamp(HEAD_STALL_RANGE.0, HEAD_STALL_RANGE.1)
+            && stall.reached(head_res, &q, &h)
+        {
+            (q, h) = (stall.flows, stall.heads);
+            break;
         }
     }
     net.settle_islands(&floating, &mut h, &mut q);
@@ -1191,6 +1225,37 @@ pub fn solve_gga(
             heads: h,
         },
     })
+}
+
+/// The best state since the statuses settled, and how long ago it was.
+#[derive(Default)]
+struct Stall {
+    /// Its head loss residual, m; `None` before the first within
+    /// [`HEAD_STALL_LIMIT`].
+    best: Option<f64>,
+    flows: Vec<f64>,
+    heads: Vec<f64>,
+    /// States recorded since the residual last halved.
+    count: usize,
+}
+
+impl Stall {
+    /// Record a balanced state within the limit whose statuses hold; whether
+    /// the residual has stopped falling.
+    fn reached(&mut self, residual: f64, q: &[f64], h: &[f64]) -> bool {
+        let best = self.best.unwrap_or(f64::INFINITY);
+        self.count = if residual <= 0.5 * best {
+            0
+        } else {
+            self.count + 1
+        };
+        if residual < best {
+            self.best = Some(residual);
+            self.flows = q.to_vec();
+            self.heads = h.to_vec();
+        }
+        self.count >= STALL_ITERATIONS
+    }
 }
 
 /// Largest head loss residual over open branches (m), under the laws the
