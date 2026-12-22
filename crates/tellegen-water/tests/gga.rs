@@ -5,7 +5,7 @@
 use powerio_water::hydraulics::{HydraulicSnapshot, ResistanceOptions};
 use powerio_water::inp::read_inp;
 use tellegen_water::{
-    solve_gga, solve_water_flow, solve_water_flow_nlp, GgaOptions, NlpFormulation,
+    solve_gga, solve_water_flow, solve_water_flow_nlp, GgaOptions, GgaStart, NlpFormulation,
     WaterFlowOptions, WaterNlpOptions,
 };
 
@@ -394,4 +394,100 @@ fn rounding_ends_the_iteration() {
             }
         }
     }
+}
+
+/// A pump from a reservoir at 0 m into one at `lift` m.
+fn pump_between_reservoirs(pump: &str, curve: &str, lift: f64) -> HydraulicSnapshot {
+    snapshot(
+        &format!(
+            "[JUNCTIONS]\n J 0 10\n\n[RESERVOIRS]\n R 0\n T {lift}\n\n\
+             [PIPES]\n P T J 100 300 130 0 Open\n\n[PUMPS]\n PU R T {pump}\n\n[CURVES]\n{curve}\n\n\
+             [OPTIONS]\n Units LPS\n Headloss H-W\n\n[END]\n"
+        ),
+        0,
+    )
+}
+
+/// Flows alone, as another method leaves them, do not say whether a pump
+/// without flow was closed: it starts at its own flow, not at zero, which a
+/// constant-power pump would never leave.
+#[test]
+fn a_pump_recovers_from_a_start_without_flow() {
+    for (pump, curve) in [
+        ("HEAD C", " C 0 62.2\n C 200 48\n C 400 0"),
+        ("HEAD C", " C 0 60\n C 100 50\n C 200 45"),
+        (
+            "HEAD C",
+            " C 0 62\n C 100 58\n C 200 48\n C 300 30\n C 400 1",
+        ),
+        ("POWER 90", ""),
+    ] {
+        let snap = pump_between_reservoirs(pump, curve, 44.0);
+        let cold = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+        let start = GgaStart::from_flows(&vec![0.0; snap.links.len()]);
+        let g = solve_gga(&snap, GgaOptions::default(), Some(&start)).unwrap();
+        assert!(g.iterations < 100, "{pump}: {}", g.iterations);
+        for (a, b) in g.flows.iter().zip(&cold.flows) {
+            assert!((a - b).abs() < 1e-9, "{pump}: {a} vs {b}");
+        }
+    }
+}
+
+/// A curve steepest at zero flow (exponent 0.58) near its shutoff head, 60 m:
+/// a step from half that head overshoots below zero and closes the pump, so
+/// reopening must not send it back there.
+#[test]
+fn a_pump_with_a_falling_curve_solves_near_its_shutoff_head() {
+    for lift in [30.0, 44.0, 50.0, 55.0, 59.0, 59.9] {
+        let snap = pump_between_reservoirs("HEAD C", " C 0 60\n C 100 50\n C 200 45", lift);
+        let g = solve_gga(&snap, GgaOptions::default(), None)
+            .unwrap_or_else(|e| panic!("{lift} m: {e}"));
+        assert!(g.iterations < 50, "{lift} m: {}", g.iterations);
+        assert!(g.flows.iter().any(|q| *q > 1e-6), "{lift} m");
+    }
+}
+
+/// A pump that can pass only a trickle: from half its shutoff head it
+/// overshoots and closes, so reopening it at the same flow each time would
+/// repeat until the iterations run out.
+#[test]
+fn a_pump_that_overshoots_reopens_at_a_smaller_flow() {
+    let snap = snapshot(
+        "[JUNCTIONS]\n\
+          J0 113.536 40\n\
+          J1 115.260 0\n\
+          J2 116.736 2\n\
+          J3 108.312 40\n\
+          J4 103.366 0\n\
+          J6 114.066 0.5\n\
+          J7 104.287 0\n\
+         [RESERVOIRS]\n\
+          R0 100\n\
+         [TANKS]\n\
+         [PIPES]\n\
+          P1 J0 J1 50 400 80 0 Open\n\
+          P2 J1 J2 50 25 130 3 Open\n\
+          P3 J1 J3 1 100 130 3 Open\n\
+          P4 J1 J4 50 100 80 0 Open\n\
+          P6 J2 J6 2000 100 80 3 Open\n\
+          P7 J3 J7 300 25 130 0 Open\n\
+          P8 J4 J6 300 25 130 0 Open\n\
+         [PUMPS]\n\
+          PU1 R0 J7 HEAD C1\n\
+          PU3 J2 J1 HEAD C3\n\
+         [VALVES]\n\
+         [CURVES]\n\
+          C1 10 22.43668\n\
+          C3 5 27.1288\n\
+         [STATUS]\n\
+         [CONTROLS]\n\
+         [PATTERNS]\n\
+         [OPTIONS]\n\
+          Units LPS\n\
+         [TIMES]\n\
+         [END]\n",
+        0,
+    );
+    let g = solve_gga(&snap, GgaOptions::default(), None).unwrap();
+    assert!(g.iterations < 50, "{}", g.iterations);
 }

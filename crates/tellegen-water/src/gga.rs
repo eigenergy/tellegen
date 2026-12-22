@@ -432,6 +432,58 @@ impl<'a> Network<'a> {
         )
     }
 
+    /// The flow a pump starts at: half its shutoff head, the middle of a
+    /// custom curve, or 1 cfs at constant power, as in EPANET. `None` for
+    /// any other law.
+    fn pump_start(&self, law: &Law) -> Option<f64> {
+        match *law {
+            Law::Pump { a, b, c } => Some((a / (2.0 * b)).powf(1.0 / c)),
+            Law::PumpPower { .. } => Some(0.028_316_846_592),
+            Law::PumpTable { table, speed, .. } => {
+                let pts = &self.tables[table];
+                Some(speed * 0.5 * (pts[0].0 + pts[pts.len() - 1].0))
+            }
+            _ => None,
+        }
+    }
+
+    /// The flow to restart a pump at that Newton's method cannot take from
+    /// zero flow: its starting flow. Where the curve is flat at zero
+    /// (exponent above one), the first step divides the spare head by
+    /// [`G_MIN`], a flow of 1e6 m³/s and more, which between two fixed heads
+    /// nothing holds back; at constant power, zero flow is a fixed point.
+    /// `None` for a curve that falls from zero flow on: Newton's method
+    /// solves it from there, and from a larger flow can overshoot below zero,
+    /// which closes the pump again.
+    fn restart_flow(&self, law: &Law) -> Option<f64> {
+        match *law {
+            Law::Pump { c, .. } if c > 1.0 => self.pump_start(law),
+            Law::PumpPower { .. } => self.pump_start(law),
+            _ => None,
+        }
+    }
+
+    /// Restart the pumps that opened since `before`: closed, they carried no
+    /// flow. `openings` counts each pump's openings in this solve. Near its
+    /// shutoff head a pump can overshoot from its starting flow, close and
+    /// open again, so each time it starts at a quarter of the flow before.
+    fn start_opened_pumps(
+        &self,
+        before: &[St],
+        status: &[St],
+        q: &mut [f64],
+        openings: &mut [i32],
+    ) {
+        for (k, b) in self.branches.iter().enumerate() {
+            if before[k] == St::Closed && status[k] == St::Open {
+                if let Some(start) = self.restart_flow(&b.law) {
+                    q[k] = start * 0.25f64.powi(openings[k]);
+                    openings[k] += 1;
+                }
+            }
+        }
+    }
+
     /// The first iterate: given flows, statuses, and heads where they fit,
     /// else EPANET's idea of a sized flow without the diameters (the
     /// snapshot keeps resistances): each loss law at the flow that loses
@@ -455,26 +507,28 @@ impl<'a> Network<'a> {
             .iter()
             .enumerate()
             .map(|(k, b)| {
-                if let Some(s) = start.and_then(|s| s.flows.get(k)) {
-                    return *s;
+                if let Some((s, flow)) = start.and_then(|s| Some((s, *s.flows.get(k)?))) {
+                    // Without its status, a pump without flow may have been
+                    // closed when these flows were solved.
+                    let restart = if s.statuses.is_empty() && flow < QTOL {
+                        self.restart_flow(&b.law)
+                    } else {
+                        None
+                    };
+                    return restart.unwrap_or(flow);
+                }
+                if let Some(q) = self.pump_start(&b.law) {
+                    return q;
                 }
                 match b.law {
-                    Law::Shut | Law::Emitter { .. } => 0.0,
                     Law::Loss { r, alpha, m, .. } => sized(r, alpha, m),
-                    Law::Pump { a, b, c } => (a / (2.0 * b)).powf(1.0 / c),
-                    // EPANET starts it at 1 cfs.
-                    Law::PumpPower { .. } => 0.028_316_846_592,
-                    // The middle of the curve's flows, at its speed.
-                    Law::PumpTable { table, speed, .. } => {
-                        let pts = &self.tables[table];
-                        speed * 0.5 * (pts[0].0 + pts[pts.len() - 1].0)
-                    }
                     Law::Valve {
                         kind: ValveKind::Fcv,
                         setting,
                         ..
                     } => setting,
                     Law::Valve { m, .. } => sized(0.0, 2.0, m),
+                    _ => 0.0,
                 }
             })
             .collect();
@@ -1033,6 +1087,7 @@ pub fn solve_gga(
     let mut stack: Vec<usize> = Vec::new();
     let mut iterations = 0;
     let mut status_changes = 0;
+    let mut openings = vec![0; net.branches.len()];
     let mut statuses_settled = false;
     let mut reopened = 0;
     // EPANET's UNBALANCED CONTINUE: the iteration at which the frozen
@@ -1099,6 +1154,7 @@ pub fn solve_gga(
         // are checked every iteration (EPANET's `valvestatus`): their lagged
         // flows otherwise carry a reversed or impossible flow until the next
         // scheduled check.
+        let before = status.clone();
         if !statuses_settled {
             let check = |status: &mut [St], checks| {
                 check_statuses(&net.branches, status, &q, &h, nodes, &floating, checks)
@@ -1114,6 +1170,7 @@ pub fn solve_gga(
                     statuses_settled = true;
                 }
             }
+            net.start_opened_pumps(&before, &status, &mut q, &mut openings);
             continue;
         }
 
@@ -1165,6 +1222,7 @@ pub fn solve_gga(
                     "statuses kept changing after convergence ({reopened} times)"
                 )));
             }
+            net.start_opened_pumps(&before, &status, &mut q, &mut openings);
             statuses_settled = false;
             stall = Stall::default();
             if options.damp_limit > 0.0 && rel <= options.damp_limit {
