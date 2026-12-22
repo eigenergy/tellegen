@@ -507,6 +507,15 @@
 		background: var(--accent);
 	}
 
+	.panel-toolbar:not(.compact) {
+		height: 48px;
+	}
+	@media (min-width: 1160px) {
+		.panel-toolbar:not(.compact) .tabs button {
+			padding-inline: clamp(8px, calc(3vw - 26px), 12px);
+		}
+	}
+
 	@media (min-width: 961px) and (max-width: 1120px), (max-width: 390px) {
 		.tabs button {
 			padding-inline: 6px;

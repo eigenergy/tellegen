@@ -89,7 +89,8 @@ missing flows and confirmed zero active power. A largest transfer is qualified a
 reported flows when other branch flows are missing.
 
 **Details** expands the summary to show settings, lists and explanations; **Summary** collapses
-it again. **Key and settings**, **Loading, binding and marginal relief explained**, and **MW,
+it again. **Line ratings** (DC), **Line and voltage limits** (AC),
+**Loading, binding and marginal relief explained**, and **MW,
 MVAr and MVA explained** can be opened by touch or keyboard. Hover definitions remain available
 as shortcuts. A documentation link accompanies the expanded explanation.
 
@@ -112,7 +113,8 @@ values with bus identities, and links to the worst bus; it never substitutes an 
 
 Branches below the warning threshold are thin and grey. Branches from the warning up to and
 including the rating are wide and amber, and overloaded branches wider still and red. Stressed
-branches are drawn on top of the others, so they stay visible at the case overview. **Key and settings** exposes the warning threshold (0–99%, default
+branches are drawn on top of the others, so they stay visible at the case overview.
+Set the warning threshold under **Line ratings** or **Line and voltage limits** (0–99%, default
 90%), remembered in browser storage. Local gauges show 0–125% with a visible 100% tick; their
 labels are not clamped to the gauge range. A leader joins each gauge to the middle of its branch.
 A heavy amber outline marks operation at the rating and a filled red gauge an overload, so the

@@ -145,6 +145,17 @@
 	.peak.violation .value {
 		color: var(--text-danger);
 	}
+	@media (min-width: 961px) and (min-height: 500px) {
+		.peak {
+			margin: 0;
+			padding: 10px 0;
+			gap: 6px 12px;
+			font-size: var(--fs-data);
+		}
+		.binding-lines li button {
+			min-height: 36px;
+		}
+	}
 	@media (pointer: coarse) {
 		.peak {
 			min-height: 44px;

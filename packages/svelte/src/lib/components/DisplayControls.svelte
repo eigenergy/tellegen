@@ -48,7 +48,7 @@
 			{:else if !linesOnly}
 				<div class="choice display-mode" role="group" aria-label="Bus color variable">
 					<strong>Bus color</strong>
-					<div class="segment">
+					<div class="modes">
 						{#each ctrl.displayOptions as option (option.mode)}
 							<button
 								type="button"
@@ -97,7 +97,7 @@
 	}
 	.variables {
 		display: grid;
-		gap: var(--space-sm);
+		gap: 16px;
 		align-items: center;
 		font-variant-numeric: tabular-nums;
 	}
@@ -121,8 +121,29 @@
 		display: grid;
 		gap: 4px;
 	}
-	.segment {
+	.modes {
+		display: flex;
 		flex-wrap: wrap;
+		gap: 14px;
+	}
+	.modes button {
+		padding: 3px 0;
+		border: none;
+		border-bottom: 2px solid transparent;
+		background: none;
+		color: var(--text-secondary);
+		font: 500 var(--fs-body)/1.5 var(--font-sans);
+		cursor: pointer;
+	}
+	.modes button:hover,
+	.modes button.active {
+		color: var(--text-accent);
+		border-color: currentColor;
+	}
+	@media (pointer: coarse) {
+		.modes button {
+			min-height: 44px;
+		}
 	}
 	.color,
 	.line {
@@ -131,7 +152,8 @@
 	@container scales (min-width: 505px) {
 		.variables {
 			display: flex;
-			gap: clamp(14px, 3cqi, 42px);
+			gap: clamp(14px, 2.7cqi, 24px);
+			align-items: flex-start;
 			margin-inline: auto;
 			max-width: 1220px;
 			justify-content: space-between;
@@ -146,8 +168,8 @@
 			max-width: 320px;
 		}
 		.line {
-			flex: 1 1 220px;
-			max-width: 340px;
+			flex: 1 1 210px;
+			max-width: 300px;
 		}
 		.linesOnly .line {
 			max-width: none;
@@ -157,7 +179,7 @@
 			column-gap: 5cqi;
 		}
 	}
-	@container scales (min-width: 505px) and (max-width: 836px) {
+	@container scales (min-width: 505px) and (max-width: 775px) {
 		.choice {
 			display: none;
 		}
@@ -172,7 +194,7 @@
 	}
 	@container scales (min-width: 505px) and (max-width: 619px) {
 		.variables {
-			gap: 12px;
+			gap: 10px;
 		}
 		.line {
 			flex: 1 1 192px;

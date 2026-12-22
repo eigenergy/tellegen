@@ -4,6 +4,50 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.9.0](https://github.com/eigenergy/tellegen/compare/v0.8.4...v0.9.0) - 2026-12-21
+
+### Breaking
+
+- Use PartialEq for solve diagnostics with unserved load ([#704](https://github.com/eigenergy/tellegen/pull/704))
+- Preserve branch identities across open windings and unsupplied islands ([#705](https://github.com/eigenergy/tellegen/pull/705))
+
+### Added
+
+- Compare live grid scenarios and diagnose unserved load ([#533](https://github.com/eigenergy/tellegen/pull/533))
+- Progress, stopping, starts, soft limits and solver settings ([#517](https://github.com/eigenergy/tellegen/pull/517))
+- AC OPF progress, Stop, settings and soft-limit results ([#518](https://github.com/eigenergy/tellegen/pull/518))
+- Identify bus couplers from substation connections ([#556](https://github.com/eigenergy/tellegen/pull/556))
+- Solve control for the multiconductor OPF and switching (#516) ([#521](https://github.com/eigenergy/tellegen/pull/521))
+- Remaining AC OPF settings (limits, objective, accuracy, recovery, threads, log, raw options) ([#522](https://github.com/eigenergy/tellegen/pull/522))
+- Show branch loading, demand response and contingency results on the network ([#701](https://github.com/eigenergy/tellegen/pull/701))
+
+### Changed
+
+- Update POUNCE from 0.17.0 to 0.20.0 ([#515](https://github.com/eigenergy/tellegen/pull/515))
+- Pass PowerIO modules directly to Tellegen in Python ([#546](https://github.com/eigenergy/tellegen/pull/546))
+- Use PowerIO’s format catalog for MCP case discovery ([#558](https://github.com/eigenergy/tellegen/pull/558))
+- Calculate branch flows and losses at supplied bus voltages ([#567](https://github.com/eigenergy/tellegen/pull/567))
+- Reuse a parsed module across Python case solves ([#572](https://github.com/eigenergy/tellegen/pull/572))
+- Validate DC ratings and disconnect converters after island cuts ([#582](https://github.com/eigenergy/tellegen/pull/582))
+- Apply solve deadlines during setup and separate progress from accepted results ([#608](https://github.com/eigenergy/tellegen/pull/608))
+- Preserve outage identities and check AC voltage diagnostics ([#603](https://github.com/eigenergy/tellegen/pull/603))
+- Inspect contingency lists and keep outage details and settings consistent ([#635](https://github.com/eigenergy/tellegen/pull/635))
+- Generate and solve distribution feeders in a browser session ([#645](https://github.com/eigenergy/tellegen/pull/645))
+- Keep named AC cases and diagnose control and exclusion errors ([#647](https://github.com/eigenergy/tellegen/pull/647))
+- Align Python errors for missing and recursive TARA includes ([#666](https://github.com/eigenergy/tellegen/pull/666))
+- Reserve DC flow tables for the requested outage range ([#665](https://github.com/eigenergy/tellegen/pull/665))
+- Account for the power mismatch tolerance in near-fold voltage slopes ([#664](https://github.com/eigenergy/tellegen/pull/664))
+- Verify distribution features and optional reactor boundaries ([#662](https://github.com/eigenergy/tellegen/pull/662))
+- Refine the final controlled voltage near an ill-conditioned line opening ([#668](https://github.com/eigenergy/tellegen/pull/668))
+- Keep example feeder source names portable ([#678](https://github.com/eigenergy/tellegen/pull/678))
+- Keep existing switching results and viewer options usable ([#682](https://github.com/eigenergy/tellegen/pull/682))
+- Reuse verified network data when saving hosted analyses ([#696](https://github.com/eigenergy/tellegen/pull/696))
+- Keep loads after bare PSS/E RAW section markers with PowerIO 0.12.7 ([#699](https://github.com/eigenergy/tellegen/pull/699))
+
+### Fixed
+
+- Keep results, exports and tool replies with the accepted calculation ([#554](https://github.com/eigenergy/tellegen/pull/554))
+
 ## [0.8.4](https://github.com/eigenergy/tellegen/compare/v0.8.3...v0.8.4) - 2026-11-26
 
 ### Added

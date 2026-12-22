@@ -41,6 +41,34 @@ function memory() {
 }
 
 describe('saving the current camera', () => {
+	it('waits through a rescheduled dock resize and its final camera move', async () => {
+		vi.useFakeTimers();
+		try {
+			const app = new AppState();
+			app.camera = { ...camera, zoom: 7 };
+			const cancel = app.scheduleLayoutFit(() => {
+				throw new Error('superseded layout');
+			});
+			const snapshot = app.captureCamera(new AbortController().signal);
+			cancel();
+			app.scheduleLayoutFit(() => void app.requestFrame('case'));
+			await vi.advanceTimersByTimeAsync(250);
+			expect(app.framePending).toBe(true);
+			app.camera = camera;
+			app.settleFrame();
+			expect(await snapshot).toEqual(camera);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('keeps the current camera when a pending layout fit is cancelled', async () => {
+		const app = new AppState();
+		app.camera = camera;
+		const cancel = app.scheduleLayoutFit(() => void app.requestFrame('case'));
+		const snapshot = app.captureCamera(new AbortController().signal);
+		cancel();
+		expect(await snapshot).toEqual(camera);
+	});
 	it('waits for the latest fit even if the previous move ends late', async () => {
 		const app = new AppState();
 		app.camera = { ...camera, zoom: 7 };

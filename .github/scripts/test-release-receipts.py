@@ -182,7 +182,7 @@ class Receipts(unittest.TestCase):
         check = ("npm", "--verify", "--check-files", "--npm-file", self.engine.name)
         with self.assertRaisesRegex(SystemExit, "publication incomplete"):
             self.invoke(*check)
-        self.assertEqual(self.sleep.call_count, len(checks.DELAYS) - 1)
+        self.assertEqual(self.sleep.call_count, len(checks.NPM_DELAYS) - 1)
         self.records[npm_url("engine")] = self.npm_records[npm_url("engine")]
         with self.assertRaisesRegex(SystemExit, "publication incomplete"):
             self.invoke(*check)
@@ -192,6 +192,23 @@ class Receipts(unittest.TestCase):
         self.records[npm_url("engine")]["dist"]["integrity"] = "wrong"
         with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
             self.invoke(*check)
+
+    def test_npm_acceptance_can_precede_registry_visibility_by_minutes(self):
+        self.npm()
+        self.invoke("npm")
+        elapsed = 0
+
+        def publish_later(delay):
+            nonlocal elapsed
+            elapsed += delay
+            for endpoint, threshold in [(npm_url("engine"), 90), (tags_url("engine"), 120)]:
+                if elapsed >= threshold:
+                    self.records[endpoint] = self.npm_records[endpoint]
+
+        self.sleep.side_effect = publish_later
+        self.invoke("npm", "--verify", "--check-files", "--npm-file", self.engine.name)
+        self.assertGreaterEqual(elapsed, 120)
+        self.assertLess(elapsed, 150)
 
     def test_single_npm_verification_requires_a_prepared_archive(self):
         self.npm()
@@ -294,7 +311,7 @@ class Receipts(unittest.TestCase):
         self.records[tags_url("svelte")] = {"latest": VERSION + "-beta.0", "beta": VERSION}
         with self.assertRaisesRegex(SystemExit, "incomplete"):
             self.invoke("npm", "--verify")
-        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], list(checks.DELAYS[1:]))
+        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], list(checks.NPM_DELAYS[1:]))
 
     def test_npm_package_inside_tarball_must_match_even_with_fresh_integrity(self):
         self.npm()

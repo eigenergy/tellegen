@@ -23,8 +23,10 @@ The gates:
                    reads this output.
 
 Every gate runs when the base is missing, unrelated or the diff fails or is
-empty. Every gate but docs runs for an unknown path or a change to this file
-or ci.yml. Each path adds work. A narrower path cannot cancel another's tests.
+empty. Every gate but docs runs for an unknown path or a change to ci.yml.
+Edits to this selector also run the full suite unless confined to tested CI
+scripts and their maintainer documentation. Each path adds work. A narrower
+path cannot cancel another's tests.
 
 A release PR that only moves the engine's version needs only the Rust gate,
 which runs cargo-semver-checks and packages the crate. A manifest or lockfile
@@ -50,8 +52,7 @@ import traceback
 CI_GATES = ("rust", "rust_tests", "js", "js_build", "python", "wheels", "image", "docker")
 GATES = (*CI_GATES, "docs")
 
-# Changing how CI picks its gates runs every one of them.
-SCOPING = frozenset({".github/workflows/ci.yml", ".github/scripts/ci-scope.py"})
+SELECTOR = ".github/scripts/ci-scope.py"
 
 ENGINE_MANIFEST = "crates/tellegen/Cargo.toml"
 WHEEL_MANIFEST = "crates/tellegen-py/Cargo.toml"
@@ -105,6 +106,11 @@ def run(*globs: str) -> tuple[tuple[str, bool], ...]:
     return tuple((glob, True) for glob in globs)
 
 
+# Publisher workflows consume build outputs. PRs exercise their contracts
+# and release scripts in the image job, without publishing or rebuilding.
+PUBLISHERS = tuple(f".github/workflows/release-{name}.yml" for name in ("crate", "npm", "python", "acopf"))
+GATE_WORKFLOWS = tuple(f".github/workflows/gates-{name}.yml" for name in ("rust", "js", "python"))
+
 # Paths that none of rust, js and image read. Each gate's own rules come
 # first, so a gate that does read one of these says so before this list.
 NOT_BUILT = skip(
@@ -132,8 +138,7 @@ NOT_BUILT = skip(
     ".github/workflows/docs-pages.yml",
     ".github/workflows/package-inspect.yml",
     ".github/workflows/powerio-candidate.yml",
-    ".github/workflows/release-crate.yml",
-    ".github/workflows/release-npm.yml",
+    *PUBLISHERS,
     "release-plz.toml",
     "justfile",
     "CITATION.cff",
@@ -141,13 +146,19 @@ NOT_BUILT = skip(
     "**/*.md",
 )
 
-# Release-time and CI-test scripts that none of the three gates run.
-RELEASE_SCRIPTS = skip(
+# The image job tests these scripts before the optional Docker build.
+# Name each helper explicitly so a new build input still gets full coverage.
+TESTED_SCRIPTS = (
+    SELECTOR,
+    ".github/scripts/release_io.py",
+    ".github/scripts/release_plan.py",
+    ".github/scripts/release_receipts.py",
     ".github/scripts/sync_python_version.py",
     ".github/scripts/validate-version-changes.py",
     ".github/scripts/write-crate-changelog.py",
     ".github/scripts/test-*.py",
 )
+TOOLING_ONLY = Rules(False, run(*TESTED_SCRIPTS, "docs/maintainers/**/*.md"))
 
 # gates-rust.yml. cargo package reads each crate's own README and CHANGELOG,
 # so markdown under crates/ counts. It runs scripts/acopf-release.py,
@@ -165,7 +176,7 @@ RUST = Rules(
         "apps/web/tests/fixtures/mc-pf-browser/public/mc-pf-three-phase.bmopf.json",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "apps/**",
         "packages/**",
@@ -230,7 +241,7 @@ JS = Rules(
         "examples/**",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "deploy/**",
         "Dockerfile",
@@ -264,9 +275,8 @@ JS_BUILD = Rules(
 # The image job runs test-ci-scope.py, which reads these workflows.
 CHECKED_WORKFLOWS = (
     ".github/workflows/dependency-audit.yml",
-    ".github/workflows/gates-rust.yml",
-    ".github/workflows/gates-js.yml",
-    ".github/workflows/gates-python.yml",
+    *GATE_WORKFLOWS,
+    *PUBLISHERS,
     ".github/workflows/docs-pages.yml",
 )
 
@@ -323,14 +333,13 @@ WHEEL = Rules(
         "rust-toolchain.toml",
         "validation/evidence/studies/case3.m",
         ".github/workflows/gates-python.yml",
-        ".github/workflows/release-python.yml",
         "scripts/check-python-sdist.py",
         "scripts/acopf-release.py",
         "licenses/POUNCE-PYTHON-NOTICE.txt",
         "licenses/POUNCE-EPL-2.0.txt",
     ),
     NOT_BUILT,
-    RELEASE_SCRIPTS,
+    skip(*TESTED_SCRIPTS),
     skip(
         "crates/benchmarks/**", "crates/tellegen-acopf-wasi/**", "crates/tellegen-cli/**",
         "crates/tellegen-server/**", "crates/tellegen-synth/**", "crates/tellegen-wasm/**",
@@ -373,7 +382,7 @@ DOCS = Rules(False, run(*DOCS_PATHS))
 def affected(path: str, bumped: frozenset = frozenset(), versions_agree: bool = True) -> set:
     """The gates one changed path needs."""
     gates = {"docs"} if DOCS(path) else set()
-    if path in SCOPING:
+    if path == ".github/workflows/ci.yml":
         return gates | set(CI_GATES)
     if path in bumped:
         gates.update(("rust", "rust_tests"))
@@ -402,14 +411,24 @@ def decide(
     paths: list,
     bumped: frozenset = frozenset(),
     versions_agree: bool = True,
+    release_only: frozenset = frozenset(),
 ) -> tuple[dict, dict]:
     """Each gate's verdict, and the first path that set it (for the log)."""
     if not paths:
         return {gate: True for gate in GATES}, {gate: "(no changed paths)" for gate in GATES}
+    # A selector change must not narrow coverage for code or workflows
+    # changed alongside it. Isolated tooling edits run the selector tests.
+    mixed_selector = SELECTOR in paths and not all(TOOLING_ONLY(path) for path in paths)
     result = {gate: False for gate in GATES}
     reason = {}
     for path in paths:
-        for gate in affected(path, bumped, versions_agree):
+        if mixed_selector and path == SELECTOR:
+            selected = CI_GATES
+        elif path in release_only:
+            selected = ("image",)
+        else:
+            selected = affected(path, bumped, versions_agree)
+        for gate in selected:
             if not result[gate]:
                 result[gate] = True
                 reason[gate] = path
@@ -450,6 +469,41 @@ def changed_paths(base: str) -> list:
 # A table header, `[name]` or `[[name]]`.
 TABLE = re.compile(r"\s*\[\[?([^\[\]]+)\]\]?\s*(#.*)?$")
 PACKAGE_VERSION = re.compile(r'^(\s*version\s*=\s*)"[^"]*"', re.MULTILINE)
+
+
+def ci_checkout(text: str) -> str:
+    """Compare reusable gates as called by CI, which supplies no release ref.
+
+    Recognize only the optional string input with an empty default and its
+    direct use in checkout. Keep action pins, commands, conditions, other
+    refs and every unrecognized input in the comparison.
+    """
+    declaration = (
+        r'(?m)^      source_ref:\n(?:        description: [^\n]*\n)?'
+        r'        type: string\n        default: ""\n'
+    )
+    inputs, sep, jobs = text.partition("\njobs:\n")
+    inputs, count = re.subn(declaration, "", inputs)
+    if count != 1 or not sep or "source_ref" in inputs:
+        return text
+    jobs = re.sub(
+        r"(?m)^(      - uses: actions/checkout@[^\n]+\n        with:\n)"
+        r"          ref: \$\{\{ inputs\.source_ref \}\}\n",
+        r"\1", jobs,
+    )
+    if "inputs.source_ref" in jobs:
+        return text
+    return inputs + sep + jobs
+
+
+def release_checkout_changes(base: str, paths: list) -> frozenset:
+    isolated = set()
+    for path in GATE_WORKFLOWS:
+        if path in paths:
+            old, new = show(base, path), show("HEAD", path)
+            if old != new and ci_checkout(old) == ci_checkout(new):
+                isolated.add(path)
+    return frozenset(isolated)
 
 
 def mask_manifest(text: str) -> str:
@@ -519,6 +573,7 @@ def scope(base: str | None) -> tuple[dict, dict]:
         return {gate: True for gate in GATES}, {gate: "(no base commit)" for gate in GATES}
     try:
         paths = changed_paths(base)
+        release_only = release_checkout_changes(base, paths)
         bumped = version_bumps(base, paths)
         agree = versions_agree() if bumped else True
     except GitError as error:
@@ -527,7 +582,9 @@ def scope(base: str | None) -> tuple[dict, dict]:
     print(f"{len(paths)} changed path(s) since {base}", file=sys.stderr)
     if bumped:
         print(f"version-only: {', '.join(sorted(bumped))}", file=sys.stderr)
-    return decide(paths, bumped, agree)
+    if release_only:
+        print(f"release checkout only: {', '.join(sorted(release_only))}", file=sys.stderr)
+    return decide(paths, bumped, agree, release_only)
 
 
 def main(argv: list | None = None) -> int:
