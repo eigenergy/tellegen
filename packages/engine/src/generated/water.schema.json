@@ -173,13 +173,13 @@
         },
         "damp_limit": {
           "default": 0.0,
-          "description": "EPANET's `DAMPLIMIT`: once the relative flow change is at or below\nit, each flow update takes 0.6 of its step; `0` never damps.",
+          "description": "EPANET's `DAMPLIMIT`: once the relative flow change is at or below\nit, each flow update takes 0.6 of its step, until the statuses\nsettle; `0` never damps.",
           "format": "double",
           "type": "number"
         },
         "head_tolerance": {
           "default": 1e-9,
-          "description": "Head loss residual to reach, m.",
+          "description": "Head loss residual to reach, m. Where rounding stops it above this,\nup to 1e-8 of the largest head (at least 1e-6 m, at most 1e-5 m) is\naccepted.",
           "format": "double",
           "type": "number"
         },
