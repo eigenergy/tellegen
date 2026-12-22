@@ -56,13 +56,12 @@
 <section class="operating-panel" aria-label="Limits">
 	<TxPanelHead title="Limits" {context} {lead} view="operating" />
 	{#if !brief}
-		<!-- The counts lead; the colour key and the near-limit threshold wait behind Key. -->
 		<details class="settings">
-			<summary>Key</summary>
+			<summary>{context.voltage ? 'Line and voltage limits' : 'Line ratings'}</summary>
 			{#if context.voltage && voltageAvailable}<div class="voltage-key">
-					<span>Voltage</span><span>0.90</span><i style:background={voltageGradient}></i><span
-						>1.10 pu</span
-					>
+					<span>Voltage</span><span>0.90</span><i style:background={voltageGradient}></i><span>
+						1.10 pu
+					</span>
 				</div>{/if}
 			<ul class="key">
 				<li><i class="swatch normal"></i>Below {warning}%</li>
@@ -76,8 +75,8 @@
 					<li><b>×</b>De-energized</li>
 				{/if}
 			</ul>
-			<label
-				>Near limit from <input
+			<label>
+				Near limit from <input
 					aria-label="Near limit from"
 					type="number"
 					min="0"
@@ -89,8 +88,8 @@
 						if (e.currentTarget.validity.valid && Number.isFinite(value)) onwarning(value);
 						else e.currentTarget.value = String(warning);
 					}}
-				/>%</label
-			>
+				/>%
+			</label>
 		</details>
 	{/if}
 	{#if stationRows.length && context.voltage && !brief}
@@ -101,9 +100,9 @@
 				<div>
 					<dt>{label}, bus {entry.bus}</dt>
 					<dd>
-						<button class={{ violation: bad }} onclick={() => onselectbus(entry.bus)}
-							>{entry.value.toFixed(4)} pu</button
-						>
+						<button class={{ violation: bad }} onclick={() => onselectbus(entry.bus)}>
+							{entry.value.toFixed(4)} pu
+						</button>
 					</dd>
 				</div>
 			{/each}
@@ -153,8 +152,8 @@
 	.key {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-		gap: var(--space-2xs) var(--space-sm);
-		margin: var(--space-2xs) 0 var(--space-xs);
+		gap: 8px 16px;
+		margin: 10px 0 14px;
 		padding: 0;
 		list-style: none;
 	}
@@ -204,7 +203,8 @@
 	}
 	summary {
 		cursor: pointer;
-		padding: var(--space-2xs) 0;
+		padding: 6px 0;
+		font-weight: 500;
 		overflow-wrap: anywhere;
 	}
 	.station-values {

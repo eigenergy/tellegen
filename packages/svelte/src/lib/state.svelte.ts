@@ -1,6 +1,7 @@
 import type { DcFormula } from '@tellegen/engine';
 import type { AcOpfProgress, AcOpfStop } from './controller/acopf-progress.js';
 import type { NetworkMarks } from './network-marks.js';
+import type { SelectionAnchor } from './selection-anchor.js';
 import type { WaterCase } from './water.svelte.js';
 import { CaseSettings, UserPreferences, recordedCalculationSettings } from './settings.svelte.js';
 import { DEFAULT_MC_PF_OPTIONS, summarizeMcExcludedIslands } from '@tellegen/engine';
@@ -686,6 +687,7 @@ export class AppState {
 	 * other view highlights it. */
 	dynamicsHover = $state.raw<{ kind: 'bus' | 'unit'; key: string } | null>(null);
 	displayMode = $state<DisplayMode>('price');
+	flowPaused = $state(false);
 	get busSizing(): BusSizing {
 		return this.preferences.busSizing;
 	}
@@ -822,8 +824,8 @@ export class AppState {
 	 * map, from the viewport's bottom edge; 0 when it is closed. Read by the
 	 * map's camera padding and by chrome anchored at the bottom. */
 	dockInset = $state(0);
-	/** Projected bus or visible route midpoint in viewport pixels. */
-	selectionAnchor = $state.raw<{ x: number; y: number } | null>(null);
+	/** Projected bus, selected transfer or visible route midpoint in viewport pixels. */
+	selectionAnchor = $state.raw<SelectionAnchor | null>(null);
 	/** `window.innerHeight`, tracked by the shell. The sheet's snaps and the map's
 	 * chrome lift are both fractions of it; the fallback is a desktop window. */
 	viewportHeight = $state(800);
@@ -836,6 +838,7 @@ export class AppState {
 	frameSeq = $state(0);
 	#frameSettled: (() => void) | null = null;
 	#framing: Promise<void> | null = null;
+	#layoutFit: Promise<void> | null = null;
 
 	get active(): CaseState | null {
 		return this.cases.find((c) => c.id === this.activeCaseId) ?? null;
@@ -1030,12 +1033,35 @@ export class AppState {
 		this.#framing = null;
 	}
 
+	/** A save during a dock resize must also wait for the debounce interval
+	 * before the map requests its next frame. Cleanup can cancel that fit. */
+	scheduleLayoutFit(fit: () => void): () => void {
+		let done!: () => void;
+		const pending = new Promise<void>((resolve) => (done = resolve));
+		this.#layoutFit = pending;
+		const finish = () => {
+			if (this.#layoutFit === pending) this.#layoutFit = null;
+			done();
+		};
+		const timer = setTimeout(() => {
+			try {
+				if (this.#layoutFit === pending) fit();
+			} finally {
+				finish();
+			}
+		}, 250);
+		return () => {
+			clearTimeout(timer);
+			finish();
+		};
+	}
+
 	/** A new case can solve before its automatic fit lands. Capture the
 	 * final view, following any replacement fit. In a host with no map,
 	 * omit the camera instead of storing the previous case's position. */
 	async captureCamera(signal: AbortSignal): Promise<CameraSnapshot | null> {
 		signal.throwIfAborted();
-		if (!this.#framing) return this.camera;
+		if (!this.#framing && !this.#layoutFit) return this.camera;
 		let timer: ReturnType<typeof setTimeout>;
 		let stop: () => void;
 		const timeout = new Promise<false>((resolve, reject) => {
@@ -1044,8 +1070,9 @@ export class AppState {
 			timer = setTimeout(() => resolve(false), 4000);
 		});
 		try {
-			while (this.#framing) {
-				if ((await Promise.race([this.#framing, timeout])) === false) return null;
+			while (this.#framing || this.#layoutFit) {
+				if ((await Promise.race([this.#framing ?? this.#layoutFit, timeout])) === false)
+					return null;
 				signal.throwIfAborted();
 			}
 			return this.camera;

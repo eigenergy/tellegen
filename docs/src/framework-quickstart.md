@@ -467,7 +467,9 @@ identifies a trusted example independently of map visibility.
 [CARTO key](https://carto.com/basemaps/apikey) to the hosts that serve your
 app because it is visible to the browser. If you omit the key, the viewer
 uses the same style without a key parameter. It never switches providers
-unless the host supplies a fallback.
+unless the host supplies a fallback. With the default CARTO style and
+no fallback or offline style, the map retries the same URL once after
+a temporary network failure or a stall lasting `basemapTimeoutMs`.
 
 `TellegenMap` (also exported from `@tellegen/svelte/map`) accepts these props
 besides its click callbacks:
@@ -490,10 +492,12 @@ besides its click callbacks:
   branches, or all bus markers, keeps the layer's data; showing only buses or
   only substations filters the markers. While one bus kind is shown, a
   selected bus keeps its marker.
-- Enable `flowDirections` on `TellegenMap` or `TellegenShell` to draw active
-  power arrows on long, visible Mercator line segments. Select a line for its
-  direction and larger terminal MW magnitude. Large networks show the selection
-  alone. A missing or ambiguous direction leaves the line unmarked.
+- Enable `flowDirections` on `TellegenMap` or `TellegenShell` to animate active
+  power arrows on long, visible Mercator line segments. The map shows up to
+  160 arrows. Networks above 2,000 lines show only the selected line's arrow.
+  Select a line for its direction and larger terminal MW magnitude. A missing
+  or ambiguous direction leaves the line unmarked. The scales include a pause
+  control. Reduced motion keeps the arrows still.
 - `extraLayers`: deck.gl layers drawn after tellegen's own, in the same
   overlay. `TellegenShell` takes the same prop and passes it to its map.
 - `attribution`: `'compact'` (default) or `'full'`. There is no off switch.
@@ -596,7 +600,7 @@ exclusion.
 
 ### Map legend
 
-`MapKey` places the scales between the open panels above the map.
+`MapKey` places collapsible scales at the top right of the available map.
 `ControlPanel` shows the scales when the window is too narrow or the
 shell omits `MapKey`. For [engineering interpretation](read-network.md),
 check the units and operating point before comparing two marks.

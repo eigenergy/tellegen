@@ -44,6 +44,30 @@ async function openFeeder(page: Page) {
 	return requests;
 }
 
+test('a short schematic leaves the toolbar usable with the Network sheet open', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1130, height: 660 });
+	await openFeeder(page);
+	await page.getByRole('button', { name: 'Show schematic' }).click();
+	const toolbar = page.getByRole('toolbar', { name: 'Schematic' });
+	const key = page.locator('.schematic-stage details.key');
+	await expect(key).toBeVisible();
+	if (!(await key.evaluate((el) => el.hasAttribute('open')))) await key.locator('summary').click();
+	for (const size of [
+		{ width: 740, height: 390 },
+		{ width: 320, height: 480 }
+	]) {
+		await page.setViewportSize(size);
+		await expect(page.getByRole('complementary', { name: 'Network', exact: true })).toBeVisible();
+		await expect(key).toBeHidden();
+		await toolbar.getByRole('button', { name: 'Close', exact: true }).click({ trial: true });
+	}
+	await page.setViewportSize({ width: 1130, height: 660 });
+	await expect(key).toBeVisible();
+	await expect(key).toHaveAttribute('open', '');
+});
+
 test('a geographic feeder opens at a useful size after zooming the map out', async ({
 	page
 }, info) => {
