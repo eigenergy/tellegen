@@ -151,12 +151,13 @@
 		display: grid;
 		grid-template-columns: 1fr auto;
 		width: 100%;
-		margin: var(--space-sm) 0;
-		padding: var(--space-sm) 0;
+		margin: 12px 0 0;
+		padding: 16px 0 0;
+		row-gap: 5px;
 		background: none;
 		color: var(--accent);
 		border: 0;
-		border-block: 1px solid var(--line);
+		border-top: 1px solid var(--line);
 		text-align: left;
 		cursor: pointer;
 	}

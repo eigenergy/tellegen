@@ -165,6 +165,17 @@ def check_crate_source(merge, source):
     require([c["sha"] for c in commits] == [source], "unexpected release commit list")
 
 
+def checkout_crate_source(merge, source):
+    git("merge-base", "--is-ancestor", merge, "HEAD")
+    require(rev(f"HEAD:{MANIFEST}") == rev(f"{merge}:{MANIFEST}"), "release manifest changed")
+    check_crate_source(merge, source)
+    # release-plz resolves @{upstream} before inspecting the release PR.
+    # Keep the local branch on the reviewed commit even if main has advanced.
+    git("switch", "--create", "publish-source", "--no-track", source)
+    git("branch", "--set-upstream-to=origin/main")
+    require(rev("HEAD") == source, "wrong crate checkout")
+
+
 def verify(merge, prs):
     base, head = parent_pair(merge)
     require(len(prs) == 1 and prs[0]["merge_commit_sha"] == merge
@@ -196,18 +207,26 @@ def replay(base, head, *, legacy=False):
 
 def classify():
     merge = rev("HEAD")
-    changed = git("diff", "--name-only", "HEAD^1", "HEAD", "--", MANIFEST)
-    if not changed:
+    resume = os.environ.get("RESUME_MERGE")
+    if resume:
+        require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                and merge == rev("origin/main"), "recovery requires current main")
+        # Take the revision from main's history, never from an arbitrary ref
+        # supplied to a privileged job. Replay and verify the bot PR below.
+        merge = git("log", "-1", "--format=%H", "--first-parent", "HEAD", "--", MANIFEST).decode().strip()
+        require(merge == resume, "expected the latest release manifest merge")
+    elif not git("diff", "--name-only", "HEAD^1", "HEAD", "--", MANIFEST):
         output(publish="false", npm="false", release="false")
         return
     head, plan = verify(merge, associated(merge))
     targets = plan["artifacts"]
     tag = targets.get("github", [""])[0]
+    require(not resume or tag, "the selected release has no crate")
     for candidate in ([tag] if tag else []) + targets.get("npm", []):
         if git("tag", "--list", candidate):
             require(rev(f"refs/tags/{candidate}^{{commit}}") in ({head} if candidate == tag else {head, merge}),
                     f"conflicting tag {candidate}")
-    output(release="true", source=head, tag=tag, publish=str(bool(tag)).lower(),
+    output(release="true", merge=merge, source=head, tag=tag, publish=str(bool(tag)).lower(),
            npm=str("npm" in targets).lower())
 
 
@@ -342,17 +361,23 @@ def update_pr():
     title, body = pr_text(repo, head, plan)
     args = ["-f", "title=" + title, "-f", "body=" + body]
 
-    def expected(pr, tip=head):
-        return (pr["state"] == "open" and pr["user"]["login"] == BOT and pr["head"]["sha"] == tip
+    # The verified old version commit has exactly one parent. GitHub can
+    # still show that base even after the PR head has caught up to the push.
+    previous_base = rev(previous + "^") if previous else None
+
+    def expected(pr, *, allow_lag=False):
+        return (pr["state"] == "open" and pr["user"]["login"] == BOT
                 and pr["head"]["ref"] == BRANCH and pr["base"]["ref"] == "main"
-                and pr["base"]["sha"] == plan["base"]
+                and (pr["head"]["sha"] == head or (allow_lag and previous and pr["head"]["sha"] == previous))
+                and (pr["base"]["sha"] == plan["base"]
+                     or (allow_lag and previous_base and pr["base"]["sha"] == previous_base))
                 and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == repo)
 
     # The ref and PR can lag the push independently. Only the verified lease
     # may still be visible. Never retry the push or the PR mutation.
     for delay in (0, 1, 2, 4, 8):
         if delay:
-            print(f"Waiting {delay}s for the pushed version head to reach the GitHub API", flush=True)
+            print(f"Waiting {delay}s for the version branch and PR to reach the GitHub API", flush=True)
             time.sleep(delay)
         tip = version_tip(repo)
         require(tip and tip in (head, previous), "version branch changed during refresh")
@@ -361,8 +386,7 @@ def update_pr():
         require((str(prs[0]["number"]) if prs else "") == os.environ["EXPECTED_PR"],
                 "version PR changed during refresh")
         if prs:
-            require(expected(prs[0]) or (previous and expected(prs[0], previous)),
-                    "unexpected version PR")
+            require(expected(prs[0], allow_lag=True), "unexpected version PR")
         if tip == head and (not prs or expected(prs[0])):
             break
     else:
@@ -431,7 +455,7 @@ def main():
                 "version patch checksum mismatch")
         apply_patch(patch, os.environ["EXPECTED_TREE"], os.environ["EXPECTED_MANIFEST"])
     elif command == "crate-source":
-        check_crate_source(rev("HEAD"), os.environ["SOURCE"])
+        checkout_crate_source(os.environ["MERGE"], os.environ["SOURCE"])
     elif command == "verify-tag":
         verify_tag(os.environ["TAG"])
     else:
