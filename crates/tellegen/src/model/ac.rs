@@ -423,15 +423,17 @@ impl AcNetwork {
         }
         // A designation the instance's own references made moot is not reported,
         // nor a demotion of a reference the instance still states.
-        model.diagnostics.retain(|d| match d.code.as_str() {
+        model.diagnostics.retain_mut(|d| match d.code.as_str() {
             "island_reference_designated" => d
                 .buses
                 .iter()
                 .all(|id| slacks.iter().any(|&bus| model.bus_ids[bus] == *id)),
-            "island_reference_demoted" => !d
-                .buses
-                .iter()
-                .any(|id| references.iter().any(|&bus| model.bus_ids[bus] == *id)),
+            "island_reference_demoted" => {
+                d.buses
+                    .retain(|id| !references.iter().any(|&bus| model.bus_ids[bus] == *id));
+                d.message = super::islands::demoted_message(&d.buses);
+                !d.buses.is_empty()
+            }
             _ => true,
         });
         model

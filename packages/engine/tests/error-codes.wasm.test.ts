@@ -100,6 +100,18 @@ describe("engine errors carry a code", () => {
       reference_policy: string;
     };
     expect(solved.reference_policy).toBe("stated");
+    // A Study keeps the islands, and its results record the policy.
+    const settings = JSON.stringify({
+      calculation: "acpf",
+      overrides: { reference_policy: "stated" },
+    });
+    const refused = thrown(() => Study.with_settings(json, settings));
+    expect(errorCode(refused)).toBe("island_reference");
+    expect(islandReferences(refused)).toEqual(islandReferences(error));
+    const study = Study.with_settings(moduleJson, settings);
+    const result = JSON.parse(study.solution()) as { reference_policy: string };
+    expect(result.reference_policy).toBe("stated");
+    study.free();
   });
 
   it("refuses a sensitivity request on the DC power flow", () => {

@@ -365,10 +365,11 @@ pub enum AcPfReferencePolicy {
     /// in-service reference bus holds its stated voltage magnitude and angle
     /// and absorbs its own mismatch, however many an island states, as
     /// MATPOWER's `newtonpf` does. The case fails when an energized island
-    /// states no in-service reference (`none`), every bus of an energized
-    /// island is a reference so nothing is left to solve (`all_reference`),
-    /// or a reference bus hosts no in-service generator (`out_of_service`);
-    /// the error has code `island_reference` and names each such island.
+    /// states no in-service reference (`none`), or a network's reference bus
+    /// hosts no in-service generator (`out_of_service`). Unlike `newtonpf`, it
+    /// also fails when every bus of an energized island is a reference
+    /// (`all_reference`). The error has code `island_reference` and names each
+    /// such island. AC load service and N-1 screening do not take this policy.
     Stated,
 }
 
@@ -1294,8 +1295,8 @@ pub struct SolveDiagnostic {
     /// `island_reference_designated`: a supplied island stated no reference bus,
     /// so the bus of its largest generator became the island's reference.
     /// `island_reference_demoted`: a reference bus hosts no in-service
-    /// generator, so the solve treats it as a load (PQ) bus while its island
-    /// keeps another reference.
+    /// generator, so the solve does not hold it as a reference while its
+    /// island keeps another. Every balanced solve reports it.
     /// `island_extra_reference`: the AC power flow found several reference
     /// buses in one island and kept the first as its slack; the others hold
     /// their voltage magnitude as PV (or PQ) buses. The AC power flow makes

@@ -228,7 +228,7 @@ block reports each one:
   gets one at the bus of its largest generator by `pmax`, the rule PowerIO
   applies to a network with no reference at all.
 - `island_reference_demoted`: a reference bus hosts no online generator, so the
-  solve treats it as a load (PQ) bus. Its island keeps another reference.
+  solve does not hold it as a reference. Its island keeps another reference.
 
 The AC power flow also reports `island_extra_reference` when one island states
 several reference buses. The first one is the slack, and the others hold their
@@ -253,14 +253,18 @@ lists each island it refused, with its buses and a `reason`:
   balanced network that is a reference bus with an online generator; for a
   typed instance, a reference specification.
 - `all_reference`: every bus of the energized island is a stated reference, so
-  there is no bus left to solve for. `buses` names them all.
-- `out_of_service`: a reference bus it states has no online generator, or its
-  island has none and is de-energized. `buses` names those references.
+  there is no bus left to solve for. `buses` names them all. MATPOWER would
+  solve such an island; `stated` refuses it.
+- `out_of_service`: a balanced network's reference bus has no online generator,
+  or a stated reference's island is de-energized. `buses` names those
+  references. A typed instance's reference specification needs no generator.
 
 Under both policies each island solves on its own references, and its angles
 are measured from their stated angles. A case that states one in-service
-reference per island gives the same result under either policy. An AC power
-flow result records the policy in `reference_policy`.
+reference per island, each island with at least one other bus, gives the same
+result under either policy. An AC power flow result, and a Study's, records
+the policy in `reference_policy`. AC load service refuses `stated`, and N-1
+screening does not take the option.
 
 ## AC power flow (polar)
 

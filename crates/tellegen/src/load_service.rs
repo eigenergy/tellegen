@@ -287,6 +287,12 @@ pub(crate) fn read_request(
                     "AC load service requires generator reactive limits",
                 ));
             }
+            if ac.reference_policy == crate::AcPfReferencePolicy::Stated {
+                return Err(coded(
+                    ErrorCode::Unsupported,
+                    "AC load service designates island references; it does not take the stated reference policy",
+                ));
+            }
         }
         crate::settings::apply_balanced_settings(&mut req, &resolved)?;
         return Ok((req, Some(resolved)));

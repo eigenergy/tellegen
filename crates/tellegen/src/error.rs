@@ -144,8 +144,10 @@ pub enum IslandReferenceReason {
     /// Every bus of the energized island is a stated reference, so the AC
     /// power flow has no bus left to solve for.
     AllReference,
-    /// A stated reference bus is out of service: no in-service generator sits
-    /// on it, or the solve leaves its bus or island de-energized.
+    /// A stated reference bus is out of service: in a network, no in-service
+    /// generator sits on it; for any input, the solve leaves its bus or island
+    /// de-energized. A typed instance's `Reference` specification needs no
+    /// generator: it can stand for an external source.
     OutOfService,
 }
 
@@ -274,6 +276,17 @@ impl std::error::Error for EngineError {}
 impl From<EngineError> for String {
     fn from(error: EngineError) -> Self {
         error.message
+    }
+}
+
+/// A plain engine message, with the code its phrase names
+/// ([`ErrorCode::from_message`]), else `invalid_input`.
+impl From<String> for EngineError {
+    fn from(message: String) -> Self {
+        Self::new(
+            ErrorCode::from_message(&message).unwrap_or(ErrorCode::InvalidInput),
+            message,
+        )
     }
 }
 

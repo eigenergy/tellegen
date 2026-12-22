@@ -19,6 +19,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use powerio::{BalancedNetwork, PioModule, PioValue};
+
+use crate::EngineError;
 #[cfg(feature = "conic")]
 use powerio_prob::AcOpfInstance;
 use powerio_prob::{AcPfInstance, DcOpfInstance};
@@ -357,7 +359,7 @@ fn solve_state(
     net: &BalancedNetwork,
     req: &SolveRequest,
     options: &crate::settings::Options,
-) -> Result<Box<dyn SolvedState>, String> {
+) -> Result<Box<dyn SolvedState>, EngineError> {
     match (input, req.formulation) {
         (StudyInput::BalancedNetwork, Problem::DcOpf) => {
             let instance = DcOpfInstance::from_network(net.clone()).map_err(|e| e.to_string())?;
@@ -412,7 +414,8 @@ fn solve_state(
         (input, formulation) => Err(format!(
             "PowerIO {} input cannot start a {formulation:?} Study",
             input.kind()
-        )),
+        )
+        .into()),
     }
 }
 
@@ -641,6 +644,10 @@ impl Study {
     /// Read a retained PowerIO module and solve its declared network or problem
     /// instance. Bare model JSON is not a Study input.
     pub fn new(module_json: &str, formulation: Problem) -> Result<Self, String> {
+        Ok(Self::read(module_json, formulation)?)
+    }
+
+    fn read(module_json: &str, formulation: Problem) -> Result<Self, EngineError> {
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_saved_module(module, formulation)
     }
@@ -648,7 +655,7 @@ impl Study {
     fn from_saved_module(
         module: PioModule<PioValue>,
         formulation: Problem,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, EngineError> {
         let (options, notes) = saved_options(&module, formulation)?;
         let mut study = Self::from_dynamic_module(module, formulation, options)?;
         study.notices = notes
@@ -669,6 +676,15 @@ impl Study {
         module_json: &str,
         request: &crate::settings::SettingsRequest,
     ) -> Result<Self, String> {
+        Ok(Self::try_new_with_settings(module_json, request)?)
+    }
+
+    /// [`new_with_settings`](Study::new_with_settings) with the error's code
+    /// and, for a reference policy refusal, the islands it names.
+    pub fn try_new_with_settings(
+        module_json: &str,
+        request: &crate::settings::SettingsRequest,
+    ) -> Result<Self, EngineError> {
         let resolved = crate::settings::resolve(request)?;
         let formulation = resolved.calculation.problem().ok_or_else(|| {
             format!(
@@ -694,9 +710,23 @@ impl Study {
         formulation: Problem,
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
+        Ok(Self::try_new_with_options(
+            module_json,
+            formulation,
+            options,
+        )?)
+    }
+
+    /// [`new_with_options`](Study::new_with_options) with the error's code
+    /// and, for a reference policy refusal, the islands it names.
+    pub fn try_new_with_options(
+        module_json: &str,
+        formulation: Problem,
+        options: crate::StudyOptions,
+    ) -> Result<Self, EngineError> {
         crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
         if options.branch_susceptance_formula.is_none() {
-            return Self::new(module_json, formulation);
+            return Self::read(module_json, formulation);
         }
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_dynamic_module_with_options(module, formulation, options)
@@ -706,7 +736,7 @@ impl Study {
         module: PioModule<PioValue>,
         formulation: Problem,
         options: crate::StudyOptions,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, EngineError> {
         let mut request = crate::settings::SettingsRequest::new(formulation.into());
         if let Some(record) = module.extensions().get(crate::settings::record::EXTENSION) {
             if let Some(saved) = crate::settings::record::read(record).settings {
@@ -731,11 +761,11 @@ impl Study {
         formulation: Problem,
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
-        Self::from_dynamic_module_with_options(
+        Ok(Self::from_dynamic_module_with_options(
             module.map_value(PioValue::BalancedNetwork),
             formulation,
             options,
-        )
+        )?)
     }
 
     /// Build a retained module from a network for crate tests. Public callers
@@ -745,7 +775,11 @@ impl Study {
         let producer = powerio::Producer::new("tellegen", env!("CARGO_PKG_VERSION"))
             .map_err(|e| e.to_string())?;
         let module = PioModule::new(PioValue::BalancedNetwork(net.clone())).with_producer(producer);
-        Self::from_dynamic_module(module, formulation, crate::settings::Options::new())
+        Ok(Self::from_dynamic_module(
+            module,
+            formulation,
+            crate::settings::Options::new(),
+        )?)
     }
 
     /// Build from a typed PowerIO module, retaining all module records as the
@@ -754,14 +788,17 @@ impl Study {
         module: PioModule<BalancedNetwork>,
         formulation: Problem,
     ) -> Result<Self, String> {
-        Self::from_saved_module(module.map_value(PioValue::BalancedNetwork), formulation)
+        Ok(Self::from_saved_module(
+            module.map_value(PioValue::BalancedNetwork),
+            formulation,
+        )?)
     }
 
     fn from_dynamic_module(
         module: PioModule<PioValue>,
         formulation: Problem,
         calculation_options: crate::settings::Options,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, EngineError> {
         let module = crate::dc_formula::apply_study_options(
             module,
             formulation,
@@ -810,7 +847,8 @@ impl Study {
             other => Err(format!(
                 "PowerIO module holds {}, which cannot start a Study",
                 other.type_name()
-            )),
+            )
+            .into()),
         }
     }
 
@@ -820,7 +858,7 @@ impl Study {
         formulation: Problem,
         base_module_json: String,
         calculation_options: crate::settings::Options,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, EngineError> {
         // A base study must be safe before the first edit. Otherwise an empty
         // study could solve successfully and only discover ambiguous uid lookup
         // when its first preview, commit, save, or export is attempted.
@@ -1221,7 +1259,13 @@ impl Study {
     /// `response` as the adapters emit it: its fields plus this Study's
     /// `objective_kind`. Use it for any response this Study returned.
     pub fn output(&self, response: SolveResponse) -> crate::SolveOutput {
-        crate::SolveOutput::new(response, self.objective_kind())
+        let mut output = crate::SolveOutput::new(response, self.objective_kind());
+        if self.formulation == Problem::AcPf {
+            output.reference_policy = crate::settings::ac_options(&self.calculation_options)
+                .ok()
+                .map(|options| options.reference_policy);
+        }
+        output
     }
 
     /// The most recent committed solution as the adapters emit it.
@@ -1265,7 +1309,7 @@ impl Study {
             }
             Err(error) => {
                 self.constraints = previous;
-                Err(error)
+                Err(error.into())
             }
         }
     }
@@ -1298,6 +1342,16 @@ impl Study {
         edits: &[NetworkEdit],
         sensitivities: &[SensRequest],
     ) -> Result<SolveResponse, String> {
+        Ok(self.try_commit_with(edits, sensitivities)?)
+    }
+
+    /// [`commit_with`](Study::commit_with) with the error's code and, for a
+    /// reference policy refusal, the islands it names.
+    pub fn try_commit_with(
+        &mut self,
+        edits: &[NetworkEdit],
+        sensitivities: &[SensRequest],
+    ) -> Result<SolveResponse, EngineError> {
         let mut next_log = self.log.clone();
         next_log.extend_from_slice(edits);
         // One bound per call, so the log keeps this batch as its own commit
@@ -1325,6 +1379,16 @@ impl Study {
         edits: &[NetworkEdit],
         sensitivities: &[SensRequest],
     ) -> Result<SolveResponse, String> {
+        Ok(self.try_replace_edits_with(edits, sensitivities)?)
+    }
+
+    /// [`replace_edits_with`](Study::replace_edits_with) with the error's code
+    /// and, for a reference policy refusal, the islands it names.
+    pub fn try_replace_edits_with(
+        &mut self,
+        edits: &[NetworkEdit],
+        sensitivities: &[SensRequest],
+    ) -> Result<SolveResponse, EngineError> {
         // Replacing the operating point discards the append history: the whole absolute
         // state becomes one commit (or none, when reset to base).
         let bounds = if edits.is_empty() {
@@ -1340,7 +1404,7 @@ impl Study {
         log: Vec<NetworkEdit>,
         commit_bounds: Vec<usize>,
         sensitivities: &[SensRequest],
-    ) -> Result<SolveResponse, String> {
+    ) -> Result<SolveResponse, EngineError> {
         validate_network_edits(&self.base, &log)?;
         let (solved, resp) = self.solve_log(&log, sensitivities)?;
         self.log = log;
@@ -1354,7 +1418,7 @@ impl Study {
         &self,
         log: &[NetworkEdit],
         sensitivities: &[SensRequest],
-    ) -> Result<(Box<dyn SolvedState>, SolveResponse), String> {
+    ) -> Result<(Box<dyn SolvedState>, SolveResponse), EngineError> {
         let mut req = SolveRequest {
             formulation: self.formulation,
             branch_susceptance_formula: None,

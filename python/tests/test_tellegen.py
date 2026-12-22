@@ -369,36 +369,22 @@ def test_acpf_newton_settings_apply_to_one_solve(case: tellegen.Case):
 
 # Two islands, each stating one reference that hosts a generator: bus 1 at
 # 0 degrees and bus 6 at 10 degrees. Bus 3 holds its voltage with another.
-TWO_ISLANDS = """function mpc = two_islands
-mpc.version = '2';
-mpc.baseMVA = 100;
-mpc.bus = [
- 1 3 0  0  0 0 1 1.02 0  230 1 1.1 0.9;
- 2 1 60 10 0 0 1 1    0  230 1 1.1 0.9;
- 3 2 20 5  0 0 1 1    0  230 1 1.1 0.9;
- 4 1 0  0  0 0 1 1    0  230 1 1.1 0.9;
- 5 1 40 10 0 0 1 1    0  230 1 1.1 0.9;
- 6 3 0  0  0 0 1 1.01 10 230 1 1.1 0.9;
-];
-mpc.gen = [
- 1 0  0 300 -300 1.02 100 GEN1 250 0 0 0 0 0 0 0 0 0 0 0 0;
- 3 20 0 300 -300 1    100 1    250 0 0 0 0 0 0 0 0 0 0 0 0;
- 6 0  0 300 -300 1.01 100 1    250 0 0 0 0 0 0 0 0 0 0 0 0;
-];
-mpc.branch = [
- 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 1 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 4 5 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 4 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 5 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
-];
-"""
+TWO_ISLANDS = (Path(__file__).parent / "fixtures" / "two_islands.m").read_text()
 
 
-def _islands(tmp_path: Path, bus1_generator_status: int) -> tellegen.Case:
+def _islands(
+    tmp_path: Path, generator1: int = 1, second_reference: bool = False, out=()
+) -> tellegen.Case:
+    """`TWO_ISLANDS` with bus 1's generator status, bus 3 as a second
+    reference at 5 degrees, and the `out` branches ("from to") out of service."""
+    text = TWO_ISLANDS.replace("GEN1", str(generator1))
+    if second_reference:
+        text = text.replace(" 3 2 20 5  0 0 1 1    0 ", " 3 3 20 5  0 0 1 1    5 ")
+    for branch in out:
+        row = f" {branch} 0.01 0.1 0 250 250 250 0 0 1 -360 360;"
+        text = text.replace(row, row.replace(" 0 0 1 -360", " 0 0 0 -360"))
     path = tmp_path / "two_islands.m"
-    path.write_text(TWO_ISLANDS.replace("GEN1", str(bus1_generator_status)))
+    path.write_text(text)
     case = tellegen.load(path)
     case.formulation = "acpf"
     return case
@@ -443,15 +429,7 @@ def test_acpf_stated_reference_policy_refuses_an_out_of_service_reference(
 def test_acpf_stated_reference_policy_holds_several_references_in_an_island(
     tmp_path: Path,
 ):
-    # Bus 3 becomes a second reference of the first island, stated at 5 degrees.
-    path = tmp_path / "two_references.m"
-    path.write_text(
-        TWO_ISLANDS.replace("GEN1", "1").replace(
-            " 3 2 20 5  0 0 1 1    0  230", " 3 3 20 5  0 0 1 1    5  230"
-        )
-    )
-    case = tellegen.load(path)
-    case.formulation = "acpf"
+    case = _islands(tmp_path, second_reference=True)
     designated = case.solve()
     assert [(d["code"], d["buses"]) for d in designated["diagnostics"]] == [
         ("island_extra_reference", [3])
@@ -464,36 +442,13 @@ def test_acpf_stated_reference_policy_holds_several_references_in_an_island(
     assert angles[6] == pytest.approx(10.0, abs=1e-9)
 
 
-def _out(case: str, *branches: str) -> str:
-    for branch in branches:
-        row = f" {branch} 0.01 0.1 0 250 250 250 0 0 1 -360 360;"
-        assert row in case, row
-        case = case.replace(row, row.replace(" 0 0 1 -360", " 0 0 0 -360"))
-    return case
-
-
 def test_acpf_stated_reference_policy_refuses_an_island_made_only_of_references(
     tmp_path: Path,
 ):
-    # Bus 6 loses both its lines: a one-bus island whose only bus is a
-    # reference hosting a generator. Buses 4 and 5 are left unsupplied.
-    one_bus = tmp_path / "one_bus.m"
-    one_bus.write_text(_out(TWO_ISLANDS.replace("GEN1", "1"), "4 6", "5 6"))
-    # Bus 3 becomes a second reference and bus 2 is cut off: buses 1 and 3
-    # form a two-bus island of two references.
-    two_bus = tmp_path / "two_bus.m"
-    two_bus.write_text(
-        _out(
-            TWO_ISLANDS.replace("GEN1", "1").replace(
-                " 3 2 20 5  0 0 1 1    0  230", " 3 3 20 5  0 0 1 1    5  230"
-            ),
-            "1 2",
-            "2 3",
-        )
-    )
-    for path, island in ((one_bus, [6]), (two_bus, [1, 3])):
-        case = tellegen.load(path)
-        case.formulation = "acpf"
+    # Bus 6 loses both its lines: a one-bus island of a reference with a
+    # generator. With bus 2 cut off, buses 1 and 3 are two references.
+    for out, second, island in (("4 6", "5 6"), False, [6]), (("1 2", "2 3"), True, [1, 3]):
+        case = _islands(tmp_path, second_reference=second, out=out)
         case.solve()
         with pytest.raises(tellegen.IslandReferenceError, match="as a reference") as error:
             case.solve(reference_policy="stated")

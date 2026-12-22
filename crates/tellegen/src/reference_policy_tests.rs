@@ -11,35 +11,7 @@ use serde_json::json;
 
 /// Three islands, each stating one reference bus that hosts its generator:
 /// bus 1 at 0 degrees, bus 6 at 10 degrees and bus 7 at -5 degrees.
-const THREE_ISLANDS: &str = "\
-function mpc = three_islands
-mpc.version = '2';
-mpc.baseMVA = 100;
-mpc.bus = [
- 1 3 0  0  0 0 1 1.02 0  230 1 1.1 0.9;
- 2 1 60 10 0 0 1 1    0  230 1 1.1 0.9;
- 3 1 20 5  0 0 1 1    0  230 1 1.1 0.9;
- 4 1 0  0  0 0 1 1    0  230 1 1.1 0.9;
- 5 1 40 10 0 0 1 1    0  230 1 1.1 0.9;
- 6 3 0  0  0 0 1 1.01 10 230 1 1.1 0.9;
- 7 3 0  0  0 0 1 1    -5 230 1 1.1 0.9;
- 8 1 5  1  0 0 1 1    0  230 1 1.1 0.9;
-];
-mpc.gen = [
- 1 0 0 300 -300 1.02 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
- 6 0 0 300 -300 1.01 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
- 7 0 0 300 -300 1    100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
-];
-mpc.branch = [
- 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 1 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 4 5 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 4 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 5 6 0.01 0.1 0 250 250 250 0 0 1 -360 360;
- 7 8 0.01 0.1 0 250 250 250 0 0 1 -360 360;
-];
-";
+const THREE_ISLANDS: &str = include_str!("../tests/data/three_islands.m");
 
 const DESIGNATE: &str = r#"{"formulation":"acpf","ac_options":{"reference_policy":"designate"}}"#;
 const STATED: &str = r#"{"formulation":"acpf","ac_options":{"reference_policy":"stated"}}"#;
@@ -66,15 +38,16 @@ fn reference_findings(output: &SolveOutput) -> Vec<(&str, &[usize])> {
 }
 
 fn angle_degrees(output: &SolveOutput, bus: usize) -> f64 {
-    output
-        .response
-        .va
+    bus_value(&output.response.va, bus).to_degrees()
+}
+
+fn bus_value(values: &Option<Vec<BusScalar>>, bus: usize) -> f64 {
+    values
         .iter()
         .flatten()
         .find(|v| v.bus == bus)
         .unwrap()
         .value
-        .to_degrees()
 }
 
 fn violation(
@@ -178,17 +151,6 @@ fn assert_balanced(network: &BalancedNetwork, output: &SolveOutput) {
             "bus {bus}: {q} MVAr leaves, {net_q} MVAr net"
         );
     }
-}
-
-fn magnitude(output: &SolveOutput, bus: usize) -> f64 {
-    output
-        .response
-        .vm
-        .iter()
-        .flatten()
-        .find(|v| v.bus == bus)
-        .unwrap()
-        .value
 }
 
 #[test]
@@ -305,21 +267,12 @@ fn several_references_in_one_island_each_hold_their_stated_voltage_when_stated()
             (angle_degrees(&stated, bus) - degrees).abs() < 1e-9,
             "bus {bus}"
         );
-        assert!((magnitude(&stated, bus) - vm).abs() < 1e-9, "bus {bus}");
+        assert!((bus_value(&stated.response.vm, bus) - vm).abs() < 1e-9);
     }
     assert_balanced(&network, &stated);
     // The island's load of 40 MW, plus losses, is shared by the two references.
-    let output = |gen: usize| {
-        stated
-            .response
-            .dispatch
-            .iter()
-            .flatten()
-            .find(|g| g.gen == gen)
-            .unwrap()
-            .pg
-    };
-    let (at_6, at_5) = (output(2), output(4));
+    let dispatch = stated.response.dispatch.as_ref().unwrap();
+    let (at_6, at_5) = (dispatch[1].pg, dispatch[3].pg);
     assert!(at_5.abs() > 1.0 && at_6.abs() > 1.0, "{at_5} {at_6}");
     assert!(at_5 + at_6 > 40.0 && at_5 + at_6 < 41.0, "{at_5} {at_6}");
 }
@@ -442,6 +395,7 @@ fn the_error_and_the_option_have_stable_wire_names() {
     );
     for (reason, name) in [
         (IslandReferenceReason::Missing, "none"),
+        (IslandReferenceReason::AllReference, "all_reference"),
         (IslandReferenceReason::OutOfService, "out_of_service"),
     ] {
         assert_eq!(serde_json::to_value(reason).unwrap(), json!(name));
@@ -527,16 +481,60 @@ fn a_study_follows_the_policy_in_its_settings() {
     let mut network = three_islands();
     network.buses_mut()[6].kind = BusType::Pv;
     let mut settings = SettingsRequest::new(Calculation::AcPf);
-    assert!(Study::new_with_settings(&module(&network), &settings).is_ok());
+    let study = Study::new_with_settings(&module(&network), &settings).unwrap();
+    let policy = study.solution_output().reference_policy;
+    assert_eq!(policy, Some(AcPfReferencePolicy::Designate));
     settings
         .overrides
         .insert("reference_policy".into(), json!("stated"));
-    let Err(message) = Study::new_with_settings(&module(&network), &settings) else {
+    let Err(error) = Study::try_new_with_settings(&module(&network), &settings) else {
         panic!("the stated policy accepted an island with no reference");
     };
-    assert_eq!(
-        ErrorCode::from_message(&message),
-        Some(ErrorCode::IslandReference)
+    let missing = violation(IslandReferenceReason::Missing, &[7, 8], &[]);
+    assert_eq!(refused(&error), [missing]);
+    let study = Study::new_with_settings(&module(&three_islands()), &settings).unwrap();
+    let policy = study.solution_output().reference_policy;
+    assert_eq!(policy, Some(AcPfReferencePolicy::Stated));
+    // AC load service designates references, so it refuses the stated policy.
+    let request = r#"{"formulation":"acpf","settings":{"reference_policy":"stated"}}"#;
+    let policy = r#"{"mode":"minimum_unserved"}"#;
+    let error =
+        crate::load_service::optimize_json(&module(&three_islands()), request, policy).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Unsupported, "{}", error.message);
+}
+
+#[test]
+fn a_typed_instance_keeps_only_the_demotions_it_does_not_restate() {
+    // Buses 2 and 3 are typed references with no generator. The instance
+    // restates bus 2 as a reference, an external source with no generator,
+    // and bus 3 as a PQ bus.
+    let mut network = three_islands();
+    network.buses_mut()[1].kind = BusType::Ref;
+    network.buses_mut()[2].kind = BusType::Ref;
+    let mut specifications = AcPfInstance::from_network(network.clone())
+        .unwrap()
+        .specifications()
+        .to_vec();
+    specifications[1] = AcBusSpecification::Reference { vm: 1.0, va: 2.0 };
+    specifications[2] = AcBusSpecification::Pq { p: -0.2, q: -0.05 };
+    let instance = AcPfInstance::new(network, specifications).unwrap();
+    let mut request = ControlledRequest::from(SolveRequest {
+        formulation: Problem::AcPf,
+        ..Default::default()
+    });
+    let designated = solve_ac_pf_with_settings(&instance, &request).unwrap();
+    let findings = reference_findings(&designated);
+    assert!(
+        findings.contains(&("island_reference_demoted", &[3][..])),
+        "{findings:?}"
     );
-    assert!(Study::new_with_settings(&module(&three_islands()), &settings).is_ok());
+    // The generator rule is a network's: `stated` holds bus 2 at its angle.
+    request.ac_options = Some(AcPfOptions {
+        reference_policy: AcPfReferencePolicy::Stated,
+        ..Default::default()
+    });
+    let stated = solve_ac_pf_with_settings(&instance, &request).unwrap();
+    assert!((angle_degrees(&stated, 2) - 2.0).abs() < 1e-9);
+    let dispatch = stated.response.dispatch.as_ref().unwrap();
+    assert!(dispatch.iter().all(|row| row.bus != Some(2)));
 }

@@ -112,6 +112,17 @@ fn jserr_code(code: ErrorCode, e: impl std::fmt::Display) -> JsValue {
     thrown(Some(code), &e.to_string())
 }
 
+/// A Study error: a reference policy refusal with its islands, and any other
+/// error coded from its message as before.
+#[cfg(feature = "sensitivity")]
+fn study_err(e: tellegen::EngineError) -> JsValue {
+    if e.code == ErrorCode::IslandReference {
+        engine_err(e)
+    } else {
+        jserr(e)
+    }
+}
+
 /// An engine error that already carries its code. A `stated` reference policy
 /// refusal also carries `island_references`, the islands it names, each as
 /// `{reason, island, buses}`.
@@ -1132,9 +1143,9 @@ impl Study {
             .transpose()
             .map_err(jserr)?
             .unwrap_or_default();
-        tellegen::Study::new_with_options(module_json, problem, options)
+        tellegen::Study::try_new_with_options(module_json, problem, options)
             .map(Study)
-            .map_err(jserr)
+            .map_err(study_err)
     }
 
     /// Build with validated common settings, retained by later commits.
@@ -1142,9 +1153,9 @@ impl Study {
         ensure_input_text(module_json)?;
         ensure_input_text(request)?;
         let request = serde_json::from_str(request).map_err(jserr)?;
-        tellegen::Study::new_with_settings(module_json, &request)
+        tellegen::Study::try_new_with_settings(module_json, &request)
             .map(Study)
-            .map_err(jserr)
+            .map_err(study_err)
     }
 
     /// Apply `edits_json` (a `NetworkEdit[]`) at the committed point and exact-re-solve,
@@ -1162,7 +1173,10 @@ impl Study {
         install_panic_hook();
         let edits = parse_edits(edits_json)?;
         let sensitivities = parse_sensitivities(sensitivities_json)?;
-        let resp = self.0.commit_with(&edits, &sensitivities).map_err(jserr)?;
+        let resp = self
+            .0
+            .try_commit_with(&edits, &sensitivities)
+            .map_err(study_err)?;
         serde_json::to_string(&commit_output(&self.0.output(resp))).map_err(jserr)
     }
 
@@ -1179,8 +1193,8 @@ impl Study {
         let sensitivities = parse_sensitivities(sensitivities_json)?;
         let resp = self
             .0
-            .replace_edits_with(&edits, &sensitivities)
-            .map_err(jserr)?;
+            .try_replace_edits_with(&edits, &sensitivities)
+            .map_err(study_err)?;
         serde_json::to_string(&commit_output(&self.0.output(resp))).map_err(jserr)
     }
 

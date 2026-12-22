@@ -306,19 +306,18 @@ fn demoted_references(report: &IslandReferenceReport) -> Vec<SolveDiagnostic> {
         .map(|buses| SolveDiagnostic {
             unserved_mw: None,
             code: "island_reference_demoted".to_owned(),
-            message: match buses.as_slice() {
-                [bus] => format!(
-                    "reference bus {bus} hosts no in-service generator, so the solve treats \
-                     it as a load (PQ) bus; its island keeps another reference"
-                ),
-                _ => format!(
-                    "reference buses {buses:?} host no in-service generator, so the solve \
-                     treats them as load (PQ) buses; their island keeps another reference"
-                ),
-            },
+            message: demoted_message(&buses),
             buses,
         })
         .collect()
+}
+
+/// The `island_reference_demoted` message for `buses`.
+pub(crate) fn demoted_message(buses: &[usize]) -> String {
+    format!(
+        "reference bus(es) {buses:?} host no in-service generator, so the solve does not \
+         hold them as references; their island keeps another reference"
+    )
 }
 
 #[cfg(test)]

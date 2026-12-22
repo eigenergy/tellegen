@@ -424,7 +424,7 @@
         },
         {
           "const": "out_of_service",
-          "description": "A stated reference bus is out of service: no in-service generator sits\non it, or the solve leaves its bus or island de-energized.",
+          "description": "A stated reference bus is out of service: in a network, no in-service\ngenerator sits on it; for any input, the solve leaves its bus or island\nde-energized. A typed instance's `Reference` specification needs no\ngenerator: it can stand for an external source.",
           "type": "string"
         }
       ]
