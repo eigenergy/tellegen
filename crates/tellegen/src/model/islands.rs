@@ -190,8 +190,8 @@ pub(crate) enum StatedReferences<'a> {
 
 /// Refuse `network` under the `stated` reference policy unless every stated
 /// reference bus is in service and every energized island states at least
-/// one. An island may state several; the AC power flow holds each at its
-/// stated voltage and angle. `designate` accepts every network here.
+/// one and has a bus that is not a reference. An island may state several;
+/// the AC power flow holds each at its stated voltage and angle. `designate` accepts every network here.
 #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) fn require_stated_references(
     network: &BalancedNetwork,
@@ -212,8 +212,9 @@ pub(crate) fn require_stated_references(
 /// The islands of `network` that fail the `stated` reference policy, in order
 /// of each island's first bus. An island is energized when an in-service
 /// generator supplies it, as in [`energize`]. Each energized island must state
-/// at least one reference, none of them out of service. A de-energized island
-/// needs none, but a reference stated there is out of service.
+/// at least one reference, none of them out of service, and keep at least one
+/// bus that is not a reference. A de-energized island needs none, but a
+/// reference stated there is out of service.
 #[cfg_attr(not(feature = "sensitivity"), allow(dead_code))]
 pub(crate) fn stated_reference_violations(
     network: &BalancedNetwork,
@@ -274,6 +275,8 @@ pub(crate) fn stated_reference_violations(
             refuse(IslandReferenceReason::OutOfService, &out);
         } else if island.is_supplied() && usable.is_empty() {
             refuse(IslandReferenceReason::Missing, &[]);
+        } else if island.is_supplied() && usable.len() == island.buses.len() {
+            refuse(IslandReferenceReason::AllReference, &usable);
         }
     }
     violations.sort_by_key(|violation| violation.island[0]);

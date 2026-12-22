@@ -70,7 +70,7 @@ class IslandReferenceError(TellegenInputError):
 
     `.code` is `ISLAND.REFERENCE`. `.island_references` lists each refused
     island as `{"reason": ..., "island": [...], "buses": [...]}`, where
-    `reason` is `"none"` or `"out_of_service"`.
+    `reason` is `"none"`, `"all_reference"` or `"out_of_service"`.
     """
 
     island_references: List[Dict[str, Any]]

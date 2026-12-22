@@ -464,6 +464,44 @@ def test_acpf_stated_reference_policy_holds_several_references_in_an_island(
     assert angles[6] == pytest.approx(10.0, abs=1e-9)
 
 
+def _out(case: str, *branches: str) -> str:
+    for branch in branches:
+        row = f" {branch} 0.01 0.1 0 250 250 250 0 0 1 -360 360;"
+        assert row in case, row
+        case = case.replace(row, row.replace(" 0 0 1 -360", " 0 0 0 -360"))
+    return case
+
+
+def test_acpf_stated_reference_policy_refuses_an_island_made_only_of_references(
+    tmp_path: Path,
+):
+    # Bus 6 loses both its lines: a one-bus island whose only bus is a
+    # reference hosting a generator. Buses 4 and 5 are left unsupplied.
+    one_bus = tmp_path / "one_bus.m"
+    one_bus.write_text(_out(TWO_ISLANDS.replace("GEN1", "1"), "4 6", "5 6"))
+    # Bus 3 becomes a second reference and bus 2 is cut off: buses 1 and 3
+    # form a two-bus island of two references.
+    two_bus = tmp_path / "two_bus.m"
+    two_bus.write_text(
+        _out(
+            TWO_ISLANDS.replace("GEN1", "1").replace(
+                " 3 2 20 5  0 0 1 1    0  230", " 3 3 20 5  0 0 1 1    5  230"
+            ),
+            "1 2",
+            "2 3",
+        )
+    )
+    for path, island in ((one_bus, [6]), (two_bus, [1, 3])):
+        case = tellegen.load(path)
+        case.formulation = "acpf"
+        case.solve()
+        with pytest.raises(tellegen.IslandReferenceError, match="as a reference") as error:
+            case.solve(reference_policy="stated")
+        assert error.value.island_references == [
+            {"reason": "all_reference", "island": island, "buses": island}
+        ]
+
+
 @pytest.mark.parametrize("options", [
     {"unknown": 1}, {"tolerance": 0.0}, {"q_limit_tolerance": -1e-6},
     {"max_iterations": 0}, {"restarts": -1}, {"max_q_rounds": 0},

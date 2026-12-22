@@ -252,6 +252,8 @@ lists each island it refused, with its buses and a `reason`:
 - `none`: the energized island states no in-service reference bus. For a
   balanced network that is a reference bus with an online generator; for a
   typed instance, a reference specification.
+- `all_reference`: every bus of the energized island is a stated reference, so
+  there is no bus left to solve for. `buses` names them all.
 - `out_of_service`: a reference bus it states has no online generator, or its
   island has none and is de-energized. `buses` names those references.
 
@@ -321,7 +323,7 @@ the generator limits.
 | `enforce_q_limits` | `true` | Switch a PV bus to PQ at its aggregate generator reactive limit, releasing its voltage magnitude. The slack keeps regulating. |
 | `q_limit_tolerance` | `1e-6` | Allow violations up to this nonnegative amount in pu before switching a PV bus. |
 | `max_q_rounds` | `12` | Maximum rounds per start, including the initial solve. Must be at least one. A pending switch at the cap fails the start. |
-| `reference_policy` | `"designate"` | `"stated"` holds every stated reference bus at its voltage and angle, and refuses a case with an energized island that states none in service. See [islands](#islands). |
+| `reference_policy` | `"designate"` | `"stated"` holds every stated reference bus at its voltage and angle, and refuses a case with an energized island that states none in service or only references. See [islands](#islands). |
 
 Tolerances must be finite. Counts are integers. The maximum work budget
 `(restarts + 2) × max_q_rounds × max_iterations` must fit in an unsigned

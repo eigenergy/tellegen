@@ -132,7 +132,7 @@ impl std::fmt::Display for ErrorCode {
 pub(crate) const STATED_REFERENCE_PHRASE: &str = "the stated reference policy refuses";
 
 /// Why an island fails the AC power flow's `stated` reference policy, as the
-/// JSON tags `"none"` and `"out_of_service"`.
+/// JSON tags `"none"`, `"all_reference"` and `"out_of_service"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -141,16 +141,20 @@ pub enum IslandReferenceReason {
     /// The energized island states no in-service reference bus.
     #[serde(rename = "none")]
     Missing,
+    /// Every bus of the energized island is a stated reference, so the AC
+    /// power flow has no bus left to solve for.
+    AllReference,
     /// A stated reference bus is out of service: no in-service generator sits
     /// on it, or the solve leaves its bus or island de-energized.
     OutOfService,
 }
 
 impl IslandReferenceReason {
-    /// The wire name: `none` or `out_of_service`.
+    /// The wire name: `none`, `all_reference` or `out_of_service`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Missing => "none",
+            Self::AllReference => "all_reference",
             Self::OutOfService => "out_of_service",
         }
     }
@@ -165,7 +169,8 @@ pub struct IslandReferenceViolation {
     pub reason: IslandReferenceReason,
     /// The island's buses in ascending order. Its first bus represents it.
     pub island: Vec<usize>,
-    /// The out-of-service reference buses. Empty for `none`.
+    /// The island's reference buses that fail: the out-of-service ones for
+    /// `out_of_service`, every one for `all_reference`. Empty for `none`.
     pub buses: Vec<usize>,
 }
 
@@ -200,7 +205,8 @@ impl EngineError {
     pub(crate) fn stated_references(violations: Vec<IslandReferenceViolation>) -> Self {
         let mut message = format!(
             "{STATED_REFERENCE_PHRASE} the case: the AC power flow needs every stated reference \
-             bus in service and at least one in each energized island"
+             bus in service, at least one in each energized island, and a bus to solve for \
+             in each"
         );
         for violation in &violations {
             let island = &violation.island;
@@ -214,6 +220,9 @@ impl EngineError {
             };
             let reason = match violation.reason {
                 IslandReferenceReason::Missing => "states no reference bus".to_owned(),
+                IslandReferenceReason::AllReference => {
+                    "states every one of its buses as a reference".to_owned()
+                }
                 IslandReferenceReason::OutOfService => format!(
                     "states reference bus(es) {} that are out of service",
                     short_list(&violation.buses)

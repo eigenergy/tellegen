@@ -325,6 +325,56 @@ fn several_references_in_one_island_each_hold_their_stated_voltage_when_stated()
 }
 
 #[test]
+fn an_island_made_only_of_references_is_refused_when_stated() {
+    // Bus 7's island loses its line to bus 8: a one-bus island whose only bus
+    // is a reference hosting a generator. Bus 8 is left unsupplied.
+    let mut network = three_islands();
+    network.branches_mut()[6].in_service = false;
+    let designated = solve(&network, DESIGNATE).unwrap();
+    assert!(reference_findings(&designated).is_empty());
+    assert_eq!(angle_degrees(&designated, 7), -5.0);
+    let error = solve(&network, STATED).unwrap_err();
+    assert_eq!(
+        refused(&error),
+        [violation(IslandReferenceReason::AllReference, &[7], &[7])]
+    );
+    assert!(
+        error
+            .message
+            .contains("the island of bus 7 states every one of its buses as a reference"),
+        "{}",
+        error.message
+    );
+
+    // Bus 8 becomes a second reference of bus 7's island, with a generator
+    // of its own: a two-bus island of two references.
+    let mut network = three_islands();
+    let bus = &mut network.buses_mut()[7];
+    (bus.kind, bus.va) = (BusType::Ref, -3.0);
+    let mut generator = network.generators()[2].clone();
+    (generator.bus, generator.uid) = (BusId(8), None);
+    network.generators_mut().push(generator);
+    let designated = solve(&network, DESIGNATE).unwrap();
+    assert_eq!(
+        reference_findings(&designated),
+        [("island_extra_reference", &[8][..])]
+    );
+    let error = solve(&network, STATED).unwrap_err();
+    assert_eq!(
+        refused(&error),
+        [violation(
+            IslandReferenceReason::AllReference,
+            &[7, 8],
+            &[7, 8]
+        )]
+    );
+    assert_eq!(
+        serde_json::to_value(&error.island_references[0]).unwrap()["reason"],
+        "all_reference"
+    );
+}
+
+#[test]
 fn every_failing_island_is_named_in_order() {
     // Bus 3 states a second reference with no generator, and bus 7's island
     // states none.

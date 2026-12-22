@@ -202,7 +202,7 @@
         },
         {
           "const": "stated",
-          "description": "Solve the references the case states, or fail before iterating. Every\nin-service reference bus holds its stated voltage magnitude and angle\nand absorbs its own mismatch, however many an island states, as\nMATPOWER's `newtonpf` does. The case fails when an energized island\nstates no in-service reference (`none`) or a reference bus hosts no\nin-service generator (`out_of_service`); the error has code\n`island_reference` and names each such island.",
+          "description": "Solve the references the case states, or fail before iterating. Every\nin-service reference bus holds its stated voltage magnitude and angle\nand absorbs its own mismatch, however many an island states, as\nMATPOWER's `newtonpf` does. The case fails when an energized island\nstates no in-service reference (`none`), every bus of an energized\nisland is a reference so nothing is left to solve (`all_reference`),\nor a reference bus hosts no in-service generator (`out_of_service`);\nthe error has code `island_reference` and names each such island.",
           "type": "string"
         }
       ]

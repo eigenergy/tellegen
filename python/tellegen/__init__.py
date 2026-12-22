@@ -599,7 +599,8 @@ class Case:
           states at its stated voltage and angle, several per island if the
           case states them, and raises `IslandReferenceError` before
           iterating when an energized island states no in-service reference
-          or a reference hosts no in-service generator. The default,
+          or is made only of references, or a reference hosts no in-service
+          generator. The default,
           `"designate"`, picks a reference where needed and reports it in
           `diagnostics`. The result's `reference_policy` records the policy.
 

@@ -365,9 +365,10 @@ pub enum AcPfReferencePolicy {
     /// in-service reference bus holds its stated voltage magnitude and angle
     /// and absorbs its own mismatch, however many an island states, as
     /// MATPOWER's `newtonpf` does. The case fails when an energized island
-    /// states no in-service reference (`none`) or a reference bus hosts no
-    /// in-service generator (`out_of_service`); the error has code
-    /// `island_reference` and names each such island.
+    /// states no in-service reference (`none`), every bus of an energized
+    /// island is a reference so nothing is left to solve (`all_reference`),
+    /// or a reference bus hosts no in-service generator (`out_of_service`);
+    /// the error has code `island_reference` and names each such island.
     Stated,
 }
 

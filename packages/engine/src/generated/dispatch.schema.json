@@ -410,11 +410,16 @@
       "type": "object"
     },
     "IslandReferenceReason": {
-      "description": "Why an island fails the AC power flow's `stated` reference policy, as the\nJSON tags `\"none\"` and `\"out_of_service\"`.",
+      "description": "Why an island fails the AC power flow's `stated` reference policy, as the\nJSON tags `\"none\"`, `\"all_reference\"` and `\"out_of_service\"`.",
       "oneOf": [
         {
           "const": "none",
           "description": "The energized island states no in-service reference bus.",
+          "type": "string"
+        },
+        {
+          "const": "all_reference",
+          "description": "Every bus of the energized island is a stated reference, so the AC\npower flow has no bus left to solve for.",
           "type": "string"
         },
         {
@@ -428,7 +433,7 @@
       "description": "One island the `stated` reference policy refused. Bus numbers are the\ncase's original ids.",
       "properties": {
         "buses": {
-          "description": "The out-of-service reference buses. Empty for `none`.",
+          "description": "The island's reference buses that fail: the out-of-service ones for\n`out_of_service`, every one for `all_reference`. Empty for `none`.",
           "items": {
             "format": "uint",
             "minimum": 0,
