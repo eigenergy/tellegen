@@ -136,16 +136,16 @@
       "type": "string"
     },
     "AcPfReferencePolicy": {
-      "description": "Where the AC power flow takes each island's reference bus, as the lowercase\nJSON tags `\"designate\"` and `\"stated\"`. Each island solves on its own\nreference under both, with its angles measured from that bus.",
+      "description": "Where the AC power flow takes each island's reference buses. The\nformulation docs' Islands section gives the rules.",
       "oneOf": [
         {
           "const": "designate",
-          "description": "Repair the case's references and report each change: an energized\nisland with no usable reference takes its largest generator's bus\n(`island_reference_designated`), a reference with no in-service\ngenerator is solved as a PQ bus (`island_reference_demoted`), and extra\nreferences in an island hold only their voltage magnitude\n(`island_extra_reference`).",
+          "description": "Repair missing or unusable references and report each repair.",
           "type": "string"
         },
         {
           "const": "stated",
-          "description": "Solve the references the case states, or fail before iterating. Every\nin-service reference bus holds its stated voltage magnitude and angle\nand absorbs its own mismatch, however many an island states, as\nMATPOWER's `newtonpf` does. The case fails when an energized island\nstates no in-service reference (`none`), or a network's reference bus\nhosts no in-service generator (`out_of_service`). Unlike `newtonpf`, it\nalso fails when every bus of an energized island is a reference\n(`all_reference`). The error has code `island_reference` and names each\nsuch island. AC load service and N-1 screening do not take this policy.",
+          "description": "Hold every stated reference at its voltage and angle, several per island\nincluded, or fail with `island_reference` before iterating.",
           "type": "string"
         }
       ]
@@ -2907,7 +2907,7 @@
           "type": "array"
         },
         "code": {
-          "description": "`island_deenergized`: an island with no in-service generator was left\nout of the solve; its buses carry no results and its load is unserved.\nThe message is PowerIO's finding; for an island an HVDC line fed, it\nnames the lines taken out of service with the island and the power\nthey scheduled into it.\n`island_reference_designated`: a supplied island stated no reference bus,\nso the bus of its largest generator became the island's reference.\n`island_reference_demoted`: a reference bus hosts no in-service\ngenerator, so the solve does not hold it as a reference while its\nisland keeps another. Every balanced solve reports it.\n`island_extra_reference`: the AC power flow found several reference\nbuses in one island and kept the first as its slack; the others hold\ntheir voltage magnitude as PV (or PQ) buses. The AC power flow makes\nthese changes only under the `designate` reference policy; `stated`\nholds every stated reference at its voltage and angle, and refuses an\nisland it cannot solve as stated ([`AcPfReferencePolicy`]).\n`BUILD.HVDC.FIXED_INJECTION`: PowerIO's statement of what the in-service\nHVDC lines inject as fixed transfers at their terminal buses.\n`BUILD.HVDC.TERMINAL_INACTIVE`: an in-service HVDC line has a terminal bus\noutside the solve, so neither end injects; `buses` are its two terminals.\n`TRANSFORM.INSTANCE.ASSUMPTION`: a bus coded PV has no in service\ngenerator to hold its voltage, so the AC power flow solves for that\nvoltage; `buses` is the bus.\n`reduced_accuracy`: the conic solver met only its reduced tolerances.\n`settings_ignored`: a reopened Study could not apply some or all of the\ncalculation settings its saved module recorded, such as an option this\nengine does not know; engine defaults stand in for what was dropped.",
+          "description": "`island_deenergized`: an island with no in-service generator was left\nout of the solve; its buses carry no results and its load is unserved.\nThe message is PowerIO's finding; for an island an HVDC line fed, it\nnames the lines taken out of service with the island and the power\nthey scheduled into it.\n`island_reference_designated`: a supplied island stated no reference bus,\nso the bus of its largest generator became the island's reference.\n`island_reference_demoted`: a reference bus with no in-service generator\nwas not held as one; its island keeps another.\n`island_extra_reference`: the AC power flow found several reference\nbuses in one island and kept the first as its slack; the others hold\ntheir voltage magnitude as PV (or PQ) buses. Not under `stated`.\n`BUILD.HVDC.FIXED_INJECTION`: PowerIO's statement of what the in-service\nHVDC lines inject as fixed transfers at their terminal buses.\n`BUILD.HVDC.TERMINAL_INACTIVE`: an in-service HVDC line has a terminal bus\noutside the solve, so neither end injects; `buses` are its two terminals.\n`TRANSFORM.INSTANCE.ASSUMPTION`: a bus coded PV has no in service\ngenerator to hold its voltage, so the AC power flow solves for that\nvoltage; `buses` is the bus.\n`reduced_accuracy`: the conic solver met only its reduced tolerances.\n`settings_ignored`: a reopened Study could not apply some or all of the\ncalculation settings its saved module recorded, such as an option this\nengine does not know; engine defaults stand in for what was dropped.",
           "type": "string"
         },
         "message": {
@@ -3233,7 +3233,7 @@
               "type": "null"
             }
           ],
-          "description": "The reference policy an AC power flow solved under\n([`AcPfOptions::reference_policy`]). Absent for other formulations."
+          "description": "The AC power flow's reference policy. Absent for other formulations."
         },
         "sensitivities": {
           "description": "One self-describing matrix per requested cell, in request order. Each carries\nits own row/column element ids and the served-unit label.",

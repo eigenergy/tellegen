@@ -346,30 +346,17 @@ pub enum PowerFlowStart {
     Case,
 }
 
-/// Where the AC power flow takes each island's reference bus, as the lowercase
-/// JSON tags `"designate"` and `"stated"`. Each island solves on its own
-/// reference under both, with its angles measured from that bus.
+/// Where the AC power flow takes each island's reference buses. The
+/// formulation docs' Islands section gives the rules.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum AcPfReferencePolicy {
-    /// Repair the case's references and report each change: an energized
-    /// island with no usable reference takes its largest generator's bus
-    /// (`island_reference_designated`), a reference with no in-service
-    /// generator is solved as a PQ bus (`island_reference_demoted`), and extra
-    /// references in an island hold only their voltage magnitude
-    /// (`island_extra_reference`).
+    /// Repair missing or unusable references and report each repair.
     #[default]
     Designate,
-    /// Solve the references the case states, or fail before iterating. Every
-    /// in-service reference bus holds its stated voltage magnitude and angle
-    /// and absorbs its own mismatch, however many an island states, as
-    /// MATPOWER's `newtonpf` does. The case fails when an energized island
-    /// states no in-service reference (`none`), or a network's reference bus
-    /// hosts no in-service generator (`out_of_service`). Unlike `newtonpf`, it
-    /// also fails when every bus of an energized island is a reference
-    /// (`all_reference`). The error has code `island_reference` and names each
-    /// such island. AC load service and N-1 screening do not take this policy.
+    /// Hold every stated reference at its voltage and angle, several per island
+    /// included, or fail with `island_reference` before iterating.
     Stated,
 }
 
@@ -1000,8 +987,7 @@ pub struct SolveOutput {
     /// with [`ControlledRequest::report_q_limits`], empty if none switched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q_limits: Option<Vec<AcPfQLimit>>,
-    /// The reference policy an AC power flow solved under
-    /// ([`AcPfOptions::reference_policy`]). Absent for other formulations.
+    /// The AC power flow's reference policy. Absent for other formulations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_policy: Option<AcPfReferencePolicy>,
     /// The limits a soft-limit AC OPF violated (`soft_limits` requests
@@ -1294,15 +1280,11 @@ pub struct SolveDiagnostic {
     /// they scheduled into it.
     /// `island_reference_designated`: a supplied island stated no reference bus,
     /// so the bus of its largest generator became the island's reference.
-    /// `island_reference_demoted`: a reference bus hosts no in-service
-    /// generator, so the solve does not hold it as a reference while its
-    /// island keeps another. Every balanced solve reports it.
+    /// `island_reference_demoted`: a reference bus with no in-service generator
+    /// was not held as one; its island keeps another.
     /// `island_extra_reference`: the AC power flow found several reference
     /// buses in one island and kept the first as its slack; the others hold
-    /// their voltage magnitude as PV (or PQ) buses. The AC power flow makes
-    /// these changes only under the `designate` reference policy; `stated`
-    /// holds every stated reference at its voltage and angle, and refuses an
-    /// island it cannot solve as stated ([`AcPfReferencePolicy`]).
+    /// their voltage magnitude as PV (or PQ) buses. Not under `stated`.
     /// `BUILD.HVDC.FIXED_INJECTION`: PowerIO's statement of what the in-service
     /// HVDC lines inject as fixed transfers at their terminal buses.
     /// `BUILD.HVDC.TERMINAL_INACTIVE`: an in-service HVDC line has a terminal bus
