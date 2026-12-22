@@ -27,6 +27,9 @@ from release_io import MANIFEST, PACKAGES, encode, output, require
 
 # Delays before reads. Immutable mismatches fail on the first observation.
 DELAYS = (0, 2, 5, 10, 20, 30)
+# npm can accept a tarball minutes before its version or dist-tag is visible.
+# Poll read-only endpoints for about five minutes, never retry the upload.
+NPM_DELAYS = DELAYS + (30,) * 8
 PLATFORMS = {"linux-x86_64", "linux-aarch64", "macos-x86_64", "macos-arm64", "windows-x64"}
 PLAN = "publish-plan.json"
 
@@ -472,7 +475,8 @@ def preflight(target, expected, folder, receipt):
 
 
 def verify(target, expected, files):
-    for attempt, delay in enumerate(DELAYS, 1):
+    delays = NPM_DELAYS if target == "npm" else DELAYS
+    for attempt, delay in enumerate(delays, 1):
         if delay:
             time.sleep(delay)
         try:
@@ -487,8 +491,8 @@ def verify(target, expected, files):
             for name, digest in sorted(files.items()):
                 print("Verified", name, digest)
             return
-        print(f"{target} read {attempt}/{len(DELAYS)} waiting for {sorted(pending)}", flush=True)
-    raise SystemExit(f"{target} publication incomplete after {len(DELAYS)} reads")
+        print(f"{target} read {attempt}/{len(delays)} waiting for {sorted(pending)}", flush=True)
+    raise SystemExit(f"{target} publication incomplete after {len(delays)} reads")
 
 
 def main():

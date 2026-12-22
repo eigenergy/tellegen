@@ -93,6 +93,27 @@ test('the desktop menu bar leaves the scales and their controls on the map', asy
 	await expect(key).toContainText('at every bus');
 });
 
+test('the map scales leave space beside the dock and collapse without losing the selected variable', async ({
+	page
+}) => {
+	await open(page, 1600);
+	const scales = page.getByRole('complementary', { name: 'Map scales' });
+	const tabs = page.locator('.panel-toolbar');
+	const demand = scales.getByRole('button', { name: 'Demand', exact: true });
+	await demand.click();
+	const box = (await scales.boundingBox())!;
+	const left = (await tabs.boundingBox())!;
+	expect(left.height).toBeGreaterThanOrEqual(44);
+	expect(box.x).toBeGreaterThan(left.x + left.width + 12);
+	expect(box.width).toBeLessThan(900);
+	expect(box.height).toBeLessThan(90);
+	await scales.getByRole('button', { name: 'Hide map scales' }).click();
+	await expect(demand).toHaveCount(0);
+	expect((await scales.boundingBox())!.width).toBeLessThan(140);
+	await scales.getByRole('button', { name: 'Show map scales' }).click();
+	await expect(demand).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the menu bar works from the keyboard', async ({ page }) => {
 	await open(page, 1440);
 	const bar = page.locator('header').getByRole('menubar');
@@ -272,25 +293,33 @@ test('a selection opens an inspector beside the element and leaves the Network p
 		const bus = { x: cue.x + cue.width / 2, y: cue.y + cue.height / 2 };
 		return {
 			box,
-			gap: Math.round(Math.min(Math.abs(box.x - bus.x), Math.abs(bus.x - (box.x + box.width)))),
+			bus,
+			gap: Math.min(Math.abs(box.x - bus.x), Math.abs(bus.x - (box.x + box.width))),
 			level: bus.y >= box.y - 1 && bus.y <= box.y + box.height + 1
 		};
 	};
-	// The map may still be easing to the bus, so wait for the inspector to settle.
-	await expect.poll(async () => (await beside()).gap).toBe(24);
+	// The inspector snaps to a whole CSS pixel, while the marker can sit on a half pixel.
+	const expectBeside = () =>
+		expect.poll(async () => Math.abs((await beside()).gap - 24)).toBeLessThanOrEqual(0.51);
+	// The pointer can reach the right gap during the initial camera move.
+	// Wait for the 30 px pan to clear the scales and the pointer's 10 px margin.
+	const key = (await page.getByRole('complementary', { name: 'Map scales' }).boundingBox())!;
+	await expect.poll(async () => (await beside()).bus.y).toBeGreaterThan(key.y + key.height + 40);
+	await expectBeside();
 	const first = await beside();
 	expect(first.level).toBe(true);
 	expect(first.box.x).toBeGreaterThanOrEqual(before!.x + before!.width);
 	expect(first.box.x + first.box.width).toBeLessThanOrEqual(1440);
 	expect(first.box.y + first.box.height).toBeLessThanOrEqual(800);
 
-	// The inspector follows its bus when the map moves.
+	// One drag update moves the map a known distance without a momentum
+	// fling that can carry the marker out of the viewport on fast browsers.
 	await page.mouse.move(900, 700);
 	await page.mouse.down();
-	await page.mouse.move(860, 670, { steps: 6 });
+	await page.mouse.move(860, 670);
 	await page.mouse.up();
 	await expect.poll(async () => (await beside()).box.x).not.toBe(first.box.x);
-	await expect.poll(async () => (await beside()).gap).toBe(24);
+	await expectBeside();
 	expect((await beside()).level).toBe(true);
 
 	// Edit > Clear selection closes it, as Escape does.
@@ -326,6 +355,57 @@ test('a selected line has its rating slider in the inspector', async ({ page }) 
 	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText(/^Line /);
 	await expect(inspector(page).getByLabel('Rating delta at selected line')).toBeVisible();
 	await expect(network(page).getByLabel('Rating delta at selected line')).toHaveCount(0);
+});
+
+test('the moving arrow and its MW label stay clear of the line inspector', async ({ page }) => {
+	await open(page, 1440);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await network(page)
+		.getByRole('button', { name: /^Peak loading/ })
+		.click();
+	await expect(inspector(page).getByTestId('sensitivity-title')).toHaveText(/^Line /);
+	const cue = page.locator('.transfer-cues.selected');
+	await expect(cue.locator('text')).toContainText('MW');
+	// Sample a full cycle after the camera and inspector settle.
+	await expect
+		.poll(() =>
+			cue.evaluate(async (svg) => {
+				const overlap = (a: DOMRect, b: DOMRect) =>
+					a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+				const start = performance.now();
+				const positions = new Set<string>();
+				do {
+					await new Promise(requestAnimationFrame);
+					const path = svg.querySelector('path')!;
+					const arrow = path.getBoundingClientRect();
+					const label = svg.querySelector('text')!.getBoundingClientRect();
+					const box = document
+						.querySelector('[data-testid=selection-inspector]')!
+						.getBoundingClientRect();
+					if (overlap(arrow, label) || overlap(box, arrow) || overlap(box, label)) return false;
+					positions.add(path.getAttribute('d')!);
+				} while (performance.now() - start < 2400);
+				return positions.size > 1;
+			})
+		)
+		.toBe(true);
+});
+
+test('a diagram selection stays visible below expanded case and solver details', async ({
+	page
+}) => {
+	await open(page, 1130, 660);
+	await page.getByRole('button', { name: 'Show diagram' }).click();
+	const panel = network(page);
+	await panel.locator('.case-data summary').click();
+	await panel.locator('.internals summary').click();
+	await selectBus(page, '2');
+	const title = panel.getByTestId('sensitivity-title');
+	await expect(title).toHaveText('Bus 2');
+	await expect(title).toBeInViewport();
+	await expect(panel.getByLabel('Demand delta at selected bus')).toBeInViewport();
+	await page.setViewportSize({ width: 1130, height: 590 });
+	await expect(title).toBeInViewport();
 });
 
 test('the scales fit between the desktop docks and follow the selected variable', async ({

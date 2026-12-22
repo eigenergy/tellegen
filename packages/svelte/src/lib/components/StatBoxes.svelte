@@ -52,6 +52,16 @@
 		padding-block: var(--space-md);
 		border-block: 1px solid var(--line);
 	}
+	@media (min-width: 961px) and (min-height: 500px) {
+		.inline {
+			padding-block: 18px;
+			margin-bottom: 10px;
+			gap: 20px;
+		}
+		.inline dd {
+			margin-top: 6px;
+		}
+	}
 	.inline .stat {
 		border: 0;
 		background: none;

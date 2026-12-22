@@ -1,5 +1,11 @@
 # @tellegen/analytics
 
+## 0.1.1
+
+### Patch Changes
+
+- [#548](https://github.com/eigenergy/tellegen/pull/548) [`d19d241`](https://github.com/eigenergy/tellegen/commit/d19d241afd3ce9f75ef13af2ae36bbe3c61404cf) Thanks [@samtalki](https://github.com/samtalki)! - Add an opt-in counter for fixed event names and optional interface callbacks for file imports, exports, calculations, stops and retries. Hosts choose whether to connect them. Mounting the components makes no analytics requests.
+
 ## 0.1.0
 
 ### Minor Changes
