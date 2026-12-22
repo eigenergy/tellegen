@@ -1964,14 +1964,10 @@ impl Run<'static> {
         if let Some(tol) = settings.acceptable_tolerance {
             set("acceptable_tol", format!("{tol:e}"));
         }
-        if settings.threads == Some(1) {
-            // POUNCE has no thread option. FERAL hands a supernode subtree
-            // to its pool only above this flop count; past u64::MAX it hands
-            // none, so each factorisation runs on the calling thread (its
-            // triangular solves may still use the pool). The option reaches
-            // the restoration phase and every recovery attempt, which
-            // rebuild their linear solvers from the options.
-            set("feral_min_par_flops", "1e30".into());
+        if let Some(threads) = settings.threads {
+            // The restoration phase and every recovery attempt rebuild their
+            // linear solvers from the options, so they keep the count too.
+            set("feral_num_threads", threads.to_string());
         }
         run.recovery = settings.recovery.unwrap_or(true);
         if !run.recovery {
@@ -3615,6 +3611,29 @@ mpc.gencost = [
         let epigraph = model.columns.piecewise_epigraph[0].expect("piecewise epigraph");
         x[epigraph] -= 1.0e-4;
         assert_primal_rejected("piecewise epigraph", &model, &x, solved.objective);
+    }
+
+    #[test]
+    fn the_thread_count_reaches_the_linear_solver() {
+        let count = |threads: Option<u32>| {
+            let settings = SolverSettings {
+                threads,
+                ..SolverSettings::default()
+            };
+            let run = Run::with_settings(SolveControl::new(), &settings).unwrap();
+            let mut application = IpoptApplication::new();
+            application
+                .initialize_with_options_str(&run.options)
+                .unwrap();
+            pounce_rs::pounce_algorithm::application::feral_config_from_options(
+                application.options(),
+            )
+            .num_threads
+        };
+        assert_eq!(count(Some(1)), Some(1));
+        assert_eq!(count(Some(4)), Some(4));
+        // Without a count the solver derives one from the machine.
+        assert_eq!(count(None), None);
     }
 
     // POUNCE rescales variables and the objective on its own when generator

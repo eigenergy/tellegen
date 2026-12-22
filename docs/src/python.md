@@ -362,8 +362,11 @@ except tellegen.SolveStopped as stopped:
   violations and `acceptable_tolerance` for an acceptable fallback.
   Use `solver={"accuracy": "tight"}` for a maximum bus mismatch of 1e-8
   per unit. Add `"recovery": False` to disable retries. Set `"print_level"`
-  to 1 for phases or 5 for iterations in `solver_log`. With `"threads": 1`,
-  sparse factorization runs on the calling thread.
+  to 1 for phases or 5 for iterations in `solver_log`. Set `"threads"` from 1
+  to 256 to choose how many threads the linear solver uses for this solve. The
+  result is the same at any count. By default it uses every core, or
+  `RAYON_NUM_THREADS` when set. Evaluating derivatives always follows
+  `RAYON_NUM_THREADS`, so set that too to keep a solve on one core.
 - `objective="cost"` minimizes generation cost. Choose `"losses"` to
   minimize real losses in MW or `"feasibility"` to find a feasible point.
 - `limits` selects thermal ratings and angle limits. For example,

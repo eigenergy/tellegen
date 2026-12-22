@@ -6465,16 +6465,21 @@ mod tests {
 
     #[cfg(feature = "acopf")]
     #[test]
-    fn serial_factorisation_solves_and_other_thread_counts_are_refused() {
+    fn thread_counts_keep_the_answer_and_out_of_range_ones_are_refused() {
         let instance = case3_acopf_instance();
         let base = solved_output(&instance, &acopf_request(None)).response;
-        let serial = acopf_json(serde_json::json!({"solver": {"threads": 1}}));
-        let response = solved_output(&instance, &serial).response;
-        let (a, b) = (base.objective.unwrap(), response.objective.unwrap());
-        assert!((a - b).abs() <= 1e-9 * a.abs(), "{a} against {b}");
-        let four = acopf_json(serde_json::json!({"solver": {"threads": 4}}));
-        let error = solve_ac_opf_with_settings(&instance, &four).expect_err("four threads");
-        assert_eq!(error.code, ErrorCode::OutOfRange);
+        let with = |threads: u32| acopf_json(serde_json::json!({"solver": {"threads": threads}}));
+        for threads in [1, 4] {
+            let response = solved_output(&instance, &with(threads)).response;
+            // The linear solver's results do not depend on the count.
+            assert_eq!(response.objective, base.objective, "{threads} threads");
+        }
+        for threads in [0, 257] {
+            let error = solve_ac_opf_with_settings(&instance, &with(threads))
+                .expect_err("a count out of range");
+            assert_eq!(error.code, ErrorCode::OutOfRange);
+            assert!(error.message.contains("from 1 to 256"), "{}", error.message);
+        }
     }
 
     #[cfg(feature = "acopf")]
