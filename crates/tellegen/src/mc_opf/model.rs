@@ -4,7 +4,9 @@ use super::duals::{
     Rule,
 };
 use pounce_nl::nl_reader::{BinOp, CmpOp, Expr, NlProblem, NlProblemParts, UnaryOp};
-use powerio_matrix::{McAcOpfPreparation, McOpfDeviceKind};
+use powerio_matrix::{
+    McAcOpfPreparation, McAcOpfPreparationWithUnbalance, McOpfDeviceKind, McOpfUnbalanceLimit,
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
@@ -149,6 +151,32 @@ pub(super) enum StartLift {
     LogVoltage(usize, Pair, f64),
     Voltage(Pair, Pair),
 }
+/// The coefficients a model is compiled from, with the voltage unbalance caps
+/// that PowerIO returns beside them. The model enforces both.
+#[derive(Clone, Debug)]
+pub(super) struct Prepared {
+    pub preparation: McAcOpfPreparation,
+    pub unbalance_limits: Vec<McOpfUnbalanceLimit>,
+}
+impl From<McAcOpfPreparationWithUnbalance> for Prepared {
+    fn from(p: McAcOpfPreparationWithUnbalance) -> Self {
+        Self {
+            preparation: p.preparation,
+            unbalance_limits: p.unbalance_limits,
+        }
+    }
+}
+/// Tests recompile a bare preparation. Solver code goes through
+/// `initial::prepare`, which keeps the caps.
+#[cfg(test)]
+impl From<McAcOpfPreparation> for Prepared {
+    fn from(preparation: McAcOpfPreparation) -> Self {
+        Self {
+            preparation,
+            unbalance_limits: Vec::new(),
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub(super) struct Model {
     pub service: Option<crate::load_service::LoadServicePolicy>,
@@ -156,6 +184,7 @@ pub(super) struct Model {
     pub start_lifts: Vec<StartLift>,
     pub zero_columns: Vec<usize>,
     pub prep: McAcOpfPreparation,
+    pub unbalance_limits: Vec<McOpfUnbalanceLimit>,
     pub voltage: Vec<Pair>,
     pub branch_current: Vec<Vec<Pair>>,
     /// Per branch, conductor, and end: optional active/reactive lift columns.
@@ -469,42 +498,42 @@ impl Builder {
         ids
     }
 }
-pub(super) fn compile(prep: McAcOpfPreparation) -> Result<Model, String> {
+pub(super) fn compile(prep: impl Into<Prepared>) -> Result<Model, String> {
     // Version 1/2 reports predate canonical voltage-dependent parameter maps.
-    compile_inner(prep, None, false, false, false, None)
+    compile_inner(prep.into(), None, false, false, false, None)
 }
 pub(super) fn compile_with_load_parameters(
-    prep: McAcOpfPreparation,
+    prep: impl Into<Prepared>,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 3 reports include load mappings but predate inverter mappings.
-    compile_inner(prep, Some(network), false, false, false, None)
+    compile_inner(prep.into(), Some(network), false, false, false, None)
 }
 pub(super) fn compile_with_inverter_parameters(
-    prep: McAcOpfPreparation,
+    prep: impl Into<Prepared>,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 4 predates transformer mappings.
-    compile_inner(prep, Some(network), true, false, false, None)
+    compile_inner(prep.into(), Some(network), true, false, false, None)
 }
 pub(super) fn compile_with_transformer_parameters(
-    prep: McAcOpfPreparation,
+    prep: impl Into<Prepared>,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
     // Version 5 predates shared control-profile parameter mappings.
-    compile_inner(prep, Some(network), true, true, false, None)
+    compile_inner(prep.into(), Some(network), true, true, false, None)
 }
 pub(super) fn compile_with_parameters(
-    prep: McAcOpfPreparation,
+    prep: impl Into<Prepared>,
     network: &powerio::MulticonductorNetwork,
 ) -> Result<Model, String> {
-    compile_inner(prep, Some(network), true, true, true, None)
+    compile_inner(prep.into(), Some(network), true, true, true, None)
 }
 pub(super) fn compile_service(
-    prep: McAcOpfPreparation,
+    prep: impl Into<Prepared>,
     policy: crate::load_service::LoadServicePolicy,
 ) -> Result<Model, String> {
-    compile_inner(prep, None, false, false, false, Some(policy))
+    compile_inner(prep.into(), None, false, false, false, Some(policy))
 }
 
 fn served(target: Expr, shed: Option<usize>) -> Expr {
@@ -519,13 +548,17 @@ fn served(target: Expr, shed: Option<usize>) -> Expr {
 }
 
 fn compile_inner(
-    prep: McAcOpfPreparation,
+    prepared: Prepared,
     network: Option<&powerio::MulticonductorNetwork>,
     inverter_parameters: bool,
     transformer_parameters: bool,
     control_parameters: bool,
     service: Option<crate::load_service::LoadServicePolicy>,
 ) -> Result<Model, String> {
+    let Prepared {
+        preparation: prep,
+        unbalance_limits,
+    } = prepared;
     let canonical_loads = network.map(|n| {
         n.loads()
             .iter()
@@ -1329,7 +1362,7 @@ fn compile_inner(
             );
         }
     }
-    for limit in &prep.unbalance_limits {
+    for limit in &unbalance_limits {
         // |V2| <= u |V1| as (V2/u)^2 - V1^2 <= 0, both sequence voltages
         // lifted as for the sequence limits above. No square root, and the
         // row is strictly satisfied at a balanced start.
@@ -1464,6 +1497,7 @@ fn compile_inner(
         zero_columns: b.zero_columns,
         units: b.units,
         prep,
+        unbalance_limits,
         voltage,
         branch_current,
         branch_power,

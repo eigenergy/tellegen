@@ -604,7 +604,7 @@ fn check_with(
             checks.mismatch("relative_limit_violation", (1.0 - v / floor).max(0.0))?;
         }
     }
-    for limit in &prep.unbalance_limits {
+    for limit in &model.unbalance_limits {
         checks.at(limit.identity.clone(), None);
         let magnitude = |combination: &[(usize, [f64; 2])]| {
             combination

@@ -1,6 +1,6 @@
 //! Complete result transport through PowerIO's public extension mechanism.
 use super::*;
-use powerio_matrix::McAcOpfPreparation;
+use powerio_matrix::{McAcOpfPreparation, McOpfUnbalanceLimit};
 use sha2::{Digest, Sha256};
 
 /// Versioned Tellegen result data accompanying a canonical McAcOpfSolution.
@@ -98,8 +98,17 @@ struct Report {
     scaling_zones: Vec<McOpfScalingZone>,
 }
 
-pub(super) fn fingerprint(prep: &McAcOpfPreparation) -> Result<String, McOpfError> {
-    let bytes = serde_json::to_vec(prep).map_err(|e| invalid(e.to_string()))?;
+/// Unbalance caps enter the hash only where a network has them, so a report
+/// saved without one keeps its fingerprint.
+pub(super) fn fingerprint(
+    prep: &McAcOpfPreparation,
+    unbalance_limits: &[McOpfUnbalanceLimit],
+) -> Result<String, McOpfError> {
+    let mut bytes = serde_json::to_vec(prep).map_err(|e| invalid(e.to_string()))?;
+    if !unbalance_limits.is_empty() {
+        bytes.push(0);
+        serde_json::to_writer(&mut bytes, unbalance_limits).map_err(|e| invalid(e.to_string()))?;
+    }
     Ok(
         Sha256::digest([b"tellegen/mc-ivr-v2\0".as_slice(), &bytes].concat())
             .iter()
@@ -253,7 +262,7 @@ impl Report {
         {
             return Err(invalid("legacy PF reports use different constraint scaling; solve again before using their duals or sensitivities"));
         }
-        let prep = initial::prepare(
+        let prepared = initial::prepare(
             solution.instance(),
             &McAcOpfAssemblyOptions::new(self.options.voltage_base_v, self.options.power_base_va),
         )
@@ -261,11 +270,12 @@ impl Report {
             e.stage = McOpfStage::Import;
             e
         })?;
-        if self.fingerprint != fingerprint(&prep)? {
+        if self.fingerprint != fingerprint(&prepared.preparation, &prepared.unbalance_limits)? {
             return Err(invalid(
                 "MC OPF report fingerprint does not match its instance and bases",
             ));
         }
+        let prep = &prepared.preparation;
         let pf_diagnostics = validate::check_power_factors(
             solution.instance().network(),
             &self.devices,
@@ -287,18 +297,21 @@ impl Report {
                 return Err(invalid("dual report without collection option"));
             }
             let model = if self.version < 3 {
-                model::compile(prep.clone())
+                model::compile(prepared.clone())
             } else if self.version == 3 {
-                model::compile_with_load_parameters(prep.clone(), solution.instance().network())
+                model::compile_with_load_parameters(prepared.clone(), solution.instance().network())
             } else if self.version == 4 {
-                model::compile_with_inverter_parameters(prep.clone(), solution.instance().network())
+                model::compile_with_inverter_parameters(
+                    prepared.clone(),
+                    solution.instance().network(),
+                )
             } else if self.version == 5 {
                 model::compile_with_transformer_parameters(
-                    prep.clone(),
+                    prepared.clone(),
                     solution.instance().network(),
                 )
             } else {
-                model::compile_with_parameters(prep.clone(), solution.instance().network())
+                model::compile_with_parameters(prepared.clone(), solution.instance().network())
             }
             .map_err(invalid)?;
             let checked = duals
@@ -340,7 +353,7 @@ impl Report {
         let ids = |indices: &[usize]| -> Vec<_> {
             indices
                 .iter()
-                .map(|&i| McOpfTerminalId::at(&prep, i))
+                .map(|&i| McOpfTerminalId::at(prep, i))
                 .collect()
         };
         let check = |ok: bool, owner: &str| -> Result<(), McOpfError> {
@@ -384,7 +397,7 @@ impl Report {
             "accepted residual summary",
         )?;
         for (i, t) in self.terminals.iter().enumerate() {
-            check(t.terminal == McOpfTerminalId::at(&prep, i), "terminal axis")?;
+            check(t.terminal == McOpfTerminalId::at(prep, i), "terminal axis")?;
             let magnitude = solution
                 .terminal_voltage_magnitude(&t.terminal.bus, &t.terminal.terminal)
                 .unwrap();
@@ -425,7 +438,7 @@ impl Report {
                 .coils
                 .iter()
                 .enumerate()
-                .map(|(i, c)| McOpfCoilAxis::new(&prep, i, c.positive, c.negative))
+                .map(|(i, c)| McOpfCoilAxis::new(prep, i, c.positive, c.negative))
                 .collect();
             check(
                 r.identity == p.identity
@@ -494,7 +507,7 @@ impl Report {
                 .coils
                 .iter()
                 .enumerate()
-                .map(|(i, c)| McOpfCoilAxis::new(&prep, i, c.positive, c.negative))
+                .map(|(i, c)| McOpfCoilAxis::new(prep, i, c.positive, c.negative))
                 .collect();
             check(
                 r.identity == p.identity
@@ -510,9 +523,8 @@ impl Report {
                 let base_i = self.options.power_base_va / self.options.voltage_base_v;
                 check(
                     port.name == expected.name
-                        && port.positive == McOpfTerminalId::at(&prep, expected.positive)
-                        && port.negative
-                            == expected.negative.map(|n| McOpfTerminalId::at(&prep, n))
+                        && port.positive == McOpfTerminalId::at(prep, expected.positive)
+                        && port.negative == expected.negative.map(|n| McOpfTerminalId::at(prep, n))
                         && port.current_limit_a == expected.current_max.map(|i| i * base_i)
                         && port.apparent_limit_va
                             == expected

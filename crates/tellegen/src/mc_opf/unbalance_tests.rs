@@ -165,10 +165,7 @@ fn the_acceptance_check_sees_a_violated_cap() {
     // under the same point: the model's own row is no longer what is checked.
     let natural = unbalance(&solve(network(None, false)).unwrap());
     let instance = McAcOpfInstance::from_network(network(Some(2.0 * natural), false)).unwrap();
-    let mut m = model::compile(
-        powerio_matrix::build_mc_ac_opf_preparation(&instance, &Default::default()).unwrap(),
-    )
-    .unwrap();
+    let mut m = model::compile(initial::prepare(&instance, &Default::default()).unwrap()).unwrap();
     let t = Rc::new(RefCell::new(NlTnlp::try_new(m.problem.clone()).unwrap()));
     let mut app = IpoptApplication::new();
     app.initialize_with_options_str("linear_solver feral\nprint_level 0\ntol 1e-9\n")
@@ -181,7 +178,7 @@ fn the_acceptance_check_sees_a_violated_cap() {
     let t = t.borrow();
     let x = t.final_x().unwrap().to_vec();
     validate::check(&m, &x, t.final_obj(), 1e-6).unwrap();
-    m.prep.unbalance_limits[0].upper = 0.5 * natural;
+    m.unbalance_limits[0].upper = 0.5 * natural;
     let Err(error) = validate::check(&m, &x, t.final_obj(), 1e-6) else {
         panic!("the tightened cap must fail the check");
     };
@@ -242,4 +239,45 @@ fn the_dual_audit_runs_with_a_binding_cap() {
         .unwrap();
     assert!(row.multiplier.abs() > 1e-6, "{}", row.multiplier);
     assert!(duals.kkt.stationarity_relative_inf < 1e-6);
+}
+
+#[test]
+fn a_zero_cap_balances_the_bus() {
+    let natural = unbalance(&solve(network(None, true)).unwrap());
+    let half = solve(network(Some(0.5 * natural), true)).unwrap();
+    let zero = solve(network(Some(0.0), true)).unwrap();
+    assert!(unbalance(&zero) < 1e-6, "{}", unbalance(&zero));
+    assert!(zero.solution.objective() > half.solution.objective());
+    // Without a generator nothing can remove the unbalance.
+    assert!(solve(network(Some(0.0), false)).is_err());
+}
+
+#[test]
+fn a_saved_result_keeps_its_cap() {
+    let natural = unbalance(&solve(network(None, true)).unwrap());
+    let print = |cap| {
+        let instance = McAcOpfInstance::from_network(network(cap, true)).unwrap();
+        let prep = initial::prepare(&instance, &Default::default()).unwrap();
+        assert_eq!(prep.unbalance_limits.len(), usize::from(cap.is_some()));
+        result::fingerprint(&prep.preparation, &prep.unbalance_limits).unwrap()
+    };
+    assert_ne!(print(None), print(Some(0.01)));
+    assert_ne!(print(Some(0.02)), print(Some(0.01)));
+
+    let capped = solve(network(Some(0.5 * natural), true)).unwrap();
+    let read = McOpfResult::from_module_json(&capped.to_module_json().unwrap()).unwrap();
+    assert_eq!(read.fingerprint, capped.fingerprint);
+}
+
+#[cfg(feature = "distribution-opf")]
+#[test]
+fn the_limit_analysis_reads_a_capped_study() {
+    use crate::distribution_opf::{Dispatch, DispatchPlan, NonlinearOptions};
+    let instance = McAcOpfInstance::from_network(network(Some(0.5), true)).unwrap();
+    let study = DispatchPlan::new(&instance, &Dispatch::default())
+        .unwrap()
+        .nonlinear(&NonlinearOptions::default(), crate::SolveControl::new())
+        .unwrap();
+    assert_eq!(study.stopped, None);
+    study.analyze().unwrap();
 }

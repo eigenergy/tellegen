@@ -635,7 +635,8 @@ The value is dimensionless, 0.02 for two percent. It needs exactly three phase
 terminals, and it belongs to the bus's `terminal_voltage_bounds` selection. The
 row is not convex, so a solve can end in a local optimum. The acceptance check
 measures the ratio from the terminal voltages. The dual audit reports the row's
-multiplier; there is no marginal value for the cap itself yet.
+multiplier; there is no marginal value for the cap itself yet. The limit
+listing of a distribution study has no row for it either.
 
 Instance constraint selection uses `transformer:<name>` in `conductor_limits`
 for transformer limits and `ibr:<name>` in `generator_capability` for inverter

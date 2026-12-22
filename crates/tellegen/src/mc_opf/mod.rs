@@ -69,7 +69,9 @@ use crate::nlp::{configure_restoration, CancellableNlTnlp};
 use pounce_nl::nl_reader::NlTnlp;
 use pounce_rs::{ApplicationReturnStatus, IpoptApplication, TNLP};
 use powerio::{McAcOpfInstance, McAcOpfSolution, PioModule, PioValue, Termination};
-use powerio_matrix::{build_mc_ac_opf_preparation, McAcOpfAssemblyOptions};
+#[cfg(test)]
+use powerio_matrix::build_mc_ac_opf_preparation;
+use powerio_matrix::McAcOpfAssemblyOptions;
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -479,7 +481,7 @@ fn solve_one_shot(
         &McAcOpfAssemblyOptions::new(options.voltage_base_v, options.power_base_va),
     )?;
     record_stage(&mut profile, &mut stage, "preparation");
-    let fingerprint = result::fingerprint(&prep)?;
+    let fingerprint = result::fingerprint(&prep.preparation, &prep.unbalance_limits)?;
     record_stage(&mut profile, &mut stage, "fingerprint");
     let mut model = model::compile_with_parameters(prep, instance.network())
         .map_err(|e| McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Compilation, e))?;
