@@ -135,7 +135,6 @@ describe('style URLs', () => {
 		expect(defaultBasemap('dark', { hideLabels: false, cartoApiKey: 'k' }).primary).toBe(
 			`${CARTO_STYLES.dark}?key=k`
 		);
-
 	});
 
 	it('uses only CARTO in the viewer, with and without a key', () => {
@@ -346,6 +345,88 @@ describe('OpenFreeMap tuning', () => {
 		expect(openFreeMapEdits(renamed, 'dark').map((e) => ({ ...e, layer: strip(e.layer) }))).toEqual(
 			openFreeMapEdits(ofmDark, 'dark')
 		);
+	});
+});
+
+describe('first basemap request', () => {
+	const carto = resolveBasemap({ theme: 'light', hideBasemapLabels: false, cartoApiKey: 'key' });
+	const watch = (map: FakeMap) => attachBasemapFallback(map, carto, {}, { retryAfterMs: 8000 });
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('retries a stalled source once even if the style already arrived', () => {
+		const map = new FakeMap();
+		watch(map);
+		map.emit('style.load');
+		map.emit('sourcedata', { sourceId: 'carto', isSourceLoaded: true });
+		vi.advanceTimersByTime(8000);
+		expect(map.styles).toEqual([{ style: carto.primary, options: { diff: false } }]);
+		map.emit('error', { error: ajaxError(503, 'Unavailable') });
+		vi.advanceTimersByTime(10000);
+		expect(map.styles).toHaveLength(1);
+	});
+
+	it('recovers an initial batch of failed tiles, even if MapLibre reports load', () => {
+		const map = new FakeMap();
+		watch(map);
+		map.emit('style.load');
+		for (let i = 0; i < 4; i++)
+			map.emit('error', { sourceId: 'carto', tile: {}, error: ajaxError(503, 'Unavailable') });
+		map.emit('load');
+		vi.advanceTimersByTime(500);
+		expect(map.styles).toEqual([{ style: carto.primary, options: { diff: false } }]);
+	});
+
+	it('counts all sources when the host omits getStyle', () => {
+		const map = new FakeMap();
+		map.getStyle = undefined;
+		watch(map);
+		map.emit('style.load');
+		map.emit('error', { sourceId: 'land', tile: {}, error: ajaxError(503, 'Unavailable') });
+		map.emit('load');
+		vi.advanceTimersByTime(500);
+		expect(map.styles).toHaveLength(1);
+	});
+
+	it.each(['raster', 'vector'] as const)('retries a mix of %s 404s and 503s', (type) => {
+		const map = new FakeMap();
+		map.sources.carto = { type };
+		watch(map);
+		map.emit('style.load');
+		const tile =
+			type === 'vector' ? { state: 'loaded', latestFeatureIndex: null } : { state: 'errored' };
+		const missing = { sourceId: 'carto', tile, isSourceLoaded: true };
+		map.emit('sourcedata', missing);
+		map.emit('error', { sourceId: 'carto', tile: {}, error: ajaxError(503, 'Unavailable') });
+		map.emit('sourcedata', missing);
+		map.emit('load');
+		vi.advanceTimersByTime(10000);
+		expect(map.styles).toEqual([{ style: carto.primary, options: { diff: false } }]);
+	});
+
+	it('cancels retries after a tile, a permission change, or a denied request', () => {
+		for (const event of ['tile', 'detach', 'denied']) {
+			const map = new FakeMap();
+			const detach = watch(map);
+			map.emit('style.load');
+			map.emit('error', { sourceId: 'carto', tile: {}, error: ajaxError(503, 'Unavailable') });
+			if (event === 'tile')
+				map.emit('sourcedata', {
+					sourceId: 'carto',
+					tile: { state: 'loaded', latestFeatureIndex: {} }
+				});
+			if (event === 'denied')
+				map.emit('error', { sourceId: 'carto', tile: {}, error: ajaxError(403, 'Forbidden') });
+			if (event === 'detach') detach();
+			vi.advanceTimersByTime(10000);
+			expect(map.styles).toHaveLength(0);
+			detach();
+			expect(map.listenerCount()).toBe(0);
+		}
 	});
 });
 

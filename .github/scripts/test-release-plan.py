@@ -206,6 +206,58 @@ class Planner(unittest.TestCase):
         with self.assertRaises(SystemExit):
             planner.check_crate_source(merge, base)
 
+    def test_recovery_replays_only_the_latest_release_on_main(self):
+        base = self.repository()
+        write(planner.MANIFEST, {"versions": {}})
+        planner.git("add", planner.MANIFEST)
+        tree = planner.git("write-tree").decode().strip()
+        head = commit(tree, base)
+        merge = commit(tree, base, head)
+        later = commit(tree, merge)
+        planner.git("checkout", "-q", "--detach", later)
+        planner.git("update-ref", "refs/remotes/origin/main", later)
+        plan = {"artifacts": {"github": ["v1.2.4"]}}
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", RESUME_MERGE=merge), \
+                patch.object(planner, "associated", return_value=["bot"]) as lookup, \
+                patch.object(planner, "verify", return_value=(head, plan)) as verify:
+            planner.classify()
+            lookup.assert_called_once_with(merge)
+            verify.assert_called_once_with(merge, ["bot"])
+            self.assertEqual(self.outputs()["source"], head)
+            self.assertEqual(self.outputs()["merge"], merge)
+            for value in (base, head, later, "HEAD^", "refs/heads/main"):
+                with patch.dict(os.environ, RESUME_MERGE=value), self.assertRaisesRegex(SystemExit, "latest"):
+                    planner.classify()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="push"), self.assertRaisesRegex(SystemExit, "main"):
+                planner.classify()
+            verify.assert_called_once()
+            plan["artifacts"].clear()
+            with self.assertRaisesRegex(SystemExit, "no crate"):
+                planner.classify()
+            planner.git("update-ref", "refs/remotes/origin/main", merge)
+            with self.assertRaisesRegex(SystemExit, "current main"):
+                planner.classify()
+
+    def test_crate_publisher_has_an_upstream_at_the_exact_reviewed_commit(self):
+        base = self.repository()
+        write(planner.MANIFEST, {"versions": {}})
+        planner.git("add", planner.MANIFEST)
+        tree = planner.git("write-tree").decode().strip()
+        head = commit(tree, base)
+        merge = commit(tree, base, head)
+        later = commit(tree, merge)
+        planner.git("remote", "add", "origin", ".")
+        planner.git("update-ref", "refs/remotes/origin/main", later)
+        planner.git("checkout", "-q", "--detach", later)
+        pr = dict(pull(head, "closed"), merged_at="now", merge_commit_sha=merge, number=17)
+        pr["base"]["sha"] = base
+        with patch.object(planner, "read_prs", side_effect=[[pr], [{"sha": head}]]):
+            planner.checkout_crate_source(merge, head)
+        self.assertEqual(planner.rev("HEAD"), head)
+        self.assertEqual(planner.git("rev-parse", "--abbrev-ref", "--symbolic-full-name",
+                                     "@{upstream}").strip(), b"origin/main")
+        self.assertEqual(planner.rev("origin/main"), later)
+
     def test_no_manifest_change_has_no_publish_consequence(self):
         with patch.object(planner, "git", side_effect=[b"merge", b""]), \
                 patch.object(planner, "associated") as associated:
@@ -223,7 +275,7 @@ class Planner(unittest.TestCase):
                         planner.classify()
             with patch.object(planner, "git", side_effect=[b"merge", b"changed", b"", b""]):
                 planner.classify()
-        self.assertEqual(self.outputs(), dict(release="true", source="head", tag="v1.2.4",
+        self.assertEqual(self.outputs(), dict(release="true", merge="merge", source="head", tag="v1.2.4",
                                               publish="true", npm="true"))
 
     def packages(self, version="1.0.1", tag="latest"):
@@ -291,7 +343,8 @@ class Planner(unittest.TestCase):
         with patch.dict(os.environ, GITHUB_SHA="base", EXPECTED_PR="123", EXPECTED="before"), \
                 patch.object(planner, "version_tip", return_value="head"), \
                 patch.object(planner, "git", return_value=remote_heads()), \
-                patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base"}.__getitem__), \
+                patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base",
+                                                          "before^": "old-main"}.__getitem__), \
                 patch.object(planner, "read_prs") as read, \
                 patch.object(subprocess, "check_output", return_value=planner.encode(pr)) as api:
             for method, prs in [("POST", []), ("PATCH", [dict(pr, body="old")])]:
@@ -334,6 +387,7 @@ class Planner(unittest.TestCase):
         pr = dict(pull("head"), number=123, title=title, body=body)
         pr["base"]["sha"] = "base"
         stale = dict(pr, head=dict(pr["head"], sha="before"))
+        old_base = dict(pr["base"], sha="old-main")
         fork = dict(stale["head"], repo={"full_name": "fork/project"})
 
         def ref(sha, branch=planner.BRANCH):
@@ -343,12 +397,14 @@ class Planner(unittest.TestCase):
             return planner.encode([[row]])
 
         with patch.dict(os.environ, GITHUB_SHA="base", EXPECTED_PR="123", EXPECTED="before"), \
-                patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base"}.__getitem__), \
+                patch.object(planner, "rev", side_effect={"HEAD": "head", "HEAD^": "base",
+                                                          "before^": "old-main"}.__getitem__), \
                 patch("time.sleep") as sleep, patch.object(subprocess, "check_output") as api:
-            api.side_effect = [ref("before"), listing(stale), ref("head"), listing(stale),
+            api.side_effect = [ref("before"), listing(dict(stale, base=old_base)),
+                               ref("head"), listing(stale), ref("head"), listing(dict(pr, base=old_base)),
                                ref("head"), listing(pr), remote_heads(), planner.encode(pr)]
             planner.update_pr()
-            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(sleep.call_count, 3)
             self.assertEqual([c.args[0][4] for c in api.call_args_list if "-X" in c.args[0]], ["PATCH"])
 
             for reads in ([ref("other")], [ref("before", "other")],
@@ -356,6 +412,8 @@ class Planner(unittest.TestCase):
                           [ref("head"), listing(dict(stale, user={"login": "other"}))],
                           [ref("head"), listing(dict(stale, head=dict(stale["head"], ref="other")))],
                           [ref("head"), listing(dict(stale, head=fork))],
+                          [ref("head"), listing(dict(pr, base=dict(old_base, sha="unrelated")))],
+                          [ref("head"), listing(dict(pr, base=dict(old_base, ref="other")))],
                           [ref("head"), listing(pr), remote_heads(head="other")],
                           [ref("head"), listing(pr), remote_heads(base="other")]):
                 api.reset_mock()
@@ -366,12 +424,14 @@ class Planner(unittest.TestCase):
                 sleep.assert_not_called()
                 self.assertFalse(any("-X" in c.args[0] for c in api.call_args_list))
 
-            api.reset_mock()
-            api.side_effect = [ref("head"), listing(stale)] * 5
-            with self.assertRaisesRegex(SystemExit, "did not converge"):
-                planner.update_pr()
-            self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2, 4, 8])
-            self.assertFalse(any("-X" in c.args[0] for c in api.call_args_list))
+            for delayed in (stale, dict(pr, base=old_base)):
+                api.reset_mock()
+                sleep.reset_mock()
+                api.side_effect = [ref("head"), listing(delayed)] * 5
+                with self.assertRaisesRegex(SystemExit, "did not converge"):
+                    planner.update_pr()
+                self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2, 4, 8])
+                self.assertFalse(any("-X" in c.args[0] for c in api.call_args_list))
 
     def test_package_tags_validate_all_existing_targets_before_writing(self):
         self.packages()

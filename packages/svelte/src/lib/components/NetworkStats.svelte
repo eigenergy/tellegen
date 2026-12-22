@@ -15,8 +15,6 @@
 	{@const stats = ctrl.networkStats}
 	{@const [cname, cregion] = splitName(app.active?.name ?? '')}
 	<h2>{cname} <span class="region">{cregion}</span></h2>
-	<OutcomeVerdict />
-	{@render lead?.()}
 	<dl>
 		<div>
 			<dt>Buses</dt>
@@ -27,11 +25,13 @@
 			<dd class="mono">{stats.branches.toLocaleString('en-US')}</dd>
 		</div>
 	</dl>
+	<OutcomeVerdict />
+	{@render lead?.()}
 {/if}
 
 <style>
 	h2 {
-		margin: 0 0 var(--space-lg);
+		margin: 0 0 6px;
 		font-size: var(--fs-heading);
 		font-weight: 600;
 	}
@@ -42,7 +42,10 @@
 	}
 
 	dl {
-		margin: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 20px;
+		margin: 0 0 16px;
 		font-size: var(--fs-data);
 	}
 
@@ -50,7 +53,7 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: baseline;
-		gap: var(--space-lg);
+		gap: 5px;
 		padding: var(--space-3xs) 0;
 	}
 
@@ -60,6 +63,6 @@
 
 	dd {
 		margin: 0;
-		text-align: right;
+		font-weight: 600;
 	}
 </style>

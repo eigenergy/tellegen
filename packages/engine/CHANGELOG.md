@@ -1,5 +1,101 @@
 # @tellegen/engine
 
+## 0.12.0
+
+### Minor Changes
+
+- [#704](https://github.com/eigenergy/tellegen/pull/704) [`9ba4a74`](https://github.com/eigenergy/tellegen/commit/9ba4a747e69782b0dc067c377a77185c77b11145) Thanks [@samtalki](https://github.com/samtalki)! - Upgrade the viewer, engine and optional WebMCP adapter together. Update exhaustive TypeScript handlers for the new objective, units, result names and error codes. Export Studies before upgrading if you may need to roll back. The previous engine cannot open the upgraded browser database.
+
+- [#705](https://github.com/eigenergy/tellegen/pull/705) [`185db42`](https://github.com/eigenergy/tellegen/commit/185db42392a87813ec756ab6e804da575e1ce05e) Thanks [@samtalki](https://github.com/samtalki)! - Keep branch and star bus numbers consistent across power flow and optimization when a winding is open or an island has no supply. Check older numeric selections against the transformer and winding before reusing them. Saved studies preserve winding limits and distinguish missing terminal powers from zero.
+
+### Patch Changes
+
+- [#667](https://github.com/eigenergy/tellegen/pull/667) [`6d43b12`](https://github.com/eigenergy/tellegen/commit/6d43b12d4c8c0ba45f33503c4e68a975480267d5) Thanks [@samtalki](https://github.com/samtalki)! - Trace a named AC branch opening in a browser worker. Inspect the last controlled point and distinguish a diagnostic voltage fold from a solved outage.
+
+- [#569](https://github.com/eigenergy/tellegen/pull/569) [`8e3d369`](https://github.com/eigenergy/tellegen/commit/8e3d369fc6832573449991c0dfe49c30bfcb3e25) Thanks [@samtalki](https://github.com/samtalki)! - AC power flow returns active and reactive output for each online generator in `dispatch`. Set `report_q_limits: true` to see which PV buses released voltage control, the reactive limit each reached and its final voltage.
+
+  Balanced networks use an online generator as each island’s slack. Typed AC power flow instances retain their voltage and injection controls when an HVDC terminal loses supply.
+
+- [#554](https://github.com/eigenergy/tellegen/pull/554) [`8fceaee`](https://github.com/eigenergy/tellegen/commit/8fceaee52367e4adadb314b56ce1b8b919bbb108) Thanks [@samtalki](https://github.com/samtalki)! - Save accepted calculation settings when exporting a balanced PowerIO module. Existing calls keep the source module's settings.
+
+- [#518](https://github.com/eigenergy/tellegen/pull/518) [`c18f4d8`](https://github.com/eigenergy/tellegen/commit/c18f4d88c89eb37466c50f82fb506e6a87a1e241) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Monitor and stop an AC OPF run in the browser. Choose a starting point, set a penalty for relaxed limits and inspect violations in the result. Hosts can use `solveAcOpfModuleControlled` to receive progress updates and checkpoints.
+
+- [#522](https://github.com/eigenergy/tellegen/pull/522) [`d655e9c`](https://github.com/eigenergy/tellegen/commit/d655e9c8a4f9673e1af506a62864b25ce811ad6c) Thanks [@frederikgeth](https://github.com/frederikgeth)! - AC OPF takes its remaining settings. Requests carry `limits` (all, rated, chosen or no lines; angle limits on or off, as for the DC OPF), `objective` (generation cost, losses or feasibility) and more `solver` settings: `accuracy` (standard or tight), `recovery`, `threads`, `print_level` for a solver log returned in `solver_log`, and raw POUNCE options from an allowlist, echoed in `pounce_options`. `acOpfRequest` maps the new catalogue settings and asks for the solver log. The app's Settings offer the objective, the line limits, accuracy shown as power mismatch in MW and Mvar, and "Keep trying if the first solve fails"; the solve card shows the solver log under Details.
+
+- [#616](https://github.com/eigenergy/tellegen/pull/616) [`8ed6145`](https://github.com/eigenergy/tellegen/commit/8ed6145f3f7239489ba0378208f81a2f75630a61) Thanks [@samtalki](https://github.com/samtalki)! - Explain how to keep results when a browser session refuses to store analysis files.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`321c3e6`](https://github.com/eigenergy/tellegen/commit/321c3e6daca4da702975f1bb96a8097789df24d8) Thanks [@samtalki](https://github.com/samtalki)! - Open reusable DC and AC contingency studies, check coverage and verify individual equipment outages in the browser.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`8c3338e`](https://github.com/eigenergy/tellegen/commit/8c3338e30a6f9c7d412b52a90e06ae5ba517a05e) Thanks [@samtalki](https://github.com/samtalki)! - Include optional contingency screening in the browser engine and transfer range results from a dedicated worker.
+
+- [#533](https://github.com/eigenergy/tellegen/pull/533) [`0662274`](https://github.com/eigenergy/tellegen/commit/066227421f924e83fc5388cc9fb1d52d132ef1e1) Thanks [@samtalki](https://github.com/samtalki)! - Compare changes to a live case, rank the results by cost, branch loading, or voltage, and apply a result with Undo. Save selected scenarios and results for another session. Saved analyses reuse the starting network and keep the previous version if a save fails. When a calculation fails, inspect the error or run a separate calculation to estimate how much demand the network can serve.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`4caccc3`](https://github.com/eigenergy/tellegen/commit/4caccc30833a5d4a315375596e47f46938c3c0a3) Thanks [@samtalki](https://github.com/samtalki)! - Reduce the browser download for reading and writing networks. Include contingency screening in both the npm and container builds.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`e4c9027`](https://github.com/eigenergy/tellegen/commit/e4c902722f08d556e84b887ab7655aef6d1df366) Thanks [@samtalki](https://github.com/samtalki)! - Keep AC scenario and load-service requests compatible with earlier solver downloads when no time limit is set. Explicit limits still require solver support.
+
+- [#701](https://github.com/eigenergy/tellegen/pull/701) [`7dd2088`](https://github.com/eigenergy/tellegen/commit/7dd2088e52be4e98e0f6f351bc7f278a258dc1f3) Thanks [@samtalki](https://github.com/samtalki)! - `BrowserStudy.demandResponse(deltas, rates, bus)` returns the change in each line flow and each generator output per megawatt of demand added at a bus, at the committed DC OPF solution. The signed bounds `minimumStepMw` and `maximumStepMw` delimit the open interval for an estimate. Stale inputs, ambiguous dispatch and unsupported operating points return empty lists without bounds. Repeated requests at the same point reuse the price and power derivatives.
+
+  DC OPF and SOCWR results carry a `reduced_accuracy` diagnostic when the solver meets only its relaxed tolerances. Saved solution modules carry the same warning. An effective change to demand or a rating removes imported terminal flows from the edited network. `exportNetworkCase` can write the network embedded in a DC OPF solution with empty edits and no settings override.
+
+- [#637](https://github.com/eigenergy/tellegen/pull/637) [`c164213`](https://github.com/eigenergy/tellegen/commit/c1642130bb35233682a38120b7422627adaadb40) Thanks [@samtalki](https://github.com/samtalki)! - Load the main-thread request dispatcher only when the engine runs without a worker.
+
+- [#648](https://github.com/eigenergy/tellegen/pull/648) [`fcac52a`](https://github.com/eigenergy/tellegen/commit/fcac52a7a94fbab678799ddc69838e13b3fc515b) Thanks [@samtalki](https://github.com/samtalki)! - Show the scope of a distribution dispatch before solving and require an explicit choice to omit source-less islands.
+
+- [#648](https://github.com/eigenergy/tellegen/pull/648) [`7097a0f`](https://github.com/eigenergy/tellegen/commit/7097a0f9ae5abbba3a0316a65c8829863606ecf4) Thanks [@samtalki](https://github.com/samtalki)! - Generate browser validators for distribution dispatch reports and their channel inventories from the Rust result types.
+
+- [#637](https://github.com/eigenergy/tellegen/pull/637) [`f025d34`](https://github.com/eigenergy/tellegen/commit/f025d342fbdd99fc8639a06d66053a3b0fb83fb1) Thanks [@samtalki](https://github.com/samtalki)! - Generate radial distribution feeders from a regional street extract with `createDistributionSession`. Check the design at peak and light load and pass a retained feeder directly to `createMcPfSession`.
+
+- [#648](https://github.com/eigenergy/tellegen/pull/648) [`f720ae1`](https://github.com/eigenergy/tellegen/commit/f720ae1d45aeb02d4dfe50fe83da0f29789cedda) Thanks [@samtalki](https://github.com/samtalki)! - Run experimental linear or nonlinear distribution dispatch in the optional AC OPF worker. Inspect physical channel bounds, watch progress, cancel a run and compare the result with a fixed-dispatch AC check.
+
+- [#637](https://github.com/eigenergy/tellegen/pull/637) [`49e7ebc`](https://github.com/eigenergy/tellegen/commit/49e7ebcd71df6fb9f3c3dac9510dffbfe1a14129) Thanks [@samtalki](https://github.com/samtalki)! - Export a multiconductor feeder or edited power-flow session through PowerIO. Each export includes the entry file, companions, diagnostics and declared planning limits.
+
+- [#553](https://github.com/eigenergy/tellegen/pull/553) [`e76ca19`](https://github.com/eigenergy/tellegen/commit/e76ca19978346c9e22d77d0c674ae6043f030fd0) Thanks [@samtalki](https://github.com/samtalki)! - Let PowerIO choose the reader for a dropped grid file from the extension and original bytes. Keep the local filename in the interface.
+
+- [#611](https://github.com/eigenergy/tellegen/pull/611) [`230417a`](https://github.com/eigenergy/tellegen/commit/230417af7f1ddcb7dead536cee77085052a01b4e) Thanks [@samtalki](https://github.com/samtalki)! - Use the engine in strict TypeScript projects with ES2022 and DOM types. The package excludes test files and removes local build paths from WebAssembly panic messages.
+
+- [#697](https://github.com/eigenergy/tellegen/pull/697) [`5475bea`](https://github.com/eigenergy/tellegen/commit/5475beac8cb04d261c55d659c949a9b4c43edea4) Thanks [@samtalki](https://github.com/samtalki)! - Keep a connected landmass together when only one modeled synchronous area covers part of it. This can change newly generated grids and their solutions. Saved networks retain their original branches and transfers.
+
+- [#520](https://github.com/eigenergy/tellegen/pull/520) [`074a669`](https://github.com/eigenergy/tellegen/commit/074a669a2c88045fbc9ed8364c0410f45dd1ff43) Thanks [@frederikgeth](https://github.com/frederikgeth)! - The HTTP result schema describes the AC OPF solve stream's `progress` and `stopped` events, for a server built with the `acopf` feature.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`bb544f8`](https://github.com/eigenergy/tellegen/commit/bb544f8383a0f10432611faeece62fbef2111d4f) Thanks [@samtalki](https://github.com/samtalki)! - Load the water control helpers on demand.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`a5277a6`](https://github.com/eigenergy/tellegen/commit/a5277a621c8a27ce3960e5346d1474d64ec0005a) Thanks [@samtalki](https://github.com/samtalki)! - Reject conflicting AC voltage settings when a monitor file defines the study limits.
+
+- [#569](https://github.com/eigenergy/tellegen/pull/569) [`a651b71`](https://github.com/eigenergy/tellegen/commit/a651b71ba21933fc26c081b32d1fbe8a24604964) Thanks [@samtalki](https://github.com/samtalki)! - Set AC power flow tolerances, reactive limits and restart policy for each calculation. Newton counts include all rounds and attempts.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`e4c9027`](https://github.com/eigenergy/tellegen/commit/e4c902722f08d556e84b887ab7655aef6d1df366) Thanks [@samtalki](https://github.com/samtalki)! - Add an optional time limit in seconds to AC OPF settings. A stopped run keeps the last accepted result on screen.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`5803bd8`](https://github.com/eigenergy/tellegen/commit/5803bd85695ec82d07069f78ee3ff188a35872f5) Thanks [@samtalki](https://github.com/samtalki)! - Keep browser contingency details and verification within the selected branch sweep or attached list. Allow AC tools to use the same starting voltages as the browser. Report the engine version and the control stages for a stored AC base.
+
+- [#693](https://github.com/eigenergy/tellegen/pull/693) [`b5a8903`](https://github.com/eigenergy/tellegen/commit/b5a89032cd89dad94aed9d28dd3774a56c4bcca0) Thanks [@samtalki](https://github.com/samtalki)! - Open a network and a single coordinate file together with fewer copies between the browser and the solver. Reuse the initial solution and its iteration history when opening an unedited local study.
+
+- [#569](https://github.com/eigenergy/tellegen/pull/569) [`703a280`](https://github.com/eigenergy/tellegen/commit/703a28030af2b8ec11c85963bec8dd5d2456e830) Thanks [@samtalki](https://github.com/samtalki)! - Refresh the engine API fingerprint for the Rust `PreparedModule` entry point. Existing worker requests and results keep their wire format.
+
+- [#546](https://github.com/eigenergy/tellegen/pull/546) [`a0182c5`](https://github.com/eigenergy/tellegen/commit/a0182c5b74601d171fdb75f37ced65b29a18bde4) Thanks [@samtalki](https://github.com/samtalki)! - Use PowerIO 0.12.7 to retain loads after bare PSS/E RAW section markers and identify unsupported series FACTS devices by name. Solve cases with inactive remote voltage controls and report static var compensators omitted from MATPOWER exports.
+
+- [#626](https://github.com/eigenergy/tellegen/pull/626) [`8b4b3a2`](https://github.com/eigenergy/tellegen/commit/8b4b3a28fa59cef4b774be64d693ddc0d64ad208) Thanks [@samtalki](https://github.com/samtalki)! - Read PSS/E and TARA contingency lists in a browser worker before choosing a network. `parseContingencyList` returns ordered cases, automatic rules and reader notes.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`3be3c03`](https://github.com/eigenergy/tellegen/commit/3be3c038b5ffb8d238fa53085be9c423fc333f45) Thanks [@samtalki](https://github.com/samtalki)! - Generate stop reasons from the shared solve control definitions.
+
+- [#521](https://github.com/eigenergy/tellegen/pull/521) [`15d3388`](https://github.com/eigenergy/tellegen/commit/15d3388a872fec64651f1863663c8a59ea69c5d4) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Multiconductor OPF and transmission switching now report progress and support deadlines, cancellation and solver settings. A stopped multiconductor solve returns its last available point. A stopped switching search returns the best feasible topology found so far, if any.
+
+  In Python, pass `callback`, `time_limit` or `solver` to `solve_ots`. On the command line, use `tellegen ots-compare --time-limit` or `--max-iterations`.
+
+- [#517](https://github.com/eigenergy/tellegen/pull/517) [`36ca70a`](https://github.com/eigenergy/tellegen/commit/36ca70a0be5ffe42e79e9ea0df7e2dfb36ea3166) Thanks [@frederikgeth](https://github.com/frederikgeth)! - AC OPF requests take `opf_start` (case, flat, power flow, DC OPF, or an earlier solution), `soft_limits` (violations at a cost, listed in `limit_violations` with their `violation_cost`) and `solver` (time and iteration limits, tolerances). The generated request and response types carry the new fields.
+
+- [#669](https://github.com/eigenergy/tellegen/pull/669) [`2bf5d63`](https://github.com/eigenergy/tellegen/commit/2bf5d631414b957e23786d769d67cb5b85ab4c10) Thanks [@samtalki](https://github.com/samtalki)! - Inspect the largest active power mismatch and reconstructed ties when a browser DC study uses stated AC flows or losses.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`bb544f8`](https://github.com/eigenergy/tellegen/commit/bb544f8383a0f10432611faeece62fbef2111d4f) Thanks [@samtalki](https://github.com/samtalki)! - Generate water run limits and stopped diagnostics from the Rust wire format.
+
+- [#605](https://github.com/eigenergy/tellegen/pull/605) [`bb544f8`](https://github.com/eigenergy/tellegen/commit/bb544f8383a0f10432611faeece62fbef2111d4f) Thanks [@samtalki](https://github.com/samtalki)! - Add optional water run limits and progress checkpoints. Controlled calls return a stopped outcome with the available diagnostics and reject incompatible workers.
+
+- [#485](https://github.com/eigenergy/tellegen/pull/485) [`b279925`](https://github.com/eigenergy/tellegen/commit/b27992516a1c959bf6d6fba4430f7e9fa879f6cf) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Add the experimental water engine API: read EPANET `.inp` networks, simulate them (EPANET's global gradient algorithm, falling back to the content model and NC) and optimise pump schedules, in a WASI worker loaded from a configured asset.
+
+- [#485](https://github.com/eigenergy/tellegen/pull/485) [`c98d3a4`](https://github.com/eigenergy/tellegen/commit/c98d3a4813e4b37dac82dc06f0f71ff0f5064975) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Offer bundled water networks in the case menu (`waterExamples` on `TellegenProvider` and the controller), and place a water network in the coordinate system its file names in `[COORDINATES]`; the case's `crs` gains `source`.
+
+- [#485](https://github.com/eigenergy/tellegen/pull/485) [`d946672`](https://github.com/eigenergy/tellegen/commit/d94667280743ca2e08f3427c9258be99c6ad9121) Thanks [@frederikgeth](https://github.com/frederikgeth)! - Document pump efficiency overrides and period-start speeds. Water schedules and bounds now report unsupported peak demand charges when using file prices.
+
 ## 0.11.0
 
 ### Minor Changes
