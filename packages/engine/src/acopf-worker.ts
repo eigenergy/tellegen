@@ -99,15 +99,19 @@ async function instantiate(url: string) {
   return { exports, listen: wasi.listen };
 }
 
+// WebAssembly hands an i32 to JavaScript as signed, so an address above 2 GiB
+// arrives negative; `>>> 0` reads it as the unsigned address it is.
+
 function copyInput(exports: AcOpfExports, text: string): [number, number] {
   const bytes = encoder.encode(text);
-  const ptr = exports.tellegen_acopf_alloc(bytes.length);
+  const ptr = exports.tellegen_acopf_alloc(bytes.length) >>> 0;
   if (!ptr) throw new Error("AC OPF wasm allocation failed");
   new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
   return [ptr, bytes.length];
 }
 
-function readPayload(exports: AcOpfExports, ptr: number): unknown {
+function readPayload(exports: AcOpfExports, address: number): unknown {
+  const ptr = address >>> 0;
   if (!ptr) throw new Error("AC OPF wasm returned no payload");
   const memory = new Uint8Array(exports.memory.buffer);
   if (ptr + 4 > memory.length)
