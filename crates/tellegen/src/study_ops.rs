@@ -246,7 +246,13 @@ impl StudyOperationResult {
     }
 }
 
-pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
+pub fn create_study(request: CreateStudy) -> Result<StudyBundle, String> {
+    Ok(try_create_study(request)?)
+}
+
+/// [`create_study`] with the error's code and, for a reference policy refusal
+/// of the starting solve, the islands it names.
+pub fn try_create_study(mut request: CreateStudy) -> Result<StudyBundle, crate::EngineError> {
     crate::dc_formula::validate(request.formulation, request.branch_susceptance_formula)?;
     if request.branch_susceptance_formula.is_some() {
         let module = crate::ir::deserialize_module(&request.input).map_err(|e| e.to_string())?;
@@ -302,7 +308,7 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
             Some((objective, decisions))
         }
         (None, None) => None,
-        _ => return Err("A planning goal requires both an objective and permitted changes".into()),
+        _ => Err("A planning goal requires both an objective and permitted changes".to_owned())?,
     };
     let mut solve_count = 0;
     let root = match (request.solution, request.view) {
@@ -336,7 +342,7 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
             })?
         }
         (None, None) if goal.is_some() => {
-            let study = Study::new(&request.input, request.formulation)?;
+            let study = Study::try_new(&request.input, request.formulation)?;
             solve_count = 1;
             let (objective, decisions) = goal.as_ref().unwrap();
             let changes = vec![0.0; decisions.variables.len()];
@@ -362,7 +368,7 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
                 label: "Starting point".into(),
             })?
         }
-        _ => return Err("A saved result requires both its solution and display values".into()),
+        _ => Err("A saved result requires both its solution and display values".to_owned())?,
     };
     bundle.document.applied_state = Some(root.clone());
     bundle.document.inspected_state = Some(root.clone());
@@ -395,7 +401,7 @@ pub fn create_study(mut request: CreateStudy) -> Result<StudyBundle, String> {
             termination: "completed".into(),
         })?;
     }
-    bundle.finish_creation()
+    Ok(bundle.finish_creation()?)
 }
 
 /// Apply one operation to a validated copy. Persistence adapters save the updated

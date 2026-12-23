@@ -644,10 +644,12 @@ impl Study {
     /// Read a retained PowerIO module and solve its declared network or problem
     /// instance. Bare model JSON is not a Study input.
     pub fn new(module_json: &str, formulation: Problem) -> Result<Self, String> {
-        Ok(Self::read(module_json, formulation)?)
+        Ok(Self::try_new(module_json, formulation)?)
     }
 
-    fn read(module_json: &str, formulation: Problem) -> Result<Self, EngineError> {
+    /// [`new`](Study::new) with the error's code and, for a reference policy
+    /// refusal, the islands it names.
+    pub fn try_new(module_json: &str, formulation: Problem) -> Result<Self, EngineError> {
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_saved_module(module, formulation)
     }
@@ -726,7 +728,7 @@ impl Study {
     ) -> Result<Self, EngineError> {
         crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
         if options.branch_susceptance_formula.is_none() {
-            return Self::read(module_json, formulation);
+            return Self::try_new(module_json, formulation);
         }
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_dynamic_module_with_options(module, formulation, options)

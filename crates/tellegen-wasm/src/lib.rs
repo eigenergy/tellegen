@@ -1044,9 +1044,8 @@ mod saved_study;
 pub fn study_document_create(request_json: &str) -> Result<String, JsValue> {
     install_panic_hook();
     let request = serde_json::from_str(request_json).map_err(jserr)?;
-    tellegen::study_ops::create_study(request)
-        .and_then(|bundle| bundle.serialize_validated())
-        .map_err(jserr)
+    let bundle = tellegen::study_ops::try_create_study(request).map_err(study_err)?;
+    bundle.serialize_validated().map_err(jserr)
 }
 
 /// Validate and normalize a portable bundle without executing its contents.

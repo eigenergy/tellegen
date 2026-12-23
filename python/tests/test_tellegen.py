@@ -424,6 +424,20 @@ def test_acpf_stated_reference_policy_refuses_an_out_of_service_reference(
     ]
     with pytest.raises(tellegen.TellegenInputError, match="unknown variant"):
         case.solve(reference_policy="strict")  # type: ignore[arg-type]
+    # A durable Study whose saved settings state the policy refuses the same way.
+    module = json.loads(case.module_json)
+    module["extensions"] = {"tellegen.calculation_settings": {"version": 1,
+        "calculation": "acpf", "overrides": {"reference_policy": "stated"}}}
+    demand = {"id": "d", "element": 2, "intervention": "active_demand", "lower": 0,
+              "upper": 10, "increment": 1, "budget_weight": 1}
+    request = {"id": "s", "title": "S", "formulation": "acpf", "input": json.dumps(module),
+               "objective": {"kind": "weighted_observable", "operand": {"Price": "Active"},
+                             "weights": [{"element": 2, "weight": 1}]},
+               "decisions": {"variables": [demand], "total_budget": 10, "max_changed_elements": 1,
+                             "demand": {"kind": "placement", "increase_mw": 5}}}
+    with pytest.raises(tellegen.IslandReferenceError) as error:
+        tellegen._tellegen.study_create(str(tmp_path / "s.study.json"), json.dumps(request))
+    assert error.value.island_references[0]["reason"] == "out_of_service"
 
 
 def test_acpf_stated_reference_policy_holds_several_references_in_an_island(

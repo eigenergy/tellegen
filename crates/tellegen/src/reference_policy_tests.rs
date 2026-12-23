@@ -5,7 +5,7 @@
 use super::*;
 use crate::model::{parse_matpower, CASE3};
 use crate::settings::{Calculation, SettingsRequest};
-use crate::{IslandReferenceReason, IslandReferenceViolation, Study};
+use crate::{IslandReferenceReason as Why, IslandReferenceViolation, Study};
 use powerio::{AcBusSpecification, BusId, BusType, PioModule, PioValue};
 use serde_json::json;
 
@@ -50,16 +50,16 @@ fn bus_value(values: &Option<Vec<BusScalar>>, bus: usize) -> f64 {
         .value
 }
 
-fn violation(
-    reason: IslandReferenceReason,
-    island: &[usize],
-    buses: &[usize],
-) -> IslandReferenceViolation {
+fn violation(reason: Why, island: &[usize], buses: &[usize]) -> IslandReferenceViolation {
     IslandReferenceViolation {
         reason,
         island: island.to_vec(),
         buses: buses.to_vec(),
     }
+}
+
+fn says(error: &EngineError, text: &str) {
+    assert!(error.message.contains(text), "{}", error.message);
 }
 
 fn refused(error: &EngineError) -> &[IslandReferenceViolation] {
@@ -201,19 +201,9 @@ fn an_out_of_service_only_reference_is_moved_or_refused() {
     let error = solve(&network, STATED).unwrap_err();
     assert_eq!(
         refused(&error),
-        [violation(
-            IslandReferenceReason::OutOfService,
-            &[1, 2, 3],
-            &[1]
-        )]
+        [violation(Why::OutOfService, &[1, 2, 3], &[1])]
     );
-    assert!(
-        error
-            .message
-            .contains("reference bus(es) 1 that are out of service"),
-        "{}",
-        error.message
-    );
+    says(&error, "reference bus(es) 1 that are out of service");
 }
 
 #[test]
@@ -226,13 +216,11 @@ fn an_island_with_no_reference_is_designated_or_refused() {
         [("island_reference_designated", &[7][..])]
     );
     let error = solve(&network, STATED).unwrap_err();
-    assert_eq!(
-        refused(&error),
-        [violation(IslandReferenceReason::Missing, &[7, 8], &[])]
+    assert_eq!(refused(&error), [violation(Why::Missing, &[7, 8], &[])]);
+    says(
+        &error,
+        "the island of 2 buses (7, 8) states no reference bus",
     );
-    assert!(error
-        .message
-        .contains("the island of 2 buses (7, 8) states no reference bus"));
 }
 
 #[test]
@@ -287,16 +275,10 @@ fn an_island_made_only_of_references_is_refused_when_stated() {
     assert!(reference_findings(&designated).is_empty());
     assert_eq!(angle_degrees(&designated, 7), -5.0);
     let error = solve(&network, STATED).unwrap_err();
-    assert_eq!(
-        refused(&error),
-        [violation(IslandReferenceReason::AllReference, &[7], &[7])]
-    );
-    assert!(
-        error
-            .message
-            .contains("the island of bus 7 states every one of its buses as a reference"),
-        "{}",
-        error.message
+    assert_eq!(refused(&error), [violation(Why::AllReference, &[7], &[7])]);
+    says(
+        &error,
+        "the island of bus 7 states every one of its buses as a reference",
     );
 
     // Bus 8 becomes a second reference of bus 7's island, with a generator
@@ -315,11 +297,7 @@ fn an_island_made_only_of_references_is_refused_when_stated() {
     let error = solve(&network, STATED).unwrap_err();
     assert_eq!(
         refused(&error),
-        [violation(
-            IslandReferenceReason::AllReference,
-            &[7, 8],
-            &[7, 8]
-        )]
+        [violation(Why::AllReference, &[7, 8], &[7, 8])]
     );
     assert_eq!(
         serde_json::to_value(&error.island_references[0]).unwrap()["reason"],
@@ -347,8 +325,8 @@ fn every_failing_island_is_named_in_order() {
     assert_eq!(
         refused(&error),
         [
-            violation(IslandReferenceReason::OutOfService, &[1, 2, 3], &[3]),
-            violation(IslandReferenceReason::Missing, &[7, 8], &[]),
+            violation(Why::OutOfService, &[1, 2, 3], &[3]),
+            violation(Why::Missing, &[7, 8], &[]),
         ]
     );
 }
@@ -367,11 +345,7 @@ fn a_reference_in_an_unsupplied_island_is_out_of_service() {
     let error = solve(&network, STATED).unwrap_err();
     assert_eq!(
         refused(&error),
-        [violation(
-            IslandReferenceReason::OutOfService,
-            &[7, 8],
-            &[7]
-        )]
+        [violation(Why::OutOfService, &[7, 8], &[7])]
     );
     // An unsupplied island that states no reference needs none.
     network.buses_mut()[6].kind = BusType::Pq;
@@ -394,9 +368,9 @@ fn the_error_and_the_option_have_stable_wire_names() {
         Some(ErrorCode::IslandReference)
     );
     for (reason, name) in [
-        (IslandReferenceReason::Missing, "none"),
-        (IslandReferenceReason::AllReference, "all_reference"),
-        (IslandReferenceReason::OutOfService, "out_of_service"),
+        (Why::Missing, "none"),
+        (Why::AllReference, "all_reference"),
+        (Why::OutOfService, "out_of_service"),
     ] {
         assert_eq!(serde_json::to_value(reason).unwrap(), json!(name));
         assert_eq!(reason.as_str(), name);
@@ -426,10 +400,7 @@ fn a_prepared_module_checks_each_request() {
     let Err(error) = solved(STATED) else {
         panic!("the stated policy accepted an island with no reference");
     };
-    assert_eq!(
-        refused(&error),
-        [violation(IslandReferenceReason::Missing, &[7, 8], &[])]
-    );
+    assert_eq!(refused(&error), [violation(Why::Missing, &[7, 8], &[])]);
     // The cached model from the first request still serves the default.
     assert!(matches!(
         solved(r#"{"formulation":"acpf"}"#),
@@ -490,7 +461,7 @@ fn a_study_follows_the_policy_in_its_settings() {
     let Err(error) = Study::try_new_with_settings(&module(&network), &settings) else {
         panic!("the stated policy accepted an island with no reference");
     };
-    let missing = violation(IslandReferenceReason::Missing, &[7, 8], &[]);
+    let missing = violation(Why::Missing, &[7, 8], &[]);
     assert_eq!(refused(&error), [missing]);
     let study = Study::new_with_settings(&module(&three_islands()), &settings).unwrap();
     let policy = study.solution_output().reference_policy;

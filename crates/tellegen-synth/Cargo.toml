@@ -8,6 +8,8 @@ description = "Geo-referenced synthetic transmission grid generator producing Po
 readme = "README.md"
 keywords = ["synthetic-grid", "power-systems", "opf", "powerio", "geospatial"]
 categories = ["science", "simulation"]
+# Integration tests and fixtures stay in the repository; `data/` ships.
+exclude = ["tests/"]
 
 [dependencies]
 # PioModule / PioValue, Producer, HistoryEntry, and the format facade.

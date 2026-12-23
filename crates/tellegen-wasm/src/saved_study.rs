@@ -1,6 +1,6 @@
 //! A saved analysis held by one browser worker. Each operation returns its
 //! manifest and result; the caller requests only payloads it does not have.
-use super::{install_panic_hook, jserr, study_set_timeout};
+use super::{install_panic_hook, jserr, study_err, study_set_timeout};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use tellegen::document::{ArtifactKind, StudyBundle, StudyDocument};
@@ -14,9 +14,9 @@ impl SavedStudySession {
     pub fn create(text: &str) -> Result<SavedStudySession, JsValue> {
         install_panic_hook();
         let request = serde_json::from_str(text).map_err(jserr)?;
-        tellegen::study_ops::create_study(request)
+        tellegen::study_ops::try_create_study(request)
             .map(Self)
-            .map_err(jserr)
+            .map_err(study_err)
     }
 
     pub fn open(text: &str) -> Result<SavedStudySession, JsValue> {

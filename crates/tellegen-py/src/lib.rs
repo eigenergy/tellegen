@@ -563,7 +563,12 @@ fn study_create(py: Python<'_>, path: &str, request_json: &str) -> PyResult<Stri
     py.detach(move || -> Result<String, Failure> {
         let request: tellegen::study_ops::CreateStudy = serde_json::from_str(&text)
             .map_err(|error| Failure::new("REQUEST.MALFORMED", error.to_string()))?;
-        let bundle = tellegen::study_ops::create_study(request)?;
+        // A reference policy refusal keeps its islands; other errors keep
+        // the codes their messages carried before.
+        let bundle = tellegen::study_ops::try_create_study(request).map_err(|e| match e.code {
+            tellegen::ErrorCode::IslandReference => Failure::from(e),
+            _ => Failure::from(e.message),
+        })?;
         tellegen::study_storage::FileStudyStore::new(&destination).create(&bundle)?;
         Ok(serde_json::to_string(&bundle.summary(STUDY_SUMMARY_LIMIT))
             .map_err(|error| error.to_string())?)
