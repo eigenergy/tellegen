@@ -312,6 +312,11 @@
           "type": "string"
         },
         {
+          "const": "island_reference",
+          "description": "An energized island of an AC power flow has no in-service reference\nbus, or has only reference buses. The message names the island and\nthe reference buses involved.",
+          "type": "string"
+        },
+        {
           "const": "internal",
           "description": "The engine failed in a way the caller could not have caused, including\na panic caught at a boundary.",
           "type": "string"

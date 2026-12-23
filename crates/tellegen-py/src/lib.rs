@@ -106,6 +106,11 @@ fn legacy_python_code(message: &str) -> &'static str {
         "MODULE.UNSUPPORTED"
     } else if message.contains("unknown PowerIO format") {
         "FORMAT.UNKNOWN"
+    } else if tellegen::ErrorCode::from_message(message)
+        == Some(tellegen::ErrorCode::IslandReference)
+    {
+        // Study entry points return the island reference refusal as text.
+        "ISLAND.REFERENCE"
     } else {
         "ENGINE.FAILED"
     }
@@ -128,6 +133,7 @@ fn python_code(code: Option<tellegen::ErrorCode>) -> &'static str {
         Some(ErrorCode::UnknownElement) => "EDIT.UNKNOWN_ELEMENT",
         Some(ErrorCode::OutOfRange) => "EDIT.OUT_OF_RANGE",
         Some(ErrorCode::Unsupported) => "REQUEST.UNSUPPORTED",
+        Some(ErrorCode::IslandReference) => "ISLAND.REFERENCE",
         Some(ErrorCode::InvalidInput) => "ENGINE.FAILED",
         _ => "ENGINE.FAILED",
     }

@@ -36,6 +36,10 @@ pub enum ErrorCode {
     NotConverged,
     /// The caller cancelled the calculation.
     Cancelled,
+    /// An energized island of an AC power flow has no in-service reference
+    /// bus, or has only reference buses. The message names the island and
+    /// the reference buses involved.
+    IslandReference,
     /// The engine failed in a way the caller could not have caused, including
     /// a panic caught at a boundary.
     Internal,
@@ -43,7 +47,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [ErrorCode; 10] = [
+    pub const ALL: [ErrorCode; 11] = [
         Self::InvalidInput,
         Self::InvalidRequest,
         Self::UnknownElement,
@@ -53,6 +57,7 @@ impl ErrorCode {
         Self::Unbounded,
         Self::NotConverged,
         Self::Cancelled,
+        Self::IslandReference,
         Self::Internal,
     ];
 
@@ -68,6 +73,7 @@ impl ErrorCode {
             Self::Unbounded => "unbounded",
             Self::NotConverged => "not_converged",
             Self::Cancelled => "cancelled",
+            Self::IslandReference => "island_reference",
             Self::Internal => "internal",
         }
     }
@@ -85,6 +91,7 @@ impl ErrorCode {
             ("solve unbounded", ErrorCode::Unbounded),
             ("did not converge", ErrorCode::NotConverged),
             ("cancelled", ErrorCode::Cancelled),
+            ("in every energized island", ErrorCode::IslandReference),
             ("bad request JSON", ErrorCode::InvalidRequest),
             ("unknown field", ErrorCode::InvalidRequest),
             ("unknown demand delta bus", ErrorCode::UnknownElement),
@@ -225,6 +232,10 @@ mod tests {
                 ErrorCode::NotConverged,
             ),
             ("calculation cancelled", ErrorCode::Cancelled),
+            (
+                "the AC power flow needs an in-service reference bus in every energized island",
+                ErrorCode::IslandReference,
+            ),
             (
                 "bad request JSON: trailing comma",
                 ErrorCode::InvalidRequest,

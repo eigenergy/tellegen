@@ -214,9 +214,8 @@ terminal voltage bands. Explicit tighter source bounds are preserved.
 A network may hold several islands: sets of buses joined by in-service
 branches and three-winding transformers but not by each other. Each
 supplied island has its own power balance. The DC programs fix
-the angle at every reference bus. The AC power flow keeps one slack per island,
-and each island's slack absorbs that island's balance. With nothing to trade
-across islands, each island clears at its own price.
+the angle at every reference bus. With nothing to trade across islands, each
+island clears at its own price.
 
 Two kinds of island need a decision first, and the response's `diagnostics`
 block reports each one:
@@ -224,19 +223,26 @@ block reports each one:
 - `island_deenergized`: an island with no in-service generator cannot serve its
   load, so the calculation excludes that island. Its buses carry no results. The
   diagnostic reports the unserved load in MW.
-- `island_reference_designated`: a supplied island that states no reference bus
-  gets one at the bus of its largest generator by `pmax`, the rule PowerIO
-  applies to a network with no reference at all.
+- `island_reference_designated`: in the DC calculations, the OPFs and load
+  service, a supplied island that states no reference bus gets one at the bus
+  of its largest generator by `pmax`, the rule PowerIO applies to a network
+  with no reference at all.
 
-The AC power flow also reports `island_extra_reference` when one island states
-several reference buses. The first one is the slack, and the others hold their
-voltage magnitude as PV buses, or as PQ buses when they host no generator.
+The AC power flow solves the reference buses the case states and designates
+none. Every supplied island needs at least one in-service reference bus and at
+least one bus that is not a reference. In a balanced network, a reference bus
+is in service when an in-service generator sits on it. A reference bus without
+one is solved as a load bus, as MATPOWER does, if its island has another
+reference. Otherwise the solve stops with error code `island_reference`, and
+the message names each failing island and its out-of-service reference buses.
+The common cause is a reference whose generator is out of service.
 
-For a balanced network, AC power flow counts only references with an online
-generator. If none qualify in a supplied island, `island_reference_designated`
-names the new slack. An explicit reference in a typed AC power flow instance
-can represent an external source. It keeps its voltage and angle even without
-a generator there, and adds no generator row to `dispatch`.
+An island may have several reference buses. Each one holds its stated voltage
+magnitude and angle and absorbs the power mismatch at its own bus, as in
+MATPOWER's `newtonpf`. In a typed AC power flow instance, the references are its
+`Reference` specifications. Such a reference can represent an external source:
+it keeps its voltage and angle even without a generator there, and adds no
+generator row to `dispatch`.
 
 ## AC power flow (polar)
 
