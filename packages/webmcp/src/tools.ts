@@ -1354,7 +1354,8 @@ function createWaterTools(
           minimize: { type: "string", enum: ["energy", "cost"] },
           min_pressure_m: {
             type: "number",
-            description: "Pressure floor at every junction, m (default 0).",
+            description: 
+              "Pressure floor at every junction drawing water, m (default 0). Junctions without demand have none.",
           },
           tanks_recover: {
             type: "boolean",

@@ -84,8 +84,9 @@ controls apply. Unselected pumps keep the resulting speed for that period.
 Choose energy in kWh or cost using the file's `[ENERGY]` prices per kWh.
 Both objectives use each pump's efficiency curve or the global efficiency
 (default 75%). For a tariff with a nonzero `DEMAND CHARGE`, only the
-energy objective is available. Set a pressure floor in metres and choose
-whether each tank must finish at or above its initial level.
+energy objective is available. Set a pressure floor in metres, which
+applies wherever a junction draws water, and choose whether each tank must
+finish at or above its initial level.
 
 Scheduling samples demand, prices and timed controls at each period start.
 It skips pressure and tank-level switches on every link and ignores

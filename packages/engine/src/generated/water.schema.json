@@ -569,6 +569,11 @@
           },
           "description": "Pump efficiencies: one for every pump, or the network's `[ENERGY]`\ndata (see [`EfficiencyModel`])."
         },
+        "floor_at_demand_only": {
+          "default": false,
+          "description": "Keep `min_pressure` only at the junctions with an emitter or drawing\ndemand at the instant solved: pump suctions, mains on high ground and other\njunctions without customers then have no floor but an override.",
+          "type": "boolean"
+        },
         "min_pressure": {
           "default": 0.0,
           "description": "Pressure floor at every junction, m, unless overridden.",
@@ -696,6 +701,7 @@
             "efficiency": {
               "Constant": 0.75
             },
+            "floor_at_demand_only": false,
             "min_pressure": 0.0,
             "pressure_overrides": [],
             "speeds": []

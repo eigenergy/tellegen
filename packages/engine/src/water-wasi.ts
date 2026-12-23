@@ -36,6 +36,9 @@ export interface WaterInstance {
 /** Characters of stderr kept to explain a trap. */
 const STDERR_TAIL = 2000;
 
+// WebAssembly hands an i32 to JavaScript as signed, so an address above 2 GiB
+// arrives negative; `>>> 0` reads it as the unsigned address it is.
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -56,7 +59,7 @@ export async function instantiateWater(
     progress(ptr: number, len: number): number {
       if (!exports) return 1;
       const report = decoder.decode(
-        new Uint8Array(exports.memory.buffer, ptr, len),
+        new Uint8Array(exports.memory.buffer, ptr >>> 0, len),
       );
       return listener?.(report) === false ? 0 : 1;
     },
@@ -91,15 +94,16 @@ export async function instantiateWater(
 
   const copy = (value: string): [number, number] => {
     const bytes = encoder.encode(value);
-    const ptr = bound.tellegen_water_alloc(bytes.length);
+    const ptr = bound.tellegen_water_alloc(bytes.length) >>> 0;
     if (!ptr) throw new Error("water wasm allocation failed");
     new Uint8Array(bound.memory.buffer, ptr, bytes.length).set(bytes);
     return [ptr, bytes.length];
   };
-  const read = (ptr: number): unknown => {
+  const read = (address: number): unknown => {
+    const ptr = address >>> 0;
     if (!ptr) throw new Error("water wasm returned no payload");
     const buffer = bound.memory.buffer;
-    if (ptr < 0 || ptr + 4 > buffer.byteLength)
+    if (ptr + 4 > buffer.byteLength)
       throw new Error("water wasm returned an invalid pointer");
     const len = new DataView(buffer).getUint32(ptr, true);
     if (ptr + 4 + len > buffer.byteLength) {

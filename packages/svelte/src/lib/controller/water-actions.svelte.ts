@@ -99,7 +99,7 @@ export interface WaterScheduleForm {
 	speeds: { pump: string; min: number; max: number }[];
 	/** `Unit` minimises kWh; `Network` the file's `[ENERGY]` tariff. */
 	prices: 'Unit' | 'Network';
-	/** Pressure floor at every junction, m. */
+	/** Pressure floor at every junction drawing water, m. */
 	minPressure: number;
 	tanksRecover: boolean;
 	formulation: WaterFormulation;
@@ -152,7 +152,13 @@ export const scheduleControlNote =
 
 export function scheduleProblem(form: WaterScheduleForm): PumpScheduleProblem {
 	return {
-		energy: { efficiency: 'Network', min_pressure: form.minPressure, speeds: form.speeds },
+		energy: {
+			efficiency: 'Network',
+			min_pressure: form.minPressure,
+			// Pump suctions and other junctions without demand serve no customer.
+			floor_at_demand_only: true,
+			speeds: form.speeds
+		},
 		prices: form.prices,
 		tanks_recover: form.tanksRecover
 	};

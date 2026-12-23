@@ -69,6 +69,24 @@ pub(crate) const MAX_REFITS: usize = 10;
 /// fraction.
 pub(crate) const REFIT_TOLERANCE: f64 = 1e-6;
 
+/// What a refit samples around: each link's homologous flow, m³/s at nominal
+/// speed (none where the slice is empty), and the fraction either side of it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Centres<'a> {
+    pub flows: &'a [Option<f64>],
+    pub span: f64,
+}
+
+impl<'a> Centres<'a> {
+    /// Within [`REFIT_SPAN`] of `flows`.
+    pub(crate) fn near(flows: &'a [Option<f64>]) -> Self {
+        Self {
+            flows,
+            span: REFIT_SPAN,
+        }
+    }
+}
+
 /// How one running pump's power enters a program.
 #[derive(Clone, Debug)]
 pub(crate) enum PowerLaw {
@@ -81,6 +99,8 @@ pub(crate) enum PowerLaw {
         error: f64,
         curve: Vec<(f64, f64)>,
         s0: f64,
+        /// The homologous flows a refit sampled, m³/s.
+        range: Option<(f64, f64)>,
     },
 }
 
@@ -110,13 +130,11 @@ impl PowerLaw {
     }
 }
 
-/// The power law of every running pump, by snapshot link. `centres[li]`,
-/// when set, is the homologous flow (m³/s at nominal speed) a refit
-/// samples around; an empty slice sets none.
+/// The power law of every running pump, by snapshot link.
 pub(crate) fn power_laws(
     snapshot: &HydraulicSnapshot,
     model: &EfficiencyModel,
-    centres: &[Option<f64>],
+    centres: Centres<'_>,
 ) -> Result<Vec<Option<PowerLaw>>, WaterFlowError> {
     let mut laws = vec![None; snapshot.links.len()];
     for (li, l) in snapshot.links.iter().enumerate() {
@@ -143,8 +161,9 @@ pub(crate) fn power_laws(
                 match &energy.efficiency {
                     PumpEfficiency::Constant(eta) => PowerLaw::Constant { eta: *eta },
                     PumpEfficiency::Curve(curve) => {
-                        let centre = centres.get(li).copied().flatten();
-                        fit(&l.id, curve, energy.speed, (a, b, c), centre)?
+                        let centre = centres.flows.get(li).copied().flatten();
+                        let around = centre.map(|x| (x, centres.span));
+                        fit(&l.id, curve, energy.speed, (a, b, c), around)?
                     }
                     other => {
                         return Err(WaterFlowError::Solver(format!(
@@ -161,14 +180,14 @@ pub(crate) fn power_laws(
 }
 
 /// Least squares `P₁(x) ≈ p₁ x + p₂ x² + p₃ x³` of a pump whose snapshot
-/// curve `a − b q^c` holds at speed `s0`: over its useful range, or within
-/// [`REFIT_SPAN`] of `centre`.
+/// curve `a − b q^c` holds at speed `s0`: over its useful range, or within the
+/// given fraction of `centre`.
 fn fit(
     id: &str,
     curve: &[(f64, f64)],
     s0: f64,
     (a, b, c): (f64, f64, f64),
-    centre: Option<f64>,
+    centre: Option<(f64, f64)>,
 ) -> Result<PowerLaw, WaterFlowError> {
     // The nominal curve h₁(x) = a₁ − b₁ x^c.
     let a1 = a / (s0 * s0);
@@ -176,12 +195,9 @@ fn fit(
     let shutoff = (a1 / b1).powf(1.0 / c);
     let efficiency = PumpEfficiency::Curve(curve.to_vec());
     // A pump idling near zero flow has no operating point to fit around.
-    let centre = centre.filter(|&x| x > 0.01 * shutoff);
+    let centre = centre.filter(|&(x, _)| x > 0.01 * shutoff);
     let (lo, hi) = match centre {
-        Some(x) => (
-            (x * (1.0 - REFIT_SPAN)).max(0.0),
-            (x * (1.0 + REFIT_SPAN)).min(shutoff),
-        ),
+        Some((x, span)) => ((x * (1.0 - span)).max(0.0), (x * (1.0 + span)).min(shutoff)),
         None => (0.0, shutoff),
     };
     let grid: Vec<(f64, f64)> = (1..=FIT_SAMPLES)
@@ -239,6 +255,7 @@ fn fit(
         error,
         curve: curve.to_vec(),
         s0,
+        range: centre.map(|_| (lo, hi)),
     })
 }
 

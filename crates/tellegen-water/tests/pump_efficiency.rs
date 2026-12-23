@@ -46,6 +46,7 @@ fn problem(efficiency: EfficiencyModel) -> PumpEnergyProblem {
     PumpEnergyProblem {
         efficiency,
         min_pressure: 30.0,
+        floor_at_demand_only: false,
         pressure_overrides: Vec::new(),
         speeds: vec![PumpSpeedRange {
             pump: "PU".into(),
