@@ -70,8 +70,8 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
         and item.marker.evaluate({"extra": "mcp"})
     ]
     assert len(readers) == 1
-    assert "0.12.7" in readers[0].specifier
-    assert "0.12.6" not in readers[0].specifier
+    assert "0.12.8" in readers[0].specifier
+    assert "0.12.7" not in readers[0].specifier
     assert "0.13.0" not in readers[0].specifier
 
 
