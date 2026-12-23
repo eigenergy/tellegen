@@ -99,6 +99,11 @@ pub struct McOpfOptions {
     /// The coordinates the solver iterates in. The model, its acceptance
     /// check and every result stay at the working bases above.
     pub scaling: McOpfScaling,
+    /// Let the linear solver refine every back-solve itself. The nonlinear
+    /// solver refines each step against the full system either way. Off is
+    /// faster on large networks and leaves the acceptance check unchanged; it
+    /// is not the default because a hard case can need more iterations.
+    pub inner_refinement: bool,
 }
 impl Default for McOpfOptions {
     fn default() -> Self {
@@ -111,6 +116,7 @@ impl Default for McOpfOptions {
             collect_profile: false,
             collect_duals: false,
             scaling: McOpfScaling::Global,
+            inner_refinement: true,
         }
     }
 }
@@ -446,7 +452,13 @@ impl McRun {
         } else {
             "user-scaling"
         };
-        format!("linear_solver feral\nhessian_approximation exact\nnlp_scaling_method {scaling}\nlinear_system_scaling none\nbound_relax_factor 0\ntol {tol:e}\nconstr_viol_tol {constr:e}\nacceptable_tol {acceptable:e}\nmax_iter {max_iter}\nobj_scaling_factor {}\nprint_level 0\n", options.objective_scale)
+        // Left unset when on, which is the solver's own choice for an exact Hessian.
+        let refinement = if options.inner_refinement {
+            ""
+        } else {
+            "feral_refine no\n"
+        };
+        format!("linear_solver feral\n{refinement}hessian_approximation exact\nnlp_scaling_method {scaling}\nlinear_system_scaling none\nbound_relax_factor 0\ntol {tol:e}\nconstr_viol_tol {constr:e}\nacceptable_tol {acceptable:e}\nmax_iter {max_iter}\nobj_scaling_factor {}\nprint_level 0\n", options.objective_scale)
     }
 }
 
