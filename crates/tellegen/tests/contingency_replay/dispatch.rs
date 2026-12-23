@@ -1,8 +1,7 @@
 use super::*;
-use powerio::{ActivePower, ApparentPower, DcOpfInstance, NetworkUpdate, Termination};
+use powerio::{DcOpfInstance, Termination};
 use powerio_prob::BalancedOperatingPointBuilder;
 use std::sync::Arc;
-use tellegen::{apply_network_edits, ElementKey, NetworkEdit};
 
 #[test]
 fn solved_dispatch_is_an_equipment_setting_not_a_starting_point() {
@@ -77,8 +76,12 @@ fn solved_dispatch_is_an_equipment_setting_not_a_starting_point() {
     println!("OPF Pg MW (buses 3,2,1)={pg:?} opening 7-8 at solved dispatch={post:.12} control={control:.12}");
 }
 
+#[cfg(feature = "sensitivity")]
 #[test]
 fn cumulative_edits_use_current_values_and_preserve_created_loads() {
+    use powerio::{ActivePower, ApparentPower, NetworkUpdate};
+    use tellegen::{apply_network_edits, ElementKey, NetworkEdit};
+
     let mut input = pf(read("case9.m", CASE).into_value());
     let mut live = input.network().clone();
     let load = ComponentId::new("load", live.loads()[0].uid.as_deref().unwrap()).unwrap();
