@@ -168,6 +168,9 @@ pub(crate) struct CancellableNlTnlp {
     last_x: Option<Vec<f64>>,
     last_checkpoint: Option<Instant>,
     log: Option<SolverLog>,
+    /// Column and row factors for POUNCE's `user-scaling`, in place of the
+    /// inner model's.
+    user_scaling: Option<(Vec<f64>, Vec<f64>)>,
     #[cfg(test)]
     pub(crate) on_intermediate: Option<IntermediateTestHook>,
 }
@@ -188,9 +191,18 @@ impl CancellableNlTnlp {
             last_x: None,
             last_checkpoint: None,
             log: None,
+            user_scaling: None,
             #[cfg(test)]
             on_intermediate: None,
         }
+    }
+
+    /// Answer POUNCE's scaling request with these column and row factors.
+    /// They are read only under `nlp_scaling_method user-scaling`.
+    #[cfg(feature = "mc-opf")]
+    pub(crate) fn with_user_scaling(mut self, columns: Vec<f64>, rows: Vec<f64>) -> Self {
+        self.user_scaling = Some((columns, rows));
+        self
     }
 
     /// Stop every solve on this model once `budget` iterations have run in
@@ -330,7 +342,19 @@ impl TNLP for CancellableNlTnlp {
     }
 
     fn get_scaling_parameters(&mut self, request: ScalingRequest<'_>) -> bool {
-        self.inner.get_scaling_parameters(request)
+        let Some((columns, rows)) = &self.user_scaling else {
+            return self.inner.get_scaling_parameters(request);
+        };
+        if columns.len() != request.x_scaling.len() || rows.len() != request.g_scaling.len() {
+            return false;
+        }
+        *request.obj_scaling = 1.0;
+        request.x_scaling.copy_from_slice(columns);
+        request.g_scaling.copy_from_slice(rows);
+        request.g_scaling_given.fill(true);
+        *request.use_x_scaling = true;
+        *request.use_g_scaling = true;
+        true
     }
 
     fn get_variables_linearity(&mut self, types: &mut [Linearity]) -> bool {

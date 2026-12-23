@@ -798,9 +798,28 @@ rejected changes leave the current result intact. Whether you call `solve_mc_ac_
 checks the same physical equations and writes the same portable result format.
 The session keeps its counters and cache in memory.
 
-<a id="mc-opf-zone-bases"></a>
+<a id="mc-opf-solver-coordinates"></a>
 
-### Voltage zones and bases
+### Solver coordinates
+
+The model is always written at the working bases `voltage_base_v` and
+`power_base_va`. `McOpfOptions::scaling` chooses the coordinates POUNCE
+iterates in. Tellegen gives the solver one factor for each variable and each
+constraint row, and the solver returns the point and its multipliers in the
+working coordinates. A mode cannot change the problem, its acceptance check,
+its results or its multipliers. It changes the path the solver takes, so the
+iteration count can differ, and a problem with several local optima can end in
+a different one.
+
+| `scaling` | Voltage base | Power base |
+|---|---|---|
+| `Global` (default) | `voltage_base_v` everywhere | `power_base_va` everywhere |
+| `PerUnit { power_base_va }` | one for each galvanic zone | the stated one |
+| `ZonalAmpacity(parameters)` | one for each galvanic zone | one for each zone, from its ratings |
+
+`Global` applies no solver scaling and is the behaviour of earlier versions.
+In JSON the modes are `"global"`, `{"per_unit": {"power_base_va": 1e6}}`,
+and `{"zonal_ampacity": {...}}`.
 
 `calc_mc_opf_zone_table(network, &parameters)` returns the zones and their
 bases without building a model:
@@ -822,7 +841,29 @@ bases without building a model:
   largest rated current of the transformer windings in it, and a zone with
   neither takes `fallback_power_base_va` (1 MVA).
 
-Each zone records which rule set its base.
+Each zone records which rule set its base. `McOpfResult::scaling_zones` lists
+the voltage and power base each zone received, and the saved report keeps the
+list. When a zone of two or more buses falls back to a transformer rating or
+the fallback base, the run carries an `MC_OPF.SCALING_WEAK_ZONE_BASE` warning.
+The result is still valid. The base may fit the zone's currents poorly.
+
+A variable's factor is the working base of its quantity over the target base
+at its bus: voltage, current (`S / V`) or power. A tap ratio, a served
+fraction and a logarithm have factor one. A row's factor follows from its own
+terms in the scaled variables. A current balance is measured in the target
+current and a power definition in the target power. A normalised limit such as
+`(a / cap)² + (b / cap)² ≤ 1` keeps factor one.
+
+A retained session keeps its compiled model and its warm start when only
+`scaling` changes.
+
+`Global` stays the default. On single-zone low voltage feeders it needed the
+fewest iterations of the modes. `ZonalAmpacity` is worth trying on a network
+with medium and low voltage zones when a solve is slow or stops short: on such
+a case with volt-var control it halved the iterations and was within a few
+iterations elsewhere. `PerUnit` with a 1 MVA base was not faster than `Global`
+on any network tried. Compare objectives as well as iterations: with free taps or
+volt-var control, two modes can stop at different local optima.
 
 ### Results
 
@@ -844,7 +885,7 @@ The optional transformer `tap` is the optimized physical coefficient in the
 canonical winding convention; fixed taps remain in the retained instance.
 
 `McOpfResult::to_module_json` and `solve_mc_ac_opf_module_json` emit a canonical
-PowerIO `McAcOpfSolution` plus version 9 of the namespaced module extension
+PowerIO `McAcOpfSolution` plus version 10 of the namespaced module extension
 `org.eigenergy.tellegen.mc_opf`. The canonical value retains voltages,
 source/generator dispatch and the original instance. The extension carries the
 complete ledgers, axes, optimized taps, numerical options/bases, residuals,
@@ -858,7 +899,9 @@ audit before current sparse rank qualification and newly
 supported load/inverter/transformer/control-profile derivatives are recomputed from the retained canonical
 instance. Versions 7–8 use their original largest-residual sparse pivot order
 and work accounting for verification before sparsity-aware rank qualification
-is recomputed. Re-export writes version 9; older unsupported entries are not silently
+is recomputed. Version 10 adds the solver coordinates to the options and the
+zone bases they resolved to; a version 9 report reads as `Global` with no zones.
+Re-export writes version 10; older unsupported entries are not silently
 accepted as current claims. Upgrading does not rerun optimization.
 This uses PowerIO's existing extension mechanism without changing its schema.
 
@@ -1430,7 +1473,7 @@ The numerical review is complete. [Issue #338](https://github.com/eigenergy/tell
 remains open for a canonical per-coil dispatch representation and phase-neutral
 DELTA support; those changes are not part of this patch. Saved report versions
 6, 7 and 8 are checked under their original rank rules before upgrade to
-version 9, and altered rank claims are rejected. Report versions are separate
+version 10, and altered rank claims are rejected. Report versions are separate
 from package versions.
 
 ## Optimal transmission switching
