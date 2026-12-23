@@ -606,11 +606,14 @@ use a nonnegative magnitude auxiliary and stable softplus transitions with width
   Type A/B autotransformer regulators, whose BMOPF ratio is the regulated over
   source voltage for both types (`regulator_type` records the hardware only;
   PowerIO 0.11 read a type-A ratio inverted); and ABBC/BCAC/CABA open-delta
-  regulators.
+  regulators. A regulator's series impedance is the sum of its two stated
+  sides and does not move with the tap, as in the BMOPF specification.
   Preparation preserves polarity, delta roll, leakage coupling, core shunts,
   neutral impedance/return bonds, and distinct coil and terminal ratings.
   Supported two-sided subtypes have continuous taps; n-winding transformers
-  have fixed taps and may use mixed connections or two-phase delta windings.
+  have fixed taps and may use mixed connections. Every winding of an
+  n-winding unit must have the same phase count: a two-terminal winding is
+  one coil, so a unit that pairs it with a two-phase winding is refused.
 - Single-, three- and four-leg inverters, with active/reactive power, current,
   neutral-return and apparent-power limits; signed power factor; supported
   phase-ground, phase-neutral and phase-phase volt-var/volt-watt controls with
