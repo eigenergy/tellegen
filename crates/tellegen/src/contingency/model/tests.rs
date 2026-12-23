@@ -231,7 +231,8 @@ fn switch_columns_keep_original_terminals_and_circuit() {
 fn three_winding() -> Transformer3W {
     Transformer3W::new(
         [1, 2, 3].map(|id| Winding::new(BusId(id))),
-        [0.1, 0.2, 0.3].map(|x| Impedance::new(0., x, 100.)),
+        // Finite star reactances of 0.055, 0.045 and 0.085 pu on 100 MVA.
+        [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.)),
     )
 }
 
@@ -239,8 +240,13 @@ fn three_winding() -> Transformer3W {
 fn inactive_legs_leave_holes_in_winding_order() {
     let mut net = network(3, vec![]);
     let mut t = three_winding();
-    t.set_winding_in_service([true, false, true]);
+    // A live ideal star leg has no finite operator row. Use exact binary
+    // fractions so the second leg is zero even before PowerIO 0.12.8.
+    t.z = [0.125, 0.25, 0.375].map(|x| Impedance::new(0., x, 100.));
     net.transformers_3w_mut().push(t);
+    let error = DcModel::from_network(&net).unwrap_err();
+    assert!(error.message.contains("ZERO_IMPEDANCE"), "{error:?}");
+    net.transformers_3w_mut()[0].set_winding_in_service([true, false, true]);
     let dc = DcModel::from_network(&net).unwrap();
     assert_eq!(dc.live, [true, false, true, true]);
     assert!(dc.is_star_bus(3));
@@ -261,7 +267,6 @@ fn original_winding_terminal_survives_a_bus_merge() {
     let mut net = network(4, vec![line(1, 2, 0.)]);
     let mut t = three_winding();
     t.windings[0].bus = BusId(4);
-    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
     net.transformers_3w_mut().push(t);
     let options = Prepare::new(MergeRule::Exact, IslandChoice::Reference, Hvdc::Inject);
     let dc = DcModel::prepared(&net, &options).unwrap();
@@ -277,9 +282,7 @@ fn original_winding_terminal_survives_a_bus_merge() {
 #[test]
 fn a_tie_across_two_live_windings_cannot_be_silently_dropped() {
     let mut net = network(3, vec![line(1, 2, 0.)]);
-    let mut t = three_winding();
-    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
-    net.transformers_3w_mut().push(t);
+    net.transformers_3w_mut().push(three_winding());
     let options = Prepare::new(MergeRule::Exact, IslandChoice::Reference, Hvdc::Inject);
     let study = prepare(&net, &options).unwrap();
     assert_eq!(study.place("branch", 0), Placed::Row(0));
@@ -485,9 +488,7 @@ fn supplied_windings_and_native_transfers_respect_bus_status() {
     let dc = supplied(net.clone()).unwrap();
     assert_eq!(dc.hvdc, [0.; 3]);
     assert!(!dc.diagnostics().is_empty());
-    let mut t = three_winding();
-    t.z = [0.1, 0.13, 0.14].map(|x| Impedance::new(0., x, 100.));
-    net.transformers_3w_mut().push(t);
+    net.transformers_3w_mut().push(three_winding());
     assert!(supplied(net.clone())
         .unwrap_err()
         .message
@@ -602,6 +603,7 @@ fn each_winding_keeps_zero_and_absent_ratings_through_partial_lowering() {
                 let column = dc.winding_index(0, position);
                 assert_eq!(column.is_some(), on);
                 if let Some(e) = column {
+                    near(dc.b[e as usize], -1. / [0.055, 0.045, 0.085][position]);
                     for r in 0..3 {
                         assert_eq!(
                             dc.rate[r][e as usize],
