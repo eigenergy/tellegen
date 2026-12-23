@@ -583,6 +583,62 @@ fn physical_results_are_invariant_to_working_base_and_bus_order() {
         1e-6,
     );
 }
+/// The acceptance verdict is a statement about the physical point, so the
+/// same point passes or fails at every working base, with the same residuals.
+#[test]
+fn acceptance_does_not_move_with_the_working_base() {
+    let checked_at = |voltage_base_v: f64, power_base_va: f64, corrupt_a: f64| {
+        let prep = build_mc_ac_opf_preparation(
+            &instance(rich_network()),
+            &McAcOpfAssemblyOptions::new(voltage_base_v, power_base_va),
+        )
+        .unwrap();
+        let m = model::compile(prep).unwrap();
+        let t = Rc::new(RefCell::new(NlTnlp::try_new(m.problem.clone()).unwrap()));
+        let mut app = IpoptApplication::new();
+        app.initialize_with_options_str(
+            "linear_solver feral\nprint_level 0\ntol 1e-10\nconstr_viol_tol 1e-12\n",
+        )
+        .unwrap();
+        app.initialize().unwrap();
+        assert_eq!(
+            app.optimize_tnlp(t.clone()),
+            ApplicationReturnStatus::SolveSucceeded
+        );
+        let t = t.borrow();
+        let mut x = t.final_x().unwrap().to_vec();
+        // Move one branch current by a fixed number of amperes.
+        let (&index, &coefficient) = m.branch_current[0][0][0].terms.first_key_value().unwrap();
+        x[index] += corrupt_a / (power_base_va / voltage_base_v) / coefficient;
+        validate::check_stopped(&m, &x).map(|c| c.residuals)
+    };
+    let bases = [
+        (230.0, 1000.0),
+        (100.0, 5000.0),
+        (11_000.0, 1e6),
+        (1.0, 1.0),
+    ];
+    let clean: Vec<_> = bases
+        .iter()
+        .map(|&(v, s)| checked_at(v, s, 0.0).unwrap())
+        .collect();
+    for r in &clean {
+        assert!(r.maximum() < 1e-6, "{r:?}");
+        near(r.reference_voltage_v, clean[0].reference_voltage_v, 1e-6);
+        near(r.reference_power_va, clean[0].reference_power_va, 1e-4);
+    }
+    // A 1 mA error is the same normalized residual at every base.
+    let corrupt: Vec<_> = bases
+        .iter()
+        .map(|&(v, s)| checked_at(v, s, 1e-3).unwrap())
+        .collect();
+    let expected = 1e-3 / (clean[0].reference_power_va / clean[0].reference_voltage_v);
+    for r in &corrupt {
+        assert!((r.kcl_pu / expected - 1.0).abs() < 1e-3, "{r:?}");
+        assert!((r.kcl_a / 1e-3 - 1.0).abs() < 1e-3, "{r:?}");
+        assert!(r.maximum() > 1e-6);
+    }
+}
 #[test]
 fn canonical_module_roundtrip_retains_instance_and_terminal_axes() {
     let input = crate::ir::serialize_module(&PioModule::new(PioValue::McAcOpfInstance(
