@@ -34,7 +34,10 @@ For a single calculation, call `tellegen.solve(network)`.
 
 Catch `tellegen.TellegenError` and check its `code` to distinguish an
 invalid edit (`EDIT.UNKNOWN_ELEMENT`) from an infeasible solve
-(`SOLVE.INFEASIBLE`).
+(`SOLVE.INFEASIBLE`). An AC power flow whose energized island has no
+in-service reference bus, or only reference buses, raises
+`TellegenInputError` with code `ISLAND.REFERENCE`. The message names the
+island and the reference buses involved.
 
 ## Repeated solves
 

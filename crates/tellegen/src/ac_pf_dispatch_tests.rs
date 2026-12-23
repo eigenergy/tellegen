@@ -101,6 +101,7 @@ fn public_case9_dispatch_balances_terminal_flows_loads_and_bus_shunts() {
 #[test]
 fn each_slack_covers_its_island_and_only_the_first_unit_adjusts_p() {
     let mut n = parse_matpower(CASE_ISLANDS).unwrap();
+    n.buses_mut()[5].kind = BusType::Ref;
     append(&mut n, 0, 11., 0., -300., 300.);
     append(&mut n, 1, 17., 0., -300., 300.);
     let mut idle = n.generators()[0].clone();
@@ -126,7 +127,7 @@ fn each_slack_covers_its_island_and_only_the_first_unit_adjusts_p() {
 }
 
 #[test]
-fn inferred_slack_needs_online_supply_and_survives_saving() {
+fn a_typed_reference_holds_without_a_unit_but_a_plain_case_needs_one() {
     let mut n = parse_matpower(CASE3).unwrap();
     n.generators_mut()[0].in_service = false;
     n.buses_mut()[2].va = 17.;
@@ -145,32 +146,32 @@ fn inferred_slack_needs_online_supply_and_survives_saving() {
     assert_eq!(external.dispatch.unwrap().len(), 1);
     assert!(external.diagnostics.is_empty());
 
-    for kind in [BusType::Ref, BusType::Pq] {
+    // As a plain case, the island's only reference has no in-service unit, or
+    // the case states no reference at all. The AC power flow refuses both.
+    for (kind, reason) in [
+        (
+            BusType::Ref,
+            "has no in-service reference bus: reference bus 1 has no in-service generator",
+        ),
+        (BusType::Pq, "has no reference bus"),
+    ] {
         n.buses_mut()[0].kind = kind;
         let input = module(PioValue::BalancedNetwork(n.clone()));
-        let out: SolveOutput =
-            serde_json::from_str(&solve_module_json(&input, r#"{"formulation":"acpf"}"#).unwrap())
-                .unwrap();
-        let study = Study::new(&input, Problem::AcPf).unwrap();
-        let saved = Study::new(&study.save_instance_module().unwrap(), Problem::AcPf).unwrap();
-        saved.save_instance_module().unwrap();
-        for s in [&out.response, study.solution(), saved.solution()] {
-            let [d] = s.diagnostics.as_slice() else {
-                panic!("{:?}", s.diagnostics)
-            };
-            assert_eq!(d.code, "island_reference_designated");
-            assert_eq!(d.buses, [3]);
-            close(injection(s, 1).p, 0.);
-            close(injection(s, 1).q, 0.);
-            close(s.va.as_ref().unwrap()[2].value, 0.);
-            assert_eq!(s.dispatch.as_ref().unwrap().len(), 1);
-            let g = unit(s, 2);
-            assert_eq!(g.bus, Some(3));
-            assert!(g.pg > 90.);
-            let flows = &s.flows.as_ref().unwrap()[1..];
-            close(g.pg, flows.iter().map(|f| f.pt.unwrap()).sum());
-            close(g.qg.unwrap(), flows.iter().map(|f| f.qt.unwrap()).sum());
-        }
+        let error = solve_module_output_json(&input, r#"{"formulation":"acpf"}"#).unwrap_err();
+        assert_eq!(error.code, ErrorCode::IslandReference);
+        assert!(
+            error
+                .message
+                .ends_with(&format!("the island of buses 1, 2, 3 {reason}")),
+            "{}",
+            error.message
+        );
+        let study = Study::new(&input, Problem::AcPf).map(|_| ()).unwrap_err();
+        assert_eq!(study, error.message);
+        assert_eq!(
+            ErrorCode::from_message(&study),
+            Some(ErrorCode::IslandReference)
+        );
     }
 }
 

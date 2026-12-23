@@ -895,7 +895,7 @@ mpc.gencost = [2 0 0 2 1 0;];";
 
     #[cfg(feature = "acopf")]
     #[test]
-    fn ac_pf_diagnosis_preserves_designated_and_redundant_references() {
+    fn ac_pf_diagnosis_designates_missing_references_and_holds_every_stated_one() {
         let req = SolveRequest {
             formulation: Problem::AcPf,
             ..Default::default()
@@ -922,8 +922,11 @@ mpc.gencost = [2 0 0 2 1 0;];";
         two_references.buses_mut()[2].kind = powerio::BusType::Ref;
         two_references.generators_mut()[0].pmax = 40.0;
         two_references.generators_mut()[1].pg = 20.0;
+        // Bus 3 is a second reference, so it balances its own bus at its stated
+        // angle like bus 1 instead of holding its 20 MW schedule. Holding both
+        // angles at zero still limits what reaches bus 2.
         let report = ac_network_service(two_references, &req, policy).unwrap();
-        assert!((30.0..32.0).contains(&report.unserved_mw), "{report:?}");
+        assert!((10.0..11.0).contains(&report.unserved_mw), "{report:?}");
     }
 
     #[test]

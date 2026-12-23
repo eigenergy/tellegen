@@ -371,6 +371,7 @@ fn solve_state(
             // ZIP and exponential loads are solved exactly inside the Newton
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
+            crate::model::islands::require_island_references(net, None)?;
             let instance = AcNetwork::infer_pf_instance(net.clone()).map_err(|e| e.to_string())?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(&instance)?,
@@ -381,6 +382,10 @@ fn solve_state(
             Ok(Box::new(AcPfState { net, sol }))
         }
         (StudyInput::AcPf(instance), Problem::AcPf) => {
+            crate::model::islands::require_island_references(
+                instance.network(),
+                Some(instance.specifications()),
+            )?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(instance)?,
                 req,

@@ -12,11 +12,14 @@
 //! PowerIO's preparation already grounds every reference it is given, so a
 //! network that needs neither decision passes through unchanged.
 
-use powerio::BalancedNetwork;
+use std::collections::HashSet;
+
+use powerio::{AcBusSpecification, BalancedNetwork, BusId};
 use powerio_tx::diagnostics::codes;
 use powerio_tx::IslandReferencePolicy;
 
 use crate::api::SolveDiagnostic;
+use crate::error::{EngineError, ErrorCode};
 
 /// Which stated references count when deciding whether a supplied island needs
 /// one designated.
@@ -168,6 +171,109 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
         network: changed.then_some(adjusted),
         diagnostics,
     }
+}
+
+/// Refuse an AC power flow unless every energized island has at least one
+/// in-service reference bus and at least one bus that is not a reference. An
+/// island is energized when an in-service generator supplies it, as in
+/// [`energize`]. An island may have several references; the AC power flow
+/// holds each one at its stated voltage and angle.
+///
+/// For a plain network (`specifications` is `None`) the references are its
+/// reference-typed buses, and one is in service when an in-service generator
+/// sits on it, the rule [`ReferencePolicy::GeneratorHosted`] applies. For a
+/// typed instance they are its `Reference` specifications, one per network
+/// bus row, which hold their voltage with or without a generator.
+pub(crate) fn require_island_references(
+    network: &BalancedNetwork,
+    specifications: Option<&[AcBusSpecification]>,
+) -> Result<(), EngineError> {
+    let generators = network.generators();
+    let specified: Option<HashSet<BusId>> = specifications.map(|specifications| {
+        network
+            .buses()
+            .iter()
+            .zip(specifications)
+            .filter(|(_, spec)| matches!(spec, AcBusSpecification::Reference { .. }))
+            .map(|(bus, _)| bus.id)
+            .collect()
+    });
+    let mut problems = Vec::new();
+    for island in network.calc_islands().islands {
+        if !island.is_supplied() {
+            continue;
+        }
+        let (live, dead): (Vec<BusId>, Vec<BusId>) = match &specified {
+            Some(references) => (
+                island
+                    .buses
+                    .iter()
+                    .copied()
+                    .filter(|bus| references.contains(bus))
+                    .collect(),
+                Vec::new(),
+            ),
+            None => island.references.iter().partition(|&&bus| {
+                island
+                    .generators
+                    .iter()
+                    .any(|&row| generators[row].bus == bus)
+            }),
+        };
+        let name = island_name(&island.buses);
+        if live.is_empty() {
+            problems.push(match dead.as_slice() {
+                [] => format!("{name} has no reference bus"),
+                [bus] => format!(
+                    "{name} has no in-service reference bus: reference bus {} has no \
+                     in-service generator",
+                    bus.0
+                ),
+                buses => format!(
+                    "{name} has no in-service reference bus: reference buses {} have no \
+                     in-service generator",
+                    join(buses.iter().map(|bus| bus.0))
+                ),
+            });
+        } else if live.len() == island.buses.len() {
+            problems.push(format!("{name} has only reference buses"));
+        }
+    }
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(EngineError::new(
+        ErrorCode::IslandReference,
+        format!(
+            "the AC power flow needs an in-service reference bus and a non-reference bus \
+             in every energized island: {}",
+            problems.join("; ")
+        ),
+    ))
+}
+
+/// The island of `buses` in a message: every bus of a small island, the
+/// size and first bus of a large one.
+fn island_name(buses: &[BusId]) -> String {
+    const LISTED: usize = 12;
+    match buses {
+        [bus] => format!("the island of bus {}", bus.0),
+        _ if buses.len() <= LISTED => {
+            format!(
+                "the island of buses {}",
+                join(buses.iter().map(|bus| bus.0))
+            )
+        }
+        _ => format!(
+            "the island of {} buses that contains bus {}",
+            buses.len(),
+            buses[0].0
+        ),
+    }
+}
+
+fn join(ids: impl Iterator<Item = usize>) -> String {
+    ids.map(|id| id.to_string()).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]

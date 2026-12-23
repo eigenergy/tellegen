@@ -1257,10 +1257,13 @@ pub struct SolveDiagnostic {
     /// names the lines taken out of service with the island and the power
     /// they scheduled into it.
     /// `island_reference_designated`: a supplied island stated no reference bus,
-    /// so the bus of its largest generator became the island's reference.
-    /// `island_extra_reference`: the AC power flow found several reference
-    /// buses in one island and kept the first as its slack; the others hold
-    /// their voltage magnitude as PV (or PQ) buses.
+    /// so the bus of its largest generator became the island's reference. The
+    /// AC power flow designates none: it refuses such an island with
+    /// [`ErrorCode::IslandReference`].
+    /// `island_extra_reference`: a model that keeps one slack per island found
+    /// several reference buses in one island and kept the first; the others
+    /// hold their voltage magnitude as PV (or PQ) buses. The AC power flow
+    /// holds every reference and does not report this.
     /// `BUILD.HVDC.FIXED_INJECTION`: PowerIO's statement of what the in-service
     /// HVDC lines inject as fixed transfers at their terminal buses.
     /// `BUILD.HVDC.TERMINAL_INACTIVE`: an in-service HVDC line has a terminal bus
@@ -1372,8 +1375,7 @@ pub(crate) fn solve_test_network_json(
     request.validate_formulation()?;
     #[cfg(feature = "sensitivity")]
     if request.ac_options.is_some() || request.report_q_limits {
-        let instance =
-            super::model::AcNetwork::infer_pf_instance(net).map_err(|e| e.to_string())?;
+        let instance = ac_pf_instance(net)?;
         let output = solve_ac_pf_with_settings(&instance, &request)?;
         return serde_json::to_string(&output).map_err(|e| e.to_string());
     }
@@ -1582,6 +1584,14 @@ fn read_request(
     Ok(request)
 }
 
+/// The AC power flow instance of a plain network, once every energized island
+/// has an in-service reference bus and a non-reference bus.
+#[cfg(feature = "sensitivity")]
+fn ac_pf_instance(network: BalancedNetwork) -> Result<AcPfInstance, EngineError> {
+    super::model::islands::require_island_references(&network, None)?;
+    super::model::AcNetwork::infer_pf_instance(network).code(ErrorCode::InvalidInput)
+}
+
 // A stored instance already declares its objective, constraints or bus
 // specifications. Only a bare network takes defaults from the request.
 fn promote(source: PioValue, req: &SolveRequest) -> Result<PioValue, EngineError> {
@@ -1597,9 +1607,7 @@ fn promote(source: PioValue, req: &SolveRequest) -> Result<PioValue, EngineError
                 ),
         ),
         #[cfg(feature = "sensitivity")]
-        Problem::AcPf => PioValue::AcPfInstance(
-            super::model::AcNetwork::infer_pf_instance(network).code(ErrorCode::InvalidInput)?,
-        ),
+        Problem::AcPf => PioValue::AcPfInstance(ac_pf_instance(network)?),
         #[cfg(feature = "conic")]
         Problem::Socwr => PioValue::AcOpfInstance(
             AcOpfInstance::from_network(network).code(ErrorCode::InvalidInput)?,
@@ -1853,6 +1861,10 @@ fn solve_ac_pf_instance_config(
     crate::dc_formula::validate(req.formulation, req.branch_susceptance_formula)
         .code(ErrorCode::Unsupported)?;
     validate_edits(instance.network(), &req.edits, models)?;
+    super::model::islands::require_island_references(
+        instance.network(),
+        Some(instance.specifications()),
+    )?;
     let (model, solution) = ac_pf_solved_with_options(
         lower(models.map(|m| &m.ac), || {
             super::model::AcNetwork::from_pf_instance(instance)
@@ -3160,10 +3172,10 @@ fn solve_ac_pf(net: &BalancedNetwork, req: &SolveRequest) -> Result<SolveOutput,
     // line's transfer as fixed injections.
     // ZIP and exponential loads are solved exactly inside the Newton iteration.
     let acnet = if net.hvdc().iter().any(|line| line.in_service) {
-        let instance = super::model::AcNetwork::infer_pf_instance(net.clone())
-            .code(ErrorCode::InvalidInput)?;
+        let instance = ac_pf_instance(net.clone())?;
         super::model::AcNetwork::from_pf_instance(&instance).code(ErrorCode::InvalidInput)?
     } else {
+        super::model::islands::require_island_references(net, None)?;
         super::model::AcNetwork::from_network_pf(net).code(ErrorCode::InvalidInput)?
     };
     let (acnet, sol) = ac_pf_solved(acnet, req)?;
@@ -4442,6 +4454,10 @@ fn ac_branch_flows(
 #[cfg(test)]
 #[path = "api_boundary_tests.rs"]
 mod boundary_tests;
+
+#[cfg(all(test, feature = "sensitivity"))]
+#[path = "island_reference_tests.rs"]
+mod island_reference_tests;
 
 #[cfg(all(test, feature = "sensitivity"))]
 #[path = "ac_pf_dispatch_tests.rs"]
@@ -7796,6 +7812,15 @@ mod tests {
         crate::model::parse_matpower(crate::model::CASE_ISLANDS).expect("parse")
     }
 
+    /// [`islands_network`] with bus 6 typed reference, so each supplied island
+    /// states one, as the AC power flow requires.
+    #[cfg(feature = "sensitivity")]
+    fn stated_islands_network() -> BalancedNetwork {
+        let mut network = islands_network();
+        network.buses_mut()[5].kind = powerio::BusType::Ref;
+        network
+    }
+
     fn by_bus(scalars: &[BusScalar]) -> BTreeMap<usize, f64> {
         scalars.iter().map(|s| (s.bus, s.value)).collect()
     }
@@ -7958,7 +7983,7 @@ mod tests {
     #[cfg(feature = "sensitivity")]
     #[test]
     fn ac_power_flow_converges_with_one_slack_per_island() {
-        let response = solve_islands(&islands_network(), r#"{"formulation":"acpf"}"#);
+        let response = solve_islands(&stated_islands_network(), r#"{"formulation":"acpf"}"#);
         let va = by_bus(response.va.as_ref().unwrap());
         assert_eq!(va.keys().copied().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
         assert!(va[&1].abs() < 1e-12 && va[&6].abs() < 1e-12, "{va:?}");
@@ -7981,29 +8006,57 @@ mod tests {
         }
         assert_eq!(
             island_codes(&response),
-            [
-                ("island_reference_designated", vec![6]),
-                ("island_deenergized", vec![7, 8]),
-            ]
+            [("island_deenergized", vec![7, 8])]
         );
     }
 
     #[cfg(feature = "sensitivity")]
     #[test]
-    fn ac_power_flow_keeps_one_slack_when_an_island_states_two() {
+    fn ac_power_flow_refuses_an_island_without_a_reference() {
+        // Island 4-6 is supplied by the unit at bus 6 but states no reference.
+        // The DC power flow still designates one there.
+        let module = crate::ir::serialize_module(&powerio::PioModule::new(
+            powerio::PioValue::BalancedNetwork(islands_network()),
+        ))
+        .unwrap();
+        let error = solve_module_output_json(&module, r#"{"formulation":"acpf"}"#).unwrap_err();
+        assert_eq!(error.code, ErrorCode::IslandReference);
+        assert!(
+            error.message.ends_with(
+                "in every energized island: the island of buses 4, 5, 6 has no reference bus"
+            ),
+            "{}",
+            error.message
+        );
+        let dc = solve_islands(&islands_network(), r#"{"formulation":"dcpf"}"#);
+        assert!(island_codes(&dc).contains(&("island_reference_designated", vec![6])));
+    }
+
+    #[cfg(feature = "sensitivity")]
+    #[test]
+    fn ac_power_flow_holds_every_reference_in_an_island() {
         let mut network = crate::model::parse_matpower(CASE3).expect("parse");
         network.buses_mut()[2].kind = powerio::BusType::Ref;
+        network.buses_mut()[2].va = 4.0;
+        network.buses_mut()[2].vm = 1.01;
+        network.generators_mut()[1].vg = 1.01;
         let response = solve_islands(&network, r#"{"formulation":"acpf"}"#);
-        assert_eq!(
-            island_codes(&response),
-            [("island_extra_reference", vec![3])]
+        assert!(
+            island_codes(&response).is_empty(),
+            "{:?}",
+            response.diagnostics
         );
         let vm = by_bus(response.vm.as_ref().unwrap());
         let va = by_bus(response.va.as_ref().unwrap());
-        // Bus 1 is the slack; bus 3 holds its magnitude with a free angle.
+        // Buses 1 and 3 both hold their stated magnitude and angle.
         assert!(va[&1].abs() < 1e-12);
-        assert!(va[&3].abs() > 1e-6, "{va:?}");
-        assert!((vm[&3] - 1.0).abs() < 1e-9, "{vm:?}");
+        assert!((va[&3] - 4.0_f64.to_radians()).abs() < 1e-12, "{va:?}");
+        assert!((vm[&3] - 1.01).abs() < 1e-9, "{vm:?}");
+        let pg: f64 = response.dispatch.iter().flatten().map(|g| g.pg).sum();
+        assert!(
+            pg > 90.0,
+            "the two references cover the 90 MW load and losses"
+        );
     }
 
     #[cfg(feature = "conic")]
@@ -8310,11 +8363,11 @@ mod tests {
     #[cfg(feature = "sensitivity")]
     #[test]
     fn each_island_holds_and_starts_from_its_own_reference() {
-        let zero = solve_islands(&islands_network(), r#"{"formulation":"acpf"}"#);
+        let zero = solve_islands(&stated_islands_network(), r#"{"formulation":"acpf"}"#);
         let zero = by_bus(zero.va.as_ref().unwrap());
-        // Island 1-3 states its reference at 10 degrees; island 4-6 states none, so
-        // its designated reference at bus 6 holds zero.
-        let mut network = islands_network();
+        // Island 1-3 states its reference at 10 degrees; island 4-6 states its
+        // reference at bus 6 at zero.
+        let mut network = stated_islands_network();
         network.buses_mut()[0].va = 10.0;
         let flat = solve_islands(&network, r#"{"formulation":"acpf"}"#);
         let va = by_bus(flat.va.as_ref().unwrap());
@@ -8334,9 +8387,10 @@ mod tests {
             );
         }
 
-        // Store the solved state with island 4-6 turned a further 30 degrees. A case
-        // start reads each island's angles against that island's own reference bus,
-        // so the turn drops out and the stored state is already the solution.
+        // Store the solved state with island 4-6 turned a further 30 degrees,
+        // its reference at bus 6 included. That island now states its reference
+        // at 30 degrees, and a case start reads its angles against it, so the
+        // stored state is already the solution.
         let vm = by_bus(flat.vm.as_ref().unwrap());
         for bus in network.buses_mut() {
             let id = bus.id.0;
@@ -8358,10 +8412,10 @@ mod tests {
             newton_count(&warm)
         );
         for (bus, value) in by_bus(warm.va.as_ref().unwrap()) {
+            let expected = va[&bus] + if bus >= 4 { 30f64.to_radians() } else { 0.0 };
             assert!(
-                (value - va[&bus]).abs() < 1e-8,
-                "bus {bus}: {value} vs {}",
-                va[&bus]
+                (value - expected).abs() < 1e-8,
+                "bus {bus}: {value} vs {expected}"
             );
         }
     }

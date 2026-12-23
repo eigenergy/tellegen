@@ -652,17 +652,27 @@ fn mix(a: u64, b: u64) -> f64 {
     (x as f64 / u64::MAX as f64) * 2.0 - 1.0
 }
 
-/// Each bus's island slack and that slack's reference angle, in dense order. A bus in
-/// an island without a slack reads none and a zero reference; the preparation grounds
-/// every island, so none should occur.
+/// Each bus's island slack (the island's first, when it has several) and that slack's
+/// reference angle, in dense order. A bus in an island without a slack reads none and
+/// a zero reference; the preparation grounds every island, so none should occur.
 fn island_references(net: &AcNetwork) -> Vec<(Option<usize>, f64)> {
     let island = calc_dense_island_labels(net.n, &net.branches.from_bus, &net.branches.to_bus);
     let count = island.iter().max().map_or(0, |&last| last + 1);
     let mut reference = vec![(None, 0.0); count];
     for (&slack, &va) in net.slacks.iter().zip(&net.va_slacks) {
-        reference[island[slack]] = (Some(slack), va);
+        if reference[island[slack]].0.is_none() {
+            reference[island[slack]] = (Some(slack), va);
+        }
     }
     island.iter().map(|&label| reference[label]).collect()
+}
+
+/// Hold every slack at its own reference angle in a start that measured the other
+/// angles from each island's first slack.
+fn hold_slack_angles(net: &AcNetwork, va: &mut [f64]) {
+    for (&slack, &angle) in net.slacks.iter().zip(&net.va_slacks) {
+        va[slack] = angle;
+    }
 }
 
 /// The stored case state as a Newton start: each bus's stored magnitude (the setpoint
@@ -680,7 +690,7 @@ fn case_start(net: &AcNetwork) -> (Vec<f64>, Vec<f64>) {
             }
         })
         .collect();
-    let va = island_references(net)
+    let mut va: Vec<f64> = island_references(net)
         .into_iter()
         .enumerate()
         .map(|(b, (slack, reference))| {
@@ -688,6 +698,7 @@ fn case_start(net: &AcNetwork) -> (Vec<f64>, Vec<f64>) {
             reference + finite_or(net.va_case[b] - slack_va, 0.0)
         })
         .collect();
+    hold_slack_angles(net, &mut va);
     (vm, va)
 }
 
@@ -749,10 +760,11 @@ pub(crate) fn ac_pf_controlled<F: AcPfFormulation>(
     };
     let (qmin_bus, qmax_bus, has_gen) = aggregate_q(net);
     let flat_vm = &net.vm_set;
-    let flat_va: Vec<f64> = island_references(net)
+    let mut flat_va: Vec<f64> = island_references(net)
         .into_iter()
         .map(|(_, reference)| reference)
         .collect();
+    hold_slack_angles(net, &mut flat_va);
     // Build the structure once and refresh it at each Newton iteration.
     let mut jacobian = power_flow_jacobian(net, flat_vm, &flat_va).code(ErrorCode::Internal)?;
 
