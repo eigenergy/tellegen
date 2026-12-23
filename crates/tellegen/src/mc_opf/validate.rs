@@ -604,6 +604,21 @@ fn check_with(
             checks.mismatch("relative_limit_violation", (1.0 - v / floor).max(0.0))?;
         }
     }
+    for limit in &model.unbalance_limits {
+        checks.at(limit.identity.clone(), None);
+        let magnitude = |combination: &[(usize, [f64; 2])]| {
+            combination
+                .iter()
+                .map(|&(n, [r, i])| C::new(r, i) * voltage[n])
+                .sum::<C>()
+                .norm()
+        };
+        checks.cap(
+            magnitude(&limit.negative),
+            Some(limit.upper * magnitude(&limit.positive)),
+            reference.voltage,
+        )?;
+    }
     for angle in &prep.angle_limits {
         checks.at(angle.identity.clone(), None);
         let z =

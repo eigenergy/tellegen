@@ -149,8 +149,8 @@ fn initial_point_changes_only_x0_not_the_problem_or_selected_limits() {
     let (b, _) = seeded(&warm, 230., 1000.);
     assert_ne!(a.problem.x0, b.problem.x0);
     assert_eq!(
-        result::fingerprint(&a.prep).unwrap(),
-        result::fingerprint(&b.prep).unwrap()
+        result::fingerprint(&a.prep, &a.unbalance_limits).unwrap(),
+        result::fingerprint(&b.prep, &b.unbalance_limits).unwrap()
     );
     assert_eq!(a.problem.var_names, b.problem.var_names);
     assert_eq!(a.problem.con_names, b.problem.con_names);
@@ -280,7 +280,9 @@ fn tap_starts_use_physical_and_inverse_regulator_conventions() {
     for name in ["tap_single_phase", "tap_regulator_a", "tap_regulator_b"] {
         let net = case("controls", name);
         let cold = instance(net.clone());
-        let prep = initial::prepare(&cold, &Default::default()).unwrap();
+        let prep = initial::prepare(&cold, &Default::default())
+            .unwrap()
+            .preparation;
         let tx = &prep.transformers[0];
         let [lo, hi] = tx.tap_bounds.unwrap();
         let alpha = (lo + hi) * 0.5;
@@ -306,8 +308,8 @@ fn tap_starts_use_physical_and_inverse_regulator_conventions() {
     let (b, notes) = seeded(&cold.with_initial_point(point), 230., 1000.);
     assert!(b.transformer_tap[0].is_none());
     assert_eq!(
-        result::fingerprint(&a.prep).unwrap(),
-        result::fingerprint(&b.prep).unwrap()
+        result::fingerprint(&a.prep, &a.unbalance_limits).unwrap(),
+        result::fingerprint(&b.prep, &b.unbalance_limits).unwrap()
     );
     assert!(notes
         .iter()

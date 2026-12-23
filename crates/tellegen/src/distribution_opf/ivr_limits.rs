@@ -6,7 +6,9 @@ use crate::{
     McOpfMarginalStatus, McOpfParameter, McOpfParameterKind as Kind, McOpfParameterOwner as Family,
 };
 use num_complex::Complex64 as C;
-use powerio_matrix::{build_mc_ac_opf_preparation, McAcOpfAssemblyOptions, McOpfDeviceKind};
+use powerio_matrix::{
+    build_mc_ac_opf_preparation_with_unbalance, McAcOpfAssemblyOptions, McOpfDeviceKind,
+};
 use std::collections::BTreeMap;
 
 fn norm([re, im]: [f64; 2]) -> f64 {
@@ -33,8 +35,13 @@ impl NonlinearStudy {
         let original = McAcOpfInstance::from_network(net.clone())
             .map_err(|e| invalid(e.to_string()))?
             .with_objective(input.objective().clone());
-        let prep = build_mc_ac_opf_preparation(&original, &McAcOpfAssemblyOptions::new(vb, sb))
-            .map_err(|e| invalid(e.to_string()))?;
+        // The solve enforced any unbalance cap; this listing has no row for it.
+        let prep = build_mc_ac_opf_preparation_with_unbalance(
+            &original,
+            &McAcOpfAssemblyOptions::new(vb, sb),
+        )
+        .map_err(|e| invalid(e.to_string()))?
+        .preparation;
         let prices: BTreeMap<_, _> = result
             .duals
             .as_ref()
