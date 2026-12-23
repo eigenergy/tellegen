@@ -24,7 +24,7 @@ export type EngineError = { "code": ErrorCode; "message": string; };
 
 /** The class of an engine failure. The wire name of each code is its
  * `snake_case` spelling (see [`ErrorCode::as_str`]). */
-export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("island_reference") | ("internal");
+export type ErrorCode = ("invalid_input") | ("invalid_request") | ("unknown_element") | ("out_of_range") | ("unsupported") | ("infeasible") | ("unbounded") | ("not_converged") | ("cancelled") | ("internal") | ("island_reference");
 
 export type Finding = { "code": string; "group": FindingGroup; "message": string; "source": string | null; };
 

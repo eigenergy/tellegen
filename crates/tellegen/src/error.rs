@@ -36,13 +36,14 @@ pub enum ErrorCode {
     NotConverged,
     /// The caller cancelled the calculation.
     Cancelled,
+    /// The engine failed in a way the caller could not have caused, including
+    /// a panic caught at a boundary.
+    Internal,
+    // New codes go last, so no earlier variant's discriminant changes.
     /// An energized island of an AC power flow has no in-service reference
     /// bus, or has only reference buses. The message names the island and
     /// the reference buses involved.
     IslandReference,
-    /// The engine failed in a way the caller could not have caused, including
-    /// a panic caught at a boundary.
-    Internal,
 }
 
 impl ErrorCode {
@@ -57,8 +58,8 @@ impl ErrorCode {
         Self::Unbounded,
         Self::NotConverged,
         Self::Cancelled,
-        Self::IslandReference,
         Self::Internal,
+        Self::IslandReference,
     ];
 
     /// The wire name, such as `invalid_input` or `not_converged`.
