@@ -4,6 +4,18 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.9.1](https://github.com/eigenergy/tellegen/compare/v0.9.0...v0.9.1) - 2026-12-23
+
+### Changed
+
+- Separate finite winding ratings from ideal star-leg rejection ([#733](https://github.com/eigenergy/tellegen/pull/733))
+- Update PowerIO from 0.12.7 to 0.12.8 ([#741](https://github.com/eigenergy/tellegen/pull/741))
+
+### Fixed
+
+- Require a reference bus in every energized island of the AC power flow ([#726](https://github.com/eigenergy/tellegen/pull/726))
+- Keep existing error code discriminants by adding island_reference last ([#745](https://github.com/eigenergy/tellegen/pull/745))
+
 ## [0.9.0](https://github.com/eigenergy/tellegen/compare/v0.8.4...v0.9.0) - 2026-12-21
 
 ### Breaking

@@ -2,7 +2,7 @@
 // Rust source: crates/tellegen/src/api.rs
 // Rust source sha256: 531b0b35c0d2c8105dc11afb527d83e3af6cb5442bf40c924cf92f2623fb4e8e
 
-export const ENGINE_VERSION = "0.12.0" as const;
+export const ENGINE_VERSION = "0.12.1" as const;
 export const API_SOURCE_SHA256 = "531b0b35c0d2c8105dc11afb527d83e3af6cb5442bf40c924cf92f2623fb4e8e" as const;
 
 export const FORMULATION_IDS = ["dcpf","dcopf","acpf","socwr","acopf"] as const;
