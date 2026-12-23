@@ -6,7 +6,7 @@ import { CASE14_COORDS } from './fixtures/local-case';
 import { chooseMenu } from './fixtures/chrome.js';
 
 // PowerIO 0.12 writes the release whose schema an IR document follows.
-const expectedIrVersion = process.env.TELLEGEN_POWERIO_IR_VERSION ?? '0.12.7';
+const expectedIrVersion = process.env.TELLEGEN_POWERIO_IR_VERSION ?? '0.12.8';
 
 test('a materialized PowerIO module downloads and loads as a fresh case', async ({ page }) => {
 	await page.route('**/api/cases', (route) => {
