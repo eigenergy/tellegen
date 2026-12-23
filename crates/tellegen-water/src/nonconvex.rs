@@ -87,12 +87,14 @@ pub(crate) struct ComplementarityPair {
 }
 
 mod power;
+mod reach;
 mod schedule;
+mod simulated;
 use crate::residuals::{check_solution, HydraulicResiduals};
 pub use power::EfficiencyModel;
 use power::MAX_REFITS;
 use power::{
-    fit_errors, homologous_flows, power_laws, power_terms, pump_powers, settled, PowerLaw,
+    fit_errors, homologous_flows, power_laws, power_terms, pump_powers, settled, Centres, PowerLaw,
 };
 pub(crate) use schedule::pump_schedule;
 pub use schedule::{
@@ -656,12 +658,24 @@ impl Bases {
     }
 }
 
+/// An active control valve's variables beside its flow (see
+/// [`control_valve`]).
+struct ValveVars {
+    link: usize,
+    /// The throttling loss `e`.
+    throttling: usize,
+    /// The closing slack `c`, of the kinds that close.
+    closing: Option<usize>,
+}
+
 /// What one period added to a program.
 struct Period {
     link_vars: Vec<LinkVars>,
     emitter_var: Vec<Option<usize>>,
     head_var: Vec<Option<usize>>,
     speed_var: Vec<Option<usize>>,
+    /// The active control valves' variables.
+    valves: Vec<ValveVars>,
     /// Each running pump's power over `ρ g Q H`, per unit, as
     /// `(link, terms)`; empty without an energy problem.
     power: Vec<(usize, Vec<Term>)>,
@@ -687,7 +701,7 @@ fn build(
         formulation,
         energy,
         &no_tanks,
-        centres,
+        Centres::near(centres),
         bases,
         &mut cols,
         &mut rows,
@@ -721,7 +735,7 @@ fn build_period(
     formulation: NlpFormulation,
     energy: Option<&PumpEnergyProblem>,
     tank_heads: &[Option<usize>],
-    centres: &[Option<f64>],
+    centres: Centres<'_>,
     bases: Bases,
     cols: &mut Columns,
     rows: &mut Vec<Row>,
@@ -780,6 +794,26 @@ fn build_period(
             "junction pressure exceeds the available head".into(),
         ));
     }
+    if let Some(problem) = energy {
+        let tank_top = |i: usize| {
+            tank_heads[i]?;
+            snapshot
+                .tanks
+                .iter()
+                .find(|t| t.node == i)
+                .map(|t| t.max_head)
+        };
+        let max_speed = |id: &str| {
+            problem
+                .speeds
+                .iter()
+                .find(|r| r.pump == id)
+                .map_or(1.0, |r| r.max)
+        };
+        if let Some(top) = reach::highest_heads(snapshot, max_speed, tank_top) {
+            check_floors(nodes, &top, &floor)?;
+        }
+    }
     let head_var: Vec<Option<usize>> = nodes
         .iter()
         .zip(tank_heads)
@@ -821,6 +855,7 @@ fn build_period(
     // flow leaves the Jacobian rank deficient at q = 0.
     let q_start = 0.1;
     let mut link_vars = Vec::with_capacity(snapshot.links.len());
+    let mut valves = Vec::new();
     for (li, l) in snapshot.links.iter().enumerate() {
         let one_sided = match l.law {
             LinkLaw::Closed => {
@@ -832,7 +867,7 @@ fn build_period(
         };
         let (drop, drop_const) = head_drop(l.from, l.to);
         if let LinkLaw::Control { kind, setting, m } = l.law {
-            let q = control_valve(
+            let (q, throttling, closing) = control_valve(
                 l,
                 kind,
                 setting,
@@ -850,6 +885,11 @@ fn build_period(
                 rows,
                 pairs,
             )?;
+            valves.push(ValveVars {
+                link: li,
+                throttling,
+                closing,
+            });
             link_vars.push(LinkVars::Signed(q));
             continue;
         }
@@ -1013,9 +1053,38 @@ fn build_period(
         emitter_var,
         head_var,
         speed_var,
+        valves,
         power,
         laws,
     })
+}
+
+/// Name the junctions whose pressure floor lies above the highest head the
+/// sources and pumps can give them. A junction no open link reaches has no
+/// head to compare.
+fn check_floors(
+    nodes: &[powerio_water::hydraulics::HydraulicNode],
+    top: &[f64],
+    floor: &dyn Fn(&str) -> Option<f64>,
+) -> Result<(), WaterFlowError> {
+    // Heads are compared to the tolerance of a level or pressure control.
+    const TOLERANCE: f64 = 1.5e-4;
+    let mut short: Vec<(f64, &str)> = nodes
+        .iter()
+        .zip(top)
+        .filter(|(n, top)| n.fixed_head.is_none() && top.is_finite())
+        .filter_map(|(n, top)| Some((n.elevation + floor(&n.id)? - top, n.id.as_str())))
+        .filter(|(by, _)| *by > TOLERANCE)
+        .collect();
+    short.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let Some((by, id)) = short.first() else {
+        return Ok(());
+    };
+    Err(WaterFlowError::Infeasible(format!(
+        "the pressure floor at {id} is {by:.2} m above the highest head its sources and pumps \
+         can give it (junctions like this: {}). Lower the floor there",
+        short.len()
+    )))
 }
 
 /// What a control valve's rows need from the surrounding build.
@@ -1029,7 +1098,8 @@ struct ControlContext<'a> {
     q_start: f64,
 }
 
-/// The rows of an active control valve; returns its flow variable.
+/// The rows of an active control valve; returns its flow, throttling loss and
+/// closing slack variables.
 ///
 /// With throttling loss `e ≥ 0` beyond the open-valve loss `m q|q|` (or,
 /// without a minor loss, `CSMALL q`, as GGA's open valve):
@@ -1057,7 +1127,7 @@ fn control_valve(
     cols: &mut Columns,
     rows: &mut Vec<Row>,
     pairs: &mut Vec<ComplementarityPair>,
-) -> Result<usize, WaterFlowError> {
+) -> Result<(usize, usize, Option<usize>), WaterFlowError> {
     let ControlContext {
         drop,
         drop_const,
@@ -1135,7 +1205,22 @@ fn control_valve(
         lo: -constant,
         hi: INF,
     });
-    Ok(q)
+    Ok((q, e, c))
+}
+
+/// Tolerances and barrier of a solve that starts near its answer, in place of
+/// those [`WaterNlpOptions`] gives.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "pounce"), allow(dead_code))]
+pub(crate) struct SolveSettings {
+    /// POUNCE's `tol`, unless the options ask for a looser one.
+    optimality: f64,
+    /// POUNCE's `constr_viol_tol`, likewise.
+    violation: f64,
+    /// POUNCE's `mu_init`.
+    barrier: f64,
+    /// Iterations at most, unless the options allow fewer.
+    iterations: u32,
 }
 
 #[cfg(feature = "pounce")]
@@ -1143,6 +1228,7 @@ fn application(
     options: WaterNlpOptions,
     remaining: Option<std::time::Duration>,
     strategy: &str,
+    settings: Option<SolveSettings>,
 ) -> Result<IpoptApplication, WaterFlowError> {
     let fail = |e: &dyn std::fmt::Debug| WaterFlowError::Solver(format!("POUNCE setup: {e:?}"));
     let mut app = IpoptApplication::new();
@@ -1150,16 +1236,29 @@ fn application(
         let o = app.options_mut();
         o.set_integer_value("print_level", options.print_level, true, false)
             .map_err(|e| fail(&e))?;
-        if let Some(limit) = options.max_iter {
+        let limit = match (options.max_iter, settings.map(|s| s.iterations)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(limit) = limit {
             let limit = i32::try_from(limit)
                 .map_err(|_| WaterFlowError::Solver("iteration limit exceeds i32".into()))?;
             o.set_integer_value("max_iter", limit, true, false)
                 .map_err(|e| fail(&e))?;
         }
-        o.set_numeric_value("tol", options.tolerance, true, false)
+        let at_least = |x: f64| options.tolerance.max(x);
+        let (optimality, violation) = settings
+            .map_or((options.tolerance, options.tolerance), |s| {
+                (at_least(s.optimality), at_least(s.violation))
+            });
+        o.set_numeric_value("tol", optimality, true, false)
             .map_err(|e| fail(&e))?;
-        o.set_numeric_value("constr_viol_tol", options.tolerance, true, false)
+        o.set_numeric_value("constr_viol_tol", violation, true, false)
             .map_err(|e| fail(&e))?;
+        if let Some(s) = settings {
+            o.set_numeric_value("mu_init", s.barrier, true, false)
+                .map_err(|e| fail(&e))?;
+        }
         // The Scholtes continuation alone: POUNCE's default (`both`) also
         // runs the exact product and keeps the better, which costs a second
         // solve that, on these programs, reaches the same point. `solve`
@@ -1264,6 +1363,7 @@ pub(crate) fn solve(
     pairs: Vec<ComplementarityPair>,
     formulation: NlpFormulation,
     options: WaterNlpOptions,
+    settings: Option<SolveSettings>,
     progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
     if !options.tolerance.is_finite() || options.tolerance <= 0.0 || options.max_iter == Some(0) {
@@ -1286,19 +1386,26 @@ pub(crate) fn solve(
         return Err(WaterFlowError::Stopped);
     }
     if pairs.is_empty() {
-        return attempt(nlp, pairs, options, "continuation", progress);
+        return attempt(nlp, pairs, options, settings, "continuation", progress);
     }
     // NCD (a pair on every two-sided link) keeps POUNCE's default, `both`:
     // its continuation fails often enough (van Zyl's schedule) that running
     // it alone and then the exact product costs more than `both` does.
     if formulation == NlpFormulation::Ncd || crate::tuning::overrides("complementarity_strategy") {
-        return attempt(nlp, pairs, options, "both", progress);
+        return attempt(nlp, pairs, options, settings, "both", progress);
     }
     // NC: the continuation alone first, which saves the second solve where
     // it succeeds; when it fails (not when stopped), the exact product
     // alone, so the failed continuation is not run twice.
     let fallback = Some(nlp.clone());
-    match attempt(nlp, pairs.clone(), options, "continuation", progress) {
+    match attempt(
+        nlp,
+        pairs.clone(),
+        options,
+        settings,
+        "continuation",
+        progress,
+    ) {
         Err(WaterFlowError::Stopped) => Err(WaterFlowError::Stopped),
         Err(first) => match fallback {
             Some(nlp) => {
@@ -1311,7 +1418,7 @@ pub(crate) fn solve(
                 {
                     return Err(WaterFlowError::Stopped);
                 }
-                attempt(nlp, pairs, options, "exact", progress)
+                attempt(nlp, pairs, options, settings, "exact", progress)
             }
             None => Err(first),
         },
@@ -1326,6 +1433,7 @@ pub(crate) fn solve(
     _pairs: Vec<ComplementarityPair>,
     formulation: NlpFormulation,
     _options: WaterNlpOptions,
+    _settings: Option<SolveSettings>,
     _progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
     Err(WaterFlowError::Solver(format!(
@@ -1339,6 +1447,7 @@ fn attempt(
     nlp: WaterNlp,
     pairs: Vec<ComplementarityPair>,
     options: WaterNlpOptions,
+    settings: Option<SolveSettings>,
     strategy: &str,
     progress: Option<&Monitor>,
 ) -> Result<Solved, WaterFlowError> {
@@ -1346,7 +1455,12 @@ fn attempt(
     if progress.is_some_and(Monitor::stopped) {
         return Err(WaterFlowError::Stopped);
     }
-    let mut app = application(options, progress.and_then(Monitor::remaining), strategy)?;
+    let mut app = application(
+        options,
+        progress.and_then(Monitor::remaining),
+        strategy,
+        settings,
+    )?;
     let model = Rc::new(RefCell::new(nlp));
     let stopped = |status| {
         use crate::control::StopReason;
@@ -1362,7 +1476,9 @@ fn attempt(
                     monitor.limited(StopReason::TimeLimit)
                 }
                 ApplicationReturnStatus::MaximumIterationsExceeded
-                    if options.max_iter.is_some() =>
+                    if options
+                        .max_iter
+                        .is_some_and(|n| settings.is_none_or(|s| n <= s.iterations)) =>
                 {
                     monitor.limited(StopReason::IterationLimit)
                 }
@@ -1488,7 +1604,7 @@ fn run(
         stage,
         pairs: n_pairs,
         max_abs_product,
-    } = solve(nlp, pairs, formulation, options, progress)?;
+    } = solve(nlp, pairs, formulation, options, None, progress)?;
     let flows: Vec<f64> = link_vars
         .iter()
         .map(|v| match *v {
@@ -1780,7 +1896,7 @@ pub(crate) fn pump_energy(
     progress: Option<&Monitor>,
 ) -> Result<PumpEnergySolution, WaterFlowError> {
     problem.validate(snapshot)?;
-    let mut laws = power_laws(snapshot, &problem.efficiency, &[])?;
+    let mut laws = power_laws(snapshot, &problem.efficiency, Centres::near(&[]))?;
     // Solve, then refit each efficiency curve's power around the operating
     // point until it settles (no refit without a curve).
     let mut centres: Vec<Option<f64>> = Vec::new();
@@ -1802,7 +1918,7 @@ pub(crate) fn pump_energy(
         if emit(progress, &Progress::Refit { refit: refits }) == Flow::Stop {
             return Err(WaterFlowError::Stopped);
         }
-        laws = power_laws(snapshot, &problem.efficiency, &next)?;
+        laws = power_laws(snapshot, &problem.efficiency, Centres::near(&next))?;
         centres = next;
     };
     let speeds = problem

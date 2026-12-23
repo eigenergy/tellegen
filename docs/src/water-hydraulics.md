@@ -85,6 +85,21 @@ Use `tanks_recover` to require each terminal level to reach at least its
 starting level. Reservoir costs use currency per m³. Use one currency
 throughout.
 
+On a large network (20,000 junctions, tanks, reservoirs and links or more,
+counted once per period), NC first simulates the horizon. Each selected pump
+runs at its nominal speed and drops to its minimum while the tank it fills is
+nearer full than its starting level. The solve then varies speeds but keeps
+every pump and valve open, idle or throttling as simulated, so another
+pattern may cost less. It replays the answer at the chosen speeds, and
+reports the replayed flows and heads. Tank levels and pressures can miss a
+limit by up to 1 cm. The solution's `stage` then reads `simulated states`. If
+this finds no schedule, the solve on every state follows and can take much
+longer.
+
+A pressure floor above the highest head a junction's sources and pumps can
+give stops the solve and names the junction. Pump suctions and other
+junctions without demand often need a lower floor in `pressure_overrides`.
+
 NC uses signed flows. NCD separates flow directions and enforces
 complementarity. Both give local solutions. Check the flow and head
 residuals, the tank trajectory, valve states, pump work and efficiency
