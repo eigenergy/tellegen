@@ -359,6 +359,10 @@ impl TNLP for CancellableNlTnlp {
         self.inner.derivative_proofs()
     }
 
+    fn hessian_from_algebra(&self) -> bool {
+        self.inner.hessian_from_algebra()
+    }
+
     fn intermediate_callback(
         &mut self,
         statistics: IterStats,
