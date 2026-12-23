@@ -282,6 +282,8 @@ pub(crate) struct BalancedIngest<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module_json: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_retained: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formulation: Option<tellegen::Problem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coords_method: Option<String>,

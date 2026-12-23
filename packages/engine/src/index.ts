@@ -383,6 +383,15 @@ export interface IngestedCase extends CaseFileSummary {
   } | null;
 }
 
+/** A balanced case retained in the engine: `input` stays in WebAssembly so
+ * geo updates and Study creation avoid serializing and round-tripping large
+ * PowerIO IR strings across the worker boundary. */
+export interface RetainedBalancedCase extends Omit<IngestedCase, "module_json"> {
+  module_json?: string;
+  input_retained: true;
+  input: BrowserBalancedInput;
+}
+
 /** Edge family in the collapsed distribution graph. */
 export type DistEdgeKind = "line" | "switch" | "transformer";
 
@@ -721,6 +730,17 @@ export function formatOf(name: string): string | null {
   }
 }
 
+function clampLayer(layer?: string): string | undefined {
+  if (layer === undefined) return undefined;
+  try {
+    assertEngineInputText(layer);
+    return layer;
+  } catch {
+    // Apply separately so an oversized layer cannot hide a valid network.
+    return undefined;
+  }
+}
+
 /** Parse a balanced case with PowerIO. Supply the original bytes and a file
  * extension such as ".m" or an explicit reader name such as "matpower".
  * A single geographic layer can be attached while the parsed module is
@@ -732,14 +752,7 @@ export async function ingestCase(
   layer?: string,
 ): Promise<IngestedCase & { applied?: AppliedGeoCase }> {
   assertEngineInputBytes(bytes);
-  if (layer !== undefined) {
-    try {
-      assertEngineInputText(layer);
-    } catch {
-      // Apply separately so an oversized layer cannot hide a valid network.
-      layer = undefined;
-    }
-  }
+  layer = clampLayer(layer);
   const raw = expectText(await engineHost().call({
     op: "ingest_case", bytes, format, ...(layer !== undefined && { layer }),
   }));
@@ -753,6 +766,156 @@ export async function ingestCase(
   }
   return validateApiResult<IngestedCase>("ingest_balanced", result);
 }
+
+/** Parse a balanced case and keep the `PioModule` inside the engine as a
+ * {@link BrowserBalancedInput} instead of serializing `module_json`. */
+export async function ingestCaseRetained(
+  bytes: Uint8Array,
+  format: string,
+  layer?: string,
+): Promise<RetainedBalancedCase & { applied?: RetainedAppliedGeoCase }> {
+  assertEngineInputBytes(bytes);
+  layer = clampLayer(layer);
+  const host = engineHost();
+  const handle = ++balancedInputSeq;
+  try {
+    const raw = expectText(
+      await host.call({
+        op: "ingest_case",
+        bytes,
+        format,
+        ...(layer !== undefined && { layer }),
+        input: handle,
+      }),
+    );
+    const result = parseResultText("ingest_balanced_view", raw);
+    const input = new BrowserBalancedInput(host, handle);
+    if (layer !== undefined && Array.isArray(result)) {
+      const applied = await validateApiResult<RetainedAppliedGeoCase>(
+        "ingest_balanced_view",
+        result[1],
+      );
+      const source = await validateApiResult<RetainedBalancedCase>(
+        "ingest_balanced_view",
+        result[0],
+      );
+      applied.input = input;
+      source.input = input;
+      return { ...source, applied };
+    }
+    const source = await validateApiResult<RetainedBalancedCase>(
+      "ingest_balanced_view",
+      result,
+    );
+    source.input = input;
+    return source;
+  } catch (error) {
+    await releaseUnownedInput(host, handle, "balanced_input_free");
+    throw error;
+  }
+}
+
+let balancedInputSeq = 0;
+
+/** A parsed balanced transmission module kept in the engine. */
+export class BrowserBalancedInput {
+  #freed = false;
+
+  constructor(
+    readonly host: EngineHost,
+    readonly handle: number,
+  ) {
+    inputCleanup?.register(
+      this,
+      { host, handle, op: "balanced_input_free" },
+      this,
+    );
+  }
+
+  #ensureActive(): void {
+    if (this.#freed) throw new Error("balanced input was freed");
+  }
+
+  async #callText(
+    op: "balanced_input_module_json" | "balanced_input_extract_geo",
+  ): Promise<string> {
+    this.#ensureActive();
+    return expectText(await this.host.call({ op, input: this.handle }));
+  }
+
+  async #transform<T extends RetainedBalancedCase>(
+    buildReq: (output: number) => EngineRequest,
+  ): Promise<T> {
+    this.#ensureActive();
+    const output = ++balancedInputSeq;
+    try {
+      const result = await parseApiResult<T>(
+        "ingest_balanced_view",
+        expectText(await this.host.call(buildReq(output))),
+      );
+      result.input = new BrowserBalancedInput(this.host, output);
+      return result;
+    } catch (error) {
+      await releaseUnownedInput(this.host, output, "balanced_input_free");
+      throw error;
+    }
+  }
+
+  moduleJson(): Promise<string> {
+    return this.#callText("balanced_input_module_json");
+  }
+
+  extractGeo(): Promise<string> {
+    return this.#callText("balanced_input_extract_geo");
+  }
+
+  applyGeo(layer: string): Promise<RetainedAppliedGeoCase> {
+    this.#ensureActive();
+    assertEngineInputText(layer);
+    return this.#transform((output) => ({
+      op: "balanced_input_apply_geo",
+      input: this.handle,
+      output,
+      layer,
+    }));
+  }
+
+  applyLayout(
+    coords: Record<number, [number, number]>,
+    kind: "synthetic" | "manual",
+  ): Promise<RetainedStampedLayoutCase> {
+    return this.#transform((output) => ({
+      op: "balanced_input_apply_layout",
+      input: this.handle,
+      output,
+      coords: JSON.stringify(coords),
+      kind,
+    }));
+  }
+
+  applyDisplayGeo(bytes: Uint8Array): Promise<RetainedAppliedGeoCase> {
+    this.#ensureActive();
+    assertEngineInputBytes(bytes);
+    return this.#transform((output) => ({
+      op: "balanced_input_apply_display_geo",
+      input: this.handle,
+      output,
+      bytes,
+    }));
+  }
+
+  free(): void {
+    if (this.#freed) return;
+    this.#freed = true;
+    inputCleanup?.unregister(this);
+    void this.host
+      .call({ op: "balanced_input_free", input: this.handle })
+      .catch(() => {});
+  }
+}
+
+/** A balanced calculation input: PowerIO IR text, or a module kept in the engine. */
+export type BalancedModuleInput = string | BrowserBalancedInput;
 
 /** Parse a multiconductor distribution case for viewing. `format` is a
  * distribution reader token (`dss`, `bmopf`, `pmd`) or `pio` for a `.pio.json`
@@ -799,8 +962,12 @@ export async function ingestDistCaseBytes(
 }
 
 /** Release a new input when no browser object takes ownership. */
-async function releaseUnownedInput(host: EngineHost, input: number): Promise<void> {
-  await host.call({ op: "mc_input_free", input }).catch(() => {});
+async function releaseUnownedInput(
+  host: EngineHost,
+  input: number,
+  op: "mc_input_free" | "balanced_input_free" = "mc_input_free",
+): Promise<void> {
+  await host.call({ op, input }).catch(() => {});
 }
 
 async function readRetainedResult<T>(
@@ -828,19 +995,17 @@ function attachInput(
 
 let mcInputSeq = 0;
 
-/** Release a stored network when its browser object is collected.
- * This also handles callers that forget to free an input. Explicit {@link BrowserMcInput.free} is
- * still the normal path. */
-const mcInputCleanup =
+/** Release a stored network when its browser object is collected. */
+const inputCleanup =
   typeof FinalizationRegistry === "undefined"
     ? null
-    : new FinalizationRegistry<{ host: EngineHost; handle: number }>(
-        ({ host, handle }) => {
-          void host
-            .call({ op: "mc_input_free", input: handle })
-            .catch(() => {});
-        },
-      );
+    : new FinalizationRegistry<{
+        host: EngineHost;
+        handle: number;
+        op: "mc_input_free" | "balanced_input_free";
+      }>(({ host, handle, op }) => {
+        void host.call({ op, input: handle }).catch(() => {});
+      });
 
 /** A parsed multiconductor module kept in the engine. Calculations start
  * from it without the module crossing the worker boundary; its PowerIO IR
@@ -855,7 +1020,7 @@ export class BrowserMcInput {
     /** The engine-side handle. */
     readonly handle: number,
   ) {
-    mcInputCleanup?.register(this, { host, handle }, this);
+    inputCleanup?.register(this, { host, handle, op: "mc_input_free" }, this);
   }
 
   /** The module as PowerIO IR text, for saving, exporting, or attaching
@@ -905,7 +1070,7 @@ export class BrowserMcInput {
   free(): void {
     if (this.#freed) return;
     this.#freed = true;
-    mcInputCleanup?.unregister(this);
+    inputCleanup?.unregister(this);
     void this.host
       .call({ op: "mc_input_free", input: this.handle })
       .catch(() => {});
@@ -979,10 +1144,18 @@ export interface AppliedGeoCase extends IngestedCase {
   report: GeoApplyReport;
 }
 
+export interface RetainedAppliedGeoCase extends RetainedBalancedCase {
+  report: GeoApplyReport;
+}
+
 /** The refreshed ingest payload after stamping a layout, plus `layer`, the
  * stamped layout as a canonical `.geo.json` document (ready to download or
  * to sync onto a live study). */
 export interface StampedLayoutCase extends IngestedCase {
+  layer: string;
+}
+
+export interface RetainedStampedLayoutCase extends RetainedBalancedCase {
   layer: string;
 }
 
@@ -1004,15 +1177,30 @@ export async function parseGeo(
  * name, and the unordered branch endpoint pair). Rejects when nothing
  * matched. */
 export async function applyGeo(
-  moduleJson: string,
+  moduleInput: string,
   layer: string,
-): Promise<AppliedGeoCase> {
-  assertEngineInputLength(moduleJson.length);
+): Promise<AppliedGeoCase>;
+export async function applyGeo(
+  moduleInput: BrowserBalancedInput,
+  layer: string,
+): Promise<RetainedAppliedGeoCase>;
+export async function applyGeo(
+  moduleInput: BalancedModuleInput,
+  layer: string,
+): Promise<AppliedGeoCase | RetainedAppliedGeoCase>;
+export async function applyGeo(
+  moduleInput: BalancedModuleInput,
+  layer: string,
+): Promise<AppliedGeoCase | RetainedAppliedGeoCase> {
+  if (moduleInput instanceof BrowserBalancedInput) {
+    return moduleInput.applyGeo(layer);
+  }
+  assertEngineInputLength(moduleInput.length);
   return parseApiResult("ingest_balanced",
     expectText(
       await engineHost().call({
         op: "apply_geo",
-        module_json: moduleJson,
+        module_json: moduleInput,
         layer,
       }),
     ),
@@ -1042,16 +1230,34 @@ export async function applyMcGeo(
 /** Stamp a computed layout (bus id => [lon, lat]) onto a case network with
  * its provenance, so saves and exports carry it. */
 export async function applyLayout(
-  moduleJson: string,
+  moduleInput: string,
   coords: Record<number, [number, number]>,
   kind: "synthetic" | "manual",
-): Promise<StampedLayoutCase> {
-  assertEngineInputLength(moduleJson.length);
+): Promise<StampedLayoutCase>;
+export async function applyLayout(
+  moduleInput: BrowserBalancedInput,
+  coords: Record<number, [number, number]>,
+  kind: "synthetic" | "manual",
+): Promise<RetainedStampedLayoutCase>;
+export async function applyLayout(
+  moduleInput: BalancedModuleInput,
+  coords: Record<number, [number, number]>,
+  kind: "synthetic" | "manual",
+): Promise<StampedLayoutCase | RetainedStampedLayoutCase>;
+export async function applyLayout(
+  moduleInput: BalancedModuleInput,
+  coords: Record<number, [number, number]>,
+  kind: "synthetic" | "manual",
+): Promise<StampedLayoutCase | RetainedStampedLayoutCase> {
+  if (moduleInput instanceof BrowserBalancedInput) {
+    return moduleInput.applyLayout(coords, kind);
+  }
+  assertEngineInputLength(moduleInput.length);
   return parseApiResult("ingest_balanced",
     expectText(
       await engineHost().call({
         op: "apply_layout",
-        module_json: moduleJson,
+        module_json: moduleInput,
         coords: JSON.stringify(coords),
         kind,
       }),
@@ -1061,10 +1267,15 @@ export async function applyLayout(
 
 /** A case's coordinates as a canonical `.geo.json` document. Rejects when the
  * case carries none. */
-export async function extractGeo(moduleJson: string): Promise<string> {
-  assertEngineInputLength(moduleJson.length);
+export async function extractGeo(
+  moduleInput: BalancedModuleInput,
+): Promise<string> {
+  if (moduleInput instanceof BrowserBalancedInput) {
+    return moduleInput.extractGeo();
+  }
+  assertEngineInputLength(moduleInput.length);
   return expectText(
-    await engineHost().call({ op: "extract_geo", module_json: moduleJson }),
+    await engineHost().call({ op: "extract_geo", module_json: moduleInput }),
   );
 }
 
@@ -1230,16 +1441,31 @@ export async function txSchematicLayout(
  * project to approximate longitude/latitude and join onto buses through the
  * `SubNum` extras key. Rejects when no bus joined. */
 export async function applyDisplayGeo(
-  moduleJson: string,
+  moduleInput: string,
   bytes: Uint8Array,
-): Promise<AppliedGeoCase> {
-  assertEngineInputLength(moduleJson.length);
+): Promise<AppliedGeoCase>;
+export async function applyDisplayGeo(
+  moduleInput: BrowserBalancedInput,
+  bytes: Uint8Array,
+): Promise<RetainedAppliedGeoCase>;
+export async function applyDisplayGeo(
+  moduleInput: BalancedModuleInput,
+  bytes: Uint8Array,
+): Promise<AppliedGeoCase | RetainedAppliedGeoCase>;
+export async function applyDisplayGeo(
+  moduleInput: BalancedModuleInput,
+  bytes: Uint8Array,
+): Promise<AppliedGeoCase | RetainedAppliedGeoCase> {
+  if (moduleInput instanceof BrowserBalancedInput) {
+    return moduleInput.applyDisplayGeo(bytes);
+  }
+  assertEngineInputLength(moduleInput.length);
   assertEngineInputBytes(bytes);
   return parseApiResult("ingest_balanced",
     expectText(
       await engineHost().call({
         op: "apply_display_geo",
-        module_json: moduleJson,
+        module_json: moduleInput,
         bytes,
       }),
     ),
@@ -3157,7 +3383,7 @@ export class BrowserStudy {
 let studySeq = 0;
 
 export async function createStudy(
-  moduleJson: string,
+  moduleInput: BalancedModuleInput,
   formulation: Formulation = DEFAULT_FORMULATION,
   options: {
     isolated?: boolean;
@@ -3185,9 +3411,18 @@ export async function createStudy(
     };
   }
   options.signal?.throwIfAborted();
-  const host = options.isolated ? isolatedEngineHost() : engineHost();
+  if (moduleInput instanceof BrowserBalancedInput && options.isolated) {
+    moduleInput = await moduleInput.moduleJson();
+    options.signal?.throwIfAborted();
+  }
+  const host =
+    moduleInput instanceof BrowserBalancedInput
+      ? moduleInput.host
+      : options.isolated
+        ? isolatedEngineHost()
+        : engineHost();
   return createStudyOnHost(
-    moduleJson,
+    moduleInput,
     formulation,
     host,
     options.signal,
@@ -3197,7 +3432,7 @@ export async function createStudy(
 }
 
 async function createStudyOnHost(
-  moduleJson: string,
+  moduleInput: BalancedModuleInput,
   formulation: Formulation,
   host: EngineHost,
   signal?: AbortSignal,
@@ -3214,13 +3449,16 @@ async function createStudyOnHost(
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    await host.call({
-      op: "study_new",
+    const base = {
       ...(settings ? { settings: JSON.stringify(settings) } : {}),
       study: handle,
-      module_json: moduleJson,
       formulation,
-    });
+    };
+    await host.call(
+      moduleInput instanceof BrowserBalancedInput
+        ? { op: "study_from_input", ...base, input: moduleInput.handle }
+        : { op: "study_new", ...base, module_json: moduleInput },
+    );
     signal?.throwIfAborted();
   } catch (error) {
     // A late cancellation on the direct fallback can leave an allocated handle;
@@ -3762,6 +4000,7 @@ export interface EngineTransport {
     options?: IngestRetainOptions,
   ): Promise<IngestedJsonDrop>;
   ingestCase: typeof ingestCase;
+  ingestCaseRetained?: typeof ingestCaseRetained;
   ingestDistCase(text: string, format: string): Promise<IngestedDistCase>;
   ingestDistCaseBytes(
     bytes: Uint8Array,

@@ -391,6 +391,12 @@
         "has_coords": {
           "type": "boolean"
         },
+        "input_retained": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "layer": {
           "type": [
             "string",
@@ -8120,6 +8126,12 @@
         },
         "has_coords": {
           "type": "boolean"
+        },
+        "input_retained": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "layer": {
           "type": [
