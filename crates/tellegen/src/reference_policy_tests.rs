@@ -529,3 +529,45 @@ fn a_typed_instance_reports_no_demotion_of_a_bus_it_specifies() {
     let dispatch = stated.response.dispatch.as_ref().unwrap();
     assert!(dispatch.iter().all(|row| row.bus != Some(2)));
 }
+
+/// One island with references at bus 1 (0 degrees) and bus 4 (5 degrees), a PV
+/// bus, an off-nominal tap and a phase shifter.
+const TWO_REFERENCES_6BUS: &str = include_str!("../tests/data/two_references_6bus.m");
+
+#[test]
+fn the_stated_policy_matches_newtonpf_with_two_references_in_an_island() {
+    // MATPOWER's newtonpf (as PYPOWER 5.1 runs it) with ref = [1, 4], pv = [3]
+    // and pq = [2, 5, 6], to a mismatch of 1e-12: (bus, |V| pu, angle degrees).
+    let expected = [
+        (1, 1.02, 0.0),
+        (2, 0.998930045233795, 0.31893720724887337),
+        (3, 1.0, 2.6587181615141593),
+        (4, 1.01, 5.0),
+        (5, 0.9931301518390142, -0.5564239825835952),
+        (6, 1.0005652125690168, -1.1068043625368609),
+    ];
+    let network = parse_matpower(TWO_REFERENCES_6BUS).unwrap();
+    let output = solve(&network, STATED).unwrap();
+    assert!(output.response.diagnostics.is_empty());
+    for (bus, vm, va) in expected {
+        assert!(
+            (bus_value(&output.response.vm, bus) - vm).abs() < 1e-8,
+            "bus {bus}"
+        );
+        assert!((angle_degrees(&output, bus) - va).abs() < 1e-6, "bus {bus}");
+    }
+    // Each reference absorbs its own mismatch; the PV bus keeps its 30 MW.
+    let dispatch = output.response.dispatch.as_ref().unwrap();
+    for (row, pg, qg) in [
+        (0, 33.24230076838936, 43.8842132900512),
+        (1, 30.0, 21.05718054693143),
+        (2, 108.62826328634468, -14.382431395556027),
+    ] {
+        assert!((dispatch[row].pg - pg).abs() < 1e-6, "{:?}", dispatch[row]);
+        assert!(
+            (dispatch[row].qg.unwrap() - qg).abs() < 1e-6,
+            "{:?}",
+            dispatch[row]
+        );
+    }
+}

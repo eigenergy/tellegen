@@ -11,11 +11,13 @@ import {
   OBJECTIVE_KINDS,
 } from "../src/generated/api-types.js";
 import {
+  SavedStudySession,
   Study,
   calculate_with_settings,
   ingest_case,
   initSync,
   solve_module,
+  study_document_create,
 } from "../src/wasm-pkg/tellegen.js";
 
 initSync({
@@ -112,6 +114,51 @@ describe("engine errors carry a code", () => {
     const result = JSON.parse(study.solution()) as { reference_policy: string };
     expect(result.reference_policy).toBe("stated");
     study.free();
+    // A durable Study whose saved settings state the policy refuses its
+    // starting solve the same way.
+    const module = JSON.parse(json) as Record<string, unknown>;
+    module.extensions = {
+      "tellegen.calculation_settings": {
+        version: 1,
+        calculation: "acpf",
+        overrides: { reference_policy: "stated" },
+      },
+    };
+    const create = JSON.stringify({
+      id: "s",
+      title: "S",
+      formulation: "acpf",
+      input: JSON.stringify(module),
+      objective: {
+        kind: "weighted_observable",
+        operand: { Price: "Active" },
+        weights: [{ element: 2, weight: 1 }],
+      },
+      decisions: {
+        variables: [
+          {
+            id: "d",
+            element: 2,
+            intervention: "active_demand",
+            lower: 0,
+            upper: 10,
+            increment: 1,
+            budget_weight: 1,
+          },
+        ],
+        total_budget: 10,
+        max_changed_elements: 1,
+        demand: { kind: "placement", increase_mw: 5 },
+      },
+    });
+    for (const run of [
+      () => study_document_create(create),
+      () => SavedStudySession.create(create),
+    ]) {
+      const durable = thrown(run);
+      expect(errorCode(durable)).toBe("island_reference");
+      expect(islandReferences(durable)).toEqual(islandReferences(error));
+    }
   });
 
   it("refuses a sensitivity request on the DC power flow", () => {
