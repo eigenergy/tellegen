@@ -50,7 +50,9 @@
 // `WaterNlp` is unused.
 #![cfg_attr(not(feature = "pounce"), allow(dead_code))]
 
-use powerio_water::hydraulics::{FlowDirection, HydraulicSnapshot, LinkKind, LinkLaw};
+use powerio_water::hydraulics::{
+    FlowDirection, HydraulicNode, HydraulicSnapshot, LinkKind, LinkLaw,
+};
 use powerio_water::model::ValveKind;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "pounce")]
@@ -748,14 +750,7 @@ fn build_period(
         h_start,
     } = bases;
     // A pressure floor bounds every junction head from below.
-    let floor = |id: &str| {
-        energy.map(|e| {
-            e.pressure_overrides
-                .iter()
-                .find(|(n, _)| n == id)
-                .map_or(e.min_pressure, |(_, p)| *p)
-        })
-    };
+    let floor = |n: &HydraulicNode| energy.and_then(|e| e.floor(n));
     // Idle check valves and pumps may leave an entire pressure zone
     // unanchored. Do not let an optimizer create unlimited head there.
     let upper = energy
@@ -787,13 +782,6 @@ fn build_period(
             Some(ceiling / h_base)
         })
         .unwrap_or(INF);
-    if nodes.iter().any(|n| {
-        n.fixed_head.is_none() && floor(&n.id).is_some_and(|p| (n.elevation + p) / h_base > upper)
-    }) {
-        return Err(WaterFlowError::Infeasible(
-            "junction pressure exceeds the available head".into(),
-        ));
-    }
     if let Some(problem) = energy {
         let tank_top = |i: usize| {
             tank_heads[i]?;
@@ -814,6 +802,13 @@ fn build_period(
             check_floors(nodes, &top, &floor)?;
         }
     }
+    if nodes.iter().any(|n| {
+        n.fixed_head.is_none() && floor(n).is_some_and(|p| (n.elevation + p) / h_base > upper)
+    }) {
+        return Err(WaterFlowError::Infeasible(
+            "junction pressure exceeds the available head".into(),
+        ));
+    }
     let head_var: Vec<Option<usize>> = nodes
         .iter()
         .zip(tank_heads)
@@ -821,7 +816,7 @@ fn build_period(
             if n.fixed_head.is_some() {
                 return *tank;
             }
-            let lo = floor(&n.id).map_or(-INF, |p| (n.elevation + p) / h_base);
+            let lo = floor(n).map_or(-INF, |p| (n.elevation + p) / h_base);
             Some(cols.add(lo, upper, h_start.max(lo).min(upper)))
         })
         .collect();
@@ -1063,9 +1058,9 @@ fn build_period(
 /// sources and pumps can give them. A junction no open link reaches has no
 /// head to compare.
 fn check_floors(
-    nodes: &[powerio_water::hydraulics::HydraulicNode],
+    nodes: &[HydraulicNode],
     top: &[f64],
-    floor: &dyn Fn(&str) -> Option<f64>,
+    floor: &dyn Fn(&HydraulicNode) -> Option<f64>,
 ) -> Result<(), WaterFlowError> {
     // Heads are compared to the tolerance of a level or pressure control.
     const TOLERANCE: f64 = 1.5e-4;
@@ -1073,7 +1068,7 @@ fn check_floors(
         .iter()
         .zip(top)
         .filter(|(n, top)| n.fixed_head.is_none() && top.is_finite())
-        .filter_map(|(n, top)| Some((n.elevation + floor(&n.id)? - top, n.id.as_str())))
+        .filter_map(|(n, top)| Some((n.elevation + floor(n)? - top, n.id.as_str())))
         .filter(|(by, _)| *by > TOLERANCE)
         .collect();
     short.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1746,6 +1741,10 @@ pub struct PumpEnergyProblem {
     pub efficiency: EfficiencyModel,
     /// Pressure floor at every junction, m, unless overridden.
     pub min_pressure: f64,
+    /// Keep `min_pressure` only at the junctions with an emitter or drawing
+    /// demand at the instant solved: pump suctions, mains on high ground and other
+    /// junctions without customers then have no floor but an override.
+    pub floor_at_demand_only: bool,
     /// Per-junction floors replacing `min_pressure` (a zone behind a
     /// pressure reducing valve, a junction with no service connection).
     pub pressure_overrides: Vec<(String, f64)>,
@@ -1753,6 +1752,18 @@ pub struct PumpEnergyProblem {
 }
 
 impl PumpEnergyProblem {
+    /// The pressure floor of a junction, m, where it has one.
+    pub(crate) fn floor(&self, node: &HydraulicNode) -> Option<f64> {
+        self.pressure_overrides
+            .iter()
+            .find(|(id, _)| *id == node.id)
+            .map(|(_, p)| *p)
+            .or_else(|| {
+                let draws = node.demand > 0.0 || node.emitter.is_some();
+                (draws || !self.floor_at_demand_only).then_some(self.min_pressure)
+            })
+    }
+
     /// Apply identical domains to the nonlinear solve and its relaxation.
     pub(crate) fn validate(&self, snapshot: &HydraulicSnapshot) -> Result<(), WaterFlowError> {
         if !self.min_pressure.is_finite() {
@@ -1809,6 +1820,7 @@ impl Default for PumpEnergyProblem {
         Self {
             efficiency: EfficiencyModel::default(),
             min_pressure: 0.0,
+            floor_at_demand_only: false,
             pressure_overrides: Vec::new(),
             speeds: Vec::new(),
         }

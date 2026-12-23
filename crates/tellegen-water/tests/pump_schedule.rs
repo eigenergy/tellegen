@@ -60,6 +60,7 @@ fn problem(prices: &[f64], recover: bool) -> PumpScheduleProblem {
         energy: PumpEnergyProblem {
             efficiency: EfficiencyModel::Constant(0.75),
             min_pressure: 0.0,
+            floor_at_demand_only: false,
             pressure_overrides: Vec::new(),
             speeds: vec![PumpSpeedRange {
                 pump: "PU".into(),

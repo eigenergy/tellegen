@@ -777,11 +777,6 @@ fn schedule_by(
     // The exact hydraulics of the speeds found, without the least slopes,
     // each tank carrying the level those flows give it.
     if let Some(start) = &start {
-        let floors: std::collections::HashMap<&str, f64> = energy
-            .pressure_overrides
-            .iter()
-            .map(|(id, p)| (id.as_str(), *p))
-            .collect();
         let within = |id: &str, by: f64| {
             if by <= simulated::REPLAY_TOLERANCE {
                 return Ok(());
@@ -798,8 +793,8 @@ fn schedule_by(
                 let state =
                     simulated::state_at(snap, &speeds, &level, Some(&start.states[k].start))?;
                 for (i, (node, head)) in snap.nodes.iter().zip(&state.heads).enumerate() {
-                    if node.fixed_head.is_none() && !state.undefined_heads.contains(&i) {
-                        let floor = floors.get(&*node.id).unwrap_or(&energy.min_pressure);
+                    let defined = node.fixed_head.is_none() && !state.undefined_heads.contains(&i);
+                    if let Some(floor) = energy.floor(node).filter(|_| defined) {
                         within(&node.id, node.elevation + floor - head)?;
                     }
                 }
@@ -1149,5 +1144,47 @@ Pattern Timestep   1:00
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// `J5` stands on a hill above every source, so no floor of zero can hold
+    /// there; it has no demand.
+    #[test]
+    fn a_floor_only_where_water_is_drawn_leaves_a_dry_hill_alone() {
+        let hill = NETWORK.replace("J5  0  0", "J5  200  0");
+        let net = powerio_water::inp::read_inp(&hill).unwrap().network;
+        let problem = |at_demand: bool| PumpScheduleProblem {
+            energy: PumpEnergyProblem {
+                floor_at_demand_only: at_demand,
+                min_pressure: 20.0,
+                speeds: vec![PumpSpeedRange {
+                    pump: "PU".into(),
+                    min: 0.7,
+                    max: 1.3,
+                }],
+                ..PumpEnergyProblem::default()
+            },
+            ..PumpScheduleProblem::default()
+        };
+        let solve_with = |p: &PumpScheduleProblem| {
+            optimize_pump_schedule(&net, NlpFormulation::Nc, p, WaterNlpOptions::default())
+        };
+        match solve_with(&problem(false)) {
+            Err(WaterFlowError::Infeasible(m)) => assert!(m.contains("J5"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        let solved = solve_with(&problem(true)).unwrap();
+        for period in &solved.periods {
+            // J2 and J4 draw water, at 0 and 5 m.
+            assert!(period.heads[1] >= 20.0 - 1e-6 && period.heads[3] >= 25.0 - 1e-6);
+            assert!(period.heads[4] < 200.0);
+        }
+        let options = crate::WaterFlowOptions::default();
+        let bound = crate::pump_schedule_lower_bound(&net, &problem(true), options).unwrap();
+        assert!(bound.lower_bound <= solved.cost * (1.0 + 1e-6));
+        assert!(
+            bound.lower_bound > 0.5 * solved.cost,
+            "{bound:?} {}",
+            solved.cost
+        );
     }
 }

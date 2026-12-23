@@ -411,13 +411,19 @@ fn period(
         .filter_map(|(n, t)| t.map(|t| t.2).or(n.fixed_head))
         .fold(f64::NEG_INFINITY, f64::max)
         + lift;
-    let floor = |id: &str| {
-        problem
-            .pressure_overrides
-            .iter()
-            .find(|(n, _)| n == id)
-            .map_or(problem.min_pressure, |(_, p)| *p)
-    };
+    // Water leaving a junction without a floor loses head on its way to one
+    // that draws, a tank or a reservoir, but for what the pumps add. Where
+    // none moves, a head this high costs nothing.
+    let bottom = nodes
+        .iter()
+        .zip(tank_heads)
+        .filter_map(|(n, t)| {
+            t.map(|t| t.1)
+                .or(n.fixed_head)
+                .or_else(|| problem.floor(n).map(|p| n.elevation + p))
+        })
+        .fold(f64::INFINITY, f64::min)
+        - lift;
     // Head bounds (m) and expressions (per unit) of every node.
     let mut bounds = Vec::with_capacity(nodes.len());
     let mut head = Vec::with_capacity(nodes.len());
@@ -429,7 +435,7 @@ fn period(
             bounds.push((h, h));
             head.push(Affine::constant(h / hb));
         } else {
-            let lo = n.elevation + floor(&n.id);
+            let lo = problem.floor(n).map_or(bottom, |p| n.elevation + p);
             if lo > top {
                 return Err(WaterFlowError::Infeasible(format!(
                     "junction `{}` needs a head above any the sources and pumps reach",

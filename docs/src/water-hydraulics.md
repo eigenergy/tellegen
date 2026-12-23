@@ -97,8 +97,10 @@ this finds no schedule, the solve on every state follows and can take much
 longer.
 
 A pressure floor above the highest head a junction's sources and pumps can
-give stops the solve and names the junction. Pump suctions and other
-junctions without demand often need a lower floor in `pressure_overrides`.
+give stops the solve and names the junction. Set `floor_at_demand_only`
+to keep `min_pressure` only at junctions with an emitter or drawing demand at
+the instant solved, since pump suctions and mains on high ground often cannot
+meet it. An entry in `pressure_overrides` applies either way.
 
 NC uses signed flows. NCD separates flow directions and enforces
 complementarity. Both give local solutions. Check the flow and head
