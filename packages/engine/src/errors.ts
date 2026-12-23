@@ -22,9 +22,7 @@ export interface IslandReferenceViolation {
 }
 
 /** An error thrown by the engine. `code` names the class of failure when the
- * engine knows it; branch on it instead of matching the message text. An
- * `island_reference` error lists the islands it refused in
- * `island_references`. */
+ * engine knows it; branch on it instead of matching the message text. */
 export interface EngineError extends Error {
   code?: EngineErrorCode;
   island_references?: IslandReferenceViolation[];

@@ -421,19 +421,21 @@ impl AcNetwork {
         for &bus in &slacks {
             model.pf_pv[bus] = false;
         }
-        // A designation the instance's own references made moot is not reported,
-        // nor a demotion of a reference the instance still states.
+        // A typed instance specifies every bus, so it reports no demotion and no
+        // designation of a reference it states; one inferred from its network
+        // reports the repairs inference made.
+        let is_ref = |id: &usize| references.iter().any(|&bus| model.bus_ids[bus] == *id);
+        let inferred = model
+            .diagnostics
+            .iter()
+            .any(|d| d.code.starts_with("island_reference"))
+            && Self::infer_pf_instance(raw.clone())
+                .is_ok_and(|own| own.specifications() == instance.specifications());
         model.diagnostics.retain_mut(|d| match d.code.as_str() {
-            "island_reference_designated" => d
-                .buses
-                .iter()
-                .all(|id| slacks.iter().any(|&bus| model.bus_ids[bus] == *id)),
-            "island_reference_demoted" => {
-                d.buses
-                    .retain(|id| !references.iter().any(|&bus| model.bus_ids[bus] == *id));
-                d.message = super::islands::demoted_message(&d.buses);
-                !d.buses.is_empty()
-            }
+            "island_reference_designated" => d.buses.iter().all(|id| {
+                slacks.iter().any(|&bus| model.bus_ids[bus] == *id) && (inferred || !is_ref(id))
+            }),
+            "island_reference_demoted" => inferred,
             _ => true,
         });
         model
@@ -656,16 +658,20 @@ impl AcNetwork {
     /// island absorbs the power balance at its own bus instead of holding its
     /// magnitude as a PV bus.
     pub(crate) fn hold_every_reference(&mut self) {
-        if self.extra_references.is_empty() {
-            return;
-        }
         for (bus, va) in std::mem::take(&mut self.extra_references) {
             self.pf_pv[bus] = false;
             self.slacks.push(bus);
             self.va_slacks.push(va);
         }
-        self.diagnostics
-            .retain(|d| d.code != "island_extra_reference");
+        // Nothing is designated, demoted or set aside under `stated`.
+        self.diagnostics.retain(|d| {
+            !matches!(
+                d.code.as_str(),
+                "island_extra_reference"
+                    | "island_reference_designated"
+                    | "island_reference_demoted"
+            )
+        });
     }
 
     /// Only regulating units can supply a PV bus's variable reactive output.

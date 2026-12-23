@@ -445,6 +445,26 @@ fn a_typed_instance_states_its_references_in_its_specifications() {
         reference_findings(&designated),
         [("island_extra_reference", &[3][..])]
     );
+
+    // Bus 7 is typed PV, but the instance states it as the island's reference:
+    // nothing is designated under either policy.
+    let mut network = three_islands();
+    network.buses_mut()[6].kind = BusType::Pv;
+    let mut specifications = AcPfInstance::from_network(network.clone())
+        .unwrap()
+        .specifications()
+        .to_vec();
+    specifications[6] = AcBusSpecification::Reference { vm: 1.0, va: -5.0 };
+    let instance = AcPfInstance::new(network, specifications).unwrap();
+    for policy in [AcPfReferencePolicy::Designate, AcPfReferencePolicy::Stated] {
+        request.ac_options = Some(AcPfOptions {
+            reference_policy: policy,
+            ..Default::default()
+        });
+        let output = solve_ac_pf_with_settings(&instance, &request).unwrap();
+        assert!(reference_findings(&output).is_empty(), "{policy:?}");
+        assert!((angle_degrees(&output, 7) + 5.0).abs() < 1e-9);
+    }
 }
 
 #[test]
@@ -475,7 +495,7 @@ fn a_study_follows_the_policy_in_its_settings() {
 }
 
 #[test]
-fn a_typed_instance_keeps_only_the_demotions_it_does_not_restate() {
+fn a_typed_instance_reports_no_demotion_of_a_bus_it_specifies() {
     // Buses 2 and 3 are typed references with no generator. The instance
     // restates bus 2 as a reference, an external source with no generator,
     // and bus 3 as a PQ bus.
@@ -494,10 +514,9 @@ fn a_typed_instance_keeps_only_the_demotions_it_does_not_restate() {
         ..Default::default()
     });
     let designated = solve_ac_pf_with_settings(&instance, &request).unwrap();
-    let findings = reference_findings(&designated);
-    assert!(
-        findings.contains(&("island_reference_demoted", &[3][..])),
-        "{findings:?}"
+    assert_eq!(
+        reference_findings(&designated),
+        [("island_extra_reference", &[2][..])]
     );
     // The generator rule is a network's: `stated` holds bus 2 at its angle.
     request.ac_options = Some(AcPfOptions {
@@ -505,6 +524,7 @@ fn a_typed_instance_keeps_only_the_demotions_it_does_not_restate() {
         ..Default::default()
     });
     let stated = solve_ac_pf_with_settings(&instance, &request).unwrap();
+    assert!(reference_findings(&stated).is_empty());
     assert!((angle_degrees(&stated, 2) - 2.0).abs() < 1e-9);
     let dispatch = stated.response.dispatch.as_ref().unwrap();
     assert!(dispatch.iter().all(|row| row.bus != Some(2)));
