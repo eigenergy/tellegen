@@ -580,6 +580,82 @@
         }
       ]
     },
+    "McOpfPowerBaseRule": {
+      "description": "How a zone got its ampacity power base.",
+      "oneOf": [
+        {
+          "const": "source_zone",
+          "description": "Fixed: the zone holds a voltage source.",
+          "type": "string"
+        },
+        {
+          "const": "above_low_voltage",
+          "description": "Fixed: the zone's voltage base is above the low voltage threshold.",
+          "type": "string"
+        },
+        {
+          "const": "no_isolating_transformer",
+          "description": "Fixed: no isolating transformer touches the zone.",
+          "type": "string"
+        },
+        {
+          "const": "branch_ampacity",
+          "description": "The voltage base times the largest conductor rating of the zone's\nlines and closed switches.",
+          "type": "string"
+        },
+        {
+          "const": "transformer_rating",
+          "description": "The voltage base times the largest rated current of the isolating\ntransformer windings in the zone.",
+          "type": "string"
+        },
+        {
+          "const": "fallback",
+          "description": "The fallback base: the zone has no rating to read.",
+          "type": "string"
+        }
+      ]
+    },
+    "McOpfScalingZone": {
+      "additionalProperties": false,
+      "description": "The bases a scaling mode gave one galvanic zone.",
+      "properties": {
+        "buses": {
+          "description": "The zone's buses, in bus table order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "power_base_va": {
+          "format": "double",
+          "type": "number"
+        },
+        "power_rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McOpfPowerBaseRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rule that set the power base, under [`McOpfScaling::ZonalAmpacity`]."
+        },
+        "voltage_base_v": {
+          "description": "Phase to neutral voltage base, volts.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "buses",
+        "voltage_base_v",
+        "power_base_va",
+        "power_rule"
+      ],
+      "type": "object"
+    },
     "Method": {
       "enum": [
         "power_flow",
@@ -829,6 +905,13 @@
             }
           ]
         },
+        "scaling_zones": {
+          "description": "The voltage and power base the nonlinear solve's coordinates gave each\ngalvanic zone. Empty when the coordinates have no zones.",
+          "items": {
+            "$ref": "#/$defs/McOpfScalingZone"
+          },
+          "type": "array"
+        },
         "scope": {
           "anyOf": [
             {
@@ -886,7 +969,8 @@
         "max_residual",
         "reference",
         "start",
-        "marginal_status"
+        "marginal_status",
+        "scaling_zones"
       ],
       "type": "object"
     },

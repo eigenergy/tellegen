@@ -108,6 +108,9 @@ verification. An interrupted preliminary solve can leave no point to inspect.
 `NonlinearStudy::analyze` measures conductor peaks across both ends and
 reports terminal voltage, device and transformer limits. PowerIO branch
 selectors use `line:<name>` or `switch:<name>` in both formulations.
+Set `options.scaling` to choose the nonlinear solver's
+[numerical coordinates](formulations.md#mc-opf-solver-coordinates). The
+report's `scaling_zones` lists the voltage and power base of each zone.
 Enable `options.collect_duals` for conditional local sensitivities.
 A reported value requires a qualified multiplier and parameter mapping.
 Inspect the active limits and residuals before using these derivatives.
@@ -252,6 +255,14 @@ uses import in kW when the feeder has no cost data.
 voltages, neutral records and solver tolerances. Set a time or iteration
 limit for the nonlinear run. A limit can return a stopped iterate, which
 might violate constraints. **Stop** cancels a running worker.
+
+**Numerical coordinates** chooses the units the nonlinear solver works in:
+one base for the network, per unit by voltage zone, or per unit by zone
+ampacity. The model and its limits are the same in every
+choice. The number of iterations can differ, and a case with several local
+optima can end in a different one. The result panel lists each zone with its
+voltage base, its power base and where the power base came from, and says
+when a zone has no rated line to take a base from.
 
 Switch between **Baseline**, the estimated or solved point and **AC check**.
 The drawing and tables follow the selected point. **Refine with nonlinear
