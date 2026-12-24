@@ -4009,14 +4009,10 @@ export interface EngineTransport {
   ): Promise<IngestedDistCase>;
   parseDisplay(bytes: Uint8Array): Promise<DisplayPreview>;
   parseGeo(bytes: Uint8Array, hint: string): Promise<ParsedGeoLayer>;
-  applyGeo(moduleJson: string, layer: string): Promise<AppliedGeoCase>;
+  applyGeo: typeof applyGeo;
   applyMcGeo?(moduleJson: string, layer: string): Promise<AppliedMcGeoCase>;
-  applyLayout(
-    moduleJson: string,
-    coords: Record<number, [number, number]>,
-    kind: "synthetic" | "manual",
-  ): Promise<StampedLayoutCase>;
-  extractGeo(moduleJson: string): Promise<string>;
+  applyLayout: typeof applyLayout;
+  extractGeo: typeof extractGeo;
   mcSchematicLayout(
     graph: DistGraph,
     options?: SchematicOptions,
@@ -4025,10 +4021,7 @@ export interface EngineTransport {
     input: TxLayoutInput,
     options?: TxLayoutOptions,
   ): Promise<TxLayout>;
-  applyDisplayGeo(
-    moduleJson: string,
-    bytes: Uint8Array,
-  ): Promise<AppliedGeoCase>;
+  applyDisplayGeo: typeof applyDisplayGeo;
   capabilities(): Promise<ProblemCaps[]>;
   solveModule(
     moduleJson: string,
@@ -4061,11 +4054,7 @@ export interface EngineTransport {
     snapshot: McStudySnapshot,
     layer: string,
   ): Promise<McStudySnapshot>;
-  createStudy(
-    moduleJson: string,
-    formulation?: Formulation,
-    options?: { isolated?: boolean; signal?: AbortSignal },
-  ): Promise<BrowserStudy>;
+  createStudy: typeof createStudy;
   loadSyntheticPlaces?(bytes: Uint8Array): Promise<SynthPlacesInfo>;
   syntheticOverpassQueries?(request: SynthRequest): Promise<string[]>;
   createSynthSession?(
@@ -4087,6 +4076,7 @@ export const browserWasmTransport: EngineTransport = {
   classifyJson,
   ingestJsonDrop,
   ingestCase,
+  ingestCaseRetained,
   ingestDistCase,
   ingestDistCaseBytes,
   parseDisplay,

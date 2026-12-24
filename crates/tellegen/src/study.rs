@@ -694,9 +694,6 @@ impl Study {
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
         crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
-        if options.branch_susceptance_formula.is_none() {
-            return Self::new(module_json, formulation);
-        }
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_dynamic_module_with_options(module, formulation, options)
     }
@@ -709,6 +706,9 @@ impl Study {
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
         crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
+        if options.branch_susceptance_formula.is_none() {
+            return Self::from_saved_module(module, formulation);
+        }
         let mut request = crate::settings::SettingsRequest::new(formulation.into());
         if let Some(record) = module.extensions().get(crate::settings::record::EXTENSION) {
             if let Some(saved) = crate::settings::record::read(record).settings {

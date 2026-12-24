@@ -3316,13 +3316,57 @@ mpc.gencost = [
         let ir = applied_input.module_json().expect("module_json");
         assert!(ir.contains("\"schema\""));
 
-        // Study builds directly from the retained handle without IR round-trip.
+        // Study builds directly from the retained handle without IR round-trip,
+        // matching Study::new when no explicit options are provided.
         #[cfg(feature = "sensitivity")]
         {
             let study =
                 Study::from_input(&applied_input, "dcopf", None).expect("Study::from_input");
+            let from_json = Study::new(&ir, "dcopf", None).expect("Study::new");
             let sol: Value = serde_json::from_str(&study.solution().expect("solution")).unwrap();
             assert_eq!(sol["status"].as_str(), Some("optimal"));
+
+            // Plain DC OPF cases must not acquire a calculation_settings extension on save.
+            let saved_retained: Value =
+                serde_json::from_str(&study.save_module().expect("save_module")).unwrap();
+            let saved_json: Value =
+                serde_json::from_str(&from_json.save_module().expect("save_module")).unwrap();
+            assert!(saved_retained["extensions"]
+                .get("tellegen.calculation_settings")
+                .is_none());
+            assert!(saved_json["extensions"]
+                .get("tellegen.calculation_settings")
+                .is_none());
+
+            // A saved module with an unknown future_option preserves settings_ignored diagnostics.
+            let mut extended: Value = serde_json::from_str(&ir).unwrap();
+            extended["extensions"] = serde_json::json!({
+                "tellegen.calculation_settings": {
+                    "version": 1,
+                    "calculation": "dcopf",
+                    "overrides": {"thermal": "rated", "future_option": 3}
+                }
+            });
+            let extended_json = extended.to_string();
+            let extended_input =
+                BalancedInput::retain(deserialize_module(&extended_json).expect("deserialize"));
+            let reopened_json = Study::new(&extended_json, "dcopf", None).expect("Study::new");
+            let reopened_retained =
+                Study::from_input(&extended_input, "dcopf", None).expect("Study::from_input");
+            let diag_json: Value =
+                serde_json::from_str(&reopened_json.solution().expect("solution")).unwrap();
+            let diag_retained: Value =
+                serde_json::from_str(&reopened_retained.solution().expect("solution")).unwrap();
+            assert_eq!(diag_retained["diagnostics"], diag_json["diagnostics"]);
+            let notices = diag_retained["diagnostics"]
+                .as_array()
+                .expect("diagnostics");
+            assert!(notices.iter().any(|d| {
+                d["code"].as_str() == Some("settings_ignored")
+                    && d["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("dcopf.future_option"))
+            }));
 
             let settings_study = Study::from_input_with_settings(
                 &applied_input,
