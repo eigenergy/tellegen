@@ -249,7 +249,7 @@ fn check_rank_report(network: MulticonductorNetwork, legacy_status: McOpfMargina
     let saved = r.to_module_json().unwrap();
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let current = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(current["version"], json!(9));
+    assert_eq!(current["version"], json!(10));
     let old_sparse = duals::analyze_inner(
         &model,
         &d.primal,
@@ -272,7 +272,7 @@ fn check_rank_report(network: MulticonductorNetwork, legacy_status: McOpfMargina
         let exported = crate::ir::deserialize_module(&read.to_module_json().unwrap()).unwrap();
         assert_eq!(
             exported.extensions()[MC_OPF_RESULT_EXTENSION]["version"],
-            json!(9)
+            json!(10)
         );
         // Verification must use the old counters, not trust or overwrite them.
         report["duals"]["active_rank"]["qualification"]["work"] = json!(0);

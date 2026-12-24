@@ -51,6 +51,7 @@ pub fn optimize_mc_load_service(
     let mut diagnostics = initial::apply(&mut model, instance)?;
     let Optimization { tnlp, status, .. } = optimize_model(
         &model,
+        instance.network(),
         options,
         McRun::new(cancel.clone()),
         &mut None,

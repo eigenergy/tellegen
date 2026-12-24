@@ -94,6 +94,8 @@ struct Report {
     iterations: i32,
     fingerprint: String,
     profile: Option<McOpfProfile>,
+    #[serde(default)]
+    scaling_zones: Vec<McOpfScalingZone>,
 }
 
 pub(super) fn fingerprint(prep: &McAcOpfPreparation) -> Result<String, McOpfError> {
@@ -125,7 +127,7 @@ impl McOpfResult {
 
     fn report(&self) -> Report {
         Report {
-            version: 9,
+            version: 10,
             duals: self.duals.clone(),
             options: self.options.clone(),
             terminals: self.terminals.clone(),
@@ -138,6 +140,7 @@ impl McOpfResult {
             iterations: self.iterations,
             fingerprint: self.fingerprint.clone(),
             profile: self.profile.clone(),
+            scaling_zones: self.scaling_zones.clone(),
         }
     }
 
@@ -226,13 +229,14 @@ impl McOpfResult {
             iterations: report.iterations,
             fingerprint: report.fingerprint,
             profile: report.profile,
+            scaling_zones: report.scaling_zones,
         })
     }
 }
 
 impl Report {
     fn verify(&self, solution: &McAcOpfSolution) -> Result<Option<model::Model>, McOpfError> {
-        if !matches!(self.version, 1..=9) || (self.version == 1 && self.duals.is_some()) {
+        if !matches!(self.version, 1..=10) || (self.version == 1 && self.duals.is_some()) {
             return Err(invalid("unsupported MC OPF report version"));
         }
         if self.version < 8

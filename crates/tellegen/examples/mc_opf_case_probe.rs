@@ -1,5 +1,6 @@
 //! Run an external BMOPF case without vendoring it. Optional arguments: power
-//! base (VA), objective scale, maximum iterations, profile (true/false).
+//! base (VA), objective scale, maximum iterations, profile (true/false), and
+//! solver coordinates: `global`, `pu:POWER_BASE_VA` or `ampacity`.
 //! --qualify adds rank and one forward/adjoint query; no extra optimization.
 //! Emits one JSON result record. Diagnostic refusal preserves physical acceptance.
 #[cfg(feature = "mc-opf")]
@@ -91,7 +92,7 @@ fn main() {
     let qualify = std::env::args().any(|a| a == "--qualify");
     let args: Vec<_> = std::env::args().filter(|a| a != "--qualify").collect();
     if args.len() < 2 {
-        eprintln!("usage: mc_opf_case_probe INPUT [POWER_BASE OBJECTIVE_SCALE MAX_ITER PROFILE] [--qualify]");
+        eprintln!("usage: mc_opf_case_probe INPUT [POWER_BASE OBJECTIVE_SCALE MAX_ITER PROFILE SCALING] [--qualify]");
         std::process::exit(2);
     }
     let input = std::fs::read(&args[1]).expect("read input");
@@ -105,6 +106,16 @@ fn main() {
         max_iterations: args.get(4).map_or(500, |s| s.parse().unwrap()),
         collect_profile: args.get(5).is_some_and(|s| s == "true"),
         collect_duals: qualify,
+        scaling: match args.get(6).map_or("global", String::as_str) {
+            "global" => tellegen::McOpfScaling::Global,
+            "ampacity" => tellegen::McOpfScaling::ZonalAmpacity(Default::default()),
+            other => tellegen::McOpfScaling::PerUnit {
+                power_base_va: other
+                    .strip_prefix("pu:")
+                    .and_then(|base| base.parse().ok())
+                    .expect("SCALING is global, pu:POWER_BASE_VA or ampacity"),
+            },
+        },
         ..Default::default()
     };
     let t = Instant::now();
@@ -153,7 +164,7 @@ fn main() {
             bus.insert(name, json!(v));
         }
         Ok(
-            json!({"status":"accepted","parse_instance_s":parse_s,"solve_s":solve_s,"qualification":qualification,"profile":result.profile,"counts":counts,"diagnostics":diagnostics,"objective":result.solution.objective(),"iterations":result.iterations,"residuals":result.residuals,"bus":bus,"devices":result.devices,"branches":result.branches,"transformers":result.transformers,"shunts":result.shunts,"terminals":result.terminals}),
+            json!({"status":"accepted","parse_instance_s":parse_s,"solve_s":solve_s,"qualification":qualification,"profile":result.profile,"counts":counts,"diagnostics":diagnostics,"objective":result.solution.objective(),"iterations":result.iterations,"residuals":result.residuals,"bus":bus,"devices":result.devices,"branches":result.branches,"transformers":result.transformers,"shunts":result.shunts,"terminals":result.terminals,"scaling_zones":result.scaling_zones}),
         )
     };
     let (outcome, iterations) = if options.collect_profile {
