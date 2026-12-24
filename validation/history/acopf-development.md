@@ -505,8 +505,10 @@ cargo test -p tellegen --no-default-features --features mc-opf --locked
 `bash validation/mc-opf/check-mc-opf.sh` tests a temporary archive of committed source with
 all features, MC OPF alone, and strict all-target Clippy using the locked
 dependencies. Its optional PowerIO checkout argument is for companion development:
-it patches all eight PowerIO crates only in the temporary archive and does not
-rewrite either checkout's lockfile. A companion checkout is not required.
+it uses Python 3.11 or newer and the PowerIO candidate workflow's crate list.
+Each component must resolve once at the checkout's version from a local path.
+Only the temporary archive is patched. Neither checkout's lockfile changes.
+A companion checkout is not required.
 
 See [Formulations](../../docs/src/formulations.md#experimental-native-multiconductor-ivr-opf)
 for the electrical profile and derivative strategy,
