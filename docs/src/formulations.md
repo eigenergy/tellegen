@@ -708,8 +708,8 @@ so its verdict does not depend on `voltage_base_v` or `power_base_va`:
 |---|---|
 | Voltage equations (`kvl_pu`) | the largest source voltage, `reference_voltage_v` |
 | Power definitions and prescribed powers (`power_link_pu`, `prescribed_power_pu`) | the apparent power the devices exchange, `reference_power_va`: generation and consumption counted once, at least 1 VA |
-| Current balances (`kcl_pu`) | the reference power over the reference voltage |
-| Limits (`relative_limit_violation`) | the bound itself; a zero bound uses the reference of its unit |
+| Current balances, at terminals and between transformer windings (`kcl_pu`) | the reference power over the reference voltage |
+| Limits (`relative_limit_violation`) | the bound itself; a zero bound uses the reference of its unit, or one for a ratio or an angle |
 
 `kcl_a`, `kvl_v` and `power_link_va` report the largest residuals in amperes,
 volts and volt-amperes. A base far from the network's scale can still make the
@@ -836,7 +836,12 @@ This uses PowerIO's existing extension mechanism without changing its schema.
 `McOpfResult::from_module_json` reads this complete report and preserves module
 records and unrelated extensions on re-export. It rejects missing/unknown report
 versions, inconsistent identities or vector lengths, changed instance/base
-fingerprints, and disagreement with canonical voltage columns. Reading a report
+fingerprints, and disagreement with canonical voltage columns. A report saved
+before the references were recorded has only the six dimensionless residuals,
+in the working units of its solve. They are kept as saved, and the physical
+fields read as zero. Fixed power factors are rechecked on every import against
+the reference power of the saved device ledgers, so an old report accepted only
+because its power base was large is refused and has to be solved again. Reading a report
 with dual data recompiles its declared problem, recomputes the derivative/KKT
 diagnostics, and checks the stored primal against the physical ledgers and
 canonical voltages. It rejects inconsistent multipliers, scaling metadata and

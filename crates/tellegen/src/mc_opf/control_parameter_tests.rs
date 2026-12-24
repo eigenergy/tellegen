@@ -753,13 +753,13 @@ fn original_pf_validation_detects_wrong_control_and_qualifies_tiny_dispatch() {
     for pf in [-0.8, 0.8] {
         let n = pf_network(single(), pf);
         assert!(
-            validate::check_power_factors(&n, &ledger(400., pf.signum() * 300.), 1000., 1e-6)
+            validate::check_power_factors(&n, &ledger(400., pf.signum() * 300.), 1e-6)
                 .unwrap()
                 .is_empty()
         );
         // A wrong preparation could enforce Q=0 with a tiny internal residual.
         // The original profile still demands |Q|=300 var at this dispatch.
-        let error = validate::check_power_factors(&n, &ledger(400., 0.), 1000., 1e-6).unwrap_err();
+        let error = validate::check_power_factors(&n, &ledger(400., 0.), 1e-6).unwrap_err();
         assert_eq!(error.kind, McOpfErrorKind::PhysicalValidationFailure);
     }
     for pf in [-1e-18, 1e-18] {
@@ -769,8 +769,7 @@ fn original_pf_validation_detects_wrong_control_and_qualifies_tiny_dispatch() {
             (1e-6, pf.signum() * 1000.),
             (0., 0.),
         ] {
-            let diagnostics =
-                validate::check_power_factors(&n, &ledger(p, q), 1000., 1e-6).unwrap();
+            let diagnostics = validate::check_power_factors(&n, &ledger(p, q), 1e-6).unwrap();
             assert_eq!(diagnostics.len(), 1);
             assert_eq!(
                 diagnostics[0].code,
@@ -815,4 +814,137 @@ fn tiny_pf_solve_reports_relative_accuracy_and_preserves_it_on_import() {
     assert!(error
         .message
         .contains("missing relative power-factor accuracy diagnostic"));
+}
+
+/// Change one saved report and read it back.
+fn reimport(
+    saved: &str,
+    edit: impl FnOnce(&mut serde_json::Value),
+) -> Result<McOpfResult, McOpfError> {
+    let mut module = crate::ir::deserialize_module(saved).unwrap();
+    let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
+    edit(&mut report);
+    module
+        .insert_extension(MC_OPF_RESULT_EXTENSION, report)
+        .unwrap();
+    McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap())
+}
+const PHYSICAL_RESIDUALS: [&str; 5] = [
+    "reference_voltage_v",
+    "reference_power_va",
+    "kcl_a",
+    "kvl_v",
+    "power_link_va",
+];
+fn make_legacy(report: &mut serde_json::Value) {
+    let residuals = report["residuals"].as_object_mut().unwrap();
+    for name in PHYSICAL_RESIDUALS {
+        assert!(residuals.remove(name).is_some());
+    }
+}
+
+#[test]
+fn saved_residuals_default_only_the_physical_fields() {
+    let saved = solve(single()).to_module_json().unwrap();
+    let read = reimport(&saved, make_legacy).unwrap();
+    assert_eq!(read.residuals.reference_power_va, 0.);
+    assert!(read.residuals.maximum() > 0.);
+    // A legacy report stays readable after another save.
+    McOpfResult::from_module_json(&read.to_module_json().unwrap()).unwrap();
+    for name in [
+        "kcl_pu",
+        "kvl_pu",
+        "power_link_pu",
+        "prescribed_power_pu",
+        "relative_limit_violation",
+        "objective_relative_error",
+    ] {
+        for legacy in [false, true] {
+            let error = reimport(&saved, |report| {
+                if legacy {
+                    make_legacy(report);
+                }
+                report["residuals"].as_object_mut().unwrap().remove(name);
+            })
+            .unwrap_err();
+            assert!(error.message.contains(name), "{}", error.message);
+        }
+    }
+    assert!(reimport(&saved, |report| report["residuals"] = json!({})).is_err());
+    // A recorded reference must be the one the ledgers give.
+    let error = reimport(&saved, |report| {
+        report["residuals"]["reference_power_va"] = json!(1e9);
+    })
+    .unwrap_err();
+    assert!(error.message.contains("residual references"));
+    assert!(reimport(&saved, |report| {
+        report["residuals"]["reference_power_va"] = json!(0.);
+    })
+    .is_err());
+}
+
+/// One ledger passes or fails alike at every working base, on a current report
+/// and on one saved before the reference was recorded.
+#[test]
+fn saved_power_factor_verdict_does_not_move_with_the_working_base() {
+    for power_base_va in [10., 1000., 1e5] {
+        for collect_duals in [false, true] {
+            let r = solve_options(
+                pf_network(single(), 0.8),
+                McOpfOptions {
+                    power_base_va,
+                    collect_duals,
+                    ..Default::default()
+                },
+            );
+            let saved = r.to_module_json().unwrap();
+            McOpfResult::from_module_json(&saved).unwrap();
+            if collect_duals {
+                assert!(r.duals.is_some());
+                continue;
+            }
+            let index = r
+                .devices
+                .iter()
+                .position(|d| d.kind == powerio_matrix::McOpfDeviceKind::Ibr)
+                .unwrap();
+            let reference = r.residuals.reference_power_va;
+            for legacy in [false, true] {
+                for (mismatch, accepted) in [(5e-7, true), (2e-6, false)] {
+                    // Off the declared 0.6 P - 0.8 Q = 0 by a set fraction of
+                    // the reference power.
+                    let read = reimport(&saved, |report| {
+                        let mut devices = r.devices.clone();
+                        let [p, q] = &mut devices[index].coil_power_va[0];
+                        *q = (0.6 * *p + mismatch * reference) / 0.8;
+                        report["devices"] = serde_json::to_value(&devices).unwrap();
+                        // Declare the relative PF error too, so only the
+                        // power equation can refuse the report.
+                        let mut diagnostics = r.diagnostics.clone();
+                        diagnostics.push(McOpfDiagnostic {
+                            code: "MC_OPF.POWER_FACTOR_ACCURACY_UNQUALIFIED".into(),
+                            severity: powerio::DiagnosticSeverity::Warning,
+                            message: "test".into(),
+                            target: Some("inv".into()),
+                        });
+                        report["diagnostics"] = serde_json::to_value(&diagnostics).unwrap();
+                        report["residuals"]["reference_power_va"] =
+                            json!(validate::calc_reference_power_va(&devices));
+                        if legacy {
+                            make_legacy(report);
+                        }
+                    });
+                    let case = format!("{power_base_va} VA, legacy {legacy}, {mismatch}");
+                    match read {
+                        Ok(_) => assert!(accepted, "{case}: accepted"),
+                        Err(e) => assert!(
+                            !accepted && e.message.contains("validation failed"),
+                            "{case}: {}",
+                            e.message
+                        ),
+                    }
+                }
+            }
+        }
+    }
 }

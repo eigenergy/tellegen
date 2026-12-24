@@ -1061,3 +1061,126 @@ fn opt_in_profiling_preserves_the_solution() {
     assert!(p.solver_s["jacobian"] > 0.0);
     assert!(p.evaluations["jacobian"] > 0);
 }
+
+/// A transformer row with no voltage term is a current balance: its residual
+/// is in amperes and leaves the voltage residuals alone.
+#[test]
+fn transformer_current_balances_are_reported_in_amperes() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/data/mc_opf/components.json")).unwrap();
+    let module = powerio::parse_with_options(
+        powerio::Source::from_memory(
+            "balance.bmopf.json",
+            serde_json::to_vec(&cases["transformer_center_tap"]).unwrap(),
+        )
+        .unwrap(),
+        &powerio::ParseOptions::default()
+            .format("bmopf-json")
+            .unwrap(),
+    )
+    .unwrap();
+    let PioValue::MulticonductorNetwork(net) = module.into_value() else {
+        panic!("network")
+    };
+    let m = compiled(net);
+    let t = Rc::new(RefCell::new(NlTnlp::try_new(m.problem.clone()).unwrap()));
+    let mut app = IpoptApplication::new();
+    app.initialize_with_options_str("linear_solver feral\nprint_level 0\ntol 1e-9\n")
+        .unwrap();
+    app.initialize().unwrap();
+    assert_eq!(
+        app.optimize_tnlp(t.clone()),
+        ApplicationReturnStatus::SolveSucceeded
+    );
+    let t = t.borrow();
+    let x = t.final_x().unwrap();
+    let clean = validate::check_stopped(&m, x).unwrap().residuals;
+    let bases = m.prep.bases;
+    let base_a = bases.power_base_va / bases.voltage_base_v;
+    // Move the first winding current by 1 mA. The winding has no series
+    // impedance here, so only current balances see it.
+    let (&index, &coefficient) = m.transformer_current[0][0][0]
+        .terms
+        .first_key_value()
+        .unwrap();
+    let mut bad = x.to_vec();
+    bad[index] += 1e-3 / base_a / coefficient;
+    let r = validate::check_stopped(&m, &bad).unwrap().residuals;
+    near(r.kvl_v, clean.kvl_v, 1e-9);
+    near(r.kvl_pu, clean.kvl_pu, 1e-12);
+    assert!(r.kcl_a >= 0.999e-3 && r.kcl_a < 1.0, "{r:?}");
+    near(
+        r.kcl_a,
+        r.kcl_pu * r.reference_power_va / r.reference_voltage_v,
+        1e-12,
+    );
+    // A terminal voltage still moves the voltage equations, in volts.
+    let (&index, &coefficient) = m.prep.transformers[0]
+        .coils
+        .iter()
+        .find_map(|coil| m.voltage[coil.positive][0].terms.first_key_value())
+        .expect("free winding terminal");
+    let mut bad = x.to_vec();
+    bad[index] += 1e-3 / bases.voltage_base_v / coefficient;
+    let r = validate::check_stopped(&m, &bad).unwrap().residuals;
+    assert!(r.kvl_v > 1e-6 && r.kvl_v < 1.0, "{r:?}");
+}
+
+/// A small device's bounds are relative to themselves, however much power the
+/// rest of the network exchanges.
+#[test]
+fn a_small_device_keeps_its_own_bounds_on_a_large_network() {
+    let mut n = rich_network();
+    n.loads_mut()[0].p_nom = vec![4000.];
+    n.line_codes_mut()[0].i_max = None;
+    n.line_codes_mut()[0].s_max = None;
+    let g = &mut n.generators_mut()[0];
+    g.p_min = Some(vec![0.5]);
+    g.p_max = Some(vec![1.]);
+    let m = compiled(n);
+    let t = Rc::new(RefCell::new(NlTnlp::try_new(m.problem.clone()).unwrap()));
+    let mut app = IpoptApplication::new();
+    app.initialize_with_options_str(
+        "linear_solver feral\nprint_level 0\ntol 1e-10\nconstr_viol_tol 1e-12\n",
+    )
+    .unwrap();
+    app.initialize().unwrap();
+    assert_eq!(
+        app.optimize_tnlp(t.clone()),
+        ApplicationReturnStatus::SolveSucceeded
+    );
+    let t = t.borrow();
+    let x = t.final_x().unwrap();
+    let k = m
+        .prep
+        .devices
+        .iter()
+        .position(|d| d.kind == powerio_matrix::McOpfDeviceKind::Generator)
+        .unwrap();
+    let coil = &m.prep.devices[k].coils[0];
+    let voltage = |x: &[f64], node: usize| {
+        let [re, im] = &m.voltage[node];
+        num_complex::Complex64::new(re.value(x), im.value(x))
+    };
+    let u = voltage(x, coil.positive) - coil.negative.map_or(0.0.into(), |j| voltage(x, j));
+    // Dispatch the 1 W generator 0.1 % outside each bound.
+    for (watts, bound) in [(1.001, 1.0), (0.4995, 0.5)] {
+        let target = num_complex::Complex64::new(watts / m.prep.bases.power_base_va, 0.0);
+        let current = (target / u).conj();
+        let mut bad = x.to_vec();
+        for (pair, value) in m.devices[k].current[0].iter().zip([current.re, current.im]) {
+            let (&index, &coefficient) = pair.terms.first_key_value().unwrap();
+            bad[index] = value / coefficient;
+        }
+        let r = validate::check_stopped(&m, &bad).unwrap().residuals;
+        assert!(r.reference_power_va > 3000., "{r:?}");
+        near(r.relative_limit_violation, 1e-3, 2e-6);
+        assert!((watts / bound - 1.0_f64).abs() > 9e-4);
+        assert!(validate::check(&m, &bad, t.final_obj(), 1e-6)
+            .err()
+            .unwrap()
+            .violations
+            .iter()
+            .any(|v| v.quantity == "relative_limit_violation"));
+    }
+}

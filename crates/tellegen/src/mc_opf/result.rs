@@ -265,7 +265,6 @@ impl Report {
         let pf_diagnostics = validate::check_power_factors(
             solution.instance().network(),
             &self.devices,
-            self.options.power_base_va,
             self.options.acceptance_tolerance,
         )
         .map_err(|e| invalid(e.to_string()))?;
@@ -379,6 +378,26 @@ impl Report {
             .all(|r| r.is_finite() && r >= 0.0 && r <= self.options.acceptance_tolerance),
             "accepted residual summary",
         )?;
+        let r = &self.residuals;
+        let physical = [
+            r.reference_voltage_v,
+            r.reference_power_va,
+            r.kcl_a,
+            r.kvl_v,
+            r.power_link_va,
+        ];
+        // A report saved before the references were recorded has none of the
+        // five. Its power factors were still checked above, against the
+        // reference its own device ledgers give.
+        if physical.iter().any(|v| *v != 0.0) {
+            let power = validate::calc_reference_power_va(&self.devices);
+            check(
+                physical.iter().all(|v| v.is_finite() && *v >= 0.0)
+                    && r.reference_voltage_v > 0.0
+                    && (r.reference_power_va - power).abs() <= 1e-9 * power,
+                "residual references",
+            )?;
+        }
         for (i, t) in self.terminals.iter().enumerate() {
             check(t.terminal == McOpfTerminalId::at(&prep, i), "terminal axis")?;
             let magnitude = solution

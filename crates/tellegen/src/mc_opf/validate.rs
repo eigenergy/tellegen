@@ -69,6 +69,16 @@ impl Reference {
         }
     }
 }
+/// The reference power of a device ledger, volt-amperes: `Reference::calc` in
+/// SI units, for a saved report as well as for a point just solved.
+pub(super) fn calc_reference_power_va(devices: &[McOpfDeviceResult]) -> f64 {
+    let exchanged: f64 = devices
+        .iter()
+        .flat_map(|d| &d.coil_power_va)
+        .map(|[p, q]| p.hypot(*q))
+        .sum();
+    (exchanged / 2.0).max(1.0)
+}
 struct Checks {
     residuals: McOpfResiduals,
     reference: Reference,
@@ -173,8 +183,9 @@ impl Checks {
         }
         Ok(())
     }
-    /// A two sided limit, each side relative to the larger of its bound and
-    /// `scale`: the reference of its unit, or one for a ratio or an angle.
+    /// A two sided limit, each side relative to its own bound. A zero bound
+    /// has no relative measure, so its excess is measured against `scale`: the
+    /// reference of its unit, or one for a ratio or an angle.
     fn interval(
         &mut self,
         value: f64,
@@ -186,11 +197,12 @@ impl Checks {
         if !value.is_finite() {
             return self.mismatch(quantity, value);
         }
+        let measure = |bound: f64| if bound == 0.0 { scale } else { bound.abs() };
         if let Some(lo) = lo {
-            self.mismatch(quantity, (lo - value).max(0.0) / lo.abs().max(scale))?;
+            self.mismatch(quantity, (lo - value).max(0.0) / measure(lo))?;
         }
         if let Some(hi) = hi {
-            self.mismatch(quantity, (value - hi).max(0.0) / hi.abs().max(scale))?;
+            self.mismatch(quantity, (value - hi).max(0.0) / measure(hi))?;
         }
         Ok(())
     }
@@ -368,15 +380,11 @@ fn check_with(
             let balance = row.voltage.is_empty()
                 && tx.tap_equations.get(j).is_none_or(|d| d.voltage.is_empty());
             let residual = (evaluate(row) + alpha * dynamic).norm();
-            checks.mismatch(
-                "kvl_pu",
-                residual
-                    / if balance {
-                        reference.current
-                    } else {
-                        reference.voltage
-                    },
-            )?;
+            if balance {
+                checks.kcl(residual)?;
+            } else {
+                checks.kvl(residual)?;
+            }
         }
         let mut powers = Vec::new();
         for (coil, &current) in tx.coils.iter().zip(&currents) {
@@ -657,13 +665,15 @@ fn check_with(
 }
 
 /// Recheck the declared PF using physical ledgers and original input profiles,
-/// independently of prepared coefficients and the expression graph.
+/// independently of prepared coefficients and the expression graph. The scale
+/// comes from the same ledgers, so a solve, a load service run, a dual check
+/// and an import reach one verdict at every working base.
 pub(super) fn check_power_factors(
     network: &powerio::MulticonductorNetwork,
     devices: &[McOpfDeviceResult],
-    reference_power_va: f64,
     tolerance: f64,
 ) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
+    let reference_power_va = calc_reference_power_va(devices);
     let mut checks = Checks::new(tolerance);
     let mut diagnostics = Vec::new();
     for inv in network.ibrs() {
