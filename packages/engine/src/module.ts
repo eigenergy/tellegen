@@ -7,6 +7,8 @@ import { errorText, isPermanentWasmLoadFailure } from "./errors.js";
 
 export type WasmModule = typeof import("./wasm-pkg/tellegen.js");
 export type WasmStudy = InstanceType<WasmModule["Study"]>;
+export type WasmBalancedInput = InstanceType<WasmModule["BalancedInput"]>;
+export type WasmRetainedBalancedIngest = WasmModule["RetainedBalancedIngest"]["prototype"];
 export type WasmMcPfSession = InstanceType<WasmModule["McPfSession"]>;
 export type WasmMcInput = InstanceType<WasmModule["McInput"]>;
 export type WasmRetainedIngest = WasmModule["RetainedIngest"]["prototype"];

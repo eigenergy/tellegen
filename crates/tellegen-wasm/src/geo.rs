@@ -63,10 +63,10 @@ pub fn apply_geo_impl(module_json: &str, layer_geojson: &str) -> Result<String, 
     apply_balanced_geo(module, &layer)
 }
 
-pub(crate) fn apply_balanced_geo(
+pub(crate) fn apply_balanced_geo_parts(
     mut module: PioModule<PioValue>,
     layer: &GeoLayer,
-) -> Result<String, String> {
+) -> Result<(serde_json::Value, PioModule<PioValue>), String> {
     let report = edit_network(&mut module, |network| network.apply_geo_layer(layer))?;
     if report.matched_buses == 0 && report.matched_branches == 0 {
         return Err(format!(
@@ -74,7 +74,57 @@ pub(crate) fn apply_balanced_geo(
             report.unmatched_features
         ));
     }
-    payload_with_report(module, report)
+    let diagnostics = module.diagnostics().to_vec();
+    let mut value = ingest_value(module_network(&module)?, &diagnostics, Vec::new(), None)?;
+    value = crate::with_module_metadata(value, &module);
+    let object = value
+        .as_object_mut()
+        .ok_or("ingest payload is not an object")?;
+    object.insert("report".to_owned(), report_value(&report));
+    Ok((value, module))
+}
+
+pub(crate) fn apply_balanced_geo(
+    module: PioModule<PioValue>,
+    layer: &GeoLayer,
+) -> Result<String, String> {
+    let (value, module) = apply_balanced_geo_parts(module, layer)?;
+    let value = with_module_json(value, module)?;
+    serde_json::to_string(&value).map_err(|e| e.to_string())
+}
+
+pub(crate) fn apply_layout_parts(
+    mut module: PioModule<PioValue>,
+    coords_json: &str,
+    kind: &str,
+) -> Result<(serde_json::Value, PioModule<PioValue>), String> {
+    let kind = match kind {
+        "synthetic" => CoordsKind::Synthetic,
+        "manual" => CoordsKind::Manual,
+        other => {
+            return Err(format!(
+                "unknown layout kind '{other}'; expected synthetic or manual"
+            ))
+        }
+    };
+    let coords: Coords = serde_json::from_str(coords_json)
+        .map_err(|e| format!("bad layout coordinates JSON: {e}"))?;
+    let placed = edit_network(&mut module, |network| stamp_layout(network, &coords, kind))?;
+    if placed == 0 {
+        return Err("no layout bus ids matched the case".to_owned());
+    }
+    let layer = module_network(&module)?
+        .to_geo_layer()
+        .to_geojson_checked()
+        .map_err(|e| e.to_string())?;
+    let diagnostics = module.diagnostics().to_vec();
+    let mut value = ingest_value(module_network(&module)?, &diagnostics, Vec::new(), None)?;
+    value = crate::with_module_metadata(value, &module);
+    let object = value
+        .as_object_mut()
+        .ok_or("ingest payload is not an object")?;
+    object.insert("layer".to_owned(), serde_json::Value::String(layer));
+    Ok((value, module))
 }
 
 /// Stamp a computed layout onto a case: `coords_json` maps bus id to
@@ -87,34 +137,23 @@ pub fn apply_layout_impl(
     coords_json: &str,
     kind: &str,
 ) -> Result<String, String> {
-    let kind = match kind {
-        "synthetic" => CoordsKind::Synthetic,
-        "manual" => CoordsKind::Manual,
-        other => {
-            return Err(format!(
-                "unknown layout kind '{other}'; expected synthetic or manual"
-            ))
-        }
-    };
-    let coords: Coords = serde_json::from_str(coords_json)
-        .map_err(|e| format!("bad layout coordinates JSON: {e}"))?;
-    let mut module = parse_network_module(module_json)?;
-    let placed = edit_network(&mut module, |network| stamp_layout(network, &coords, kind))?;
-    if placed == 0 {
-        return Err("no layout bus ids matched the case".to_owned());
+    let module = parse_network_module(module_json)?;
+    let (value, module) = apply_layout_parts(module, coords_json, kind)?;
+    let value = with_module_json(value, module)?;
+    serde_json::to_string(&value).map_err(|e| e.to_string())
+}
+
+/// Extract coordinates directly from an already-parsed module.
+pub(crate) fn extract_geo_module(module: &PioModule<PioValue>) -> Result<String, String> {
+    if let Some(network) = crate::dist::multiconductor_network(module.value()) {
+        return powerio::dist_geo::to_dist_geo_layer(network)
+            .to_geojson_checked()
+            .map_err(|e| e.to_string());
     }
-    let layer = module_network(&module)?
+    module_network(module)?
         .to_geo_layer()
         .to_geojson_checked()
-        .map_err(|e| e.to_string())?;
-    let diagnostics = module.diagnostics().to_vec();
-    let mut value = ingest_value(module_network(&module)?, &diagnostics, Vec::new(), None)?;
-    value = with_module_json(value, module)?;
-    let object = value
-        .as_object_mut()
-        .ok_or("ingest payload is not an object")?;
-    object.insert("layer".to_owned(), serde_json::Value::String(layer));
-    serde_json::to_string(&value).map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// Extract a case's coordinates as a canonical `.geo.json` document: one point
@@ -122,20 +161,13 @@ pub fn apply_layout_impl(
 /// when the case carries no coordinates.
 pub fn extract_geo_impl(module_json: &str) -> Result<String, String> {
     let module = tellegen::ir::deserialize_module(module_json)?;
-    if let Some(network) = crate::dist::multiconductor_network(module.value()) {
-        return powerio::dist_geo::to_dist_geo_layer(network)
-            .to_geojson_checked()
-            .map_err(|e| e.to_string());
-    }
-    module_network(&module)?
-        .to_geo_layer()
-        .to_geojson_checked()
-        .map_err(|e| e.to_string())
+    extract_geo_module(&module)
 }
 
-/// Apply bus, branch, and substation drawing positions in their declared units.
-/// The caller retains the geographic case separately when presenting this view.
-pub fn apply_display_geo_impl(module_json: &str, bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn apply_display_geo_parts(
+    mut module: PioModule<PioValue>,
+    bytes: &[u8],
+) -> Result<(serde_json::Value, PioModule<PioValue>), String> {
     let source =
         powerio::Source::from_memory("display.pwd", bytes.to_vec()).map_err(|e| e.to_string())?;
     let display_module = powerio::parse(source).map_err(|e| e.to_string())?;
@@ -148,7 +180,6 @@ pub fn apply_display_geo_impl(module_json: &str, bytes: &[u8]) -> Result<String,
             ))
         }
     };
-    let mut module = parse_network_module(module_json)?;
     let mut report = edit_network(&mut module, |network| {
         let stations = apply_substation_points(network, &layer);
         let mut report = network.apply_geo_layer(&layer);
@@ -161,7 +192,23 @@ pub fn apply_display_geo_impl(module_json: &str, bytes: &[u8]) -> Result<String,
     report
         .notes
         .push("Positions use drawing coordinates on a diagram canvas".to_owned());
-    payload_with_report(module, report)
+    let diagnostics = module.diagnostics().to_vec();
+    let mut value = ingest_value(module_network(&module)?, &diagnostics, Vec::new(), None)?;
+    value = crate::with_module_metadata(value, &module);
+    let object = value
+        .as_object_mut()
+        .ok_or("ingest payload is not an object")?;
+    object.insert("report".to_owned(), report_value(&report));
+    Ok((value, module))
+}
+
+/// Apply bus, branch, and substation drawing positions in their declared units.
+/// The caller retains the geographic case separately when presenting this view.
+pub fn apply_display_geo_impl(module_json: &str, bytes: &[u8]) -> Result<String, String> {
+    let module = parse_network_module(module_json)?;
+    let (value, module) = apply_display_geo_parts(module, bytes)?;
+    let value = with_module_json(value, module)?;
+    serde_json::to_string(&value).map_err(|e| e.to_string())
 }
 
 fn apply_multiconductor_geo(
@@ -223,7 +270,7 @@ fn balanced_network(value: &PioValue) -> Option<&BalancedNetwork> {
     }
 }
 
-fn module_network(module: &PioModule<PioValue>) -> Result<&BalancedNetwork, String> {
+pub(crate) fn module_network(module: &PioModule<PioValue>) -> Result<&BalancedNetwork, String> {
     balanced_network(module.value()).ok_or_else(|| {
         format!(
             "PowerIO IR holds {}, not a viewable balanced value",
@@ -284,22 +331,6 @@ pub(crate) fn report_value(report: &GeoApplyReport) -> serde_json::Value {
         notes: report.notes.clone(),
     })
     .expect("serializable geographic report")
-}
-
-/// The refreshed drop-panel payload for an updated network, with the apply
-/// report attached under `report`.
-fn payload_with_report(
-    module: PioModule<PioValue>,
-    report: GeoApplyReport,
-) -> Result<String, String> {
-    let diagnostics = module.diagnostics().to_vec();
-    let mut value = ingest_value(module_network(&module)?, &diagnostics, Vec::new(), None)?;
-    value = with_module_json(value, module)?;
-    let object = value
-        .as_object_mut()
-        .ok_or("ingest payload is not an object")?;
-    object.insert("report".to_owned(), report_value(&report));
-    serde_json::to_string(&value).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
