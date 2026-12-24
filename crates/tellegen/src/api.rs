@@ -7109,6 +7109,7 @@ mod tests {
 
     /// CASE3_TWIN with line 2-3 rated 45 MW. Unconstrained, it would carry
     /// 60 - g1/3, about 50 MW, so its limit binds in island 1-3.
+    #[cfg(feature = "sensitivity")]
     fn congested_twin_json() -> String {
         let text = crate::model::CASE3_TWIN.replacen(
             " 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;",

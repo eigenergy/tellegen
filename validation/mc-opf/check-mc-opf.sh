@@ -35,3 +35,4 @@ fi
 cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,schema "${cargo_args[@]}"
 cargo test -p tellegen --no-default-features --features mc-opf "${cargo_args[@]}"
 cargo clippy -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,schema --all-targets "${cargo_args[@]}" -- -D warnings
+cargo clippy -p tellegen --no-default-features --features mc-opf --all-targets "${cargo_args[@]}" -- -D warnings
