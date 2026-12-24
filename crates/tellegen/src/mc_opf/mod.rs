@@ -4,6 +4,13 @@
 //! POUNCE evaluates exact sparse derivatives. Accepted points are independently
 //! checked against the physical equations. Optional dual diagnostics and
 //! conditional marginal values do not certify global optimality.
+mod bases;
+#[cfg(test)]
+mod bases_tests;
+pub use bases::{
+    calc_mc_opf_zone_table, McOpfAmpacityBases, McOpfPowerBaseRule, McOpfVoltageBaseRule,
+    McOpfZone, McOpfZoneTable,
+};
 #[cfg(test)]
 mod control_parameter_tests;
 mod control_parameters;

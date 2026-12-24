@@ -804,6 +804,32 @@ rejected changes leave the current result intact. Whether you call `solve_mc_ac_
 checks the same physical equations and writes the same portable result format.
 The session keeps its counters and cache in memory.
 
+<a id="mc-opf-zone-bases"></a>
+
+### Voltage zones and bases
+
+`calc_mc_opf_zone_table(network, &parameters)` returns the zones and their
+bases without building a model:
+
+- A galvanic zone is the set of buses joined by lines, closed switches and
+  regulators. An open switch joins nothing. Only an isolating transformer
+  separates two zones.
+- A zone holding a voltage source takes the source's largest voltage magnitude
+  as its phase to neutral base. Each isolating transformer carries the base to
+  the zone on its other side by the ratio of the two windings' nominal phase
+  voltages. A zone reached twice keeps its first base. A zone no transformer
+  path reaches takes the first source's base.
+- The ampacity power base of a zone is `fixed_power_base_va` (1 MVA) when the
+  zone holds a voltage source, when no isolating transformer touches it, or
+  when its line to line base is above `low_voltage_threshold_v` (1 kV). Any
+  other zone takes its voltage base times the largest conductor rating of its
+  lines and closed switches. A line with only an apparent power rating counts
+  as that rating over the voltage base. A zone with no rated branch takes the
+  largest rated current of the transformer windings in it, and a zone with
+  neither takes `fallback_power_base_va` (1 MVA).
+
+Each zone records which rule set its base.
+
 ### Results
 
 `McOpfResult` reports SI terminal voltages and physical branch, device and winding
