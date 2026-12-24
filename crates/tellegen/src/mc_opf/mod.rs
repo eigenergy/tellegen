@@ -134,7 +134,18 @@ impl McOpfOptions {
         Err(error)
     }
 }
-/// Independently recomputed residuals, in the explicitly selected working units.
+/// Independently recomputed residuals.
+///
+/// The four equation families are per unit of the network's own scale, so
+/// they and the acceptance verdict do not move with the bases the solve ran
+/// in: voltage equations against the largest source voltage
+/// (`reference_voltage_v`), power definitions and prescribed powers against
+/// the apparent power the devices exchange (`reference_power_va`, generation
+/// and consumption counted once, at least one volt-ampere), and current
+/// balances against their ratio. A limit is relative to its own bound.
+///
+/// A report saved before the references were recorded has only the first six
+/// fields, in the working units of its solve; the other five read as zero.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct McOpfResiduals {
     pub kcl_pu: f64,
@@ -143,6 +154,21 @@ pub struct McOpfResiduals {
     pub prescribed_power_pu: f64,
     pub relative_limit_violation: f64,
     pub objective_relative_error: f64,
+    /// The largest source voltage magnitude, volts.
+    #[serde(default)]
+    pub reference_voltage_v: f64,
+    /// The apparent power the devices exchange, volt-amperes.
+    #[serde(default)]
+    pub reference_power_va: f64,
+    /// The largest current balance residual, amperes.
+    #[serde(default)]
+    pub kcl_a: f64,
+    /// The largest voltage equation residual, volts.
+    #[serde(default)]
+    pub kvl_v: f64,
+    /// The largest power definition residual, volt-amperes.
+    #[serde(default)]
+    pub power_link_va: f64,
 }
 impl McOpfResiduals {
     pub fn maximum(&self) -> f64 {
@@ -626,7 +652,6 @@ fn solve_prepared(
         let pf_diagnostics = validate::check_power_factors(
             instance.network(),
             &checked.devices,
-            options.power_base_va,
             options.acceptance_tolerance,
         )
         .map_err(with_diagnostics)?;
