@@ -86,12 +86,16 @@ async function arrows(page: Page) {
 	});
 }
 
-/** What the map says about the branch drawn at a point. */
+/** What the map says about the branch drawn at a point. The map looks for a
+ * branch only when the pointer moves, and can miss a move it gets while it
+ * redraws, so a pointer left still may never raise the tooltip. */
 async function hover(page: Page, at: { x: number; y: number }) {
-	await page.mouse.move(at.x + 40, at.y + 40);
-	await page.mouse.move(at.x, at.y, { steps: 4 });
 	const tip = page.locator('.deck-tooltip');
-	await expect(tip).toBeVisible();
+	await expect(async () => {
+		await page.mouse.move(at.x + 40, at.y + 40);
+		await page.mouse.move(at.x, at.y, { steps: 4 });
+		await expect(tip).toBeVisible({ timeout: 1_000 });
+	}).toPass({ timeout: 15_000 });
 	return tip;
 }
 
