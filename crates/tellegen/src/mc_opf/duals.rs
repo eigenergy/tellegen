@@ -686,11 +686,14 @@ impl McOpfDualReport {
         if !same_json(&a, &b) {
             return Err("inconsistent dual identities, residuals, rank or marginal values".into());
         }
-        let checked = validate::check(model, &self.primal, solution.objective(), tolerance)
-            .map_err(|e| e.to_string())?;
-        validate::check_power_factors(
+        let rule = super::result::acceptance_rule(report_version);
+        let checked =
+            validate::check_saved(model, &self.primal, solution.objective(), rule, tolerance)
+                .map_err(|e| e.to_string())?;
+        validate::check_saved_power_factors(
             solution.instance().network(),
             &checked.devices,
+            rule,
             model.prep.bases.power_base_va,
             tolerance,
         )

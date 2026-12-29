@@ -332,7 +332,7 @@ The session entry point requires `current_result()`: edits, changed options and
 failed or cancelled attempts invalidate access. Rust borrowing prevents edits
 while a sensitivity view is in use. An explicitly selected or cloned historical
 result remains an independent snapshot of its original instance. Portable
-version 9 results can rebuild a view after import. Version 2–8 dual reports
+version 9 and 10 results can rebuild a view after import. Version 2–8 dual reports
 are verified with their original mappings and rank audit (dense for versions
 2–6, largest-residual sparse pivots for 7–8) before upgrading to current mappings
 and sparsity-aware qualification. Versions 1–7 with assigned PF

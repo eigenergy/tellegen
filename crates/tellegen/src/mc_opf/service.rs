@@ -69,7 +69,6 @@ pub fn optimize_mc_load_service(
     diagnostics.extend(validate::check_power_factors(
         instance.network(),
         &checked.devices,
-        options.power_base_va,
         options.acceptance_tolerance,
     )?);
     let mut devices = Vec::new();
