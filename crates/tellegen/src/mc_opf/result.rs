@@ -6,6 +6,28 @@ use sha2::{Digest, Sha256};
 /// Versioned Tellegen result data accompanying a canonical McAcOpfSolution.
 pub const MC_OPF_RESULT_EXTENSION: &str = "org.eigenergy.tellegen.mc_opf";
 
+/// The report version written for a new result.
+const REPORT_VERSION: u32 = 10;
+/// The last version without the residual references. A result read from such a
+/// report has none to write, so it is saved in this version again.
+const LAST_VERSION_WITHOUT_REFERENCES: u32 = 9;
+/// The residual fields a report carries from version 10 on.
+const PHYSICAL_RESIDUALS: [&str; 5] = [
+    "reference_voltage_v",
+    "reference_power_va",
+    "kcl_a",
+    "kvl_v",
+    "power_link_va",
+];
+
+pub(super) fn acceptance_rule(version: u32) -> validate::Rule {
+    if version > LAST_VERSION_WITHOUT_REFERENCES {
+        validate::Rule::Physical
+    } else {
+        validate::Rule::AtLeastWorkingUnits
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McOpfTerminalId {
     pub bus: String,
@@ -125,7 +147,12 @@ impl McOpfResult {
 
     fn report(&self) -> Report {
         Report {
-            version: 9,
+            // A new result's reference power is at least one volt-ampere.
+            version: if self.residuals.reference_power_va == 0.0 {
+                LAST_VERSION_WITHOUT_REFERENCES
+            } else {
+                REPORT_VERSION
+            },
             duals: self.duals.clone(),
             options: self.options.clone(),
             terminals: self.terminals.clone(),
@@ -183,6 +210,16 @@ impl McOpfResult {
             .ok_or_else(|| invalid("module has no complete Tellegen MC OPF report"))?;
         let mut report: Report =
             serde_json::from_value(value.clone()).map_err(|e| invalid(e.to_string()))?;
+        if report.version > LAST_VERSION_WITHOUT_REFERENCES {
+            for name in PHYSICAL_RESIDUALS {
+                if value["residuals"].get(name).is_none() {
+                    return Err(invalid(format!(
+                        "MC OPF report version {} has no residual field {name}",
+                        report.version
+                    )));
+                }
+            }
+        }
         report.verify(solution)?;
         if matches!(report.version, 2..=8) {
             if let Some(old) = &report.duals {
@@ -232,7 +269,9 @@ impl McOpfResult {
 
 impl Report {
     fn verify(&self, solution: &McAcOpfSolution) -> Result<Option<model::Model>, McOpfError> {
-        if !matches!(self.version, 1..=9) || (self.version == 1 && self.duals.is_some()) {
+        if !matches!(self.version, 1..=REPORT_VERSION)
+            || (self.version == 1 && self.duals.is_some())
+        {
             return Err(invalid("unsupported MC OPF report version"));
         }
         if self.version < 8
@@ -262,9 +301,11 @@ impl Report {
                 "MC OPF report fingerprint does not match its instance and bases",
             ));
         }
-        let pf_diagnostics = validate::check_power_factors(
+        let pf_diagnostics = validate::check_saved_power_factors(
             solution.instance().network(),
             &self.devices,
+            acceptance_rule(self.version),
+            self.options.power_base_va,
             self.options.acceptance_tolerance,
         )
         .map_err(|e| invalid(e.to_string()))?;
@@ -386,16 +427,29 @@ impl Report {
             r.kvl_v,
             r.power_link_va,
         ];
-        // A report saved before the references were recorded has none of the
-        // five. Its power factors were still checked above, against the
-        // reference its own device ledgers give.
-        if physical.iter().any(|v| *v != 0.0) {
+        if self.version > LAST_VERSION_WITHOUT_REFERENCES {
             let power = validate::calc_reference_power_va(&self.devices);
+            let agrees = |v: f64, expected: f64| (v - expected).abs() <= 1e-9 * expected;
             check(
                 physical.iter().all(|v| v.is_finite() && *v >= 0.0)
                     && r.reference_voltage_v > 0.0
-                    && (r.reference_power_va - power).abs() <= 1e-9 * power,
+                    && agrees(r.reference_power_va, power),
                 "residual references",
+            )?;
+            // The SI residuals are the dimensionless ones times their scale.
+            check(
+                agrees(r.kvl_v, r.kvl_pu * r.reference_voltage_v)
+                    && agrees(r.power_link_va, r.power_link_pu * r.reference_power_va)
+                    && agrees(
+                        r.kcl_a,
+                        r.kcl_pu * r.reference_power_va / r.reference_voltage_v,
+                    ),
+                "physical residuals",
+            )?;
+        } else {
+            check(
+                physical.iter().all(|v| *v == 0.0),
+                "residual references before version 10",
             )?;
         }
         for (i, t) in self.terminals.iter().enumerate() {

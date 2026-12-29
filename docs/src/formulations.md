@@ -815,7 +815,7 @@ The optional transformer `tap` is the optimized physical coefficient in the
 canonical winding convention; fixed taps remain in the retained instance.
 
 `McOpfResult::to_module_json` and `solve_mc_ac_opf_module_json` emit a canonical
-PowerIO `McAcOpfSolution` plus version 9 of the namespaced module extension
+PowerIO `McAcOpfSolution` plus version 10 of the namespaced module extension
 `org.eigenergy.tellegen.mc_opf`. The canonical value retains voltages,
 source/generator dispatch and the original instance. The extension carries the
 complete ledgers, axes, optimized taps, numerical options/bases, residuals,
@@ -829,20 +829,28 @@ audit before current sparse rank qualification and newly
 supported load/inverter/transformer/control-profile derivatives are recomputed from the retained canonical
 instance. Versions 7–8 use their original largest-residual sparse pivot order
 and work accounting for verification before sparsity-aware rank qualification
-is recomputed. Re-export writes version 9; older unsupported entries are not silently
-accepted as current claims. Upgrading does not rerun optimization.
+is recomputed. A result read from version 9 or earlier is saved again as version 9,
+because it has no residual references to write; older unsupported entries are not
+silently accepted as current claims. Upgrading does not rerun optimization.
 This uses PowerIO's existing extension mechanism without changing its schema.
 
 `McOpfResult::from_module_json` reads this complete report and preserves module
 records and unrelated extensions on re-export. It rejects missing/unknown report
 versions, inconsistent identities or vector lengths, changed instance/base
-fingerprints, and disagreement with canonical voltage columns. A report saved
-before the references were recorded has only the six dimensionless residuals,
-in the working units of its solve. They are kept as saved, and the physical
-fields read as zero. Fixed power factors are rechecked on every import against
-the reference power of the saved device ledgers, so an old report accepted only
-because its power base was large is refused and has to be solved again. Reading a report
-with dual data recompiles its declared problem, recomputes the derivative/KKT
+fingerprints, and disagreement with canonical voltage columns.
+
+Version 10 added the five physical residual fields. A version 10 report must
+have all of them. Its reference power must match the saved device ledgers, and
+its residuals in amperes, volts and volt-amperes must match the dimensionless
+ones. A report from version 9 or earlier has only the six dimensionless
+residuals, in the working units of its solve. They are kept as saved, and the
+physical fields read as zero. That report was accepted against its working
+bases, so the rechecks on import measure each residual against its reference or
+one working unit, whichever is larger. They never allow less than the version
+that saved it, so the change of rule refuses no older report. Solve again to
+judge such a point by the present rule.
+
+Reading a report with dual data recompiles its declared problem, recomputes the derivative/KKT
 diagnostics, and checks the stored primal against the physical ledgers and
 canonical voltages. It rejects inconsistent multipliers, scaling metadata and
 derived marginal claims.
@@ -1406,8 +1414,8 @@ The numerical review is complete. [Issue #338](https://github.com/eigenergy/tell
 remains open for a canonical per-coil dispatch representation and phase-neutral
 DELTA support; those changes are not part of this patch. Saved report versions
 6, 7 and 8 are checked under their original rank rules before upgrade to
-version 9, and altered rank claims are rejected. Report versions are separate
-from package versions.
+the current rank audit, and altered rank claims are rejected. Report versions are
+separate from package versions.
 
 ## Optimal transmission switching
 

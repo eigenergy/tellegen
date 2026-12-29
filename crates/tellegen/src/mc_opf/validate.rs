@@ -68,6 +68,25 @@ impl Reference {
             power,
         }
     }
+    /// Each scale on its own: the current is not the ratio of the other two,
+    /// which can be smaller than one working unit.
+    fn at_least_working_units(self) -> Self {
+        Self {
+            voltage: self.voltage.max(1.0),
+            current: self.current.max(1.0),
+            power: self.power.max(1.0),
+        }
+    }
+}
+/// The rule a point is judged by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rule {
+    /// Every residual against the network's own scale, or its own bound.
+    Physical,
+    /// For a report saved before the references were recorded. It was accepted
+    /// against its working bases, so no residual is measured against less than
+    /// one working unit. That never refuses a point the older rule accepted.
+    AtLeastWorkingUnits,
 }
 /// The reference power of a device ledger, volt-amperes: `Reference::calc` in
 /// SI units, for a saved report as well as for a point just solved.
@@ -82,14 +101,16 @@ pub(super) fn calc_reference_power_va(devices: &[McOpfDeviceResult]) -> f64 {
 struct Checks {
     residuals: McOpfResiduals,
     reference: Reference,
+    rule: Rule,
     tolerance: f64,
     component: String,
     axis: Option<String>,
     violations: std::collections::BTreeMap<&'static str, McOpfViolation>,
 }
 impl Checks {
-    fn new(tolerance: f64) -> Self {
+    fn new(rule: Rule, tolerance: f64) -> Self {
         Self {
+            rule,
             residuals: McOpfResiduals::default(),
             reference: Reference::UNIT,
             tolerance,
@@ -197,12 +218,19 @@ impl Checks {
         if !value.is_finite() {
             return self.mismatch(quantity, value);
         }
-        let measure = |bound: f64| if bound == 0.0 { scale } else { bound.abs() };
-        if let Some(lo) = lo {
-            self.mismatch(quantity, (lo - value).max(0.0) / measure(lo))?;
-        }
-        if let Some(hi) = hi {
-            self.mismatch(quantity, (value - hi).max(0.0) / measure(hi))?;
+        let measure = |bound: f64| {
+            let own = if bound == 0.0 { scale } else { bound.abs() };
+            match self.rule {
+                Rule::Physical => own,
+                Rule::AtLeastWorkingUnits => own.max(1.0),
+            }
+        };
+        let (below, above) = (
+            lo.map(|lo| (lo - value).max(0.0) / measure(lo)),
+            hi.map(|hi| (value - hi).max(0.0) / measure(hi)),
+        );
+        for excess in below.into_iter().chain(above) {
+            self.mismatch(quantity, excess)?;
         }
         Ok(())
     }
@@ -232,7 +260,18 @@ pub(super) fn check(
     solver_objective: f64,
     tolerance: f64,
 ) -> Result<Checked, McOpfError> {
-    check_with(model, x, Some(solver_objective), tolerance)
+    check_saved(model, x, solver_objective, Rule::Physical, tolerance)
+}
+
+/// `check` for a saved point, under the rule its report version calls for.
+pub(super) fn check_saved(
+    model: &Model,
+    x: &[f64],
+    objective: f64,
+    rule: Rule,
+    tolerance: f64,
+) -> Result<Checked, McOpfError> {
+    check_with(model, x, Some(objective), rule, tolerance)
 }
 
 /// The residuals of a stopped solve's last point, without a verdict: no
@@ -240,16 +279,17 @@ pub(super) fn check(
 /// stopped from its callback). A nonfinite point or one outside a load
 /// law's domain is still refused.
 pub(super) fn check_stopped(model: &Model, x: &[f64]) -> Result<Checked, McOpfError> {
-    check_with(model, x, None, f64::INFINITY)
+    check_with(model, x, None, Rule::Physical, f64::INFINITY)
 }
 
 fn check_with(
     model: &Model,
     x: &[f64],
     solver_objective: Option<f64>,
+    rule: Rule,
     tolerance: f64,
 ) -> Result<Checked, McOpfError> {
-    let mut checks = Checks::new(tolerance);
+    let mut checks = Checks::new(rule, tolerance);
     if x.len() != model.problem.n
         || x.iter().any(|x| !x.is_finite())
         || solver_objective.is_some_and(|o| !o.is_finite())
@@ -276,6 +316,9 @@ fn check_with(
     let ib = sb / prep.bases.voltage_base_v;
     let voltage: Vec<_> = model.voltage.iter().map(|v| value(v, x)).collect();
     checks.reference = Reference::calc(model, x, &voltage);
+    if rule == Rule::AtLeastWorkingUnits {
+        checks.reference = checks.reference.at_least_working_units();
+    }
     let reference = checks.reference;
     let mut kcl = vec![C::new(0.0, 0.0); voltage.len()];
     let mut branches = Vec::new();
@@ -673,8 +716,37 @@ pub(super) fn check_power_factors(
     devices: &[McOpfDeviceResult],
     tolerance: f64,
 ) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
-    let reference_power_va = calc_reference_power_va(devices);
-    let mut checks = Checks::new(tolerance);
+    check_power_factors_against(
+        network,
+        devices,
+        calc_reference_power_va(devices),
+        tolerance,
+    )
+}
+
+/// `check_power_factors` for a saved report solved at `power_base_va`.
+pub(super) fn check_saved_power_factors(
+    network: &powerio::MulticonductorNetwork,
+    devices: &[McOpfDeviceResult],
+    rule: Rule,
+    power_base_va: f64,
+    tolerance: f64,
+) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
+    let own = calc_reference_power_va(devices);
+    let reference_power_va = match rule {
+        Rule::Physical => own,
+        Rule::AtLeastWorkingUnits => own.max(power_base_va),
+    };
+    check_power_factors_against(network, devices, reference_power_va, tolerance)
+}
+
+fn check_power_factors_against(
+    network: &powerio::MulticonductorNetwork,
+    devices: &[McOpfDeviceResult],
+    reference_power_va: f64,
+    tolerance: f64,
+) -> Result<Vec<super::McOpfDiagnostic>, McOpfError> {
+    let mut checks = Checks::new(Rule::Physical, tolerance);
     let mut diagnostics = Vec::new();
     for inv in network.ibrs() {
         let Some(pf) = inv

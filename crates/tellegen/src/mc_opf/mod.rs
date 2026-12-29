@@ -5,6 +5,8 @@
 //! checked against the physical equations. Optional dual diagnostics and
 //! conditional marginal values do not certify global optimality.
 #[cfg(test)]
+mod acceptance_tests;
+#[cfg(test)]
 mod control_parameter_tests;
 mod control_parameters;
 mod diagnostics;
@@ -144,8 +146,8 @@ impl McOpfOptions {
 /// and consumption counted once, at least one volt-ampere), and current
 /// balances against their ratio. A limit is relative to its own bound.
 ///
-/// A report saved before the references were recorded has only the first six
-/// fields, in the working units of its solve; the other five read as zero.
+/// A report saved before version 10 has only the first six fields, in the
+/// working units of its solve; the other five read as zero.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct McOpfResiduals {
     pub kcl_pu: f64,

@@ -584,8 +584,8 @@ fn current_version_roundtrips_verify_legacy_maps_before_upgrading_profile_claims
     close(marginal(&read, &p), marginal(&r, &p));
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(report["version"], json!(9));
-    report["version"] = json!(5);
+    assert_eq!(report["version"], json!(10));
+    acceptance_tests::set_version(&mut report, 5);
     report["duals"] = serde_json::to_value(old).unwrap();
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
@@ -600,12 +600,12 @@ fn current_version_roundtrips_verify_legacy_maps_before_upgrading_profile_claims
             .extensions()[MC_OPF_RESULT_EXTENSION]["version"],
         json!(9)
     );
-    report["version"] = json!(9);
+    acceptance_tests::set_version(&mut report, 9);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
         .unwrap();
     assert!(McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap()).is_err());
-    report["version"] = json!(5);
+    acceptance_tests::set_version(&mut report, 5);
     report["duals"]["constraints"][0]["multiplier"] = json!(987.);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report)
@@ -703,7 +703,7 @@ fn bounded_pf_retains_hard_q_limit_and_local_derivatives() {
     close(marginal(&restored, &parameter), expected);
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    report["version"] = json!(7);
+    acceptance_tests::set_version(&mut report, 7);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report)
         .unwrap();
@@ -816,77 +816,11 @@ fn tiny_pf_solve_reports_relative_accuracy_and_preserves_it_on_import() {
         .contains("missing relative power-factor accuracy diagnostic"));
 }
 
-/// Change one saved report and read it back.
-fn reimport(
-    saved: &str,
-    edit: impl FnOnce(&mut serde_json::Value),
-) -> Result<McOpfResult, McOpfError> {
-    let mut module = crate::ir::deserialize_module(saved).unwrap();
-    let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    edit(&mut report);
-    module
-        .insert_extension(MC_OPF_RESULT_EXTENSION, report)
-        .unwrap();
-    McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap())
-}
-const PHYSICAL_RESIDUALS: [&str; 5] = [
-    "reference_voltage_v",
-    "reference_power_va",
-    "kcl_a",
-    "kvl_v",
-    "power_link_va",
-];
-fn make_legacy(report: &mut serde_json::Value) {
-    let residuals = report["residuals"].as_object_mut().unwrap();
-    for name in PHYSICAL_RESIDUALS {
-        assert!(residuals.remove(name).is_some());
-    }
-}
-
+/// One ledger passes or fails alike at every working base on a current report.
+/// One saved before the reference was recorded is measured against its working
+/// base where that is larger, as when it was accepted.
 #[test]
-fn saved_residuals_default_only_the_physical_fields() {
-    let saved = solve(single()).to_module_json().unwrap();
-    let read = reimport(&saved, make_legacy).unwrap();
-    assert_eq!(read.residuals.reference_power_va, 0.);
-    assert!(read.residuals.maximum() > 0.);
-    // A legacy report stays readable after another save.
-    McOpfResult::from_module_json(&read.to_module_json().unwrap()).unwrap();
-    for name in [
-        "kcl_pu",
-        "kvl_pu",
-        "power_link_pu",
-        "prescribed_power_pu",
-        "relative_limit_violation",
-        "objective_relative_error",
-    ] {
-        for legacy in [false, true] {
-            let error = reimport(&saved, |report| {
-                if legacy {
-                    make_legacy(report);
-                }
-                report["residuals"].as_object_mut().unwrap().remove(name);
-            })
-            .unwrap_err();
-            assert!(error.message.contains(name), "{}", error.message);
-        }
-    }
-    assert!(reimport(&saved, |report| report["residuals"] = json!({})).is_err());
-    // A recorded reference must be the one the ledgers give.
-    let error = reimport(&saved, |report| {
-        report["residuals"]["reference_power_va"] = json!(1e9);
-    })
-    .unwrap_err();
-    assert!(error.message.contains("residual references"));
-    assert!(reimport(&saved, |report| {
-        report["residuals"]["reference_power_va"] = json!(0.);
-    })
-    .is_err());
-}
-
-/// One ledger passes or fails alike at every working base, on a current report
-/// and on one saved before the reference was recorded.
-#[test]
-fn saved_power_factor_verdict_does_not_move_with_the_working_base() {
+fn saved_power_factor_verdict_follows_the_rule_of_the_report_version() {
     for power_base_va in [10., 1000., 1e5] {
         for collect_duals in [false, true] {
             let r = solve_options(
@@ -910,10 +844,16 @@ fn saved_power_factor_verdict_does_not_move_with_the_working_base() {
                 .unwrap();
             let reference = r.residuals.reference_power_va;
             for legacy in [false, true] {
-                for (mismatch, accepted) in [(5e-7, true), (2e-6, false)] {
+                for mismatch in [5e-7, 2e-6] {
+                    let scale = if legacy {
+                        reference.max(power_base_va)
+                    } else {
+                        reference
+                    };
+                    let accepted = mismatch * reference < 1e-6 * scale;
                     // Off the declared 0.6 P - 0.8 Q = 0 by a set fraction of
                     // the reference power.
-                    let read = reimport(&saved, |report| {
+                    let read = acceptance_tests::reimport(&saved, |report| {
                         let mut devices = r.devices.clone();
                         let [p, q] = &mut devices[index].coil_power_va[0];
                         *q = (0.6 * *p + mismatch * reference) / 0.8;
@@ -928,10 +868,14 @@ fn saved_power_factor_verdict_does_not_move_with_the_working_base() {
                             target: Some("inv".into()),
                         });
                         report["diagnostics"] = serde_json::to_value(&diagnostics).unwrap();
-                        report["residuals"]["reference_power_va"] =
-                            json!(validate::calc_reference_power_va(&devices));
+                        let power = validate::calc_reference_power_va(&devices);
+                        let residuals = &mut report["residuals"];
+                        residuals["reference_power_va"] = json!(power);
+                        residuals["power_link_va"] = json!(r.residuals.power_link_pu * power);
+                        residuals["kcl_a"] =
+                            json!(r.residuals.kcl_pu * power / r.residuals.reference_voltage_v);
                         if legacy {
-                            make_legacy(report);
+                            acceptance_tests::set_version(report, 9);
                         }
                     });
                     let case = format!("{power_base_va} VA, legacy {legacy}, {mismatch}");
