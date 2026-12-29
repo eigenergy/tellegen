@@ -32,26 +32,35 @@ fn resume_and_reassemble_ranges_without_losing_siblings() {
 }
 
 #[test]
-fn rate_columns_are_independent_of_the_mw_threshold() {
+fn rate_columns_are_independent_of_the_loading_threshold() {
     for rating in [Rating::A, Rating::B] {
         let mut source = net();
         source.branches_mut()[2].rate_b = 10.;
-        let batch = bind(source, CON, MON, rating);
-        let (page, rows) = batch.range(1, 3).unwrap();
-        assert_eq!((page.start, page.len, page.total), (1, 3, 4));
-        assert_eq!(rows[0].position, 1);
-        assert_eq!(page.lines[0].worst_case, Some(1));
-        let m = &page.monitored[0];
-        near(m.pre_loading.unwrap(), m.pre_mw.abs() / 150.);
-        near(m.post_mw[0].unwrap(), 15.);
-        if rating == Rating::A {
-            near(m.post_loading(0).unwrap(), 0.1);
-            assert!(page.violations.is_empty());
-        } else {
-            near(m.post_loading(0).unwrap(), 1.5);
-            assert_eq!(page.violations.len(), 1);
-            assert_eq!(page.violations[0].case, 1);
-            assert_eq!(page.violations[0].line, m.branch);
+        let mut batch = bind(source, CON, MON, rating);
+        for threshold in [1., 2.] {
+            batch.options.threshold = threshold;
+            let (page, rows) = batch.range(1, 3).unwrap();
+            assert_eq!(page.threshold, threshold);
+            assert_eq!((page.start, page.len, page.total), (1, 3, 4));
+            assert_eq!(rows[0].position, 1);
+            assert_eq!(page.lines[0].worst_case, Some(1));
+            let m = &page.monitored[0];
+            near(m.pre_loading.unwrap(), m.pre_mw.abs() / 150.);
+            near(m.post_mw[0].unwrap(), 15.);
+            if rating == Rating::A {
+                near(m.post_loading(0).unwrap(), 0.1);
+                assert!(page.violations.is_empty());
+            } else {
+                near(m.post_loading(0).unwrap(), 1.5);
+                // A loading of 1.5 exceeds a threshold of 1 but not 2.
+                if threshold == 1. {
+                    assert_eq!(page.violations.len(), 1);
+                    assert_eq!(page.violations[0].case, 1);
+                    assert_eq!(page.violations[0].line, m.branch);
+                } else {
+                    assert!(page.violations.is_empty());
+                }
+            }
         }
     }
     for rate in [0., f64::INFINITY] {
