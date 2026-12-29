@@ -107,6 +107,9 @@ pub const POUNCE_OPTION_ALLOWLIST: [&str; 21] = [
     "watchdog_shortened_iter_trigger",
 ];
 
+/// The most threads a request may give the linear solver.
+pub const MAX_THREADS: u32 = 256;
+
 /// The most detailed solver log: every iteration and every phase.
 pub const MAX_PRINT_LEVEL: u8 = 12;
 
@@ -154,13 +157,14 @@ pub struct SolverSettings {
     /// (default true). Off, a failed base solve is the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<bool>,
-    /// Threads for the sparse factorisation. `1` keeps every factorisation
-    /// on the solving thread; omitted, the linear solver hands large ones to
-    /// a pool over the machine's cores. The triangular solves of a large
-    /// factor may still use that pool. POUNCE has no option to size it, so
-    /// other counts are refused (the `RAYON_NUM_THREADS` environment
-    /// variable sizes it for a whole process).
+    /// Threads for the linear solver's factorisations and triangular solves,
+    /// 1 to 256. The count changes the time a solve takes, never its result.
+    /// Omitted, the `RAYON_NUM_THREADS` environment variable decides if set,
+    /// else the machine's core count. It covers this solve alone, and only
+    /// the linear solver: evaluating derivatives follows `RAYON_NUM_THREADS`.
+    /// A browser solve runs on one thread whatever the count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 256)))]
     pub threads: Option<u32>,
     /// Capture a solver log in the response's `solver_log` (default 0, none;
     /// at most 12). 1 to 4 record each phase, every recovery attempt and the
@@ -238,13 +242,12 @@ impl SolverSettings {
             _ => {}
         }
         match self.threads {
-            None | Some(1) => {}
-            Some(n) => {
+            Some(n) if !(1..=MAX_THREADS).contains(&n) => {
                 return Err(format!(
-                    "solver.threads must be 1 (serial factorisation) or omitted, not {n}; \
-                     POUNCE has no option to size its thread pool"
+                    "solver.threads must be from 1 to {MAX_THREADS}, not {n}"
                 ))
             }
+            _ => {}
         }
         if let Some(level) = self.print_level {
             if level > MAX_PRINT_LEVEL {
