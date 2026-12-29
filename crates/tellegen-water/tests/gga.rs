@@ -325,3 +325,73 @@ fn nan_is_infinitely_off() {
     let r = tellegen_water::check_solution(&snap, &flows, &g.heads, &g.emitter_flows);
     assert!(r.max_head_residual.is_infinite() && r.max_balance_residual.is_infinite());
 }
+
+/// A loaded main of five junctions, each with a ring of DN300 and DN25 pipes
+/// without demand. Rounding in the heads moves the flow of a near-zero-flow
+/// pipe by up to 1e-7 m³/s, which on the DN25 pipes is a head loss residual
+/// above the 1e-9 m tolerance however long the iteration runs.
+fn rings_without_demand(elevation: f64) -> String {
+    use std::fmt::Write;
+    let (mut junctions, mut pipes) = (String::new(), String::new());
+    for i in 0..5 {
+        writeln!(junctions, " M{i} {elevation} 0.{}", (i * 37) % 90 + 10).unwrap();
+        let from = if i == 0 {
+            "R".to_owned()
+        } else {
+            format!("M{}", i - 1)
+        };
+        let (length, diameter) = (100 + (i * 53) % 170, [300, 200, 150][i % 3]);
+        writeln!(pipes, " PM{i} {from} M{i} {length} {diameter} 130 0 Open").unwrap();
+        let ring = |k: usize| {
+            if k == 0 || k == 6 {
+                format!("M{i}")
+            } else {
+                format!("L{i}_{k}")
+            }
+        };
+        for k in 0..6 {
+            if k > 0 {
+                writeln!(junctions, " {} {elevation} 0", ring(k)).unwrap();
+            }
+            let (length, diameter) = (50 * (1 + (i + k) % 4), [300, 25][k % 2]);
+            writeln!(
+                pipes,
+                " Q{i}_{k} {} {} {length} {diameter} 130 0 Open",
+                ring(k),
+                ring(k + 1)
+            )
+            .unwrap();
+        }
+    }
+    format!(
+        "[JUNCTIONS]\n{junctions}\n[RESERVOIRS]\n R {}\n\n[PIPES]\n{pipes}\n\
+         [OPTIONS]\n Units LPS\n Headloss H-W\n\n[END]\n",
+        elevation + 100.0
+    )
+}
+
+/// The iteration ends where rounding stops it, at heads the content model
+/// agrees with, with and without damping.
+#[test]
+fn rounding_ends_the_iteration() {
+    for elevation in [10.0, 100.0, 1000.0] {
+        let snap = snapshot(&rings_without_demand(elevation), 0);
+        let content = solve_water_flow(&snap, WaterFlowOptions::default()).unwrap();
+        for damp_limit in [0.0, 0.01] {
+            let g = solve_gga(
+                &snap,
+                GgaOptions {
+                    damp_limit,
+                    ..GgaOptions::default()
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{elevation} m, damping {damp_limit}: {e}"));
+            assert!(!g.unbalanced);
+            assert!(g.iterations < 100, "{elevation} m: {}", g.iterations);
+            for (a, b) in g.heads.iter().zip(&content.heads) {
+                assert!((a - b).abs() < 1e-5, "{elevation} m: head {a} vs {b}");
+            }
+        }
+    }
+}
