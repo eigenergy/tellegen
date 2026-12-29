@@ -266,6 +266,12 @@ Unexpected skips fail those checks. The required `image` job builds and
 smoke-tests the container on affected pull requests. Deployment builds the
 image on `main`. Release workflows run their full checks.
 
+A copy of the repository, such as a private mirror, can turn on Actions and
+run these checks without publishing anything. Deployment and every release
+workflow need the repository variables `TELLEGEN_DEPLOY_ENABLED` and
+`TELLEGEN_RELEASE_ENABLED`, which a copy does not have. The documentation
+site deploys only from `eigenergy/tellegen`.
+
 Run `python3 .github/scripts/test-ci-scope.py` to compare the selection rules
 with the paths the workflows and Dockerfile read. The image job runs these
 tests when a monitored workflow changes, even when the container build can
