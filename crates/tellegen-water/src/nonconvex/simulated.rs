@@ -33,8 +33,16 @@ use crate::content::WaterFlowError;
 use crate::gga::{GgaSolution, GgaStart, CSMALL};
 use crate::residuals::ZERO_FLOW;
 
-/// Nodes and links over every period from which a schedule starts here.
-pub(super) const LARGE: usize = 20_000;
+/// Nodes and links from which a network's schedule starts here. L-Town,
+/// with 1,694, took 11 iterations from here for a day, and complementarity
+/// 839 for six hours.
+const LARGE: usize = 800;
+
+/// Whether a network is scheduled from here first. One period is counted, so
+/// that neither the time step nor the horizon changes the method.
+pub(super) fn is_large(snapshot: &HydraulicSnapshot) -> bool {
+    snapshot.nodes.len() + snapshot.links.len() >= LARGE
+}
 
 /// Stage reported for a schedule solved from here.
 pub(super) const STAGE: &str = "simulated states";
