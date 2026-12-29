@@ -172,7 +172,7 @@ export interface SolverSettings {
 \taccuracy?: 'standard' | 'tight';
 \trecovery?: boolean;
 \tprint_level?: number;
-\tthreads?: 1;
+\tthreads?: number;
 \tpounce_options?: Record<string, string | number>;
 }
 

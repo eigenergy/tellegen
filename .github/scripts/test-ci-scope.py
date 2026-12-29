@@ -303,7 +303,7 @@ class Drift(unittest.TestCase):
     def test_rust_gate_inputs(self) -> None:
         self.check(scope.RUST, referenced(commands("gates-rust.yml"), self.files), "gates-rust.yml")
         self.check(scope.RUST, [f for f in self.files if f.startswith("crates/")], "the workspace")
-        for job in ("workspace", "rms", "opf", "schemas"):
+        for job in ("workspace", "rms", "opf", "schemas", "arm"):
             named = referenced(commands("gates-rust.yml", job), self.files)
             for path in named:
                 with self.subTest(job=job, path=path):
@@ -480,7 +480,7 @@ class Workflows(unittest.TestCase):
 
     def test_required_checks_reject_failures_and_unexpected_skips(self) -> None:
         for gate, flag, variable, jobs in (
-            ("rust", "tests", "TEST", ["lint", "workspace", "rms", "opf", "schemas"]),
+            ("rust", "tests", "TEST", ["lint", "workspace", "rms", "opf", "schemas", "arm"]),
             ("js", "build", "BUILD", ["static", "build", "checks", "browser"]),
         ):
             filename = f"gates-{gate}.yml"
