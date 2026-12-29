@@ -5,7 +5,7 @@ using BMOPFTools, JuMP, Ipopt, JSON3, SHA
 
 repo = dirname(dirname(pathof(BMOPFTools)))
 commit = strip(read(`git -C $repo rev-parse HEAD`, String))
-expected = "a8b52e069bfd4a7a57434c91bc0470ac03cfdd55"
+expected = "521b686cbfd25c8b0985e1d920e5fa0be84f4044"
 commit == expected || error("Oracle requires BMOPFTools $expected; found $commit")
 isempty(strip(read(`git -C $repo status --porcelain`, String))) || error("BMOPFTools checkout is dirty")
 root = joinpath(@__DIR__, "..", "..", "crates", "tellegen", "tests", "data", "mc_opf")

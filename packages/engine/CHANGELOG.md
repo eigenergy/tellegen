@@ -1,5 +1,13 @@
 # @tellegen/engine
 
+## 0.12.1
+
+### Patch Changes
+
+- [#726](https://github.com/eigenergy/tellegen/pull/726) [`8df16eb`](https://github.com/eigenergy/tellegen/commit/8df16ebd36b4cdeb086a10189f21cacb7b066691) Thanks [@samtalki](https://github.com/samtalki)! - The AC power flow now refuses an energized island with no in-service reference bus, or with only reference buses, with error code `island_reference`. It no longer moves the reference to another bus. When one island states several reference buses, each holds its stated voltage and angle.
+
+- [#741](https://github.com/eigenergy/tellegen/pull/741) [`64b4a5d`](https://github.com/eigenergy/tellegen/commit/64b4a5df9d88aeb20a4d4e81b5a9f8e63f0d5a4a) Thanks [@samtalki](https://github.com/samtalki)! - Use PowerIO 0.12.8 to read and write cases. PowerIO IR documents now record version 0.12.8. Offline pandapower generators and external grids no longer set a bus to PV or slack, and CGMES imports read the angle reference of each AC island.
+
 ## 0.12.0
 
 ### Minor Changes

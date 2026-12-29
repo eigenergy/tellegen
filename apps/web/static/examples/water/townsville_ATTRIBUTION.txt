@@ -1,14 +1,14 @@
 Townsville water network model
 
-frederikgeth/water-network-tracing, version 0.2
-https://github.com/frederikgeth/water-network-tracing/tree/8beca47dca5eebf2091333320ce40c2b8f390865
-https://github.com/frederikgeth/water-network-tracing/blob/8beca47dca5eebf2091333320ce40c2b8f390865/ATTRIBUTION.md
+frederikgeth/water-network-tracing, commit b2046a0 (after version 0.2)
+https://github.com/frederikgeth/water-network-tracing/tree/b2046a0d5fab06cfb13e6c0cab8b929e3fe13339
+https://github.com/frederikgeth/water-network-tracing/blob/b2046a0d5fab06cfb13e6c0cab8b929e3fe13339/ATTRIBUTION.md
 
 The model and its source datasets are licensed under Creative Commons
 Attribution 4.0 International (CC BY 4.0).
 https://creativecommons.org/licenses/by/4.0/
 
-Tellegen serves a gzip copy of models/townsville/townsville.inp.
+Tellegen serves a gzip copy of models/townsville/townsville_opt.inp.
 The decompressed file is identical to the source.
 
 The model uses a filtered and repaired public map of the water network.
@@ -17,6 +17,16 @@ added hydraulic controls and estimated zone boundaries. Elevations come
 from a terrain model. Demands, roughness, pump curves, pressure settings
 and reservoir levels are estimates or assumptions. Coordinates use
 GDA2020 / MGA zone 55 (EPSG:7855).
+
+This is the model's optimisation variant. It merges short pipes and
+junctions without demand, removes devices that are always closed, and
+removes most bypassed ones or replaces them with open pipes. Leakage and
+the demand of low-pressure junctions move to the nearest suitable
+junctions, in places more than 10 km away. Service reservoirs are tanks,
+each filled by an assumed pump from a synthetic supply point beside it.
+Pump and valve sizes, tank volumes, level controls, pump efficiency and
+the energy tariff are assumptions.
+models/townsville/townsville_opt_report.json summarises the changes.
 
 Water asset locations and connections
 © Townsville City Council
