@@ -806,10 +806,14 @@ bases without building a model:
   regulators. An open switch joins nothing. Only an isolating transformer
   separates two zones.
 - A zone holding a voltage source takes the source's largest voltage magnitude
-  as its phase to neutral base. Each isolating transformer carries the base to
-  the zone on its other side by the ratio of the two windings' nominal phase
-  voltages. A zone reached twice keeps its first base. A zone no transformer
-  path reaches takes the first source's base.
+  as its phase to neutral base. When it holds several sources, the first one in
+  the network's source table sets the base, even if another is higher. Each
+  isolating transformer carries the base to the zone on its other side by the
+  ratio of the two windings' nominal phase voltages, each multiplied by its
+  winding's stated tap. A zone reached twice keeps its first base. A zone no
+  transformer path reaches takes the first source's base.
+- A source without a positive voltage magnitude sets no base. In a network where
+  no source has one, every zone gets a base of 1 V.
 - The ampacity power base of a zone is `fixed_power_base_va` (1 MVA) when the
   zone holds a voltage source, when no isolating transformer touches it, or
   when its line to line base is above `low_voltage_threshold_v` (1 kV). Any
@@ -819,7 +823,8 @@ bases without building a model:
   largest rated current of the transformer windings in it, and a zone with
   neither takes `fallback_power_base_va` (1 MVA).
 
-Each zone records which rule set its base.
+Each zone records which rule set its base. A line, closed switch, transformer
+winding or voltage source on an undeclared bus is an error.
 
 ### Results
 
