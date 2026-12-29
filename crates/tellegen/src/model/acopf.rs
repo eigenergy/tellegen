@@ -3617,6 +3617,50 @@ mpc.gencost = [
         assert_primal_rejected("piecewise epigraph", &model, &x, solved.objective);
     }
 
+    // POUNCE rescales variables and the objective on its own when generator
+    // cost curvatures span many orders of magnitude. The dispatch and the
+    // multipliers must come back in the model's units.
+    #[test]
+    fn automatic_curvature_scaling_keeps_the_dispatch_and_multipliers() {
+        use pounce_rs::pounce_nlp::scaling_tnlp::hessian_diagonal_scaling;
+
+        let text = CASE3.replacen("2 0 0 3 0.085 1.2 0;", "2 0 0 3 3e-12 1.2 0;", 1);
+        assert_ne!(text, CASE3);
+        let instance = AcOpfInstance::from_network(parse_matpower(&text).unwrap()).unwrap();
+        let model = compile_ac_opf_model(&instance).unwrap();
+        let tnlp: Rc<RefCell<dyn TNLP>> = Rc::new(RefCell::new(model.tnlp().unwrap()));
+        // The solver's default span, and ten times the tolerance.
+        assert!(
+            hessian_diagonal_scaling(&tnlp, 1e8, 1e-7, 1.0, false).is_some(),
+            "the case must trigger the scaling"
+        );
+
+        let scaled = solve_ac_opf_with_options(&instance, None, POUNCE_OPTIONS).unwrap();
+        let plain = solve_ac_opf_with_options(
+            &instance,
+            None,
+            &format!("{POUNCE_OPTIONS}hessian_diagonal_scaling no\n"),
+        )
+        .unwrap();
+        let close = |name: &str, a: &[f64], b: &[f64], tolerance: f64| {
+            assert_eq!(a.len(), b.len(), "{name}");
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                assert!(
+                    (a - b).abs() <= tolerance * a.abs().max(b.abs()).max(1.0),
+                    "{name}[{i}]: {a} against {b}"
+                );
+            }
+        };
+        close("objective", &[scaled.objective], &[plain.objective], 1e-8);
+        close("pg", &scaled.pg, &plain.pg, 1e-6);
+        close("vm", &scaled.vm, &plain.vm, 1e-6);
+        let scaled = scaled.dual.expect("multipliers with scaling");
+        let plain = plain.dual.expect("multipliers without scaling");
+        close("lambda", &scaled.lambda, &plain.lambda, 1e-5);
+        close("z_lower", &scaled.z_lower, &plain.z_lower, 1e-5);
+        close("z_upper", &scaled.z_upper, &plain.z_upper, 1e-5);
+    }
+
     #[test]
     fn objective_forms_are_exact_and_unsupported_curves_fail_closed() {
         let text = CASE3
