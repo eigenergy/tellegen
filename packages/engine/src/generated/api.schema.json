@@ -4858,9 +4858,10 @@
           ]
         },
         "threads": {
-          "description": "Threads for the sparse factorisation. `1` keeps every factorisation\non the solving thread; omitted, the linear solver hands large ones to\na pool over the machine's cores. The triangular solves of a large\nfactor may still use that pool. POUNCE has no option to size it, so\nother counts are refused (the `RAYON_NUM_THREADS` environment\nvariable sizes it for a whole process).",
+          "description": "Threads for the linear solver's factorisations and triangular solves,\n1 to 256. The count changes the time a solve takes, never its result.\nOmitted, the `RAYON_NUM_THREADS` environment variable decides if set,\nelse the machine's core count. It covers this solve alone, and only\nthe linear solver: evaluating derivatives follows `RAYON_NUM_THREADS`.\nA browser solve runs on one thread whatever the count.",
           "format": "uint32",
-          "minimum": 0,
+          "maximum": 256,
+          "minimum": 1,
           "type": [
             "integer",
             "null"
