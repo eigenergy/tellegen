@@ -1642,9 +1642,9 @@ dependencies = [
 
 [[package]]
 name = "powerio"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7a36f3087ffad6aceae6aba5727ed0dcd49901b819118f93c6778200d066247"
+checksum = "95edb9fbfc6d9d890c813ac490111831cb75b7710bff57f8489d89160568c6ae"
 dependencies = [
  "num-complex",
  "powerio-archive",
@@ -1661,9 +1661,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-archive"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "066f078ab59d712f1b5b7315be95bede311f17f0057b2afb934508a3be6f1a14"
+checksum = "9a63ccf7a5deace8eeb77a90a36c54193cd0993382a34c7533b1f285d5a208a2"
 dependencies = [
  "memchr",
  "powerio-core",
@@ -1672,9 +1672,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-core"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad30de2f944ab049abc212a3cfaae0fbc2a7acbe2072fb5ac6694cf0f73382b6"
+checksum = "357d9d57415bdb3dceaf97d2be1789c2c3e6acfe1c78d4d7a1ad1c86ead3e514"
 dependencies = [
  "errno",
  "libc",
@@ -1687,9 +1687,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-dist"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf0b73625373d589f38edad3e1bbb661567f6e35cf34c9502c17ae1800e379b3"
+checksum = "eeac9760a49e3684291bce2c2af751dd0ce92a4df188c1d0939215c810e35f5b"
 dependencies = [
  "memchr",
  "num-complex",
@@ -1705,9 +1705,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-matrix"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0ef0b87275aaccbad8ed304da87083ed44d6bfebdef01e138fd75a0227a4eaf"
+checksum = "e65d77b2f2e3b4c8372f00a6b0f9ba1dc691f699f3f1687ae67a1d16e188d6c4"
 dependencies = [
  "faer",
  "num-complex",
@@ -1728,9 +1728,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-prob"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "027a9a0a2a4a49f76b8c57683cde3f3f65bf420fc0144058155f824cb1c8ee66"
+checksum = "6415cb30427a817241bd17b52883b944e2ec42e527b60df4948e0ae43a8bba7f"
 dependencies = [
  "powerio-core",
  "powerio-dist",
@@ -1743,9 +1743,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-synth"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfe666c9dcf33ca820c4b9fc0b68771a2ef34a4a463ba0ba3d7db801c2a15fac"
+checksum = "af5029521e4b6779274bec3cf9887b378e361c0444af3aa60df4e8766d4efae5"
 dependencies = [
  "powerio-tx",
  "rand",
@@ -1755,9 +1755,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tnd"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b377997a7cd454efa1a6843227a5c27637cb3fbe025caa2f9df7d06bd15e12d6"
+checksum = "62cca721109deb3cef47b47edf755ed0a8eea8a9ba6cebdac33fe78a8630bffb"
 dependencies = [
  "num-complex",
  "powerio-core",
@@ -1770,9 +1770,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-tx"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d530404474453633513e0228ef7554f96037f9eed1bda5e13098b69e33fa14b"
+checksum = "25ed704ccfa570a887166193da1bcda3f5aebfd6b75634cf3e617d4f8526c56a"
 dependencies = [
  "lexical-core",
  "memchr",
@@ -1790,9 +1790,9 @@ dependencies = [
 
 [[package]]
 name = "powerio-water"
-version = "0.12.8"
+version = "0.12.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45af03fb1bc939522435e829060cd30b18bcedd4e780637b44e7f87394f2ae5a"
+checksum = "3a70453c9ddc83457fb6a0700ddf2f646b52e8e49de08d67bd538383dad18cff"
 dependencies = [
  "powerio-core",
  "schemars",
