@@ -2,7 +2,8 @@ use super::*;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Binding {
-    Open(ComponentId),
+    /// The branch to open and the loads the case removes with it.
+    Open(ComponentId, Vec<ComponentId>),
     AlreadyOpen(ComponentId),
     Unresolved(String),
     Unsupported(String),
@@ -60,26 +61,46 @@ pub(super) fn branch_id(model: &DcModel, dense: usize) -> Option<ComponentId> {
     ComponentId::new("branch", line.uid.as_deref()?).ok()
 }
 
+// A report states a removed load by its one-based source row.
+fn load_id(model: &DcModel, row: usize) -> ComponentId {
+    let load = &model.parsed().loads()[row - 1];
+    ComponentId::new("load", load.uid.as_deref().unwrap()).unwrap()
+}
+
 fn bind_opening(
     model: &DcModel,
     dense: &[Option<usize>],
     case: &powerio::ContingencyCase,
     resolved: &powerio::ResolvedCase,
 ) -> Result<Binding, String> {
-    if !matches!(
-        case.actions.as_slice(),
-        [ContingencyAction::OpenBranch { .. }]
-    ) {
+    let [ContingencyAction::OpenBranch { .. }, rest @ ..] = case.actions.as_slice() else {
         return Ok(Binding::Unsupported("requires one branch opening".into()));
+    };
+    if !rest
+        .iter()
+        .all(|a| matches!(a, ContingencyAction::RemoveLoad { .. }))
+    {
+        return Ok(Binding::Unsupported(
+            "requires load removals after the opening".into(),
+        ));
     }
     if let Some(error) = resolved.unresolved.first() {
         return Ok(Binding::Unresolved(error.reason.name().into()));
     }
-    let [c] = resolved.components.as_slice() else {
+    let [c, removed @ ..] = resolved.components.as_slice() else {
         return Ok(Binding::Unsupported("requires one bound branch".into()));
     };
     if c.component_type != "branch" {
         return Ok(Binding::Unsupported(c.component_type.into()));
+    }
+    let mut loads = Vec::new();
+    for load in removed {
+        if load.component_type != "load" || !load.in_service {
+            return Ok(Binding::Unsupported(
+                "requires one bound branch and loads in service".into(),
+            ));
+        }
+        loads.push(load.id.clone().ok_or("missing load id")?);
     }
     let id = c.id.clone().ok_or("missing branch id")?;
     let line = &model.parsed().branches()[c.row];
@@ -95,7 +116,7 @@ fn bind_opening(
         return Ok(Binding::Unsupported("no live source mapping".into()));
     };
     assert_eq!(branch_id(model, e).as_ref(), Some(&id));
-    Ok(Binding::Open(id))
+    Ok(Binding::Open(id, loads))
 }
 
 impl Batch {
@@ -250,13 +271,18 @@ impl Batch {
                         Outcome::AlreadyOpen
                     }
                     Binding::Unsupported(reason) => Outcome::Unsupported(reason.clone()),
-                    Binding::Open(id) => {
+                    Binding::Open(id, loads) => {
                         assert_eq!(case.branches.len(), 1, "{case:?}");
                         let e = self.by_number[&case.branches[0]];
                         assert_eq!(branch_id(model, e).as_ref(), Some(id));
+                        let removed: Vec<_> =
+                            case.loads.iter().map(|&row| load_id(model, row)).collect();
+                        assert_eq!(&removed, loads, "{case:?}");
                         match case.status.unwrap() {
                             OutageStatus::SplitsNetwork => Outcome::Split,
                             OutageStatus::Screened if id == &self.input.monitor => {
+                                // An opened monitor has no post-outage flow.
+                                assert_eq!(column.map(|m| m.post_mw[local]), Some(None));
                                 Outcome::MonitorOutaged
                             }
                             OutageStatus::Screened => column

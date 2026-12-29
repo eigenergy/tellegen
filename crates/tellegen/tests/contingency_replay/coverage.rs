@@ -140,11 +140,14 @@ fn empty_rule_open_line_monitor_trip_and_compound_action() {
     let (page, rows) = already.all();
     assert!(page.cases[0].branches.is_empty());
     assert_eq!(rows[0].outcome, Outcome::AlreadyOpen);
+    // Opening 7-8 leaves buses 6, 3 and 7 behind the monitor. Without the
+    // 100 MW load at bus 7, the 85 MW from bus 3 returns through 5-6 and the
+    // reference injection falls from 67 to -33 MW.
     let actions = "CONTINGENCY 'watched'
 OPEN LINE FROM BUS 5 TO BUS 6
 END
 CONTINGENCY 'both'
-OPEN LINE FROM BUS 4 TO BUS 5
+OPEN LINE FROM BUS 7 TO BUS 8
 REMOVE LOAD FROM BUS 7
 END
 END
@@ -152,7 +155,11 @@ END
     let both = bind(net(), actions, MON, Rating::A);
     let (_, rows) = both.all();
     assert_eq!(rows[0].outcome, Outcome::MonitorOutaged);
-    assert!(matches!(rows[1].outcome, Outcome::Unsupported(_)));
+    let Outcome::Measured(mw) = rows[1].outcome else {
+        panic!("{:?}", rows[1])
+    };
+    near(mw, -85.);
+    near(verify(&both, 1, mw), -33.);
     let missing = Batch::bind(
         pf(net()),
         &[],

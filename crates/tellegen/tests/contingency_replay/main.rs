@@ -88,7 +88,7 @@ fn ir(pf: &DcPfInstance) -> String {
 }
 
 fn opened(batch: &Batch, position: usize) -> DcPfInstance {
-    let Binding::Open(id) = &batch.input.bindings[position] else {
+    let Binding::Open(id, loads) = &batch.input.bindings[position] else {
         panic!("unbound outage")
     };
     let mut post = batch.base.clone();
@@ -112,7 +112,21 @@ fn opened(batch: &Batch, position: usize) -> DcPfInstance {
         ir(&post),
         ir(&batch.base.clone().with_network(expected).unwrap())
     );
-    post
+    if loads.is_empty() {
+        return post;
+    }
+    // Take each removed load out of service and restate the bus injections.
+    let mut network = post.network().clone();
+    for removed in loads {
+        let load = network
+            .loads_mut()
+            .iter_mut()
+            .find(|l| l.uid.as_deref() == Some(removed.local_id()))
+            .unwrap();
+        assert!(load.in_service);
+        load.in_service = false;
+    }
+    pf(network)
 }
 
 // Case9 has neither shunts nor taps. Check each nodal balance and the
