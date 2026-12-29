@@ -42,7 +42,7 @@ it("retains balanced modules across geo updates and Study creation through creat
   const transport = createBrowserWasmTransport();
   expect(transport.ingestCaseRetained).toBeTypeOf("function");
 
-  const retained = await transport.ingestCaseRetained!(CASE3, ".m");
+  const retained = await transport.ingestCaseRetained(CASE3, ".m");
   expect(retained.input_retained).toBe(true);
   expect(retained.module_json).toBeUndefined();
   expect(retained.input).toBeInstanceOf(BrowserBalancedInput);

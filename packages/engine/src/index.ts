@@ -4009,10 +4009,14 @@ export interface EngineTransport {
   ): Promise<IngestedDistCase>;
   parseDisplay(bytes: Uint8Array): Promise<DisplayPreview>;
   parseGeo(bytes: Uint8Array, hint: string): Promise<ParsedGeoLayer>;
-  applyGeo: typeof applyGeo;
+  applyGeo(moduleJson: string, layer: string): Promise<AppliedGeoCase>;
   applyMcGeo?(moduleJson: string, layer: string): Promise<AppliedMcGeoCase>;
-  applyLayout: typeof applyLayout;
-  extractGeo: typeof extractGeo;
+  applyLayout(
+    moduleJson: string,
+    coords: Record<number, [number, number]>,
+    kind: "synthetic" | "manual",
+  ): Promise<StampedLayoutCase>;
+  extractGeo(moduleJson: string): Promise<string>;
   mcSchematicLayout(
     graph: DistGraph,
     options?: SchematicOptions,
@@ -4021,7 +4025,10 @@ export interface EngineTransport {
     input: TxLayoutInput,
     options?: TxLayoutOptions,
   ): Promise<TxLayout>;
-  applyDisplayGeo: typeof applyDisplayGeo;
+  applyDisplayGeo(
+    moduleJson: string,
+    bytes: Uint8Array,
+  ): Promise<AppliedGeoCase>;
   capabilities(): Promise<ProblemCaps[]>;
   solveModule(
     moduleJson: string,
@@ -4054,7 +4061,11 @@ export interface EngineTransport {
     snapshot: McStudySnapshot,
     layer: string,
   ): Promise<McStudySnapshot>;
-  createStudy: typeof createStudy;
+  createStudy(
+    moduleJson: string,
+    formulation?: Formulation,
+    options?: { isolated?: boolean; signal?: AbortSignal },
+  ): Promise<BrowserStudy>;
   loadSyntheticPlaces?(bytes: Uint8Array): Promise<SynthPlacesInfo>;
   syntheticOverpassQueries?(request: SynthRequest): Promise<string[]>;
   createSynthSession?(
@@ -4071,7 +4082,21 @@ export interface EngineTransport {
   }>;
 }
 
-export const browserWasmTransport: EngineTransport = {
+/**
+ * The browser wasm transport. Beyond `EngineTransport`, it accepts a retained
+ * `BrowserBalancedInput` wherever a balanced module is expected. Other
+ * transports keep the string-only `EngineTransport` methods.
+ */
+export interface BrowserWasmTransport extends EngineTransport {
+  ingestCaseRetained: typeof ingestCaseRetained;
+  applyGeo: typeof applyGeo;
+  applyLayout: typeof applyLayout;
+  extractGeo: typeof extractGeo;
+  applyDisplayGeo: typeof applyDisplayGeo;
+  createStudy: typeof createStudy;
+}
+
+export const browserWasmTransport: BrowserWasmTransport = {
   preloadEngine,
   classifyJson,
   ingestJsonDrop,
@@ -4105,7 +4130,7 @@ export const browserWasmTransport: EngineTransport = {
   generateSynthetic,
 };
 
-export function createBrowserWasmTransport(): EngineTransport {
+export function createBrowserWasmTransport(): BrowserWasmTransport {
   return browserWasmTransport;
 }
 

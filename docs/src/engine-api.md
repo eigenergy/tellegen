@@ -25,6 +25,9 @@ Use the public exports in the package root.
 
 - `browserWasmTransport`: object facade for the browser wasm transport.
 - `createBrowserWasmTransport()`: returns the browser wasm transport facade.
+- `BrowserWasmTransport`: the facade's type. It extends `EngineTransport` and
+  also accepts a retained `BrowserBalancedInput` wherever a balanced module is
+  expected.
 - `preloadEngine()`: initializes the wasm package.
 
 The package also exports its two large assets as files, so a host can preload
@@ -210,7 +213,10 @@ Call `dispose()` to release the snapshot and worker permanently.
   across the worker boundary. Pass that handle directly to `applyGeo`,
   `applyLayout`, `applyDisplayGeo`, `extractGeo`, and `createStudy`; call
   `input.moduleJson()` only when you need the PowerIO IR text on demand, and
-  call `input.free()` when finished.
+  call `input.free()` when finished. When the layer applies, `input` and
+  `applied.input` are the same handle, and it holds the module with the layer
+  applied. `ingestCase` differs here: its top-level `module_json` stays the
+  original case.
 - `parseDisplay(bytes)`: parses PowerWorld display data for diagram overlays.
 
 `ingestJsonDrop` returns a discriminated `IngestedJsonDrop` union:
@@ -542,7 +548,9 @@ The hosted demo also uses HTTP for bundled case metadata and native server fallb
 
 An HTTP transport can implement the same shape as `EngineTransport`: parse or
 fetch a PowerIO module, run the requested power flow or OPF on the server, keep a server-side
-study handle, and return the same generated TypeScript types.
+study handle, and return the same generated TypeScript types. Its balanced
+module methods take PowerIO IR text. Retained `BrowserBalancedInput` handles
+belong to the browser wasm transport only.
 
 That transport is optional for apps that need server sized cases, audit logs, or native deployment.
 
