@@ -70,8 +70,8 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
         and item.marker.evaluate({"extra": "mcp"})
     ]
     assert len(readers) == 1
-    assert "0.12.8" in readers[0].specifier
-    assert "0.12.7" not in readers[0].specifier
+    assert "0.12.9" in readers[0].specifier
+    assert "0.12.8" not in readers[0].specifier
     assert "0.13.0" not in readers[0].specifier
 
 
@@ -553,7 +553,7 @@ def test_an_ac_opf_takes_its_limits_objective_and_solver_settings(case: tellegen
         solver={
             "accuracy": "tight",
             "recovery": False,
-            "threads": 1,
+            "threads": 2,
             "print_level": 5,
             "pounce_options": {"bound_push": 0.001},
         }
