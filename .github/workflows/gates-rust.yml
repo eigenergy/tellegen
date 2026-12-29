@@ -3,7 +3,7 @@ name: Rust checks
 # CI and both release workflows share these Rust checks. Callers manage
 # concurrency so a release can run alongside CI.
 #
-# The lint, workspace, RMS, OPF and schema jobs run in parallel. Each builds
+# The lint, workspace, RMS, OPF, schema and ARM jobs run in parallel. Each builds
 # the features it checks. Add checks to the job with the matching features.
 # The required rust job checks the result of each selected job.
 
@@ -273,10 +273,33 @@ jobs:
       - name: Regenerate the schemas and compare
         run: scripts/schemas.sh --check
 
+  # The workspace and OPF tests again on 64-bit ARM, which the other jobs do
+  # not run on. Dependencies such as faer choose their vector kernels by
+  # architecture, so sums can round differently there. The Python workflow
+  # runs the wheel on macOS aarch64, but not these tests.
+  arm:
+    if: inputs.needed && inputs.tests
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test the workspace
+        run: cargo test --workspace --exclude tellegen-py --locked
+      - name: Test the opt-in AC and multiconductor OPF paths
+        run: cargo test -p tellegen --features sensitivity,mc-pf,conic,acopf,mc-opf,ots,schema,contingency,distribution-opf --locked
+
   # The required `rust / rust` check. Skip here, not in the caller: a skipped
   # job still reports the check, and a skipped caller reports nothing.
   rust:
-    needs: [lint, workspace, rms, opf, schemas]
+    needs: [lint, workspace, rms, opf, schemas, arm]
     if: ${{ always() && inputs.needed }}
     runs-on: ubuntu-latest
     permissions: {}
@@ -285,8 +308,8 @@ jobs:
         env:
           RESULTS: >-
             ${{ needs.lint.result }} ${{ needs.workspace.result }} ${{ needs.rms.result }}
-            ${{ needs.opf.result }} ${{ needs.schemas.result }}
+            ${{ needs.opf.result }} ${{ needs.schemas.result }} ${{ needs.arm.result }}
           TEST: ${{ inputs.tests && 'success' || 'skipped' }}
         run: |
-          echo "lint, workspace, rms, opf, schemas: $RESULTS"
-          [ "$RESULTS" = "success $TEST $TEST $TEST $TEST" ]
+          echo "lint, workspace, rms, opf, schemas, arm: $RESULTS"
+          [ "$RESULTS" = "success $TEST $TEST $TEST $TEST $TEST" ]

@@ -275,7 +275,8 @@ The Rust workflow runs `cargo fmt --check`, clippy with warnings denied on the
 shipping crates, `cargo-deny`, the EPL guard, the workspace tests, and the engine's
 `conic` tests. It tests `tellegen-wasm` separately with
 `conic,synth,rms,rms-experimental,powerio-collections,contingency` because the
-adapter's default feature list is empty. It also builds the crates.io archive
+adapter's default feature list is empty. It runs the workspace and OPF tests
+again on a 64-bit ARM runner. It also builds the crates.io archive
 with the [crate packaging command](#crate).
 
 The JavaScript jobs install dependencies from the root lockfile. CI checks and packs
