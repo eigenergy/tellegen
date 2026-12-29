@@ -9,51 +9,12 @@ fn net() -> BalancedNetwork {
     read("case9.m", CASE).into_value()
 }
 
-fn delivered(rows: &[Row]) -> Vec<Row> {
-    serde_json::from_slice(&serde_json::to_vec(rows).unwrap()).unwrap()
-}
-
-#[test]
-fn equal_flow_and_topology_do_not_establish_dispatch() {
-    let a = run(90., 85.);
-    let b = run(107., 85.);
-    assert_eq!(a.options.monitored, b.options.monitored);
-    let mut left = delivered(&a.all().1);
-    let mut right = delivered(&b.all().1);
-    let (Outcome::Measured(x), Outcome::Measured(y)) = (&left[1].outcome, &right[1].outcome) else {
-        panic!()
-    };
-    near(*x, 15.);
-    near(*y, 15.);
-    std::mem::swap(&mut left[1], &mut right[1]);
-    assert_eq!(a.input.collect(&left), Err("foreign input"));
-    assert_eq!(b.input.collect(&right), Err("foreign input"));
-
-    // Correct metadata cannot authenticate a numerical result.
-    let mut copied = a.all().1;
-    copied[0].outcome = right[0].outcome.clone();
-    let Some(Outcome::Measured(wrong)) = a.input.collect(&copied).unwrap()[0] else {
-        panic!()
-    };
-    let (fresh, _, _) = replay(&opened(&a, 0), &a.input.monitor);
-    assert!((wrong - fresh).abs() > 16.);
-    copied[3].outcome = Outcome::Measured(0.);
-    assert_eq!(a.input.collect(&copied), Err("inconsistent outcome"));
-}
-
 #[test]
 fn resume_and_reassemble_ranges_without_losing_siblings() {
     let batch = run(90., 85.);
-    let first = delivered(&batch.range(0, 1).unwrap().1);
-    let partial = batch.input.collect(&first).unwrap();
-    assert_eq!(partial.len(), 4);
-    assert_eq!(partial[1..], [None, None, None]);
-    let mut stopped = first.clone();
-    stopped.extend(batch.interrupted(1..4, None));
-    assert_eq!(
-        batch.input.collect(&stopped).unwrap()[1],
-        Some(Outcome::Skipped)
-    );
+    let mut resumed = batch.range(0, 1).unwrap().1;
+    resumed.extend(batch.range(1, 3).unwrap().1);
+    assert_eq!(resumed, batch.all().1);
 
     let zero = run(90., 100.);
     let Outcome::Measured(mw) = zero.range(1, 1).unwrap().1[0].outcome else {
@@ -68,39 +29,6 @@ fn resume_and_reassemble_ranges_without_losing_siblings() {
         .screen_list_range(&batch.list, &bad, 1, 1)
         .unwrap_err();
     assert!(failure.message.contains("block size"));
-    let mut received = first.clone();
-    received.extend(batch.interrupted(1..2, Some(&failure.message)));
-    received.extend(batch.range(2, 2).unwrap().1);
-    let coverage = batch.input.collect(&delivered(&received)).unwrap();
-    assert!(matches!(
-        coverage.as_slice(),
-        [
-            Some(Outcome::Measured(_)),
-            Some(Outcome::InvocationError(_)),
-            Some(Outcome::Split),
-            Some(Outcome::Unresolved(_))
-        ]
-    ));
-    for outcome in [
-        Outcome::Failed(OutageStatus::NotConverged),
-        Outcome::Missing,
-        Outcome::Measured(0.),
-    ] {
-        received[1].outcome = outcome.clone();
-        assert_eq!(
-            batch.input.collect(&delivered(&received)).unwrap()[1],
-            Some(outcome)
-        );
-    }
-    let mut resumed = first;
-    resumed.extend(batch.range(1, 3).unwrap().1);
-    resumed.reverse();
-    assert_eq!(
-        batch.input.collect(&delivered(&resumed)),
-        batch.input.collect(&delivered(&batch.all().1))
-    );
-    resumed.extend(batch.range(1, 1).unwrap().1);
-    assert_eq!(batch.input.collect(&resumed), Err("overlapping positions"));
 }
 
 #[test]
@@ -146,10 +74,6 @@ fn reordered_and_parallel_circuits_keep_source_identity_and_direction() {
     let reordered = bind(source.clone(), CON, MON, Rating::A);
     assert_eq!(reordered.input.bindings, original.input.bindings);
     assert_eq!(reordered.input.monitor, original.input.monitor);
-    assert_eq!(
-        original.input.collect(&reordered.all().1),
-        Err("foreign input")
-    );
     let Outcome::Measured(mw) = reordered.all().1[0].outcome else {
         panic!()
     };

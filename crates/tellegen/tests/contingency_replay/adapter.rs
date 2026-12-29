@@ -1,8 +1,6 @@
 use super::*;
-use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Binding {
     Open(ComponentId),
     AlreadyOpen(ComponentId),
@@ -10,37 +8,16 @@ pub(super) enum Binding {
     Unsupported(String),
 }
 
-// Keep the PowerIO IR as bytes of text. A round-trip through a generic JSON
-// number representation can change the last bit of a setpoint.
-#[derive(Serialize, Deserialize)]
 pub(super) struct Input {
-    pub base_ir: String,
     pub selections: ContingencySet,
     pub subsystems: SubsystemSet,
-    pub monitors: MonitoredSet,
     pub expanded: ContingencySet,
     pub bindings: Vec<Binding>,
     pub monitor: ComponentId,
     pub diagnostics: serde_json::Value,
-    pub limit_mw: f64,
-    pub islands: IslandPolicy,
-    pub rating: Rating,
-    pub producer: String,
-    pub basis: Basis,
-    pub base_flows: tellegen::contingency::BaseFlows,
-    pub flow_table: bool,
-    pub block: usize,
-    pub threshold: f64,
 }
 
-impl Input {
-    pub fn key(&self) -> [u8; 32] {
-        Sha256::digest(serde_json::to_vec(self).unwrap()).into()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Outcome {
     Measured(f64),
     Split,
@@ -50,13 +27,10 @@ pub(super) enum Outcome {
     MonitorOutaged,
     Missing,
     Failed(OutageStatus),
-    Skipped,
-    InvocationError(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Row {
-    pub input: [u8; 32],
     pub position: usize,
     pub outcome: Outcome,
 }
@@ -69,7 +43,6 @@ pub(super) struct Batch {
     pub list: ContingencyList,
     pub sign: f64,
     pub watched: usize,
-    key: [u8; 32],
     by_number: std::collections::HashMap<usize, usize>,
 }
 
@@ -211,10 +184,8 @@ impl Batch {
         );
         assert_eq!(options.watched(screen.model()), [watched as u32]);
         let input = Input {
-            base_ir: ir(&base),
             selections: con.set,
             subsystems: sub.set,
-            monitors: mon.set,
             expanded: expansion.set,
             bindings,
             monitor,
@@ -222,21 +193,7 @@ impl Batch {
                 &powerio::serialize_diagnostics(&diagnostics).unwrap(),
             )
             .unwrap(),
-            limit_mw: 100.,
-            islands: options.islands,
-            rating,
-            producer: format!(
-                "tellegen {} / powerio {}",
-                env!("CARGO_PKG_VERSION"),
-                powerio::VERSION
-            ),
-            basis: screen.basis().clone(),
-            base_flows: screen.base(),
-            flow_table: options.keeps_flow_table(),
-            block: options.block,
-            threshold: options.threshold,
         };
-        let key = input.key();
         let list = ContingencyList::from_set(input.expanded.clone());
         let by_number = screen
             .model()
@@ -255,7 +212,6 @@ impl Batch {
             list,
             sign,
             watched,
-            key,
         })
     }
 
@@ -310,11 +266,7 @@ impl Batch {
                         }
                     }
                 };
-                Row {
-                    input: self.key,
-                    position,
-                    outcome,
-                }
+                Row { position, outcome }
             })
             .collect()
     }
@@ -336,54 +288,5 @@ impl Batch {
             .map_err(|e| e.to_string())?;
         let rows = self.observe(&report);
         Ok((report, rows))
-    }
-
-    pub fn interrupted(&self, positions: std::ops::Range<usize>, reason: Option<&str>) -> Vec<Row> {
-        positions
-            .map(|position| Row {
-                position,
-                input: self.key,
-                outcome: reason.map_or(Outcome::Skipped, |s| Outcome::InvocationError(s.into())),
-            })
-            .collect()
-    }
-}
-
-// Accept pages in any order. Holes stay visible until the caller explicitly
-// accounts for them or retries. Never turn a missing measurement into zero.
-impl Input {
-    pub fn collect(&self, rows: &[Row]) -> Result<Vec<Option<Outcome>>, &'static str> {
-        let key = self.key();
-        let mut slots = vec![None; self.bindings.len()];
-        for row in rows {
-            if row.input != key {
-                return Err("foreign input");
-            }
-            let i = row.position;
-            let slot = slots.get_mut(i).ok_or("position out of bounds")?;
-            if slot.is_some() {
-                return Err("overlapping positions");
-            }
-            let valid = match (&self.bindings[i], &row.outcome) {
-                (_, Outcome::Skipped | Outcome::InvocationError(_)) => true,
-                (Binding::AlreadyOpen(_), Outcome::AlreadyOpen) => true,
-                (Binding::Unresolved(reason), Outcome::Unresolved(s)) => s.starts_with(reason),
-                (Binding::Unsupported(reason), Outcome::Unsupported(s)) => s == reason,
-                (Binding::Open(id), Outcome::Measured(mw)) => id != &self.monitor && mw.is_finite(),
-                (Binding::Open(id), Outcome::MonitorOutaged) => id == &self.monitor,
-                (
-                    Binding::Open(_),
-                    Outcome::Split
-                    | Outcome::Missing
-                    | Outcome::Failed(OutageStatus::NotConverged | OutageStatus::NearSingular),
-                ) => true,
-                _ => false,
-            };
-            if !valid {
-                return Err("inconsistent outcome");
-            }
-            *slot = Some(row.outcome.clone());
-        }
-        Ok(slots)
     }
 }

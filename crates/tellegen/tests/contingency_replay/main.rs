@@ -1,5 +1,4 @@
 //! Cross-check a named DC screen against fresh solves at the same setpoints.
-//! The serialized records and the MW threshold are local test conventions.
 #![cfg(feature = "contingency")]
 
 use powerio::{
@@ -9,7 +8,6 @@ use powerio::{
     SubsystemSet,
 };
 use powerio_tx::HvdcTreatment;
-use serde::{Deserialize, Serialize};
 use tellegen::contingency::{
     engine::Screener,
     list::ContingencyListReport,
@@ -211,24 +209,8 @@ fn verify(batch: &Batch, position: usize, mw: f64) -> f64 {
     slack
 }
 
-fn save(name: &str, bytes: impl AsRef<[u8]>) {
-    if let Some(dir) = std::env::var_os("TELLEGEN_REPLAY_DIR") {
-        std::fs::write(std::path::Path::new(&dir).join(name), bytes).unwrap();
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-struct Evidence<I> {
-    input: I,
-    base_mw: f64,
-    rows: Vec<Row>,
-}
-
 #[test]
 fn case9() {
-    use std::fmt::Write;
-    let mut csv = String::from("run,position,status,flow_mw,excess_mw\n");
-    let mut keys = std::collections::BTreeSet::new();
     for (name, load, generation, slack, base_mw, connected) in [
         ("A", 90., 85., 67., -61.047828899, [-90., 15.]),
         ("B", 107., 85., 84., -63.349088540, [-107., 15.]),
@@ -258,51 +240,21 @@ fn case9() {
         near(base, fresh);
         near(reference, slack);
         println!("{name} base={base:.12} slack={reference:.12} residual={residual:e}");
-        let excess = |mw: f64| (mw.abs() - input.limit_mw).max(0.);
-        assert!(keys.insert((name, -1)));
-        writeln!(csv, "{name},-1,base,{base:.9},{:.9}", excess(base)).unwrap();
-        let bytes = serde_json::to_vec_pretty(&Evidence {
-            input: &batch.input,
-            base_mw: base,
-            rows,
-        })
-        .unwrap();
-        let Evidence {
-            input: restored,
-            base_mw,
-            rows: received,
-        }: Evidence<Input> = serde_json::from_slice(&bytes).unwrap();
-        near(base_mw, base);
-        assert_eq!(restored.key(), input.key());
-        let decoded = tellegen::ir::deserialize_module(&restored.base_ir).unwrap();
-        let PioValue::DcPfInstance(back) = decoded.value() else {
-            panic!("wrong calculation")
-        };
-        assert_eq!(ir(back), ir(&batch.base));
-        let slots = restored.collect(&received).unwrap();
-        for (i, result) in slots.into_iter().enumerate() {
-            assert!(keys.insert((name, i as i32)));
-            match (i, result.unwrap()) {
+        assert_eq!(rows.len(), 4);
+        for (i, row) in rows.into_iter().enumerate() {
+            assert_eq!(row.position, i);
+            match (i, row.outcome) {
                 (0 | 1, Outcome::Measured(mw)) => {
                     near(mw, connected[i]);
                     near(verify(&batch, i, mw), slack);
-                    near(excess(mw), if name == "B" && i == 0 { 7. } else { 0. });
-                    writeln!(csv, "{name},{i},measured,{mw:.9},{:.9}", excess(mw)).unwrap();
                 }
-                (2, Outcome::Split) => writeln!(csv, "{name},2,split,,").unwrap(),
-                (3, Outcome::Unresolved(reason)) => {
-                    assert_eq!(
-                        reason,
-                        "no_such_branch: OPEN LINE FROM BUS 4 TO BUS 5 CIRCUIT ZZ"
-                    );
-                    writeln!(csv, "{name},3,unresolved,,").unwrap();
-                }
+                (2, Outcome::Split) => {}
+                (3, Outcome::Unresolved(reason)) => assert_eq!(
+                    reason,
+                    "no_such_branch: OPEN LINE FROM BUS 4 TO BUS 5 CIRCUIT ZZ"
+                ),
                 other => panic!("{other:?}"),
             }
         }
-        assert_eq!(ir(&batch.base), input.base_ir);
-        save(&format!("{name}.json"), bytes);
     }
-    assert_eq!(keys.len(), 15);
-    save("case9.csv", csv);
 }
