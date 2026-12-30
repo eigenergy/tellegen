@@ -1,6 +1,7 @@
 //! Edit the canonical network before a solve or export.
 use crate::{Edits, ElementKey};
 use powerio::BalancedNetwork;
+#[cfg(any(feature = "sensitivity", test))]
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -12,6 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 /// only the demand edit. The element key is an [`ElementKey`] — the original numeric
 /// id, or the powerio row uid (`"bus":"buses:1"`) when the network carries uids —
 /// so a numeric client's wire shape is unchanged.
+#[cfg(any(feature = "sensitivity", test))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -59,6 +61,7 @@ fn branch_id_for_key(net: &BalancedNetwork, key: &ElementKey) -> Result<i64, Str
 /// Collapse the edit log to the cumulative delta maps the model builders consume.
 /// Keys fold as written — the id and uid forms of the same element stay distinct
 /// entries here and accumulate onto the same element when the model applies them.
+#[cfg(any(feature = "sensitivity", test))]
 pub(crate) fn fold(log: &[NetworkEdit]) -> Edits {
     let mut deltas: HashMap<ElementKey, f64> = HashMap::new();
     let mut rates: HashMap<ElementKey, f64> = HashMap::new();
@@ -77,6 +80,7 @@ pub(crate) fn fold(log: &[NetworkEdit]) -> Edits {
 
 /// Apply cumulative constant-power demand and thermal-rating changes to the source
 /// network. Numeric IDs and UIDs for the same element contribute to one change.
+#[cfg(any(feature = "sensitivity", test))]
 pub fn apply_network_edits(net: &mut BalancedNetwork, edits: &[NetworkEdit]) -> Result<(), String> {
     apply_deltas(net, &fold(edits))
 }

@@ -14,11 +14,14 @@
 
 use std::collections::HashSet;
 
-use powerio::{AcBusSpecification, BalancedNetwork, BusId};
+use powerio::BalancedNetwork;
+#[cfg(feature = "sensitivity")]
+use powerio::{AcBusSpecification, BusId};
 use powerio_tx::diagnostics::codes;
 use powerio_tx::IslandReferencePolicy;
 
 use crate::api::SolveDiagnostic;
+#[cfg(feature = "sensitivity")]
 use crate::error::{EngineError, ErrorCode};
 
 /// Which stated references count when deciding whether a supplied island needs
@@ -66,7 +69,7 @@ impl Energized {
 
 /// PowerIO excludes buses already typed isolated before island assignment.
 pub(crate) fn stated_isolated_demand(network: &BalancedNetwork) -> Option<SolveDiagnostic> {
-    let isolated: std::collections::HashSet<_> = network
+    let isolated: HashSet<_> = network
         .buses()
         .iter()
         .filter(|bus| bus.kind == powerio::BusType::Isolated)
@@ -184,6 +187,7 @@ pub(crate) fn energize(network: &BalancedNetwork, policy: ReferencePolicy) -> En
 /// sits on it, the rule [`ReferencePolicy::GeneratorHosted`] applies. For a
 /// typed instance they are its `Reference` specifications, one per network
 /// bus row, which hold their voltage with or without a generator.
+#[cfg(feature = "sensitivity")]
 pub(crate) fn require_island_references(
     network: &BalancedNetwork,
     specifications: Option<&[AcBusSpecification]>,
@@ -254,6 +258,7 @@ pub(crate) fn require_island_references(
 
 /// The island of `buses` in a message: every bus of a small island, the
 /// size and first bus of a large one.
+#[cfg(feature = "sensitivity")]
 fn island_name(buses: &[BusId]) -> String {
     const LISTED: usize = 12;
     match buses {
@@ -272,6 +277,7 @@ fn island_name(buses: &[BusId]) -> String {
     }
 }
 
+#[cfg(feature = "sensitivity")]
 fn join(ids: impl Iterator<Item = usize>) -> String {
     ids.map(|id| id.to_string()).collect::<Vec<_>>().join(", ")
 }
