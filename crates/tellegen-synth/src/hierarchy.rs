@@ -317,13 +317,16 @@ pub fn site_hierarchical(
         } else {
             BusKind::Load
         };
+        // This draw once set the confidence; it stays so the stage's random
+        // stream, and with it every grid, is unchanged.
+        let _ = rng.uniform();
         let (confidence, annotation) = match &slot.place {
             Some(place) => (
-                0.8 + 0.12 * rng.uniform(),
+                crate::site::ANCHORED_CONFIDENCE,
                 format!("{kv} kV bus anchored on {place}"),
             ),
             None => (
-                0.55 + 0.18 * rng.uniform(),
+                crate::site::INFILL_CONFIDENCE,
                 format!("Synthetic {kv} kV substation placed by population-weighted siting"),
             ),
         };

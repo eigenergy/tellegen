@@ -20,6 +20,11 @@ pub struct DraftBus {
     pub tier: usize,
     pub base_kv: f64,
     pub kind: BusKind,
+    /// A fixed value set by how the bus was placed: [`ANCHORED_CONFIDENCE`]
+    /// on a listed place, [`INFILL_CONFIDENCE`] for infill, 0.5 for a
+    /// synthetic tap, and one value per kind of mapped element in
+    /// OpenStreetMap mode. It is not estimated from data and is kept only for
+    /// compatibility; `place` and `annotation` say how a bus was placed.
     pub confidence: f64,
     /// Containing polygon (an index into the shape's polygons).
     pub polygon: usize,
@@ -59,6 +64,13 @@ pub fn tier_for_rank(levels: usize, rank: f64) -> usize {
 /// spread the earlier table of large places gave (about a quarter of the
 /// buses of the largest countries).
 pub const ANCHOR_SHARE: f64 = 0.25;
+
+/// [`DraftBus::confidence`] of a bus anchored on a listed place. A fixed
+/// value, not an estimate.
+pub const ANCHORED_CONFIDENCE: f64 = 0.85;
+
+/// [`DraftBus::confidence`] of an infill bus. A fixed value, not an estimate.
+pub const INFILL_CONFIDENCE: f64 = 0.65;
 
 /// Site `ctx.target_bus_count` buses. Deterministic for a seed.
 pub fn site_buses(ctx: &RegionContext, data: &ContextData, rng: &mut Stream) -> Vec<DraftBus> {
@@ -129,13 +141,13 @@ pub fn site_buses(ctx: &RegionContext, data: &ContextData, rng: &mut Stream) -> 
         } else {
             BusKind::Load
         };
+        // This draw once set the confidence; it stays so the stage's random
+        // stream, and with it every grid, is unchanged.
+        let _ = rng.uniform();
         let (confidence, annotation) = match &name {
-            Some(place) => (
-                0.82 + 0.12 * rng.uniform(),
-                format!("Bus anchored on {place}"),
-            ),
+            Some(place) => (ANCHORED_CONFIDENCE, format!("Bus anchored on {place}")),
             None => (
-                0.58 + 0.18 * rng.uniform(),
+                INFILL_CONFIDENCE,
                 "Synthetic substation placed by blue-noise siting".to_owned(),
             ),
         };
@@ -194,5 +206,13 @@ mod tests {
         assert!(buses.iter().all(|b| data.shape.contains(b.lon, b.lat)));
         let mut rng2 = Stream::new(req.seed, StreamTag::Site);
         assert_eq!(buses, site_buses(&ctx, &data, &mut rng2));
+        // Confidence is fixed by placement kind, not drawn.
+        for b in &buses {
+            let expected = match b.place {
+                Some(_) => ANCHORED_CONFIDENCE,
+                None => INFILL_CONFIDENCE,
+            };
+            assert_eq!(b.confidence, expected, "{}", b.name);
+        }
     }
 }

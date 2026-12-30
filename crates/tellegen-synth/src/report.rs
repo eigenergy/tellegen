@@ -693,6 +693,11 @@ pub struct BusAnnotation {
     pub base_kv: f64,
     /// 0 = highest voltage level.
     pub tier: usize,
+    /// A fixed value by placement kind: 0.85 for a bus anchored on a listed
+    /// place, 0.65 for infill, 0.5 for a synthetic tap, and in OpenStreetMap
+    /// mode 0.9 for a mapped substation, 0.85 for a mapped converter and 0.6
+    /// for a junction or line end. It is not estimated from data and is kept
+    /// only for compatibility; `place` and `kind` say how a bus was placed.
     pub confidence: f64,
     pub source: ElementSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]

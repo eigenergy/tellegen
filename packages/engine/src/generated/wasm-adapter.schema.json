@@ -726,6 +726,7 @@
           "type": "number"
         },
         "confidence": {
+          "description": "A fixed value by placement kind: 0.85 for a bus anchored on a listed\nplace, 0.65 for infill, 0.5 for a synthetic tap, and in OpenStreetMap\nmode 0.9 for a mapped substation, 0.85 for a mapped converter and 0.6\nfor a junction or line end. It is not estimated from data and is kept\nonly for compatibility; `place` and `kind` say how a bus was placed.",
           "format": "double",
           "type": "number"
         },
