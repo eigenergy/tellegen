@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The parameters of the zonal ampacity power bases.
+///
+/// Build one with `..Default::default()`, so a parameter added later does not
+/// break the code.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct McOpfAmpacityBases {
@@ -41,11 +44,13 @@ impl Default for McOpfAmpacityBases {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum McOpfVoltageBaseRule {
-    /// The largest voltage magnitude of a source in the zone.
+    /// The largest voltage magnitude of the first source in the zone.
     Source,
-    /// Carried across an isolating transformer by its nominal ratio.
+    /// Carried across an isolating transformer by the ratio of its winding
+    /// voltages at their stated taps.
     Transformer,
-    /// No transformer path from a source: the first source's base.
+    /// No transformer path from a source: the first source's base, or one
+    /// volt in a network where no source has a positive magnitude.
     Unreached,
 }
 
@@ -73,6 +78,7 @@ pub enum McOpfPowerBaseRule {
 
 /// One galvanic zone and its bases.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct McOpfZone {
     /// The zone's buses, in bus table order.
     pub buses: Vec<String>,
@@ -89,14 +95,16 @@ pub struct McOpfZone {
 }
 
 /// The galvanic zones of a network, in the order of each zone's first bus.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct McOpfZoneTable {
     pub zones: Vec<McOpfZone>,
     /// The zone of each bus, by lowercase bus identity.
     zone_of_bus: BTreeMap<String, usize>,
 }
 impl McOpfZoneTable {
-    /// The index in `zones` of the zone holding `bus`.
+    /// The index in `zones` of the zone holding `bus`, as the table was
+    /// computed. It does not follow later edits to `zones`.
     #[must_use]
     pub fn zone_of(&self, bus: &str) -> Option<usize> {
         self.zone_of_bus.get(&bus.to_ascii_lowercase()).copied()
@@ -104,7 +112,7 @@ impl McOpfZoneTable {
     /// The zone holding `bus`.
     #[must_use]
     pub fn zone(&self, bus: &str) -> Option<&McOpfZone> {
-        self.zone_of(bus).map(|index| &self.zones[index])
+        self.zone_of(bus).and_then(|index| self.zones.get(index))
     }
     /// Zones of two or more buses whose power base came from a transformer
     /// rating or the fallback: the base says little about their currents.
@@ -127,7 +135,8 @@ fn positive(values: Option<&Vec<f64>>) -> Option<f64> {
         .reduce(f64::max)
 }
 
-/// The phase to neutral voltage a winding's coil voltage stands for: the
+/// The phase to neutral voltage a winding's coil voltage stands for at the
+/// winding's tap: the
 /// coil voltage itself for a coil from a phase to a neutral or to earth, and
 /// that over `√3` for a coil between two phases.
 fn winding_phase_voltage(
@@ -160,10 +169,13 @@ fn winding_phase_voltage(
 ///
 /// Buses joined by a line, a closed switch or a regulator share a zone; an
 /// open switch joins nothing. A zone holding a voltage source takes the
-/// source's largest voltage magnitude as its base, and each isolating
-/// transformer carries a base to the zone on its other side by the ratio of
-/// the two windings' phase voltages. A zone reached twice keeps the first
-/// base, and a zone no transformer path reaches takes the first source's.
+/// source's largest voltage magnitude as its base, the first source's when it
+/// holds several. Each isolating transformer carries a base to the zone on its
+/// other side by the ratio of the two windings' phase voltages, each at its
+/// stated tap. A zone reached twice keeps the first base, and a zone no
+/// transformer path reaches takes the first source's. A source without a
+/// positive magnitude sets no base; when no source has one, every base is one
+/// volt.
 ///
 /// The ampacity power base follows `parameters`:
 ///
@@ -179,8 +191,9 @@ fn winding_phase_voltage(
 /// 4. A zone with neither takes `fallback_power_base_va`.
 ///
 /// # Errors
-/// A line or closed switch naming a bus the network does not declare, or a
-/// parameter that is not finite and positive.
+/// A line, closed switch, transformer winding or voltage source naming a bus
+/// the network does not declare, or a parameter that is not finite and
+/// positive.
 pub fn calc_mc_opf_zone_table(
     network: &MulticonductorNetwork,
     parameters: &McOpfAmpacityBases,
@@ -204,6 +217,21 @@ pub fn calc_mc_opf_zone_table(
         .map(|(row, bus)| (bus.id.to_ascii_lowercase(), row))
         .collect();
     let row = |bus: &str| row_of.get(&bus.to_ascii_lowercase()).copied();
+    // PowerIO refuses the same for a line or a closed switch, below.
+    let windings = network.transformers().iter().flat_map(|t| {
+        t.windings
+            .iter()
+            .map(move |w| ("transformer", &t.name, &w.bus))
+    });
+    let sources = network
+        .sources()
+        .iter()
+        .map(|s| ("voltage source", &s.name, &s.bus));
+    for (kind, name, bus) in windings.chain(sources) {
+        if row(bus).is_none() {
+            return Err(format!("{kind} `{name}` references unknown bus `{bus}`"));
+        }
+    }
 
     // PowerIO's zones stop at every transformer. A regulator bonds its two
     // buses through a common bushing, so join them.

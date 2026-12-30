@@ -18,6 +18,9 @@ test('the landing lists Texas first, then the UAE, each with its label', async (
 
 test('the slides show Texas first, then the UAE', async ({ page }) => {
 	test.setTimeout(120_000);
+	// The slides animate water along the supply lines on every frame. On the test runner's
+	// software-rendered map that makes each step take seconds, so the animation is stopped.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.goto('/water-visible/slides/');
 	const heading = page.getByRole('heading', { level: 2 });
 	const status = page.getByRole('navigation', { name: 'Slides' }).getByRole('status');

@@ -23,13 +23,7 @@
 		transformer_rating: 'transformer rating',
 		fallback: 'default'
 	} as const;
-	const weakZones = $derived(
-		report.scaling_zones.filter(
-			(zone) =>
-				zone.buses.length > 1 &&
-				(zone.power_rule === 'transformer_rating' || zone.power_rule === 'fallback')
-		).length
-	);
+	const weakZones = $derived(report.scaling_zones.filter((zone) => zone.weakly_based).length);
 </script>
 
 <section aria-label="Experimental dispatch result">
@@ -53,19 +47,22 @@
 	{/if}
 	{#if report.reference}<p>Linear reference: {report.reference.replaceAll('_', ' ')}</p>{/if}
 	{#if report.start}<p>Nonlinear start: {report.start.replaceAll('_', ' ')}</p>{/if}
+	{#if weakZones}
+		<p role="status">
+			<strong>
+				{weakZones}
+				{weakZones === 1 ? 'zone has' : 'zones have'} no rated line or switch.
+			</strong>
+			The power base there comes from a transformer rating or the default, and may not fit the currents.
+			The model and its limits are not affected.
+		</p>
+	{/if}
 	{#if report.scaling_zones.length}
 		<details>
 			<summary>
 				Numerical coordinates: {report.scaling_zones.length}
 				{report.scaling_zones.length === 1 ? 'zone' : 'zones'}
 			</summary>
-			{#if weakZones}
-				<p role="status">
-					<strong>{weakZones} {weakZones === 1 ? 'zone has' : 'zones have'} no rated line.</strong>
-					The power base there comes from a transformer rating or the default, and may not fit the currents.
-					The model and its limits are not affected.
-				</p>
-			{/if}
 			<table>
 				<thead>
 					<tr><th>Zone</th><th>Buses</th><th>Voltage base</th><th>Power base</th><th>From</th></tr>

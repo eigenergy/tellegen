@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The coordinates the solver iterates in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum McOpfScaling {
@@ -161,16 +161,25 @@ pub(super) fn resolve(
     let columns: Vec<f64> = model
         .units
         .iter()
-        .map(|unit| {
-            let (voltage, power) = targets.get(unit.terminal).copied().unwrap_or((1.0, 1.0));
-            match unit.quantity {
+        .enumerate()
+        .map(|(column, unit)| {
+            if unit.quantity == Quantity::Pure {
+                return Ok(1.0);
+            }
+            let &(voltage, power) = targets.get(unit.terminal).ok_or_else(|| {
+                format!(
+                    "column {} is at terminal {}, which the network does not have",
+                    model.problem.var_names[column], unit.terminal
+                )
+            })?;
+            Ok(match unit.quantity {
                 Quantity::Voltage => working_voltage / voltage,
                 Quantity::Current => (working_power / working_voltage) / (power / voltage),
                 Quantity::Power => working_power / power,
                 Quantity::Pure => 1.0,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     Ok(Some(Resolved {
         factors: Factors {
             rows: calc_row_factors(model, &columns),
@@ -182,26 +191,30 @@ pub(super) fn resolve(
 
 /// One factor for each row, from the row's own terms in the scaled columns.
 ///
-/// A row of linear terms only, and an equality with linear terms, is divided
-/// by its largest linear coefficient, so a balance of currents is measured in
-/// the target current and a power link in the target power. An equality with
-/// products only is divided by its largest product coefficient. An inequality
-/// with products is a normalised limit, `(a / cap)² + (b / cap)² ≤ 1` or a
-/// magnitude window, whose value does not move with the columns: it keeps
-/// factor one. A row the quadratic reader does not recognise is divided by
-/// its largest gradient entry at the starting point.
+/// A normalised limit, `(a / cap)² + (b / cap)² ≤ 1` or the same with a floor,
+/// has a value that does not move with the columns: it keeps factor one. The
+/// compiler marks these rows with their divisor. Any other row with linear
+/// terms is divided by its largest linear coefficient, so a balance of
+/// currents is measured in the target current and a power link in the target
+/// power. A row of products only, such as an angle limit, is divided by its
+/// largest product coefficient. A row the quadratic reader does not recognise
+/// is divided by its largest gradient entry at the starting point.
 ///
 /// POUNCE can fill in row factors itself (`nlp_scaling_untagged_constr
 /// gradient-based`), from the Jacobian at the starting point. That needed as
 /// many iterations on the benchmark networks but depends on the start, and
 /// one transformer fixture stopped infeasible with it, so the factors come
 /// from the row's coefficients here.
-fn calc_row_factors(model: &Model, columns: &[f64]) -> Vec<f64> {
+pub(super) fn calc_row_factors(model: &Model, columns: &[f64]) -> Vec<f64> {
     let problem = &model.problem;
     let largest = |terms: &mut dyn Iterator<Item = f64>| terms.fold(0.0_f64, f64::max);
     let mut gradient = vec![0.0; problem.n];
     (0..problem.m)
         .map(|row| {
+            let origin = &model.dual_map.origins[model.dual_map.rows[row]];
+            if origin.norm_divisor_pu.is_some() {
+                return 1.0;
+            }
             let split = &problem.con_linear[row];
             let body = problem.con_expr(row);
             let mut linear = largest(&mut split.iter().map(|&(j, c)| (c / columns[j]).abs()));
@@ -210,18 +223,15 @@ fn calc_row_factors(model: &Model, columns: &[f64]) -> Vec<f64> {
                     linear = linear.max(largest(
                         &mut q.linear().iter().map(|(&j, &c)| (c / columns[j]).abs()),
                     ));
-                    let equality = problem.g_l[row] == problem.g_u[row];
-                    if q.quadratic().is_empty() || (equality && linear > 0.0) {
+                    if linear > 0.0 {
                         linear
-                    } else if equality {
+                    } else {
                         largest(
                             &mut q
                                 .quadratic()
                                 .iter()
                                 .map(|(&(j, k), &c)| (c / (columns[j] * columns[k])).abs()),
                         )
-                    } else {
-                        1.0
                     }
                 }
                 None => {

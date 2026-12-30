@@ -109,7 +109,7 @@ fn a_low_voltage_source_zone_and_an_unconnected_bus_keep_the_fixed_base() {
         island.ampacity_rule,
         McOpfPowerBaseRule::NoIsolatingTransformer
     );
-    // A higher threshold turns the 11 kV zone's reason into its source.
+    // A threshold below its 398 V line to line keeps the 400 V zone fixed.
     let parameters = McOpfAmpacityBases {
         low_voltage_threshold_v: 300.0,
         ..Default::default()
@@ -172,5 +172,139 @@ fn parameters_must_be_finite_and_positive() {
         },
     ] {
         assert!(calc_mc_opf_zone_table(&net, &parameters).is_err());
+    }
+}
+
+#[test]
+fn an_undeclared_bus_is_refused() {
+    let declared = || parsed(&mv_lv(Some(200.0)));
+    let error = |net: &MulticonductorNetwork| {
+        calc_mc_opf_zone_table(net, &McOpfAmpacityBases::default()).unwrap_err()
+    };
+    // Skipping such a winding would shift the ratings and the ratio of the
+    // windings after it.
+    for winding in 0..2 {
+        let mut net = declared();
+        net.transformers_mut()[0].windings[winding].bus = "gone".into();
+        assert_eq!(
+            error(&net),
+            "transformer `tx` references unknown bus `gone`"
+        );
+    }
+    let mut net = super::initial_tests::case("controls", "tap_regulator_b");
+    net.transformers_mut()[0].windings[1].bus = "gone".into();
+    assert!(error(&net).contains("references unknown bus `gone`"));
+    let mut net = declared();
+    net.sources_mut()[0].bus = "gone".into();
+    assert_eq!(
+        error(&net),
+        "voltage source `grid` references unknown bus `gone`"
+    );
+    let mut net = declared();
+    net.lines_mut()[0].bus_to = "gone".into();
+    assert!(error(&net).contains("references unknown bus `gone`"));
+}
+
+#[test]
+fn a_lookup_after_editing_the_zones_does_not_panic() {
+    let mut zones = table(&mv_lv(Some(200.0)));
+    zones.zones.clear();
+    assert!(zones.zone("b").is_none());
+    assert_eq!(zones.zone_of("b"), Some(0));
+}
+
+#[test]
+fn an_apparent_power_rating_counts_as_a_current_at_the_zone_base() {
+    // On the line code, then on the line itself, which goes first.
+    let mut net = parsed(&mv_lv(None));
+    net.line_codes_mut()[0].s_max = Some(vec![46_000.0, 23_000.0, 0.0, f64::NAN]);
+    for expected in [46_000.0, 11_500.0] {
+        let zones = calc_mc_opf_zone_table(&net, &McOpfAmpacityBases::default()).unwrap();
+        let low = zones.zone("b").unwrap();
+        assert_eq!(low.ampacity_rule, McOpfPowerBaseRule::BranchAmpacity);
+        assert!((low.ampacity_power_base_va - expected).abs() < 1e-6);
+        assert_eq!((low.rated_branches, low.unrated_branches), (1, 0));
+        net.lines_mut()[0].s_max = Some(vec![11_500.0; 4]);
+    }
+    // A current rating goes before an apparent power rating.
+    net.lines_mut()[0].i_max = Some(vec![10.0; 4]);
+    let zones = calc_mc_opf_zone_table(&net, &McOpfAmpacityBases::default()).unwrap();
+    let low = zones.zone("b").unwrap();
+    assert!((low.ampacity_power_base_va - 2300.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_zone_without_any_rating_takes_the_fallback() {
+    let mut net = parsed(&mv_lv(None));
+    for winding in &mut net.transformers_mut()[0].windings {
+        winding.s_rating = 0.0;
+    }
+    let parameters = McOpfAmpacityBases {
+        fallback_power_base_va: 5e4,
+        ..Default::default()
+    };
+    let zones = calc_mc_opf_zone_table(&net, &parameters).unwrap();
+    let low = zones.zone("b").unwrap();
+    assert_eq!(low.ampacity_rule, McOpfPowerBaseRule::Fallback);
+    assert_eq!(low.ampacity_power_base_va, 5e4);
+    assert_eq!(zones.weakly_based_zones().count(), 1);
+}
+
+#[test]
+fn a_three_winding_unit_bases_each_zone_on_its_own_winding() {
+    let mut net = super::initial_tests::case("components", "transformer_n_winding");
+    for (winding, rating) in net.transformers_mut()[0]
+        .windings
+        .iter_mut()
+        .zip([1000.0, 700.0, 300.0])
+    {
+        winding.s_rating = rating;
+    }
+    let zones = calc_mc_opf_zone_table(&net, &McOpfAmpacityBases::default()).unwrap();
+    assert_eq!(zones.zones.len(), 3);
+    assert_eq!(
+        zones.zone("s").unwrap().ampacity_rule,
+        McOpfPowerBaseRule::SourceZone
+    );
+    for (bus, voltage, power) in [("b", 115.0, 700.0), ("c", 57.5, 300.0)] {
+        let zone = zones.zone(bus).unwrap();
+        assert_eq!(zone.voltage_rule, McOpfVoltageBaseRule::Transformer);
+        assert!((zone.voltage_base_v - voltage).abs() < 1e-9, "{zone:?}");
+        assert_eq!(zone.ampacity_rule, McOpfPowerBaseRule::TransformerRating);
+        assert!(
+            (zone.ampacity_power_base_va - power).abs() < 1e-9,
+            "{zone:?}"
+        );
+    }
+}
+
+#[test]
+fn a_winding_tap_moves_the_base_it_carries() {
+    let mut net = parsed(&mv_lv(Some(200.0)));
+    net.transformers_mut()[0].windings[1].tap = 1.05;
+    let zones = calc_mc_opf_zone_table(&net, &McOpfAmpacityBases::default()).unwrap();
+    assert!((zones.zone("b").unwrap().voltage_base_v - 1.05 * 230.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_first_source_of_a_zone_sets_its_base() {
+    let mut net = parsed(&mv_lv(Some(200.0)));
+    let mut second = net.sources()[0].clone();
+    second.name = "second".into();
+    second.v_magnitude = vec![6600.0, 6600.0, 6600.0, 0.0];
+    net.sources_mut().push(second);
+    let base = |net: &MulticonductorNetwork, bus: &str| {
+        let zones = calc_mc_opf_zone_table(net, &McOpfAmpacityBases::default()).unwrap();
+        let zone = zones.zone(bus).unwrap();
+        (zone.voltage_base_v, zone.voltage_rule)
+    };
+    assert_eq!(base(&net, "s"), (6350.0, McOpfVoltageBaseRule::Source));
+    // A source without a positive magnitude sets no base.
+    net.sources_mut()[0].v_magnitude = vec![0.0; 4];
+    assert_eq!(base(&net, "s"), (6600.0, McOpfVoltageBaseRule::Source));
+    // With none left, every zone is at one volt.
+    net.sources_mut()[1].v_magnitude = vec![0.0; 4];
+    for bus in ["s", "b"] {
+        assert_eq!(base(&net, bus), (1.0, McOpfVoltageBaseRule::Unreached));
     }
 }
