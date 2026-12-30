@@ -46,6 +46,7 @@ export class MapPrivacy {
 	#window?: EventTarget;
 	#blocked = $state(true);
 	#hostAllows = $state.raw<() => boolean>(() => false);
+	#emptyAllows = $state.raw<() => boolean>(() => false);
 
 	constructor(app: AppState) {
 		this.#app = app;
@@ -76,11 +77,21 @@ export class MapPrivacy {
 	});
 	readonly locked = $derived(!this.#hostAllows());
 	readonly disabled = $derived(this.locked || this.#blocked);
-	readonly allowed = $derived(!this.disabled && this.view.kind !== 'empty');
+	/** The view can show tiles: one with a case or study, or the empty map when the host
+	 * shows tiles there. */
+	readonly offered = $derived(this.view.kind !== 'empty' || this.#emptyAllows());
+	readonly allowed = $derived(!this.disabled && this.offered);
 
-	initialize(storage: Storage | undefined, hostAllows: () => boolean) {
+	/** `emptyAllows` lets the empty map show tiles too, for a host whose map is in use
+	 * before any case opens. The host lock and the visitor's choice still apply. */
+	initialize(
+		storage: Storage | undefined,
+		hostAllows: () => boolean,
+		emptyAllows: () => boolean = () => false
+	) {
 		this.#storage = storage;
 		this.#hostAllows = hostAllows;
+		this.#emptyAllows = emptyAllows;
 		try {
 			this.#blocked = !storage || storage.getItem(OFF_KEY) !== null;
 		} catch {

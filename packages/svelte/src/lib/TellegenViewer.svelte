@@ -21,6 +21,7 @@
 		theme,
 		cartoApiKey,
 		externalMaps,
+		emptyMapTiles,
 		caseFiles
 	}: TellegenUiOptions = $props();
 </script>
@@ -43,6 +44,7 @@
 	{theme}
 	{cartoApiKey}
 	{externalMaps}
+	{emptyMapTiles}
 	{caseFiles}
 >
 	<TellegenShell />

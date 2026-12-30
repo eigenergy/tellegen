@@ -81,10 +81,11 @@ The viewer accepts these options.
 | `menuLinks` | Extra `{ label, href }` entries in Help |
 | `distributionResultsPanel` | Panel ID for distribution results. Defaults to Network |
 | `theme` | `light` or `dark`, otherwise follow the host or operating system |
-| `cartoApiKey`, `externalMaps` | Style key and permission to use [external maps](#basemap) |
+| `cartoApiKey`, `externalMaps`, `emptyMapTiles` | Style key, permission to use [external maps](#basemap) and tiles on the empty map |
 | `onAction`, `onFileImport` | Optional [usage callbacks](#analytics-package) |
 
-`theme`, `cartoApiKey`, `externalMaps` and `caseFiles` follow their props.
+`theme`, `cartoApiKey`, `externalMaps`, `emptyMapTiles` and `caseFiles`
+follow their props.
 Remount the viewer to change the other options. To add a server
 catalogue, replace the viewer element in the example with
 
@@ -490,7 +491,13 @@ turns the background off or on. The browser remembers the choice.
 
 Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
 disable external maps. `getMapPrivacy().allowed` reflects whether the
-current view can request tiles. Hosts are responsible for any requests
+current view can request tiles.
+
+The map shows no tiles until a case or study opens. A host whose empty map
+is in use, such as a world map to choose a region on, sets `emptyMapTiles`
+on `TellegenProvider` or `TellegenViewer` to show tiles and their credits
+there too. `externalMaps={false}` and the visitor's **Map tiles** choice
+still turn them off. Hosts are responsible for any requests
 from layers they add. The `publicExample` option on `openBalancedModule`
 identifies a trusted example independently of map visibility.
 

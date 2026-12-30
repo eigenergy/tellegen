@@ -113,12 +113,24 @@ describe('saving the current camera', () => {
 
 const key = 'tellegen.externalMaps.disabled';
 
-function start(storage = memory()) {
+function start(storage = memory(), emptyTiles?: boolean) {
 	const app = new AppState();
 	let enabled = $state(true);
+	let empty = $state(emptyTiles ?? false);
 	const maps = app.mapPrivacy;
-	maps.initialize(storage, () => enabled);
-	return { app, maps, host: (allow: boolean) => (enabled = allow) };
+	if (emptyTiles === undefined) maps.initialize(storage, () => enabled);
+	else
+		maps.initialize(
+			storage,
+			() => enabled,
+			() => empty
+		);
+	return {
+		app,
+		maps,
+		host: (allow: boolean) => (enabled = allow),
+		emptyMap: (allow: boolean) => (empty = allow)
+	};
 }
 
 describe('external maps', () => {
@@ -239,6 +251,41 @@ describe('external maps', () => {
 		expect(maps.allowed).toBe(true);
 		maps.setDisabled(true);
 		expect(maps.allowed).toBe(false);
+	});
+
+	it('shows tiles on an empty map only for a host that asks, within its lock and the opt-out', async () => {
+		const storage = memory();
+		const plain = start(storage).maps;
+		expect(plain.view.kind).toBe('empty');
+		expect(plain.offered).toBe(false);
+		expect(plain.allowed).toBe(false);
+		expect(start(storage, false).maps.allowed).toBe(false);
+
+		const { app, maps, host, emptyMap } = start(storage, true);
+		expect(maps.view.kind).toBe('empty');
+		expect(maps.offered).toBe(true);
+		expect(maps.allowed).toBe(true);
+		const request = guardMapRequests(() => maps.allowed);
+		expect(request('tile')).toEqual({ url: 'tile' });
+		emptyMap(false);
+		expect(maps.allowed).toBe(false);
+		emptyMap(true);
+
+		host(false);
+		expect(maps.allowed).toBe(false);
+		await expect(request('late tile')).rejects.toMatchObject({ name: 'AbortError' });
+		host(true);
+
+		maps.setDisabled(true);
+		expect(maps.allowed).toBe(false);
+		await expect(request('late glyph')).rejects.toMatchObject({ name: 'AbortError' });
+		expect(start(storage, true).maps.allowed).toBe(false);
+		maps.setDisabled(false);
+		expect(maps.allowed).toBe(true);
+
+		app.addLocal(file());
+		emptyMap(false);
+		expect(maps.allowed).toBe(true);
 	});
 
 	it('respects a live host opt-out and leaves the stored choice alone', async () => {

@@ -2588,7 +2588,7 @@
 				class:sheet-open={panels.compact && !!panels.drawer}
 				{@attach initMap}
 			></div>
-			{#if !privacy.locked && privacy.view.kind !== 'empty'}
+			{#if !privacy.locked && privacy.offered}
 				<button
 					type="button"
 					class="map-tiles"
