@@ -575,7 +575,8 @@ const note: LearnNoteSource = {
 		{
 			id: 'J',
 			tex: String.raw`J`,
-			meaning: 'Calibration objective, with the ranges of Birchfield et al. 2017, Table II'
+			meaning:
+				'Calibration objective. The degree and top-level ranges follow Birchfield et al., IEEE TPWRS 32(4) 2017, Table II, the loading targets its Section IV, and the binding-fraction bound the ACTIVSg base cases'
 		},
 		{ id: 'Gt', tex: String.raw`G`, meaning: 'Nameplate in service', unit: 'MW' },
 		{ id: 'Lt', tex: String.raw`L`, meaning: 'Load in service', unit: 'MW' },

@@ -362,8 +362,11 @@ count (`circuits`) and the branch's 1-based place among them
   - objective: weighted squares of DC infeasibility (weight 10), worst
     loading above 0.95 (4), 90th-percentile loading below 0.25 (1), binding
     fraction above 0.08 (2) and reserve margin shortfall (2), plus mean
-    degree and high-voltage share outside their ranges (0.5 each), which no
-    parameter moves. A branch binds at 0.999 of its rating or more.
+    degree outside 2.2 to 3 and high-voltage share outside 0.08 to 0.35
+    (0.5 each), which no parameter moves. A branch binds at 0.999 of its
+    rating or more. The degree and high-voltage ranges follow Birchfield et
+    al., IEEE TPWRS 32(4) 2017, Table II, the loading targets its Section IV,
+    and the binding-fraction bound the ACTIVSg base cases.
 - **Calibration steps.** Each step takes the first move that applies: when
   the DC OPF is infeasible, every class rating ×1.10; when the worst loading
   is above 0.95, one notch on each branch above it; when capacity is short of
