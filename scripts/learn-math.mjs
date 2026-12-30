@@ -15,6 +15,9 @@ import { KATEX_VERSION, typesetMath } from "../packages/svelte/src/lib/learn-mat
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const NOTES = [
   "packages/svelte/src/lib/learn/sources/dcopf.ts",
+  "packages/svelte/src/lib/learn/sources/acpf.ts",
+  "packages/svelte/src/lib/learn/sources/socwr.ts",
+  "packages/svelte/src/lib/learn/sources/acopf.ts",
   "apps/web/src/lib/demos/uae/learn/sources/uae-power-water.ts",
 ];
 

@@ -113,8 +113,9 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	).toHaveText('Price');
 	await expect(page.locator('.solvecard')).toHaveAttribute('data-calculation', 'dcopf');
 	await expect(page.locator('.error')).toHaveCount(0);
-	// Reopen the AC state over DC OPF. The saved view must not offer the live
-	// calculation's mathematical note or commands that would solve the live case.
+	// Reopen the AC state over DC OPF. The saved view offers its own calculation's
+	// mathematical note, never the live one's, and no command that would solve the
+	// live case.
 	await expectMenuRow(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();
 	await page.getByRole('button', { name: 'Show on map', exact: true }).click();
@@ -123,19 +124,26 @@ test('AC power flow shows voltages, supports equipment inspection, and saves its
 	await expect(page.getByRole('region', { name: 'Saved network details' })).toContainText(
 		'AC power flow'
 	);
-	await expect(page.locator('[data-tour="learn-more"]')).toHaveCount(0);
+	const learnMore = page.locator('[data-tour="learn-more"]');
+	await expect(learnMore).toHaveCount(1);
 	const menu = await openMenu(page, 'Calculation');
-	await expect(menu.getByRole('menuitemcheckbox', { name: 'Learn more' })).toHaveCount(0);
+	await expect(menu.getByRole('menuitemcheckbox', { name: 'Learn more' })).toHaveCount(1);
 	await expect(menu.getByRole('menuitemradio')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(menu).toHaveCount(0);
 	await page.keyboard.press('ControlOrMeta+k');
 	const palette = page.getByRole('dialog', { name: 'Command palette' });
 	await palette.getByRole('combobox').fill('math');
-	await expect(palette.getByRole('option', { name: /Learn more/ })).toHaveCount(0);
+	await expect(palette.getByRole('option', { name: /Learn more/ })).toHaveCount(1);
 	await palette.getByRole('combobox').fill('Run DC');
 	await expect(palette.getByRole('option', { name: /Run DC/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');
+	await learnMore.click();
+	const note = page.getByRole('complementary', { name: 'Learn more', exact: true });
+	await expect(note.getByRole('heading', { name: 'AC power flow', exact: true })).toBeVisible();
+	await expect(note.getByRole('heading', { name: /DC optimal power flow/ })).toHaveCount(0);
+	await learnMore.click();
+	await expect(learnMore).toHaveAttribute('aria-expanded', 'false');
 	await page.getByRole('button', { name: 'Return to live case', exact: true }).click();
 	await expectMenuRow(page, 'Calculation', 'Learn more', 'menuitemcheckbox');
 	await page.getByRole('button', { name: 'Saved studies', exact: true }).click();

@@ -8,8 +8,11 @@ import {
 } from '../src/lib/learn/note.js';
 import dcopf from '../src/lib/learn/dcopf.js';
 import { LEARN_NOTES } from '../src/lib/learn/notes.js';
-import type { LearnNoteSource } from '../src/lib/learn/types.js';
+import type { LearnNoteEntry, LearnNoteSource } from '../src/lib/learn/types.js';
 
+const acpf = shipped('acpf');
+const socwr = shipped('socwr');
+const acopf = shipped('acopf');
 const entries = [{ id: 'dcopf' }, { id: 'uae-power-water' }];
 
 describe('choosing a note', () => {
@@ -23,8 +26,8 @@ describe('choosing a note', () => {
 		expect(pickNote(entries, undefined, undefined)).toBeNull();
 		expect(pickNote([], 'dcopf', 'dcopf')).toBeNull();
 	});
-	it('ships a note for DC OPF only, so other calculations hide the control', () => {
-		expect(LEARN_NOTES.map((note) => note.id)).toEqual(['dcopf']);
+	it('ships a note for each balanced calculation the menu offers', () => {
+		expect(LEARN_NOTES.map((note) => note.id)).toEqual(['dcopf', 'acpf', 'socwr', 'acopf']);
 	});
 });
 
@@ -71,28 +74,61 @@ describe('linking symbols', () => {
 	});
 });
 
+describe.each(LEARN_NOTES.map((entry) => [entry.id, entry] as const))(
+	'the %s note',
+	(id, entry) => {
+		it('loads under its own id', async () => {
+			expect((await entry.load()).id).toBe(id);
+		});
+		it('defines every symbol it uses and has every equation typeset', async () => {
+			const note = await entry.load();
+			expect(noteProblems(note, note.math)).toEqual([]);
+		});
+		it('keeps each section to a heading, at most two sentences and an equation', async () => {
+			for (const section of (await entry.load()).sections) {
+				expect(section.heading.length).toBeGreaterThan(0);
+				expect(
+					section.text.split(/[.!?](\s|$)/).filter((s) => s.trim()).length
+				).toBeLessThanOrEqual(2);
+				expect(section.equations.length).toBeGreaterThan(0);
+			}
+		});
+		it('marks every linked symbol in the typeset HTML, with no math script', async () => {
+			const note = await entry.load();
+			for (const tex of noteTex(note).display) {
+				const html = note.math.display[tex];
+				for (const id of equationSymbols(tex)) expect(html).toContain(`data-sym="${id}"`);
+				expect(html).not.toMatch(/<script/i);
+			}
+		});
+	}
+);
+
 describe('the DC OPF note', () => {
-	it('defines every symbol it uses and has every equation typeset', () => {
-		expect(noteProblems(dcopf, dcopf.math)).toEqual([]);
-	});
-	it('keeps each section to a heading, at most two sentences and an equation', () => {
-		for (const section of dcopf.sections) {
-			expect(section.heading.length).toBeGreaterThan(0);
-			expect(section.text.split(/[.!?](\s|$)/).filter((s) => s.trim()).length).toBeLessThanOrEqual(
-				2
-			);
-			expect(section.equations.length).toBeGreaterThan(0);
-		}
-	});
-	it('marks every linked symbol in the typeset HTML, with no math script', () => {
-		for (const tex of noteTex(dcopf).display) {
-			const html = dcopf.math.display[tex];
-			for (const id of equationSymbols(tex)) expect(html).toContain(`data-sym="${id}"`);
-			expect(html).not.toMatch(/<script/i);
-		}
-	});
 	it('names the sensitivities the readout shows', () => {
 		expect(dcopf.sensitivities.map((term) => term.id)).toEqual(['dlambda-dd', 'dlambda-dfmax']);
 		expect(dcopf.sensitivities.every((term) => term.unit === '$/MWh per MW')).toBe(true);
 	});
 });
+
+describe('the AC notes', () => {
+	it('show no sensitivity for the power flow, which reports no prices', async () => {
+		expect((await acpf.load()).sensitivities).toEqual([]);
+	});
+	it('name the price sensitivities the readout shows for the OPFs', async () => {
+		for (const entry of [socwr, acopf]) {
+			const note = await entry.load();
+			expect(note.sensitivities.map((term) => term.id)).toEqual(['dlambda-dd', 'dlambda-dfmax']);
+			expect(note.sensitivities.map((term) => term.unit)).toEqual([
+				'$/MWh per MW',
+				'$/MWh per MVA'
+			]);
+		}
+	});
+});
+
+function shipped(id: string): LearnNoteEntry {
+	const entry = LEARN_NOTES.find((note) => note.id === id);
+	if (!entry) throw new Error(`no ${id} note`);
+	return entry;
+}
