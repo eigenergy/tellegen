@@ -403,6 +403,8 @@ mod tests {
                 circuits: 1,
                 route: Vec::new(),
                 is_delaunay: true,
+                cable_km: 0.0,
+                submarine_km: 0.0,
             })
             .collect();
         let generator = DraftGenerator {

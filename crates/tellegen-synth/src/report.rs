@@ -725,8 +725,10 @@ pub struct BranchAnnotation {
     /// plan's count, including any synthetic reinforcement. In OpenStreetMap
     /// mode the mapped circuits keep source `osm`, added parallels have source
     /// `synthetic`, and `osm_ids` identifies the route for both. With
-    /// `osm.reinforce=false`, counts are the summed `circuits` tags (else
-    /// `cables / 3`) of the joined ways. An HVDC link is one row for all circuits.
+    /// `osm.reinforce=false`, counts are the mapped counts of the joined ways
+    /// (the `circuits` tag, else the voltage list, else circuit relations,
+    /// else `cables / 3` on AC, else 1), summed over parallel ways of one
+    /// construction. An HVDC link is one row for all circuits.
     pub circuits: u32,
     /// 1-based position of this branch among its corridor's circuits
     /// (`1..=circuits`); 1 for an HVDC link.
@@ -835,6 +837,21 @@ pub struct OsmProvenance {
     pub licence: Option<String>,
     pub document_sha256: String,
     pub elements: usize,
+    /// What the mapping read and built. Ways: `lines_tagged` (line and cable
+    /// ways kept), `line_voltage_tagged`, `line_voltage_from_relation` and
+    /// `line_voltage_untagged` (where each kept way's voltage came from),
+    /// `lines_traction_dropped` (16.7 Hz railway lines),
+    /// `lines_busbar_bay_dropped` (`line=busbar` or `line=bay`),
+    /// `circuit_relations` (`power=circuit` and `route=power` relations read).
+    /// Sections: `lines_stitched`, `voltage_inferred`, `lines_dropped`,
+    /// `cable_sections` (sections modelled as cable), `dead_ends_pruned`.
+    /// Branches: `mapped_branches` (AC circuits with source `osm`),
+    /// `reinforcement_branches` (synthetic parallels), and the mapped
+    /// branches by the rule that set their corridor's count:
+    /// `circuits_from_tag`, `circuits_from_voltage_list`,
+    /// `circuits_from_relation`, `circuits_from_cables`, `circuits_default`.
+    /// Substations, plants and links have their own counts (`substations_tagged`,
+    /// `substation_sites`, `transformers`, `plants_snapped`, `hvdc_links`, ...).
     pub counts: BTreeMap<String, u64>,
 }
 

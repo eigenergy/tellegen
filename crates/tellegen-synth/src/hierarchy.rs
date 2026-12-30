@@ -561,6 +561,8 @@ pub fn relieve_mapped(
             circuits: 1,
             route: vec![(buses[a].lon, buses[a].lat), (buses[b].lon, buses[b].lat)],
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
         added += 1;
     }
@@ -1312,6 +1314,8 @@ pub fn hierarchical_topology(
                 (buses[e.1].lon, buses[e.1].lat),
             ],
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
     }
     for e in &edges {
@@ -1492,6 +1496,8 @@ mod tests {
             circuits: 1,
             route: Vec::new(),
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         };
         let mut corridors = vec![corridor(0, 1, SITE_TRANSFORMER_KM)];
         corridors.extend((1..6).map(|i| corridor(i, i + 1, 30.0)));

@@ -18,7 +18,9 @@ use crate::electrical::params::{
 use crate::error::SynthError;
 use crate::geom::delaunay::UnionFind;
 use crate::geom::{haversine_km, lift_lon};
-use crate::osm::parse::{OsmLine, OsmPlant, ParsedDocument, MAX_OSM_CIRCUITS};
+use crate::osm::parse::{
+    CircuitSource, CircuitSources, OsmLine, OsmPlant, ParsedDocument, MAX_OSM_CIRCUITS,
+};
 use crate::report::{BusKind, ElementSource, RegionContext, Warning};
 use crate::request::{Fuel, OsmIslands, OsmOptions, SynthRequest};
 use crate::rng::Stream;
@@ -106,6 +108,17 @@ pub struct OsmCounts {
     pub plants_snapped: usize,
     pub plants_estimated: usize,
     pub makeup_units: usize,
+    /// Mapped line sections that run at least partly as cable, which take
+    /// cable parameters for that length.
+    pub cable_sections: usize,
+    /// Mapped circuits (branch rows of mapped line corridors) by the rule
+    /// that counted them, in [`CircuitSource::ALL`] order.
+    pub circuit_sources: CircuitSources,
+    /// Branch rows of mapped circuits (source `osm`).
+    pub mapped_branches: usize,
+    /// Parallel circuits the corridor plan added to mapped corridors
+    /// (source `synthetic`).
+    pub reinforcement_branches: usize,
 }
 
 impl OsmCounts {
@@ -130,9 +143,18 @@ impl OsmCounts {
             ("plants_snapped", self.plants_snapped),
             ("plants_estimated", self.plants_estimated),
             ("makeup_units", self.makeup_units),
+            ("cable_sections", self.cable_sections),
+            ("mapped_branches", self.mapped_branches),
+            ("reinforcement_branches", self.reinforcement_branches),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v as u64))
+        .chain(
+            CircuitSource::ALL
+                .iter()
+                .zip(self.circuit_sources.0)
+                .map(|(s, n)| (s.count_key().to_owned(), n as u64)),
+        )
         .collect()
     }
 }
@@ -334,9 +356,17 @@ pub struct Section {
     pub geometry: Vec<(f64, f64)>,
     pub kv: f64,
     pub circuits: u32,
+    /// `circuits` by the rule that counted them: those of the ways on the
+    /// stretch that carries the most.
+    pub sources: CircuitSources,
     /// Graph degree of the first and last vertex (1 for a dangling end, 3 or
     /// more for a junction).
     pub degrees: (usize, usize),
+    /// Length that runs as underground cable, km: the stretches every way on
+    /// which is a cable.
+    pub cable_km: f64,
+    /// Length that runs as submarine cable, km.
+    pub submarine_km: f64,
 }
 
 /// Split mapped AC lines into sections. Ways of one voltage share vertices
@@ -424,10 +454,31 @@ pub fn line_sections(lines: &[OsmLine], stops: &[(f64, f64)], stop_km: f64) -> V
                 }
                 let mut ids: Vec<i64> = Vec::new();
                 let mut circuits = 1u32;
+                let mut sources = CircuitSources::default();
+                let (mut cable_km, mut submarine_km) = (0.0, 0.0);
                 for w in path.windows(2) {
                     let lst = &edge_lines[&(w[0].min(w[1]), w[0].max(w[1]))];
-                    let c: u32 = lst.iter().map(|&i| lines[i].circuits.max(1)).sum();
-                    circuits = circuits.max(c.min(MAX_OSM_CIRCUITS));
+                    let mut edge = CircuitSources::default();
+                    for &i in lst {
+                        let l = &lines[i];
+                        edge.add_capped(
+                            &CircuitSources::of(l.circuit_source, l.circuits.max(1)),
+                            MAX_OSM_CIRCUITS,
+                        );
+                    }
+                    if edge.total() > sources.total() {
+                        sources = edge;
+                    }
+                    circuits = circuits.max(edge.total());
+                    if lst.iter().all(|&i| lines[i].is_cable) {
+                        let (p, q) = (coords[w[0]], coords[w[1]]);
+                        let km = haversine_km(p.0, p.1, q.0, q.1);
+                        if lst.iter().all(|&i| lines[i].is_submarine) {
+                            submarine_km += km;
+                        } else {
+                            cable_km += km;
+                        }
+                    }
                     for &i in lst {
                         for &id in &lines[i].ids {
                             if !ids.contains(&id) {
@@ -441,7 +492,10 @@ pub fn line_sections(lines: &[OsmLine], stops: &[(f64, f64)], stop_km: f64) -> V
                     geometry: path.iter().map(|&v| coords[v]).collect(),
                     kv: kv_key as f64 / 1000.0,
                     circuits,
+                    sources,
                     degrees: (adj[start].len(), adj[cur].len()),
+                    cable_km,
+                    submarine_km,
                 });
             }
         }
@@ -566,7 +620,9 @@ pub fn stitch_lines(lines: &[OsmLine], stops: &[(f64, f64)], stop_km: f64) -> Ve
                 kv: first.kv,
                 levels: first.levels.clone(),
                 circuits: first.circuits,
+                circuit_source: first.circuit_source,
                 is_cable: first.is_cable,
+                is_submarine: first.is_submarine,
                 is_dc: first.is_dc,
             });
         }
@@ -601,8 +657,8 @@ pub struct OsmBuild {
     plants: Vec<OsmPlant>,
     /// Bus indices per substation site, highest voltage first.
     sites: Vec<Vec<usize>>,
-    /// OSM way ids per corridor.
-    corridor_ids: Vec<Vec<i64>>,
+    /// What each corridor carries from the map.
+    corridor_ids: Vec<MappedCorridor>,
     hvdc: Vec<DraftHvdc>,
     /// `limits.max_bus_count`: junction and line-end buses stop at it.
     bus_cap: usize,
@@ -972,7 +1028,7 @@ impl OsmBuild {
         let opts = self.options.clone();
         let frame = data.shape.frame;
         let mut corridors: Vec<Corridor> = Vec::new();
-        let mut ids: Vec<Vec<i64>> = Vec::new();
+        let mut ids: Vec<MappedCorridor> = Vec::new();
 
         for site in &self.sites {
             for pair in site.windows(2) {
@@ -989,8 +1045,10 @@ impl OsmBuild {
                         (buses[lo].lon, buses[lo].lat),
                     ],
                     is_delaunay: false,
+                    cable_km: 0.0,
+                    submarine_km: 0.0,
                 });
-                ids.push(Vec::new());
+                ids.push(MappedCorridor::default());
             }
         }
         self.counts.transformers = corridors.len();
@@ -1022,10 +1080,12 @@ impl OsmBuild {
         let default_kv = most_common(&tagged_kvs, opts.voltage_floor_kv);
 
         // AC corridors, parallel sections between one bus pair at one voltage
-        // aggregated. A section end at no substation becomes a junction bus
-        // where three or more sections meet, or a line-end bus when the
-        // section is long enough to matter.
-        let mut aggregate: BTreeMap<(usize, usize, i64), usize> = BTreeMap::new();
+        // and of one construction (the shares of their length on land and
+        // submarine cable, to a twentieth) aggregated. A section end at no
+        // substation becomes a junction bus where three or more sections
+        // meet, or a line-end bus when the section is long enough to matter.
+        let mut aggregate: BTreeMap<(usize, usize, i64, i64, i64), usize> = BTreeMap::new();
+        let mut cable_sections = 0usize;
         let mut node_bus: BTreeMap<(i64, i64, i64), usize> = BTreeMap::new();
         let bus_cap = self.bus_cap;
         let mut dropped = 0usize;
@@ -1111,13 +1171,24 @@ impl OsmBuild {
             if guessed {
                 inferred += 1;
             }
-            let key = (from.min(to), from.max(to), (kv * 1000.0).round() as i64);
+            if line.cable_km + line.submarine_km > 0.0 {
+                cable_sections += 1;
+            }
+            let share = |km: f64| (20.0 * km / length.max(1e-9)).round() as i64;
+            let key = (
+                from.min(to),
+                from.max(to),
+                (kv * 1000.0).round() as i64,
+                share(line.cable_km),
+                share(line.submarine_km),
+            );
             if let Some(&k) = aggregate.get(&key) {
                 corridors[k].circuits = corridors[k]
                     .circuits
                     .saturating_add(line.circuits)
                     .min(MAX_OSM_CIRCUITS);
-                ids[k].extend(line.ids.iter().copied());
+                ids[k].ids.extend(line.ids.iter().copied());
+                ids[k].sources.add_capped(&line.sources, MAX_OSM_CIRCUITS);
                 continue;
             }
             let mut route = line.geometry.clone();
@@ -1130,17 +1201,26 @@ impl OsmBuild {
                 CorridorRole::TieLine
             };
             aggregate.insert(key, corridors.len());
+            // The cable stretches keep their share of the corridor's length,
+            // which is at least a kilometre.
+            let length_km = polyline_km(&route).max(1.0);
+            let scale = length_km / length.max(1e-9);
             corridors.push(Corridor {
                 a: key.0,
                 b: key.1,
                 kv,
-                length_km: polyline_km(&route).max(1.0),
+                length_km,
                 role,
                 circuits: line.circuits,
                 route,
                 is_delaunay: false,
+                cable_km: line.cable_km * scale,
+                submarine_km: line.submarine_km * scale,
             });
-            ids.push(line.ids.clone());
+            ids.push(MappedCorridor {
+                ids: line.ids.clone(),
+                sources: line.sources,
+            });
         }
 
         // HVDC links: DC ways snapped with the wider converter tolerance.
@@ -1178,6 +1258,7 @@ impl OsmBuild {
         self.counts.hvdc_links = self.hvdc.len();
         self.counts.lines_dropped = dropped;
         self.counts.voltage_inferred = inferred;
+        self.counts.cable_sections = cable_sections;
         let considered = sections.len() + stitched.iter().filter(|l| l.is_dc).count();
         if considered > 0 && dropped * 2 >= considered {
             warnings.push(Warning::new(
@@ -1207,7 +1288,7 @@ impl OsmBuild {
         match opts.islands {
             OsmIslands::Connect => {
                 interconnects = connect_components(buses, &mut corridors);
-                ids.resize(corridors.len(), Vec::new());
+                ids.resize(corridors.len(), MappedCorridor::default());
             }
             OsmIslands::Cut => {
                 let cut = self.cut_islands_without_plants(buses, &mut corridors, &mut ids);
@@ -1247,6 +1328,11 @@ impl OsmBuild {
                 ),
             });
         }
+        let mut sources = CircuitSources::default();
+        for m in &ids {
+            sources.add_capped(&m.sources, u32::MAX);
+        }
+        self.counts.circuit_sources = sources;
         self.corridor_ids = ids;
         Ok(TopologyOutput {
             corridors,
@@ -1259,7 +1345,7 @@ impl OsmBuild {
         &mut self,
         buses: &mut Vec<DraftBus>,
         corridors: &mut Vec<Corridor>,
-        ids: &mut Vec<Vec<i64>>,
+        ids: &mut Vec<MappedCorridor>,
     ) -> usize {
         let mut uf = UnionFind::new(buses.len());
         for c in corridors.iter() {
@@ -1517,7 +1603,7 @@ impl OsmBuild {
             .map(|b| {
                 self.corridor_ids
                     .get(b.corridor)
-                    .cloned()
+                    .map(|m| m.ids.clone())
                     .unwrap_or_default()
             })
             .collect()
@@ -1528,6 +1614,9 @@ impl OsmBuild {
     }
 }
 
+/// A bus for a mapped element. `confidence` is a fixed value per kind of
+/// element (0.9 for a substation, 0.85 for a converter, 0.6 for a junction
+/// or line end), not an estimate ([`DraftBus::confidence`]).
 #[allow(clippy::too_many_arguments)]
 fn osm_bus(
     data: &ContextData,
@@ -1593,7 +1682,7 @@ fn unit(bus: usize, fuel: Fuel, mw: f64, makeup: bool, rng: &mut Stream) -> Draf
 fn prune_dead_ends(
     buses: &mut Vec<DraftBus>,
     corridors: &mut Vec<Corridor>,
-    ids: &mut Vec<Vec<i64>>,
+    ids: &mut Vec<MappedCorridor>,
     sites: &mut [Vec<usize>],
     hvdc: &mut [DraftHvdc],
 ) -> usize {
@@ -1687,6 +1776,15 @@ fn prune_dead_ends(
     removed
 }
 
+/// What a corridor carries from the map: the OSM way ids of its route and
+/// its mapped circuits by the rule that counted them. Empty for a
+/// transformer inside a site and for an interconnect.
+#[derive(Clone, Debug, Default)]
+struct MappedCorridor {
+    ids: Vec<i64>,
+    sources: CircuitSources,
+}
+
 /// Line points `(lon, lat, kV)` binned by grid cell, for the voltage a
 /// substation that tags none takes from the lines near it.
 type VoltageGrid = BTreeMap<(i64, i64), Vec<(f64, f64, f64)>>;
@@ -1757,6 +1855,8 @@ pub fn connect_components(buses: &[DraftBus], corridors: &mut Vec<Corridor>) -> 
             circuits: 1,
             route,
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
         added += 1;
         // The whole component of `i` joins the tree.
@@ -1833,6 +1933,8 @@ pub fn connect_components(buses: &[DraftBus], corridors: &mut Vec<Corridor>) -> 
                 circuits: 1,
                 route: vec![(buses[a].lon, buses[a].lat), (buses[b].lon, buses[b].lat)],
                 is_delaunay: false,
+                cable_km: 0.0,
+                submarine_km: 0.0,
             });
             added += 1;
         }
@@ -1880,6 +1982,8 @@ mod tests {
             circuits: 1,
             route: vec![(0.0, 0.0), (4.0, 0.0)],
             is_delaunay: false,
+            cable_km: 0.0,
+            submarine_km: 0.0,
         }];
         assert_eq!(connect_components(&buses, &mut corridors), 1);
         let tie = &corridors[1];
@@ -1898,7 +2002,9 @@ mod tests {
             kv: 220.0,
             levels: vec![(220.0, 1)],
             circuits: 1,
+            circuit_source: CircuitSource::Default,
             is_cable: false,
+            is_submarine: false,
             is_dc: false,
         }
     }
@@ -1959,6 +2065,37 @@ mod tests {
         let unsplit: Vec<OsmLine> = ways.into_iter().chain([shared]).collect();
         let out = line_sections(&unsplit, &[], 0.0);
         assert_eq!(out.iter().filter(|s| s.kv == 220.0).count(), 2, "{out:?}");
+    }
+
+    #[test]
+    fn a_section_measures_its_cable_and_takes_its_circuit_sources() {
+        // Overhead, then underground, then submarine, through two pass-through
+        // points: one section whose cable stretches are measured by kind.
+        let overhead = line(1, &[(0.0, 0.0), (1.0, 0.0)]);
+        let mut land = line(2, &[(1.0, 0.0), (1.5, 0.0)]);
+        land.is_cable = true;
+        land.circuits = 2;
+        land.circuit_source = CircuitSource::Cables;
+        let mut sea = line(3, &[(1.5, 0.0), (2.0, 0.0)]);
+        sea.is_cable = true;
+        sea.is_submarine = true;
+        // A parallel way over the first stretch: that edge carries two
+        // circuits, the most of any edge, and is not all cable.
+        let mut parallel = line(4, &[(0.0, 0.0), (1.0, 0.0)]);
+        parallel.circuits = 2;
+        parallel.circuit_source = CircuitSource::Tag;
+        parallel.is_cable = true;
+        let out = line_sections(&[overhead, land, sea, parallel], &[], 0.0);
+        assert_eq!(out.len(), 1, "{out:?}");
+        let half = haversine_km(1.0, 0.0, 1.5, 0.0);
+        assert!((out[0].cable_km - half).abs() < 1e-9, "{out:?}");
+        assert!((out[0].submarine_km - half).abs() < 1e-9, "{out:?}");
+        assert_eq!(out[0].circuits, 3);
+        assert_eq!(
+            out[0].sources,
+            CircuitSources([2, 0, 0, 0, 1]),
+            "the busiest edge's rules"
+        );
     }
 
     #[test]

@@ -51,6 +51,11 @@ pub struct Corridor {
     /// Three-point route in frame longitudes: ends plus a jittered midpoint.
     pub route: Vec<(f64, f64)>,
     pub is_delaunay: bool,
+    /// Length of the route that runs as underground cable, km; 0 for an
+    /// overhead line and for every synthetic corridor.
+    pub cable_km: f64,
+    /// Length of the route that runs as submarine cable, km.
+    pub submarine_km: f64,
 }
 
 /// Maximum nodal degree the mesh and loops may create (the trees are exempt).
@@ -123,6 +128,8 @@ pub fn build_topology(
             circuits: 1,
             route,
             is_delaunay: delaunay_edges.contains(e),
+            cable_km: 0.0,
+            submarine_km: 0.0,
         });
     }
     out
@@ -349,6 +356,8 @@ pub(crate) fn corridor_between(
         circuits: 1,
         route,
         is_delaunay,
+        cable_km: 0.0,
+        submarine_km: 0.0,
     }
 }
 
