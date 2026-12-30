@@ -1,6 +1,6 @@
 {
   "name": "@tellegen/webmcp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "WebMCP tools for interactive Tellegen browser hosts.",
   "keywords": [
     "webmcp",

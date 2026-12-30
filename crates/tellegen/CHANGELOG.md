@@ -4,6 +4,12 @@ Written by release-plz from the commits between tags. Releases through 0.1.1,
 when all three surfaces moved together, are in the
 [root `CHANGELOG.md`](../../CHANGELOG.md).
 
+## [0.10.1](https://github.com/eigenergy/tellegen/compare/v0.10.0...v0.10.1) - 2026-12-30
+
+### Added
+
+- Enforce a bus's voltage unbalance cap in multiconductor AC OPF ([#716](https://github.com/eigenergy/tellegen/pull/716))
+
 ## [0.10.0](https://github.com/eigenergy/tellegen/compare/v0.9.1...v0.10.0) - 2026-12-30
 
 ### Breaking
