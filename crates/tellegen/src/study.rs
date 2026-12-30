@@ -371,6 +371,7 @@ fn solve_state(
             // ZIP and exponential loads are solved exactly inside the Newton
             // iteration; the retained model carries them, so sensitivities and
             // previews differentiate the system that was solved.
+            crate::model::islands::require_island_references(net, None)?;
             let instance = AcNetwork::infer_pf_instance(net.clone()).map_err(|e| e.to_string())?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(&instance)?,
@@ -381,6 +382,10 @@ fn solve_state(
             Ok(Box::new(AcPfState { net, sol }))
         }
         (StudyInput::AcPf(instance), Problem::AcPf) => {
+            crate::model::islands::require_island_references(
+                instance.network(),
+                Some(instance.specifications()),
+            )?;
             let (net, sol) = ac_pf_solved_with_options(
                 AcNetwork::from_pf_instance(instance)?,
                 req,
@@ -660,6 +665,18 @@ impl Study {
         module_json: &str,
         request: &crate::settings::SettingsRequest,
     ) -> Result<Self, String> {
+        Self::from_dynamic_module_with_settings(
+            crate::ir::deserialize_module(module_json)?,
+            request,
+        )
+    }
+
+    /// Start a retained interactive solve from an already-parsed module with
+    /// the common calculation settings, avoiding a JSON round-trip.
+    pub fn from_dynamic_module_with_settings(
+        module: PioModule<PioValue>,
+        request: &crate::settings::SettingsRequest,
+    ) -> Result<Self, String> {
         let resolved = crate::settings::resolve(request)?;
         let formulation = resolved.calculation.problem().ok_or_else(|| {
             format!(
@@ -667,11 +684,7 @@ impl Study {
                 resolved.calculation
             )
         })?;
-        Self::from_dynamic_module(
-            crate::ir::deserialize_module(module_json)?,
-            formulation,
-            resolved.effective,
-        )
+        Self::from_dynamic_module(module, formulation, resolved.effective)
     }
 
     /// Effective non-default options used by every commit and sensitivity solve.
@@ -686,18 +699,21 @@ impl Study {
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
         crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
-        if options.branch_susceptance_formula.is_none() {
-            return Self::new(module_json, formulation);
-        }
         let module = crate::ir::deserialize_module(module_json).map_err(|e| e.to_string())?;
         Self::from_dynamic_module_with_options(module, formulation, options)
     }
 
-    fn from_dynamic_module_with_options(
+    /// Start a retained interactive solve from an already-parsed dynamic module
+    /// with explicit DC options. A typed instance remains authoritative.
+    pub fn from_dynamic_module_with_options(
         module: PioModule<PioValue>,
         formulation: Problem,
         options: crate::StudyOptions,
     ) -> Result<Self, String> {
+        crate::dc_formula::validate(formulation, options.branch_susceptance_formula)?;
+        if options.branch_susceptance_formula.is_none() {
+            return Self::from_saved_module(module, formulation);
+        }
         let mut request = crate::settings::SettingsRequest::new(formulation.into());
         if let Some(record) = module.extensions().get(crate::settings::record::EXTENSION) {
             if let Some(saved) = crate::settings::record::read(record).settings {

@@ -139,6 +139,7 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     });
     if (fatal) {
       handles.studies.clear();
+      handles.balancedInputs.clear();
       handles.mcPfSessions.clear();
       handles.mcInputs.clear();
       handles.distributionSessions.clear();
