@@ -120,11 +120,8 @@ outline; line vertices against the outline rasterised at 0.02°.
 ## Results
 
 All runs use the request in `california.json` with the engine in this repository. The
-synthetic scorecard was measured on 30 December 2026 with engine 0.12.4
-(`../refresh-2026-12.json`). The OpenStreetMap scorecard is from 7 November 2026, engine
-0.7.0: its Overpass document is not stored, and MapToGrid's server now answers from later
-map data with a query that also fetches circuit relations, so it cannot reproduce the hash
-below.
+synthetic and OpenStreetMap scorecards were measured on 30 December 2026 with engine 0.12.4
+(`../refresh-2026-12.json`).
 
 - `baseline/`: the generator before any California-specific data or tuning (the US
   national ladder and demand). 7 of 47 metrics pass at every seed. It was scored before
@@ -140,33 +137,44 @@ below.
   (0.06 and 0.5) the engine failed the pass rule at every seed, 41, 41 and 40 of 53
   (`climb-log.md`).
 - `osm/`: **passes**, 40 of the 46 metrics the map supports, with every critical check met
-  (DC OPF optimal; AC voltages 0.960–1.024 pu). Seven metrics are map-limited (below). It
-  meets all six siting metrics: the mapped substations put 17.4% of the sited buses in
-  cells under 20,000 people (CATS 18.1%) and 37.0% in the ten most populous cells (35.0%),
-  with a Los Angeles to Modoc and Lassen ratio of 25 (42). It
-  fails on buses after series reduction (3,317 against at least 6,260), sites (2,835
-  against at least 3,749, where the map has 3,948 substations of any kind), transformers per
-  site (0.39 against at most 0.20), mean degree (2.74 against at most 2.69), the degree
-  distribution (L1 0.70 against 0.20) and line density (Spearman 0.83 against 0.85, where
-  the map itself reaches 0.86). Over all 53 metrics, map-limited ones included, it passes
-  40 (75%).
+  (DC OPF optimal; AC voltages 0.965–1.026 pu). Seven metrics are map-limited (below). It
+  meets all six siting metrics: the mapped substations put 17.7% of the sited buses in cells
+  under 20,000 people (CATS 18.1%) and 36.7% in the ten most populous cells (35.0%), with a
+  Los Angeles to Modoc and Lassen ratio of 25 (42). It fails on buses after series reduction
+  (3,344 against at least 6,260), sites (2,846 against at least 3,749, where the map has
+  3,953 substations of any kind), transformers per site (0.42 against at most 0.20), mean
+  degree (2.78 against at most 2.69), the degree distribution (L1 0.72 against 0.20) and
+  line density (Spearman 0.84 against 0.85, where the map itself reaches 0.87). Over all 53
+  metrics, map-limited ones included, it passes 40 (75%).
 
-The OpenStreetMap document is MapToGrid's Overpass server's answer to the engine's query for
-California (`tellegen synth-overpass-queries`), `osm_base` 2026-10-26T01:00:03Z,
-40,212 elements, SHA-256
-`74cf4a8bf4f4835ecf8290dc30502a006fc6961eff91a89a38568eeafa1e0b1b`. It is not committed.
+The OpenStreetMap document is MapToGrid's Overpass server's answer, fetched once on
+30 December 2026, to the query engine 0.12.4 writes for California (`tellegen
+synth-overpass-queries` on `california.json` with `"source": "osm"`; query text SHA-256
+`df8daa75483dc0a362b3d924a6070f8eda3e996e486eeb238bb78e2f36611be4`): `osm_base`
+2026-12-21T01:00:04Z, 40,824 elements, SHA-256
+`3964a96593956699c7fd4ae33921a44c7366794b17f4a2cfe7c7ed4f816a967a`. It is OpenStreetMap data
+under the ODbL and is not committed.
+
+This is not the input of the earlier OSM results. The document changed: the map data is
+newer, and the query now also fetches the circuit and `line_section` relations of the lines.
+The numbers above are therefore not on the same input as those of 7 November 2026. That
+earlier document had `osm_base` 2026-10-26T01:00:03Z, but its two records name different
+SHA-256 hashes (`74cf4a8bf4f4…` in the earlier text of this README, `3f5757e6a7b0…` in
+`../refresh-2026-11.json`), and neither document was stored, so neither can be checked. On
+it the engine of 7 November passed 40 of the same 46 metrics, with the same seven
+map-limited.
 
 The seven map-limited metrics, with what the map holds:
 
 | Metric | CATS | Map | OSM grid |
 | --- | ---: | ---: | ---: |
-| Nameplate (GW) | 68.0 | at least 102.4 (1,194 plants tag no output) | 118.6 |
+| Nameplate (GW) | 68.0 | at least 102.4 (1,215 plants tag no output) | 118.8 |
 | Fuel mix TVD | – | 0.18 | 0.18 |
 | Bus share at 66 kV | 0.651 | 0.451 | 0.424 |
-| Bus share at 115 kV | 0.225 | 0.298 | 0.292 |
-| Bus share at 230 kV | 0.113 | 0.224 | 0.251 |
-| Circuit-km at 66 kV | 20,391 | 11,454 | 14,092 |
-| Circuit-km at 230 kV | 13,352 | 21,979 | 23,492 |
+| Bus share at 115 kV | 0.225 | 0.298 | 0.295 |
+| Bus share at 230 kV | 0.113 | 0.224 | 0.249 |
+| Circuit-km at 66 kV | 20,391 | 11,534 | 13,826 |
+| Circuit-km at 230 kV | 13,352 | 21,985 | 23,356 |
 
 These are differences of data, not of the design:
 
@@ -174,7 +182,7 @@ These are differences of data, not of the design:
   hold 11.5 GW of batteries against CATS's 2.1 GW of storage, and 26.0 GW of solar against
   11.6 GW.
 - **Coverage.** The map holds about 11,500 circuit-km in the 66 kV class against CATS's
-  20,400, and 1,750 of its 3,948 substations tag a voltage of 56 kV or more.
+  20,400, and 1,754 of its 3,953 substations tag a voltage of 56 kV or more.
 - **Modelling convention.** CATS models 1,015 of its 1,133 230 kV corridors as one branch,
   while most of California's 230 kV lines are double-circuit and the map tags them so. CATS
   also T-taps its substations through junction buses: 53% of its reduced buses have degree

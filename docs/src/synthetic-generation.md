@@ -552,18 +552,17 @@ PowerIO's `gridfm` format is the Parquet dataset layout.
 - Requests are capped at 12,000 buses (`limits.max_bus_count`), and a
   transmission-only automatic count stops at 3,000, which the largest
   countries reach. OpenStreetMap mode keeps to the request cap by leaving
-  out its lowest voltage levels. Earlier single-area measurements recorded
-  1.0–1.2 s natively and 1.5 s in wasm for China at 3,000 buses, and
-  1.4–1.5 s natively and 2.0 s in wasm for the United States, including an AC
-  calculation that failed in that older model. These measurements in
-  `validation/evidence/synth` predate the synchronous-area changes below.
-- Earlier warm-start studies found seed-dependent AC convergence for several
-  countries. `validation/evidence/synth` records three seeds on two
-  outlines (Natural Earth 1:50m and 1:110m):
-  every run passes DC. The warm-start evaluation passes AC inside the band
-  in 53 of 54 and 49 of 51 runs. The United States passes all six runs;
-  Australia's three remaining failures depend on seed and outline. See
-  `validation/evidence/synth/warm-start-262` for timings and numerical comparisons.
+  out its lowest voltage levels. With engine 0.12.4 on an Apple M5 Pro, China
+  and the United States at 3,000 buses generate in 0.5–0.7 s natively (median
+  of three seeds) and in 0.7 and 1.0 s in wasm on the 1:110m outline
+  (`validation/evidence/synth`).
+- `validation/evidence/synth` records three seeds on two outlines (Natural
+  Earth 1:50m and 1:110m) with engine 0.12.4: every run passes DC, and AC
+  passes inside the band in 54 of 54 and 50 of 51 runs. The United States no
+  longer passes all six runs: on the 1:110m outline at seed 2026 its AC power
+  flow converges with six buses above 1.1 pu, up to 1.76 pu. See
+  `validation/evidence/synth/warm-start-262` for the warm-start timings and
+  numerical comparisons.
 - Clustering in generated grids runs higher than in the ACTIVSg200 and
   GOC500 references, because the Gabriel mesh is rich in triangles. Their
   highest nodal degree is also lower, since the mesh caps it at 8.

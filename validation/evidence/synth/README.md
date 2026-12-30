@@ -8,15 +8,17 @@ regressions below were measured on 30 December 2026 with engine 0.12.4
 every input hash and the hashes of the result files. Every DC OPF is
 optimal, 54 of 54 runs on the 1:50m outlines and 51 of 51 on the app's
 1:110m layer. The AC power flow converges inside 0.9–1.1 pu in 54 of 54 and
-50 of 51. California passes 49, 47 and 47 of its 53 synthetic metrics.
-OpenStreetMap California was not rescored: its Overpass document is not
-stored, and the server's current answer cannot reproduce the recorded hash,
-so `cats/osm/` still holds the 7 November result on engine 0.7.0 (40 of the
-46 metrics its map supports).
+50 of 51. California passes 49, 47 and 47 of its 53 synthetic metrics, and
+in OpenStreetMap mode 40 of the 46 metrics its map supports. That
+OpenStreetMap result is on a new Overpass document, fetched on 30 December
+2026 (`cats/README.md`): the map data is newer, and the query now also
+fetches circuit and `line_section` relations, so it is not on the same input
+as the 7 November result. The two earlier records named different hashes
+for the 2026-10-26 document, and neither document was stored.
 
 The previous measurement, on 7 November 2026 with engine 0.7.0
 (`refresh-2026-11.json`), gave 53 of 54 and 48 of 51 runs in band and the
-same synthetic California counts; the [AC warm-start
+same California counts; the [AC warm-start
 evaluation](warm-start-262/README.md) of 9 November compares the same 105
 requests before and after the engine started its AC solves from the planned
 state.
