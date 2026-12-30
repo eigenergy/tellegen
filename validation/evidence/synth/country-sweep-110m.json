@@ -1,7 +1,7 @@
 {
   "schema": "tellegen.synth-sweep/2",
   "outline": "the MapToGrid app's 1:110m layer (regions.py --outline app-110m), the app's default request",
-  "tellegen_sha256": "sha256:5a35f28dedd28b428dcc3933b0489163af43fbb2c9cd06cc678364e7974f91fb",
+  "tellegen_sha256": "sha256:0c070f43650b113b67d5f297beb989ebae59b91911e3482db89630f9264c6b26",
   "peak_references_sha256": "sha256:8aec1e501fbb3e25ee8973b8a4eaae259e9dfdae5bb4ea3c1191c25abd1fd2b2",
   "seeds": [
     1,
@@ -76,7 +76,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.2988750000000024,
+      "ac_solve_ms": 2.048791999999999,
       "ac_iterations": 2,
       "ac_residual": 4.354096458381029e-09,
       "ac_initializations": [
@@ -106,17 +106,17 @@
         1.0212452281018463
       ],
       "valid": true,
-      "engine_ms": 45.70820799999999,
-      "generation_ms": 35.918126,
+      "engine_ms": 43.964375,
+      "generation_ms": 34.69275,
       "stage_ms": {
-        "context": 14.138124999999999,
-        "site_buses": 5.721041999999997,
-        "topology": 0.5185840000000006,
-        "electrify": 15.540375000000004,
-        "dc_opf": 7.329833000000001,
-        "calibrate": 0.11162499999999653,
-        "ac_pf": 2.3289159999999924,
-        "finalize": 0.01970800000000139
+        "context": 13.216542,
+        "site_buses": 5.903041,
+        "topology": 0.5185420000000001,
+        "electrify": 15.054624999999998,
+        "dc_opf": 7.103290999999999,
+        "calibrate": 0.08104200000000361,
+        "ac_pf": 2.0711669999999955,
+        "finalize": 0.016125000000002387
       },
       "warnings": [
         "branch_target_exceeded",
@@ -169,7 +169,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.024958000000005,
+      "ac_solve_ms": 1.990916999999996,
       "ac_iterations": 2,
       "ac_residual": 6.1587263483486865e-09,
       "ac_initializations": [
@@ -199,17 +199,17 @@
         1.025192162291736
       ],
       "valid": true,
-      "engine_ms": 46.66646000000001,
-      "generation_ms": 36.959543000000004,
+      "engine_ms": 45.46162400000001,
+      "generation_ms": 36.215666,
       "stage_ms": {
-        "context": 14.093958,
-        "site_buses": 6.254959000000001,
-        "topology": 0.5506670000000042,
-        "electrify": 16.059959,
-        "dc_opf": 7.553542,
-        "calibrate": 0.0918750000000017,
-        "ac_pf": 2.047000000000004,
-        "finalize": 0.014499999999998181
+        "context": 13.45325,
+        "site_buses": 6.046207999999998,
+        "topology": 0.5330410000000008,
+        "electrify": 16.183167,
+        "dc_opf": 7.123125000000002,
+        "calibrate": 0.09350000000000591,
+        "ac_pf": 2.0149159999999995,
+        "finalize": 0.014417000000001678
       },
       "warnings": [
         "generation_spread",
@@ -263,7 +263,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.056291999999992,
+      "ac_solve_ms": 1.9344579999999993,
       "ac_iterations": 2,
       "ac_residual": 8.438270651667246e-09,
       "ac_initializations": [
@@ -293,17 +293,17 @@
         1.0213062969211062
       ],
       "valid": true,
-      "engine_ms": 46.86146,
-      "generation_ms": 37.338083999999995,
+      "engine_ms": 45.182792,
+      "generation_ms": 36.078875,
       "stage_ms": {
-        "context": 14.144167,
-        "site_buses": 5.941916999999997,
-        "topology": 0.5123749999999987,
-        "electrify": 16.739625,
-        "dc_opf": 7.320958999999995,
-        "calibrate": 0.10862500000000352,
-        "ac_pf": 2.078209000000008,
-        "finalize": 0.015582999999999458
+        "context": 13.432457999999999,
+        "site_buses": 5.7112919999999985,
+        "topology": 0.5240000000000009,
+        "electrify": 16.411125,
+        "dc_opf": 7.057833000000002,
+        "calibrate": 0.07720799999999883,
+        "ac_pf": 1.955959,
+        "finalize": 0.012917000000001622
       },
       "warnings": [
         "generation_spread",
@@ -355,7 +355,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 5.110375000000005,
+      "ac_solve_ms": 4.917209,
       "ac_iterations": 2,
       "ac_residual": 3.018174599134227e-10,
       "ac_initializations": [
@@ -370,17 +370,17 @@
         1.0219233685432911
       ],
       "valid": true,
-      "engine_ms": 130.572707,
-      "generation_ms": 104.509999,
+      "engine_ms": 128.056374,
+      "generation_ms": 102.84608200000002,
       "stage_ms": {
-        "context": 40.533125,
-        "site_buses": 21.521250000000002,
-        "topology": 1.0773329999999959,
-        "electrify": 41.378291,
-        "dc_opf": 20.681042000000005,
-        "calibrate": 0.25070800000001725,
-        "ac_pf": 5.115832999999981,
-        "finalize": 0.015125000000011823
+        "context": 39.242958,
+        "site_buses": 21.457625,
+        "topology": 1.1117910000000037,
+        "electrify": 41.03370800000002,
+        "dc_opf": 20.003875000000008,
+        "calibrate": 0.2696249999999907,
+        "ac_pf": 4.921875,
+        "finalize": 0.01491699999999696
       },
       "warnings": [
         "branch_target_exceeded",
@@ -431,7 +431,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 6.085667000000001,
+      "ac_solve_ms": 5.04412499999998,
       "ac_iterations": 2,
       "ac_residual": 1.590979292753758e-10,
       "ac_initializations": [
@@ -446,17 +446,17 @@
         1.021519210055216
       ],
       "valid": true,
-      "engine_ms": 147.09729199999998,
-      "generation_ms": 112.16116600000001,
+      "engine_ms": 129.096542,
+      "generation_ms": 102.123292,
       "stage_ms": {
-        "context": 41.796416,
-        "site_buses": 22.324250000000006,
-        "topology": 1.0973749999999853,
-        "electrify": 46.94312500000001,
-        "dc_opf": 28.503292000000002,
-        "calibrate": 0.3202919999999949,
-        "ac_pf": 6.091374999999999,
-        "finalize": 0.021166999999991276
+        "context": 38.517875000000004,
+        "site_buses": 21.262167000000005,
+        "topology": 1.1068330000000017,
+        "electrify": 41.236416999999996,
+        "dc_opf": 21.661292000000003,
+        "calibrate": 0.24637500000001467,
+        "ac_pf": 5.049499999999995,
+        "finalize": 0.01608299999998053
       },
       "warnings": [
         "branch_target_exceeded",
@@ -507,7 +507,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 5.427583000000027,
+      "ac_solve_ms": 5.07808399999999,
       "ac_iterations": 2,
       "ac_residual": 1.6130795310598245e-10,
       "ac_initializations": [
@@ -522,17 +522,17 @@
         1.0214949616587634
       ],
       "valid": true,
-      "engine_ms": 136.151291,
-      "generation_ms": 108.89433299999999,
+      "engine_ms": 128.282751,
+      "generation_ms": 102.728375,
       "stage_ms": {
-        "context": 42.874125,
-        "site_buses": 22.251040999999994,
-        "topology": 1.0855420000000038,
-        "electrify": 42.68362499999999,
-        "dc_opf": 21.543125000000003,
-        "calibrate": 0.2617090000000246,
-        "ac_pf": 5.433082999999982,
-        "finalize": 0.019040999999987207
+        "context": 39.216291,
+        "site_buses": 21.517041999999996,
+        "topology": 1.1417920000000024,
+        "electrify": 40.853249999999996,
+        "dc_opf": 20.15100000000001,
+        "calibrate": 0.30495899999999665,
+        "ac_pf": 5.083541999999994,
+        "finalize": 0.014874999999989313
       },
       "warnings": [
         "branch_target_exceeded",
@@ -582,7 +582,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 4.712667,
+      "ac_solve_ms": 2.893583000000003,
       "ac_iterations": 5,
       "ac_residual": 1.2814498073776548e-10,
       "ac_initializations": [
@@ -597,17 +597,17 @@
         1.026118804910569
       ],
       "valid": true,
-      "engine_ms": 35.37604,
-      "generation_ms": 19.782083000000004,
+      "engine_ms": 23.500167,
+      "generation_ms": 14.247041999999999,
       "stage_ms": {
-        "context": 3.215125,
-        "site_buses": 5.518333000000001,
-        "topology": 0.7572080000000003,
-        "electrify": 10.291417000000001,
-        "dc_opf": 10.69725,
-        "calibrate": 0.164832999999998,
-        "ac_pf": 4.716166000000001,
-        "finalize": 0.015708000000003608
+        "context": 2.916417,
+        "site_buses": 4.073,
+        "topology": 0.39558299999999935,
+        "electrify": 6.862041999999999,
+        "dc_opf": 6.266416999999999,
+        "calibrate": 0.07933300000000187,
+        "ac_pf": 2.895875,
+        "finalize": 0.01150000000000162
       },
       "warnings": [
         "branch_target_exceeded"
@@ -655,7 +655,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.4206249999999976,
+      "ac_solve_ms": 2.4061249999999994,
       "ac_iterations": 4,
       "ac_residual": 1.8883185015639015e-09,
       "ac_initializations": [
@@ -670,17 +670,17 @@
         1.0247332294552347
       ],
       "valid": true,
-      "engine_ms": 25.210624999999997,
-      "generation_ms": 16.3615,
+      "engine_ms": 24.712999999999997,
+      "generation_ms": 16.077917,
       "stage_ms": {
-        "context": 2.932083,
-        "site_buses": 4.342834,
-        "topology": 0.39200000000000035,
-        "electrify": 8.694582999999998,
-        "dc_opf": 6.344916999999999,
-        "calibrate": 0.06824999999999903,
-        "ac_pf": 2.4226670000000006,
-        "finalize": 0.013290999999998832
+        "context": 2.8170830000000002,
+        "site_buses": 4.33075,
+        "topology": 0.39245900000000056,
+        "electrify": 8.537624999999998,
+        "dc_opf": 6.149000000000001,
+        "calibrate": 0.06666699999999892,
+        "ac_pf": 2.4080829999999978,
+        "finalize": 0.011333000000000482
       },
       "warnings": [
         "branch_target_exceeded"
@@ -728,7 +728,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.734500000000004,
+      "ac_solve_ms": 2.874417000000001,
       "ac_iterations": 5,
       "ac_residual": 1.4050248881014582e-09,
       "ac_initializations": [
@@ -743,17 +743,17 @@
         1.040702640200735
       ],
       "valid": true,
-      "engine_ms": 23.381249999999994,
-      "generation_ms": 14.268457999999999,
+      "engine_ms": 22.608082999999997,
+      "generation_ms": 13.615541,
       "stage_ms": {
-        "context": 3.2115,
-        "site_buses": 4.524958,
-        "topology": 0.4039999999999999,
-        "electrify": 6.128,
-        "dc_opf": 6.264125,
-        "calibrate": 0.09770900000000182,
-        "ac_pf": 2.736457999999999,
-        "finalize": 0.014499999999994628
+        "context": 2.873625,
+        "site_buses": 4.454416999999999,
+        "topology": 0.4053330000000006,
+        "electrify": 5.882166,
+        "dc_opf": 6.0276250000000005,
+        "calibrate": 0.07724999999999937,
+        "ac_pf": 2.8770419999999994,
+        "finalize": 0.010624999999997442
       },
       "warnings": [
         "branch_target_exceeded"
@@ -803,7 +803,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 22.758375,
+      "ac_solve_ms": 21.865332999999964,
       "ac_iterations": 3,
       "ac_residual": 5.140529696356921e-09,
       "ac_initializations": [
@@ -843,17 +843,17 @@
         1.02658647985285
       ],
       "valid": true,
-      "engine_ms": 647.1175860000002,
-      "generation_ms": 451.75345999999996,
+      "engine_ms": 572.9384999999999,
+      "generation_ms": 385.352584,
       "stage_ms": {
-        "context": 32.786874999999995,
-        "site_buses": 155.32529200000002,
-        "topology": 4.680958999999973,
-        "electrify": 258.960334,
-        "dc_opf": 87.51083400000005,
-        "calibrate": 84.75954200000001,
-        "ac_pf": 23.06766700000003,
-        "finalize": 0.02608300000008512
+        "context": 31.065375,
+        "site_buses": 98.671458,
+        "topology": 4.573167000000012,
+        "electrify": 251.04258399999995,
+        "dc_opf": 83.34862500000003,
+        "calibrate": 82.06741599999998,
+        "ac_pf": 22.144083000000023,
+        "finalize": 0.02579199999991033
       },
       "warnings": [
         "bus_count_capped",
@@ -907,7 +907,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 30.535916999999984,
+      "ac_solve_ms": 21.96954100000005,
       "ac_iterations": 3,
       "ac_residual": 3.2748454226183554e-09,
       "ac_initializations": [
@@ -947,17 +947,17 @@
         1.0251411699224326
       ],
       "valid": true,
-      "engine_ms": 541.221792,
-      "generation_ms": 411.4613330000001,
+      "engine_ms": 501.788166,
+      "generation_ms": 396.13162400000004,
       "stage_ms": {
-        "context": 33.190000000000005,
-        "site_buses": 100.85308300000003,
-        "topology": 4.649499999999989,
-        "electrify": 272.76875000000007,
-        "dc_opf": 97.51349999999996,
-        "calibrate": 1.3691670000000045,
-        "ac_pf": 30.8396249999999,
-        "finalize": 0.03816700000004403
+        "context": 30.595458,
+        "site_buses": 111.299791,
+        "topology": 4.565124999999995,
+        "electrify": 249.67125000000004,
+        "dc_opf": 82.10858399999995,
+        "calibrate": 1.2615410000000224,
+        "ac_pf": 22.259374999999977,
+        "finalize": 0.02704199999999446
       },
       "warnings": [
         "bus_count_capped",
@@ -1011,7 +1011,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 23.374874999999975,
+      "ac_solve_ms": 22.435999999999922,
       "ac_iterations": 3,
       "ac_residual": 7.413028302316604e-09,
       "ac_initializations": [
@@ -1051,17 +1051,17 @@
         1.0269823912736302
       ],
       "valid": true,
-      "engine_ms": 503.11879099999993,
-      "generation_ms": 393.48587499999996,
+      "engine_ms": 480.9189989999999,
+      "generation_ms": 374.359582,
       "stage_ms": {
-        "context": 35.515958,
-        "site_buses": 103.54225000000001,
-        "topology": 4.706582999999966,
-        "electrify": 249.721084,
-        "dc_opf": 84.68716600000005,
-        "calibrate": 1.287208000000021,
-        "ac_pf": 23.63383299999998,
-        "finalize": 0.02470899999991616
+        "context": 30.646166,
+        "site_buses": 98.56937499999998,
+        "topology": 4.593208000000004,
+        "electrify": 240.55083299999998,
+        "dc_opf": 82.59158300000001,
+        "calibrate": 1.229458999999963,
+        "ac_pf": 22.714957999999967,
+        "finalize": 0.023416999999994914
       },
       "warnings": [
         "bus_count_capped",
@@ -1113,7 +1113,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 3.95091699999999,
+      "ac_solve_ms": 3.5939579999999935,
       "ac_iterations": 2,
       "ac_residual": 8.890648675596857e-09,
       "ac_initializations": [
@@ -1128,17 +1128,17 @@
         1.0260389776051617
       ],
       "valid": true,
-      "engine_ms": 68.91041599999997,
-      "generation_ms": 49.937083,
+      "engine_ms": 62.700334999999995,
+      "generation_ms": 45.321625,
       "stage_ms": {
-        "context": 31.332333,
-        "site_buses": 5.281417000000001,
-        "topology": 0.7081250000000026,
-        "electrify": 12.615207999999996,
-        "dc_opf": 14.864124999999994,
-        "calibrate": 0.13983299999999588,
-        "ac_pf": 3.955292,
-        "finalize": 0.01408299999998519
+        "context": 27.369917,
+        "site_buses": 5.111249999999995,
+        "topology": 0.7101249999999979,
+        "electrify": 12.130333,
+        "dc_opf": 13.615292000000004,
+        "calibrate": 0.15441699999999514,
+        "ac_pf": 3.5969169999999977,
+        "finalize": 0.012084000000008643
       },
       "warnings": [
         "generation_spread",
@@ -1188,7 +1188,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 3.5632500000000036,
+      "ac_solve_ms": 3.379084000000006,
       "ac_iterations": 2,
       "ac_residual": 9.401461081859352e-09,
       "ac_initializations": [
@@ -1203,17 +1203,17 @@
         1.0255164168295223
       ],
       "valid": true,
-      "engine_ms": 65.85958400000004,
-      "generation_ms": 47.992334000000014,
+      "engine_ms": 63.371459,
+      "generation_ms": 46.039874999999995,
       "stage_ms": {
-        "context": 29.353084000000003,
-        "site_buses": 5.189458000000002,
-        "topology": 0.7332080000000047,
-        "electrify": 12.716584000000005,
-        "dc_opf": 14.073292000000002,
-        "calibrate": 0.21370900000000148,
-        "ac_pf": 3.566791000000002,
-        "finalize": 0.01345800000001418
+        "context": 27.374540999999997,
+        "site_buses": 5.073625,
+        "topology": 0.7031669999999934,
+        "electrify": 12.888542000000001,
+        "dc_opf": 13.812584000000001,
+        "calibrate": 0.12429099999999238,
+        "ac_pf": 3.3826250000000115,
+        "finalize": 0.012084000000008643
       },
       "warnings": [
         "generation_spread",
@@ -1263,7 +1263,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 3.8815000000000026,
+      "ac_solve_ms": 3.4150840000000073,
       "ac_iterations": 2,
       "ac_residual": 4.321064145385023e-09,
       "ac_initializations": [
@@ -1278,17 +1278,17 @@
         1.0249737482581724
       ],
       "valid": true,
-      "engine_ms": 78.827584,
-      "generation_ms": 47.022499999999994,
+      "engine_ms": 78.05837499999998,
+      "generation_ms": 47.76645699999999,
       "stage_ms": {
-        "context": 28.444667,
-        "site_buses": 5.143042000000001,
-        "topology": 0.698915999999997,
-        "electrify": 12.735874999999993,
-        "dc_opf": 14.510542000000008,
-        "calibrate": 13.394459000000005,
-        "ac_pf": 3.8860420000000033,
-        "finalize": 0.014040999999991755
+        "context": 28.899583,
+        "site_buses": 5.180249999999997,
+        "topology": 0.7137079999999898,
+        "electrify": 12.972915999999998,
+        "dc_opf": 13.746250000000003,
+        "calibrate": 13.113416999999998,
+        "ac_pf": 3.418834000000004,
+        "finalize": 0.013416999999989798
       },
       "warnings": [
         "generation_spread",
@@ -1338,7 +1338,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.1047089999999997,
+      "ac_solve_ms": 2.0351669999999977,
       "ac_iterations": 2,
       "ac_residual": 2.5753254181970497e-09,
       "ac_initializations": [
@@ -1353,17 +1353,17 @@
         1.0211631615415184
       ],
       "valid": true,
-      "engine_ms": 27.325998000000002,
-      "generation_ms": 16.502333,
+      "engine_ms": 26.705833000000002,
+      "generation_ms": 16.192833999999998,
       "stage_ms": {
-        "context": 2.7009999999999996,
-        "site_buses": 2.978917,
-        "topology": 0.4506249999999996,
-        "electrify": 10.371791000000002,
-        "dc_opf": 8.598666000000001,
-        "calibrate": 0.10554099999999877,
-        "ac_pf": 2.106541,
-        "finalize": 0.012917000000001622
+        "context": 2.625542,
+        "site_buses": 3.019709,
+        "topology": 0.45441599999999926,
+        "electrify": 10.093167,
+        "dc_opf": 8.374333,
+        "calibrate": 0.08470800000000267,
+        "ac_pf": 2.037541000000001,
+        "finalize": 0.01641700000000057
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1411,7 +1411,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.1167500000000032,
+      "ac_solve_ms": 2.004292000000003,
       "ac_iterations": 2,
       "ac_residual": 4.069344902712935e-09,
       "ac_initializations": [
@@ -1426,17 +1426,17 @@
         1.0215285772291443
       ],
       "valid": true,
-      "engine_ms": 23.349582,
-      "generation_ms": 13.793625,
+      "engine_ms": 23.023793,
+      "generation_ms": 13.933166999999997,
       "stage_ms": {
-        "context": 2.6250829999999996,
-        "site_buses": 3.0132920000000003,
-        "topology": 0.4616250000000006,
-        "electrify": 7.693625,
-        "dc_opf": 7.307291999999999,
-        "calibrate": 0.11554100000000034,
-        "ac_pf": 2.119083,
-        "finalize": 0.014041000000002413
+        "context": 2.6584999999999996,
+        "site_buses": 2.963334,
+        "topology": 0.44758299999999895,
+        "electrify": 7.86375,
+        "dc_opf": 6.977500000000001,
+        "calibrate": 0.0954170000000012,
+        "ac_pf": 2.0063749999999985,
+        "finalize": 0.01133400000000151
       },
       "warnings": [
         "branch_target_exceeded",
@@ -1485,7 +1485,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.1949580000000033,
+      "ac_solve_ms": 2.051791999999999,
       "ac_iterations": 2,
       "ac_residual": 6.886805736794344e-09,
       "ac_initializations": [
@@ -1500,17 +1500,17 @@
         1.022739352833196
       ],
       "valid": true,
-      "engine_ms": 23.119748999999995,
-      "generation_ms": 13.777,
+      "engine_ms": 22.593624000000005,
+      "generation_ms": 13.507625,
       "stage_ms": {
-        "context": 2.715125,
-        "site_buses": 2.979875,
-        "topology": 0.45854199999999956,
-        "electrify": 7.623458,
-        "dc_opf": 7.045207999999999,
-        "calibrate": 0.08620799999999917,
-        "ac_pf": 2.197249999999997,
-        "finalize": 0.014082999999999402
+        "context": 2.594333,
+        "site_buses": 2.912083,
+        "topology": 0.4533750000000003,
+        "electrify": 7.547834000000001,
+        "dc_opf": 6.924750000000001,
+        "calibrate": 0.08558299999999974,
+        "ac_pf": 2.054207999999999,
+        "finalize": 0.02145800000000264
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1558,7 +1558,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 4.050875000000005,
+      "ac_solve_ms": 2.6235420000000005,
       "ac_iterations": 6,
       "ac_residual": 4.850644330645082e-10,
       "ac_initializations": [
@@ -1573,17 +1573,17 @@
         1.0511506451453678
       ],
       "valid": true,
-      "engine_ms": 39.39762400000001,
-      "generation_ms": 22.07029,
+      "engine_ms": 37.06899899999999,
+      "generation_ms": 21.695416,
       "stage_ms": {
-        "context": 13.062582999999998,
-        "site_buses": 2.5184580000000008,
-        "topology": 0.36495799999999967,
-        "electrify": 6.1242909999999995,
-        "dc_opf": 6.7869170000000025,
-        "calibrate": 6.467541999999998,
-        "ac_pf": 4.058958000000004,
-        "finalize": 0.013917000000006396
+        "context": 12.879917,
+        "site_buses": 2.4176660000000005,
+        "topology": 0.40237500000000104,
+        "electrify": 5.9954579999999975,
+        "dc_opf": 6.504833999999999,
+        "calibrate": 6.230790999999993,
+        "ac_pf": 2.6274999999999977,
+        "finalize": 0.010457999999999856
       },
       "warnings": [
         "demand_fallback",
@@ -1633,7 +1633,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 1.6919170000000001,
+      "ac_solve_ms": 1.6454999999999949,
       "ac_iterations": 2,
       "ac_residual": 5.824461468684206e-10,
       "ac_initializations": [
@@ -1648,17 +1648,17 @@
         1.0218298492647897
       ],
       "valid": true,
-      "engine_ms": 30.67754200000001,
-      "generation_ms": 21.904334000000002,
+      "engine_ms": 29.268500000000003,
+      "generation_ms": 20.787209000000004,
       "stage_ms": {
-        "context": 13.210374999999999,
-        "site_buses": 2.484750000000002,
-        "topology": 0.3479169999999989,
-        "electrify": 5.861292000000002,
-        "dc_opf": 6.990207999999999,
-        "calibrate": 0.07745800000000358,
-        "ac_pf": 1.6936670000000014,
-        "finalize": 0.01187500000000341
+        "context": 12.164916,
+        "site_buses": 2.430624999999999,
+        "topology": 0.34295900000000046,
+        "electrify": 5.848709000000003,
+        "dc_opf": 6.760749999999998,
+        "calibrate": 0.06212500000000176,
+        "ac_pf": 1.6476250000000014,
+        "finalize": 0.010790999999997553
       },
       "warnings": [
         "demand_fallback",
@@ -1709,7 +1709,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.4729579999999913,
+      "ac_solve_ms": 1.9472079999999963,
       "ac_iterations": 3,
       "ac_residual": 4.072298054325074e-13,
       "ac_initializations": [
@@ -1724,17 +1724,17 @@
         1.0262024294965557
       ],
       "valid": true,
-      "engine_ms": 37.34158299999999,
-      "generation_ms": 22.095708000000002,
+      "engine_ms": 35.19449999999999,
+      "generation_ms": 21.246124000000002,
       "stage_ms": {
-        "context": 13.328834,
-        "site_buses": 2.435958000000003,
-        "topology": 0.35770799999999703,
-        "electrify": 5.973208,
-        "dc_opf": 6.278792000000003,
-        "calibrate": 6.478374999999996,
-        "ac_pf": 2.475749999999998,
-        "finalize": 0.012957999999997583
+        "context": 12.681916,
+        "site_buses": 2.3769170000000006,
+        "topology": 0.35695800000000233,
+        "electrify": 5.830332999999998,
+        "dc_opf": 6.119791999999997,
+        "calibrate": 5.869749999999993,
+        "ac_pf": 1.9492499999999993,
+        "finalize": 0.009584000000003812
       },
       "warnings": [
         "demand_fallback",
@@ -1784,7 +1784,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.1568749999999994,
+      "ac_solve_ms": 2.0597919999999945,
       "ac_iterations": 2,
       "ac_residual": 8.071451562674525e-09,
       "ac_initializations": [
@@ -1799,17 +1799,17 @@
         1.025692369794962
       ],
       "valid": true,
-      "engine_ms": 40.212417,
-      "generation_ms": 29.452458,
+      "engine_ms": 38.370292000000006,
+      "generation_ms": 27.845501,
       "stage_ms": {
-        "context": 17.432707999999998,
-        "site_buses": 3.6531249999999993,
-        "topology": 0.4602920000000026,
-        "electrify": 7.906333,
-        "dc_opf": 8.472290999999998,
-        "calibrate": 0.1146670000000043,
-        "ac_pf": 2.1590419999999995,
-        "finalize": 0.013958999999999833
+        "context": 16.119457999999998,
+        "site_buses": 3.576500000000003,
+        "topology": 0.4603339999999996,
+        "electrify": 7.689208999999998,
+        "dc_opf": 8.363875000000004,
+        "calibrate": 0.08704099999999926,
+        "ac_pf": 2.0625,
+        "finalize": 0.011375000000001023
       },
       "warnings": [
         "branch_target_exceeded",
@@ -1858,7 +1858,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.572041999999996,
+      "ac_solve_ms": 2.3900000000000006,
       "ac_iterations": 3,
       "ac_residual": 3.339550858072471e-13,
       "ac_initializations": [
@@ -1873,17 +1873,17 @@
         1.0237205225451194
       ],
       "valid": true,
-      "engine_ms": 42.656499999999994,
-      "generation_ms": 32.483416999999996,
+      "engine_ms": 40.041917999999995,
+      "generation_ms": 30.184668,
       "stage_ms": {
-        "context": 17.9405,
-        "site_buses": 3.6792499999999997,
-        "topology": 0.4706249999999983,
-        "electrify": 10.393041999999998,
-        "dc_opf": 7.502333999999998,
-        "calibrate": 0.08133300000000077,
-        "ac_pf": 2.5746250000000046,
-        "finalize": 0.014790999999995336
+        "context": 16.932292,
+        "site_buses": 3.5684169999999966,
+        "topology": 0.47587500000000205,
+        "electrify": 9.208084,
+        "dc_opf": 7.376291999999999,
+        "calibrate": 0.07762500000000472,
+        "ac_pf": 2.3922079999999966,
+        "finalize": 0.01112499999999983
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1931,7 +1931,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.2070829999999972,
+      "ac_solve_ms": 2.118708000000005,
       "ac_iterations": 2,
       "ac_residual": 1.6916139045086709e-09,
       "ac_initializations": [
@@ -1946,17 +1946,17 @@
         1.0238104665560357
       ],
       "valid": true,
-      "engine_ms": 41.67529100000001,
-      "generation_ms": 31.074583,
+      "engine_ms": 39.446291,
+      "generation_ms": 29.320415999999994,
       "stage_ms": {
-        "context": 17.880582999999998,
-        "site_buses": 4.1491250000000015,
-        "topology": 0.4696250000000006,
-        "electrify": 8.57525,
-        "dc_opf": 8.251583,
-        "calibrate": 0.12650000000000006,
-        "ac_pf": 2.209167000000008,
-        "finalize": 0.01345799999999997
+        "context": 16.704292000000002,
+        "site_buses": 3.606082999999998,
+        "topology": 0.45054099999999764,
+        "electrify": 8.559499999999996,
+        "dc_opf": 7.908542000000001,
+        "calibrate": 0.08487500000000381,
+        "ac_pf": 2.120875000000005,
+        "finalize": 0.011583000000001675
       },
       "warnings": [
         "branch_target_exceeded",
@@ -2005,7 +2005,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.5247079999999933,
+      "ac_solve_ms": 2.3285420000000023,
       "ac_iterations": 2,
       "ac_residual": 2.1559108873137056e-09,
       "ac_initializations": [
@@ -2035,17 +2035,17 @@
         1.0240739165772161
       ],
       "valid": true,
-      "engine_ms": 32.91070799999999,
-      "generation_ms": 20.978250000000003,
+      "engine_ms": 30.122833000000007,
+      "generation_ms": 19.879000000000005,
       "stage_ms": {
-        "context": 4.393417,
-        "site_buses": 5.079416999999999,
-        "topology": 0.6974160000000005,
-        "electrify": 10.808000000000002,
-        "dc_opf": 9.204707999999997,
-        "calibrate": 0.15829199999999943,
-        "ac_pf": 2.553790999999997,
-        "finalize": 0.01566700000000054
+        "context": 4.186291000000001,
+        "site_buses": 5.000709,
+        "topology": 0.6815830000000016,
+        "electrify": 10.010417000000002,
+        "dc_opf": 7.773,
+        "calibrate": 0.10745800000000116,
+        "ac_pf": 2.350125000000002,
+        "finalize": 0.013249999999999318
       },
       "warnings": [
         "islands_cut",
@@ -2094,7 +2094,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 4.009417000000006,
+      "ac_solve_ms": 2.2965000000000018,
       "ac_iterations": 2,
       "ac_residual": 8.883901676803863e-09,
       "ac_initializations": [
@@ -2124,17 +2124,17 @@
         1.0239274820625006
       ],
       "valid": true,
-      "engine_ms": 46.553125,
-      "generation_ms": 30.056959000000003,
+      "engine_ms": 28.784540999999997,
+      "generation_ms": 18.72825,
       "stage_ms": {
-        "context": 5.991084,
-        "site_buses": 7.591708000000001,
-        "topology": 1.0015840000000011,
-        "electrify": 15.472583,
-        "dc_opf": 12.252915999999995,
-        "calibrate": 0.1666669999999968,
-        "ac_pf": 4.051833000000002,
-        "finalize": 0.02475000000000449
+        "context": 4.174083,
+        "site_buses": 4.865709,
+        "topology": 0.6952079999999992,
+        "electrify": 8.99325,
+        "dc_opf": 7.635375,
+        "calibrate": 0.08795800000000042,
+        "ac_pf": 2.3184579999999997,
+        "finalize": 0.014499999999998181
       },
       "warnings": [
         "islands_cut",
@@ -2184,7 +2184,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.7771670000000057,
+      "ac_solve_ms": 2.5337080000000007,
       "ac_iterations": 3,
       "ac_residual": 2.8954297917604954e-09,
       "ac_initializations": [
@@ -2214,17 +2214,17 @@
         1.0224850525685445
       ],
       "valid": true,
-      "engine_ms": 34.699417,
-      "generation_ms": 21.88875,
+      "engine_ms": 29.194709000000003,
+      "generation_ms": 18.472209,
       "stage_ms": {
-        "context": 4.475542,
-        "site_buses": 5.603,
-        "topology": 0.7996670000000012,
-        "electrify": 11.010541,
-        "dc_opf": 9.817292000000002,
-        "calibrate": 0.16783299999999812,
-        "ac_pf": 2.8054999999999914,
-        "finalize": 0.020042000000003668
+        "context": 4.072042000000001,
+        "site_buses": 4.855874999999999,
+        "topology": 0.6922499999999996,
+        "electrify": 8.852042,
+        "dc_opf": 8.0565,
+        "calibrate": 0.09762500000000074,
+        "ac_pf": 2.5552500000000045,
+        "finalize": 0.013124999999998721
       },
       "warnings": [
         "islands_cut",
@@ -2275,7 +2275,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 17.227832999999976,
+      "ac_solve_ms": 16.69708300000002,
       "ac_iterations": 3,
       "ac_residual": 4.305888978706207e-12,
       "ac_initializations": [
@@ -2290,17 +2290,17 @@
         1.0242366243571392
       ],
       "valid": true,
-      "engine_ms": 333.471711,
-      "generation_ms": 256.23471,
+      "engine_ms": 308.449624,
+      "generation_ms": 234.21491699999999,
       "stage_ms": {
-        "context": 64.73791700000001,
-        "site_buses": 66.94033400000002,
-        "topology": 3.0118339999999932,
-        "electrify": 121.544625,
-        "dc_opf": 59.134292000000016,
-        "calibrate": 0.8395840000000021,
-        "ac_pf": 17.240124999999978,
-        "finalize": 0.023000000000024556
+        "context": 58.947959,
+        "site_buses": 55.71737499999999,
+        "topology": 2.9796249999999986,
+        "electrify": 116.569958,
+        "dc_opf": 56.957291,
+        "calibrate": 0.5457079999999905,
+        "ac_pf": 16.71075000000002,
+        "finalize": 0.02095800000000736
       },
       "warnings": [
         "generation_spread",
@@ -2352,7 +2352,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 19.091790999999944,
+      "ac_solve_ms": 16.974833000000046,
       "ac_iterations": 3,
       "ac_residual": 3.6202152386977104e-12,
       "ac_initializations": [
@@ -2367,17 +2367,17 @@
         1.0244483055751974
       ],
       "valid": true,
-      "engine_ms": 324.52516599999996,
-      "generation_ms": 237.596166,
+      "engine_ms": 307.8269580000001,
+      "generation_ms": 228.10162499999998,
       "stage_ms": {
-        "context": 63.00000000000001,
-        "site_buses": 56.967499999999994,
-        "topology": 3.0338330000000013,
-        "electrify": 114.59483300000001,
-        "dc_opf": 66.963042,
-        "calibrate": 0.8377499999999145,
-        "ac_pf": 19.105375000000038,
-        "finalize": 0.022832999999991443
+        "context": 59.586708,
+        "site_buses": 55.931709,
+        "topology": 2.9909999999999854,
+        "electrify": 109.592208,
+        "dc_opf": 61.952,
+        "calibrate": 0.7653750000000059,
+        "ac_pf": 16.98791700000004,
+        "finalize": 0.020041000000048825
       },
       "warnings": [
         "generation_spread",
@@ -2429,7 +2429,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 17.25774999999993,
+      "ac_solve_ms": 16.529417000000024,
       "ac_iterations": 3,
       "ac_residual": 1.4631629241534938e-12,
       "ac_initializations": [
@@ -2444,17 +2444,17 @@
         1.0252897875656157
       ],
       "valid": true,
-      "engine_ms": 331.884042,
-      "generation_ms": 249.09716600000002,
+      "engine_ms": 307.1775400000001,
+      "generation_ms": 228.526624,
       "stage_ms": {
-        "context": 63.290417000000005,
-        "site_buses": 59.142332999999994,
-        "topology": 3.0792080000000084,
-        "electrify": 123.58520800000001,
-        "dc_opf": 64.66575,
-        "calibrate": 0.8273340000000076,
-        "ac_pf": 17.27212499999996,
-        "finalize": 0.021667000000036296
+        "context": 57.435666000000005,
+        "site_buses": 54.251625000000004,
+        "topology": 2.9426249999999925,
+        "electrify": 113.896708,
+        "dc_opf": 61.53150000000002,
+        "calibrate": 0.5545830000000365,
+        "ac_pf": 16.544083,
+        "finalize": 0.02075000000002092
       },
       "warnings": [
         "generation_spread",
@@ -2505,7 +2505,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 8.698707999999996,
+      "ac_solve_ms": 8.658749999999998,
       "ac_iterations": 3,
       "ac_residual": 1.7179591083049672e-12,
       "ac_initializations": [
@@ -2520,17 +2520,17 @@
         1.0244625814021084
       ],
       "valid": true,
-      "engine_ms": 107.15516599999998,
-      "generation_ms": 66.372666,
+      "engine_ms": 103.99833399999997,
+      "generation_ms": 64.63812499999999,
       "stage_ms": {
-        "context": 16.233333000000002,
-        "site_buses": 17.148916000000003,
-        "topology": 1.4101250000000007,
-        "electrify": 31.580291999999993,
-        "dc_opf": 31.63875,
-        "calibrate": 0.42070799999999053,
-        "ac_pf": 8.70537499999999,
-        "finalize": 0.017667000000002986
+        "context": 15.188542,
+        "site_buses": 16.951,
+        "topology": 1.355290999999994,
+        "electrify": 31.143291999999988,
+        "dc_opf": 30.35095799999999,
+        "calibrate": 0.32654199999998923,
+        "ac_pf": 8.66579200000001,
+        "finalize": 0.0169169999999923
       },
       "warnings": [
         "generation_spread",
@@ -2580,7 +2580,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 8.990499999999997,
+      "ac_solve_ms": 8.560749999999999,
       "ac_iterations": 3,
       "ac_residual": 2.359112905025995e-12,
       "ac_initializations": [
@@ -2595,17 +2595,17 @@
         1.0261254393493033
       ],
       "valid": true,
-      "engine_ms": 103.77420800000002,
-      "generation_ms": 64.671458,
+      "engine_ms": 99.914376,
+      "generation_ms": 62.670876,
       "stage_ms": {
-        "context": 16.457917000000002,
-        "site_buses": 17.844457999999992,
-        "topology": 1.451625,
-        "electrify": 28.91745800000001,
-        "dc_opf": 29.686250000000015,
-        "calibrate": 0.3964160000000021,
-        "ac_pf": 8.997541999999996,
-        "finalize": 0.022542000000001394
+        "context": 15.383458,
+        "site_buses": 16.794292000000002,
+        "topology": 1.3697090000000003,
+        "electrify": 29.123416999999996,
+        "dc_opf": 28.308625000000013,
+        "calibrate": 0.3491250000000008,
+        "ac_pf": 8.567250000000001,
+        "finalize": 0.01849999999998886
       },
       "warnings": [
         "generation_spread",
@@ -2655,7 +2655,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 8.967792000000003,
+      "ac_solve_ms": 8.419583999999986,
       "ac_iterations": 3,
       "ac_residual": 1.8988144390164052e-12,
       "ac_initializations": [
@@ -2670,17 +2670,17 @@
         1.0268433502773773
       ],
       "valid": true,
-      "engine_ms": 110.85470899999999,
-      "generation_ms": 68.31804200000002,
+      "engine_ms": 106.83796000000002,
+      "generation_ms": 67.26333400000001,
       "stage_ms": {
-        "context": 16.212625000000003,
-        "site_buses": 17.042249999999996,
-        "topology": 1.4194580000000059,
-        "electrify": 33.64370900000001,
-        "dc_opf": 33.105334,
-        "calibrate": 0.43687499999998636,
-        "ac_pf": 8.977208000000005,
-        "finalize": 0.017249999999989996
+        "context": 15.185667,
+        "site_buses": 16.537667000000003,
+        "topology": 1.389750000000003,
+        "electrify": 34.15025000000001,
+        "dc_opf": 30.725291999999996,
+        "calibrate": 0.40508300000000474,
+        "ac_pf": 8.426417000000015,
+        "finalize": 0.017833999999993466
       },
       "warnings": [
         "generation_spread",
@@ -2730,7 +2730,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 1.7705840000000013,
+      "ac_solve_ms": 1.5377499999999973,
       "ac_iterations": 5,
       "ac_residual": 3.664235581624098e-12,
       "ac_initializations": [
@@ -2745,17 +2745,17 @@
         1.024379922588109
       ],
       "valid": true,
-      "engine_ms": 16.824875999999996,
-      "generation_ms": 10.924249999999999,
+      "engine_ms": 16.094669999999997,
+      "generation_ms": 10.637584999999998,
       "stage_ms": {
-        "context": 4.772083,
-        "site_buses": 1.8780419999999998,
-        "topology": 0.2582499999999994,
-        "electrify": 4.015874999999999,
-        "dc_opf": 4.039708999999998,
-        "calibrate": 0.07479200000000041,
-        "ac_pf": 1.7722500000000014,
-        "finalize": 0.01387499999999875
+        "context": 4.602249999999999,
+        "site_buses": 1.7825420000000003,
+        "topology": 0.25420900000000035,
+        "electrify": 3.9985839999999993,
+        "dc_opf": 3.854667000000001,
+        "calibrate": 0.05329199999999901,
+        "ac_pf": 1.5390840000000008,
+        "finalize": 0.010041999999998552
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2803,7 +2803,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 1.4032920000000004,
+      "ac_solve_ms": 1.4485409999999987,
       "ac_iterations": 4,
       "ac_residual": 7.091868758912767e-11,
       "ac_initializations": [
@@ -2818,17 +2818,17 @@
         1.0254791105857857
       ],
       "valid": true,
-      "engine_ms": 15.033082,
-      "generation_ms": 10.048456999999999,
+      "engine_ms": 14.882581999999996,
+      "generation_ms": 9.910208,
       "stage_ms": {
-        "context": 4.800791,
-        "site_buses": 1.8028750000000002,
-        "topology": 0.2535829999999999,
-        "electrify": 3.1912079999999996,
-        "dc_opf": 3.509791999999999,
-        "calibrate": 0.05775000000000041,
-        "ac_pf": 1.4046660000000006,
-        "finalize": 0.01241700000000101
+        "context": 4.732792000000001,
+        "site_buses": 1.7892079999999995,
+        "topology": 0.25412500000000016,
+        "electrify": 3.1340829999999995,
+        "dc_opf": 3.455375,
+        "calibrate": 0.05499999999999794,
+        "ac_pf": 1.450291,
+        "finalize": 0.01170799999999872
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2876,7 +2876,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 1.3618750000000013,
+      "ac_solve_ms": 1.3276249999999994,
       "ac_iterations": 3,
       "ac_residual": 3.69114461218345e-14,
       "ac_initializations": [
@@ -2891,17 +2891,17 @@
         1.0238806684977355
       ],
       "valid": true,
-      "engine_ms": 15.100209000000001,
-      "generation_ms": 9.880209,
+      "engine_ms": 14.729666000000002,
+      "generation_ms": 9.660208,
       "stage_ms": {
-        "context": 4.859834,
-        "site_buses": 1.8857080000000002,
-        "topology": 0.2701670000000007,
-        "electrify": 2.8644999999999996,
-        "dc_opf": 3.781832999999999,
-        "calibrate": 0.06237500000000118,
-        "ac_pf": 1.363042,
-        "finalize": 0.012750000000000483
+        "context": 4.753083000000001,
+        "site_buses": 1.837625,
+        "topology": 0.24966699999999964,
+        "electrify": 2.819833000000001,
+        "dc_opf": 3.6758749999999996,
+        "calibrate": 0.05245799999999967,
+        "ac_pf": 1.3292910000000013,
+        "finalize": 0.011834000000000344
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2950,7 +2950,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 0.7209590000000006,
+      "ac_solve_ms": 0.7893329999999992,
       "ac_iterations": 3,
       "ac_residual": 3.2596841892384987e-13,
       "ac_initializations": [
@@ -2965,17 +2965,17 @@
         1.0253608099079012
       ],
       "valid": true,
-      "engine_ms": 10.111663,
-      "generation_ms": 7.308748000000001,
+      "engine_ms": 10.408834999999993,
+      "generation_ms": 7.452667999999998,
       "stage_ms": {
-        "context": 5.069708,
-        "site_buses": 0.47804100000000016,
-        "topology": 0.1589160000000005,
-        "electrify": 1.6020830000000004,
-        "dc_opf": 2.0411659999999996,
-        "calibrate": 0.02920799999999879,
-        "ac_pf": 0.7217909999999996,
-        "finalize": 0.010750000000001592
+        "context": 5.207583,
+        "site_buses": 0.48404199999999964,
+        "topology": 0.15545900000000046,
+        "electrify": 1.6055839999999986,
+        "dc_opf": 2.1114999999999995,
+        "calibrate": 0.03791599999999917,
+        "ac_pf": 0.7914169999999991,
+        "finalize": 0.015333999999997516
       },
       "warnings": [
         "branch_target_exceeded"
@@ -3024,7 +3024,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 0.8429169999999999,
+      "ac_solve_ms": 0.7118750000000009,
       "ac_iterations": 3,
       "ac_residual": 1.1690648449302898e-13,
       "ac_initializations": [
@@ -3039,17 +3039,17 @@
         1.020708832781896
       ],
       "valid": true,
-      "engine_ms": 10.134335000000004,
-      "generation_ms": 7.230917000000001,
+      "engine_ms": 9.639458999999999,
+      "generation_ms": 6.954417,
       "stage_ms": {
-        "context": 5.150875,
-        "site_buses": 0.4583750000000002,
-        "topology": 0.13833300000000026,
-        "electrify": 1.4833340000000002,
-        "dc_opf": 2.0152920000000005,
-        "calibrate": 0.029542000000001067,
-        "ac_pf": 0.8437920000000005,
-        "finalize": 0.014792000000001693
+        "context": 4.916542000000001,
+        "site_buses": 0.43091599999999985,
+        "topology": 0.1444169999999998,
+        "electrify": 1.462542,
+        "dc_opf": 1.933457999999999,
+        "calibrate": 0.02566700000000033,
+        "ac_pf": 0.713124999999998,
+        "finalize": 0.012792000000001025
       },
       "warnings": [
         "branch_target_exceeded"
@@ -3098,7 +3098,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 0.6814159999999987,
+      "ac_solve_ms": 0.6596249999999984,
       "ac_iterations": 3,
       "ac_residual": 5.206945985491984e-13,
       "ac_initializations": [
@@ -3113,17 +3113,17 @@
         1.020011651597954
       ],
       "valid": true,
-      "engine_ms": 10.100041999999998,
-      "generation_ms": 7.425499999999999,
+      "engine_ms": 9.591539999999998,
+      "generation_ms": 6.995999999999999,
       "stage_ms": {
-        "context": 5.2397089999999995,
-        "site_buses": 0.48037499999999955,
-        "topology": 0.1403749999999997,
-        "electrify": 1.565041,
-        "dc_opf": 1.9515840000000013,
-        "calibrate": 0.02879100000000001,
-        "ac_pf": 0.6824169999999992,
-        "finalize": 0.011749999999999261
+        "context": 4.819625,
+        "site_buses": 0.45924999999999905,
+        "topology": 0.1352500000000001,
+        "electrify": 1.5818749999999993,
+        "dc_opf": 1.8981660000000007,
+        "calibrate": 0.027415999999998775,
+        "ac_pf": 0.6605420000000013,
+        "finalize": 0.009415999999999869
       },
       "warnings": [
         "branch_target_exceeded"
@@ -3172,7 +3172,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 9.465665999999999,
+      "ac_solve_ms": 9.225500000000011,
       "ac_iterations": 3,
       "ac_residual": 9.415801471845953e-13,
       "ac_initializations": [
@@ -3187,17 +3187,17 @@
         1.021706667105451
       ],
       "valid": true,
-      "engine_ms": 206.467625,
-      "generation_ms": 160.57745800000004,
+      "engine_ms": 206.13091599999998,
+      "generation_ms": 161.351876,
       "stage_ms": {
-        "context": 38.002458000000004,
-        "site_buses": 37.472708,
-        "topology": 2.079250000000016,
-        "electrify": 83.023042,
-        "dc_opf": 35.96962500000001,
-        "calibrate": 0.428875000000005,
-        "ac_pf": 9.473416999999984,
-        "finalize": 0.01824999999999477
+        "context": 37.512792000000005,
+        "site_buses": 37.721542,
+        "topology": 2.073584000000011,
+        "electrify": 84.04395799999999,
+        "dc_opf": 35.071,
+        "calibrate": 0.45733300000000554,
+        "ac_pf": 9.233541000000002,
+        "finalize": 0.0171659999999747
       },
       "warnings": [
         "small_islands_skipped",
@@ -3251,7 +3251,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 8.45837499999999,
+      "ac_solve_ms": 8.127707999999984,
       "ac_iterations": 2,
       "ac_residual": 9.676855428075726e-10,
       "ac_initializations": [
@@ -3266,17 +3266,17 @@
         1.0227053741647618
       ],
       "valid": true,
-      "engine_ms": 212.71558299999998,
-      "generation_ms": 170.06675,
+      "engine_ms": 203.69070800000003,
+      "generation_ms": 163.09175,
       "stage_ms": {
-        "context": 38.009708,
-        "site_buses": 40.541416999999996,
-        "topology": 2.181042000000005,
-        "electrify": 89.334583,
-        "dc_opf": 33.67375000000001,
-        "calibrate": 0.48904099999998607,
-        "ac_pf": 8.467457999999993,
-        "finalize": 0.01858399999997573
+        "context": 36.327417,
+        "site_buses": 38.693541,
+        "topology": 2.0757499999999993,
+        "electrify": 85.995042,
+        "dc_opf": 32.00420799999998,
+        "calibrate": 0.44145800000001145,
+        "ac_pf": 8.136958000000021,
+        "finalize": 0.016334000000028936
       },
       "warnings": [
         "small_islands_skipped",
@@ -3330,7 +3330,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 8.163166999999987,
+      "ac_solve_ms": 7.876166999999981,
       "ac_iterations": 2,
       "ac_residual": 1.6852872292139054e-09,
       "ac_initializations": [
@@ -3345,17 +3345,17 @@
         1.0226481193478691
       ],
       "valid": true,
-      "engine_ms": 211.173957,
-      "generation_ms": 168.809,
+      "engine_ms": 202.80349900000004,
+      "generation_ms": 162.075666,
       "stage_ms": {
-        "context": 42.030084,
-        "site_buses": 40.001749999999994,
-        "topology": 2.1380829999999946,
-        "electrify": 84.639083,
-        "dc_opf": 33.68837500000001,
-        "calibrate": 0.48945799999998485,
-        "ac_pf": 8.170290999999992,
-        "finalize": 0.016833000000019638
+        "context": 35.607,
+        "site_buses": 39.748708000000015,
+        "topology": 2.1009580000000057,
+        "electrify": 84.619,
+        "dc_opf": 32.38575,
+        "calibrate": 0.4404580000000067,
+        "ac_pf": 7.883915999999999,
+        "finalize": 0.017709000000024844
       },
       "warnings": [
         "small_islands_skipped",
@@ -3410,7 +3410,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 6.221916999999991,
+      "ac_solve_ms": 5.6220830000000035,
       "ac_iterations": 3,
       "ac_residual": 1.0068612610325545e-12,
       "ac_initializations": [
@@ -3435,17 +3435,17 @@
         1.0301509662848964
       ],
       "valid": true,
-      "engine_ms": 71.34629100000001,
-      "generation_ms": 46.159583000000005,
+      "engine_ms": 67.81412399999998,
+      "generation_ms": 44.930749,
       "stage_ms": {
-        "context": 5.9447909999999995,
-        "site_buses": 3.8443330000000016,
-        "topology": 0.897375000000002,
-        "electrify": 35.473084,
-        "dc_opf": 18.550124999999994,
-        "calibrate": 0.3256669999999957,
-        "ac_pf": 6.294291000000015,
-        "finalize": 0.016625000000004775
+        "context": 5.501041000000001,
+        "site_buses": 3.757916,
+        "topology": 0.8497500000000002,
+        "electrify": 34.822041999999996,
+        "dc_opf": 16.962624999999996,
+        "calibrate": 0.23550000000000182,
+        "ac_pf": 5.6690419999999975,
+        "finalize": 0.016207999999991785
       },
       "warnings": [
         "generation_spread",
@@ -3497,7 +3497,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 5.889375000000001,
+      "ac_solve_ms": 5.715042000000011,
       "ac_iterations": 3,
       "ac_residual": 9.844953047233318e-10,
       "ac_initializations": [
@@ -3522,17 +3522,17 @@
         1.035912799523846
       ],
       "valid": true,
-      "engine_ms": 80.284752,
-      "generation_ms": 54.790167,
+      "engine_ms": 76.49729299999998,
+      "generation_ms": 52.038376,
       "stage_ms": {
-        "context": 5.9335,
-        "site_buses": 3.817583000000001,
-        "topology": 0.8722500000000011,
-        "electrify": 44.166833999999994,
-        "dc_opf": 19.289875000000002,
-        "calibrate": 0.23995899999999892,
-        "ac_pf": 5.947834,
-        "finalize": 0.01691700000000651
+        "context": 5.453458,
+        "site_buses": 3.714792,
+        "topology": 0.8805840000000007,
+        "electrify": 41.989542,
+        "dc_opf": 18.435958999999997,
+        "calibrate": 0.2277909999999963,
+        "ac_pf": 5.7793749999999875,
+        "finalize": 0.01579200000000469
       },
       "warnings": [
         "generation_spread",
@@ -3585,7 +3585,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 6.263500000000008,
+      "ac_solve_ms": 5.991500000000002,
       "ac_iterations": 3,
       "ac_residual": 5.076468578835147e-09,
       "ac_initializations": [
@@ -3610,17 +3610,17 @@
         1.0336444422479985
       ],
       "valid": true,
-      "engine_ms": 86.070959,
-      "generation_ms": 58.682292999999994,
+      "engine_ms": 74.62308299999998,
+      "generation_ms": 49.594666,
       "stage_ms": {
-        "context": 5.93575,
-        "site_buses": 4.5649169999999994,
-        "topology": 1.0777090000000005,
-        "electrify": 47.103916999999996,
-        "dc_opf": 20.753625,
-        "calibrate": 0.291000000000011,
-        "ac_pf": 6.326999999999998,
-        "finalize": 0.017040999999991868
+        "context": 5.423792,
+        "site_buses": 3.7617079999999987,
+        "topology": 0.8649579999999997,
+        "electrify": 39.544208,
+        "dc_opf": 18.707249999999995,
+        "calibrate": 0.2622920000000022,
+        "ac_pf": 6.041749999999993,
+        "finalize": 0.01712499999999295
       },
       "warnings": [
         "generation_spread",
@@ -3673,7 +3673,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 23.043166999999983,
+      "ac_solve_ms": 22.139749999999992,
       "ac_iterations": 3,
       "ac_residual": 8.29577020966532e-09,
       "ac_initializations": [
@@ -3698,17 +3698,17 @@
         1.0263866090240907
       ],
       "valid": true,
-      "engine_ms": 523.6666249999998,
-      "generation_ms": 409.112708,
+      "engine_ms": 503.844917,
+      "generation_ms": 392.403208,
       "stage_ms": {
-        "context": 78.702416,
-        "site_buses": 86.45699999999998,
-        "topology": 4.578875000000011,
-        "electrify": 239.374417,
-        "dc_opf": 90.26349999999996,
-        "calibrate": 0.9832920000000058,
-        "ac_pf": 23.28337499999992,
-        "finalize": 0.023749999999949978
+        "context": 73.58025,
+        "site_buses": 85.67733400000002,
+        "topology": 4.403041000000002,
+        "electrify": 228.742583,
+        "dc_opf": 88.114083,
+        "calibrate": 0.9403340000000071,
+        "ac_pf": 22.365792,
+        "finalize": 0.021500000000003183
       },
       "warnings": [
         "bus_count_capped",
@@ -3764,7 +3764,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 27.57791599999996,
+      "ac_solve_ms": 25.059041999999977,
       "ac_iterations": 3,
       "ac_residual": 3.1348984241841293e-09,
       "ac_initializations": [
@@ -3789,17 +3789,17 @@
         1.0255314118540524
       ],
       "valid": true,
-      "engine_ms": 618.074082,
-      "generation_ms": 407.94887500000004,
+      "engine_ms": 597.0211660000001,
+      "generation_ms": 399.2152090000001,
       "stage_ms": {
-        "context": 77.614333,
-        "site_buses": 87.74616600000002,
-        "topology": 4.486416999999989,
-        "electrify": 238.10195900000002,
-        "dc_opf": 92.84195800000003,
-        "calibrate": 89.42174999999992,
-        "ac_pf": 27.835707999999954,
-        "finalize": 0.025791000000026543
+        "context": 74.744417,
+        "site_buses": 86.32970900000002,
+        "topology": 4.426458000000025,
+        "electrify": 233.714625,
+        "dc_opf": 86.24275,
+        "calibrate": 86.21941599999997,
+        "ac_pf": 25.31958300000008,
+        "finalize": 0.024208000000044194
       },
       "warnings": [
         "bus_count_capped",
@@ -3855,8 +3855,8 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 50.97162500000002,
-      "ac_iterations": 15,
+      "ac_solve_ms": 41.32395900000006,
+      "ac_iterations": 11,
       "ac_residual": 3.3450970049475615e-09,
       "ac_initializations": [
         {
@@ -3876,21 +3876,21 @@
         }
       ],
       "vm": [
-        1.0087409536025584,
-        1.7641257101394117
+        0.9574460665376239,
+        1.0468253649349735
       ],
-      "valid": false,
-      "engine_ms": 650.0108750000002,
-      "generation_ms": 410.40633299999996,
+      "valid": true,
+      "engine_ms": 681.616835,
+      "generation_ms": 402.512793,
       "stage_ms": {
-        "context": 77.505916,
-        "site_buses": 86.17375000000001,
-        "topology": 4.48595899999998,
-        "electrify": 242.24070799999998,
-        "dc_opf": 94.68458400000003,
-        "calibrate": 93.64500000000004,
-        "ac_pf": 51.25245800000005,
-        "finalize": 0.02250000000003638
+        "context": 71.91008400000001,
+        "site_buses": 85.500209,
+        "topology": 4.491374999999977,
+        "electrify": 240.61112500000002,
+        "dc_opf": 93.92337499999996,
+        "calibrate": 92.82100000000003,
+        "ac_pf": 92.33562500000005,
+        "finalize": 0.024042000000008557
       },
       "warnings": [
         "bus_count_capped",
@@ -3899,7 +3899,8 @@
         "generation_spread",
         "branch_target_exceeded",
         "planning_incomplete",
-        "voltage_level_added"
+        "voltage_level_added",
+        "capacitors_removed_at_validation"
       ],
       "seed": 2026
     },
@@ -3945,7 +3946,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.0977919999999983,
+      "ac_solve_ms": 2.039334,
       "ac_iterations": 2,
       "ac_residual": 3.3326243153997126e-10,
       "ac_initializations": [
@@ -3960,17 +3961,17 @@
         1.021035414359539
       ],
       "valid": true,
-      "engine_ms": 30.349502,
-      "generation_ms": 20.955918,
+      "engine_ms": 29.642833999999997,
+      "generation_ms": 20.399124999999998,
       "stage_ms": {
-        "context": 6.171582999999999,
-        "site_buses": 3.593459000000001,
-        "topology": 0.48204199999999986,
-        "electrify": 10.708834,
-        "dc_opf": 7.184124999999998,
-        "calibrate": 0.0967090000000006,
-        "ac_pf": 2.100125000000002,
-        "finalize": 0.012624999999999886
+        "context": 5.657291999999999,
+        "site_buses": 3.41625,
+        "topology": 0.484375,
+        "electrify": 10.841207999999998,
+        "dc_opf": 7.098292000000001,
+        "calibrate": 0.0917919999999981,
+        "ac_pf": 2.0417500000000004,
+        "finalize": 0.011874999999999858
       },
       "warnings": [
         "branch_target_exceeded",
@@ -4020,7 +4021,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.518500000000003,
+      "ac_solve_ms": 2.4673330000000036,
       "ac_iterations": 3,
       "ac_residual": 1.5924206397954777e-12,
       "ac_initializations": [
@@ -4035,17 +4036,17 @@
         1.0216016485484627
       ],
       "valid": true,
-      "engine_ms": 34.82504200000001,
-      "generation_ms": 24.57375,
+      "engine_ms": 34.527084,
+      "generation_ms": 24.298375,
       "stage_ms": {
-        "context": 5.958458,
-        "site_buses": 3.513917000000002,
-        "topology": 0.48237499999999933,
-        "electrify": 14.619,
-        "dc_opf": 7.612917000000003,
-        "calibrate": 0.10450000000000159,
-        "ac_pf": 2.5206250000000026,
-        "finalize": 0.013249999999999318
+        "context": 5.661791999999999,
+        "site_buses": 3.4732920000000016,
+        "topology": 0.4800829999999987,
+        "electrify": 14.683208,
+        "dc_opf": 7.6497910000000005,
+        "calibrate": 0.0956250000000054,
+        "ac_pf": 2.4698339999999988,
+        "finalize": 0.013458999999997445
       },
       "warnings": [
         "branch_target_exceeded",
@@ -4095,7 +4096,7 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "ac_solve_ms": 2.1577920000000006,
+      "ac_solve_ms": 2.040917000000004,
       "ac_iterations": 2,
       "ac_residual": 8.500431747382464e-09,
       "ac_initializations": [
@@ -4110,17 +4111,17 @@
         1.0257614834774902
       ],
       "valid": true,
-      "engine_ms": 32.080374,
-      "generation_ms": 21.629791,
+      "engine_ms": 31.962542000000003,
+      "generation_ms": 21.713416999999996,
       "stage_ms": {
-        "context": 5.9225,
-        "site_buses": 3.5375000000000014,
-        "topology": 0.48850000000000016,
-        "electrify": 11.681291,
-        "dc_opf": 8.185665999999998,
-        "calibrate": 0.09295900000000046,
-        "ac_pf": 2.1598330000000026,
-        "finalize": 0.012124999999997499
+        "context": 5.454750000000001,
+        "site_buses": 3.532791999999998,
+        "topology": 0.4903750000000002,
+        "electrify": 12.235499999999996,
+        "dc_opf": 8.107958,
+        "calibrate": 0.08645800000000037,
+        "ac_pf": 2.0431250000000034,
+        "finalize": 0.011584000000002703
       },
       "warnings": [
         "branch_target_exceeded",
@@ -4175,8 +4176,8 @@
         1.025192162291736
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 46.66646000000001,
-      "engine_ms_max": 46.86146,
+      "engine_ms_median": 45.182792,
+      "engine_ms_max": 45.46162400000001,
       "failures": []
     },
     {
@@ -4222,8 +4223,8 @@
         1.0219233685432911
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 136.151291,
-      "engine_ms_max": 147.09729199999998,
+      "engine_ms_median": 128.282751,
+      "engine_ms_max": 129.096542,
       "failures": []
     },
     {
@@ -4268,8 +4269,8 @@
         1.040702640200735
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 25.210624999999997,
-      "engine_ms_max": 35.37604,
+      "engine_ms_median": 23.500167,
+      "engine_ms_max": 24.712999999999997,
       "failures": []
     },
     {
@@ -4316,8 +4317,8 @@
         1.0269823912736302
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 541.221792,
-      "engine_ms_max": 647.1175860000002,
+      "engine_ms_median": 501.788166,
+      "engine_ms_max": 572.9384999999999,
       "failures": []
     },
     {
@@ -4362,8 +4363,8 @@
         1.0260389776051617
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 68.91041599999997,
-      "engine_ms_max": 78.827584,
+      "engine_ms_median": 63.371459,
+      "engine_ms_max": 78.05837499999998,
       "failures": []
     },
     {
@@ -4408,8 +4409,8 @@
         1.022739352833196
       ],
       "plans_incomplete": 1,
-      "engine_ms_median": 23.349582,
-      "engine_ms_max": 27.325998000000002,
+      "engine_ms_median": 23.023793,
+      "engine_ms_max": 26.705833000000002,
       "failures": []
     },
     {
@@ -4454,8 +4455,8 @@
         1.0511506451453678
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 37.34158299999999,
-      "engine_ms_max": 39.39762400000001,
+      "engine_ms_median": 35.19449999999999,
+      "engine_ms_max": 37.06899899999999,
       "failures": []
     },
     {
@@ -4500,8 +4501,8 @@
         1.025692369794962
       ],
       "plans_incomplete": 2,
-      "engine_ms_median": 41.67529100000001,
-      "engine_ms_max": 42.656499999999994,
+      "engine_ms_median": 39.446291,
+      "engine_ms_max": 40.041917999999995,
       "failures": []
     },
     {
@@ -4546,8 +4547,8 @@
         1.0240739165772161
       ],
       "plans_incomplete": 1,
-      "engine_ms_median": 34.699417,
-      "engine_ms_max": 46.553125,
+      "engine_ms_median": 29.194709000000003,
+      "engine_ms_max": 30.122833000000007,
       "failures": []
     },
     {
@@ -4593,8 +4594,8 @@
         1.0252897875656157
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 331.884042,
-      "engine_ms_max": 333.471711,
+      "engine_ms_median": 307.8269580000001,
+      "engine_ms_max": 308.449624,
       "failures": []
     },
     {
@@ -4639,8 +4640,8 @@
         1.0268433502773773
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 107.15516599999998,
-      "engine_ms_max": 110.85470899999999,
+      "engine_ms_median": 103.99833399999997,
+      "engine_ms_max": 106.83796000000002,
       "failures": []
     },
     {
@@ -4685,8 +4686,8 @@
         1.0254791105857857
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 15.100209000000001,
-      "engine_ms_max": 16.824875999999996,
+      "engine_ms_median": 14.882581999999996,
+      "engine_ms_max": 16.094669999999997,
       "failures": []
     },
     {
@@ -4732,8 +4733,8 @@
         1.0253608099079012
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 10.111663,
-      "engine_ms_max": 10.134335000000004,
+      "engine_ms_median": 9.639458999999999,
+      "engine_ms_max": 10.408834999999993,
       "failures": []
     },
     {
@@ -4779,8 +4780,8 @@
         1.0227053741647618
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 211.173957,
-      "engine_ms_max": 212.71558299999998,
+      "engine_ms_median": 203.69070800000003,
+      "engine_ms_max": 206.13091599999998,
       "failures": []
     },
     {
@@ -4827,8 +4828,8 @@
         1.035912799523846
       ],
       "plans_incomplete": 2,
-      "engine_ms_median": 80.284752,
-      "engine_ms_max": 86.070959,
+      "engine_ms_median": 74.62308299999998,
+      "engine_ms_max": 76.49729299999998,
       "failures": []
     },
     {
@@ -4869,26 +4870,15 @@
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
-      "ac_pass": 2,
+      "ac_pass": 3,
       "vm": [
-        1.0087409536025584,
-        1.7641257101394117
+        0.9574460665376239,
+        1.0468253649349735
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 618.074082,
-      "engine_ms_max": 650.0108750000002,
-      "failures": [
-        {
-          "seed": 2026,
-          "dc_opf": "optimal",
-          "ac_pf": "converged",
-          "vm": [
-            1.0087409536025584,
-            1.7641257101394117
-          ],
-          "message": null
-        }
-      ]
+      "engine_ms_median": 597.0211660000001,
+      "engine_ms_max": 681.616835,
+      "failures": []
     },
     {
       "region": "zaf",
@@ -4933,8 +4923,8 @@
         1.0257614834774902
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 32.080374,
-      "engine_ms_max": 34.82504200000001,
+      "engine_ms_median": 31.962542000000003,
+      "engine_ms_max": 34.527084,
       "failures": []
     }
   ],
@@ -4943,8 +4933,8 @@
     "runs": 51,
     "dc_pass": 51,
     "ac_converged": 51,
-    "ac_pass": 50,
-    "regions_all_valid": 16,
+    "ac_pass": 51,
+    "regions_all_valid": 17,
     "peak_within": 13,
     "peak_scored": 13
   }

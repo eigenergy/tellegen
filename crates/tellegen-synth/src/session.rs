@@ -23,7 +23,8 @@ use crate::electrical::params::{
 };
 use crate::electrical::planning::{plan_corridors, PlanMode};
 use crate::electrical::reactive::{
-    place_voltage_support, plan_shunts, plan_shunts_with_minimum, DraftShunt,
+    place_voltage_support, plan_shunts, plan_shunts_with_minimum, remove_capacitors_above,
+    DraftShunt,
 };
 use crate::error::SynthError;
 use crate::geom::wrap_lon;
@@ -1059,6 +1060,43 @@ impl Generator {
                     run_ac_pf_with_voltages(&built.net, &self.request.validation, self.clock);
             }
         }
+        // A synthetic grid's fixed banks are sized at the planning dispatch.
+        // When the AC power flow at the DC OPF dispatch converges with a bus
+        // above the emergency band, remove the capacitor banks at every bus
+        // above the planning band and solve again, at most four times. Grids
+        // that converge inside the emergency band are left as planned.
+        if self.state.osm.is_none() {
+            let validation = &self.request.validation;
+            let (emergency_high, planning_high) =
+                (validation.emergency_band[1], validation.voltage_band[1]);
+            let mut removed = 0;
+            for _ in 0..4 {
+                if report.status != AcPfOutcome::Converged
+                    || !voltages.iter().any(|v| v.value > emergency_high)
+                {
+                    break;
+                }
+                let built = self.state.built.as_mut().expect("electrify ran");
+                let count =
+                    remove_capacitors_above(built.net.shunts_mut(), &voltages, planning_high);
+                if count == 0 {
+                    break;
+                }
+                removed += count;
+                (report, voltages) =
+                    run_ac_pf_with_voltages(&built.net, &self.request.validation, self.clock);
+            }
+            if removed > 0 {
+                counts.insert("capacitors_removed_at_validation".into(), removed as u64);
+                self.refresh_shunt_summary(counts);
+                warnings.push(Warning::new(
+                    "capacitors_removed_at_validation",
+                    format!(
+                        "{removed} capacitor bank(s) sized at the planning dispatch were removed at buses above {planning_high:.2} pu, because the AC power flow at the DC OPF dispatch converged with buses above {emergency_high:.2} pu"
+                    ),
+                ));
+            }
+        }
         if report.status == AcPfOutcome::NotConverged {
             warnings.push(Warning::new(
                 "ac_pf_not_converged",
@@ -1171,6 +1209,13 @@ impl Generator {
             }));
             built.net.shunts_mut().push(row);
         }
+        self.refresh_shunt_summary(counts);
+    }
+
+    /// Recount the installed shunt banks into the stage counts and the
+    /// planning summary after validation changed them.
+    fn refresh_shunt_summary(&mut self, counts: &mut BTreeMap<String, u64>) {
+        let built = self.state.built.as_ref().expect("electrify ran");
         let installed = built.net.shunts();
         counts.insert("shunts".into(), installed.len() as u64);
         if let Some(plan) = self.report.planning.as_mut() {

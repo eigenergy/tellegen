@@ -1,29 +1,29 @@
 Outline: the MapToGrid app's 1:110m layer (regions.py --outline app-110m), the app's default request. Seeds 1, 7, 2026: 51 runs over 17 regions.
 
-- DC OPF optimal in 51 of 51 runs; AC power flow converged inside 0.9–1.1 pu in 50 of 51 (51 converged at all).
-- 16 of 17 regions are valid at every seed.
+- DC OPF optimal in 51 of 51 runs; AC power flow converged inside 0.9–1.1 pu in 51 of 51 (51 converged at all).
+- 17 of 17 regions are valid at every seed.
 - Peak within ±25% of the reference for 13 of the 13 regions whose reference scope matches (demand does not depend on the seed).
 
 Levels are the national ladder of the region's dominant country, highest first; a `+` marks a higher level in service there that the corridor plan raised buses to at some seed. Counts are out of the seeds run; AC in band means converged inside 0.9–1.1 pu; Vm is the range over the runs that converged; engine ms is the median.
 
 | Region | Levels (kV) | Buses | DC optimal | AC converged | AC in band | Vm pu | Planning incomplete | Engine ms |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
-| AUS | +500/330/275/220 | 312 | 3/3 | 3/3 | 3/3 | 1.015–1.025 | 3/3 | 47 |
-| BRA | +765/500/230 | 750 | 3/3 | 3/3 | 3/3 | 1.019–1.022 | 3/3 | 136 |
-| CHL | 500/220 | 282 | 3/3 | 3/3 | 3/3 | 1.014–1.041 | 0/3 | 25 |
-| CHN | +1000/500/220 | 3000 | 3/3 | 3/3 | 3/3 | 1.014–1.027 | 3/3 | 541 |
-| DEU | 380/220 | 526 | 3/3 | 3/3 | 3/3 | 1.014–1.026 | 3/3 | 69 |
+| AUS | +500/330/275/220 | 312 | 3/3 | 3/3 | 3/3 | 1.015–1.025 | 3/3 | 45 |
+| BRA | +765/500/230 | 750 | 3/3 | 3/3 | 3/3 | 1.019–1.022 | 3/3 | 128 |
+| CHL | 500/220 | 282 | 3/3 | 3/3 | 3/3 | 1.014–1.041 | 0/3 | 24 |
+| CHN | +1000/500/220 | 3000 | 3/3 | 3/3 | 3/3 | 1.014–1.027 | 3/3 | 502 |
+| DEU | 380/220 | 526 | 3/3 | 3/3 | 3/3 | 1.014–1.026 | 3/3 | 63 |
 | EGY | 500/220 | 312 | 3/3 | 3/3 | 3/3 | 1.015–1.023 | 1/3 | 23 |
-| ESP | 400/220 | 250 | 3/3 | 3/3 | 3/3 | 0.989–1.051 | 3/3 | 37 |
-| GBR | 400/275 | 315 | 3/3 | 3/3 | 3/3 | 1.011–1.026 | 2/3 | 42 |
-| IDN | 500/150 | 351 | 3/3 | 3/3 | 3/3 | 1.013–1.024 | 1/3 | 35 |
-| IND | +765/400/220 | 2012 | 3/3 | 3/3 | 3/3 | 1.006–1.025 | 3/3 | 332 |
-| JPN | 500/275 | 990 | 3/3 | 3/3 | 3/3 | 1.014–1.027 | 3/3 | 107 |
+| ESP | 400/220 | 250 | 3/3 | 3/3 | 3/3 | 0.989–1.051 | 3/3 | 35 |
+| GBR | 400/275 | 315 | 3/3 | 3/3 | 3/3 | 1.011–1.026 | 2/3 | 39 |
+| IDN | 500/150 | 351 | 3/3 | 3/3 | 3/3 | 1.013–1.024 | 1/3 | 29 |
+| IND | +765/400/220 | 2012 | 3/3 | 3/3 | 3/3 | 1.006–1.025 | 3/3 | 308 |
+| JPN | 500/275 | 990 | 3/3 | 3/3 | 3/3 | 1.014–1.027 | 3/3 | 104 |
 | NGA | 330/132 | 174 | 3/3 | 3/3 | 3/3 | 1.009–1.025 | 0/3 | 15 |
 | PRT | 400/220/150 | 95 | 3/3 | 3/3 | 3/3 | 0.994–1.025 | 0/3 | 10 |
-| RUS | +750/500/220 | 1187 | 3/3 | 3/3 | 3/3 | 1.014–1.023 | 3/3 | 211 |
-| TEXAS-BOX | +765/500/345/230 | 759 | 3/3 | 3/3 | 3/3 | 0.988–1.036 | 2/3 | 80 |
-| USA | +765/500/345/230 | 3000 | 3/3 | 3/3 | 2/3 | 1.009–1.764 | 3/3 | 618 |
+| RUS | +750/500/220 | 1187 | 3/3 | 3/3 | 3/3 | 1.014–1.023 | 3/3 | 204 |
+| TEXAS-BOX | +765/500/345/230 | 759 | 3/3 | 3/3 | 3/3 | 0.988–1.036 | 2/3 | 75 |
+| USA | +765/500/345/230 | 3000 | 3/3 | 3/3 | 3/3 | 0.957–1.047 | 3/3 | 597 |
 | ZAF | +765/400/275 | 312 | 3/3 | 3/3 | 3/3 | 1.011–1.026 | 0/3 | 32 |
 
 Peak demand and structure (demand, the bus count and the levels do not depend on the seed; branch/bus is the range over the seeds):

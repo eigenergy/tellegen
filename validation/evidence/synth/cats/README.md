@@ -120,8 +120,8 @@ outline; line vertices against the outline rasterised at 0.02°.
 ## Results
 
 All runs use the request in `california.json` with the engine in this repository. The
-synthetic and OpenStreetMap scorecards were measured on 30 December 2026 with engine 0.12.4
-(`../refresh-2026-12.json`).
+synthetic and OpenStreetMap scorecards were measured on 30 December 2026 with the engine of
+the country sweeps, release 0.12.4 plus two validation changes (`../refresh-2026-12.json`).
 
 - `baseline/`: the generator before any California-specific data or tuning (the US
   national ladder and demand). 7 of 47 metrics pass at every seed. It was scored before
@@ -191,5 +191,5 @@ These are differences of data, not of the design:
 
 `climb-log.md` records the hill climb that set the tuned constants. The country sweeps one
 directory up are the hold-out the climb never sees. Every change to the engine was checked
-against them: on engine 0.12.4, DC OPF is optimal in 54 of 54 and 51 of 51 runs, and the AC
-power flow converges inside 0.9–1.1 pu in 54 of 54 and 50 of 51.
+against them: on the engine of `../refresh-2026-12.json`, DC OPF is optimal in 54 of 54 and
+51 of 51 runs, and the AC power flow converges inside 0.9–1.1 pu in 54 of 54 and 51 of 51.
