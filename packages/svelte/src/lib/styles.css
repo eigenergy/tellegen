@@ -157,6 +157,51 @@
 	--z-grain: 9999;
 }
 
+/* Deprecated names, kept so a host stylesheet that reads them still works.
+   The kit itself uses only the names above; overriding one of these does not
+   restyle the kit. They will go in the next breaking release. */
+.tellegen {
+	--paper: var(--panel);
+	--surface-page: var(--bg);
+	--surface-panel: var(--panel);
+	--surface-chip: var(--raised);
+	--surface-control: var(--raised);
+	--surface-menu: var(--raised);
+	--border-default: var(--line);
+	--text-primary: var(--ink);
+	--ink-dim: var(--text-secondary);
+	--ink-faint: var(--text-tertiary);
+	--accent-bright: var(--accent);
+	--focus-ring: var(--accent);
+	--warn: var(--caution);
+	--amber: var(--caution);
+	--text-warning: var(--caution-text);
+	--red: var(--alarm);
+	--text-danger: var(--alarm);
+	--status-ok: var(--neg);
+	--data-pos: var(--pos);
+	--data-neg: var(--neg);
+	--elev-2: var(--elev-1);
+	--elev-cue: var(--elev-1);
+	--elev-menu: var(--elev-1);
+	--elev-tooltip: var(--elev-1);
+	--radius-xs: var(--radius-sm);
+	--fs-display-lg: var(--fs-hero);
+	--fs-data: var(--fs-body);
+	--fs-control: var(--fs-label);
+	--fs-meta: var(--fs-label);
+	--fs-micro: var(--fs-label);
+	--font-display: var(--font-sans);
+	--font-mono: var(--font-sans);
+	--font-condensed: var(--font-narrow);
+	--lh-relaxed: var(--lh-normal);
+	--paper-rgb: var(--panel-rgb);
+	--dyn-v-low: var(--caution);
+	--dyn-v-high: var(--pos);
+	--ease-standard: var(--ease-out);
+	--tellegen-price-ramp: var(--tellegen-ramp);
+}
+
 /* Dark theme: `TellegenProvider theme="dark"` sets the attribute (a host may
    also put it in its template). Before mount the provider leaves the attribute
    off, so a dark root in the host's template paints dark from the first frame.

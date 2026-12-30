@@ -23,7 +23,7 @@ that selection when you save and reopen the case.
 | Scope | Storage | Examples |
 | --- | --- | --- |
 | Calculation | Case and saved result | Multiconductor PF options, AC PF starting voltages, Newton iterations, tolerances and reactive limits, DC OPF limit enforcement |
-| Display preferences | This browser | Theme, bus sizing, preferred coloring |
+| Display preferences | This browser | Theme, bus sizing, preferred coloring, map colours, translucent popups, motion |
 | View state | Existing view controls | Camera, selection, map/diagram mode and panel positions |
 
 A [hosted case](deployment.md#hosted-distribution-cases) can supply
@@ -68,6 +68,18 @@ The Rust resolver owns calculation defaults and validation. Generated TypeScript
 Enable **Experimental features** to use [dynamic simulation](dynamics.md)
 and, when the host supplies a solver, [water networks](water-networks.md).
 This preference starts off. Turning it off hides open water cases.
+
+Under **General**, **Map colours** chooses the ramp for prices, voltage
+magnitude, demand and water velocity: Verdigris (the default), Magma,
+Viridis, Cividis or Graphite. Each has a light-map form, darker for higher
+values, and a dark-map form, brighter for higher values, and the map follows
+the theme. Voltage angle and price sensitivity keep one diverging scale,
+emerald below and amethyst above. **Translucent popups** frosts menus,
+tooltips and cards over the map; the system's reduced-transparency setting
+makes them opaque. **Motion** animates power along lines at a speed that
+grows with the power carried, sends a ring out from the bus whose price
+sensitivity is shown, and eases bus colours to a new solution. The system's
+reduced-motion setting turns motion off as well.
 
 ## TypeScript
 

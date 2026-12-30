@@ -1,0 +1,5 @@
+---
+'@tellegen/svelte': patch
+---
+
+A new look and three new settings. The kit's colours are one system: porcelain surfaces, cobalt for interaction and selection, amber for lines near their limit, one red at it, and amethyst and emerald for rises and falls; caution amber is now visible on the light map and control edges reach 3:1 contrast. Type is Archivo in three widths (`--font-sans`, `--font-wide` for headings and figures, `--font-narrow` for map labels; `FONT_SANS`, `FONT_WIDE` and `FONT_NARROW` for canvas text), on a 12/13/15/18/20/26 scale. The tokens have one name per role; the older names still resolve but are deprecated. Settings gains **Map colours** (Verdigris by default, Magma, Viridis, Cividis and Graphite, each with light and dark forms; `SEQUENTIAL_PALETTES`, `sequentialStops` and `sequentialGradient` are exported), **Translucent popups** and **Motion**: flow arrows move faster on lines carrying more power, a ring spreads from the bus whose price sensitivity is shown, and bus colours ease to a new solution. Learn notes number their sections and equations.
