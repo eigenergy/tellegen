@@ -213,6 +213,12 @@ The version workflow generates `CHANGELOG.md` in `crates/tellegen` and in
 each npm package. The root `CHANGELOG.md` archives releases before the split.
 Leave these files to the generators.
 
+release-plz reads the crate's history one commit at a time and can miss a
+breaking commit on a branch that merged main before it landed. It then
+proposes a patch. `.github/scripts/raise_crate_minor.py` reads every commit
+since the last crate tag, as the version check does, and moves that proposal
+to the next minor when one of them is breaking.
+
 `.github/scripts/write-crate-changelog.py` fills the new release-plz section
 from first-parent merges since the last crate tag. It includes changes to the
 crate, the Python binding and relevant workspace dependencies. The pull

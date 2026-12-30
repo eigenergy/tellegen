@@ -9,6 +9,7 @@ import {
 	type McOpfRequest,
 	type McLinearOpfOptions,
 	type McNonlinearOpfOptions,
+	type McOpfScaling,
 	type SolveEvent
 } from '@tellegen/engine';
 import { deviceKey as dispatchId } from '../diagram/dispatch-insights.js';
@@ -66,6 +67,12 @@ export class DistributionOpf {
 	seconds = $state<number | undefined>();
 	acceptance = $state(1e-6);
 	duals = $state(false);
+	/** The solver's coordinates. The model does not depend on them. */
+	coordinates = $state<'global' | 'per_unit' | 'zonal_ampacity'>('global');
+	perUnitPower = $state(1e6);
+	fixedPower = $state(1e6);
+	fallbackPower = $state(1e6);
+	lowVoltage = $state(1000);
 	phase = $state('');
 	samples = $state.raw<Iteration[]>([]);
 	error = $state('');
@@ -123,6 +130,13 @@ export class DistributionOpf {
 				(this.seconds !== undefined && !positive(this.seconds)))
 		)
 			return 'Use positive nonlinear tolerances, an integer iteration limit and an optional positive time limit.';
+		if (
+			this.calculation === 'mc_ac_opf' &&
+			((this.coordinates === 'per_unit' && !positive(this.perUnitPower)) ||
+				(this.coordinates === 'zonal_ampacity' &&
+					![this.fixedPower, this.fallbackPower, this.lowVoltage].every(positive)))
+		)
+			return 'Use positive power bases and a positive low voltage threshold.';
 		for (const channel of inventory.channels) {
 			const selected = this.enabled[dispatchId(channel.target)];
 			if (!selected) continue;
@@ -139,6 +153,19 @@ export class DistributionOpf {
 			}
 		}
 		return '';
+	}
+
+	private get scaling(): McOpfScaling {
+		if (this.coordinates === 'per_unit') return { per_unit: { power_base_va: this.perUnitPower } };
+		if (this.coordinates === 'zonal_ampacity')
+			return {
+				zonal_ampacity: {
+					fixed_power_base_va: this.fixedPower,
+					fallback_power_base_va: this.fallbackPower,
+					low_voltage_threshold_v: this.lowVoltage
+				}
+			};
+		return this.coordinates;
 	}
 
 	private request(): McOpfRequest {
@@ -167,7 +194,12 @@ export class DistributionOpf {
 					max_iterations: this.iterations,
 					...(this.seconds === undefined ? {} : { time_limit_s: this.seconds })
 				},
-				options: { acceptance_tolerance: this.acceptance, collect_duals: this.duals }
+				options: {
+					acceptance_tolerance: this.acceptance,
+					collect_duals: this.duals,
+					// Omitted at the default, so an older worker still reads the request.
+					...(this.coordinates === 'global' ? {} : { scaling: this.scaling })
+				}
 			}
 		};
 	}
@@ -187,6 +219,11 @@ export class DistributionOpf {
 		this.seconds = undefined;
 		this.acceptance = 1e-6;
 		this.duals = false;
+		this.coordinates = 'global';
+		this.perUnitPower = 1e6;
+		this.fixedPower = 1e6;
+		this.fallbackPower = 1e6;
+		this.lowVoltage = 1000;
 		this.error = '';
 	}
 

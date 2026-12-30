@@ -150,6 +150,7 @@ NOT_BUILT = skip(
 # Name each helper explicitly so a new build input still gets full coverage.
 TESTED_SCRIPTS = (
     SELECTOR,
+    ".github/scripts/raise_crate_minor.py",
     ".github/scripts/release_io.py",
     ".github/scripts/release_plan.py",
     ".github/scripts/release_receipts.py",

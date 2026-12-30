@@ -164,7 +164,49 @@ pub(super) struct Model {
     pub transformer_tap: Vec<Option<usize>>,
     pub transformer_current: Vec<Vec<Pair>>,
     pub transformer_power: Vec<Vec<Option<[usize; 2]>>>,
+    /// The physical unit of each column, for solver scaling.
+    pub units: Vec<Unit>,
     pub problem: NlProblem,
+}
+/// What a column measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Quantity {
+    Voltage,
+    Current,
+    Power,
+    /// A tap ratio, a served fraction, a logarithm: no base applies.
+    Pure,
+}
+/// A column's quantity and the prepared terminal whose bus it sits at. The
+/// terminal means nothing for a pure number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Unit {
+    pub quantity: Quantity,
+    pub terminal: usize,
+}
+impl Unit {
+    const PURE: Self = Self {
+        quantity: Quantity::Pure,
+        terminal: 0,
+    };
+    fn voltage(terminal: usize) -> Self {
+        Self {
+            quantity: Quantity::Voltage,
+            terminal,
+        }
+    }
+    fn current(terminal: usize) -> Self {
+        Self {
+            quantity: Quantity::Current,
+            terminal,
+        }
+    }
+    fn power(terminal: usize) -> Self {
+        Self {
+            quantity: Quantity::Power,
+            terminal,
+        }
+    }
 }
 #[derive(Default)]
 struct Builder {
@@ -173,6 +215,7 @@ struct Builder {
     zero_columns: Vec<usize>,
     start: Vec<f64>,
     names: Vec<String>,
+    units: Vec<Unit>,
     rows: Vec<Expr>,
     row_names: Vec<String>,
     lo: Vec<f64>,
@@ -299,16 +342,17 @@ impl Builder {
             self.row(name, Expr::Var(power), target, target)
         }
     }
-    fn var(&mut self, name: String, start: f64) -> usize {
+    fn var(&mut self, name: String, start: f64, unit: Unit) -> usize {
         let i = self.start.len();
         self.start.push(start);
         self.names.push(name);
+        self.units.push(unit);
         i
     }
-    fn pair(&mut self, name: &str, start: [f64; 2]) -> Pair {
+    fn pair(&mut self, name: &str, start: [f64; 2], unit: Unit) -> Pair {
         [
-            Affine::var(self.var(format!("{name}:r"), start[0])),
-            Affine::var(self.var(format!("{name}:i"), start[1])),
+            Affine::var(self.var(format!("{name}:r"), start[0], unit)),
+            Affine::var(self.var(format!("{name}:i"), start[1], unit)),
         ]
     }
     fn row(&mut self, name: String, e: Expr, lo: f64, hi: f64) -> usize {
@@ -365,7 +409,7 @@ impl Builder {
         for (j, &(p, q)) in curve.monitors.iter().enumerate() {
             let u = difference(voltage, p, q);
             let start = u[0].value(&self.start).hypot(u[1].value(&self.start));
-            let m = self.var(format!("{name}:magnitude:{j}"), start);
+            let m = self.var(format!("{name}:magnitude:{j}"), start, Unit::voltage(p));
             self.start_lifts.push(StartLift::Magnitude(m, u.clone()));
             self.row(
                 format!("{name}:magnitude:{j}:nonnegative"),
@@ -400,10 +444,20 @@ impl Builder {
         }
         (sum(out), columns)
     }
-    fn power_lift(&mut self, name: &str, v: &Pair, i: &Pair, start: [f64; 2]) -> [usize; 2] {
+    /// `v` is the voltage at `terminal`, whose bus sets the power's unit even
+    /// when both factors are constants.
+    fn power_lift(
+        &mut self,
+        name: &str,
+        terminal: usize,
+        v: &Pair,
+        i: &Pair,
+        start: [f64; 2],
+    ) -> [usize; 2] {
+        let unit = Unit::power(terminal);
         let ids = [
-            self.var(format!("{name}:p"), start[0]),
-            self.var(format!("{name}:q"), start[1]),
+            self.var(format!("{name}:p"), start[0], unit),
+            self.var(format!("{name}:q"), start[1], unit),
         ];
         self.start_lifts
             .push(StartLift::Power(ids, v.clone(), i.clone()));
@@ -485,9 +539,16 @@ fn compile_inner(
     let voltage: Vec<_> = prep
         .terminals
         .iter()
-        .map(|t| {
+        .enumerate()
+        .map(|(k, t)| {
             t.fixed.map_or_else(
-                || b.pair(&format!("voltage:{}:{}", t.bus, t.terminal), t.start),
+                || {
+                    b.pair(
+                        &format!("voltage:{}:{}", t.bus, t.terminal),
+                        t.start,
+                        Unit::voltage(k),
+                    )
+                },
                 |v| [Affine::constant(v[0]), Affine::constant(v[1])],
             )
         })
@@ -502,7 +563,11 @@ fn compile_inner(
                 if br.open {
                     [Affine::default(), Affine::default()]
                 } else {
-                    b.pair(&format!("{}:{k}:series", br.identity), [0.0, 0.0])
+                    b.pair(
+                        &format!("{}:{k}:series", br.identity),
+                        [0.0, 0.0],
+                        Unit::current(br.from[k]),
+                    )
                 }
             })
             .collect();
@@ -576,6 +641,7 @@ fn compile_inner(
                         }
                         let ids = b.power_lift(
                             &format!("{}:{end}:{k}", br.identity),
+                            node,
                             &voltage[node],
                             &i,
                             [0.0, 0.0],
@@ -609,6 +675,7 @@ fn compile_inner(
             let id = b.var(
                 format!("transformer:{}:tap", tx.identity),
                 1.0_f64.clamp(lo, hi),
+                Unit::PURE,
             );
             let origin = b.row(
                 format!("transformer:{}:tap_bounds", tx.identity),
@@ -645,7 +712,13 @@ fn compile_inner(
             .coils
             .iter()
             .enumerate()
-            .map(|(k, _)| b.pair(&format!("transformer:{}:{k}", tx.identity), [0.0, 0.0]))
+            .map(|(k, coil)| {
+                b.pair(
+                    &format!("transformer:{}:{k}", tx.identity),
+                    [0.0, 0.0],
+                    Unit::current(coil.positive),
+                )
+            })
             .collect();
         for (k, row) in tx.equations.iter().enumerate() {
             let value = descriptor(row, &voltage, &currents);
@@ -694,7 +767,7 @@ fn compile_inner(
                 }
             }
             let ids = if let Some(cap) = port.apparent_max {
-                let ids = b.power_lift(&name, &u, &i, [0.0, 0.0]);
+                let ids = b.power_lift(&name, port.positive, &u, &i, [0.0, 0.0]);
                 let origin = b.dual_map.origins.len();
                 b.norm(
                     &format!("{name}:apparent"),
@@ -804,7 +877,11 @@ fn compile_inner(
                 if nominal_mw <= 0.0 || powers.iter().any(|&p| p < 0.0) {
                     return None;
                 }
-                let column = b.var(format!("unserved_fraction:{}", dev.identity), 0.0);
+                let column = b.var(
+                    format!("unserved_fraction:{}", dev.identity),
+                    0.0,
+                    Unit::PURE,
+                );
                 b.row(
                     format!("service_bounds:{}", dev.identity),
                     Expr::Var(column),
@@ -850,8 +927,8 @@ fn compile_inner(
             } else {
                 [0.0, 0.0]
             };
-            let i = b.pair(&format!("{name}:current"), i0);
-            let pq = b.power_lift(&name, &u, &i, p0);
+            let i = b.pair(&format!("{name}:current"), i0, Unit::current(coil.positive));
+            let pq = b.power_lift(&name, coil.positive, &u, &i, p0);
             let zero_power = coil.current_max == Some(0.0) || coil.apparent_max == Some(0.0);
             if let Some(law) = &coil.load_law {
                 let parameter_terms = canonical_load
@@ -942,6 +1019,7 @@ fn compile_inner(
                     let ell = b.var(
                         format!("{name}:log_voltage"),
                         (u2.sqrt().max(law.nominal * 0.5) / law.nominal).ln(),
+                        Unit::PURE,
                     );
                     b.start_lifts
                         .push(StartLift::LogVoltage(ell, u.clone(), law.nominal));
@@ -1195,6 +1273,7 @@ fn compile_inner(
             let lifted = b.pair(
                 &format!("sequence:{}", limit.identity),
                 [sequence[0].value(&b.start), sequence[1].value(&b.start)],
+                Unit::voltage(limit.positive),
             );
             b.start_lifts
                 .push(StartLift::Voltage(lifted.clone(), sequence.clone()));
@@ -1339,6 +1418,7 @@ fn compile_inner(
         dual_map: b.dual_map,
         start_lifts: b.start_lifts,
         zero_columns: b.zero_columns,
+        units: b.units,
         prep,
         voltage,
         branch_current,
