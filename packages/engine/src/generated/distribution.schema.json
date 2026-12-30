@@ -630,7 +630,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "description": "What the mapping read and built. Ways: `lines_tagged` (line and cable\nways kept), `line_voltage_tagged`, `line_voltage_from_relation` and\n`line_voltage_untagged` (where each kept way's voltage came from),\n`lines_traction_dropped` (16.7 Hz railway lines),\n`lines_busbar_bay_dropped` (`line=busbar` or `line=bay`),\n`circuit_relations` (`power=circuit` and `route=power` relations read).\nSections: `lines_stitched`, `voltage_inferred`, `lines_dropped`,\n`cable_sections` (sections modelled as cable), `dead_ends_pruned`.\nBranches: `mapped_branches` (AC circuits with source `osm`),\n`reinforcement_branches` (synthetic parallels), and the mapped\nbranches by the rule that set their corridor's count:\n`circuits_from_tag`, `circuits_from_voltage_list`,\n`circuits_from_relation`, `circuits_from_cables`, `circuits_default`.\nSubstations, plants and links have their own counts (`substations_tagged`,\n`substation_sites`, `transformers`, `plants_snapped`, `hvdc_links`, ...).",
           "type": "object"
         },
         "document_sha256": {
