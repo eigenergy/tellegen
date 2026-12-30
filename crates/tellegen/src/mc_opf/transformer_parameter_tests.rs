@@ -648,8 +648,8 @@ fn current_reports_verify_old_maps_before_upgrading_transformer_claims() {
     let saved = r.to_module_json().unwrap();
     let mut module = crate::ir::deserialize_module(&saved).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    assert_eq!(report["version"], json!(9));
-    report["version"] = json!(4);
+    assert_eq!(report["version"], json!(10));
+    acceptance_tests::set_version(&mut report, 4);
     report["duals"] = serde_json::to_value(old).unwrap();
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
@@ -665,12 +665,12 @@ fn current_reports_verify_old_maps_before_upgrading_transformer_claims() {
             .extensions()[MC_OPF_RESULT_EXTENSION]["version"],
         json!(9)
     );
-    report["version"] = json!(5);
+    acceptance_tests::set_version(&mut report, 5);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report.clone())
         .unwrap();
     assert!(McOpfResult::from_module_json(&crate::ir::serialize_module(&module).unwrap()).is_err());
-    report["version"] = json!(4);
+    acceptance_tests::set_version(&mut report, 4);
     report["duals"]["constraints"][0]["multiplier"] = json!(987.);
     module
         .insert_extension(MC_OPF_RESULT_EXTENSION, report)

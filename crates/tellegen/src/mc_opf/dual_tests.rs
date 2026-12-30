@@ -395,7 +395,7 @@ fn saved_duals_reject_changed_coordinates_scaling_and_derived_claims() {
             4 => d["primal"] = json!([]),
             5 => d["status"] = json!("rank_deficient"),
             6 => d["lower_bound_multipliers"][0] = json!(null),
-            7 => report["version"] = json!(1),
+            7 => acceptance_tests::set_version(&mut report, 1),
             8 => report["options"]["collect_duals"] = json!(false),
             9 => report["devices"][0]["terminal_current_a"][0][0] = json!(99.),
             _ => unreachable!(),
@@ -425,7 +425,6 @@ fn saved_duals_reject_changed_coordinates_scaling_and_derived_claims() {
 
 #[test]
 fn legacy_version_one_reports_without_duals_remain_readable() {
-    use serde_json::json;
     let r = solve_mc_ac_opf_instance(
         Arc::new(McAcOpfInstance::from_network(tests::network()).unwrap()),
         &Default::default(),
@@ -433,7 +432,7 @@ fn legacy_version_one_reports_without_duals_remain_readable() {
     .unwrap();
     let mut module = crate::ir::deserialize_module(&r.to_module_json().unwrap()).unwrap();
     let mut report = module.extensions()[MC_OPF_RESULT_EXTENSION].clone();
-    report["version"] = json!(1);
+    acceptance_tests::set_version(&mut report, 1);
     report.as_object_mut().unwrap().remove("duals");
     report["options"]
         .as_object_mut()
