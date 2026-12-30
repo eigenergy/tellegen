@@ -16,9 +16,22 @@ export const SEQUENTIAL_PALETTE_IDS: readonly SequentialPaletteId[] = [
 
 export const DEFAULT_SEQUENTIAL_PALETTE: SequentialPaletteId = 'verdigris';
 
-export const sequential = $state<{ id: SequentialPaletteId }>({
-	id: DEFAULT_SEQUENTIAL_PALETTE
-});
+class SequentialChoice {
+	id = $state<SequentialPaletteId>(DEFAULT_SEQUENTIAL_PALETTE);
+}
+
+// Created on first use, not at import: code that only imports the package
+// without compiling it (Playwright specs, plain Node) never runs a rune.
+let choice: SequentialChoice | undefined;
+
+export const sequential: { id: SequentialPaletteId } = {
+	get id() {
+		return (choice ??= new SequentialChoice()).id;
+	},
+	set id(value) {
+		(choice ??= new SequentialChoice()).id = value;
+	}
+};
 
 export function isSequentialPaletteId(value: unknown): value is SequentialPaletteId {
 	return SEQUENTIAL_PALETTE_IDS.includes(value as SequentialPaletteId);
