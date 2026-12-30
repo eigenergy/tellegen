@@ -1,5 +1,13 @@
 # @tellegen/svelte
 
+## 0.12.4
+
+### Patch Changes
+
+- [#771](https://github.com/eigenergy/tellegen/pull/771) [`2d69ced`](https://github.com/eigenergy/tellegen/commit/2d69ced1ecf2847eb40b85db44f730d0b3d124fc) Thanks [@samtalki](https://github.com/samtalki)! - The Learn more panel explains the AC power flow, the SOC relaxation and the AC OPF.
+
+- [#774](https://github.com/eigenergy/tellegen/pull/774) [`3349830`](https://github.com/eigenergy/tellegen/commit/33498307eb3da31c5415301d144ba89bc802edcb) Thanks [@samtalki](https://github.com/samtalki)! - The Learn more panel explains how synthetic grids are generated.
+
 ## 0.12.3
 
 ### Patch Changes
