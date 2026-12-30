@@ -1,13 +1,13 @@
 {
   "schema": "tellegen.synth-evidence-refresh/1",
   "measured_at": "2026-12-30",
-  "engine_version": "0.12.4",
-  "engine_source": "3a510ed977a6f2175e292983d87a779a3c479523",
+  "engine_version": "0.12.4 plus the ac_pf_voltage_out_of_band warning and the removal of capacitor banks at validation",
+  "engine_source": "f131dc2b8d29640c5a8f33fa7cd6d6fa83a81226",
   "powerio": "0.12.9",
-  "binary_sha256": "5a35f28dedd28b428dcc3933b0489163af43fbb2c9cd06cc678364e7974f91fb",
+  "binary_sha256": "0c070f43650b113b67d5f297beb989ebae59b91911e3482db89630f9264c6b26",
   "build": "TELLEGEN_ALLOW_FALLBACK=1 cargo build --release -p tellegen-cli --features conic",
   "toolchain": "rustc 1.96.0, Apple M5 Pro, macOS",
-  "wasm_sha256": "1b871c9c4e8602102c1b2acc626231266d1a3f833e8d5dd6f1e95dbca5cc133f",
+  "wasm_sha256": "f22a994c3312f7013f8a3ce78d5db0d49b89947b5bd1c5e31aea460927bc37c7",
   "wasm_build": "npm run wasm",
   "country_seeds": [
     1,
@@ -40,17 +40,17 @@
     "elements": 40824,
     "query": "tellegen synth-overpass-queries --request (cats/california.json request, source osm, seed 2026)",
     "query_sha256": "df8daa75483dc0a362b3d924a6070f8eda3e996e486eeb238bb78e2f36611be4",
-    "query_engine_version": "0.12.4",
+    "query_engine_version": "0.12.4; the engine of engine_source writes the same query",
     "source": "OpenStreetMap power features from MapToGrid's Overpass server, one request for cats/california.json",
     "license": "ODbL-1.0",
     "committed": false,
     "note": "Not the input of refresh-2026-11.json: newer map data, and the query now also fetches circuit and line_section relations. The two earlier records named different hashes for the 2026-10-26 document, and neither document was stored."
   },
   "results": {
-    "country-sweep-110m.json": "2ebde6d01479c52b7103e5138530e0bf26378c0ee98d8cb863e2631be6fa48a9",
-    "country-sweep-50m.json": "eb99e3de06e5c3f72194b04e36985981cf3f0dfd5f24a95874a085a3c6659924",
+    "country-sweep-110m.json": "05625896af375a32d26ebd340d978a7eb5925ee80276de7d7a358c957042fc7a",
+    "country-sweep-50m.json": "54e31b73ffb8cc75006af2b45866d5ed2286be9de8de6410db10996e4043fd81",
     "cats/synthetic/scorecard.json": "9d01ad107f1c04bb623b550019cb45dd1e3c955c49d02a66cd49b9524b748d0c",
     "cats/osm/scorecard.json": "45e2e03aa7d1bb18253b4ed46019674c0658afa9fab4397393302e1b9aedee2f",
-    "osm-regression.json": "7275ddb408c6f3898832a2c73782d8bab4290c7b86971407bd614b297ea06583"
+    "osm-regression.json": "30ab7690c27e201668026bf8883f53f30667b895d80f632b107de57e5368e21f"
   }
 }

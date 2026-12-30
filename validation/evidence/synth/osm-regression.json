@@ -1,9 +1,9 @@
 {
-  "engine_revision": "3a510ed977a6f2175e292983d87a779a3c479523",
-  "wasm_sha256": "1b871c9c4e8602102c1b2acc626231266d1a3f833e8d5dd6f1e95dbca5cc133f",
+  "engine_revision": "f131dc2b8d29640c5a8f33fa7cd6d6fa83a81226",
+  "wasm_sha256": "f22a994c3312f7013f8a3ce78d5db0d49b89947b5bd1c5e31aea460927bc37c7",
   "node": "v26.15.1",
   "platform": "darwin/arm64",
-  "measured_at": "2026-12-30T22:20:30.832Z",
+  "measured_at": "2026-12-30T23:06:22.713Z",
   "note": "Single measurements under concurrent workstation load; timings are provenance, not a speed comparison. Mapped routes/voltages are retained; reinforcement is explicitly synthetic.",
   "fixtures": [
     {
@@ -48,7 +48,7 @@
       "vm_min": 1.0115091452630602,
       "vm_max": 1.0223405257305411,
       "longest_inferred_connection_km": 67.25,
-      "generation_ms": 355,
+      "generation_ms": 334,
       "synthetic_reinforcement": true
     },
     {
@@ -63,7 +63,7 @@
       "vm_min": 1.0125580389815643,
       "vm_max": 1.022378274428734,
       "longest_inferred_connection_km": 67.25,
-      "generation_ms": 337,
+      "generation_ms": 326,
       "synthetic_reinforcement": true
     },
     {
@@ -78,7 +78,7 @@
       "vm_min": 1.012834732365923,
       "vm_max": 1.0226047201778887,
       "longest_inferred_connection_km": 67.25,
-      "generation_ms": 328,
+      "generation_ms": 326,
       "synthetic_reinforcement": true
     },
     {
@@ -93,7 +93,7 @@
       "vm_min": 0.9896754854318419,
       "vm_max": 1.0397179498118796,
       "longest_inferred_connection_km": 21.317,
-      "generation_ms": 1108,
+      "generation_ms": 1096,
       "synthetic_reinforcement": true
     },
     {
@@ -108,7 +108,7 @@
       "vm_min": 0.9908175876084172,
       "vm_max": 1.0387958523136456,
       "longest_inferred_connection_km": 21.317,
-      "generation_ms": 1127,
+      "generation_ms": 1096,
       "synthetic_reinforcement": true
     },
     {
@@ -123,7 +123,7 @@
       "vm_min": 0.9916602714753128,
       "vm_max": 1.038693978823656,
       "longest_inferred_connection_km": 21.317,
-      "generation_ms": 1011,
+      "generation_ms": 994,
       "synthetic_reinforcement": true
     }
   ]
