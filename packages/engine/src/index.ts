@@ -139,8 +139,10 @@ export {
   type McDispatchBounds,
   type McLinearOpfOptions,
   type McNonlinearOpfOptions,
+  type McOpfAmpacityBases,
   type McOpfControls,
   type McOpfRequest,
+  type McOpfScaling,
 } from "./mc-opf.js";
 export type {
   Channel as McDispatchChannel,

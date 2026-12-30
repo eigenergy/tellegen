@@ -117,6 +117,7 @@ const report: McOpfReport = {
 	check_error: null,
 	point,
 	marginal_status: null,
+	scaling_zones: [],
 	max_residual: 1e-12
 };
 
@@ -356,6 +357,34 @@ describe('case-local dispatch', () => {
 		c.mcEditRevision++;
 		expect(study.report).toBeNull();
 		expect(study.inventory).toBeNull();
+	});
+	it('sends the numerical coordinates only when they differ from the default', async () => {
+		const { study, host, api } = setup();
+		await study.choose('mc_ac_opf', host);
+		expect(await study.run()).toBe(true);
+		const sent = () => {
+			const request = api.solveMcOpf.mock.calls.at(-1)![2];
+			return request.calculation === 'mc_ac_opf' ? request.options?.options : undefined;
+		};
+		expect(sent()).not.toHaveProperty('scaling');
+		study.coordinates = 'zonal_ampacity';
+		study.lowVoltage = 690;
+		expect(study.report).toBeNull();
+		expect(await study.run()).toBe(true);
+		expect(sent()?.scaling).toEqual({
+			zonal_ampacity: {
+				fixed_power_base_va: 1e6,
+				fallback_power_base_va: 1e6,
+				low_voltage_threshold_v: 690
+			}
+		});
+		study.coordinates = 'per_unit';
+		study.perUnitPower = 0;
+		expect(await study.run()).toBe(false);
+		expect(study.problem).toMatch(/positive power bases/);
+		study.restoreDefaults();
+		expect(study.coordinates).toBe('global');
+		expect(study.problem).toBe('');
 	});
 	it('rejects invalid ranges and hides a response when the request changes', async () => {
 		const { study, host, api } = setup();
