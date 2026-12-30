@@ -43,6 +43,11 @@ export interface TellegenUiConfig {
 	cartoApiKey: string;
 	/** Set false to disable all external maps, including public examples. */
 	externalMaps?: boolean;
+	/** Show map tiles before any case opens, for a host whose empty map is in use, such as
+	 * a world map to choose a region on. Off by default: the empty map is plain until a case
+	 * or study opens. `externalMaps={false}` and the visitor's **Map tiles** choice still
+	 * turn tiles off. */
+	emptyMapTiles?: boolean;
 	/** Show the built-in case file pickers, file actions and drop targets.
 	 * Controller methods and agent permissions are independent. Defaults to true. */
 	caseFiles?: boolean;
@@ -66,6 +71,7 @@ export const DEFAULT_TELLEGEN_UI_CONFIG: TellegenUiConfig = {
 	theme: 'light',
 	cartoApiKey: '',
 	externalMaps: true,
+	emptyMapTiles: false,
 	caseFiles: true
 };
 
@@ -102,6 +108,7 @@ export function resolveTellegenUiConfig(options: TellegenUiOptions = {}): Telleg
 		theme: resolveTheme(options.theme),
 		cartoApiKey: resolveCartoApiKey(options.cartoApiKey),
 		externalMaps: options.externalMaps ?? true,
+		emptyMapTiles: options.emptyMapTiles ?? false,
 		caseFiles: options.caseFiles ?? true
 	};
 }

@@ -58,3 +58,4 @@ export { default as EngineeringDrawing } from './components/EngineeringDrawing.s
 
 export { default as LearnMore } from './components/learn/LearnMore.svelte';
 export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';
+export { default as LearnNoteView } from './components/learn/LearnNoteView.svelte';

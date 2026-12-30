@@ -50,7 +50,7 @@ export { LOADING_TOLERANCE } from './diagram/transmission-results.js';
 export { channelScale, channelWidth, fillWidth } from './channels.js';
 export { default as MapActionBar } from './components/MapActionBar.svelte';
 export { default as MapActionButton } from './components/MapActionButton.svelte';
-export { getPanelLayout } from './panels.svelte.js';
+export { PANEL_LAYOUT_KEY, getPanelLayout } from './panels.svelte.js';
 export { getCommandRegistry, commandTitle, commandHint } from './commands.svelte.js';
 export type { Command } from './commands.svelte.js';
 export { BUS_PLACEMENT_RADIUS, nearestWithin } from './bus-placement.js';
@@ -69,6 +69,7 @@ export type { WaterExample } from './controller/water-actions.svelte.js';
 export type { PanelSide, PanelPosition, PanelBounds } from './panels.svelte.js';
 export { default as LearnMore } from './components/learn/LearnMore.svelte';
 export { default as LearnMoreButton } from './components/learn/LearnMoreButton.svelte';
+export { default as LearnNoteView } from './components/learn/LearnNoteView.svelte';
 export { getLearnMore, LearnMoreState } from './learn/state.svelte.js';
 export { LEARN_NOTES } from './learn/notes.js';
 export {

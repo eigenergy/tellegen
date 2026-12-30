@@ -152,7 +152,7 @@
 />
 <aside
 	bind:this={card}
-	class="panel-frame"
+	class={['panel-frame', { 'fit-content': floating && panel.fitContent }]}
 	class:floating
 	class:mobile
 	class:preferred
@@ -425,6 +425,13 @@
 	.floating .panel-content {
 		flex: 1;
 		padding-bottom: 12px;
+	}
+	/* The inline height is the most it takes; below that the frame ends with its content. */
+	.floating.fit-content {
+		max-height: fit-content;
+	}
+	.floating.fit-content .panel-content {
+		flex: 0 1 auto;
 	}
 	.resize {
 		position: absolute;

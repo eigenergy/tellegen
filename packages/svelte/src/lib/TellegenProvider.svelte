@@ -41,6 +41,7 @@
 		theme,
 		cartoApiKey,
 		externalMaps = true,
+		emptyMapTiles = false,
 		caseFiles = true,
 		children
 	}: Props = $props();
@@ -98,6 +99,9 @@
 		},
 		get externalMaps() {
 			return externalMaps;
+		},
+		get emptyMapTiles() {
+			return emptyMapTiles;
 		}
 	};
 	const app = createAppState();
@@ -112,7 +116,11 @@
 		} catch {
 			// Browsers may deny access to the storage object itself.
 		}
-		app.mapPrivacy.initialize(storage, () => config.externalMaps === true);
+		app.mapPrivacy.initialize(
+			storage,
+			() => config.externalMaps === true,
+			() => config.emptyMapTiles === true
+		);
 		const previousRevision = app.preferences.revision;
 		app.preferences.initialize(storage);
 		// Host initialization may already have changed preferences. Only a restored

@@ -12,7 +12,20 @@
 	import SolveCard from './SolveCard.svelte';
 	import StatBoxes from './StatBoxes.svelte';
 
-	let { flowDirections = false }: { flowDirections?: boolean } = $props();
+	let {
+		flowDirections = false,
+		calculation = true,
+		solveCard = true,
+		displayControls = true
+	}: {
+		flowDirections?: boolean;
+		/** Show the Learn more button beside the saved calculation. */
+		calculation?: boolean;
+		/** Show the saved result's `SolveCard`. */
+		solveCard?: boolean;
+		/** Show the display controls under the result. */
+		displayControls?: boolean;
+	} = $props();
 	const app = getAppState();
 	const ctrl = getController();
 	const layout = getPanelLayout();
@@ -68,7 +81,7 @@
 				<dt>Calculation</dt>
 				<dd>
 					{formulationLabel(saved.formulation, objectiveKind(saved.solution))}
-					<LearnMoreButton compact />
+					{#if calculation}<LearnMoreButton compact />{/if}
 				</dd>
 			</div>
 			<div>
@@ -80,11 +93,11 @@
 				<dd>{saved.network.branches.length.toLocaleString()}</dd>
 			</div>
 		</dl>
-		<SolveCard embedded />
+		{#if solveCard}<SolveCard embedded />{/if}
 		<button class="reset live" onclick={live}>Return to live case</button>
 		<ModelDetails details={saved.network.model_details} />
 		<BusPicker inline />
-		{#if saved.solution && ctrl.drawnOnMap && !layout.keyOnMap}
+		{#if displayControls && saved.solution && ctrl.drawnOnMap && !layout.keyOnMap}
 			<div class="values"><DisplayControls {flowDirections} /></div>
 		{/if}
 	</section>

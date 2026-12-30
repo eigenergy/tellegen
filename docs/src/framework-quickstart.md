@@ -81,10 +81,11 @@ The viewer accepts these options.
 | `menuLinks` | Extra `{ label, href }` entries in Help |
 | `distributionResultsPanel` | Panel ID for distribution results. Defaults to Network |
 | `theme` | `light` or `dark`, otherwise follow the host or operating system |
-| `cartoApiKey`, `externalMaps` | Style key and permission to use [external maps](#basemap) |
+| `cartoApiKey`, `externalMaps`, `emptyMapTiles` | Style key, permission to use [external maps](#basemap) and tiles on the empty map |
 | `onAction`, `onFileImport` | Optional [usage callbacks](#analytics-package) |
 
-`theme`, `cartoApiKey`, `externalMaps` and `caseFiles` follow their props.
+`theme`, `cartoApiKey`, `externalMaps`, `emptyMapTiles` and `caseFiles`
+follow their props.
 Remount the viewer to change the other options. To add a server
 catalogue, replace the viewer element in the example with
 
@@ -170,6 +171,20 @@ available and its values still update.
 
 `ControlPanel`, mounted in a custom shell, takes the same two settings as
 `initiallyOpen` and `followSelection`.
+
+A host that shows some of the Network panel's parts elsewhere can leave
+them out. Each of these is on by default, in `networkPanel` and as a
+`ControlPanel` prop. A section left with nothing to show is not drawn.
+
+| Setting | Part it shows |
+| --- | --- |
+| `calculation` | The calculation selector and its **Learn more** button |
+| `solveCard` | The calculation's result and progress (`SolveCard`) |
+| `displayControls` | The bus colour switch, the scales and the size key |
+
+```svelte
+<TellegenShell networkPanel={{ calculation: false, solveCard: false }} />
+```
 
 The provider owns the controller and its cases. Unmounting it disposes the
 controller, which frees every case's browser Study and multiconductor session
@@ -339,6 +354,17 @@ longer offered.
 `solveBackendLabel(case.solveBackend)` identifies the solver used for the displayed calculation,
 for example `POUNCE (WebAssembly)`.
 
+`CalculationSettings` shows the options of the calculation for the active
+case, or for its `currentCase`, and applies a change at once. Below them a
+status line reports the run. With `runStatus={false}` it leaves out the
+run's progress, its Stop or Cancel, and a failed run's message, for a host
+that reports the run itself. A transmission case names a calculation that
+failed in `failedCalculation`. It still shows settings not applied yet, a
+calculation unavailable for the case and settings the engine rejects before
+the run. A calculation with no options and no status renders nothing. Its padding and
+bottom margin are `--tellegen-calculation-padding` (default 0) and
+`--tellegen-calculation-margin` (default 16px).
+
 <a id="frontend-package-custom-shells"></a>
 
 ### Custom shells
@@ -402,6 +428,12 @@ toolbar. For example, `title="Saved studies" tabLabel="Saved"` keeps the full
 name in the command palette and the accessible label. The strip scrolls
 independently of the panel controls.
 
+A floating panel takes the height it was given, from a drag, a resize or
+its default. With `fitContent` a floating panel ends where its content
+does, and that height is the most it takes. A docked panel always fits its
+content. The layout is saved in `localStorage` under `PANEL_LAYOUT_KEY`. A
+host that clears its own saved preferences can remove that key too.
+
 When a panel closes, focus moves to its toolbar button. Without the toolbar,
 focus goes back to the control that had focus when the panel opened. If there
 is none, it goes to the panel's dock, a region named "Left panels" or "Right
@@ -459,7 +491,13 @@ turns the background off or on. The browser remembers the choice.
 
 Set `externalMaps={false}` on `TellegenProvider` or `TellegenViewer` to
 disable external maps. `getMapPrivacy().allowed` reflects whether the
-current view can request tiles. Hosts are responsible for any requests
+current view can request tiles.
+
+The map shows no tiles until a case or study opens. A host whose empty map
+is in use, such as a world map to choose a region on, sets `emptyMapTiles`
+on `TellegenProvider` or `TellegenViewer` to show tiles and their credits
+there too. `externalMaps={false}` and the visitor's **Map tiles** choice
+still turn them off. Hosts are responsible for any requests
 from layers they add. The `publicExample` option on `openBalancedModule`
 identifies a trusted example independently of map visibility.
 

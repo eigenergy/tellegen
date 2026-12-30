@@ -13,7 +13,9 @@ describe('host configuration', () => {
 			showFooter: false,
 			menuLinks: [],
 			dynamicsExample: false,
-			distributionResultsPanel: null
+			distributionResultsPanel: null,
+			externalMaps: true,
+			emptyMapTiles: false
 		});
 	});
 	it('keeps explicit host choices', () => {
@@ -22,7 +24,8 @@ describe('host configuration', () => {
 			loadDefaultCases: true,
 			menuLinks: [{ label: 'Home', href: '/home' }],
 			distributionResultsPanel: 'results',
-			dynamicsExample: true
+			dynamicsExample: true,
+			emptyMapTiles: true
 		};
 		expect(resolveTellegenUiConfig(options)).toMatchObject(options);
 	});

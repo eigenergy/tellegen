@@ -133,11 +133,23 @@
 
 	/** The calculation section of Settings: the calculation and its options as label and control
 	 * rows. A change applies and reruns at once. */
-	let { currentCase }: { currentCase?: SolvableCase | MulticonductorCase | null } = $props();
+	let {
+		currentCase,
+		runStatus = true
+	}: {
+		currentCase?: SolvableCase | MulticonductorCase | null;
+		/** Show the run's progress and outcome: Solving with its Stop or Cancel, and the words
+		 * and details of a run that failed. Off for a host that reports the run elsewhere.
+		 * Settings not applied yet, a calculation unavailable for the case and settings the
+		 * engine rejects before the run still show. */
+		runStatus?: boolean;
+	} = $props();
 	const app = getAppState();
 	const ctrl = getController();
 	let catalog = $state<SettingsCatalog>(settingsCatalog);
 	let failure = $state('');
+	/** The failure came from the run, after the settings were accepted. */
+	let failedRun = $state(false);
 	let calculation = $state('');
 	let draft = $state<Record<string, unknown>>({});
 	let revision = $state(0);
@@ -239,7 +251,10 @@
 			requested = true;
 			void describeSettings()
 				.then((value) => (catalog = value))
-				.catch((error) => (failure = String(error)));
+				.catch((error) => {
+					failure = String(error);
+					failedRun = false;
+				});
 		}
 	});
 	function canSelect(value: string, available: boolean) {
@@ -296,6 +311,7 @@
 		const target = current;
 		if (!target || busy || solving || (!reset && (bandError || penaltyError || limitError))) return;
 		failure = '';
+		const sequence = target.solveSeq;
 		try {
 			await ctrl.applySettings(
 				target,
@@ -308,6 +324,7 @@
 		} catch (error) {
 			if (current !== target || (error as Error)?.name === 'AbortError') return;
 			failure = error instanceof Error ? error.message : String(error);
+			failedRun = target.solveSeq !== sequence;
 		}
 	}
 	/** Restore the case's own settings and rerun. */
@@ -322,6 +339,25 @@
 		draft = { ...draft, [key]: value };
 		void apply();
 	}
+	const failureShown = $derived(!!failure && (runStatus || !failedRun));
+	/** What the status line under the options shows, if anything. */
+	const statusLine = $derived.by(() => {
+		if (solving) return runStatus ? 'solving' : null;
+		if (failureShown) return 'failure';
+		if (selected?.pending && !unavailable && !busy) return 'pending';
+		if (unavailable) return 'unavailable';
+		return null;
+	});
+	/** A calculation without options and with no status: nothing renders. */
+	const empty = $derived(
+		!!current &&
+			!!selected &&
+			!(current instanceof MulticonductorCase && current.dispatch.active) &&
+			!hasLineLimits &&
+			byKey([...MODEL, ...SOLVER, ...TOLERANCES]).length === 0 &&
+			!statusLine &&
+			!failureShown
+	);
 	/** The failure in a few words; the full message is in Details. */
 	const failureWords = $derived(
 		/infeasib/i.test(failure)
@@ -382,7 +418,7 @@
 	</div>
 {/snippet}
 
-<div class="calculation-settings" role="region" aria-label="Calculation settings">
+{#snippet settings()}
 	{#if current instanceof MulticonductorCase && current.dispatch.active}
 		<McOpfSettings study={current.dispatch} disabled={current.solving || busy} />
 	{:else if current && selected}
@@ -487,7 +523,7 @@
 		{/if}
 
 		<div class="status" role="status">
-			{#if solving}
+			{#if statusLine === 'solving'}
 				<span>{ctrl.acOpfLoading ? 'Loading…' : 'Solving…'}</span>
 				{#if ctrl.canCancelSettings(current)}<button
 						class="text"
@@ -501,16 +537,16 @@
 							? 'Stop'
 							: 'Cancel'}
 					</button>{/if}
-			{:else if failure}
+			{:else if statusLine === 'failure'}
 				<span class="error" role="alert" title={failure}>{failureWords}</span>
-			{:else if selected.pending && !unavailable && !busy}
+			{:else if statusLine === 'pending'}
 				<span class="chip">Not applied</span>
 				<button class="text" onclick={() => void apply()}>Run</button>
-			{:else if unavailable}
+			{:else if statusLine === 'unavailable'}
 				<span>Unavailable for this case</span>
 			{/if}
 		</div>
-		{#if failure}
+		{#if failureShown}
 			<details class="failure">
 				<summary>Details</summary>
 				<p>{failure}</p>
@@ -537,12 +573,18 @@
 	{:else}
 		<div class="row"><span>Calculation</span><span class="value">No case open</span></div>
 	{/if}
-</div>
+{/snippet}
+
+{#if !empty}
+	<div class="calculation-settings" role="region" aria-label="Calculation settings">
+		{@render settings()}
+	</div>
+{/if}
 
 <style>
 	.calculation-settings {
 		padding: var(--tellegen-calculation-padding, 0);
-		margin-bottom: 16px;
+		margin-bottom: var(--tellegen-calculation-margin, 16px);
 		font-size: var(--fs-body);
 	}
 	/* A calculation with no options of its own takes no room. */
