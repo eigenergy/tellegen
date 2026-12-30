@@ -37,7 +37,10 @@ use crate::request::{DemandSpec, Source, SynthRequest};
 use crate::rng::{Stream, StreamTag};
 use crate::site::{site_buses, DraftBus};
 use crate::topology::{build_topology, Corridor};
-use crate::validate::{apply_dispatch, run_ac_pf_with_voltages, run_dc_opf, Clock, DcOpfRun};
+use crate::validate::{
+    apply_dispatch, run_ac_pf_with_voltages, run_dc_opf, voltage_out_of_band_warning, Clock,
+    DcOpfRun,
+};
 use crate::voltage::VoltageLadders;
 
 /// Producer name written into generated modules.
@@ -1065,6 +1068,11 @@ impl Generator {
                 ),
             ));
         }
+        warnings.extend(voltage_out_of_band_warning(
+            &report,
+            &voltages,
+            self.request.validation.emergency_band,
+        ));
         counts.insert(
             "buses_outside_planning_band".into(),
             report.buses_outside_planning_band as u64,
