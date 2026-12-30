@@ -18,6 +18,7 @@ export const NOTES = [
   "packages/svelte/src/lib/learn/sources/acpf.ts",
   "packages/svelte/src/lib/learn/sources/socwr.ts",
   "packages/svelte/src/lib/learn/sources/acopf.ts",
+  "packages/svelte/src/lib/learn/sources/synth.ts",
   "apps/web/src/lib/demos/uae/learn/sources/uae-power-water.ts",
 ];
 

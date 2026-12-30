@@ -26,8 +26,18 @@ describe('choosing a note', () => {
 		expect(pickNote(entries, undefined, undefined)).toBeNull();
 		expect(pickNote([], 'dcopf', 'dcopf')).toBeNull();
 	});
-	it('ships a note for each balanced calculation the menu offers', () => {
-		expect(LEARN_NOTES.map((note) => note.id)).toEqual(['dcopf', 'acpf', 'socwr', 'acopf']);
+	it('ships a note for each balanced calculation the menu offers, and one on generation', () => {
+		expect(LEARN_NOTES.map((note) => note.id)).toEqual([
+			'dcopf',
+			'acpf',
+			'socwr',
+			'acopf',
+			'synth'
+		]);
+	});
+	it('shows the generation note where a page names it, over the calculation', () => {
+		expect(pickNote(LEARN_NOTES, 'synth', 'acpf')).toBe('synth');
+		expect(pickNote(LEARN_NOTES, null, 'acpf')).toBe('acpf');
 	});
 });
 

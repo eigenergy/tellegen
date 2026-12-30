@@ -5,8 +5,10 @@
 Open **Learn more** beside a calculation. Focus, tap or point
 at a symbol to see its meaning and unit and highlight each occurrence.
 The [Svelte package](framework-quickstart.md) supplies notes for DC OPF,
-AC power flow, the relaxed AC OPF (SOCWR) and AC OPF. A calculation
-without a note has no **Learn more** control.
+AC power flow, the relaxed AC OPF (SOCWR) and AC OPF, and a note on
+[synthetic grid generation](synthetic-generation.md) with ID `synth`, which
+shows when a page selects it with `note="synth"`. A calculation without a
+note has no **Learn more** control.
 
 ## Use it in an app
 

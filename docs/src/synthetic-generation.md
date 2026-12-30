@@ -195,52 +195,78 @@ sit beside the code that uses them.
 
 Line classes. Representative ACSR bundles from Glover, Overbye and Sarma,
 *Power System Analysis and Design*; SIL from Kundur, *Power System Stability
-and Control*, Table 6.1:
+and Control*, Table 6.1. The 115 kV class and the 500 kV reactance follow the
+Eastern Interconnection medians in Birchfield et al. 2017, the 500 kV
+reactance a little below its median, calibrated on the California Test
+System:
 
 | Class kV | r Ω/km | x Ω/km | b µS/km | thermal MVA | SIL MW |
 | ---: | ---: | ---: | ---: | ---: | ---: |
+| 69 | 0.19 | 0.48 | 3.3 | 63 | 12.5 |
+| 115 | 0.098 | 0.45 | 3.4 | 160 | 35 |
 | 138 | 0.11 | 0.48 | 3.4 | 180 | 50 |
 | 230 | 0.06 | 0.45 | 3.8 | 500 | 140 |
 | 345 | 0.03 | 0.35 | 4.8 | 1200 | 400 |
-| 500 | 0.02 | 0.30 | 5.6 | 2500 | 900 |
+| 500 | 0.022 | 0.375 | 5.6 | 2500 | 900 |
 | 765 | 0.012 | 0.26 | 6.5 | 4500 | 2200 |
+
+A line takes the class nearest its voltage on a log scale. Its resistance and
+reactance carry a seeded log-normal factor, `exp(σ·z)` with `z` clipped to
+±3 and σ = 0.08 at high fidelity or 0.16 at low, raised to the power 0.6 from
+the 345 kV class up.
 
 - **Voltage levels between classes.** A requested level such as 220 kV or
   34.5 kV takes the nearest class's conductors at its own voltage. Its
   thermal rating scales with the voltage (same ampacity, `S = √3 V I`), and
   its SIL with the square (same surge impedance, `SIL = V² / Zc`).
 - **Ratings.** A line's rating is the lesser of its thermal rating and SIL
-  times the St. Clair loadability. The loadability curve follows Dunlop,
-  Gutman and Marchenko (1979): 3.0 SIL up to 80 km, 1.0 at 480 km. A rating
-  is never raised above what the conductor and length allow.
-- **Transformers.** Impedance follows the size class: 8, 10 or 12% on the
-  unit's own base, after IEEE C57.12.10 and Grainger and Stevenson. Banks
-  are sized for the larger of local load and local generation, with 20%
-  headroom. Buses sit at their own base kV, so the off-nominal tap is 1.0;
-  the winding ratio is recorded in the branch extras.
+  times the St. Clair loadability, less a seeded 0 to 5%. The loadability
+  curve follows Dunlop, Gutman and Marchenko (1979): 3.0 SIL at 80 km and
+  1.0 at 480 km. Below 80 km it rises as 1/L, so the conductor rates a short
+  line. The corridor plan adds circuits or raises a corridor's voltage and
+  never raises a rating at a given voltage; calibration may scale ratings
+  and raise them on heavily loaded branches
+  (see [Validation and calibration](#validation-and-calibration)).
+- **Transformers.** Impedance follows the size class: 12, 12.5 or 13% on
+  the unit's own base for banks up to 100 MVA, up to 400 MVA and larger,
+  with X/R of 25, 35 and 45, after Birchfield et al. 2017, IEEE C57.12.10
+  and Grainger and Stevenson. Banks are sized for the larger of local load
+  and local generation, with 20% headroom, shared over the bus's
+  transformer corridors and at least 100 MVA. A corridor's rating is the
+  lesser of its bank's and its line's. Buses sit at their own base kV, so
+  the off-nominal tap is 1.0; the winding ratio is recorded in the branch
+  extras.
 - **Generation.** Fuel unit sizes and costs come from EIA-860 and the EIA
-  Electric Power Monthly. Installed capacity is (1 + reserve margin) × peak
-  load, with an 18% default margin. No bus collects more generation than
-  its class can evacuate: 400 MW at 115–161 kV, 1.2 GW at 230 kV, 2.7 GW at
-  345 kV and 4 GW at 500 kV, following the interconnection voltages of the
-  largest U.S. plants.
+  Electric Power Monthly. Installed nameplate is (1 + reserve margin) × peak
+  load divided by the mix's firm capacity credit, so firm capacity meets the
+  margin. The default margin is 18%, and the credits are 0.95 for gas, coal
+  and nuclear, 0.8 for hydro, 0.2 for wind, 0.35 for solar and 0.9 for
+  storage and other. No bus collects more generation than its class can
+  evacuate: 60 MW at 69 kV, 400 MW at 115 and 138 kV, 1.2 GW at 230 kV,
+  2.7 GW at 345 kV, 4 GW at 500 kV and 6 GW at 765 kV, scaled by the bus
+  voltage over its class voltage, following the interconnection voltages of
+  the largest U.S. plants.
 - **Regional adequacy.** An island's units are grouped into adequacy
   areas of about 10 GW of the load nearest them, the scale of the Lower
-  48's 66 balancing authorities. Each area holds the reserve-margin capacity
-  of its own load, shared among its units by their drawn sizes, so the
+  48's 66 balancing authorities. Each area holds the nameplate its own load
+  needs under that rule, shared among its units by their drawn sizes, so the
   network carries balancing transfers between neighbours rather than one
   side of a country's demand to the other. A share above a bus cap spills
   onto the area's other units, then onto the area's next ranked bus.
 
 ## Planning before validation
 
-A generated grid is planned so that it is feasible by construction, not
-repaired after a solver refuses it. The report records the results returned by the power flow and OPF calculations.
+The corridor plan sizes the network for a planning case before any
+validation runs. It is a greedy heuristic after Garver's flow-driven
+expansion: it adds voltage and circuits where the planning flows ask for
+them and solves no optimization. The report records the results returned by
+the power flow and OPF calculations.
 
 - **Planning case.** The planning case is peak load under the least-cost
   dispatch of the generators (equal incremental cost) on a lossless DC power
-  flow: the grounded Laplacian, solved by Jacobi-preconditioned conjugate
-  gradients.
+  flow: the grounded Laplacian, solved by PowerIO's factorization
+  (`GroundedLaplacianFactor`), with Jacobi-preconditioned conjugate gradients
+  as the fallback.
 - **Voltage class by power and distance.** A corridor that would need more
   than two circuits at its voltage raises its ends to the next level. Above
   the highest modelled level the plan may add only a higher level in service
@@ -250,22 +276,24 @@ repaired after a solver refuses it. The report records the results returned by t
   in the OpenStreetMap-based European grid no line at 220 kV and above
   carries more than four per voltage level. A corridor that would need more
   raises its ends instead. One that still needs more at the highest level
-  available is counted in `capped_corridors` and reported.
+  available is counted in `capped_corridors` and reported. A hierarchical
+  region keeps every bus at its level and allows six circuits below 100 kV.
 - **Capacity.** Circuits are added until no circuit runs above 90% of its
-  rating in the planning case; this is Garver's flow-driven expansion under
-  the NERC TPL-001 base-case requirement. A transformer corridor first takes
-  a larger bank, up to the rating of its line.
+  rating in the planning case, the NERC TPL-001 base-case requirement. Added
+  circuits draw flow, so the plan repeats, for up to 64 rounds. A
+  transformer corridor first takes a larger bank, in 50 MVA steps, up to the
+  rating of its line.
 - **Stability margin.** Each line within its own St. Clair rating can still
   add up to too wide an angle along a chain. So the plan aims to hold every
   island's angle spread to asin(0.7) ≈ 44.4°, the St. Clair curve's 30%
   steady-state margin, reinforcing the corridors a first-order spread
   sensitivity ranks highest. It raises buses within the requested levels
-  until 35% of them sit at the highest one, and only then onto 765 kV. It
-  adds circuits only up to 1.6 branches per bus, about a tenth above the
-  densest North American systems (1.2–1.5, Birchfield et al. 2017). The
-  last quarter of the planning rounds only adds capacity. A spread still too
-  wide is reported as `planning_incomplete`, not met by a network denser
-  than real ones.
+  until 35% of them sit at the highest one, and only then onto the higher
+  level in service that the plan may add. It adds circuits only up to 1.6
+  branches per bus, about a tenth above the densest North American systems
+  (1.2–1.5, Birchfield et al. 2017). The last quarter of the planning rounds
+  only adds capacity. A spread still too wide is reported as
+  `planning_incomplete`. A hierarchical region has no angle target.
 - **Branch factor.** Circuits the requested branch factor still leaves go
   where the planned loading is heaviest. The plan exceeds the factor only
   when capacity or the margin needs more, and then raises the
@@ -273,14 +301,16 @@ repaired after a solver refuses it. The report records the results returned by t
 - **Reactive plan.** The reactive plan holds a flat profile at the
   generator set point (1.02 pu). It solves the AC active-power equations for
   the angles at the planning dispatch (fast decoupled P–θ, Stott and Alsaç
-  1974), then installs a capacitor bank or a shunt reactor wherever a bus
-  needs more reactive power than half its machines' capability provides.
+  1974), then installs a capacitor bank or a shunt reactor of 5 MVAr or more
+  wherever a bus needs more reactive power than half its machines'
+  capability provides.
   Reactive power does not travel far (Kundur `11.2), so it is supplied where
   it is used. This plan covers line charging, series absorption and the
   share resistance moves to the receiving end.
 - **Voltage support.** A loaded bus farther than 100 km of corridor from
   any generator gets a synchronous condenser, farthest first: no active
-  power, and a reactive range of 0.5 MVAr per MW of the load nearest it.
+  power, and a reactive range of 0.5 MVAr per MW of the load nearest it,
+  at least 5 MVAr.
   Reactive power is supplied close to where it is used, because carrying it
   over long lines costs voltage and losses that grow with the distance
   (Kundur `11.2), and voltage control areas span tens to a little over a
@@ -324,16 +354,34 @@ count (`circuits`) and the branch's 1-based place among them
   power flow that does not converge is reported as such.
 - **Calibration.** Calibration is a recorded search over declared parameters
   against a declared objective:
-  - parameters: rating scale per class and capacity scale per fuel within
-    [0.8, 1.5], rating notches on binding branches, and load scale only on
-    request;
-  - objective: DC infeasibility, worst loading above target,
-    under-utilisation, binding fraction, reserve margin, plus the structural
-    terms the parameters cannot move.
-- **Calibration steps.** The engine reruns DC OPF for every candidate. A step
-  that does not improve the objective is rejected and undone. The status
+  - parameters: a rating scale per line class and a capacity scale per fuel,
+    each within [0.8, 1.5], and rating notches of ×1.15 each, with no bound,
+    on branches loaded above the 0.95 target. A changed branch records
+    `rating_basis: "calibrated"`. The request accepts `allow_load_scale`,
+    but no step scales load, so `load_scale` stays 1;
+  - objective: weighted squares of DC infeasibility (weight 10), worst
+    loading above 0.95 (4), 90th-percentile loading below 0.25 (1), binding
+    fraction above 0.08 (2) and reserve margin shortfall (2), plus mean
+    degree outside 2.2 to 3 and high-voltage share outside 0.08 to 0.35
+    (0.5 each), which no parameter moves. A branch binds at 0.999 of its
+    rating or more. The degree and high-voltage ranges follow Birchfield et
+    al., IEEE TPWRS 32(4) 2017, Table II, the loading targets its Section IV,
+    and the binding-fraction bound the ACTIVSg base cases.
+- **Calibration steps.** Each step takes the first move that applies: when
+  the DC OPF is infeasible, every class rating ×1.10; when the worst loading
+  is above 0.95, one notch on each branch above it; when capacity is short of
+  the reserve margin, every fuel scaled up to meet it; when the
+  90th-percentile loading is below 0.25, the least loaded class ×0.9. The
+  engine reruns the DC OPF for every candidate. A step that does not lower
+  the objective is rejected and undone, and calibration stops there, after
+  `max_iterations` steps (6 by default), or when no move is left. The status
   says `Unchanged` when nothing improved, and the final objective is the
   measured one.
+- **Converged.** `Converged` means the five operational terms are zero: the
+  DC OPF is feasible, the worst loading is at most 0.95, the 90th-percentile
+  loading at least 0.25, the binding fraction at most 0.08, and capacity
+  meets the reserve margin. It says nothing about mean degree, high-voltage
+  share or the AC power flow.
 
 ## OpenStreetMap mode
 
@@ -498,8 +546,11 @@ changes the topology and solved results of some regenerated grids, including
 the southern Michigan example. Previously saved modules keep their topology.
 
 Each area has its own reference bus and AC topology. The generator connects
-areas with synthetic HVDC links scheduled from the planning dispatch; those
-fixed active-power transfers are included in both DC and AC validation. The
+areas with a tree of synthetic HVDC links between their closest top-level
+buses, scheduled from a joint economic dispatch and scaled so that no link
+carries more than 5% of the smaller area's peak demand per link it has;
+those fixed active-power transfers are included in both DC and AC
+validation. The
 model assumes lossless converters without reactive-power control. It does not
 reproduce the countries' installed interconnector ratings or converter controls.
 
