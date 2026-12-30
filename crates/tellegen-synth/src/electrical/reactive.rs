@@ -21,7 +21,7 @@
 //! the dispatch the DC OPF actually chooses.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashSet};
 
 use crate::electrical::branches::{DraftBranch, BASE_MVA};
 use crate::electrical::generators::DraftGenerator;
@@ -360,9 +360,47 @@ pub(crate) fn plan_shunts_with_minimum(
     }
 }
 
+/// Remove the fixed capacitor banks at buses whose solved voltage is above
+/// `limit` pu. The plan sizes each bank at the planning dispatch; the AC
+/// power flow at the DC OPF dispatch can find the same bank lifting its bus
+/// far above the band instead. Returns how many banks it removed.
+pub(crate) fn remove_capacitors_above(
+    shunts: &mut Vec<powerio::Shunt>,
+    voltages: &[tellegen::BusScalar],
+    limit: f64,
+) -> usize {
+    let high: HashSet<usize> = voltages
+        .iter()
+        .filter(|v| v.value > limit)
+        .map(|v| v.bus)
+        .collect();
+    let before = shunts.len();
+    shunts.retain(|s| !(s.b > 0.0 && high.contains(&s.bus.0)));
+    before - shunts.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capacitors_above_the_limit_are_removed_and_reactors_stay() {
+        let mut shunts = vec![
+            powerio::Shunt::new(powerio::BusId(1), 0.0, 511.8),
+            powerio::Shunt::new(powerio::BusId(2), 0.0, 40.0),
+            powerio::Shunt::new(powerio::BusId(3), 0.0, -60.0),
+            powerio::Shunt::new(powerio::BusId(4), 0.0, 25.0),
+        ];
+        let vm = |bus, value| tellegen::BusScalar {
+            bus,
+            uid: None,
+            value,
+        };
+        let voltages = [vm(1, 1.764), vm(2, 1.03), vm(3, 1.2), vm(4, 1.06)];
+        assert_eq!(remove_capacitors_above(&mut shunts, &voltages, 1.05), 2);
+        let left: Vec<(usize, f64)> = shunts.iter().map(|s| (s.bus.0, s.b)).collect();
+        assert_eq!(left, vec![(2, 40.0), (3, -60.0)]);
+    }
     use crate::report::ElementSource;
     use crate::topology::CorridorRole;
 

@@ -576,6 +576,14 @@ PowerIO's `gridfm` format is the Parquet dataset layout.
   coupled systems can still fail or reach another solution outside the
   voltage band. The planning dispatch can also differ from the final DC
   OPF dispatch. Convergence and voltage-band acceptance remain separate checks.
+- The reactive plan sizes fixed banks at the planning dispatch. When the AC
+  power flow at the DC OPF dispatch converges with a bus above the emergency
+  band, the generator removes the capacitor banks at every bus above the
+  planning band and solves again, at most four times, and says so in the
+  warning `capacitors_removed_at_validation`. A grid that converges inside
+  the emergency band is left with its planned banks. This is a repair at
+  validation: a pocket of oversized banks can still form in the plan, and
+  it is undone only when the AC check runs high.
 
 
 ## Synchronous areas and DC links
