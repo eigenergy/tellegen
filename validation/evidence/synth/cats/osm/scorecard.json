@@ -18,9 +18,9 @@
      "label": "Peak load (MW)",
      "kind": "rel",
      "tolerance": 0.15,
-     "value": 48042.421283426535,
+     "value": 48042.421283426505,
      "reference": 44008.91585859406,
-     "error": 0.6110133740160917,
+     "error": 0.6110133740160872,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -31,11 +31,11 @@
      "label": "Nameplate excl. condensers and imports (MW)",
      "kind": "rel",
      "tolerance": 0.2,
-     "value": 118641.444,
+     "value": 118827.214,
      "reference": 67972.20000206001,
-     "error": 3.727203474097085,
+     "error": 3.7408686195531957,
      "pass": false,
-     "map_value": 102390.706,
+     "map_value": 102386.324,
      "map_limited": true
     },
     {
@@ -47,9 +47,9 @@
       0.75,
       1.33
      ],
-     "value": 3317,
+     "value": 3344,
      "reference": 8347,
-     "error": 3.207851726868952,
+     "error": 3.179671537577182,
      "pass": false,
      "map_value": null,
      "map_limited": false
@@ -63,11 +63,11 @@
       0.75,
       1.33
      ],
-     "value": 2835,
+     "value": 2846,
      "reference": 4999,
-     "error": 1.97160688678919,
+     "error": 1.9581456291760855,
      "pass": false,
-     "map_value": 3948,
+     "map_value": 3953,
      "map_limited": false
     },
     {
@@ -76,11 +76,11 @@
      "label": "Bus share at 66 kV",
      "kind": "abs",
      "tolerance": 0.06,
-     "value": 0.42357552004823634,
+     "value": 0.423744019138756,
      "reference": 0.6511321432850126,
-     "error": 3.7926103872796038,
+     "error": 3.7898020691042764,
      "pass": false,
-     "map_value": 0.4513742071881607,
+     "map_value": 0.45060115002613693,
      "map_limited": true
     },
     {
@@ -89,11 +89,11 @@
      "label": "Bus share at 115 kV",
      "kind": "abs",
      "tolerance": 0.06,
-     "value": 0.29243292131444076,
+     "value": 0.29485645933014354,
      "reference": 0.2253504253025039,
-     "error": 1.1180416001989477,
+     "error": 1.1584339004606605,
      "pass": false,
-     "map_value": 0.297568710359408,
+     "map_value": 0.29796131730266595,
      "map_limited": true
     },
     {
@@ -102,11 +102,11 @@
      "label": "Bus share at 230 kV",
      "kind": "abs",
      "tolerance": 0.06,
-     "value": 0.25113053964425686,
+     "value": 0.24910287081339713,
      "reference": 0.11261531089014017,
-     "error": 2.3085871459019454,
+     "error": 2.274792665387616,
      "pass": false,
-     "map_value": 0.22357293868921777,
+     "map_value": 0.22425509670674335,
      "map_limited": true
     },
     {
@@ -115,11 +115,11 @@
      "label": "Bus share at 500 kV",
      "kind": "abs",
      "tolerance": 0.06,
-     "value": 0.032861018993066024,
+     "value": 0.03229665071770335,
      "reference": 0.010902120522343357,
-     "error": 0.3659816411787111,
+     "error": 0.3565755032559999,
      "pass": true,
-     "map_value": 0.02748414376321353,
+     "map_value": 0.027182435964453737,
      "map_limited": false
     },
     {
@@ -131,11 +131,11 @@
       0.8,
       1.25
      ],
-     "value": 14092.261000000019,
+     "value": 13825.80800000002,
      "reference": 20390.602148961432,
-     "error": 1.6556531976946227,
+     "error": 1.7411980892899428,
      "pass": false,
-     "map_value": 11453.89646008845,
+     "map_value": 11533.918440667516,
      "map_limited": true
     },
     {
@@ -147,11 +147,11 @@
       0.8,
       1.25
      ],
-     "value": 15953.901000000036,
+     "value": 15707.10800000004,
      "reference": 12991.27711998399,
-     "error": 0.9205967792636587,
+     "error": 0.8507313169410436,
      "pass": true,
-     "map_value": 14272.661021642423,
+     "map_value": 14314.657406653212,
      "map_limited": false
     },
     {
@@ -163,11 +163,11 @@
       0.8,
       1.25
      ],
-     "value": 23491.601999999988,
+     "value": 23355.906999999985,
      "reference": 13351.70236787615,
-     "error": 2.5319983362370255,
+     "error": 2.5060371691864853,
      "pass": false,
-     "map_value": 21979.115395891055,
+     "map_value": 21985.403525292233,
      "map_limited": true
     },
     {
@@ -179,11 +179,11 @@
       0.8,
       1.25
      ],
-     "value": 6306.805999999998,
+     "value": 6153.756999999997,
      "reference": 7462.423903071246,
-     "error": 0.7540030294292407,
+     "error": 0.8640961868731633,
      "pass": true,
-     "map_value": 7881.561206057938,
+     "map_value": 7875.986448855771,
      "map_limited": false
     },
     {
@@ -195,9 +195,9 @@
       0.67,
       1.5
      ],
-     "value": 0.3932980599647266,
+     "value": 0.4244553759662684,
      "reference": 0.1322264452890578,
-     "error": 2.68839852676907,
+     "error": 2.876427362266939,
      "pass": false,
      "map_value": null,
      "map_limited": false
@@ -211,9 +211,9 @@
       0.5,
       2.0
      ],
-     "value": 1267,
+     "value": 1273,
      "reference": 2123,
-     "error": 0.7446878467645682,
+     "error": 0.7378719520040198,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -224,11 +224,11 @@
      "label": "Fuel capacity mix, total variation distance",
      "kind": "atmost",
      "tolerance": 0.15,
-     "value": 0.17727642002581792,
+     "value": 0.17799229380244874,
      "reference": null,
-     "error": 1.1818428001721195,
+     "error": 1.186615292016325,
      "pass": false,
-     "map_value": 0.18347016471243144,
+     "map_value": 0.18345008641996985,
      "map_limited": true
     },
     {
@@ -237,9 +237,9 @@
      "label": "Mean degree (reduced)",
      "kind": "rel",
      "tolerance": 0.12,
-     "value": 2.7428399155863734,
+     "value": 2.777511961722488,
      "reference": 2.4032586558044806,
-     "error": 1.1775028146391902,
+     "error": 1.2977286243343342,
      "pass": false,
      "map_value": null,
      "map_limited": false
@@ -250,9 +250,9 @@
      "label": "Degree distribution, L1 distance",
      "kind": "atmost",
      "tolerance": 0.2,
-     "value": 0.6969701555592934,
+     "value": 0.7186413564051607,
      "reference": null,
-     "error": 3.484850777796467,
+     "error": 3.593206782025803,
      "pass": false,
      "map_value": null,
      "map_limited": false
@@ -263,9 +263,9 @@
      "label": "Lines per site, lv band",
      "kind": "rel",
      "tolerance": 0.15,
-     "value": 1.1777330650570088,
+     "value": 1.174434087882823,
      "reference": 1.1771491348530623,
-     "error": 0.0033070304441891927,
+     "error": 0.01537639760249047,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -276,9 +276,9 @@
      "label": "Lines per site, mv band",
      "kind": "rel",
      "tolerance": 0.15,
-     "value": 1.0395348837209302,
+     "value": 1.0296803652968036,
      "reference": 1.109831029185868,
-     "error": 0.4222633513049553,
+     "error": 0.48145865920905084,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -289,9 +289,9 @@
      "label": "Lines per site, hv band",
      "kind": "rel",
      "tolerance": 0.15,
-     "value": 1.0834298957126303,
+     "value": 1.0765661252900232,
      "reference": 1.1715116279069768,
-     "error": 0.5012426116601362,
+     "error": 0.5403019503760476,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -302,9 +302,9 @@
      "label": "Line length / MST, lv band",
      "kind": "rel",
      "tolerance": 0.2,
-     "value": 1.1761010419203237,
+     "value": 1.1552789550975693,
      "reference": 1.4350709216494837,
-     "error": 0.902289482081825,
+     "error": 0.9748367217639631,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -315,9 +315,9 @@
      "label": "Line length / MST, mv band",
      "kind": "rel",
      "tolerance": 0.2,
-     "value": 1.2997097859579785,
+     "value": 1.2497416754897313,
      "reference": 1.510368605719381,
-     "error": 0.6973755246358115,
+     "error": 0.862792464179678,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -328,9 +328,9 @@
      "label": "Line length / MST, hv band",
      "kind": "rel",
      "tolerance": 0.2,
-     "value": 2.1438416989538864,
+     "value": 2.1200489376289955,
      "reference": 2.6192317122321565,
-     "error": 0.9074989644065018,
+     "error": 0.9529183162221039,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -341,9 +341,9 @@
      "label": "Lines on the Delaunay triangulation, lv band",
      "kind": "abs",
      "tolerance": 0.1,
-     "value": 0.873006833712984,
+     "value": 0.8718820861678005,
      "reference": 0.8737750816612225,
-     "error": 0.007682479482384874,
+     "error": 0.01892995493422034,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -354,9 +354,9 @@
      "label": "Lines on the Delaunay triangulation, mv band",
      "kind": "abs",
      "tolerance": 0.1,
-     "value": 0.8154362416107382,
+     "value": 0.8170731707317073,
      "reference": 0.829757785467128,
-     "error": 0.1432154385638973,
+     "error": 0.12684614735420707,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -367,9 +367,9 @@
      "label": "Lines on the Delaunay triangulation, hv band",
      "kind": "abs",
      "tolerance": 0.1,
-     "value": 0.7262032085561497,
+     "value": 0.7273706896551724,
      "reference": 0.7096774193548387,
-     "error": 0.1652578920131098,
+     "error": 0.1769327030033363,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -380,9 +380,9 @@
      "label": "Mean clustering coefficient",
      "kind": "abs",
      "tolerance": 0.05,
-     "value": 0.07341565239403658,
+     "value": 0.07694432464766467,
      "reference": 0.03329636100092551,
-     "error": 0.8023858278622212,
+     "error": 0.872959272934783,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -396,9 +396,9 @@
       0.67,
       1.5
      ],
-     "value": 19.476771178776,
+     "value": 19.462694377990427,
      "reference": 25.585241404097278,
-     "error": 0.6811695996020555,
+     "error": 0.6829749678465931,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -409,9 +409,9 @@
      "label": "x per km inside CATS p10-p90 at 66 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.8123791102514507,
+     "value": 0.7918238993710692,
      "reference": null,
-     "error": 0.6254029658284975,
+     "error": 0.6939203354297692,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -435,9 +435,9 @@
      "label": "Rating inside CATS p10-p90 at 66 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9993552546744036,
+     "value": 1.0,
      "reference": null,
-     "error": 0.0021491510853214693,
+     "error": 0.0,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -448,9 +448,9 @@
      "label": "x per km inside CATS p10-p90 at 115 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9345057610673135,
+     "value": 0.8814770696843359,
      "reference": null,
-     "error": 0.21831412977562153,
+     "error": 0.39507643438554685,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -474,9 +474,9 @@
      "label": "Rating inside CATS p10-p90 at 115 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9902971497877502,
+     "value": 0.9928528886241811,
      "reference": null,
-     "error": 0.032342834040832706,
+     "error": 0.023823704586063046,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -487,9 +487,9 @@
      "label": "x per km inside CATS p10-p90 at 230 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9590989922940131,
+     "value": 0.9293413173652695,
      "reference": null,
-     "error": 0.13633669235328974,
+     "error": 0.23552894211576836,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -500,9 +500,9 @@
      "label": "X/R inside CATS p10-p90 at 230 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 1.0,
+     "value": 0.9994011976047904,
      "reference": null,
-     "error": 0.0,
+     "error": 0.0019960079840319884,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -513,9 +513,9 @@
      "label": "Rating inside CATS p10-p90 at 230 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.990515708358032,
+     "value": 0.9916167664670659,
      "reference": null,
-     "error": 0.031614305473226516,
+     "error": 0.027944111776447098,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -526,9 +526,9 @@
      "label": "x per km inside CATS p10-p90 at 500 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.7278481012658228,
+     "value": 0.7532467532467533,
      "reference": null,
-     "error": 0.9071729957805906,
+     "error": 0.8225108225108223,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -539,9 +539,9 @@
      "label": "X/R inside CATS p10-p90 at 500 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9810126582278481,
+     "value": 0.9805194805194806,
      "reference": null,
-     "error": 0.06329113924050629,
+     "error": 0.06493506493506476,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -552,9 +552,9 @@
      "label": "Rating inside CATS p10-p90 at 500 kV",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.9620253164556962,
+     "value": 0.974025974025974,
      "reference": null,
-     "error": 0.12658227848101258,
+     "error": 0.08658008658008659,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -565,9 +565,9 @@
      "label": "Transformer x on own base inside CATS p10-p90",
      "kind": "atleast",
      "tolerance": 0.8,
-     "value": 0.8968609865470852,
+     "value": 0.8526490066225165,
      "reference": null,
-     "error": 0.5156950672645739,
+     "error": 0.7367549668874175,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -578,9 +578,9 @@
      "label": "DC OPF branch loading, median",
      "kind": "abs",
      "tolerance": 0.15,
-     "value": 0.2741487522174758,
+     "value": 0.23913470033629783,
      "reference": 0.2848482542338192,
-     "error": 0.07133001344228933,
+     "error": 0.30475702598347587,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -591,9 +591,9 @@
      "label": "DC OPF branch loading, p90",
      "kind": "abs",
      "tolerance": 0.15,
-     "value": 0.6980360582718651,
+     "value": 0.622957338858905,
      "reference": 0.71063331167245,
-     "error": 0.08398168933723286,
+     "error": 0.5845064854236334,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -604,9 +604,9 @@
      "label": "DC OPF binding fraction",
      "kind": "abs",
      "tolerance": 0.05,
-     "value": 0.006484243288808196,
+     "value": 0.0063363325307312125,
      "reference": 0.003603437124641966,
-     "error": 0.05761612328332459,
+     "error": 0.05465790812178493,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -617,9 +617,9 @@
      "label": "Site distance to CATS sites, symmetric mean (km)",
      "kind": "atmost",
      "tolerance": 5.0,
-     "value": 2.151438840776318,
+     "value": 2.1337090623703405,
      "reference": null,
-     "error": 0.4302877681552636,
+     "error": 0.4267418124740681,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -630,11 +630,11 @@
      "label": "Line-km per 25 km cell, Spearman",
      "kind": "atleast",
      "tolerance": 0.85,
-     "value": 0.8295066020647994,
+     "value": 0.8412034312393837,
      "reference": null,
-     "error": 1.136622652901337,
+     "error": 1.058643791737442,
      "pass": false,
-     "map_value": 0.8628630941932961,
+     "map_value": 0.8659792501722142,
      "map_limited": false
     },
     {
@@ -643,9 +643,9 @@
      "label": "Load per 50 km cell, Spearman",
      "kind": "atleast",
      "tolerance": 0.7,
-     "value": 0.791977994744233,
+     "value": 0.788985485501187,
      "reference": null,
-     "error": 0.6934066841858898,
+     "error": 0.7033817149960433,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -656,9 +656,9 @@
      "label": "Sited buses in 0.5\u00b0 cells under 20,000 people, share",
      "kind": "abs",
      "tolerance": 0.05,
-     "value": 0.1735617323852618,
+     "value": 0.1773004168002565,
      "reference": 0.18101545253863136,
-     "error": 0.14907440306739128,
+     "error": 0.07430071476749733,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -669,9 +669,9 @@
      "label": "Sited buses in the 10 most populous 0.5\u00b0 cells, share",
      "kind": "abs",
      "tolerance": 0.08,
-     "value": 0.3703943115707822,
+     "value": 0.367104841295287,
      "reference": 0.3497319457584358,
-     "error": 0.25827957265432966,
+     "error": 0.21716119421063967,
      "pass": true,
      "map_value": null,
      "map_limited": false
@@ -754,7 +754,7 @@
    ],
    "pass_share": 0.8695652173913043,
    "pass": true,
-   "score": 27.689047120886315,
+   "score": 29.45420618282872,
    "context": {
     "peak_demand_mw": 48042.421283426556,
     "target_bus_count": 4805,
@@ -770,22 +770,22 @@
    },
    "ac_pf": {
     "status": "converged",
-    "vm_min": 0.9596167225813687,
-    "vm_max": 1.0243490477249448,
-    "losses_mw": 2043.5426565598568,
+    "vm_min": 0.9648804417067667,
+    "vm_max": 1.0256161211869184,
+    "losses_mw": 2149.2780711752903,
     "buses_outside_emergency_band": 0
    },
    "summary": {
-    "raw_buses": 3344,
-    "raw_branches": 7711,
-    "reduced_buses": 3317,
-    "sites": 2835,
-    "peak_load_mw": 48042.421283426535,
-    "nameplate_mw": 118641.444,
-    "mean_degree": 2.7428399155863734,
+    "raw_buses": 3373,
+    "raw_branches": 7891,
+    "reduced_buses": 3344,
+    "sites": 2846,
+    "peak_load_mw": 48042.421283426505,
+    "nameplate_mw": 118827.214,
+    "mean_degree": 2.777511961722488,
     "max_degree": 25,
-    "clustering": 0.07341565239403658,
-    "transformers": 1115
+    "clustering": 0.07694432464766467,
+    "transformers": 1208
    }
   }
  },
@@ -974,31 +974,31 @@
   }
  },
  "map": {
-  "nameplate_mw": 102390.706,
+  "nameplate_mw": 102386.324,
   "fuel_mix": {
-   "gas": 0.3841452172426666,
-   "oil": 0.004307031538585152,
-   "coal": 0.0006104069640851973,
-   "nuclear": 0.022687606041118615,
-   "hydro": 0.1321257517259428,
-   "wind": 0.05738313787972122,
-   "solar": 0.25364174166354503,
-   "storage": 0.11226800213683456,
-   "other": 0.03283110480750079
+   "gas": 0.3841616581527042,
+   "oil": 0.00430721587387003,
+   "coal": 0.000610433088700401,
+   "nuclear": 0.022688577040816508,
+   "hydro": 0.13213140653433367,
+   "wind": 0.0573855938025473,
+   "solar": 0.25358049772350444,
+   "storage": 0.11227280705966161,
+   "other": 0.03286181072386191
   },
-  "untagged_plants": 1194,
-  "sites": 3948,
+  "untagged_plants": 1215,
+  "sites": 3953,
   "bus_share": {
-   "66": 0.4513742071881607,
-   "115": 0.297568710359408,
-   "230": 0.22357293868921777,
-   "500": 0.02748414376321353
+   "66": 0.45060115002613693,
+   "115": 0.29796131730266595,
+   "230": 0.22425509670674335,
+   "500": 0.027182435964453737
   },
   "circuit_km": {
-   "66": 11453.89646008845,
-   "115": 14272.661021642423,
-   "230": 21979.115395891055,
-   "500": 7881.561206057938
+   "66": 11533.918440667516,
+   "115": 14314.657406653212,
+   "230": 21985.403525292233,
+   "500": 7875.986448855771
   }
  }
 }
