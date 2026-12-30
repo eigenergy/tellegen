@@ -70,8 +70,8 @@ def test_installed_mcp_extra_requires_the_qualified_reader():
         and item.marker.evaluate({"extra": "mcp"})
     ]
     assert len(readers) == 1
-    assert "0.12.7" in readers[0].specifier
-    assert "0.12.6" not in readers[0].specifier
+    assert "0.12.9" in readers[0].specifier
+    assert "0.12.8" not in readers[0].specifier
     assert "0.13.0" not in readers[0].specifier
 
 
@@ -553,7 +553,7 @@ def test_an_ac_opf_takes_its_limits_objective_and_solver_settings(case: tellegen
         solver={
             "accuracy": "tight",
             "recovery": False,
-            "threads": 1,
+            "threads": 2,
             "print_level": 5,
             "pounce_options": {"bound_push": 0.001},
         }
@@ -1106,3 +1106,53 @@ def test_typed_powerio_input_matches_one_shot_after_a_formulation_error(
     assert wrong.value.code == "REQUEST.UNSUPPORTED"
     case.formulation = formulation
     assert case.solve() == expected
+
+
+# -- AC power flow reference buses -------------------------------------------
+
+TWO_ISLANDS_M = """function mpc = two_islands
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0  0  0 0 1 1 0  230 1 1.1 0.9;
+ 2 1 60 10 0 0 1 1 0  230 1 1.1 0.9;
+ 3 1 0  0  0 0 1 1 0  230 1 1.1 0.9;
+ 4 1 40 10 0 0 1 1 0  230 1 1.1 0.9;
+ 5 3 0  0  0 0 1 1 10 230 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0 0 300 -300 1 100 GEN1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+ 3 20 0 300 -300 1 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+ 5 0 0 300 -300 1 100 1 250 0 0 0 0 0 0 0 0 0 0 0 0;
+];
+mpc.branch = [
+ 1 2 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 2 3 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+ 4 5 0.01 0.1 0 250 250 250 0 0 1 -360 360;
+];
+"""
+
+
+def _two_islands(tmp_path: Path, unit_1_in_service: bool) -> tellegen.Case:
+    path = tmp_path / "two_islands.m"
+    path.write_text(TWO_ISLANDS_M.replace("GEN1", "1" if unit_1_in_service else "0"))
+    case = tellegen.load(path)
+    case.formulation = "acpf"
+    return case
+
+
+def test_each_island_solves_on_its_own_reference(tmp_path: Path):
+    result = _two_islands(tmp_path, True).solve()
+    angles = {row["bus"]: row["value"] for row in result["va"]}
+    assert angles[1] == pytest.approx(0.0, abs=1e-12)
+    assert angles[5] == pytest.approx(0.17453292519943295, abs=1e-12)
+    assert not result.get("diagnostics")
+
+
+def test_an_island_without_an_in_service_reference_is_refused(tmp_path: Path):
+    # The unit at bus 3 keeps the island energized without its reference.
+    case = _two_islands(tmp_path, False)
+    with pytest.raises(tellegen.TellegenInputError) as caught:
+        case.solve()
+    assert caught.value.code == "ISLAND.REFERENCE"
+    assert "reference bus 1 has no in-service generator" in str(caught.value)

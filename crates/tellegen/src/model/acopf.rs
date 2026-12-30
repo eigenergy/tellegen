@@ -1964,14 +1964,10 @@ impl Run<'static> {
         if let Some(tol) = settings.acceptable_tolerance {
             set("acceptable_tol", format!("{tol:e}"));
         }
-        if settings.threads == Some(1) {
-            // POUNCE has no thread option. FERAL hands a supernode subtree
-            // to its pool only above this flop count; past u64::MAX it hands
-            // none, so each factorisation runs on the calling thread (its
-            // triangular solves may still use the pool). The option reaches
-            // the restoration phase and every recovery attempt, which
-            // rebuild their linear solvers from the options.
-            set("feral_min_par_flops", "1e30".into());
+        if let Some(threads) = settings.threads {
+            // The restoration phase and every recovery attempt rebuild their
+            // linear solvers from the options, so they keep the count too.
+            set("feral_num_threads", threads.to_string());
         }
         run.recovery = settings.recovery.unwrap_or(true);
         if !run.recovery {
@@ -3615,6 +3611,73 @@ mpc.gencost = [
         let epigraph = model.columns.piecewise_epigraph[0].expect("piecewise epigraph");
         x[epigraph] -= 1.0e-4;
         assert_primal_rejected("piecewise epigraph", &model, &x, solved.objective);
+    }
+
+    #[test]
+    fn the_thread_count_reaches_the_linear_solver() {
+        let count = |threads: Option<u32>| {
+            let settings = SolverSettings {
+                threads,
+                ..SolverSettings::default()
+            };
+            let run = Run::with_settings(SolveControl::new(), &settings).unwrap();
+            let mut application = IpoptApplication::new();
+            application
+                .initialize_with_options_str(&run.options)
+                .unwrap();
+            pounce_rs::pounce_algorithm::application::feral_config_from_options(
+                application.options(),
+            )
+            .num_threads
+        };
+        assert_eq!(count(Some(1)), Some(1));
+        assert_eq!(count(Some(4)), Some(4));
+        // Without a count the solver derives one from the machine.
+        assert_eq!(count(None), None);
+    }
+
+    // POUNCE rescales variables and the objective on its own when generator
+    // cost curvatures span many orders of magnitude. The dispatch and the
+    // multipliers must come back in the model's units.
+    #[test]
+    fn automatic_curvature_scaling_keeps_the_dispatch_and_multipliers() {
+        use pounce_rs::pounce_nlp::scaling_tnlp::hessian_diagonal_scaling;
+
+        let text = CASE3.replacen("2 0 0 3 0.085 1.2 0;", "2 0 0 3 3e-12 1.2 0;", 1);
+        assert_ne!(text, CASE3);
+        let instance = AcOpfInstance::from_network(parse_matpower(&text).unwrap()).unwrap();
+        let model = compile_ac_opf_model(&instance).unwrap();
+        let tnlp: Rc<RefCell<dyn TNLP>> = Rc::new(RefCell::new(model.tnlp().unwrap()));
+        // The solver's default span, and ten times the tolerance.
+        assert!(
+            hessian_diagonal_scaling(&tnlp, 1e8, 1e-7, 1.0, false).is_some(),
+            "the case must trigger the scaling"
+        );
+
+        let scaled = solve_ac_opf_with_options(&instance, None, POUNCE_OPTIONS).unwrap();
+        let plain = solve_ac_opf_with_options(
+            &instance,
+            None,
+            &format!("{POUNCE_OPTIONS}hessian_diagonal_scaling no\n"),
+        )
+        .unwrap();
+        let close = |name: &str, a: &[f64], b: &[f64], tolerance: f64| {
+            assert_eq!(a.len(), b.len(), "{name}");
+            for (i, (a, b)) in a.iter().zip(b).enumerate() {
+                assert!(
+                    (a - b).abs() <= tolerance * a.abs().max(b.abs()).max(1.0),
+                    "{name}[{i}]: {a} against {b}"
+                );
+            }
+        };
+        close("objective", &[scaled.objective], &[plain.objective], 1e-8);
+        close("pg", &scaled.pg, &plain.pg, 1e-6);
+        close("vm", &scaled.vm, &plain.vm, 1e-6);
+        let scaled = scaled.dual.expect("multipliers with scaling");
+        let plain = plain.dual.expect("multipliers without scaling");
+        close("lambda", &scaled.lambda, &plain.lambda, 1e-5);
+        close("z_lower", &scaled.z_lower, &plain.z_lower, 1e-5);
+        close("z_upper", &scaled.z_upper, &plain.z_upper, 1e-5);
     }
 
     #[test]
