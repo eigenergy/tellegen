@@ -18,7 +18,7 @@ use tellegen::{Iterations, Problem, SolveRequest, SolveResponse};
 use crate::error::SynthError;
 use crate::geom::delaunay::UnionFind;
 use crate::report::{
-    AcPfOutcome, AcPfReport, DcOpfReport, IslandOutcome, LmpSummary, SolveOutcome,
+    AcPfOutcome, AcPfReport, DcOpfReport, IslandOutcome, LmpSummary, SolveOutcome, Warning,
 };
 use crate::request::{Fuel, ValidationOptions};
 
@@ -614,5 +614,89 @@ pub fn skipped_ac() -> AcPfReport {
         losses_mw: None,
         islands: Vec::new(),
         solve_ms: None,
+    }
+}
+
+/// Warn when the AC power flow converged with buses outside the emergency
+/// band: the solution exists, but the grid as built would not be operated
+/// there. Names the bus farthest outside the band.
+pub(crate) fn voltage_out_of_band_warning(
+    report: &AcPfReport,
+    voltages: &[tellegen::BusScalar],
+    emergency_band: [f64; 2],
+) -> Option<Warning> {
+    if report.status != AcPfOutcome::Converged || report.buses_outside_emergency_band == 0 {
+        return None;
+    }
+    let [low, high] = emergency_band;
+    let excess = |v: f64| (low - v).max(v - high);
+    let worst = voltages
+        .iter()
+        .filter(|v| excess(v.value) > 0.0)
+        .max_by(|a, b| excess(a.value).total_cmp(&excess(b.value)))?;
+    let count = report.buses_outside_emergency_band;
+    let buses = if count == 1 { "bus is" } else { "buses are" };
+    Some(Warning::new(
+        "ac_pf_voltage_out_of_band",
+        format!(
+            "the AC power flow converged, but {count} {buses} outside the {low:.2}-{high:.2} pu \
+             emergency band, the worst bus {} at {:.3} pu: the grid is not operable as built",
+            worst.bus, worst.value
+        ),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn converged(outside_emergency: usize) -> AcPfReport {
+        AcPfReport {
+            status: AcPfOutcome::Converged,
+            buses_outside_emergency_band: outside_emergency,
+            ..skipped_ac()
+        }
+    }
+
+    fn vm(bus: usize, value: f64) -> tellegen::BusScalar {
+        tellegen::BusScalar {
+            bus,
+            uid: None,
+            value,
+        }
+    }
+
+    #[test]
+    fn out_of_band_warning_names_the_worst_bus() {
+        let voltages = [vm(1, 1.02), vm(7, 1.187), vm(9, 1.764), vm(12, 0.88)];
+        let warning = voltage_out_of_band_warning(&converged(3), &voltages, [0.9, 1.1])
+            .expect("buses outside the emergency band");
+        assert_eq!(warning.code, "ac_pf_voltage_out_of_band");
+        assert!(warning
+            .message
+            .contains("3 buses are outside the 0.90-1.10 pu"));
+        assert!(warning.message.contains("the worst bus 9 at 1.764 pu"));
+        assert!(warning.message.contains("not operable as built"));
+    }
+
+    #[test]
+    fn out_of_band_warning_counts_low_voltages() {
+        let voltages = [vm(3, 1.0), vm(4, 0.82)];
+        let warning = voltage_out_of_band_warning(&converged(1), &voltages, [0.9, 1.1])
+            .expect("one bus below the emergency band");
+        assert!(warning.message.contains("1 bus is outside"));
+        assert!(warning.message.contains("the worst bus 4 at 0.820 pu"));
+    }
+
+    #[test]
+    fn no_out_of_band_warning_inside_the_band_or_without_convergence() {
+        let voltages = [vm(1, 1.02), vm(2, 1.08)];
+        assert!(voltage_out_of_band_warning(&converged(0), &voltages, [0.9, 1.1]).is_none());
+        let failed = AcPfReport {
+            status: AcPfOutcome::NotConverged,
+            buses_outside_emergency_band: 1,
+            ..skipped_ac()
+        };
+        assert!(voltage_out_of_band_warning(&failed, &[vm(5, 1.3)], [0.9, 1.1]).is_none());
     }
 }
