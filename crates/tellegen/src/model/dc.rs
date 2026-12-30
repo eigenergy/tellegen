@@ -532,7 +532,7 @@ impl DcNetwork {
     /// the preparation's weights take the perturbed values, and the operators,
     /// the flow offset, and the nodal phase shift withdrawal come from the
     /// same PowerIO calls the constructor makes.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "sensitivity"))]
     pub(crate) fn reweight(&mut self) {
         self.prep.branches.susceptance_magnitude = self.b.iter().map(|b| -b).collect();
         let operators = ModelOperators::of(&self.prep);

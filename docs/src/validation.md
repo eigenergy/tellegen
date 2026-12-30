@@ -287,7 +287,7 @@ julia --project=/path/to/BMOPFTools.jl/test validation/mc-opf/mc_opf_oracle.jl
 ```
 
 The script requires a clean BMOPFTools checkout at
-`a8b52e069bfd4a7a57434c91bc0470ac03cfdd55`. Review changed inputs, hashes and
+`521b686cbfd25c8b0985e1d920e5fa0be84f4044`. Review changed inputs, hashes and
 reference values together; do not relax tolerances to hide a changed electrical
 problem. The [external study protocol](validation.md#methodology-external-multiconductor-ivr-studies)
 adds larger-feeder comparisons without vendoring the dataset.
@@ -407,7 +407,7 @@ python3 scripts/enwl_ivr_study.py --output /path/to/study-output --compare
 
 If `CARGO_TARGET_DIR` is set, substitute its probe path for `target/...`.
 The oracle requires clean BMOPFTools revision
-`a8b52e069bfd4a7a57434c91bc0470ac03cfdd55`, a 1,000 VA base, `1e-9` Ipopt
+`521b686cbfd25c8b0985e1d920e5fa0be84f4044`, a 1,000 VA base, `1e-9` Ipopt
 tolerances, no bound relaxation or acceptable-iteration shortcut, and a
 500-iteration cap. Native runs use 230 V / 1,000 VA bases, objective scale 1,
 `1e-6` independent acceptance tolerance and the same iteration cap.

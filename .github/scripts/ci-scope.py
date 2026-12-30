@@ -14,7 +14,7 @@ by a newer one still counts.
 
 The gates:
 
-  rust, rust_tests Lint and package, plus workspace, RMS, OPF and schemas.
+  rust, rust_tests Lint and package, plus workspace, RMS, OPF, schemas and ARM.
   js, js_build     Static checks, plus wasm, downstream and browser tests.
   python, wheels   Installed-wheel tests, plus platform builds and sdist.
   image, docker    Deployment and CI script tests, plus build and smoke.

@@ -72,6 +72,9 @@ test('the Texas slides run from the grid to the closing code, all about Texas', 
 	page
 }) => {
 	test.setTimeout(120_000);
+	// The slides animate water along the supply lines on every frame. On the test runner's
+	// software-rendered map that makes each step take seconds, so the animation is stopped.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.goto('/water-visible/texas/slides/');
 	await expect(page.getByRole('button', { name: /^Texas7k/ })).toBeVisible({ timeout: 30_000 });
 	const heading = page.getByRole('heading', { level: 2 });
@@ -107,6 +110,9 @@ test('the Texas slides run from the grid to the closing code, all about Texas', 
 });
 
 test('the Texas slides keep the figures, the line key and the source line', async ({ page }) => {
+	// The slides animate water along the supply lines on every frame. On the test runner's
+	// software-rendered map that makes each step take seconds, so the animation is stopped.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.goto('/water-visible/texas/slides/#2');
 	await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas', {
 		timeout: 30_000
@@ -142,6 +148,9 @@ test.describe('on a phone', () => {
 
 	test('a tap on the map attribution button in the slides opens it', async ({ page }) => {
 		await stubCredit(page);
+		// The slides animate water along the supply lines on every frame. On the test runner's
+		// software-rendered map that makes each step take seconds, so the animation is stopped.
+		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await page.goto('/water-visible/texas/slides/#2');
 		await expect(page.getByRole('heading', { level: 2 })).toHaveText('A synthetic grid of Texas', {
 			timeout: 30_000

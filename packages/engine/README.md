@@ -59,6 +59,14 @@ const jsonPayload = await ingestJsonDrop(bytes);
 Every solvable ingest payload includes `module_json`, a PowerIO IR
 module. Pass that value to `createStudy`, `solveModule`, and geographic
 transforms. The engine does not expose a second network JSON boundary.
+For large balanced transmission cases whose expanded PowerIO IR would exceed
+string or input size limits, use `ingestCaseRetained` to keep the parsed module
+in WebAssembly memory as a `BrowserBalancedInput` handle and pass it directly
+to `applyGeo`, `applyLayout`, `applyDisplayGeo`, `extractGeo`, and
+`createStudy`. Note that `createStudy(input, formulation, { isolated: true })`
+materializes the retained module via `moduleJson()` to send to the new worker
+(where the 128 MiB `MAX_ENGINE_INPUT_BYTES` limit still applies), so large
+retained cases must omit `isolated: true` to stay on the input's own host.
 
 Stored AC OPF instances retain `formulation: "acopf"` and their original
 `module_json`. They use the experimental worker below, not `createStudy`.
