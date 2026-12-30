@@ -1,26 +1,25 @@
 # Synthetic Generation Evidence
 
-The 9 November [AC warm-start evaluation](warm-start-262/README.md) reruns
-the same 105 country requests before and after preserving the planning
-state. It records convergence, AC solve times, numerical comparisons and
-a separate restart-policy experiment. The tables below retain the earlier
-release-audit results.
+The country sweeps, the California scorecards and the offline OpenStreetMap
+regressions below were measured on 30 December 2026 with engine 0.12.4
+(`@tellegen/engine` 0.12.4, built from source commit
+3a510ed977a6f2175e292983d87a779a3c479523 on PowerIO 0.12.9).
+`refresh-2026-12.json` records the source commit, the executable's SHA-256,
+every input hash and the hashes of the result files. Every DC OPF is
+optimal, 54 of 54 runs on the 1:50m outlines and 51 of 51 on the app's
+1:110m layer. The AC power flow converges inside 0.9–1.1 pu in 54 of 54 and
+50 of 51. California passes 49, 47 and 47 of its 53 synthetic metrics.
+OpenStreetMap California was not rescored: its Overpass document is not
+stored, and the server's current answer cannot reproduce the recorded hash,
+so `cats/osm/` still holds the 7 November result on engine 0.7.0 (40 of the
+46 metrics its map supports).
 
-The country sweeps and California scorecards were refreshed on 7 November 2026
-with the mapped-grid reinforcement repair. `refresh-2026-11.json` records the
-engine source, executable hash and California OpenStreetMap input hash. The
-105 country runs retain the same pass counts as before: all DC dispatches
-are optimal, and 100 AC solutions converge in band. California retains its
-40/47, 40/47 and 39/47 synthetic metric counts and 34/40 scored OSM metrics;
-all critical checks pass. The siting fill's floor and exponent then changed
-(below, and `cats/climb-log.md`), and the country sweeps and the synthetic
-California scorecard were regenerated again; each sweep record names the
-executable it ran. 101 of the 105 country runs converge in band, and
-California, now scored on 53 metrics with the siting group, passes 49, 47
-and 47 of them. OpenStreetMap California, rescored on the Overpass document
-`cats/README.md` names, keeps its 47 earlier values and passes 40 of the 46
-metrics its map supports. The prose below also preserves earlier
-experiments and their limitations.
+The previous measurement, on 7 November 2026 with engine 0.7.0
+(`refresh-2026-11.json`), gave 53 of 54 and 48 of 51 runs in band and the
+same synthetic California counts; the [AC warm-start
+evaluation](warm-start-262/README.md) of 9 November compares the same 105
+requests before and after the engine started its AC solves from the planned
+state.
 
 Generated grids, measured the same way as reference cases. `run.py` drives the
 native CLI (`tellegen generate`, `tellegen stats`), records the hashes of
@@ -76,17 +75,17 @@ and a highest-voltage share of 0.08–0.35.
 
 ## What the last run showed
 
-On 2026-11-06, 12 of 12 runs (4 specs × 3 seeds, bundled places table) were
-valid, at national voltage ladders except for the Rhine spec, which states
-500/230 kV. Every DC OPF was optimal, every AC power flow converged inside
-0.989–1.028 pu, and every corridor plan converged. The engine before that
-day's changes, run on the same specs, was also valid at all 12.
+On 2026-12-30, with engine 0.12.4, 12 of 12 runs (4 specs × 3 seeds,
+bundled places table) were valid, at national voltage ladders except for
+the Rhine spec, which states 500/230 kV. Every DC OPF was optimal, every AC
+power flow converged inside 0.989–1.028 pu, and every corridor plan
+converged. The structural statistics below are the same, to the precision
+shown, as on 2026-11-06.
 
-Stated levels now follow the region: Germany has no AC level above 380 kV in
-service, so the Rhine spec's corridor plan no longer adds 765 kV above the
-stated 500 kV. Before, it did at seeds 1 and 2 (two buses each). Now every
-seed stays at 500/230 kV, with up to four circuits per corridor and no
-corridor left short of capacity.
+Stated levels follow the region: Germany has no AC level above 380 kV in
+service, so the Rhine spec's corridor plan adds no level above the stated
+500 kV. Every seed stays at 500/230 kV, with up to four circuits per
+corridor and no corridor left short of capacity.
 
 The structural comparison is mixed, and the table says so plainly:
 
@@ -98,8 +97,6 @@ The structural comparison is mixed, and the table says so plainly:
 - The highest degree (4–7) is below the references (10–11), because the mesh
   caps nodal degree at 8.
 - The highest-voltage share (0.12–0.21) is inside the published 0.08–0.35.
-  On the Rhine spec it was 0.005 at the two seeds where the plan added
-  765 kV, because the share counts only the buses at that added level.
 - The branch-to-bus ratio follows the request (1.32 at medium density, 1.45
   at high) except where the corridor plan needed more circuits, which each
   run's warnings name.
@@ -136,7 +133,7 @@ TELLEGEN_ALLOW_FALLBACK=1 cargo build --release -p tellegen-cli --features conic
 python3 validation/evidence/synth/run.py sweep /path/to/specs50/*.json --seeds 1,7,2026 \
   --tellegen target/release/tellegen --output /path/to/new-sweep-directory
 python3 validation/evidence/synth/run.py sweep /path/to/specs110/*.json --seeds 1,7,2026 --missing fra \
-  --outline "the MapToGrid app's 1:110m layer" \
+  --outline "the MapToGrid app's 1:110m layer (regions.py --outline app-110m), the app's default request" \
   --tellegen target/release/tellegen --output /path/to/another-new-directory
 # The same sessions through the wasm build, timed in Node (SEED defaults to 2026):
 npm run wasm
@@ -178,8 +175,8 @@ Egypt, Chile and Indonesia have no higher AC level, and the plan adds none.
 
 | Outline | Runs | DC OPF optimal | AC converged | AC in band | Regions valid at every seed | Peaks within ±25% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Natural Earth 1:50m | 54 | 54 | 53 | 53 | 17 of 18 | 14 of 14 |
-| App 1:110m, app request | 51 | 51 | 48 | 48 | 15 of 17 | 13 of 13 |
+| Natural Earth 1:50m | 54 | 54 | 54 | 54 | 18 of 18 | 14 of 14 |
+| App 1:110m, app request | 51 | 51 | 51 | 50 | 16 of 17 | 13 of 13 |
 
 Each region's DC, AC converged, AC in band, voltage range, incomplete plans
 and median time are in the two `country-sweep-*.md` tables. Demand, the bus
@@ -187,148 +184,112 @@ count and the levels do not depend on the seed. The two outlines differ by a
 percent or two in peak demand, except where the outline changes which
 islands are generated.
 
-**What changed the rates: voltage support in remote pockets.** Before it, the
-same sweeps passed AC in band in 45 of 54 and 41 of 51 runs, and Russia
-failed at every seed. Most failures shared one structure: a pocket of 7–34
-load buses with no generator at all, fed over long 220/230 kV lines that
-were well inside their transfer limits. Examples were the Yenisei north,
-Yakutia and Magadan in Russia, and Nevada, Utah, West Texas and New Mexico
-in the United States. The AC power flow stalled there at 1–2 MW even from a
-DC start, because nothing in the pocket held its voltage. Making the
-pocket's largest load voltage-regulating removed the stall in all six
-pockets tried.
-
-The generator gives every loaded bus farther than
-`electrical::params::VOLTAGE_SUPPORT_KM` of corridor from a generator a
-synchronous condenser, farthest first, with a reactive range of 0.5 MVAr per
-MW of the load nearest it. That distance was first 480 km, the St. Clair
-curve's 1.0 SIL knot, which is a stability limit for transfer paths. It is
-now 100 km, the reach of a voltage control area (Kundur, §11.2). Across both
-outlines and the three seeds it now places 425–437 condensers in Russia,
-382–399 in the United States, 326–349 in China, 142–161 in Australia and
-15–33 in western Europe.
-
-That change came with three in how places are used:
-
-- the places table is GeoNames cities5000 (every place of 5,000 people or
-  more), and a transmission grid anchors buses only on places of 50,000 or
-  more;
-- the blue-noise fill follows population density;
-- each place's demand is shared among the buses around it.
-
-Together they took the 1:50m sweep from 49 to 53 runs in band, and the United
-States now passes at every seed on that outline.
-
-**The fill's floor.** On 2026-11-06 the blue-noise fill's floor fell from
-0.06 to 0.005 of the densest cell's density and its exponent rose from 0.5
-to 0.75, calibrated on California (`cats/climb-log.md`). The fill is shared
-with the transmission design, so both sweeps were rerun with the old and
-the new values. The old runs reproduce the earlier verdicts and voltages
-exactly. With the new ones, Australia converges at 1:50m seed 1 and no
-longer at seed 2026 or at 1:110m seed 1, and the United States on the app's
-outline converges at seeds 1 and 2026: 53 of 54 runs valid at 1:50m, as
-before, and 48 of 51 at 1:110m, from 47. Incomplete corridor plans fell from
-43 to 35 and from 38 to 36. Peak demand and bus counts do not change.
+Against the 7 November measurement, AC in band rose from 53 to 54 of 54 and
+from 48 to 50 of 51. Australia, now generated as four AC areas joined by
+HVDC links ([synchronous areas](synchronous-areas/README.md)), converges at
+every seed on both outlines, where it failed at three runs. The United
+States on the app's outline converges at seed 7, as it has since the AC warm
+start. No total went down, but one run's verdict did: the United States on
+the app's outline at seed 2026, valid before at 1.009–1.052 pu, now
+converges with six buses above 1.1 pu (below).
 
 **What still fails** (AC in band, out of 3):
 
 | Region | 1:50m | App 1:110m | What fails |
 | --- | ---: | ---: | --- |
-| United States | 3 | 2 | On the app's outline, seed 7 not converged (best mismatch 8.3 pu) |
-| Australia | 2 | 1 | 1:50m seed 2026 and 1:110m seeds 1 and 2026 not converged |
+| United States | 3 | 2 | On the app's outline, seed 2026 converges with 6 buses above 1.1 pu, up to 1.76 pu |
 
-Every run that converged stays inside 0.9–1.1 pu.
+The six buses lie between central Pennsylvania and northern Virginia, in the
+Eastern area; 18 buses from Pennsylvania to Tennessee leave the 0.95–1.05 pu
+planning band. A flat start reaches the same solution, so the result does
+not come from the stored starting point. Every other run that converged
+stays inside 0.9–1.1 pu.
 
 `planning_incomplete` is raised wherever a country's ladder stops before the
-angle spread can be met, and in the continental regions; each region's count
-is in the tables.
+angle spread can be met, and in the continental regions: 33 incomplete plans
+on each outline. Each region's count is in the tables.
 
-Before the condensers, Russia also showed a 750 kV network far larger than
-any real one. Capacity promotion raises both ends of a heavy corridor, and
-every corridor touching a raised bus then runs at 750 kV: at 1:50m seed 1,
-317 of 1,181 buses and 73,500 circuit-km. Ukraine's network, among the
-largest real ones, is about 4,400 route-km (Ukrenergo, 2020). That build-out
-remains, met by fixed reactors, but with the pockets held Russia's
-voltages now stay inside 1.002–1.058 pu.
+**Voltage support in remote pockets.** A pocket of load buses with no
+generator, fed over long 220/230 kV lines well inside their transfer limits,
+stalls the AC power flow because nothing in it holds the voltage. The
+generator gives every loaded bus farther than
+`electrical::params::VOLTAGE_SUPPORT_KM` (100 km, the reach of a voltage
+control area; Kundur, §11.2) of corridor from a generator a synchronous
+condenser, farthest first, with a reactive range of 0.5 MVAr per MW of the
+load nearest it. Across both outlines and the three seeds it places 365–402
+condensers in Russia, 327–355 in the United States, 234–254 in China,
+127–138 in Australia and 11–32 in each of Germany, France, Great Britain and
+Spain.
 
-Three other changes were tried against the failures and not kept, because
-none improved the AC passes over both outlines:
+**Places and the fill.** The places table is GeoNames cities5000 (every
+place of 5,000 people or more), and a transmission grid anchors buses only
+on places of 50,000 or more. The blue-noise fill follows population density,
+with a floor of 0.005 of the densest cell's density and an exponent of 0.75,
+calibrated on California (`cats/climb-log.md`); the fill is shared with the
+transmission design. Each place's demand is shared among the buses around
+it.
 
-- adequacy areas bounded by extent as well as load: 84 of 105 against 85;
-- lines between buses at different voltages run at the lower voltage: 77 of
-  105;
-- no stiffening onto the higher level: no change.
+**Russia's 750 kV network.** Capacity promotion raises both ends of a heavy
+corridor, and every corridor touching a raised bus then runs at 750 kV: at
+1:50m seed 1, 354 of 1,186 buses and about 68,100 circuit-km. Ukraine's
+network, among the largest real ones, is about 4,400 route-km (Ukrenergo,
+2020). Fixed reactors meet the build-out's charging, and Russia's voltages
+stay inside 1.014–1.024 pu.
 
-A warm start from the DC angles, measured before the condensers, would have
-lifted Russia only from 0 to 1 valid run of 6.
+**Indonesia on the app's outline.** At 1:110m the archipelago falls apart
+into island groups, and the context generates the group whose places hold
+the most people: Java and Sumatra, 44.6 GW. The AC outcomes that differ
+between outlines come from bus sites drawn on different polygons, the same
+kind of variation as between seeds.
 
-**Indonesia on the app's outline.** At 1:110m the archipelago fell apart into
-island groups, and the context kept the largest by area, Borneo's: 33 of 99
-places and 8.5 GW of 54 GW, without Java. The context now keeps the group
-whose places hold the most people (bdaaa90): Java and Sumatra, 44.8 GW. This
-was the only difference between the outlines with a cause in the model. The
-AC outcomes that differ between outlines come from bus sites drawn on
-different polygons, the same kind of variation as between seeds.
-
-**Time**, end to end with both validations (Apple M5 Pro), measured before
-the fill change of 2026-11-06:
+**Time**, end to end with both validations (Apple M5 Pro, 30 December 2026):
 
 | Region | Buses | Native CLI, median of 3 seeds (1:50m / 1:110m) | wasm in Node 26, app outline, seed 2026 |
 | --- | ---: | ---: | ---: |
-| United States | 3000 | 0.45 / 0.85 s | 1.32 s |
-| China | 3000 | 0.46 / 0.32 s | 0.49 s |
-| India | 2013 | 0.22 / 0.21 s | 0.31 s |
-| Russia | 1186 | 0.22 / 0.15 s | 0.23 s |
-| Germany | 518 | 0.06 / 0.06 s | 0.08 s |
+| United States | 3000 | 0.66 / 0.62 s | 1.00 s |
+| China | 3000 | 0.55 / 0.54 s | 0.69 s |
+| India | 2013 / 2012 | 0.31 / 0.33 s | 0.42 s |
+| Russia | 1186 / 1187 | 0.30 / 0.21 s | 0.29 s |
+| Germany | 518 / 526 | 0.09 / 0.07 s | 0.11 s |
 
-The angle solves of the corridor plan and the reactive plan use a sparse
-Cholesky factorisation of the grounded Laplacian, one per network (the
-reactive plan reuses its factor across its iterations), where they used
-Jacobi-preconditioned conjugate gradients. That more than halved the times
-of the earlier table, which this one replaces. The United States on the
-app's outline then spent 0.47 s of its wasm run on an AC power flow that
-did not converge; since the fill change it converges at that seed. The
-engine tries a flat start and four perturbed
-restarts. Over all 105 runs of both sweeps, every AC power flow that
-converged did so from the flat start; the restarts never converged, and in
-the 14 failing solves before the condensers they cost 4.7 s in total, about
-0.34 s each. A test that stops a start once its mismatch has fallen by less
-than 1% over 8 iterations changed no verdict and saved at most 6%, so it
-was not kept. The restart policy is the engine's, shared with every case
-it solves; dropping restarts belongs with the AC warm start in tellegen
-#204.
+Each sweep of 51 or 54 runs takes about 10 s. Every AC solve in both sweeps,
+one per AC island, converged from the stored planned state on its first
+attempt, so the engine's perturbed restarts never ran.
 
 ### Limits of these results
 
-- **Seed robustness.** One seed overstates robustness: Russia once
-  converged at exactly one seed and outline and nowhere else. The rates
-  above, over three seeds and two outlines, are the measure to quote, and
-  three seeds are still few.
-- **The United States.** It passes at every seed on the 1:50m outline and
-  at two of three on the app's 1:110m one (none before the fill change), so
-  its outcome still turns on where the buses fall.
-- **One AC island per region.** Continental regions and archipelagos are
-  solved as one synchronous system, and the generator has no HVDC of its
-  own. Partitioning into synchronous areas joined by HVDC, and an AC warm
-  start from the planned operating point, are tracked in tellegen #204.
-- **Voltage band.** Every converged run is inside 0.9–1.1 pu. The reactive
-  plan still sizes fixed shunts at the planning dispatch, while validation
-  runs at the DC OPF's, so a run whose two dispatches differ widely can fail
-  to converge rather than leave the band.
+- **Seed robustness.** One seed overstates robustness: the United States
+  on the app's outline passes at seeds 1 and 7 and not at 2026, the app's
+  default. The rates above, over three seeds and two outlines, are the
+  measure to quote, and three seeds are still few.
+- **Synchronous areas.** The United States, China, Indonesia and Australia
+  are generated as several AC areas joined by scheduled HVDC links, on
+  approximate coordinate divisions ([synchronous
+  areas](synchronous-areas/README.md)). Every other region is grouped by
+  landmass, so a continental region is one synchronous system.
+- **Voltage band.** The reactive plan sizes fixed shunts at the planning
+  dispatch, while validation runs at the DC OPF's, so a run whose two
+  dispatches differ widely can fail to converge or converge outside the
+  band.
 
 
 ## Offline OpenStreetMap country regressions
 
 The [country evidence](osm-regression.json) reruns the committed public New
-Zealand and Portugal Overpass fixtures at seeds 1, 7, and 2026. Every run keeps
+Zealand and Portugal Overpass fixtures at seeds 1, 7, and 2026, measured on
+30 December 2026 with the wasm build of engine 0.12.4. Every run retains
 the full modelled demand, reaches an optimal DC OPF, and independently solves
 the exported module's AC power flow within 0.95–1.05 pu. These complement the
 [California OSM scorecard](cats/osm/scorecard.md).
 
 | Country | Buses | Demand (MW) | Seeds | Exported AC voltage range (pu) |
 | --- | ---: | ---: | --- | --- |
-| New Zealand | 417 | 6,531.0 | 1, 7, 2026 | 1.012–1.022 |
-| Portugal | 2,660 | 8,251.0 | 1, 7, 2026 | 0.990–1.040 |
+| New Zealand | 415 | 6,531.0 | 1, 7, 2026 | 1.012–1.023 |
+| Portugal | 2,652 | 8,251.0 | 1, 7, 2026 | 0.990–1.040 |
+
+The bus counts fell from 417 and 2,660 on 7 November because the engine now
+reads circuit relations and drops traction, busbar and bay ways from the
+map; demand and the verdicts are unchanged.
 
 The mapped-only mode remains available with `osm.reinforce: false`; its seed
 2026 outcomes are recorded alongside the reinforced runs. A feasible reinforced
@@ -347,6 +308,6 @@ node validation/evidence/synth/osm-regression.mjs
 The script accepts an alternative engine checkout and its build revision as
 positional arguments when reusing a verified WASM build. It records the binary
 and fixture SHA-256 hashes, OpenStreetMap timestamps, runtime, and full demand
-checks. The recorded build uses published PowerIO 0.11.9. Durations are single
+checks. The recorded build uses published PowerIO 0.12.9. Durations are single
 measurements under concurrent workstation load; they are not a speed comparison
 or the generated-grid hand-off benchmark tracked separately.

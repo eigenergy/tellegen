@@ -1,7 +1,7 @@
 {
   "schema": "tellegen.synth-sweep/2",
   "outline": "the MapToGrid app's 1:110m layer (regions.py --outline app-110m), the app's default request",
-  "tellegen_sha256": "sha256:1ab571bc03b56068a2b78f2228690e278cd5df9786add53349b1135466d76a0b",
+  "tellegen_sha256": "sha256:5a35f28dedd28b428dcc3933b0489163af43fbb2c9cd06cc678364e7974f91fb",
   "peak_references_sha256": "sha256:8aec1e501fbb3e25ee8973b8a4eaae259e9dfdae5bb4ea3c1191c25abd1fd2b2",
   "seeds": [
     1,
@@ -35,85 +35,16 @@
     {
       "region": "aus",
       "label": "Australia",
-      "request_sha256": "ac07ddaf96becc7560a1663dabf75cd692d84f5bf6a4ef1763e877b313baa4e0",
+      "request_sha256": "b151247e0802825f208bed7567cc49ee98aed8cc2d082355c098b1e752fa90c9",
       "buses": 312,
-      "branches": 507,
-      "branch_bus_ratio": 1.625,
-      "max_parallel_circuits": 4,
-      "capped_corridors": 1,
-      "added_level_kv": 500.0,
-      "plan_converged": false,
-      "angle_spread_deg": 147.27756923266617,
-      "max_angle_difference_deg": 400.5360436211126,
-      "voltage_basis": "country",
-      "voltage_country": "AUS",
-      "voltage_levels_kv": [
-        500.0,
-        330.0,
-        275.0,
-        220.0
-      ],
-      "peak_mw": 41780.982446808295,
-      "demand_basis": "national",
-      "places_in_region": 44,
-      "places_snapped": 3,
-      "landmasses": 2,
-      "reference": {
-        "reference_mw": 37949,
-        "year": 2024,
-        "comparable": "flag",
-        "scope": "No national figure exists. NEM operational demand 33,716 MW (16 Dec 2024) plus WEM 4,233 MW (18 Feb 2024): a non-coincident sum that leaves out rooftop PV and the off-grid systems",
-        "model_scope": "Australia with Tasmania as one AC island; the NEM and Western Australia are joined",
-        "source": "AEMO Quarterly Energy Dynamics Q4 2024 and Q1 2024",
-        "urls": [
-          "https://aemo.com.au/-/media/files/major-publications/qed/2024/qed-q4-2024.pdf",
-          "https://aemo.com.au/-/media/files/major-publications/qed/2024/qed-q1-2024.pdf"
-        ]
-      },
-      "peak_ratio": 1.1009771653220979,
-      "peak_verdict": "flagged",
-      "dc_opf": "optimal",
-      "dc_message": null,
-      "ac_pf": "not_converged",
-      "ac_message": "AC power flow did not converge: best mismatch 1.113e0 over 5 starts",
-      "vm": [
-        null,
-        null
-      ],
-      "valid": false,
-      "engine_ms": 97.92612499999998,
-      "generation_ms": 42.130458000000004,
-      "stage_ms": {
-        "context": 20.054665999999997,
-        "site_buses": 7.941792000000003,
-        "topology": 0.7689999999999984,
-        "electrify": 13.365000000000002,
-        "dc_opf": 11.346208000000004,
-        "calibrate": 10.899249999999995,
-        "ac_pf": 33.53649999999999,
-        "finalize": 0.013708999999991534
-      },
-      "warnings": [
-        "branch_target_exceeded",
-        "planning_incomplete",
-        "voltage_level_added",
-        "ac_pf_not_converged"
-      ],
-      "seed": 1
-    },
-    {
-      "region": "aus",
-      "label": "Australia",
-      "request_sha256": "3146c65024046ce80567d9001aa8671b450f29e2b6a966f638821b6a0660371d",
-      "buses": 312,
-      "branches": 511,
-      "branch_bus_ratio": 1.6378205128205128,
-      "max_parallel_circuits": 3,
+      "branches": 501,
+      "branch_bus_ratio": 1.6057692307692308,
+      "max_parallel_circuits": 2,
       "capped_corridors": 0,
       "added_level_kv": 500.0,
       "plan_converged": false,
-      "angle_spread_deg": 218.8718445479475,
-      "max_angle_difference_deg": 72.93186169947415,
+      "angle_spread_deg": 120.38950251442974,
+      "max_angle_difference_deg": 21.0296413169107,
       "voltage_basis": "country",
       "voltage_country": "AUS",
       "voltage_levels_kv": [
@@ -145,44 +76,68 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.2988750000000024,
+      "ac_iterations": 2,
+      "ac_residual": 4.354096458381029e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0184669563964277,
-        1.0238249409337834
+        1.0146773442523307,
+        1.0212452281018463
       ],
       "valid": true,
-      "engine_ms": 59.91783299999999,
-      "generation_ms": 42.45299999999999,
+      "engine_ms": 45.70820799999999,
+      "generation_ms": 35.918126,
       "stage_ms": {
-        "context": 20.375249999999998,
-        "site_buses": 8.409207999999996,
-        "topology": 0.7834169999999965,
-        "electrify": 12.885124999999999,
-        "dc_opf": 11.810125,
-        "calibrate": 0.17625000000000313,
-        "ac_pf": 5.468374999999995,
-        "finalize": 0.010083000000001618
+        "context": 14.138124999999999,
+        "site_buses": 5.721041999999997,
+        "topology": 0.5185840000000006,
+        "electrify": 15.540375000000004,
+        "dc_opf": 7.329833000000001,
+        "calibrate": 0.11162499999999653,
+        "ac_pf": 2.3289159999999924,
+        "finalize": 0.01970800000000139
       },
       "warnings": [
-        "generation_spread",
         "branch_target_exceeded",
         "planning_incomplete",
         "voltage_level_added"
       ],
-      "seed": 7
+      "seed": 1
     },
     {
       "region": "aus",
       "label": "Australia",
-      "request_sha256": "279cb44865cf51f919a9a79b9718a71b4d7bf4d194b842d99698fb9430eb1b05",
+      "request_sha256": "466963df1b0221cf0676bb7d2b0fa7bcc1a2eebb8e4858bafb4e30e612d369d2",
       "buses": 312,
-      "branches": 512,
-      "branch_bus_ratio": 1.641025641025641,
-      "max_parallel_circuits": 4,
-      "capped_corridors": 1,
+      "branches": 500,
+      "branch_bus_ratio": 1.6025641025641026,
+      "max_parallel_circuits": 3,
+      "capped_corridors": 0,
       "added_level_kv": 500.0,
       "plan_converged": false,
-      "angle_spread_deg": 164.17438494027797,
-      "max_angle_difference_deg": 384.11884077950776,
+      "angle_spread_deg": 114.53801232313567,
+      "max_angle_difference_deg": 18.63643017940695,
       "voltage_basis": "country",
       "voltage_country": "AUS",
       "voltage_levels_kv": [
@@ -212,38 +167,156 @@
       "peak_verdict": "flagged",
       "dc_opf": "optimal",
       "dc_message": null,
-      "ac_pf": "not_converged",
-      "ac_message": "AC power flow did not converge: best mismatch 1.458e0 over 5 starts",
-      "vm": [
-        null,
-        null
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 2.024958000000005,
+      "ac_iterations": 2,
+      "ac_residual": 6.1587263483486865e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
       ],
-      "valid": false,
-      "engine_ms": 98.04229000000001,
-      "generation_ms": 42.150957000000005,
+      "vm": [
+        1.0179888688474779,
+        1.025192162291736
+      ],
+      "valid": true,
+      "engine_ms": 46.66646000000001,
+      "generation_ms": 36.959543000000004,
       "stage_ms": {
-        "context": 20.387124999999997,
-        "site_buses": 7.9317910000000005,
-        "topology": 0.7696660000000008,
-        "electrify": 13.062375000000003,
-        "dc_opf": 12.362583999999998,
-        "calibrate": 12.178583000000003,
-        "ac_pf": 31.338833000000008,
-        "finalize": 0.011332999999993376
+        "context": 14.093958,
+        "site_buses": 6.254959000000001,
+        "topology": 0.5506670000000042,
+        "electrify": 16.059959,
+        "dc_opf": 7.553542,
+        "calibrate": 0.0918750000000017,
+        "ac_pf": 2.047000000000004,
+        "finalize": 0.014499999999998181
       },
       "warnings": [
         "generation_spread",
         "branch_target_exceeded",
         "planning_incomplete",
-        "voltage_level_added",
-        "ac_pf_not_converged"
+        "voltage_level_added"
+      ],
+      "seed": 7
+    },
+    {
+      "region": "aus",
+      "label": "Australia",
+      "request_sha256": "70c687a7e16133422a34c4221394406f7098863552e499a5353f7d17223e2f35",
+      "buses": 312,
+      "branches": 499,
+      "branch_bus_ratio": 1.5993589743589745,
+      "max_parallel_circuits": 3,
+      "capped_corridors": 0,
+      "added_level_kv": 500.0,
+      "plan_converged": false,
+      "angle_spread_deg": 134.60813309665576,
+      "max_angle_difference_deg": 26.222322880435257,
+      "voltage_basis": "country",
+      "voltage_country": "AUS",
+      "voltage_levels_kv": [
+        500.0,
+        330.0,
+        275.0,
+        220.0
+      ],
+      "peak_mw": 41780.982446808295,
+      "demand_basis": "national",
+      "places_in_region": 44,
+      "places_snapped": 3,
+      "landmasses": 2,
+      "reference": {
+        "reference_mw": 37949,
+        "year": 2024,
+        "comparable": "flag",
+        "scope": "No national figure exists. NEM operational demand 33,716 MW (16 Dec 2024) plus WEM 4,233 MW (18 Feb 2024): a non-coincident sum that leaves out rooftop PV and the off-grid systems",
+        "model_scope": "Australia with Tasmania as one AC island; the NEM and Western Australia are joined",
+        "source": "AEMO Quarterly Energy Dynamics Q4 2024 and Q1 2024",
+        "urls": [
+          "https://aemo.com.au/-/media/files/major-publications/qed/2024/qed-q4-2024.pdf",
+          "https://aemo.com.au/-/media/files/major-publications/qed/2024/qed-q1-2024.pdf"
+        ]
+      },
+      "peak_ratio": 1.1009771653220979,
+      "peak_verdict": "flagged",
+      "dc_opf": "optimal",
+      "dc_message": null,
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 2.056291999999992,
+      "ac_iterations": 2,
+      "ac_residual": 8.438270651667246e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
+      "vm": [
+        1.0172135959497268,
+        1.0213062969211062
+      ],
+      "valid": true,
+      "engine_ms": 46.86146,
+      "generation_ms": 37.338083999999995,
+      "stage_ms": {
+        "context": 14.144167,
+        "site_buses": 5.941916999999997,
+        "topology": 0.5123749999999987,
+        "electrify": 16.739625,
+        "dc_opf": 7.320958999999995,
+        "calibrate": 0.10862500000000352,
+        "ac_pf": 2.078209000000008,
+        "finalize": 0.015582999999999458
+      },
+      "warnings": [
+        "generation_spread",
+        "branch_target_exceeded",
+        "planning_incomplete",
+        "voltage_level_added"
       ],
       "seed": 2026
     },
     {
       "region": "bra",
       "label": "Brazil",
-      "request_sha256": "4fa96a1a37c794974e8f95fbbbabd7c0fb33206ae7a6791b8dd5555df02eba6c",
+      "request_sha256": "0c4171082a2126e3be7d67de032a250456d3278ec2d3c43d5d5b991d79159ee1",
       "buses": 750,
       "branches": 1200,
       "branch_bus_ratio": 1.6,
@@ -251,8 +324,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 89.76849017986312,
-      "max_angle_difference_deg": 21.931029549760957,
+      "angle_spread_deg": 89.76854130619405,
+      "max_angle_difference_deg": 21.931030739837713,
       "voltage_basis": "country",
       "voltage_country": "BRA",
       "voltage_levels_kv": [
@@ -282,22 +355,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 5.110375000000005,
+      "ac_iterations": 2,
+      "ac_residual": 3.018174599134227e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0191653126290856,
-        1.0219233718688154
+        1.0191653120965227,
+        1.0219233685432911
       ],
       "valid": true,
-      "engine_ms": 160.910623,
-      "generation_ms": 117.44937400000003,
+      "engine_ms": 130.572707,
+      "generation_ms": 104.509999,
       "stage_ms": {
-        "context": 61.220917,
-        "site_buses": 15.100041000000019,
-        "topology": 1.588583000000014,
-        "electrify": 39.539833,
-        "dc_opf": 30.367542000000014,
-        "calibrate": 0.42679099999998016,
-        "ac_pf": 12.65433299999998,
-        "finalize": 0.012582999999978028
+        "context": 40.533125,
+        "site_buses": 21.521250000000002,
+        "topology": 1.0773329999999959,
+        "electrify": 41.378291,
+        "dc_opf": 20.681042000000005,
+        "calibrate": 0.25070800000001725,
+        "ac_pf": 5.115832999999981,
+        "finalize": 0.015125000000011823
       },
       "warnings": [
         "branch_target_exceeded",
@@ -309,16 +392,16 @@
     {
       "region": "bra",
       "label": "Brazil",
-      "request_sha256": "8fd7e523044c9a59364181b5f0f7cf9311b0c9d0b32cddcf351018dc31c5e3bd",
+      "request_sha256": "3de5122bf999248dc9a0b503924774c91f802bd0d1781e3c819e47b9cd53d814",
       "buses": 750,
-      "branches": 1211,
-      "branch_bus_ratio": 1.6146666666666667,
+      "branches": 1210,
+      "branch_bus_ratio": 1.6133333333333333,
       "max_parallel_circuits": 3,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 115.3970645835,
-      "max_angle_difference_deg": 17.862665387297398,
+      "angle_spread_deg": 117.24087927138959,
+      "max_angle_difference_deg": 17.86432711517572,
       "voltage_basis": "country",
       "voltage_country": "BRA",
       "voltage_levels_kv": [
@@ -348,22 +431,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 6.085667000000001,
+      "ac_iterations": 2,
+      "ac_residual": 1.590979292753758e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0184060040619651,
-        1.0217628286256473
+        1.0186535361058437,
+        1.021519210055216
       ],
       "valid": true,
-      "engine_ms": 163.81504100000006,
-      "generation_ms": 117.08887500000002,
+      "engine_ms": 147.09729199999998,
+      "generation_ms": 112.16116600000001,
       "stage_ms": {
-        "context": 60.60275,
-        "site_buses": 14.801416000000003,
-        "topology": 1.6088340000000017,
-        "electrify": 40.07587500000001,
-        "dc_opf": 33.394208000000006,
-        "calibrate": 0.39841600000002586,
-        "ac_pf": 12.920000000000016,
-        "finalize": 0.013542000000001053
+        "context": 41.796416,
+        "site_buses": 22.324250000000006,
+        "topology": 1.0973749999999853,
+        "electrify": 46.94312500000001,
+        "dc_opf": 28.503292000000002,
+        "calibrate": 0.3202919999999949,
+        "ac_pf": 6.091374999999999,
+        "finalize": 0.021166999999991276
       },
       "warnings": [
         "branch_target_exceeded",
@@ -375,7 +468,7 @@
     {
       "region": "bra",
       "label": "Brazil",
-      "request_sha256": "3e1b7d778c3ed65757e60e661cbc66964d93f3933f6b75e12d485383598cb07f",
+      "request_sha256": "f62ba89fb580caed86c61c234c72941d113fef37f144654aaf4eab1e0faaa97b",
       "buses": 750,
       "branches": 1203,
       "branch_bus_ratio": 1.604,
@@ -383,8 +476,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 81.71113836895823,
-      "max_angle_difference_deg": 23.566148648433902,
+      "angle_spread_deg": 81.70963547635353,
+      "max_angle_difference_deg": 23.565855989019873,
       "voltage_basis": "country",
       "voltage_country": "BRA",
       "voltage_levels_kv": [
@@ -414,22 +507,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 5.427583000000027,
+      "ac_iterations": 2,
+      "ac_residual": 1.6130795310598245e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.019209150466169,
-        1.0214943167299262
+        1.0192095167980921,
+        1.0214949616587634
       ],
       "valid": true,
-      "engine_ms": 160.469375,
-      "generation_ms": 117.20787500000002,
+      "engine_ms": 136.151291,
+      "generation_ms": 108.89433299999999,
       "stage_ms": {
-        "context": 61.715666,
-        "site_buses": 15.083292,
-        "topology": 1.5820420000000013,
-        "electrify": 38.826875000000015,
-        "dc_opf": 29.6815,
-        "calibrate": 0.39449999999999363,
-        "ac_pf": 13.168999999999983,
-        "finalize": 0.01650000000000773
+        "context": 42.874125,
+        "site_buses": 22.251040999999994,
+        "topology": 1.0855420000000038,
+        "electrify": 42.68362499999999,
+        "dc_opf": 21.543125000000003,
+        "calibrate": 0.2617090000000246,
+        "ac_pf": 5.433082999999982,
+        "finalize": 0.019040999999987207
       },
       "warnings": [
         "branch_target_exceeded",
@@ -441,16 +544,16 @@
     {
       "region": "chl",
       "label": "Chile",
-      "request_sha256": "b8d00f7d9a797256b36bd7526ebf6d436986e32e5721eb932cb5f4fef92adc3d",
+      "request_sha256": "b3f4a92b674f91d913c4a57a8d369917022d93fe8fb5b98d1edd7c39e43b24de",
       "buses": 282,
-      "branches": 451,
-      "branch_bus_ratio": 1.599290780141844,
+      "branches": 441,
+      "branch_bus_ratio": 1.5638297872340425,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": null,
-      "plan_converged": false,
-      "angle_spread_deg": 63.26508683075723,
-      "max_angle_difference_deg": 32.310372792242276,
+      "plan_converged": true,
+      "angle_spread_deg": 43.90792631621209,
+      "max_angle_difference_deg": 12.929205925614548,
       "voltage_basis": "country",
       "voltage_country": "CHL",
       "voltage_levels_kv": [
@@ -479,42 +582,51 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 4.712667,
+      "ac_iterations": 5,
+      "ac_residual": 1.2814498073776548e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0161347230426734,
-        1.024789669722899
+        1.0152803522677236,
+        1.026118804910569
       ],
       "valid": true,
-      "engine_ms": 33.440749,
-      "generation_ms": 17.108416999999996,
+      "engine_ms": 35.37604,
+      "generation_ms": 19.782083000000004,
       "stage_ms": {
-        "context": 4.3574589999999995,
-        "site_buses": 5.315833,
-        "topology": 0.571457999999998,
-        "electrify": 6.863666999999998,
-        "dc_opf": 9.797333000000002,
-        "calibrate": 0.1436250000000001,
-        "ac_pf": 6.379540999999996,
-        "finalize": 0.011833000000002869
+        "context": 3.215125,
+        "site_buses": 5.518333000000001,
+        "topology": 0.7572080000000003,
+        "electrify": 10.291417000000001,
+        "dc_opf": 10.69725,
+        "calibrate": 0.164832999999998,
+        "ac_pf": 4.716166000000001,
+        "finalize": 0.015708000000003608
       },
       "warnings": [
-        "branch_target_exceeded",
-        "planning_incomplete"
+        "branch_target_exceeded"
       ],
       "seed": 1
     },
     {
       "region": "chl",
       "label": "Chile",
-      "request_sha256": "6224cb9ba3361847dfa09564c54cc3d961c09477ea443c56f79cd71c647a3a8c",
+      "request_sha256": "f51a8ef07bbecaad35d2d15675af11d9a3ec4db3a0e37d4fab91c8f084a07250",
       "buses": 282,
-      "branches": 446,
-      "branch_bus_ratio": 1.5815602836879432,
+      "branches": 445,
+      "branch_bus_ratio": 1.5780141843971631,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 44.14209335161294,
-      "max_angle_difference_deg": 10.435405778882895,
+      "angle_spread_deg": 43.85446241997523,
+      "max_angle_difference_deg": 10.471783593663543,
       "voltage_basis": "country",
       "voltage_country": "CHL",
       "voltage_levels_kv": [
@@ -543,22 +655,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.4206249999999976,
+      "ac_iterations": 4,
+      "ac_residual": 1.8883185015639015e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0141297432558833,
-        1.0252257898311625
+        1.0140091676153318,
+        1.0247332294552347
       ],
       "valid": true,
-      "engine_ms": 34.466708,
-      "generation_ms": 18.605166,
+      "engine_ms": 25.210624999999997,
+      "generation_ms": 16.3615,
       "stage_ms": {
-        "context": 4.28825,
-        "site_buses": 5.952082999999999,
-        "topology": 0.5782500000000006,
-        "electrify": 7.786583,
-        "dc_opf": 9.478083999999999,
-        "calibrate": 0.11608299999999971,
-        "ac_pf": 6.2556670000000025,
-        "finalize": 0.01170799999999872
+        "context": 2.932083,
+        "site_buses": 4.342834,
+        "topology": 0.39200000000000035,
+        "electrify": 8.694582999999998,
+        "dc_opf": 6.344916999999999,
+        "calibrate": 0.06824999999999903,
+        "ac_pf": 2.4226670000000006,
+        "finalize": 0.013290999999998832
       },
       "warnings": [
         "branch_target_exceeded"
@@ -568,7 +690,7 @@
     {
       "region": "chl",
       "label": "Chile",
-      "request_sha256": "babb8e355ff647b586d956c09a7c2a34ae0f498812096d15c0b8dfeb47d2552c",
+      "request_sha256": "35ecfd92f1f82d54628ac08c6fc52630e9b9cc178834716ee3429dfc4e51278d",
       "buses": 282,
       "branches": 421,
       "branch_bus_ratio": 1.4929078014184398,
@@ -576,8 +698,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 43.82769620283342,
-      "max_angle_difference_deg": 12.265680567557505,
+      "angle_spread_deg": 43.85610059764959,
+      "max_angle_difference_deg": 12.26987108474548,
       "voltage_basis": "country",
       "voltage_country": "CHL",
       "voltage_levels_kv": [
@@ -606,22 +728,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.734500000000004,
+      "ac_iterations": 5,
+      "ac_residual": 1.4050248881014582e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0179720757530766,
-        1.0407222694978056
+        1.0179670512911978,
+        1.040702640200735
       ],
       "valid": true,
-      "engine_ms": 31.643583999999993,
-      "generation_ms": 17.589833999999996,
+      "engine_ms": 23.381249999999994,
+      "generation_ms": 14.268457999999999,
       "stage_ms": {
-        "context": 4.433042,
-        "site_buses": 6.135749999999999,
-        "topology": 0.6141670000000001,
-        "electrify": 6.406874999999998,
-        "dc_opf": 9.038291999999998,
-        "calibrate": 0.1267499999999977,
-        "ac_pf": 4.875291000000001,
-        "finalize": 0.013417000000000456
+        "context": 3.2115,
+        "site_buses": 4.524958,
+        "topology": 0.4039999999999999,
+        "electrify": 6.128,
+        "dc_opf": 6.264125,
+        "calibrate": 0.09770900000000182,
+        "ac_pf": 2.736457999999999,
+        "finalize": 0.014499999999994628
       },
       "warnings": [
         "branch_target_exceeded"
@@ -631,16 +763,16 @@
     {
       "region": "chn",
       "label": "People's Republic of China",
-      "request_sha256": "dc5e67e710200627a8d1518bf7b822eb28bd8c7d9738661f8c988fc5c230df00",
+      "request_sha256": "7bb6d043ae88513c3368bef7ccd614b7246d2d85b7d3e16415918526f166eaf1",
       "buses": 3000,
-      "branches": 4907,
-      "branch_bus_ratio": 1.6356666666666666,
+      "branches": 4877,
+      "branch_bus_ratio": 1.6256666666666666,
       "max_parallel_circuits": 4,
       "capped_corridors": 1,
       "added_level_kv": 1000.0,
       "plan_converged": false,
-      "angle_spread_deg": 173.00408367005144,
-      "max_angle_difference_deg": 19.56610211561545,
+      "angle_spread_deg": 84.6699332216708,
+      "max_angle_difference_deg": 23.62462390813166,
       "voltage_basis": "country",
       "voltage_country": "CHN",
       "voltage_levels_kv": [
@@ -671,22 +803,57 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 22.758375,
+      "ac_iterations": 3,
+      "ac_residual": 5.140529696356921e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0140122050156095,
-        1.0262673637224762
+        1.0149562853306382,
+        1.02658647985285
       ],
       "valid": true,
-      "engine_ms": 485.4513350000001,
-      "generation_ms": 273.149251,
+      "engine_ms": 647.1175860000002,
+      "generation_ms": 451.75345999999996,
       "stage_ms": {
-        "context": 47.884875,
-        "site_buses": 40.201167,
-        "topology": 6.905041999999995,
-        "electrify": 178.158167,
-        "dc_opf": 149.601042,
-        "calibrate": 1.5410000000000537,
-        "ac_pf": 61.13937499999997,
-        "finalize": 0.020667000000059943
+        "context": 32.786874999999995,
+        "site_buses": 155.32529200000002,
+        "topology": 4.680958999999973,
+        "electrify": 258.960334,
+        "dc_opf": 87.51083400000005,
+        "calibrate": 84.75954200000001,
+        "ac_pf": 23.06766700000003,
+        "finalize": 0.02608300000008512
       },
       "warnings": [
         "bus_count_capped",
@@ -700,16 +867,16 @@
     {
       "region": "chn",
       "label": "People's Republic of China",
-      "request_sha256": "c3f826f22ab43f2c738a46b52a363c719de7d58c67cc84623f2b2af1b9e728e5",
+      "request_sha256": "2a7477655e941959a84b3b38f97b793b44da869006f6ad9b3f8272e859b2da79",
       "buses": 3000,
-      "branches": 4969,
-      "branch_bus_ratio": 1.6563333333333334,
-      "max_parallel_circuits": 4,
+      "branches": 4874,
+      "branch_bus_ratio": 1.6246666666666667,
+      "max_parallel_circuits": 3,
       "capped_corridors": 0,
       "added_level_kv": 1000.0,
       "plan_converged": false,
-      "angle_spread_deg": 189.53255027983047,
-      "max_angle_difference_deg": 19.46988515633566,
+      "angle_spread_deg": 96.31814348261584,
+      "max_angle_difference_deg": 19.152301907265517,
       "voltage_basis": "country",
       "voltage_country": "CHN",
       "voltage_levels_kv": [
@@ -740,22 +907,57 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 30.535916999999984,
+      "ac_iterations": 3,
+      "ac_residual": 3.2748454226183554e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0139132768607195,
-        1.024895827669527
+        1.0137080324206633,
+        1.0251411699224326
       ],
       "valid": true,
-      "engine_ms": 489.311833,
-      "generation_ms": 275.254417,
+      "engine_ms": 541.221792,
+      "generation_ms": 411.4613330000001,
       "stage_ms": {
-        "context": 46.59395799999999,
-        "site_buses": 42.399417,
-        "topology": 6.888166999999996,
-        "electrify": 179.37287500000002,
-        "dc_opf": 151.77095799999995,
-        "calibrate": 1.215332999999987,
-        "ac_pf": 61.049667,
-        "finalize": 0.02145800000005238
+        "context": 33.190000000000005,
+        "site_buses": 100.85308300000003,
+        "topology": 4.649499999999989,
+        "electrify": 272.76875000000007,
+        "dc_opf": 97.51349999999996,
+        "calibrate": 1.3691670000000045,
+        "ac_pf": 30.8396249999999,
+        "finalize": 0.03816700000004403
       },
       "warnings": [
         "bus_count_capped",
@@ -769,16 +971,16 @@
     {
       "region": "chn",
       "label": "People's Republic of China",
-      "request_sha256": "77e515eaa962deb7809e779b65d5910238325cb9bf8d2eba8451e8ae9bbc8ce8",
+      "request_sha256": "0684826d9f6194d336d2b5d9ad3c4f3c3ac394be2f22c7df1fca2049fd7d294e",
       "buses": 3000,
-      "branches": 4984,
-      "branch_bus_ratio": 1.6613333333333333,
+      "branches": 4853,
+      "branch_bus_ratio": 1.6176666666666666,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 1000.0,
       "plan_converged": false,
-      "angle_spread_deg": 230.96227287105907,
-      "max_angle_difference_deg": 19.995805456160653,
+      "angle_spread_deg": 94.4614376186592,
+      "max_angle_difference_deg": 27.4914525542293,
       "voltage_basis": "country",
       "voltage_country": "CHN",
       "voltage_levels_kv": [
@@ -809,22 +1011,57 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 23.374874999999975,
+      "ac_iterations": 3,
+      "ac_residual": 7.413028302316604e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0146677486597153,
-        1.0253822518924591
+        1.0138855688077775,
+        1.0269823912736302
       ],
       "valid": true,
-      "engine_ms": 482.55366599999996,
-      "generation_ms": 269.924083,
+      "engine_ms": 503.11879099999993,
+      "generation_ms": 393.48587499999996,
       "stage_ms": {
-        "context": 47.442166,
-        "site_buses": 40.054875,
-        "topology": 6.843499999999992,
-        "electrify": 175.58354200000002,
-        "dc_opf": 155.886458,
-        "calibrate": 1.50162499999999,
-        "ac_pf": 55.21825000000001,
-        "finalize": 0.0232499999999618
+        "context": 35.515958,
+        "site_buses": 103.54225000000001,
+        "topology": 4.706582999999966,
+        "electrify": 249.721084,
+        "dc_opf": 84.68716600000005,
+        "calibrate": 1.287208000000021,
+        "ac_pf": 23.63383299999998,
+        "finalize": 0.02470899999991616
       },
       "warnings": [
         "bus_count_capped",
@@ -838,23 +1075,23 @@
     {
       "region": "deu",
       "label": "Germany",
-      "request_sha256": "67db93a9cbb09bd79a1e7b376dc12bbb9fb8611b2ccd7c28e30e2aedd586f8de",
-      "buses": 525,
-      "branches": 915,
-      "branch_bus_ratio": 1.7428571428571429,
+      "request_sha256": "7d8e7d089b1458284f33d5e709ad986fcf818b51290ae891c50333ac2b77f5d0",
+      "buses": 526,
+      "branches": 856,
+      "branch_bus_ratio": 1.6273764258555132,
       "max_parallel_circuits": 4,
-      "capped_corridors": 1,
+      "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 122.00290503821581,
-      "max_angle_difference_deg": 20.71954694281201,
+      "angle_spread_deg": 103.50674394513686,
+      "max_angle_difference_deg": 19.425550447610618,
       "voltage_basis": "country",
       "voltage_country": "DEU",
       "voltage_levels_kv": [
         380.0,
         220.0
       ],
-      "peak_mw": 78712.73708803493,
+      "peak_mw": 78781.85648577777,
       "demand_basis": "national",
       "places_in_region": 243,
       "places_snapped": 5,
@@ -870,28 +1107,38 @@
           "https://eepublicdownloads.entsoe.eu/clean-documents/Publications/Statistics/Factsheet/entsoe_sfs2025_web.pdf"
         ]
       },
-      "peak_ratio": 1.0406919691681753,
+      "peak_ratio": 1.041605823835232,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 3.95091699999999,
+      "ac_iterations": 2,
+      "ac_residual": 8.890648675596857e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0167940828109798,
-        1.0253780293611579
+        1.0141555417882464,
+        1.0260389776051617
       ],
       "valid": true,
-      "engine_ms": 91.01541599999999,
-      "generation_ms": 57.939459,
+      "engine_ms": 68.91041599999997,
+      "generation_ms": 49.937083,
       "stage_ms": {
-        "context": 42.262167,
-        "site_buses": 1.866458999999999,
-        "topology": 1.043333000000004,
-        "electrify": 12.767499999999998,
-        "dc_opf": 22.827083000000002,
-        "calibrate": 0.28095799999999826,
-        "ac_pf": 9.956874999999997,
-        "finalize": 0.01104099999999164
+        "context": 31.332333,
+        "site_buses": 5.281417000000001,
+        "topology": 0.7081250000000026,
+        "electrify": 12.615207999999996,
+        "dc_opf": 14.864124999999994,
+        "calibrate": 0.13983299999999588,
+        "ac_pf": 3.955292,
+        "finalize": 0.01408299999998519
       },
       "warnings": [
         "generation_spread",
@@ -903,23 +1150,23 @@
     {
       "region": "deu",
       "label": "Germany",
-      "request_sha256": "6dbdd381a28638875a43516bb84bf76584f62000c5e63bc1d33fce6c1cdac1ca",
-      "buses": 525,
-      "branches": 841,
-      "branch_bus_ratio": 1.601904761904762,
+      "request_sha256": "7eb2ed92d4403c4e35d13d769f39e3f7d4f64567159b6d28517466d12c374daf",
+      "buses": 526,
+      "branches": 849,
+      "branch_bus_ratio": 1.6140684410646389,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 100.13160463488765,
-      "max_angle_difference_deg": 13.628838760367536,
+      "angle_spread_deg": 141.19509293050297,
+      "max_angle_difference_deg": 14.119103615911747,
       "voltage_basis": "country",
       "voltage_country": "DEU",
       "voltage_levels_kv": [
         380.0,
         220.0
       ],
-      "peak_mw": 78712.73708803493,
+      "peak_mw": 78781.85648577777,
       "demand_basis": "national",
       "places_in_region": 243,
       "places_snapped": 5,
@@ -935,28 +1182,38 @@
           "https://eepublicdownloads.entsoe.eu/clean-documents/Publications/Statistics/Factsheet/entsoe_sfs2025_web.pdf"
         ]
       },
-      "peak_ratio": 1.0406919691681753,
+      "peak_ratio": 1.041605823835232,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 3.5632500000000036,
+      "ac_iterations": 2,
+      "ac_residual": 9.401461081859352e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0141110537885976,
-        1.025838086966282
+        1.0141642822895167,
+        1.0255164168295223
       ],
       "valid": true,
-      "engine_ms": 88.33145799999998,
-      "generation_ms": 59.168791999999996,
+      "engine_ms": 65.85958400000004,
+      "generation_ms": 47.992334000000014,
       "stage_ms": {
-        "context": 42.98275,
-        "site_buses": 1.829041999999994,
-        "topology": 1.041374999999995,
-        "electrify": 13.315625000000004,
-        "dc_opf": 20.726041999999993,
-        "calibrate": 0.17837500000000261,
-        "ac_pf": 8.246707999999998,
-        "finalize": 0.011540999999994028
+        "context": 29.353084000000003,
+        "site_buses": 5.189458000000002,
+        "topology": 0.7332080000000047,
+        "electrify": 12.716584000000005,
+        "dc_opf": 14.073292000000002,
+        "calibrate": 0.21370900000000148,
+        "ac_pf": 3.566791000000002,
+        "finalize": 0.01345800000001418
       },
       "warnings": [
         "generation_spread",
@@ -968,23 +1225,23 @@
     {
       "region": "deu",
       "label": "Germany",
-      "request_sha256": "ab6dc7b4a0460f55a20dab7cbe1e9397049a214682c11d6f1ac572009c79dcbf",
-      "buses": 525,
-      "branches": 853,
-      "branch_bus_ratio": 1.6247619047619049,
+      "request_sha256": "c7834f749e55f0a331ec0b4e8ff5c96f25e90703234cfaa8338c0815d5a104de",
+      "buses": 526,
+      "branches": 843,
+      "branch_bus_ratio": 1.602661596958175,
       "max_parallel_circuits": 4,
-      "capped_corridors": 0,
+      "capped_corridors": 1,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 58.68675939201504,
-      "max_angle_difference_deg": 15.180136266309201,
+      "angle_spread_deg": 66.76261663301176,
+      "max_angle_difference_deg": 13.449151283608266,
       "voltage_basis": "country",
       "voltage_country": "DEU",
       "voltage_levels_kv": [
         380.0,
         220.0
       ],
-      "peak_mw": 78712.73708803493,
+      "peak_mw": 78781.85648577777,
       "demand_basis": "national",
       "places_in_region": 243,
       "places_snapped": 5,
@@ -1000,28 +1257,38 @@
           "https://eepublicdownloads.entsoe.eu/clean-documents/Publications/Statistics/Factsheet/entsoe_sfs2025_web.pdf"
         ]
       },
-      "peak_ratio": 1.0406919691681753,
+      "peak_ratio": 1.041605823835232,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 3.8815000000000026,
+      "ac_iterations": 2,
+      "ac_residual": 4.321064145385023e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.013890268899538,
-        1.0248372018351495
+        1.0161159383512537,
+        1.0249737482581724
       ],
       "valid": true,
-      "engine_ms": 88.348833,
-      "generation_ms": 59.23979199999999,
+      "engine_ms": 78.827584,
+      "generation_ms": 47.022499999999994,
       "stage_ms": {
-        "context": 44.076083,
-        "site_buses": 1.838124999999991,
-        "topology": 1.030541999999997,
-        "electrify": 12.295042000000002,
-        "dc_opf": 20.464250000000014,
-        "calibrate": 0.2084159999999997,
-        "ac_pf": 8.425792000000001,
-        "finalize": 0.0105829999999969
+        "context": 28.444667,
+        "site_buses": 5.143042000000001,
+        "topology": 0.698915999999997,
+        "electrify": 12.735874999999993,
+        "dc_opf": 14.510542000000008,
+        "calibrate": 13.394459000000005,
+        "ac_pf": 3.8860420000000033,
+        "finalize": 0.014040999999991755
       },
       "warnings": [
         "generation_spread",
@@ -1033,7 +1300,7 @@
     {
       "region": "egy",
       "label": "Egypt",
-      "request_sha256": "b11119d9f60ca58c8d8b9a2e4a707f2c1add4c3a371139291dd1f2a3233ef7d4",
+      "request_sha256": "ebc5287af055e7eca27ecde55c87c98fbdd717867ca1227cd410f731d5cc9b70",
       "buses": 312,
       "branches": 484,
       "branch_bus_ratio": 1.5512820512820513,
@@ -1041,8 +1308,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 44.346192047151874,
-      "max_angle_difference_deg": 11.128503063406916,
+      "angle_spread_deg": 44.34619204715186,
+      "max_angle_difference_deg": 11.128503063406919,
       "voltage_basis": "country",
       "voltage_country": "EGY",
       "voltage_levels_kv": [
@@ -1071,22 +1338,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.1047089999999997,
+      "ac_iterations": 2,
+      "ac_residual": 2.5753254181970497e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0159155736584218,
-        1.0211631615371402
+        1.0159155739281163,
+        1.0211631615415184
       ],
       "valid": true,
-      "engine_ms": 34.127082,
-      "generation_ms": 16.163874,
+      "engine_ms": 27.325998000000002,
+      "generation_ms": 16.502333,
       "stage_ms": {
-        "context": 3.9604579999999996,
-        "site_buses": 2.378125,
-        "topology": 0.6778329999999997,
-        "electrify": 9.147458,
-        "dc_opf": 12.227708,
-        "calibrate": 0.14004199999999756,
-        "ac_pf": 5.581291999999998,
-        "finalize": 0.01416600000000301
+        "context": 2.7009999999999996,
+        "site_buses": 2.978917,
+        "topology": 0.4506249999999996,
+        "electrify": 10.371791000000002,
+        "dc_opf": 8.598666000000001,
+        "calibrate": 0.10554099999999877,
+        "ac_pf": 2.106541,
+        "finalize": 0.012917000000001622
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1096,7 +1373,7 @@
     {
       "region": "egy",
       "label": "Egypt",
-      "request_sha256": "3ba805411463fdd74a90162c396f8b10fb7dadb35062bd292000d8dc33e23d9d",
+      "request_sha256": "b4644a17e07795d6ea71d74f5f761f76d9222021de483b1aa229c0f6f956ea7b",
       "buses": 312,
       "branches": 499,
       "branch_bus_ratio": 1.5993589743589745,
@@ -1104,8 +1381,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 69.40351708572611,
-      "max_angle_difference_deg": 7.204278221029354,
+      "angle_spread_deg": 69.38753591381798,
+      "max_angle_difference_deg": 7.204223114094183,
       "voltage_basis": "country",
       "voltage_country": "EGY",
       "voltage_levels_kv": [
@@ -1134,22 +1411,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.1167500000000032,
+      "ac_iterations": 2,
+      "ac_residual": 4.069344902712935e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0156640544664364,
-        1.0215265213284788
+        1.015668325182449,
+        1.0215285772291443
       ],
       "valid": true,
-      "engine_ms": 29.813541999999995,
-      "generation_ms": 14.742626000000001,
+      "engine_ms": 23.349582,
+      "generation_ms": 13.793625,
       "stage_ms": {
-        "context": 3.8557499999999996,
-        "site_buses": 2.4043750000000004,
-        "topology": 0.6711670000000005,
-        "electrify": 7.811334000000001,
-        "dc_opf": 10.209166999999997,
-        "calibrate": 0.13470799999999983,
-        "ac_pf": 4.718457999999998,
-        "finalize": 0.008582999999998009
+        "context": 2.6250829999999996,
+        "site_buses": 3.0132920000000003,
+        "topology": 0.4616250000000006,
+        "electrify": 7.693625,
+        "dc_opf": 7.307291999999999,
+        "calibrate": 0.11554100000000034,
+        "ac_pf": 2.119083,
+        "finalize": 0.014041000000002413
       },
       "warnings": [
         "branch_target_exceeded",
@@ -1160,7 +1447,7 @@
     {
       "region": "egy",
       "label": "Egypt",
-      "request_sha256": "c3b2ddf8ba3bb40307bd92bda91272907d1adb31356c419f9b952874fbd17bdd",
+      "request_sha256": "fc0efc4f29c4e147d5f6a093fd280bf7a9aafa0ffc7a891794f205ce93d57f43",
       "buses": 312,
       "branches": 486,
       "branch_bus_ratio": 1.5576923076923077,
@@ -1168,8 +1455,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 44.22361420433586,
-      "max_angle_difference_deg": 6.613784830583119,
+      "angle_spread_deg": 44.22361420433591,
+      "max_angle_difference_deg": 6.613784830583116,
       "voltage_basis": "country",
       "voltage_country": "EGY",
       "voltage_levels_kv": [
@@ -1198,22 +1485,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.1949580000000033,
+      "ac_iterations": 2,
+      "ac_residual": 6.886805736794344e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0145602550514854,
-        1.022739352777328
+        1.0145602560117646,
+        1.022739352833196
       ],
       "valid": true,
-      "engine_ms": 29.522252,
-      "generation_ms": 14.649293,
+      "engine_ms": 23.119748999999995,
+      "generation_ms": 13.777,
       "stage_ms": {
-        "context": 3.826959,
-        "site_buses": 2.3416669999999993,
-        "topology": 0.6905839999999994,
-        "electrify": 7.790083,
-        "dc_opf": 10.008625,
-        "calibrate": 0.12225000000000108,
-        "ac_pf": 4.731833999999999,
-        "finalize": 0.010249999999999204
+        "context": 2.715125,
+        "site_buses": 2.979875,
+        "topology": 0.45854199999999956,
+        "electrify": 7.623458,
+        "dc_opf": 7.045207999999999,
+        "calibrate": 0.08620799999999917,
+        "ac_pf": 2.197249999999997,
+        "finalize": 0.014082999999999402
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1223,7 +1520,7 @@
     {
       "region": "esp",
       "label": "Spain",
-      "request_sha256": "6013238b343dd2112cb0f74fc1a34578d4f10c6b5d5b659aba3e499e6475efc9",
+      "request_sha256": "667f6cd59f99a0014880c7cb4ed3811b5206d9eeef88e2dbe0e921e04452bb49",
       "buses": 250,
       "branches": 424,
       "branch_bus_ratio": 1.696,
@@ -1231,8 +1528,8 @@
       "capped_corridors": 1,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 121.49077314356248,
-      "max_angle_difference_deg": 30.841345870323117,
+      "angle_spread_deg": 121.4907731435625,
+      "max_angle_difference_deg": 30.841345870323124,
       "voltage_basis": "country",
       "voltage_country": "ESP",
       "voltage_levels_kv": [
@@ -1261,22 +1558,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 4.050875000000005,
+      "ac_iterations": 6,
+      "ac_residual": 4.850644330645082e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        0.9894359990464406,
-        1.0511506451453623
+        0.9894359990464825,
+        1.0511506451453678
       ],
       "valid": true,
-      "engine_ms": 50.153334,
-      "generation_ms": 26.796667000000006,
+      "engine_ms": 39.39762400000001,
+      "generation_ms": 22.07029,
       "stage_ms": {
-        "context": 18.821542,
-        "site_buses": 1.6855840000000022,
-        "topology": 0.5125000000000028,
-        "electrify": 5.7770410000000005,
-        "dc_opf": 9.531208,
-        "calibrate": 9.036499999999997,
-        "ac_pf": 4.779333999999999,
-        "finalize": 0.009624999999999773
+        "context": 13.062582999999998,
+        "site_buses": 2.5184580000000008,
+        "topology": 0.36495799999999967,
+        "electrify": 6.1242909999999995,
+        "dc_opf": 6.7869170000000025,
+        "calibrate": 6.467541999999998,
+        "ac_pf": 4.058958000000004,
+        "finalize": 0.013917000000006396
       },
       "warnings": [
         "demand_fallback",
@@ -1288,7 +1595,7 @@
     {
       "region": "esp",
       "label": "Spain",
-      "request_sha256": "37c1706cc6de6c96567d3fecec37ca823d08272b0d1469d7492000aca6cb0143",
+      "request_sha256": "9aa0109aa5edc6c1e7bab5c1319754ea3bf2fab29757a0298b5adcb76d9daec0",
       "buses": 250,
       "branches": 401,
       "branch_bus_ratio": 1.604,
@@ -1296,8 +1603,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 63.715396965030614,
-      "max_angle_difference_deg": 14.474387781331032,
+      "angle_spread_deg": 63.71539696503058,
+      "max_angle_difference_deg": 14.47438778133103,
       "voltage_basis": "country",
       "voltage_country": "ESP",
       "voltage_levels_kv": [
@@ -1326,22 +1633,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 1.6919170000000001,
+      "ac_iterations": 2,
+      "ac_residual": 5.824461468684206e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.017331363643412,
-        1.0218298492538662
+        1.0173313636916517,
+        1.0218298492647897
       ],
       "valid": true,
-      "engine_ms": 40.482208,
-      "generation_ms": 26.727125,
+      "engine_ms": 30.67754200000001,
+      "generation_ms": 21.904334000000002,
       "stage_ms": {
-        "context": 18.790209,
-        "site_buses": 1.6885000000000012,
-        "topology": 0.49983299999999886,
-        "electrify": 5.748583,
-        "dc_opf": 9.928208000000001,
-        "calibrate": 0.10300000000000864,
-        "ac_pf": 3.7141249999999957,
-        "finalize": 0.009749999999996817
+        "context": 13.210374999999999,
+        "site_buses": 2.484750000000002,
+        "topology": 0.3479169999999989,
+        "electrify": 5.861292000000002,
+        "dc_opf": 6.990207999999999,
+        "calibrate": 0.07745800000000358,
+        "ac_pf": 1.6936670000000014,
+        "finalize": 0.01187500000000341
       },
       "warnings": [
         "demand_fallback",
@@ -1354,7 +1671,7 @@
     {
       "region": "esp",
       "label": "Spain",
-      "request_sha256": "5a0ba8043d1164fcbfb8b8ccdc72aba71399acaeb9c1f3f9adf6c39dfd911191",
+      "request_sha256": "3dc892656190d273c6b14ca468ecb472da831412bc96af5d667b7faf547982a1",
       "buses": 250,
       "branches": 419,
       "branch_bus_ratio": 1.676,
@@ -1362,7 +1679,7 @@
       "capped_corridors": 1,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 109.24373662655502,
+      "angle_spread_deg": 109.24373662655519,
       "max_angle_difference_deg": 25.861555753935548,
       "voltage_basis": "country",
       "voltage_country": "ESP",
@@ -1392,22 +1709,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.4729579999999913,
+      "ac_iterations": 3,
+      "ac_residual": 4.072298054325074e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.014574028074375,
+        1.0145740280743754,
         1.0262024294965557
       ],
       "valid": true,
-      "engine_ms": 49.315623,
-      "generation_ms": 27.321124,
+      "engine_ms": 37.34158299999999,
+      "generation_ms": 22.095708000000002,
       "stage_ms": {
-        "context": 19.135625,
-        "site_buses": 1.6064159999999994,
-        "topology": 0.515708,
-        "electrify": 6.063375000000001,
-        "dc_opf": 8.996915999999995,
-        "calibrate": 8.749958,
-        "ac_pf": 4.236208000000005,
-        "finalize": 0.011417000000001565
+        "context": 13.328834,
+        "site_buses": 2.435958000000003,
+        "topology": 0.35770799999999703,
+        "electrify": 5.973208,
+        "dc_opf": 6.278792000000003,
+        "calibrate": 6.478374999999996,
+        "ac_pf": 2.475749999999998,
+        "finalize": 0.012957999999997583
       },
       "warnings": [
         "demand_fallback",
@@ -1419,7 +1746,7 @@
     {
       "region": "gbr",
       "label": "United Kingdom",
-      "request_sha256": "079b4a123e24a3a9d3e1cd998d7bf43428ecfc82a72c3cf74d8d90f023bab7d4",
+      "request_sha256": "c0bc2cb79afda3aa49cbb590328fb9a4d25d4a0ffffbc1747a8b945fbb14a77c",
       "buses": 315,
       "branches": 528,
       "branch_bus_ratio": 1.6761904761904762,
@@ -1428,7 +1755,7 @@
       "added_level_kv": null,
       "plan_converged": false,
       "angle_spread_deg": 76.08439306143048,
-      "max_angle_difference_deg": 10.628381616601132,
+      "max_angle_difference_deg": 10.62838161660114,
       "voltage_basis": "country",
       "voltage_country": "GBR",
       "voltage_levels_kv": [
@@ -1457,22 +1784,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.1568749999999994,
+      "ac_iterations": 2,
+      "ac_residual": 8.071451562674525e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0179406289437312,
-        1.0256923687686397
+        1.0179406289625494,
+        1.025692369794962
       ],
       "valid": true,
-      "engine_ms": 56.144124999999995,
-      "generation_ms": 36.74125099999999,
+      "engine_ms": 40.212417,
+      "generation_ms": 29.452458,
       "stage_ms": {
-        "context": 26.183249999999997,
-        "site_buses": 1.9677919999999993,
-        "topology": 0.6949170000000002,
-        "electrify": 7.895291999999998,
-        "dc_opf": 13.022292,
-        "calibrate": 0.18520800000000293,
-        "ac_pf": 6.179833000000002,
-        "finalize": 0.015540999999998917
+        "context": 17.432707999999998,
+        "site_buses": 3.6531249999999993,
+        "topology": 0.4602920000000026,
+        "electrify": 7.906333,
+        "dc_opf": 8.472290999999998,
+        "calibrate": 0.1146670000000043,
+        "ac_pf": 2.1590419999999995,
+        "finalize": 0.013958999999999833
       },
       "warnings": [
         "branch_target_exceeded",
@@ -1483,7 +1820,7 @@
     {
       "region": "gbr",
       "label": "United Kingdom",
-      "request_sha256": "581e5154d797d2c2b7976feadf28f78d29f003e6d30a1b2c1157b8e7087956a4",
+      "request_sha256": "b328698e02b13861e78b934280b53abf34909ab1193ed7c49f6fa3e680fbc045",
       "buses": 315,
       "branches": 495,
       "branch_bus_ratio": 1.5714285714285714,
@@ -1491,8 +1828,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 44.20582574406543,
-      "max_angle_difference_deg": 7.702653907092535,
+      "angle_spread_deg": 44.20582574406544,
+      "max_angle_difference_deg": 7.702653907092537,
       "voltage_basis": "country",
       "voltage_country": "GBR",
       "voltage_levels_kv": [
@@ -1521,22 +1858,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.572041999999996,
+      "ac_iterations": 3,
+      "ac_residual": 3.339550858072471e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.011395536492723,
-        1.0237205225451271
+        1.011395536492721,
+        1.0237205225451194
       ],
       "valid": true,
-      "engine_ms": 53.660250999999995,
-      "generation_ms": 37.276709,
+      "engine_ms": 42.656499999999994,
+      "generation_ms": 32.483416999999996,
       "stage_ms": {
-        "context": 26.06625,
-        "site_buses": 1.9015419999999992,
-        "topology": 0.669709000000001,
-        "electrify": 8.639207999999996,
-        "dc_opf": 11.031875000000007,
-        "calibrate": 0.19608300000000156,
-        "ac_pf": 5.14224999999999,
-        "finalize": 0.013334000000000401
+        "context": 17.9405,
+        "site_buses": 3.6792499999999997,
+        "topology": 0.4706249999999983,
+        "electrify": 10.393041999999998,
+        "dc_opf": 7.502333999999998,
+        "calibrate": 0.08133300000000077,
+        "ac_pf": 2.5746250000000046,
+        "finalize": 0.014790999999995336
       },
       "warnings": [
         "branch_target_exceeded"
@@ -1546,7 +1893,7 @@
     {
       "region": "gbr",
       "label": "United Kingdom",
-      "request_sha256": "e79885fdfba61343649db5e6db4cacea8d1ca319ba72f1747f180fb781f51505",
+      "request_sha256": "20f71f3107bdf7e0ba0f972618a19dbb97602634fccbbc3523d7736b5ff1b85c",
       "buses": 315,
       "branches": 532,
       "branch_bus_ratio": 1.6888888888888889,
@@ -1554,8 +1901,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 83.82568836254069,
-      "max_angle_difference_deg": 16.1913076007273,
+      "angle_spread_deg": 83.82568836254063,
+      "max_angle_difference_deg": 16.191307600727292,
       "voltage_basis": "country",
       "voltage_country": "GBR",
       "voltage_levels_kv": [
@@ -1584,22 +1931,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.2070829999999972,
+      "ac_iterations": 2,
+      "ac_residual": 1.6916139045086709e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0166449215964026,
-        1.023810466350871
+        1.0166449217387485,
+        1.0238104665560357
       ],
       "valid": true,
-      "engine_ms": 54.427457999999994,
-      "generation_ms": 36.739498999999995,
+      "engine_ms": 41.67529100000001,
+      "generation_ms": 31.074583,
       "stage_ms": {
-        "context": 26.1425,
-        "site_buses": 1.9300420000000003,
-        "topology": 0.6607909999999997,
-        "electrify": 8.006166,
-        "dc_opf": 11.542000000000002,
-        "calibrate": 0.16320900000000194,
-        "ac_pf": 5.971167000000001,
-        "finalize": 0.01158299999999457
+        "context": 17.880582999999998,
+        "site_buses": 4.1491250000000015,
+        "topology": 0.4696250000000006,
+        "electrify": 8.57525,
+        "dc_opf": 8.251583,
+        "calibrate": 0.12650000000000006,
+        "ac_pf": 2.209167000000008,
+        "finalize": 0.01345799999999997
       },
       "warnings": [
         "branch_target_exceeded",
@@ -1610,146 +1967,16 @@
     {
       "region": "idn",
       "label": "Indonesia",
-      "request_sha256": "df661f061731f4a55d280a20240f8bdb9183ba1ec180afdd3ba29c9b540c663d",
-      "buses": 351,
-      "branches": 582,
-      "branch_bus_ratio": 1.6581196581196582,
-      "max_parallel_circuits": 4,
-      "capped_corridors": 0,
-      "added_level_kv": null,
-      "plan_converged": false,
-      "angle_spread_deg": 246.68505975306283,
-      "max_angle_difference_deg": 23.034649319314273,
-      "voltage_basis": "country",
-      "voltage_country": "IDN",
-      "voltage_levels_kv": [
-        500.0,
-        150.0
-      ],
-      "peak_mw": 44577.276328565385,
-      "demand_basis": "national",
-      "places_in_region": 216,
-      "places_snapped": 13,
-      "landmasses": 6,
-      "reference": {
-        "reference_mw": 61287.8,
-        "year": 2024,
-        "comparable": "flag",
-        "scope": "Sum of the individual PLN system peaks, not coincident (Java-Bali alone 42,636 MW); no 2025 figure was retrievable",
-        "model_scope": "Indonesia as one AC island over 26 landmasses; one far polygon is cut",
-        "source": "PLN Statistik 2024",
-        "urls": [
-          "https://www.pln.co.id/webapi/media/file/webkorp/asset/Statistik2024.pdf"
-        ]
-      },
-      "peak_ratio": 0.7273433918098771,
-      "peak_verdict": "flagged",
-      "dc_opf": "optimal",
-      "dc_message": null,
-      "ac_pf": "converged",
-      "ac_message": null,
-      "vm": [
-        1.013958275568674,
-        1.0208207159970957
-      ],
-      "valid": true,
-      "engine_ms": 39.680289,
-      "generation_ms": 20.138457000000002,
-      "stage_ms": {
-        "context": 6.268833,
-        "site_buses": 4.375416000000001,
-        "topology": 1.004417000000002,
-        "electrify": 8.489790999999999,
-        "dc_opf": 12.927541000000002,
-        "calibrate": 0.18845799999999713,
-        "ac_pf": 6.414332999999999,
-        "finalize": 0.011499999999998067
-      },
-      "warnings": [
-        "islands_cut",
-        "branch_target_exceeded",
-        "planning_incomplete"
-      ],
-      "seed": 1
-    },
-    {
-      "region": "idn",
-      "label": "Indonesia",
-      "request_sha256": "14805b32e786c6829bbf123b261bddfc4d4d2084f0362ba490e7a1b54dd15a53",
-      "buses": 351,
-      "branches": 592,
-      "branch_bus_ratio": 1.6866096866096867,
-      "max_parallel_circuits": 3,
-      "capped_corridors": 0,
-      "added_level_kv": null,
-      "plan_converged": false,
-      "angle_spread_deg": 268.78481851298477,
-      "max_angle_difference_deg": 27.80148756520476,
-      "voltage_basis": "country",
-      "voltage_country": "IDN",
-      "voltage_levels_kv": [
-        500.0,
-        150.0
-      ],
-      "peak_mw": 44577.276328565385,
-      "demand_basis": "national",
-      "places_in_region": 216,
-      "places_snapped": 13,
-      "landmasses": 6,
-      "reference": {
-        "reference_mw": 61287.8,
-        "year": 2024,
-        "comparable": "flag",
-        "scope": "Sum of the individual PLN system peaks, not coincident (Java-Bali alone 42,636 MW); no 2025 figure was retrievable",
-        "model_scope": "Indonesia as one AC island over 26 landmasses; one far polygon is cut",
-        "source": "PLN Statistik 2024",
-        "urls": [
-          "https://www.pln.co.id/webapi/media/file/webkorp/asset/Statistik2024.pdf"
-        ]
-      },
-      "peak_ratio": 0.7273433918098771,
-      "peak_verdict": "flagged",
-      "dc_opf": "optimal",
-      "dc_message": null,
-      "ac_pf": "converged",
-      "ac_message": null,
-      "vm": [
-        1.0161218675663821,
-        1.0216597342327445
-      ],
-      "valid": true,
-      "engine_ms": 40.13266699999999,
-      "generation_ms": 19.489458,
-      "stage_ms": {
-        "context": 6.2095,
-        "site_buses": 4.202042,
-        "topology": 1.027208,
-        "electrify": 8.050708,
-        "dc_opf": 13.990958000000003,
-        "calibrate": 0.18737499999999585,
-        "ac_pf": 6.453583999999992,
-        "finalize": 0.011291999999997415
-      },
-      "warnings": [
-        "islands_cut",
-        "branch_target_exceeded",
-        "planning_incomplete"
-      ],
-      "seed": 7
-    },
-    {
-      "region": "idn",
-      "label": "Indonesia",
-      "request_sha256": "dc7eca0020db25179a3eb581a36a7cd64f3e2647d74f36d3cb2bb69448899aeb",
+      "request_sha256": "945eeeb74fadee4308e4318d6e06cbe540577b3e881a991585c338afb7a23180",
       "buses": 351,
       "branches": 561,
       "branch_bus_ratio": 1.5982905982905984,
-      "max_parallel_circuits": 4,
+      "max_parallel_circuits": 3,
       "capped_corridors": 0,
       "added_level_kv": null,
-      "plan_converged": false,
-      "angle_spread_deg": 116.56803577066928,
-      "max_angle_difference_deg": 17.286056791531095,
+      "plan_converged": true,
+      "angle_spread_deg": 44.10719426056381,
+      "max_angle_difference_deg": 14.844874432896605,
       "voltage_basis": "country",
       "voltage_country": "IDN",
       "voltage_levels_kv": [
@@ -1778,22 +2005,226 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.5247079999999933,
+      "ac_iterations": 2,
+      "ac_residual": 2.1559108873137056e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0134151986749507,
-        1.0232445743212935
+        1.0178070405923791,
+        1.0240739165772161
       ],
       "valid": true,
-      "engine_ms": 37.939791,
-      "generation_ms": 20.074833,
+      "engine_ms": 32.91070799999999,
+      "generation_ms": 20.978250000000003,
       "stage_ms": {
-        "context": 6.205666,
-        "site_buses": 4.158792000000002,
-        "topology": 1.0327920000000006,
-        "electrify": 8.677582999999998,
-        "dc_opf": 11.509417,
-        "calibrate": 0.1309160000000027,
-        "ac_pf": 6.212125,
-        "finalize": 0.012499999999995737
+        "context": 4.393417,
+        "site_buses": 5.079416999999999,
+        "topology": 0.6974160000000005,
+        "electrify": 10.808000000000002,
+        "dc_opf": 9.204707999999997,
+        "calibrate": 0.15829199999999943,
+        "ac_pf": 2.553790999999997,
+        "finalize": 0.01566700000000054
+      },
+      "warnings": [
+        "islands_cut",
+        "branch_target_exceeded"
+      ],
+      "seed": 1
+    },
+    {
+      "region": "idn",
+      "label": "Indonesia",
+      "request_sha256": "d22e45b06f8935a8c75378f1012647064bed8e39a3653e9a0402577b5578b228",
+      "buses": 351,
+      "branches": 560,
+      "branch_bus_ratio": 1.5954415954415955,
+      "max_parallel_circuits": 4,
+      "capped_corridors": 0,
+      "added_level_kv": null,
+      "plan_converged": true,
+      "angle_spread_deg": 43.815380579363186,
+      "max_angle_difference_deg": 21.071872319119027,
+      "voltage_basis": "country",
+      "voltage_country": "IDN",
+      "voltage_levels_kv": [
+        500.0,
+        150.0
+      ],
+      "peak_mw": 44577.276328565385,
+      "demand_basis": "national",
+      "places_in_region": 216,
+      "places_snapped": 13,
+      "landmasses": 6,
+      "reference": {
+        "reference_mw": 61287.8,
+        "year": 2024,
+        "comparable": "flag",
+        "scope": "Sum of the individual PLN system peaks, not coincident (Java-Bali alone 42,636 MW); no 2025 figure was retrievable",
+        "model_scope": "Indonesia as one AC island over 26 landmasses; one far polygon is cut",
+        "source": "PLN Statistik 2024",
+        "urls": [
+          "https://www.pln.co.id/webapi/media/file/webkorp/asset/Statistik2024.pdf"
+        ]
+      },
+      "peak_ratio": 0.7273433918098771,
+      "peak_verdict": "flagged",
+      "dc_opf": "optimal",
+      "dc_message": null,
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 4.009417000000006,
+      "ac_iterations": 2,
+      "ac_residual": 8.883901676803863e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
+      "vm": [
+        1.0140307773355912,
+        1.0239274820625006
+      ],
+      "valid": true,
+      "engine_ms": 46.553125,
+      "generation_ms": 30.056959000000003,
+      "stage_ms": {
+        "context": 5.991084,
+        "site_buses": 7.591708000000001,
+        "topology": 1.0015840000000011,
+        "electrify": 15.472583,
+        "dc_opf": 12.252915999999995,
+        "calibrate": 0.1666669999999968,
+        "ac_pf": 4.051833000000002,
+        "finalize": 0.02475000000000449
+      },
+      "warnings": [
+        "islands_cut",
+        "generation_spread",
+        "branch_target_exceeded"
+      ],
+      "seed": 7
+    },
+    {
+      "region": "idn",
+      "label": "Indonesia",
+      "request_sha256": "bcbde8092e4ae7b0d1fc0c0bb0cbbf9d9e87144fc6eac15c58e5712b757dc981",
+      "buses": 351,
+      "branches": 573,
+      "branch_bus_ratio": 1.6324786324786325,
+      "max_parallel_circuits": 3,
+      "capped_corridors": 0,
+      "added_level_kv": null,
+      "plan_converged": false,
+      "angle_spread_deg": 122.48416583382807,
+      "max_angle_difference_deg": 29.038830665918407,
+      "voltage_basis": "country",
+      "voltage_country": "IDN",
+      "voltage_levels_kv": [
+        500.0,
+        150.0
+      ],
+      "peak_mw": 44577.276328565385,
+      "demand_basis": "national",
+      "places_in_region": 216,
+      "places_snapped": 13,
+      "landmasses": 6,
+      "reference": {
+        "reference_mw": 61287.8,
+        "year": 2024,
+        "comparable": "flag",
+        "scope": "Sum of the individual PLN system peaks, not coincident (Java-Bali alone 42,636 MW); no 2025 figure was retrievable",
+        "model_scope": "Indonesia as one AC island over 26 landmasses; one far polygon is cut",
+        "source": "PLN Statistik 2024",
+        "urls": [
+          "https://www.pln.co.id/webapi/media/file/webkorp/asset/Statistik2024.pdf"
+        ]
+      },
+      "peak_ratio": 0.7273433918098771,
+      "peak_verdict": "flagged",
+      "dc_opf": "optimal",
+      "dc_message": null,
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 2.7771670000000057,
+      "ac_iterations": 3,
+      "ac_residual": 2.8954297917604954e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
+      "vm": [
+        1.0133666375995187,
+        1.0224850525685445
+      ],
+      "valid": true,
+      "engine_ms": 34.699417,
+      "generation_ms": 21.88875,
+      "stage_ms": {
+        "context": 4.475542,
+        "site_buses": 5.603,
+        "topology": 0.7996670000000012,
+        "electrify": 11.010541,
+        "dc_opf": 9.817292000000002,
+        "calibrate": 0.16783299999999812,
+        "ac_pf": 2.8054999999999914,
+        "finalize": 0.020042000000003668
       },
       "warnings": [
         "islands_cut",
@@ -1805,16 +2236,16 @@
     {
       "region": "ind",
       "label": "India",
-      "request_sha256": "6c6912257b4a0fe08680ef6eb70358d57d067df05f55b1aea7a110580a881e6a",
+      "request_sha256": "1d74ce29981a84794f57fc46cebaf39b7dbbe8df253f5e072a8b9c9cb89cb60a",
       "buses": 2012,
-      "branches": 3229,
-      "branch_bus_ratio": 1.6048707753479126,
+      "branches": 3222,
+      "branch_bus_ratio": 1.6013916500994037,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 78.58307785199166,
-      "max_angle_difference_deg": 13.872707511378227,
+      "angle_spread_deg": 75.03067342091238,
+      "max_angle_difference_deg": 12.794466768735063,
       "voltage_basis": "country",
       "voltage_country": "IND",
       "voltage_levels_kv": [
@@ -1822,7 +2253,7 @@
         400.0,
         220.0
       ],
-      "peak_mw": 301775.4748916196,
+      "peak_mw": 301775.658116396,
       "demand_basis": "national",
       "places_in_region": 1132,
       "places_snapped": 35,
@@ -1838,28 +2269,38 @@
           "https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2022257"
         ]
       },
-      "peak_ratio": 1.2078072590057376,
+      "peak_ratio": 1.2078079923331064,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 17.227832999999976,
+      "ac_iterations": 3,
+      "ac_residual": 4.305888978706207e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0109157816293812,
-        1.025168232744925
+        1.0107983545232577,
+        1.0242366243571392
       ],
       "valid": true,
-      "engine_ms": 344.59012399999995,
-      "generation_ms": 216.83166599999998,
+      "engine_ms": 333.471711,
+      "generation_ms": 256.23471,
       "stage_ms": {
-        "context": 94.331791,
-        "site_buses": 20.97399999999999,
-        "topology": 4.348249999999993,
-        "electrify": 97.177625,
-        "dc_opf": 88.135208,
-        "calibrate": 1.060624999999959,
-        "ac_pf": 38.537125,
-        "finalize": 0.025500000000022283
+        "context": 64.73791700000001,
+        "site_buses": 66.94033400000002,
+        "topology": 3.0118339999999932,
+        "electrify": 121.544625,
+        "dc_opf": 59.134292000000016,
+        "calibrate": 0.8395840000000021,
+        "ac_pf": 17.240124999999978,
+        "finalize": 0.023000000000024556
       },
       "warnings": [
         "generation_spread",
@@ -1872,16 +2313,16 @@
     {
       "region": "ind",
       "label": "India",
-      "request_sha256": "da837eb29a74c19cfffe54b7aa6fe830422b2228a5eb7e1fa07667359d6fdea6",
+      "request_sha256": "2e6811860787a2ea1448ba0b5568bb77dcf368234a723d613ae577c5dcd550fa",
       "buses": 2012,
-      "branches": 3221,
-      "branch_bus_ratio": 1.6008946322067594,
-      "max_parallel_circuits": 3,
+      "branches": 3238,
+      "branch_bus_ratio": 1.6093439363817097,
+      "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 92.11225211776774,
-      "max_angle_difference_deg": 12.588456183968685,
+      "angle_spread_deg": 153.1014182728641,
+      "max_angle_difference_deg": 10.181681678143526,
       "voltage_basis": "country",
       "voltage_country": "IND",
       "voltage_levels_kv": [
@@ -1889,7 +2330,7 @@
         400.0,
         220.0
       ],
-      "peak_mw": 301775.4748916196,
+      "peak_mw": 301775.658116396,
       "demand_basis": "national",
       "places_in_region": 1132,
       "places_snapped": 35,
@@ -1905,28 +2346,38 @@
           "https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2022257"
         ]
       },
-      "peak_ratio": 1.2078072590057376,
+      "peak_ratio": 1.2078079923331064,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 19.091790999999944,
+      "ac_iterations": 3,
+      "ac_residual": 3.6202152386977104e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.006345145387428,
-        1.0244491208019284
+        1.0063435719287244,
+        1.0244483055751974
       ],
       "valid": true,
-      "engine_ms": 330.15012399999995,
-      "generation_ms": 201.666583,
+      "engine_ms": 324.52516599999996,
+      "generation_ms": 237.596166,
       "stage_ms": {
-        "context": 90.822125,
-        "site_buses": 22.042083000000005,
-        "topology": 4.468292000000005,
-        "electrify": 84.33408299999998,
-        "dc_opf": 86.34720899999999,
-        "calibrate": 0.927833000000021,
-        "ac_pf": 41.19004100000001,
-        "finalize": 0.01845799999995279
+        "context": 63.00000000000001,
+        "site_buses": 56.967499999999994,
+        "topology": 3.0338330000000013,
+        "electrify": 114.59483300000001,
+        "dc_opf": 66.963042,
+        "calibrate": 0.8377499999999145,
+        "ac_pf": 19.105375000000038,
+        "finalize": 0.022832999999991443
       },
       "warnings": [
         "generation_spread",
@@ -1939,16 +2390,16 @@
     {
       "region": "ind",
       "label": "India",
-      "request_sha256": "10be2ba99ebc8ff7602fb545f6b52b9f0a41df68050a51f691ed4c75bae0301c",
+      "request_sha256": "c496beff32790a3bfc51b9929e270ad6c4002802e43cfa93ef627a1f4e3f210a",
       "buses": 2012,
-      "branches": 3231,
-      "branch_bus_ratio": 1.6058648111332008,
-      "max_parallel_circuits": 3,
+      "branches": 3226,
+      "branch_bus_ratio": 1.60337972166998,
+      "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 81.95715977803594,
-      "max_angle_difference_deg": 28.20141381355931,
+      "angle_spread_deg": 67.01145856688616,
+      "max_angle_difference_deg": 22.83945597832654,
       "voltage_basis": "country",
       "voltage_country": "IND",
       "voltage_levels_kv": [
@@ -1956,7 +2407,7 @@
         400.0,
         220.0
       ],
-      "peak_mw": 301775.4748916196,
+      "peak_mw": 301775.658116396,
       "demand_basis": "national",
       "places_in_region": 1132,
       "places_snapped": 35,
@@ -1972,28 +2423,38 @@
           "https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2022257"
         ]
       },
-      "peak_ratio": 1.2078072590057376,
+      "peak_ratio": 1.2078079923331064,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 17.25774999999993,
+      "ac_iterations": 3,
+      "ac_residual": 1.4631629241534938e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0151481900575636,
-        1.025301503841254
+        1.0124138643840284,
+        1.0252897875656157
       ],
       "valid": true,
-      "engine_ms": 345.134291,
-      "generation_ms": 202.47620799999999,
+      "engine_ms": 331.884042,
+      "generation_ms": 249.09716600000002,
       "stage_ms": {
-        "context": 91.42204100000001,
-        "site_buses": 21.237624999999994,
-        "topology": 4.3596669999999875,
-        "electrify": 85.456875,
-        "dc_opf": 97.803875,
-        "calibrate": 0.8161660000000097,
-        "ac_pf": 44.020417000000066,
-        "finalize": 0.017624999999952706
+        "context": 63.290417000000005,
+        "site_buses": 59.142332999999994,
+        "topology": 3.0792080000000084,
+        "electrify": 123.58520800000001,
+        "dc_opf": 64.66575,
+        "calibrate": 0.8273340000000076,
+        "ac_pf": 17.27212499999996,
+        "finalize": 0.021667000000036296
       },
       "warnings": [
         "generation_spread",
@@ -2006,16 +2467,16 @@
     {
       "region": "jpn",
       "label": "Japan",
-      "request_sha256": "b1b5391f02d84ee2761bbdb12b54a7ab163e85f90d877dd0687251fa07fd37b0",
+      "request_sha256": "be8ad03ed97b19cd254a6f98505a214b3fe2391177029248b24dfd646ce476c1",
       "buses": 990,
-      "branches": 1588,
-      "branch_bus_ratio": 1.604040404040404,
-      "max_parallel_circuits": 3,
+      "branches": 1639,
+      "branch_bus_ratio": 1.6555555555555554,
+      "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 47.32097478165056,
-      "max_angle_difference_deg": 10.296544379054819,
+      "angle_spread_deg": 137.92169911071542,
+      "max_angle_difference_deg": 17.817304179389836,
       "voltage_basis": "country",
       "voltage_country": "JPN",
       "voltage_levels_kv": [
@@ -2044,22 +2505,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 8.698707999999996,
+      "ac_iterations": 3,
+      "ac_residual": 1.7179591083049672e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0140095793189887,
-        1.0231331220871673
+        1.0140067262029007,
+        1.0244625814021084
       ],
       "valid": true,
-      "engine_ms": 127.53216700000003,
-      "generation_ms": 71.715834,
+      "engine_ms": 107.15516599999998,
+      "generation_ms": 66.372666,
       "stage_ms": {
-        "context": 23.692166999999998,
-        "site_buses": 6.728583,
-        "topology": 2.115166999999996,
-        "electrify": 39.17991700000001,
-        "dc_opf": 39.670917,
-        "calibrate": 0.5492080000000072,
-        "ac_pf": 15.568750000000009,
-        "finalize": 0.027458000000009974
+        "context": 16.233333000000002,
+        "site_buses": 17.148916000000003,
+        "topology": 1.4101250000000007,
+        "electrify": 31.580291999999993,
+        "dc_opf": 31.63875,
+        "calibrate": 0.42070799999999053,
+        "ac_pf": 8.70537499999999,
+        "finalize": 0.017667000000002986
       },
       "warnings": [
         "generation_spread",
@@ -2071,16 +2542,16 @@
     {
       "region": "jpn",
       "label": "Japan",
-      "request_sha256": "931b1629210d5a7e9839290f80410d12b16e4a9a72c5dfb63bdaac9fbac7f68b",
+      "request_sha256": "21f32a555007e19bc1482c1e6052b7afc553644a6fc100ec159518522709079c",
       "buses": 990,
-      "branches": 1590,
-      "branch_bus_ratio": 1.606060606060606,
-      "max_parallel_circuits": 3,
+      "branches": 1617,
+      "branch_bus_ratio": 1.6333333333333333,
+      "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 57.68323227323153,
-      "max_angle_difference_deg": 12.413634821127228,
+      "angle_spread_deg": 221.58567546104157,
+      "max_angle_difference_deg": 14.215079050998751,
       "voltage_basis": "country",
       "voltage_country": "JPN",
       "voltage_levels_kv": [
@@ -2109,22 +2580,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 8.990499999999997,
+      "ac_iterations": 3,
+      "ac_residual": 2.359112905025995e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.015743080347623,
-        1.0266619943417665
+        1.0156254933417184,
+        1.0261254393493033
       ],
       "valid": true,
-      "engine_ms": 124.53071000000001,
-      "generation_ms": 64.41996,
+      "engine_ms": 103.77420800000002,
+      "generation_ms": 64.671458,
       "stage_ms": {
-        "context": 24.229875,
-        "site_buses": 6.6889590000000005,
-        "topology": 2.0632920000000006,
-        "electrify": 31.437834000000002,
-        "dc_opf": 41.81062499999999,
-        "calibrate": 0.4900830000000127,
-        "ac_pf": 17.793791999999996,
-        "finalize": 0.016250000000013642
+        "context": 16.457917000000002,
+        "site_buses": 17.844457999999992,
+        "topology": 1.451625,
+        "electrify": 28.91745800000001,
+        "dc_opf": 29.686250000000015,
+        "calibrate": 0.3964160000000021,
+        "ac_pf": 8.997541999999996,
+        "finalize": 0.022542000000001394
       },
       "warnings": [
         "generation_spread",
@@ -2136,16 +2617,16 @@
     {
       "region": "jpn",
       "label": "Japan",
-      "request_sha256": "a3b2cfa934ec0cd0e6c311ee72b2436bcc4e860b9f620a53fc7a0e845573de52",
+      "request_sha256": "8d5c3bd473aff3ecb1c5b14e7c331bc8c69c5ff2da889ef7922bd1dd6ecc9f60",
       "buses": 990,
-      "branches": 1591,
-      "branch_bus_ratio": 1.607070707070707,
-      "max_parallel_circuits": 4,
+      "branches": 1606,
+      "branch_bus_ratio": 1.6222222222222222,
+      "max_parallel_circuits": 3,
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": false,
-      "angle_spread_deg": 71.79579893220156,
-      "max_angle_difference_deg": 13.944256763722878,
+      "angle_spread_deg": 95.46259048203152,
+      "max_angle_difference_deg": 17.825385593969177,
       "voltage_basis": "country",
       "voltage_country": "JPN",
       "voltage_levels_kv": [
@@ -2174,22 +2655,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 8.967792000000003,
+      "ac_iterations": 3,
+      "ac_residual": 1.8988144390164052e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0168028714698274,
-        1.0264234001037933
+        1.0161547989005335,
+        1.0268433502773773
       ],
       "valid": true,
-      "engine_ms": 122.06070899999997,
-      "generation_ms": 61.806416,
+      "engine_ms": 110.85470899999999,
+      "generation_ms": 68.31804200000002,
       "stage_ms": {
-        "context": 24.207833,
-        "site_buses": 6.605041999999997,
-        "topology": 2.1061249999999987,
-        "electrify": 28.887416,
-        "dc_opf": 41.890541999999996,
-        "calibrate": 0.4924999999999926,
-        "ac_pf": 17.854666999999992,
-        "finalize": 0.016583999999994603
+        "context": 16.212625000000003,
+        "site_buses": 17.042249999999996,
+        "topology": 1.4194580000000059,
+        "electrify": 33.64370900000001,
+        "dc_opf": 33.105334,
+        "calibrate": 0.43687499999998636,
+        "ac_pf": 8.977208000000005,
+        "finalize": 0.017249999999989996
       },
       "warnings": [
         "generation_spread",
@@ -2201,7 +2692,7 @@
     {
       "region": "nga",
       "label": "Nigeria",
-      "request_sha256": "16e0bfb2cec16517e3b4f2b8ad920a183f9e86fa796219e351159562960df38a",
+      "request_sha256": "e24786f9f65bd0c72808b117bbc168bf0841612b7f7a9d1ef270ae1ee293594f",
       "buses": 174,
       "branches": 274,
       "branch_bus_ratio": 1.5747126436781609,
@@ -2209,15 +2700,15 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 44.21887587248694,
-      "max_angle_difference_deg": 13.669086834971397,
+      "angle_spread_deg": 44.22484357186281,
+      "max_angle_difference_deg": 13.668185493784616,
       "voltage_basis": "country",
       "voltage_country": "NGA",
       "voltage_levels_kv": [
         330.0,
         132.0
       ],
-      "peak_mw": 5235.052308631899,
+      "peak_mw": 5234.838047999834,
       "demand_basis": "national",
       "places_in_region": 171,
       "places_snapped": 0,
@@ -2233,28 +2724,38 @@
           "https://nairametrics.com/2025/03/06/nigerias-power-generation-hits-record-5801-84mw-tcn/"
         ]
       },
-      "peak_ratio": 0.9022840931802653,
+      "peak_ratio": 0.9022471644260314,
       "peak_verdict": "not comparable",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 1.7705840000000013,
+      "ac_iterations": 5,
+      "ac_residual": 3.664235581624098e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0116321332465963,
-        1.0243798720687485
+        1.0116327058452361,
+        1.024379922588109
       ],
       "valid": true,
-      "engine_ms": 21.363082,
-      "generation_ms": 12.656958,
+      "engine_ms": 16.824875999999996,
+      "generation_ms": 10.924249999999999,
       "stage_ms": {
-        "context": 6.917833,
-        "site_buses": 1.4530829999999995,
-        "topology": 0.3541249999999998,
-        "electrify": 3.9319170000000003,
-        "dc_opf": 5.716875000000002,
-        "calibrate": 0.07424999999999571,
-        "ac_pf": 2.902583,
-        "finalize": 0.012416000000001759
+        "context": 4.772083,
+        "site_buses": 1.8780419999999998,
+        "topology": 0.2582499999999994,
+        "electrify": 4.015874999999999,
+        "dc_opf": 4.039708999999998,
+        "calibrate": 0.07479200000000041,
+        "ac_pf": 1.7722500000000014,
+        "finalize": 0.01387499999999875
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2264,7 +2765,7 @@
     {
       "region": "nga",
       "label": "Nigeria",
-      "request_sha256": "1fd6341da067df01ce9a3b6706105220a73a5a756b7c85f2341bd6ef8e6b6cdc",
+      "request_sha256": "afc957b0fe5ea6e4d2315e6f6f80b9c3644c3be891fa8023c224adba3690b059",
       "buses": 174,
       "branches": 256,
       "branch_bus_ratio": 1.471264367816092,
@@ -2272,15 +2773,15 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 43.40146896380787,
-      "max_angle_difference_deg": 13.70982369686042,
+      "angle_spread_deg": 43.400907375562134,
+      "max_angle_difference_deg": 13.709229735076214,
       "voltage_basis": "country",
       "voltage_country": "NGA",
       "voltage_levels_kv": [
         330.0,
         132.0
       ],
-      "peak_mw": 5235.052308631899,
+      "peak_mw": 5234.838047999834,
       "demand_basis": "national",
       "places_in_region": 171,
       "places_snapped": 0,
@@ -2296,28 +2797,38 @@
           "https://nairametrics.com/2025/03/06/nigerias-power-generation-hits-record-5801-84mw-tcn/"
         ]
       },
-      "peak_ratio": 0.9022840931802653,
+      "peak_ratio": 0.9022471644260314,
       "peak_verdict": "not comparable",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 1.4032920000000004,
+      "ac_iterations": 4,
+      "ac_residual": 7.091868758912767e-11,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0163959477911504,
-        1.025479004546814
+        1.0163964593445318,
+        1.0254791105857857
       ],
       "valid": true,
-      "engine_ms": 20.640749999999997,
-      "generation_ms": 12.658418000000003,
+      "engine_ms": 15.033082,
+      "generation_ms": 10.048456999999999,
       "stage_ms": {
-        "context": 7.4059170000000005,
-        "site_buses": 1.412167000000001,
-        "topology": 0.379624999999999,
-        "electrify": 3.4607090000000014,
-        "dc_opf": 4.991958,
-        "calibrate": 0.0849999999999973,
-        "ac_pf": 2.8955829999999985,
-        "finalize": 0.009790999999999883
+        "context": 4.800791,
+        "site_buses": 1.8028750000000002,
+        "topology": 0.2535829999999999,
+        "electrify": 3.1912079999999996,
+        "dc_opf": 3.509791999999999,
+        "calibrate": 0.05775000000000041,
+        "ac_pf": 1.4046660000000006,
+        "finalize": 0.01241700000000101
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2327,7 +2838,7 @@
     {
       "region": "nga",
       "label": "Nigeria",
-      "request_sha256": "0a98eb1f3d585bd96b178c8994e44dabc59a85510e2a526e6a3732562b00e9c7",
+      "request_sha256": "d1bbf484ee02ad6e6d49b6a6b48dc8e873105fcbb15058dbcdcea26d1fa5b0f7",
       "buses": 174,
       "branches": 257,
       "branch_bus_ratio": 1.4770114942528736,
@@ -2335,15 +2846,15 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 38.00095078899699,
-      "max_angle_difference_deg": 13.514364434056395,
+      "angle_spread_deg": 37.99919960721136,
+      "max_angle_difference_deg": 13.51357036924333,
       "voltage_basis": "country",
       "voltage_country": "NGA",
       "voltage_levels_kv": [
         330.0,
         132.0
       ],
-      "peak_mw": 5235.052308631899,
+      "peak_mw": 5234.838047999834,
       "demand_basis": "national",
       "places_in_region": 171,
       "places_snapped": 0,
@@ -2359,28 +2870,38 @@
           "https://nairametrics.com/2025/03/06/nigerias-power-generation-hits-record-5801-84mw-tcn/"
         ]
       },
-      "peak_ratio": 0.9022840931802653,
+      "peak_ratio": 0.9022471644260314,
       "peak_verdict": "not comparable",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 1.3618750000000013,
+      "ac_iterations": 3,
+      "ac_residual": 3.69114461218345e-14,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0092722245100436,
-        1.0238806743837088
+        1.009272980207187,
+        1.0238806684977355
       ],
       "valid": true,
-      "engine_ms": 20.012374,
-      "generation_ms": 12.193832999999998,
+      "engine_ms": 15.100209000000001,
+      "generation_ms": 9.880209,
       "stage_ms": {
-        "context": 6.922583,
-        "site_buses": 1.4762500000000003,
-        "topology": 0.35633299999999934,
-        "electrify": 3.438666999999999,
-        "dc_opf": 5.286875,
-        "calibrate": 0.07225000000000037,
-        "ac_pf": 2.4500829999999993,
-        "finalize": 0.00933300000000159
+        "context": 4.859834,
+        "site_buses": 1.8857080000000002,
+        "topology": 0.2701670000000007,
+        "electrify": 2.8644999999999996,
+        "dc_opf": 3.781832999999999,
+        "calibrate": 0.06237500000000118,
+        "ac_pf": 1.363042,
+        "finalize": 0.012750000000000483
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2390,7 +2911,7 @@
     {
       "region": "prt",
       "label": "Portugal",
-      "request_sha256": "fb16a36e6ba5aed9e8112913dadd127dd66fb678eeb2445fbb78347fed0b6515",
+      "request_sha256": "314e54837dcebc193e6895d2f46f798d73d5b8b3e380cb56ea0e46f8e4575b03",
       "buses": 95,
       "branches": 152,
       "branch_bus_ratio": 1.6,
@@ -2398,8 +2919,8 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 40.96293875837144,
-      "max_angle_difference_deg": 6.8903747210928055,
+      "angle_spread_deg": 40.962938758371465,
+      "max_angle_difference_deg": 6.890374721092805,
       "voltage_basis": "country",
       "voltage_country": "PRT",
       "voltage_levels_kv": [
@@ -2429,22 +2950,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 0.7209590000000006,
+      "ac_iterations": 3,
+      "ac_residual": 3.2596841892384987e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
         1.0055881026021554,
-        1.0253608099081304
+        1.0253608099079012
       ],
       "valid": true,
-      "engine_ms": 14.680456999999995,
-      "generation_ms": 10.257541,
+      "engine_ms": 10.111663,
+      "generation_ms": 7.308748000000001,
       "stage_ms": {
-        "context": 7.7238750000000005,
-        "site_buses": 0.5834579999999985,
-        "topology": 0.2120829999999998,
-        "electrify": 1.7381250000000001,
-        "dc_opf": 2.9641249999999992,
-        "calibrate": 0.047874999999999446,
-        "ac_pf": 1.3995409999999975,
-        "finalize": 0.011374999999999247
+        "context": 5.069708,
+        "site_buses": 0.47804100000000016,
+        "topology": 0.1589160000000005,
+        "electrify": 1.6020830000000004,
+        "dc_opf": 2.0411659999999996,
+        "calibrate": 0.02920799999999879,
+        "ac_pf": 0.7217909999999996,
+        "finalize": 0.010750000000001592
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2454,7 +2985,7 @@
     {
       "region": "prt",
       "label": "Portugal",
-      "request_sha256": "94c93b2174741dd03073e88ae06693c9ba701a456d927305c3822db286fbc2b8",
+      "request_sha256": "f22a665a044b30f361a2e3d6c774c371ca2b711ee1e04afd7782209f25f56b65",
       "buses": 95,
       "branches": 146,
       "branch_bus_ratio": 1.5368421052631578,
@@ -2462,7 +2993,7 @@
       "capped_corridors": 0,
       "added_level_kv": null,
       "plan_converged": true,
-      "angle_spread_deg": 43.374641342963216,
+      "angle_spread_deg": 43.3746413429632,
       "max_angle_difference_deg": 14.105857572545247,
       "voltage_basis": "country",
       "voltage_country": "PRT",
@@ -2493,22 +3024,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 0.8429169999999999,
+      "ac_iterations": 3,
+      "ac_residual": 1.1690648449302898e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0033882312143965,
-        1.0207088327819234
+        1.0033882312144027,
+        1.020708832781896
       ],
       "valid": true,
-      "engine_ms": 14.170540999999995,
-      "generation_ms": 9.951416999999998,
+      "engine_ms": 10.134335000000004,
+      "generation_ms": 7.230917000000001,
       "stage_ms": {
-        "context": 7.584083,
-        "site_buses": 0.5473340000000002,
-        "topology": 0.2224170000000001,
-        "electrify": 1.5975829999999984,
-        "dc_opf": 2.755832999999999,
-        "calibrate": 0.04516599999999826,
-        "ac_pf": 1.406540999999999,
-        "finalize": 0.011584000000000927
+        "context": 5.150875,
+        "site_buses": 0.4583750000000002,
+        "topology": 0.13833300000000026,
+        "electrify": 1.4833340000000002,
+        "dc_opf": 2.0152920000000005,
+        "calibrate": 0.029542000000001067,
+        "ac_pf": 0.8437920000000005,
+        "finalize": 0.014792000000001693
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2518,7 +3059,7 @@
     {
       "region": "prt",
       "label": "Portugal",
-      "request_sha256": "eb1630f3c3121caeb30278f07a51c0f48688259b4b091e96a3076acdf53c1fe3",
+      "request_sha256": "1be87e2f962f99de0a46e1eae0b424a5be9ab0cd00c7f99e1cb13a3b84c12b0f",
       "buses": 95,
       "branches": 142,
       "branch_bus_ratio": 1.4947368421052631,
@@ -2527,7 +3068,7 @@
       "added_level_kv": null,
       "plan_converged": true,
       "angle_spread_deg": 37.78889513513739,
-      "max_angle_difference_deg": 9.002919288726615,
+      "max_angle_difference_deg": 9.002919288726613,
       "voltage_basis": "country",
       "voltage_country": "PRT",
       "voltage_levels_kv": [
@@ -2557,22 +3098,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 0.6814159999999987,
+      "ac_iterations": 3,
+      "ac_residual": 5.206945985491984e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        0.9939395600974754,
-        1.0200116515979538
+        0.9939395600976337,
+        1.020011651597954
       ],
       "valid": true,
-      "engine_ms": 14.333959999999998,
-      "generation_ms": 10.156251,
+      "engine_ms": 10.100041999999998,
+      "generation_ms": 7.425499999999999,
       "stage_ms": {
-        "context": 7.577875000000001,
-        "site_buses": 0.5734589999999997,
-        "topology": 0.2267089999999996,
-        "electrify": 1.7782079999999993,
-        "dc_opf": 2.7998329999999996,
-        "calibrate": 0.044458999999999804,
-        "ac_pf": 1.3212080000000004,
-        "finalize": 0.012208999999998582
+        "context": 5.2397089999999995,
+        "site_buses": 0.48037499999999955,
+        "topology": 0.1403749999999997,
+        "electrify": 1.565041,
+        "dc_opf": 1.9515840000000013,
+        "calibrate": 0.02879100000000001,
+        "ac_pf": 0.6824169999999992,
+        "finalize": 0.011749999999999261
       },
       "warnings": [
         "branch_target_exceeded"
@@ -2582,16 +3133,16 @@
     {
       "region": "rus",
       "label": "Russia",
-      "request_sha256": "d4ec360387777451e3bf7a5d3fa5d15548a5219670f7cfc6ca4e5aff9c263a98",
+      "request_sha256": "5878e3b68158c09abfd5289e09252a233adf7127daa3cd285c732857aaafffcd",
       "buses": 1187,
-      "branches": 1901,
-      "branch_bus_ratio": 1.6015164279696714,
+      "branches": 1902,
+      "branch_bus_ratio": 1.6023588879528223,
       "max_parallel_circuits": 3,
       "capped_corridors": 0,
       "added_level_kv": 750.0,
       "plan_converged": false,
-      "angle_spread_deg": 93.08156738653899,
-      "max_angle_difference_deg": 24.75446778538458,
+      "angle_spread_deg": 90.91666102219347,
+      "max_angle_difference_deg": 25.24610085945625,
       "voltage_basis": "country",
       "voltage_country": "RUS",
       "voltage_levels_kv": [
@@ -2621,22 +3172,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 9.465665999999999,
+      "ac_iterations": 3,
+      "ac_residual": 9.415801471845953e-13,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.013887898444956,
-        1.021253547473365
+        1.0138887969784212,
+        1.021706667105451
       ],
       "valid": true,
-      "engine_ms": 250.987501,
-      "generation_ms": 177.44666700000002,
+      "engine_ms": 206.467625,
+      "generation_ms": 160.57745800000004,
       "stage_ms": {
-        "context": 55.989042000000005,
-        "site_buses": 34.71666700000001,
-        "topology": 3.129166000000012,
-        "electrify": 83.611792,
-        "dc_opf": 52.73245799999998,
-        "calibrate": 0.6670000000000016,
-        "ac_pf": 20.126791999999966,
-        "finalize": 0.014584000000041897
+        "context": 38.002458000000004,
+        "site_buses": 37.472708,
+        "topology": 2.079250000000016,
+        "electrify": 83.023042,
+        "dc_opf": 35.96962500000001,
+        "calibrate": 0.428875000000005,
+        "ac_pf": 9.473416999999984,
+        "finalize": 0.01824999999999477
       },
       "warnings": [
         "small_islands_skipped",
@@ -2651,7 +3212,7 @@
     {
       "region": "rus",
       "label": "Russia",
-      "request_sha256": "4bfcc0e52eff6232de63919a3dfe82095b0262fe8c7766829537ef0077de4418",
+      "request_sha256": "e83bc9bd729bba5feed7cde7b96642cc86fd41016b95ec17c1acbb4621f38ca1",
       "buses": 1187,
       "branches": 1903,
       "branch_bus_ratio": 1.603201347935973,
@@ -2659,8 +3220,8 @@
       "capped_corridors": 0,
       "added_level_kv": 750.0,
       "plan_converged": false,
-      "angle_spread_deg": 182.480275900213,
-      "max_angle_difference_deg": 26.303790484111296,
+      "angle_spread_deg": 175.4126229513656,
+      "max_angle_difference_deg": 25.545755384392272,
       "voltage_basis": "country",
       "voltage_country": "RUS",
       "voltage_levels_kv": [
@@ -2690,22 +3251,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 8.45837499999999,
+      "ac_iterations": 2,
+      "ac_residual": 9.676855428075726e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0188262712351976,
-        1.0227596704771036
+        1.0188141488677167,
+        1.0227053741647618
       ],
       "valid": true,
-      "engine_ms": 250.66499899999994,
-      "generation_ms": 180.88220800000002,
+      "engine_ms": 212.71558299999998,
+      "generation_ms": 170.06675,
       "stage_ms": {
-        "context": 56.028333,
-        "site_buses": 37.302583,
-        "topology": 3.1142090000000024,
-        "electrify": 84.43708300000002,
-        "dc_opf": 47.35495799999998,
-        "calibrate": 0.6206669999999974,
-        "ac_pf": 21.792915999999963,
-        "finalize": 0.014249999999975671
+        "context": 38.009708,
+        "site_buses": 40.541416999999996,
+        "topology": 2.181042000000005,
+        "electrify": 89.334583,
+        "dc_opf": 33.67375000000001,
+        "calibrate": 0.48904099999998607,
+        "ac_pf": 8.467457999999993,
+        "finalize": 0.01858399999997573
       },
       "warnings": [
         "small_islands_skipped",
@@ -2720,16 +3291,16 @@
     {
       "region": "rus",
       "label": "Russia",
-      "request_sha256": "88be9789040def1e1f523b2f1cf203d13a0ab155a7f2aba2169ca7876437d285",
+      "request_sha256": "0acfb7ee5dc3fe7e723f09b4a739ea845a901a80a78bbd20ebcc2b9c90544fbf",
       "buses": 1187,
-      "branches": 1900,
-      "branch_bus_ratio": 1.6006739679865207,
+      "branches": 1901,
+      "branch_bus_ratio": 1.6015164279696714,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 750.0,
       "plan_converged": false,
-      "angle_spread_deg": 120.47628392745318,
-      "max_angle_difference_deg": 19.821461567991694,
+      "angle_spread_deg": 115.65465540439813,
+      "max_angle_difference_deg": 20.223924063520144,
       "voltage_basis": "country",
       "voltage_country": "RUS",
       "voltage_levels_kv": [
@@ -2759,22 +3330,32 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 8.163166999999987,
+      "ac_iterations": 2,
+      "ac_residual": 1.6852872292139054e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.017961762803982,
-        1.0234963269170572
+        1.0167908848535747,
+        1.0226481193478691
       ],
       "valid": true,
-      "engine_ms": 251.82812500000006,
-      "generation_ms": 179.129458,
+      "engine_ms": 211.173957,
+      "generation_ms": 168.809,
       "stage_ms": {
-        "context": 54.426,
-        "site_buses": 37.492083,
-        "topology": 3.108292000000006,
-        "electrify": 84.10308300000001,
-        "dc_opf": 52.435584000000006,
-        "calibrate": 0.42954199999999787,
-        "ac_pf": 19.81774999999999,
-        "finalize": 0.01579100000006406
+        "context": 42.030084,
+        "site_buses": 40.001749999999994,
+        "topology": 2.1380829999999946,
+        "electrify": 84.639083,
+        "dc_opf": 33.68837500000001,
+        "calibrate": 0.48945799999998485,
+        "ac_pf": 8.170290999999992,
+        "finalize": 0.016833000000019638
       },
       "warnings": [
         "small_islands_skipped",
@@ -2789,7 +3370,94 @@
     {
       "region": "texas-box",
       "label": "Texas box",
-      "request_sha256": "cbc08c5b167960010fc32388f33eb0aa6b5211394d9953cbd75116d9c7de4603",
+      "request_sha256": "a7e33b01d327e307eb0e5ecaad0030dcc181ad3f67d75888c8adccc1546fd653",
+      "buses": 759,
+      "branches": 1214,
+      "branch_bus_ratio": 1.5994729907773386,
+      "max_parallel_circuits": 4,
+      "capped_corridors": 0,
+      "added_level_kv": 765.0,
+      "plan_converged": true,
+      "angle_spread_deg": 44.336930019126214,
+      "max_angle_difference_deg": 16.541406519471128,
+      "voltage_basis": "country",
+      "voltage_country": "USA",
+      "voltage_levels_kv": [
+        765.0,
+        500.0,
+        345.0,
+        230.0
+      ],
+      "peak_mw": 113769.16660725114,
+      "demand_basis": "national",
+      "places_in_region": 104,
+      "places_snapped": 0,
+      "landmasses": 1,
+      "reference": {
+        "reference_mw": 83679,
+        "year": 2025,
+        "comparable": "no",
+        "scope": "ERCOT region hourly integrated native load",
+        "model_scope": "A bounding box around Texas that also takes in parts of Mexico, New Mexico, Oklahoma and Louisiana, and El Paso, which is outside ERCOT",
+        "source": "ERCOT hourly load archive",
+        "urls": [
+          "https://www.ercot.com/gridinfo/load/load_hist"
+        ]
+      },
+      "peak_ratio": 1.3595904182321865,
+      "peak_verdict": "not comparable",
+      "dc_opf": "optimal",
+      "dc_message": null,
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 6.221916999999991,
+      "ac_iterations": 3,
+      "ac_residual": 1.0068612610325545e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
+      "vm": [
+        1.0059808467799594,
+        1.0301509662848964
+      ],
+      "valid": true,
+      "engine_ms": 71.34629100000001,
+      "generation_ms": 46.159583000000005,
+      "stage_ms": {
+        "context": 5.9447909999999995,
+        "site_buses": 3.8443330000000016,
+        "topology": 0.897375000000002,
+        "electrify": 35.473084,
+        "dc_opf": 18.550124999999994,
+        "calibrate": 0.3256669999999957,
+        "ac_pf": 6.294291000000015,
+        "finalize": 0.016625000000004775
+      },
+      "warnings": [
+        "generation_spread",
+        "branch_target_exceeded",
+        "voltage_level_added"
+      ],
+      "seed": 1
+    },
+    {
+      "region": "texas-box",
+      "label": "Texas box",
+      "request_sha256": "aee717253de7e698b4840fc1fe4fb514e75df62697b6da84415bb784844cbd13",
       "buses": 759,
       "branches": 1214,
       "branch_bus_ratio": 1.5994729907773386,
@@ -2797,8 +3465,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 53.895727689396075,
-      "max_angle_difference_deg": 14.666570424952148,
+      "angle_spread_deg": 47.685040412161705,
+      "max_angle_difference_deg": 14.180154222039864,
       "voltage_basis": "country",
       "voltage_country": "USA",
       "voltage_levels_kv": [
@@ -2829,91 +3497,45 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 5.889375000000001,
+      "ac_iterations": 3,
+      "ac_residual": 9.844953047233318e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        0.9906568814399301,
-        1.0283235427691497
+        0.9877097478965113,
+        1.035912799523846
       ],
       "valid": true,
-      "engine_ms": 83.67079000000001,
-      "generation_ms": 39.484875,
+      "engine_ms": 80.284752,
+      "generation_ms": 54.790167,
       "stage_ms": {
-        "context": 8.447542,
-        "site_buses": 1.9622910000000005,
-        "topology": 1.3251669999999987,
-        "electrify": 27.749875000000003,
-        "dc_opf": 31.103416000000003,
-        "calibrate": 0.3916250000000048,
-        "ac_pf": 12.678083000000015,
-        "finalize": 0.012790999999992891
+        "context": 5.9335,
+        "site_buses": 3.817583000000001,
+        "topology": 0.8722500000000011,
+        "electrify": 44.166833999999994,
+        "dc_opf": 19.289875000000002,
+        "calibrate": 0.23995899999999892,
+        "ac_pf": 5.947834,
+        "finalize": 0.01691700000000651
       },
       "warnings": [
-        "branch_target_exceeded",
-        "planning_incomplete",
-        "voltage_level_added"
-      ],
-      "seed": 1
-    },
-    {
-      "region": "texas-box",
-      "label": "Texas box",
-      "request_sha256": "b6e9c72d35718f52c6b4545b276d8343fdd2a54487cc607fcbd274a662c709b9",
-      "buses": 759,
-      "branches": 1216,
-      "branch_bus_ratio": 1.6021080368906455,
-      "max_parallel_circuits": 4,
-      "capped_corridors": 0,
-      "added_level_kv": 765.0,
-      "plan_converged": false,
-      "angle_spread_deg": 52.70783954614181,
-      "max_angle_difference_deg": 13.173422072456152,
-      "voltage_basis": "country",
-      "voltage_country": "USA",
-      "voltage_levels_kv": [
-        765.0,
-        500.0,
-        345.0,
-        230.0
-      ],
-      "peak_mw": 113769.16660725114,
-      "demand_basis": "national",
-      "places_in_region": 104,
-      "places_snapped": 0,
-      "landmasses": 1,
-      "reference": {
-        "reference_mw": 83679,
-        "year": 2025,
-        "comparable": "no",
-        "scope": "ERCOT region hourly integrated native load",
-        "model_scope": "A bounding box around Texas that also takes in parts of Mexico, New Mexico, Oklahoma and Louisiana, and El Paso, which is outside ERCOT",
-        "source": "ERCOT hourly load archive",
-        "urls": [
-          "https://www.ercot.com/gridinfo/load/load_hist"
-        ]
-      },
-      "peak_ratio": 1.3595904182321865,
-      "peak_verdict": "not comparable",
-      "dc_opf": "optimal",
-      "dc_message": null,
-      "ac_pf": "converged",
-      "ac_message": null,
-      "vm": [
-        0.9962785577508025,
-        1.033390568118264
-      ],
-      "valid": true,
-      "engine_ms": 81.336166,
-      "generation_ms": 39.47241600000001,
-      "stage_ms": {
-        "context": 8.535665999999999,
-        "site_buses": 1.939207999999999,
-        "topology": 1.3013340000000024,
-        "electrify": 27.696208000000006,
-        "dc_opf": 29.086999999999996,
-        "calibrate": 0.27037500000000136,
-        "ac_pf": 12.493875000000003,
-        "finalize": 0.012500000000002842
-      },
-      "warnings": [
+        "generation_spread",
         "branch_target_exceeded",
         "planning_incomplete",
         "voltage_level_added"
@@ -2923,16 +3545,16 @@
     {
       "region": "texas-box",
       "label": "Texas box",
-      "request_sha256": "037568fc23f1a0c7ce3ddd3036990893d7e3fa49b0dfcd3788735d809428d8fc",
+      "request_sha256": "25f0a1826e7b69e8fab29c64f1a9054f9a77e7ffb67466202bdd8706ca11b95a",
       "buses": 759,
-      "branches": 1215,
-      "branch_bus_ratio": 1.6007905138339922,
+      "branches": 1217,
+      "branch_bus_ratio": 1.603425559947299,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
-      "plan_converged": true,
-      "angle_spread_deg": 44.42610252998896,
-      "max_angle_difference_deg": 10.16756930374117,
+      "plan_converged": false,
+      "angle_spread_deg": 47.73257053040368,
+      "max_angle_difference_deg": 15.098291013369964,
       "voltage_basis": "country",
       "voltage_country": "USA",
       "voltage_levels_kv": [
@@ -2963,25 +3585,47 @@
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 6.263500000000008,
+      "ac_iterations": 3,
+      "ac_residual": 5.076468578835147e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0075247364447966,
-        1.0319981298013725
+        1.0015622590776712,
+        1.0336444422479985
       ],
       "valid": true,
-      "engine_ms": 83.90654199999999,
-      "generation_ms": 41.181084,
+      "engine_ms": 86.070959,
+      "generation_ms": 58.682292999999994,
       "stage_ms": {
-        "context": 8.469541999999999,
-        "site_buses": 1.9761659999999992,
-        "topology": 1.3027919999999984,
-        "electrify": 29.432584,
-        "dc_opf": 29.825375000000008,
-        "calibrate": 0.3724160000000012,
-        "ac_pf": 12.514624999999995,
-        "finalize": 0.013041999999984455
+        "context": 5.93575,
+        "site_buses": 4.5649169999999994,
+        "topology": 1.0777090000000005,
+        "electrify": 47.103916999999996,
+        "dc_opf": 20.753625,
+        "calibrate": 0.291000000000011,
+        "ac_pf": 6.326999999999998,
+        "finalize": 0.017040999999991868
       },
       "warnings": [
+        "generation_spread",
         "branch_target_exceeded",
+        "planning_incomplete",
         "voltage_level_added"
       ],
       "seed": 2026
@@ -2989,16 +3633,16 @@
     {
       "region": "usa",
       "label": "United States of America",
-      "request_sha256": "91a8a3a04ce296e916e004a087a65611a6834be089eb8f2955353140c4498689",
+      "request_sha256": "ea92f7a9d380d5ab57661bb5f936af5cda2fbf98e7deb247aa41d7db9cfc5110",
       "buses": 3000,
-      "branches": 4819,
-      "branch_bus_ratio": 1.6063333333333334,
+      "branches": 4812,
+      "branch_bus_ratio": 1.604,
       "max_parallel_circuits": 4,
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 190.80528127734507,
-      "max_angle_difference_deg": 23.035717062374854,
+      "angle_spread_deg": 155.48325235097718,
+      "max_angle_difference_deg": 31.794744824617876,
       "voltage_basis": "country",
       "voltage_country": "USA",
       "voltage_levels_kv": [
@@ -3007,7 +3651,7 @@
         345.0,
         230.0
       ],
-      "peak_mw": 741473.9612590245,
+      "peak_mw": 741473.828521957,
       "demand_basis": "national",
       "places_in_region": 976,
       "places_snapped": 14,
@@ -3023,28 +3667,48 @@
           "https://www.eia.gov/todayinenergy/detail.php?id=65864"
         ]
       },
-      "peak_ratio": 0.9766774167641724,
+      "peak_ratio": 0.9766772419214903,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 23.043166999999983,
+      "ac_iterations": 3,
+      "ac_residual": 8.29577020966532e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0116931004777363,
-        1.0261315089060157
+        1.0132409031944518,
+        1.0263866090240907
       ],
       "valid": true,
-      "engine_ms": 584.651208,
-      "generation_ms": 364.572624,
+      "engine_ms": 523.6666249999998,
+      "generation_ms": 409.112708,
       "stage_ms": {
-        "context": 113.48720800000001,
-        "site_buses": 41.842208,
-        "topology": 6.832832999999994,
-        "electrify": 202.41037500000002,
-        "dc_opf": 149.1002919999999,
-        "calibrate": 1.4344169999999394,
-        "ac_pf": 69.52283299999999,
-        "finalize": 0.021042000000079497
+        "context": 78.702416,
+        "site_buses": 86.45699999999998,
+        "topology": 4.578875000000011,
+        "electrify": 239.374417,
+        "dc_opf": 90.26349999999996,
+        "calibrate": 0.9832920000000058,
+        "ac_pf": 23.28337499999992,
+        "finalize": 0.023749999999949978
       },
       "warnings": [
         "bus_count_capped",
@@ -3060,16 +3724,16 @@
     {
       "region": "usa",
       "label": "United States of America",
-      "request_sha256": "d9ae99c741a53c28c7854e6e6152fee7bfebe95d4772cf7df78f587f94116436",
+      "request_sha256": "993a663920f47dd37976324fd563da159eeaf97ff8bf327e67999c5bcfdd31c6",
       "buses": 3000,
-      "branches": 4829,
-      "branch_bus_ratio": 1.6096666666666666,
+      "branches": 4817,
+      "branch_bus_ratio": 1.6056666666666666,
       "max_parallel_circuits": 4,
-      "capped_corridors": 0,
+      "capped_corridors": 1,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 307.8962130981783,
-      "max_angle_difference_deg": 410.24170015505655,
+      "angle_spread_deg": 149.70489172725246,
+      "max_angle_difference_deg": 25.517810759170715,
       "voltage_basis": "country",
       "voltage_country": "USA",
       "voltage_levels_kv": [
@@ -3078,7 +3742,7 @@
         345.0,
         230.0
       ],
-      "peak_mw": 741473.9612590245,
+      "peak_mw": 741473.828521957,
       "demand_basis": "national",
       "places_in_region": 976,
       "places_snapped": 14,
@@ -3094,28 +3758,48 @@
           "https://www.eia.gov/todayinenergy/detail.php?id=65864"
         ]
       },
-      "peak_ratio": 0.9766774167641724,
+      "peak_ratio": 0.9766772419214903,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
-      "ac_pf": "not_converged",
-      "ac_message": "AC power flow did not converge: best mismatch 8.339e0 over 5 starts",
-      "vm": [
-        null,
-        null
+      "ac_pf": "converged",
+      "ac_message": null,
+      "ac_solve_ms": 27.57791599999996,
+      "ac_iterations": 3,
+      "ac_residual": 3.1348984241841293e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
       ],
-      "valid": false,
-      "engine_ms": 987.09846,
-      "generation_ms": 373.47225000000003,
+      "vm": [
+        1.0108635913413746,
+        1.0255314118540524
+      ],
+      "valid": true,
+      "engine_ms": 618.074082,
+      "generation_ms": 407.94887500000004,
       "stage_ms": {
-        "context": 118.188,
-        "site_buses": 41.868916999999996,
-        "topology": 6.821875000000006,
-        "electrify": 206.593458,
-        "dc_opf": 161.34995899999996,
-        "calibrate": 1.3918750000000273,
-        "ac_pf": 450.861709,
-        "finalize": 0.022667000000069493
+        "context": 77.614333,
+        "site_buses": 87.74616600000002,
+        "topology": 4.486416999999989,
+        "electrify": 238.10195900000002,
+        "dc_opf": 92.84195800000003,
+        "calibrate": 89.42174999999992,
+        "ac_pf": 27.835707999999954,
+        "finalize": 0.025791000000026543
       },
       "warnings": [
         "bus_count_capped",
@@ -3124,24 +3808,23 @@
         "generation_spread",
         "branch_target_exceeded",
         "planning_incomplete",
-        "voltage_level_added",
-        "ac_pf_not_converged"
+        "voltage_level_added"
       ],
       "seed": 7
     },
     {
       "region": "usa",
       "label": "United States of America",
-      "request_sha256": "5b79d83def09555b56a7b071ba4eab4b8bcfe7182b46b8f7ac3f217df962af05",
+      "request_sha256": "7a407fabf309e37e9cf6b82ade8817810cb2a83494a90035c4669f986ec8d6f3",
       "buses": 3000,
-      "branches": 4815,
-      "branch_bus_ratio": 1.605,
+      "branches": 4818,
+      "branch_bus_ratio": 1.606,
       "max_parallel_circuits": 4,
       "capped_corridors": 2,
       "added_level_kv": 765.0,
       "plan_converged": false,
-      "angle_spread_deg": 217.16472914924566,
-      "max_angle_difference_deg": 53.98325219668898,
+      "angle_spread_deg": 239.33866177896766,
+      "max_angle_difference_deg": 52.39004686760107,
       "voltage_basis": "country",
       "voltage_country": "USA",
       "voltage_levels_kv": [
@@ -3150,7 +3833,7 @@
         345.0,
         230.0
       ],
-      "peak_mw": 741473.9612590245,
+      "peak_mw": 741473.828521957,
       "demand_basis": "national",
       "places_in_region": 976,
       "places_snapped": 14,
@@ -3166,28 +3849,48 @@
           "https://www.eia.gov/todayinenergy/detail.php?id=65864"
         ]
       },
-      "peak_ratio": 0.9766774167641724,
+      "peak_ratio": 0.9766772419214903,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
-      "vm": [
-        1.009496227700065,
-        1.052323231789385
+      "ac_solve_ms": 50.97162500000002,
+      "ac_iterations": 15,
+      "ac_residual": 3.3450970049475615e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        },
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
       ],
-      "valid": true,
-      "engine_ms": 814.242459,
-      "generation_ms": 375.6429579999999,
+      "vm": [
+        1.0087409536025584,
+        1.7641257101394117
+      ],
+      "valid": false,
+      "engine_ms": 650.0108750000002,
+      "generation_ms": 410.40633299999996,
       "stage_ms": {
-        "context": 112.75966600000001,
-        "site_buses": 41.043375,
-        "topology": 6.769832999999977,
-        "electrify": 215.07008399999995,
-        "dc_opf": 160.783209,
-        "calibrate": 155.93604200000004,
-        "ac_pf": 121.85679200000004,
-        "finalize": 0.023458000000118773
+        "context": 77.505916,
+        "site_buses": 86.17375000000001,
+        "topology": 4.48595899999998,
+        "electrify": 242.24070799999998,
+        "dc_opf": 94.68458400000003,
+        "calibrate": 93.64500000000004,
+        "ac_pf": 51.25245800000005,
+        "finalize": 0.02250000000003638
       },
       "warnings": [
         "bus_count_capped",
@@ -3203,7 +3906,7 @@
     {
       "region": "zaf",
       "label": "South Africa",
-      "request_sha256": "e751a1f20e729eef12d90f366ee45205918ba8d1ea22b7e15c50e26656c7d340",
+      "request_sha256": "1a97bf150849fb8b5c70522d91816f7da97faf119f20e10a8735adf67dcdb387",
       "buses": 312,
       "branches": 499,
       "branch_bus_ratio": 1.5993589743589745,
@@ -3211,8 +3914,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": true,
-      "angle_spread_deg": 42.98662152747523,
-      "max_angle_difference_deg": 11.72072137602378,
+      "angle_spread_deg": 42.98016932262808,
+      "max_angle_difference_deg": 11.72176356958685,
       "voltage_basis": "country",
       "voltage_country": "ZAF",
       "voltage_levels_kv": [
@@ -3220,7 +3923,7 @@
         400.0,
         275.0
       ],
-      "peak_mw": 36390.91649153671,
+      "peak_mw": 36388.659576370264,
       "demand_basis": "national",
       "places_in_region": 127,
       "places_snapped": 7,
@@ -3236,28 +3939,38 @@
           "https://www.eskom.co.za/wp-content/uploads/2025/10/Eskom-integrated-report-2025.pdf"
         ]
       },
-      "peak_ratio": 1.086782633762482,
+      "peak_ratio": 1.086715232981044,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.0977919999999983,
+      "ac_iterations": 2,
+      "ac_residual": 3.3326243153997126e-10,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.017928605940628,
-        1.0210459508954155
+        1.0179282940847916,
+        1.021035414359539
       ],
       "valid": true,
-      "engine_ms": 38.946415,
-      "generation_ms": 23.223416,
+      "engine_ms": 30.349502,
+      "generation_ms": 20.955918,
       "stage_ms": {
-        "context": 9.018375,
-        "site_buses": 3.492375000000001,
-        "topology": 0.710582999999998,
-        "electrify": 10.002083,
-        "dc_opf": 10.549250000000008,
-        "calibrate": 0.15358299999999758,
-        "ac_pf": 5.009249999999994,
-        "finalize": 0.010916000000001702
+        "context": 6.171582999999999,
+        "site_buses": 3.593459000000001,
+        "topology": 0.48204199999999986,
+        "electrify": 10.708834,
+        "dc_opf": 7.184124999999998,
+        "calibrate": 0.0967090000000006,
+        "ac_pf": 2.100125000000002,
+        "finalize": 0.012624999999999886
       },
       "warnings": [
         "branch_target_exceeded",
@@ -3268,7 +3981,7 @@
     {
       "region": "zaf",
       "label": "South Africa",
-      "request_sha256": "333daa0752cb886e971e70b8f2b111a345478b963b95834ac5f28d71963bfd7c",
+      "request_sha256": "30e272b0fbb4588d89b76f88e3f45ef9059c0fdbd14ac8df09a268e83d5570ff",
       "buses": 312,
       "branches": 499,
       "branch_bus_ratio": 1.5993589743589745,
@@ -3276,8 +3989,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": true,
-      "angle_spread_deg": 44.11145152178779,
-      "max_angle_difference_deg": 7.699748313328522,
+      "angle_spread_deg": 44.10657732711801,
+      "max_angle_difference_deg": 7.69927090158441,
       "voltage_basis": "country",
       "voltage_country": "ZAF",
       "voltage_levels_kv": [
@@ -3285,7 +3998,7 @@
         400.0,
         275.0
       ],
-      "peak_mw": 36390.91649153671,
+      "peak_mw": 36388.659576370264,
       "demand_basis": "national",
       "places_in_region": 127,
       "places_snapped": 7,
@@ -3301,28 +4014,38 @@
           "https://www.eskom.co.za/wp-content/uploads/2025/10/Eskom-integrated-report-2025.pdf"
         ]
       },
-      "peak_ratio": 1.086782633762482,
+      "peak_ratio": 1.086715232981044,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.518500000000003,
+      "ac_iterations": 3,
+      "ac_residual": 1.5924206397954777e-12,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0109576198973307,
-        1.0216005968204729
+        1.0109603203249713,
+        1.0216016485484627
       ],
       "valid": true,
-      "engine_ms": 43.217958,
-      "generation_ms": 25.817875,
+      "engine_ms": 34.82504200000001,
+      "generation_ms": 24.57375,
       "stage_ms": {
-        "context": 9.000333000000001,
-        "site_buses": 3.4727499999999996,
-        "topology": 0.7162919999999993,
-        "electrify": 12.628499999999999,
-        "dc_opf": 11.293916000000003,
-        "calibrate": 0.1712920000000011,
-        "ac_pf": 5.924124999999989,
-        "finalize": 0.010750000000008697
+        "context": 5.958458,
+        "site_buses": 3.513917000000002,
+        "topology": 0.48237499999999933,
+        "electrify": 14.619,
+        "dc_opf": 7.612917000000003,
+        "calibrate": 0.10450000000000159,
+        "ac_pf": 2.5206250000000026,
+        "finalize": 0.013249999999999318
       },
       "warnings": [
         "branch_target_exceeded",
@@ -3333,7 +4056,7 @@
     {
       "region": "zaf",
       "label": "South Africa",
-      "request_sha256": "a703f96dfa882588c9b0629c25039b5666cd992a4c04f5aea5d3bde4862342b9",
+      "request_sha256": "48e16035e8984d9dcbdd87dab50bcacb3fb3243c5b614d38f6f7698e6c6dbea8",
       "buses": 312,
       "branches": 502,
       "branch_bus_ratio": 1.608974358974359,
@@ -3341,8 +4064,8 @@
       "capped_corridors": 0,
       "added_level_kv": 765.0,
       "plan_converged": true,
-      "angle_spread_deg": 43.74743507352826,
-      "max_angle_difference_deg": 9.667635033328056,
+      "angle_spread_deg": 43.744520282050054,
+      "max_angle_difference_deg": 9.667035514898945,
       "voltage_basis": "country",
       "voltage_country": "ZAF",
       "voltage_levels_kv": [
@@ -3350,7 +4073,7 @@
         400.0,
         275.0
       ],
-      "peak_mw": 36390.91649153671,
+      "peak_mw": 36388.659576370264,
       "demand_basis": "national",
       "places_in_region": 127,
       "places_snapped": 7,
@@ -3366,28 +4089,38 @@
           "https://www.eskom.co.za/wp-content/uploads/2025/10/Eskom-integrated-report-2025.pdf"
         ]
       },
-      "peak_ratio": 1.086782633762482,
+      "peak_ratio": 1.086715232981044,
       "peak_verdict": "within",
       "dc_opf": "optimal",
       "dc_message": null,
       "ac_pf": "converged",
       "ac_message": null,
+      "ac_solve_ms": 2.1577920000000006,
+      "ac_iterations": 2,
+      "ac_residual": 8.500431747382464e-09,
+      "ac_initializations": [
+        {
+          "requested": "case",
+          "used": "case",
+          "attempts": 1
+        }
+      ],
       "vm": [
-        1.0161573267753456,
-        1.0257608767878548
+        1.0161586076890332,
+        1.0257614834774902
       ],
       "valid": true,
-      "engine_ms": 40.991083,
-      "generation_ms": 23.035916,
+      "engine_ms": 32.080374,
+      "generation_ms": 21.629791,
       "stage_ms": {
-        "context": 8.64625,
-        "site_buses": 3.4590829999999997,
-        "topology": 0.713874999999998,
-        "electrify": 10.216708,
-        "dc_opf": 11.881917000000005,
-        "calibrate": 0.1624169999999978,
-        "ac_pf": 5.898000000000003,
-        "finalize": 0.012833000000000538
+        "context": 5.9225,
+        "site_buses": 3.5375000000000014,
+        "topology": 0.48850000000000016,
+        "electrify": 11.681291,
+        "dc_opf": 8.185665999999998,
+        "calibrate": 0.09295900000000046,
+        "ac_pf": 2.1598330000000026,
+        "finalize": 0.012124999999997499
       },
       "warnings": [
         "branch_target_exceeded",
@@ -3430,42 +4163,21 @@
       "peak_ratio": 1.1009771653220979,
       "peak_verdict": "flagged",
       "branch_bus_ratio": [
-        1.625,
-        1.641025641025641
+        1.5993589743589745,
+        1.6057692307692308
       ],
-      "max_parallel_circuits": 4,
+      "max_parallel_circuits": 3,
       "dc_pass": 3,
-      "ac_converged": 1,
-      "ac_pass": 1,
+      "ac_converged": 3,
+      "ac_pass": 3,
       "vm": [
-        1.0184669563964277,
-        1.0238249409337834
+        1.0146773442523307,
+        1.025192162291736
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 97.92612499999998,
-      "engine_ms_max": 98.04229000000001,
-      "failures": [
-        {
-          "seed": 1,
-          "dc_opf": "optimal",
-          "ac_pf": "not_converged",
-          "vm": [
-            null,
-            null
-          ],
-          "message": "AC power flow did not converge: best mismatch 1.113e0 over 5 starts"
-        },
-        {
-          "seed": 2026,
-          "dc_opf": "optimal",
-          "ac_pf": "not_converged",
-          "vm": [
-            null,
-            null
-          ],
-          "message": "AC power flow did not converge: best mismatch 1.458e0 over 5 starts"
-        }
-      ]
+      "engine_ms_median": 46.66646000000001,
+      "engine_ms_max": 46.86146,
+      "failures": []
     },
     {
       "region": "bra",
@@ -3499,19 +4211,19 @@
       "peak_verdict": "within",
       "branch_bus_ratio": [
         1.6,
-        1.6146666666666667
+        1.6133333333333333
       ],
       "max_parallel_circuits": 3,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0184060040619651,
-        1.0219233718688154
+        1.0186535361058437,
+        1.0219233685432911
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 160.910623,
-      "engine_ms_max": 163.81504100000006,
+      "engine_ms_median": 136.151291,
+      "engine_ms_max": 147.09729199999998,
       "failures": []
     },
     {
@@ -3545,19 +4257,19 @@
       "peak_verdict": "within",
       "branch_bus_ratio": [
         1.4929078014184398,
-        1.599290780141844
+        1.5780141843971631
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0141297432558833,
-        1.0407222694978056
+        1.0140091676153318,
+        1.040702640200735
       ],
-      "plans_incomplete": 1,
-      "engine_ms_median": 33.440749,
-      "engine_ms_max": 34.466708,
+      "plans_incomplete": 0,
+      "engine_ms_median": 25.210624999999997,
+      "engine_ms_max": 35.37604,
       "failures": []
     },
     {
@@ -3592,20 +4304,20 @@
       "peak_ratio": 0.9946350398111659,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.6356666666666666,
-        1.6613333333333333
+        1.6176666666666666,
+        1.6256666666666666
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0139132768607195,
-        1.0262673637224762
+        1.0137080324206633,
+        1.0269823912736302
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 485.4513350000001,
-      "engine_ms_max": 489.311833,
+      "engine_ms_median": 541.221792,
+      "engine_ms_max": 647.1175860000002,
       "failures": []
     },
     {
@@ -3622,8 +4334,8 @@
         220.0
       ],
       "added_level_kv": null,
-      "buses": 525,
-      "peak_mw": 78712.73708803493,
+      "buses": 526,
+      "peak_mw": 78781.85648577777,
       "reference": {
         "reference_mw": 75635,
         "year": 2025,
@@ -3635,23 +4347,23 @@
           "https://eepublicdownloads.entsoe.eu/clean-documents/Publications/Statistics/Factsheet/entsoe_sfs2025_web.pdf"
         ]
       },
-      "peak_ratio": 1.0406919691681753,
+      "peak_ratio": 1.041605823835232,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.601904761904762,
-        1.7428571428571429
+        1.602661596958175,
+        1.6273764258555132
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.013890268899538,
-        1.025838086966282
+        1.0141555417882464,
+        1.0260389776051617
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 88.348833,
-      "engine_ms_max": 91.01541599999999,
+      "engine_ms_median": 68.91041599999997,
+      "engine_ms_max": 78.827584,
       "failures": []
     },
     {
@@ -3692,12 +4404,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0145602550514854,
-        1.022739352777328
+        1.0145602560117646,
+        1.022739352833196
       ],
       "plans_incomplete": 1,
-      "engine_ms_median": 29.813541999999995,
-      "engine_ms_max": 34.127082,
+      "engine_ms_median": 23.349582,
+      "engine_ms_max": 27.325998000000002,
       "failures": []
     },
     {
@@ -3738,12 +4450,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        0.9894359990464406,
-        1.0511506451453623
+        0.9894359990464825,
+        1.0511506451453678
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 49.315623,
-      "engine_ms_max": 50.153334,
+      "engine_ms_median": 37.34158299999999,
+      "engine_ms_max": 39.39762400000001,
       "failures": []
     },
     {
@@ -3784,12 +4496,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.011395536492723,
-        1.0256923687686397
+        1.011395536492721,
+        1.025692369794962
       ],
       "plans_incomplete": 2,
-      "engine_ms_median": 54.427457999999994,
-      "engine_ms_max": 56.144124999999995,
+      "engine_ms_median": 41.67529100000001,
+      "engine_ms_max": 42.656499999999994,
       "failures": []
     },
     {
@@ -3822,20 +4534,20 @@
       "peak_ratio": 0.7273433918098771,
       "peak_verdict": "flagged",
       "branch_bus_ratio": [
-        1.5982905982905984,
-        1.6866096866096867
+        1.5954415954415955,
+        1.6324786324786325
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0134151986749507,
-        1.0232445743212935
+        1.0133666375995187,
+        1.0240739165772161
       ],
-      "plans_incomplete": 3,
-      "engine_ms_median": 39.680289,
-      "engine_ms_max": 40.13266699999999,
+      "plans_incomplete": 1,
+      "engine_ms_median": 34.699417,
+      "engine_ms_max": 46.553125,
       "failures": []
     },
     {
@@ -3854,7 +4566,7 @@
       ],
       "added_level_kv": 765.0,
       "buses": 2012,
-      "peak_mw": 301775.4748916196,
+      "peak_mw": 301775.658116396,
       "reference": {
         "reference_mw": 249854,
         "year": 2024,
@@ -3866,23 +4578,23 @@
           "https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2022257"
         ]
       },
-      "peak_ratio": 1.2078072590057376,
+      "peak_ratio": 1.2078079923331064,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.6008946322067594,
-        1.6058648111332008
+        1.6013916500994037,
+        1.6093439363817097
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.006345145387428,
-        1.025301503841254
+        1.0063435719287244,
+        1.0252897875656157
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 344.59012399999995,
-      "engine_ms_max": 345.134291,
+      "engine_ms_median": 331.884042,
+      "engine_ms_max": 333.471711,
       "failures": []
     },
     {
@@ -3915,20 +4627,20 @@
       "peak_ratio": 0.9129976682093509,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.604040404040404,
-        1.607070707070707
+        1.6222222222222222,
+        1.6555555555555554
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0140095793189887,
-        1.0266619943417665
+        1.0140067262029007,
+        1.0268433502773773
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 124.53071000000001,
-      "engine_ms_max": 127.53216700000003,
+      "engine_ms_median": 107.15516599999998,
+      "engine_ms_max": 110.85470899999999,
       "failures": []
     },
     {
@@ -3946,7 +4658,7 @@
       ],
       "added_level_kv": null,
       "buses": 174,
-      "peak_mw": 5235.052308631899,
+      "peak_mw": 5234.838047999834,
       "reference": {
         "reference_mw": 5802,
         "year": 2025,
@@ -3958,7 +4670,7 @@
           "https://nairametrics.com/2025/03/06/nigerias-power-generation-hits-record-5801-84mw-tcn/"
         ]
       },
-      "peak_ratio": 0.9022840931802653,
+      "peak_ratio": 0.9022471644260314,
       "peak_verdict": "not comparable",
       "branch_bus_ratio": [
         1.471264367816092,
@@ -3969,12 +4681,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0092722245100436,
-        1.025479004546814
+        1.009272980207187,
+        1.0254791105857857
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 20.640749999999997,
-      "engine_ms_max": 21.363082,
+      "engine_ms_median": 15.100209000000001,
+      "engine_ms_max": 16.824875999999996,
       "failures": []
     },
     {
@@ -4016,12 +4728,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        0.9939395600974754,
-        1.0253608099081304
+        0.9939395600976337,
+        1.0253608099079012
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 14.333959999999998,
-      "engine_ms_max": 14.680456999999995,
+      "engine_ms_median": 10.111663,
+      "engine_ms_max": 10.134335000000004,
       "failures": []
     },
     {
@@ -4055,7 +4767,7 @@
       "peak_ratio": 1.0645672577277443,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.6006739679865207,
+        1.6015164279696714,
         1.603201347935973
       ],
       "max_parallel_circuits": 4,
@@ -4063,12 +4775,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.013887898444956,
-        1.0234963269170572
+        1.0138887969784212,
+        1.0227053741647618
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 250.987501,
-      "engine_ms_max": 251.82812500000006,
+      "engine_ms_median": 211.173957,
+      "engine_ms_max": 212.71558299999998,
       "failures": []
     },
     {
@@ -4104,19 +4816,19 @@
       "peak_verdict": "not comparable",
       "branch_bus_ratio": [
         1.5994729907773386,
-        1.6021080368906455
+        1.603425559947299
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        0.9906568814399301,
-        1.033390568118264
+        0.9877097478965113,
+        1.035912799523846
       ],
       "plans_incomplete": 2,
-      "engine_ms_median": 83.67079000000001,
-      "engine_ms_max": 83.90654199999999,
+      "engine_ms_median": 80.284752,
+      "engine_ms_max": 86.070959,
       "failures": []
     },
     {
@@ -4136,7 +4848,7 @@
       ],
       "added_level_kv": 765.0,
       "buses": 3000,
-      "peak_mw": 741473.9612590245,
+      "peak_mw": 741473.828521957,
       "reference": {
         "reference_mw": 759180,
         "year": 2025,
@@ -4148,33 +4860,33 @@
           "https://www.eia.gov/todayinenergy/detail.php?id=65864"
         ]
       },
-      "peak_ratio": 0.9766774167641724,
+      "peak_ratio": 0.9766772419214903,
       "peak_verdict": "within",
       "branch_bus_ratio": [
-        1.605,
-        1.6096666666666666
+        1.604,
+        1.606
       ],
       "max_parallel_circuits": 4,
       "dc_pass": 3,
-      "ac_converged": 2,
+      "ac_converged": 3,
       "ac_pass": 2,
       "vm": [
-        1.009496227700065,
-        1.052323231789385
+        1.0087409536025584,
+        1.7641257101394117
       ],
       "plans_incomplete": 3,
-      "engine_ms_median": 814.242459,
-      "engine_ms_max": 987.09846,
+      "engine_ms_median": 618.074082,
+      "engine_ms_max": 650.0108750000002,
       "failures": [
         {
-          "seed": 7,
+          "seed": 2026,
           "dc_opf": "optimal",
-          "ac_pf": "not_converged",
+          "ac_pf": "converged",
           "vm": [
-            null,
-            null
+            1.0087409536025584,
+            1.7641257101394117
           ],
-          "message": "AC power flow did not converge: best mismatch 8.339e0 over 5 starts"
+          "message": null
         }
       ]
     },
@@ -4194,7 +4906,7 @@
       ],
       "added_level_kv": 765.0,
       "buses": 312,
-      "peak_mw": 36390.91649153671,
+      "peak_mw": 36388.659576370264,
       "reference": {
         "reference_mw": 33485,
         "year": 2024,
@@ -4206,7 +4918,7 @@
           "https://www.eskom.co.za/wp-content/uploads/2025/10/Eskom-integrated-report-2025.pdf"
         ]
       },
-      "peak_ratio": 1.086782633762482,
+      "peak_ratio": 1.086715232981044,
       "peak_verdict": "within",
       "branch_bus_ratio": [
         1.5993589743589745,
@@ -4217,12 +4929,12 @@
       "ac_converged": 3,
       "ac_pass": 3,
       "vm": [
-        1.0109576198973307,
-        1.0257608767878548
+        1.0109603203249713,
+        1.0257614834774902
       ],
       "plans_incomplete": 0,
-      "engine_ms_median": 40.991083,
-      "engine_ms_max": 43.217958,
+      "engine_ms_median": 32.080374,
+      "engine_ms_max": 34.82504200000001,
       "failures": []
     }
   ],
@@ -4230,9 +4942,9 @@
     "regions": 17,
     "runs": 51,
     "dc_pass": 51,
-    "ac_converged": 48,
-    "ac_pass": 48,
-    "regions_all_valid": 15,
+    "ac_converged": 51,
+    "ac_pass": 50,
+    "regions_all_valid": 16,
     "peak_within": 13,
     "peak_scored": 13
   }

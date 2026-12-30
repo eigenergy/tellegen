@@ -1,0 +1,47 @@
+{
+  "schema": "tellegen.synth-evidence-refresh/1",
+  "measured_at": "2026-12-30",
+  "engine_version": "0.12.4",
+  "engine_source": "3a510ed977a6f2175e292983d87a779a3c479523",
+  "powerio": "0.12.9",
+  "binary_sha256": "5a35f28dedd28b428dcc3933b0489163af43fbb2c9cd06cc678364e7974f91fb",
+  "build": "TELLEGEN_ALLOW_FALLBACK=1 cargo build --release -p tellegen-cli --features conic",
+  "toolchain": "rustc 1.96.0, Apple M5 Pro, macOS",
+  "wasm_sha256": "1b871c9c4e8602102c1b2acc626231266d1a3f833e8d5dd6f1e95dbca5cc133f",
+  "wasm_build": "npm run wasm",
+  "country_seeds": [
+    1,
+    7,
+    2026
+  ],
+  "california_synthetic_seeds": [
+    1,
+    7,
+    2026
+  ],
+  "inputs": {
+    "ne_50m_admin_0_countries.geojson": "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
+    "countries-110m.geojson": "04be4d555283ceb888758d01e2a359e17db86918794357e72b16bb50fc4686bd",
+    "populated_places.json": "9982b3fa120c6330f7fc8f64d1b66551749c6b010b9d24eca782d9196015f477",
+    "peak_references.json": "8aec1e501fbb3e25ee8973b8a4eaae259e9dfdae5bb4ea3c1191c25abd1fd2b2",
+    "reference_stats.json": "969912c913b08d70bf70fefa48d008fa6b915e8470234ab0d6985e1454e5541e",
+    "cats/cats_reference.json": "cc13d1818c1a8aca6103ec904581df6c606565fa6eb78a4976bf944455c01aa7",
+    "cats/california.json": "751aefb4426c48e9423afe41963539f2f063f768338df73e93fd3c1f086d9a2c",
+    "CATS/CaliforniaTestSystem.m": "1749ea6f3b0587a4c565ee7d794e4b67373249f34a2cff39abb29c05f4f9fa56",
+    "CATS/CATS_buses.csv": "41b968d9971e613c46069ae27393911ebe1b7434cda89df133d1b31aae0e2eac",
+    "CATS/CATS_gens.csv": "24bdbeda1b598fccd3072f5e0db9752096d1fa7cc9c4e0cde62bfeca25f8e45c",
+    "CATS/CATS_lines.json": "16b0f2bf676397f1923a929089eb7cba6aaa425bcd42a7c8643ddadcb2894989"
+  },
+  "california_osm": {
+    "rescored": false,
+    "previous_record": "refresh-2026-11.json",
+    "reason": "The recorded Overpass document is not stored; MapToGrid's server now answers from map data of 2026-12-21 and the engine's query also fetches circuit relations, so a new answer cannot match the recorded hash."
+  },
+  "results": {
+    "country-sweep-110m.json": "2ebde6d01479c52b7103e5138530e0bf26378c0ee98d8cb863e2631be6fa48a9",
+    "country-sweep-50m.json": "eb99e3de06e5c3f72194b04e36985981cf3f0dfd5f24a95874a085a3c6659924",
+    "cats/synthetic/scorecard.json": "9d01ad107f1c04bb623b550019cb45dd1e3c955c49d02a66cd49b9524b748d0c",
+    "cats/osm/scorecard.json": "5d36afb6dcfa85de08c6cd7c0aa59d1aa113533fb658de300f3ca0f519322204",
+    "osm-regression.json": "7275ddb408c6f3898832a2c73782d8bab4290c7b86971407bd614b297ea06583"
+  }
+}
