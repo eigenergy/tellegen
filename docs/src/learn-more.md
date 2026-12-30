@@ -2,10 +2,11 @@
 
 <a id="learn-more-notes"></a>
 
-Open **Learn more** beside a DC OPF calculation. Focus, tap or point
+Open **Learn more** beside a calculation. Focus, tap or point
 at a symbol to see its meaning and unit and highlight each occurrence.
-The [Svelte package](framework-quickstart.md) supplies the DC OPF note.
-A calculation without a note has no **Learn more** control.
+The [Svelte package](framework-quickstart.md) supplies notes for DC OPF,
+AC power flow, the relaxed AC OPF (SOCWR) and AC OPF. A calculation
+without a note has no **Learn more** control.
 
 ## Use it in an app
 
