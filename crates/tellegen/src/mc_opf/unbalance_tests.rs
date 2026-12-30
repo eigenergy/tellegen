@@ -13,6 +13,11 @@ fn names(xs: &[&str]) -> Vec<String> {
 /// A balanced source feeding one four-wire bus with a load mostly on phase a,
 /// and a generator there that costs more than the grid.
 fn network(cap: Option<f64>, generator: bool) -> MulticonductorNetwork {
+    network_at(230.0, cap, generator)
+}
+/// The same network in per unit at another voltage: powers grow with its square.
+fn network_at(volts: f64, cap: Option<f64>, generator: bool) -> MulticonductorNetwork {
+    let watts = (volts / 230.0).powi(2);
     let wires = names(&["a", "b", "c", "n"]);
     let mut n = MulticonductorNetwork::new();
     let mut source = DistBus::new("s", wires.clone());
@@ -44,7 +49,7 @@ fn network(cap: Option<f64>, generator: bool) -> MulticonductorNetwork {
         "b",
         wires.clone(),
         Configuration::Wye,
-        vec![4000., 500., 500.],
+        vec![4000. * watts, 500. * watts, 500. * watts],
         vec![0.; 3],
     ));
     if generator {
@@ -57,7 +62,7 @@ fn network(cap: Option<f64>, generator: bool) -> MulticonductorNetwork {
             vec![0.; 3],
         );
         g.p_min = Some(vec![0.; 3]);
-        g.p_max = Some(vec![4000.; 3]);
+        g.p_max = Some(vec![4000. * watts; 3]);
         g.q_min = Some(vec![0.; 3]);
         g.q_max = Some(vec![0.; 3]);
         g.cost = Some(vec![1.0]);
@@ -68,7 +73,7 @@ fn network(cap: Option<f64>, generator: bool) -> MulticonductorNetwork {
         "grid",
         "s",
         wires,
-        vec![230., 230., 230., 0.],
+        vec![volts, volts, volts, 0.],
         vec![0., -angle, angle, 0.],
     );
     grid.energy_cost_rate = Some(vec![0.2]);
@@ -219,6 +224,78 @@ fn every_scaling_mode_meets_the_cap() {
     }
 }
 
+/// The cap row at an 11 kV bus is as large as at a 230 V bus, although the
+/// working base is 230 V for both.
+#[test]
+fn the_cap_row_does_not_grow_with_the_voltage() {
+    let row = |volts: f64, scaling: Option<McOpfScaling>| {
+        let instance = McAcOpfInstance::from_network(network_at(volts, Some(0.02), true)).unwrap();
+        let m = model::compile(initial::prepare(&instance, &Default::default()).unwrap()).unwrap();
+        let row = (0..m.problem.m)
+            .find(|&r| {
+                m.dual_map.origins[m.dual_map.rows[r]].label
+                    == "unbalance:b:sequence:unbalance:upper"
+            })
+            .unwrap();
+        let factor = scaling.map_or(1.0, |scaling| {
+            let resolved = scaling::resolve(&m, instance.network(), &scaling)
+                .unwrap()
+                .unwrap();
+            resolved.factors.rows[row]
+        });
+        factor * pounce_nl::nl_reader::eval_expr(&m.problem.con_expr(row), &m.problem.x0)
+    };
+    for scaling in [
+        None,
+        Some(McOpfScaling::PerUnit { power_base_va: 1e6 }),
+        Some(McOpfScaling::ZonalAmpacity(McOpfAmpacityBases::default())),
+    ] {
+        // Balanced at the source voltage: no negative sequence, |V1| at base.
+        for volts in [230.0, 6350.0] {
+            let value = row(volts, scaling.clone());
+            assert!(
+                (value + 1.0).abs() < 1e-9,
+                "{volts} V, {scaling:?}: {value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_medium_voltage_bus_meets_its_cap_in_every_mode() {
+    let watts = (6350.0_f64 / 230.0).powi(2);
+    let natural = unbalance(&solve(network(None, true)).unwrap());
+    let cap = 0.5 * natural;
+    let low = solve(network(Some(cap), true)).unwrap();
+    let expected = low.solution.objective() * watts;
+    for scaling in [
+        McOpfScaling::Global,
+        McOpfScaling::PerUnit { power_base_va: 1e6 },
+        McOpfScaling::ZonalAmpacity(McOpfAmpacityBases::default()),
+    ] {
+        let result = solve_mc_ac_opf_instance(
+            Arc::new(McAcOpfInstance::from_network(network_at(6350.0, Some(cap), true)).unwrap()),
+            &McOpfOptions {
+                power_base_va: 1e6,
+                scaling: scaling.clone(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let reached = unbalance(&result);
+        assert!(
+            reached <= cap * (1.0 + 1e-6) && reached >= cap * (1.0 - 1e-3),
+            "{scaling:?}: {reached}"
+        );
+        // The same optimum in per unit as at 230 V.
+        assert!(
+            (result.solution.objective() - expected).abs() < 1e-5 * expected.abs(),
+            "{scaling:?}: {} {expected}",
+            result.solution.objective()
+        );
+    }
+}
+
 #[test]
 fn the_dual_audit_runs_with_a_binding_cap() {
     let natural = unbalance(&solve(network(None, true)).unwrap());
@@ -248,6 +325,18 @@ fn a_zero_cap_balances_the_bus() {
     let zero = solve(network(Some(0.0), true)).unwrap();
     assert!(unbalance(&zero) < 1e-6, "{}", unbalance(&zero));
     assert!(zero.solution.objective() > half.solution.objective());
+    // The positive sequence voltage has no row to serve, so it is not lifted.
+    let names = |cap| {
+        let instance = McAcOpfInstance::from_network(network(Some(cap), true)).unwrap();
+        model::compile(initial::prepare(&instance, &Default::default()).unwrap())
+            .unwrap()
+            .problem
+            .var_names
+            .iter()
+            .filter(|name| name.contains(":positive"))
+            .count()
+    };
+    assert_eq!((names(0.0), names(0.02)), (0, 2));
     // Without a generator nothing can remove the unbalance.
     assert!(solve(network(Some(0.0), false)).is_err());
 }

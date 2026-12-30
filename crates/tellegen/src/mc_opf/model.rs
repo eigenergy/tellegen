@@ -157,13 +157,36 @@ pub(super) enum StartLift {
 pub(super) struct Prepared {
     pub preparation: McAcOpfPreparation,
     pub unbalance_limits: Vec<McOpfUnbalanceLimit>,
+    /// For each cap, the voltage base of its bus's galvanic zone in working
+    /// units.
+    pub unbalance_bases: Vec<f64>,
 }
-impl From<McAcOpfPreparationWithUnbalance> for Prepared {
-    fn from(p: McAcOpfPreparationWithUnbalance) -> Self {
-        Self {
+impl Prepared {
+    /// The bases come from the network and not from a starting point, so a
+    /// warm start or a saved report compiles the same rows.
+    pub fn new(
+        p: McAcOpfPreparationWithUnbalance,
+        network: &powerio::MulticonductorNetwork,
+    ) -> Result<Self, String> {
+        let mut unbalance_bases = Vec::new();
+        if !p.unbalance_limits.is_empty() {
+            let table = super::bases::calc_mc_opf_zone_table(
+                network,
+                &super::McOpfAmpacityBases::default(),
+            )?;
+            for limit in &p.unbalance_limits {
+                let bus = &p.preparation.terminals[limit.positive[0].0].bus;
+                let zone = table
+                    .zone(bus)
+                    .ok_or_else(|| format!("bus {bus} is in no voltage zone"))?;
+                unbalance_bases.push(zone.voltage_base_v / p.preparation.bases.voltage_base_v);
+            }
+        }
+        Ok(Self {
             preparation: p.preparation,
             unbalance_limits: p.unbalance_limits,
-        }
+            unbalance_bases,
+        })
     }
 }
 /// Tests recompile a bare preparation. Solver code goes through
@@ -174,6 +197,7 @@ impl From<McAcOpfPreparation> for Prepared {
         Self {
             preparation,
             unbalance_limits: Vec::new(),
+            unbalance_bases: Vec::new(),
         }
     }
 }
@@ -561,6 +585,7 @@ fn compile_inner(
     let Prepared {
         preparation: prep,
         unbalance_limits,
+        unbalance_bases,
     } = prepared;
     let canonical_loads = network.map(|n| {
         n.loads()
@@ -1366,52 +1391,52 @@ fn compile_inner(
             );
         }
     }
-    for limit in &unbalance_limits {
-        // |V2| <= u |V1| as (V2/u)^2 - V1^2 <= 0, both sequence voltages
-        // lifted as for the sequence limits above. No square root, and the
-        // row is strictly satisfied at a balanced start.
-        let [negative, positive] = [("negative", &limit.negative), ("positive", &limit.positive)]
-            .map(|(name, combination)| {
-                let mut row = powerio_matrix::McOpfComplexRow::default();
-                row.voltage.clone_from(combination);
-                let sequence = descriptor(&row, &voltage, &[]);
-                let lifted = b.pair(
-                    &format!("sequence:{}:{name}", limit.identity),
-                    [sequence[0].value(&b.start), sequence[1].value(&b.start)],
-                    Unit::voltage(combination[0].0),
-                );
-                b.start_lifts
-                    .push(StartLift::Voltage(lifted.clone(), sequence.clone()));
-                (name, lifted, sequence)
-            });
-        for (name, lifted, sequence) in [&negative, &positive] {
+    for (limit, base) in unbalance_limits.iter().zip(unbalance_bases) {
+        // |V2| <= u |V1| as ((V2/u)^2 - V1^2) / base^2 <= 0, both sequence
+        // voltages lifted as for the sequence limits above. No square root,
+        // and the row is strictly satisfied at a balanced start. The bus's own
+        // base keeps the row near one at any voltage level.
+        let mut sequence = |name: &str, combination: &[(usize, [f64; 2])]| {
+            let mut row = powerio_matrix::McOpfComplexRow::default();
+            row.voltage = combination.to_vec();
+            let sequence = descriptor(&row, &voltage, &[]);
+            let lifted = b.pair(
+                &format!("sequence:{}:{name}", limit.identity),
+                [sequence[0].value(&b.start), sequence[1].value(&b.start)],
+                Unit::voltage(combination[0].0),
+            );
+            b.start_lifts
+                .push(StartLift::Voltage(lifted.clone(), sequence.clone()));
             for k in 0..2 {
                 b.affine_row(
                     format!("sequence:{}:{name}:{k}", limit.identity),
                     &lifted[k].sub(&sequence[k]),
                 )?;
             }
-        }
-        let (negative, positive) = (negative.1, positive.1);
+            Ok::<_, String>(lifted)
+        };
+        let negative = sequence("negative", &limit.negative)?;
         if limit.upper == 0.0 {
             b.dual_map.zero_limit = true;
             for (k, a) in negative.iter().enumerate() {
                 b.affine_row(format!("unbalance:{}:{k}:zero", limit.identity), a)?;
             }
         } else {
-            let a = negative[0].scale(1.0 / limit.upper);
-            let c = negative[1].scale(1.0 / limit.upper);
-            b.row(
+            let positive = sequence("positive", &limit.positive)?;
+            let [a, c] = [0, 1].map(|k| negative[k].scale(1.0 / (limit.upper * base)));
+            let [d, e] = [0, 1].map(|k| positive[k].scale(1.0 / base));
+            let origin = b.row(
                 format!("unbalance:{}:upper", limit.identity),
                 sum(vec![
                     product(&a, &a),
                     product(&c, &c),
-                    scale(-1.0, product(&positive[0], &positive[0])),
-                    scale(-1.0, product(&positive[1], &positive[1])),
+                    scale(-1.0, product(&d, &d)),
+                    scale(-1.0, product(&e, &e)),
                 ]),
                 f64::NEG_INFINITY,
                 0.0,
             );
+            b.dual_map.origins[origin].norm_divisor_pu = Some(base);
         }
     }
     for angle in &prep.angle_limits {

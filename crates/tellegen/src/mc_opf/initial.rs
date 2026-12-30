@@ -83,8 +83,12 @@ pub(super) fn prepare(
         instance
     };
     powerio_matrix::build_mc_ac_opf_preparation_with_unbalance(input, bases)
-        .map(Into::into)
         .map_err(|e| McOpfError::from_powerio(McOpfStage::Preparation, e))
+        .and_then(|prepared| {
+            super::model::Prepared::new(prepared, input.network()).map_err(|e| {
+                McOpfError::new(McOpfErrorKind::InvalidInput, McOpfStage::Preparation, e)
+            })
+        })
 }
 
 fn invalid(target: &str, message: &str) -> McOpfError {
